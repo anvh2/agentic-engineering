@@ -122,13 +122,13 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue, imp
 	if !projectExists && !importing {
 		return store.ErrMissing
 	}
-	if issue.Repository != "" {
+	if issue.Repository != "" && !importing {
 		var repositoryLinked bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_repositories
 			WHERE project_id = ? AND repository_id = ?)`, issue.Project, issue.Repository).Scan(&repositoryLinked); err != nil {
 			return err
 		}
-		if !repositoryLinked && !importing {
+		if !repositoryLinked {
 			return store.ErrStale
 		}
 	}
