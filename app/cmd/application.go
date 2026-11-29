@@ -20,7 +20,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/github"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/desktop"
-	"github.com/anvh2/agentic-engineering/app/internal/models/apperr"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/chat"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
@@ -70,7 +70,7 @@ func Run() error {
 	}
 	settings := &options.App{
 		Title:            "Agentic Engineering",
-		ErrorFormatter:   func(err error) any { return apperr.Public(err).Error() },
+		ErrorFormatter:   func(err error) any { return erp.Public(err).Error() },
 		Bind:             wailsBindings(handlers),
 		OnStartup:        app.start,
 		OnShutdown:       app.stop,
@@ -105,16 +105,16 @@ func (a *application) readyIssues() (desktop.IssueService, error) {
 		return a.issues.service, nil
 	}
 	if a.startFailed {
-		return nil, apperr.IssueExecutionFailed
+		return nil, erp.IssueExecutionFailed
 	}
-	return nil, apperr.NotReady
+	return nil, erp.NotReady
 }
 
 func (a *application) readyTeam() (*team.Registry, error) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	if a.issues == nil {
-		return nil, apperr.NotReady
+		return nil, erp.NotReady
 	}
 	return a.issues.agents, nil
 }

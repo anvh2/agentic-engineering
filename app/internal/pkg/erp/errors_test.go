@@ -1,4 +1,4 @@
-package apperr
+package erp
 
 import "testing"
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -24,7 +25,7 @@ func (s *Service) writeTask(ctx context.Context, tx store.Coordination, task *Ta
 // number of concurrent claimers with the same expected revision succeeds.
 func (s *Service) ClaimTask(ctx context.Context, p Principal, taskID string, expectedRevision int64) (Task, error) {
 	if p.Duty == DutyReviewer {
-		return Task{}, ErrForbidden // The reviewer must stay independent of the work.
+		return Task{}, erp.Forbidden // The reviewer must stay independent of the work.
 	}
 	var t Task
 	err := s.tx(ctx, func(tx store.Coordination) error {
@@ -52,7 +53,7 @@ func (s *Service) ClaimTask(ctx context.Context, p Principal, taskID string, exp
 func (s *Service) UpdateTask(ctx context.Context, p Principal, in UpdateTaskInput) (Task, error) {
 	if in.Status != TaskOpen && in.Status != TaskInProgress && in.Status != TaskBlocked && in.Status != TaskSubmitted {
 		if in.Status == TaskAccepted || in.Status == TaskRejected {
-			return Task{}, ErrForbidden
+			return Task{}, erp.Forbidden
 		}
 		return Task{}, invalid("unknown status %q", in.Status)
 	}

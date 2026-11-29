@@ -8,8 +8,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/apperr"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -84,10 +84,10 @@ func (s *Service) boardError(err error) error {
 		return nil
 	}
 	if errors.Is(err, store.ErrMissing) {
-		return apperr.NotFound
+		return erp.NotFound
 	}
 	if errors.Is(err, store.ErrStale) {
-		return apperr.Conflict
+		return erp.Conflict
 	}
 	s.log.Error(err, "persist or read Working issue")
 	return ErrExecutionFailed

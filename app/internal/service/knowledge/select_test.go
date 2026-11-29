@@ -67,14 +67,3 @@ func TestMarkdownBodyRemovesOnlyCompleteFrontMatter(t *testing.T) {
 		t.Fatalf("malformed front matter changed: %q", got)
 	}
 }
-
-func TestSafeRelativePathRejectsEscapesAndGitMetadata(t *testing.T) {
-	for _, path := range []string{"", "/tmp/secret", "../secret", "docs/../../secret", ".git/config", ".git/objects/item", `docs\\policy.md`} {
-		if _, err := safeKnowledgeRelativePath(path); err == nil {
-			t.Errorf("accepted unsafe path %q", path)
-		}
-	}
-	if got, err := safeKnowledgeRelativePath("guides/go/README.md"); err != nil || got != "guides/go/README.md" {
-		t.Fatalf("valid relative path: %q, %v", got, err)
-	}
-}

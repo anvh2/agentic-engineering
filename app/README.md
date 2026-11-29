@@ -20,7 +20,7 @@ go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run --time
 wails dev
 ```
 
-The real-socket MCP integration test runs with `go test -race -tags integration ./internal/collaboration`. It requires permission to bind a loopback port and uses a synthetic agent. The default race suite covers runner durability and cancellation with synthetic adapters and temporary SQLite files.
+The real-socket MCP integration test runs with `go test -race -tags integration ./tests/...`. It requires permission to bind a loopback port and uses a synthetic agent. The default race suite covers runner durability and cancellation with synthetic adapters and temporary SQLite files.
 
 CI also runs `govulncheck ./...` and Gitleaks against the app source tree. To run them locally, install `golang.org/x/vuln/cmd/govulncheck@v1.1.4` and run `govulncheck ./...`; Gitleaks is pinned to v8.30.1 in CI and can be run with `go run github.com/zricethezav/gitleaks/v8@v8.30.1 dir --redact=100 --no-banner .`.
 

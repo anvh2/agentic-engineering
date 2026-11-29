@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-logr/logr"
 
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -83,28 +84,28 @@ func (s *Service) translate(_ context.Context, operation string, err error) erro
 		return nil
 	}
 	if errors.Is(err, store.ErrMissing) {
-		return ErrNotFound
+		return erp.NotFound
 	}
 	if errors.Is(err, store.ErrStale) {
-		return ErrConflict
+		return erp.Conflict
 	}
-	for _, expected := range []error{ErrUnauthenticated, ErrNotFound, ErrConflict, ErrInvalidArgument,
-		ErrForbidden, ErrWakeBudgetExhausted, context.Canceled, context.DeadlineExceeded} {
+	for _, expected := range []error{erp.Unauthenticated, erp.NotFound, erp.Conflict, erp.InvalidArgument,
+		erp.Forbidden, erp.WakeBudgetExhausted, context.Canceled, context.DeadlineExceeded} {
 		if errors.Is(err, expected) {
 			return err
 		}
 	}
 	logger := s.log.WithName("core").WithValues("operation", operation)
 	logger.Error(err, "collaboration operation failed")
-	return ErrInternal
+	return erp.Internal
 }
 
 func invalid(format string, a ...any) error {
-	return fmt.Errorf("%w: %s", ErrInvalidArgument, fmt.Sprintf(format, a...))
+	return fmt.Errorf("%w: %s", erp.InvalidArgument, fmt.Sprintf(format, a...))
 }
 
 func conflict(format string, a ...any) error {
-	return fmt.Errorf("%w: %s", ErrConflict, fmt.Sprintf(format, a...))
+	return fmt.Errorf("%w: %s", erp.Conflict, fmt.Sprintf(format, a...))
 }
 
 // Reserved handles that are never participants.

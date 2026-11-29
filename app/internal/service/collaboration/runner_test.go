@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/testsupport/coretest"
-	"github.com/anvh2/agentic-engineering/app/internal/testsupport/turntest"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/turntest"
 )
 
 func TestTurnEvidenceDurabilityAndSessionContinuity(t *testing.T) {
@@ -76,7 +76,7 @@ func TestCancellationRevokesTurn(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("cancel did not finish")
 	}
-	if _, err := service.Authenticate(ctx, spec.Token); !errors.Is(err, core.ErrUnauthenticated) {
+	if _, err := service.Authenticate(ctx, spec.Token); !errors.Is(err, erp.Unauthenticated) {
 		t.Fatalf("cancelled credential remains valid: %v", err)
 	}
 }

@@ -17,7 +17,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/apperr"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 )
 
@@ -62,8 +62,8 @@ func NewHandler(service Core, host string, log logr.Logger) (http.Handler, error
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if recover() != nil {
-				log.Error(apperr.Internal, "recovered MCP HTTP panic", "stack", string(debug.Stack()))
-				http.Error(w, apperr.Internal.Error(), http.StatusInternalServerError)
+				log.Error(erp.Internal, "recovered MCP HTTP panic", "stack", string(debug.Stack()))
+				http.Error(w, erp.Internal.Error(), http.StatusInternalServerError)
 			}
 		}()
 		w.Header().Set("Cache-Control", "no-store")
@@ -101,23 +101,23 @@ func NewHandler(service Core, host string, log logr.Logger) (http.Handler, error
 
 func principal(req *sdk.CallToolRequest) (core.Principal, error) {
 	if req.Extra == nil || req.Extra.TokenInfo == nil {
-		return core.Principal{}, core.ErrUnauthenticated
+		return core.Principal{}, erp.Unauthenticated
 	}
 	p, ok := req.Extra.TokenInfo.Extra["principal"].(core.Principal)
 	if !ok {
-		return core.Principal{}, core.ErrUnauthenticated
+		return core.Principal{}, erp.Unauthenticated
 	}
 	return p, nil
 }
 
 // Never reflect wrapped database, path, token or provider errors to a model.
 func publicError(err error) error {
-	for _, safe := range []error{core.ErrUnauthenticated, core.ErrNotFound, core.ErrConflict, core.ErrInvalidArgument, core.ErrForbidden} {
+	for _, safe := range []error{erp.Unauthenticated, erp.NotFound, erp.Conflict, erp.InvalidArgument, erp.Forbidden} {
 		if errors.Is(err, safe) {
 			return safe
 		}
 	}
-	return apperr.Internal
+	return erp.Internal
 }
 
 func tool[In, Out any](s *sdk.Server, log logr.Logger, name, description string, call func(context.Context, core.Principal, In) (Out, error)) {
@@ -125,8 +125,8 @@ func tool[In, Out any](s *sdk.Server, log logr.Logger, name, description string,
 		var zero Out
 		defer func() {
 			if recover() != nil {
-				log.Error(apperr.Internal, "recovered MCP tool panic", "tool", name, "stack", string(debug.Stack()))
-				result, err = zero, apperr.Internal
+				log.Error(erp.Internal, "recovered MCP tool panic", "tool", name, "stack", string(debug.Stack()))
+				result, err = zero, erp.Internal
 			}
 		}()
 		p, err := principal(req)
@@ -169,7 +169,7 @@ type updateInput struct {
 func registerTools(s *sdk.Server, c Core, log logr.Logger) {
 	tool(s, log, "send_message", "Persist a scoped message. Delivery does not imply model attention or approval.", func(ctx context.Context, p core.Principal, in sendInput) (core.Message, error) {
 		if len(in.Body) == 0 || len(in.Body) > core.MaxMessageBytes || len(in.IdempotencyKey) == 0 || len(in.IdempotencyKey) > core.MaxIdempotencyKeyBytes || len(in.To) > 128 {
-			return core.Message{}, core.ErrInvalidArgument
+			return core.Message{}, erp.InvalidArgument
 		}
 		return c.SendMessage(ctx, p, core.SendMessageInput{To: in.To, Body: in.Body, IdempotencyKey: in.IdempotencyKey})
 	})
@@ -179,7 +179,7 @@ func registerTools(s *sdk.Server, c Core, log logr.Logger) {
 			after = *in.After
 		}
 		if (in.After != nil && after < 0) || in.Limit < 0 || in.Limit > core.MaxReadLimit {
-			return core.MessagePage{}, core.ErrInvalidArgument
+			return core.MessagePage{}, erp.InvalidArgument
 		}
 		return c.ReadMessages(ctx, p, after, in.Limit)
 	})
@@ -188,18 +188,18 @@ func registerTools(s *sdk.Server, c Core, log logr.Logger) {
 	})
 	tool(s, log, "claim_task", "Atomically claim an open task at the expected revision; conflicting claims fail.", func(ctx context.Context, p core.Principal, in claimInput) (core.Task, error) {
 		if in.TaskID == "" || len(in.TaskID) > 128 || in.ExpectedRevision < 0 {
-			return core.Task{}, core.ErrInvalidArgument
+			return core.Task{}, erp.InvalidArgument
 		}
 		return c.ClaimTask(ctx, p, in.TaskID, in.ExpectedRevision)
 	})
 	tool(s, log, "update_task", "Update a task you own at the expected revision. Agents cannot accept or verify work.", func(ctx context.Context, p core.Principal, in updateInput) (core.Task, error) {
 		if in.TaskID == "" || len(in.TaskID) > 128 || in.ExpectedRevision < 0 || len(in.Summary) > core.MaxSummaryBytes {
-			return core.Task{}, core.ErrInvalidArgument
+			return core.Task{}, erp.InvalidArgument
 		}
 		switch in.Status {
 		case core.TaskOpen, core.TaskInProgress, core.TaskBlocked, core.TaskSubmitted:
 		default:
-			return core.Task{}, core.ErrForbidden
+			return core.Task{}, erp.Forbidden
 		}
 		return c.UpdateTask(ctx, p, core.UpdateTaskInput{
 			TaskID:           in.TaskID,
@@ -210,10 +210,10 @@ func registerTools(s *sdk.Server, c Core, log logr.Logger) {
 	})
 	tool(s, log, "submit_review", "Reviewer only: record your independent verdict on the submitted work and send it to the assignee.", func(ctx context.Context, p core.Principal, in reviewInput) (core.Review, error) {
 		if in.Summary == "" || in.Verification == "" || len(in.Summary) > core.MaxSummaryBytes || len(in.Verification) > core.MaxSummaryBytes {
-			return core.Review{}, core.ErrInvalidArgument
+			return core.Review{}, erp.InvalidArgument
 		}
 		if in.Verdict != core.VerdictApproved && in.Verdict != core.VerdictChangesRequested {
-			return core.Review{}, core.ErrInvalidArgument
+			return core.Review{}, erp.InvalidArgument
 		}
 		return c.SubmitReview(ctx, p, core.SubmitReviewInput{Verdict: in.Verdict, Summary: in.Summary, Verification: in.Verification})
 	})

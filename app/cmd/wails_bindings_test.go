@@ -16,7 +16,8 @@ func TestWailsBindingsExposeOnlyDesktopOperations(t *testing.T) {
 		},
 		"*cmd.IssueRuntime": {
 			"AcceptIssue", "CommentOnIssue", "ConfigureHarnessPaths", "GetIssueExecution", "ImportTeam", "ImportWorkingIssues",
-			"ListIssueExecutions", "ListTeamAgents", "ListWorkingIssues", "SaveTeamAgents", "SaveWorkingIssue", "StartIssue", "StopIssue", "WorkingProjects",
+			"ListIssueExecutions", "ListTeamAgents", "ListWorkingIssues", "SaveTeamAgents", "SaveWorkingIssue", "StartIssue", "StopIssue",
+			"WorkingDesktopSettings", "WorkingGlobalKnowledge", "WorkingKnowledgeSource", "WorkingProjects", "WorkingRoles",
 		},
 	}
 	bindings := wailsBindings(desktopHandlers{})

@@ -1,4 +1,4 @@
-package core
+package core_test
 
 import (
 	"context"
@@ -6,13 +6,15 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 )
 
 func TestWakeCursorAndBudgetStayDurable(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	_, initial := f.principal(f.claude)
-	if err := f.svc.FinishTurn(ctx, initial.TurnID, TurnOutcome{
+	if err := f.svc.FinishTurn(ctx, initial.TurnID, core.TurnOutcome{
 		Result: agent.TurnResult{NativeSessionID: initial.NativeSessionID},
 	}); err != nil {
 		t.Fatal(err)
@@ -39,11 +41,11 @@ func TestWakeCursorAndBudgetStayDurable(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(1)
-	wake, err := f.svc.BeginTurn(ctx, f.claude, TriggerWake, "read_messages", "", agent.Binary{Kind: agent.Claude})
+	wake, err := f.svc.BeginTurn(ctx, f.claude, core.TriggerWake, "read_messages", "", agent.Binary{Kind: agent.Claude})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.svc.FinishTurn(ctx, wake.TurnID, TurnOutcome{
+	if err := f.svc.FinishTurn(ctx, wake.TurnID, core.TurnOutcome{
 		Result: agent.TurnResult{NativeSessionID: wake.NativeSessionID},
 	}); err != nil {
 		t.Fatal(err)
@@ -54,11 +56,11 @@ func TestWakeCursorAndBudgetStayDurable(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(1)
-	wake, err = f.svc.BeginTurn(ctx, f.claude, TriggerWake, "read_messages", "", agent.Binary{Kind: agent.Claude})
+	wake, err = f.svc.BeginTurn(ctx, f.claude, core.TriggerWake, "read_messages", "", agent.Binary{Kind: agent.Claude})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.svc.FinishTurn(ctx, wake.TurnID, TurnOutcome{
+	if err := f.svc.FinishTurn(ctx, wake.TurnID, core.TurnOutcome{
 		Result: agent.TurnResult{NativeSessionID: wake.NativeSessionID},
 	}); err != nil {
 		t.Fatal(err)
@@ -68,7 +70,7 @@ func TestWakeCursorAndBudgetStayDurable(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(0) // budget exhausted, no automatic notification
-	if _, err := f.svc.BeginTurn(ctx, f.claude, TriggerWake, "wake", "", agent.Binary{}); !errors.Is(err, ErrWakeBudgetExhausted) {
+	if _, err := f.svc.BeginTurn(ctx, f.claude, core.TriggerWake, "wake", "", agent.Binary{}); !errors.Is(err, erp.WakeBudgetExhausted) {
 		t.Fatalf("wake exceeded budget: %v", err)
 	}
 }
@@ -100,7 +102,7 @@ func TestCollaborationFailureClassification(t *testing.T) {
 			f := newFixture(t)
 			ctx := context.Background()
 			_, lease := f.principal(f.codex)
-			if err := f.svc.FinishTurn(ctx, lease.TurnID, TurnOutcome{Result: tc.result}); err != nil {
+			if err := f.svc.FinishTurn(ctx, lease.TurnID, core.TurnOutcome{Result: tc.result}); err != nil {
 				t.Fatal(err)
 			}
 			var state string
@@ -112,7 +114,7 @@ func TestCollaborationFailureClassification(t *testing.T) {
 			if state != tc.want || failures != 1 {
 				t.Fatalf("turn recorded as %s with %d failures", state, failures)
 			}
-			if _, err := f.svc.Authenticate(ctx, lease.Token); !errors.Is(err, ErrUnauthenticated) {
+			if _, err := f.svc.Authenticate(ctx, lease.Token); !errors.Is(err, erp.Unauthenticated) {
 				t.Fatal("credential not revoked for finished turn")
 			}
 		})

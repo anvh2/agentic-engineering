@@ -12,19 +12,6 @@
 //     existence does not leak across objectives.
 package core
 
-import "github.com/anvh2/agentic-engineering/app/internal/models/apperr"
-
-// Sentinel errors. Wrapped errors carry a safe, agent-readable detail after the
-// sentinel text (for example "conflict: revision is 4").
-const (
-	ErrUnauthenticated = apperr.Unauthenticated
-	ErrNotFound        = apperr.NotFound
-	ErrConflict        = apperr.Conflict
-	ErrInvalidArgument = apperr.InvalidArgument
-	ErrForbidden       = apperr.Forbidden
-	ErrInternal        = apperr.Internal
-)
-
 // Bounds enforced by core. MCP may pre-check them but core is authoritative.
 const (
 	MaxMessageBytes        = 16 << 10

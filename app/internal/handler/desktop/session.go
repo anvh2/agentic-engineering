@@ -4,7 +4,7 @@ import (
 	"context"
 	"sync"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/apperr"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 )
 
 // Session supplies the lifecycle context to Wails methods that take no context.
@@ -30,7 +30,7 @@ func (d *Session) get() (context.Context, error) {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	if d.ctx == nil {
-		return nil, apperr.NotReady
+		return nil, erp.NotReady
 	}
 	return d.ctx, nil
 }

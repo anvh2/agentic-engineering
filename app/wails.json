@@ -10,5 +10,5 @@
   "wailsjsdir": "frontend/src",
   "assetdir": "frontend/dist",
   "build:dir": "build",
-  "reloaddirs": "cmd,config,internal"
+  "reloaddirs": "cmd,config,db,internal"
 }

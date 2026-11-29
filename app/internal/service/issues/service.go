@@ -19,6 +19,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
@@ -262,7 +263,7 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 		return Execution{}, s.boardError(err)
 	}
 	if latest.Revision != issue.Revision {
-		return Execution{}, core.ErrConflict
+		return Execution{}, erp.Conflict
 	}
 	previous := s.executions[req.IssueID]
 	if previous != nil && previous.running {

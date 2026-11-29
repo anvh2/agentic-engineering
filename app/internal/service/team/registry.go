@@ -11,8 +11,8 @@ import (
 
 	"github.com/go-logr/logr"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/apperr"
 	model "github.com/anvh2/agentic-engineering/app/internal/models/team"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -43,7 +43,7 @@ func (r *Registry) List(ctx context.Context) ([]Profile, error) {
 	agents, err := r.repository.TeamAgents(ctx)
 	if err != nil {
 		r.log.Error(err, "read Team registry")
-		return nil, apperr.IssueExecutionFailed
+		return nil, erp.IssueExecutionFailed
 	}
 	return agents, nil
 }
@@ -67,16 +67,16 @@ func (r *Registry) Save(ctx context.Context, profiles []Profile) error {
 func (r *Registry) save(ctx context.Context, profiles []Profile, importing bool) error {
 	for _, p := range profiles {
 		if !valid(p) {
-			return apperr.IssueInvalid
+			return erp.IssueInvalid
 		}
 	}
 	err := r.repository.SaveTeamAgents(ctx, profiles, importing)
 	if errors.Is(err, store.ErrStale) {
-		return apperr.Conflict
+		return erp.Conflict
 	}
 	if err != nil {
 		r.log.Error(err, "save Team agents")
-		return apperr.IssueExecutionFailed
+		return erp.IssueExecutionFailed
 	}
 	return nil
 }
@@ -98,17 +98,17 @@ type roleRepository interface {
 func (r *Registry) Roles(ctx context.Context, records map[string]string, importing bool) (map[string]string, error) {
 	repository, ok := r.repository.(roleRepository)
 	if !ok {
-		return nil, apperr.IssueExecutionFailed
+		return nil, erp.IssueExecutionFailed
 	}
 	for name := range records {
 		if strings.TrimSpace(name) != name || name == "" || len(name) > 128 || name == "__proto__" || name == "constructor" || name == "prototype" {
-			return nil, apperr.IssueInvalid
+			return nil, erp.IssueInvalid
 		}
 	}
 	if len(records) > 0 {
 		if err := repository.SaveRoles(ctx, records, importing); err != nil {
 			r.log.Error(err, "save roles")
-			return nil, apperr.IssueExecutionFailed
+			return nil, erp.IssueExecutionFailed
 		}
 	}
 	return repository.Roles(ctx)
@@ -122,20 +122,20 @@ type globalKnowledgeRepository interface {
 func (r *Registry) GlobalKnowledge(ctx context.Context, kind string, records map[string]string, importing bool) (map[string]string, error) {
 	repository, ok := r.repository.(globalKnowledgeRepository)
 	if !ok {
-		return nil, apperr.IssueExecutionFailed
+		return nil, erp.IssueExecutionFailed
 	}
 	if kind != "DOCUMENT" && kind != "DRAFT" {
-		return nil, apperr.IssueInvalid
+		return nil, erp.IssueInvalid
 	}
 	for name := range records {
 		if strings.TrimSpace(name) == "" || name == "__proto__" || name == "constructor" || name == "prototype" {
-			return nil, apperr.IssueInvalid
+			return nil, erp.IssueInvalid
 		}
 	}
 	if len(records) > 0 {
 		if err := repository.SaveGlobalKnowledge(ctx, kind, records, importing); err != nil {
 			r.log.Error(err, "save global knowledge")
-			return nil, apperr.IssueExecutionFailed
+			return nil, erp.IssueExecutionFailed
 		}
 	}
 	return repository.GlobalKnowledge(ctx, kind)
@@ -149,15 +149,15 @@ type knowledgeSourceRepository interface {
 func (r *Registry) KnowledgeSource(ctx context.Context, source map[string]string, importing bool) (map[string]string, error) {
 	repository, ok := r.repository.(knowledgeSourceRepository)
 	if !ok {
-		return nil, apperr.IssueExecutionFailed
+		return nil, erp.IssueExecutionFailed
 	}
 	if len(source) > 0 {
 		if !filepath.IsAbs(source["root"]) {
-			return nil, apperr.IssueInvalid
+			return nil, erp.IssueInvalid
 		}
 		if err := repository.SaveKnowledgeSource(ctx, source, importing); err != nil {
 			r.log.Error(err, "save knowledge source")
-			return nil, apperr.IssueExecutionFailed
+			return nil, erp.IssueExecutionFailed
 		}
 	}
 	return repository.KnowledgeSource(ctx)
@@ -171,17 +171,17 @@ type desktopSettingsRepository interface {
 func (r *Registry) DesktopSettings(ctx context.Context, settings map[string]float64, importing bool) (map[string]float64, error) {
 	repository, ok := r.repository.(desktopSettingsRepository)
 	if !ok {
-		return nil, apperr.IssueExecutionFailed
+		return nil, erp.IssueExecutionFailed
 	}
 	if len(settings) > 0 {
 		approval, hasApproval := settings["approval"]
 		budget, hasBudget := settings["budget"]
 		if !hasApproval || !hasBudget || (approval != 0 && approval != 1) || budget < 0 || math.IsNaN(budget) || math.IsInf(budget, 0) {
-			return nil, apperr.IssueInvalid
+			return nil, erp.IssueInvalid
 		}
 		if err := repository.SaveDesktopSettings(ctx, settings, importing); err != nil {
 			r.log.Error(err, "save desktop settings")
-			return nil, apperr.IssueExecutionFailed
+			return nil, erp.IssueExecutionFailed
 		}
 	}
 	return repository.DesktopSettings(ctx)

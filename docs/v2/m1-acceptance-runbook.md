@@ -41,6 +41,6 @@ To keep a test run away from your real collaboration data, run `AE_DATA_DIR=/abs
 - Stop, retry and restart observations:
 - Known gaps and unverified claims:
 
-The opt-in `nativeacceptance` Go test exercises the runtime service on a disposable checkout. It requires an explicit launch budget and limits itself to one turn per provider.
+The opt-in `nativeacceptance` Go test in `app/tests/execution` exercises the runtime service on a disposable checkout. It requires an explicit launch budget and limits itself to one turn per provider.
 
 Keep raw logs and evidence outside Git, mode 0600, and review them for private data before sharing.

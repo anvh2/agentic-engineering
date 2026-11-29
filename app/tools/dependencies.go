@@ -1,28 +1,23 @@
-package architecture_test
+// Package tools holds the checks that validate the repository itself.
+package tools
 
 import (
+	"fmt"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"testing"
 )
 
 const module = "github.com/anvh2/agentic-engineering/app/"
 
-func TestProductionDependencyBoundaries(t *testing.T) {
-	// Enumerating source imports also covers files gated by build tags.
-	root := filepath.Join("..", "..")
-	for _, dir := range []string{"cmd", "internal"} {
-		checkImports(t, root, dir)
-	}
-}
-
-func checkImports(t *testing.T, root, dir string) {
-	t.Helper()
-	err := filepath.WalkDir(filepath.Join(root, dir), func(path string, entry fs.DirEntry, err error) error {
+// dependencyViolations lists the imports under root/dirs that cross a production
+// layer boundary. It reads source files, so build-tagged files are covered too.
+func dependencyViolations(root string, dirs ...string) ([]string, error) {
+	var violations []string
+	check := func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -34,9 +29,6 @@ func checkImports(t *testing.T, root, dir string) {
 			return err
 		}
 		source := strings.TrimPrefix(filepath.ToSlash(location), "internal/")
-		if layer(source) == "testsupport" {
-			return nil
-		}
 		imports, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
 		if err != nil {
 			return err
@@ -47,14 +39,17 @@ func checkImports(t *testing.T, root, dir string) {
 				return err
 			}
 			if !allowed(source, target) {
-				t.Errorf("%s imports %s across a production layer boundary", path, target)
+				violations = append(violations, fmt.Sprintf("%s imports %s across a production layer boundary", path, target))
 			}
 		}
 		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
+	for _, dir := range dirs {
+		if err := filepath.WalkDir(filepath.Join(root, dir), check); err != nil {
+			return nil, err
+		}
+	}
+	return violations, nil
 }
 
 func layer(pkg string) string {
@@ -75,12 +70,21 @@ func allowed(source, importPath string) bool {
 	}
 	target, isLocal := strings.CutPrefix(importPath, module+"internal/")
 	if !isLocal {
+		if importPath == module+"db" {
+			return source == "store/sqlite"
+		}
 		if importPath == module+"config" || importPath == module+"frontend" {
 			return source == "cmd"
 		}
 		return !strings.HasPrefix(importPath, module)
 	}
+	// Utilities carry no domain logic: every layer may use them, and they use only each other.
+	if layer(target) == "pkg" {
+		return true
+	}
 	switch layer(source) {
+	case "pkg":
+		return false
 	case "cmd":
 		return layer(target) == "handler" || layer(target) == "service" || layer(target) == "external" || layer(target) == "store" || layer(target) == "models"
 	case "handler":

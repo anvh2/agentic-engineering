@@ -11,14 +11,10 @@ import (
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/models/apperr"
 	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
-
-// ErrWakeBudgetExhausted means the objective used every automatic wake. The
-// human must raise the budget or act.
-const ErrWakeBudgetExhausted = apperr.WakeBudgetExhausted
 
 // MaxTurnDuration bounds a token's lifetime even if a turn is never finished.
 const MaxTurnDuration = 4 * time.Hour
@@ -74,7 +70,7 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 		}
 		if trigger == TriggerWake {
 			if p.WakesUsed >= p.WakeBudget {
-				return ErrWakeBudgetExhausted
+				return erp.WakeBudgetExhausted
 			}
 			if err := tx.CountWake(ctx, l.ObjectiveID); err != nil {
 				return err
@@ -176,13 +172,13 @@ func newSession(participantID string, lease TurnLease, instructions string, bina
 func (s *Service) requireLiveTurn(ctx context.Context, tx store.Coordination, p Principal) error {
 	expires, err := tx.LiveTurnExpiration(ctx, p)
 	if errors.Is(err, store.ErrMissing) {
-		return ErrUnauthenticated
+		return erp.Unauthenticated
 	}
 	if err != nil {
 		return err
 	}
 	if !s.now().Before(expires) {
-		return ErrUnauthenticated
+		return erp.Unauthenticated
 	}
 	return nil
 }
@@ -292,17 +288,17 @@ func (s *Service) RecoverInterrupted(ctx context.Context) (int, error) {
 // Authenticate resolves a live per-turn token to a scoped principal.
 func (s *Service) Authenticate(ctx context.Context, token string) (Principal, error) {
 	if !strings.HasPrefix(token, tokenPrefix) || len(token) > 128 {
-		return Principal{}, ErrUnauthenticated
+		return Principal{}, erp.Unauthenticated
 	}
 	p, expires, err := s.store.FindTurnToken(ctx, sha256Hex(token))
 	if errors.Is(err, store.ErrMissing) {
-		return Principal{}, ErrUnauthenticated
+		return Principal{}, erp.Unauthenticated
 	}
 	if err != nil {
 		return Principal{}, s.translate(ctx, "authenticate turn", err)
 	}
 	if !s.now().Before(expires) {
-		return Principal{}, ErrUnauthenticated
+		return Principal{}, erp.Unauthenticated
 	}
 	return p, nil
 }

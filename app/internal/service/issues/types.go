@@ -5,8 +5,8 @@
 package issues
 
 import (
-	"github.com/anvh2/agentic-engineering/app/internal/models/apperr"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
@@ -14,17 +14,17 @@ import (
 
 const (
 	// ErrInvalidRequest wraps a reason the Director can fix.
-	ErrInvalidRequest = apperr.IssueInvalid
+	ErrInvalidRequest = erp.IssueInvalid
 	// ErrNotFound means the issue has no execution in this app session.
-	ErrNotFound = apperr.IssueNotFound
+	ErrNotFound = erp.IssueNotFound
 	// ErrAlreadyRunning is the duplicate execution guard.
-	ErrAlreadyRunning = apperr.IssueRunning
+	ErrAlreadyRunning = erp.IssueRunning
 	// ErrAwaitingDirector means a reviewed result waits for a decision.
-	ErrAwaitingDirector = apperr.IssueAwaitingDirector
+	ErrAwaitingDirector = erp.IssueAwaitingDirector
 	// ErrNotInReview means there is no reviewed result to accept.
-	ErrNotInReview = apperr.IssueNotInReview
+	ErrNotInReview = erp.IssueNotInReview
 	// ErrStale means the work changed after it was approved.
-	ErrStale = apperr.IssueStale
+	ErrStale = erp.IssueStale
 )
 
 // Phase is the execution state of an issue.

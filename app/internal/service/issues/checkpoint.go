@@ -29,7 +29,9 @@ type queuedComment struct {
 	Body string `json:"body"`
 }
 
-type executionCheckpoint struct {
+// ExecutionCheckpoint is the JSON stored in store.ExecutionCheckpoint.Data and
+// restored by New. It is exported so recovery tests can seed a stored execution.
+type ExecutionCheckpoint struct {
 	View              Execution              `json:"view"`
 	Request           StartRequest           `json:"request"`
 	Assignee          participantCheckpoint  `json:"assignee"`
@@ -53,7 +55,7 @@ func (s *Service) persistLocked(e *execution) error {
 	for i := range view.Repositories {
 		view.Repositories[i].Patch = ""
 	}
-	checkpoint := executionCheckpoint{
+	checkpoint := ExecutionCheckpoint{
 		View:              view,
 		Request:           e.request,
 		Assignee:          e.assignee.checkpoint(),
@@ -104,7 +106,7 @@ func (s *Service) restoreExecutions(ctx context.Context) error {
 		return fmt.Errorf("load execution history: %w", err)
 	}
 	for _, record := range records {
-		var cp executionCheckpoint
+		var cp ExecutionCheckpoint
 		if err := json.Unmarshal(record.Data, &cp); err != nil {
 			return fmt.Errorf("decode checkpoint for %s: %w", record.UID, err)
 		}

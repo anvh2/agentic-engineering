@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -33,7 +34,7 @@ func (s *Service) SubmitReview(ctx context.Context, p Principal, in SubmitReview
 		return Review{}, err
 	}
 	if p.Duty != DutyReviewer {
-		return Review{}, ErrForbidden
+		return Review{}, erp.Forbidden
 	}
 	payload, err := json.Marshal(in)
 	if err != nil {

@@ -19,17 +19,18 @@ service profile describes a separate stack.
 | `internal/agent`, `internal/discovery`, `internal/workspace` | `internal/external/{agent,discovery,workspace}` for native harness and Git adapters. |
 | `internal/knowledge` | `internal/service/knowledge` for import, applicability, selection and materialization, and `internal/external/github` for GitHub access. |
 | `internal/core` | `internal/service/core` for collaboration rules, `internal/models/coordination` for shared records, and `internal/store/sqlite` for typed SQLite operations. |
-| `internal/storage` | `internal/store/sqlite` for connection management, desktop records, transactions and unchanged versioned migrations. |
+| `internal/storage` | `internal/store/sqlite` for connection management, desktop records and transactions. `db` embeds the versioned SQL migrations from `db/migrations`. |
 | `internal/collaboration`, `internal/issues`, `internal/team` | `internal/service/{collaboration,issues,team}` for native turn workflow, issue execution and configured agents. The desktop command composes storage, services and MCP at startup. |
 | `internal/mcp` | `internal/handler/mcp` for the authenticated loopback transport. |
-| `internal/core/coretest`, `spikes/acp` | Shared test fixtures under `internal/testsupport` and a separate ACP handshake module. `internal/collaboration` contains the CI target for the tagged socket test. |
+| `internal/core/coretest`, `spikes/acp` | Black-box tests live under `tests/<package>` with shared fixtures in `tests/helpers`, and the ACP handshake stays a separate module. `tests/collaboration` holds the tagged socket test that CI runs. |
 
 The desktop command wires handlers and services. Handlers consume service
 contracts. Services decide which operations share a transaction. The
 `internal/store` contract gives the SQLite adapter control of transaction
 execution without exposing SQL, connection types or dialect to services. Stores and adapters consume shared models
-without reaching into services or handlers. Package rules are checked by a Go
-test alongside the normal race suite.
+without reaching into services or handlers. `internal/pkg` holds utilities without
+domain logic, including the public error catalog in `internal/pkg/erp`. Package
+rules are checked by `tools/dependencies_test.go` in the normal race suite.
 
 ## State and compatibility
 

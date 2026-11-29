@@ -1,7 +1,7 @@
 package desktop
 
 import (
-	"github.com/anvh2/agentic-engineering/app/internal/models/apperr"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 
 	"github.com/go-logr/logr"
 
@@ -81,5 +81,5 @@ func (s *KnowledgeSource) failure(operation string, err error) error {
 		return nil
 	}
 	s.log.Error(err, "knowledge operation failed", "operation", operation)
-	return apperr.KnowledgeFailed
+	return erp.KnowledgeFailed
 }

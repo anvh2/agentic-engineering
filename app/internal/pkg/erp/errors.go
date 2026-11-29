@@ -1,5 +1,5 @@
-// Package apperr defines the public errors shared by desktop and MCP handlers.
-package apperr
+// Package erp (error repository) defines the public errors shared by desktop and MCP handlers.
+package erp
 
 import (
 	"errors"

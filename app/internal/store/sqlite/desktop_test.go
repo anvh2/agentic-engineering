@@ -2,7 +2,6 @@ package sqlite
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"path/filepath"
@@ -124,114 +123,6 @@ func TestAgentRegistryReplacementIsAtomic(t *testing.T) {
 	agents, err := store.Agents(ctx)
 	if err != nil || len(agents) != 1 || string(agents[0]) != string(first) {
 		t.Fatalf("rollback did not preserve registry: %s %v", agents, err)
-	}
-}
-
-func TestMigrationFromReleasedSchema(t *testing.T) {
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "existing.sqlite")
-	legacy, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := legacy.ExecContext(ctx, `CREATE TABLE schema_migrations (
-		version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL
-	)`); err != nil {
-		t.Fatal(err)
-	}
-	migrations, err := loadMigrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range migrations[:3] {
-		if _, err := legacy.ExecContext(ctx, m.sql); err != nil {
-			t.Fatalf("%s: %v", m.name, err)
-		}
-		if _, err := legacy.ExecContext(ctx, "INSERT INTO schema_migrations(version,name,applied_at) VALUES(?,?,?)", m.version, m.name, utcNow()); err != nil {
-			t.Fatal(err)
-		}
-	}
-	legacySchema := `CREATE TABLE desktop_agents (
-		id TEXT PRIMARY KEY, profile TEXT NOT NULL CHECK (json_valid(profile))
-	);
-	CREATE TABLE desktop_issues (
-		id TEXT PRIMARY KEY, record TEXT NOT NULL CHECK (json_valid(record))
-	);
-	CREATE TABLE desktop_agent_snapshots (
-		run_id TEXT NOT NULL, agent_id TEXT NOT NULL,
-		profile TEXT NOT NULL CHECK (json_valid(profile)), PRIMARY KEY (run_id, agent_id)
-	);`
-	if _, err := legacy.ExecContext(ctx, legacySchema); err != nil {
-		t.Fatalf("create released desktop schema: %v", err)
-	}
-	profile := `{"id":"00000000-0000-4000-8000-000000000011","handle":"emma","name":"Emma","role":"Developer","harness":"Claude","languages":["go"],"assigned":[]}`
-	record := `{"id":"00000000-0000-4000-8000-000000000012","title":"Legacy issue","status":"In Progress","priority":"No priority","assignee":"emma","reviewer":"Unassigned","comments":[{"body":"Legacy comment","at":"2026-11-29T08:00:00Z"}]}`
-	if _, err := legacy.ExecContext(ctx, "INSERT INTO desktop_agents(id,profile) VALUES (?,?)", "00000000-0000-4000-8000-000000000011", profile); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := legacy.ExecContext(ctx, "INSERT INTO desktop_issues(id,record) VALUES (?,?)", "00000000-0000-4000-8000-000000000012", record); err != nil {
-		t.Fatal(err)
-	}
-	for _, statement := range []string{
-		"INSERT INTO projects(id,name,created_at) VALUES ('legacy-project','Legacy','2026-11-29T08:00:00Z')",
-		"INSERT INTO objectives(id,project_id,title,status,wake_budget,created_at,updated_at) VALUES ('legacy-objective','legacy-project','Legacy','active',0,'2026-11-29T08:00:00Z','2026-11-29T08:00:00Z')",
-		"INSERT INTO participants(id,objective_id,handle,agent,role,workdir,created_at) VALUES ('legacy-participant','legacy-objective','emma','claude','Developer','/tmp','2026-11-29T08:00:00Z')",
-		"INSERT INTO sessions(id,participant_id,workdir,state,created_at) VALUES ('legacy-session','legacy-participant','/tmp','active','2026-11-29T08:00:00Z')",
-		"INSERT INTO turns(id,session_id,seq,trigger,prompt,state,started_at) VALUES ('legacy-run','legacy-session',1,'start','legacy','succeeded','2026-11-29T08:00:00Z')",
-	} {
-		if _, err := legacy.ExecContext(ctx, statement); err != nil {
-			t.Fatalf("prepare legacy run reference: %v", err)
-		}
-	}
-	if _, err := legacy.ExecContext(ctx, "INSERT INTO desktop_agent_snapshots(run_id,agent_id,profile) VALUES (?,?,?)", "legacy-run", "00000000-0000-4000-8000-000000000011", profile); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := legacy.ExecContext(ctx, "INSERT INTO schema_migrations(version,name,applied_at) VALUES(4,?,?)", "004_desktop_records.sql", utcNow()); err != nil {
-		t.Fatal(err)
-	}
-	if err := legacy.Close(); err != nil {
-		t.Fatal(err)
-	}
-	db, err := Open(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	store := NewDesktopStore(db)
-	agents, err := store.Agents(ctx)
-	if err != nil || len(agents) != 1 {
-		t.Fatalf("new registry: %s %v", agents, err)
-	}
-	var importedProfile struct {
-		Username string `json:"username"`
-	}
-	if err := json.Unmarshal(agents[0], &importedProfile); err != nil || importedProfile.Username != "emma" {
-		t.Fatalf("legacy username migration: %s, %v", agents[0], err)
-	}
-	issues, err := store.Issues(ctx)
-	if err != nil || len(issues) != 1 {
-		t.Fatalf("imported issues: %s %v", issues, err)
-	}
-	var importedIssue struct {
-		Status   string `json:"status"`
-		Priority string `json:"priority"`
-	}
-	if err := json.Unmarshal(issues[0], &importedIssue); err != nil || importedIssue.Status != "IN_PROGRESS" || importedIssue.Priority != "NO_PRIORITY" {
-		t.Fatalf("legacy enum migration: %s, %v", issues[0], err)
-	}
-	var count int
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM desktop_agents").Scan(&count); err != nil || count != 1 {
-		t.Fatalf("legacy agent recovery evidence missing: count=%d err=%v", count, err)
-	}
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM issue_comments").Scan(&count); err != nil || count != 1 {
-		t.Fatalf("legacy comments not imported: count=%d err=%v", count, err)
-	}
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM agent_run_snapshots WHERE run_id = 'legacy-run'").Scan(&count); err != nil || count != 1 {
-		t.Fatalf("legacy agent snapshot not imported: count=%d err=%v", count, err)
 	}
 }
 

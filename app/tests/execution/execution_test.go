@@ -1,6 +1,6 @@
 //go:build nativeacceptance
 
-package cmd
+package execution_test
 
 import (
 	"context"
@@ -14,6 +14,7 @@ import (
 	"github.com/go-logr/logr"
 	"github.com/google/uuid"
 
+	"github.com/anvh2/agentic-engineering/app/cmd"
 	"github.com/anvh2/agentic-engineering/app/config"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
@@ -47,9 +48,9 @@ func TestNativeM1CodexImplementationClaudeReview(t *testing.T) {
 	write("test.sh", "test \"$(sh greet.sh)\" = hello-m1\n")
 	git := func(args ...string) string {
 		t.Helper()
-		cmd := exec.CommandContext(ctx, "git", args...)
-		cmd.Dir = fixture
-		out, err := cmd.CombinedOutput()
+		command := exec.CommandContext(ctx, "git", args...)
+		command.Dir = fixture
+		out, err := command.CombinedOutput()
 		if err != nil {
 			t.Fatalf("git %s: %v", args[0], err)
 		}
@@ -66,11 +67,11 @@ func TestNativeM1CodexImplementationClaudeReview(t *testing.T) {
 	}
 	cfg.DataDir, cfg.NativeTurnLimit = dir, 1
 	log := logr.Discard()
-	runtime, err := startIssues(ctx, cfg, log, &nativeTeam{}, func(string) {})
+	service, agents, stop, err := cmd.StartAcceptanceRuntime(ctx, cfg, log)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer runtime.close(ctx, cfg.ShutdownTimeout, log)
+	defer stop()
 	assignee := team.Profile{
 		ID:            uuid.NewString(),
 		Name:          "Implementation",
@@ -90,7 +91,7 @@ func TestNativeM1CodexImplementationClaudeReview(t *testing.T) {
 		KnowledgeRoot: knowledge,
 		Languages:     []string{"shell"},
 	}
-	if err := runtime.agents.Save(ctx, []team.Profile{assignee, reviewer}); err != nil {
+	if err := agents.Save(ctx, []team.Profile{assignee, reviewer}); err != nil {
 		t.Fatal(err)
 	}
 	issue := working.Issue{
@@ -107,7 +108,7 @@ func TestNativeM1CodexImplementationClaudeReview(t *testing.T) {
 		WorkspacePolicy: working.Current,
 		CommitPolicy:    working.NoCommits,
 	}
-	if _, err := runtime.service.SaveIssue(ctx, issue); err != nil {
+	if _, err := service.SaveIssue(ctx, issue); err != nil {
 		t.Fatal(err)
 	}
 	project := working.Project{
@@ -115,11 +116,11 @@ func TestNativeM1CodexImplementationClaudeReview(t *testing.T) {
 		Name:         "Acceptance fixture",
 		Repositories: []working.Repository{{ID: "fixture-repository", Name: "fixture", Path: fixture}},
 	}
-	if _, err := runtime.service.Projects(ctx, []working.Project{project}, false); err != nil {
+	if _, err := service.Projects(ctx, []working.Project{project}, false); err != nil {
 		t.Fatal(err)
 	}
 	req := issues.StartRequest{IssueID: issue.ID}
-	if _, err := runtime.service.Start(ctx, req); err != nil {
+	if _, err := service.Start(ctx, req); err != nil {
 		t.Fatal(err)
 	}
 	ticker := time.NewTicker(time.Second)
@@ -129,7 +130,7 @@ func TestNativeM1CodexImplementationClaudeReview(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		case <-ticker.C:
-			view, err := runtime.service.Get(ctx, issue.ID)
+			view, err := service.Get(ctx, issue.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -146,9 +147,9 @@ func TestNativeM1CodexImplementationClaudeReview(t *testing.T) {
 			if git("rev-parse", "HEAD") != base || !strings.Contains(git("diff", "--", "greet.sh"), "+printf '%s\\n' hello-m1") {
 				t.Fatal("expected delivered code in the selected current checkout with unchanged HEAD")
 			}
-			cmd := exec.CommandContext(ctx, "/bin/sh", "test.sh")
-			cmd.Dir = fixture
-			if err := cmd.Run(); err != nil {
+			check := exec.CommandContext(ctx, "/bin/sh", "test.sh")
+			check.Dir = fixture
+			if err := check.Run(); err != nil {
 				t.Fatal(err)
 			}
 			return

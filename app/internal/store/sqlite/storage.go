@@ -5,7 +5,6 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"embed"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -18,10 +17,9 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite" // pure-Go driver: no extra cgo or system library in the DMG
-)
 
-//go:embed migrations/*.sql
-var migrations embed.FS
+	schema "github.com/anvh2/agentic-engineering/app/db"
+)
 
 // ErrNewerSchema means the database was written by a newer app version.
 // Opening it would risk silent data loss, so it is refused.
@@ -119,7 +117,7 @@ type migration struct {
 }
 
 func loadMigrations() ([]migration, error) {
-	entries, err := fs.ReadDir(migrations, "migrations")
+	entries, err := fs.ReadDir(schema.Migrations, "migrations")
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +128,7 @@ func loadMigrations() ([]migration, error) {
 		if err != nil {
 			return nil, fmt.Errorf("migration %q: name must start with a number", n)
 		}
-		b, err := migrations.ReadFile("migrations/" + n)
+		b, err := schema.Migrations.ReadFile("migrations/" + n)
 		if err != nil {
 			return nil, err
 		}

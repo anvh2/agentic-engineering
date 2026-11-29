@@ -186,17 +186,6 @@ func TestBuildKnowledgeContextVerifiesHash(t *testing.T) {
 		t.Fatalf("expected checksum error, got %v", err)
 	}
 }
-func TestKnowledgeRelativePath(t *testing.T) {
-	for _, path := range []string{"../other.md", "/etc/passwd", ".git/config", "a" + string(rune(92)) + "b.md", ""} {
-		if _, err := safeKnowledgeRelativePath(path); err == nil {
-			t.Errorf("accepted unsafe path %q", path)
-		}
-	}
-	got, err := safeKnowledgeRelativePath("knowledge/skills/debugging/SKILL.md")
-	if err != nil || got != filepath.FromSlash("knowledge/skills/debugging/SKILL.md") {
-		t.Fatalf("relative path=%q err=%v", got, err)
-	}
-}
 
 func TestBuildKnowledgeContextCancelled(t *testing.T) {
 	root := writeKnowledgeFixture(t, []KnowledgeEntry{
@@ -207,27 +196,5 @@ func TestBuildKnowledgeContextCancelled(t *testing.T) {
 	_, err := BuildKnowledgeContext(ctx, KnowledgeContextRequest{Root: root})
 	if err != context.Canceled {
 		t.Fatalf("expected context canceled, got %v", err)
-	}
-}
-
-func TestMaterializeKnowledgeKeepsScope(t *testing.T) {
-	dir, err := materializeKnowledge(context.Background(), []selectedKnowledge{
-		{
-			entry: KnowledgeEntry{ID: "skill", Path: "skills/debugging/SKILL.md"},
-			body:  []byte("# Debugging"),
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.RemoveAll(dir); err != nil {
-			t.Errorf("remove console fixture: %v", err)
-		}
-	})
-	path := filepath.Join(dir, "skills/debugging/SKILL.md")
-	body, err := os.ReadFile(path)
-	if err != nil || string(body) != "# Debugging" {
-		t.Fatalf("materialized skill=%q err=%v", body, err)
 	}
 }

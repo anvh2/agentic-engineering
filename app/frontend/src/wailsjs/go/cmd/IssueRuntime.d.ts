@@ -30,4 +30,12 @@ export function StartIssue(arg1:issues.StartRequest):Promise<issues.Execution>;
 
 export function StopIssue(arg1:string):Promise<issues.Execution>;
 
+export function WorkingDesktopSettings(arg1:Record<string, number>,arg2:boolean):Promise<Record<string, number>>;
+
+export function WorkingGlobalKnowledge(arg1:string,arg2:Record<string, string>,arg3:boolean):Promise<Record<string, string>>;
+
+export function WorkingKnowledgeSource(arg1:Record<string, string>,arg2:boolean):Promise<Record<string, string>>;
+
 export function WorkingProjects(arg1:Array<working.Project>,arg2:boolean):Promise<Array<working.Project>>;
+
+export function WorkingRoles(arg1:Record<string, string>,arg2:boolean):Promise<Record<string, string>>;

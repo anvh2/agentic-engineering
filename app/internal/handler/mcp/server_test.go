@@ -16,6 +16,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 )
 
@@ -48,7 +49,7 @@ func (f *fakeCore) record(p core.Principal) error {
 	f.last = p
 	f.calls++
 	if f.revoked {
-		return core.ErrUnauthenticated
+		return erp.Unauthenticated
 	}
 	return f.err
 }
@@ -245,7 +246,7 @@ func TestHTTPBoundary(t *testing.T) {
 func TestErrorsRedactedAndRevocationRechecked(t *testing.T) {
 	f := &fakeCore{}
 	h := handler(t, f)
-	for _, err := range []error{errors.New("secret /private/database.db"), fmt.Errorf("%w: secret", core.ErrConflict)} {
+	for _, err := range []error{errors.New("secret /private/database.db"), fmt.Errorf("%w: secret", erp.Conflict)} {
 		f.err = err
 		w := call(t, h, "alpha", "get_objective", map[string]any{})
 		if strings.Contains(w.Body.String(), "secret") || !strings.Contains(w.Body.String(), "isError") {

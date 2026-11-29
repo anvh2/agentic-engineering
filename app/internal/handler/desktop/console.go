@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/apperr"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
@@ -75,7 +75,7 @@ func (h *HarnessConsole) OpenTerminal(name, path, dir string) error {
 		return err
 	}
 	if err := h.service.OpenTerminal(ctx, name, path, dir); err != nil {
-		return apperr.TerminalFailed
+		return erp.TerminalFailed
 	}
 	return nil
 }
