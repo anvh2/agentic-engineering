@@ -19,8 +19,11 @@ func (s *Coordination) SaveWorkingProjects(ctx context.Context, projects []worki
 				return err
 			}
 			affected, err := result.RowsAffected()
-			if err != nil || affected == 0 {
+			if err != nil {
 				return err
+			}
+			if affected == 0 {
+				return recoverProjectConfiguration(ctx, tx, projects)
 			}
 		}
 		for _, project := range projects {
@@ -30,6 +33,70 @@ func (s *Coordination) SaveWorkingProjects(ctx context.Context, projects []worki
 		}
 		return nil
 	})
+}
+
+// recoverProjectConfiguration imports only missing migration-012 fields.
+// Existing repository links and nondefault database values remain authoritative.
+func recoverProjectConfiguration(ctx context.Context, tx *sql.Tx, projects []working.Project) error {
+	result, err := tx.ExecContext(ctx, `INSERT INTO desktop_imports(source, imported_at)
+		VALUES ('WORKING_PROJECT_CONFIGURATION_012', ?) ON CONFLICT(source) DO NOTHING`, utcNow())
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil || affected == 0 {
+		return err
+	}
+	for _, project := range projects {
+		profile, err := marshalProjectField(project.Profile, working.ProjectProfile{})
+		if err != nil {
+			return err
+		}
+		tools, err := marshalProjectField(project.Tools, map[string]working.ProjectTool{})
+		if err != nil {
+			return err
+		}
+		environments, err := marshalProjectField(project.Environments, []working.ProjectEnvironment{})
+		if err != nil {
+			return err
+		}
+		sources := make(map[string][]string)
+		for root, ids := range project.Sources {
+			for _, repo := range project.Repositories {
+				for _, id := range ids {
+					if id != repo.ID {
+						continue
+					}
+					var canonical string
+					err := tx.QueryRowContext(ctx, `SELECT r.id FROM repositories r
+						JOIN project_repositories l ON l.repository_id = r.id
+						WHERE l.project_id = ? AND r.canonical_id = ?`, project.ID, repo.Path).Scan(&canonical)
+					if err == sql.ErrNoRows {
+						continue
+					}
+					if err != nil {
+						return err
+					}
+					sources[root] = append(sources[root], canonical)
+				}
+			}
+		}
+		sourceJSON, err := marshalProjectField(sources, map[string][]string{})
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE working_projects SET
+			issue_prefix = CASE WHEN issue_prefix = '' THEN ? ELSE issue_prefix END,
+			profile = CASE WHEN profile = '{}' THEN ? ELSE profile END,
+			sources = CASE WHEN sources = '{}' THEN ? ELSE sources END,
+			tools = CASE WHEN tools = '{}' THEN ? ELSE tools END,
+			environments = CASE WHEN environments = '[]' THEN ? ELSE environments END
+			WHERE project_id = ?`, project.IssuePrefix, profile, sourceJSON, tools, environments, project.ID)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func saveWorkingProject(ctx context.Context, tx *sql.Tx, project working.Project, importing bool) error {
