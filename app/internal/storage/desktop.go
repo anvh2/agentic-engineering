@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 var (
@@ -78,7 +80,7 @@ func (s *DesktopStore) ReplaceAgents(ctx context.Context, profiles map[string]js
 		if err := json.Unmarshal(raw, &p); err != nil {
 			return fmt.Errorf("decode agent %q: %w", id, err)
 		}
-		if id == "" || p.ID != id || strings.TrimSpace(p.Name) == "" || p.Username == "" || p.Role == "" || p.Harness == "" {
+		if !validPublicID(id) || p.ID != id || strings.TrimSpace(p.Name) == "" || p.Username == "" || p.Role == "" || p.Harness == "" {
 			return fmt.Errorf("invalid agent profile %q", id)
 		}
 		languages, err := json.Marshal(p.Languages)
@@ -128,7 +130,7 @@ func (s *DesktopStore) SaveIssue(ctx context.Context, id string, record json.Raw
 	if err := json.Unmarshal(record, &issue); err != nil {
 		return fmt.Errorf("decode issue: %w", err)
 	}
-	if id == "" || issue.ID != id || strings.TrimSpace(issue.Title) == "" {
+	if !validPublicID(id) || issue.ID != id || strings.TrimSpace(issue.Title) == "" {
 		return fmt.Errorf("invalid issue record %q", id)
 	}
 	if issue.Status == "" {
@@ -158,8 +160,8 @@ func (s *DesktopStore) SaveIssue(ctx context.Context, id string, record json.Raw
 		created_at, updated_at, record
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(public_id) DO NOTHING`,
-		id, issue.IssueKey, issue.Project, issue.Title, issue.Description, issue.Criteria,
-		assigneeID, reviewerID, issue.Repository, issue.Priority, issue.Status,
+		id, issue.IssueKey, nullableReference(issue.Project), issue.Title, issue.Description, issue.Criteria,
+		assigneeID, reviewerID, nullableReference(issue.Repository), issue.Priority, issue.Status,
 		issue.CreatedAt, utcNow(), string(record))
 	if err != nil {
 		return err
@@ -330,4 +332,13 @@ func resolveAgentID(ctx context.Context, tx *sql.Tx, publicID string) (sql.NullI
 	err := tx.QueryRowContext(ctx, "SELECT id FROM agents WHERE public_id = ?", publicID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) { return id, ErrDesktopNotFound }
 	return id, err
+}
+
+func validPublicID(value string) bool {
+ id, err := uuid.Parse(value)
+ return err == nil && id.String() == value && id.Variant() == uuid.RFC4122 && (id.Version() == 4 || id.Version() == 7)
+}
+
+func nullableReference(value string) any {
+ if value == "" || value == "Unassigned" { return nil }; return value
 }
