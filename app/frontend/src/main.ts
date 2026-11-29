@@ -5,7 +5,7 @@ import { createNavigation, createViewContext } from "./view-context";
 import { mountController } from "./controller";
 import { loadBoard } from "./services/work-board";
 import { loadTeam } from "./services/team-registry";
-import { loadLocalKnowledge } from "./services/knowledge-source";
+import { restoreKnowledgeSource } from "./services/knowledge-source";
 const root = document.querySelector<HTMLElement>("#root");
 if (!root) throw new Error("Missing application root");
 import { syncWorkingProjects } from "./services/working-projects";
@@ -18,9 +18,12 @@ async function openTeam() {
       await syncGlobalKnowledge(state, "DRAFT", hasSavedState());
       await loadTeam(state, true);
       const knowledgeRoot = Object.values(state.agentProfiles ?? {}).map(profile => profile.knowledgeRoot).find(Boolean);
-      if (knowledgeRoot) {
-        try { state.knowledgePack = await loadLocalKnowledge(knowledgeRoot); }
-        catch (error) { console.error("Load persisted knowledge source", error); state.knowledgePack = undefined; }
+      try { state.knowledgePack = await restoreKnowledgeSource(hasSavedState() ? state.knowledgePack : undefined, knowledgeRoot); }
+      catch (error) {
+        if (String(error).includes("desktop is not ready")) throw error;
+        console.error("Load persisted knowledge source", error);
+        state.knowledgePack = undefined;
+        window.alert("Could not restore the selected knowledge source. " + String(error));
       }
       await syncWorkingProjects(state, {migrate: hasSavedState()});
       await loadBoard(true);
