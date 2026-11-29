@@ -1,3 +1,4 @@
+import { syncRoles } from "./services/roles";
 import { demoStore, hasSavedState } from "./services/demo-store";
 import { createNavigation, createViewContext } from "./view-context";
 import { mountController } from "./controller";
@@ -11,6 +12,7 @@ const state = demoStore.load();
 async function openTeam() {
   for (let attempt = 0; ; attempt++) {
     try {
+      await syncRoles(state, true);
       await loadTeam(state, true);
       const knowledgeRoot = Object.values(state.agentProfiles ?? {}).map(profile => profile.knowledgeRoot).find(Boolean);
       if (knowledgeRoot) {
