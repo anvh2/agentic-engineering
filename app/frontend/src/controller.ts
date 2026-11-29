@@ -293,7 +293,10 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       else if(modal==="repo"&&project){let repoID=value("new-repo");if(!repoID&&name){let repo=state.repos.find((r)=>r.path===name);if(!repo){repo={id,name:name.split("/").filter(Boolean).pop()||name,path:name};state.repos.push(repo)}repoID=repo.id;}if(repoID&&!project.repos.includes(repoID))project.repos.push(repoID);}
       else if(modal==="role"){if(Object.hasOwn(state.roles,name)){window.alert("Role already exists.");return;}
       if(["__proto__","constructor","prototype"].includes(name)){window.alert("Invalid role name.");return;}state.roles[name]=value("new-description");roleSelected=name;}
-      if((modal==="project"||modal==="repo")&&!await persistProjects())return;
+      if((modal==="project"||modal==="repo")&&!await persistProjects()){
+        if(modal==="project") state.projects = state.projects.filter(project => project.id !== id);
+        return;
+      }
       modal="";
     }
     else if(data.unlink&&project){project.repos=project.repos.filter((id)=>id!==data.unlink);for(const path of Object.keys(project.sources??{})){project.sources![path]=project.sources![path].filter(id=>id!==data.unlink);}if(project.defaultRepo===data.unlink)project.defaultRepo=project.repos[0];if(!await persistProjects())return;}
