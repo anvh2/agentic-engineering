@@ -136,10 +136,12 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue, imp
 		return store.ErrStale
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE issues SET title = ?, description = ?, acceptance_criteria = ?,
+		project_id = (SELECT id FROM projects WHERE id = ?),
+		repository_id = (SELECT id FROM repositories WHERE id = ?),
 		assignee_id = (SELECT id FROM agents WHERE uid = ?), reviewer_id = (SELECT id FROM agents WHERE uid = ?),
 		priority = ?, status = ?, issue_key = CASE WHEN issue_key = '' THEN ? ELSE issue_key END,
 		revision = revision + 1, updated_at = ?, record = ?, workspace_policy = ?, commit_policy = ? WHERE id = ?`,
-		issue.Title, issue.Description, issue.Criteria, issue.Assignee, issue.Reviewer,
+		issue.Title, issue.Description, issue.Criteria, issue.Project, issue.Repository, issue.Assignee, issue.Reviewer,
 		issue.Priority, issue.Status, issue.IssueKey, utcNow(), string(record), issue.WorkspacePolicy, issue.CommitPolicy, id)
 	if err != nil {
 		return err
