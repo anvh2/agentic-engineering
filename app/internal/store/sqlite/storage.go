@@ -1,0 +1,255 @@
+// Package sqlite opens the V2 SQLite database and applies embedded,
+// forward-only migrations. It owns the application's SQL and SQLite connection lifecycle.
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite" // pure-Go driver: no extra cgo or system library in the DMG
+)
+
+//go:embed migrations/*.sql
+var migrations embed.FS
+
+// ErrNewerSchema means the database was written by a newer app version.
+// Opening it would risk silent data loss, so it is refused.
+var ErrNewerSchema = errors.New("database schema is newer than this application")
+
+const maxOpenConns = 64
+
+// Config bounds the SQLite connection pool and lock wait used by the app.
+type Config struct {
+	MaxOpenConns    int
+	MaxIdleConns    int
+	BusyTimeout     time.Duration
+	MaxConnLifetime time.Duration
+}
+
+// DefaultConfig returns desktop defaults for a local WAL database.
+func DefaultConfig() Config {
+	return Config{MaxOpenConns: 8, MaxIdleConns: 2, BusyTimeout: 10 * time.Second}
+}
+
+func (c Config) validate() error {
+	if c.MaxOpenConns < 1 || c.MaxOpenConns > maxOpenConns || c.MaxIdleConns < 0 || c.MaxIdleConns > c.MaxOpenConns || c.BusyTimeout < time.Millisecond || c.MaxConnLifetime < 0 {
+		return errors.New("invalid SQLite pool or busy timeout configuration")
+	}
+	return nil
+}
+
+// Open opens (creating if needed) the database at path, applies pending
+// migrations and returns a pool. Before migrating an existing database it
+// writes a consistent snapshot next to it (VACUUM INTO, which includes WAL
+// content) and keeps it.
+func Open(ctx context.Context, path string) (*sql.DB, error) {
+	return OpenWithConfig(ctx, path, DefaultConfig())
+}
+
+// OpenWithConfig opens the database using explicit pool and lock-wait limits.
+func OpenWithConfig(ctx context.Context, path string, config Config) (*sql.DB, error) {
+	if err := config.validate(); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, fmt.Errorf("create data directory: %w", err)
+	}
+	q := url.Values{}
+	q.Add("_pragma", "foreign_keys(1)")
+	q.Add("_pragma", "journal_mode(WAL)")
+	q.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", config.BusyTimeout.Milliseconds()))
+	q.Add("_pragma", "synchronous(FULL)") // acknowledged critical writes survive a power loss
+	q.Set("_txlock", "immediate")         // writers take the lock at BEGIN, so CAS reads cannot go stale
+	dsn := url.URL{Scheme: "file", Path: path, RawQuery: q.Encode()}
+	db, err := sql.Open("sqlite", dsn.String())
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(config.MaxOpenConns)
+	db.SetMaxIdleConns(config.MaxIdleConns)
+	db.SetConnMaxLifetime(config.MaxConnLifetime)
+	if err := db.PingContext(ctx); err != nil {
+		return nil, closeAfterOpenFailure(db, fmt.Errorf("open database: %w", err))
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		return nil, closeAfterOpenFailure(db, fmt.Errorf("secure database permissions: %w", err))
+	}
+	if err := migrate(ctx, db, path); err != nil {
+		return nil, closeAfterOpenFailure(db, err)
+	}
+	return db, nil
+}
+
+// OpenCoordination opens the typed coordination store and owns its connection.
+func OpenCoordination(ctx context.Context, path string, config Config) (*Coordination, error) {
+	db, err := OpenWithConfig(ctx, path, config)
+	if err != nil {
+		return nil, err
+	}
+	return NewCoordination(db), nil
+}
+
+func (s *Coordination) Close() error {
+	return s.db.Close()
+}
+
+func closeAfterOpenFailure(db *sql.DB, cause error) error {
+	if err := db.Close(); err != nil {
+		return errors.Join(cause, fmt.Errorf("close database after open failure: %w", err))
+	}
+	return cause
+}
+
+type migration struct {
+	version      int
+	name         string
+	sql          string
+	legacyImport bool
+}
+
+func loadMigrations() ([]migration, error) {
+	entries, err := fs.ReadDir(migrations, "migrations")
+	if err != nil {
+		return nil, err
+	}
+	var out []migration
+	for _, e := range entries {
+		n := e.Name()
+		v, err := strconv.Atoi(strings.SplitN(n, "_", 2)[0])
+		if err != nil {
+			return nil, fmt.Errorf("migration %q: name must start with a number", n)
+		}
+		b, err := migrations.ReadFile("migrations/" + n)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, migration{
+			version:      v,
+			name:         n,
+			sql:          string(b),
+			legacyImport: n == "005_import_legacy_desktop_records.sql",
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].version < out[j].version })
+	for i, m := range out {
+		if m.version != i+1 {
+			return nil, fmt.Errorf("migrations must be numbered contiguously from 1; got %s", m.name)
+		}
+	}
+	return out, nil
+}
+
+// LatestVersion is the schema version this build migrates to.
+func LatestVersion() int {
+	ms, err := loadMigrations()
+	if err != nil {
+		return 0
+	}
+	return len(ms)
+}
+
+func migrate(ctx context.Context, db *sql.DB, path string) error {
+	ms, err := loadMigrations()
+	if err != nil {
+		return err
+	}
+	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
+		version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)`); err != nil {
+		return err
+	}
+	var current int
+	if err := db.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&current); err != nil {
+		return err
+	}
+	if current > len(ms) {
+		return fmt.Errorf("%w: database at version %d, application knows %d", ErrNewerSchema, current, len(ms))
+	}
+	if current == len(ms) {
+		return nil
+	}
+	if current > 0 {
+		if err := backupSchema(ctx, db, path, current); err != nil {
+			return err
+		}
+	}
+	for _, m := range ms[current:] {
+		err := withTransaction(ctx, db, func(tx *sql.Tx) error {
+			// Another desktop process may have upgraded between discovery
+			// and the acquisition of this write lock.
+			var applied int
+			err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_migrations WHERE version = ?", m.version).Scan(&applied)
+			if err != nil || applied != 0 {
+				return err
+			}
+			if m.legacyImport {
+				legacy, err := hasLegacyDesktopRecords(ctx, tx)
+				if err != nil {
+					return err
+				}
+				if legacy {
+					if _, err := tx.ExecContext(ctx, ms[3].sql); err != nil {
+						return fmt.Errorf("create normalized desktop schema for legacy import: %w", err)
+					}
+					if _, err := tx.ExecContext(ctx, m.sql); err != nil {
+						return err
+					}
+				}
+			} else if _, err := tx.ExecContext(ctx, m.sql); err != nil {
+				return err
+			}
+			_, err = tx.ExecContext(ctx, `INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)`,
+				m.version, m.name, time.Now().UTC().Format(time.RFC3339Nano))
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("apply %s: %w", m.name, err)
+		}
+	}
+	return nil
+}
+
+func backupSchema(ctx context.Context, db *sql.DB, path string, version int) (err error) {
+	target, err := os.CreateTemp(filepath.Dir(path), fmt.Sprintf("%s.v%d-*.bak", filepath.Base(path), version))
+	if err != nil {
+		return fmt.Errorf("reserve schema backup: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, os.Remove(target.Name()))
+		}
+	}()
+	if err := target.Close(); err != nil {
+		return fmt.Errorf("close empty schema backup: %w", err)
+	}
+	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", target.Name()); err != nil {
+		return fmt.Errorf("snapshot before migration: %w", err)
+	}
+	return nil
+}
+
+func hasLegacyDesktopRecords(ctx context.Context, tx *sql.Tx) (bool, error) {
+	var count int
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master
+		WHERE type = 'table' AND name IN ('desktop_agents', 'desktop_issues', 'desktop_agent_snapshots')`).Scan(&count)
+	if err != nil {
+		return false, fmt.Errorf("inspect legacy desktop schema: %w", err)
+	}
+	if count == 0 {
+		return false, nil
+	}
+	if count != 3 {
+		return false, errors.New("legacy desktop schema is incomplete; expected all three desktop tables")
+	}
+	return true, nil
+}

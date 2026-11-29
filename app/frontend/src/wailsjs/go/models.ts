@@ -140,7 +140,84 @@ export namespace acp {
 
 }
 
-export namespace core {
+export namespace chat {
+	
+	export class TokenUsage {
+	    inputTokens: number;
+	    outputTokens: number;
+	    cacheReadTokens?: number;
+	    cacheWriteTokens?: number;
+	    provider: string;
+	    scope?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TokenUsage(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.inputTokens = source["inputTokens"];
+	        this.outputTokens = source["outputTokens"];
+	        this.cacheReadTokens = source["cacheReadTokens"];
+	        this.cacheWriteTokens = source["cacheWriteTokens"];
+	        this.provider = source["provider"];
+	        this.scope = source["scope"];
+	    }
+	}
+	export class Result {
+	    output: string;
+	    error: string;
+	    usage?: TokenUsage;
+	    runId?: string;
+	    estimatedContextTokens?: number;
+	    knowledgeEvents?: knowledge.KnowledgeTraceEvent[];
+	    sessionId?: string;
+	    sessionReused?: boolean;
+	    commands: acp.AvailableCommand[];
+	    acpUsage?: acp.Usage;
+	    acpContext?: acp.SessionUsageUpdate;
+	
+	    static createFrom(source: any = {}) {
+	        return new Result(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.output = source["output"];
+	        this.error = source["error"];
+	        this.usage = this.convertValues(source["usage"], TokenUsage);
+	        this.runId = source["runId"];
+	        this.estimatedContextTokens = source["estimatedContextTokens"];
+	        this.knowledgeEvents = this.convertValues(source["knowledgeEvents"], knowledge.KnowledgeTraceEvent);
+	        this.sessionId = source["sessionId"];
+	        this.sessionReused = source["sessionReused"];
+	        this.commands = this.convertValues(source["commands"], acp.AvailableCommand);
+	        this.acpUsage = this.convertValues(source["acpUsage"], acp.Usage);
+	        this.acpContext = this.convertValues(source["acpContext"], acp.SessionUsageUpdate);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
+export namespace coordination {
 	
 	export class Review {
 	    id: string;
@@ -214,6 +291,25 @@ export namespace core {
 		    }
 		    return a;
 		}
+	}
+
+}
+
+export namespace desktop {
+	
+	export class GitRef {
+	    name: string;
+	    kind: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new GitRef(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.kind = source["kind"];
+	    }
 	}
 
 }
@@ -516,8 +612,8 @@ export namespace issues {
 	    commands: Command[];
 	    activity: Activity[];
 	    messages: Message[];
-	    reviews: core.Review[];
-	    tasks: core.Task[];
+	    reviews: coordination.Review[];
+	    tasks: coordination.Task[];
 	    approvedReview: string;
 	    acceptedAt: string;
 	    acceptNote: string;
@@ -549,8 +645,8 @@ export namespace issues {
 	        this.commands = this.convertValues(source["commands"], Command);
 	        this.activity = this.convertValues(source["activity"], Activity);
 	        this.messages = this.convertValues(source["messages"], Message);
-	        this.reviews = this.convertValues(source["reviews"], core.Review);
-	        this.tasks = this.convertValues(source["tasks"], core.Task);
+	        this.reviews = this.convertValues(source["reviews"], coordination.Review);
+	        this.tasks = this.convertValues(source["tasks"], coordination.Task);
 	        this.approvedReview = source["approvedReview"];
 	        this.acceptedAt = source["acceptedAt"];
 	        this.acceptNote = source["acceptNote"];
@@ -631,130 +727,8 @@ export namespace issues {
 
 }
 
-export namespace main {
+export namespace knowledge {
 	
-	export class KnowledgeTraceEvent {
-	    runId?: string;
-	    agentId?: string;
-	    at?: string;
-	    kind: string;
-	    documentId?: string;
-	    status?: string;
-	    reason?: string;
-	    sha256?: string;
-	    estimatedTokens?: number;
-	    inputTokens?: number;
-	    outputTokens?: number;
-	    cacheReadTokens?: number;
-	    cacheWriteTokens?: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new KnowledgeTraceEvent(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.runId = source["runId"];
-	        this.agentId = source["agentId"];
-	        this.at = source["at"];
-	        this.kind = source["kind"];
-	        this.documentId = source["documentId"];
-	        this.status = source["status"];
-	        this.reason = source["reason"];
-	        this.sha256 = source["sha256"];
-	        this.estimatedTokens = source["estimatedTokens"];
-	        this.inputTokens = source["inputTokens"];
-	        this.outputTokens = source["outputTokens"];
-	        this.cacheReadTokens = source["cacheReadTokens"];
-	        this.cacheWriteTokens = source["cacheWriteTokens"];
-	    }
-	}
-	export class TokenUsage {
-	    inputTokens: number;
-	    outputTokens: number;
-	    cacheReadTokens?: number;
-	    cacheWriteTokens?: number;
-	    provider: string;
-	    scope?: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new TokenUsage(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.inputTokens = source["inputTokens"];
-	        this.outputTokens = source["outputTokens"];
-	        this.cacheReadTokens = source["cacheReadTokens"];
-	        this.cacheWriteTokens = source["cacheWriteTokens"];
-	        this.provider = source["provider"];
-	        this.scope = source["scope"];
-	    }
-	}
-	export class ConsoleResult {
-	    output: string;
-	    error: string;
-	    usage?: TokenUsage;
-	    runId?: string;
-	    estimatedContextTokens?: number;
-	    knowledgeEvents?: KnowledgeTraceEvent[];
-	    sessionId?: string;
-	    sessionReused?: boolean;
-	    commands: acp.AvailableCommand[];
-	    acpUsage?: acp.Usage;
-	    acpContext?: acp.SessionUsageUpdate;
-	
-	    static createFrom(source: any = {}) {
-	        return new ConsoleResult(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.output = source["output"];
-	        this.error = source["error"];
-	        this.usage = this.convertValues(source["usage"], TokenUsage);
-	        this.runId = source["runId"];
-	        this.estimatedContextTokens = source["estimatedContextTokens"];
-	        this.knowledgeEvents = this.convertValues(source["knowledgeEvents"], KnowledgeTraceEvent);
-	        this.sessionId = source["sessionId"];
-	        this.sessionReused = source["sessionReused"];
-	        this.commands = this.convertValues(source["commands"], acp.AvailableCommand);
-	        this.acpUsage = this.convertValues(source["acpUsage"], acp.Usage);
-	        this.acpContext = this.convertValues(source["acpContext"], acp.SessionUsageUpdate);
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	export class GitRef {
-	    name: string;
-	    kind: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new GitRef(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.name = source["name"];
-	        this.kind = source["kind"];
-	    }
-	}
 	export class KnowledgeContextRequest {
 	    repositoryDir: string;
 	    agentId: string;
@@ -881,6 +855,46 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class KnowledgeTraceEvent {
+	    runId?: string;
+	    agentId?: string;
+	    at?: string;
+	    kind: string;
+	    documentId?: string;
+	    status?: string;
+	    reason?: string;
+	    sha256?: string;
+	    estimatedTokens?: number;
+	    inputTokens?: number;
+	    outputTokens?: number;
+	    cacheReadTokens?: number;
+	    cacheWriteTokens?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new KnowledgeTraceEvent(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.runId = source["runId"];
+	        this.agentId = source["agentId"];
+	        this.at = source["at"];
+	        this.kind = source["kind"];
+	        this.documentId = source["documentId"];
+	        this.status = source["status"];
+	        this.reason = source["reason"];
+	        this.sha256 = source["sha256"];
+	        this.estimatedTokens = source["estimatedTokens"];
+	        this.inputTokens = source["inputTokens"];
+	        this.outputTokens = source["outputTokens"];
+	        this.cacheReadTokens = source["cacheReadTokens"];
+	        this.cacheWriteTokens = source["cacheWriteTokens"];
+	    }
+	}
+
+}
+
+export namespace main {
 	
 	export class TeamSync {
 	    agents: team.Profile[];

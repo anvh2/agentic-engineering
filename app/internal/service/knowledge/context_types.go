@@ -1,0 +1,46 @@
+package knowledge
+
+const knowledgeBootstrapLimit = 24 * 1024
+
+// BootstrapLimit is the maximum combined document body size injected into instructions.
+const BootstrapLimit = knowledgeBootstrapLimit
+
+type KnowledgeContextRequest struct {
+	RepositoryDir string   `json:"repositoryDir"`
+	AgentID       string   `json:"agentId"`
+	Root          string   `json:"root"`
+	Role          string   `json:"role"`
+	Languages     []string `json:"languages"`
+	Assigned      []string `json:"assigned"`
+	Task          string   `json:"task"`
+}
+
+type KnowledgeTraceEvent struct {
+	RunID            string `json:"runId,omitempty"`
+	AgentID          string `json:"agentId,omitempty"`
+	At               string `json:"at,omitempty"`
+	Kind             string `json:"kind"`
+	DocumentID       string `json:"documentId,omitempty"`
+	Status           string `json:"status,omitempty"`
+	Reason           string `json:"reason,omitempty"`
+	SHA256           string `json:"sha256,omitempty"`
+	EstimatedTokens  int64  `json:"estimatedTokens,omitempty"`
+	InputTokens      int64  `json:"inputTokens,omitempty"`
+	OutputTokens     int64  `json:"outputTokens,omitempty"`
+	CacheReadTokens  int64  `json:"cacheReadTokens,omitempty"`
+	CacheWriteTokens int64  `json:"cacheWriteTokens,omitempty"`
+}
+
+type KnowledgeContext struct {
+	PackID          string
+	Version         string
+	Status          string
+	Revision        string
+	Bootstrap       string                `json:"bootstrap"`
+	Index           string                `json:"index"`
+	Directory       string                `json:"directory"`
+	EstimatedTokens int64                 `json:"estimatedTokens"`
+	Events          []KnowledgeTraceEvent `json:"events"`
+	Loaded          []string              `json:"loaded"`
+	Available       []string              `json:"available"`
+}

@@ -1,0 +1,372 @@
+// Package collaboration connects the durable core, native adapter configuration
+// and native agent adapters. It owns every subprocess and evidence file.
+package collaboration
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/go-logr/logr"
+
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
+	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+)
+
+const (
+	turnDeadline   = 4 * time.Hour
+	finishDeadline = 10 * time.Second
+)
+
+// TurnStore is the collaboration policy used by the native runner.
+type TurnStore interface {
+	GetParticipantRecord(context.Context, string) (core.ParticipantRecord, error)
+	BeginTurn(context.Context, string, core.Trigger, string, string, agent.Binary) (core.TurnLease, error)
+	FinishTurn(context.Context, string, core.TurnOutcome) error
+	RecordNativeSessionID(context.Context, string, string) error
+	PendingWakeParticipants(context.Context, int) ([]core.ParticipantRecord, error)
+}
+
+type Adapter interface {
+	Kind() agent.Kind
+	Run(context.Context, agent.TurnSpec, func(agent.Event)) (agent.TurnResult, error)
+}
+
+type Config struct {
+	Service     TurnStore
+	MCPURL      string
+	EvidenceDir string
+	Adapters    []Adapter
+	Log         logr.Logger
+}
+
+type Runner struct {
+	service     TurnStore
+	mcpURL      string
+	evidenceDir string
+	agents      map[agent.Kind]Adapter
+	log         logr.Logger
+	wakeSignal  chan struct{}
+	wakeCancel  context.CancelFunc
+
+	mu      sync.Mutex
+	active  map[string]context.CancelFunc
+	closing bool
+	observe func(objectiveID string)
+	wg      sync.WaitGroup
+}
+
+// TurnReport is the outcome of one native turn. Usage is read from core, which
+// converts the harness's session totals into per-turn values.
+type TurnReport struct {
+	TurnID          string `json:"turnId"`
+	SessionID       string `json:"sessionId"`
+	Participant     string `json:"participant"`
+	Provider        string `json:"provider"`
+	State           string `json:"state"`
+	FinalText       string `json:"finalText"`
+	NativeSessionID string `json:"nativeSessionId"`
+	ToolFailures    int    `json:"toolFailures"`
+	EvidencePath    string `json:"evidencePath"`
+	EvidenceSHA256  string `json:"evidenceSha256"`
+	Error           string `json:"error,omitempty"`
+}
+
+// TurnRequest describes one turn the trusted desktop runtime wants to run.
+type TurnRequest struct {
+	ParticipantID string
+	Trigger       core.Trigger
+	Prompt        string
+	// Instructions is applied only when the turn creates a native session.
+	Instructions string
+	Binary       agent.Binary
+	Access       agent.Access
+	AddDirs      []string
+	// OnStart runs once the turn is durable, before the native process starts.
+	OnStart func(turnID, sessionID string)
+	// OnEvent receives native events in order, synchronously.
+	OnEvent func(agent.Event)
+}
+
+// Start initializes the independent runner and starts its managed wake loop.
+// Transport and database ownership stay with the composition root.
+func Start(ctx context.Context, cfg Config) (*Runner, error) {
+	if !filepath.IsAbs(cfg.EvidenceDir) || cfg.Service == nil || cfg.MCPURL == "" {
+		return nil, errors.New("collaboration service, MCP address and absolute evidence directory are required")
+	}
+	if err := os.MkdirAll(cfg.EvidenceDir, 0700); err != nil {
+		return nil, fmt.Errorf("create evidence directory: %w", err)
+	}
+	adapters := make(map[agent.Kind]Adapter, len(cfg.Adapters))
+	for _, adapter := range cfg.Adapters {
+		adapters[adapter.Kind()] = adapter
+	}
+	r := &Runner{
+		service:     cfg.Service,
+		mcpURL:      cfg.MCPURL,
+		evidenceDir: cfg.EvidenceDir,
+		log:         cfg.Log,
+		active:      make(map[string]context.CancelFunc),
+		wakeSignal:  make(chan struct{}, 1),
+		agents:      adapters,
+	}
+	wakeCtx, cancel := context.WithCancel(ctx)
+	r.wakeCancel = cancel
+	r.wg.Add(1)
+	go r.wakeLoop(wakeCtx)
+	return r, nil
+}
+
+func (r *Runner) OnMessage(observe func(objectiveID string)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.observe = observe
+}
+
+// NotifyMessage is called after the message transaction commits.
+func (r *Runner) NotifyMessage(objectiveID string) {
+	r.mu.Lock()
+	observe := r.observe
+	r.mu.Unlock()
+	if observe != nil {
+		observe(objectiveID)
+	}
+	select {
+	case r.wakeSignal <- struct{}{}:
+	default:
+	}
+}
+
+func (r *Runner) Cancel(participantID string) {
+	r.mu.Lock()
+	cancel := r.active[participantID]
+	r.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// Close stops intake, cancels turns, and waits for them to revoke their leases.
+func (r *Runner) Close() {
+	r.mu.Lock()
+	r.closing = true
+	r.wakeCancel()
+	for _, cancel := range r.active {
+		cancel()
+	}
+	r.mu.Unlock()
+	r.wg.Wait()
+}
+
+func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, error) {
+	participantID, binary := req.ParticipantID, req.Binary
+	ctx, cancel := context.WithTimeout(ctx, turnDeadline)
+	r.mu.Lock()
+	if r.closing || r.active[participantID] != nil {
+		r.mu.Unlock()
+		cancel()
+		return TurnReport{}, errors.New("collaboration runtime closed or participant busy")
+	}
+	r.active[participantID] = cancel
+	r.wg.Add(1)
+	r.mu.Unlock()
+	defer func() {
+		cancel()
+		r.mu.Lock()
+		delete(r.active, participantID)
+		r.mu.Unlock()
+		r.wg.Done()
+	}()
+
+	p, err := r.service.GetParticipantRecord(ctx, participantID)
+	if err != nil {
+		return TurnReport{}, err
+	}
+	kind := agent.Kind(p.Agent)
+	if kind != binary.Kind || !filepath.IsAbs(binary.Path) {
+		return TurnReport{}, errors.New("authenticated provider executable does not match participant")
+	}
+	adapter := r.agents[kind]
+	if adapter == nil {
+		return TurnReport{}, errors.New("unsupported agent provider")
+	}
+
+	lease, err := r.service.BeginTurn(ctx, participantID, req.Trigger, req.Prompt, req.Instructions, binary)
+	if err != nil {
+		return TurnReport{}, err
+	}
+	report := TurnReport{
+		TurnID:      lease.TurnID,
+		SessionID:   lease.SessionID,
+		Participant: lease.Handle,
+		Provider:    p.Agent,
+		State:       "failed",
+	}
+	if req.OnStart != nil {
+		req.OnStart(lease.TurnID, lease.SessionID)
+	}
+	spec := agent.TurnSpec{
+		Binary:       binary,
+		Workdir:      lease.Workdir,
+		Prompt:       req.Prompt,
+		Instructions: lease.Instructions,
+		Model:        nativeModel(p.Model),
+		MCPURL:       r.mcpURL,
+		Token:        lease.Token,
+		Access:       req.Access,
+		AddDirs:      req.AddDirs,
+	}
+	if lease.NewSession && kind == agent.Claude {
+		spec.NewSessionID = lease.NativeSessionID
+	} else {
+		spec.NativeSessionID = lease.NativeSessionID
+	}
+	if !lease.NewSession && spec.NativeSessionID == "" {
+		// A crash before the first native ID cannot safely resume that
+		// process. The core records failure; a replacement session is needed.
+		err = errors.New("native session identity unavailable; cannot resume")
+	}
+	var (
+		result    agent.TurnResult
+		logPath   string
+		logDigest string
+	)
+	if err == nil {
+		result, logPath, logDigest, err = r.execute(ctx, adapter, spec, lease.TurnID, req.OnEvent)
+	}
+	if ctx.Err() != nil {
+		result.Interrupted = true
+	}
+	outcome := core.TurnOutcome{Result: result, StartErr: err, LogPath: logPath, LogSHA256: logDigest}
+	// Finishing must revoke the credential even if the invoking UI operation
+	// was cancelled. A bounded shutdown context is intentionally detached.
+	finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), finishDeadline)
+	defer finishCancel()
+	if finishErr := r.service.FinishTurn(finishCtx, lease.TurnID, outcome); finishErr != nil {
+		return report, fmt.Errorf("persist terminal state for %s: %w", lease.TurnID, finishErr)
+	}
+	report.FinalText = result.FinalText
+	report.NativeSessionID = result.NativeSessionID
+	report.ToolFailures = result.ToolFailures
+	report.EvidencePath = logPath
+	report.EvidenceSHA256 = logDigest
+	if result.Interrupted || ctx.Err() != nil {
+		report.State = "interrupted"
+		report.Error = "turn interrupted"
+	} else if err != nil {
+		report.Error = "native turn failed; see application diagnostics"
+	} else if result.ExitCode == 0 && result.NativeError == "" {
+		report.State = "succeeded"
+	} else {
+		if result.NativeError == agent.ErrCollaborationUnavailable {
+			report.Error = result.NativeError
+		} else {
+			report.Error = fmt.Sprintf("native turn failed (exit code %d)", result.ExitCode)
+		}
+	}
+	return report, nil
+}
+
+func (r *Runner) execute(ctx context.Context, adapter Adapter, spec agent.TurnSpec,
+	turnID string, onEvent func(agent.Event)) (agent.TurnResult, string, string, error) {
+	path := filepath.Join(r.evidenceDir, turnID+".jsonl")
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return agent.TurnResult{}, "", "", fmt.Errorf("create turn evidence: %w", err)
+	}
+	digest := sha256.New()
+	writer := io.MultiWriter(file, digest)
+	var writeErr error
+	lastNativeID := ""
+	emit := func(ev agent.Event) {
+		// Provider events are already token-redacted by their adapters.
+		if writeErr != nil {
+			return
+		}
+		if ev.NativeID != "" && ev.NativeID != lastNativeID {
+			// Persist native session identity before subsequent provider work.
+			// In particular Codex may emit thread.started then crash, and the
+			// next process must never create a duplicate session by guessing.
+			if err := r.service.RecordNativeSessionID(ctx, turnID, ev.NativeID); err != nil {
+				writeErr = fmt.Errorf("record native session identity: %w", err)
+				return
+			}
+			lastNativeID = ev.NativeID
+		}
+		var data []byte
+		data, writeErr = json.Marshal(ev)
+		if writeErr == nil {
+			_, writeErr = writer.Write(append(data, '\n'))
+		}
+		if writeErr == nil && onEvent != nil {
+			onEvent(ev)
+		}
+	}
+	result, runErr := adapter.Run(ctx, spec, emit)
+	writeErr = errors.Join(writeErr, file.Sync(), file.Close())
+	if writeErr != nil {
+		return result, path, "", fmt.Errorf("write evidence: %w", errors.Join(writeErr, runErr))
+	}
+	return result, path, hex.EncodeToString(digest.Sum(nil)), runErr
+}
+
+func (r *Runner) wakeLoop(ctx context.Context) {
+	defer r.wg.Done()
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-r.wakeSignal:
+		case <-ticker.C:
+		}
+		pending, err := r.service.PendingWakeParticipants(ctx, 8)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			// The coordination service owns errors from its queries.
+			continue
+		}
+		for _, p := range pending {
+			if ctx.Err() != nil {
+				return
+			}
+			name := "Claude"
+			if p.Agent == string(agent.Codex) {
+				name = "Codex"
+			}
+			status := discovery.Scan(ctx, name, "")
+			if status.State != "Connected" {
+				continue
+			}
+			_, err := r.RunTurn(ctx, TurnRequest{
+				ParticipantID: p.ID,
+				Trigger:       core.TriggerWake,
+				Prompt:        "You have a collaboration message. Read messages and your objective through authenticated MCP, then act only within native permissions.",
+				Binary:        agent.Binary{Kind: agent.Kind(p.Agent), Path: status.Path, Version: status.Version},
+			})
+			if err != nil && ctx.Err() == nil {
+				r.log.Error(err, "wake turn failed", "participant_id", p.ID)
+			}
+		}
+	}
+}
+
+// nativeModel maps the Team UI's "Default" to the harness default model.
+func nativeModel(model string) string {
+	if model == "Default" {
+		return ""
+	}
+	return model
+}

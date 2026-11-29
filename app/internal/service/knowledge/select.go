@@ -1,0 +1,115 @@
+package knowledge
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+)
+
+type selectedKnowledge struct {
+	entry KnowledgeEntry
+	body  []byte
+	hash  string
+}
+
+func knowledgeMarkdownBody(raw []byte) []byte {
+	text := string(raw)
+	if !strings.HasPrefix(text, "---\n") {
+		return raw
+	}
+	closing := strings.Index(text[4:], "\n---\n")
+	if closing == -1 {
+		return raw
+	}
+	return []byte(text[4+closing+5:])
+}
+
+// A missing roles or languages filter applies to every role or language.
+// The contract comes from engineering-knowledge/main, not inferred file paths.
+func knowledgeApplicable(entry KnowledgeEntry, role string, languages []string) bool {
+	if len(entry.Roles) > 0 {
+		matched := false
+		for _, allowed := range entry.Roles {
+			if strings.EqualFold(strings.TrimSpace(allowed), strings.TrimSpace(role)) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	if len(entry.Languages) == 0 {
+		return true
+	}
+	for _, language := range languages {
+		for _, allowed := range entry.Languages {
+			if strings.EqualFold(strings.TrimSpace(language), strings.TrimSpace(allowed)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func selectKnowledge(pack KnowledgePack, request KnowledgeContextRequest) ([]KnowledgeEntry, error) {
+	assigned := make(map[string]bool, len(request.Assigned))
+	for _, id := range request.Assigned {
+		assigned[id] = true
+	}
+	selected := make([]KnowledgeEntry, 0, len(pack.Entries))
+	for _, entry := range pack.Entries {
+		if !knowledgeApplicable(entry, request.Role, request.Languages) {
+			continue
+		}
+		if entry.Load == "bootstrap" || (entry.Load == "on-demand" && assigned[entry.ID]) {
+			selected = append(selected, entry)
+			delete(assigned, entry.ID)
+		}
+	}
+	for id := range assigned {
+		return nil, fmt.Errorf("knowledge assignment %q is missing or not applicable", id)
+	}
+	if len(selected) == 0 {
+		return nil, errors.New("no applicable knowledge documents")
+	}
+	sort.SliceStable(selected, func(i, j int) bool {
+		return selected[i].ID < selected[j].ID
+	})
+	return selected, nil
+}
+
+func readSelectedKnowledge(ctx context.Context, root string, entries []KnowledgeEntry) (_ []selectedKnowledge, err error) {
+	directory, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = closeRoot(directory, err) }()
+	result := make([]selectedKnowledge, 0, len(entries))
+	var total int
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		raw, err := readFile(directory, entry.Path, maxDocumentBytes)
+		if err != nil {
+			return nil, fmt.Errorf("read document %s: %w", entry.ID, err)
+		}
+		total += len(raw)
+		if total > maxSelectedBytes {
+			return nil, errors.New("selected knowledge exceeds the total size limit")
+		}
+		digest := sha256.Sum256(raw)
+		hash := hex.EncodeToString(digest[:])
+		if entry.SHA256 != "" && !strings.EqualFold(hash, entry.SHA256) {
+			return nil, fmt.Errorf("knowledge checksum mismatch: %s", entry.ID)
+		}
+		result = append(result, selectedKnowledge{entry: entry, body: raw, hash: hash})
+	}
+	return result, nil
+}

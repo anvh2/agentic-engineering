@@ -27,7 +27,6 @@ jobs:
       - name: Compile upstream SDK probe
         working-directory: app/spikes/acp
         run: |
-          go mod tidy
           go vet ./...
           go build -o acp-probe .
       - name: Install upstream adapter for compatibility probe

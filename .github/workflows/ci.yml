@@ -10,6 +10,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
       - uses: actions/setup-go@v5
         with:
           go-version-file: app/go.mod
@@ -20,9 +22,15 @@ jobs:
       - name: Frontend
         working-directory: app/frontend
         run: |
-          npm install
+          npm ci
           npm run typecheck
           npm run build
+      - name: Go lint
+        uses: golangci/golangci-lint-action@2226d7cb06a077cd73e56eedd38eecad18e5d837 # v6.5.0
+        with:
+          version: v1.64.8
+          working-directory: app
+          args: --timeout=5m ./...
       - name: Go checks
         working-directory: app
         env:
@@ -30,4 +38,20 @@ jobs:
         run: |
           go vet ./...
           go test -race ./...
+          go test -race -tags integration ./internal/collaboration
           go build ./...
+      - name: Go vulnerability scan
+        working-directory: app
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+          govulncheck ./...
+      - name: Secret scan
+        working-directory: app
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          source_dir="$(mktemp -d)"
+          git archive HEAD app | tar -x -C "$source_dir"
+          go run github.com/zricethezav/gitleaks/v8@v8.30.1 dir --redact=100 --no-banner "$source_dir/app"
