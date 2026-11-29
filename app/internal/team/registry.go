@@ -19,13 +19,13 @@ const (
 
 const maxIDBytes = 128
 
-var handlePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
+var usernamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
 
 // Profile is one Team agent's configuration.
 type Profile struct {
 	ID            string   `json:"id"`
 	Name          string   `json:"name"`
-	Handle        string   `json:"handle"`
+	Username        string   `json:"username"`
 	Role          string   `json:"role"`
 	Harness       string   `json:"harness"`
 	Model         string   `json:"model"`
@@ -50,13 +50,13 @@ type Registry struct {
 func NewRegistry() *Registry { return &Registry{agents: map[string]Profile{}} }
 
 // Replace atomically swaps the whole Team. Invalid profiles are left out and
-// reported; profiles sharing an ID or handle are all rejected, because an
+// reported; profiles sharing an ID or username are all rejected, because an
 // assignment must resolve to exactly one agent.
 func (r *Registry) Replace(profiles []Profile) []Rejection {
-	ids, handles := map[string]int{}, map[string]int{}
+	ids, usernames := map[string]int{}, map[string]int{}
 	for _, p := range profiles {
 		ids[p.ID]++
-		handles[p.Handle]++
+		usernames[p.Username]++
 	}
 	agents := make(map[string]Profile, len(profiles))
 	rejections := []Rejection{}
@@ -65,8 +65,8 @@ func (r *Registry) Replace(profiles []Profile) []Rejection {
 		if reason == "" && ids[p.ID] > 1 {
 			reason = "agent ID is not unique"
 		}
-		if reason == "" && handles[p.Handle] > 1 {
-			reason = "handle is not unique"
+		if reason == "" && usernames[p.Username] > 1 {
+			reason = "username is not unique"
 		}
 		if reason != "" {
 			rejections = append(rejections, Rejection{ID: p.ID, Reason: reason})
@@ -95,8 +95,8 @@ func validate(p Profile) string {
 	if strings.TrimSpace(p.Name) == "" {
 		return "name is required"
 	}
-	if !handlePattern.MatchString(p.Handle) || p.Handle == "human" || p.Handle == "system" {
-		return "handle must be 1-40 lowercase letters, digits, - or _, and not reserved"
+	if !usernamePattern.MatchString(p.Username) || p.Username == "human" || p.Username == "system" {
+		return "username must be 1-40 lowercase letters, digits, - or _, and not reserved"
 	}
 	if strings.TrimSpace(p.Role) == "" {
 		return "role is required"
