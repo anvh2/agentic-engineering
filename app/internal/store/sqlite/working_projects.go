@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
 
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -43,9 +44,6 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project working.Project
 		project.ID, project.Name, project.Description, utcNow()); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM project_repositories WHERE project_id = ?", project.ID); err != nil {
-		return err
-	}
 	var primary string
 	repositoryIDs := make(map[string]string, len(project.Repositories))
 	for _, repo := range project.Repositories {
@@ -70,6 +68,27 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project working.Project
 	}
 	if project.DefaultRepository != "" && primary == "" {
 		return store.ErrStale
+	}
+	// Remove only links omitted by the submitted project configuration.
+	// Keep unchanged relationships and their original creation timestamps.
+	if len(project.Repositories) == 0 {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM project_repositories WHERE project_id = ?", project.ID); err != nil {
+			return err
+		}
+	} else {
+		ids := make([]string, 0, len(repositoryIDs))
+		for _, id := range repositoryIDs {
+			ids = append(ids, id)
+		}
+		query := "DELETE FROM project_repositories WHERE project_id = ? AND repository_id NOT IN (" + strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",") + ")"
+		args := make([]any, 0, len(ids)+1)
+		args = append(args, project.ID)
+		for _, id := range ids {
+			args = append(args, id)
+		}
+		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+			return err
+		}
 	}
 	knowledge, err := marshalProjectField(project.Knowledge, map[string]string{})
 	if err != nil {
