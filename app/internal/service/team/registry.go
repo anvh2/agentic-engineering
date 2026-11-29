@@ -112,3 +112,30 @@ func (r *Registry) Roles(ctx context.Context, records map[string]string, importi
 	}
 	return repository.Roles(ctx)
 }
+
+type globalKnowledgeRepository interface {
+	GlobalKnowledge(context.Context, string) (map[string]string, error)
+	SaveGlobalKnowledge(context.Context, string, map[string]string, bool) error
+}
+
+func (r *Registry) GlobalKnowledge(ctx context.Context, kind string, records map[string]string, importing bool) (map[string]string, error) {
+	repository, ok := r.repository.(globalKnowledgeRepository)
+	if !ok {
+		return nil, apperr.IssueExecutionFailed
+	}
+	if kind != "DOCUMENT" && kind != "DRAFT" {
+		return nil, apperr.IssueInvalid
+	}
+	for name := range records {
+		if strings.TrimSpace(name) == "" || name == "__proto__" || name == "constructor" || name == "prototype" {
+			return nil, apperr.IssueInvalid
+		}
+	}
+	if len(records) > 0 {
+		if err := repository.SaveGlobalKnowledge(ctx, kind, records, importing); err != nil {
+			r.log.Error(err, "save global knowledge")
+			return nil, apperr.IssueExecutionFailed
+		}
+	}
+	return repository.GlobalKnowledge(ctx, kind)
+}
