@@ -39,8 +39,12 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project working.Project
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO projects(id,name,description,created_at) VALUES (?,?,?,?)
-		ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description`,
+	projectConflict := "ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description"
+	if importing {
+		// An imported browser snapshot must never overwrite a newer SQLite project.
+		projectConflict = "ON CONFLICT(id) DO NOTHING"
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO projects(id,name,description,created_at) VALUES (?,?,?,?) `+projectConflict,
 		project.ID, project.Name, project.Description, utcNow()); err != nil {
 		return err
 	}
