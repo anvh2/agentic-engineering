@@ -27,11 +27,10 @@ Status: **implementation candidate; owner E2E and Director acceptance pending**.
 ```bash
 cd app/frontend && npm ci && npm run typecheck && npm run build
 cd .. && gofmt -l cmd config internal frontend/assets.go && go vet ./... && go test -race ./... && go build ./...
-cd cmd/desktop
 wails dev
 ```
 
-To keep a test run away from your real collaboration data, run `AE_DATA_DIR=/absolute/empty/directory wails dev` from `app/cmd/desktop`.
+To keep a test run away from your real collaboration data, run `AE_DATA_DIR=/absolute/empty/directory wails dev` from `app`.
 
 ## Evidence report template
 

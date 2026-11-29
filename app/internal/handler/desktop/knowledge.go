@@ -24,24 +24,6 @@ func NewKnowledgeSource(session *Session, source *knowledge.Source, log logr.Log
 	return &KnowledgeSource{session: session, source: source, log: log}
 }
 
-func (s *KnowledgeSource) LoadLocal(path string) (knowledge.KnowledgePack, error) {
-	ctx, err := s.session.get()
-	if err != nil {
-		return knowledge.KnowledgePack{}, err
-	}
-	pack, err := knowledge.LoadLocal(ctx, path)
-	return pack, s.failure("load local knowledge pack", err)
-}
-
-func (s *KnowledgeSource) SyncGitHub(ref string) (knowledge.KnowledgePack, error) {
-	ctx, err := s.session.get()
-	if err != nil {
-		return knowledge.KnowledgePack{}, err
-	}
-	pack, err := s.source.SyncGitHub(ctx, ref)
-	return pack, s.failure("sync the official knowledge pack", err)
-}
-
 func (s *KnowledgeSource) SyncRepository(rawURL, selectedRef, manifest string) (knowledge.KnowledgePack, error) {
 	ctx, err := s.session.get()
 	if err != nil {

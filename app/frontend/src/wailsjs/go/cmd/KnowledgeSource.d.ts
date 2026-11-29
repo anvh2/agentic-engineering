@@ -7,10 +7,6 @@ export function ImportJSON(arg1:string):Promise<knowledge.KnowledgePack>;
 
 export function ListGitRefs(arg1:string):Promise<Array<desktop.GitRef>>;
 
-export function LoadLocal(arg1:string):Promise<knowledge.KnowledgePack>;
-
 export function ReadEntry(arg1:string,arg2:string):Promise<string>;
-
-export function SyncGitHub(arg1:string):Promise<knowledge.KnowledgePack>;
 
 export function SyncRepository(arg1:string,arg2:string,arg3:string):Promise<knowledge.KnowledgePack>;

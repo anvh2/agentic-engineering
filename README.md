@@ -14,7 +14,6 @@ cd ..
 go test ./...
 go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.2
 export PATH="$(go env GOPATH)/bin:$PATH"
-cd cmd/desktop
 wails dev
 ```
 

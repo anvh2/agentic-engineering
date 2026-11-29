@@ -1,10 +1,9 @@
 import type { ViewContext } from "../view-context";
-import { escapeHTML, cash, sum, pill, action, heading, panel, line } from "../components/primitives";
+import { escapeHTML, action, heading, panel } from "../components/primitives";
 export function renderProjects(ctx: ViewContext): string {
-  const {state,nav,getObjective,getProject,visibleObjectives,visibleSessions,tabs,projectOptions,roleOptions,options,table,objectiveList,repos,conversation,decisionList,projectKnowledge,editor} = ctx;
-  const {page,projectFilter,detail,tab,modal,roleSelected,docSelected,discussion,usageAgent} = nav;
-  const objectives=visibleObjectives(),sessions=visibleSessions();
-  const selectedObjective=getObjective(detail),selectedProject=getProject(detail),selectedSession=state.sessions.find(s=>s.id===detail);
+  const {state,nav,getProject,tabs,objectiveList,repos,projectKnowledge,editor} = ctx;
+  const {detail,tab} = nav;
+  const selectedProject=getProject(detail);
   if(selectedProject && (tab==="General"||tab==="Repositories")){
     const linked=state.repos.filter(r=>selectedProject.repos.includes(r.id));
     return heading("Project settings",selectedProject.name,action("Back","data-back"))+'<div style="display:grid;grid-template-columns:140px minmax(0,1fr);gap:24px"><nav>'+["General","Repositories"].map(t=>'<button class="nav '+(tab===t?"active":"")+'" data-project-setting-tab="'+t+'">'+t+'</button>').join("")+'</nav><div>'+ (tab==="General"?panel("General",'<label>Project name</label><input id="project-name" value="'+escapeHTML(selectedProject.name)+'"><label>Description</label><textarea id="project-description">'+escapeHTML(selectedProject.description)+'</textarea>'+action("Save","data-project-save",true)):panel("Repositories",linked.map(r=>'<div class="panel"><strong>'+escapeHTML(r.name)+'</strong><p>'+escapeHTML(r.path)+'</p>'+action("Unlink",'data-unlink="'+escapeHTML(r.id)+'"')+'</div>').join("")+action("+ Add repository",'data-open="repo"')+'<label>Default working repository</label><select id="project-default-repo"><option value="">Select repository</option>'+linked.map(r=>'<option value="'+escapeHTML(r.id)+'" '+(r.id===(selectedProject.defaultRepo||linked[0]?.id)?"selected":"")+'>'+escapeHTML(r.name)+'</option>').join("")+'</select>'))+'</div></div>';

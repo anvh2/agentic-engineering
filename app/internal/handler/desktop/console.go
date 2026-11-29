@@ -46,20 +46,6 @@ func (h *HarnessConsole) RunPrompt(name, path, dir, prompt string) chat.Result {
 	return h.prompt(chat.Prompt{Harness: name, BinaryPath: path, Directory: dir, Text: prompt})
 }
 
-func (h *HarnessConsole) RunIssuePrompt(name, path, dir, key, prompt string) chat.Result {
-	if strings.TrimSpace(key) == "" {
-		return chat.Result{Error: "issue repository and key required"}
-	}
-	input := chat.Prompt{
-		Harness:    name,
-		BinaryPath: path,
-		Directory:  dir,
-		IssueKey:   key,
-		Text:       prompt,
-	}
-	return h.prompt(input)
-}
-
 func (h *HarnessConsole) prompt(input chat.Prompt) chat.Result {
 	ctx, err := h.session.get()
 	if err != nil {

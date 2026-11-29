@@ -1,4 +1,4 @@
-package main
+package cmd
 
 import (
 	"context"
@@ -45,7 +45,7 @@ type application struct {
 	startFailed bool
 }
 
-func run() error {
+func Run() error {
 	log := logr.FromSlogHandler(slog.NewTextHandler(os.Stderr, nil))
 	cfg, err := config.Load()
 	if err != nil {

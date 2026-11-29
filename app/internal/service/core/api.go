@@ -1,7 +1,7 @@
 // Package core is the V2 domain service. The desktop UI and the embedded MCP
 // endpoint both call it directly; neither issues SQL.
 //
-// Contract for internal/mcp (owned by Codex):
+// Contract for internal/handler/mcp:
 //
 //   - Authenticate the bearer token before any MCP protocol handling and pass
 //     the returned Principal to every call. Identity and scope never come from

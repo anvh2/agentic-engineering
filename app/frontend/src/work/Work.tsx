@@ -1,8 +1,8 @@
-import React, {useEffect,useRef,useState,useSyncExternalStore} from "react";
+import {useEffect,useRef,useState,useSyncExternalStore} from "react";
 import * as Select from "@radix-ui/react-select";
 import {ArrowLeft,ArrowUp,ArrowRight,Check,ChevronDown,PanelRight,CircleCheck,CircleDot,ChevronUp,ChevronsUp,ChevronsDown,Equal,Minus,Circle,Plus,X} from "lucide-react";
 import type {ViewContext} from "../view-context";
-import {issues,statuses,priorities,enumLabel,saveIssue,projectPrefix,migrateIssueKeys,type Issue} from "../services/work-board";
+import {issues,statuses,priorities,enumLabel,projectPrefix,migrateIssueKeys,type Issue} from "../services/work-board";
 import {commentIssue,execution,moveIssue,notice,refresh as refreshExecution,revision,subscribe} from "../services/issue-runtime";
 import {AgentLog,Evidence,ExecutionStatus,Timeline,phaseLabel} from "./execution";
 import {profiles} from "../services/agent-chat";

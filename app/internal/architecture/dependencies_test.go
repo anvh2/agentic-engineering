@@ -67,7 +67,7 @@ func allowed(source, importPath string) bool {
 	case importPath == "database/sql" || strings.HasPrefix(importPath, "modernc.org/sqlite"):
 		return layer(source) == "store"
 	case strings.HasPrefix(importPath, "github.com/wailsapp/wails/"):
-		return layer(source) == "handler" || source == "cmd/desktop"
+		return layer(source) == "handler" || source == "cmd"
 	case strings.HasPrefix(importPath, "github.com/modelcontextprotocol/go-sdk/"):
 		return source == "handler/mcp"
 	case importPath == "github.com/coder/acp-go-sdk":
@@ -76,7 +76,7 @@ func allowed(source, importPath string) bool {
 	target, isLocal := strings.CutPrefix(importPath, module+"internal/")
 	if !isLocal {
 		if importPath == module+"config" || importPath == module+"frontend" {
-			return source == "cmd/desktop"
+			return source == "cmd"
 		}
 		return !strings.HasPrefix(importPath, module)
 	}

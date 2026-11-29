@@ -54,8 +54,10 @@ func TestCancellationRevokesTurn(t *testing.T) {
 		err    error
 	}
 	finished := make(chan outcome, 1)
+	turnCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	go func() {
-		report, err := r.RunTurn(ctx, turntest.Request(participant, "cancel me", "bootstrap",
+		report, err := r.RunTurn(turnCtx, turntest.Request(participant, "cancel me", "bootstrap",
 			agent.Binary{Kind: agent.Codex, Path: "/bin/true"}))
 		finished <- outcome{report: report, err: err}
 	}()
@@ -65,7 +67,7 @@ func TestCancellationRevokesTurn(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("turn did not start")
 	}
-	r.Cancel(participant)
+	cancel()
 	select {
 	case result := <-finished:
 		if result.err != nil || result.report.State != "interrupted" {

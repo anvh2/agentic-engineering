@@ -9,16 +9,13 @@ export interface KnowledgePack {
  schemaVersion:number; id:string; version:string; status:string; language:string;
  entries:KnowledgeEntry[]; root:string; ref:string; repository?:string; manifest?:string;
 }
-type Bridge={go?:{main?:{KnowledgeSource?:{
- SyncGitHub(ref:string):Promise<KnowledgePack>;
+type Bridge={go?:{cmd?:{KnowledgeSource?:{
  SyncRepository(repository:string,ref:string,manifest:string):Promise<KnowledgePack>;
  ListGitRefs(repository:string):Promise<Array<{name:string;kind:string}>>;
  ImportJSON(raw:string):Promise<KnowledgePack>;
- LoadLocal(path:string):Promise<KnowledgePack>;
  ReadEntry(root:string,id:string):Promise<string>;
 }}}};
-const native=()=>(window as unknown as Bridge).go?.main?.KnowledgeSource;
-export const knowledgeAvailable=()=>Boolean(native());
+const native=()=>(window as unknown as Bridge).go?.cmd?.KnowledgeSource;
 const needsRestart=()=>new Error("Native knowledge adapter is outdated. Stop the app, run wails dev again, then retry.");
 export async function syncKnowledge(repository:string, selectedRef=""):Promise<KnowledgePack> {
  const adapter=native();
@@ -34,10 +31,6 @@ export async function importKnowledgeJSON(raw:string):Promise<KnowledgePack> {
  const adapter=native();
  if(!adapter?.ImportJSON)throw needsRestart();
  return adapter.ImportJSON(raw);
-}
-export async function loadKnowledgeDirectory(path:string):Promise<KnowledgePack> {
- const adapter=native();if(!adapter)throw new Error("Open the Wails desktop app to open local knowledge.");
- return adapter.LoadLocal(path);
 }
 export async function readKnowledgeEntry(pack:KnowledgePack,id:string):Promise<string> {
  const adapter=native();if(!adapter)throw new Error("Native file adapter is unavailable.");

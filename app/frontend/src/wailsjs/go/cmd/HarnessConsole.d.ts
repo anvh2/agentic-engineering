@@ -13,8 +13,6 @@ export function RunAgentContextChat(arg1:string,arg2:string,arg3:string,arg4:str
 
 export function RunAgentContextTest(arg1:string,arg2:string,arg3:string,arg4:knowledge.KnowledgeContextRequest,arg5:string):Promise<chat.Result>;
 
-export function RunIssuePrompt(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string):Promise<chat.Result>;
-
 export function RunPrompt(arg1:string,arg2:string,arg3:string,arg4:string):Promise<chat.Result>;
 
 export function StopPrompt(arg1:string):Promise<void>;

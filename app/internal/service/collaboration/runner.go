@@ -146,15 +146,6 @@ func (r *Runner) NotifyMessage(objectiveID string) {
 	}
 }
 
-func (r *Runner) Cancel(participantID string) {
-	r.mu.Lock()
-	cancel := r.active[participantID]
-	r.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
-}
-
 // Close stops intake, cancels turns, and waits for them to revoke their leases.
 func (r *Runner) Close() {
 	r.mu.Lock()
