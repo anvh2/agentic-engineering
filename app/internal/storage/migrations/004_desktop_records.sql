@@ -19,13 +19,13 @@ CREATE TABLE issues (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   public_id TEXT NOT NULL UNIQUE,
   issue_key            TEXT NOT NULL DEFAULT '',
-  project_id           TEXT NOT NULL DEFAULT '',
+  project_id TEXT REFERENCES projects(id) ON DELETE RESTRICT,
   title                TEXT NOT NULL DEFAULT '',
   description          TEXT NOT NULL DEFAULT '',
   acceptance_criteria  TEXT NOT NULL DEFAULT '',
   assignee_id INTEGER REFERENCES agents(id) ON DELETE RESTRICT,
   reviewer_id INTEGER REFERENCES agents(id) ON DELETE RESTRICT,
-  repository_id        TEXT NOT NULL DEFAULT '',
+  repository_id TEXT REFERENCES repositories(id) ON DELETE RESTRICT,
   priority             TEXT NOT NULL DEFAULT 'NO_PRIORITY',
   status               TEXT NOT NULL DEFAULT 'BACKLOG'
                        CHECK (status IN ('BACKLOG', 'TODO', 'IN_PROGRESS', 'IN_REVIEW', 'DONE')),
@@ -65,7 +65,7 @@ CREATE INDEX idx_issue_activities_issue_id_created_at ON issue_activities(issue_
 
 CREATE TABLE agent_run_snapshots (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  run_id TEXT NOT NULL,
+  run_id TEXT NOT NULL REFERENCES turns(id) ON DELETE RESTRICT,
   agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE RESTRICT,
   configuration TEXT NOT NULL CHECK (json_valid(configuration)),
   created_at TEXT NOT NULL,
