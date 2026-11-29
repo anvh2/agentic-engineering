@@ -270,7 +270,7 @@ export namespace issues {
 	export class AgentRef {
 	    id: string;
 	    name: string;
-	    handle: string;
+	    username: string;
 	    role: string;
 	    harness: string;
 	    model: string;
@@ -284,7 +284,7 @@ export namespace issues {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
 	        this.name = source["name"];
-	        this.handle = source["handle"];
+	        this.username = source["username"];
 	        this.role = source["role"];
 	        this.harness = source["harness"];
 	        this.model = source["model"];
@@ -922,7 +922,7 @@ export namespace team {
 	export class Profile {
 	    id: string;
 	    name: string;
-	    handle: string;
+	    username: string;
 	    role: string;
 	    harness: string;
 	    model: string;
@@ -938,7 +938,7 @@ export namespace team {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
 	        this.name = source["name"];
-	        this.handle = source["handle"];
+	        this.username = source["username"];
 	        this.role = source["role"];
 	        this.harness = source["harness"];
 	        this.model = source["model"];
