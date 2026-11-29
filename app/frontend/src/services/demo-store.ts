@@ -26,6 +26,15 @@ export const demoStore: DemoStore = {
 
     const state = historical ?? structuredClone(starter);
     if (!desktopReady()) return state;
+    // The fixture projects and native usage estimates are never production data.
+    if (!historical) {
+      state.projects = [];
+      state.repos = [];
+      state.objectives = [];
+      state.sessions = [];
+      state.messages = [];
+      state.decisions = [];
+    }
 
     // Existing browser records must remain available for the first SQLite import.
     // Once imported, the backend replaces these in-memory collections at startup.
