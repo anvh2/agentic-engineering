@@ -229,6 +229,20 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 	if err != nil {
 		return Execution{}, err
 	}
+	project, err := s.board.WorkingProject(ctx, issue.Project)
+	if err != nil {
+		return Execution{}, s.boardError(err)
+	}
+	req.ProjectName = project.Name
+	req.Repositories = nil
+	for _, r := range project.Repositories {
+		repo := workspace.Repository{ID: r.ID, Name: r.Name, Path: r.Path}
+		if r.ID == project.DefaultRepository {
+			req.Repositories = append([]workspace.Repository{repo}, req.Repositories...)
+		} else {
+			req.Repositories = append(req.Repositories, repo)
+		}
+	}
 	repositories, err := s.resolveRepositories(ctx, req.Repositories)
 	if err != nil {
 		return Execution{}, err

@@ -1,15 +1,17 @@
-import { demoStore } from "./services/demo-store";
+import { demoStore, hasSavedState } from "./services/demo-store";
 import { createNavigation, createViewContext } from "./view-context";
 import { mountController } from "./controller";
 import { loadBoard } from "./services/work-board";
 import { loadTeam } from "./services/team-registry";
 const root = document.querySelector<HTMLElement>("#root");
 if (!root) throw new Error("Missing application root");
+import { syncWorkingProjects } from "./services/working-projects";
 const state = demoStore.load();
 async function openTeam() {
   for (let attempt = 0; ; attempt++) {
     try {
       await loadTeam(state, true);
+      await syncWorkingProjects(state, {migrate: hasSavedState()});
       await loadBoard(true);
       return;
     } catch (error) {

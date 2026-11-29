@@ -10,6 +10,7 @@ import (
 
 // IssueService is the trusted issue API available to the desktop.
 type IssueService interface {
+	Projects(context.Context, []working.Project, bool) ([]working.Project, error)
 	Board(context.Context) ([]working.Issue, error)
 	ImportBoard(context.Context, []working.Issue) ([]working.Issue, error)
 	SaveIssue(context.Context, working.Issue) (working.Issue, error)
@@ -80,6 +81,14 @@ func (r *IssueRuntime) SaveTeamAgents(profiles []team.Profile) error {
 
 func (r *IssueRuntime) ConfigureHarnessPaths(paths map[string]string) {
 	r.configurePaths(paths)
+}
+
+func (r *IssueRuntime) WorkingProjects(records []working.Project, importing bool) ([]working.Project, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return nil, err
+	}
+	return service.Projects(ctx, records, importing)
 }
 
 func (r *IssueRuntime) ListWorkingIssues() ([]working.Issue, error) {

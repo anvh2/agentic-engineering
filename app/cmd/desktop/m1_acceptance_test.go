@@ -15,7 +15,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anvh2/agentic-engineering/app/config"
-	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
@@ -110,11 +109,15 @@ func TestNativeM1CodexImplementationClaudeReview(t *testing.T) {
 	if _, err := runtime.service.SaveIssue(ctx, issue); err != nil {
 		t.Fatal(err)
 	}
-	req := issues.StartRequest{
-		IssueID:      issue.ID,
-		ProjectName:  "Acceptance fixture",
-		Repositories: []workspace.Repository{{Name: "fixture", Path: fixture}},
+	project := working.Project{
+		ID:           "fixture",
+		Name:         "Acceptance fixture",
+		Repositories: []working.Repository{{ID: "fixture-repository", Name: "fixture", Path: fixture}},
 	}
+	if _, err := runtime.service.Projects(ctx, []working.Project{project}, false); err != nil {
+		t.Fatal(err)
+	}
+	req := issues.StartRequest{IssueID: issue.ID}
 	if _, err := runtime.service.Start(ctx, req); err != nil {
 		t.Fatal(err)
 	}

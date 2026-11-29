@@ -53,3 +53,7 @@ export function StartIssue(arg1) {
 export function StopIssue(arg1) {
   return window['go']['main']['IssueRuntime']['StopIssue'](arg1);
 }
+
+export function WorkingProjects(arg1, arg2) {
+  return window['go']['main']['IssueRuntime']['WorkingProjects'](arg1, arg2);
+}

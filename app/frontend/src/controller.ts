@@ -11,6 +11,7 @@ import type { Agent } from "./types";
 import { renderSessionMonitor } from "./pages/chat";
 import type { ViewContext } from "./view-context";
 import { demoStore } from "./services/demo-store";
+import { syncWorkingProjects } from "./services/working-projects";
 import { loadTeam, saveTeam } from "./services/team-registry";
 import { renderLayout } from "./components/layout";
 import { syncKnowledge,listKnowledgeRefs,importKnowledgeJSON,readKnowledgeEntry,knowledgeApplicable } from "./services/knowledge-source";
@@ -79,6 +80,14 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   };
   subscribeKnowledgeEvents(()=>{});
   subscribeChat(name=>{if(page==="Chat"||page==="Collaboration")updateChatStream(root,name,consoles[name].output,consoles[name].activity,consoles[name].blocks);if(page==="Chat"&&detail.startsWith("agent:")&&conversation(detail.slice(6),projectFilter).active?.harness===name){const panel=root.querySelector<HTMLDetailsElement>("#agent-session-monitor");if(panel){const template=document.createElement("template");template.innerHTML=renderSessionMonitor({...ctx,nav:{...ctx.nav,detail,projectFilter}});const next=template.content.firstElementChild as HTMLDetailsElement|null;if(next){next.open=panel.open;panel.replaceWith(next);}}}});
+  const persistProjects=async()=>{
+    try{await syncWorkingProjects(state,{save:true});persist();return true;}
+    catch(error){
+      window.alert("Could not save project settings. "+String(error));
+      try{await syncWorkingProjects(state,{})}catch(refreshError){console.error("Reload projects",refreshError)}
+      render();return false;
+    }
+  };
   const persistTeam=async(ids?:string[])=>{
     try{
       await saveTeam(state,ids);
@@ -100,7 +109,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     const data=el.dataset, objective=getObjective(detail), project=getProject(detail);
     if(data.projectSettings){page="Projects";detail=data.projectSettings;tab="General";render();return;}
     if(data.projectSettingTab&&project){tab=data.projectSettingTab;render();return;}
-    if("projectSave" in data&&project){const name=value("project-name");if(!name)return;project.name=name;project.description=value("project-description");persist();render();return;}
+    if("projectSave" in data&&project){const name=value("project-name");if(!name)return;project.name=name;project.description=value("project-description");if(await persistProjects())render();return;}
     if("projectBrowseRepo" in data){const dir=await browseRepository();const input=root.querySelector<HTMLInputElement>("#new-name");if(dir&&input)input.value=dir;return;}
     if("knowledgeReplay" in data){stopKnowledgePlayback();tab="Knowledge Graph 0";render();return;}
     if("agentNew" in data){stopKnowledgePlayback();detail="new-agent";render();return;}
@@ -293,13 +302,14 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       else if(modal==="task"&&objective)objective.tasks.push({text:name,done:false});
       else if(modal==="role"){if(Object.hasOwn(state.roles,name)){window.alert("Role already exists.");return;}
       if(["__proto__","constructor","prototype"].includes(name)){window.alert("Invalid role name.");return;}state.roles[name]=value("new-description");roleSelected=name;}
+      if((modal==="project"||modal==="repo")&&!await persistProjects())return;
       modal="";
     }
-    else if(data.unlink&&project){project.repos=project.repos.filter((id)=>id!==data.unlink);if(project.defaultRepo===data.unlink)project.defaultRepo=project.repos[0];}
+    else if(data.unlink&&project){project.repos=project.repos.filter((id)=>id!==data.unlink);if(project.defaultRepo===data.unlink)project.defaultRepo=project.repos[0];if(!await persistProjects())return;}
     else if(data.send){const message=value("message");if(!message)return;state.messages.push({objective:data.send,agent:"You",body:message});}
     else if(data.decision){const d=state.decisions.find((d)=>d.id===data.decision);if(d && data.result)d.status=data.result;}
     else if(data.doc)docSelected=data.doc;
-    else if(data.saveKnowledge){const target=data.saveKnowledge==="global"?state.knowledge:getProject(data.saveKnowledge)?.knowledge;if(target && !["__proto__","constructor","prototype"].includes(docSelected))target[docSelected]=value("knowledge-editor");}
+    else if(data.saveKnowledge){const target=data.saveKnowledge==="global"?state.knowledge:getProject(data.saveKnowledge)?.knowledge;if(target && !["__proto__","constructor","prototype"].includes(docSelected))target[docSelected]=value("knowledge-editor");if(data.saveKnowledge!=="global"&&!await persistProjects())return;}
     else if("saveRole" in data)state.roles[roleSelected]=value("role-knowledge");
     else if("saveBudget" in data)state.settings.budget=Math.max(0,Number(value("budget"))||0);
     else return;
@@ -369,7 +379,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       const panel=root.querySelector<HTMLElement>(".team-properties");if(panel)panel.scrollTop=scroll;
       return;
     }
-    if(el.id==="project-default-repo"){const p=getProject(detail);if(p&&p.repos.includes(el.value)){p.defaultRepo=el.value;persist();render();}return;}
+    if(el.id==="project-default-repo"){const p=getProject(detail);if(p&&p.repos.includes(el.value)){p.defaultRepo=el.value;if(await persistProjects())render();}return;}
     if(el.id==="chat-repository"){consoles[detail==="Claude"?"Claude":"Codex"].dir=el.value;render();return;}
     if(el.id==="project-filter"){projectFilter=el.value;detail="";tab="";}
     else if(el.id==="discussion-select")discussion=el.value;

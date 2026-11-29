@@ -16,6 +16,9 @@ import (
 var issuePrefix = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,7}$`)
 
 type BoardStore interface {
+	WorkingProject(context.Context, string) (working.Project, error)
+	WorkingProjects(context.Context) ([]working.Project, error)
+	SaveWorkingProjects(context.Context, []working.Project, bool) error
 	WorkingIssues(context.Context) ([]working.Issue, error)
 	WorkingIssue(context.Context, string) (working.Issue, error)
 	ImportWorkingIssues(context.Context, []working.Issue) error
@@ -88,4 +91,24 @@ func (s *Service) boardError(err error) error {
 	}
 	s.log.Error(err, "persist or read Working issue")
 	return ErrExecutionFailed
+}
+
+func (s *Service) Projects(ctx context.Context, projects []working.Project, importing bool) ([]working.Project, error) {
+	for _, p := range projects {
+		if p.ID == "" || strings.TrimSpace(p.Name) == "" || len(p.Repositories) > maxRepositories {
+			return nil, ErrInvalidRequest
+		}
+		for _, r := range p.Repositories {
+			if r.ID == "" || strings.TrimSpace(r.Path) == "" {
+				return nil, ErrInvalidRequest
+			}
+		}
+	}
+	if len(projects) > 0 {
+		if err := s.board.SaveWorkingProjects(ctx, projects, importing); err != nil {
+			return nil, s.boardError(err)
+		}
+	}
+	current, err := s.board.WorkingProjects(ctx)
+	return current, s.boardError(err)
 }

@@ -67,12 +67,8 @@ export async function startIssue(issueId:string,state:AppState){
   if(!nativeRuntime())throw new Error(needsDesktop);
   const project=state.projects.find(p=>p.id===issue.project);
   if(!project)throw new Error("The issue's project no longer exists.");
-  // Every linked repository is inherited; the default one is the primary workspace.
-  const repositories=state.repos.filter(r=>project.repos.includes(r.id))
-   .sort((a,b)=>Number(b.id===project.defaultRepo)-Number(a.id===project.defaultRepo))
-   .map(r=>({id:r.id,name:r.name,path:r.path}));
   await ConfigureHarnessPaths({Claude: configuredPath("Claude"), Codex: configuredPath("Codex")});
-  store(await StartIssue(model.StartRequest.createFrom({issueId:issue.id, projectName:project.name, repositories})));
+  store(await StartIssue(model.StartRequest.createFrom({issueId:issue.id})));
   await loadBoard();
   publish();
  }catch(e){tell(issueId,String(e));}

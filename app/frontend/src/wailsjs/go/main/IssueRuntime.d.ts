@@ -29,3 +29,5 @@ export function SaveWorkingIssue(arg1:working.Issue):Promise<working.Issue>;
 export function StartIssue(arg1:issues.StartRequest):Promise<issues.Execution>;
 
 export function StopIssue(arg1:string):Promise<issues.Execution>;
+
+export function WorkingProjects(arg1:Array<working.Project>,arg2:boolean):Promise<Array<working.Project>>;

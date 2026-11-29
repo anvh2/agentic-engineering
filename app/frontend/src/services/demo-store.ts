@@ -4,6 +4,7 @@ import { starter } from "./fixtures";
 // Local demo persistence only. Replace with asynchronous Go commands when
 // the production contract is agreed; do not persist production snapshots here.
 const key = "agentic-v2-app-demo";
+export const hasSavedState = () => localStorage.getItem(key) !== null;
 export interface DemoStore { load(): AppState; save(state: AppState): void }
 export const demoStore: DemoStore = {
   load() {
@@ -30,6 +31,8 @@ export const demoStore: DemoStore = {
       agentProfiles: previous.agentProfiles,
       agentLanguages: previous.agentLanguages,
       agentKnowledge: previous.agentKnowledge,
+      projects: hasSavedState() ? previous.projects : [],
+      repos: hasSavedState() ? previous.repos : [],
     }));
   }
 };
