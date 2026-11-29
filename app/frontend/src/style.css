@@ -183,3 +183,27 @@ input,textarea,select{background:#161619;border-color:#343439}textarea{resize:ve
 .desktop-shell .app-breadcrumb{color:#b8b8c2}
 @media(max-width:900px){.kn-grid{grid-template-columns:1fr}.kn-library{padding:16px}.kn-props{flex-basis:130px}.kn-preview{padding:18px}}
 @media(max-width:650px){.kn-editor-body.split{flex-direction:column}.kn-editor-body.split .kn-raw{max-height:50%;border-bottom:1px solid var(--edge)}}
+
+/* Home overview: reuse the desktop palette and existing shell. */
+.home-overview{max-width:1050px;margin:0 auto}
+.home-section{margin-bottom:24px;min-width:0}
+.home-section>.between{margin-bottom:10px}
+.home-section h2{margin:0}
+.home-section>.between>button{border:0;background:transparent;color:var(--subtle);padding:4px 0;font-size:11px}
+.home-list{border:1px solid var(--edge);border-radius:8px;overflow:hidden}
+.home-row{display:flex;align-items:center;gap:10px;padding:12px;width:100%;border:0;border-bottom:1px solid var(--edge);border-radius:0;background:transparent;text-align:left}
+.home-row:last-child{border-bottom:0}
+.home-click:hover{background:var(--surface)}
+.home-grow{flex:1;min-width:0;overflow-wrap:anywhere}
+.home-status{width:13px;height:13px;border:1.5px solid var(--subtle);border-radius:50%;flex-shrink:0}
+.home-status.IN_PROGRESS{border-color:#c8ab75;background:conic-gradient(#c8ab75 50%,transparent 0)}
+.home-status.IN_REVIEW{border-color:#a19ac9;background:conic-gradient(#a19ac9 75%,transparent 0)}
+.home-status.DONE{background:#79a98e;border-color:#79a98e;color:var(--canvas);font-size:9px;text-align:center;line-height:10px}
+.home-avatar{width:29px;height:29px;display:grid;place-items:center;background:var(--raised);border:1px solid var(--edge);border-radius:7px;flex-shrink:0}
+.home-empty{min-height:140px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:7px;padding:20px;border:1px solid var(--edge);border-radius:8px}
+.home-empty-icon{font-size:25px;color:var(--subtle)}
+.home-empty button{margin-top:5px}
+.home-welcome{max-width:380px;margin:100px auto}
+.home-welcome .home-empty{border:0}
+.home-notice{border:1px solid var(--edge);border-radius:7px;padding:10px 12px;margin-bottom:24px}
+.home-metrics{margin-bottom:26px}
