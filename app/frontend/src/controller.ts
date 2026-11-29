@@ -1,3 +1,4 @@
+import { syncRoles } from "./services/roles";
 import { detectProjectTools, scanProjectFolder } from "./services/harness-console";
 import { setMachineTools } from "./pages/projects";
 import { toggleKnowledgeGroup } from "./pages/team";
@@ -292,7 +293,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       else if(modal==="objective"){const pid=value("new-project");const key="OBJ-"+id;state.objectives.push({id:key,project:pid,title:name,description:value("new-description"),criteria:value("new-criteria"),status:"Planned",repos:[...(getProject(pid)?.repos||[])],assignments:{Claude:value("new-Claude"),Codex:value("new-Codex")},tasks:[]});page="Objectives";projectFilter=pid;detail=key;}
       else if(modal==="repo"&&project){let repoID=value("new-repo");if(!repoID&&name){let repo=state.repos.find((r)=>r.path===name);if(!repo){repo={id,name:name.split("/").filter(Boolean).pop()||name,path:name};state.repos.push(repo)}repoID=repo.id;}if(repoID&&!project.repos.includes(repoID))project.repos.push(repoID);}
       else if(modal==="role"){if(Object.hasOwn(state.roles,name)){window.alert("Role already exists.");return;}
-      if(["__proto__","constructor","prototype"].includes(name)){window.alert("Invalid role name.");return;}state.roles[name]=value("new-description");roleSelected=name;}
+      if(["__proto__","constructor","prototype"].includes(name)){window.alert("Invalid role name.");return;}try { const instructions=value("new-description"); await syncRoles(state,false,{[name]:instructions}); state.roles[name]=instructions; roleSelected=name; } catch(error) { window.alert(String(error)); return; }}
       if((modal==="project"||modal==="repo")&&!await persistProjects()){
         if(modal==="project") state.projects = state.projects.filter(project => project.id !== id);
         return;
@@ -303,7 +304,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     else if(data.decision){const d=state.decisions.find((d)=>d.id===data.decision);if(d && data.result)d.status=data.result;}
     else if(data.doc)docSelected=data.doc;
     else if(data.saveKnowledge){const target=data.saveKnowledge==="global"?state.knowledge:getProject(data.saveKnowledge)?.knowledge;if(target && !["__proto__","constructor","prototype"].includes(docSelected))target[docSelected]=value("knowledge-editor");if(data.saveKnowledge!=="global"&&!await persistProjects())return;}
-    else if("saveRole" in data)state.roles[roleSelected]=value("role-knowledge");
+    else if("saveRole" in data){try{const instructions=value("role-knowledge");await syncRoles(state,false,{[roleSelected]:instructions});state.roles[roleSelected]=instructions;}catch(error){window.alert(String(error));return;}}
     else if("saveBudget" in data)state.settings.budget=Math.max(0,Number(value("budget"))||0);
     else return;
     persist();render();
