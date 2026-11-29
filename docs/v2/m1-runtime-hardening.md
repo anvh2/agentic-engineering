@@ -2,20 +2,46 @@
 
 Follow-up to merged PR #79; tracks #78. Baseline: 23df9d05c22ffec1f7ac5920b281cd7d521b4d25. Native Claude-to-Codex collaboration was observed in AEP-01, but full task acceptance was not established. See PR #79 evidence comments and issue #78.
 
-## Remaining scope
+## Remaining scope — dependency-ordered checklist
 
-- [ ] **P0 — Durable Execution Lifecycle & Batched Event Persistence:** implement the approved decision below and verify restart/crash behavior.
+### 1. Storage foundation (P0)
+- [ ] M1-01: Audit/reuse Storage contracts, SQLite adapter, migrations and transaction boundaries.
+- [ ] M1-02: Persist canonical Team Agent Registry and immutable run configuration snapshots.
+- [ ] M1-03: Persist issues, lifecycle, comments and activity; remove frontend localStorage as authoritative state.
 
-- [ ] Enforce explicit current-workspace or isolated-workspace execution and delivery policy, including no-commit constraints.
-- [ ] Gate review and Director acceptance on actual acceptance criteria and verification evidence; distinguish blocked, failed, unverified and passed.
-- [ ] Preflight native permissions, dependencies and test environment without permission bypass.
-- [ ] Audit provider-native usage accounting, cache semantics and duplicate/cumulative events; unavailable values remain unavailable.
-- [ ] Persist canonical Team Agent Registry and issue lifecycle/comments/activity in Go + SQLite; preserve immutable run snapshots.
-- [ ] Verify all linked repositories, live comments/mentions, per-repository changes and test evidence.
-- [ ] Verify stop, bounded retry, restart recovery and duplicate-run fencing.
-- [ ] Demonstrate both native provider assignments and explicit Director acceptance on macOS; exact-head CI must pass.
+### 2. Durable execution (P0)
+- [ ] M1-04: Persist Execution, Attempt, Agent Run and lifecycle transitions.
+- [ ] M1-05: Normalize, sequence and route native events; stream real UI updates.
+- [ ] M1-06: Implement hybrid event persistence, bounded batching, backpressure and terminal flush barriers.
 
-Apply approved engineering-knowledge v1.0.0 rules. Reuse existing runtime and MCP; avoid unrelated UI expansion. This checklist is a proposed implementation sequence, not evidence of completion. Keep #78 open until verified.
+### 3. Workspace and context continuity (P0)
+- [ ] M1-07: Enforce explicit current/isolated workspace and commit policy.
+- [ ] M1-08: Resolve all Project-linked repositories and persist execution workspace bindings and per-run references.
+- [ ] M1-09: Persist native session identity and compact recovery checkpoints; resume existing session/workspace on retry.
+- [ ] M1-10: Deliver code to intended workspace, detect conflicts, preserve uncommitted changes and collect per-repository evidence.
+
+### 4. Runtime reliability (P0)
+- [ ] M1-11: Preflight dependencies, permissions, repository access and test environment without bypass.
+- [ ] M1-12: Stop, cancellation, bounded retry, exclusive workspace leases and duplicate-run fencing.
+- [ ] M1-13: Graceful shutdown and crash/restart reconciliation; verify workspace/session continuity and safe cleanup.
+
+### 5. Acceptance and verification (P0)
+- [ ] M1-14: Track AC-level verification and actual diff/test evidence.
+- [ ] M1-15: Independent review gate; distinguish passed, failed, blocked and unverified.
+- [ ] M1-16: Director acceptance and correct issue lifecycle transitions.
+
+### 6. Usage accounting (P1)
+- [ ] M1-17: Audit native cumulative/delta usage, cache semantics and deduplication.
+- [ ] M1-18: Persist and aggregate usage per Agent, Run and Execution; unavailable stays unavailable.
+- [ ] M1-19: Benchmark retry context/token overhead and persistence latency/throughput.
+
+### 7. Live acceptance (P0)
+- [ ] M1-20: Claude implementation → Codex review, actual delivery and Director acceptance.
+- [ ] M1-21: Codex implementation → Claude review, actual delivery and Director acceptance.
+- [ ] M1-22: Verify live comments/mentions, MCP traffic and realtime activity.
+- [ ] M1-23: Verify multi-repository execution, interrupted retry with same workspace, restart, failure recovery and exact-head CI.
+
+Apply approved engineering-knowledge v1.0.0 rules. Reuse existing runtime and MCP; avoid unrelated UI expansion. Audit existing implementation before rewriting. Checklist is remaining acceptance scope, not evidence of completion. Keep #78 open until verified.
 
 ## Approved decision — Durable Execution Lifecycle & Batched Event Persistence
 
@@ -88,3 +114,11 @@ Flush on either time or size threshold. Select and document SQLite synchronous s
 - [ ] Live macOS acceptance: execute an issue, restart the app, verify persisted history and evidence, and reconcile interrupted execution without duplicate runs. Verify UI responsiveness and measure persistence latency/throughput under representative load.
 
 Owner approved the hybrid persistence architecture. Defaults are initial tuning proposals; implementation and benchmark evidence remain pending.
+
+## Workspace binding and context continuity — required retry behavior
+
+Persist execution-owned workspace bindings per repository and participant/duty as needed by existing isolation policy. Every run references the exact workspace IDs used. Store canonical repository identity, worktree path, branch/ref, base SHA, last observed HEAD and evidence/checkpoint references. Persist binding before launching a native process. Do not assume implementation and reviewer share writable worktrees; independent review may use a separate read-only or isolated review workspace bound to the submitted evidence.
+
+Persist native provider/session ID scoped to execution, agent, workspace and compatible configuration. Retry creates a new run record, not a fresh workspace by default. Resume the native session if valid; otherwise start a new session in the same workspace with a compact checkpoint (objective/AC, progress, changed files, verification results, pending work and evidence references). Do not replay the entire transcript or diff by default. Checkpoint claims must be reconciled against actual Git/worktree state. Preserve dirty and untracked work; never reset, clean, commit or recreate silently. Missing or unexpectedly modified workspaces block recovery pending explicit resolution. Fresh execution is explicit. Preserve workspaces until terminal acceptance/explicit cleanup under retention policy; never delete an active or recoverable workspace.
+
+Use exclusive writable workspace leases and reconcile prior process termination before retry. Persist checkpoints at meaningful progress/handoff boundaries and before terminal transitions; interrupted work may be newer than the last checkpoint. Test interruption after partial edits, native session expiration, restart, reviewer-requested rework, missing workspace and duplicate retry. Measure token savings rather than promise zero reprocessing. Exact schema/interface names and checkpoint format are implementation decisions.
