@@ -1,38 +1,53 @@
 import type { AppState } from "../types";
 import { starter } from "./fixtures";
 
-// Local demo persistence only. Replace with asynchronous Go commands when
-// the production contract is agreed; do not persist production snapshots here.
+// Retain the historical browser snapshot solely as one-time import evidence.
+// The desktop database is authoritative for Projects, Team and Working.
 const key = "agentic-v2-app-demo";
+const uiKey = "agentic-v2-ui-preferences";
 export const hasSavedState = () => localStorage.getItem(key) !== null;
+
 export interface DemoStore { load(): AppState; save(state: AppState): void }
+
+function desktopReady(): boolean {
+  return Boolean((window as unknown as {go?: {cmd?: {IssueRuntime?: unknown}}}).go?.cmd?.IssueRuntime);
+}
+
 export const demoStore: DemoStore = {
   load() {
+    let historical: AppState | undefined;
     try {
       const value = JSON.parse(localStorage.getItem(key) || "null");
-      if (value && ["projects","repos","objectives","sessions","messages","decisions"].every(k => Array.isArray(value[k])) && value.roles && value.knowledge && value.settings) {
+      if (value && ["projects", "repos", "objectives", "sessions", "messages", "decisions"].every(k => Array.isArray(value[k])) && value.roles && value.knowledge && value.settings) {
         for (const project of value.projects) project.knowledge ??= {};
-        return value;
+        historical = value as AppState;
       }
     } catch { /* fall back to fixtures */ }
-    return structuredClone(starter);
+
+    const state = historical ?? structuredClone(starter);
+    if (!desktopReady()) return state;
+
+    // Existing browser records must remain available for the first SQLite import.
+    // Once imported, the backend replaces these in-memory collections at startup.
+    try {
+      const preferences = JSON.parse(localStorage.getItem(uiKey) || "null");
+      if (preferences && typeof preferences === "object") {
+        if (typeof preferences.approval === "boolean") state.settings.approval = preferences.approval;
+        if (typeof preferences.budget === "number" && Number.isFinite(preferences.budget)) state.settings.budget = preferences.budget;
+      }
+    } catch { /* use defaults */ }
+    return state;
   },
   save(state) {
-    const desktop = (window as unknown as {go?: {cmd?: {IssueRuntime?: unknown}}}).go?.cmd?.IssueRuntime;
-    if (!desktop) {
+    if (!desktopReady()) {
       localStorage.setItem(key, JSON.stringify(state));
       return;
     }
-    // Keep the original migration input intact. Desktop reads and updates
-    // current profiles, languages and assignments through SQLite.
-    const previous = this.load();
-    localStorage.setItem(key, JSON.stringify({
-      ...state,
-      agentProfiles: previous.agentProfiles,
-      agentLanguages: previous.agentLanguages,
-      agentKnowledge: previous.agentKnowledge,
-      projects: state.projects,
-      repos: hasSavedState() ? previous.repos : [],
+    // Never rewrite legacy business data: migration input remains immutable
+    // and all subsequent business changes use the SQLite-backed commands.
+    localStorage.setItem(uiKey, JSON.stringify({
+      approval: state.settings.approval,
+      budget: state.settings.budget,
     }));
   }
 };
