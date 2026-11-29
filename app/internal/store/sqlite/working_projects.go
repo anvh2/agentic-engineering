@@ -75,24 +75,8 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project working.Project
 	}
 	// Remove only links omitted by the submitted project configuration.
 	// Keep unchanged relationships and their original creation timestamps.
-	if len(project.Repositories) == 0 {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM project_repositories WHERE project_id = ?", project.ID); err != nil {
-			return err
-		}
-	} else {
-		ids := make([]string, 0, len(repositoryIDs))
-		for _, id := range repositoryIDs {
-			ids = append(ids, id)
-		}
-		query := "DELETE FROM project_repositories WHERE project_id = ? AND repository_id NOT IN (" + strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",") + ")"
-		args := make([]any, 0, len(ids)+1)
-		args = append(args, project.ID)
-		for _, id := range ids {
-			args = append(args, id)
-		}
-		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
-			return err
-		}
+	if err := pruneProjectRepositoryLinks(ctx, tx, project.ID, repositoryIDs); err != nil {
+		return err
 	}
 	knowledge, err := marshalProjectField(project.Knowledge, map[string]string{})
 	if err != nil {
@@ -135,6 +119,24 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project working.Project
 		issue_prefix = excluded.issue_prefix, profile = excluded.profile, sources = excluded.sources,
 		tools = excluded.tools, environments = excluded.environments`, project.ID, primary, knowledge,
 		project.IssuePrefix, profile, sources, tools, environments)
+	return err
+}
+
+// pruneProjectRepositoryLinks preserves unchanged links and their original
+// creation timestamps while removing only entries no longer configured.
+func pruneProjectRepositoryLinks(ctx context.Context, tx *sql.Tx, projectID string, ids map[string]string) error {
+	if len(ids) == 0 {
+		_, err := tx.ExecContext(ctx, "DELETE FROM project_repositories WHERE project_id = ?", projectID)
+		return err
+	}
+	arguments := make([]any, 0, len(ids)+1)
+	arguments = append(arguments, projectID)
+	for _, id := range ids {
+		arguments = append(arguments, id)
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+	query := "DELETE FROM project_repositories WHERE project_id = ? AND repository_id NOT IN (" + placeholders + ")"
+	_, err := tx.ExecContext(ctx, query, arguments...)
 	return err
 }
 
