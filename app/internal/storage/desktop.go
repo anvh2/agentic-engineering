@@ -80,7 +80,7 @@ func (s *DesktopStore) ReplaceAgents(ctx context.Context, profiles map[string]js
 		if err := json.Unmarshal(raw, &p); err != nil {
 			return fmt.Errorf("decode agent %q: %w", id, err)
 		}
-		if !validPublicID(id) || p.ID != id || strings.TrimSpace(p.Name) == "" || p.Username == "" || p.Role == "" || p.Harness == "" {
+		if !validUID(id) || p.ID != id || strings.TrimSpace(p.Name) == "" || p.Username == "" || p.Role == "" || p.Harness == "" {
 			return fmt.Errorf("invalid agent profile %q", id)
 		}
 		languages, err := json.Marshal(p.Languages)
@@ -103,9 +103,9 @@ func (s *DesktopStore) ReplaceAgents(ctx context.Context, profiles map[string]js
 	}
 	for _, p := range all {
 		_, err := tx.ExecContext(ctx, `INSERT INTO agents(
-			public_id, username, name, role, harness, model, knowledge_root,
+			uid, username, name, role, harness, model, knowledge_root,
 			languages, assigned, configuration, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(public_id) DO UPDATE SET username=excluded.username, name=excluded.name, role=excluded.role, harness=excluded.harness, model=excluded.model, knowledge_root=excluded.knowledge_root, languages=excluded.languages, assigned=excluded.assigned, configuration=excluded.configuration, updated_at=excluded.updated_at, status='ACTIVE'`,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET username=excluded.username, name=excluded.name, role=excluded.role, harness=excluded.harness, model=excluded.model, knowledge_root=excluded.knowledge_root, languages=excluded.languages, assigned=excluded.assigned, configuration=excluded.configuration, updated_at=excluded.updated_at, status='ACTIVE'`,
 			p.ID, p.Username, p.Name, p.Role, p.Harness, p.Model, p.KnowledgeRoot,
 			p.languages, p.assigned, p.config, utcNow())
 		if err != nil {
@@ -130,7 +130,7 @@ func (s *DesktopStore) SaveIssue(ctx context.Context, id string, record json.Raw
 	if err := json.Unmarshal(record, &issue); err != nil {
 		return fmt.Errorf("decode issue: %w", err)
 	}
-	if !validPublicID(id) || issue.ID != id || strings.TrimSpace(issue.Title) == "" {
+	if !validUID(id) || issue.ID != id || strings.TrimSpace(issue.Title) == "" {
 		return fmt.Errorf("invalid issue record %q", id)
 	}
 	if issue.Status == "" {
@@ -151,15 +151,19 @@ func (s *DesktopStore) SaveIssue(ctx context.Context, id string, record json.Raw
 	}
 	defer tx.Rollback()
 	assigneeID, err := resolveAgentID(ctx, tx, issue.Assignee)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	reviewerID, err := resolveAgentID(ctx, tx, issue.Reviewer)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO issues(
-		public_id, issue_key, project_id, title, description, acceptance_criteria,
+		uid, issue_key, project_id, title, description, acceptance_criteria,
 		assignee_id, reviewer_id, repository_id, priority, status,
 		created_at, updated_at, record
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	ON CONFLICT(public_id) DO NOTHING`,
+	ON CONFLICT(uid) DO NOTHING`,
 		id, issue.IssueKey, nullableReference(issue.Project), issue.Title, issue.Description, issue.Criteria,
 		assigneeID, reviewerID, nullableReference(issue.Repository), issue.Priority, issue.Status,
 		issue.CreatedAt, utcNow(), string(record))
@@ -172,7 +176,7 @@ func (s *DesktopStore) SaveIssue(ctx context.Context, id string, record json.Raw
 	}
 	if inserted == 0 {
 		var existing string
-		if err := tx.QueryRowContext(ctx, "SELECT record FROM issues WHERE public_id = ?", id).Scan(&existing); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT record FROM issues WHERE uid = ?", id).Scan(&existing); err != nil {
 			return err
 		}
 		if existing != string(record) {
@@ -181,7 +185,9 @@ func (s *DesktopStore) SaveIssue(ctx context.Context, id string, record json.Raw
 		return tx.Commit()
 	}
 	internalID, err := res.LastInsertId()
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	for i, comment := range issue.Comments {
 		at := comment.At
 		if at == "" {
@@ -229,7 +235,7 @@ func (s *DesktopStore) TransitionIssueStatus(ctx context.Context, id, next, acto
 	defer tx.Rollback()
 	var previous string
 	var revision, internalID int64
-	if err := tx.QueryRowContext(ctx, "SELECT status, revision, id FROM issues WHERE public_id = ?", id).Scan(&previous, &revision, &internalID); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT status, revision, id FROM issues WHERE uid = ?", id).Scan(&previous, &revision, &internalID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, ErrDesktopNotFound
 		}
@@ -291,7 +297,9 @@ func (s *DesktopStore) SaveAgentSnapshot(ctx context.Context, runID, agentID str
 	}
 	defer tx.Rollback()
 	internalID, err := resolveAgentID(ctx, tx, agentID)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO agent_run_snapshots(
 		run_id, agent_id, configuration, created_at
 	) VALUES (?, ?, ?, ?) ON CONFLICT(run_id, agent_id) DO NOTHING`,
@@ -326,19 +334,26 @@ func (s *DesktopStore) records(ctx context.Context, query string) ([]json.RawMes
 	return out, rows.Err()
 }
 
-func resolveAgentID(ctx context.Context, tx *sql.Tx, publicID string) (sql.NullInt64, error) {
-	if publicID == "" || publicID == "Unassigned" { return sql.NullInt64{}, nil }
+func resolveAgentID(ctx context.Context, tx *sql.Tx, uid string) (sql.NullInt64, error) {
+	if uid == "" || uid == "Unassigned" {
+		return sql.NullInt64{}, nil
+	}
 	var id sql.NullInt64
-	err := tx.QueryRowContext(ctx, "SELECT id FROM agents WHERE public_id = ?", publicID).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) { return id, ErrDesktopNotFound }
+	err := tx.QueryRowContext(ctx, "SELECT id FROM agents WHERE uid = ?", uid).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return id, ErrDesktopNotFound
+	}
 	return id, err
 }
 
-func validPublicID(value string) bool {
- id, err := uuid.Parse(value)
- return err == nil && id.String() == value && id.Variant() == uuid.RFC4122 && (id.Version() == 4 || id.Version() == 7)
+func validUID(value string) bool {
+	id, err := uuid.Parse(value)
+	return err == nil && id.String() == value && id.Variant() == uuid.RFC4122 && (id.Version() == 4 || id.Version() == 7)
 }
 
 func nullableReference(value string) any {
- if value == "" || value == "Unassigned" { return nil }; return value
+	if value == "" || value == "Unassigned" {
+		return nil
+	}
+	return value
 }
