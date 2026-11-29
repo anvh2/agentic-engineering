@@ -67,10 +67,10 @@ func TestDesktopRecordsSurviveReopen(t *testing.T) {
 		t.Fatalf("restored status = %+v, %v", state, err)
 	}
 	var activityCount, commentCount int
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM issue_activities WHERE issue_id = ?", "issue-1").Scan(&activityCount); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM issue_activities WHERE issue_id = (SELECT id FROM issues WHERE public_id = ?)", "issue-1").Scan(&activityCount); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM issue_comments WHERE issue_id = ?", "issue-1").Scan(&commentCount); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM issue_comments WHERE issue_id = (SELECT id FROM issues WHERE public_id = ?)", "issue-1").Scan(&commentCount); err != nil {
 		t.Fatal(err)
 	}
 	if activityCount != 2 || commentCount != 1 {
@@ -143,7 +143,25 @@ func TestMigrationFromReleasedSchema(t *testing.T) {
 	if err != nil || len(agents) != 0 {
 		t.Fatalf("new registry: %s %v", agents, err)
 	}
+	var count int
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM desktop_agents").Scan(&count); err == nil {
 		t.Fatal("legacy table unexpectedly retained")
 	}
+}
+
+func TestInternalAgentIdentitySurvivesRegistrySync(t *testing.T) {
+ ctx := context.Background()
+ db, err := Open(ctx, filepath.Join(t.TempDir(), "identity.sqlite"))
+ if err != nil { t.Fatal(err) }; defer db.Close()
+ store := NewDesktopStore(db)
+ profile := json.RawMessage(`{"id":"agent-1","name":"Emma","username":"emma","role":"developer","harness":"Claude"}`)
+ profiles := map[string]json.RawMessage{"agent-1":profile}
+ if err := store.ReplaceAgents(ctx, profiles); err != nil { t.Fatal(err) }
+ var before, after int64
+ if err := db.QueryRowContext(ctx,"SELECT id FROM agents WHERE public_id = ?", "agent-1").Scan(&before); err != nil { t.Fatal(err) }
+ if err := store.SaveIssue(ctx,"issue-1",json.RawMessage(`{"id":"issue-1","title":"Test","assignee":"agent-1"}`)); err != nil { t.Fatal(err) }
+ if err := store.ReplaceAgents(ctx, profiles); err != nil { t.Fatal(err) }
+ if err := db.QueryRowContext(ctx,"SELECT assignee_id FROM issues WHERE public_id = ?", "issue-1").Scan(&after); err != nil { t.Fatal(err) }
+ if before != after { t.Fatal("internal identity changed") }
+ if err := store.SaveIssue(ctx,"issue-2",json.RawMessage(`{"id":"issue-2","title":"Test","assignee":"missing"}`)); !errors.Is(err,ErrDesktopNotFound) { t.Fatalf("unknown agent: %v",err) }
 }
