@@ -113,6 +113,25 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue, imp
 	if revision != issue.Revision {
 		return store.ErrStale
 	}
+	// Reject dangling relationships instead of recording a JSON-only value that
+	// disagrees with the authoritative foreign-key columns.
+	var projectExists bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM working_projects WHERE project_id = ?)", issue.Project).Scan(&projectExists); err != nil {
+		return err
+	}
+	if !projectExists && !importing {
+		return store.ErrMissing
+	}
+	if issue.Repository != "" {
+		var repositoryLinked bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_repositories
+			WHERE project_id = ? AND repository_id = ?)`, issue.Project, issue.Repository).Scan(&repositoryLinked); err != nil {
+			return err
+		}
+		if !repositoryLinked && !importing {
+			return store.ErrStale
+		}
+	}
 	if id == 0 && !importing {
 		if err := assignIssueKey(ctx, tx, &issue); err != nil {
 			return err
