@@ -1,6 +1,8 @@
--- All timestamps are UTC RFC3339 text; IDs are opaque stable strings.
+-- All timestamps are UTC RFC3339 text; Public IDs are stable strings; internal IDs are integers.
 CREATE TABLE agents (
-  id              TEXT NOT NULL PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  public_id TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
   username          TEXT NOT NULL UNIQUE,
   name            TEXT NOT NULL,
   role            TEXT NOT NULL,
@@ -14,14 +16,15 @@ CREATE TABLE agents (
 );
 
 CREATE TABLE issues (
-  id                   TEXT NOT NULL PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  public_id TEXT NOT NULL UNIQUE,
   issue_key            TEXT NOT NULL DEFAULT '',
   project_id           TEXT NOT NULL DEFAULT '',
   title                TEXT NOT NULL DEFAULT '',
   description          TEXT NOT NULL DEFAULT '',
   acceptance_criteria  TEXT NOT NULL DEFAULT '',
-  assignee_id          TEXT NOT NULL DEFAULT '',
-  reviewer_id          TEXT NOT NULL DEFAULT '',
+  assignee_id INTEGER REFERENCES agents(id) ON DELETE RESTRICT,
+  reviewer_id INTEGER REFERENCES agents(id) ON DELETE RESTRICT,
   repository_id        TEXT NOT NULL DEFAULT '',
   priority             TEXT NOT NULL DEFAULT 'NO_PRIORITY',
   status               TEXT NOT NULL DEFAULT 'BACKLOG'
@@ -38,8 +41,8 @@ CREATE INDEX idx_issues_project_id_status ON issues(project_id, status);
 CREATE INDEX idx_issues_assignee_id_status ON issues(assignee_id, status);
 
 CREATE TABLE issue_comments (
-  id          TEXT NOT NULL PRIMARY KEY,
-  issue_id    TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  issue_id    INTEGER NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
   seq         INTEGER NOT NULL CHECK (seq >= 1),
   actor       TEXT NOT NULL DEFAULT 'Director',
   body        TEXT NOT NULL,
@@ -49,8 +52,8 @@ CREATE TABLE issue_comments (
 CREATE INDEX idx_issue_comments_issue_id_created_at ON issue_comments(issue_id, created_at);
 
 CREATE TABLE issue_activities (
-  id          TEXT NOT NULL PRIMARY KEY,
-  issue_id    TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  issue_id    INTEGER NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
   seq         INTEGER NOT NULL CHECK (seq >= 1),
   kind        TEXT NOT NULL,
   actor       TEXT NOT NULL,
@@ -61,10 +64,11 @@ CREATE TABLE issue_activities (
 CREATE INDEX idx_issue_activities_issue_id_created_at ON issue_activities(issue_id, created_at);
 
 CREATE TABLE agent_run_snapshots (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   run_id TEXT NOT NULL,
-  agent_id TEXT NOT NULL,
+  agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE RESTRICT,
   configuration TEXT NOT NULL CHECK (json_valid(configuration)),
   created_at TEXT NOT NULL,
-  PRIMARY KEY (run_id, agent_id)
+  CONSTRAINT uq_agent_run_snapshots_run_id_agent_id UNIQUE (run_id, agent_id)
 );
 CREATE INDEX idx_agent_run_snapshots_agent_id ON agent_run_snapshots(agent_id);
