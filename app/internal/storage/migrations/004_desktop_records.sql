@@ -7,9 +7,9 @@ CREATE TABLE agents (
   harness         TEXT NOT NULL,
   model           TEXT NOT NULL DEFAULT '',
   knowledge_root  TEXT NOT NULL DEFAULT '',
-  languages_json  TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(languages_json)),
-  assigned_json   TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(assigned_json)),
-  config_json     TEXT NOT NULL CHECK (json_valid(config_json)),
+  languages  TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(languages)),
+  assigned   TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(assigned)),
+  configuration     TEXT NOT NULL CHECK (json_valid(configuration)),
   updated_at      TEXT NOT NULL
 );
 
@@ -23,15 +23,15 @@ CREATE TABLE issues (
   assignee_id          TEXT NOT NULL DEFAULT '',
   reviewer_id          TEXT NOT NULL DEFAULT '',
   repository_id        TEXT NOT NULL DEFAULT '',
-  priority             TEXT NOT NULL DEFAULT 'No priority',
-  status               TEXT NOT NULL DEFAULT 'Backlog'
-                       CHECK (status IN ('Backlog', 'Todo', 'In Progress', 'In Review', 'Done')),
+  priority             TEXT NOT NULL DEFAULT 'NO_PRIORITY',
+  status               TEXT NOT NULL DEFAULT 'BACKLOG'
+                       CHECK (status IN ('BACKLOG', 'TODO', 'IN_PROGRESS', 'IN_REVIEW', 'DONE')),
   revision             INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0),
   created_at           TEXT NOT NULL,
   updated_at           TEXT NOT NULL,
-  record_json          TEXT NOT NULL CHECK (json_valid(record_json))
+  record          TEXT NOT NULL CHECK (json_valid(record))
 );
--- record_json is a temporary compatibility payload for the frontend board;
+-- record is a temporary compatibility payload for the frontend board;
 -- relational fields above are independently queryable. Remove only after
 -- frontend migration and validated backfill, not in this migration.
 CREATE INDEX idx_issues_project_id_status ON issues(project_id, status);
@@ -63,7 +63,7 @@ CREATE INDEX idx_issue_activities_issue_id_created_at ON issue_activities(issue_
 CREATE TABLE agent_run_snapshots (
   run_id TEXT NOT NULL,
   agent_id TEXT NOT NULL,
-  configuration_json TEXT NOT NULL CHECK (json_valid(configuration_json)),
+  configuration TEXT NOT NULL CHECK (json_valid(configuration)),
   created_at TEXT NOT NULL,
   PRIMARY KEY (run_id, agent_id)
 );
