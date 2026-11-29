@@ -10,6 +10,10 @@ export function ListGitRefs(arg1) {
   return window['go']['cmd']['KnowledgeSource']['ListGitRefs'](arg1);
 }
 
+export function LoadLocal(arg1) {
+  return window['go']['cmd']['KnowledgeSource']['LoadLocal'](arg1);
+}
+
 export function ReadEntry(arg1, arg2) {
   return window['go']['cmd']['KnowledgeSource']['ReadEntry'](arg1, arg2);
 }

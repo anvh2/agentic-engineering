@@ -13,6 +13,7 @@ type Bridge={go?:{cmd?:{KnowledgeSource?:{
  SyncRepository(repository:string,ref:string,manifest:string):Promise<KnowledgePack>;
  ListGitRefs(repository:string):Promise<Array<{name:string;kind:string}>>;
  ImportJSON(raw:string):Promise<KnowledgePack>;
+ LoadLocal(root:string):Promise<KnowledgePack>;
  ReadEntry(root:string,id:string):Promise<string>;
 }}}};
 const native=()=>(window as unknown as Bridge).go?.cmd?.KnowledgeSource;
@@ -31,6 +32,11 @@ export async function importKnowledgeJSON(raw:string):Promise<KnowledgePack> {
  const adapter=native();
  if(!adapter?.ImportJSON)throw needsRestart();
  return adapter.ImportJSON(raw);
+}
+export async function loadLocalKnowledge(root:string):Promise<KnowledgePack> {
+ const adapter=native();
+ if(!adapter?.LoadLocal)throw needsRestart();
+ return adapter.LoadLocal(root);
 }
 export async function readKnowledgeEntry(pack:KnowledgePack,id:string):Promise<string> {
  const adapter=native();if(!adapter)throw new Error("Native file adapter is unavailable.");

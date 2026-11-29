@@ -9,7 +9,7 @@ import (
 func TestWailsBindingsExposeOnlyDesktopOperations(t *testing.T) {
 	expected := map[string][]string{
 		"*cmd.AgentConnection": {"ScanAgent"},
-		"*cmd.KnowledgeSource": {"ImportJSON", "ListGitRefs", "ReadEntry", "SyncRepository"},
+		"*cmd.KnowledgeSource": {"ImportJSON", "ListGitRefs", "LoadLocal", "ReadEntry", "SyncRepository"},
 		"*cmd.HarnessConsole": {
 			"BrowseRepository", "CurrentRepository", "DetectProjectTools", "OpenTerminal",
 			"RunAgentContextChat", "RunAgentContextTest", "RunPrompt", "ScanProjectFolder", "StopPrompt",

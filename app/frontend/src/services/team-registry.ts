@@ -12,9 +12,10 @@ function teamProfiles(state: AppState, ids: string[]): team.Profile[] {
       id,
       username: entry.username || (entry as {handle?: string}).handle || id,
       name: entry.name || id,
-      knowledgeRoot: state.knowledgePack?.root ?? "",
+      knowledgeRoot: state.knowledgePack?.root ?? entry.knowledgeRoot ?? "",
       languages: state.agentLanguages?.[id] ?? [],
       assigned: state.agentKnowledge?.[id] ?? [],
+      assignedGroups: state.agentKnowledgeGroups?.[id] ?? [],
     })];
   });
 }
@@ -39,9 +40,11 @@ export async function loadTeam(state: AppState, migrate = false): Promise<void> 
     role: agent.role,
     harness: agent.harness === "Claude" ? "Claude" : "Codex",
     model: agent.model,
+    knowledgeRoot: agent.knowledgeRoot,
   }]));
   state.agentLanguages = Object.fromEntries((registered ?? []).map(agent => [agent.id, agent.languages ?? []]));
   state.agentKnowledge = Object.fromEntries((registered ?? []).map(agent => [agent.id, agent.assigned ?? []]));
+  state.agentKnowledgeGroups = Object.fromEntries((registered ?? []).map(agent => [agent.id, agent.assignedGroups ?? []]));
 }
 
 export async function saveTeam(state: AppState, ids = Object.keys(state.agentProfiles ?? {})): Promise<void> {

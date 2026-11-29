@@ -4,13 +4,14 @@ package knowledge
 const knowledgeBootstrapLimit = 24 * 1024
 
 type KnowledgeContextRequest struct {
-	RepositoryDir string   `json:"repositoryDir"`
-	AgentID       string   `json:"agentId"`
-	Root          string   `json:"root"`
-	Role          string   `json:"role"`
-	Languages     []string `json:"languages"`
-	Assigned      []string `json:"assigned"`
-	Task          string   `json:"task"`
+	RepositoryDir  string   `json:"repositoryDir"`
+	AgentID        string   `json:"agentId"`
+	Root           string   `json:"root"`
+	Role           string   `json:"role"`
+	Languages      []string `json:"languages"`
+	Assigned       []string `json:"assigned"`
+	AssignedGroups []string `json:"assignedGroups"`
+	Task           string   `json:"task"`
 }
 
 type KnowledgeTraceEvent struct {

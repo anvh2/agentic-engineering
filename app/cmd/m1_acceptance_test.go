@@ -77,6 +77,7 @@ func TestNativeM1CodexImplementationClaudeReview(t *testing.T) {
 		Username:      "implementation",
 		Role:          "Developer",
 		Harness:       team.HarnessCodex,
+		Model:         os.Getenv("AE_M1_CODEX_MODEL"),
 		KnowledgeRoot: knowledge,
 		Languages:     []string{"shell"},
 	}

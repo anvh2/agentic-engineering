@@ -12,6 +12,11 @@ export type Issue = Omit<working.Issue, "status" | "priority" | "comments" | "co
 export const enumLabel = (value: string) => value.toLowerCase().split("_").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 const legacyKey = "ae-work-board-v1";
 let records: Issue[] = [];
+let projectPrefixes = new Map<string,string>();
+
+export function setProjectPrefixes(entries: Iterable<readonly [string,string]>): void {
+  projectPrefixes = new Map(entries);
+}
 
 function isDesktop(): boolean {
   return Boolean((window as unknown as {go?: {cmd?: {IssueRuntime?: unknown}}}).go?.cmd?.IssueRuntime);
@@ -79,14 +84,14 @@ export function boardContext(project: string) {
   });
 }
 
-export function projectPrefix(project: string, name: string): string {
+export function projectPrefix(_project: string, name: string, persisted = ""): string {
   const normalized = name.toLowerCase().replace(/[^a-z0-9]/g, "");
   const defaults = normalized.startsWith("agenticengineering") ? "AEP" : normalized === "nexoraos" ? "NXR" :
     normalized === "cloudfarm" ? "CF" : name.split(/[^a-zA-Z0-9]+/).filter(Boolean).map(word => word[0]).join("").toUpperCase().slice(0, 6) || "PRJ";
-  return localStorage.getItem("ae-issue-prefix:" + project) || defaults;
+  return persisted || projectPrefixes.get(_project) || defaults;
 }
-export function setProjectPrefix(project: string, prefix: string): void {
+export function setProjectPrefix(prefix: string): string {
   const value = prefix.trim().toUpperCase();
   if (!/^[A-Z][A-Z0-9]{1,7}$/.test(value)) throw new Error("Use 2–8 letters or digits, starting with a letter.");
-  localStorage.setItem("ae-issue-prefix:" + project, value);
+  return value;
 }

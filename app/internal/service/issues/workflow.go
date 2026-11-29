@@ -138,9 +138,17 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 		return err
 	}
 	for _, p := range members {
-		if _, err := s.harness(ctx, p.profile.Harness); err != nil {
+		requestedModel := p.profile.Model
+		_, resolvedModel, err := s.harness(ctx, p.profile.Harness, requestedModel)
+		if err != nil {
 			logger.Error(err, "Harness", "harness", p.profile.Harness)
 			return fmt.Errorf("%s: %w", p.profile.Name, err)
+		}
+		p.profile.Model = resolvedModel
+		if requestedModel != "" && requestedModel != "Default" && requestedModel != resolvedModel {
+			s.mu.Lock()
+			s.recordLocked(e, "preflight", "Runtime", fmt.Sprintf("%s model %s is unavailable; using authenticated catalog default %s", p.profile.Harness, requestedModel, resolvedModel))
+			s.mu.Unlock()
 		}
 	}
 	if err := s.progress(e, PhasePreparing, "Loading engineering knowledge"); err != nil {
@@ -560,7 +568,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	if err := s.progress(e, phase, fmt.Sprintf("%s: %s", p.profile.Name, purpose)); err != nil {
 		return none, err
 	}
-	binary, err := s.harness(ctx, p.profile.Harness)
+	binary, _, err := s.harness(ctx, p.profile.Harness, p.profile.Model)
 	if err != nil {
 		logger.Error(err, "Harness")
 		return none, fmt.Errorf("%s: %w", p.profile.Name, err)

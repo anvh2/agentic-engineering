@@ -137,6 +137,11 @@ func TestWorkingProjectsPersistSharedRepositoriesAndPrimarySelection(t *testing.
 	p := working.Project{
 		ID:                "project-1",
 		Name:              "First",
+		IssuePrefix:       "ONE",
+		Profile:           working.ProjectProfile{Application: "desktop", Languages: "go,typescript"},
+		Sources:           map[string][]string{"/source": {shared.ID, extra.ID}},
+		Tools:             map[string]working.ProjectTool{"git": {Enabled: true, Notes: "inspect changes"}},
+		Environments:      []working.ProjectEnvironment{{Name: "QA", Access: "Read-only", Target: "fixture", Tools: "git"}},
 		Repositories:      []working.Repository{shared, extra},
 		DefaultRepository: extra.ID,
 	}
@@ -148,7 +153,9 @@ func TestWorkingProjectsPersistSharedRepositoriesAndPrimarySelection(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(saved.Repositories) != 2 || saved.DefaultRepository != extra.ID {
+	if len(saved.Repositories) != 2 || saved.DefaultRepository != extra.ID || saved.IssuePrefix != "ONE" ||
+		saved.Profile.Application != "desktop" || saved.Tools["git"].Notes != "inspect changes" ||
+		len(saved.Sources["/source"]) != 2 || len(saved.Environments) != 1 {
 		t.Fatalf("project repositories = %+v", saved)
 	}
 	p.Repositories = []working.Repository{extra}

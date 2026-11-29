@@ -21,11 +21,12 @@ func LoadAgentKnowledge(ctx context.Context, profile team.Profile, repositoryDir
 		languages = knowledge.RepositoryLanguages(dir, languages)
 	}
 	selected, err := knowledge.BuildKnowledgeContext(ctx, knowledge.KnowledgeContextRequest{
-		AgentID:   profile.ID,
-		Root:      profile.KnowledgeRoot,
-		Role:      profile.Role,
-		Languages: languages,
-		Assigned:  profile.Assigned,
+		AgentID:        profile.ID,
+		Root:           profile.KnowledgeRoot,
+		Role:           profile.Role,
+		Languages:      languages,
+		Assigned:       profile.Assigned,
+		AssignedGroups: profile.AssignedGroups,
 	})
 	if err != nil {
 		return Knowledge{}, fmt.Errorf("load engineering knowledge: %w", err)

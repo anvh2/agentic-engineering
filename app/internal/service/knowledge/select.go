@@ -62,12 +62,25 @@ func selectKnowledge(pack KnowledgePack, request KnowledgeContextRequest) ([]Kno
 	for _, id := range request.Assigned {
 		assigned[id] = true
 	}
+	groups := make(map[string]bool, len(request.AssignedGroups))
+	for _, id := range request.AssignedGroups {
+		groups[id] = true
+	}
+	knownGroups := make(map[string]bool, len(pack.Groups))
+	for _, group := range pack.Groups {
+		knownGroups[group.ID] = true
+	}
+	for id := range groups {
+		if !knownGroups[id] {
+			return nil, fmt.Errorf("knowledge group assignment %q is missing", id)
+		}
+	}
 	selected := make([]KnowledgeEntry, 0, len(pack.Entries))
 	for _, entry := range pack.Entries {
 		if !knowledgeApplicable(entry, request.Role, request.Languages) {
 			continue
 		}
-		if entry.Load == "bootstrap" || (entry.Load == "on-demand" && assigned[entry.ID]) {
+		if entry.Load == "bootstrap" || (entry.Load == "on-demand" && (assigned[entry.ID] || groups[entry.Group])) {
 			selected = append(selected, entry)
 			delete(assigned, entry.ID)
 		}

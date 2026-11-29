@@ -3,6 +3,7 @@ import { createNavigation, createViewContext } from "./view-context";
 import { mountController } from "./controller";
 import { loadBoard } from "./services/work-board";
 import { loadTeam } from "./services/team-registry";
+import { loadLocalKnowledge } from "./services/knowledge-source";
 const root = document.querySelector<HTMLElement>("#root");
 if (!root) throw new Error("Missing application root");
 import { syncWorkingProjects } from "./services/working-projects";
@@ -11,6 +12,11 @@ async function openTeam() {
   for (let attempt = 0; ; attempt++) {
     try {
       await loadTeam(state, true);
+      const knowledgeRoot = Object.values(state.agentProfiles ?? {}).map(profile => profile.knowledgeRoot).find(Boolean);
+      if (knowledgeRoot) {
+        try { state.knowledgePack = await loadLocalKnowledge(knowledgeRoot); }
+        catch (error) { console.error("Load persisted knowledge source", error); state.knowledgePack = undefined; }
+      }
       await syncWorkingProjects(state, {migrate: hasSavedState()});
       await loadBoard(true);
       return;

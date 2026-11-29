@@ -69,14 +69,45 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project working.Project
 	if project.DefaultRepository != "" && primary == "" {
 		return store.ErrStale
 	}
-	knowledge, err := json.Marshal(project.Knowledge)
+	knowledge, err := marshalProjectField(project.Knowledge, map[string]string{})
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO working_projects(project_id,default_repository_id,knowledge)
-		VALUES (?,nullif(?,''),?) ON CONFLICT(project_id) DO UPDATE SET
-		default_repository_id = excluded.default_repository_id, knowledge = excluded.knowledge`, project.ID, primary, string(knowledge))
+	profile, err := marshalProjectField(project.Profile, working.ProjectProfile{})
+	if err != nil {
+		return err
+	}
+	sources, err := marshalProjectField(project.Sources, map[string][]string{})
+	if err != nil {
+		return err
+	}
+	tools, err := marshalProjectField(project.Tools, map[string]working.ProjectTool{})
+	if err != nil {
+		return err
+	}
+	environments, err := marshalProjectField(project.Environments, []working.ProjectEnvironment{})
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO working_projects(
+		project_id,default_repository_id,knowledge,issue_prefix,profile,sources,tools,environments)
+		VALUES (?,nullif(?,''),?,?,?,?,?,?) ON CONFLICT(project_id) DO UPDATE SET
+		default_repository_id = excluded.default_repository_id, knowledge = excluded.knowledge,
+		issue_prefix = excluded.issue_prefix, profile = excluded.profile, sources = excluded.sources,
+		tools = excluded.tools, environments = excluded.environments`, project.ID, primary, knowledge,
+		project.IssuePrefix, profile, sources, tools, environments)
 	return err
+}
+
+func marshalProjectField[T any](value, fallback T) (string, error) {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	if string(data) == "null" {
+		data, err = json.Marshal(fallback)
+	}
+	return string(data), err
 }
 
 func (s *Coordination) WorkingProjects(ctx context.Context) ([]working.Project, error) {
@@ -96,6 +127,7 @@ func (s *Coordination) WorkingProject(ctx context.Context, id string) (working.P
 
 func (s *Coordination) readWorkingProjects(ctx context.Context, id string) ([]working.Project, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT p.id,p.name,p.description,coalesce(w.default_repository_id,''),w.knowledge,
+		w.issue_prefix,w.profile,w.sources,w.tools,w.environments,
 		(SELECT json_group_array(json_object('id',id,'name',name,'path',local_path))
 		 FROM (SELECT r.id,r.name,r.local_path FROM project_repositories l
 		 JOIN repositories r ON r.id=l.repository_id WHERE l.project_id=p.id ORDER BY r.id))
@@ -106,10 +138,11 @@ func (s *Coordination) readWorkingProjects(ctx context.Context, id string) ([]wo
 	projects := []working.Project{}
 	for rows.Next() {
 		var (
-			project                 working.Project
-			knowledge, repositories string
+			project                                                        working.Project
+			knowledge, profile, sources, tools, environments, repositories string
 		)
-		if err := rows.Scan(&project.ID, &project.Name, &project.Description, &project.DefaultRepository, &knowledge, &repositories); err != nil {
+		if err := rows.Scan(&project.ID, &project.Name, &project.Description, &project.DefaultRepository, &knowledge,
+			&project.IssuePrefix, &profile, &sources, &tools, &environments, &repositories); err != nil {
 			return nil, finishRows(rows, "read projects", err)
 		}
 		if err := json.Unmarshal([]byte(knowledge), &project.Knowledge); err != nil {
@@ -117,6 +150,20 @@ func (s *Coordination) readWorkingProjects(ctx context.Context, id string) ([]wo
 		}
 		if err := json.Unmarshal([]byte(repositories), &project.Repositories); err != nil {
 			return nil, finishRows(rows, "decode repository links", err)
+		}
+		for _, field := range []struct {
+			name string
+			data string
+			dest any
+		}{
+			{name: "profile", data: profile, dest: &project.Profile},
+			{name: "sources", data: sources, dest: &project.Sources},
+			{name: "tools", data: tools, dest: &project.Tools},
+			{name: "environments", data: environments, dest: &project.Environments},
+		} {
+			if err := json.Unmarshal([]byte(field.data), field.dest); err != nil {
+				return nil, finishRows(rows, "decode project "+field.name, err)
+			}
 		}
 		projects = append(projects, project)
 	}

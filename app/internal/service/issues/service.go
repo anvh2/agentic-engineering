@@ -64,8 +64,9 @@ type Knowledge struct {
 // KnowledgeLoader loads an agent's knowledge for the given repositories.
 type KnowledgeLoader func(ctx context.Context, profile team.Profile, repositoryDirs []string) (Knowledge, error)
 
-// HarnessResolver returns the authenticated native executable of a harness.
-type HarnessResolver func(ctx context.Context, harness string) (agent.Binary, error)
+// HarnessResolver returns the authenticated executable and a catalog-validated
+// model override. An empty resolved model delegates to the harness default.
+type HarnessResolver func(ctx context.Context, harness, model string) (agent.Binary, string, error)
 
 // Config wires a Service.
 type Config struct {

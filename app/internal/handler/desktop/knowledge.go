@@ -58,6 +58,15 @@ func (s *KnowledgeSource) ImportJSON(raw string) (knowledge.KnowledgePack, error
 	return pack, s.failure("import the knowledge pack", err)
 }
 
+func (s *KnowledgeSource) LoadLocal(root string) (knowledge.KnowledgePack, error) {
+	ctx, err := s.session.get()
+	if err != nil {
+		return knowledge.KnowledgePack{}, err
+	}
+	pack, err := knowledge.LoadLocal(ctx, root)
+	return pack, s.failure("load the local knowledge pack", err)
+}
+
 func (s *KnowledgeSource) ReadEntry(root, id string) (string, error) {
 	ctx, err := s.session.get()
 	if err != nil {

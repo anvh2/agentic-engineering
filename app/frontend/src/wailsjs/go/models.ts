@@ -774,6 +774,7 @@ export namespace knowledge {
 	    role: string;
 	    languages: string[];
 	    assigned: string[];
+	    assignedGroups: string[];
 	    task: string;
 	
 	    static createFrom(source: any = {}) {
@@ -788,6 +789,7 @@ export namespace knowledge {
 	        this.role = source["role"];
 	        this.languages = source["languages"];
 	        this.assigned = source["assigned"];
+	        this.assignedGroups = source["assignedGroups"];
 	        this.task = source["task"];
 	    }
 	}
@@ -944,6 +946,7 @@ export namespace team {
 	    knowledgeRoot: string;
 	    languages: string[];
 	    assigned: string[];
+	    assignedGroups: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new Profile(source);
@@ -960,6 +963,7 @@ export namespace team {
 	        this.knowledgeRoot = source["knowledgeRoot"];
 	        this.languages = source["languages"];
 	        this.assigned = source["assigned"];
+	        this.assignedGroups = source["assignedGroups"];
 	    }
 	}
 
@@ -1059,10 +1063,73 @@ export namespace working {
 	        this.path = source["path"];
 	    }
 	}
+	export class ProjectEnvironment {
+	    name: string;
+	    access: string;
+	    target: string;
+	    tools: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProjectEnvironment(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.access = source["access"];
+	        this.target = source["target"];
+	        this.tools = source["tools"];
+	    }
+	}
+	export class ProjectTool {
+	    enabled: boolean;
+	    notes: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProjectTool(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.notes = source["notes"];
+	    }
+	}
+	export class ProjectProfile {
+	    application: string;
+	    architecture: string;
+	    languages: string;
+	    frameworks: string;
+	    storage: string;
+	    capabilities: string;
+	    exclude: string;
+	    instructions: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProjectProfile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.application = source["application"];
+	        this.architecture = source["architecture"];
+	        this.languages = source["languages"];
+	        this.frameworks = source["frameworks"];
+	        this.storage = source["storage"];
+	        this.capabilities = source["capabilities"];
+	        this.exclude = source["exclude"];
+	        this.instructions = source["instructions"];
+	    }
+	}
 	export class Project {
 	    id: string;
 	    name: string;
 	    description: string;
+	    issuePrefix: string;
+	    profile: ProjectProfile;
+	    sources: Record<string, Array<string>>;
+	    tools: Record<string, ProjectTool>;
+	    environments: ProjectEnvironment[];
 	    repositories: Repository[];
 	    defaultRepository: string;
 	    knowledge: Record<string, string>;
@@ -1076,6 +1143,11 @@ export namespace working {
 	        this.id = source["id"];
 	        this.name = source["name"];
 	        this.description = source["description"];
+	        this.issuePrefix = source["issuePrefix"];
+	        this.profile = this.convertValues(source["profile"], ProjectProfile);
+	        this.sources = source["sources"];
+	        this.tools = this.convertValues(source["tools"], ProjectTool, true);
+	        this.environments = this.convertValues(source["environments"], ProjectEnvironment);
 	        this.repositories = this.convertValues(source["repositories"], Repository);
 	        this.defaultRepository = source["defaultRepository"];
 	        this.knowledge = source["knowledge"];
@@ -1099,6 +1171,9 @@ export namespace working {
 		    return a;
 		}
 	}
+	
+	
+	
 
 }
 
