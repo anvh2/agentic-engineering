@@ -175,3 +175,15 @@ func (r *IssueRuntime) ListIssueExecutions() ([]issues.Execution, error) {
 	result, err := service.List(ctx)
 	return result, issues.PublicError(err)
 }
+
+func (r *IssueRuntime) WorkingRoles(records map[string]string, importing bool) (map[string]string, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return nil, err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return nil, err
+	}
+	return registry.Roles(ctx, records, importing)
+}
