@@ -211,3 +211,15 @@ func (r *IssueRuntime) WorkingKnowledgeSource(source map[string]string, importin
 	}
 	return registry.KnowledgeSource(ctx, source, importing)
 }
+
+func (r *IssueRuntime) WorkingDesktopSettings(settings map[string]float64, importing bool) (map[string]float64, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return nil, err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return nil, err
+	}
+	return registry.DesktopSettings(ctx, settings, importing)
+}
