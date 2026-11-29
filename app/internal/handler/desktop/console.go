@@ -16,10 +16,21 @@ type HarnessConsole struct {
 	session           *Session
 	service           *chat.Service
 	currentRepository func(context.Context) (string, error)
+	resolveRepository func(context.Context, string) (string, error)
 }
 
-func NewHarnessConsole(session *Session, service *chat.Service, currentRepository func(context.Context) (string, error)) *HarnessConsole {
-	return &HarnessConsole{session: session, service: service, currentRepository: currentRepository}
+func NewHarnessConsole(
+	session *Session,
+	service *chat.Service,
+	currentRepository func(context.Context) (string, error),
+	resolveRepository func(context.Context, string) (string, error),
+) *HarnessConsole {
+	return &HarnessConsole{
+		session:           session,
+		service:           service,
+		currentRepository: currentRepository,
+		resolveRepository: resolveRepository,
+	}
 }
 
 func (h *HarnessConsole) BrowseRepository() (string, error) {

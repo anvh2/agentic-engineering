@@ -8,8 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"time"
-
-	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 )
 
 type MachineTool struct {
@@ -74,7 +72,7 @@ func (h *HarnessConsole) ScanProjectFolder(path string) ([]string, error) {
 			}
 		}
 		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-			resolved, err := workspace.Resolve(ctx, dir)
+			resolved, err := h.resolveRepository(ctx, dir)
 			if err != nil {
 				return err
 			}
