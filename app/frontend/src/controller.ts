@@ -1,3 +1,4 @@
+import { persistKnowledgeSource } from "./services/knowledge-source";
 import { syncGlobalKnowledge } from "./services/global-knowledge";
 import { syncRoles } from "./services/roles";
 import { detectProjectTools, scanProjectFolder } from "./services/harness-console";
@@ -198,6 +199,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       if(status)status.textContent=isJSON?"Validating JSON knowledge pack...":"Syncing GitHub knowledge pack...";
       try{
         const pack=isJSON?await importKnowledgeJSON(json):await syncKnowledge(url,selectedRef);
+        await persistKnowledgeSource(pack);
         state.knowledgePack=pack;
         resetWorkspace();
         const valid=new Set(pack.entries.map(e=>e.id));
