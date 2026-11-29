@@ -1,3 +1,4 @@
+import { syncDesktopSettings } from "./services/desktop-settings";
 import { persistKnowledgeSource } from "./services/knowledge-source";
 import { syncGlobalKnowledge } from "./services/global-knowledge";
 import { syncRoles } from "./services/roles";
@@ -311,7 +312,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     else if(data.doc)docSelected=data.doc;
     else if(data.saveKnowledge){const target=data.saveKnowledge==="global"?state.knowledge:getProject(data.saveKnowledge)?.knowledge;if(target && !["__proto__","constructor","prototype"].includes(docSelected)){const content=value("knowledge-editor");if(data.saveKnowledge==="global"){try{await syncGlobalKnowledge(state,"DOCUMENT",false,{[docSelected]:content});}catch(error){window.alert(String(error));return;}state.knowledge[docSelected]=content;}else target[docSelected]=content;}if(data.saveKnowledge!=="global"&&!await persistProjects())return;}
     else if("saveRole" in data){try{const instructions=value("role-knowledge");await syncRoles(state,false,{[roleSelected]:instructions});state.roles[roleSelected]=instructions;}catch(error){window.alert(String(error));return;}}
-    else if("saveBudget" in data)state.settings.budget=Math.max(0,Number(value("budget"))||0);
+    else if("saveBudget" in data){try{await syncDesktopSettings(state,false,{approval:state.settings.approval,budget:Number(value("budget"))});}catch(error){window.alert(String(error));return;}}
     else return;
     persist();render();
   });
