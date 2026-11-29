@@ -4,6 +4,8 @@ Follow-up to merged PR #79; tracks #78. Baseline: 23df9d05c22ffec1f7ac5920b281cd
 
 ## Remaining scope
 
+- [ ] **P0 — Durable Execution Lifecycle & Batched Event Persistence:** implement the approved decision below and verify restart/crash behavior.
+
 - [ ] Enforce explicit current-workspace or isolated-workspace execution and delivery policy, including no-commit constraints.
 - [ ] Gate review and Director acceptance on actual acceptance criteria and verification evidence; distinguish blocked, failed, unverified and passed.
 - [ ] Preflight native permissions, dependencies and test environment without permission bypass.
@@ -14,3 +16,45 @@ Follow-up to merged PR #79; tracks #78. Baseline: 23df9d05c22ffec1f7ac5920b281cd
 - [ ] Demonstrate both native provider assignments and explicit Director acceptance on macOS; exact-head CI must pass.
 
 Apply approved engineering-knowledge v1.0.0 rules. Reuse existing runtime and MCP; avoid unrelated UI expansion. This checklist is a proposed implementation sequence, not evidence of completion. Keep #78 open until verified.
+
+## Approved decision — Durable Execution Lifecycle & Batched Event Persistence
+
+### Architecture
+
+Keep the Go monolith and existing SQLite-backed M1 runtime. SQLite is the authoritative durable store for execution, attempts, agent runs, lifecycle transitions, activity, comments, usage and evidence metadata. Reuse existing schema, native event journals and filesystem evidence where appropriate; do not introduce a parallel execution system. Memory holds only live process handles, connections, goroutines, cancellation contexts and bounded transient buffers. OS process handles cannot be restored from SQLite; reconcile persisted run identities and process status on restart. No Redis, Kafka or external queue.
+
+### Persistence policy
+
+| Data | Strategy |
+| --- | --- |
+| Execution creation/status, run start/end, MCP messages/handoffs, Director verdict | Synchronous durable transaction |
+| Streaming text, tool logs, intermediate usage updates | Asynchronous bounded batching |
+| Final usage and required evidence | Durable before terminal state commit |
+| Heartbeat | Periodic checkpoint |
+| Live process handles and cancellation contexts | Memory only |
+
+Normalize and sequence events in a dispatcher. Deliver streaming events to the UI without waiting for batch persistence; publish successful critical transitions only after commit. Use a bounded Go channel and a single coordinated SQLite writer, with WAL mode. Critical writes must not overtake required preceding evidence; flush/barrier before terminal transitions. Preserve per-run ordering, stable event IDs and idempotent writes. Do not silently drop events; apply backpressure and surface persistence failures. Retain provider-native usage semantics and avoid summing cumulative snapshots as deltas.
+
+### Initial configurable defaults (not benchmark results)
+
+| Setting | Default |
+| --- | --- |
+| Batch flush interval | 250 ms |
+| Batch size threshold | 100 events |
+| Channel capacity | 4096 events |
+| Heartbeat interval | 5 s |
+| SQLite journal mode | WAL |
+| SQLite busy timeout | 5 s |
+| Coordinated database writers | 1 |
+
+Flush on either time or size threshold. Select and document SQLite synchronous settings according to required durability; WAL alone does not guarantee power-loss durability. Benchmark on macOS before tuning defaults.
+
+### Recovery and acceptance
+
+- [ ] Graceful shutdown stops intake safely, drains pending events and closes storage after flush.
+- [ ] Abrupt termination reconciles nonterminal runs and never blindly starts duplicate native processes. Preserve completed history, usage, comments, evidence and review state across restart.
+- [ ] Buffered streaming events may be lost on abrupt termination before flush; required evidence must instead use a durable journal or synchronous persistence. Make gaps visible rather than presenting incomplete history as complete.
+- [ ] Test batch thresholds, ordering, idempotency, queue saturation, write failure, terminal flush, concurrent runs and restart/crash recovery.
+- [ ] Live macOS acceptance: execute an issue, restart the app, verify persisted history and evidence, and reconcile interrupted execution without duplicate runs. Verify UI responsiveness and measure persistence latency/throughput under representative load.
+
+Owner approved the hybrid persistence architecture. Defaults are initial tuning proposals; implementation and benchmark evidence remain pending.
