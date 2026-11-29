@@ -88,3 +88,27 @@ func valid(p Profile) bool {
 		(p.Harness == HarnessClaude || p.Harness == HarnessCodex) &&
 		(p.KnowledgeRoot == "" || filepath.IsAbs(p.KnowledgeRoot))
 }
+
+type roleRepository interface {
+	Roles(context.Context) (map[string]string, error)
+	SaveRoles(context.Context, map[string]string, bool) error
+}
+
+func (r *Registry) Roles(ctx context.Context, records map[string]string, importing bool) (map[string]string, error) {
+	repository, ok := r.repository.(roleRepository)
+	if !ok {
+		return nil, apperr.IssueExecutionFailed
+	}
+	for name := range records {
+		if strings.TrimSpace(name) != name || name == "" || len(name) > 128 || name == "__proto__" || name == "constructor" || name == "prototype" {
+			return nil, apperr.IssueInvalid
+		}
+	}
+	if len(records) > 0 {
+		if err := repository.SaveRoles(ctx, records, importing); err != nil {
+			r.log.Error(err, "save roles")
+			return nil, apperr.IssueExecutionFailed
+		}
+	}
+	return repository.Roles(ctx)
+}
