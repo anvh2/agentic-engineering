@@ -22,9 +22,8 @@ type codexModel struct {
 }
 
 // ResolveCodexModel validates a configured override against the authenticated
-// native catalog without starting an inference turn. An unavailable override
-// uses the catalog's declared default, matching Codex's explicit provider
-// fallback semantics rather than guessing a replacement model.
+// native catalog without starting an inference turn. Explicit overrides must be available;
+// only an explicitly selected Default delegates model selection to Codex.
 func ResolveCodexModel(parent context.Context, binaryPath, requested string) (string, error) {
 	if requested == "" || requested == "Default" {
 		return "", nil
@@ -82,10 +81,5 @@ func ResolveCodexModel(parent context.Context, binaryPath, requested string) (st
 			return model.Model, nil
 		}
 	}
-	for _, model := range catalog {
-		if model.IsDefault {
-			return model.Model, nil
-		}
-	}
-	return "", fmt.Errorf("Codex model %q is unavailable and the catalog has no default", requested)
+	return "", fmt.Errorf("Codex model %q is unavailable in the authenticated catalog; select an available model or Default", requested)
 }
