@@ -29,7 +29,6 @@ export async function syncWorkingProjects(state: AppState, options: {migrate?: b
   }
   const previous = new Map(state.projects.map(project => [project.id, project]));
   state.projects = (rows ?? []).map(project => ({
-    ...previous.get(project.id),
     id: project.id,
     name: project.name,
     description: project.description,
