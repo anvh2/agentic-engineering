@@ -19,7 +19,7 @@ func TestDesktopRecordsSurviveReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := NewDesktopStore(db)
-	profile := json.RawMessage(`{"id":"agent-1","name":"Emma","handle":"emma","role":"developer","harness":"Claude","model":"opus","languages":["go"],"assigned":[]}`)
+	profile := json.RawMessage(`{"id":"agent-1","name":"Emma","username":"emma","role":"developer","harness":"Claude","model":"opus","languages":["go"],"assigned":[]}`)
 	issue := json.RawMessage(`{"id":"issue-1","title":"Persist history","status":"Todo","comments":[{"body":"hello","at":"2026-11-29T00:00:00Z"}]}`)
 	if err := store.ReplaceAgents(ctx, map[string]json.RawMessage{"agent-1": profile}); err != nil {
 		t.Fatal(err)
@@ -92,13 +92,13 @@ func TestAgentRegistryReplacementIsAtomic(t *testing.T) {
 	}
 	defer db.Close()
 	store := NewDesktopStore(db)
-	first := json.RawMessage(`{"id":"one","name":"One","handle":"same","role":"developer","harness":"Claude"}`)
-	second := json.RawMessage(`{"id":"two","name":"Two","handle":"same","role":"reviewer","harness":"Codex"}`)
+	first := json.RawMessage(`{"id":"one","name":"One","username":"same","role":"developer","harness":"Claude"}`)
+	second := json.RawMessage(`{"id":"two","name":"Two","username":"same","role":"reviewer","harness":"Codex"}`)
 	if err := store.ReplaceAgents(ctx, map[string]json.RawMessage{"one": first}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.ReplaceAgents(ctx, map[string]json.RawMessage{"one": first, "two": second}); err == nil {
-		t.Fatal("duplicate handle must be rejected")
+		t.Fatal("duplicate username must be rejected")
 	}
 	agents, err := store.Agents(ctx)
 	if err != nil || len(agents) != 1 || string(agents[0]) != string(first) {
@@ -106,7 +106,7 @@ func TestAgentRegistryReplacementIsAtomic(t *testing.T) {
 	}
 }
 
-func TestMigrationPreservesDraftDesktopData(t *testing.T) {
+func TestMigrationFromReleasedSchema(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "existing.sqlite")
 	legacy, err := sql.Open("sqlite", "file:"+path)
@@ -122,21 +122,13 @@ func TestMigrationPreservesDraftDesktopData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range migrations[:4] {
+	for _, m := range migrations[:3] {
 		if _, err := legacy.ExecContext(ctx, m.sql); err != nil {
 			t.Fatalf("%s: %v", m.name, err)
 		}
 		if _, err := legacy.ExecContext(ctx, "INSERT INTO schema_migrations(version,name,applied_at) VALUES(?,?,?)", m.version, m.name, utcNow()); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if _, err := legacy.ExecContext(ctx, `INSERT INTO desktop_agents(id,profile) VALUES ('legacy-agent', ?)`,
-		`{"id":"legacy-agent","name":"Legacy","handle":"legacy","role":"developer","harness":"Claude"}`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := legacy.ExecContext(ctx, `INSERT INTO desktop_issues(id,record) VALUES ('legacy-issue', ?)`,
-		`{"id":"legacy-issue","title":"Retain history","status":"Todo","comments":[{"body":"original"}]}`); err != nil {
-		t.Fatal(err)
 	}
 	if err := legacy.Close(); err != nil {
 		t.Fatal(err)
@@ -148,16 +140,8 @@ func TestMigrationPreservesDraftDesktopData(t *testing.T) {
 	defer db.Close()
 	store := NewDesktopStore(db)
 	agents, err := store.Agents(ctx)
-	if err != nil || len(agents) != 1 {
-		t.Fatalf("migrated agents: %s %v", agents, err)
-	}
-	issues, err := store.Issues(ctx)
-	if err != nil || len(issues) != 1 {
-		t.Fatalf("migrated issues: %s %v", issues, err)
-	}
-	var count int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM issue_comments WHERE issue_id = 'legacy-issue'`).Scan(&count); err != nil || count != 1 {
-		t.Fatalf("migrated comments = %d, %v", count, err)
+	if err != nil || len(agents) != 0 {
+		t.Fatalf("new registry: %s %v", agents, err)
 	}
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM desktop_agents").Scan(&count); err == nil {
 		t.Fatal("legacy table unexpectedly retained")
