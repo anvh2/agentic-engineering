@@ -139,3 +139,25 @@ func (r *Registry) GlobalKnowledge(ctx context.Context, kind string, records map
 	}
 	return repository.GlobalKnowledge(ctx, kind)
 }
+
+type knowledgeSourceRepository interface {
+	KnowledgeSource(context.Context) (map[string]string, error)
+	SaveKnowledgeSource(context.Context, map[string]string, bool) error
+}
+
+func (r *Registry) KnowledgeSource(ctx context.Context, source map[string]string, importing bool) (map[string]string, error) {
+	repository, ok := r.repository.(knowledgeSourceRepository)
+	if !ok {
+		return nil, apperr.IssueExecutionFailed
+	}
+	if len(source) > 0 {
+		if !filepath.IsAbs(source["root"]) {
+			return nil, apperr.IssueInvalid
+		}
+		if err := repository.SaveKnowledgeSource(ctx, source, importing); err != nil {
+			r.log.Error(err, "save knowledge source")
+			return nil, apperr.IssueExecutionFailed
+		}
+	}
+	return repository.KnowledgeSource(ctx)
+}
