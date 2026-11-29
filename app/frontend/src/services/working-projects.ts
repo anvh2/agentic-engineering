@@ -27,7 +27,6 @@ export async function syncWorkingProjects(state: AppState, options: {migrate?: b
     window.alert("Some projects could not be imported. The original projects are still on this desktop. " + String(error));
     rows = await WorkingProjects([], false);
   }
-  const previous = new Map(state.projects.map(project => [project.id, project]));
   state.projects = (rows ?? []).map(project => ({
     id: project.id,
     name: project.name,
