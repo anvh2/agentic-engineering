@@ -91,6 +91,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       else{const next=window.prompt("Add value")?.trim();if(!next||next.includes(",")||values.includes(next))return;values.push(next);const chip=document.createElement("button");chip.type="button";chip.dataset.projectTagRemove=next;chip.textContent=next+" ×";group.insertBefore(chip,el);}
       input.value=values.join(", ");return;
     }
+    if(page==="Projects"&&"back" in data){detail="";tab="";render();return;}
     if(data.projectSettings){page="Projects";detail=data.projectSettings;tab="General";render();return;}
     if(data.projectSettingTab&&project){tab=data.projectSettingTab;render();if(tab==="Tools"){try{setMachineTools(await detectProjectTools());if(page==="Projects"&&tab==="Tools")render();}catch(e){window.alert(String(e));}}return;}
     if(project&&("projectAddFolder" in data||data.projectRescan)){try{const path=data.projectRescan||await browseRepository();if(!path)return;const paths=await scanProjectFolder(path);if(!paths.length){window.alert("No Git repositories found.");return;}const ids=paths.map(path=>{let repo=state.repos.find(r=>r.path===path);if(!repo){repo={id:crypto.randomUUID(),name:path.split("/").pop()||path,path};state.repos.push(repo);}return repo.id;});project.sources??={};project.sources[path]=ids;project.repos=[...new Set([...project.repos,...ids])];persist();render();}catch(e){window.alert(String(e));}return;}
