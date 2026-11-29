@@ -175,3 +175,23 @@ Use exclusive writable workspace leases and reconcile prior process termination 
 - Issues may remain standalone within a Project; Objective membership must not become mandatory.
 - Do not introduce new Objective abstractions or planning scope into M1. Existing Objective runtime dependencies must be audited before any removal or migration; preserve execution behavior and existing data.
 - This decision does not authorize a schema migration or implementation change by itself.
+
+## PR #82 incremental audit — 2026-11-29
+
+This section records implementation changes only; it does **not** certify M1 acceptance.
+
+### Changes made on the runtime-hardening branch
+
+- Project repository updates now reconcile links without deleting and recreating unchanged relationships. Shared repository identities and existing creation timestamps are preserved. Removed links are deleted only when explicitly absent from the submitted project.
+- Browser Project import no longer overwrites an existing SQLite Project's name or description. The import marker is not consumed when there are no Project records to import.
+- Desktop mode no longer writes updated business snapshots to localStorage. The historical browser snapshot remains intact as one-time migration source; only explicit UI preferences are written under a separate key.
+- Desktop startup without a historical snapshot no longer seeds fixture Projects, Objectives, Sessions, Messages or Decisions. Project render state now derives from SQLite without browser-field fallback.
+- Usage & Cost only shows native issue-run observations. Illustrative demo session token/cost totals no longer appear as measured runtime usage.
+- Failed Project creation reverts its provisional in-memory record.
+
+### Verification boundaries
+
+- **Code changes committed:** see the PR commit history for exact SHAs. Changes above have been reviewed against the source files through the GitHub connector.
+- **No direct local build or native E2E:** this execution environment cannot resolve github.com for git clone and does not contain the owner's macOS checkout, native authenticated Claude/Codex sessions or project dependencies. No local verification or authenticated native E2E pass is claimed here.
+- **CI:** verify the latest PR HEAD's CI and ACP smoke workflow runs separately; successful checks on an earlier commit do not certify a later commit.
+- **Outstanding M1 gates:** issue lifecycle in both provider directions, rework and Director acceptance, restart/workspace preservation, per-repository native execution, MCP collaboration and accurate provider usage remain unverified until authenticated end-to-end evidence is supplied. The existing acceptance checklist remains open.
