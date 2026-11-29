@@ -6,26 +6,26 @@ import {acceptIssue,money,startIssue,stopIssue,tokens,totals,type Execution} fro
 import type {Issue} from "../services/work-board";
 import type {AppState} from "../types";
 
-const phaseLabels:Record<string,string>={preparing:"Preparing",implementing:"Implementing",reviewing:"Reviewing",revising:"Revising",responding:"Responding",stopping:"Stopping",accepting:"Accepting",in_review:"Ready for your review",accepted:"Accepted",stopped:"Stopped",failed:"Failed",lost:"Interrupted by restart"};
+const phaseLabels:Record<string,string>={PREPARING:"Preparing",IMPLEMENTING:"Implementing",REVIEWING:"Reviewing",REVISING:"Revising",RESPONDING:"Responding",STOPPING:"Stopping",ACCEPTING:"Accepting",IN_REVIEW:"Ready for your review",ACCEPTED:"Accepted",STOPPED:"Stopped",FAILED:"Failed",LOST:"Interrupted by restart"};
 export const phaseLabel=(phase?:string)=>phase?phaseLabels[phase]??phase:"";
 const time=(at?:string)=>at?new Date(at).toLocaleString():"";
 const short=(commit?:string)=>commit?commit.slice(0,10):"";
 
 export function ExecutionStatus({issue,run,state,notice}:{issue:Issue;run?:Execution;state:AppState;notice:string}){
  const [note,setNote]=useState("");
- const phase=run?.phase??(issue.execPhase==="lost"?"lost":"");
- const retry=phase==="failed"||phase==="stopped"||phase==="lost";
+ const phase=run?.phase??(issue.execPhase==="LOST"?"LOST":"");
+ const retry=phase==="FAILED"||phase==="STOPPED"||phase==="LOST";
  const idle=!run&&!retry&&issue.status==="IN_PROGRESS";
  return <div className="wk-run-status" data-phase={phase||"none"}>
   {phase?<div className="wk-status-line"><strong>{phaseLabel(phase)}</strong>{run&&<small>Attempt {run.attempt}</small>}</div>:<p className="wk-unavailable">Move the issue to In Progress to run the assignee and reviewer.</p>}
   {run?.active&&<small>{run.detail}</small>}
   {run?.error&&<p className="wk-error">{run.error}</p>}
-  {phase==="lost"&&<p className="wk-unavailable">Execution state is held in memory and did not survive the restart. Retry starts a new run.</p>}
+  {phase==="LOST"&&<p className="wk-unavailable">Execution state is held in memory and did not survive the restart. Retry starts a new run.</p>}
   {Boolean(run?.pendingComments)&&<small>{run!.pendingComments} comment(s) waiting for delivery</small>}
-  {phase==="in_review"&&<input aria-label="Acceptance note" placeholder="Acceptance note (optional)" value={note} onChange={e=>setNote(e.target.value)}/>}
+  {phase==="IN_REVIEW"&&<input aria-label="Acceptance note" placeholder="Acceptance note (optional)" value={note} onChange={e=>setNote(e.target.value)}/>}
   <div className="wk-run-actions">
-   {phase==="in_review"&&<button type="button" className="wk-primary" onClick={()=>void acceptIssue(issue.id,note)}>Accept</button>}
-   {(run?.active||phase==="in_review")&&<button type="button" disabled={phase==="stopping"||phase==="accepting"} onClick={()=>void stopIssue(issue.id)}>Stop</button>}
+   {phase==="IN_REVIEW"&&<button type="button" className="wk-primary" onClick={()=>void acceptIssue(issue.id,note)}>Accept</button>}
+   {(run?.active||phase==="IN_REVIEW")&&<button type="button" disabled={phase==="STOPPING"||phase==="ACCEPTING"} onClick={()=>void stopIssue(issue.id)}>Stop</button>}
    {(retry||idle)&&<button type="button" className="wk-primary" onClick={()=>void startIssue(issue.id,state)}>{retry?"Retry":"Run"}</button>}
   </div>
   {notice&&<p className="wk-notice" role="status">{notice}</p>}
@@ -68,7 +68,7 @@ export function Evidence({run}:{run?:Execution}){
      <small>Snapshot {short(r.snapshotCommit)} on base {short(r.baseCommit)}</small>
      <ul className="wk-files">{r.files.map(f=><li key={f.path}><span>{f.status} {f.path}</span><small>{f.added<0?"binary":`+${f.added} −${f.deleted}`}</small></li>)}</ul>
      <details><summary>Diff</summary><pre>{r.patch}</pre>{r.patchTruncated&&<small>Preview truncated. Full patch: {r.patchPath}</small>}</details>
-     {run.phase==="accepted"&&<small>Apply: <code>git -C {r.path} cherry-pick {r.snapshotCommit}</code></small>}
+     {run.phase==="ACCEPTED"&&<small>Apply: <code>git -C {r.path} cherry-pick {r.snapshotCommit}</code></small>}
     </>:<small>No change captured.</small>}
     <small>Assignee worktree: {r.assigneeDir||"not created"}</small>
    </section>)}
