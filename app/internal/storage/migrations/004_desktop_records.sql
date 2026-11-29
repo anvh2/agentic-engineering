@@ -26,7 +26,8 @@ CREATE TABLE issues (
   assignee_id           INTEGER REFERENCES agents(id) ON DELETE RESTRICT,
   reviewer_id           INTEGER REFERENCES agents(id) ON DELETE RESTRICT,
   repository_id         TEXT REFERENCES repositories(id) ON DELETE RESTRICT,
-  priority              TEXT NOT NULL DEFAULT 'NO_PRIORITY',
+  priority              TEXT NOT NULL DEFAULT 'NO_PRIORITY'
+                        CHECK (priority IN ('URGENT', 'HIGH', 'MEDIUM', 'LOW', 'LOWEST', 'NO_PRIORITY')),
   status                TEXT NOT NULL DEFAULT 'BACKLOG'
                        CHECK (status IN ('BACKLOG', 'TODO', 'IN_PROGRESS', 'IN_REVIEW', 'DONE')),
   revision              INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0),
