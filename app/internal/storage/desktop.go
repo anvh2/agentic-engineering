@@ -96,14 +96,14 @@ func (s *DesktopStore) ReplaceAgents(ctx context.Context, profiles map[string]js
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, "DELETE FROM agents"); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE agents SET status = 'INACTIVE'"); err != nil {
 		return err
 	}
 	for _, p := range all {
 		_, err := tx.ExecContext(ctx, `INSERT INTO agents(
-			id, username, name, role, harness, model, knowledge_root,
+			public_id, username, name, role, harness, model, knowledge_root,
 			languages, assigned, configuration, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(public_id) DO UPDATE SET username=excluded.username, name=excluded.name, role=excluded.role, harness=excluded.harness, model=excluded.model, knowledge_root=excluded.knowledge_root, languages=excluded.languages, assigned=excluded.assigned, configuration=excluded.configuration, updated_at=excluded.updated_at, status='ACTIVE'`,
 			p.ID, p.Username, p.Name, p.Role, p.Harness, p.Model, p.KnowledgeRoot,
 			p.languages, p.assigned, p.config, utcNow())
 		if err != nil {
@@ -114,7 +114,7 @@ func (s *DesktopStore) ReplaceAgents(ctx context.Context, profiles map[string]js
 }
 
 func (s *DesktopStore) Agents(ctx context.Context) ([]json.RawMessage, error) {
-	return s.records(ctx, "SELECT configuration FROM agents ORDER BY id")
+	return s.records(ctx, "SELECT configuration FROM agents WHERE status = 'ACTIVE' ORDER BY id")
 }
 
 func (s *DesktopStore) Issues(ctx context.Context) ([]json.RawMessage, error) {
@@ -148,14 +148,18 @@ func (s *DesktopStore) SaveIssue(ctx context.Context, id string, record json.Raw
 		return err
 	}
 	defer tx.Rollback()
+	assigneeID, err := resolveAgentID(ctx, tx, issue.Assignee)
+	if err != nil { return err }
+	reviewerID, err := resolveAgentID(ctx, tx, issue.Reviewer)
+	if err != nil { return err }
 	res, err := tx.ExecContext(ctx, `INSERT INTO issues(
-		id, issue_key, project_id, title, description, acceptance_criteria,
+		public_id, issue_key, project_id, title, description, acceptance_criteria,
 		assignee_id, reviewer_id, repository_id, priority, status,
 		created_at, updated_at, record
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	ON CONFLICT(id) DO NOTHING`,
+	ON CONFLICT(public_id) DO NOTHING`,
 		id, issue.IssueKey, issue.Project, issue.Title, issue.Description, issue.Criteria,
-		issue.Assignee, issue.Reviewer, issue.Repository, issue.Priority, issue.Status,
+		assigneeID, reviewerID, issue.Repository, issue.Priority, issue.Status,
 		issue.CreatedAt, utcNow(), string(record))
 	if err != nil {
 		return err
@@ -166,7 +170,7 @@ func (s *DesktopStore) SaveIssue(ctx context.Context, id string, record json.Raw
 	}
 	if inserted == 0 {
 		var existing string
-		if err := tx.QueryRowContext(ctx, "SELECT record FROM issues WHERE id = ?", id).Scan(&existing); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT record FROM issues WHERE public_id = ?", id).Scan(&existing); err != nil {
 			return err
 		}
 		if existing != string(record) {
@@ -174,22 +178,24 @@ func (s *DesktopStore) SaveIssue(ctx context.Context, id string, record json.Raw
 		}
 		return tx.Commit()
 	}
+	internalID, err := res.LastInsertId()
+	if err != nil { return err }
 	for i, comment := range issue.Comments {
 		at := comment.At
 		if at == "" {
 			at = issue.CreatedAt
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO issue_comments(
-			id, issue_id, seq, actor, body, created_at
-		) VALUES (?, ?, ?, 'Director', ?, ?)`,
-			fmt.Sprintf("%s:initial:%d", id, i+1), id, i+1, comment.Body, at); err != nil {
+			issue_id, seq, actor, body, created_at
+		) VALUES (?, ?, 'Director', ?, ?)`,
+			internalID, i+1, comment.Body, at); err != nil {
 			return err
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO issue_activities(
-		id, issue_id, seq, kind, actor, summary, created_at
-	) VALUES (?, ?, 1, 'created', 'Director', 'Issue created', ?)`,
-		id+":created", id, utcNow()); err != nil {
+		issue_id, seq, kind, actor, summary, created_at
+	) VALUES (?, 1, 'CREATED', 'Director', 'Issue created', ?)`,
+		internalID, utcNow()); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -220,8 +226,8 @@ func (s *DesktopStore) TransitionIssueStatus(ctx context.Context, id, next, acto
 	}
 	defer tx.Rollback()
 	var previous string
-	var revision int64
-	if err := tx.QueryRowContext(ctx, "SELECT status, revision FROM issues WHERE id = ?", id).Scan(&previous, &revision); err != nil {
+	var revision, internalID int64
+	if err := tx.QueryRowContext(ctx, "SELECT status, revision, id FROM issues WHERE public_id = ?", id).Scan(&previous, &revision, &internalID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, ErrDesktopNotFound
 		}
@@ -244,7 +250,7 @@ func (s *DesktopStore) TransitionIssueStatus(ctx context.Context, id, next, acto
 	res, err := tx.ExecContext(ctx, `UPDATE issues
 		SET status = ?, revision = revision + 1, updated_at = ?,
 			record = json_set(record, '$.status', ?)
-		WHERE id = ? AND revision = ?`, next, at, next, id, expectedRevision)
+		WHERE id = ? AND revision = ?`, next, at, next, internalID, expectedRevision)
 	if err != nil {
 		return 0, err
 	}
@@ -256,13 +262,13 @@ func (s *DesktopStore) TransitionIssueStatus(ctx context.Context, id, next, acto
 		return 0, ErrDesktopConflict
 	}
 	var seq int64
-	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(seq), 0) + 1 FROM issue_activities WHERE issue_id = ?", id).Scan(&seq); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(seq), 0) + 1 FROM issue_activities WHERE issue_id = ?", internalID).Scan(&seq); err != nil {
 		return 0, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO issue_activities(
-		id, issue_id, seq, kind, actor, summary, created_at
-	) VALUES (?, ?, ?, 'status_changed', ?, ?, ?)`,
-		fmt.Sprintf("%s:activity:%d", id, seq), id, seq, actor, previous+" -> "+next, at); err != nil {
+		issue_id, seq, kind, actor, summary, created_at
+	) VALUES (?, ?, 'STATUS_CHANGED', ?, ?, ?)`,
+		internalID, seq, actor, previous+" -> "+next, at); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -282,15 +288,17 @@ func (s *DesktopStore) SaveAgentSnapshot(ctx context.Context, runID, agentID str
 		return err
 	}
 	defer tx.Rollback()
+	internalID, err := resolveAgentID(ctx, tx, agentID)
+	if err != nil { return err }
 	if _, err := tx.ExecContext(ctx, `INSERT INTO agent_run_snapshots(
 		run_id, agent_id, configuration, created_at
 	) VALUES (?, ?, ?, ?) ON CONFLICT(run_id, agent_id) DO NOTHING`,
-		runID, agentID, string(profile), utcNow()); err != nil {
+		runID, internalID, string(profile), utcNow()); err != nil {
 		return err
 	}
 	var existing string
 	if err := tx.QueryRowContext(ctx, `SELECT configuration FROM agent_run_snapshots
-		WHERE run_id = ? AND agent_id = ?`, runID, agentID).Scan(&existing); err != nil {
+		WHERE run_id = ? AND agent_id = ?`, runID, internalID).Scan(&existing); err != nil {
 		return err
 	}
 	if existing != string(profile) {
@@ -314,4 +322,12 @@ func (s *DesktopStore) records(ctx context.Context, query string) ([]json.RawMes
 		out = append(out, json.RawMessage(record))
 	}
 	return out, rows.Err()
+}
+
+func resolveAgentID(ctx context.Context, tx *sql.Tx, publicID string) (sql.NullInt64, error) {
+	if publicID == "" || publicID == "Unassigned" { return sql.NullInt64{}, nil }
+	var id sql.NullInt64
+	err := tx.QueryRowContext(ctx, "SELECT id FROM agents WHERE public_id = ?", publicID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) { return id, ErrDesktopNotFound }
+	return id, err
 }
