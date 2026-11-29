@@ -12,7 +12,7 @@ import (
 
 func (s *Coordination) SaveWorkingProjects(ctx context.Context, projects []working.Project, importing bool) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		if importing {
+		if importing && len(projects) > 0 {
 			result, err := tx.ExecContext(ctx, `INSERT INTO desktop_imports(source, imported_at)
 				VALUES ('WORKING_PROJECTS', ?) ON CONFLICT(source) DO NOTHING`, utcNow())
 			if err != nil {
