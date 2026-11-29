@@ -65,7 +65,7 @@ type StartRequest struct {
 type AgentRef struct {
 	ID      string    `json:"id"`
 	Name    string    `json:"name"`
-	Handle  string    `json:"handle"`
+	Username string    `json:"username"`
 	Role    string    `json:"role"`
 	Harness string    `json:"harness"`
 	Model   string    `json:"model"`
