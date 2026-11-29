@@ -1,3 +1,4 @@
+import { syncGlobalKnowledge } from "./services/global-knowledge";
 import { syncRoles } from "./services/roles";
 import { demoStore, hasSavedState } from "./services/demo-store";
 import { createNavigation, createViewContext } from "./view-context";
@@ -13,6 +14,8 @@ async function openTeam() {
   for (let attempt = 0; ; attempt++) {
     try {
       await syncRoles(state, true);
+      await syncGlobalKnowledge(state, "DOCUMENT", hasSavedState());
+      await syncGlobalKnowledge(state, "DRAFT", hasSavedState());
       await loadTeam(state, true);
       const knowledgeRoot = Object.values(state.agentProfiles ?? {}).map(profile => profile.knowledgeRoot).find(Boolean);
       if (knowledgeRoot) {
