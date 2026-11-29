@@ -75,3 +75,29 @@ export function knowledgeForAgent(pack:KnowledgePack|undefined,role:string,assig
  const groups=new Set(assignedGroups);
  return pack.entries.filter(e=>knowledgeApplicable(e,role,languages)&&(e.load==="bootstrap"||selected.has(e.id)||(e.load==="on-demand"&&!!e.group&&groups.has(e.group))));
 }
+
+type Selection = Record<string, string>;
+type SelectionBridge = {go?: {cmd?: {IssueRuntime?: {
+ WorkingKnowledgeSource(source: Selection, importing: boolean): Promise<Selection>;
+}}}};
+
+export async function persistKnowledgeSource(pack?: KnowledgePack, importing = false): Promise<Selection> {
+ const runtime = (window as unknown as SelectionBridge).go?.cmd?.IssueRuntime;
+ if (!runtime) return {};
+ if (!runtime.WorkingKnowledgeSource) throw needsRestart();
+ const source = pack ? {root:pack.root, repository:pack.repository ?? "", ref:pack.ref ?? "", manifest:pack.manifest ?? ""} : {};
+ return runtime.WorkingKnowledgeSource(source, importing);
+}
+
+export async function restoreKnowledgeSource(legacy?: KnowledgePack, legacyRoot?: string): Promise<KnowledgePack | undefined> {
+ const runtime = (window as unknown as SelectionBridge).go?.cmd?.IssueRuntime;
+ if (!runtime) return legacy;
+ let selected = await persistKnowledgeSource();
+ if (!selected.root) {
+  const candidate = legacy?.root ? await loadLocalKnowledge(legacy.root) : legacyRoot ? await loadLocalKnowledge(legacyRoot) : undefined;
+  if (!candidate) return undefined;
+  selected = await persistKnowledgeSource({...candidate, repository:legacy?.repository ?? candidate.repository, ref:legacy?.ref ?? candidate.ref, manifest:legacy?.manifest ?? candidate.manifest}, true);
+ }
+ const pack = await loadLocalKnowledge(selected.root);
+ return {...pack, repository:selected.repository || pack.repository, ref:selected.ref || pack.ref, manifest:selected.manifest || pack.manifest};
+}
