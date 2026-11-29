@@ -1,7 +1,7 @@
 import type { KnowledgePack } from "./services/knowledge-source";
 export type Agent = "Claude" | "Codex";
 export interface ProjectProfile { application:string; architecture:string; languages:string; frameworks:string; storage:string; capabilities:string; exclude:string; instructions:string }
-export interface Project { profile?: ProjectProfile; id: string; name: string; description: string; repos: string[]; defaultRepo?: string; knowledge: Record<string,string> }
+export interface Project { profile?: ProjectProfile; sources?: Record<string,string[]>; tools?: Record<string,{enabled:boolean;notes:string}>; environments?: {name:string;access:string;target:string;tools:string}[]; id: string; name: string; description: string; repos: string[]; defaultRepo?: string; knowledge: Record<string,string> }
 export interface Repository { id: string; name: string; path: string }
 export interface Task { text: string; done: boolean }
 export interface Objective { id: string; project: string; title: string; description: string; criteria: string; status: string; repos: string[]; assignments: Record<Agent,string>; tasks: Task[] }
