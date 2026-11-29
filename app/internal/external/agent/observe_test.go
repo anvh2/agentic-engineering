@@ -20,7 +20,7 @@ func TestCodexObservations(t *testing.T) {
 		`{"type":"item.completed","item":{"type":"file_change","status":"completed","changes":[{"path":"/w/a.go"}]}}`,
 		`{"type":"item.completed","item":{"type":"mcp_tool_call","server":"agentic_engineering","tool":"send_message","status":"completed"}}`,
 		`{"type":"item.completed","item":{"type":"agent_message","text":"I ran every test"}}`)
-	if len(got) != 3 {
+	if len(got) != 4 {
 		t.Fatalf("observations %+v", got)
 	}
 	if got[0].Kind != ObservedCommand || !got[0].Failed || *got[0].ExitCode != 1 || got[0].Output != "FAIL" {
@@ -28,6 +28,9 @@ func TestCodexObservations(t *testing.T) {
 	}
 	if got[1].Kind != ObservedEdit || got[1].Paths[0] != "/w/a.go" || got[2].Tool != "send_message" {
 		t.Fatalf("edit and message %+v", got[1:])
+	}
+	if got[3].Kind != ObservedText || got[3].Output != "I ran every test" || got[3].ExitCode != nil {
+		t.Fatalf("assistant text was not preserved as narrative: %+v", got[3])
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 type ObservationKind string
 
 const (
+	ObservedText          ObservationKind = "text"
 	ObservedCommand       ObservationKind = "command"
 	ObservedEdit          ObservationKind = "edit"
 	ObservedCollaboration ObservationKind = "collaboration"
@@ -63,6 +64,7 @@ func (o *Observer) codex(raw json.RawMessage) []Observation {
 			Command  string `json:"command"`
 			ExitCode *int   `json:"exit_code"`
 			Status   string `json:"status"`
+			Text     string `json:"text"`
 			Output   string `json:"aggregated_output"`
 			Server   string `json:"server"`
 			Tool     string `json:"tool"`
@@ -75,6 +77,9 @@ func (o *Observer) codex(raw json.RawMessage) []Observation {
 		return nil
 	}
 	item := event.Item
+	if item.Type == "agent_message" && strings.TrimSpace(item.Text) != "" {
+		return []Observation{{Kind: ObservedText, Output: tail(item.Text)}}
+	}
 	failed := item.Status == "failed"
 	if item.Type == "command_execution" {
 		if item.Status == "declined" {
@@ -103,6 +108,7 @@ func (o *Observer) codex(raw json.RawMessage) []Observation {
 }
 
 type claudeBlock struct {
+	Text      string          `json:"text"`
 	Type      string          `json:"type"`
 	ID        string          `json:"id"`
 	Name      string          `json:"name"`
@@ -133,6 +139,9 @@ func (o *Observer) claude(raw json.RawMessage) []Observation {
 	}
 	var out []Observation
 	for _, block := range blocks {
+		if event.Type == "assistant" && block.Type == "text" && strings.TrimSpace(block.Text) != "" {
+			out = append(out, Observation{Kind: ObservedText, Output: tail(block.Text)})
+		}
 		if block.Type == "tool_use" {
 			o.claudeStart(block)
 			continue

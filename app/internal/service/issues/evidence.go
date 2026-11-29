@@ -35,6 +35,9 @@ func isTestCommand(command string) bool {
 
 // describe renders an observed native action for the activity log.
 func describe(o agent.Observation) string {
+	if o.Kind == agent.ObservedText {
+		return o.Output
+	}
 	command := o.Command
 	if len(command) > maxActivityCommandBytes {
 		command = strings.ToValidUTF8(command[:maxActivityCommandBytes], "") + "…"

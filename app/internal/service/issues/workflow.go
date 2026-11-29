@@ -357,7 +357,7 @@ func (s *Service) withdrawIfChanged(e *execution, reviewed []string) bool {
 // the task and messaged the reviewer after the given message. One reminder turn
 // is allowed.
 func (s *Service) requireHandoff(ctx context.Context, e *execution, before int64) error {
-	missing, err := s.missingHandoff(ctx, e, before)
+	missing, submittedRevision, err := s.missingHandoff(ctx, e, before)
 	if err != nil {
 		return err
 	}
@@ -365,7 +365,7 @@ func (s *Service) requireHandoff(ctx context.Context, e *execution, before int64
 		if _, err := s.turn(ctx, e, &e.assignee, PhaseImplementing, purposeHandoff, handoffPrompt(e, missing)); err != nil {
 			return err
 		}
-		if missing, err = s.missingHandoff(ctx, e, before); err != nil {
+		if missing, submittedRevision, err = s.missingHandoff(ctx, e, before); err != nil {
 			return err
 		}
 	}
@@ -382,24 +382,30 @@ func (s *Service) requireHandoff(ctx context.Context, e *execution, before int64
 		return fmt.Errorf("%s submitted no change in any linked repository", e.assignee.profile.Name)
 	}
 	e.submitted, e.verdict, e.view.ApprovedReview = true, "", ""
+	e.submittedRevision = submittedRevision
 	s.recordLocked(e, "handoff", e.assignee.profile.Name, "Submitted the implementation and sent a handoff to @"+e.reviewer.profile.Username)
 	return s.persistLocked(e)
 }
 
-func (s *Service) missingHandoff(ctx context.Context, e *execution, before int64) (string, error) {
+func (s *Service) missingHandoff(ctx context.Context, e *execution, before int64) (string, int64, error) {
 	tasks, err := s.store.ListTasks(ctx, e.view.ObjectiveID)
 	if err != nil {
 
-		return "", err
+		return "", 0, err
 	}
-	var missing []string
-	if len(tasks) != 1 || tasks[0].Status != core.TaskSubmitted || tasks[0].Owner != e.assignee.profile.Username {
-		missing = append(missing, "the task is not submitted by you with update_task")
+	var (
+		missing  []string
+		revision int64
+	)
+	if len(tasks) != 1 || tasks[0].Status != core.TaskSubmitted || tasks[0].Owner != e.assignee.profile.Username || tasks[0].Revision <= e.submittedRevision {
+		missing = append(missing, "the latest revision was not submitted by you with update_task")
+	} else {
+		revision = tasks[0].Revision
 	}
 	messages, err := s.store.ListMessages(ctx, e.view.ObjectiveID, before, 0)
 	if err != nil {
 
-		return "", err
+		return "", 0, err
 	}
 	sent := slices.ContainsFunc(messages, func(m core.Message) bool {
 		return m.From == e.assignee.profile.Username && (m.To == e.reviewer.profile.Username || m.To == "")
@@ -407,7 +413,7 @@ func (s *Service) missingHandoff(ctx context.Context, e *execution, before int64
 	if !sent {
 		missing = append(missing, "no handoff message to @"+e.reviewer.profile.Username+" was sent with send_message")
 	}
-	return strings.Join(missing, "; "), nil
+	return strings.Join(missing, "; "), revision, nil
 }
 
 // review runs the independent reviewer on the captured snapshot.
@@ -648,7 +654,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 			if err != nil {
 				return err
 			}
-			s.observed(e, p, turnID, observations)
+			s.observed(e, p, turnID, event.Seq, observations)
 			entry := store.ExecutionEvent{
 				TurnID:   turnID,
 				Sequence: event.Seq,
@@ -691,12 +697,21 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 }
 
 // observed adds native actions to the execution while the turn runs.
-func (s *Service) observed(e *execution, p *participant, turnID string, observations []agent.Observation) {
+func (s *Service) observed(e *execution, p *participant, turnID string, sequence int, observations []agent.Observation) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.appendObservations(e, p, turnID, sequence, now(), observations) {
+		s.changedLocked(e)
+	}
+}
+
+func (s *Service) appendObservations(e *execution, p *participant, turnID string, sequence int, at string, observations []agent.Observation) bool {
 	for i := range e.view.Runs {
 		if e.view.Runs[i].TurnID == turnID {
-			e.view.Runs[i].Events++
+			if sequence <= e.view.Runs[i].Events {
+				return false
+			}
+			e.view.Runs[i].Events = sequence
 		}
 	}
 	for _, o := range observations {
@@ -711,17 +726,16 @@ func (s *Service) observed(e *execution, p *participant, turnID string, observat
 				Background: o.Background,
 				Test:       o.Kind == agent.ObservedCommand && isTestCommand(o.Command),
 				Output:     o.Output,
-				At:         now(),
+				At:         at,
 			})
 			if over := len(e.view.Commands) - maxCommands; over > 0 {
 				e.view.Commands = slices.Delete(e.view.Commands, 0, over)
 			}
 		}
 		s.recordLocked(e, string(o.Kind), p.profile.Name, describe(o))
+		e.view.Activity[len(e.view.Activity)-1].At = at
 	}
-	if len(observations) > 0 {
-		s.changedLocked(e)
-	}
+	return len(observations) > 0
 }
 
 func (s *Service) finishRun(e *execution, p *participant, turnID string, report collaboration.TurnReport, runErr error) error {

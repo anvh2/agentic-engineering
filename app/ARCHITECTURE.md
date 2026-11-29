@@ -40,7 +40,7 @@ test alongside the normal race suite.
 | Claims, submissions and Director verdicts | Core checks the task transition, actor and expected revision. SQLite applies a compare-and-swap update. Director acceptance requires the latest independent approval when the objective has a reviewer. |
 | Native sessions, turns and usage | Core persists session and turn intent, the token digest and any wake reservation before launch. Finish commits the guarded terminal state, usage and revocation together. Startup interrupts abandoned running turns and revokes their credentials. |
 | Issue execution view | The issue service owns phase transitions. SQLite commits checkpoints, attempts and the related Working issue status together. The process holds worker and lease handles. Only the desktop service exposes Director operations. |
-| Team and Working records | SQLite is authoritative for configured Team profiles, Working issues and comments. The project catalog still carries browser-owned metadata. |
+| Team and Working records | SQLite is authoritative for configured Team profiles, Working issues and comments. SQLite also owns Project repository links and the primary checkout. Additional Project profile settings still use browser persistence. |
 | Knowledge and ACP chat | Knowledge selection produces selected and available events. Chat emits injected events when starting a new prompt with bootstrap. Session reuse sends the new prompt and refreshed paths. Native read evidence requires separate observation. |
 
 SQLite retains migrations 001–005 and appends forward migrations for Working and execution state.

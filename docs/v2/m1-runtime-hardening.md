@@ -56,8 +56,8 @@ still gates acceptance.
 | M1-02 | Partial | SQLite Team Registry and immutable per-turn snapshots wired into launch. Browser import is one-time. Group assignment settings and full enum alignment still need coverage. |
 | M1-03 | Partial | Working issues, comments, keys and lifecycle changes persist. New comments have idempotency keys. Project repository links and default checkout persist. Prefix preferences and additional Project settings remain browser-owned. |
 | M1-04 | Partial | Execution checkpoints, attempts and native run links persist. Checkpoint/issue lifecycle CAS is exercised. Standalone coordination still uses historical state names. |
-| M1-05 | Partial | Sequenced observations drive the Working activity view. Streaming text/usage and full replay remain open. |
-| M1-06 | Partial | Bounded SQLite event queue, time/size flush, backpressure and terminal barrier. Queue tests cover saturation and error propagation. Heartbeats and committed-event replay remain open. |
+| M1-05 | Partial | Sequenced command, MCP and assistant-message observations drive Working activity. Incremental usage and live desktop proof remain open. |
+| M1-06 | Partial | Bounded SQLite event queue, time/size flush, backpressure and terminal barrier. Queue tests cover saturation and error propagation. Recent committed observations replay on startup. Heartbeats and full journal replay remain open. |
 | M1-07 | Partial | Current and isolated checkout policies persist, and NO_COMMITS verifies branch/HEAD. A fresh current checkout must be clean. Native delivery under both policies remains unverified. |
 | M1-08 | Partial | The backend resolves persisted Project links and the configured primary checkout. SQLite tests cover multi-link and shared-repository changes. All resolved repositories bind before launch. Relational workspace IDs and native multi-repository acceptance remain open. |
 | M1-09 | Partial | Native ID, workspace checkpoint and bounded retry prompt persist. Idle incompatible or ID-less sessions can be replaced. Native resume and expired-session recovery remain unverified. |
@@ -66,7 +66,7 @@ still gates acceptance.
 | M1-12 | Partial | Three-attempt limit, cancellation, app/runtime and workspace leases, durable run fencing. Inherited lock behavior during native crash recovery still needs live evidence. |
 | M1-13 | Partial | A SQLite recovery test verifies an interrupted checkpoint and retains two workspace references. Shutdown drains event writers. Actual crash/restart with a live native child remains unverified. |
 | M1-14 | Partial | Persisted AC outcomes, Git diff, commands and review evidence appear in Working. Non-command criteria still rely on reviewer citations and test relevance needs stronger binding. |
-| M1-15 | Partial | Independent reviewer works on the exact snapshot; review does not pass with incomplete AC outcomes. Reviewer-requested rework needs live verification and a stronger submitted-task revision binding. |
+| M1-15 | Partial | Independent reviewer works on the exact snapshot; review does not pass with incomplete AC outcomes. Director acceptance checks the submitted task revision and latest review ID. Reviewer-requested rework needs live verification. |
 | M1-16 | Partial | Trusted Director action and persisted issue lifecycle gate Done. No Director acceptance has been obtained. |
 | M1-17 | Partial | Provider parsers keep cache counters and normalization provenance. Attribution across missing/mixed reports needs additional verification. |
 | M1-18 | Partial | Per-turn usage persists and Working/Insights show reported values and coverage. Complete aggregate cost on unavailable providers remains unknown. |

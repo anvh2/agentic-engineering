@@ -41,3 +41,24 @@ func writeExecutionEvent(ctx context.Context, tx *sql.Tx, event store.ExecutionE
 	}
 	return nil
 }
+
+// RecentExecutionEvents restores the bounded tail displayed by Working.
+func (s *Coordination) RecentExecutionEvents(ctx context.Context, uid string, limit int) ([]store.ExecutionEvent, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT turn_id, sequence, kind, payload, occurred_at FROM (
+		SELECT r.turn_id, ev.sequence, ev.kind, ev.payload, ev.occurred_at, ev.id FROM execution_events ev
+		JOIN execution_runs r ON r.id = ev.execution_run_id JOIN execution_attempts a ON a.id = r.attempt_id
+		JOIN executions e ON e.id = a.execution_id WHERE e.uid = ? ORDER BY ev.id DESC LIMIT ?
+	) ORDER BY id`, uid, limit)
+	if err != nil {
+		return nil, err
+	}
+	var result []store.ExecutionEvent
+	for rows.Next() {
+		var event store.ExecutionEvent
+		if err := rows.Scan(&event.TurnID, &event.Sequence, &event.Kind, &event.Payload, &event.At); err != nil {
+			return nil, finishRows(rows, "close execution event rows", err)
+		}
+		result = append(result, event)
+	}
+	return result, finishRows(rows, "close execution event rows", rows.Err())
+}

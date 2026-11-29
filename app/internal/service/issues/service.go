@@ -47,7 +47,7 @@ type Store interface {
 	ListTasks(ctx context.Context, objectiveID string) ([]core.Task, error)
 	ListReviews(ctx context.Context, objectiveID string) ([]core.Review, error)
 	ListTurns(ctx context.Context, objectiveID string, limit int) ([]core.TurnSummary, error)
-	SetTaskVerdict(ctx context.Context, objectiveID, taskID string, expectedRevision int64, accepted bool, summary string) (core.Task, error)
+	SetTaskVerdict(ctx context.Context, objectiveID, taskID string, expectedRevision int64, accepted bool, summary string, expectedReview ...string) (core.Task, error)
 }
 
 // Knowledge is the engineering knowledge selected for one agent.
@@ -136,12 +136,13 @@ type execution struct {
 	assignee     participant
 	reviewer     participant
 
-	prepared  bool
-	submitted bool         // the assignee handed off the captured snapshot
-	verdict   core.Verdict // reviewer's verdict on that snapshot
-	trees     []string     // captured tree per repository
-	pending   map[core.Duty][]string
-	queued    []queuedComment // Director comments written before the objective existed
+	prepared          bool
+	submittedRevision int64
+	submitted         bool         // the assignee handed off the captured snapshot
+	verdict           core.Verdict // reviewer's verdict on that snapshot
+	trees             []string     // captured tree per repository
+	pending           map[core.Duty][]string
+	queued            []queuedComment // Director comments written before the objective existed
 
 	running bool
 	run     int // identifies the current worker
@@ -519,8 +520,8 @@ func (s *Service) accept(ctx context.Context, e *execution, note string) (result
 
 		return err
 	}
-	if len(tasks) != 1 {
-		return fmt.Errorf("%w: implementation task is missing", ErrNotInReview)
+	if len(tasks) != 1 || e.submittedRevision == 0 || tasks[0].Revision != e.submittedRevision {
+		return fmt.Errorf("%w: submitted task revision changed", ErrNotInReview)
 	}
 	summary := fmt.Sprintf("Director accepted. Approved review %s of %s.", approved, strings.Join(commits, ", "))
 	if note != "" {
@@ -529,7 +530,7 @@ func (s *Service) accept(ctx context.Context, e *execution, note string) (result
 	if len(summary) > core.MaxSummaryBytes {
 		summary = strings.ToValidUTF8(summary[:core.MaxSummaryBytes], "")
 	}
-	if _, err := s.store.SetTaskVerdict(ctx, objectiveID, tasks[0].ID, tasks[0].Revision, true, summary); err != nil {
+	if _, err := s.store.SetTaskVerdict(ctx, objectiveID, tasks[0].ID, e.submittedRevision, true, summary, approved); err != nil {
 
 		return err
 	}

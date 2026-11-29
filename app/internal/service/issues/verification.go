@@ -16,6 +16,8 @@ type CriterionResult struct {
 	Command  string `json:"command"`
 }
 
+var verificationInvoker = regexp.MustCompile(`^(?:go (?:build|vet)|(?:npm|pnpm|yarn|bun) (?:run )?(?:build|typecheck|lint)|(?:sh|bash) [\w./-]*test[\w./-]*\.sh)\b`)
+
 var commandCriterion = regexp.MustCompile(`\b(test|tests|build|typecheck|lint|vet|race)\b`)
 
 func criteriaOf(text string) []string {
@@ -80,7 +82,7 @@ func verifyCriteria(view Execution, text string, review core.Review) ([]Criterio
 }
 
 func reviewCommandPassed(commands []Command, turnID, command string) bool {
-	if command == "" || strings.ContainsAny(command, ";|&\n") {
+	if command == "" || strings.ContainsAny(command, ";|&\n") || (!isTestCommand(command) && !verificationInvoker.MatchString(command)) {
 		return false
 	}
 	for _, observed := range commands {

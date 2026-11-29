@@ -88,7 +88,7 @@ func (s *Service) UpdateTask(ctx context.Context, p Principal, in UpdateTaskInpu
 
 // SetTaskVerdict is a trusted operation recording the result of independent
 // verification and review of a submitted task.
-func (s *Service) SetTaskVerdict(ctx context.Context, objectiveID, taskID string, expectedRevision int64, accepted bool, summary string) (Task, error) {
+func (s *Service) SetTaskVerdict(ctx context.Context, objectiveID, taskID string, expectedRevision int64, accepted bool, summary string, expectedReview ...string) (Task, error) {
 	var t Task
 	err := s.tx(ctx, func(tx store.Coordination) error {
 		var err error
@@ -108,6 +108,15 @@ func (s *Service) SetTaskVerdict(ctx context.Context, objectiveID, taskID string
 		if accepted {
 			if err := requireReviewApproval(ctx, tx, objectiveID); err != nil {
 				return err
+			}
+			if len(expectedReview) > 0 {
+				reviews, err := tx.ListReviews(ctx, objectiveID)
+				if err != nil {
+					return err
+				}
+				if len(reviews) == 0 || reviews[len(reviews)-1].ID != expectedReview[0] {
+					return conflict("the latest review changed")
+				}
 			}
 		}
 		t.Status, t.Summary = next, summary

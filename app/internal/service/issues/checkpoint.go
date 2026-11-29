@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
@@ -29,17 +30,18 @@ type queuedComment struct {
 }
 
 type executionCheckpoint struct {
-	View         Execution              `json:"view"`
-	Request      StartRequest           `json:"request"`
-	Assignee     participantCheckpoint  `json:"assignee"`
-	Reviewer     participantCheckpoint  `json:"reviewer"`
-	Prepared     bool                   `json:"prepared"`
-	Submitted    bool                   `json:"submitted"`
-	Verdict      core.Verdict           `json:"verdict"`
-	Trees        []string               `json:"trees"`
-	Pending      map[core.Duty][]string `json:"pending"`
-	Queued       []queuedComment        `json:"queued"`
-	CommentsSeen map[string]bool        `json:"commentsSeen"`
+	View              Execution              `json:"view"`
+	Request           StartRequest           `json:"request"`
+	Assignee          participantCheckpoint  `json:"assignee"`
+	Reviewer          participantCheckpoint  `json:"reviewer"`
+	Prepared          bool                   `json:"prepared"`
+	SubmittedRevision int64                  `json:"submittedRevision"`
+	Submitted         bool                   `json:"submitted"`
+	Verdict           core.Verdict           `json:"verdict"`
+	Trees             []string               `json:"trees"`
+	Pending           map[core.Duty][]string `json:"pending"`
+	Queued            []queuedComment        `json:"queued"`
+	CommentsSeen      map[string]bool        `json:"commentsSeen"`
 }
 
 func (s *Service) persistLocked(e *execution) error {
@@ -52,17 +54,18 @@ func (s *Service) persistLocked(e *execution) error {
 		view.Repositories[i].Patch = ""
 	}
 	checkpoint := executionCheckpoint{
-		View:         view,
-		Request:      e.request,
-		Assignee:     e.assignee.checkpoint(),
-		Reviewer:     e.reviewer.checkpoint(),
-		Prepared:     e.prepared,
-		Submitted:    e.submitted,
-		Verdict:      e.verdict,
-		Trees:        e.trees,
-		Pending:      e.pending,
-		Queued:       e.queued,
-		CommentsSeen: e.commentsSeen,
+		View:              view,
+		Request:           e.request,
+		Assignee:          e.assignee.checkpoint(),
+		Reviewer:          e.reviewer.checkpoint(),
+		Prepared:          e.prepared,
+		Submitted:         e.submitted,
+		SubmittedRevision: e.submittedRevision,
+		Verdict:           e.verdict,
+		Trees:             e.trees,
+		Pending:           e.pending,
+		Queued:            e.queued,
+		CommentsSeen:      e.commentsSeen,
 	}
 	data, err := json.Marshal(checkpoint)
 	if err == nil {
@@ -110,19 +113,20 @@ func (s *Service) restoreExecutions(ctx context.Context) error {
 			return errors.New("execution checkpoint does not match durable identity or phase")
 		}
 		e := &execution{
-			uid:          record.UID,
-			version:      record.Version,
-			view:         cp.View,
-			request:      cp.Request,
-			assignee:     restoreParticipant(cp.Assignee, core.DutyAssignee),
-			reviewer:     restoreParticipant(cp.Reviewer, core.DutyReviewer),
-			prepared:     cp.Prepared,
-			submitted:    cp.Submitted,
-			verdict:      cp.Verdict,
-			trees:        cp.Trees,
-			pending:      cp.Pending,
-			queued:       cp.Queued,
-			commentsSeen: cp.CommentsSeen,
+			uid:               record.UID,
+			version:           record.Version,
+			view:              cp.View,
+			request:           cp.Request,
+			assignee:          restoreParticipant(cp.Assignee, core.DutyAssignee),
+			reviewer:          restoreParticipant(cp.Reviewer, core.DutyReviewer),
+			prepared:          cp.Prepared,
+			submitted:         cp.Submitted,
+			submittedRevision: cp.SubmittedRevision,
+			verdict:           cp.Verdict,
+			trees:             cp.Trees,
+			pending:           cp.Pending,
+			queued:            cp.Queued,
+			commentsSeen:      cp.CommentsSeen,
 		}
 		if e.pending == nil {
 			e.pending = map[core.Duty][]string{}
@@ -130,10 +134,40 @@ func (s *Service) restoreExecutions(ctx context.Context) error {
 		if e.commentsSeen == nil {
 			e.commentsSeen = map[string]bool{}
 		}
+		if err := s.restoreObservations(ctx, e); err != nil {
+			return err
+		}
 		if err := s.reconcile(ctx, e); err != nil {
 			return err
 		}
 		s.executions[e.view.IssueID] = e
+	}
+	return nil
+}
+
+func (s *Service) restoreObservations(ctx context.Context, e *execution) error {
+	events, err := s.durable.RecentExecutionEvents(ctx, e.uid, maxActivity)
+	if err != nil {
+		return err
+	}
+	duties := make(map[string]core.Duty, len(e.view.Runs))
+	for _, run := range e.view.Runs {
+		duties[run.TurnID] = run.Duty
+	}
+	for _, event := range events {
+		duty, exists := duties[event.TurnID]
+		if !exists {
+			continue
+		}
+		var observations []agent.Observation
+		if err := json.Unmarshal([]byte(event.Payload), &observations); err != nil {
+			return fmt.Errorf("decode stored run event: %w", err)
+		}
+		p := &e.assignee
+		if duty == core.DutyReviewer {
+			p = &e.reviewer
+		}
+		s.appendObservations(e, p, event.TurnID, event.Sequence, event.At, observations)
 	}
 	return nil
 }

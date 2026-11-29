@@ -17,4 +17,5 @@ type ExecutionCheckpoint struct {
 type Executions interface {
 	SaveExecution(context.Context, ExecutionCheckpoint) error
 	LoadExecutions(context.Context) ([]ExecutionCheckpoint, error)
+	RecentExecutionEvents(context.Context, string, int) ([]ExecutionEvent, error)
 }
