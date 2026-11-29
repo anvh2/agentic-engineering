@@ -1,3 +1,15 @@
+> **Current addendum — 2026-11-29, standards refactor.** The V2 application remains actively developed, not legacy.
+>
+> - Extracted knowledge manifest loading, applicability, selection, materialization and bounded Git access into `app/internal/knowledge`; Wails bindings remain DTO façades.
+> - Propagated random-ID and stored-timestamp failures, checked SQL row closure, batched usage reads instead of issuing one query per turn, and made SQLite pool/lock-wait bounds configurable.
+> - Joined native process cancellation watchers and the embedded MCP serving goroutine. Issue shutdown now tracks workers without starting an unowned waiter. ACP adapter shutdown reports cleanup errors.
+> - Default tests are hermetic. Tests that bind the loopback MCP endpoint use the `integration` build tag and run separately in CI.
+> - Added a pinned golangci-lint configuration plus CI vulnerability and secret scans. Local evidence from this change: `go test ./...`, `go test -race ./...`, `go vet ./...`, `go build ./...` and `golangci-lint run --timeout=5m ./...` pass. Frontend typecheck/build pass.
+> - Integration tests compile with their tag, but the sandbox blocks loopback listener creation. The desktop-tag Go build reaches the linker and fails on `_OBJC_CLASS_$_UTType`; native packaging and authenticated E2E remain unverified.
+> - The configured `govulncheck` and Gitleaks scans were not run locally: this sandbox cannot resolve `proxy.golang.org` to download their pinned tools. CI has not yet run on this change, so its scan results are pending.
+>
+---
+
 > **Current addendum — 2026-11-28, Agentic Engineering v2 Knowledge Runtime (draft PR #77).** The November 26 report below is a historical checkpoint, not the current stop-work directive. Engineering Director has authorized continuation on Knowledge Runtime.
 >
 > - Source of truth: `anvh2/engineering-knowledge/main` v1.0.0, including document-level `status`, `roles`, `languages`, and `load` applicability. The pack being approved does not approve its draft entries.
