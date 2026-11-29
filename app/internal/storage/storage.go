@@ -63,9 +63,10 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 }
 
 type migration struct {
-	version int
-	name    string
-	sql     string
+	version      int
+	name         string
+	sql          string
+	legacyImport bool
 }
 
 func loadMigrations() ([]migration, error) {
@@ -84,7 +85,12 @@ func loadMigrations() ([]migration, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, migration{v, n, string(b)})
+		out = append(out, migration{
+			version:      v,
+			name:         n,
+			sql:          string(b),
+			legacyImport: n == "005_import_legacy_desktop_records.sql",
+		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].version < out[j].version })
 	for i, m := range out {
@@ -134,13 +140,29 @@ func migrate(ctx context.Context, db *sql.DB, path string) error {
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, m.sql); err != nil {
-			tx.Rollback()
+		if m.legacyImport {
+			legacy, err := hasLegacyDesktopRecords(ctx, tx)
+			if err != nil {
+				rollbackOnReturn(tx)
+				return err
+			}
+			if legacy {
+				if _, err := tx.ExecContext(ctx, ms[3].sql); err != nil {
+					rollbackOnReturn(tx)
+					return fmt.Errorf("create normalized desktop schema for legacy import: %w", err)
+				}
+				if _, err := tx.ExecContext(ctx, m.sql); err != nil {
+					rollbackOnReturn(tx)
+					return fmt.Errorf("apply %s: %w", m.name, err)
+				}
+			}
+		} else if _, err := tx.ExecContext(ctx, m.sql); err != nil {
+			rollbackOnReturn(tx)
 			return fmt.Errorf("apply %s: %w", m.name, err)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)`,
 			m.version, m.name, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
-			tx.Rollback()
+			rollbackOnReturn(tx)
 			return err
 		}
 		if err := tx.Commit(); err != nil {
@@ -148,4 +170,20 @@ func migrate(ctx context.Context, db *sql.DB, path string) error {
 		}
 	}
 	return nil
+}
+
+func hasLegacyDesktopRecords(ctx context.Context, tx *sql.Tx) (bool, error) {
+	var count int
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master
+		WHERE type = 'table' AND name IN ('desktop_agents', 'desktop_issues', 'desktop_agent_snapshots')`).Scan(&count)
+	if err != nil {
+		return false, fmt.Errorf("inspect legacy desktop schema: %w", err)
+	}
+	if count == 0 {
+		return false, nil
+	}
+	if count != 3 {
+		return false, errors.New("legacy desktop schema is incomplete; expected all three desktop tables")
+	}
+	return true, nil
 }

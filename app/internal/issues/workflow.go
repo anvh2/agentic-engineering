@@ -153,7 +153,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 	for _, p := range members {
 		input.Participants = append(input.Participants, core.ParticipantInput{
 			Agent: strings.ToLower(p.profile.Harness), AgentID: p.profile.ID, Name: p.profile.Name,
-			Handle: p.profile.Handle, Role: p.profile.Role, Duty: p.duty, Model: p.profile.Model,
+			Handle: p.profile.Username, Role: p.profile.Role, Duty: p.duty, Model: p.profile.Model,
 			KnowledgeRoot: p.profile.KnowledgeRoot, Languages: p.profile.Languages,
 			Assigned: p.profile.Assigned, Workdir: p.checkouts[0].Dir,
 		})
@@ -164,7 +164,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 		return err
 	}
 	for _, p := range members {
-		p.id = objective.Participants[p.profile.Handle]
+		p.id = objective.Participants[p.profile.Username]
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -235,7 +235,7 @@ func (s *Service) deliverQueued(ctx context.Context, e *execution) error {
 		s.mu.Unlock()
 		to := ""
 		if len(targets) == 1 {
-			to = targets[0].profile.Handle
+			to = targets[0].profile.Username
 		}
 		if _, err := s.store.PostHumanMessage(ctx, objectiveID, to, body, ""); err != nil {
 			logger.Error(err, "Store.PostHumanMessage")
@@ -334,7 +334,7 @@ func (s *Service) requireHandoff(ctx context.Context, e *execution, before int64
 		return fmt.Errorf("%s submitted no change in any linked repository", e.assignee.profile.Name)
 	}
 	e.submitted, e.verdict, e.view.ApprovedReview = true, "", ""
-	s.recordLocked(e, "handoff", e.assignee.profile.Name, "Submitted the implementation and sent a handoff to @"+e.reviewer.profile.Handle)
+	s.recordLocked(e, "handoff", e.assignee.profile.Name, "Submitted the implementation and sent a handoff to @"+e.reviewer.profile.Username)
 	s.changedLocked(e)
 	return nil
 }
@@ -347,7 +347,7 @@ func (s *Service) missingHandoff(ctx context.Context, e *execution, before int64
 		return "", err
 	}
 	var missing []string
-	if len(tasks) != 1 || tasks[0].Status != core.TaskSubmitted || tasks[0].Owner != e.assignee.profile.Handle {
+	if len(tasks) != 1 || tasks[0].Status != core.TaskSubmitted || tasks[0].Owner != e.assignee.profile.Username {
 		missing = append(missing, "the task is not submitted by you with update_task")
 	}
 	messages, err := s.store.ListMessages(ctx, e.view.ObjectiveID, before, 0)
@@ -356,10 +356,10 @@ func (s *Service) missingHandoff(ctx context.Context, e *execution, before int64
 		return "", err
 	}
 	sent := slices.ContainsFunc(messages, func(m core.Message) bool {
-		return m.From == e.assignee.profile.Handle && (m.To == e.reviewer.profile.Handle || m.To == "")
+		return m.From == e.assignee.profile.Username && (m.To == e.reviewer.profile.Username || m.To == "")
 	})
 	if !sent {
-		missing = append(missing, "no handoff message to @"+e.reviewer.profile.Handle+" was sent with send_message")
+		missing = append(missing, "no handoff message to @"+e.reviewer.profile.Username+" was sent with send_message")
 	}
 	return strings.Join(missing, "; "), nil
 }
@@ -705,8 +705,8 @@ Engineering Knowledge %s (pack status: %s, revision: %s). Documents marked draft
 %s
 On-demand knowledge index (read a document only when relevant):
 %s`,
-		p.profile.Name, p.profile.Handle, p.profile.Role, duty,
-		peer.profile.Name, peer.profile.Handle, peerDuty,
+		p.profile.Name, p.profile.Username, p.profile.Role, duty,
+		peer.profile.Name, peer.profile.Username, peerDuty,
 		repositories.String(), k.Version, k.Status, k.Revision, k.Bootstrap, k.Index)
 }
 
@@ -717,7 +717,7 @@ func implementPrompt(e *execution) string {
 3. Make the change in your worktrees, in every repository the issue requires.
 4. Run the relevant tests and fix what fails.
 5. Call update_task with status "submitted" and a summary listing changed files, the exact test commands you ran with their results, and known gaps.
-6. Call send_message to "%s" with a handoff: what changed, where, and how to verify it.`, e.reviewer.profile.Handle)
+6. Call send_message to "%s" with a handoff: what changed, where, and how to verify it.`, e.reviewer.profile.Username)
 }
 
 func revisePrompt(e *execution) string {
@@ -726,13 +726,13 @@ func revisePrompt(e *execution) string {
 2. Address each finding, or explain why you will not.
 3. Rerun the relevant tests.
 4. Set the task to in_progress and then "submitted" with update_task, with new test evidence.
-5. Call send_message to "%s" with a new handoff.`, e.reviewer.profile.Handle)
+5. Call send_message to "%s" with a new handoff.`, e.reviewer.profile.Username)
 }
 
 func handoffPrompt(e *execution, missing string) string {
 	return fmt.Sprintf(`Your handoff is incomplete: %s.
 Do not redo finished work. Verify your change, call update_task with status "submitted" and your test evidence, and call send_message to "%s" with the handoff.`,
-		missing, e.reviewer.profile.Handle)
+		missing, e.reviewer.profile.Username)
 }
 
 func reviewPrompt(e *execution, commits []string) string {
@@ -745,7 +745,7 @@ func reviewPrompt(e *execution, commits []string) string {
 2. The exact submitted change is checked out in your worktrees:
 %s3. Check it against the acceptance criteria, look for defects, and run the tests yourself. Do not modify the implementation.
 4. Finish by calling submit_review once: verdict "approved" or "changes_requested", your findings in summary, and the commands you ran with their results in verification. Request changes for any blocking defect.`,
-		e.assignee.profile.Handle, changes.String())
+		e.assignee.profile.Username, changes.String())
 }
 
 func verdictPrompt() string {

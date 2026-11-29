@@ -60,15 +60,6 @@ func (c usageCounters) since(previous usageCounters) usageCounters {
 	return out
 }
 
-func (c usageCounters) idle() bool {
-	for _, n := range c.counts() {
-		if n != nil && *n != 0 {
-			return false
-		}
-	}
-	return c.Cost == nil || *c.Cost == 0
-}
-
 // recordUsage stores one turn's usage. Session totals are converted to the
 // turn's share against the session's previous report for the same model. Work
 // of an earlier turn that ended without a report is therefore counted in the

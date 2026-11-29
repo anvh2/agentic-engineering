@@ -13,8 +13,8 @@ import (
 )
 
 var (
-	ErrDesktopConflict = errors.New("desktop record conflicts with an existing version")
-	ErrDesktopNotFound = errors.New("desktop record not found")
+	ErrDesktopConflict   = errors.New("desktop record conflicts with an existing version")
+	ErrDesktopNotFound   = errors.New("desktop record not found")
 	ErrInvalidTransition = errors.New("invalid issue status transition")
 )
 
@@ -28,10 +28,15 @@ func NewDesktopStore(db *sql.DB) *DesktopStore {
 	return &DesktopStore{db: db}
 }
 
+func rollbackOnReturn(tx *sql.Tx) {
+	// Rollback is best-effort cleanup; after Commit, database/sql returns sql.ErrTxDone.
+	_ = tx.Rollback()
+}
+
 type agentProfile struct {
 	ID            string   `json:"id"`
 	Name          string   `json:"name"`
-	Username        string   `json:"username"`
+	Username      string   `json:"username"`
 	Role          string   `json:"role"`
 	Harness       string   `json:"harness"`
 	Model         string   `json:"model"`
@@ -70,9 +75,9 @@ func utcNow() string {
 func (s *DesktopStore) ReplaceAgents(ctx context.Context, profiles map[string]json.RawMessage) error {
 	type row struct {
 		agentProfile
-		config string
+		config    string
 		languages string
-		assigned string
+		assigned  string
 	}
 	all := make([]row, 0, len(profiles))
 	for id, raw := range profiles {
@@ -97,7 +102,7 @@ func (s *DesktopStore) ReplaceAgents(ctx context.Context, profiles map[string]js
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollbackOnReturn(tx)
 	if _, err := tx.ExecContext(ctx, "UPDATE agents SET status = 'INACTIVE'"); err != nil {
 		return err
 	}
@@ -152,7 +157,7 @@ func (s *DesktopStore) SaveIssue(ctx context.Context, id string, record json.Raw
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollbackOnReturn(tx)
 	assigneeID, err := resolveAgentID(ctx, tx, issue.Assignee)
 	if err != nil {
 		return err
@@ -213,11 +218,11 @@ func (s *DesktopStore) SaveIssue(ctx context.Context, id string, record json.Raw
 }
 
 var issueTransitions = map[string][]string{
-	"BACKLOG": {"TODO"},
-	"TODO": {"BACKLOG", "IN_PROGRESS"},
+	"BACKLOG":     {"TODO"},
+	"TODO":        {"BACKLOG", "IN_PROGRESS"},
 	"IN_PROGRESS": {"TODO", "IN_REVIEW"},
-	"IN_REVIEW": {"IN_PROGRESS", "DONE"},
-	"DONE": {},
+	"IN_REVIEW":   {"IN_PROGRESS", "DONE"},
+	"DONE":        {},
 }
 
 func validIssuePriority(priority string) bool {
@@ -244,7 +249,7 @@ func (s *DesktopStore) TransitionIssueStatus(ctx context.Context, id, next, acto
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback()
+	defer rollbackOnReturn(tx)
 	var previous string
 	var revision, internalID int64
 	if err := tx.QueryRowContext(ctx, "SELECT status, revision, id FROM issues WHERE uid = ?", id).Scan(&previous, &revision, &internalID); err != nil {
@@ -307,7 +312,7 @@ func (s *DesktopStore) SaveAgentSnapshot(ctx context.Context, runID, agentID str
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollbackOnReturn(tx)
 	internalID, err := resolveAgentID(ctx, tx, agentID)
 	if err != nil {
 		return err

@@ -95,13 +95,6 @@ func (s *chatStream) tool(id, label, status, output string) {
 	if err == nil { s.emit("tool", string(body)) }
 }
 
-func (s *chatStream) console(message string) {
-	if s.emit != nil && message != "" {
-		if len(message) > 4096 { message = message[:4096] + " …" }
-		s.emit("console", message)
-	}
-}
-
 func (s *chatStream) activity(message string) {
 		if s.emit != nil {
 		s.emit("activity", message)

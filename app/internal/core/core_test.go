@@ -96,14 +96,18 @@ func TestFailedObjectiveCreationLeavesNothing(t *testing.T) {
 		t.Fatalf("unknown project: want not found, got %v", err)
 	}
 	var projectID string
-	f.svc.db.QueryRow(`SELECT id FROM projects LIMIT 1`).Scan(&projectID)
+	if err := f.svc.db.QueryRow(`SELECT id FROM projects LIMIT 1`).Scan(&projectID); err != nil {
+		t.Fatal(err)
+	}
 	_, err := f.svc.CreateObjective(ctx, ObjectiveInput{ProjectID: projectID, Title: "bad",
 		Participants: []ParticipantInput{{Agent: "claude", Role: "A", Workdir: "/tmp"}, {Agent: "gemini", Role: "B", Workdir: "/tmp"}}})
 	if !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("want invalid argument, got %v", err)
 	}
 	var n int
-	f.svc.db.QueryRow(`SELECT COUNT(*) FROM objectives WHERE title = 'bad'`).Scan(&n)
+	if err := f.svc.db.QueryRow(`SELECT COUNT(*) FROM objectives WHERE title = 'bad'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
 	if n != 0 {
 		t.Fatalf("partial objective persisted")
 	}
@@ -127,7 +131,9 @@ func TestSendIsIdempotentAndConflictsOnDifferentContent(t *testing.T) {
 		t.Fatalf("want conflict, got %v", err)
 	}
 	var n int
-	f.svc.db.QueryRow(`SELECT COUNT(*) FROM messages`).Scan(&n)
+	if err := f.svc.db.QueryRow(`SELECT COUNT(*) FROM messages`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
 	if n != 1 {
 		t.Fatalf("want 1 row, got %d", n)
 	}
@@ -165,10 +171,18 @@ func TestReadMessagesScopeOrderCursorAndPaging(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	f.svc.SendMessage(ctx, pc, SendMessageInput{To: "", Body: "broadcast", IdempotencyKey: "b"})
-	f.svc.SendMessage(ctx, px, SendMessageInput{To: "claude-reviewer", Body: "own", IdempotencyKey: "o"})
-	f.svc.PostHumanMessage(ctx, f.obj.ID, "codex-developer", "from director", "")
-	f.svc.PostHumanMessage(ctx, f.other.ID, "", "other objective", "")
+	if _, err := f.svc.SendMessage(ctx, pc, SendMessageInput{To: "", Body: "broadcast", IdempotencyKey: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.SendMessage(ctx, px, SendMessageInput{To: "claude-reviewer", Body: "own", IdempotencyKey: "o"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.PostHumanMessage(ctx, f.obj.ID, "codex-developer", "from director", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.PostHumanMessage(ctx, f.other.ID, "", "other objective", ""); err != nil {
+		t.Fatal(err)
+	}
 
 	page, err := f.svc.ReadMessages(ctx, px, AfterUnread, 2)
 	if err != nil {
@@ -267,7 +281,9 @@ func TestTaskOwnershipRules(t *testing.T) {
 	}
 	// Release returns a task to the pool.
 	t0 := f.obj.Tasks[0]
-	f.svc.ClaimTask(ctx, pc, t0.ID, 1)
+	if _, err := f.svc.ClaimTask(ctx, pc, t0.ID, 1); err != nil {
+		t.Fatal(err)
+	}
 	rel, err := f.svc.UpdateTask(ctx, pc, UpdateTaskInput{TaskID: t0.ID, ExpectedRevision: 2, Status: TaskOpen})
 	if err != nil || rel.Owner != "" || rel.Status != TaskOpen {
 		t.Fatalf("release: %v %+v", err, rel)
@@ -296,7 +312,9 @@ func TestTokenLifecycle(t *testing.T) {
 		t.Fatalf("claude session must pre-assign a native id: %+v", l)
 	}
 	var stored int
-	f.svc.db.QueryRow(`SELECT COUNT(*) FROM turn_tokens WHERE token_sha256 = ?`, l.Token).Scan(&stored)
+	if err := f.svc.db.QueryRow(`SELECT COUNT(*) FROM turn_tokens WHERE token_sha256 = ?`, l.Token).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
 	if stored != 0 {
 		t.Fatal("plaintext token persisted")
 	}
@@ -352,7 +370,9 @@ func TestWakeBudget(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		f.svc.FinishTurn(ctx, l.TurnID, TurnOutcome{})
+		if err := f.svc.FinishTurn(ctx, l.TurnID, TurnOutcome{}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err := f.svc.BeginTurn(ctx, f.claude, TriggerWake, "wake", "", agent.Binary{}); !errors.Is(err, ErrWakeBudgetExhausted) {
 		t.Fatalf("want budget exhausted, got %v", err)
@@ -376,7 +396,9 @@ func TestUsageRecordedOnceWithUnknownsPreserved(t *testing.T) {
 	var n int
 	var reasoning, cost any
 	var kind string
-	f.svc.db.QueryRow(`SELECT COUNT(*), MAX(reasoning), MAX(cost_usd_estimate), MAX(cost_kind) FROM usage_records`).Scan(&n, &reasoning, &cost, &kind)
+	if err := f.svc.db.QueryRow(`SELECT COUNT(*), MAX(reasoning), MAX(cost_usd_estimate), MAX(cost_kind) FROM usage_records`).Scan(&n, &reasoning, &cost, &kind); err != nil {
+		t.Fatal(err)
+	}
 	if n != 1 || reasoning != nil || cost != nil || kind != "unknown" {
 		t.Fatalf("usage rows=%d reasoning=%v cost=%v kind=%s", n, reasoning, cost, kind)
 	}
@@ -385,13 +407,20 @@ func TestUsageRecordedOnceWithUnknownsPreserved(t *testing.T) {
 func TestReopenPreservesOrderingAndCursor(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	pc, lc := f.principal(f.claude)
+	pc, _ := f.principal(f.claude)
 	px, lx := f.principal(f.codex)
-	f.svc.SendMessage(ctx, pc, SendMessageInput{To: "codex-developer", Body: "one", IdempotencyKey: "1"})
-	f.svc.SendMessage(ctx, pc, SendMessageInput{To: "codex-developer", Body: "two", IdempotencyKey: "2"})
-	f.svc.ReadMessages(ctx, px, AfterUnread, 1)
-	_ = lc
-	f.svc.db.Close()
+	if _, err := f.svc.SendMessage(ctx, pc, SendMessageInput{To: "codex-developer", Body: "one", IdempotencyKey: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.SendMessage(ctx, pc, SendMessageInput{To: "codex-developer", Body: "two", IdempotencyKey: "2"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.ReadMessages(ctx, px, AfterUnread, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.db.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	db, err := storage.Open(ctx, f.path)
 	if err != nil {
@@ -399,7 +428,7 @@ func TestReopenPreservesOrderingAndCursor(t *testing.T) {
 	}
 	defer db.Close()
 	svc := New(db)
-	if n, _ := svc.RecoverInterrupted(ctx); n != 2 {
+	if n, err := svc.RecoverInterrupted(ctx); err != nil || n != 2 {
 		t.Fatalf("expected both running turns interrupted, got %d", n)
 	}
 	l, err := svc.BeginTurn(ctx, f.codex, TriggerHuman, "resume", "", agent.Binary{})
@@ -438,7 +467,9 @@ func TestMutationsRevalidateTheLiveTurn(t *testing.T) {
 		}
 	}
 	var n int
-	f.svc.db.QueryRow(`SELECT COUNT(*) FROM messages`).Scan(&n)
+	if err := f.svc.db.QueryRow(`SELECT COUNT(*) FROM messages`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
 	if n != 0 {
 		t.Fatal("stale write persisted")
 	}

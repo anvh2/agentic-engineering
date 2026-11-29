@@ -113,8 +113,12 @@ func TestOversizedLineIsAStreamError(t *testing.T) {
 
 func TestTailBufferKeepsTheEnd(t *testing.T) {
 	b := &tailBuffer{max: 4}
-	b.Write([]byte("abc"))
-	b.Write([]byte("defg"))
+	if _, err := b.Write([]byte("abc")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Write([]byte("defg")); err != nil {
+		t.Fatal(err)
+	}
 	if b.String() != "defg" {
 		t.Fatalf("got %q", b.String())
 	}

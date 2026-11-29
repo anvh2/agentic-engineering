@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -154,7 +155,9 @@ func RunProcess(ctx context.Context, spec ProcessSpec) (ProcessResult, error) {
 	if readErr != nil {
 		// Stop the producer; we can no longer consume its stream.
 		_ = syscall.Kill(-pgid, syscall.SIGKILL)
-		io.Copy(io.Discard, stdout)
+		if _, drainErr := io.Copy(io.Discard, stdout); drainErr != nil {
+			return ProcessResult{}, errors.Join(readErr, fmt.Errorf("drain stdout after stream failure: %w", drainErr))
+		}
 	}
 	waitErr := cmd.Wait()
 	close(exited)

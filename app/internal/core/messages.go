@@ -48,11 +48,6 @@ func (s *Service) PostHumanMessage(ctx context.Context, objectiveID, to, body, i
 	return m, err
 }
 
-func (s *Service) postSystemMessage(ctx context.Context, objectiveID, to, body, key string) error {
-	_, _, err := s.insertMessage(ctx, objectiveID, HandleSystem, nil, SendMessageInput{To: to, Body: body, IdempotencyKey: key})
-	return err
-}
-
 func validateBody(v string, max int, what string) error {
 	if strings.TrimSpace(v) == "" {
 		return invalid("%s is required", what)

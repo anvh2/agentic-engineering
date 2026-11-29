@@ -17,10 +17,18 @@ func TestOpenMigratesOnceAndSetsPragmas(t *testing.T) {
 	}
 	var mode string
 	var fk, v int
-	db.QueryRow(`PRAGMA journal_mode`).Scan(&mode)
-	db.QueryRow(`PRAGMA foreign_keys`).Scan(&fk)
-	db.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&v)
-	db.Close()
+	if err := db.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`PRAGMA foreign_keys`).Scan(&fk); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&v); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if mode != "wal" || fk != 1 || v != LatestVersion() || v < 1 {
 		t.Fatalf("mode=%s fk=%d version=%d latest=%d", mode, fk, v, LatestVersion())
 	}
@@ -32,12 +40,20 @@ func TestOpenMigratesOnceAndSetsPragmas(t *testing.T) {
 		t.Fatalf("reopen: %v", err)
 	}
 	var rows int
-	db.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&rows)
-	db.Close()
+	if err := db.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if rows != LatestVersion() {
 		t.Fatalf("migrations reapplied: %d rows", rows)
 	}
-	if baks, _ := filepath.Glob(path + ".v*.bak"); len(baks) != 0 {
+	baks, err := filepath.Glob(path + ".v*.bak")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(baks) != 0 {
 		t.Fatalf("no snapshot expected when nothing migrates: %v", baks)
 	}
 }
