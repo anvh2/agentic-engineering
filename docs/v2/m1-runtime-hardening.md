@@ -51,6 +51,8 @@ Keep the Go monolith and existing SQLite-backed M1 runtime. The Storage layer is
 
 ### Storage architecture
 
+<img width="600" height="608" alt="image" src="https://github.com/user-attachments/assets/517e0aa8-e3f6-438a-8832-6cc2174e24c1" />
+
 ```mermaid
 flowchart TD
     A[Native Agent Runtime] --> B[Execution Event Dispatcher]
