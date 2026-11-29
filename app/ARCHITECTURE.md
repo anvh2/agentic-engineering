@@ -74,13 +74,13 @@ path for a failed upgrade.
 | GO-11, GO-13, OBS-04, OBS-05 | Coordination and MCP apply the central error catalog. Issue worker and knowledge source diagnostics still include some dependency-specific errors. Native JSONL evidence retains provider and command output with restricted permissions and known-token redaction. Arbitrary secrets embedded in native output and sensitive Wails framework diagnostics need a broader evidence redaction policy. |
 | OBS-01, OBS-03, OBS-06 | Local logs, event order and usage are available. Runtime latency/resource baselines, end-to-end trace propagation, and authenticated per-document read evidence remain unverified. |
 | SEC-03, TST-07, TST-11 | Unit and loopback tests cover scoped authorization, expiration, single flight and revocation. Authenticated Claude/Codex desktop runs, app restart acceptance and a clean-user distribution exercise require authorized native test sessions and an inference budget. |
-| GO-10, DEL-06 | The module requires Go 1.26.11 and lints with golangci-lint v2.15.0, limited to the analyzers the earlier v1 configuration ran. The default `govulncheck` v1.1.4 scan finds no called advisories. The macOS desktop-tagged scan still finds ten called advisories in `golang.org/x/net` v0.35.0, which CI does not scan. Updating that dependency remains a release gate. |
+| GO-10, DEL-06 | The module requires Go 1.26.11 and lints with golangci-lint v2.15.0, limited to the analyzers the earlier v1 configuration ran. With `golang.org/x/net` v0.62.0, the default and macOS desktop-tagged `govulncheck` v1.1.4 scans find no called advisories. CI runs only the default scan. |
 | DEL-06 | Source-only Gitleaks v8.30.1 found zero matches. The full local directory scan reported 18 generic-key matches under the ignored vendor tree. The CI workflow and README use the `github.com/zricethezav/gitleaks/v8` module path accepted by the pinned release. |
 
-The desktop-tagged Go 1.26.11 scan identified called advisories GO-2025-3595,
-GO-2026-4440, GO-2026-4441, GO-2026-5025, GO-2026-5027 through GO-2026-5030,
-GO-2026-6860 and GO-2026-6866, with fixes up to `golang.org/x/net` v0.62.0.
-These results refer to static reachability. No vulnerability was reproduced.
+The upgrade from `golang.org/x/net` v0.35.0 resolved desktop-tagged advisories
+GO-2025-3595, GO-2026-4440, GO-2026-4441, GO-2026-5025, GO-2026-5027 through
+GO-2026-5030, GO-2026-6860 and GO-2026-6866. These results refer to static
+reachability. No vulnerability was reproduced.
 
 ## Executed verification
 
