@@ -91,7 +91,7 @@ type Item={at:string;key:string;actor:string;text:string;block:boolean};
 
 export function Timeline({issue,run,tab}:{issue:Issue;run?:Execution;tab:string}){
  const names:Record<string,string>={human:"You",system:"System"};
- for(const a of run?[run.assignee,run.reviewer]:[])names[a.handle]=a.name;
+ for(const a of run?[run.assignee,run.reviewer]:[])names[a.username]=a.name;
  const name=(handle:string)=>names[handle]??handle;
  const created:Item={at:issue.createdAt??"",key:"created",actor:"You",text:"created this issue",block:false};
  const comments:Item[]=(issue.comments??[]).map((c,i)=>({at:c.at,key:"c"+i,actor:"You",text:c.body,block:true}));
