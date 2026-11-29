@@ -88,7 +88,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       const group=el.closest<HTMLElement>("[data-project-tags]");const input=group?.querySelector<HTMLInputElement>('input[type="hidden"]');if(!group||!input)return;
       let values=input.value.split(",").map(v=>v.trim()).filter(Boolean);
       if(data.projectTagRemove!==undefined){values=values.filter(v=>v!==data.projectTagRemove);el.remove();}
-      else{const entry=group.querySelector<HTMLInputElement>("[data-project-tag-entry]");if(!entry)return;const next=entry.value.trim().toLowerCase().replace(/\s+/g,"-");if(!/^[a-z0-9][a-z0-9.+#_-]*$/.test(next)){entry.setCustomValidity("Use a technology tag without spaces or commas.");entry.reportValidity();return;}entry.setCustomValidity("");if(values.some(v=>v.toLowerCase()===next)){entry.value="";return;}entry.value="";values.push(next);const chip=document.createElement("button");chip.type="button";chip.dataset.projectTagRemove=next;chip.textContent=next+" ×";group.insertBefore(chip,entry);}
+      else{const entry=group.querySelector<HTMLInputElement>("[data-project-tag-entry]");if(!entry)return;const next=entry.value.trim().toLowerCase().replace(/\s+/g,"-");if(!/^[a-z0-9][a-z0-9.+#_-]*$/.test(next)){entry.setCustomValidity("Use a technology tag without spaces or commas.");entry.reportValidity();return;}entry.setCustomValidity("");if(values.some(v=>v.toLowerCase()===next)){entry.value="";return;}entry.value="";values.push(next);const chip=document.createElement("button");chip.type="button";chip.dataset.projectTagRemove=next;chip.textContent=next.toUpperCase()+" ×";group.insertBefore(chip,entry);}
       input.value=values.join(", ");return;
     }
     if(page==="Projects"&&"back" in data){detail="";tab="";render();return;}
