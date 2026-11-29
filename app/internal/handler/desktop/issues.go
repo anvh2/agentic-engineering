@@ -187,3 +187,15 @@ func (r *IssueRuntime) WorkingRoles(records map[string]string, importing bool) (
 	}
 	return registry.Roles(ctx, records, importing)
 }
+
+func (r *IssueRuntime) WorkingGlobalKnowledge(kind string, records map[string]string, importing bool) (map[string]string, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return nil, err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return nil, err
+	}
+	return registry.GlobalKnowledge(ctx, kind, records, importing)
+}
