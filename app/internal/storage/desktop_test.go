@@ -20,7 +20,7 @@ func TestDesktopRecordsSurviveReopen(t *testing.T) {
 	}
 	store := NewDesktopStore(db)
 	profile := json.RawMessage(`{"id":"agent-1","name":"Emma","username":"emma","role":"developer","harness":"Claude","model":"opus","languages":["go"],"assigned":[]}`)
-	issue := json.RawMessage(`{"id":"issue-1","title":"Persist history","status":"Todo","comments":[{"body":"hello","at":"2026-11-29T00:00:00Z"}]}`)
+	issue := json.RawMessage(`{"id":"issue-1","title":"Persist history","status":"TODO","comments":[{"body":"hello","at":"2026-11-29T00:00:00Z"}]}`)
 	if err := store.ReplaceAgents(ctx, map[string]json.RawMessage{"agent-1": profile}); err != nil {
 		t.Fatal(err)
 	}
@@ -39,10 +39,10 @@ func TestDesktopRecordsSurviveReopen(t *testing.T) {
 	if err := store.SaveAgentSnapshot(ctx, "run-1", "agent-1", json.RawMessage(`{"id":"changed"}`)); !errors.Is(err, ErrDesktopConflict) {
 		t.Fatalf("expected immutable snapshot conflict, got %v", err)
 	}
-	if _, err := store.TransitionIssueStatus(ctx, "issue-1", "In Progress", "Director", 1); err != nil {
+	if _, err := store.TransitionIssueStatus(ctx, "issue-1", "IN_PROGRESS", "Director", 1); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.TransitionIssueStatus(ctx, "issue-1", "Done", "Director", 2); !errors.Is(err, ErrInvalidTransition) {
+	if _, err := store.TransitionIssueStatus(ctx, "issue-1", "DONE", "Director", 2); !errors.Is(err, ErrInvalidTransition) {
 		t.Fatalf("expected invalid transition, got %v", err)
 	}
 	if err := db.Close(); err != nil {
@@ -63,7 +63,7 @@ func TestDesktopRecordsSurviveReopen(t *testing.T) {
 		t.Fatalf("issues: %s, %v", issues, err)
 	}
 	var state struct{ Status string `json:"status"` }
-	if err := json.Unmarshal(issues[0], &state); err != nil || state.Status != "In Progress" {
+	if err := json.Unmarshal(issues[0], &state); err != nil || state.Status != "IN_PROGRESS" {
 		t.Fatalf("restored status = %+v, %v", state, err)
 	}
 	var activityCount, commentCount int
@@ -76,10 +76,10 @@ func TestDesktopRecordsSurviveReopen(t *testing.T) {
 	if activityCount != 2 || commentCount != 1 {
 		t.Fatalf("activity=%d comments=%d after restart", activityCount, commentCount)
 	}
-	if _, err := store.TransitionIssueStatus(ctx, "issue-1", "In Review", "Director", 1); !errors.Is(err, ErrDesktopConflict) {
+	if _, err := store.TransitionIssueStatus(ctx, "issue-1", "IN_REVIEW", "Director", 1); !errors.Is(err, ErrDesktopConflict) {
 		t.Fatalf("stale revision accepted: %v", err)
 	}
-	if err := store.SaveIssue(ctx, "issue-1", json.RawMessage(`{"id":"issue-1","title":"Changed","status":"Todo"}`)); !errors.Is(err, ErrDesktopConflict) {
+	if err := store.SaveIssue(ctx, "issue-1", json.RawMessage(`{"id":"issue-1","title":"Changed","status":"TODO"}`)); !errors.Is(err, ErrDesktopConflict) {
 		t.Fatalf("different create intent accepted: %v", err)
 	}
 }
