@@ -91,21 +91,21 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if("knowledgeReplay" in data){stopKnowledgePlayback();tab="Knowledge Graph 0";render();return;}
     if("agentNew" in data){stopKnowledgePlayback();detail="new-agent";render();return;}
     if("agentCreate" in data){
-      const name=value("new-agent-name"),handle=value("new-agent-handle").replace(/^@/,"").toLowerCase(),role=value("new-agent-role"),harness=value("new-agent-harness");
+      const name=value("new-agent-name"),username=value("new-agent-username").replace(/^@/,"").toLowerCase(),role=value("new-agent-role"),harness=value("new-agent-harness");
       const status=root.querySelector<HTMLElement>("[data-profile-status]");
-      if(!name||name.length>80||!role||!/^[a-z][a-z0-9_-]{0,39}$/.test(handle)||profiles(state).some(a=>a.handle===handle)|| (harness!=="Claude"&&harness!=="Codex")){if(status)status.textContent="Enter a name, unique valid handle, role and harness.";return;}
-      const id=crypto.randomUUID();state.agentProfiles??={};state.agentProfiles[id]={name,handle,role,harness,model:value("new-agent-model")||"Default"};
+      if(!name||name.length>80||!role||!/^[a-z][a-z0-9_-]{0,39}$/.test(username)||profiles(state).some(a=>a.username===username)|| (harness!=="Claude"&&harness!=="Codex")){if(status)status.textContent="Enter a name, unique valid username, role and harness.";return;}
+      const id=crypto.randomUUID();state.agentProfiles??={};state.agentProfiles[id]={name,username,role,harness,model:value("new-agent-model")||"Default"};
       detail=id;tab="Knowledge Graph 0";persist();render();return;
     }
     if(data.profileSave){
-      const id=data.profileSave,handle=value("profile-handle").trim().replace(/^@/,"").toLowerCase();
+      const id=data.profileSave,username=value("profile-username").trim().replace(/^@/,"").toLowerCase();
       const status=root.querySelector<HTMLElement>("[data-profile-status]");
-      const duplicate=profiles(state).some(other=>other.id!==id&&other.handle===handle);
-      if(!/^[a-z][a-z0-9_-]{0,39}$/.test(handle)||duplicate){if(status)status.textContent="Invalid or duplicate handle";return;}
+      const duplicate=profiles(state).some(other=>other.id!==id&&other.username===username);
+      if(!/^[a-z][a-z0-9_-]{0,39}$/.test(username)||duplicate){if(status)status.textContent="Invalid or duplicate username";return;}
       const harness=value("profile-harness");if(harness!=="Claude"&&harness!=="Codex")return;
       state.agentProfiles??={};
       const selectedRole=value("profile-role");
-      state.agentProfiles[id]={...state.agentProfiles[id],handle,role:selectedRole,harness,model:value("profile-model").trim()||"Default"};
+      state.agentProfiles[id]={...state.agentProfiles[id],username,role:selectedRole,harness,model:value("profile-model").trim()||"Default"};
       const pack=state.knowledgePack;
       if(pack){
         state.agentKnowledge??={};
@@ -225,10 +225,10 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       const c=consoles[name];c.dir=value("console-dir");if(!c.running)c.prompt=value("console-prompt");
       if(data.terminal&&!c.dir){window.alert("Choose a working directory first.");return;}
       const id=page==="Chat"&&tab.startsWith("Agent:")?tab.slice(6):"";
-      const profile=id?(state.agentProfiles?.[id]??{role:id==="alex"?"Architect":id==="emma"?"Developer":"Reviewer",model:"Default",handle:id}):undefined;
+      const profile=id?(state.agentProfiles?.[id]??{role:id==="alex"?"Architect":id==="emma"?"Developer":"Reviewer",model:"Default",username:id}):undefined;
       const pack=state.knowledgePack;
       if(data.runPrompt&&profile&&!pack){window.alert("Connect knowledge first");return;}
-      const context=profile&&pack?{request:{agentId:id,root:pack.root,role:profile.role,languages:state.agentLanguages?.[id]??[],assigned:state.agentKnowledge?.[id]??[],task:c.prompt},model:profile.model,author:profile.handle}:undefined;
+      const context=profile&&pack?{request:{agentId:id,root:pack.root,role:profile.role,languages:state.agentLanguages?.[id]??[],assigned:state.agentKnowledge?.[id]??[],task:c.prompt},model:profile.model,author:profile.username}:undefined;
       const pending=data.runPrompt?runPrompt(name,undefined,context):data.stopPrompt?stopPrompt(name):openTerminal(name);
       render();void pending.then(result=>{if(context&&result&&"runId" in result)storeKnowledgeResult(id,result)}).catch(e=>{c.error=String(e)}).finally(()=>{if(page==="Chat"&&(detail||"Codex")===name&&!modal)render()});return;
     }
