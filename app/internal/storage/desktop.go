@@ -142,6 +142,9 @@ func (s *DesktopStore) SaveIssue(ctx context.Context, id string, record json.Raw
 	if issue.Priority == "" {
 		issue.Priority = "NO_PRIORITY"
 	}
+	if !validIssuePriority(issue.Priority) {
+		return fmt.Errorf("invalid issue priority %q", issue.Priority)
+	}
 	if issue.CreatedAt == "" {
 		issue.CreatedAt = utcNow()
 	}
@@ -215,6 +218,15 @@ var issueTransitions = map[string][]string{
 	"IN_PROGRESS": {"TODO", "IN_REVIEW"},
 	"IN_REVIEW": {"IN_PROGRESS", "DONE"},
 	"DONE": {},
+}
+
+func validIssuePriority(priority string) bool {
+	switch priority {
+	case "URGENT", "HIGH", "MEDIUM", "LOW", "LOWEST", "NO_PRIORITY":
+		return true
+	default:
+		return false
+	}
 }
 
 func validIssueStatus(status string) bool {
