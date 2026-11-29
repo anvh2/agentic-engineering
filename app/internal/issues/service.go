@@ -267,7 +267,7 @@ func (s *Service) Comment(ctx context.Context, issueID, body string) (CommentRes
 	targets := e.mentioned(body)
 	result := CommentResult{Delivery: "recorded", Recipients: []string{}}
 	for _, p := range targets {
-		result.Recipients = append(result.Recipients, p.profile.Handle)
+		result.Recipients = append(result.Recipients, p.profile.Username)
 	}
 	if e.view.ObjectiveID == "" {
 		e.queued = append(e.queued, body)
@@ -285,7 +285,7 @@ func (s *Service) Comment(ctx context.Context, issueID, body string) (CommentRes
 
 	to := ""
 	if len(targets) == 1 {
-		to = targets[0].profile.Handle
+		to = targets[0].profile.Username
 	}
 	if _, err := s.store.PostHumanMessage(ctx, objectiveID, to, body, ""); err != nil {
 		logger.Error(err, "Store.PostHumanMessage")
@@ -616,7 +616,7 @@ func (e *execution) resumable(req StartRequest, assignee, reviewer team.Profile)
 		return false
 	}
 	same := func(a, b team.Profile) bool {
-		return a.ID == b.ID && a.Handle == b.Handle && a.Harness == b.Harness && a.Model == b.Model &&
+		return a.ID == b.ID && a.Username == b.Username && a.Harness == b.Harness && a.Model == b.Model &&
 			a.Role == b.Role && a.KnowledgeRoot == b.KnowledgeRoot &&
 			slices.Equal(a.Languages, b.Languages) && slices.Equal(a.Assigned, b.Assigned)
 	}
@@ -634,7 +634,7 @@ func (e *execution) mentioned(body string) []participant {
 	}
 	var out []participant
 	for _, p := range []participant{e.assignee, e.reviewer} {
-		if handles[p.profile.Handle] {
+		if handles[p.profile.Username] {
 			out = append(out, p)
 		}
 	}
@@ -712,7 +712,7 @@ func (s *Service) cloneLocked(e *execution) Execution {
 }
 
 func ref(p team.Profile, duty core.Duty) AgentRef {
-	return AgentRef{ID: p.ID, Name: p.Name, Handle: p.Handle, Role: p.Role, Harness: p.Harness, Model: p.Model, Duty: duty}
+	return AgentRef{ID: p.ID, Name: p.Name, Username: p.Username, Role: p.Role, Harness: p.Harness, Model: p.Model, Duty: duty}
 }
 
 func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
