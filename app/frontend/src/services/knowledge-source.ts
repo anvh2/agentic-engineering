@@ -70,8 +70,9 @@ export const knowledgePhase=(e:KnowledgeEntry):number=>{
 };
 // Manifest metadata is authoritative. Bootstrap applies by role and language;
 // on-demand material is included only when explicitly assigned to the agent.
-export function knowledgeForAgent(pack:KnowledgePack|undefined,role:string,assigned:string[],languages:string[]=[]):KnowledgeEntry[]{
+export function knowledgeForAgent(pack:KnowledgePack|undefined,role:string,assigned:string[],languages:string[]=[],assignedGroups:string[]=[]):KnowledgeEntry[]{
  if(!pack)return [];
  const selected=new Set(assigned);
- return pack.entries.filter(e=>knowledgeApplicable(e,role,languages)&&(e.load==="bootstrap"||selected.has(e.id)));
+ const groups=new Set(assignedGroups);
+ return pack.entries.filter(e=>knowledgeApplicable(e,role,languages)&&(e.load==="bootstrap"||selected.has(e.id)||(e.load==="on-demand"&&!!e.group&&groups.has(e.group))));
 }
