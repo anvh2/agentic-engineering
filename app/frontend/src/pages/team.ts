@@ -19,7 +19,7 @@ const expandedKnowledgeGroups=new Set<string>();
 function knowledgePreview(agent:{id:string;name:string;role:string;harness:string},ctx:ViewContext):string{
  const esc=escapeHTML;
  const pack=ctx.state.knowledgePack;
- const eligible=knowledgeForAgent(pack,agent.role,ctx.state.agentKnowledge?.[agent.id]??[],ctx.state.agentLanguages?.[agent.id]??[]);
+ const eligible=knowledgeForAgent(pack,agent.role,ctx.state.agentKnowledge?.[agent.id]??[],ctx.state.agentLanguages?.[agent.id]??[],ctx.state.agentKnowledgeGroups?.[agent.id]??[]);
  if(!pack)return panel("Knowledge trace",'<p class="team-note">Connect engineering-knowledge to see the files selected for this agent.</p><button data-page="Engineering DNA">Connect knowledge source</button>');
  const entries=eligible.map(e=>({
   id:e.id,name:knowledgeDisplayName(e),kind:e.kind==="engineering"?"DNA":e.kind==="roles"?"Role":e.kind==="skills"?"Skill":e.kind==="standards"?"Standard":"Reference",
@@ -102,21 +102,21 @@ function assignmentPanel(ctx:ViewContext,id:string,role:string):string{
  const languages=ctx.state.agentLanguages?.[id]??[];
  const availableLanguages=[...new Set(pack.entries.flatMap(e=>e.languages??[]).map(x=>x.toLowerCase()))].sort();
  const inherited=pack.entries.filter(e=>e.load==="bootstrap"&&knowledgeApplicable(e,role,languages));
- const group=(title:string,kinds:string[])=>{
-  const items=pack.entries.filter(e=>e.load==="on-demand"&&kinds.includes(e.kind)&&knowledgeApplicable(e,role,languages));
-  const assigned=items.filter(e=>saved.includes(e.id));
-  return '<section class="team-assignment"><div class="between"><strong>'+esc(title)+' · '+assigned.length+'</strong><button data-assignment-open="'+esc(title)+'" aria-label="Assign '+esc(title)+'">+</button></div>'+
-   assigned.map(e=>'<div class="team-assignment-row"><span title="'+esc(e.path)+'">'+esc(knowledgeDisplayName(e))+'</span><small>'+esc(e.status||"unknown")+'</small></div>').join("")+
-   (!assigned.length?'<p class="team-note">No direct assignments.</p>':'')+
-   '<details data-assignment-picker="'+esc(title)+'" hidden><summary>Choose from library</summary>'+items.map(e=>'<label class="team-assignment-choice"><input type="checkbox" data-assignment-doc="'+esc(e.id)+'" '+(saved.includes(e.id)?'checked':'')+'><span title="'+esc(e.path)+'">'+esc(knowledgeDisplayName(e))+' <small>· '+esc(e.status||"unknown")+'</small></span></label>').join("")+
-   '<button data-assignment-done>Done</button></details></section>';
- };
+
+ const assignedGroups=ctx.state.agentKnowledgeGroups?.[id]??[];
+ const groupPanel='<section class="team-assignment"><strong>Knowledge groups</strong><p class="team-note">Assign groups to make applicable on-demand knowledge available. Files are loaded only when relevant.</p>'+
+  (pack.groups??[]).map(g=>{
+   const matching=pack.entries.filter(e=>e.group===g.id&&e.load==="on-demand"&&knowledgeApplicable(e,role,languages));
+   return matching.length?'<label class="team-assignment-choice"><input type="checkbox" data-agent-knowledge-group="'+esc(g.id)+'" '+(assignedGroups.includes(g.id)?"checked":"")+'><span>'+esc(g.title)+' <small>· '+matching.length+' applicable documents</small></span></label>':"";
+  }).join("")+'</section>';
+ const individual=pack.entries.filter(e=>e.load==="on-demand"&&saved.includes(e.id)&&knowledgeApplicable(e,role,languages));
+ const legacyPanel=individual.length?'<section class="team-assignment"><strong>Existing file assignments · '+individual.length+'</strong>'+individual.map(e=>'<div class="team-assignment-row"><span>'+esc(knowledgeDisplayName(e))+'</span></div>').join("")+'</section>':"";
  const languagePanel='<section class="team-assignment"><strong>Project languages</strong><p class="team-note">Select languages for this agent. Language-specific standards only apply to matching projects.</p>'+
   (availableLanguages.length?availableLanguages.map(lang=>'<label class="team-assignment-choice"><input type="checkbox" data-agent-language="'+esc(lang)+'" '+(languages.includes(lang)?'checked':'')+'><span>'+esc(lang)+'</span></label>').join(""):'<p class="team-note">No language-specific documents.</p>')+'</section>';
  return languagePanel+
  '<section class="team-assignment"><strong>Automatic bootstrap · '+inherited.length+'</strong><p class="team-note">Engineering DNA, matching role and applicable standards. Draft entries remain provisional.</p>'+
  inherited.map(e=>'<div class="team-assignment-row"><span title="'+esc(e.path)+'">'+esc(knowledgeDisplayName(e))+'</span><small>'+esc(e.status||"unknown")+'</small></div>').join("")+'</section>'+
- group("Skills",["skills"])+group("References",["references","guides","profiles","lesson","standards"])+
+ groupPanel+legacyPanel+
  '<section class="team-assignment"><strong>Source</strong><p class="team-note">'+esc(pack.id)+' · '+esc(pack.version)+' · '+esc(pack.status)+'</p><p class="team-note">Role and language applicability from manifest.json</p><button data-page="Engineering DNA">Open knowledge library</button></section>';
 }
 
