@@ -195,3 +195,17 @@ This section records implementation changes only; it does **not** certify M1 acc
 - **No direct local build or native E2E:** this execution environment cannot resolve github.com for git clone and does not contain the owner's macOS checkout, native authenticated Claude/Codex sessions or project dependencies. No local verification or authenticated native E2E pass is claimed here.
 - **CI:** verify the latest PR HEAD's CI and ACP smoke workflow runs separately; successful checks on an earlier commit do not certify a later commit.
 - **Outstanding M1 gates:** issue lifecycle in both provider directions, rework and Director acceptance, restart/workspace preservation, per-repository native execution, MCP collaboration and accurate provider usage remain unverified until authenticated end-to-end evidence is supplied. The existing acceptance checklist remains open.
+
+
+## Incremental implementation and evidence — 2026-11-29 (issue relationship integrity)
+
+**Scope:** This increment corrects the existing SQLite issue update path; it does not certify M1 completion or native acceptance.
+
+- Issue updates now synchronize authoritative `project_id` and `repository_id` columns with the submitted issue configuration, rather than changing only the JSON compatibility record.
+- Non-import issue writes reject missing Project records and repository assignments that are not linked to the selected Project. Historical browser imports retain the compatibility path for earlier incomplete records.
+- Clearing the optional Issue repository selection persists a SQL NULL; it does not leave an obsolete repository binding.
+- The accepted lifecycle and UI layouts are unchanged.
+
+**Verification:** GitHub source inspection and branch commits only. The baseline handover commit `4396ac4b0a7a5d92331d699b510e1c20f755737d` has a successful CI workflow; that result does not validate the new commits. A local checkout and native macOS CLI authorization are unavailable in this environment. Exact-head CI, Go frontend builds, migrations against representative existing databases, and authenticated Claude↔Codex E2E remain unverified until their own evidence is recorded.
+
+**Acceptance tracking:** SQLite Issue update integrity — implemented, verification pending. Full Project/Issue/Agent/Knowledge migration, Start/Stop/Retry/rework, both native assignment directions, MCP monitoring, usage attribution and Director DONE — not accepted as end-to-end verified. Preserve Issue #78 open and PR #82 unmerged.
