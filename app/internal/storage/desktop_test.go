@@ -25,7 +25,11 @@ func TestDesktopRecordsSurviveReopen(t *testing.T) {
 		"INSERT INTO participants(id,objective_id,handle,agent,role,workdir,created_at) VALUES ('a','o','emma','claude','developer','/tmp','now')",
 		"INSERT INTO sessions(id,participant_id,workdir,state,created_at) VALUES ('s','a','/tmp','active','now')",
 		"INSERT INTO turns(id,session_id,seq,trigger,prompt,state,started_at) VALUES ('run-1','s',1,'start','test','running','now')",
-	} { if _, err := db.ExecContext(ctx, statement); err != nil { t.Fatal(err) } }
+	} {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
 	profile := json.RawMessage(`{"id":"00000000-0000-4000-8000-000000000001","name":"Emma","username":"emma","role":"developer","harness":"Claude","model":"opus","languages":["go"],"assigned":[]}`)
 	issue := json.RawMessage(`{"id":"00000000-0000-4000-8000-000000000002","title":"Persist history","status":"TODO","comments":[{"body":"hello","at":"2026-11-29T00:00:00Z"}]}`)
 	if err := store.ReplaceAgents(ctx, map[string]json.RawMessage{"00000000-0000-4000-8000-000000000001": profile}); err != nil {
@@ -74,10 +78,10 @@ func TestDesktopRecordsSurviveReopen(t *testing.T) {
 		t.Fatalf("restored status = %+v, %v", state, err)
 	}
 	var activityCount, commentCount int
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM issue_activities WHERE issue_id = (SELECT id FROM issues WHERE public_id = ?)", "00000000-0000-4000-8000-000000000002").Scan(&activityCount); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM issue_activities WHERE issue_id = (SELECT id FROM issues WHERE uid = ?)", "00000000-0000-4000-8000-000000000002").Scan(&activityCount); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM issue_comments WHERE issue_id = (SELECT id FROM issues WHERE public_id = ?)", "00000000-0000-4000-8000-000000000002").Scan(&commentCount); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM issue_comments WHERE issue_id = (SELECT id FROM issues WHERE uid = ?)", "00000000-0000-4000-8000-000000000002").Scan(&commentCount); err != nil {
 		t.Fatal(err)
 	}
 	if activityCount != 2 || commentCount != 1 {
@@ -157,22 +161,41 @@ func TestMigrationFromReleasedSchema(t *testing.T) {
 }
 
 func TestInternalAgentIdentitySurvivesRegistrySync(t *testing.T) {
- ctx := context.Background()
- db, err := Open(ctx, filepath.Join(t.TempDir(), "identity.sqlite"))
- if err != nil { t.Fatal(err) }; defer db.Close()
- store := NewDesktopStore(db)
- profile := json.RawMessage(`{"id":"00000000-0000-4000-8000-000000000001","name":"Emma","username":"emma","role":"developer","harness":"Claude"}`)
- profiles := map[string]json.RawMessage{"00000000-0000-4000-8000-000000000001":profile}
- if err := store.ReplaceAgents(ctx, profiles); err != nil { t.Fatal(err) }
- var before, after int64
- if err := db.QueryRowContext(ctx,"SELECT id FROM agents WHERE public_id = ?", "00000000-0000-4000-8000-000000000001").Scan(&before); err != nil { t.Fatal(err) }
- if err := store.SaveIssue(ctx,"00000000-0000-4000-8000-000000000002",json.RawMessage(`{"id":"00000000-0000-4000-8000-000000000002","title":"Test","assignee":"00000000-0000-4000-8000-000000000001"}`)); err != nil { t.Fatal(err) }
- if err := store.ReplaceAgents(ctx, profiles); err != nil { t.Fatal(err) }
- if err := db.QueryRowContext(ctx,"SELECT assignee_id FROM issues WHERE public_id = ?", "00000000-0000-4000-8000-000000000002").Scan(&after); err != nil { t.Fatal(err) }
- if before != after { t.Fatal("internal identity changed") }
- if err := store.SaveIssue(ctx,"00000000-0000-4000-8000-000000000003",json.RawMessage(`{"id":"00000000-0000-4000-8000-000000000003","title":"Test","assignee":"missing"}`)); !errors.Is(err,ErrDesktopNotFound) { t.Fatalf("unknown agent: %v",err) }
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "identity.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	store := NewDesktopStore(db)
+	profile := json.RawMessage(`{"id":"00000000-0000-4000-8000-000000000001","name":"Emma","username":"emma","role":"developer","harness":"Claude"}`)
+	profiles := map[string]json.RawMessage{"00000000-0000-4000-8000-000000000001": profile}
+	if err := store.ReplaceAgents(ctx, profiles); err != nil {
+		t.Fatal(err)
+	}
+	var before, after int64
+	if err := db.QueryRowContext(ctx, "SELECT id FROM agents WHERE uid = ?", "00000000-0000-4000-8000-000000000001").Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveIssue(ctx, "00000000-0000-4000-8000-000000000002", json.RawMessage(`{"id":"00000000-0000-4000-8000-000000000002","title":"Test","assignee":"00000000-0000-4000-8000-000000000001"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ReplaceAgents(ctx, profiles); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, "SELECT assignee_id FROM issues WHERE uid = ?", "00000000-0000-4000-8000-000000000002").Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if before != after {
+		t.Fatal("internal identity changed")
+	}
+	if err := store.SaveIssue(ctx, "00000000-0000-4000-8000-000000000003", json.RawMessage(`{"id":"00000000-0000-4000-8000-000000000003","title":"Test","assignee":"missing"}`)); !errors.Is(err, ErrDesktopNotFound) {
+		t.Fatalf("unknown agent: %v", err)
+	}
 }
 
 func TestPublicIDValidation(t *testing.T) {
- if !validPublicID("00000000-0000-4000-8000-000000000001") || validPublicID("agent-1") || validPublicID("00000000-0000-0000-0000-000000000000") { t.Fatal("invalid UUID validation") }
+	if !validUID("00000000-0000-4000-8000-000000000001") || validUID("agent-1") || validUID("00000000-0000-0000-0000-000000000000") {
+		t.Fatal("invalid UUID validation")
+	}
 }
