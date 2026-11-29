@@ -10,6 +10,10 @@ export function CurrentRepository() {
   return window['go']['cmd']['HarnessConsole']['CurrentRepository']();
 }
 
+export function DetectProjectTools() {
+  return window['go']['cmd']['HarnessConsole']['DetectProjectTools']();
+}
+
 export function OpenTerminal(arg1, arg2, arg3) {
   return window['go']['cmd']['HarnessConsole']['OpenTerminal'](arg1, arg2, arg3);
 }
@@ -24,6 +28,10 @@ export function RunAgentContextTest(arg1, arg2, arg3, arg4, arg5) {
 
 export function RunPrompt(arg1, arg2, arg3, arg4) {
   return window['go']['cmd']['HarnessConsole']['RunPrompt'](arg1, arg2, arg3, arg4);
+}
+
+export function ScanProjectFolder(arg1) {
+  return window['go']['cmd']['HarnessConsole']['ScanProjectFolder'](arg1);
 }
 
 export function StopPrompt(arg1) {
