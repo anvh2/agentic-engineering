@@ -199,3 +199,15 @@ func (r *IssueRuntime) WorkingGlobalKnowledge(kind string, records map[string]st
 	}
 	return registry.GlobalKnowledge(ctx, kind, records, importing)
 }
+
+func (r *IssueRuntime) WorkingKnowledgeSource(source map[string]string, importing bool) (map[string]string, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return nil, err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return nil, err
+	}
+	return registry.KnowledgeSource(ctx, source, importing)
+}
