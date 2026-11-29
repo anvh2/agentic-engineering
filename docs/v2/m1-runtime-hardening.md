@@ -124,3 +124,15 @@ Persist execution-owned workspace bindings per repository and participant/duty a
 Persist native provider/session ID scoped to execution, agent, workspace and compatible configuration. Retry creates a new run record, not a fresh workspace by default. Resume the native session if valid; otherwise start a new session in the same workspace with a compact checkpoint (objective/AC, progress, changed files, verification results, pending work and evidence references). Do not replay the entire transcript or diff by default. Checkpoint claims must be reconciled against actual Git/worktree state. Preserve dirty and untracked work; never reset, clean, commit or recreate silently. Missing or unexpectedly modified workspaces block recovery pending explicit resolution. Fresh execution is explicit. Preserve workspaces until terminal acceptance/explicit cleanup under retention policy; never delete an active or recoverable workspace.
 
 Use exclusive writable workspace leases and reconcile prior process termination before retry. Persist checkpoints at meaningful progress/handoff boundaries and before terminal transitions; interrupted work may be newer than the last checkpoint. Test interruption after partial edits, native session expiration, restart, reviewer-requested rework, missing workspace and duplicate retry. Measure token savings rather than promise zero reprocessing. Exact schema/interface names and checkpoint format are implementation decisions.
+
+
+## Owner decision — Issue-first execution and deferred Objectives (2026-11-29)
+
+**Accepted product direction:** Build autonomous execution first, then autonomous planning.
+
+- M1 uses Issue as the primary user-facing work entity: Project → Issue → Run → Session.
+- Home and Working must focus on Issues, not Objectives as a parallel work entity.
+- Objective is deferred, not permanently removed. Future autonomous planning will use Project → Objective → Issues, with an Objective representing a desired outcome and agents decomposing it into Issues, managing dependencies, assignments, execution and outcome verification.
+- Issues may remain standalone within a Project; Objective membership must not become mandatory.
+- Do not introduce new Objective abstractions or planning scope into M1. Existing Objective runtime dependencies must be audited before any removal or migration; preserve execution behavior and existing data.
+- This decision does not authorize a schema migration or implementation change by itself.
