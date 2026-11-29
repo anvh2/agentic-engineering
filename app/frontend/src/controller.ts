@@ -84,7 +84,8 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     const data=el.dataset, project=getProject(detail);
     if(data.projectSettings){page="Projects";detail=data.projectSettings;tab="General";render();return;}
     if(data.projectSettingTab&&project){tab=data.projectSettingTab;render();return;}
-    if("projectSave" in data&&project){const name=value("project-name");if(!name)return;project.name=name;project.description=value("project-description");persist();render();return;}
+    if("projectDiscard" in data&&project){render();return;}
+    if("projectSave" in data&&project){if(tab==="Profile"){project.profile={application:value("project-application"),architecture:value("project-architecture"),languages:value("project-languages"),frameworks:value("project-frameworks"),storage:value("project-storage"),capabilities:value("project-capabilities"),exclude:value("project-exclude"),instructions:value("project-instructions")};}else{const name=value("project-name");if(!name)return;project.name=name;project.description=value("project-description");}persist();render();return;}
     if("projectBrowseRepo" in data){const dir=await browseRepository();const input=root.querySelector<HTMLInputElement>("#new-name");if(dir&&input)input.value=dir;return;}
     if("knowledgeReplay" in data){stopKnowledgePlayback();tab="Knowledge Graph 0";render();return;}
     if("agentNew" in data){stopKnowledgePlayback();detail="new-agent";render();return;}
@@ -233,7 +234,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     }
     if(data.page){page=data.page;detail=page==="Chat"?"agent:"+profiles(state)[0].id:"";tab="";}
     else if(data.objective){page="Objectives";detail=data.objective;tab="";}
-    else if(data.project){page="Projects";detail=data.project;tab="";}
+    else if(data.project){page="Projects";detail=data.project;tab="General";}
     else if(data.session){page="Sessions";detail=data.session;tab="";}
     else if("back" in data){detail="";tab="";}
     else if(data.tab){if(page==="Engineering DNA"){workspace.active="";workspace.query="";workspace.kind="All";workspace.load="All";}const view=/^Knowledge (Graph|Timeline|Context) [0-6]$/.exec(data.tab);if(view){const phase=/^Knowledge (Graph|Timeline|Context) ([0-6])$/.exec(tab)?.[2]||"0";tab="Knowledge "+view[1]+" "+phase;}else{tab=data.tab;detail="";}}
@@ -265,6 +266,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   root.addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.isComposing&&event.target instanceof HTMLTextAreaElement&&["console-prompt","agent-chat-prompt"].includes(event.target.id)){event.preventDefault();root.querySelector<HTMLButtonElement>(event.target.id==="agent-chat-prompt"?"[data-agent-send]":"[data-run-prompt]")?.click();}});
 
   root.addEventListener("input",(event)=>{
+    if(page==="Projects"&&event.target instanceof HTMLInputElement&&event.target.id==="project-search"){const query=event.target.value.toLowerCase();root.querySelectorAll<HTMLElement>("[data-project-row]").forEach(row=>{row.hidden=!(row.textContent||"").toLowerCase().includes(query);});return;}
     if(page==="Engineering DNA"&&event.target instanceof HTMLTextAreaElement&&event.target.id==="knowledge-markdown"){
       if(!workspace.active)return;
       workspace.edits.set(workspace.active,event.target.value);
