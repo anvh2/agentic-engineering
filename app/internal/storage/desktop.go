@@ -29,7 +29,7 @@ func NewDesktopStore(db *sql.DB) *DesktopStore {
 type agentProfile struct {
 	ID            string   `json:"id"`
 	Name          string   `json:"name"`
-	Handle        string   `json:"handle"`
+	Username        string   `json:"username"`
 	Role          string   `json:"role"`
 	Harness       string   `json:"harness"`
 	Model         string   `json:"model"`
@@ -78,7 +78,7 @@ func (s *DesktopStore) ReplaceAgents(ctx context.Context, profiles map[string]js
 		if err := json.Unmarshal(raw, &p); err != nil {
 			return fmt.Errorf("decode agent %q: %w", id, err)
 		}
-		if id == "" || p.ID != id || strings.TrimSpace(p.Name) == "" || p.Handle == "" || p.Role == "" || p.Harness == "" {
+		if id == "" || p.ID != id || strings.TrimSpace(p.Name) == "" || p.Username == "" || p.Role == "" || p.Harness == "" {
 			return fmt.Errorf("invalid agent profile %q", id)
 		}
 		languages, err := json.Marshal(p.Languages)
@@ -101,10 +101,10 @@ func (s *DesktopStore) ReplaceAgents(ctx context.Context, profiles map[string]js
 	}
 	for _, p := range all {
 		_, err := tx.ExecContext(ctx, `INSERT INTO agents(
-			id, handle, name, role, harness, model, knowledge_root,
+			id, username, name, role, harness, model, knowledge_root,
 			languages_json, assigned_json, config_json, updated_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			p.ID, p.Handle, p.Name, p.Role, p.Harness, p.Model, p.KnowledgeRoot,
+			p.ID, p.Username, p.Name, p.Role, p.Harness, p.Model, p.KnowledgeRoot,
 			p.languages, p.assigned, p.config, utcNow())
 		if err != nil {
 			return fmt.Errorf("save agent %q: %w", p.ID, err)
