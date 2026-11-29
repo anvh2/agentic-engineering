@@ -30,17 +30,17 @@ var (
 type Phase string
 
 const (
-	PhasePreparing    Phase = "preparing"
-	PhaseImplementing Phase = "implementing"
-	PhaseReviewing    Phase = "reviewing"
-	PhaseRevising     Phase = "revising"
-	PhaseResponding   Phase = "responding"
-	PhaseStopping     Phase = "stopping"
-	PhaseAccepting    Phase = "accepting"
-	PhaseInReview     Phase = "in_review"
-	PhaseAccepted     Phase = "accepted"
-	PhaseStopped      Phase = "stopped"
-	PhaseFailed       Phase = "failed"
+	PhasePreparing    Phase = "PREPARING"
+	PhaseImplementing Phase = "IMPLEMENTING"
+	PhaseReviewing    Phase = "REVIEWING"
+	PhaseRevising     Phase = "REVISING"
+	PhaseResponding   Phase = "RESPONDING"
+	PhaseStopping     Phase = "STOPPING"
+	PhaseAccepting    Phase = "ACCEPTING"
+	PhaseInReview     Phase = "IN_REVIEW"
+	PhaseAccepted     Phase = "ACCEPTED"
+	PhaseStopped      Phase = "STOPPED"
+	PhaseFailed       Phase = "FAILED"
 )
 
 // StartRequest is what the Director's board knows about an issue.
