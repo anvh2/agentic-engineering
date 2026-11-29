@@ -15,7 +15,7 @@ export function ExecutionStatus({issue,run,state,notice}:{issue:Issue;run?:Execu
  const [note,setNote]=useState("");
  const phase=run?.phase??(issue.execPhase==="lost"?"lost":"");
  const retry=phase==="failed"||phase==="stopped"||phase==="lost";
- const idle=!run&&!retry&&issue.status==="In Progress";
+ const idle=!run&&!retry&&issue.status==="IN_PROGRESS";
  return <div className="wk-run-status" data-phase={phase||"none"}>
   {phase?<div className="wk-status-line"><strong>{phaseLabel(phase)}</strong>{run&&<small>Attempt {run.attempt}</small>}</div>:<p className="wk-unavailable">Move the issue to In Progress to run the assignee and reviewer.</p>}
   {run?.active&&<small>{run.detail}</small>}
