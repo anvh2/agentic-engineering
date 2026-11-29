@@ -47,6 +47,7 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project working.Project
 		return err
 	}
 	var primary string
+	repositoryIDs := make(map[string]string, len(project.Repositories))
 	for _, repo := range project.Repositories {
 		// Register the checkout once and use the existing key when another project links it.
 		if _, err := tx.ExecContext(ctx, `INSERT INTO repositories(id,canonical_id,name,local_path,created_at)
@@ -62,6 +63,7 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project working.Project
 			VALUES (?,?,?) ON CONFLICT(project_id,repository_id) DO NOTHING`, project.ID, id, utcNow()); err != nil {
 			return err
 		}
+		repositoryIDs[repo.ID] = id
 		if repo.ID == project.DefaultRepository {
 			primary = id
 		}
@@ -77,7 +79,21 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project working.Project
 	if err != nil {
 		return err
 	}
-	sources, err := marshalProjectField(project.Sources, map[string][]string{})
+	canonicalSources := make(map[string][]string, len(project.Sources))
+	for root, ids := range project.Sources {
+		canonicalSources[root] = []string{}
+		seen := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			if canonical, ok := repositoryIDs[id]; ok {
+				id = canonical
+			}
+			if !seen[id] {
+				canonicalSources[root] = append(canonicalSources[root], id)
+				seen[id] = true
+			}
+		}
+	}
+	sources, err := marshalProjectField(canonicalSources, map[string][]string{})
 	if err != nil {
 		return err
 	}
