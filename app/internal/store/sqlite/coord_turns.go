@@ -28,9 +28,15 @@ func (s *Coordination) CountWake(ctx context.Context, objectiveID string) error 
 
 func (s *Coordination) FindActiveSession(ctx context.Context, participantID string) (coordination.TurnSession, error) {
 	var session coordination.TurnSession
-	err := s.queries.QueryRowContext(ctx, `SELECT id, native_session_id FROM sessions WHERE participant_id = ? AND state = 'active'`, participantID).
-		Scan(&session.ID, &session.NativeID)
+	err := s.queries.QueryRowContext(ctx, `SELECT id, native_session_id, binary_path, binary_version, workdir FROM sessions WHERE participant_id = ? AND state = 'active'`, participantID).
+		Scan(&session.ID, &session.NativeID, &session.BinaryPath, &session.BinaryVersion, &session.Workdir)
 	return session, missing(err)
+}
+
+func (s *Coordination) RetireIdleSession(ctx context.Context, id string, at time.Time) error {
+	return singleWrite(s.queries.ExecContext(ctx, `UPDATE sessions SET state = 'closed', closed_at = ?
+		WHERE id = ? AND state = 'active' AND NOT EXISTS (SELECT 1 FROM turns WHERE session_id = ? AND state = 'running')`,
+		at.Format(time.RFC3339Nano), id, id))
 }
 
 func (s *Coordination) InsertSession(ctx context.Context, in coordination.TurnSession) error {
@@ -48,6 +54,21 @@ func (s *Coordination) InsertTurn(ctx context.Context, in coordination.TurnStart
 	if errors.As(err, &constraint) && constraint.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE {
 		return store.ErrTurnRunning
 	}
+	return err
+}
+
+// CaptureTurnAgent records the assigned profile, not the registry's latest
+// mutable configuration. Older standalone objectives may lack a Team agent.
+func (s *Coordination) CaptureTurnAgent(ctx context.Context, turnID string) error {
+	_, err := s.queries.ExecContext(ctx, `INSERT INTO agent_run_snapshots(run_id, agent_id, configuration, created_at)
+		SELECT t.id, a.id, json_object('id', p.agent_id, 'username', p.handle, 'name', p.agent_name,
+			'role', p.role, 'harness', p.agent, 'model', p.model, 'knowledgeRoot', p.knowledge_root,
+			'languages', json(p.languages_json), 'assigned', json(p.assigned_json),
+			'binaryPath', se.binary_path, 'binaryVersion', se.binary_version,
+			'workdir', se.workdir, 'instructionsDigest', se.context_digest), t.started_at
+		FROM turns t JOIN sessions se ON se.id = t.session_id
+		JOIN participants p ON p.id = se.participant_id JOIN agents a ON a.uid = p.agent_id
+		WHERE t.id = ?`, turnID)
 	return err
 }
 

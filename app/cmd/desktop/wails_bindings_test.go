@@ -15,8 +15,8 @@ func TestWailsBindingsExposeOnlyDesktopOperations(t *testing.T) {
 			"RunAgentContextTest", "RunIssuePrompt", "RunPrompt", "StopPrompt",
 		},
 		"*main.IssueRuntime": {
-			"AcceptIssue", "CommentOnIssue", "GetIssueExecution", "ListIssueExecutions",
-			"StartIssue", "StopIssue", "SyncTeam",
+			"AcceptIssue", "CommentOnIssue", "ConfigureHarnessPaths", "GetIssueExecution", "ImportTeam", "ImportWorkingIssues",
+			"ListIssueExecutions", "ListTeamAgents", "ListWorkingIssues", "SaveTeamAgents", "SaveWorkingIssue", "StartIssue", "StopIssue",
 		},
 	}
 	bindings := wailsBindings(desktopHandlers{})

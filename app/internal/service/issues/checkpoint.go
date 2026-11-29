@@ -1,0 +1,175 @@
+package issues
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
+	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
+)
+
+const checkpointTimeout = 10 * time.Second
+
+type participantCheckpoint struct {
+	Profile   team.Profile         `json:"profile"`
+	ID        string               `json:"id"`
+	Checkouts []workspace.Checkout `json:"checkouts"`
+}
+
+type queuedComment struct {
+	ID   string `json:"id"`
+	Body string `json:"body"`
+}
+
+type executionCheckpoint struct {
+	View         Execution              `json:"view"`
+	Request      StartRequest           `json:"request"`
+	Assignee     participantCheckpoint  `json:"assignee"`
+	Reviewer     participantCheckpoint  `json:"reviewer"`
+	Prepared     bool                   `json:"prepared"`
+	Submitted    bool                   `json:"submitted"`
+	Verdict      core.Verdict           `json:"verdict"`
+	Trees        []string               `json:"trees"`
+	Pending      map[core.Duty][]string `json:"pending"`
+	Queued       []queuedComment        `json:"queued"`
+	CommentsSeen map[string]bool        `json:"commentsSeen"`
+}
+
+func (s *Service) persistLocked(e *execution) error {
+	e.view.UpdatedAt = now()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(s.ctx), checkpointTimeout)
+	defer cancel()
+	view := e.view
+	view.Repositories = slices.Clone(view.Repositories)
+	for i := range view.Repositories {
+		view.Repositories[i].Patch = ""
+	}
+	checkpoint := executionCheckpoint{
+		View:         view,
+		Request:      e.request,
+		Assignee:     e.assignee.checkpoint(),
+		Reviewer:     e.reviewer.checkpoint(),
+		Prepared:     e.prepared,
+		Submitted:    e.submitted,
+		Verdict:      e.verdict,
+		Trees:        e.trees,
+		Pending:      e.pending,
+		Queued:       e.queued,
+		CommentsSeen: e.commentsSeen,
+	}
+	data, err := json.Marshal(checkpoint)
+	if err == nil {
+		record := store.ExecutionCheckpoint{
+			UID:         e.uid,
+			IssueUID:    e.view.IssueID,
+			ObjectiveID: e.view.ObjectiveID,
+			Phase:       string(e.view.Phase),
+			Attempt:     e.view.Attempt,
+			Version:     e.version,
+			Data:        data,
+		}
+		err = s.durable.SaveExecution(ctx, record)
+	}
+	if err != nil {
+		s.log.Error(err, "commit execution checkpoint", "issue_id", e.view.IssueID)
+		e.persistErr = err
+		if e.cancel != nil {
+			e.cancel()
+		}
+		return ErrExecutionFailed
+	}
+	e.version++
+	e.persistErr = nil
+	s.notify(e.view.IssueID)
+	return nil
+}
+
+func (p participant) checkpoint() participantCheckpoint {
+	return participantCheckpoint{Profile: p.profile, ID: p.id, Checkouts: p.checkouts}
+}
+
+func (s *Service) restoreExecutions(ctx context.Context) error {
+	records, err := s.durable.LoadExecutions(ctx)
+	if err != nil {
+		return fmt.Errorf("load execution history: %w", err)
+	}
+	for _, record := range records {
+		var cp executionCheckpoint
+		if err := json.Unmarshal(record.Data, &cp); err != nil {
+			return fmt.Errorf("decode checkpoint for %s: %w", record.UID, err)
+		}
+		if cp.View.IssueID != record.IssueUID || cp.View.Attempt != record.Attempt || cp.View.Phase != Phase(record.Phase) ||
+			cp.View.ObjectiveID != record.ObjectiveID || cp.Request.IssueID != record.IssueUID {
+			return errors.New("execution checkpoint does not match durable identity or phase")
+		}
+		e := &execution{
+			uid:          record.UID,
+			version:      record.Version,
+			view:         cp.View,
+			request:      cp.Request,
+			assignee:     restoreParticipant(cp.Assignee, core.DutyAssignee),
+			reviewer:     restoreParticipant(cp.Reviewer, core.DutyReviewer),
+			prepared:     cp.Prepared,
+			submitted:    cp.Submitted,
+			verdict:      cp.Verdict,
+			trees:        cp.Trees,
+			pending:      cp.Pending,
+			queued:       cp.Queued,
+			commentsSeen: cp.CommentsSeen,
+		}
+		if e.pending == nil {
+			e.pending = map[core.Duty][]string{}
+		}
+		if e.commentsSeen == nil {
+			e.commentsSeen = map[string]bool{}
+		}
+		if err := s.reconcile(ctx, e); err != nil {
+			return err
+		}
+		s.executions[e.view.IssueID] = e
+	}
+	return nil
+}
+
+func restoreParticipant(cp participantCheckpoint, duty core.Duty) participant {
+	return participant{profile: cp.Profile, duty: duty, id: cp.ID, checkouts: cp.Checkouts}
+}
+
+func (s *Service) reconcile(ctx context.Context, e *execution) error {
+	if e.view.Phase == PhaseAccepting {
+		tasks, err := s.store.ListTasks(ctx, e.view.ObjectiveID)
+		if err != nil {
+			return err
+		}
+		if len(tasks) == 1 && tasks[0].Status == core.TaskAccepted {
+			e.transition(PhaseAccepted, "Recovered the Director's recorded acceptance")
+			e.view.AcceptedAt = now()
+		} else {
+			e.transition(PhaseInReview, "Waiting for the Director")
+		}
+		return s.persistLocked(e)
+	}
+	if !e.view.Phase.canTransition(PhaseInterrupted) {
+		return nil
+	}
+	e.transition(PhaseInterrupted, "Application stopped during execution")
+	e.view.ApprovedReview = ""
+	e.verdict = ""
+	s.recordLocked(e, "lifecycle", "Runtime", "Recovered interrupted execution. Recent native activity may require reconciliation.")
+	return s.persistLocked(e)
+}
+
+func cloneAttempt(e *execution) *execution {
+	out := *e
+	out.view.Activity = slices.Clone(e.view.Activity)
+	out.pending = maps.Clone(e.pending)
+	out.commentsSeen = maps.Clone(e.commentsSeen)
+	return &out
+}

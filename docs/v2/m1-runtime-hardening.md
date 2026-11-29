@@ -5,7 +5,7 @@ Follow-up to merged PR #79; tracks #78. Baseline: 23df9d05c22ffec1f7ac5920b281cd
 ## Remaining scope — dependency-ordered checklist
 
 ### 1. Storage foundation (P0)
-- [ ] M1-01: Audit/reuse Storage contracts, SQLite adapter, migrations and transaction boundaries.
+- [x] M1-01: Audit/reuse Storage contracts, SQLite adapter, migrations and transaction boundaries.
 - [ ] M1-02: Persist canonical Team Agent Registry and immutable run configuration snapshots.
 - [ ] M1-03: Persist issues, lifecycle, comments and activity; remove frontend localStorage as authoritative state.
 
@@ -42,6 +42,45 @@ Follow-up to merged PR #79; tracks #78. Baseline: 23df9d05c22ffec1f7ac5920b281cd
 - [ ] M1-23: Verify multi-repository execution, interrupted retry with same workspace, restart, failure recovery and exact-head CI.
 
 Apply approved engineering-knowledge v1.0.0 rules. Reuse existing runtime and MCP; avoid unrelated UI expansion. Audit existing implementation before rewriting. Checklist is remaining acceptance scope, not evidence of completion. Keep #78 open until verified.
+
+## PR #82 evidence
+
+The active Go layout follows the approved Engineering Knowledge pack at
+`1c9d388fd8eba483b6060a5193ebd69c3ce2898a`. Existing migrations 001–005 have the
+same contents as the PR baseline. The table records what was exercised and what
+still gates acceptance.
+
+| Item | Status | Evidence or remaining gate |
+| --- | --- | --- |
+| M1-01 | Verified locally | SQLite migration and upgrade fixtures, typed coordination adapter, transaction and import-boundary tests. |
+| M1-02 | Partial | SQLite Team Registry and immutable per-turn snapshots wired into launch. Browser import is one-time. Group assignment settings and full enum alignment still need coverage. |
+| M1-03 | Partial | Working issues, comments, keys and lifecycle changes persist. New comments have idempotency keys. Project settings and repository catalog still have browser-owned metadata. |
+| M1-04 | Partial | Execution checkpoints, attempts and native run links persist. Checkpoint/issue lifecycle CAS is exercised. Standalone coordination still uses historical state names. |
+| M1-05 | Partial | Sequenced observations drive the Working activity view. Streaming text/usage and full replay remain open. |
+| M1-06 | Partial | Bounded SQLite event queue, time/size flush, backpressure and terminal barrier. Queue tests cover saturation and error propagation. Heartbeats and committed-event replay remain open. |
+| M1-07 | Partial | Current and isolated checkout policies persist, and NO_COMMITS verifies branch/HEAD. A fresh current checkout must be clean. Native delivery under both policies remains unverified. |
+| M1-08 | Partial | All selected project repositories bind before process launch. Run metadata carries primary and additional workspace directories. Persisting canonical project links and relational workspace identities remains open. |
+| M1-09 | Partial | Native ID, workspace checkpoint and bounded retry prompt persist. Idle incompatible or ID-less sessions can be replaced. Native resume and expired-session recovery remain unverified. |
+| M1-10 | Partial | Reviewer refuses dirty worktrees. Snapshots retain Git refs and hashed patch files. Current mode edits the target directly. Isolated integration after acceptance still uses the displayed cherry-pick. |
+| M1-11 | Partial | Both native logins, Git roots, checkout accessibility and knowledge are preflighted. Account model compatibility and project-specific test dependencies remain open. |
+| M1-12 | Partial | Three-attempt limit, cancellation, app/runtime and workspace leases, durable run fencing. Inherited lock behavior during native crash recovery still needs live evidence. |
+| M1-13 | Partial | Startup reconciles interrupted records and shutdown drains event writers. Actual crash/restart with a live native child remains unverified. |
+| M1-14 | Partial | Persisted AC outcomes, Git diff, commands and review evidence appear in Working. Non-command criteria still rely on reviewer citations and test relevance needs stronger binding. |
+| M1-15 | Partial | Independent reviewer works on the exact snapshot; review does not pass with incomplete AC outcomes. Reviewer-requested rework needs live verification and a stronger submitted-task revision binding. |
+| M1-16 | Partial | Trusted Director action and persisted issue lifecycle gate Done. No Director acceptance has been obtained. |
+| M1-17 | Partial | Provider parsers keep cache counters and normalization provenance. Attribution across missing/mixed reports needs additional verification. |
+| M1-18 | Partial | Per-turn usage persists and Working/Insights show reported values and coverage. Complete aggregate cost on unavailable providers remains unknown. |
+| M1-19 | Partial | Apple M1 SQLite WAL benchmark measured 9,293 events/s at one event per transaction and 45,643 events/s at 100. Native retry token overhead was unmeasured. |
+| M1-20 | Unverified | Earlier Issue #78 report records a real Claude-to-Codex handoff with delivery and verification gaps. No repeat or Director acceptance was performed here. |
+| M1-21 | Blocked | The authorized Codex attempt failed with `model_not_in_accessible_catalog` for `gpt-6.2-sol` on the signed-in ChatGPT account. It produced no patch, review or usage. Claude review was not launched. |
+| M1-22 | Partial | Synthetic real-socket MCP tests pass. Native collaboration produced no messages in the authorized attempt. Authenticated Working UI acceptance remains open. |
+| M1-23 | Partial | Race tests, macOS package build and store-level checks are local evidence. Multi-repository native execution and crash recovery remain open. Check final CI against the PR head. |
+
+The evidence includes one authenticated launch attempt. The owner authorized at
+most one native turn per provider. The Codex turn consumed its allocation;
+Claude did not launch. The restricted journal is retained locally. Its
+SHA-256 is `dd7c8a0d0811966fd19466134865118832b76aef6af16d218443fbf01d7d21c0`.
+No native delivery, acceptance or retry cost is inferred.
 
 ## Approved decision — Durable Execution Lifecycle & Batched Event Persistence
 

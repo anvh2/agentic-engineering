@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 )
 
 var (
@@ -136,13 +138,13 @@ func (s *DesktopStore) SaveIssue(ctx context.Context, id string, record json.Raw
 	if issue.Status == "" {
 		issue.Status = "BACKLOG"
 	}
-	if !validIssueStatus(issue.Status) {
+	if !working.Status(issue.Status).Valid() {
 		return fmt.Errorf("invalid issue status %q", issue.Status)
 	}
 	if issue.Priority == "" {
 		issue.Priority = "NO_PRIORITY"
 	}
-	if !validIssuePriority(issue.Priority) {
+	if !working.Priority(issue.Priority).Valid() {
 		return fmt.Errorf("invalid issue priority %q", issue.Priority)
 	}
 	if issue.CreatedAt == "" {
@@ -212,32 +214,10 @@ func (s *DesktopStore) SaveIssue(ctx context.Context, id string, record json.Raw
 	return tx.Commit()
 }
 
-var issueTransitions = map[string][]string{
-	"BACKLOG":     {"TODO"},
-	"TODO":        {"BACKLOG", "IN_PROGRESS"},
-	"IN_PROGRESS": {"TODO", "IN_REVIEW"},
-	"IN_REVIEW":   {"IN_PROGRESS", "DONE"},
-	"DONE":        {},
-}
-
-func validIssuePriority(priority string) bool {
-	switch priority {
-	case "URGENT", "HIGH", "MEDIUM", "LOW", "LOWEST", "NO_PRIORITY":
-		return true
-	default:
-		return false
-	}
-}
-
-func validIssueStatus(status string) bool {
-	_, ok := issueTransitions[status]
-	return ok
-}
-
 // TransitionIssueStatus uses an optimistic revision guard, validates the
 // transition under the SQLite write lock, and persists history with the state.
 func (s *DesktopStore) TransitionIssueStatus(ctx context.Context, id, next, actor string, expectedRevision int64) (_ int64, err error) {
-	if actor == "" || expectedRevision < 1 || !validIssueStatus(next) {
+	if actor == "" || expectedRevision < 1 || !working.Status(next).Valid() {
 		return 0, ErrInvalidTransition
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -256,14 +236,7 @@ func (s *DesktopStore) TransitionIssueStatus(ctx context.Context, id, next, acto
 	if revision != expectedRevision {
 		return 0, ErrDesktopConflict
 	}
-	allowed := false
-	for _, candidate := range issueTransitions[previous] {
-		if candidate == next {
-			allowed = true
-			break
-		}
-	}
-	if !allowed {
+	if previous == next || !working.Status(previous).Allows(working.Status(next)) {
 		return 0, ErrInvalidTransition
 	}
 	at := utcNow()

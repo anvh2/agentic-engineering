@@ -9,7 +9,7 @@ export function renderRunTimeline():string {
  const body=runs.map(({issue,run})=>`<tr><td>${safe(issue)}</td><td>${safe(run.agentName)}<small>${safe(run.harness)} · ${safe(run.duty)}</small></td>
    <td>${safe(run.purpose)}</td><td>${safe(run.state)}</td><td>${safe(run.startedAt)}</td><td>${safe(run.toolFailures)}</td>
    <td><small style="overflow-wrap:anywhere">${safe(run.evidencePath||"Unavailable")}</small></td></tr>`).join("");
- return `<section class="panel"><h3>Native issue runs <small>${runs.length} since the app started</small></h3>
+ return `<section class="panel"><h3>Native issue runs <small>${runs.length}</small></h3>
    ${runs.length?`<div class="overflow"><table><thead><tr><th>Issue</th><th>Agent</th><th>Purpose</th><th>State</th><th>Started</th><th>MCP failures</th><th>Evidence</th></tr></thead><tbody>${body}</tbody></table></div>`:'<p>No native runs yet. Move a Working issue to In Progress.</p>'}
    </section>`;
 }
@@ -25,6 +25,6 @@ export function renderRunUsage():string {
    <div class="metric"><small>Reported output</small><strong>${safe(tokens(sum.output))}</strong></div>
    <div class="metric"><small>Reported cost estimate</small><strong>${safe(money(sum.cost))}</strong></div></div>
    ${body?`<div class="overflow"><table><thead><tr><th>Issue</th><th>Agent</th><th>Harness</th><th>Model</th><th>Input</th><th>Cache read</th><th>Output</th><th>Estimated USD</th></tr></thead><tbody>${body}</tbody></table></div>`:'<p>No provider-reported usage yet.</p>'}
-   <p class="note">Only provider-reported values are summed; ${sum.costRuns} of ${sum.runs} runs report a cost estimate. Estimates are not subscription billing.</p>
+   <p class="note">Reported measurements cover ${sum.inputRuns}/${sum.runs} runs for input, ${sum.outputRuns}/${sum.runs} for output and ${sum.costRuns}/${sum.runs} for estimated cost.</p>
    </section>`;
 }

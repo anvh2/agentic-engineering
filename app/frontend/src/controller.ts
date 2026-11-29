@@ -2,7 +2,7 @@ import { toggleKnowledgeGroup } from "./pages/team";
 import {profiles,conversation,sendAgentChat,stopAgentChat} from "./services/agent-chat";
 import {execution,initIssueRuntime,moveIssue} from "./services/issue-runtime";
 import {updateChatStream} from "./components/chat-view";
-import { saveIssue,statuses,priorities,issues,nextIssueKey,projectPrefix,setProjectPrefix } from "./services/work-board";
+import { saveIssue,statuses,priorities,issues,projectPrefix,setProjectPrefix } from "./services/work-board";
 import { mountMentions } from "./components/mentions";
 import { group,stopGroup } from "./services/collaboration";
 import { consoles, runPrompt, stopPrompt, openTerminal, currentRepository, browseRepository, subscribeChat } from "./services/harness-console";
@@ -11,6 +11,7 @@ import type { Agent } from "./types";
 import { renderSessionMonitor } from "./pages/chat";
 import type { ViewContext } from "./view-context";
 import { demoStore } from "./services/demo-store";
+import { loadTeam, saveTeam } from "./services/team-registry";
 import { renderLayout } from "./components/layout";
 import { syncKnowledge,listKnowledgeRefs,importKnowledgeJSON,readKnowledgeEntry,knowledgeApplicable } from "./services/knowledge-source";
 import { subscribeKnowledgeEvents,storeKnowledgeResult } from "./services/knowledge-trace";
@@ -78,6 +79,18 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   };
   subscribeKnowledgeEvents(()=>{});
   subscribeChat(name=>{if(page==="Chat"||page==="Collaboration")updateChatStream(root,name,consoles[name].output,consoles[name].activity,consoles[name].blocks);if(page==="Chat"&&detail.startsWith("agent:")&&conversation(detail.slice(6),projectFilter).active?.harness===name){const panel=root.querySelector<HTMLDetailsElement>("#agent-session-monitor");if(panel){const template=document.createElement("template");template.innerHTML=renderSessionMonitor({...ctx,nav:{...ctx.nav,detail,projectFilter}});const next=template.content.firstElementChild as HTMLDetailsElement|null;if(next){next.open=panel.open;panel.replaceWith(next);}}}});
+  const persistTeam=async(ids?:string[])=>{
+    try{
+      await saveTeam(state,ids);
+      persist();
+      return true;
+    }catch(error){
+      window.alert("Could not save Team configuration. "+String(error));
+      try{await loadTeam(state)}catch(refreshError){console.error("Reload Team registry",refreshError)}
+      render();
+      return false;
+    }
+  };
   const value=(id: string)=>document.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("#"+id)?.value?.trim()||"";
   root.addEventListener("click",async (event)=>{
     if (!(event.target instanceof Element)) return;
@@ -96,7 +109,8 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       const status=root.querySelector<HTMLElement>("[data-profile-status]");
       if(!name||name.length>80||!role||!/^[a-z][a-z0-9_-]{0,39}$/.test(username)||profiles(state).some(a=>a.username===username)|| (harness!=="Claude"&&harness!=="Codex")){if(status)status.textContent="Enter a name, unique valid username, role and harness.";return;}
       const id=crypto.randomUUID();state.agentProfiles??={};state.agentProfiles[id]={name,username,role,harness,model:value("new-agent-model")||"Default"};
-      detail=id;tab="Knowledge Graph 0";persist();render();return;
+      if(!await persistTeam([id]))return;
+      detail=id;tab="Knowledge Graph 0";render();return;
     }
     if(data.profileSave){
       const id=data.profileSave,username=value("profile-username").trim().replace(/^@/,"").toLowerCase();
@@ -115,7 +129,8 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
           return entry?.load==="on-demand"&&knowledgeApplicable(entry,selectedRole,state.agentLanguages?.[id]??[]);
         });
       }
-      persist();render();return;
+      if(await persistTeam([id]))render();
+      return;
     }
     if(data.profileChat){
       const id=data.profileChat;
@@ -161,7 +176,8 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
         resetWorkspace();
         const valid=new Set(pack.entries.map(e=>e.id));
         state.agentKnowledge=Object.fromEntries(Object.entries(state.agentKnowledge??{}).map(([agent,ids])=>[agent,ids.filter(id=>valid.has(id))]));
-        persist();render();
+        if(!await persistTeam())return;
+        render();
         const output=root.querySelector<HTMLElement>("[data-knowledge-source-status]");
         if(output)output.textContent=pack.entries.length+" documents imported from "+pack.id+" v"+pack.version;
       }catch(e){if(status)status.textContent=String(e instanceof Error?e.message:e);}
@@ -213,7 +229,8 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       const scroll=root.querySelector<HTMLElement>(".team-properties")?.scrollTop??0;
       const selectedView=/^Knowledge (Graph|Timeline|Context) [0-6]$/.exec(tab)?.[1]||"Graph";
       tab="Knowledge "+selectedView+" 0";
-      persist();render();
+      if(!await persistTeam([detail]))return;
+      render();
       const panel=root.querySelector<HTMLElement>(".team-properties");if(panel)panel.scrollTop=scroll;
       return;
     }
@@ -225,7 +242,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if("boardSave" in data){const title=value("issue-title"),status=statuses.find(s=>s===value("issue-status"));if(!title||!status||!getProject(projectFilter))return;const existing=issues().find(x=>x.id===detail&&x.project===projectFilter);const id=existing?.id||crypto.randomUUID();
       // A new issue is created idle; the runtime rules then apply its requested status.
       const idle=status==="IN_PROGRESS"||status==="IN_REVIEW"||status==="DONE"?"TODO":status;
-      try{saveIssue({id,issueKey:existing?.issueKey||nextIssueKey(projectFilter,getProject(projectFilter)!.name),project:projectFilter,createdAt:existing?.createdAt||new Date().toISOString(),comments:existing?.comments||[],title,description:value("issue-description"),criteria:value("issue-criteria"),status:idle,assignee:value("issue-assignee"),reviewer:value("issue-reviewer"),repository:existing?.repository||"",priority:priorities.find(p=>p===value("issue-priority"))||"NO_PRIORITY"});detail="";render();if(idle!==status)moveIssue(id,status,state);}catch(e){window.alert(String(e))}return;}
+      try{await saveIssue({id,revision:existing?.revision??0,issueKey:existing?.issueKey||projectPrefix(projectFilter,getProject(projectFilter)!.name),project:projectFilter,createdAt:existing?.createdAt||new Date().toISOString(),comments:existing?.comments||[],title,description:value("issue-description"),criteria:value("issue-criteria"),status:idle,assignee:value("issue-assignee"),reviewer:value("issue-reviewer"),repository:existing?.repository||"",priority:priorities.find(p=>p===value("issue-priority"))||"NO_PRIORITY",workspacePolicy:value("issue-workspace-policy")==="CURRENT"?"CURRENT":"ISOLATED",commitPolicy:"NO_COMMITS"});detail="";render();if(idle!==status)moveIssue(id,status,state);}catch(e){window.alert(String(e))}return;}
     if("groupStart" in data||"groupSend" in data){return;}
     if("groupStop" in data){void stopGroup();return;}
     if(data.switchProject){projectFilter=data.switchProject;detail="";tab="";render();return;}
@@ -284,7 +301,6 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     else if(data.doc)docSelected=data.doc;
     else if(data.saveKnowledge){const target=data.saveKnowledge==="global"?state.knowledge:getProject(data.saveKnowledge)?.knowledge;if(target && !["__proto__","constructor","prototype"].includes(docSelected))target[docSelected]=value("knowledge-editor");}
     else if("saveRole" in data)state.roles[roleSelected]=value("role-knowledge");
-    else if("simulate" in data && objective){if(state.sessions.some((s)=>s.objective===objective.id&&s.status==="Running"))return;for(const [agent,role] of Object.entries(objective.assignments as Record<string, string>)){if(role==="Not assigned")continue;state.sessions.push({id:"S-"+Date.now()+"-"+agent,objective:objective.id,agent,role,task:objective.title,status:"Running",tokens:0,cost:0,context:state.roles[role]||""});}if(Object.values(objective.assignments).some(role=>role!=="Not assigned")) objective.status="In progress";}
     else if("saveBudget" in data)state.settings.budget=Math.max(0,Number(value("budget"))||0);
     else return;
     persist();render();
@@ -309,10 +325,10 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       workspace.query=event.target.value.toLowerCase();filterRows(root);return;
     }
     if(event.target instanceof HTMLTextAreaElement&&event.target.id==="group-prompt"){group.draft=event.target.value;return;}if(page!=="Chat"||!(event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement))return;const c=consoles[detail==="Claude"?"Claude":"Codex"];if(c.running)return;if(event.target.id==="console-dir")c.dir=event.target.value;if(event.target.id==="console-prompt")c.prompt=event.target.value;});
-  root.addEventListener("change",(event)=>{const field=event.target;if(page==="Objectives"&&(field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement||field instanceof HTMLSelectElement)){const issue=issues().find(x=>x.id===detail&&x.project===projectFilter);const keys={"issue-title":"title","issue-description":"description","issue-criteria":"criteria","issue-status":"status","issue-assignee":"assignee","issue-reviewer":"reviewer","issue-repo":"repository","issue-priority":"priority"} as const;const key=keys[field.id as keyof typeof keys];if(issue&&key){const status=root.querySelector<HTMLElement>(".mc-save-status");try{if(key==="title"&&!field.value.trim())throw new Error("Title is required");
+  root.addEventListener("change",async (event)=>{const field=event.target;if(page==="Objectives"&&(field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement||field instanceof HTMLSelectElement)){const issue=issues().find(x=>x.id===detail&&x.project===projectFilter);const keys={"issue-title":"title","issue-description":"description","issue-criteria":"criteria","issue-status":"status","issue-assignee":"assignee","issue-reviewer":"reviewer","issue-repo":"repository","issue-priority":"priority","issue-workspace-policy":"workspacePolicy"} as const;const key=keys[field.id as keyof typeof keys];if(issue&&key){const status=root.querySelector<HTMLElement>(".mc-save-status");try{if(key==="title"&&!field.value.trim())throw new Error("Title is required");
       if(key==="status"){const next=statuses.find(s=>s===field.value);if(!next)throw new Error("Invalid status");queueMicrotask(()=>moveIssue(issue.id,next,state));if(status)status.textContent="";return;}
       if((key==="assignee"||key==="reviewer")&&execution(issue.id)?.active)throw new Error("Stop the execution before changing agents.");
-      saveIssue({...issue,[key]:field.value});if(status)status.textContent="";if(key==="title"){const heading=root.querySelector(".mc-detail-toolbar strong");if(heading)heading.textContent=field.value}}catch(e){if(status)status.textContent=String(e);field.value=issue[key]||""}return;}}
+      await saveIssue({...issue,[key]:field.value,...(key==="workspacePolicy"?{commitPolicy:"NO_COMMITS"}:{})});if(status)status.textContent="";if(key==="title"){const heading=root.querySelector(".mc-detail-toolbar strong");if(heading)heading.textContent=field.value}}catch(e){if(status)status.textContent=String(e);field.value=issue[key]||""}return;}}
 
 
     if(page==="Engineering DNA"&&event.target instanceof HTMLSelectElement){
@@ -348,7 +364,8 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
         return entry&&knowledgeApplicable(entry,agent.role,state.agentLanguages![detail]);
       });
       const scroll=root.querySelector<HTMLElement>(".team-properties")?.scrollTop??0;
-      persist();render();
+      if(!await persistTeam([detail]))return;
+      render();
       const panel=root.querySelector<HTMLElement>(".team-properties");if(panel)panel.scrollTop=scroll;
       return;
     }

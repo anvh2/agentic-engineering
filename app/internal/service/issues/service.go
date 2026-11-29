@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -13,12 +14,15 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
+	"github.com/google/uuid"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
+	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
 const (
@@ -26,6 +30,7 @@ const (
 	maxRepositories        = 16
 	maxActivity            = 1000
 	maxCommands            = 500
+	maxAttempts            = 3
 )
 
 // Turns runs native turns.
@@ -66,6 +71,9 @@ type HarnessResolver func(ctx context.Context, harness string) (agent.Binary, er
 type Config struct {
 	Turns       Turns
 	Store       Store
+	Board       BoardStore
+	Durable     store.Executions
+	Events      *store.EventWriter
 	Agents      *team.Registry
 	Knowledge   KnowledgeLoader
 	Harness     HarnessResolver
@@ -81,6 +89,9 @@ type Config struct {
 type Service struct {
 	turns       Turns
 	store       Store
+	board       BoardStore
+	durable     store.Executions
+	events      *store.EventWriter
 	agents      *team.Registry
 	knowledge   KnowledgeLoader
 	harness     HarnessResolver
@@ -115,17 +126,22 @@ type participant struct {
 // participants' checkouts and ids, which the single worker writes during
 // preparation before prepared is set.
 type execution struct {
-	view     Execution
-	request  StartRequest
-	assignee participant
-	reviewer participant
+	uid          string
+	version      int64
+	persistErr   error
+	commentsSeen map[string]bool
+	leases       []*os.File
+	view         Execution
+	request      StartRequest
+	assignee     participant
+	reviewer     participant
 
 	prepared  bool
 	submitted bool         // the assignee handed off the captured snapshot
 	verdict   core.Verdict // reviewer's verdict on that snapshot
 	trees     []string     // captured tree per repository
 	pending   map[core.Duty][]string
-	queued    []string // Director comments written before the objective existed
+	queued    []queuedComment // Director comments written before the objective existed
 
 	running bool
 	run     int // identifies the current worker
@@ -134,7 +150,7 @@ type execution struct {
 
 // New returns a Service whose workers live within ctx.
 func New(ctx context.Context, cfg Config) (*Service, error) {
-	if cfg.Turns == nil || cfg.Store == nil || cfg.Agents == nil || cfg.Knowledge == nil || cfg.Harness == nil {
+	if cfg.Turns == nil || cfg.Store == nil || cfg.Board == nil || cfg.Durable == nil || cfg.Events == nil || cfg.Agents == nil || cfg.Knowledge == nil || cfg.Harness == nil {
 		return nil, errors.New("issue service requires turns, store, agents, knowledge and harness")
 	}
 	if !filepath.IsAbs(cfg.EvidenceDir) {
@@ -149,6 +165,9 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 	s := &Service{
 		turns:       cfg.Turns,
 		store:       cfg.Store,
+		board:       cfg.Board,
+		durable:     cfg.Durable,
+		events:      cfg.Events,
 		agents:      cfg.Agents,
 		knowledge:   cfg.Knowledge,
 		harness:     cfg.Harness,
@@ -160,6 +179,10 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 		done:        make(chan struct{}),
 	}
 	s.ctx, s.cancel = context.WithCancel(ctx)
+	if err := s.restoreExecutions(ctx); err != nil {
+		s.cancel()
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -191,7 +214,18 @@ func (s *Service) closeDoneLocked() {
 // Exactly one execution of an issue can be active: concurrent calls get
 // ErrAlreadyRunning.
 func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error) {
-	assignee, reviewer, err := s.assignment(req)
+	issue, err := s.board.WorkingIssue(ctx, req.IssueID)
+	if err != nil {
+		return Execution{}, s.boardError(err)
+	}
+	if issue.Status != working.Todo && issue.Status != working.InProgress {
+		return Execution{}, ErrInvalidRequest
+	}
+	req.IssueKey, req.ProjectID, req.Title = issue.IssueKey, issue.Project, issue.Title
+	req.Description, req.AcceptanceCriteria = issue.Description, issue.Criteria
+	req.WorkspacePolicy, req.CommitPolicy = issue.WorkspacePolicy, issue.CommitPolicy
+	req.AssigneeID, req.ReviewerID = issue.Assignee, issue.Reviewer
+	assignee, reviewer, err := s.assignment(ctx, req)
 	if err != nil {
 		return Execution{}, err
 	}
@@ -207,6 +241,13 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 	if s.closing {
 		return Execution{}, errors.New("application is shutting down")
 	}
+	latest, err := s.board.WorkingIssue(ctx, req.IssueID)
+	if err != nil {
+		return Execution{}, s.boardError(err)
+	}
+	if latest.Revision != issue.Revision {
+		return Execution{}, core.ErrConflict
+	}
 	previous := s.executions[req.IssueID]
 	if previous != nil && previous.running {
 		return Execution{}, ErrAlreadyRunning
@@ -214,23 +255,36 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 	if previous != nil && previous.view.Phase == PhaseInReview {
 		return Execution{}, ErrAwaitingDirector
 	}
-	e := previous
-	if e != nil && e.resumable(req, assignee, reviewer) {
+	var e *execution
+	if previous != nil {
+		if !previous.resumable(req, assignee, reviewer) || previous.view.Attempt >= maxAttempts {
+			return Execution{}, fmt.Errorf("%w: retry needs the original assignment and scope and is limited to %d attempts", ErrInvalidRequest, maxAttempts)
+		}
+		e = cloneAttempt(previous)
 		e.view.Attempt++
-		e.view.ReviewRounds = 0
 		e.view.Error = ""
-		e.request.Title, e.request.IssueKey = req.Title, req.IssueKey
 		s.recordLocked(e, "lifecycle", "Director", fmt.Sprintf("Retry requested (attempt %d)", e.view.Attempt))
 	} else {
-		attempt := 1
-		if previous != nil {
-			attempt = previous.view.Attempt + 1
+		uid, err := uuid.NewRandom()
+		if err != nil {
+			return Execution{}, fmt.Errorf("create execution identity: %w", err)
 		}
-		e = s.newExecution(req, assignee, reviewer, attempt)
-		s.executions[req.IssueID] = e
-		s.recordLocked(e, "lifecycle", "Director", fmt.Sprintf("Execution started (attempt %d)", attempt))
+		e = s.newExecution(req, assignee, reviewer, 1)
+		e.uid = uid.String()
+		for i, comment := range latest.Comments {
+			id := comment.ID
+			if id == "" {
+				id = uuid.NewSHA1(uuid.NameSpaceOID, []byte(fmt.Sprintf("%s:legacy:%d", req.IssueID, i))).String()
+			}
+			e.queued = append(e.queued, queuedComment{ID: id, Body: comment.Body})
+			e.commentsSeen[id] = true
+		}
+		s.recordLocked(e, "lifecycle", "Director", "Execution started (attempt 1)")
 	}
-	s.launchLocked(e, PhasePreparing)
+	if err := s.launchLocked(e, PhasePreparing); err != nil {
+		return Execution{}, err
+	}
+	s.executions[req.IssueID] = e
 	return s.cloneLocked(e), nil
 }
 
@@ -247,37 +301,55 @@ func (s *Service) Stop(issueID string) (Execution, error) {
 		return Execution{}, fmt.Errorf("%w: the Director's acceptance cannot be stopped", ErrInvalidRequest)
 	}
 	if e.running {
+		if e.view.Phase == PhaseInReview {
+			return Execution{}, ErrAlreadyRunning
+		}
 		if e.view.Phase != PhaseStopping {
 			e.transition(PhaseStopping, "Interrupting the native turn")
 			s.recordLocked(e, "lifecycle", "Director", "Stop requested")
 			e.cancel()
-			s.changedLocked(e)
+			if err := s.persistLocked(e); err != nil {
+				return Execution{}, err
+			}
 		}
 		return s.cloneLocked(e), nil
 	}
-	if e.view.Phase == PhaseInReview || e.view.Phase == PhaseFailed {
+	if e.view.Phase == PhaseInReview || e.view.Phase == PhaseFailed || e.view.Phase == PhaseInterrupted {
 		// A stopped result needs a fresh independent verdict.
 		e.transition(PhaseStopped, "Stopped by the Director")
 		e.view.ApprovedReview = ""
 		e.verdict = ""
 		s.recordLocked(e, "lifecycle", "Director", "Stopped")
-		s.changedLocked(e)
+		if err := s.persistLocked(e); err != nil {
+			return Execution{}, err
+		}
 	}
 	return s.cloneLocked(e), nil
 }
 
 // Comment delivers a Director comment. Mentioned agents receive it in their
 // next turn; on a result in review, a mention starts that turn immediately.
-func (s *Service) Comment(ctx context.Context, issueID, body string) (CommentResult, error) {
+func (s *Service) Comment(ctx context.Context, issueID, requestID, body string) (CommentResult, error) {
 	body = strings.TrimSpace(body)
 	if body == "" || len(body) > core.MaxMessageBytes {
 		return CommentResult{}, fmt.Errorf("%w: a comment needs 1 to %d bytes", ErrInvalidRequest, core.MaxMessageBytes)
 	}
+	if id, err := uuid.Parse(requestID); err != nil || id.String() != requestID {
+		return CommentResult{}, ErrInvalidRequest
+	}
 	s.mu.Lock()
+	if _, err := s.board.AppendIssueComment(ctx, issueID, working.Comment{ID: requestID, Body: body}); err != nil {
+		s.mu.Unlock()
+		return CommentResult{}, s.boardError(err)
+	}
 	e := s.executions[issueID]
 	if e == nil {
 		s.mu.Unlock()
-		return CommentResult{}, ErrNotFound
+		return CommentResult{Delivery: "recorded", Recipients: []string{}}, nil
+	}
+	if e.commentsSeen[requestID] {
+		s.mu.Unlock()
+		return CommentResult{Delivery: "recorded", Recipients: []string{}}, nil
 	}
 	targets := e.mentioned(body)
 	result := CommentResult{Delivery: "recorded", Recipients: []string{}}
@@ -285,15 +357,20 @@ func (s *Service) Comment(ctx context.Context, issueID, body string) (CommentRes
 		result.Recipients = append(result.Recipients, p.profile.Username)
 	}
 	if e.view.ObjectiveID == "" {
-		e.queued = append(e.queued, body)
+		e.queued = append(e.queued, queuedComment{ID: requestID, Body: body})
 		result.Delivery = "on_retry"
 		if e.running {
 			result.Delivery = "queued"
 		}
+		e.commentsSeen[requestID] = true
 		s.recordLocked(e, "comment", "Director", body)
-		s.changedLocked(e)
+		err := s.persistLocked(e)
+		if err != nil {
+			e.queued = e.queued[:len(e.queued)-1]
+			delete(e.commentsSeen, requestID)
+		}
 		s.mu.Unlock()
-		return result, nil
+		return result, err
 	}
 	objectiveID := e.view.ObjectiveID
 	s.mu.Unlock()
@@ -302,17 +379,20 @@ func (s *Service) Comment(ctx context.Context, issueID, body string) (CommentRes
 	if len(targets) == 1 {
 		to = targets[0].profile.Username
 	}
-	if _, err := s.store.PostHumanMessage(ctx, objectiveID, to, body, ""); err != nil {
+	if _, err := s.store.PostHumanMessage(ctx, objectiveID, to, body, requestID); err != nil {
 
 		return CommentResult{}, fmt.Errorf("record comment: %w", err)
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.recordLocked(e, "comment", "Director", body)
-	defer s.changedLocked(e)
-	if s.executions[issueID] != e || e.view.Phase == PhaseAccepting || e.view.Phase == PhaseAccepted || len(targets) == 0 {
+	if e.commentsSeen[requestID] {
 		return result, nil
+	}
+	e.commentsSeen[requestID] = true
+	s.recordLocked(e, "comment", "Director", body)
+	if s.executions[issueID] != e || e.view.Phase == PhaseAccepting || e.view.Phase == PhaseAccepted || len(targets) == 0 {
+		return result, s.persistLocked(e)
 	}
 	for _, p := range targets {
 		e.pending[p.duty] = append(e.pending[p.duty], body)
@@ -320,16 +400,15 @@ func (s *Service) Comment(ctx context.Context, issueID, body string) (CommentRes
 	e.view.PendingComments = e.pendingCount()
 	if e.running {
 		result.Delivery = "queued"
-		return result, nil
+		return result, s.persistLocked(e)
 	}
 	if e.view.Phase == PhaseInReview && !s.closing {
 		result.Delivery = "started"
 		e.view.ReviewRounds = 0
-		s.launchLocked(e, PhaseResponding)
-		return result, nil
+		return result, s.launchLocked(e, PhaseResponding)
 	}
 	result.Delivery = "on_retry"
-	return result, nil
+	return result, s.persistLocked(e)
 }
 
 // Accept records the Director's acceptance of an independently approved
@@ -352,8 +431,13 @@ func (s *Service) Accept(ctx context.Context, issueID, note string) (Execution, 
 	}
 	e.running = true
 	e.transition(PhaseAccepting, "Verifying the approved change")
+	e.view.AcceptNote = note
+	if err := s.persistLocked(e); err != nil {
+		e.running = false
+		s.mu.Unlock()
+		return Execution{}, err
+	}
 	s.workers++
-	s.changedLocked(e)
 	s.mu.Unlock()
 
 	defer s.finishWorker()
@@ -366,26 +450,31 @@ func (s *Service) Accept(ctx context.Context, issueID, note string) (Execution, 
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	defer s.changedLocked(e)
 	e.running = false
 	if errors.Is(err, ErrStale) {
 		e.transition(PhaseFailed, "Acceptance refused")
 		e.view.Error, e.view.ApprovedReview = ErrStale.Error(), ""
 		e.submitted, e.verdict = false, ""
 		s.recordLocked(e, "lifecycle", "Runtime", "Acceptance refused: "+err.Error())
-		return s.cloneLocked(e), err
+		return s.cloneLocked(e), errors.Join(err, s.persistLocked(e))
 	}
 	if err != nil {
 		e.transition(PhaseInReview, "Waiting for the Director")
-		return s.cloneLocked(e), err
+		return s.cloneLocked(e), errors.Join(err, s.persistLocked(e))
 	}
 	e.transition(PhaseAccepted, "Accepted by the Director")
 	e.view.AcceptedAt, e.view.AcceptNote = now(), note
 	s.recordLocked(e, "lifecycle", "Director", "Accepted the reviewed change")
-	return s.cloneLocked(e), nil
+	err = s.persistLocked(e)
+	return s.cloneLocked(e), err
 }
 
-func (s *Service) accept(ctx context.Context, e *execution, note string) error {
+func (s *Service) accept(ctx context.Context, e *execution, note string) (resultErr error) {
+	leases, err := leaseWorkspaces(ctx, e)
+	if err != nil {
+		return err
+	}
+	defer func() { resultErr = errors.Join(resultErr, closeLeases(leases)) }()
 	s.mu.Lock()
 	objectiveID, approved := e.view.ObjectiveID, e.view.ApprovedReview
 	trees := slices.Clone(e.trees)
@@ -402,6 +491,11 @@ func (s *Service) accept(ctx context.Context, e *execution, note string) error {
 	}
 	if len(reviews) == 0 || reviews[len(reviews)-1].ID != approved || reviews[len(reviews)-1].Verdict != core.VerdictApproved {
 		return ErrNotInReview
+	}
+	for i, checkout := range e.reviewer.checkouts {
+		if err := checkout.VerifyReview(ctx, e.view.Repositories[i].SnapshotCommit); err != nil {
+			return ErrStale
+		}
 	}
 	if err := s.verifyUnchanged(ctx, e, trees); err != nil {
 		return err
@@ -441,6 +535,9 @@ func (s *Service) Get(ctx context.Context, issueID string) (Execution, error) {
 	s.mu.Unlock()
 	if view.ObjectiveID == "" {
 		return view, nil
+	}
+	for i := range view.Repositories {
+		s.restorePatchPreview(&view.Repositories[i])
 	}
 	return s.hydrate(ctx, view)
 }
@@ -514,29 +611,53 @@ func (s *Service) hydrate(ctx context.Context, view Execution) (Execution, error
 
 		return view, err
 	}
+	byTurn := make(map[string]core.TurnSummary, len(turns))
 	usage := make(map[string][]Usage, len(turns))
 	for _, turn := range turns {
+		byTurn[turn.TurnID] = turn
 		for _, u := range turn.Usage {
-			if idle(u) {
-				continue
-			}
 			usage[turn.TurnID] = append(usage[turn.TurnID], usageView(u))
 		}
 	}
+	known := make(map[string]bool, len(view.Runs))
+	for _, run := range view.Runs {
+		known[run.TurnID] = true
+	}
+	for _, turn := range turns {
+		if known[turn.TurnID] {
+			continue
+		}
+		assigned := view.Assignee
+		if assigned.ID != turn.AgentID {
+			assigned = view.Reviewer
+		}
+		run := Run{
+			TurnID:       turn.TurnID,
+			Duty:         assigned.Duty,
+			AgentID:      turn.AgentID,
+			AgentName:    turn.Name,
+			Harness:      assigned.Harness,
+			Purpose:      "Recovered run",
+			StartedAt:    turn.StartedAt.Format(time.RFC3339Nano),
+			FinalText:    turn.FinalText,
+			ToolFailures: turn.ToolFailures,
+		}
+		view.Runs = append(view.Runs, run)
+	}
 	for i := range view.Runs {
-		if records := usage[view.Runs[i].TurnID]; records != nil {
-			view.Runs[i].Usage = records
+		run := &view.Runs[i]
+		if record, ok := byTurn[run.TurnID]; ok {
+			run.State, run.NativeSessionID = record.State, record.NativeSessionID
+			run.EvidencePath, run.EvidenceSHA256 = record.LogPath, record.LogSHA256
+			if record.EndedAt != nil {
+				run.EndedAt = record.EndedAt.Format(time.RFC3339Nano)
+			}
+		}
+		if records := usage[run.TurnID]; records != nil {
+			run.Usage = records
 		}
 	}
 	return view, nil
-}
-
-// idle reports a model that did no work in a turn; the row only keeps the
-// session baseline.
-func idle(u core.TurnUsageSummary) bool {
-	zero := func(n *int64) bool { return n == nil || *n == 0 }
-	return u.Output != nil && *u.Output == 0 && zero(u.UncachedInput) && zero(u.CacheRead) &&
-		zero(u.CacheWrite) && (u.CostUSD == nil || *u.CostUSD == 0)
 }
 
 func usageView(u core.TurnUsageSummary) Usage {
@@ -547,7 +668,7 @@ func usageView(u core.TurnUsageSummary) Usage {
 		Output:     u.Output,
 		CostUSD:    u.CostUSD,
 	}
-	if u.UncachedInput == nil {
+	if u.UncachedInput == nil || u.CacheRead == nil || (u.Provider != "codex" && u.CacheWrite == nil) {
 		return out
 	}
 	total := *u.UncachedInput
@@ -561,7 +682,7 @@ func usageView(u core.TurnUsageSummary) Usage {
 	return out
 }
 
-func (s *Service) assignment(req StartRequest) (team.Profile, team.Profile, error) {
+func (s *Service) assignment(ctx context.Context, req StartRequest) (team.Profile, team.Profile, error) {
 	var none team.Profile
 	invalid := func(format string, a ...any) error {
 		return fmt.Errorf("%w: %s", ErrInvalidRequest, fmt.Sprintf(format, a...))
@@ -581,11 +702,23 @@ func (s *Service) assignment(req StartRequest) (team.Profile, team.Profile, erro
 	if req.AssigneeID == req.ReviewerID {
 		return none, none, invalid("the reviewer must be a different agent from the assignee")
 	}
-	assignee, ok := s.agents.Get(req.AssigneeID)
+	agents, err := s.agents.List(ctx)
+	if err != nil {
+		return none, none, err
+	}
+	find := func(id string) (team.Profile, bool) {
+		for _, profile := range agents {
+			if profile.ID == id {
+				return profile, true
+			}
+		}
+		return none, false
+	}
+	assignee, ok := find(req.AssigneeID)
 	if !ok {
 		return none, none, invalid("assignee is not a configured Team agent")
 	}
-	reviewer, ok := s.agents.Get(req.ReviewerID)
+	reviewer, ok := find(req.ReviewerID)
 	if !ok {
 		return none, none, invalid("reviewer is not a configured Team agent")
 	}
@@ -623,11 +756,12 @@ func (s *Service) resolveRepositories(ctx context.Context, repositories []worksp
 
 func (s *Service) newExecution(req StartRequest, assignee, reviewer team.Profile, attempt int) *execution {
 	e := &execution{
-		request:  req,
-		assignee: participant{profile: assignee, duty: core.DutyAssignee},
-		reviewer: participant{profile: reviewer, duty: core.DutyReviewer},
-		pending:  map[core.Duty][]string{},
-		queued:   slices.Clone(req.Comments),
+		request:      req,
+		assignee:     participant{profile: assignee, duty: core.DutyAssignee},
+		reviewer:     participant{profile: reviewer, duty: core.DutyReviewer},
+		pending:      map[core.Duty][]string{},
+		commentsSeen: map[string]bool{},
+
 		view: Execution{
 			IssueID:         req.IssueID,
 			IssueKey:        req.IssueKey,
@@ -655,7 +789,7 @@ func (s *Service) newExecution(req StartRequest, assignee, reviewer team.Profile
 // resumable reports whether a retry may continue in the same worktrees and
 // native sessions: the assignment and repositories must be unchanged.
 func (e *execution) resumable(req StartRequest, assignee, reviewer team.Profile) bool {
-	if !e.prepared || (e.view.Phase != PhaseFailed && e.view.Phase != PhaseStopped) {
+	if e.view.Phase != PhaseFailed && e.view.Phase != PhaseStopped && e.view.Phase != PhaseInterrupted {
 		return false
 	}
 	same := func(a, b team.Profile) bool {
@@ -665,6 +799,7 @@ func (e *execution) resumable(req StartRequest, assignee, reviewer team.Profile)
 	}
 	return same(e.assignee.profile, assignee) && same(e.reviewer.profile, reviewer) &&
 		slices.Equal(e.request.Repositories, req.Repositories) &&
+		e.request.WorkspacePolicy == req.WorkspacePolicy && e.request.CommitPolicy == req.CommitPolicy &&
 		e.request.Description == req.Description && e.request.AcceptanceCriteria == req.AcceptanceCriteria
 }
 
@@ -689,15 +824,20 @@ func (e *execution) pendingCount() int {
 }
 
 // launchLocked starts the execution's worker. s.mu must be held.
-func (s *Service) launchLocked(e *execution, phase Phase) {
+func (s *Service) launchLocked(e *execution, phase Phase) error {
+	previousPhase, previousDetail := e.view.Phase, e.view.Detail
+	e.transition(phase, "Starting")
+	e.view.Error = ""
+	if err := s.persistLocked(e); err != nil {
+		e.view.Phase, e.view.Detail = previousPhase, previousDetail
+		return err
+	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	e.running, e.cancel = true, cancel
 	e.run++
-	e.transition(phase, "Starting")
-	e.view.Error = ""
-	s.changedLocked(e)
 	s.workers++
 	go s.work(ctx, cancel, e, e.run)
+	return nil
 }
 
 func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execution, run int) {
@@ -710,7 +850,10 @@ func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 		return // execute already handed the execution over.
 	}
 	e.running = false
-	if ctx.Err() != nil {
+	if e.persistErr != nil {
+		e.transition(PhaseFailed, "Persistence failed")
+		e.view.Error = ErrExecutionFailed.Error()
+	} else if ctx.Err() != nil {
 		e.transition(PhaseStopped, "Stopped before completion")
 		s.recordLocked(e, "lifecycle", "Runtime", "Execution stopped")
 	} else if err != nil {
@@ -718,7 +861,19 @@ func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 		e.view.Error = executionError(err).Error()
 		s.recordLocked(e, "lifecycle", "Runtime", "Execution failed: "+e.view.Error)
 	}
-	s.changedLocked(e)
+	if e.view.Phase == PhaseInReview && err == nil {
+		if e.pendingCount() > 0 && !s.closing {
+			if err := s.launchLocked(e, PhaseResponding); err != nil {
+				e.view.Error = err.Error()
+			}
+		} else {
+			s.notify(e.view.IssueID)
+		}
+		return
+	}
+	if err := s.persistLocked(e); err != nil {
+		e.view.Error = err.Error()
+	}
 }
 
 func (s *Service) finishWorker() {
@@ -782,6 +937,7 @@ func (s *Service) cloneLocked(e *execution) Execution {
 	view.Messages = slices.Clone(view.Messages)
 	view.Reviews = slices.Clone(view.Reviews)
 	view.Tasks = slices.Clone(view.Tasks)
+	view.Verification = slices.Clone(view.Verification)
 	return view
 }
 

@@ -1,0 +1,151 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+)
+
+type ExecutionEvent struct {
+	TurnID   string
+	Sequence int
+	Kind     string
+	Payload  string
+	At       string
+}
+
+type EventConfig struct {
+	Size         int
+	Capacity     int
+	Interval     time.Duration
+	WriteTimeout time.Duration
+}
+
+func DefaultEventConfig() EventConfig {
+	return EventConfig{Size: 100, Capacity: 4096, Interval: 250 * time.Millisecond, WriteTimeout: 10 * time.Second}
+}
+
+type eventRequest struct {
+	event   ExecutionEvent
+	barrier chan error
+}
+
+// EventWriter owns the bounded streaming queue. Enqueue applies backpressure.
+// A terminal caller waits at a barrier before committing the run outcome.
+type EventWriter struct {
+	mu     sync.RWMutex
+	closed bool
+	queue  chan eventRequest
+	done   chan struct{}
+	failed chan struct{}
+	result error // Published by closing failed or done.
+}
+
+func StartEventWriter(ctx context.Context, cfg EventConfig, write func(context.Context, []ExecutionEvent) error) (*EventWriter, error) {
+	if cfg.Size < 1 || cfg.Capacity < cfg.Size || cfg.Interval <= 0 || cfg.WriteTimeout <= 0 || write == nil {
+		return nil, errors.New("invalid event writer configuration")
+	}
+	w := &EventWriter{
+		queue:  make(chan eventRequest, cfg.Capacity),
+		done:   make(chan struct{}),
+		failed: make(chan struct{}),
+	}
+	// The composition root drains this writer after cancelling the producers.
+	go w.run(context.WithoutCancel(ctx), cfg, write)
+	return w, nil
+}
+
+func (w *EventWriter) Enqueue(ctx context.Context, event ExecutionEvent) error {
+	return w.submit(ctx, eventRequest{event: event})
+}
+
+func (w *EventWriter) Flush(ctx context.Context) error {
+	barrier := make(chan error, 1)
+	if err := w.submit(ctx, eventRequest{barrier: barrier}); err != nil {
+		return err
+	}
+	select {
+	case err := <-barrier:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (w *EventWriter) Close(ctx context.Context) error {
+	w.mu.Lock()
+	if !w.closed {
+		w.closed = true
+		close(w.queue)
+	}
+	w.mu.Unlock()
+	select {
+	case <-w.done:
+		return w.result
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (w *EventWriter) submit(ctx context.Context, request eventRequest) error {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	if w.closed {
+		return errors.New("event writer is closed")
+	}
+	select {
+	case <-w.failed:
+		return w.result
+	default:
+	}
+	select {
+	case <-w.failed:
+		return w.result
+	case <-ctx.Done():
+		return ctx.Err()
+	case w.queue <- request:
+		return nil
+	}
+}
+
+func (w *EventWriter) run(ctx context.Context, cfg EventConfig, write func(context.Context, []ExecutionEvent) error) {
+	defer close(w.done)
+	ticker := time.NewTicker(cfg.Interval)
+	defer ticker.Stop()
+	batch := make([]ExecutionEvent, 0, cfg.Size)
+	flush := func() {
+		if len(batch) == 0 || w.result != nil {
+			return
+		}
+		callCtx, cancel := context.WithTimeout(ctx, cfg.WriteTimeout)
+		err := write(callCtx, batch)
+		cancel()
+		clear(batch)
+		batch = batch[:0]
+		if err != nil {
+			w.result = err
+			close(w.failed)
+		}
+	}
+	for {
+		select {
+		case <-ticker.C:
+			flush()
+		case item, open := <-w.queue:
+			if !open {
+				flush()
+				return
+			}
+			if item.barrier != nil {
+				flush()
+				item.barrier <- w.result
+			} else if w.result == nil {
+				batch = append(batch, item.event)
+				if len(batch) == cfg.Size {
+					flush()
+				}
+			}
+		}
+	}
+}

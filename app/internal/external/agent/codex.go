@@ -20,7 +20,7 @@ func CodexArgs(spec TurnSpec) ([]string, error) {
 	}
 	u, err := url.Parse(spec.MCPURL)
 	if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" || u.Port() == "" || u.Path != "/mcp" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
-		return nil, errors.New("Codex MCP endpoint must be local")
+		return nil, errors.New("non-local Codex MCP endpoint")
 	}
 	port, err := strconv.Atoi(u.Port())
 	if err != nil || port < 1 || port > 65535 {

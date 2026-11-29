@@ -477,7 +477,11 @@ func TestReopenPreservesOrderingAndCursor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	svc := New(storage.NewCoordination(db), logr.Discard())
 	if n, err := svc.RecoverInterrupted(ctx); err != nil || n != 2 {
 		t.Fatalf("expected both running turns interrupted, got %d", n)

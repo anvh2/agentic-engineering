@@ -19,6 +19,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
+	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 )
 
@@ -30,7 +31,7 @@ const (
 // TurnStore is the collaboration policy used by the native runner.
 type TurnStore interface {
 	GetParticipantRecord(context.Context, string) (core.ParticipantRecord, error)
-	BeginTurn(context.Context, string, core.Trigger, string, string, agent.Binary) (core.TurnLease, error)
+	BeginTurn(context.Context, string, core.Trigger, string, string, agent.Binary, ...coordination.RunBinding) (core.TurnLease, error)
 	FinishTurn(context.Context, string, core.TurnOutcome) error
 	RecordNativeSessionID(context.Context, string, string) error
 	PendingWakeParticipants(context.Context, int) ([]core.ParticipantRecord, error)
@@ -42,21 +43,26 @@ type Adapter interface {
 }
 
 type Config struct {
-	Service     TurnStore
-	MCPURL      string
-	EvidenceDir string
-	Adapters    []Adapter
-	Log         logr.Logger
+	Service         TurnStore
+	MCPURL          string
+	EvidenceDir     string
+	Lease           *os.File
+	NativeTurnLimit int
+	Adapters        []Adapter
+	Log             logr.Logger
 }
 
 type Runner struct {
-	service     TurnStore
-	mcpURL      string
-	evidenceDir string
-	agents      map[agent.Kind]Adapter
-	log         logr.Logger
-	wakeSignal  chan struct{}
-	wakeCancel  context.CancelFunc
+	service         TurnStore
+	mcpURL          string
+	evidenceDir     string
+	lease           *os.File
+	nativeTurnLimit int
+	launched        map[agent.Kind]int
+	agents          map[agent.Kind]Adapter
+	log             logr.Logger
+	wakeSignal      chan struct{}
+	wakeCancel      context.CancelFunc
 
 	mu      sync.Mutex
 	active  map[string]context.CancelFunc
@@ -92,9 +98,12 @@ type TurnRequest struct {
 	Access       agent.Access
 	AddDirs      []string
 	// OnStart runs once the turn is durable, before the native process starts.
-	OnStart func(turnID, sessionID string)
+	OnStart func(turnID, sessionID string) error
 	// OnEvent receives native events in order, synchronously.
-	OnEvent func(agent.Event)
+	OnEvent      func(agent.Event) error
+	BeforeFinish func(context.Context) error
+	Binding      coordination.RunBinding
+	LeaseFiles   []*os.File
 }
 
 // Start initializes the independent runner and starts its managed wake loop.
@@ -111,13 +120,16 @@ func Start(ctx context.Context, cfg Config) (*Runner, error) {
 		adapters[adapter.Kind()] = adapter
 	}
 	r := &Runner{
-		service:     cfg.Service,
-		mcpURL:      cfg.MCPURL,
-		evidenceDir: cfg.EvidenceDir,
-		log:         cfg.Log,
-		active:      make(map[string]context.CancelFunc),
-		wakeSignal:  make(chan struct{}, 1),
-		agents:      adapters,
+		service:         cfg.Service,
+		mcpURL:          cfg.MCPURL,
+		evidenceDir:     cfg.EvidenceDir,
+		lease:           cfg.Lease,
+		nativeTurnLimit: cfg.NativeTurnLimit,
+		launched:        make(map[agent.Kind]int),
+		log:             cfg.Log,
+		active:          make(map[string]context.CancelFunc),
+		wakeSignal:      make(chan struct{}, 1),
+		agents:          adapters,
 	}
 	wakeCtx, cancel := context.WithCancel(ctx)
 	r.wakeCancel = cancel
@@ -200,7 +212,15 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 		return TurnReport{}, errors.New("unsupported agent provider")
 	}
 
-	lease, err := r.service.BeginTurn(ctx, participantID, req.Trigger, req.Prompt, req.Instructions, binary)
+	var binding []coordination.RunBinding
+	if req.Binding.ExecutionUID != "" {
+		metadata := req.Binding
+		metadata.Workdir = p.Workdir
+		metadata.BinaryPath = binary.Path
+		metadata.BinaryVersion = binary.Version
+		binding = append(binding, metadata)
+	}
+	lease, err := r.service.BeginTurn(ctx, participantID, req.Trigger, req.Prompt, req.Instructions, binary, binding...)
 	if err != nil {
 		return TurnReport{}, err
 	}
@@ -212,9 +232,14 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 		State:       "failed",
 	}
 	if req.OnStart != nil {
-		req.OnStart(lease.TurnID, lease.SessionID)
+		err = req.OnStart(lease.TurnID, lease.SessionID)
+	}
+	files := req.LeaseFiles
+	if r.lease != nil {
+		files = append([]*os.File{r.lease}, files...)
 	}
 	spec := agent.TurnSpec{
+		LeaseFiles:   files,
 		Binary:       binary,
 		Workdir:      lease.Workdir,
 		Prompt:       req.Prompt,
@@ -241,6 +266,9 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 		logDigest string
 	)
 	if err == nil {
+		err = r.reserveNativeTurn(kind)
+	}
+	if err == nil {
 		result, logPath, logDigest, err = r.execute(ctx, adapter, spec, lease.TurnID, req.OnEvent)
 	}
 	if ctx.Err() != nil {
@@ -251,7 +279,17 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	// was cancelled. A bounded shutdown context is intentionally detached.
 	finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), finishDeadline)
 	defer finishCancel()
-	if finishErr := r.service.FinishTurn(finishCtx, lease.TurnID, outcome); finishErr != nil {
+	if req.BeforeFinish != nil {
+		if flushErr := req.BeforeFinish(finishCtx); flushErr != nil {
+			outcome.StartErr = errors.Join(outcome.StartErr, flushErr)
+			err = outcome.StartErr
+		}
+	}
+	// Terminal persistence and credential revocation get a fresh deadline
+	// even when a failed event flush used its entire allowance.
+	terminalCtx, cancelTerminal := context.WithTimeout(context.WithoutCancel(ctx), finishDeadline)
+	defer cancelTerminal()
+	if finishErr := r.service.FinishTurn(terminalCtx, lease.TurnID, outcome); finishErr != nil {
 		return report, fmt.Errorf("persist terminal state for %s: %w", lease.TurnID, finishErr)
 	}
 	report.FinalText = result.FinalText
@@ -276,13 +314,28 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	return report, nil
 }
 
+func (r *Runner) reserveNativeTurn(kind agent.Kind) error {
+	if r.nativeTurnLimit == 0 {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.launched[kind] >= r.nativeTurnLimit {
+		return errors.New("authorized native turn limit reached")
+	}
+	r.launched[kind]++
+	return nil
+}
+
 func (r *Runner) execute(ctx context.Context, adapter Adapter, spec agent.TurnSpec,
-	turnID string, onEvent func(agent.Event)) (agent.TurnResult, string, string, error) {
+	turnID string, onEvent func(agent.Event) error) (agent.TurnResult, string, string, error) {
 	path := filepath.Join(r.evidenceDir, turnID+".jsonl")
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return agent.TurnResult{}, "", "", fmt.Errorf("create turn evidence: %w", err)
 	}
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	digest := sha256.New()
 	writer := io.MultiWriter(file, digest)
 	var writeErr error
@@ -298,6 +351,7 @@ func (r *Runner) execute(ctx context.Context, adapter Adapter, spec agent.TurnSp
 			// next process must never create a duplicate session by guessing.
 			if err := r.service.RecordNativeSessionID(ctx, turnID, ev.NativeID); err != nil {
 				writeErr = fmt.Errorf("record native session identity: %w", err)
+				cancel()
 				return
 			}
 			lastNativeID = ev.NativeID
@@ -308,10 +362,13 @@ func (r *Runner) execute(ctx context.Context, adapter Adapter, spec agent.TurnSp
 			_, writeErr = writer.Write(append(data, '\n'))
 		}
 		if writeErr == nil && onEvent != nil {
-			onEvent(ev)
+			writeErr = onEvent(ev)
+		}
+		if writeErr != nil {
+			cancel()
 		}
 	}
-	result, runErr := adapter.Run(ctx, spec, emit)
+	result, runErr := adapter.Run(runCtx, spec, emit)
 	writeErr = errors.Join(writeErr, file.Sync(), file.Close())
 	if writeErr != nil {
 		return result, path, "", fmt.Errorf("write evidence: %w", errors.Join(writeErr, runErr))

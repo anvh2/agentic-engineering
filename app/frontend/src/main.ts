@@ -1,6 +1,26 @@
 import { demoStore } from "./services/demo-store";
 import { createNavigation, createViewContext } from "./view-context";
 import { mountController } from "./controller";
+import { loadBoard } from "./services/work-board";
+import { loadTeam } from "./services/team-registry";
 const root = document.querySelector<HTMLElement>("#root");
 if (!root) throw new Error("Missing application root");
-mountController(root, createViewContext(demoStore.load(), createNavigation()));
+const state = demoStore.load();
+async function openTeam() {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await loadTeam(state, true);
+      await loadBoard(true);
+      return;
+    } catch (error) {
+      if (attempt >= 40 || !String(error).includes("desktop is not ready")) throw error;
+      await new Promise(resolve => setTimeout(resolve, 125));
+    }
+  }
+}
+void openTeam().then(
+  () => mountController(root, createViewContext(state, createNavigation())),
+  error => {
+    root.textContent = "Could not open the Team registry. " + String(error);
+  },
+);

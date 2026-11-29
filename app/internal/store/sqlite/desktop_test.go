@@ -63,7 +63,11 @@ func TestDesktopRecordsSurviveReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	store = NewDesktopStore(db)
 	agents, err := store.Agents(ctx)
 	if err != nil || len(agents) != 1 || string(agents[0]) != string(profile) {
@@ -103,7 +107,11 @@ func TestAgentRegistryReplacementIsAtomic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	store := NewDesktopStore(db)
 	first := json.RawMessage(`{"id":"00000000-0000-4000-8000-000000000004","name":"One","username":"same","role":"developer","harness":"Claude"}`)
 	second := json.RawMessage(`{"id":"00000000-0000-4000-8000-000000000005","name":"Two","username":"same","role":"reviewer","harness":"Codex"}`)
@@ -188,7 +196,11 @@ func TestMigrationFromReleasedSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	store := NewDesktopStore(db)
 	agents, err := store.Agents(ctx)
 	if err != nil || len(agents) != 1 {
@@ -229,7 +241,11 @@ func TestInternalAgentIdentitySurvivesRegistrySync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	store := NewDesktopStore(db)
 	profile := json.RawMessage(`{"id":"00000000-0000-4000-8000-000000000001","name":"Emma","username":"emma","role":"developer","harness":"Claude"}`)
 	profiles := map[string]json.RawMessage{"00000000-0000-4000-8000-000000000001": profile}

@@ -19,12 +19,13 @@ func (CodexAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (T
 	}
 	stream := &codexStream{token: spec.Token, emit: emit}
 	outcome, err := RunProcess(ctx, ProcessSpec{
-		Path:   spec.Binary.Path,
-		Args:   args,
-		Env:    CleanEnv(map[string]string{TokenEnv: spec.Token}),
-		Dir:    spec.Workdir,
-		Stdin:  []byte(spec.Prompt),
-		OnLine: stream.line,
+		LeaseFiles: spec.LeaseFiles,
+		Path:       spec.Binary.Path,
+		Args:       args,
+		Env:        CleanEnv(map[string]string{TokenEnv: spec.Token}),
+		Dir:        spec.Workdir,
+		Stdin:      []byte(spec.Prompt),
+		OnLine:     stream.line,
 	})
 	if err != nil {
 		// An unusable stream must not pass validation. Cancellation is still

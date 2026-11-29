@@ -2,9 +2,9 @@ package issues
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -13,8 +13,11 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
+	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
+	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
 const (
@@ -43,13 +46,27 @@ const (
 // execute drives an issue until its change is approved. The order is fixed:
 // the assignee submits and hands off, the reviewer judges that exact
 // snapshot, and requested changes return to the assignee.
-func (s *Service) execute(ctx context.Context, e *execution) error {
+func (s *Service) execute(ctx context.Context, e *execution) (resultErr error) {
 	s.mu.Lock()
 	prepared := e.prepared
 	s.mu.Unlock()
 	if !prepared {
 		if err := s.prepare(ctx, e); err != nil {
 			return err
+		}
+	}
+	leases, err := leaseWorkspaces(ctx, e)
+	if err != nil {
+		return err
+	}
+	defer func() { resultErr = errors.Join(resultErr, closeLeases(leases)) }()
+	e.leases = leases
+	defer func() { e.leases = nil }()
+	if e.request.WorkspacePolicy == working.Current && len(e.view.Runs) == 0 {
+		for _, checkout := range e.assignee.checkouts {
+			if err := checkout.VerifyClean(ctx); err != nil {
+				return err
+			}
 		}
 	}
 	if err := s.deliverQueued(ctx, e); err != nil {
@@ -59,14 +76,16 @@ func (s *Service) execute(ctx context.Context, e *execution) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		next := s.next(e)
+		next, err := s.next(e)
+		if err != nil {
+			return err
+		}
 		if next == stepDone {
 			return nil
 		}
 		if next == stepStopped {
 			return context.Canceled
 		}
-		var err error
 		if next == stepImplement {
 			err = s.implement(ctx, e)
 		} else if next == stepAnswerAssignee {
@@ -82,26 +101,27 @@ func (s *Service) execute(ctx context.Context, e *execution) error {
 
 // next decides the next step. Completion is published under the same lock that
 // reads the pending comments, so a comment can never be lost between them.
-func (s *Service) next(e *execution) step {
+func (s *Service) next(e *execution) (step, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e.view.Phase == PhaseStopping {
-		return stepStopped
+		return stepStopped, nil
 	}
 	if !e.submitted {
-		return stepImplement
+		return stepImplement, nil
 	}
 	if len(e.pending[core.DutyAssignee]) > 0 {
-		return stepAnswerAssignee
+		return stepAnswerAssignee, nil
 	}
 	if e.verdict != core.VerdictApproved || len(e.pending[core.DutyReviewer]) > 0 {
-		return stepReview
+		return stepReview, nil
 	}
-	e.running = false
 	e.transition(PhaseInReview, "Waiting for the Director")
 	s.recordLocked(e, "lifecycle", "Runtime", "Implementation and independent review complete; waiting for the Director")
-	s.changedLocked(e)
-	return stepDone
+	if err := s.persistLocked(e); err != nil {
+		return stepDone, err
+	}
+	return stepDone, nil
 }
 
 // prepare verifies both agents can run, creates their worktrees for every
@@ -114,14 +134,18 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 		dirs = append(dirs, r.Path)
 	}
 
-	s.progress(e, PhasePreparing, "Verifying native harness logins")
+	if err := s.progress(e, PhasePreparing, "Verifying native harness logins"); err != nil {
+		return err
+	}
 	for _, p := range members {
 		if _, err := s.harness(ctx, p.profile.Harness); err != nil {
 			logger.Error(err, "Harness", "harness", p.profile.Harness)
 			return fmt.Errorf("%s: %w", p.profile.Name, err)
 		}
 	}
-	s.progress(e, PhasePreparing, "Loading engineering knowledge")
+	if err := s.progress(e, PhasePreparing, "Loading engineering knowledge"); err != nil {
+		return err
+	}
 	for _, p := range members {
 		knowledge, err := s.knowledge(ctx, p.profile, dirs)
 		if err != nil {
@@ -136,7 +160,9 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 		}
 	}
 
-	s.progress(e, PhasePreparing, "Creating isolated worktrees")
+	if err := s.progress(e, PhasePreparing, "Binding execution worktrees"); err != nil {
+		return err
+	}
 	if err := s.createWorktrees(ctx, e); err != nil {
 		return err
 	}
@@ -178,15 +204,14 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 
 		return err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	for _, p := range members {
 		p.id = objective.Participants[p.profile.Username]
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	e.view.ObjectiveID, e.prepared = objective.ID, true
-	s.recordLocked(e, "lifecycle", "Runtime", fmt.Sprintf("Prepared isolated worktrees for %d repositories", len(e.request.Repositories)))
-	s.changedLocked(e)
-	return nil
+	s.recordLocked(e, "lifecycle", "Runtime", fmt.Sprintf("Prepared worktrees for %d repositories", len(e.request.Repositories)))
+	return s.persistLocked(e)
 }
 
 var labelPattern = regexp.MustCompile(`[^a-z0-9]+`)
@@ -199,10 +224,14 @@ func (s *Service) createWorktrees(ctx context.Context, e *execution) error {
 	if label == "" || len(label) > 24 {
 		label = "issue"
 	}
-	var created []workspace.Checkout
 	for _, p := range []*participant{&e.assignee, &e.reviewer} {
-		p.checkouts = nil
 		for i, repository := range e.request.Repositories {
+			if i < len(p.checkouts) {
+				if err := p.checkouts[i].VerifyBinding(ctx); err != nil {
+					return err
+				}
+				continue
+			}
 			name := "ae-" + label + "-" + string(p.duty)
 			var (
 				checkout workspace.Checkout
@@ -210,34 +239,29 @@ func (s *Service) createWorktrees(ctx context.Context, e *execution) error {
 			)
 			if p.duty == core.DutyReviewer {
 				checkout, err = workspace.CreateAt(ctx, repository, name, e.assignee.checkouts[i].Base)
+			} else if e.request.WorkspacePolicy == working.Current {
+				checkout, err = workspace.BindCurrent(ctx, repository)
 			} else {
 				checkout, err = workspace.Create(ctx, repository, name)
 			}
-			if checkout.Dir != "" {
-				created = append(created, checkout)
+			if err != nil {
+				logger.Error(err, "workspace.Create", "repository", repository.Name)
+				return err
 			}
-			if err == nil {
-				p.checkouts = append(p.checkouts, checkout)
-				continue
+			s.mu.Lock()
+			p.checkouts = append(p.checkouts, checkout)
+			state := &e.view.Repositories[i]
+			if p.duty == core.DutyAssignee {
+				state.BaseCommit, state.AssigneeDir = checkout.Base, checkout.Dir
+			} else {
+				state.ReviewerDir = checkout.Dir
 			}
-			logger.Error(err, "workspace.Create", "repository", repository.Name)
-			// Nothing ran in these worktrees yet, so removing them is safe.
-			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), captureTimeout)
-			defer cancel()
-			for _, done := range created {
-				if removeErr := workspace.Discard(cleanup, done); removeErr != nil {
-					logger.Error(removeErr, "workspace.Discard", "path", done.Dir)
-				}
+			err = s.persistLocked(e)
+			s.mu.Unlock()
+			if err != nil {
+				return err
 			}
-			return err
 		}
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for i := range e.view.Repositories {
-		e.view.Repositories[i].BaseCommit = e.assignee.checkouts[i].Base
-		e.view.Repositories[i].AssigneeDir = e.assignee.checkouts[i].Dir
-		e.view.Repositories[i].ReviewerDir = e.reviewer.checkouts[i].Dir
 	}
 	return nil
 }
@@ -250,24 +274,27 @@ func (s *Service) deliverQueued(ctx context.Context, e *execution) error {
 			s.mu.Unlock()
 			return nil
 		}
-		body, objectiveID := e.queued[0], e.view.ObjectiveID
-		targets := e.mentioned(body)
+		comment, objectiveID := e.queued[0], e.view.ObjectiveID
+		targets := e.mentioned(comment.Body)
 		s.mu.Unlock()
 		to := ""
 		if len(targets) == 1 {
 			to = targets[0].profile.Username
 		}
-		if _, err := s.store.PostHumanMessage(ctx, objectiveID, to, body, ""); err != nil {
+		if _, err := s.store.PostHumanMessage(ctx, objectiveID, to, comment.Body, comment.ID); err != nil {
 
 			return fmt.Errorf("deliver Director comment: %w", err)
 		}
 		s.mu.Lock()
 		e.queued = e.queued[1:]
 		for _, p := range targets {
-			e.pending[p.duty] = append(e.pending[p.duty], body)
+			e.pending[p.duty] = append(e.pending[p.duty], comment.Body)
 		}
-		s.changedLocked(e)
+		err := s.persistLocked(e)
 		s.mu.Unlock()
+		if err != nil {
+			return err
+		}
 	}
 }
 
@@ -321,7 +348,8 @@ func (s *Service) withdrawIfChanged(e *execution, reviewed []string) bool {
 	}
 	e.submitted, e.verdict, e.view.ApprovedReview = false, "", ""
 	s.recordLocked(e, "lifecycle", "Runtime", "Implementation changed; the previous review no longer applies")
-	s.changedLocked(e)
+	// A failed checkpoint cancels the worker before its next native launch.
+	_ = s.persistLocked(e)
 	return true
 }
 
@@ -355,8 +383,7 @@ func (s *Service) requireHandoff(ctx context.Context, e *execution, before int64
 	}
 	e.submitted, e.verdict, e.view.ApprovedReview = true, "", ""
 	s.recordLocked(e, "handoff", e.assignee.profile.Name, "Submitted the implementation and sent a handoff to @"+e.reviewer.profile.Username)
-	s.changedLocked(e)
-	return nil
+	return s.persistLocked(e)
 }
 
 func (s *Service) missingHandoff(ctx context.Context, e *execution, before int64) (string, error) {
@@ -404,18 +431,28 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	if answering {
 		purpose, phase, prompt = purposeRespond, PhaseResponding, respondPrompt()
 	}
+	prompt += verificationInstructions(e.request.AcceptanceCriteria)
 	verdict, err := s.reviewTurn(ctx, e, phase, purpose, prompt)
 	if err != nil {
 		return err
 	}
 	if verdict == nil && !answering {
-		verdict, err = s.reviewTurn(ctx, e, PhaseReviewing, purposeVerdict, verdictPrompt())
+		verdict, err = s.reviewTurn(ctx, e, PhaseReviewing, purposeVerdict, verdictPrompt()+verificationInstructions(e.request.AcceptanceCriteria))
 		if err != nil {
 			return err
 		}
 	}
 	if verdict == nil && !answering {
 		return fmt.Errorf("%s did not submit a review verdict", e.reviewer.profile.Name)
+	}
+	for i, checkout := range e.reviewer.checkouts {
+		if err := checkout.VerifyReview(ctx, commits[i]); err != nil {
+			logger.Error(err, "verify review snapshot", "repository", checkout.Repository.Name)
+			s.mu.Lock()
+			e.verdict, e.view.ApprovedReview = "", ""
+			s.mu.Unlock()
+			return ErrStale
+		}
 	}
 	if err := s.verifyUnchanged(ctx, e, trees); err != nil {
 		s.mu.Lock()
@@ -428,16 +465,25 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	defer s.changedLocked(e)
 	e.view.ReviewRounds++
 	e.verdict = verdict.Verdict
+	results, passed := verifyCriteria(e.view, e.request.AcceptanceCriteria, *verdict)
+	e.view.Verification = results
 	if verdict.Verdict == core.VerdictApproved {
+		if !passed {
+			e.verdict, e.view.ApprovedReview = "", ""
+			s.recordLocked(e, "review", e.reviewer.profile.Name, "Review did not establish all acceptance criteria")
+			return errors.Join(ErrNotInReview, s.persistLocked(e))
+		}
 		e.view.ApprovedReview = verdict.ID
 		s.recordLocked(e, "review", e.reviewer.profile.Name, "Approved the submitted change")
-		return nil
+		return s.persistLocked(e)
 	}
 	e.submitted, e.view.ApprovedReview = false, ""
 	s.recordLocked(e, "review", e.reviewer.profile.Name, "Requested changes")
+	if err := s.persistLocked(e); err != nil {
+		return err
+	}
 	if e.view.ReviewRounds >= s.maxRounds {
 		return fmt.Errorf("review still requests changes after %d rounds; comment with guidance and retry", e.view.ReviewRounds)
 	}
@@ -505,7 +551,9 @@ func (s *Service) lastMessage(ctx context.Context, e *execution) (int64, error) 
 func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase Phase, purpose, prompt string) (result collaboration.TurnReport, resultErr error) {
 	logger := s.log.WithName("Service.turn").WithValues("issue_id", e.request.IssueID, "agent_id", p.profile.ID, "purpose", purpose)
 	var none collaboration.TurnReport
-	s.progress(e, phase, fmt.Sprintf("%s: %s", p.profile.Name, purpose))
+	if err := s.progress(e, phase, fmt.Sprintf("%s: %s", p.profile.Name, purpose)); err != nil {
+		return none, err
+	}
 	binary, err := s.harness(ctx, p.profile.Harness)
 	if err != nil {
 		logger.Error(err, "Harness")
@@ -513,6 +561,14 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	}
 	dirs := make([]string, 0, len(p.checkouts))
 	for _, c := range p.checkouts {
+		if err := c.VerifyBinding(ctx); err != nil {
+			return none, err
+		}
+		if p.duty == core.DutyAssignee && e.request.CommitPolicy == working.NoCommits {
+			if err := c.VerifyNoCommits(ctx); err != nil {
+				return none, err
+			}
+		}
 		dirs = append(dirs, c.Dir)
 	}
 	knowledge, err := s.knowledge(ctx, p.profile, dirs)
@@ -535,9 +591,11 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	}
 
 	s.mu.Lock()
-	comments := e.pending[p.duty]
-	delete(e.pending, p.duty)
+	comments := slices.Clone(e.pending[p.duty])
 	s.mu.Unlock()
+	if e.view.Attempt > 1 {
+		prompt += recoveryPrompt(e)
+	}
 	if len(comments) > 0 {
 		prompt += "\n\nDirector message(s) for you. Address them and reply with send_message to \"human\":\n- " + strings.Join(comments, "\n- ")
 	}
@@ -556,7 +614,15 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		Binary:        binary,
 		Access:        access,
 		AddDirs:       addDirs,
-		OnStart: func(id, _ string) {
+		LeaseFiles:    e.leases,
+		Binding: coordination.RunBinding{
+			ExecutionUID:      e.uid,
+			Attempt:           e.view.Attempt,
+			Purpose:           purpose,
+			AdditionalDirs:    slices.Clone(dirs[1:]),
+			KnowledgeRevision: knowledge.Revision,
+		},
+		OnStart: func(id, _ string) error {
 			turnID = id
 			s.mu.Lock()
 			defer s.mu.Unlock()
@@ -574,14 +640,33 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 				KnowledgeRevision: knowledge.Revision,
 			})
 			s.recordLocked(e, "run", p.profile.Name, fmt.Sprintf("Started %s run on %s", purpose, p.profile.Harness))
-			s.changedLocked(e)
+			return s.persistLocked(e)
 		},
-		OnEvent: func(event agent.Event) { s.observed(e, p, turnID, observer.Observe(event)) },
+		OnEvent: func(event agent.Event) error {
+			observations := observer.Observe(event)
+			payload, err := json.Marshal(append([]agent.Observation{}, observations...))
+			if err != nil {
+				return err
+			}
+			s.observed(e, p, turnID, observations)
+			entry := store.ExecutionEvent{
+				TurnID:   turnID,
+				Sequence: event.Seq,
+				Kind:     event.Type,
+				Payload:  string(payload),
+				At:       now(),
+			}
+			// Terminal provider events can arrive while cancellation drains the native stream.
+			eventCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), checkpointTimeout)
+			defer cancel()
+			return s.events.Enqueue(eventCtx, entry)
+		},
+		BeforeFinish: s.events.Flush,
 	})
 	if err != nil {
 		logger.Error(err, "Turns.RunTurn")
 	}
-	s.finishRun(e, p, turnID, report, err)
+	err = errors.Join(err, s.finishRun(e, p, turnID, report, err))
 
 	var captureErr error
 	if p.duty == core.DutyAssignee {
@@ -594,14 +679,15 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		err = errors.New(report.Error)
 	}
 	if err != nil {
-		s.mu.Lock()
-		if len(comments) > 0 {
-			e.pending[p.duty] = append(comments, e.pending[p.duty]...)
-		}
-		s.mu.Unlock()
 		return report, fmt.Errorf("%s %s run did not succeed: %w", p.profile.Name, purpose, err)
 	}
-	return report, captureErr
+	if len(comments) > 0 {
+		s.mu.Lock()
+		e.pending[p.duty] = e.pending[p.duty][len(comments):]
+		err = s.persistLocked(e)
+		s.mu.Unlock()
+	}
+	return report, errors.Join(captureErr, err)
 }
 
 // observed adds native actions to the execution while the turn runs.
@@ -638,13 +724,12 @@ func (s *Service) observed(e *execution, p *participant, turnID string, observat
 	}
 }
 
-func (s *Service) finishRun(e *execution, p *participant, turnID string, report collaboration.TurnReport, runErr error) {
+func (s *Service) finishRun(e *execution, p *participant, turnID string, report collaboration.TurnReport, runErr error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	defer s.changedLocked(e)
 	state, message := report.State, report.Error
 	if runErr != nil {
-		state, message = "failed", runErr.Error()
+		state, message = "failed", ErrExecutionFailed.Error()
 	}
 	for i := range e.view.Runs {
 		run := &e.view.Runs[i]
@@ -661,6 +746,7 @@ func (s *Service) finishRun(e *execution, p *participant, turnID string, report 
 		text += ": " + message
 	}
 	s.recordLocked(e, "run", p.profile.Name, text)
+	return s.persistLocked(e)
 }
 
 // capture records the assignee's actual change in every linked repository.
@@ -669,6 +755,11 @@ func (s *Service) capture(ctx context.Context, e *execution) error {
 	snapshots := make([]workspace.Snapshot, len(e.assignee.checkouts))
 	paths := make([]string, len(e.assignee.checkouts))
 	for i, checkout := range e.assignee.checkouts {
+		if e.request.CommitPolicy == working.NoCommits {
+			if err := checkout.VerifyNoCommits(ctx); err != nil {
+				return err
+			}
+		}
 		snapshot, err := checkout.Capture(ctx, "Agentic Engineering snapshot: "+e.request.IssueKey+" "+e.request.Title)
 		if err != nil {
 			logger.Error(err, "workspace.Capture", "repository", checkout.Repository.Name)
@@ -679,7 +770,7 @@ func (s *Service) capture(ctx context.Context, e *execution) error {
 			continue
 		}
 		paths[i] = filepath.Join(s.evidenceDir, e.view.ObjectiveID+"-"+snapshot.Commit+".patch")
-		if err := os.WriteFile(paths[i], []byte(snapshot.Patch), 0600); err != nil {
+		if err := writePatch(paths[i], snapshot.Patch); err != nil {
 			logger.Error(err, "os.WriteFile", "path", paths[i])
 			return fmt.Errorf("write patch evidence: %w", err)
 		}
@@ -699,18 +790,17 @@ func (s *Service) capture(ctx context.Context, e *execution) error {
 			state.PatchSHA256 = ""
 		}
 	}
-	s.changedLocked(e)
-	return nil
+	return s.persistLocked(e)
 }
 
-func (s *Service) progress(e *execution, phase Phase, detail string) {
+func (s *Service) progress(e *execution, phase Phase, detail string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e.view.Phase == PhaseStopping {
-		return
+		return context.Canceled
 	}
 	e.transition(phase, detail)
-	s.changedLocked(e)
+	return s.persistLocked(e)
 }
 
 func projectName(req StartRequest) string {
@@ -734,10 +824,10 @@ Your teammate is %s (@%s), the %s. "human" is the Director, who alone accepts wo
 
 Collaborate only through the agentic_engineering MCP tools (get_objective, read_messages, send_message, claim_task, update_task, submit_review).
 
-Repositories of this objective. These are your own isolated worktrees:
+Repositories of this objective. These are the exact worktrees assigned to you:
 %s
 Rules:
-- Work only inside these worktrees. Do not commit, push, merge, rebase or switch branches; the application records your changes.
+- Work only inside these worktrees. Do not push, merge, rebase or switch branches. The commit policy is %s; leave HEAD unchanged under NO_COMMITS. The reviewer must leave the review worktree unchanged.
 - Read each repository's AGENTS.md or CLAUDE.md, when present, before working in it.
 - Never bypass native permissions or sandboxes. If a command is refused, use a simpler command (one command per call) or report the limitation.
 - Report only commands you actually ran, with their observed results.
@@ -748,7 +838,23 @@ On-demand knowledge index (read a document only when relevant):
 %s`,
 		p.profile.Name, p.profile.Username, p.profile.Role, duty,
 		peer.profile.Name, peer.profile.Username, peerDuty,
-		repositories.String(), k.Version, k.Status, k.Revision, k.Bootstrap, k.Index)
+		repositories.String(), e.request.CommitPolicy, k.Version, k.Status, k.Revision, k.Bootstrap, k.Index)
+}
+
+func recoveryPrompt(e *execution) string {
+	var prompt strings.Builder
+	prompt.WriteString("\n\nThis is a retry in existing worktrees. Get the objective and check current Git status and files before editing. Preserve partial edits. Use the following checkpoint as a starting point, since the worktree may be newer.\n")
+	remaining := 24
+	for _, repo := range e.view.Repositories {
+		for _, file := range repo.Files {
+			if remaining == 0 {
+				return prompt.String()
+			}
+			fmt.Fprintf(&prompt, "- %s: %s\n", repo.Name, file.Path)
+			remaining--
+		}
+	}
+	return prompt.String()
 }
 
 func implementPrompt(e *execution) string {

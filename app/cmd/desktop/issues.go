@@ -12,28 +12,41 @@ import (
 	"github.com/anvh2/agentic-engineering/app/config"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/desktop"
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 )
 
 type issueRuntime struct {
 	service       *issues.Service
+	agents        *team.Registry
 	collaboration *collaborationRuntime
 	stopEvents    func()
 }
 
-func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, team *nativeTeam) (*issueRuntime, error) {
+func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native *nativeTeam, notification ...func(string)) (*issueRuntime, error) {
 	collaboration, err := startCollaboration(ctx, cfg, log)
 	if err != nil {
 		return nil, err
 	}
-	events, stopEvents := desktop.StartIssueEvents(ctx)
+	var notify func(string)
+	stopEvents := func() {}
+	if len(notification) == 0 {
+		events, stop := desktop.StartIssueEvents(ctx)
+		notify, stopEvents = events.Notify, stop
+	} else {
+		notify = notification[0]
+	}
+	agents := team.NewRegistry(collaboration.store, log.WithName("team"))
 	serviceConfig := issues.Config{
 		Turns:       collaboration.runner,
 		Store:       collaboration.service,
-		Agents:      team.registry,
+		Board:       collaboration.store,
+		Durable:     collaboration.store,
+		Events:      collaboration.events,
+		Agents:      agents,
 		Knowledge:   issues.LoadAgentKnowledge,
-		Harness:     team.resolve,
+		Harness:     native.resolve,
 		EvidenceDir: filepath.Join(cfg.DataDir, "evidence"),
-		Notify:      events.Notify,
+		Notify:      notify,
 		Log:         log,
 	}
 	service, err := issues.New(ctx, serviceConfig)
@@ -45,7 +58,7 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, team *
 		return nil, errors.Join(fmt.Errorf("create issue service: %w", err), collaboration.close(cleanup))
 	}
 	collaboration.runner.OnMessage(service.ObjectiveChanged)
-	return &issueRuntime{service: service, collaboration: collaboration, stopEvents: stopEvents}, nil
+	return &issueRuntime{service: service, agents: agents, collaboration: collaboration, stopEvents: stopEvents}, nil
 }
 
 func (r *issueRuntime) close(ctx context.Context, timeout time.Duration, log logr.Logger) {

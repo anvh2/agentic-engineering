@@ -115,7 +115,9 @@ func TestNewerSchemaIsRefused(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO schema_migrations(version, name, applied_at) VALUES (999, 'future', 'x')`); err != nil {
 		t.Fatal(err)
 	}
-	db.Close()
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := Open(ctx, path); !errors.Is(err, ErrNewerSchema) {
 		t.Fatalf("want ErrNewerSchema, got %v", err)
 	}
@@ -126,7 +128,11 @@ func TestForeignKeysEnforced(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	if _, err := db.Exec(`INSERT INTO objectives(id, project_id, title, status, wake_budget, created_at, updated_at) VALUES ('o', 'missing', 't', 'active', 1, 'x', 'x')`); err == nil {
 		t.Fatal("foreign key not enforced")
 	}

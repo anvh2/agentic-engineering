@@ -1,0 +1,236 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/anvh2/agentic-engineering/app/internal/models/working"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
+)
+
+// WorkingIssues reads authoritative columns and assembles comments in the
+// same read query. Migration 005 retained the legacy project references when
+// its original catalog was unavailable.
+func (s *Coordination) WorkingIssues(ctx context.Context) ([]working.Issue, error) {
+	return s.readWorkingIssues(ctx, "")
+}
+
+func (s *Coordination) WorkingIssue(ctx context.Context, uid string) (working.Issue, error) {
+	if uid == "" {
+		return working.Issue{}, store.ErrMissing
+	}
+	result, err := s.readWorkingIssues(ctx, uid)
+	if err != nil {
+		return working.Issue{}, err
+	}
+	if len(result) == 0 {
+		return working.Issue{}, store.ErrMissing
+	}
+	return result[0], nil
+}
+
+func (s *Coordination) readWorkingIssues(ctx context.Context, uid string) ([]working.Issue, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT i.uid, i.issue_key,
+		coalesce(i.project_id, json_extract(i.record, '$.project'), ''),
+		i.title, i.description, i.acceptance_criteria,
+		coalesce(a.uid, json_extract(i.record, '$.assignee'), ''),
+		coalesce(r.uid, json_extract(i.record, '$.reviewer'), ''),
+		coalesce(i.repository_id, json_extract(i.record, '$.repository'), ''),
+		i.priority, i.status, i.created_at, i.revision, i.workspace_policy, i.commit_policy,
+		(SELECT json_group_array(json_object('id', coalesce(request_uid, ''), 'body', body, 'at', created_at))
+		 FROM (SELECT request_uid, body, created_at FROM issue_comments WHERE issue_id = i.id ORDER BY seq))
+		FROM issues i LEFT JOIN agents a ON a.id = i.assignee_id LEFT JOIN agents r ON r.id = i.reviewer_id
+		WHERE ? = '' OR i.uid = ? ORDER BY i.id`, uid, uid)
+	if err != nil {
+		return nil, err
+	}
+	issues := []working.Issue{}
+	for rows.Next() {
+		var (
+			issue    working.Issue
+			comments string
+		)
+		err := rows.Scan(&issue.ID, &issue.IssueKey, &issue.Project, &issue.Title, &issue.Description, &issue.Criteria,
+			&issue.Assignee, &issue.Reviewer, &issue.Repository, &issue.Priority, &issue.Status, &issue.CreatedAt, &issue.Revision, &issue.WorkspacePolicy, &issue.CommitPolicy, &comments)
+		if err != nil {
+			return nil, finishRows(rows, "close Working issue rows", err)
+		}
+		if err := json.Unmarshal([]byte(comments), &issue.Comments); err != nil {
+			return nil, finishRows(rows, "close Working issue rows", err)
+		}
+		issues = append(issues, issue)
+	}
+	if err := finishRows(rows, "close Working issue rows", rows.Err()); err != nil {
+		return nil, err
+	}
+	return issues, nil
+}
+
+// ImportWorkingIssues keeps existing server records, including newer edits.
+// The browser retains the original records for recovery.
+func (s *Coordination) ImportWorkingIssues(ctx context.Context, issues []working.Issue) error {
+	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `INSERT INTO desktop_imports(source, imported_at)
+			VALUES ('WORKING_ISSUES', ?) ON CONFLICT(source) DO NOTHING`, utcNow())
+		if err != nil {
+			return err
+		}
+		n, err := result.RowsAffected()
+		if err != nil || n == 0 {
+			return err
+		}
+		for _, issue := range issues {
+			if err := writeWorkingIssue(ctx, tx, issue, true); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (s *Coordination) SaveWorkingIssue(ctx context.Context, issue working.Issue) error {
+	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		return writeWorkingIssue(ctx, tx, issue, false)
+	})
+}
+
+func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue, importing bool) error {
+	var (
+		id, revision int64
+		status       working.Status
+	)
+	err := tx.QueryRowContext(ctx, "SELECT id, revision, status FROM issues WHERE uid = ?", issue.ID).Scan(&id, &revision, &status)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if id != 0 && importing {
+		return nil
+	}
+	if revision != issue.Revision {
+		return store.ErrStale
+	}
+	if id == 0 && !importing {
+		if err := assignIssueKey(ctx, tx, &issue); err != nil {
+			return err
+		}
+	}
+	if issue.CreatedAt == "" {
+		issue.CreatedAt = utcNow()
+	}
+	record, err := json.Marshal(issue)
+	if err != nil {
+		return err
+	}
+	if id == 0 {
+		return insertWorkingIssue(ctx, tx, issue, string(record), importing)
+	}
+	if !status.Allows(issue.Status) {
+		return store.ErrStale
+	}
+	if status == working.InReview || status == working.Done ||
+		issue.Status == working.InReview || issue.Status == working.Done {
+		return store.ErrStale
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE issues SET title = ?, description = ?, acceptance_criteria = ?,
+		assignee_id = (SELECT id FROM agents WHERE uid = ?), reviewer_id = (SELECT id FROM agents WHERE uid = ?),
+		priority = ?, status = ?, issue_key = CASE WHEN issue_key = '' THEN ? ELSE issue_key END,
+		revision = revision + 1, updated_at = ?, record = ?, workspace_policy = ?, commit_policy = ? WHERE id = ?`,
+		issue.Title, issue.Description, issue.Criteria, issue.Assignee, issue.Reviewer,
+		issue.Priority, issue.Status, issue.IssueKey, utcNow(), string(record), issue.WorkspacePolicy, issue.CommitPolicy, id)
+	if err != nil {
+		return err
+	}
+	if status == issue.Status {
+		return nil
+	}
+	return insertActivity(ctx, tx, id, "STATUS_CHANGED", string(status)+" -> "+string(issue.Status))
+}
+
+func assignIssueKey(ctx context.Context, tx *sql.Tx, issue *working.Issue) error {
+	prefix := issue.IssueKey + "-"
+	var number int64
+	err := tx.QueryRowContext(ctx, `SELECT coalesce(max(cast(substr(issue_key, length(?) + 1) AS INTEGER)), 0) + 1
+		FROM issues WHERE substr(issue_key, 1, length(?)) = ?`, prefix, prefix, prefix).Scan(&number)
+	if err != nil {
+		return err
+	}
+	issue.IssueKey = fmt.Sprintf("%s%02d", prefix, number)
+	return nil
+}
+
+func insertWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue, record string, importing bool) error {
+	result, err := tx.ExecContext(ctx, `INSERT INTO issues(
+		uid, issue_key, project_id, title, description, acceptance_criteria,
+		assignee_id, reviewer_id, repository_id, priority, status, created_at, updated_at, record, workspace_policy, commit_policy)
+		VALUES (?, ?, (SELECT id FROM projects WHERE id = ?), ?, ?, ?,
+			(SELECT id FROM agents WHERE uid = ?), (SELECT id FROM agents WHERE uid = ?),
+			(SELECT id FROM repositories WHERE id = ?), ?, ?, ?, ?, ?, ?, ?)`,
+		issue.ID, issue.IssueKey, issue.Project, issue.Title, issue.Description, issue.Criteria,
+		issue.Assignee, issue.Reviewer, issue.Repository, issue.Priority, issue.Status, issue.CreatedAt, utcNow(), record, issue.WorkspacePolicy, issue.CommitPolicy)
+	if err != nil {
+		return err
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		return err
+	}
+	if importing {
+		for i, comment := range issue.Comments {
+			if comment.At == "" {
+				comment.At = issue.CreatedAt
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO issue_comments(issue_id, seq, body, created_at)
+				VALUES (?, ?, ?, ?)`, id, i+1, comment.Body, comment.At); err != nil {
+				return err
+			}
+		}
+	}
+	return insertActivity(ctx, tx, id, "CREATED", "Issue created")
+}
+
+func insertActivity(ctx context.Context, tx *sql.Tx, id int64, kind, summary string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO issue_activities(issue_id, seq, kind, actor, summary, created_at)
+		VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM issue_activities WHERE issue_id = ?), ?, 'Director', ?, ?)`,
+		id, id, kind, summary, utcNow())
+	return err
+}
+
+func (s *Coordination) AppendIssueComment(ctx context.Context, uid string, comment working.Comment) (working.Comment, error) {
+	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		var id int64
+		if err := tx.QueryRowContext(ctx, "SELECT id FROM issues WHERE uid = ?", uid).Scan(&id); err != nil {
+			return missing(err)
+		}
+		at := utcNow()
+		result, err := tx.ExecContext(ctx, `INSERT INTO issue_comments(issue_id, seq, body, created_at, request_uid)
+			VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM issue_comments WHERE issue_id = ?), ?, ?, ?)
+			ON CONFLICT(issue_id, request_uid) WHERE request_uid IS NOT NULL DO NOTHING`,
+			id, id, comment.Body, at, comment.ID)
+		if err != nil {
+			return err
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 1 {
+			comment.At = at
+			return insertActivity(ctx, tx, id, "COMMENTED", "Director posted a comment")
+		}
+		var existing string
+		err = tx.QueryRowContext(ctx, "SELECT body, created_at FROM issue_comments WHERE issue_id = ? AND request_uid = ?", id, comment.ID).
+			Scan(&existing, &comment.At)
+		if err != nil {
+			return fmt.Errorf("read existing comment: %w", err)
+		}
+		if existing != strings.TrimSpace(comment.Body) {
+			return store.ErrStale
+		}
+		return nil
+	})
+	return comment, err
+}

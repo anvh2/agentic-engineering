@@ -124,12 +124,13 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 	}
 	stream := &claudeStream{token: spec.Token, emit: emit, resumed: spec.NativeSessionID != ""}
 	result, err := RunProcess(ctx, ProcessSpec{
-		Path:   spec.Binary.Path,
-		Args:   args,
-		Dir:    spec.Workdir,
-		Env:    CleanEnv(map[string]string{TokenEnv: spec.Token}),
-		Stdin:  []byte(spec.Prompt),
-		OnLine: stream.line,
+		LeaseFiles: spec.LeaseFiles,
+		Path:       spec.Binary.Path,
+		Args:       args,
+		Dir:        spec.Workdir,
+		Env:        CleanEnv(map[string]string{TokenEnv: spec.Token}),
+		Stdin:      []byte(spec.Prompt),
+		OnLine:     stream.line,
 	})
 	if err != nil {
 		if ctx.Err() != nil {
@@ -145,7 +146,7 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 		return stream.result, nil
 	}
 	if !stream.completed || stream.result.NativeSessionID == "" {
-		return stream.result, errors.New("Claude completion evidence missing")
+		return stream.result, errors.New("missing Claude completion evidence")
 	}
 	return stream.result, nil
 }

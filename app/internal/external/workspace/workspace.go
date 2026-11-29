@@ -52,6 +52,7 @@ type Checkout struct {
 	Base       string // commit the worktree started from
 	Dir        string
 	GitDir     string // the worktree's metadata directory, recorded at creation
+	Branch     string // symbolic HEAD at binding, empty for a detached worktree
 }
 
 // File is one changed file. Added and Deleted are -1 for binary files.
@@ -65,7 +66,7 @@ type File struct {
 // Snapshot is the complete content of a worktree relative to its base,
 // including new files and any commits the participant made.
 type Snapshot struct {
-	Commit      string // a commit on Base holding the content; referenced by no branch
+	Commit      string // a commit on Base holding the content; retained by an evidence ref
 	Tree        string
 	Files       []File
 	Patch       string
@@ -126,9 +127,24 @@ func CreateAt(ctx context.Context, repository Repository, label, base string) (C
 	if _, err := hex.DecodeString(base); err != nil {
 		return checkout, errors.New("worktree base must be a full Git object ID")
 	}
-	parent := filepath.Join(repository.Path, ".worktrees")
+	common, err := run(ctx, nil, "-C", repository.Path, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return checkout, fmt.Errorf("locate canonical repository metadata: %w", err)
+	}
+	root := repository.Path
+	if gitDir := strings.TrimSpace(common); filepath.Base(gitDir) == ".git" {
+		root = filepath.Dir(gitDir)
+	}
+	parent := filepath.Join(root, ".worktrees")
 	if err := os.MkdirAll(parent, 0700); err != nil {
 		return checkout, fmt.Errorf("create worktree directory: %w", err)
+	}
+	resolved, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		return checkout, fmt.Errorf("resolve worktree directory: %w", err)
+	}
+	if resolved != parent {
+		return checkout, errors.New("worktree directory resolves outside its canonical path")
 	}
 	// Reserve a unique name; git creates the directory itself.
 	dir, err := os.MkdirTemp(parent, label+"-*")
@@ -148,6 +164,74 @@ func CreateAt(ctx context.Context, repository Repository, label, base string) (C
 	}
 	checkout.GitDir = strings.TrimSpace(gitDir)
 	return checkout, nil
+}
+
+// BindCurrent selects the exact clean checkout requested by the Director.
+func BindCurrent(ctx context.Context, repository Repository) (Checkout, error) {
+	gitDir, err := run(ctx, nil, "-C", repository.Path, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return Checkout{}, err
+	}
+	checkout := Checkout{
+		Repository: repository,
+		Dir:        repository.Path,
+		GitDir:     strings.TrimSpace(gitDir),
+	}
+	if err := checkout.VerifyClean(ctx); err != nil {
+		return Checkout{}, fmt.Errorf("current checkout must start clean: %w", err)
+	}
+	head, err := checkout.git(ctx, nil, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil {
+		return Checkout{}, err
+	}
+	checkout.Base = strings.TrimSpace(head)
+	branch, err := checkout.git(ctx, nil, "rev-parse", "--symbolic-full-name", "HEAD")
+	if err != nil {
+		return Checkout{}, err
+	}
+	checkout.Branch = strings.TrimSpace(branch)
+	if checkout.Branch == "HEAD" {
+		checkout.Branch = ""
+	}
+	return checkout, nil
+}
+
+func (c Checkout) VerifyNoCommits(ctx context.Context) error {
+	head, err := c.git(ctx, nil, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil {
+		return err
+	}
+	branch, err := c.git(ctx, nil, "rev-parse", "--symbolic-full-name", "HEAD")
+	if err != nil {
+		return err
+	}
+	boundBranch := c.Branch
+	if boundBranch == "" {
+		boundBranch = "HEAD"
+	}
+	if strings.TrimSpace(head) != c.Base || strings.TrimSpace(branch) != boundBranch {
+		return errors.New("checkout HEAD or branch changed under NO_COMMITS policy")
+	}
+	return nil
+}
+
+// VerifyBinding checks the immutable local identity before any resumed turn.
+func (c Checkout) VerifyBinding(ctx context.Context) error {
+	dir, err := Resolve(ctx, c.Dir)
+	if err != nil {
+		return err
+	}
+	if dir != c.Dir {
+		return errors.New("bound worktree resolves to a different path")
+	}
+	gitDir, err := run(ctx, nil, "-C", c.Dir, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(gitDir) != c.GitDir {
+		return errors.New("bound worktree Git metadata changed")
+	}
+	return nil
 }
 
 // Discard removes a worktree that holds no work. Git refuses when it has
@@ -176,7 +260,7 @@ func (c Checkout) Tree(ctx context.Context) (string, error) {
 	}
 	// The native harness's own bookkeeping is never part of a change set.
 	if _, err := c.git(ctx, env, "-C", c.Dir, "add", "--all", "--", ".",
-		":(exclude,glob)**/.claude/.cc-writes/**", ":(exclude,glob)**/.claude/settings.local.json"); err != nil {
+		":(exclude,glob)**/.claude/.cc-writes/**", ":(exclude,glob)**/.claude/settings.local.json", ":(exclude,top,glob).worktrees/**"); err != nil {
 		return "", fmt.Errorf("index worktree: %w", err)
 	}
 	tree, err := c.git(ctx, env, "write-tree")
@@ -194,6 +278,14 @@ func (c Checkout) Capture(ctx context.Context, message string) (Snapshot, error)
 		return snapshot, err
 	}
 	snapshot.Tree = tree
+	baseTree, err := c.git(ctx, nil, "rev-parse", "--verify", c.Base+"^{tree}")
+	if err != nil {
+		return snapshot, fmt.Errorf("resolve snapshot base tree: %w", err)
+	}
+	if tree == strings.TrimSpace(baseTree) {
+		snapshot.Commit = c.Base
+		return snapshot, nil
+	}
 	identity := map[string]string{
 		"GIT_AUTHOR_NAME": "Agentic Engineering", "GIT_AUTHOR_EMAIL": "runtime@localhost",
 		"GIT_COMMITTER_NAME": "Agentic Engineering", "GIT_COMMITTER_EMAIL": "runtime@localhost",
@@ -203,7 +295,7 @@ func (c Checkout) Capture(ctx context.Context, message string) (Snapshot, error)
 		return snapshot, fmt.Errorf("record snapshot commit: %w", err)
 	}
 	snapshot.Commit = strings.TrimSpace(commit)
-	diff := []string{"diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--ignore-submodules=all"}
+	diff := []string{"diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--ignore-submodules=none"}
 	diffArgs := func(extra ...string) []string {
 		args := append(append([]string{}, diff...), extra...)
 		return append(args, c.Base, snapshot.Commit, "--")
@@ -223,18 +315,66 @@ func (c Checkout) Capture(ctx context.Context, message string) (Snapshot, error)
 	}
 	sum := sha256.Sum256([]byte(snapshot.Patch))
 	snapshot.PatchSHA256 = hex.EncodeToString(sum[:])
+	ref := "refs/agentic-engineering/evidence/" + snapshot.Commit
+	if _, err := c.git(ctx, nil, "update-ref", ref, snapshot.Commit); err != nil {
+		return Snapshot{}, fmt.Errorf("retain snapshot evidence: %w", err)
+	}
 	return snapshot, nil
 }
 
-// Show makes the worktree match commit, dropping any other tracked or untracked
-// content. Use it only on a reviewer's worktree, which holds no deliverable.
+// Show switches a clean reviewer worktree to the submitted commit. Git also
+// refuses to overwrite ignored files, which status does not list.
 func (c Checkout) Show(ctx context.Context, commit string) error {
-	if _, err := c.git(ctx, nil, "-C", c.Dir, "checkout", "--force", "--detach", commit); err != nil {
-		return fmt.Errorf("check out snapshot: %w", err)
+	if err := c.VerifyClean(ctx); err != nil {
+		return err
 	}
-	// git clean resolves paths against the current directory.
-	if _, err := c.git(ctx, nil, "-C", c.Dir, "clean", "-fdq"); err != nil {
-		return fmt.Errorf("clean review worktree: %w", err)
+	if len(commit) != 40 && len(commit) != 64 {
+		return errors.New("review snapshot must be a full Git object ID")
+	}
+	if _, err := hex.DecodeString(commit); err != nil {
+		return errors.New("review snapshot must be a full Git object ID")
+	}
+	if _, err := c.git(ctx, nil, "-C", c.Dir, "checkout", "--no-overwrite-ignore", "--detach", commit); err != nil {
+		return fmt.Errorf("check out review snapshot: %w", err)
+	}
+	return c.VerifyReview(ctx, commit)
+}
+
+// VerifyReview checks both the review revision and the observed worktree
+// contents, including untracked files and changes hidden by index flags.
+func (c Checkout) VerifyReview(ctx context.Context, commit string) error {
+	if err := c.VerifyClean(ctx); err != nil {
+		return err
+	}
+	head, err := c.git(ctx, nil, "rev-parse", "--verify", "HEAD")
+	if err != nil {
+		return fmt.Errorf("verify review HEAD: %w", err)
+	}
+	if strings.TrimSpace(head) != commit {
+		return errors.New("review workspace HEAD differs from the submitted snapshot")
+	}
+	expected, err := c.git(ctx, nil, "rev-parse", "--verify", "HEAD^{tree}")
+	if err != nil {
+		return fmt.Errorf("resolve submitted tree: %w", err)
+	}
+	c.Base = commit
+	actual, err := c.Tree(ctx)
+	if err != nil {
+		return fmt.Errorf("inspect review worktree contents: %w", err)
+	}
+	if actual != strings.TrimSpace(expected) {
+		return errors.New("review worktree contents differ from the submitted snapshot")
+	}
+	return nil
+}
+
+func (c Checkout) VerifyClean(ctx context.Context) error {
+	status, err := c.git(ctx, nil, "-C", c.Dir, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ".", ":(exclude,top,glob).worktrees/**")
+	if err != nil {
+		return fmt.Errorf("inspect review worktree: %w", err)
+	}
+	if status != "" {
+		return errors.New("review worktree has changes; preserve or resolve them before continuing")
 	}
 	return nil
 }

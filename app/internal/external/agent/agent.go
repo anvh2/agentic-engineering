@@ -9,6 +9,7 @@ package agent
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 )
 
@@ -65,7 +66,8 @@ type TurnSpec struct {
 	// worktrees of the other linked repositories and its knowledge copy.
 	AddDirs []string
 	// Access selects the native permission mode for an unattended turn.
-	Access Access
+	Access     Access
+	LeaseFiles []*os.File
 }
 
 // Access is the native permission posture of one turn. Every value keeps the

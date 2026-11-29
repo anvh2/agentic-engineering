@@ -39,11 +39,11 @@ test alongside the normal race suite.
 | Messages and independent reviews | Core commits each message before notifying the runner. Message replay uses the unique objective, sender and key tuple. A new review uses its turn and content to derive its primary key. The review and its message commit together. The live turn is checked under the same lock. |
 | Claims, submissions and Director verdicts | Core checks the task transition, actor and expected revision. SQLite applies a compare-and-swap update. Director acceptance requires the latest independent approval when the objective has a reviewer. |
 | Native sessions, turns and usage | Core persists session and turn intent, the token digest and any wake reservation before launch. Finish commits the guarded terminal state, usage and revocation together. Startup interrupts abandoned running turns and revokes their credentials. |
-| Issue execution view | The issue service owns the in-memory phase transition table and serializes flow changes under its mutex. Only the desktop service exposes Director operations. |
-| Team and Working records | The existing SQLite desktop adapter owns the migrated tables. Runtime integration of this adapter is a separate M1 requirement. |
+| Issue execution view | The issue service owns phase transitions. SQLite commits checkpoints, attempts and the related Working issue status together. The process holds worker and lease handles. Only the desktop service exposes Director operations. |
+| Team and Working records | SQLite is authoritative for configured Team profiles, Working issues and comments. The project catalog still carries browser-owned metadata. |
 | Knowledge and ACP chat | Knowledge selection produces selected and available events. Chat emits injected events when starting a new prompt with bootstrap. Session reuse sends the new prompt and refreshed paths. Native read evidence requires separate observation. |
 
-SQLite retains the five existing migration files and their version numbers.
+SQLite retains migrations 001–005 and appends forward migrations for Working and execution state.
 The pool defaults to eight open connections and two idle connections to balance
 concurrent reads with one WAL writer. Connection lifetime defaults to zero
 because local SQLite connections have no upstream rotation requirement. The

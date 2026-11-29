@@ -57,14 +57,19 @@ var phaseTransitions = map[Phase][]Phase{
 		PhaseStopped,
 		PhaseFailed,
 	},
-	PhaseStopping:  {PhaseStopped},
-	PhaseInReview:  {PhaseResponding, PhaseAccepting, PhaseStopped},
-	PhaseAccepting: {PhaseAccepted, PhaseFailed, PhaseInReview},
-	PhaseFailed:    {PhasePreparing, PhaseStopped},
-	PhaseStopped:   {PhasePreparing},
+	PhaseStopping:    {PhaseStopped, PhaseFailed},
+	PhaseInReview:    {PhaseResponding, PhaseAccepting, PhaseStopped, PhaseFailed},
+	PhaseAccepting:   {PhaseAccepted, PhaseFailed, PhaseInReview},
+	PhaseFailed:      {PhasePreparing, PhaseStopped},
+	PhaseStopped:     {PhasePreparing},
+	PhaseInterrupted: {PhasePreparing, PhaseStopped},
 }
 
 func (p Phase) canTransition(next Phase) bool {
+	if next == PhaseInterrupted {
+		return p == PhasePreparing || p == PhaseImplementing || p == PhaseReviewing ||
+			p == PhaseRevising || p == PhaseResponding || p == PhaseStopping
+	}
 	return slices.Contains(phaseTransitions[p], next) || (p == PhasePreparing && next == p)
 }
 

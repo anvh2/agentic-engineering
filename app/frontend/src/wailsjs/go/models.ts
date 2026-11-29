@@ -431,6 +431,24 @@ export namespace issues {
 	        this.recipients = source["recipients"];
 	    }
 	}
+	export class CriterionResult {
+	    id: string;
+	    status: string;
+	    evidence: string;
+	    command: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CriterionResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.status = source["status"];
+	        this.evidence = source["evidence"];
+	        this.command = source["command"];
+	    }
+	}
 	export class Message {
 	    seq: number;
 	    from: string;
@@ -614,6 +632,7 @@ export namespace issues {
 	    messages: Message[];
 	    reviews: coordination.Review[];
 	    tasks: coordination.Task[];
+	    verification: CriterionResult[];
 	    approvedReview: string;
 	    acceptedAt: string;
 	    acceptNote: string;
@@ -647,6 +666,7 @@ export namespace issues {
 	        this.messages = this.convertValues(source["messages"], Message);
 	        this.reviews = this.convertValues(source["reviews"], coordination.Review);
 	        this.tasks = this.convertValues(source["tasks"], coordination.Task);
+	        this.verification = this.convertValues(source["verification"], CriterionResult);
 	        this.approvedReview = source["approvedReview"];
 	        this.acceptedAt = source["acceptedAt"];
 	        this.acceptNote = source["acceptNote"];
@@ -684,6 +704,8 @@ export namespace issues {
 	    acceptanceCriteria: string;
 	    assigneeId: string;
 	    reviewerId: string;
+	    workspacePolicy: string;
+	    commitPolicy: string;
 	    repositories: workspace.Repository[];
 	    comments: string[];
 	
@@ -702,6 +724,8 @@ export namespace issues {
 	        this.acceptanceCriteria = source["acceptanceCriteria"];
 	        this.assigneeId = source["assigneeId"];
 	        this.reviewerId = source["reviewerId"];
+	        this.workspacePolicy = source["workspacePolicy"];
+	        this.commitPolicy = source["commitPolicy"];
 	        this.repositories = this.convertValues(source["repositories"], workspace.Repository);
 	        this.comments = source["comments"];
 	    }
@@ -894,43 +918,6 @@ export namespace knowledge {
 
 }
 
-export namespace main {
-	
-	export class TeamSync {
-	    agents: team.Profile[];
-	    harnessPaths: Record<string, string>;
-	
-	    static createFrom(source: any = {}) {
-	        return new TeamSync(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.agents = this.convertValues(source["agents"], team.Profile);
-	        this.harnessPaths = source["harnessPaths"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-
-}
-
 export namespace team {
 	
 	export class Profile {
@@ -961,19 +948,86 @@ export namespace team {
 	        this.assigned = source["assigned"];
 	    }
 	}
-	export class Rejection {
+
+}
+
+export namespace working {
+	
+	export class Comment {
 	    id: string;
-	    reason: string;
+	    body: string;
+	    at: string;
 	
 	    static createFrom(source: any = {}) {
-	        return new Rejection(source);
+	        return new Comment(source);
 	    }
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
-	        this.reason = source["reason"];
+	        this.body = source["body"];
+	        this.at = source["at"];
 	    }
+	}
+	export class Issue {
+	    id: string;
+	    issueKey: string;
+	    project: string;
+	    title: string;
+	    description: string;
+	    criteria: string;
+	    assignee: string;
+	    reviewer: string;
+	    repository: string;
+	    priority: string;
+	    status: string;
+	    createdAt: string;
+	    revision: number;
+	    workspacePolicy: string;
+	    commitPolicy: string;
+	    comments: Comment[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Issue(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.issueKey = source["issueKey"];
+	        this.project = source["project"];
+	        this.title = source["title"];
+	        this.description = source["description"];
+	        this.criteria = source["criteria"];
+	        this.assignee = source["assignee"];
+	        this.reviewer = source["reviewer"];
+	        this.repository = source["repository"];
+	        this.priority = source["priority"];
+	        this.status = source["status"];
+	        this.createdAt = source["createdAt"];
+	        this.revision = source["revision"];
+	        this.workspacePolicy = source["workspacePolicy"];
+	        this.commitPolicy = source["commitPolicy"];
+	        this.comments = this.convertValues(source["comments"], Comment);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 }

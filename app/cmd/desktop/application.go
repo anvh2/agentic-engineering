@@ -57,7 +57,7 @@ func run() error {
 		log:     log,
 		session: &desktop.Session{},
 		chat:    chat.New(chatConfig, log, acpclient.New(cfg.ACPIdle, log)),
-		team:    &nativeTeam{registry: team.NewRegistry()},
+		team:    &nativeTeam{},
 	}
 	cache := filepath.Join(cfg.CacheDir, "knowledge")
 	git := github.New(cache, cfg.GitTimeout, cfg.GitRefsTimeout)
@@ -66,7 +66,7 @@ func run() error {
 		Connection: desktop.NewAgentConnection(app.session, discovery.Scan),
 		Knowledge:  desktop.NewKnowledgeSource(app.session, source, log),
 		Console:    desktop.NewHarnessConsole(app.session, app.chat, workspace.Current),
-		Issues:     desktop.NewIssueRuntime(app.session, app.readyIssues, app.team.replace),
+		Issues:     desktop.NewIssueRuntime(app.session, app.readyIssues, app.readyTeam, app.team.configure),
 	}
 	settings := &options.App{
 		Title:            "Agentic Engineering",
@@ -86,7 +86,6 @@ func run() error {
 }
 
 func (a *application) start(ctx context.Context) {
-	a.session.Set(ctx)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	runtime, err := startIssues(ctx, a.cfg, a.log, a.team)
@@ -96,6 +95,7 @@ func (a *application) start(ctx context.Context) {
 		return
 	}
 	a.issues = runtime
+	a.session.Set(ctx)
 }
 
 func (a *application) readyIssues() (desktop.IssueService, error) {
@@ -108,6 +108,15 @@ func (a *application) readyIssues() (desktop.IssueService, error) {
 		return nil, apperr.IssueExecutionFailed
 	}
 	return nil, apperr.NotReady
+}
+
+func (a *application) readyTeam() (*team.Registry, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.issues == nil {
+		return nil, apperr.NotReady
+	}
+	return a.issues.agents, nil
 }
 
 func (a *application) stop(ctx context.Context) {

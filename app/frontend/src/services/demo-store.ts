@@ -16,5 +16,20 @@ export const demoStore: DemoStore = {
     } catch { /* fall back to fixtures */ }
     return structuredClone(starter);
   },
-  save(state) { localStorage.setItem(key, JSON.stringify(state)); }
+  save(state) {
+    const desktop = (window as unknown as {go?: {main?: {IssueRuntime?: unknown}}}).go?.main?.IssueRuntime;
+    if (!desktop) {
+      localStorage.setItem(key, JSON.stringify(state));
+      return;
+    }
+    // Keep the original migration input intact. Desktop reads and updates
+    // current profiles, languages and assignments through SQLite.
+    const previous = this.load();
+    localStorage.setItem(key, JSON.stringify({
+      ...state,
+      agentProfiles: previous.agentProfiles,
+      agentLanguages: previous.agentLanguages,
+      agentKnowledge: previous.agentKnowledge,
+    }));
+  }
 };

@@ -52,3 +52,16 @@ type UsageRecord struct {
 	Cumulative           string
 	CreatedAt            time.Time
 }
+
+// RunBinding links a native turn to a durable Working attempt and records the
+// effective launch configuration. Legacy standalone objectives omit it.
+type RunBinding struct {
+	ExecutionUID      string   `json:"executionUid"`
+	Attempt           int      `json:"attempt"`
+	Purpose           string   `json:"purpose"`
+	Workdir           string   `json:"workdir"`
+	AdditionalDirs    []string `json:"additionalDirs"`
+	BinaryPath        string   `json:"binaryPath"`
+	BinaryVersion     string   `json:"binaryVersion"`
+	KnowledgeRevision string   `json:"knowledgeRevision"`
+}

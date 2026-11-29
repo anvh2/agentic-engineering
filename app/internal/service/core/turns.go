@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -53,7 +54,7 @@ type TurnLease struct {
 //
 // instructions is used only when a new session is created; the caller builds
 // it from knowledge (see BuildBootstrap) and core stores it with its digest.
-func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger Trigger, prompt, instructions string, bin agent.Binary) (TurnLease, error) {
+func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger Trigger, prompt, instructions string, bin agent.Binary, binding ...coordination.RunBinding) (TurnLease, error) {
 	if strings.TrimSpace(prompt) == "" {
 		return TurnLease{}, invalid("prompt is required")
 	}
@@ -81,6 +82,13 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 		}
 		now := s.now()
 		session, err := tx.FindActiveSession(ctx, participantID)
+		if err == nil && len(binding) > 0 && (session.NativeID == "" ||
+			session.BinaryPath != bin.Path || session.BinaryVersion != bin.Version || session.Workdir != p.Workdir) {
+			if err := tx.RetireIdleSession(ctx, session.ID, now); err != nil {
+				return err
+			}
+			err = store.ErrMissing
+		}
 		if errors.Is(err, store.ErrMissing) {
 			session, err = newSession(participantID, l, instructions, bin, now)
 			if err != nil {
@@ -110,6 +118,19 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 			return conflict("a turn is already running for %s", l.Handle)
 		}
 		if err != nil {
+			return err
+		}
+		if len(binding) > 0 {
+			run := binding[0]
+			launch, err := json.Marshal(run)
+			if err != nil {
+				return err
+			}
+			if err := tx.LinkExecutionRun(ctx, run.ExecutionUID, run.Attempt, l.TurnID, launch); err != nil {
+				return err
+			}
+		}
+		if err := tx.CaptureTurnAgent(ctx, l.TurnID); err != nil {
 			return err
 		}
 		if err := tx.InsertTurnToken(ctx, l.TurnID, sha256Hex(token), now.Add(MaxTurnDuration)); err != nil {

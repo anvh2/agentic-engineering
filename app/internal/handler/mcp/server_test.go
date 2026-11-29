@@ -284,7 +284,11 @@ func TestOfficialSDKClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer session.Close()
+	defer func() {
+		if err := session.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	listed, err := session.ListTools(ctx, nil)
 	if err != nil || len(listed.Tools) != len(agent.CollaborationTools) {
 		t.Fatalf("list %v %v", listed, err)

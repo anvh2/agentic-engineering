@@ -21,7 +21,11 @@ func TestTeamAgentsShareHarnessWithDistinctIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	svc := New(storage.NewCoordination(db), logr.Discard())
 	project, err := svc.CreateProject(ctx, "test", "")
 	if err != nil {
@@ -124,7 +128,11 @@ func TestTeamAgentAssignmentsRejectDuplicates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	svc := New(storage.NewCoordination(db), logr.Discard())
 	project, err := svc.CreateProject(ctx, "test", "")
 	if err != nil {

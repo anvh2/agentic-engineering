@@ -3,34 +3,33 @@ package desktop
 import (
 	"context"
 
+	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 )
 
-// TeamSync is the Team and its executable overrides configured in the UI.
-type TeamSync struct {
-	Agents       []team.Profile    `json:"agents"`
-	HarnessPaths map[string]string `json:"harnessPaths"`
-}
-
 // IssueService is the trusted issue API available to the desktop.
 type IssueService interface {
+	Board(context.Context) ([]working.Issue, error)
+	ImportBoard(context.Context, []working.Issue) ([]working.Issue, error)
+	SaveIssue(context.Context, working.Issue) (working.Issue, error)
 	Start(context.Context, issues.StartRequest) (issues.Execution, error)
 	Stop(string) (issues.Execution, error)
-	Comment(context.Context, string, string) (issues.CommentResult, error)
+	Comment(context.Context, string, string, string) (issues.CommentResult, error)
 	Accept(context.Context, string, string) (issues.Execution, error)
 	Get(context.Context, string) (issues.Execution, error)
 	List(context.Context) ([]issues.Execution, error)
 }
 
 type IssueRuntime struct {
-	session  *Session
-	ready    func() (IssueService, error)
-	syncTeam func(TeamSync) []team.Rejection
+	session        *Session
+	ready          func() (IssueService, error)
+	readyTeam      func() (*team.Registry, error)
+	configurePaths func(map[string]string)
 }
 
-func NewIssueRuntime(session *Session, ready func() (IssueService, error), syncTeam func(TeamSync) []team.Rejection) *IssueRuntime {
-	return &IssueRuntime{session: session, ready: ready, syncTeam: syncTeam}
+func NewIssueRuntime(session *Session, ready func() (IssueService, error), readyTeam func() (*team.Registry, error), configurePaths func(map[string]string)) *IssueRuntime {
+	return &IssueRuntime{session: session, ready: ready, readyTeam: readyTeam, configurePaths: configurePaths}
 }
 
 func (r *IssueRuntime) current() (IssueService, context.Context, error) {
@@ -42,9 +41,69 @@ func (r *IssueRuntime) current() (IssueService, context.Context, error) {
 	return service, ctx, err
 }
 
-// SyncTeam replaces the configured profiles and reports rejected entries.
-func (r *IssueRuntime) SyncTeam(req TeamSync) []team.Rejection {
-	return r.syncTeam(req)
+// ImportTeam loads the canonical registry, seeding it on first launch.
+func (r *IssueRuntime) ImportTeam(profiles []team.Profile) ([]team.Profile, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return nil, err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return nil, err
+	}
+	return registry.Import(ctx, profiles)
+}
+
+func (r *IssueRuntime) ListTeamAgents() ([]team.Profile, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return nil, err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return nil, err
+	}
+	return registry.List(ctx)
+}
+
+func (r *IssueRuntime) SaveTeamAgents(profiles []team.Profile) error {
+	ctx, err := r.session.get()
+	if err != nil {
+		return err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return err
+	}
+	return registry.Save(ctx, profiles)
+}
+
+func (r *IssueRuntime) ConfigureHarnessPaths(paths map[string]string) {
+	r.configurePaths(paths)
+}
+
+func (r *IssueRuntime) ListWorkingIssues() ([]working.Issue, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return nil, err
+	}
+	return service.Board(ctx)
+}
+
+func (r *IssueRuntime) ImportWorkingIssues(records []working.Issue) ([]working.Issue, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return nil, err
+	}
+	return service.ImportBoard(ctx, records)
+}
+
+func (r *IssueRuntime) SaveWorkingIssue(record working.Issue) (working.Issue, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return working.Issue{}, err
+	}
+	return service.SaveIssue(ctx, record)
 }
 
 // StartIssue executes an issue, or resumes a failed or stopped execution.
@@ -68,12 +127,12 @@ func (r *IssueRuntime) StopIssue(issueID string) (issues.Execution, error) {
 }
 
 // CommentOnIssue records a Director comment and delivers it to mentioned agents.
-func (r *IssueRuntime) CommentOnIssue(issueID, body string) (issues.CommentResult, error) {
+func (r *IssueRuntime) CommentOnIssue(issueID, requestID, body string) (issues.CommentResult, error) {
 	service, ctx, err := r.current()
 	if err != nil {
 		return issues.CommentResult{}, err
 	}
-	result, err := service.Comment(ctx, issueID, body)
+	result, err := service.Comment(ctx, issueID, requestID, body)
 	return result, issues.PublicError(err)
 }
 

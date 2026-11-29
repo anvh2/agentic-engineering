@@ -1,7 +1,11 @@
 package issues
 
 import (
+	"crypto/sha256"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -64,4 +68,45 @@ func describe(o agent.Observation) string {
 		target = o.Tool
 	}
 	return fmt.Sprintf("native permission or hook refused `%s`", target)
+}
+
+func writePatch(path, patch string) (resultErr error) {
+	file, err := os.CreateTemp(filepath.Dir(path), "patch-*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if resultErr != nil {
+			cleanup := os.Remove(file.Name())
+			if !errors.Is(cleanup, os.ErrNotExist) {
+				resultErr = errors.Join(resultErr, cleanup)
+			}
+		}
+	}()
+	_, err = file.WriteString(patch)
+	if err = errors.Join(err, file.Sync(), file.Close()); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), path)
+}
+
+func (s *Service) restorePatchPreview(repository *RepositoryState) {
+	path := repository.PatchPath
+	if repository.Patch != "" || path == "" || filepath.Dir(path) != s.evidenceDir {
+		return
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		s.log.Error(err, "restore persisted patch", "repository", repository.ID)
+		return
+	}
+	if fmt.Sprintf("%x", sha256.Sum256(content)) != repository.PatchSHA256 {
+		s.log.Error(ErrStale, "persisted patch digest mismatch", "repository", repository.ID)
+		return
+	}
+	if len(content) > maxPatchPreview {
+		content = content[:maxPatchPreview]
+		repository.PatchTruncated = true
+	}
+	repository.Patch = strings.ToValidUTF8(string(content), "")
 }

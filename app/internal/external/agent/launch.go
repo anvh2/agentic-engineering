@@ -73,11 +73,12 @@ func ResolvedPATH() string {
 
 // ProcessSpec describes one native process.
 type ProcessSpec struct {
-	Path  string
-	Args  []string
-	Env   []string
-	Dir   string
-	Stdin []byte // the prompt; keeps task text out of argv, which other local processes can read
+	Path       string
+	Args       []string
+	Env        []string
+	Dir        string
+	LeaseFiles []*os.File
+	Stdin      []byte // the prompt; keeps task text out of argv, which other local processes can read
 	// OnLine receives each stdout line in order, without the newline. The
 	// slice is only valid during the call.
 	OnLine func(line []byte)
@@ -119,6 +120,7 @@ func RunProcess(ctx context.Context, spec ProcessSpec) (ProcessResult, error) {
 	cmd := exec.Command(spec.Path, spec.Args...)
 	cmd.Env = spec.Env
 	cmd.Dir = spec.Dir
+	cmd.ExtraFiles = spec.LeaseFiles
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if spec.Stdin != nil {
 		cmd.Stdin = strings.NewReader(string(spec.Stdin))

@@ -1,117 +1,90 @@
-// Package team is the registry of Team agents. Agent identity is independent of
-// the native harness: several agents may share one harness, and nothing here
-// assumes a particular name, role or assignment.
+// Package team validates and manages the persistent Team agent registry.
 package team
 
 import (
+	"context"
+	"errors"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
-	"sync"
+
+	"github.com/go-logr/logr"
+
+	"github.com/anvh2/agentic-engineering/app/internal/models/apperr"
+	model "github.com/anvh2/agentic-engineering/app/internal/models/team"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-// Native harnesses an agent may run on, as the Team UI names them.
 const (
 	HarnessClaude = "Claude"
 	HarnessCodex  = "Codex"
 )
 
-const maxIDBytes = 128
-
 var usernamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
 
-// Profile is one Team agent's configuration.
-type Profile struct {
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	Username      string   `json:"username"`
-	Role          string   `json:"role"`
-	Harness       string   `json:"harness"`
-	Model         string   `json:"model"`
-	KnowledgeRoot string   `json:"knowledgeRoot"`
-	Languages     []string `json:"languages"`
-	Assigned      []string `json:"assigned"`
+type Profile = model.Profile
+
+type Repository interface {
+	TeamAgents(context.Context) ([]Profile, error)
+	SaveTeamAgents(context.Context, []Profile, bool) error
 }
 
-// Rejection explains why a profile was not registered.
-type Rejection struct {
-	ID     string `json:"id"`
-	Reason string `json:"reason"`
-}
-
-// Registry holds the current Team in memory. It is safe for concurrent use.
 type Registry struct {
-	mu     sync.RWMutex
-	agents map[string]Profile
+	repository Repository
+	log        logr.Logger
 }
 
-// NewRegistry returns an empty registry.
-func NewRegistry() *Registry { return &Registry{agents: map[string]Profile{}} }
+func NewRegistry(repository Repository, log logr.Logger) *Registry {
+	return &Registry{repository: repository, log: log}
+}
 
-// Replace atomically swaps the whole Team. Invalid profiles are left out and
-// reported; profiles sharing an ID or username are all rejected, because an
-// assignment must resolve to exactly one agent.
-func (r *Registry) Replace(profiles []Profile) []Rejection {
-	ids, usernames := map[string]int{}, map[string]int{}
+func (r *Registry) List(ctx context.Context) ([]Profile, error) {
+	agents, err := r.repository.TeamAgents(ctx)
+	if err != nil {
+		r.log.Error(err, "read Team registry")
+		return nil, apperr.IssueExecutionFailed
+	}
+	return agents, nil
+}
+
+// Import seeds the registry exactly once from the desktop's previous local
+// profiles. The adapter checks the marker and inserts in the same transaction.
+func (r *Registry) Import(ctx context.Context, profiles []Profile) ([]Profile, error) {
+	if len(profiles) == 0 {
+		return r.List(ctx)
+	}
+	if err := r.save(ctx, profiles, true); err != nil {
+		return nil, err
+	}
+	return r.List(ctx)
+}
+
+func (r *Registry) Save(ctx context.Context, profiles []Profile) error {
+	return r.save(ctx, profiles, false)
+}
+
+func (r *Registry) save(ctx context.Context, profiles []Profile, importing bool) error {
 	for _, p := range profiles {
-		ids[p.ID]++
-		usernames[p.Username]++
+		if !valid(p) {
+			return apperr.IssueInvalid
+		}
 	}
-	agents := make(map[string]Profile, len(profiles))
-	rejections := []Rejection{}
-	for _, p := range profiles {
-		reason := validate(p)
-		if reason == "" && ids[p.ID] > 1 {
-			reason = "agent ID is not unique"
-		}
-		if reason == "" && usernames[p.Username] > 1 {
-			reason = "username is not unique"
-		}
-		if reason != "" {
-			rejections = append(rejections, Rejection{ID: p.ID, Reason: reason})
-			continue
-		}
-		agents[p.ID] = clone(p)
+	err := r.repository.SaveTeamAgents(ctx, profiles, importing)
+	if errors.Is(err, store.ErrStale) {
+		return apperr.Conflict
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.agents = agents
-	return rejections
+	if err != nil {
+		r.log.Error(err, "save Team agents")
+		return apperr.IssueExecutionFailed
+	}
+	return nil
 }
 
-// Get returns a copy of the agent with the given ID.
-func (r *Registry) Get(id string) (Profile, bool) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	p, ok := r.agents[id]
-	return clone(p), ok
-}
-
-func validate(p Profile) string {
-	if p.ID == "" || len(p.ID) > maxIDBytes || strings.TrimSpace(p.ID) != p.ID {
-		return "agent ID is required"
-	}
-	if strings.TrimSpace(p.Name) == "" {
-		return "name is required"
-	}
-	if !usernamePattern.MatchString(p.Username) || p.Username == "human" || p.Username == "system" {
-		return "username must be 1-40 lowercase letters, digits, - or _, and not reserved"
-	}
-	if strings.TrimSpace(p.Role) == "" {
-		return "role is required"
-	}
-	if p.Harness != HarnessClaude && p.Harness != HarnessCodex {
-		return "unsupported harness"
-	}
-	if p.KnowledgeRoot != "" && !filepath.IsAbs(p.KnowledgeRoot) {
-		return "knowledge source must be an absolute path"
-	}
-	return ""
-}
-
-func clone(p Profile) Profile {
-	p.Languages = slices.Clone(p.Languages)
-	p.Assigned = slices.Clone(p.Assigned)
-	return p
+func valid(p Profile) bool {
+	return len(p.ID) > 0 && len(p.ID) <= 128 && strings.TrimSpace(p.ID) == p.ID &&
+		strings.TrimSpace(p.Name) != "" && len(p.Name) <= 80 &&
+		usernamePattern.MatchString(p.Username) && p.Username != "human" && p.Username != "system" &&
+		strings.TrimSpace(p.Role) != "" &&
+		(p.Harness == HarnessClaude || p.Harness == HarnessCodex) &&
+		(p.KnowledgeRoot == "" || filepath.IsAbs(p.KnowledgeRoot))
 }

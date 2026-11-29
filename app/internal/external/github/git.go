@@ -228,7 +228,7 @@ func command(ctx context.Context, args ...string) ([]byte, error) {
 	if readErr != nil || output.Len() > maxOutput {
 		closeErr := pipe.Close()
 		if readErr == nil {
-			readErr = errors.New("Git output exceeds the size limit")
+			readErr = errors.New("git output exceeds the size limit")
 		}
 		return nil, errors.Join(readErr, closeErr, cmd.Wait())
 	}

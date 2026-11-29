@@ -9,21 +9,18 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
-	"github.com/anvh2/agentic-engineering/app/internal/handler/desktop"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 )
 
 type nativeTeam struct {
-	registry *team.Registry
-	mu       sync.RWMutex
-	paths    map[string]string
+	mu    sync.RWMutex
+	paths map[string]string
 }
 
-func (r *nativeTeam) replace(req desktop.TeamSync) []team.Rejection {
+func (r *nativeTeam) configure(paths map[string]string) {
 	r.mu.Lock()
-	r.paths = maps.Clone(req.HarnessPaths)
+	r.paths = maps.Clone(paths)
 	r.mu.Unlock()
-	return r.registry.Replace(req.Agents)
 }
 
 // resolveHarness finds the harness executable and verifies its native login.
