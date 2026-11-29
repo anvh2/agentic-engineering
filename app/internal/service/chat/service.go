@@ -19,7 +19,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
-	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 )
 
@@ -109,7 +108,6 @@ type Prompt struct {
 	BinaryPath string
 	Directory  string
 	Text       string
-	IssueKey   string
 }
 
 func (h *Service) RunPrompt(ctx context.Context, req Prompt, events Events) Result {
@@ -118,14 +116,7 @@ func (h *Service) RunPrompt(ctx context.Context, req Prompt, events Events) Resu
 		return Result{Error: err.Error()}
 	}
 	defer finish()
-	conversation := "console"
-	if req.IssueKey != "" {
-		if strings.TrimSpace(req.Directory) == "" {
-			return Result{Error: "issue repository and key required"}
-		}
-		conversation = ""
-	}
-	params := runParams{Prompt: req, conversation: conversation}
+	params := runParams{Prompt: req, conversation: "console"}
 	return h.runPrompt(ctx, params, events.Chat)
 }
 
@@ -150,30 +141,14 @@ func (h *Service) beginRun(ctx context.Context, name string) (context.Context, f
 	return ctx, end, nil
 }
 
-func prepareIssueWorktree(ctx context.Context, dir, key string) (string, error) {
-	root, err := workspace.Resolve(ctx, dir)
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256([]byte(key))
-	repo := workspace.Repository{Name: filepath.Base(root), Path: root}
-	checkout, err := workspace.Create(ctx, repo, fmt.Sprintf("issue-%x", sum[:5]))
-	return checkout.Dir, err
-}
-
-func nativeArgs(name, key, model string, standalone bool) []string {
+// nativeArgs keeps chat turns read-only. Issue execution, which writes to
+// worktrees, runs through service/issues.
+func nativeArgs(name, model string, standalone bool) []string {
 	var args []string
 	if name == "Claude" {
-		args = []string{"-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"}
-		if key == "" {
-			args = append([]string{"-p", "--tools", "Read,Grep,Glob"}, args[1:]...)
-		}
+		args = []string{"-p", "--tools", "Read,Grep,Glob", "--output-format", "stream-json", "--verbose", "--include-partial-messages"}
 	} else {
-		sandbox := "read-only"
-		if key != "" {
-			sandbox = "workspace-write"
-		}
-		args = []string{"exec", "--sandbox", sandbox, "--json"}
+		args = []string{"exec", "--sandbox", "read-only", "--json"}
 		if standalone {
 			args = append(args, "--skip-git-repo-check")
 		}
@@ -196,7 +171,7 @@ type runParams struct {
 
 func (h *Service) runPrompt(ctx context.Context, req runParams, emit func(string, string, string)) Result {
 	name, path, dir, prompt := req.Harness, req.BinaryPath, req.Directory, req.Text
-	key, model, knowledgeDir := req.IssueKey, req.model, req.knowledgeDir
+	model, knowledgeDir := req.model, req.knowledgeDir
 	if strings.TrimSpace(prompt) == "" || len(prompt) > nativePromptLimit {
 		return Result{Error: "prompt is empty or too long"}
 	}
@@ -215,18 +190,11 @@ func (h *Service) runPrompt(ctx context.Context, req runParams, emit func(string
 	if err != nil {
 		return h.failure(err, "prepare the native harness")
 	}
-	if key != "" {
-		dir, err = prepareIssueWorktree(ctx, dir, key)
-		if err != nil {
-			return h.failure(err, "create an isolated issue worktree")
-		}
-		prompt = "Working in isolated worktree: " + dir + "\n" + prompt
-	}
 	stream := &chatStream{name: name}
 	if emit != nil {
 		stream.emit = func(kind, body string) { emit(name, kind, body) }
 	}
-	if key == "" && !h.cfg.Legacy {
+	if !h.cfg.Legacy {
 		if model != "" && model != "Default" {
 			return Result{Error: "ACP model selection is not implemented; select Default"}
 		}
@@ -241,7 +209,7 @@ func (h *Service) runPrompt(ctx context.Context, req runParams, emit func(string
 		return h.runACP(ctx, acpPrompt, stream, req.onStart)
 	}
 
-	args := nativeArgs(name, key, model, standalone)
+	args := nativeArgs(name, model, standalone)
 	if name == "Claude" && knowledgeDir != "" && !standalone {
 		args = append(args, "--add-dir", knowledgeDir)
 	}
@@ -260,9 +228,6 @@ func (h *Service) runPrompt(ctx context.Context, req runParams, emit func(string
 	}
 	finished, err := agent.RunProcess(ctx, process)
 	result := Result{Output: stream.answer.String(), Usage: stream.usage}
-	if key != "" {
-		result.Output += "\n\nWorktree: " + dir
-	}
 	if ctx.Err() != nil {
 		result.Error = "prompt cancelled or timed out"
 	} else if err != nil || finished.ExitCode != 0 {

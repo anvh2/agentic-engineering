@@ -1,4 +1,4 @@
-package main
+package cmd
 
 import (
 	"reflect"
@@ -8,13 +8,13 @@ import (
 
 func TestWailsBindingsExposeOnlyDesktopOperations(t *testing.T) {
 	expected := map[string][]string{
-		"*main.AgentConnection": {"ScanAgent"},
-		"*main.KnowledgeSource": {"ImportJSON", "ListGitRefs", "LoadLocal", "ReadEntry", "SyncGitHub", "SyncRepository"},
-		"*main.HarnessConsole": {
-			"BrowseRepository", "CurrentRepository", "OpenTerminal", "RunAgentContextChat",
-			"RunAgentContextTest", "RunIssuePrompt", "RunPrompt", "StopPrompt",
+		"*cmd.AgentConnection": {"ScanAgent"},
+		"*cmd.KnowledgeSource": {"ImportJSON", "ListGitRefs", "ReadEntry", "SyncRepository"},
+		"*cmd.HarnessConsole": {
+			"BrowseRepository", "CurrentRepository", "DetectProjectTools", "OpenTerminal",
+			"RunAgentContextChat", "RunAgentContextTest", "RunPrompt", "ScanProjectFolder", "StopPrompt",
 		},
-		"*main.IssueRuntime": {
+		"*cmd.IssueRuntime": {
 			"AcceptIssue", "CommentOnIssue", "ConfigureHarnessPaths", "GetIssueExecution", "ImportTeam", "ImportWorkingIssues",
 			"ListIssueExecutions", "ListTeamAgents", "ListWorkingIssues", "SaveTeamAgents", "SaveWorkingIssue", "StartIssue", "StopIssue", "WorkingProjects",
 		},

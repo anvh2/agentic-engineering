@@ -6,9 +6,9 @@
   "frontend:build": "npm run build",
   "frontend:dev:watcher": "npm run dev",
   "frontend:dev:serverUrl": "auto",
-  "frontend:dir": "../../frontend",
-  "wailsjsdir": "../../frontend/src",
-  "assetdir": "../../frontend/dist",
-  "build:dir": "../../build",
-  "reloaddirs": "../../config,../../internal"
+  "frontend:dir": "frontend",
+  "wailsjsdir": "frontend/src",
+  "assetdir": "frontend/dist",
+  "build:dir": "build",
+  "reloaddirs": "cmd,config,internal"
 }

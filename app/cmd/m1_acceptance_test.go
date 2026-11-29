@@ -1,6 +1,6 @@
 //go:build nativeacceptance
 
-package main
+package cmd
 
 import (
 	"context"

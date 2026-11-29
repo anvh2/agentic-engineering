@@ -54,17 +54,17 @@ still gates acceptance.
 | --- | --- | --- |
 | M1-01 | Verified locally | SQLite migration and upgrade fixtures, typed coordination adapter, transaction and import-boundary tests. |
 | M1-02 | Partial | SQLite Team Registry and immutable per-turn snapshots wired into launch. Browser import is one-time. Group assignment settings and full enum alignment still need coverage. |
-| M1-03 | Partial | Working issues, comments, keys and lifecycle changes persist. New comments have idempotency keys. Project settings and repository catalog still have browser-owned metadata. |
+| M1-03 | Partial | Working issues, comments, keys and lifecycle changes persist. New comments have idempotency keys. Project repository links and default checkout persist. Prefix preferences and additional Project settings remain browser-owned. |
 | M1-04 | Partial | Execution checkpoints, attempts and native run links persist. Checkpoint/issue lifecycle CAS is exercised. Standalone coordination still uses historical state names. |
 | M1-05 | Partial | Sequenced observations drive the Working activity view. Streaming text/usage and full replay remain open. |
 | M1-06 | Partial | Bounded SQLite event queue, time/size flush, backpressure and terminal barrier. Queue tests cover saturation and error propagation. Heartbeats and committed-event replay remain open. |
 | M1-07 | Partial | Current and isolated checkout policies persist, and NO_COMMITS verifies branch/HEAD. A fresh current checkout must be clean. Native delivery under both policies remains unverified. |
-| M1-08 | Partial | All selected project repositories bind before process launch. Run metadata carries primary and additional workspace directories. Persisting canonical project links and relational workspace identities remains open. |
+| M1-08 | Partial | The backend resolves persisted Project links and the configured primary checkout. SQLite tests cover multi-link and shared-repository changes. All resolved repositories bind before launch. Relational workspace IDs and native multi-repository acceptance remain open. |
 | M1-09 | Partial | Native ID, workspace checkpoint and bounded retry prompt persist. Idle incompatible or ID-less sessions can be replaced. Native resume and expired-session recovery remain unverified. |
 | M1-10 | Partial | Reviewer refuses dirty worktrees. Snapshots retain Git refs and hashed patch files. Current mode edits the target directly. Isolated integration after acceptance still uses the displayed cherry-pick. |
 | M1-11 | Partial | Both native logins, Git roots, checkout accessibility and knowledge are preflighted. Account model compatibility and project-specific test dependencies remain open. |
 | M1-12 | Partial | Three-attempt limit, cancellation, app/runtime and workspace leases, durable run fencing. Inherited lock behavior during native crash recovery still needs live evidence. |
-| M1-13 | Partial | Startup reconciles interrupted records and shutdown drains event writers. Actual crash/restart with a live native child remains unverified. |
+| M1-13 | Partial | A SQLite recovery test verifies an interrupted checkpoint and retains two workspace references. Shutdown drains event writers. Actual crash/restart with a live native child remains unverified. |
 | M1-14 | Partial | Persisted AC outcomes, Git diff, commands and review evidence appear in Working. Non-command criteria still rely on reviewer citations and test relevance needs stronger binding. |
 | M1-15 | Partial | Independent reviewer works on the exact snapshot; review does not pass with incomplete AC outcomes. Reviewer-requested rework needs live verification and a stronger submitted-task revision binding. |
 | M1-16 | Partial | Trusted Director action and persisted issue lifecycle gate Done. No Director acceptance has been obtained. |
@@ -163,3 +163,15 @@ Persist execution-owned workspace bindings per repository and participant/duty a
 Persist native provider/session ID scoped to execution, agent, workspace and compatible configuration. Retry creates a new run record, not a fresh workspace by default. Resume the native session if valid; otherwise start a new session in the same workspace with a compact checkpoint (objective/AC, progress, changed files, verification results, pending work and evidence references). Do not replay the entire transcript or diff by default. Checkpoint claims must be reconciled against actual Git/worktree state. Preserve dirty and untracked work; never reset, clean, commit or recreate silently. Missing or unexpectedly modified workspaces block recovery pending explicit resolution. Fresh execution is explicit. Preserve workspaces until terminal acceptance/explicit cleanup under retention policy; never delete an active or recoverable workspace.
 
 Use exclusive writable workspace leases and reconcile prior process termination before retry. Persist checkpoints at meaningful progress/handoff boundaries and before terminal transitions; interrupted work may be newer than the last checkpoint. Test interruption after partial edits, native session expiration, restart, reviewer-requested rework, missing workspace and duplicate retry. Measure token savings rather than promise zero reprocessing. Exact schema/interface names and checkpoint format are implementation decisions.
+
+
+## Owner decision — Issue-first execution and deferred Objectives (2026-11-29)
+
+**Accepted product direction:** Build autonomous execution first, then autonomous planning.
+
+- M1 uses Issue as the primary user-facing work entity: Project → Issue → Run → Session.
+- Home and Working must focus on Issues, not Objectives as a parallel work entity.
+- Objective is deferred, not permanently removed. Future autonomous planning will use Project → Objective → Issues, with an Objective representing a desired outcome and agents decomposing it into Issues, managing dependencies, assignments, execution and outcome verification.
+- Issues may remain standalone within a Project; Objective membership must not become mandatory.
+- Do not introduce new Objective abstractions or planning scope into M1. Existing Objective runtime dependencies must be audited before any removal or migration; preserve execution behavior and existing data.
+- This decision does not authorize a schema migration or implementation change by itself.

@@ -16,10 +16,21 @@ type HarnessConsole struct {
 	session           *Session
 	service           *chat.Service
 	currentRepository func(context.Context) (string, error)
+	resolveRepository func(context.Context, string) (string, error)
 }
 
-func NewHarnessConsole(session *Session, service *chat.Service, currentRepository func(context.Context) (string, error)) *HarnessConsole {
-	return &HarnessConsole{session: session, service: service, currentRepository: currentRepository}
+func NewHarnessConsole(
+	session *Session,
+	service *chat.Service,
+	currentRepository func(context.Context) (string, error),
+	resolveRepository func(context.Context, string) (string, error),
+) *HarnessConsole {
+	return &HarnessConsole{
+		session:           session,
+		service:           service,
+		currentRepository: currentRepository,
+		resolveRepository: resolveRepository,
+	}
 }
 
 func (h *HarnessConsole) BrowseRepository() (string, error) {
@@ -44,20 +55,6 @@ func (h *HarnessConsole) CurrentRepository() string {
 
 func (h *HarnessConsole) RunPrompt(name, path, dir, prompt string) chat.Result {
 	return h.prompt(chat.Prompt{Harness: name, BinaryPath: path, Directory: dir, Text: prompt})
-}
-
-func (h *HarnessConsole) RunIssuePrompt(name, path, dir, key, prompt string) chat.Result {
-	if strings.TrimSpace(key) == "" {
-		return chat.Result{Error: "issue repository and key required"}
-	}
-	input := chat.Prompt{
-		Harness:    name,
-		BinaryPath: path,
-		Directory:  dir,
-		IssueKey:   key,
-		Text:       prompt,
-	}
-	return h.prompt(input)
 }
 
 func (h *HarnessConsole) prompt(input chat.Prompt) chat.Result {

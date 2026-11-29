@@ -4,7 +4,7 @@ A macOS-first engineering workspace for native Claude Code and Codex harnesses, 
 
 ## Development
 
-Go 1.25+, Node 22+, macOS build tools and Wails v2.10.2.
+Go 1.26.11+, Node 22+, macOS build tools and Wails v2.10.2.
 
 ```sh
 cd app/frontend
@@ -14,7 +14,6 @@ cd ..
 go test ./...
 go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.2
 export PATH="$(go env GOPATH)/bin:$PATH"
-cd cmd/desktop
 wails dev
 ```
 

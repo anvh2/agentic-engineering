@@ -1,4 +1,4 @@
-import {ImportWorkingIssues, ListWorkingIssues, SaveWorkingIssue} from "../wailsjs/go/main/IssueRuntime";
+import {ImportWorkingIssues, ListWorkingIssues, SaveWorkingIssue} from "../wailsjs/go/cmd/IssueRuntime";
 import {working} from "../wailsjs/go/models";
 
 export const statuses = ["BACKLOG", "TODO", "IN_PROGRESS", "IN_REVIEW", "DONE"] as const;
@@ -14,7 +14,7 @@ const legacyKey = "ae-work-board-v1";
 let records: Issue[] = [];
 
 function isDesktop(): boolean {
-  return Boolean((window as unknown as {go?: {main?: {IssueRuntime?: unknown}}}).go?.main?.IssueRuntime);
+  return Boolean((window as unknown as {go?: {cmd?: {IssueRuntime?: unknown}}}).go?.cmd?.IssueRuntime);
 }
 function asIssue(record: working.Issue): Issue {
   return {

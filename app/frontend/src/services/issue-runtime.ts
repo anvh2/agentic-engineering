@@ -1,7 +1,7 @@
 // Native issue execution for the Working board. The Go runtime owns execution
 // state; this module mirrors it, applies board status rules and sends the
 // Director's actions.
-import {AcceptIssue,CommentOnIssue,GetIssueExecution,ListIssueExecutions,StartIssue,StopIssue,ConfigureHarnessPaths} from "../wailsjs/go/main/IssueRuntime";
+import {AcceptIssue,CommentOnIssue,GetIssueExecution,ListIssueExecutions,StartIssue,StopIssue,ConfigureHarnessPaths} from "../wailsjs/go/cmd/IssueRuntime";
 import {issues as model} from "../wailsjs/go/models";
 import {EventsOn} from "../wailsjs/runtime/runtime";
 import type {AppState} from "../types";
@@ -9,7 +9,7 @@ import {configuredPath} from "./agent-connection";
 import {issues,loadBoard,saveIssue,type Issue} from "./work-board";
 
 export type Execution=model.Execution;
-export const nativeRuntime=()=>Boolean((window as unknown as {go?:{main?:{IssueRuntime?:unknown}}}).go?.main?.IssueRuntime);
+export const nativeRuntime=()=>Boolean((window as unknown as {go?:{cmd?:{IssueRuntime?:unknown}}}).go?.cmd?.IssueRuntime);
 const needsDesktop="Open the desktop app (wails dev) to execute issues.";
 
 const executions=new Map<string,Execution>();

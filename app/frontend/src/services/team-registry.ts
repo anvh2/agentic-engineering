@@ -1,4 +1,4 @@
-import {ImportTeam, ListTeamAgents, SaveTeamAgents} from "../wailsjs/go/main/IssueRuntime";
+import {ImportTeam, ListTeamAgents, SaveTeamAgents} from "../wailsjs/go/cmd/IssueRuntime";
 import {team} from "../wailsjs/go/models";
 import type {AppState} from "../types";
 import {nativeRuntime} from "./issue-runtime";

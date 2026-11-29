@@ -9,7 +9,6 @@ import (
 func TestNativeArgsScopedReadOnly(t *testing.T) {
 	tests := []struct {
 		name       string
-		issue      string
 		standalone bool
 		want       []string
 	}{
@@ -29,20 +28,19 @@ func TestNativeArgsScopedReadOnly(t *testing.T) {
 			},
 		},
 		{
-			name:  "Codex",
-			issue: "TASK-1",
-			want:  []string{"exec", "--sandbox", "workspace-write", "--json", "-"},
+			name: "Codex",
+			want: []string{"exec", "--sandbox", "read-only", "--json", "-"},
 		},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name+"/"+tt.issue, func(t *testing.T) {
-			got := nativeArgs(tt.name, tt.issue, "", tt.standalone)
+		t.Run(tt.name, func(t *testing.T) {
+			got := nativeArgs(tt.name, "", tt.standalone)
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Fatalf("args=%v, want=%v", got, tt.want)
 			}
 		})
 	}
-	if got := nativeArgs("Codex", "", "gpt-test", true); !slices.Contains(got, "gpt-test") {
+	if got := nativeArgs("Codex", "gpt-test", true); !slices.Contains(got, "gpt-test") {
 		t.Fatalf("model override not passed: %v", got)
 	}
 }

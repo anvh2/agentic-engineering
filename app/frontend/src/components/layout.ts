@@ -9,8 +9,8 @@ import { workspace } from "../pages/knowledge-workspace";
 import { knowledgeDisplayName } from "../services/knowledge-source";
 // Product domains, not runtime components. Keep page IDs stable for existing handlers.
 const groups = [
- {name:"Home", pages:["Overview"]},
- {name:"Work", pages:["Objectives","Projects","Decisions"]},
+ {name:"Home", pages:["Overview","Projects"]},
+ {name:"Work", pages:["Objectives","Decisions"]},
  {name:"Team", pages:["Team"]},
  {name:"Chat", pages:["Chat"]},
  {name:"Knowledge", pages:["Engineering DNA"]},
@@ -18,7 +18,7 @@ const groups = [
  {name:"Settings",pages:["Settings"]}
 ];
 const pageLabels:Record<string,string> = {
- Collaboration:"Project Chat", Objectives:"Working", Team:"Agents",
+ Objectives:"Working", Team:"Agents",
  "Engineering DNA":"Engineering DNA & skills", Sessions:"Executions"
 };
 function pageLabel(name:string){return pageLabels[name]||name;}
@@ -36,8 +36,7 @@ const paths:Record<string,string> = {
  Decisions:'<path d="M12 3v18M5 7h14M5 7l-3 7h6Zm14 0-3 7h6Z"/>',
  Sessions:'<path d="m4 6 6 6-6 6m10 0h6"/>',
  "Engineering DNA":'<path d="M5 3c0 9 14 9 14 18M19 3c0 9-14 9-14 18M7 6h10M7 18h10"/>',
- "Usage & Cost":'<path d="M4 20V4m0 16h16M8 16v-4m5 4V7m5 9V4"/>',
- Collaboration:'<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m3 9v-2a5 5 0 0 0-3-5"/>'
+ "Usage & Cost":'<path d="M4 20V4m0 16h16M8 16v-4m5 4V7m5 9V4"/>'
 };
 function icon(name:string){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(paths[name]||paths.Chat)+'</svg>'}
 export function renderLayout(root:HTMLElement,ctx:ViewContext){
@@ -48,6 +47,10 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const projectAvatar='<details class="project-switcher"><summary class="rail-logo" aria-label="Switch project: '+avatarTitle+'" title="'+avatarTitle+'">'+(project?escapeHTML(initial):icon("Projects"))+'</summary><div class="project-menu"><small>Projects</small>'+[{id:"all",name:"All projects"},...state.projects].map(p=>'<div style="display:flex;align-items:center"><button style="flex:1" class="project-option" data-switch-project="'+escapeHTML(p.id)+'"><span class="project-initial">'+(p.id==="all"?icon("Projects"):escapeHTML(Array.from(p.name.trim())[0]?.toUpperCase()||"?"))+'</span><span>'+escapeHTML(p.name)+'</span>'+(p.id===nav.projectFilter?'<span class="project-check">✓</span>':'')+'</button>'+(p.id==='all'?'':'<button title="Project settings" aria-label="Project settings" data-project-settings="'+escapeHTML(p.id)+'">…</button>')+'</div>').join("")+'<div class="project-menu-divider"></div><button class="project-option" data-open="project">+ Create project</button></div></details>';
  const group=groups.find(g=>g.pages.includes(nav.page))||groups[0];
  const link=(name:string)=>'<button class="nav '+(name===nav.page?'active':'')+'" data-page="'+escapeHTML(name)+'"><span class="nav-icon">'+icon(name)+'</span>'+escapeHTML(pageLabel(name))+'</button>';
+ const selectedProject=nav.page==="Projects"?getProject(nav.detail):undefined;
+ const settingsTab=nav.tab||"General";
+ const settingLink=(name:string)=>'<button class="nav '+(settingsTab===name?'active':'')+'" data-project-setting-tab="'+name+'">'+name+'</button>';
+ const projectSidebar=selectedProject?'<button class="nav" data-back>‹ All projects</button><div style="padding:16px 10px;font-weight:600">'+escapeHTML(selectedProject.name)+'</div><small style="margin:12px 10px 6px">Project</small>'+["General","Profile","Repositories"].map(settingLink).join("")+'<small style="margin:20px 10px 6px">Execution</small>'+["Tools","Environments","Context preview"].map(settingLink).join(""):"";
  const pack=state.knowledgePack;
  const knowledgeTab=nav.tab||"Overview";
  const knowledgeLink=(label:string,key=label,count="")=>'<button class="nav '+(knowledgeTab===key?'active':'')+'" data-tab="'+escapeHTML(key)+'"><span style="flex:1">'+escapeHTML(label)+'</span>'+(count?'<small>'+escapeHTML(count)+'</small>':'')+'</button>';
@@ -64,6 +67,6 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  '<small style="display:block;opacity:.65;margin:20px 10px 6px">Management</small>'+
  knowledgeLink("Sources")+knowledgeLink("Import / Export");
  unmountWork();
- root.innerHTML='<div class="native-dragbar" aria-hidden="true"></div><div class="layout desktop-shell"><nav class="app-rail" aria-label="Primary navigation">'+projectAvatar+''+groups.map(g=>'<button class="rail-item '+(g===group?'active':'')+'" data-page="'+g.pages[0]+'" aria-label="'+g.name+'" aria-current="'+(g===group?"page":"false")+'">'+icon(g.name)+'<span>'+g.name+'</span></button>').join('')+'</nav><aside class="section-sidebar"><div class="section-heading">'+escapeHTML(group.name)+'</div>'+(group.name==='Chat'?profiles(state).map(a=>'<button class="nav chat-person '+(nav.page==="Chat"&&nav.detail==="agent:"+a.id?"active":"")+'" data-agent-chat="'+a.id+'"><span class="chat-avatar">'+escapeHTML(a.name[0])+'</span>'+escapeHTML(a.name)+'</button>').join(''):group.name==='Team'?teamSidebar:group.name==='Knowledge'?knowledgeSidebar:group.name==='Work'?'<button class="nav '+(nav.page==='Objectives'&&nav.tab!=='Backlog'?'active':'')+'" data-page="Objectives"><span class="nav-icon">'+icon('Objectives')+'</span> Working</button><button class="nav '+(nav.page==='Objectives'&&nav.tab==='Backlog'?'active':'')+'" data-board-view="Backlog"><span class="nav-icon">'+icon('Work')+'</span> Backlog</button>'+group.pages.filter(n=>n!=='Objectives').map(link).join(''):group.pages.map(link).join(''))+'<div class="sidebar-foot"><small>Native harnesses</small>'+["Claude","Codex"].map(n=>'<div class="harness-indicator"><i class="'+(agentStatus(n as "Claude"|"Codex").state==="Connected"?"online":"")+'"></i>'+n+'<span>'+escapeHTML(agentStatus(n as "Claude"|"Codex").state)+'</span></div>').join('')+'</div></aside><main class="'+(['Chat','Collaboration'].includes(nav.page)?'chat-page':nav.page==='Objectives'?'issues-page':'')+'"><div class="app-breadcrumb"'+(nav.page==='Chat'?' hidden style="display:none"':'')+'>'+escapeHTML(group.name)+'<span>/</span>'+escapeHTML(nav.page==='Chat'?(nav.detail==='agent:group'?'Group':profiles(state).find(a=>'agent:'+a.id===nav.detail)?.name||'Chat'):group.name==='Team'?teamTab:group.name==='Knowledge'?knowledgeBreadcrumb:pageLabel(nav.page))+''+(nav.page==="Objectives"?'':'<span class="preview-label">Preview data</span>')+'</div><div class="page-content">'+(nav.page==="Objectives"?'<div id="work-root"></div>':renderPage(ctx))+'</div>'+(nav.page==="Objectives"?'':'<footer>Demo objective data · Native harness diagnostics</footer>')+'</main></div>'+(nav.modal?renderDialog(ctx):'');
+ root.innerHTML='<div class="native-dragbar" aria-hidden="true"></div><div class="layout desktop-shell"><nav class="app-rail" aria-label="Primary navigation">'+projectAvatar+''+groups.map(g=>'<button class="rail-item '+(g===group?'active':'')+'" data-page="'+g.pages[0]+'" aria-label="'+g.name+'" aria-current="'+(g===group?"page":"false")+'">'+icon(g.name)+'<span>'+g.name+'</span></button>').join('')+'</nav><aside class="section-sidebar"><div class="section-heading">'+escapeHTML(selectedProject?"Project settings":group.name)+'</div>'+(selectedProject?projectSidebar:group.name==='Chat'?profiles(state).map(a=>'<button class="nav chat-person '+(nav.page==="Chat"&&nav.detail==="agent:"+a.id?"active":"")+'" data-agent-chat="'+a.id+'"><span class="chat-avatar">'+escapeHTML(a.name[0])+'</span>'+escapeHTML(a.name)+'</button>').join(''):group.name==='Team'?teamSidebar:group.name==='Knowledge'?knowledgeSidebar:group.name==='Work'?'<button class="nav '+(nav.page==='Objectives'&&nav.tab!=='Backlog'?'active':'')+'" data-page="Objectives"><span class="nav-icon">'+icon('Objectives')+'</span> Working</button><button class="nav '+(nav.page==='Objectives'&&nav.tab==='Backlog'?'active':'')+'" data-board-view="Backlog"><span class="nav-icon">'+icon('Work')+'</span> Backlog</button>'+group.pages.filter(n=>n!=='Objectives').map(link).join(''):group.pages.map(link).join(''))+'<div class="sidebar-foot"><small>Native harnesses</small>'+["Claude","Codex"].map(n=>'<div class="harness-indicator"><i class="'+(agentStatus(n as "Claude"|"Codex").state==="Connected"?"online":"")+'"></i>'+n+'<span>'+escapeHTML(agentStatus(n as "Claude"|"Codex").state)+'</span></div>').join('')+'</div></aside><main class="'+(nav.page==='Chat'?'chat-page':nav.page==='Objectives'?'issues-page':'')+'"><div class="app-breadcrumb"'+(nav.page==='Chat'?' hidden style="display:none"':'')+'>'+escapeHTML(group.name)+'<span>/</span>'+escapeHTML(nav.page==='Chat'?(nav.detail==='agent:group'?'Group':profiles(state).find(a=>'agent:'+a.id===nav.detail)?.name||'Chat'):group.name==='Team'?teamTab:group.name==='Knowledge'?knowledgeBreadcrumb:pageLabel(nav.page))+(selectedProject?'<span>/</span>'+escapeHTML(selectedProject.name)+'<span>/</span>'+escapeHTML(settingsTab):"")+(nav.page==="Projects"&&!selectedProject?'<button class="primary" style="margin-left:auto" data-open="project">+ New project</button>':"")+''+(nav.page==="Objectives"||nav.page==="Projects"?'':'<span class="preview-label">Preview data</span>')+'</div><div class="page-content">'+(nav.page==="Objectives"?'<div id="work-root"></div>':renderPage(ctx))+'</div>'+(nav.page==="Objectives"||nav.page==="Projects"?'':'<footer>Demo objective data · Native harness diagnostics</footer>')+'</main></div>'+(nav.modal?renderDialog(ctx):'');
  if(nav.page==="Objectives") mountWork(root.querySelector<HTMLElement>("#work-root")!,ctx);
 }

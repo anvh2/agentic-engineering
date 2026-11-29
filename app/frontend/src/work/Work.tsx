@@ -1,4 +1,4 @@
-import React, {useEffect,useRef,useState,useSyncExternalStore} from "react";
+import {useEffect,useRef,useState,useSyncExternalStore} from "react";
 import * as Select from "@radix-ui/react-select";
 import {ArrowLeft,ArrowUp,ArrowRight,Check,ChevronDown,PanelRight,CircleCheck,CircleDot,ChevronUp,ChevronsUp,ChevronsDown,Equal,Minus,Circle,Plus,X} from "lucide-react";
 import type {ViewContext} from "../view-context";

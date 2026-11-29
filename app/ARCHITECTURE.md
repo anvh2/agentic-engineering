@@ -11,8 +11,8 @@ service profile describes a separate stack.
 
 | Current location | Target layer |
 | --- | --- |
-| `app/main.go` and Wails binding files | `cmd/desktop` is the Wails entry point. It registers the four public bridge objects in the `main` namespace. `frontend/assets.go` embeds the built web assets. |
-| Root issue and collaboration runtime wiring, including the macOS linker flag | `cmd/desktop` composes configuration, desktop handlers, storage, issue services and the MCP endpoint. It owns startup and shutdown. |
+| Root `main.go` and Wails binding files | `app/main.go` is the Wails entry point and calls `cmd.Run`. `cmd` registers the four public bridge objects in the `cmd` namespace. `frontend/assets.go` embeds the built web assets. |
+| Root issue and collaboration runtime wiring, including the macOS linker flag | `cmd` composes configuration, desktop handlers, storage, issue services and the MCP endpoint. It owns startup and shutdown. |
 | Root Wails handlers, lifecycle context, and event delivery | `internal/handler/desktop` adapts chat, knowledge, diagnostics and trusted issue operations to Wails. It owns coalesced issue notifications. |
 | `harness_console.go`, `chat_stream.go` | `internal/service/chat` for session orchestration, knowledge traces and display events. |
 | `acp_chat.go`, `acp_session_pool.go` | `internal/external/acpclient` for ACP protocol, process and pooled session lifecycle. |
@@ -52,12 +52,12 @@ acknowledgements follow durable commits. That choice adds a sync to write
 transactions and needs a representative macOS performance baseline. Migrations
 recheck their version under the write lock and preserve the pre-upgrade copy.
 
-Wails commands run from `app/cmd/desktop`. Project resources and bundle output
+Wails commands run from `app`. Project resources and bundle output
 stay under `app/build`, and generated bindings stay under `app/frontend/src/wailsjs`.
 Existing MCP operation names, Wails bridge names, JSON fields and SQLite
 tables are preserved. A binding test fixes the set of operations exposed under
-`window.go.main`. Wails generates TypeScript model namespaces from their Go
-packages. The Team sync DTO stays in `main` for its existing frontend caller.
+`window.go.cmd`. Wails generates TypeScript model namespaces from their Go
+packages. The Team sync DTO lives in `cmd` for its frontend caller.
 The packaged macOS executable links UniformTypeIdentifiers explicitly for
 Wails file dialogs. Rollback to the previous application build can use the
 same migrated database. Each version retains the existing pre-migration backup
@@ -74,16 +74,18 @@ path for a failed upgrade.
 | GO-11, GO-13, OBS-04, OBS-05 | Coordination and MCP apply the central error catalog. Issue worker and knowledge source diagnostics still include some dependency-specific errors. Native JSONL evidence retains provider and command output with restricted permissions and known-token redaction. Arbitrary secrets embedded in native output and sensitive Wails framework diagnostics need a broader evidence redaction policy. |
 | OBS-01, OBS-03, OBS-06 | Local logs, event order and usage are available. Runtime latency/resource baselines, end-to-end trace propagation, and authenticated per-document read evidence remain unverified. |
 | SEC-03, TST-07, TST-11 | Unit and loopback tests cover scoped authorization, expiration, single flight and revocation. Authenticated Claude/Codex desktop runs, app restart acceptance and a clean-user distribution exercise require authorized native test sessions and an inference budget. |
-| GO-10, DEL-06 | The configured lint passed with local Go 1.25.5. On that compiler, the default vulnerability scan found 30 called standard-library advisories. Go 1.26.11 cleared those called findings in the default build, but the pinned golangci-lint v1.64.8 could not type-check the newer standard library. The macOS desktop-tagged scan using Go 1.26.11 still found ten called `golang.org/x/net/html` advisories. A coordinated toolchain, dependency and CI update remains a release gate. |
-| DEL-06 | Source-only Gitleaks v8.30.1 found zero matches. The full local directory scan reported 18 generic-key matches under the ignored vendor tree. The existing CI workflow invokes a module path rejected by the pinned Gitleaks release. The README records the working path. The workflow is outside the requested `app/` change. |
+| GO-10, DEL-06 | The module requires Go 1.26.11 and lints with golangci-lint v2.15.0, limited to the analyzers the earlier v1 configuration ran. With `golang.org/x/net` v0.62.0, the default and macOS desktop-tagged `govulncheck` v1.1.4 scans find no called advisories. CI runs only the default scan. |
+| DEL-06 | Source-only Gitleaks v8.30.1 found zero matches. The full local directory scan reported 18 generic-key matches under the ignored vendor tree. The CI workflow and README use the `github.com/zricethezav/gitleaks/v8` module path accepted by the pinned release. |
 
-The desktop-tagged Go 1.26.11 scan identified called advisories GO-2025-3595,
-GO-2026-4440, GO-2026-4441, GO-2026-5025, GO-2026-5027 through GO-2026-5030,
-GO-2026-6860 and GO-2026-6866. The default build reported dependency-only
-GO-2026-5024 and GO-2026-6862 on that toolchain. These results refer to
-static reachability. No vulnerability was reproduced.
+The upgrade from `golang.org/x/net` v0.35.0 resolved desktop-tagged advisories
+GO-2025-3595, GO-2026-4440, GO-2026-4441, GO-2026-5025, GO-2026-5027 through
+GO-2026-5030, GO-2026-6860 and GO-2026-6866. These results refer to static
+reachability. No vulnerability was reproduced.
 
 ## Executed verification
+
+The Wails rows below were recorded while the entry point was `cmd/desktop`,
+before it moved to `app/`.
 
 | Check | Result |
 | --- | --- |

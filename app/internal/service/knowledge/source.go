@@ -13,10 +13,9 @@ import (
 )
 
 const (
-	officialRepository = "https://github.com/anvh2/engineering-knowledge.git"
-	maxManifestBytes   = 1 << 20
-	maxDocumentBytes   = 2 << 20
-	maxSelectedBytes   = 32 << 20
+	maxManifestBytes = 1 << 20
+	maxDocumentBytes = 2 << 20
+	maxSelectedBytes = 32 << 20
 )
 
 type GitSource interface {
@@ -32,10 +31,6 @@ type Source struct {
 
 func NewSource(cacheDir string, git GitSource) *Source {
 	return &Source{cacheDir: cacheDir, git: git}
-}
-
-func (s *Source) SyncGitHub(ctx context.Context, ref string) (KnowledgePack, error) {
-	return s.SyncRepository(ctx, officialRepository, ref, "manifest.json")
 }
 
 func (s *Source) SyncRepository(ctx context.Context, url, selectedRef, manifest string) (KnowledgePack, error) {

@@ -1,9 +1,7 @@
 package knowledge
 
+// knowledgeBootstrapLimit is the maximum combined document body size injected into instructions.
 const knowledgeBootstrapLimit = 24 * 1024
-
-// BootstrapLimit is the maximum combined document body size injected into instructions.
-const BootstrapLimit = knowledgeBootstrapLimit
 
 type KnowledgeContextRequest struct {
 	RepositoryDir string   `json:"repositoryDir"`

@@ -1,7 +1,7 @@
 import type { Agent } from "../types";
 export interface AgentStatus { name: Agent; path:string; version:string; authentication:string; state:string; diagnostic:string }
-type NativeBridge = { go?: { main?: { AgentConnection?: { ScanAgent(name:string,path:string):Promise<AgentStatus> } } } };
-const bridge=()=> (window as unknown as NativeBridge).go?.main?.AgentConnection;
+type NativeBridge = { go?: { cmd?: { AgentConnection?: { ScanAgent(name:string,path:string):Promise<AgentStatus> } } } };
+const bridge=()=> (window as unknown as NativeBridge).go?.cmd?.AgentConnection;
 export const agentNames: Agent[]=["Claude","Codex"];
 const statuses: Record<Agent,AgentStatus> = Object.fromEntries(agentNames.map(name=>[name,{name,path:"",version:"",authentication:"Unknown",state:"Not checked",diagnostic:""}])) as Record<Agent,AgentStatus>;
 export const agentStatus=(name:Agent)=>statuses[name];

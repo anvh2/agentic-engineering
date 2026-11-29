@@ -23,5 +23,5 @@ export function renderChat(ctx:ViewContext):string {
  const title=id==="group"?"Group":a?.name||"Agent";
  return renderChatView({title,subtitle:id==="group"?profiles(ctx.state).map(a=>a.name).join(" · "):a?.role+" · "+a?.harness,messages:c.messages,live:c.active?[{agent:c.active.harness,author:c.active.name,body:consoles[c.active.harness].output,blocks:consoles[c.active.harness].blocks,activity:consoles[c.active.harness].activity||"Waiting for native CLI…"}]:[],error:c.error,composer:renderChatComposer({id:"agent-chat-prompt",placeholder:"Message "+title+"…",running:c.running,disabled:c.running,send:"data-agent-send",stop:"data-agent-stop",hint:"Enter to send · Shift+Enter for a new line"}).replace('<div class="chat-bottom">','<div class="chat-bottom">'+renderSessionMonitor(ctx))});
  }
- return renderConsole(ctx.nav.detail==="Claude"?"Claude":"Codex",ctx);
+ return renderConsole(ctx.nav.detail==="Claude"?"Claude":"Codex");
 }

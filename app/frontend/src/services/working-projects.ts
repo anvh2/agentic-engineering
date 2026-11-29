@@ -1,4 +1,4 @@
-import { WorkingProjects } from "../wailsjs/go/main/IssueRuntime";
+import { WorkingProjects } from "../wailsjs/go/cmd/IssueRuntime";
 import { working } from "../wailsjs/go/models";
 import type { AppState } from "../types";
 import { nativeRuntime } from "./issue-runtime";
@@ -21,7 +21,9 @@ export async function syncWorkingProjects(state: AppState, options: {migrate?: b
     window.alert("Some projects could not be imported. The original projects are still on this desktop. " + String(error));
     rows = await WorkingProjects([], false);
   }
+  const previous = new Map(state.projects.map(project => [project.id, project]));
   state.projects = (rows ?? []).map(project => ({
+    ...previous.get(project.id),
     id: project.id,
     name: project.name,
     description: project.description,

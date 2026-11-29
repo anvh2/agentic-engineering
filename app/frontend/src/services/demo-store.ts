@@ -18,7 +18,7 @@ export const demoStore: DemoStore = {
     return structuredClone(starter);
   },
   save(state) {
-    const desktop = (window as unknown as {go?: {main?: {IssueRuntime?: unknown}}}).go?.main?.IssueRuntime;
+    const desktop = (window as unknown as {go?: {cmd?: {IssueRuntime?: unknown}}}).go?.cmd?.IssueRuntime;
     if (!desktop) {
       localStorage.setItem(key, JSON.stringify(state));
       return;
@@ -31,7 +31,7 @@ export const demoStore: DemoStore = {
       agentProfiles: previous.agentProfiles,
       agentLanguages: previous.agentLanguages,
       agentKnowledge: previous.agentKnowledge,
-      projects: hasSavedState() ? previous.projects : [],
+      projects: state.projects,
       repos: hasSavedState() ? previous.repos : [],
     }));
   }

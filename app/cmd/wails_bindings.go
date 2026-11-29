@@ -1,4 +1,4 @@
-package main
+package cmd
 
 import (
 	"github.com/anvh2/agentic-engineering/app/internal/handler/desktop"
