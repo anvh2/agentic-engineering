@@ -4,6 +4,7 @@ package team
 import (
 	"context"
 	"errors"
+	"math"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -160,4 +161,28 @@ func (r *Registry) KnowledgeSource(ctx context.Context, source map[string]string
 		}
 	}
 	return repository.KnowledgeSource(ctx)
+}
+
+type desktopSettingsRepository interface {
+	DesktopSettings(context.Context) (map[string]float64, error)
+	SaveDesktopSettings(context.Context, map[string]float64, bool) error
+}
+
+func (r *Registry) DesktopSettings(ctx context.Context, settings map[string]float64, importing bool) (map[string]float64, error) {
+	repository, ok := r.repository.(desktopSettingsRepository)
+	if !ok {
+		return nil, apperr.IssueExecutionFailed
+	}
+	if len(settings) > 0 {
+		approval, hasApproval := settings["approval"]
+		budget, hasBudget := settings["budget"]
+		if !hasApproval || !hasBudget || (approval != 0 && approval != 1) || budget < 0 || math.IsNaN(budget) || math.IsInf(budget, 0) {
+			return nil, apperr.IssueInvalid
+		}
+		if err := repository.SaveDesktopSettings(ctx, settings, importing); err != nil {
+			r.log.Error(err, "save desktop settings")
+			return nil, apperr.IssueExecutionFailed
+		}
+	}
+	return repository.DesktopSettings(ctx)
 }
