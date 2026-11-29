@@ -14,6 +14,7 @@ import { demoStore } from "./services/demo-store";
 import { renderLayout } from "./components/layout";
 import { syncKnowledge,listKnowledgeRefs,importKnowledgeJSON,readKnowledgeEntry,knowledgeApplicable } from "./services/knowledge-source";
 import { subscribeKnowledgeEvents,storeKnowledgeResult } from "./services/knowledge-trace";
+import { workspace, resetWorkspace, openDocument, closeDocument, markdown, filterRows, draftKey } from "./pages/knowledge-workspace";
 export function mountController(root: HTMLElement, ctx: ViewContext) {
   mountMentions(root);
   const {state,nav,getObjective,getProject}=ctx;
@@ -157,6 +158,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       try{
         const pack=isJSON?await importKnowledgeJSON(json):await syncKnowledge(url,selectedRef);
         state.knowledgePack=pack;
+        resetWorkspace();
         const valid=new Set(pack.entries.map(e=>e.id));
         state.agentKnowledge=Object.fromEntries(Object.entries(state.agentKnowledge??{}).map(([agent,ids])=>[agent,ids.filter(id=>valid.has(id))]));
         persist();render();
@@ -165,17 +167,36 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       }catch(e){if(status)status.textContent=String(e instanceof Error?e.message:e);}
       return;
     }
+
     if(data.knowledgeRead){
-      const viewer=root.querySelector<HTMLElement>("[data-knowledge-reader]");
-      const documentBody=viewer?.querySelector<HTMLElement>("[data-knowledge-document-body]");
-      const documentTitle=viewer?.querySelector<HTMLElement>("[data-knowledge-document-title]");
       const pack=state.knowledgePack;
-      const entry=pack?.entries.find(e=>e.id===data.knowledgeRead);
-      if(!viewer||!documentBody||!documentTitle||!pack||!entry)return;
-      viewer.hidden=false;documentTitle.textContent=entry.path;documentBody.textContent="Reading...";
-      try{documentBody.textContent=await readKnowledgeEntry(pack,entry.id)}
-      catch(e){documentBody.textContent=String(e instanceof Error?e.message:e)}
+      if(!pack||!pack.entries.some(e=>e.id===data.knowledgeRead))return;
+      openDocument(data.knowledgeRead);render();
+      try{
+        const body=await readKnowledgeEntry(pack,data.knowledgeRead);
+        if(state.knowledgePack===pack)workspace.sources.set(data.knowledgeRead,body);
+      }catch(e){
+        if(state.knowledgePack===pack)workspace.errors.set(data.knowledgeRead,String(e instanceof Error?e.message:e));
+      }
+      if(page==="Engineering DNA"&&state.knowledgePack===pack)render();
       return;
+    }
+    if(data.knowledgeSelect){openDocument(data.knowledgeSelect);render();return;}
+    if(data.knowledgeClose){closeDocument(data.knowledgeClose);render();return;}
+    if("knowledgeBack" in data){workspace.active="";render();return;}
+    if(data.knowledgeMode){
+      if(!["Preview","Edit","Split"].includes(data.knowledgeMode))return;
+      workspace.mode=data.knowledgeMode;render();return;
+    }
+    if("knowledgeProperties" in data){workspace.properties=!workspace.properties;render();return;}
+    if("knowledgeDiscard" in data){workspace.edits.delete(workspace.active);render();return;}
+    if("knowledgeSave" in data){
+      const pack=state.knowledgePack,id=workspace.active,content=workspace.edits.get(id);
+      if(!pack||!pack.entries.some(e=>e.id===id)||content===undefined)return;
+      state.knowledgeDrafts??={};
+      state.knowledgeDrafts[draftKey(pack,id)]=content;
+      workspace.edits.delete(id);
+      persist();render();return;
     }
     if(data.assignmentOpen){
       const picker=Array.from(root.querySelectorAll<HTMLDetailsElement>("[data-assignment-picker]")).find(p=>p.dataset.assignmentPicker===data.assignmentOpen);
@@ -241,7 +262,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     else if(data.project){page="Projects";detail=data.project;tab="";}
     else if(data.session){page="Sessions";detail=data.session;tab="";}
     else if("back" in data){detail="";tab="";}
-    else if(data.tab){const view=/^Knowledge (Graph|Timeline|Context) [0-6]$/.exec(data.tab);if(view){const phase=/^Knowledge (Graph|Timeline|Context) ([0-6])$/.exec(tab)?.[2]||"0";tab="Knowledge "+view[1]+" "+phase;}else{tab=data.tab;detail="";}}
+    else if(data.tab){if(page==="Engineering DNA"){workspace.active="";workspace.query="";workspace.kind="All";workspace.load="All";}const view=/^Knowledge (Graph|Timeline|Context) [0-6]$/.exec(data.tab);if(view){const phase=/^Knowledge (Graph|Timeline|Context) ([0-6])$/.exec(tab)?.[2]||"0";tab="Knowledge "+view[1]+" "+phase;}else{tab=data.tab;detail="";}}
     else if(data.open)modal=data.open;
     else if("cancel" in data)modal="";
     else if("create" in data){
@@ -271,12 +292,46 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   document.addEventListener("pointerdown",event=>{const menu=root.querySelector<HTMLDetailsElement>(".project-switcher[open]");if(menu&&event.target instanceof Node&&!menu.contains(event.target))menu.open=false;});
   root.addEventListener("keydown",event=>{if((event.key==="Enter"||event.key===" ")&&event.target instanceof Element&&toggleKnowledgeGroup(event.target,ctx)){event.preventDefault();return;}if(event.key==="Escape"){const menu=root.querySelector<HTMLDetailsElement>(".project-switcher[open]");if(menu){menu.open=false;menu.querySelector("summary")?.focus();}}});
   root.addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.isComposing&&event.target instanceof HTMLTextAreaElement&&["console-prompt","group-prompt","agent-chat-prompt"].includes(event.target.id)){event.preventDefault();root.querySelector<HTMLButtonElement>(event.target.id==="agent-chat-prompt"?"[data-agent-send]":event.target.id==="group-prompt"?"[data-group-send]":"[data-run-prompt]")?.click();}});
-  root.addEventListener("input",(event)=>{if(event.target instanceof HTMLTextAreaElement&&event.target.id==="group-prompt"){group.draft=event.target.value;return;}if(page!=="Chat"||!(event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement))return;const c=consoles[detail==="Claude"?"Claude":"Codex"];if(c.running)return;if(event.target.id==="console-dir")c.dir=event.target.value;if(event.target.id==="console-prompt")c.prompt=event.target.value;});
+
+  root.addEventListener("input",(event)=>{
+    if(page==="Engineering DNA"&&event.target instanceof HTMLTextAreaElement&&event.target.id==="knowledge-markdown"){
+      if(!workspace.active)return;
+      workspace.edits.set(workspace.active,event.target.value);
+      const preview=root.querySelector<HTMLElement>("#knowledge-preview");
+      if(preview)preview.innerHTML=markdown(event.target.value);
+      const status=root.querySelector<HTMLElement>("[data-knowledge-editor-status]");
+      if(status)status.textContent="Unsaved changes";
+      root.querySelector<HTMLButtonElement>("[data-knowledge-save]")?.removeAttribute("disabled");
+      root.querySelector<HTMLButtonElement>("[data-knowledge-discard]")?.removeAttribute("disabled");
+      return;
+    }
+    if(page==="Engineering DNA"&&event.target instanceof HTMLInputElement&&event.target.id==="knowledge-search"){
+      workspace.query=event.target.value.toLowerCase();filterRows(root);return;
+    }
+    if(event.target instanceof HTMLTextAreaElement&&event.target.id==="group-prompt"){group.draft=event.target.value;return;}if(page!=="Chat"||!(event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement))return;const c=consoles[detail==="Claude"?"Claude":"Codex"];if(c.running)return;if(event.target.id==="console-dir")c.dir=event.target.value;if(event.target.id==="console-prompt")c.prompt=event.target.value;});
   root.addEventListener("change",(event)=>{const field=event.target;if(page==="Objectives"&&(field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement||field instanceof HTMLSelectElement)){const issue=issues().find(x=>x.id===detail&&x.project===projectFilter);const keys={"issue-title":"title","issue-description":"description","issue-criteria":"criteria","issue-status":"status","issue-assignee":"assignee","issue-reviewer":"reviewer","issue-repo":"repository","issue-priority":"priority"} as const;const key=keys[field.id as keyof typeof keys];if(issue&&key){const status=root.querySelector<HTMLElement>(".mc-save-status");try{if(key==="title"&&!field.value.trim())throw new Error("Title is required");
       if(key==="status"){const next=statuses.find(s=>s===field.value);if(!next)throw new Error("Invalid status");queueMicrotask(()=>moveIssue(issue.id,next,state));if(status)status.textContent="";return;}
       if((key==="assignee"||key==="reviewer")&&execution(issue.id)?.active)throw new Error("Stop the execution before changing agents.");
       saveIssue({...issue,[key]:field.value});if(status)status.textContent="";if(key==="title"){const heading=root.querySelector(".mc-detail-toolbar strong");if(heading)heading.textContent=field.value}}catch(e){if(status)status.textContent=String(e);field.value=issue[key]||""}return;}}
 
+
+    if(page==="Engineering DNA"&&event.target instanceof HTMLSelectElement){
+      if(event.target.id==="knowledge-kind-filter"){workspace.kind=event.target.value;filterRows(root);return;}
+      if(event.target.id==="knowledge-load-filter"){workspace.load=event.target.value;filterRows(root);return;}
+    }
+    if(page==="Team"&&event.target instanceof HTMLInputElement&&event.target.dataset.agentKnowledgeGroup!==undefined){
+      const agent=profiles(state).find(a=>a.id===detail),pack=state.knowledgePack,groupID=event.target.dataset.agentKnowledgeGroup;
+      if(!agent||!pack||!pack.groups?.some(g=>g.id===groupID))return;
+      state.agentKnowledgeGroups??={};
+      const selected=new Set(state.agentKnowledgeGroups[detail]??[]);
+      if(event.target.checked)selected.add(groupID);else selected.delete(groupID);
+      state.agentKnowledgeGroups[detail]=[...selected];
+      const scroll=root.querySelector<HTMLElement>(".team-properties")?.scrollTop??0;
+      persist();render();
+      const panel=root.querySelector<HTMLElement>(".team-properties");
+      if(panel)panel.scrollTop=scroll;
+      return;
+    }
     const el=event.target as HTMLInputElement,data=el.dataset,objective=getObjective(detail);
     if(el instanceof HTMLInputElement&&el.dataset.agentLanguage!==undefined&&page==="Team"){
       const agent=profiles(state).find(a=>a.id===detail);
