@@ -33,10 +33,10 @@ function applyPhase(next:Execution){
  const issue=issues().find(x=>x.id===next.issueId);
  if(!issue||issue.execPhase===next.phase)return;
  let status=issue.status;
- if(runningPhases.includes(next.phase))status="In Progress";
- else if(next.phase==="in_review")status="In Review";
- else if(next.phase==="accepted")status="Done";
- else if(status==="In Review"||status==="Done")status="In Progress";
+ if(runningPhases.includes(next.phase))status="IN_PROGRESS";
+ else if(next.phase==="in_review")status="IN_REVIEW";
+ else if(next.phase==="accepted")status="DONE";
+ else if(status==="IN_REVIEW"||status==="DONE")status="IN_PROGRESS";
  saveIssue({...issue,status,execPhase:next.phase});
 }
 
@@ -45,7 +45,7 @@ function forget(issueId:string){
  executions.delete(issueId);
  const issue=issues().find(x=>x.id===issueId);
  if(!issue?.execPhase||issue.execPhase==="lost"||issue.execPhase==="accepted")return;
- saveIssue({...issue,execPhase:"lost",status:issue.status==="In Review"?"In Progress":issue.status});
+ saveIssue({...issue,execPhase:"lost",status:issue.status==="IN_REVIEW"?"IN_PROGRESS":issue.status});
 }
 
 function store(next:Execution){executions.set(next.issueId,next);applyPhase(next);}
@@ -70,7 +70,7 @@ export async function refresh(issueId:string){
 export async function syncTeam(state:AppState){
  // Only agents the Director configured in Team can be assigned.
  const agents=profiles(state).filter(a=>state.agentProfiles?.[a.id]).map(a=>({
-  id:a.id,name:a.name,handle:a.handle,role:a.role,harness:a.harness,model:a.model,
+  id:a.id,name:a.name,username:a.username,role:a.role,harness:a.harness,model:a.model,
   knowledgeRoot:state.knowledgePack?.root??"",
   languages:[...(state.agentLanguages?.[a.id]??[])],assigned:[...(state.agentKnowledge?.[a.id]??[])]
  }));
@@ -109,7 +109,7 @@ export async function startIssue(issueId:string,state:AppState){
   const rejected=await syncTeam(state);
   const unusable=rejected.find(r=>r.id===issue.assignee||r.id===issue.reviewer);
   if(unusable)throw new Error("Team agent cannot run: "+unusable.reason);
-  saveIssue({...issue,status:"In Progress"});publish();
+  saveIssue({...issue,status:"IN_PROGRESS"});publish();
   store(await StartIssue(model.StartRequest.createFrom({
    issueId:issue.id,issueKey:issue.issueKey||issue.id,projectId:project.id,projectName:project.name,
    title:issue.title,description:issue.description,acceptanceCriteria:issue.criteria,
@@ -131,11 +131,11 @@ export function moveIssue(issueId:string,next:Issue["status"],state:AppState){
  const current=executions.get(issueId);
  const agentWork=assigned(issue.assignee)||assigned(issue.reviewer);
  if(current?.active)return tell(issueId,"Stop the execution before moving this issue.");
- if(next==="In Review"&&(agentWork||current))return tell(issueId,"In Review is set by the runtime after implementation and independent review.");
- if(next==="Done"&&(agentWork||current)&&current?.phase!=="accepted")return tell(issueId,current?.phase==="in_review"?"Use Accept in the issue to move it to Done.":"Done requires an independent review and your acceptance.");
+ if(next==="IN_REVIEW"&&(agentWork||current))return tell(issueId,"In Review is set by the runtime after implementation and independent review.");
+ if(next==="DONE"&&(agentWork||current)&&current?.phase!=="accepted")return tell(issueId,current?.phase==="in_review"?"Use Accept in the issue to move it to Done.":"Done requires an independent review and your acceptance.");
  if(current?.phase==="in_review")return tell(issueId,"This result waits for you: Accept it, @mention an agent to request changes, or Stop it.");
  notices.delete(issueId);
- if(next==="In Progress"&&agentWork){void startIssue(issueId,state);return;}
+ if(next==="IN_PROGRESS"&&agentWork){void startIssue(issueId,state);return;}
  saveIssue({...issue,status:next});publish();
 }
 
