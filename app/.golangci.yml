@@ -1,13 +1,30 @@
+version: "2"
+
 run:
   timeout: 5m
 
 linters:
+  default: none
   enable:
     - errcheck
     - govet
     - ineffassign
     - staticcheck
     - unused
+  settings:
+    staticcheck:
+      # v1 ran the staticcheck (SA) and gosimple (S1) analyzers only.
+      checks:
+        - SA*
+        - S1*
+  exclusions:
+    generated: lax
+    # The exclusions golangci-lint v1 applied by default.
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling
 
 issues:
   max-issues-per-linter: 0

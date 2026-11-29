@@ -1,6 +1,6 @@
 module github.com/anvh2/agentic-engineering/app
 
-go 1.25.0
+go 1.26.11
 
 require (
 	github.com/coder/acp-go-sdk v0.13.5

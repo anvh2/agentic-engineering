@@ -5,7 +5,7 @@ Status: **implementation candidate; owner E2E and Director acceptance pending**.
 ## Baseline and invariants
 
 - Candidate: PR #79 `feat/v2-agent-runtime`. Engineering knowledge pack **1.0.0**; draft documents stay provisional.
-- Desktop: Wails v2, Go 1.25, Node 22. MCP binds a random IPv4 loopback port and requires per-turn bearer tokens.
+- Desktop: Wails v2, Go 1.26.11, Node 22. MCP binds a random IPv4 loopback port and requires per-turn bearer tokens.
 - **Execution** runs from **Work > Working**. The Go runtime is the only authority for execution state, which is held in memory: after a restart an unfinished or unaccepted issue shows *Interrupted by restart* and needs Retry. Turns, messages, tasks, reviews and usage stay in `collaboration.sqlite`.
 - Migration 003 adds participant duty, reviews and session-cumulative usage. A pre-migration `.bak` snapshot is written next to the database; older builds refuse the migrated database.
 - **Native permissions:** no bypass flag is used. Unattended turns run inside each harness's own sandbox: Codex `--sandbox workspace-write`; Claude `--settings` sandbox with `allowUnsandboxedCommands: false`, plus `--permission-mode acceptEdits` for the assignee only. User hooks and deny rules still apply. This permission posture needs Director approval (decision D1).

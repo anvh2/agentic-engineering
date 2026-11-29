@@ -4,7 +4,7 @@ The active V2 application is a Go/Wails desktop app. Go owns the SQLite-backed c
 
 See [the Go architecture and package map](ARCHITECTURE.md) for the current code layout, data ownership and refactor findings. V2 implementation and milestone evidence are tracked in [the V2 progress record](../docs/v2/PROGRESS.md). Its dated addenda describe current work; older sections are historical checkpoints. Unit/build evidence does not establish authenticated native Claude or Codex end-to-end behavior.
 
-Requirements: Go 1.25.0 (see `go.mod`), Node 22+, golangci-lint v1.64.8, macOS build tools for desktop packaging, Wails v2.10.2.
+Requirements: Go 1.26.11 (see `go.mod`; with the default `GOTOOLCHAIN=auto`, an older Go downloads it), Node 22+, golangci-lint v2.15.0, macOS build tools for desktop packaging, Wails v2.10.2.
 
 ```sh
 cd frontend
@@ -13,14 +13,14 @@ npm run typecheck
 npm run build
 cd ..
 # Format changed Go files with gofmt before running the checks below.
-GOTOOLCHAIN=local go vet ./...
-GOTOOLCHAIN=local go test -race ./...
-GOTOOLCHAIN=local go build ./...
-GOTOOLCHAIN=local golangci-lint run --timeout=5m ./...
+go vet ./...
+go test -race ./...
+go build ./...
+go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run --timeout=5m ./...
 wails dev
 ```
 
-The real-socket MCP integration test runs with `GOTOOLCHAIN=local go test -race -tags integration ./internal/collaboration`. It requires permission to bind a loopback port and uses a synthetic agent. The default race suite covers runner durability and cancellation with synthetic adapters and temporary SQLite files.
+The real-socket MCP integration test runs with `go test -race -tags integration ./internal/collaboration`. It requires permission to bind a loopback port and uses a synthetic agent. The default race suite covers runner durability and cancellation with synthetic adapters and temporary SQLite files.
 
 CI also runs `govulncheck ./...` and Gitleaks against the app source tree. To run them locally, install `golang.org/x/vuln/cmd/govulncheck@v1.1.4` and run `govulncheck ./...`; Gitleaks is pinned to v8.30.1 in CI and can be run with `go run github.com/zricethezav/gitleaks/v8@v8.30.1 dir --redact=100 --no-banner .`.
 

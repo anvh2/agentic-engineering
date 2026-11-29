@@ -26,10 +26,10 @@ jobs:
           npm run typecheck
           npm run build
       - name: Go lint
-        uses: golangci/golangci-lint-action@2226d7cb06a077cd73e56eedd38eecad18e5d837 # v6.5.0
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          version: v1.64.8
-          # The prebuilt v1.64.8 binary uses Go 1.24 and rejects this module's Go 1.25.
+          version: v2.15.0
+          # Build the linter with the module's Go so it can always type-check it.
           install-mode: goinstall
           working-directory: app
           args: --timeout=5m ./...
