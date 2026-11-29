@@ -54,9 +54,6 @@ export const demoStore: DemoStore = {
     }
     // Never rewrite legacy business data: migration input remains immutable
     // and all subsequent business changes use the SQLite-backed commands.
-    localStorage.setItem(uiKey, JSON.stringify({
-      approval: state.settings.approval,
-      budget: state.settings.budget,
-    }));
+    // The old preferences key is retained only as migration evidence.
   }
 };
