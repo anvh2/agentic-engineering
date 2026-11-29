@@ -21,7 +21,37 @@ Apply approved engineering-knowledge v1.0.0 rules. Reuse existing runtime and MC
 
 ### Architecture
 
-Keep the Go monolith and existing SQLite-backed M1 runtime. SQLite is the authoritative durable store for execution, attempts, agent runs, lifecycle transitions, activity, comments, usage and evidence metadata. Reuse existing schema, native event journals and filesystem evidence where appropriate; do not introduce a parallel execution system. Memory holds only live process handles, connections, goroutines, cancellation contexts and bounded transient buffers. OS process handles cannot be restored from SQLite; reconcile persisted run identities and process status on restart. No Redis, Kafka or external queue.
+Keep the Go monolith and existing SQLite-backed M1 runtime. The Storage layer is the authoritative persistence boundary for execution, attempts, agent runs, lifecycle transitions, activity, comments, usage and evidence metadata. SQLite is the current storage engine, not the architectural layer. Runtime and application services depend on storage contracts rather than SQLite-specific APIs. Reuse existing schema, native event journals and filesystem evidence where appropriate; do not introduce a parallel execution system. Memory holds only live process handles, connections, goroutines, cancellation contexts and bounded transient buffers. OS process handles cannot be restored from SQLite; reconcile persisted run identities and process status on restart. No Redis, Kafka or external queue.
+
+### Storage architecture
+
+```mermaid
+flowchart TD
+    A[Native Agent Runtime] --> B[Execution Event Dispatcher]
+    B --> C[Critical events: synchronous]
+    B --> D[Streaming events: bounded Go channel]
+    subgraph S[Storage Layer]
+        E[Storage Contracts]
+        F[Transactional Writer]
+        G[Batch Writer: 250ms or 100 events]
+        H[Storage Adapter / Coordinated Writer]
+        E --> F
+        E --> G
+        F --> H
+        G --> H
+    end
+    C --> E
+    D --> E
+    H --> I[(SQLite: WAL mode)]
+    B --> J[Realtime UI]
+```
+
+- Storage contracts expose domain-oriented persistence operations without leaking SQL, SQLite types or driver details into runtime/application services.
+- The Storage layer owns transaction boundaries, batching, flush barriers, ordering, idempotency and persistence error handling. The dispatcher owns event normalization, sequencing and routing.
+- Transactional and batch writers are logical paths sharing one coordinated database writer, not independent concurrent SQLite writers.
+- The SQLite adapter implements storage contracts and encapsulates SQL, migrations, engine configuration and physical persistence. Existing filesystem/native journals remain available for required evidence.
+- Critical success notifications reach the UI only after durable commit; streaming UI updates may precede persistence.
+- Reuse existing storage packages and contracts where possible. Do not introduce a generic database framework or another engine without a concrete requirement. Exact package and interface names remain implementation decisions subject to engineering-knowledge.
 
 ### Persistence policy
 
