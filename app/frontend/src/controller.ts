@@ -1,3 +1,4 @@
+import { syncGlobalKnowledge } from "./services/global-knowledge";
 import { syncRoles } from "./services/roles";
 import { detectProjectTools, scanProjectFolder } from "./services/harness-console";
 import { setMachineTools } from "./pages/projects";
@@ -234,8 +235,11 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if("knowledgeSave" in data){
       const pack=state.knowledgePack,id=workspace.active,content=workspace.edits.get(id);
       if(!pack||!pack.entries.some(e=>e.id===id)||content===undefined)return;
+      const key=draftKey(pack,id);
+      try { await syncGlobalKnowledge(state,"DRAFT",false,{[key]:content}); }
+      catch(error) { window.alert(String(error)); return; }
       state.knowledgeDrafts??={};
-      state.knowledgeDrafts[draftKey(pack,id)]=content;
+      state.knowledgeDrafts[key]=content;
       workspace.edits.delete(id);
       persist();render();return;
     }
@@ -303,7 +307,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     else if(data.unlink&&project){project.repos=project.repos.filter((id)=>id!==data.unlink);for(const path of Object.keys(project.sources??{})){project.sources![path]=project.sources![path].filter(id=>id!==data.unlink);}if(project.defaultRepo===data.unlink)project.defaultRepo=project.repos[0];if(!await persistProjects())return;}
     else if(data.decision){const d=state.decisions.find((d)=>d.id===data.decision);if(d && data.result)d.status=data.result;}
     else if(data.doc)docSelected=data.doc;
-    else if(data.saveKnowledge){const target=data.saveKnowledge==="global"?state.knowledge:getProject(data.saveKnowledge)?.knowledge;if(target && !["__proto__","constructor","prototype"].includes(docSelected))target[docSelected]=value("knowledge-editor");if(data.saveKnowledge!=="global"&&!await persistProjects())return;}
+    else if(data.saveKnowledge){const target=data.saveKnowledge==="global"?state.knowledge:getProject(data.saveKnowledge)?.knowledge;if(target && !["__proto__","constructor","prototype"].includes(docSelected)){const content=value("knowledge-editor");if(data.saveKnowledge==="global"){try{await syncGlobalKnowledge(state,"DOCUMENT",false,{[docSelected]:content});}catch(error){window.alert(String(error));return;}state.knowledge[docSelected]=content;}else target[docSelected]=content;}if(data.saveKnowledge!=="global"&&!await persistProjects())return;}
     else if("saveRole" in data){try{const instructions=value("role-knowledge");await syncRoles(state,false,{[roleSelected]:instructions});state.roles[roleSelected]=instructions;}catch(error){window.alert(String(error));return;}}
     else if("saveBudget" in data)state.settings.budget=Math.max(0,Number(value("budget"))||0);
     else return;
