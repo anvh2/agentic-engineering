@@ -1,3 +1,4 @@
+import { syncDesktopSettings } from "./services/desktop-settings";
 import { syncGlobalKnowledge } from "./services/global-knowledge";
 import { syncRoles } from "./services/roles";
 import { demoStore, hasSavedState } from "./services/demo-store";
@@ -13,6 +14,7 @@ const state = demoStore.load();
 async function openTeam() {
   for (let attempt = 0; ; attempt++) {
     try {
+      await syncDesktopSettings(state, true);
       await syncRoles(state, true);
       await syncGlobalKnowledge(state, "DOCUMENT", hasSavedState());
       await syncGlobalKnowledge(state, "DRAFT", hasSavedState());
