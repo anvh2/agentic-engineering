@@ -102,7 +102,7 @@ func (s *DesktopStore) ReplaceAgents(ctx context.Context, profiles map[string]js
 	for _, p := range all {
 		_, err := tx.ExecContext(ctx, `INSERT INTO agents(
 			id, username, name, role, harness, model, knowledge_root,
-			languages_json, assigned_json, config_json, updated_at
+			languages, assigned, configuration, updated_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			p.ID, p.Username, p.Name, p.Role, p.Harness, p.Model, p.KnowledgeRoot,
 			p.languages, p.assigned, p.config, utcNow())
@@ -114,11 +114,11 @@ func (s *DesktopStore) ReplaceAgents(ctx context.Context, profiles map[string]js
 }
 
 func (s *DesktopStore) Agents(ctx context.Context) ([]json.RawMessage, error) {
-	return s.records(ctx, "SELECT config_json FROM agents ORDER BY id")
+	return s.records(ctx, "SELECT configuration FROM agents ORDER BY id")
 }
 
 func (s *DesktopStore) Issues(ctx context.Context) ([]json.RawMessage, error) {
-	return s.records(ctx, "SELECT record_json FROM issues ORDER BY id")
+	return s.records(ctx, "SELECT record FROM issues ORDER BY id")
 }
 
 // SaveIssue creates an issue and its initial history atomically. Retrying the
@@ -132,13 +132,13 @@ func (s *DesktopStore) SaveIssue(ctx context.Context, id string, record json.Raw
 		return fmt.Errorf("invalid issue record %q", id)
 	}
 	if issue.Status == "" {
-		issue.Status = "Backlog"
+		issue.Status = "BACKLOG"
 	}
 	if !validIssueStatus(issue.Status) {
 		return fmt.Errorf("invalid issue status %q", issue.Status)
 	}
 	if issue.Priority == "" {
-		issue.Priority = "No priority"
+		issue.Priority = "NO_PRIORITY"
 	}
 	if issue.CreatedAt == "" {
 		issue.CreatedAt = utcNow()
@@ -151,7 +151,7 @@ func (s *DesktopStore) SaveIssue(ctx context.Context, id string, record json.Raw
 	res, err := tx.ExecContext(ctx, `INSERT INTO issues(
 		id, issue_key, project_id, title, description, acceptance_criteria,
 		assignee_id, reviewer_id, repository_id, priority, status,
-		created_at, updated_at, record_json
+		created_at, updated_at, record
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(id) DO NOTHING`,
 		id, issue.IssueKey, issue.Project, issue.Title, issue.Description, issue.Criteria,
@@ -166,7 +166,7 @@ func (s *DesktopStore) SaveIssue(ctx context.Context, id string, record json.Raw
 	}
 	if inserted == 0 {
 		var existing string
-		if err := tx.QueryRowContext(ctx, "SELECT record_json FROM issues WHERE id = ?", id).Scan(&existing); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT record FROM issues WHERE id = ?", id).Scan(&existing); err != nil {
 			return err
 		}
 		if existing != string(record) {
@@ -196,11 +196,11 @@ func (s *DesktopStore) SaveIssue(ctx context.Context, id string, record json.Raw
 }
 
 var issueTransitions = map[string][]string{
-	"Backlog": {"Todo"},
-	"Todo": {"Backlog", "In Progress"},
-	"In Progress": {"Todo", "In Review"},
-	"In Review": {"In Progress", "Done"},
-	"Done": {},
+	"BACKLOG": {"TODO"},
+	"TODO": {"BACKLOG", "IN_PROGRESS"},
+	"IN_PROGRESS": {"TODO", "IN_REVIEW"},
+	"IN_REVIEW": {"IN_PROGRESS", "DONE"},
+	"DONE": {},
 }
 
 func validIssueStatus(status string) bool {
@@ -243,7 +243,7 @@ func (s *DesktopStore) TransitionIssueStatus(ctx context.Context, id, next, acto
 	at := utcNow()
 	res, err := tx.ExecContext(ctx, `UPDATE issues
 		SET status = ?, revision = revision + 1, updated_at = ?,
-			record_json = json_set(record_json, '$.status', ?)
+			record = json_set(record, '$.status', ?)
 		WHERE id = ? AND revision = ?`, next, at, next, id, expectedRevision)
 	if err != nil {
 		return 0, err
@@ -283,13 +283,13 @@ func (s *DesktopStore) SaveAgentSnapshot(ctx context.Context, runID, agentID str
 	}
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, `INSERT INTO agent_run_snapshots(
-		run_id, agent_id, configuration_json, created_at
+		run_id, agent_id, configuration, created_at
 	) VALUES (?, ?, ?, ?) ON CONFLICT(run_id, agent_id) DO NOTHING`,
 		runID, agentID, string(profile), utcNow()); err != nil {
 		return err
 	}
 	var existing string
-	if err := tx.QueryRowContext(ctx, `SELECT configuration_json FROM agent_run_snapshots
+	if err := tx.QueryRowContext(ctx, `SELECT configuration FROM agent_run_snapshots
 		WHERE run_id = ? AND agent_id = ?`, runID, agentID).Scan(&existing); err != nil {
 		return err
 	}
