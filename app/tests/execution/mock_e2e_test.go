@@ -23,8 +23,8 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
 	teamSvc "github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
-	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 	"github.com/anvh2/agentic-engineering/app/internal/store/memory"
+	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 )
 
@@ -271,20 +271,6 @@ func testAgentMockFullHappyPath(t *testing.T, backend string) {
 	inTokens := int64(150)
 	outTokens := int64(50)
 	cost := 0.0042
-	claudeBase.Queue(agentmock.Response{
-		Events: []agent.Event{agentmock.CollaborationMCPEvent(1, "send_message")},
-		Result: agent.TurnResult{
-			NativeSessionID: "claude-sess-1",
-			FinalText:       "Implemented changes in both repositories.",
-			Usage: []agent.Usage{{
-				Provider:        agent.Claude,
-				Model:           "mock-claude",
-				UncachedInput:   &inTokens,
-				Output:          &outTokens,
-				CostUSDEstimate: &cost,
-			}},
-		},
-	})
 	codexBase.Queue(agentmock.Response{
 		Events: []agent.Event{agentmock.CollaborationMCPEvent(1, "submit_review")},
 		Result: agent.TurnResult{
@@ -303,6 +289,25 @@ func testAgentMockFullHappyPath(t *testing.T, backend string) {
 	claudeAdapter := &scriptableMockAdapter{
 		Adapter: claudeBase,
 		onRun: func(ctx context.Context, spec agent.TurnSpec) error {
+			// Claude must return the session identity preassigned by the runtime.
+			if spec.NewSessionID == "" {
+				return errors.New("missing preassigned Claude session ID")
+			}
+			claudeBase.Queue(agentmock.Response{
+				Events: []agent.Event{agentmock.CollaborationMCPEvent(1, "send_message")},
+				Result: agent.TurnResult{
+					NativeSessionID: spec.NewSessionID,
+					FinalText:       "Implemented changes in both repositories.",
+					Usage: []agent.Usage{{
+						Provider:        agent.Claude,
+						Model:           "mock-claude",
+						UncachedInput:   &inTokens,
+						Output:          &outTokens,
+						CostUSDEstimate: &cost,
+					}},
+				},
+			})
+
 			// The first native turn starts after both context snapshots are captured.
 			if err := coord.SaveRoles(ctx, map[string]string{
 				"Developer": "MUTATED_MID_RUN_ROLE",
@@ -355,10 +360,22 @@ func testAgentMockFullHappyPath(t *testing.T, backend string) {
 			if err != nil {
 				return err
 			}
+			for path, want := range map[string]string{
+				filepath.Join(spec.Workdir, "hello.txt"):  "after\n",
+				filepath.Join(spec.AddDirs[0], "lib.txt"): "v2\n",
+			} {
+				got, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				if string(got) != want {
+					return errors.New("review workspace does not contain the expected implementation")
+				}
+			}
 			_, err = coreSvc.SubmitReview(ctx, principal, core.SubmitReviewInput{
 				Verdict:      core.VerdictApproved,
 				Summary:      "Verified changes in both repositories.",
-				Verification: "All checks passed. Criteria met: Both files updated.",
+				Verification: `[{"id":"AC-1","status":"PASSED","evidence":"Read hello.txt (after) and lib.txt (v2) in the independent review worktrees."}]`,
 			})
 			return err
 		},
