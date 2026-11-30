@@ -7,7 +7,6 @@ import (
 	"sort"
 
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -20,8 +19,6 @@ type Board struct {
 	importedProjects bool
 	recoveredProjects bool
 }
-
-var _ issues.BoardStore = (*Board)(nil)
 
 func NewBoard() *Board {
 	return &Board{

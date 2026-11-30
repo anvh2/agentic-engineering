@@ -803,8 +803,15 @@ func (s *Service) assignment(ctx context.Context, req StartRequest) (team.Profil
 	if !ok {
 		return none, none, invalid("reviewer is not a configured Team agent")
 	}
-	for _, p := range []team.Profile{assignee, reviewer} {
-		if p.KnowledgeRoot == "" {
+	for _, p := range []*team.Profile{&assignee, &reviewer} {
+		if strings.TrimSpace(p.KnowledgeRoot) == "" && s.contextBuilder != nil && s.contextBuilder.store != nil {
+			source, err := s.contextBuilder.store.KnowledgeSource(ctx)
+			if err != nil {
+				return none, none, err
+			}
+			p.KnowledgeRoot = source["root"]
+		}
+		if strings.TrimSpace(p.KnowledgeRoot) == "" {
 			return none, none, invalid("connect engineering-knowledge before running %s", p.Name)
 		}
 	}

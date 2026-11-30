@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anvh2/agentic-engineering/app/internal/models/team"
-	registry "github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -19,8 +18,6 @@ type Agents struct {
 	order []string
 	imported bool
 }
-
-var _ registry.Repository = (*Agents)(nil)
 
 func NewAgents() *Agents {
 	return &Agents{
