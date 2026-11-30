@@ -24,6 +24,7 @@ import (
 	teamSvc "github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
+	"github.com/anvh2/agentic-engineering/app/internal/store/memory"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 )
 
@@ -124,21 +125,48 @@ func (s *scriptableMockAdapter) Run(ctx context.Context, spec agent.TurnSpec, em
 	return s.Adapter.Run(ctx, spec, emit)
 }
 
+type mockRuntimeStore interface {
+	store.TransactionalCoordination
+	store.Executions
+	issues.BoardStore
+	teamSvc.Repository
+	Roles(context.Context) (map[string]string, error)
+	SaveRoles(context.Context, map[string]string, bool) error
+	GlobalKnowledge(context.Context, string) (map[string]string, error)
+	SaveGlobalKnowledge(context.Context, string, map[string]string, bool) error
+	KnowledgeSource(context.Context) (map[string]string, error)
+	SaveKnowledgeSource(context.Context, map[string]string, bool) error
+	WriteExecutionEvents(context.Context, []store.ExecutionEvent) error
+}
+
 func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
+	for _, backend := range []string{"sqlite", "memory"} {
+		t.Run(backend, func(t *testing.T) {
+			testAgentMockFullHappyPath(t, backend)
+		})
+	}
+}
+
+func testAgentMockFullHappyPath(t *testing.T, backend string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "runtime.sqlite")
-	coord, err := sqlite.OpenCoordination(ctx, dbPath, sqlite.DefaultConfig())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := coord.Close(); err != nil {
-			t.Error(err)
+	var coord mockRuntimeStore
+	if backend == "memory" {
+		coord = memory.New()
+	} else {
+		db, err := sqlite.OpenCoordination(ctx, filepath.Join(dir, "runtime.sqlite"), sqlite.DefaultConfig())
+		if err != nil {
+			t.Fatal(err)
 		}
-	}()
+		defer func() {
+			if err := db.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		coord = db
+	}
 
 	coreSvc := core.New(coord, logr.Discard())
 	events, err := store.StartEventWriter(ctx, store.DefaultEventConfig(), coord.WriteExecutionEvents)
