@@ -4,6 +4,9 @@ on:
     paths:
       - 'app/spikes/acp/**'
       - '.github/workflows/acp-smoke.yml'
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   initialize:
     runs-on: macos-latest
