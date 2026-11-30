@@ -303,6 +303,13 @@ func testAgentMockFullHappyPath(t *testing.T, backend string) {
 	claudeAdapter := &scriptableMockAdapter{
 		Adapter: claudeBase,
 		onRun: func(ctx context.Context, spec agent.TurnSpec) error {
+			// The first native turn starts after both context snapshots are captured.
+			if err := coord.SaveRoles(ctx, map[string]string{
+				"Developer": "MUTATED_MID_RUN_ROLE",
+				"Reviewer":  "ROLE_REV_RULE: Verify acceptance criteria independently.",
+			}, false); err != nil {
+				return err
+			}
 			// Modify files in both linked worktrees (spec.Workdir and spec.AddDirs[0]).
 			if err := os.WriteFile(filepath.Join(spec.Workdir, "hello.txt"), []byte("after\n"), 0o600); err != nil {
 				return err
@@ -417,14 +424,6 @@ func testAgentMockFullHappyPath(t *testing.T, backend string) {
 		t.Fatal(err)
 	}
 
-	// Mutate role instructions mid-run; active run snapshot must NOT be affected.
-	if err := coord.SaveRoles(ctx, map[string]string{
-		"Developer": "MUTATED_MID_RUN_ROLE",
-		"Reviewer":  "ROLE_REV_RULE: Verify acceptance criteria independently.",
-	}, false); err != nil {
-		t.Fatal(err)
-	}
-
 	var view issues.Execution
 	for {
 		view, err = svc.Get(ctx, issue.ID)
@@ -441,7 +440,7 @@ func testAgentMockFullHappyPath(t *testing.T, backend string) {
 		}
 	}
 	if view.Phase != issues.PhaseInReview {
-		t.Fatalf("expected IN_REVIEW, got %s (error=%s)", view.Phase, view.Error)
+		t.Fatalf("expected IN_REVIEW, got %s (error=%s); execution=%+v", view.Phase, view.Error, view)
 	}
 
 	// 3. Verify AgentMock captured instructions for BOTH Claude and Codex.

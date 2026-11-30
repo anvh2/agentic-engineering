@@ -191,13 +191,16 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 		return err
 	}
 
-	project, err := s.store.CreateProject(ctx, projectName(e.request), "Working issue execution")
-	if err != nil {
-
-		return err
+	projectID := e.request.ProjectID
+	if e.projectSnapshot == nil {
+		project, err := s.store.CreateProject(ctx, projectName(e.request), "Working issue execution")
+		if err != nil {
+			return fmt.Errorf("create execution project: %w", err)
+		}
+		projectID = project.ID
 	}
 	input := core.ObjectiveInput{
-		ProjectID:          project.ID,
+		ProjectID:          projectID,
 		Title:              e.request.Title,
 		Description:        e.request.Description,
 		AcceptanceCriteria: e.request.AcceptanceCriteria,
@@ -225,8 +228,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 	}
 	objective, err := s.store.CreateObjective(ctx, input)
 	if err != nil {
-
-		return err
+		return fmt.Errorf("create execution objective: %w", err)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
