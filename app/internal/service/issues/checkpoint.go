@@ -11,6 +11,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
+	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -40,10 +41,12 @@ type ExecutionCheckpoint struct {
 	SubmittedRevision int64                  `json:"submittedRevision"`
 	Submitted         bool                   `json:"submitted"`
 	Verdict           core.Verdict           `json:"verdict"`
-	Trees             []string               `json:"trees"`
-	Pending           map[core.Duty][]string `json:"pending"`
-	Queued            []queuedComment        `json:"queued"`
-	CommentsSeen      map[string]bool        `json:"commentsSeen"`
+	Trees             []string                          `json:"trees"`
+	Pending           map[core.Duty][]string            `json:"pending"`
+	Queued            []queuedComment                   `json:"queued"`
+	CommentsSeen      map[string]bool                   `json:"commentsSeen"`
+	ProjectSnapshot   *working.Project                  `json:"projectSnapshot,omitempty"`
+	ContextSnapshots  map[core.Duty]ExecutionContextPreview `json:"contextSnapshots,omitempty"`
 }
 
 func (s *Service) persistLocked(e *execution) error {
@@ -68,6 +71,8 @@ func (s *Service) persistLocked(e *execution) error {
 		Pending:           e.pending,
 		Queued:            e.queued,
 		CommentsSeen:      e.commentsSeen,
+		ProjectSnapshot:   e.projectSnapshot,
+		ContextSnapshots:  e.contextSnapshots,
 	}
 	data, err := json.Marshal(checkpoint)
 	if err == nil {
@@ -129,6 +134,8 @@ func (s *Service) restoreExecutions(ctx context.Context) error {
 			pending:           cp.Pending,
 			queued:            cp.Queued,
 			commentsSeen:      cp.CommentsSeen,
+			projectSnapshot:   cp.ProjectSnapshot,
+			contextSnapshots:  cp.ContextSnapshots,
 		}
 		if e.pending == nil {
 			e.pending = map[core.Duty][]string{}

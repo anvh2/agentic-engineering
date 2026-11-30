@@ -14,11 +14,12 @@ const state = demoStore.load();
 async function openTeam() {
   for (let attempt = 0; ; attempt++) {
     try {
-      await syncDesktopSettings(state, true);
-      await syncRoles(state, true);
-      await syncGlobalKnowledge(state, "DOCUMENT", hasSavedState());
-      await syncGlobalKnowledge(state, "DRAFT", hasSavedState());
-      await loadTeam(state, true);
+      const importing = hasSavedState();
+      await syncDesktopSettings(state, importing);
+      await syncRoles(state, importing);
+      await syncGlobalKnowledge(state, "DOCUMENT", importing);
+      await syncGlobalKnowledge(state, "DRAFT", importing);
+      await loadTeam(state, importing);
       const knowledgeRoot = Object.values(state.agentProfiles ?? {}).map(profile => profile.knowledgeRoot).find(Boolean);
       try { state.knowledgePack = await restoreKnowledgeSource(hasSavedState() ? state.knowledgePack : undefined, knowledgeRoot); }
       catch (error) {

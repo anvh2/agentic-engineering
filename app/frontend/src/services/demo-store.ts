@@ -30,10 +30,13 @@ export const demoStore: DemoStore = {
     if (!historical) {
       state.projects = [];
       state.repos = [];
+      state.roles = {};
+      state.knowledge = {};
       state.objectives = [];
       state.sessions = [];
       state.messages = [];
       state.decisions = [];
+      state.settings = { budget: 0, approval: false };
     }
 
     // Existing browser records must remain available for the first SQLite import.

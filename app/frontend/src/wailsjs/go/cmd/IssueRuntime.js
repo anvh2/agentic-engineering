@@ -38,6 +38,10 @@ export function ListWorkingIssues() {
   return window['go']['cmd']['IssueRuntime']['ListWorkingIssues']();
 }
 
+export function PreviewExecutionContext(arg1, arg2) {
+  return window['go']['cmd']['IssueRuntime']['PreviewExecutionContext'](arg1, arg2);
+}
+
 export function SaveTeamAgents(arg1) {
   return window['go']['cmd']['IssueRuntime']['SaveTeamAgents'](arg1);
 }
@@ -54,8 +58,8 @@ export function StopIssue(arg1) {
   return window['go']['cmd']['IssueRuntime']['StopIssue'](arg1);
 }
 
-export function WorkingDesktopSettings(arg1, arg2) {
-  return window['go']['cmd']['IssueRuntime']['WorkingDesktopSettings'](arg1, arg2);
+export function WorkingDesktopSettings(arg1, arg2, arg3) {
+  return window['go']['cmd']['IssueRuntime']['WorkingDesktopSettings'](arg1, arg2, arg3);
 }
 
 export function WorkingGlobalKnowledge(arg1, arg2, arg3) {

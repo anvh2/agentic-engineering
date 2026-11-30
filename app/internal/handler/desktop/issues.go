@@ -20,6 +20,7 @@ type IssueService interface {
 	Accept(context.Context, string, string) (issues.Execution, error)
 	Get(context.Context, string) (issues.Execution, error)
 	List(context.Context) ([]issues.Execution, error)
+	PreviewExecutionContext(context.Context, string, string) (issues.ExecutionContextPreview, error)
 }
 
 type IssueRuntime struct {
@@ -212,14 +213,25 @@ func (r *IssueRuntime) WorkingKnowledgeSource(source map[string]string, importin
 	return registry.KnowledgeSource(ctx, source, importing)
 }
 
-func (r *IssueRuntime) WorkingDesktopSettings(settings map[string]float64, importing bool) (map[string]float64, error) {
+func (r *IssueRuntime) WorkingDesktopSettings(settings team.DesktopSettings, importing, save bool) (team.DesktopSettings, error) {
 	ctx, err := r.session.get()
 	if err != nil {
-		return nil, err
+		return team.DesktopSettings{}, err
 	}
 	registry, err := r.readyTeam()
 	if err != nil {
-		return nil, err
+		return team.DesktopSettings{}, err
 	}
-	return registry.DesktopSettings(ctx, settings, importing)
+	return registry.DesktopSettings(ctx, settings, importing, save)
+}
+
+// PreviewExecutionContext composes the read-only execution context for an agent
+// and the globally selected project without starting an agent or execution.
+func (r *IssueRuntime) PreviewExecutionContext(agentID, projectID string) (issues.ExecutionContextPreview, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return issues.ExecutionContextPreview{}, err
+	}
+	result, err := service.PreviewExecutionContext(ctx, agentID, projectID)
+	return result, issues.PublicError(err)
 }

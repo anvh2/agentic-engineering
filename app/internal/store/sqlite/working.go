@@ -35,11 +35,11 @@ func (s *Coordination) WorkingIssue(ctx context.Context, uid string) (working.Is
 
 func (s *Coordination) readWorkingIssues(ctx context.Context, uid string) ([]working.Issue, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT i.uid, i.issue_key,
-		coalesce(i.project_id, json_extract(i.record, '$.project'), ''),
+		coalesce(i.project_id, ''),
 		i.title, i.description, i.acceptance_criteria,
-		coalesce(a.uid, json_extract(i.record, '$.assignee'), ''),
-		coalesce(r.uid, json_extract(i.record, '$.reviewer'), ''),
-		coalesce(i.repository_id, json_extract(i.record, '$.repository'), ''),
+		coalesce(a.uid, ''),
+		coalesce(r.uid, ''),
+		coalesce(i.repository_id, ''),
 		i.priority, i.status, i.created_at, i.revision, i.workspace_policy, i.commit_policy,
 		(SELECT json_group_array(json_object('id', coalesce(request_uid, ''), 'body', body, 'at', created_at))
 		 FROM (SELECT request_uid, body, created_at FROM issue_comments WHERE issue_id = i.id ORDER BY seq))

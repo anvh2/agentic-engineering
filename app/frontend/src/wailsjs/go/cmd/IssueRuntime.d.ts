@@ -22,6 +22,8 @@ export function ListTeamAgents():Promise<Array<team.Profile>>;
 
 export function ListWorkingIssues():Promise<Array<working.Issue>>;
 
+export function PreviewExecutionContext(arg1:string,arg2:string):Promise<issues.ExecutionContextPreview>;
+
 export function SaveTeamAgents(arg1:Array<team.Profile>):Promise<void>;
 
 export function SaveWorkingIssue(arg1:working.Issue):Promise<working.Issue>;
@@ -30,7 +32,7 @@ export function StartIssue(arg1:issues.StartRequest):Promise<issues.Execution>;
 
 export function StopIssue(arg1:string):Promise<issues.Execution>;
 
-export function WorkingDesktopSettings(arg1:Record<string, number>,arg2:boolean):Promise<Record<string, number>>;
+export function WorkingDesktopSettings(arg1:team.DesktopSettings,arg2:boolean,arg3:boolean):Promise<team.DesktopSettings>;
 
 export function WorkingGlobalKnowledge(arg1:string,arg2:Record<string, string>,arg3:boolean):Promise<Record<string, string>>;
 

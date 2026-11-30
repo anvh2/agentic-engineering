@@ -154,6 +154,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 	if err := s.progress(e, PhasePreparing, "Loading engineering knowledge"); err != nil {
 		return err
 	}
+	snapshots := make(map[core.Duty]ExecutionContextPreview, len(members))
 	for _, p := range members {
 		knowledge, err := s.knowledge(ctx, p.profile, dirs)
 		if err != nil {
@@ -166,7 +167,22 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 				return fmt.Errorf("release knowledge for %s: %w", p.profile.Name, err)
 			}
 		}
+		if s.contextBuilder != nil {
+			snap, err := s.contextBuilder.BuildExecutionContext(ctx, ExecutionContextSource{
+				Profile:        p.profile,
+				Project:        e.projectSnapshot,
+				RepositoryDirs: dirs,
+			})
+			if err != nil {
+				logger.Error(err, "BuildExecutionContext", "agent_id", p.profile.ID)
+				return fmt.Errorf("%s: build execution context: %w", p.profile.Name, err)
+			}
+			snapshots[p.duty] = snap
+		}
 	}
+	s.mu.Lock()
+	e.contextSnapshots = snapshots
+	s.mu.Unlock()
 
 	if err := s.progress(e, PhasePreparing, "Binding execution worktrees"); err != nil {
 		return err
@@ -606,6 +622,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 
 	s.mu.Lock()
 	comments := slices.Clone(e.pending[p.duty])
+	snap := e.contextSnapshots[p.duty]
 	s.mu.Unlock()
 	if e.view.Attempt > 1 {
 		prompt += recoveryPrompt(e)
@@ -624,7 +641,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		ParticipantID: p.id,
 		Trigger:       core.TriggerHuman,
 		Prompt:        prompt,
-		Instructions:  instructions(e, p, knowledge),
+		Instructions:  instructions(e, p, knowledge, snap),
 		Binary:        binary,
 		Access:        access,
 		AddDirs:       addDirs,
@@ -832,7 +849,7 @@ func projectName(req StartRequest) string {
 	return req.ProjectID
 }
 
-func instructions(e *execution, p *participant, k Knowledge) string {
+func instructions(e *execution, p *participant, k Knowledge, snap ExecutionContextPreview) string {
 	peer, duty, peerDuty := &e.reviewer, "ASSIGNEE (implementation)", "independent reviewer"
 	if p.duty == core.DutyReviewer {
 		peer, duty, peerDuty = &e.assignee, "INDEPENDENT REVIEWER", "assignee"
@@ -841,7 +858,8 @@ func instructions(e *execution, p *participant, k Knowledge) string {
 	for _, c := range p.checkouts {
 		fmt.Fprintf(&repositories, "- %s: %s (base commit %s)\n", c.Repository.Name, c.Dir, c.Base)
 	}
-	return fmt.Sprintf(`You are %s (@%s), a Team agent with the role %s. On this objective your duty is %s.
+	var base strings.Builder
+	fmt.Fprintf(&base, `You are %s (@%s), a Team agent with the role %s. On this objective your duty is %s.
 Your teammate is %s (@%s), the %s. "human" is the Director, who alone accepts work.
 
 Collaborate only through the agentic_engineering MCP tools (get_objective, read_messages, send_message, claim_task, update_task, submit_review).
@@ -853,14 +871,21 @@ Rules:
 - Read each repository's AGENTS.md or CLAUDE.md, when present, before working in it.
 - Never bypass native permissions or sandboxes. If a command is refused, use a simpler command (one command per call) or report the limitation.
 - Report only commands you actually ran, with their observed results.
+`,
+		p.profile.Name, p.profile.Username, p.profile.Role, duty,
+		peer.profile.Name, peer.profile.Username, peerDuty,
+		repositories.String(), e.request.CommitPolicy)
 
+	if snap.EffectiveInstructions != "" {
+		fmt.Fprintf(&base, "\n%s", snap.EffectiveInstructions)
+		return base.String()
+	}
+	fmt.Fprintf(&base, `
 Engineering Knowledge %s (pack status: %s, revision: %s). Documents marked draft are provisional; approved rules are binding.
 %s
 On-demand knowledge index (read a document only when relevant):
-%s`,
-		p.profile.Name, p.profile.Username, p.profile.Role, duty,
-		peer.profile.Name, peer.profile.Username, peerDuty,
-		repositories.String(), e.request.CommitPolicy, k.Version, k.Status, k.Revision, k.Bootstrap, k.Index)
+%s`, k.Version, k.Status, k.Revision, k.Bootstrap, k.Index)
+	return base.String()
 }
 
 func recoveryPrompt(e *execution) string {

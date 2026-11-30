@@ -14,3 +14,13 @@ type Profile struct {
 	Assigned       []string `json:"assigned"`
 	AssignedGroups []string `json:"assignedGroups"`
 }
+
+// DesktopSettings holds persisted desktop preferences for Approval and Budget.
+// BudgetCents is the canonical monetary representation in USD minor units (cents).
+// These are persisted preferences and estimates, distinct from actual usage and enforcement.
+type DesktopSettings struct {
+	Approval    bool    `json:"approval"`
+	BudgetCents int64   `json:"budgetCents"`
+	BudgetUSD   float64 `json:"budget"`
+	Currency    string  `json:"currency"`
+}

@@ -26,6 +26,59 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
+// PreviewExecutionContext composes the read-only execution context for an agent
+// and optional globally-selected project using the same ContextBuilder that
+// runtime execution uses. It never creates an execution or launches an agent.
+func (s *Service) PreviewExecutionContext(ctx context.Context, agentID, projectID string) (ExecutionContextPreview, error) {
+	if strings.TrimSpace(agentID) == "" {
+		return ExecutionContextPreview{}, ErrInvalidRequest
+	}
+	agents, err := s.agents.List(ctx)
+	if err != nil {
+		return ExecutionContextPreview{}, err
+	}
+	var profile team.Profile
+	var found bool
+	for _, a := range agents {
+		if a.ID == agentID {
+			profile = a
+			found = true
+			break
+		}
+	}
+	if !found {
+		return ExecutionContextPreview{}, ErrNotFound
+	}
+	var projectPtr *working.Project
+	var repoDirs []string
+	if strings.TrimSpace(projectID) != "" {
+		p, err := s.board.WorkingProject(ctx, projectID)
+		if err != nil {
+			if errors.Is(err, store.ErrMissing) {
+				projectPtr = nil
+			} else {
+				return ExecutionContextPreview{}, s.boardError(err)
+			}
+		} else {
+			projectPtr = &p
+			for _, r := range p.Repositories {
+				if r.Path != "" {
+					repoDirs = append(repoDirs, r.Path)
+				}
+			}
+		}
+	}
+	builder := s.contextBuilder
+	if builder == nil {
+		builder = NewContextBuilder(nil)
+	}
+	return builder.BuildExecutionContext(ctx, ExecutionContextSource{
+		Profile:        profile,
+		Project:        projectPtr,
+		RepositoryDirs: repoDirs,
+	})
+}
+
 const (
 	defaultMaxReviewRounds = 3
 	maxRepositories        = 16
@@ -77,6 +130,7 @@ type Config struct {
 	Durable     store.Executions
 	Events      *store.EventWriter
 	Agents      *team.Registry
+	Context     *ContextBuilder
 	Knowledge   KnowledgeLoader
 	Harness     HarnessResolver
 	EvidenceDir string
@@ -89,18 +143,19 @@ type Config struct {
 // Service owns every issue execution. It is safe for concurrent use; each
 // execution has its own worktrees, objective, sessions and worker.
 type Service struct {
-	turns       Turns
-	store       Store
-	board       BoardStore
-	durable     store.Executions
-	events      *store.EventWriter
-	agents      *team.Registry
-	knowledge   KnowledgeLoader
-	harness     HarnessResolver
-	evidenceDir string
-	notify      func(string)
-	log         logr.Logger
-	maxRounds   int
+	turns          Turns
+	store          Store
+	board          BoardStore
+	durable        store.Executions
+	events         *store.EventWriter
+	agents         *team.Registry
+	contextBuilder *ContextBuilder
+	knowledge      KnowledgeLoader
+	harness        HarnessResolver
+	evidenceDir    string
+	notify         func(string)
+	log            logr.Logger
+	maxRounds      int
 
 	ctx        context.Context
 	cancel     context.CancelFunc
@@ -145,6 +200,8 @@ type execution struct {
 	trees             []string     // captured tree per repository
 	pending           map[core.Duty][]string
 	queued            []queuedComment // Director comments written before the objective existed
+	projectSnapshot   *working.Project
+	contextSnapshots  map[core.Duty]ExecutionContextPreview
 
 	running bool
 	run     int // identifies the current worker
@@ -165,21 +222,26 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 	if cfg.Notify == nil {
 		cfg.Notify = func(string) {}
 	}
+	contextBuilder := cfg.Context
+	if contextBuilder == nil {
+		contextBuilder = NewContextBuilder(nil)
+	}
 	s := &Service{
-		turns:       cfg.Turns,
-		store:       cfg.Store,
-		board:       cfg.Board,
-		durable:     cfg.Durable,
-		events:      cfg.Events,
-		agents:      cfg.Agents,
-		knowledge:   cfg.Knowledge,
-		harness:     cfg.Harness,
-		evidenceDir: cfg.EvidenceDir,
-		notify:      cfg.Notify,
-		log:         cfg.Log,
-		maxRounds:   cfg.MaxReviewRounds,
-		executions:  map[string]*execution{},
-		done:        make(chan struct{}),
+		turns:          cfg.Turns,
+		store:          cfg.Store,
+		board:          cfg.Board,
+		durable:        cfg.Durable,
+		events:         cfg.Events,
+		agents:         cfg.Agents,
+		contextBuilder: contextBuilder,
+		knowledge:      cfg.Knowledge,
+		harness:        cfg.Harness,
+		evidenceDir:    cfg.EvidenceDir,
+		notify:         cfg.Notify,
+		log:            cfg.Log,
+		maxRounds:      cfg.MaxReviewRounds,
+		executions:     map[string]*execution{},
+		done:           make(chan struct{}),
 	}
 	s.ctx, s.cancel = context.WithCancel(ctx)
 	if err := s.restoreExecutions(ctx); err != nil {
@@ -288,6 +350,8 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 		}
 		e = s.newExecution(req, assignee, reviewer, 1)
 		e.uid = uid.String()
+		projCopy := project
+		e.projectSnapshot = &projCopy
 		for i, comment := range latest.Comments {
 			id := comment.ID
 			if id == "" {

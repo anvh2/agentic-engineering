@@ -4,7 +4,7 @@ import { syncGlobalKnowledge } from "./services/global-knowledge";
 import { syncRoles } from "./services/roles";
 import { detectProjectTools, scanProjectFolder } from "./services/harness-console";
 import { setMachineTools } from "./pages/projects";
-import { toggleKnowledgeGroup } from "./pages/team";
+import { toggleKnowledgeGroup, invalidateExecutionContextPreview, refreshExecutionContextPreview } from "./pages/team";
 import {profiles,conversation,sendAgentChat,stopAgentChat} from "./services/agent-chat";
 import {execution,initIssueRuntime,moveIssue} from "./services/issue-runtime";
 import {updateChatStream} from "./components/chat-view";
@@ -83,8 +83,9 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   };
   subscribeKnowledgeEvents(()=>{});
   subscribeChat(name=>{if(page==="Chat")updateChatStream(root,name,consoles[name].output,consoles[name].activity,consoles[name].blocks);if(page==="Chat"&&detail.startsWith("agent:")&&conversation(detail.slice(6),projectFilter).active?.harness===name){const panel=root.querySelector<HTMLDetailsElement>("#agent-session-monitor");if(panel){const template=document.createElement("template");template.innerHTML=renderSessionMonitor({...ctx,nav:{...ctx.nav,detail,projectFilter}});const next=template.content.firstElementChild as HTMLDetailsElement|null;if(next){next.open=panel.open;panel.replaceWith(next);}}}});
+  window.addEventListener("ae:context-preview-updated",()=>{if(page==="Team"&&detail)render();});
   const persistProjects=async()=>{
-    try{await syncWorkingProjects(state,{save:true});persist();return true;}
+    try{await syncWorkingProjects(state,{save:true});invalidateExecutionContextPreview();persist();return true;}
     catch(error){
       window.alert("Could not save project settings. "+String(error));
       try{await syncWorkingProjects(state,{})}catch(refreshError){console.error("Reload projects",refreshError)}
@@ -94,6 +95,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   const persistTeam=async(ids?:string[])=>{
     try{
       await saveTeam(state,ids);
+      invalidateExecutionContextPreview();
       persist();
       return true;
     }catch(error){
@@ -110,6 +112,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     const el=event.target.closest<HTMLElement>("button,[data-objective],[data-project],[data-session]");
     if(!el)return;
     const data=el.dataset, project=getProject(detail);
+    if(data.refreshContextPreview){refreshExecutionContextPreview(data.refreshContextPreview,projectFilter==="all"?"":projectFilter);return;}
     if(project&&("projectTagAdd" in data||data.projectTagRemove!==undefined)){
       const group=el.closest<HTMLElement>("[data-project-tags]");const input=group?.querySelector<HTMLInputElement>('input[type="hidden"]');if(!group||!input)return;
       let values=input.value.split(",").map(v=>v.trim()).filter(Boolean);
@@ -312,7 +315,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     else if(data.doc)docSelected=data.doc;
     else if(data.saveKnowledge){const target=data.saveKnowledge==="global"?state.knowledge:getProject(data.saveKnowledge)?.knowledge;if(target && !["__proto__","constructor","prototype"].includes(docSelected)){const content=value("knowledge-editor");if(data.saveKnowledge==="global"){try{await syncGlobalKnowledge(state,"DOCUMENT",false,{[docSelected]:content});}catch(error){window.alert(String(error));return;}state.knowledge[docSelected]=content;}else target[docSelected]=content;}if(data.saveKnowledge!=="global"&&!await persistProjects())return;}
     else if("saveRole" in data){try{const instructions=value("role-knowledge");await syncRoles(state,false,{[roleSelected]:instructions});state.roles[roleSelected]=instructions;}catch(error){window.alert(String(error));return;}}
-    else if("saveBudget" in data){try{await syncDesktopSettings(state,false,{approval:state.settings.approval,budget:Number(value("budget"))});}catch(error){window.alert(String(error));return;}}
+    else if("saveBudget" in data){try{await syncDesktopSettings(state,false,{approval:state.settings.approval,budget:Number(value("budget"))},true);}catch(error){window.alert(String(error));return;}}
     else return;
     persist();render();
   });
