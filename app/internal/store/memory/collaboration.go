@@ -2,7 +2,7 @@ package memory
 
 import (
 	"context"
-	"maps"
+
 	"slices"
 	"sort"
 	"time"
@@ -322,7 +322,3 @@ func (s *Collaboration) FindLatestVerdict(ctx context.Context,id string) (c.Verd
 	return rs[len(rs)-1].Verdict,nil
 }
 
-// cloneObjectives is used when staging a coordination transaction.
-func (s *Collaboration) cloneObjectives() map[string]objectiveRecord {
-	return maps.Clone(s.objectives)
-}
