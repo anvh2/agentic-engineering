@@ -60,13 +60,6 @@ export function knowledgeApplicable(e:KnowledgeEntry,role:string,languages:strin
  const langs=e.languages?.map(v=>v.toLowerCase())??[];
  return (!roles.length||roles.includes(role.toLowerCase())) && (!langs.length||languages.some(l=>langs.includes(l.toLowerCase())));
 }
-export const knowledgePhase=(e:KnowledgeEntry):number=>{
- if(e.kind==="engineering"||e.kind==="roles")return 1;
- if(e.id.includes("testing")||e.id.includes("code-review"))return 6;
- if(e.id.includes("debugging"))return 5;
- if(e.kind==="references"||e.kind==="guides")return 4;
- return 3;
-};
 // Manifest metadata is authoritative. Bootstrap applies by role and language;
 // on-demand material is included only when explicitly assigned to the agent.
 export function knowledgeForAgent(pack:KnowledgePack|undefined,role:string,assigned:string[],languages:string[]=[],assignedGroups:string[]=[]):KnowledgeEntry[]{

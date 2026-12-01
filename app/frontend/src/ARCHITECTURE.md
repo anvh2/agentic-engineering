@@ -1,11 +1,14 @@
 # Frontend boundaries
 
-- main.ts: application entry point.
-- controller.ts: DOM event handling and demo mutations.
+- main.ts: application entry point; loads authoritative state through Wails before mounting.
+- controller.ts: DOM event handling. Every mutation calls a Go command and renders its result.
 - view-context.ts: shared view selectors and rendering helpers.
-- pages/: individual page renderers.
+- pages/ and work/: page renderers; the Working board and issue detail are React.
 - components/: reusable layout, dialog and primitives.
-- services/: demo fixtures and local persistence only.
-- types.ts: frontend demo domain types, not a finalized Go API contract.
+- services/: typed adapters over the generated Wails bindings, and the read-only
+  import of records that earlier builds kept in browser storage.
+- types.ts: view state shapes mirrored from the Go store.
 
-Production integration should replace demo mutations with typed asynchronous Wails commands and authoritative Go state. Do not send entire mutable snapshots to Go or silently fall back to demo data in production. Keep generated bindings at the service boundary. Native runtime integration is not implemented here.
+SQLite, owned by Go, is the single source of truth. The frontend writes nothing
+to browser storage and ships no sample data. A browser preview (`npm run dev`)
+shows empty views because no store is available.

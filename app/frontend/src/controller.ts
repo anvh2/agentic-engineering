@@ -14,7 +14,6 @@ import { scanAgent, scanAgents } from "./services/agent-connection";
 import type { Agent } from "./types";
 import { renderSessionMonitor } from "./pages/chat";
 import type { ViewContext } from "./view-context";
-import { demoStore } from "./services/demo-store";
 import { syncWorkingProjects } from "./services/working-projects";
 import { loadTeam, saveTeam } from "./services/team-registry";
 import { renderLayout } from "./components/layout";
@@ -23,69 +22,13 @@ import { subscribeKnowledgeEvents,storeKnowledgeResult } from "./services/knowle
 import { workspace, resetWorkspace, openDocument, closeDocument, markdown, filterRows, draftKey } from "./pages/knowledge-workspace";
 export function mountController(root: HTMLElement, ctx: ViewContext) {
   const {state,nav,getProject}=ctx;
-  let {page,projectFilter,detail,tab,modal,roleSelected,docSelected,usageAgent}=nav;
-  let knowledgeTimer: number | undefined;
-  let knowledgeCompletedAt = 0;
-  const stopKnowledgePlayback=()=>{if(knowledgeTimer!==undefined){window.clearInterval(knowledgeTimer);knowledgeTimer=undefined;knowledgeCompletedAt=0;}};
-  const persist=()=>{try{demoStore.save(state)}catch{window.alert("Could not save demo data.");}};
-  const render=()=>{Object.assign(nav,{page,projectFilter,detail,tab,modal,roleSelected,docSelected,usageAgent});renderLayout(root,ctx);docSelected=nav.docSelected;syncKnowledgePlayback();};
-  const syncKnowledgePlayback=()=>{
-    if(page!=="Team"||!profiles(state).some(a=>a.id===detail)||tab==="Roles"||tab==="Harnesses"){stopKnowledgePlayback();return;}
-    if(knowledgeTimer!==undefined)return;
-    knowledgeTimer=window.setInterval(()=>{
-      if(page!=="Team"||!profiles(state).some(a=>a.id===detail)||tab==="Roles"||tab==="Harnesses"){stopKnowledgePlayback();return;}
-      const match=/^Knowledge (Graph|Timeline|Context) ([0-6])$/.exec(tab);
-      const view=match?.[1]||"Graph",phase=Number(match?.[2]||0);
-      const preview=root.querySelector<HTMLElement>("[data-knowledge-preview]");
-      if(!preview){stopKnowledgePlayback();return;}
-      if(phase===6){
-        if(!knowledgeCompletedAt){
-          preview.querySelectorAll(".knowledge-flow-active,.knowledge-node-active").forEach(el=>{
-            el.classList.remove("knowledge-flow-active","knowledge-node-active");
-            if(el.hasAttribute("data-knowledge-edge"))el.setAttribute("stroke-dasharray","none");
-          });
-          const status=preview.querySelector("[data-knowledge-phase]");
-          if(status)status.textContent="Completed";
-          knowledgeCompletedAt=Date.now();
-        }
-        if(Date.now()-knowledgeCompletedAt<8000)return;
-      }
-      const next=(phase+1)%7;
-      knowledgeCompletedAt=0;
-      const entries=JSON.parse(preview.dataset.knowledgeEntries||"[]") as Array<{phase:number;tokens:number;kind:string}>;
-      const loaded=entries.filter(e=>e.phase<=next),total=loaded.reduce((sum,e)=>sum+e.tokens,0);
-      tab="Knowledge "+view+" "+next;nav.tab=tab;
-      const setText=(selector:string,value:string)=>{const el=preview.querySelector(selector);if(el)el.textContent=value;};
-      setText("[data-knowledge-phase]",["Waiting","Bootstrap","Repository discovery","Planning","Implementation","Debugging","Verification"][next]);
-      setText("[data-knowledge-count]",loaded.length+" / "+entries.length);
-      setText("[data-knowledge-total]",total.toLocaleString());
-      setText("[data-knowledge-total-svg]",total.toLocaleString()+" est. tokens");
-      preview.querySelectorAll("[data-knowledge-edge],[data-knowledge-node]").forEach(el=>{
-        const edge=el.hasAttribute("data-knowledge-edge");
-        const p=Number(el.getAttribute(edge?"data-knowledge-edge":"data-knowledge-node"));
-        el.setAttribute("stroke",p<=next?"#79a98e":"var(--edge)");
-        if(!edge)el.setAttribute("fill",p<=next?"#25332d":"var(--raised)");
-        if(edge)el.setAttribute("stroke-dasharray",p<=next?"none":"4 4");
-        el.classList.toggle(edge?"knowledge-flow-active":"knowledge-node-active",p===next);
-      });
-      preview.querySelectorAll("[data-knowledge-label],[data-knowledge-status]").forEach(el=>{
-        const label=el.hasAttribute("data-knowledge-label");
-        const p=Number(el.getAttribute(label?"data-knowledge-label":"data-knowledge-status"));
-        el.textContent=p<=next?(label?"Loaded · "+el.getAttribute("data-tokens")+" tokens":"Loaded"):p===99?(next===6?"Skipped · Not relevant":"Not selected"):"Available";
-      });
-      for(const kind of ["DNA","Role","Standard","Skill","Reference"]){
-        const n=loaded.filter(e=>e.kind===kind).reduce((sum,e)=>sum+e.tokens,0);
-        setText('[data-knowledge-category="'+kind+'"]',n.toLocaleString()+" tokens");
-        const bar=preview.querySelector<HTMLElement>('[data-knowledge-bar="'+kind+'"]');
-        if(bar)bar.style.width=(total?100*n/total:0)+"%";
-      }
-    },1500);
-  };
+  let {page,projectFilter,detail,tab,modal,roleSelected}=nav;
+  const render=()=>{Object.assign(nav,{page,projectFilter,detail,tab,modal,roleSelected});renderLayout(root,ctx);};
   subscribeKnowledgeEvents(()=>{});
   subscribeChat(name=>{if(page==="Chat")updateChatStream(root,name,consoles[name].output,consoles[name].activity,consoles[name].blocks);if(page==="Chat"&&detail.startsWith("agent:")&&conversation(detail.slice(6),projectFilter).active?.harness===name){const panel=root.querySelector<HTMLDetailsElement>("#agent-session-monitor");if(panel){const template=document.createElement("template");template.innerHTML=renderSessionMonitor({...ctx,nav:{...ctx.nav,detail,projectFilter}});const next=template.content.firstElementChild as HTMLDetailsElement|null;if(next){next.open=panel.open;panel.replaceWith(next);}}}});
   window.addEventListener("ae:context-preview-updated",()=>{if(page==="Team"&&detail)render();});
   const persistProjects=async()=>{
-    try{await syncWorkingProjects(state,{save:true});invalidateExecutionContextPreview();persist();return true;}
+    try{await syncWorkingProjects(state,{save:true});invalidateExecutionContextPreview();return true;}
     catch(error){
       window.alert("Could not save project settings. "+String(error));
       try{await syncWorkingProjects(state,{})}catch(refreshError){console.error("Reload projects",refreshError)}
@@ -96,7 +39,6 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     try{
       await saveTeam(state,ids);
       invalidateExecutionContextPreview();
-      persist();
       return true;
     }catch(error){
       window.alert("Could not save Team configuration. "+String(error));
@@ -109,7 +51,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   root.addEventListener("click",async (event)=>{
     if (!(event.target instanceof Element)) return;
     if(toggleKnowledgeGroup(event.target,ctx))return;
-    const el=event.target.closest<HTMLElement>("button,[data-objective],[data-project],[data-session]");
+    const el=event.target.closest<HTMLElement>("button,[data-project]");
     if(!el)return;
     const data=el.dataset, project=getProject(detail);
     if(data.refreshContextPreview){refreshExecutionContextPreview(data.refreshContextPreview,projectFilter==="all"?"":projectFilter);return;}
@@ -133,15 +75,14 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if("projectDiscard" in data&&project){render();return;}
     if("projectSave" in data&&project){if(tab==="Profile"){project.profile={application:value("project-application"),architecture:value("project-architecture"),languages:value("project-languages"),frameworks:value("project-frameworks"),storage:value("project-storage"),capabilities:value("project-capabilities"),exclude:value("project-exclude"),instructions:value("project-instructions")};}else{const name=value("project-name");if(!name)return;project.name=name;project.description=value("project-description");}if(await persistProjects())render();return;}
     if("projectBrowseRepo" in data){const dir=await browseRepository();const input=root.querySelector<HTMLInputElement>("#new-name");if(dir&&input)input.value=dir;return;}
-    if("knowledgeReplay" in data){stopKnowledgePlayback();tab="Knowledge Graph 0";render();return;}
-    if("agentNew" in data){stopKnowledgePlayback();detail="new-agent";render();return;}
+    if("agentNew" in data){detail="new-agent";render();return;}
     if("agentCreate" in data){
       const name=value("new-agent-name"),username=value("new-agent-username").replace(/^@/,"").toLowerCase(),role=value("new-agent-role"),harness=value("new-agent-harness");
       const status=root.querySelector<HTMLElement>("[data-profile-status]");
       if(!name||name.length>80||!role||!/^[a-z][a-z0-9_-]{0,39}$/.test(username)||profiles(state).some(a=>a.username===username)|| (harness!=="Claude"&&harness!=="Codex")){if(status)status.textContent="Enter a name, unique valid username, role and harness.";return;}
       const id=crypto.randomUUID();state.agentProfiles??={};state.agentProfiles[id]={name,username,role,harness,model:value("new-agent-model")||"Default"};
       if(!await persistTeam([id]))return;
-      detail=id;tab="Knowledge Graph 0";render();return;
+      detail=id;tab="Knowledge Graph";render();return;
     }
     if(data.profileSave){
       const id=data.profileSave,username=value("profile-username").trim().replace(/^@/,"").toLowerCase();
@@ -247,7 +188,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       state.knowledgeDrafts??={};
       state.knowledgeDrafts[key]=content;
       workspace.edits.delete(id);
-      persist();render();return;
+      render();return;
     }
     if("boardPrefix" in data){const p=getProject(projectFilter);if(p){const v=window.prompt("Issue prefix (new issues only)",projectPrefix(p.id,p.name,p.issuePrefix));if(v!==null){try{p.issuePrefix=setProjectPrefix(v);if(await persistProjects())render()}catch(e){window.alert(String(e))}}}return;}
     if(data.boardView){page="Objectives";tab=data.boardView;detail="";render();return;}
@@ -269,13 +210,13 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if("agentClearRepo" in data){const c=conversation(detail.slice(6),projectFilter);if(!c.running){c.repositoryDir=undefined;render()}return;}
     if("agentSend" in data){const id=detail.slice(6);void sendAgentChat(state,id,value("agent-chat-prompt"),()=>{if(page==="Chat"&&detail==="agent:"+id)render()},projectFilter);return;}
     if("agentStop" in data){void stopAgentChat(detail.slice(6),projectFilter);return;}
-    if(data.harness){stopKnowledgePlayback();detail=detail===data.harness?"":data.harness;if(page==="Team"&&profiles(state).some(a=>a.id===data.harness)){tab="Knowledge Graph 0";}render();return;}
+    if(data.harness){detail=detail===data.harness?"":data.harness;if(page==="Team"&&profiles(state).some(a=>a.id===data.harness)){tab="Knowledge Graph";}render();return;}
     if(data.runPrompt||data.stopPrompt||data.terminal){
       const name=(data.runPrompt||data.stopPrompt||data.terminal) as Agent;
       const c=consoles[name];c.dir=value("console-dir");if(!c.running)c.prompt=value("console-prompt");
       if(data.terminal&&!c.dir){window.alert("Choose a working directory first.");return;}
       const id=page==="Chat"&&tab.startsWith("Agent:")?tab.slice(6):"";
-      const profile=id?(state.agentProfiles?.[id]??{role:id==="alex"?"Architect":id==="emma"?"Developer":"Reviewer",model:"Default",username:id}):undefined;
+      const profile=id?state.agentProfiles?.[id]:undefined;
       const pack=state.knowledgePack;
       if(data.runPrompt&&profile&&!pack){window.alert("Connect knowledge first");return;}
       const context=profile&&pack?{request:{agentId:id,root:pack.root,role:profile.role,languages:state.agentLanguages?.[id]??[],assigned:state.agentKnowledge?.[id]??[],task:c.prompt},model:profile.model,author:profile.username}:undefined;
@@ -286,21 +227,17 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       const pending=data.checkAgent ? scanAgent(data.checkAgent as Agent,value("agent-path-"+data.checkAgent)) : scanAgents();
       render(); void pending.then(()=>{if(page==="Team" && tab!=="Roles" && !modal)render();else if(page==="Overview"&&!modal)render();});return;
     }
-    if(data.page){page=data.page;detail=page==="Chat"?"agent:"+profiles(state)[0].id:"";tab="";}
-    else if(data.objective){page="Objectives";detail=data.objective;tab="";}
+    if(data.page){page=data.page;detail=page==="Chat"&&profiles(state).length?"agent:"+profiles(state)[0].id:"";tab="";}
     else if(data.project){page="Projects";projectFilter=data.project;detail=data.project;tab="General";}
-    else if(data.session){page="Sessions";detail=data.session;tab="";}
     else if("back" in data){detail="";tab="";}
-    else if(data.tab){if(page==="Engineering DNA"){workspace.active="";workspace.query="";workspace.kind="All";workspace.load="All";}const view=/^Knowledge (Graph|Timeline|Context) [0-6]$/.exec(data.tab);if(view){const phase=/^Knowledge (Graph|Timeline|Context) ([0-6])$/.exec(tab)?.[2]||"0";tab="Knowledge "+view[1]+" "+phase;}else{tab=data.tab;detail="";}}
+    else if(data.tab){if(page==="Engineering DNA"){workspace.active="";workspace.query="";workspace.kind="All";workspace.load="All";}if(/^Knowledge (Graph|Documents|Context)$/.test(data.tab))tab=data.tab;else{tab=data.tab;detail="";}}
     else if(data.open)modal=data.open;
     else if("cancel" in data)modal="";
     else if("create" in data){
       const name=value("new-name"),id=crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       if(modal!=="repo"&&!name){window.alert("Name is required.");return;}
       if(modal==="repo"&&!value("new-repo")&&!name){window.alert("Select a repository or enter a path.");return;}
-      if(modal==="objective"&&!getProject(value("new-project"))){window.alert("Create or select a project first.");return;}
       if(modal==="project"){state.projects.push({id,name,description:value("new-description"),repos:[],knowledge:{}});page="Projects";projectFilter=id;detail=id;}
-      else if(modal==="objective"){const pid=value("new-project");const key="OBJ-"+id;state.objectives.push({id:key,project:pid,title:name,description:value("new-description"),criteria:value("new-criteria"),status:"Planned",repos:[...(getProject(pid)?.repos||[])],assignments:{Claude:value("new-Claude"),Codex:value("new-Codex")},tasks:[]});page="Objectives";projectFilter=pid;detail=key;}
       else if(modal==="repo"&&project){let repoID=value("new-repo");if(!repoID&&name){let repo=state.repos.find((r)=>r.path===name);if(!repo){repo={id,name:name.split("/").filter(Boolean).pop()||name,path:name};state.repos.push(repo)}repoID=repo.id;}if(repoID&&!project.repos.includes(repoID))project.repos.push(repoID);}
       else if(modal==="role"){if(Object.hasOwn(state.roles,name)){window.alert("Role already exists.");return;}
       if(["__proto__","constructor","prototype"].includes(name)){window.alert("Invalid role name.");return;}try { const instructions=value("new-description"); await syncRoles(state,false,{[name]:instructions}); state.roles[name]=instructions; roleSelected=name; } catch(error) { window.alert(String(error)); return; }}
@@ -311,13 +248,10 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       modal="";
     }
     else if(data.unlink&&project){project.repos=project.repos.filter((id)=>id!==data.unlink);for(const path of Object.keys(project.sources??{})){project.sources![path]=project.sources![path].filter(id=>id!==data.unlink);}if(project.defaultRepo===data.unlink)project.defaultRepo=project.repos[0];if(!await persistProjects())return;}
-    else if(data.decision){const d=state.decisions.find((d)=>d.id===data.decision);if(d && data.result)d.status=data.result;}
-    else if(data.doc)docSelected=data.doc;
-    else if(data.saveKnowledge){const target=data.saveKnowledge==="global"?state.knowledge:getProject(data.saveKnowledge)?.knowledge;if(target && !["__proto__","constructor","prototype"].includes(docSelected)){const content=value("knowledge-editor");if(data.saveKnowledge==="global"){try{await syncGlobalKnowledge(state,"DOCUMENT",false,{[docSelected]:content});}catch(error){window.alert(String(error));return;}state.knowledge[docSelected]=content;}else target[docSelected]=content;}if(data.saveKnowledge!=="global"&&!await persistProjects())return;}
     else if("saveRole" in data){try{const instructions=value("role-knowledge");await syncRoles(state,false,{[roleSelected]:instructions});state.roles[roleSelected]=instructions;}catch(error){window.alert(String(error));return;}}
     else if("saveBudget" in data){try{await syncDesktopSettings(state,false,{approval:state.settings.approval,budget:Number(value("budget"))},true);}catch(error){window.alert(String(error));return;}}
     else return;
-    persist();render();
+    render();
   });
   document.addEventListener("pointerdown",event=>{const menu=root.querySelector<HTMLDetailsElement>(".project-switcher[open]");if(menu&&event.target instanceof Node&&!menu.contains(event.target))menu.open=false;});
   root.addEventListener("keydown",event=>{if((event.key==="Enter"||event.key===" ")&&event.target instanceof Element&&toggleKnowledgeGroup(event.target,ctx)){event.preventDefault();return;}if(event.key==="Escape"){const menu=root.querySelector<HTMLDetailsElement>(".project-switcher[open]");if(menu){menu.open=false;menu.querySelector("summary")?.focus();}}});
@@ -388,10 +322,9 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       return;
     }
     if(el.id==="project-default-repo"){const p=getProject(detail);if(p&&p.repos.includes(el.value)){p.defaultRepo=el.value;if(await persistProjects())render();}return;}
-    if(el.id==="role-select")roleSelected=el.value;
-    else if(el.id==="agent-filter")usageAgent=el.value;
-    else return;
-    persist();render();
+    if(el.id!=="role-select")return;
+    roleSelected=el.value;
+    render();
   });
 
   render();

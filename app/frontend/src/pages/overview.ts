@@ -26,7 +26,7 @@ export function renderOverview(ctx: ViewContext): string {
   const executions = allExecutions().filter(run => records.some(issue => issue.id === run.issueId));
   const agents = Object.entries(state.agentProfiles ?? {});
   const runs = executions.flatMap(execution => (execution.runs ?? []).map(run => ({ execution, run })));
-  const activeNames = new Set(runs.filter(({ execution, run }) => execution.active && run.state === "RUNNING").map(({ run }) => run.agentName));
+  const activeNames = new Set(runs.filter(({ execution, run }) => execution.active && run.state === "running").map(({ run }) => run.agentName));
   const count = (status: Issue["status"]) => records.filter(issue => issue.status === status).length;
   const current = records.filter(issue => ["TODO", "IN_PROGRESS", "IN_REVIEW"].includes(issue.status));
   const newIssue = button("+ New issue", 'data-home-issue="new"', true);
@@ -49,7 +49,7 @@ export function renderOverview(ctx: ViewContext): string {
   ).join("")}</div>` : empty("No agents yet", "Set up your engineering team.", teamAction);
   const recent = runs.filter(({ run }) => run.startedAt).sort((a, b) => String(b.run.startedAt).localeCompare(String(a.run.startedAt))).slice(0, 5);
   const activity = recent.length ? `<div class="home-list">${recent.map(({ execution, run }) =>
-    `<button class="home-row home-click" data-home-issue="${e(execution.issueId)}"><span class="home-grow">${e(run.agentName)} · ${e(execution.issueKey || execution.issueId)}<small>${e(String(run.startedAt))}</small></span><small>${e(enumLabel(run.state))}</small></button>`
+    `<button class="home-row home-click" data-home-issue="${e(execution.issueId)}"><span class="home-grow">${e(run.agentName)} · ${e(execution.issueKey || execution.issueId)}<small>${e(String(run.startedAt))}</small></span><small>${e(enumLabel(run.state.toUpperCase()))}</small></button>`
   ).join("")}</div>` : empty("No activity yet", "Execution activity will appear here.");
   return `<div class="home-overview"><div class="heading"><div><h1>Overview</h1><small>Work, team and recent activity.</small></div>${newIssue}</div>${setup}
     <div class="metrics home-metrics">${[["In progress", count("IN_PROGRESS")], ["In review", count("IN_REVIEW")], ["Done", count("DONE")], ["Working agents", activeNames.size]].map(([label, value]) => `<div class="metric"><small>${label}</small><strong>${value}</strong></div>`).join("")}</div>

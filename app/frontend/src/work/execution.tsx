@@ -56,6 +56,19 @@ export function AgentLog({run,duty,children}:{run?:Execution;duty:"assignee"|"re
  </details>;
 }
 
+const deliveryNotes:Record<string,string>={
+ IN_PLACE:"Delivered in the selected checkout.",
+ APPLIES:"Applies cleanly to your checkout.",
+ CONFLICTS:"Conflicts with commits in your checkout; resolve the conflict when applying.",
+ LOCAL_CHANGES:"Your checkout has uncommitted changes in these files; commit or stash them before applying.",
+};
+function DeliveryNote({repository,accepted}:{repository:Execution["repositories"][number];accepted:boolean}){
+ const note=deliveryNotes[repository.delivery]??"";
+ const apply=accepted&&repository.delivery!=="IN_PLACE"&&repository.assigneeDir!==repository.path;
+ if(!note&&!apply)return null;
+ return <small>{note}{apply&&<> Apply: <code>git -C {repository.path} cherry-pick {repository.snapshotCommit}</code></>}</small>;
+}
+
 export function Evidence({run}:{run?:Execution}){
  const repositories=run?.repositories??[],commands=run?.commands??[],reviews=run?.reviews??[];
  const summary=run?.tasks?.[0]?.summary;
@@ -68,7 +81,7 @@ export function Evidence({run}:{run?:Execution}){
      <small>Snapshot {short(r.snapshotCommit)} on base {short(r.baseCommit)}</small>
      <ul className="wk-files">{r.files.map(f=><li key={f.path}><span>{f.status} {f.path}</span><small>{f.added<0?"binary":`+${f.added} −${f.deleted}`}</small></li>)}</ul>
      <details><summary>Diff</summary><pre>{r.patch}</pre>{r.patchTruncated&&<small>Preview truncated. Full patch: {r.patchPath}</small>}</details>
-     {run.phase==="ACCEPTED"&&<small>{r.assigneeDir===r.path?"Delivered in the selected checkout.":<>Apply: <code>git -C {r.path} cherry-pick {r.snapshotCommit}</code></>}</small>}
+     <DeliveryNote repository={r} accepted={run.phase==="ACCEPTED"}/>
     </>:<small>No change captured.</small>}
     <small>Assignee worktree: {r.assigneeDir||"not created"}</small>
    </section>)}
@@ -76,7 +89,7 @@ export function Evidence({run}:{run?:Execution}){
    <small>From native harness events. Exit status is that of the whole shell command.</small>
    {!commands.some(c=>c.test)&&<p className="wk-unavailable">No test command observed.</p>}
    {commands.map((c,i)=><details className="wk-command" key={i}>
-    <summary><span>{c.test&&<b>Test </b>}{c.agentName}: <code>{c.command}</code></span><small className="wk-run-state" data-state={c.failed?"failed":"succeeded"}>{c.background?"background":c.exitCode!=null?"exit "+c.exitCode:c.failed?"failed":"succeeded"}</small></summary>
+    <summary><span>{c.test&&<b>Test </b>}{c.agentName}: <code>{c.command}</code></span><small className="wk-run-state" data-state={c.failed?"failed":c.succeeded?"succeeded":"unknown"}>{c.background?"background":c.exitCode!=null?"exit "+c.exitCode:c.failed?"failed":c.succeeded?"succeeded":"not observed"}</small></summary>
     <pre>{c.output||"No output reported."}</pre>
    </details>)}
    <h4>Reported by assignee</h4>

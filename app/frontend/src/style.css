@@ -27,8 +27,8 @@ p{margin:9px 0}
 .panel{border:1px solid #34353a;border-radius:8px;padding:17px;margin-bottom:17px}
 .line{padding:12px 0;border-bottom:1px solid #2d2e32}
 .line:last-child{border:0}
-.clickable,.objective,tr[data-session]{cursor:pointer}
-.clickable:hover,.objective:hover,tr[data-session]:hover{background:#222326}
+.clickable{cursor:pointer}
+.clickable:hover{background:#222326}
 .pill{font-size:10px;background:#2b2c30;padding:4px 8px;border-radius:4px;color:#d6ae79;white-space:nowrap}
 .progress{height:6px;background:#303136;border-radius:4px;overflow:hidden;margin-top:10px}
 .progress i{display:block;background:#92a0ae;height:100%}

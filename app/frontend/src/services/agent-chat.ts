@@ -2,7 +2,7 @@ import type {ChatBlock} from "./chat-conversation";
 import type {AppState,Agent} from "../types";
 import {storeKnowledgeResult,type NativeKnowledgeResult} from "./knowledge-trace";
 import {runPrompt,consoles,stopPrompt} from "./harness-console";
-export const profiles=(state:AppState)=>[...new Set(["alex","emma","noah",...Object.keys(state.agentProfiles??{})])].map(id=>({id,name:id[0].toUpperCase()+id.slice(1),username:id,role:id==="alex"?"Architect":id==="emma"?"Developer":"Reviewer",harness:(id==="emma"?"Codex":"Claude") as Agent,model:"Default",...state.agentProfiles?.[id]}));
+export const profiles=(state:AppState)=>Object.entries(state.agentProfiles??{}).map(([id,profile])=>({...profile,id,name:profile.name||profile.username||id}));
 type Message={author:string;body:string;blocks?:ChatBlock[]};
 export const conversations:Record<string,{repositoryDir?:string;messages:Message[];running:boolean;error:string;active?:{harness:Agent;name:string};cancelled?:boolean;lastResult?:NativeKnowledgeResult}>={};
 export function conversation(id:string,projectId="all"){const key=JSON.stringify([projectId,id]);return conversations[key]??=( {messages:[],running:false,error:""});}

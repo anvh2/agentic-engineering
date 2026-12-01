@@ -1,11 +1,10 @@
 // Native issue execution for the Working board. The Go runtime owns execution
 // state; this module mirrors it, applies board status rules and sends the
 // Director's actions.
-import {AcceptIssue,CommentOnIssue,GetIssueExecution,ListIssueExecutions,StartIssue,StopIssue,ConfigureHarnessPaths} from "../wailsjs/go/cmd/IssueRuntime";
+import {AcceptIssue,CommentOnIssue,GetIssueExecution,ListIssueExecutions,StartIssue,StopIssue} from "../wailsjs/go/cmd/IssueRuntime";
 import {issues as model} from "../wailsjs/go/models";
 import {EventsOn} from "../wailsjs/runtime/runtime";
 import type {AppState} from "../types";
-import {configuredPath} from "./agent-connection";
 import {issues,loadBoard,saveIssue,type Issue} from "./work-board";
 
 export type Execution=model.Execution;
@@ -67,7 +66,6 @@ export async function startIssue(issueId:string,state:AppState){
   if(!nativeRuntime())throw new Error(needsDesktop);
   const project=state.projects.find(p=>p.id===issue.project);
   if(!project)throw new Error("The issue's project no longer exists.");
-  await ConfigureHarnessPaths({Claude: configuredPath("Claude"), Codex: configuredPath("Codex")});
   store(await StartIssue(model.StartRequest.createFrom({issueId:issue.id})));
   await loadBoard();
   publish();
@@ -81,8 +79,8 @@ export async function moveIssue(issueId:string,next:Issue["status"],state:AppSta
  const current=executions.get(issueId);
  const agentWork=assigned(issue.assignee)||assigned(issue.reviewer);
  if(current?.active)return tell(issueId,"Stop the execution before moving this issue.");
- if(next==="IN_REVIEW"&&(agentWork||current))return tell(issueId,"In Review is set by the runtime after implementation and independent review.");
- if(next==="DONE"&&(agentWork||current)&&current?.phase!=="ACCEPTED")return tell(issueId,current?.phase==="IN_REVIEW"?"Use Accept in the issue to move it to Done.":"Done requires an independent review and your acceptance.");
+ if(next==="IN_REVIEW")return tell(issueId,"In Review is set by the runtime after implementation and independent review.");
+ if(next==="DONE")return tell(issueId,current?.phase==="IN_REVIEW"?"Use Accept in the issue to move it to Done.":"Done requires an independent review and your acceptance.");
  if(current?.phase==="IN_REVIEW")return tell(issueId,"This result waits for you: Accept it, @mention an agent to request changes, or Stop it.");
  notices.delete(issueId);
  if(next==="IN_PROGRESS"&&agentWork){void startIssue(issueId,state);return;}
