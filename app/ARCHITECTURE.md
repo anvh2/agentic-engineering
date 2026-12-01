@@ -107,7 +107,7 @@ M1 audit on 2026-12-01, darwin/arm64, Go 1.26.11. CI results are on PR #82.
 | Desktop smoke with an empty data directory | Preflight rejected an unavailable Codex model with zero native turns; the result survived a restart; no browser storage was written. |
 | Upgrade of a schema 18 database from the previous build | Upgraded to 21 with a backup; history intact; the pending result was accepted. |
 | Desktop chat smoke with a script as the native CLI | `/help` and one prompt with its reply, and the selected project, survived a restart; no browser storage was written. |
-| Follow-up on `ac3727c`: every CI step and `wails build` on an exported copy | Passed; 0 lint issues, no vulnerabilities, no leaks, bindings match the committed ones. Execution, recovery, issue, native process and storage packages passed five repeated race runs. |
+| Follow-up on `f6dfae4`: every CI step and `wails build` on an exported copy | Passed; 0 lint issues, no vulnerabilities, no leaks, bindings match the committed ones. Execution, recovery, issue, native process and storage packages passed five repeated race runs before the rebase onto `a14cd38`. |
 | Follow-up desktop smoke: `wails dev` with an empty data directory and failing stub CLIs, driven in headless Chrome | Fresh start (confirm, cancel, new cycle, zero native turns), budget round trip, global document edit and removal reflected in the context preview, no browser storage, no page errors. The budget warning needs a run with reported cost and was checked only as a function. |
 | Native Claude or Codex turns | Not run. |
 
