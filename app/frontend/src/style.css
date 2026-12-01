@@ -223,3 +223,20 @@ input,textarea,select{background:#161619;border-color:#343439}textarea{resize:ve
 /* Compact desktop density and shared empty states. */
 .desktop-shell .app-rail{width:52px;flex-basis:52px;gap:5px;padding:10px 4px}.desktop-shell .rail-item{width:42px;padding:7px 2px;gap:3px}.desktop-shell .rail-item svg{width:17px;height:17px}.desktop-shell>.section-sidebar{width:184px;padding:12px 9px}.desktop-shell .section-sidebar .nav{padding:6px 8px}.desktop-shell .app-breadcrumb{padding:10px 18px}.desktop-shell .page-content{padding:18px}.desktop-shell button{font-size:12px}.desktop-shell h1{font-size:19px}.desktop-shell .panel:not(.harness-panel){padding:12px}.desktop-shell th,.desktop-shell td{padding:8px}.desktop-shell .heading{margin-bottom:14px}
 .ae-empty{min-height:clamp(240px,calc(100vh - 210px),700px);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:12px;padding:24px;box-sizing:border-box}.ae-empty-icon{width:56px;height:56px;display:grid;place-items:center;background:var(--raised);border:1px solid var(--edge);border-radius:13px;color:var(--subtle);margin-bottom:6px}.ae-empty-icon svg{width:25px;height:25px}.ae-empty h2{font-size:17px;margin:0;color:var(--ink);font-weight:600}.ae-empty p{font-size:13px;line-height:1.6;color:var(--subtle);max-width:360px;margin:0}.ae-empty button{margin-top:8px;padding:7px 12px}.home-welcome .ae-empty{min-height:inherit}.kn-workspace>.ae-empty{width:100%}
+
+/* Keep the compact rail readable and center empty states in the actual content pane. */
+.desktop-shell .app-rail{width:60px;flex:0 0 60px;overflow:visible;align-items:center;padding-inline:4px}
+.desktop-shell .rail-item{width:100%;max-width:52px;min-width:0;font-size:10px;padding:6px 0;justify-items:center;box-sizing:border-box}
+.desktop-shell .rail-item>span{max-width:100%;font-size:10px;white-space:nowrap;letter-spacing:-.2px}
+.desktop-shell>.section-sidebar{flex:0 0 184px;min-width:0}
+.desktop-shell>main{flex:1 1 0;min-width:0;display:flex;flex-direction:column}
+.desktop-shell>main>.page-content{flex:1 0 auto;min-width:0;width:100%;box-sizing:border-box}
+.desktop-shell>main>.page-content:has(> .ae-empty),.desktop-shell>main.issues-page>.page-content{display:flex;flex:1 1 0;min-height:0;flex-direction:column;padding:0}
+.issues-page #work-root{display:flex;flex:1 1 0;flex-direction:column;min-width:0;min-height:0;width:100%;max-width:none;align-self:stretch}
+.issues-page #work-root>.wk-shell{flex:1 1 0;width:100%;min-height:0;min-width:0}
+.desktop-shell .ae-empty{flex:1 1 auto;width:100%;max-width:none;min-height:0;align-self:stretch;margin:0;padding:24px;overflow:auto}
+.desktop-shell .wk-shell>.ae-empty{flex:1 1 0;min-height:0}
+.desktop-shell>main:has(.ae-empty)>footer{display:none}
+.desktop-shell>main.issues-page:has(.ae-empty)>.app-breadcrumb{display:flex;flex-shrink:0}
+.desktop-shell>main.issues-page:has(.wk-shell)>.app-breadcrumb{display:none}
+@media(max-width:850px){.desktop-shell>.section-sidebar{width:150px;flex-basis:150px}}
