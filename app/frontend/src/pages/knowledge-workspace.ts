@@ -95,12 +95,13 @@ function importPage(pack?:KnowledgePack):string {
 // the knowledge source.
 function globalDocuments(ctx:ViewContext):string {
  const names=Object.keys(ctx.state.knowledge).sort();
+ if(!names.length)return emptyState("No global documents","Documents saved in this application and given to every agent appear here.","","book");
  const intro='<div class="kn-between"><strong>Global documents</strong><small>'+names.length+' documents</small></div><p class="kn-muted">Every agent receives these in its instructions, in addition to the knowledge source.</p>';
  const items=names.map(name=>{
   const remove=workspace.removing===name?button("Confirm delete",'data-global-delete="'+esc(name)+'"')+button("Keep",'data-global-keep'):button("Delete…",'data-global-remove="'+esc(name)+'"');
   return '<section class="kn-section" data-global-document><strong>'+esc(name)+'</strong><textarea class="kn-raw" rows="8" spellcheck="false" aria-label="'+esc(name)+'" data-global-edit="'+esc(name)+'">'+esc(workspace.globalEdits.get(name)??ctx.state.knowledge[name])+'</textarea><div class="kn-import-buttons">'+button("Save",'data-global-save="'+esc(name)+'"')+remove+'</div></section>';
  }).join("");
- return '<div class="kn-workspace"><div class="kn-library">'+intro+(items||"<p>No global documents.</p>")+'</div></div>';
+ return '<div class="kn-workspace"><div class="kn-library">'+intro+items+'</div></div>';
 }
 export function renderKnowledge(ctx:ViewContext):string {
  const pack=ctx.state.knowledgePack,tab=ctx.nav.tab||"Overview";
