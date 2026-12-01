@@ -65,17 +65,18 @@ function knowledgePreview(agent:{id:string;name:string;role:string;harness:strin
    '<g data-knowledge-group-toggle="'+esc(key)+'" role="button" tabindex="0" aria-expanded="'+open+'" aria-label="'+esc(g.title)+'" style="cursor:pointer"><rect x="'+x+'" y="'+y+'" width="'+w+'" height="52" fill="transparent"/><text x="'+(x+10)+'" y="'+(y+19)+'" fill="var(--ink)" font-size="12">'+esc(g.title)+'</text>'+label(x+10,y+37,g.docs.length+' documents · '+tokens.toLocaleString()+' est. tokens')+'<text x="'+(x+w-18)+'" y="'+(y+19)+'" fill="var(--subtle)" font-size="12">'+(open?'⌃':'⌄')+'</text></g>'+
    (open?g.docs.map((e,i)=>node(e,x+8,y+54+i*62,w-16)).join(""):"");
  };
- const edge=(d:string)=>'<path d="'+d+'" fill="none" stroke="var(--edge)"/>';
+ const edge=(d:string,delay:number)=>'<path d="'+d+'" fill="none" stroke="var(--edge)"/><path class="knowledge-flow-active" style="animation-delay:'+delay+'s" d="'+d+'" fill="none" stroke="#79a98e" stroke-width="1.5" opacity="0"/>';
  const graph='<div class="overflow"><svg role="img" aria-label="Knowledge selection for this agent" viewBox="0 0 660 '+height+'" style="width:100%;min-width:460px;display:block;border:1px solid var(--edge);border-radius:7px">'+
+  '<style>@keyframes knowledge-flow{0%{opacity:0;stroke-dasharray:5 7;stroke-dashoffset:24}15%{opacity:1}85%{opacity:1}100%{opacity:0;stroke-dasharray:5 7;stroke-dashoffset:0}}.knowledge-flow-active{animation:knowledge-flow .65s linear 2}@media(prefers-reduced-motion:reduce){.knowledge-flow-active{animation:none}}</style>'+ 
   box(220,18,220,58,agent.name,agent.role+" · "+(agent.harness==="Claude"?"Claude Code":agent.harness),palette.agent)+
-  edge("M330 76V99")+
+  edge("M330 76V99",0)+
   '<rect x="24" y="99" width="612" height="'+(bootstrapBottom-99)+'" rx="8" fill="#25332d22" stroke="#455c4e"/>'+
   label(40,120,"BOOTSTRAP CONTEXT")+
   foundation.map((g,i)=>groupNode(g,40+(i%2)*294,134+rowHeights.slice(0,Math.floor(i/2)).reduce((a,b)=>a+b,0),286,"bootstrap")).join("")+
-  edge("M330 "+bootstrapBottom+"V"+(harnessY-22)+"H157V"+harnessY)+
+  edge("M330 "+bootstrapBottom+"V"+(harnessY-22)+"H157V"+harnessY,0.75)+
   label(24,harnessY-10,"NATIVE HARNESS")+label(362,harnessY-10,"ON-DEMAND KNOWLEDGE")+
   box(24,harnessY,266,60,agent.harness==="Claude"?"Claude Code":agent.harness,"Reads assigned documents when relevant",agent.harness==="Claude"?palette.claude:palette.codex)+
-  local.map((g,i)=>edge("M290 "+(harnessY+30)+"H340V"+(harnessY+localOffsets[i]+26)+"H362")+groupNode(g,362,harnessY+localOffsets[i],274,"local")).join("")+
+  local.map((g,i)=>edge("M290 "+(harnessY+30)+"H340V"+(harnessY+localOffsets[i]+26)+"H362",1.5)+groupNode(g,362,harnessY+localOffsets[i],274,"local")).join("")+
   (!local.length?label(362,harnessY+25,"No assigned documents"):"")+
   '</svg></div>';
  const documents='<div class="overflow"><table><thead><tr><th>Knowledge</th><th>Kind</th><th>Selected by</th><th>Availability</th></tr></thead><tbody>'+entries.map(e=>'<tr><td>'+esc(e.name)+'</td><td>'+esc(e.kind)+'</td><td>'+esc(e.reason)+'</td><td>'+esc(status(e))+'</td></tr>').join("")+'</tbody></table></div>';
