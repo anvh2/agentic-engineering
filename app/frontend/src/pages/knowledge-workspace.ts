@@ -1,3 +1,4 @@
+import { emptyState, action as emptyAction } from "../components/primitives";
 import { escapeHTML as esc } from "../components/primitives";
 import type { ViewContext } from "../view-context";
 import { knowledgeDisplayName, type KnowledgeEntry, type KnowledgePack } from "../services/knowledge-source";
@@ -94,7 +95,7 @@ export function renderKnowledge(ctx:ViewContext):string {
  const pack=ctx.state.knowledgePack,tab=ctx.nav.tab||"Overview";
  const entry=pack?.entries.find(e=>e.id===workspace.active);
  if(pack&&entry)return '<div class="kn-workspace">'+editor(ctx,pack,entry)+'</div>';
- if(!pack&&tab!=="Import / Export")return '<div class="kn-workspace"><div class="kn-empty">Connect a knowledge pack to browse documents. '+button("Connect source",'data-tab="Import / Export"')+'</div></div>';
+ if(!pack&&tab!=="Import / Export")return emptyState(tab==="Sources"?"No knowledge sources":tab==="All documents"?"No documents yet":"No knowledge connected", "Connect a knowledge pack to make engineering standards and skills available to your agents.", emptyAction("Connect source", 'data-tab="Import / Export"', true), "book");
  if(tab==="Import / Export")return '<div class="kn-workspace"><div class="kn-library">'+importPage(pack)+'</div></div>';
  if(!pack)return "";
  if(tab==="Overview")return '<div class="kn-workspace"><div class="kn-library"><div class="kn-between"><strong>Knowledge groups</strong><small>'+(pack.groups?.length||0)+' groups · '+pack.entries.length+' documents</small></div><div class="kn-grid">'+(pack.groups||[]).map(g=>'<button class="kn-group" data-tab="Group:'+esc(g.id)+'"><strong>'+esc(g.title)+'</strong><small>'+pack.entries.filter(e=>e.group===g.id).length+' documents</small></button>').join("")+'</div><div class="kn-section"><strong>Knowledge packs</strong><div class="kn-row"><div><strong>'+esc(pack.id)+'</strong><small>v'+esc(pack.version)+' · '+pack.entries.length+' documents</small></div>'+button("Open",'data-tab="All documents"')+'</div></div></div></div>';
