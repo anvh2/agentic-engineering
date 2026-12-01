@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState,useSyncExternalStore} from "react";
 import * as Select from "@radix-ui/react-select";
-import {ArrowLeft,ArrowUp,ArrowRight,Check,ChevronDown,PanelRight,CircleCheck,CircleDot,ChevronUp,ChevronsUp,ChevronsDown,Equal,Minus,Circle,Plus,X} from "lucide-react";
+import {ArrowLeft,ArrowUp,ArrowRight,Check,ChevronDown,PanelRight,CircleCheck,CircleDot,Folder,ChevronUp,ChevronsUp,ChevronsDown,Equal,Minus,Circle,Plus,X} from "lucide-react";
 import type {ViewContext} from "../view-context";
 import {issues,statuses,priorities,enumLabel,projectPrefix,type Issue} from "../services/work-board";
 import {commentIssue,execution,moveIssue,notice,refresh as refreshExecution,revision,subscribe} from "../services/issue-runtime";
@@ -42,7 +42,7 @@ export function Work({ctx}:{ctx:ViewContext}){
  const harnessOf=(id:string)=>agents.find(a=>a.id===id)?.harness;
  const agentName=(id:string)=>agents.find(a=>a.id===id)?.name|| (id==="Unassigned"?"Unassigned":"Unavailable");
  const project=ctx.state.projects.find(p=>p.id===ctx.nav.projectFilter);
- if(!project)return <section className="ae-empty"><span className="ae-empty-icon"><CircleDot size={25}/></span><h2>No project selected</h2><p>Select a project in Project Management to view its issues.</p><button className="primary" data-page="Projects">Manage projects</button></section>;
+ if(!project)return <section className="ae-empty"><span className="ae-empty-icon" aria-hidden="true"><Folder strokeWidth={1.6}/></span><h2>No project selected</h2><p>Select a project in Project Management to view its issues.</p><button className="primary" data-page="Projects">Manage projects</button></section>;
  const all=issues().filter(x=>x.project===project.id),issue=all.find(x=>x.id===ctx.nav.detail),creating=ctx.nav.detail.startsWith("new-issue:");
  const backlog=ctx.nav.tab==="Backlog";
  const move=(id:string,status:Issue["status"])=>{if(all.some(x=>x.id===id))moveIssue(id,status,ctx.state)};
