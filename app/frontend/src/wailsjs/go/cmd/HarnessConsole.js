@@ -6,6 +6,10 @@ export function BrowseRepository() {
   return window['go']['cmd']['HarnessConsole']['BrowseRepository']();
 }
 
+export function ChatHistory(arg1) {
+  return window['go']['cmd']['HarnessConsole']['ChatHistory'](arg1);
+}
+
 export function CurrentRepository() {
   return window['go']['cmd']['HarnessConsole']['CurrentRepository']();
 }
@@ -18,16 +22,20 @@ export function OpenTerminal(arg1, arg2, arg3) {
   return window['go']['cmd']['HarnessConsole']['OpenTerminal'](arg1, arg2, arg3);
 }
 
-export function RunAgentContextChat(arg1, arg2, arg3, arg4, arg5, arg6) {
-  return window['go']['cmd']['HarnessConsole']['RunAgentContextChat'](arg1, arg2, arg3, arg4, arg5, arg6);
+export function RecordChatNote(arg1, arg2, arg3) {
+  return window['go']['cmd']['HarnessConsole']['RecordChatNote'](arg1, arg2, arg3);
 }
 
-export function RunAgentContextTest(arg1, arg2, arg3, arg4, arg5) {
-  return window['go']['cmd']['HarnessConsole']['RunAgentContextTest'](arg1, arg2, arg3, arg4, arg5);
+export function RunAgentContextChat(arg1, arg2, arg3, arg4, arg5, arg6, arg7) {
+  return window['go']['cmd']['HarnessConsole']['RunAgentContextChat'](arg1, arg2, arg3, arg4, arg5, arg6, arg7);
 }
 
 export function RunPrompt(arg1, arg2, arg3, arg4) {
   return window['go']['cmd']['HarnessConsole']['RunPrompt'](arg1, arg2, arg3, arg4);
+}
+
+export function SaveChatRepository(arg1, arg2) {
+  return window['go']['cmd']['HarnessConsole']['SaveChatRepository'](arg1, arg2);
 }
 
 export function ScanProjectFolder(arg1) {

@@ -80,6 +80,20 @@ func (r *IssueRuntime) SaveTeamAgents(profiles []team.Profile) error {
 	return registry.Save(ctx, profiles)
 }
 
+// SelectedProject saves the Director's project selection when asked, and
+// returns the stored one.
+func (r *IssueRuntime) SelectedProject(project string, save bool) (string, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return "", err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return "", err
+	}
+	return registry.SelectedProject(ctx, project, save)
+}
+
 // ConfigureHarnessPaths saves any given executable choices, applies the saved
 // ones to execution preflight and returns them.
 func (r *IssueRuntime) ConfigureHarnessPaths(paths map[string]string, importing bool) (map[string]string, error) {

@@ -45,7 +45,8 @@ turn runner, issue service and, when asked, the MCP endpoint.
 | Claims, submissions and Director verdicts | Core checks the task transition, actor and expected revision. SQLite applies a compare-and-swap update. Director acceptance requires the latest independent approval when the objective has a reviewer. |
 | Native sessions, turns and usage | Core persists session and turn intent, the token digest and any wake reservation before launch. Finish commits the guarded terminal state, usage and revocation together. Startup interrupts abandoned running turns and revokes their credentials. |
 | Issue execution view | The issue service owns phase transitions. SQLite commits checkpoints, attempts and the related Working issue status together. The process holds worker and lease handles. Only the desktop service exposes Director operations. |
-| Team and Working records | SQLite is authoritative for Team profiles, roles, global documents, the knowledge source, projects and their configuration, Working issues, comments, activity, desktop settings and harness executables. The frontend writes no browser storage. |
+| Team and Working records | SQLite is authoritative for Team profiles, roles, global documents, the knowledge source, projects and their configuration, Working issues, comments, activity, desktop settings, harness executables, the selected project and chat history. The frontend writes no browser storage. |
+| Chat history | The chat service stores the Director's message before a native run and the reply after it, including failures and stops. A prompt that cannot be stored is not sent. |
 | Run recovery | A running turn checkpoints every five seconds. A retry reuses worktrees and the native session; the model is chosen again per turn. A session that answers under another identity, or fails without confirming one, is retired. |
 | Knowledge and ACP chat | Knowledge selection produces selected and available events. Chat emits injected events when starting a new prompt with bootstrap. Session reuse sends the new prompt and refreshed paths. Native read evidence requires separate observation. |
 
@@ -104,7 +105,8 @@ M1 audit on 2026-12-01, darwin/arm64, Go 1.26.11. CI results are on PR #82.
 | `govulncheck -tags desktop` | No called advisories. |
 | `wails build` in an isolated copy | Passed; generated bindings match the committed ones. |
 | Desktop smoke with an empty data directory | Preflight rejected an unavailable Codex model with zero native turns; the result survived a restart; no browser storage was written. |
-| Upgrade of a schema 18 database from the previous build | Upgraded to 20 with a backup; history intact; the pending result was accepted. |
+| Upgrade of a schema 18 database from the previous build | Upgraded to 21 with a backup; history intact; the pending result was accepted. |
+| Desktop chat smoke with a script as the native CLI | `/help` and one prompt with its reply, and the selected project, survived a restart; no browser storage was written. |
 | Native Claude or Codex turns | Not run. |
 
 Earlier verification, before the M1 audit:

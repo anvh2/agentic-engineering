@@ -1,0 +1,163 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/anvh2/agentic-engineering/app/internal/models/chat"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
+)
+
+// maxChatMessages bounds one history read to the latest entries.
+const maxChatMessages = 500
+
+type queryRower interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+// chatAgent resolves the internal agent key; a console key has none.
+func chatAgent(ctx context.Context, q queryRower, key chat.Key) (sql.NullInt64, error) {
+	var id sql.NullInt64
+	if key.AgentID == "" {
+		return id, nil
+	}
+	err := q.QueryRowContext(ctx, "SELECT id FROM agents WHERE uid = ?", key.AgentID).Scan(&id)
+	return id, missing(err)
+}
+
+func chatConversationID(ctx context.Context, q queryRower, key chat.Key) (int64, error) {
+	agentID, err := chatAgent(ctx, q, key)
+	if err != nil {
+		return 0, err
+	}
+	var id int64
+	err = q.QueryRowContext(ctx, `SELECT id FROM chat_conversations
+		WHERE ifnull(agent_id, 0) = ? AND ifnull(harness, '') = ? AND ifnull(project_id, '') = ?`,
+		agentID.Int64, key.Harness, key.ProjectID).Scan(&id)
+	return id, missing(err)
+}
+
+// ensureChatConversation returns the conversation's id, creating it first.
+func ensureChatConversation(ctx context.Context, tx *sql.Tx, key chat.Key) (int64, error) {
+	id, err := chatConversationID(ctx, tx, key)
+	if !errors.Is(err, store.ErrMissing) {
+		return id, err
+	}
+	agentID, err := chatAgent(ctx, tx, key)
+	if err != nil {
+		return 0, err
+	}
+	result, err := tx.ExecContext(ctx, `INSERT INTO chat_conversations(agent_id, harness, project_id, created_at, updated_at)
+		VALUES (?, nullif(?, ''), nullif(?, ''), ?, ?)`, agentID, key.Harness, key.ProjectID, utcNow(), utcNow())
+	if err != nil {
+		return 0, fmt.Errorf("create chat conversation: %w", err)
+	}
+	return result.LastInsertId()
+}
+
+// ChatConversation returns the stored conversation, empty when nothing was said.
+func (s *Coordination) ChatConversation(ctx context.Context, key chat.Key) (chat.Conversation, error) {
+	conversation := chat.Conversation{
+		Key:         key,
+		LastSession: json.RawMessage("{}"),
+		Messages:    []chat.Message{},
+	}
+	id, err := chatConversationID(ctx, s.db, key)
+	if errors.Is(err, store.ErrMissing) {
+		return conversation, nil
+	}
+	if err != nil {
+		return conversation, err
+	}
+	var session string
+	err = s.db.QueryRowContext(ctx, "SELECT repository_dir, last_session FROM chat_conversations WHERE id = ?", id).
+		Scan(&conversation.RepositoryDir, &session)
+	if err != nil {
+		return conversation, err
+	}
+	conversation.LastSession = json.RawMessage(session)
+	rows, err := s.db.QueryContext(ctx, `SELECT role, author, body, blocks, error, created_at FROM (
+		SELECT seq, role, author, body, blocks, error, created_at FROM chat_messages
+		WHERE conversation_id = ? ORDER BY seq DESC LIMIT ?) ORDER BY seq`, id, maxChatMessages)
+	if err != nil {
+		return conversation, err
+	}
+	for rows.Next() {
+		var (
+			message chat.Message
+			blocks  string
+		)
+		if err := rows.Scan(&message.Role, &message.Author, &message.Body, &blocks, &message.Error, &message.At); err != nil {
+			return conversation, finishRows(rows, "read chat messages", err)
+		}
+		if err := json.Unmarshal([]byte(blocks), &message.Blocks); err != nil {
+			return conversation, finishRows(rows, "decode chat blocks", err)
+		}
+		conversation.Messages = append(conversation.Messages, message)
+	}
+	return conversation, finishRows(rows, "close chat messages", rows.Err())
+}
+
+// AppendChatMessages stores entries in order, in one transaction.
+func (s *Coordination) AppendChatMessages(ctx context.Context, key chat.Key, messages ...chat.Message) error {
+	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		id, err := ensureChatConversation(ctx, tx, key)
+		if err != nil {
+			return err
+		}
+		for _, message := range messages {
+			blocks, err := json.Marshal(append([]chat.Block{}, message.Blocks...))
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO chat_messages(conversation_id, seq, role, author, body, blocks, error, created_at)
+				VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM chat_messages WHERE conversation_id = ?), ?, ?, ?, ?, ?, ?)`,
+				id, id, message.Role, message.Author, message.Body, string(blocks), message.Error, utcNow()); err != nil {
+				return err
+			}
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE chat_conversations SET updated_at = ? WHERE id = ?", utcNow(), id)
+		return err
+	})
+}
+
+// SaveChatSession records what the harness last reported about its session.
+func (s *Coordination) SaveChatSession(ctx context.Context, key chat.Key, session json.RawMessage) error {
+	return s.updateChatConversation(ctx, key, "UPDATE chat_conversations SET last_session = ?, updated_at = ? WHERE id = ?", string(session))
+}
+
+// SaveChatRepository records the chosen working directory.
+func (s *Coordination) SaveChatRepository(ctx context.Context, key chat.Key, directory string) error {
+	return s.updateChatConversation(ctx, key, "UPDATE chat_conversations SET repository_dir = ?, updated_at = ? WHERE id = ?", directory)
+}
+
+func (s *Coordination) updateChatConversation(ctx context.Context, key chat.Key, statement, value string) error {
+	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		id, err := ensureChatConversation(ctx, tx, key)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, statement, value, utcNow(), id)
+		return err
+	})
+}
+
+// SelectedProject returns the project the Director last selected, "" if none.
+func (s *Coordination) SelectedProject(ctx context.Context) (string, error) {
+	var value string
+	err := s.db.QueryRowContext(ctx, "SELECT value FROM desktop_preferences WHERE name = 'SELECTED_PROJECT'").Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return value, err
+}
+
+// SaveSelectedProject records the Director's project selection.
+func (s *Coordination) SaveSelectedProject(ctx context.Context, project string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO desktop_preferences(name, value) VALUES ('SELECTED_PROJECT', ?)
+		ON CONFLICT(name) DO UPDATE SET value = excluded.value`, project)
+	return err
+}

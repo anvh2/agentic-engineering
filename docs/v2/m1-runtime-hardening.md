@@ -53,9 +53,9 @@ Audited on 2026-12-01 against source and tests, on top of `8043dc1`. Rules follo
 
 | Item | Status | Evidence | Still needs native confirmation |
 | --- | --- | --- | --- |
-| M1-01 | Done | Migrations 001–020, upgrade fixtures, transaction and import-boundary tests. A database written by the previous build (schema 18, issue in review) upgraded, kept its history and was accepted. | — |
+| M1-01 | Done | Migrations 001–021, upgrade fixtures, transaction and import-boundary tests. A database written by the previous build (schema 18, issue in review) upgraded to 21, kept its history and was accepted. | — |
 | M1-02 | Done | SQLite Team Registry. Per-run snapshot includes the launched model, knowledge groups and instruction digest; asserted end to end. | — |
-| M1-03 | Done | Issues, lifecycle, comments, activity, projects, roles, knowledge source, settings and harness paths are in SQLite. The frontend writes no browser storage and ships no sample data; legacy storage is read once as import input. | — |
+| M1-03 | Done | Issues, lifecycle, comments, activity, projects, roles, knowledge source, settings, harness paths, chat history and the selected project are in SQLite. The frontend writes no browser storage and ships no sample data; legacy storage is read once as import input. | — |
 | M1-04 | Done | Execution, attempt, run and transition persistence with compare-and-swap checkpoints (mock, restart). | — |
 | M1-05 | Done | Ordered native observations, UI change events, message visible while its turn is still running (socket). Usage arrives only in the terminal event. | Live stream shape of both CLIs. |
 | M1-06 | Done | Bounded queue, size and time batching, backpressure, terminal flush, write-failure test, five-second heartbeat checkpoint. Restart replays the latest 1000 events into the view. | — |
@@ -75,7 +75,7 @@ Audited on 2026-12-01 against source and tests, on top of `8043dc1`. Rules follo
 | M1-20 | Unverified | Earlier Issue #78 report records a real Claude-to-Codex handoff with delivery and verification gaps. Not repeated. | Whole item. |
 | M1-21 | Unverified | The earlier Codex attempt failed with `model_not_in_accessible_catalog` for `gpt-6.2-sol`, which this account does not list. Preflight now rejects it before launch and lists the available models. Both live scenarios were dry-run up to preflight with zero native turns. | Whole item. |
 | M1-22 | Partial | Both directions over the real loopback MCP endpoint, including a mid-turn message visible in the view (socket). | Authenticated agents and the live Working UI. |
-| M1-23 | Partial | Mock multi-repository, retry, restart and crash recovery. Native desktop smoke: the real app rejected an unavailable model with zero native turns and kept the result across a restart. CI status is on PR #82. | Native multi-repository, interrupted retry and crash. |
+| M1-23 | Partial | Mock multi-repository, retry, restart and crash recovery. Native desktop smoke: the real app rejected an unavailable model with zero native turns and kept the result across a restart; chat history survived a restart with a script as the CLI. CI status is on PR #82. | Native multi-repository, interrupted retry and crash. |
 
 ### Findings fixed by this audit
 
@@ -89,10 +89,17 @@ Audited on 2026-12-01 against source and tests, on top of `8043dc1`. Rules follo
 | `git add` exclude pathspec named an ignored path | Current-checkout mode failed in repositories ignoring `.worktrees/`. |
 | Turn finish rejected a different native session ID | The turn stayed `running` with a live credential until restart. |
 | Failures were all reported as "issue execution failed" | The Director could not tell what to fix. |
+| Chat and console history lived only in memory | Every conversation was lost when the app quit. |
 | Sample agents, projects, documents and a simulated knowledge playback | Fabricated data could be shown as real, or injected into agents. |
 | Overview compared run state in the wrong case | "Working agents" was always zero. |
 | Native acceptance test saved an issue before its project | The live scenario failed before launching anything. |
 | Eleven Go files were not gofmt-formatted | GO-01; CI now checks formatting. |
+
+### Storage outside SQLite
+
+By design these stay on disk: native JSONL evidence and patch files (SQLite records their paths, and digests for evidence), the knowledge pack checkout, Git worktrees and ACP chat working directories. The owner-approved persistence decision keeps filesystem journals for evidence.
+
+Chat history is a transcript. After a restart the native chat session starts fresh, so the agent does not remember the earlier conversation. There is no action to delete history.
 
 ### Open items for the owner
 

@@ -95,6 +95,8 @@ func (a *application) start(ctx context.Context) {
 		return
 	}
 	a.issues = runtime
+	// Chat history shares the store, so it opens before requests are accepted.
+	a.chat.UseHistory(runtime.collaboration.store)
 	a.session.Set(ctx)
 }
 

@@ -232,3 +232,32 @@ func (r *Registry) HarnessPaths(ctx context.Context, paths map[string]string, im
 	}
 	return saved, nil
 }
+
+type preferenceRepository interface {
+	SelectedProject(context.Context) (string, error)
+	SaveSelectedProject(context.Context, string) error
+}
+
+// SelectedProject saves the Director's project selection when asked, and
+// returns the stored one.
+func (r *Registry) SelectedProject(ctx context.Context, project string, save bool) (string, error) {
+	repository, ok := r.repository.(preferenceRepository)
+	if !ok {
+		return "", erp.IssueExecutionFailed
+	}
+	if save {
+		if project == "" || len(project) > 128 {
+			return "", erp.IssueInvalid
+		}
+		if err := repository.SaveSelectedProject(ctx, project); err != nil {
+			r.log.Error(err, "save selected project")
+			return "", erp.IssueExecutionFailed
+		}
+	}
+	saved, err := repository.SelectedProject(ctx)
+	if err != nil {
+		r.log.Error(err, "read selected project")
+		return "", erp.IssueExecutionFailed
+	}
+	return saved, nil
+}

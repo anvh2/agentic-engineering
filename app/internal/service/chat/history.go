@@ -1,0 +1,228 @@
+package chat
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	model "github.com/anvh2/agentic-engineering/app/internal/models/chat"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+)
+
+const (
+	historyTimeout  = 10 * time.Second
+	maxStoredBytes  = 1 << 20
+	maxStoredBlocks = 500
+	directorAuthor  = "You"
+)
+
+// History stores conversations. It is the only record of them.
+type History interface {
+	ChatConversation(context.Context, model.Key) (model.Conversation, error)
+	AppendChatMessages(context.Context, model.Key, ...model.Message) error
+	SaveChatSession(context.Context, model.Key, json.RawMessage) error
+	SaveChatRepository(context.Context, model.Key, string) error
+}
+
+// UseHistory installs the store once it is open. Prompts are refused before.
+func (h *Service) UseHistory(history History) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.history = history
+}
+
+func (h *Service) store(key model.Key) (History, error) {
+	if !key.Valid() {
+		return nil, erp.InvalidArgument
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.history == nil {
+		return nil, erp.NotReady
+	}
+	return h.history, nil
+}
+
+// Conversation returns one stored conversation.
+func (h *Service) Conversation(ctx context.Context, key model.Key) (model.Conversation, error) {
+	history, err := h.store(key)
+	if err != nil {
+		return model.Conversation{}, err
+	}
+	conversation, err := history.ChatConversation(ctx, key)
+	if err != nil {
+		h.log.Error(err, "read chat history")
+		return model.Conversation{}, erp.Internal
+	}
+	return conversation, nil
+}
+
+// Note stores an exchange the application answered itself, such as /help.
+func (h *Service) Note(ctx context.Context, key model.Key, prompt, reply string) error {
+	history, err := h.store(key)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(prompt) == "" || len(prompt) > nativePromptLimit || len(reply) > maxStoredBytes {
+		return erp.InvalidArgument
+	}
+	question := model.Message{
+		Role:   model.Director,
+		Author: directorAuthor,
+		Body:   prompt,
+	}
+	answer := model.Message{
+		Role:   model.System,
+		Author: "System",
+		Body:   reply,
+	}
+	if err := history.AppendChatMessages(ctx, key, question, answer); err != nil {
+		h.log.Error(err, "save chat note")
+		return erp.Internal
+	}
+	return nil
+}
+
+// ChooseRepository stores the working directory of a conversation.
+func (h *Service) ChooseRepository(ctx context.Context, key model.Key, directory string) error {
+	history, err := h.store(key)
+	if err != nil {
+		return err
+	}
+	if len(directory) > 4096 {
+		return erp.InvalidArgument
+	}
+	if err := history.SaveChatRepository(ctx, key, directory); err != nil {
+		h.log.Error(err, "save chat repository")
+		return erp.Internal
+	}
+	return nil
+}
+
+// recorded runs one native prompt between its two history writes: the
+// Director's message before anything starts, and the reply however the run
+// ends, including a stop or a failure.
+func (h *Service) recorded(ctx context.Context, key model.Key, author, prompt string, events Events,
+	run func(Events) Result) Result {
+	history, err := h.store(key)
+	if err != nil {
+		return Result{Error: "Chat history is unavailable"}
+	}
+	write := func(work func(context.Context) error) error {
+		// A stopped run still has to be saved.
+		writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), historyTimeout)
+		defer cancel()
+		return work(writeCtx)
+	}
+	question := model.Message{
+		Role:   model.Director,
+		Author: directorAuthor,
+		Body:   prompt,
+	}
+	if err := write(func(ctx context.Context) error { return history.AppendChatMessages(ctx, key, question) }); err != nil {
+		h.log.Error(err, "save chat prompt")
+		return Result{Error: "The message could not be saved, so it was not sent"}
+	}
+
+	transcript := &transcript{}
+	forward := events.Chat
+	events.Chat = func(name, kind, body string) {
+		transcript.add(kind, body)
+		if forward != nil {
+			forward(name, kind, body)
+		}
+	}
+	result := run(events)
+
+	reply := model.Message{
+		Role:   model.Agent,
+		Author: author,
+		Body:   bounded(result.Output),
+		Blocks: transcript.blocks,
+		Error:  result.Error,
+	}
+	err = write(func(ctx context.Context) error {
+		if err := history.AppendChatMessages(ctx, key, reply); err != nil {
+			return err
+		}
+		if result.SessionID == "" {
+			return nil
+		}
+		session, err := json.Marshal(sessionReport{
+			SessionID:  result.SessionID,
+			Commands:   result.Commands,
+			ACPUsage:   result.ACPUsage,
+			ACPContext: result.ACPContext,
+		})
+		if err != nil {
+			return err
+		}
+		return history.SaveChatSession(ctx, key, session)
+	})
+	if err != nil {
+		h.log.Error(err, "save chat reply")
+		result.Error = errors.Join(errors.New("the reply could not be saved"), errorOf(result.Error)).Error()
+	}
+	return result
+}
+
+func errorOf(message string) error {
+	if message == "" {
+		return nil
+	}
+	return errors.New(message)
+}
+
+func bounded(text string) string {
+	if len(text) <= maxStoredBytes {
+		return text
+	}
+	return strings.ToValidUTF8(text[:maxStoredBytes], "") + "…"
+}
+
+// transcript assembles the reply blocks from the same events the view renders.
+type transcript struct {
+	blocks []model.Block
+	size   int
+}
+
+func (t *transcript) add(kind, body string) {
+	if kind == "text" {
+		if t.size+len(body) > maxStoredBytes {
+			return
+		}
+		t.size += len(body)
+		if n := len(t.blocks); n > 0 && t.blocks[n-1].Kind == "text" {
+			t.blocks[n-1].Text += body
+			return
+		}
+		t.append(model.Block{Kind: "text", Text: body})
+		return
+	}
+	if kind != "tool" {
+		return
+	}
+	var tool model.Block
+	if err := json.Unmarshal([]byte(body), &tool); err != nil || tool.ID == "" {
+		return
+	}
+	tool.Kind = "tool"
+	for i := range t.blocks {
+		if t.blocks[i].Kind == "tool" && t.blocks[i].ID == tool.ID {
+			if tool.Label == "" {
+				tool.Label = t.blocks[i].Label
+			}
+			t.blocks[i] = tool
+			return
+		}
+	}
+	t.append(tool)
+}
+
+func (t *transcript) append(block model.Block) {
+	if len(t.blocks) < maxStoredBlocks {
+		t.blocks = append(t.blocks, block)
+	}
+}

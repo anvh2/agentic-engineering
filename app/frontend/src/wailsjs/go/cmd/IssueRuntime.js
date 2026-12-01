@@ -50,6 +50,10 @@ export function SaveWorkingIssue(arg1) {
   return window['go']['cmd']['IssueRuntime']['SaveWorkingIssue'](arg1);
 }
 
+export function SelectedProject(arg1, arg2) {
+  return window['go']['cmd']['IssueRuntime']['SelectedProject'](arg1, arg2);
+}
+
 export function StartIssue(arg1) {
   return window['go']['cmd']['IssueRuntime']['StartIssue'](arg1);
 }

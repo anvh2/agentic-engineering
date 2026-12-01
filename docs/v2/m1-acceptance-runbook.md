@@ -7,7 +7,7 @@ Status: **implementation complete with automated evidence; native E2E and Direct
 - Candidate: PR #82 `feat/v2-m1-runtime-hardening`. Engineering knowledge pack **1.0.0** from `anvh2/engineering-knowledge/main`.
 - Desktop: Wails v2.10.2, Go 1.26.11, Node 22. MCP binds a random IPv4 loopback port and requires per-turn bearer tokens.
 - **Execution** runs from **Work > Working**. SQLite stores execution checkpoints, attempts, native runs, events, messages, tasks, reviews and usage. A running turn checkpoints every five seconds. Startup marks interrupted executions and never launches a turn on its own.
-- The database upgrades to schema 20 on first start and writes a `.bak` snapshot beside it first. Older builds refuse the upgraded database. Migration 020 removes only unedited sample records that earlier builds imported.
+- The database upgrades to schema 21 on first start and writes a `.bak` snapshot beside it first. Older builds refuse the upgraded database. Migration 020 removes only unedited sample records that earlier builds imported.
 - **Native permissions:** no bypass flag is used. Unattended turns run inside each harness's own sandbox: Codex `--sandbox workspace-write`; Claude `--settings` sandbox with `allowUnsandboxedCommands: false`, plus `--permission-mode acceptEdits` for the assignee only. User hooks and deny rules still apply. This permission posture needs Director approval (decision D1).
 - Agent submission and reviewer approval are not acceptance. Only **Accept** in the desktop UI moves an issue to Done.
 
@@ -83,8 +83,9 @@ Prepare two disposable repositories with one commit each and `.worktrees/` in `.
 5. **Rework:** ask the reviewer by comment to require one more change. Confirm a new handoff, a new verdict and, in Changes & evidence, the observed test command.
 6. **Stop and retry:** repeat on a second issue, press **Stop** during the assignee turn, then **Retry**. The run log must show the same native session and the same worktree, with the partial edit preserved.
 7. **Restart and crash (M1-23):** quit the app during a turn and start it again; then repeat with `kill -9` on the app process. The issue must show Interrupted or Stopped, keep its history and usage, and start nothing by itself. If the native CLI is still running, the app must refuse a second writer until it exits.
-8. **Acceptance:** read the diff, the criteria table, the usage and the delivery status, then **Accept**. The issue moves to Done. In isolated mode apply the shown `git cherry-pick`.
-9. Repeat steps 3 and 8 with Codex as assignee and Claude as reviewer (M1-21).
+8. **Chat history:** send a message on the Chat page, quit and reopen. The transcript and the selected project must still be there.
+9. **Acceptance:** read the diff, the criteria table, the usage and the delivery status, then **Accept**. The issue moves to Done. In isolated mode apply the shown `git cherry-pick`.
+10. Repeat steps 3 and 9 with Codex as assignee and Claude as reviewer (M1-21).
 
 Expected failure messages are specific: unavailable model, unverified login, dirty current checkout, changed or busy workspace, incomplete handoff, missing verdict, unverified criteria, exhausted review rounds or retries.
 

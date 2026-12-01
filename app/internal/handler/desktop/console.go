@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	record "github.com/anvh2/agentic-engineering/app/internal/models/chat"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -80,31 +81,49 @@ func (h *HarnessConsole) OpenTerminal(name, path, dir string) error {
 	return nil
 }
 
-func (h *HarnessConsole) RunAgentContextTest(name, path, model string, request knowledge.KnowledgeContextRequest, prompt string) chat.Result {
-	return h.agentPrompt(name, path, model, "", request, prompt)
-}
-
-func (h *HarnessConsole) RunAgentContextChat(name, path, model, conversationKey string, request knowledge.KnowledgeContextRequest, prompt string) chat.Result {
-	if strings.TrimSpace(conversationKey) == "" {
-		return chat.Result{Error: "conversation key required"}
-	}
-	return h.agentPrompt(name, path, model, conversationKey, request, prompt)
-}
-
-func (h *HarnessConsole) agentPrompt(name, path, model, conversationKey string, request knowledge.KnowledgeContextRequest, prompt string) chat.Result {
+// RunAgentContextChat sends one message to a Team agent and stores both sides.
+func (h *HarnessConsole) RunAgentContextChat(name, path, model, projectID, author string, request knowledge.KnowledgeContextRequest, prompt string) chat.Result {
 	ctx, err := h.session.get()
 	if err != nil {
 		return chat.Result{Error: err.Error()}
 	}
 	input := chat.AgentPrompt{
-		Harness:      name,
-		BinaryPath:   path,
-		Model:        model,
-		Conversation: conversationKey,
-		Knowledge:    request,
-		Text:         prompt,
+		Harness:    name,
+		BinaryPath: path,
+		Model:      model,
+		ProjectID:  projectID,
+		Author:     author,
+		Knowledge:  request,
+		Text:       prompt,
 	}
 	return h.service.RunAgentPrompt(ctx, input, chatEvents(ctx))
+}
+
+// ChatHistory returns the stored conversation of an agent or harness console.
+func (h *HarnessConsole) ChatHistory(key record.Key) (record.Conversation, error) {
+	ctx, err := h.session.get()
+	if err != nil {
+		return record.Conversation{}, err
+	}
+	return h.service.Conversation(ctx, key)
+}
+
+// RecordChatNote stores an exchange the application answered itself.
+func (h *HarnessConsole) RecordChatNote(key record.Key, prompt, reply string) error {
+	ctx, err := h.session.get()
+	if err != nil {
+		return err
+	}
+	return h.service.Note(ctx, key, prompt, reply)
+}
+
+// SaveChatRepository stores a conversation's working directory.
+func (h *HarnessConsole) SaveChatRepository(key record.Key, directory string) error {
+	ctx, err := h.session.get()
+	if err != nil {
+		return err
+	}
+	return h.service.ChooseRepository(ctx, key, directory)
 }
 
 func chatEvents(ctx context.Context) chat.Events {

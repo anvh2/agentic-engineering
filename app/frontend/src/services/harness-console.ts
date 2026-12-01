@@ -1,19 +1,35 @@
-import type {NativeKnowledgeResult} from "./knowledge-trace";
+import type {NativeResult} from "./native-result";
 import {freshConversation,type ChatConversation,type ChatBlock} from "./chat-conversation";
 import type { Agent } from "../types";
 import { agentStatus } from "./agent-connection";
-interface Result extends NativeKnowledgeResult {}
-interface ConsoleBridge { DetectProjectTools():Promise<{name:string;path:string}[]>; ScanProjectFolder(path:string):Promise<string[]>; RunAgentContextChat(name:string,path:string,model:string,conversationKey:string,request:{repositoryDir?:string;agentId:string;root:string;role:string;languages:string[];assigned:string[];task:string},prompt:string):Promise<Result>; RunAgentContextTest(name:string,path:string,model:string,request:{repositoryDir?:string;agentId:string;root:string;role:string;languages:string[];assigned:string[];task:string},prompt:string):Promise<Result>; BrowseRepository():Promise<string>; CurrentRepository():Promise<string>; RunPrompt(name:string,path:string,dir:string,prompt:string):Promise<Result>; StopPrompt(name:string):Promise<void>; OpenTerminal(name:string,path:string,dir:string):Promise<void> }
+import { consoleKey, readConversation } from "./chat-history";
+interface ContextRequest {repositoryDir?:string;agentId:string;root:string;role:string;languages:string[];assigned:string[];task:string}
+interface ConsoleBridge { DetectProjectTools():Promise<{name:string;path:string}[]>; ScanProjectFolder(path:string):Promise<string[]>; RunAgentContextChat(name:string,path:string,model:string,projectId:string,author:string,request:ContextRequest,prompt:string):Promise<NativeResult>; BrowseRepository():Promise<string>; CurrentRepository():Promise<string>; RunPrompt(name:string,path:string,dir:string,prompt:string):Promise<NativeResult>; StopPrompt(name:string):Promise<void>; OpenTerminal(name:string,path:string,dir:string):Promise<void> }
 const bridge=()=> (window as unknown as {go?:{cmd?:{HarnessConsole?:ConsoleBridge}}}).go?.cmd?.HarnessConsole;
-interface ConsoleState extends ChatConversation {dir:string;prompt:string;output:string;running:boolean;error:string;activity:string;blocks:ChatBlock[];acpContext?:NativeKnowledgeResult["acpContext"]}
+interface ConsoleState extends ChatConversation {dir:string;prompt:string;output:string;running:boolean;error:string;activity:string;blocks:ChatBlock[];acpContext?:NativeResult["acpContext"]}
 const fresh=():ConsoleState=>({...freshConversation(),dir:"",prompt:"",output:"",running:false,error:"",activity:"",blocks:[]});
 export const consoles:Record<Agent,ConsoleState>={Claude:fresh(),Codex:fresh()};
 export async function browseRepository(){return await bridge()?.BrowseRepository()||""}
 export async function currentRepository(){return await bridge()?.CurrentRepository()||""}
-export async function runPrompt(name:Agent,override?:string,context?:{request:{repositoryDir?:string;agentId:string;root:string;role:string;languages:string[];assigned:string[];task:string};model:string;author:string;sessionKey?:string}){
+/** Loads a console's stored history once. */
+export async function loadConsole(name:Agent,update:()=>void){
+ const c=consoles[name];if(c.loaded||c.loading||c.running)return;
+ c.loading=true;
+ try{const stored=await readConversation(consoleKey(name));c.messages=stored.messages;c.dir=stored.repositoryDir??c.dir}
+ catch(error){c.error="Could not load the console history. "+String(error)}
+ finally{c.loaded=true;c.loading=false;update()}
+}
+/** Runs a console prompt, or an agent chat prompt when a context is given. */
+export async function runPrompt(name:Agent,override?:string,context?:{request:ContextRequest;model:string;author:string;projectId:string}){
  const c=consoles[name];if(c.running||!(override??c.prompt).trim())return;
  const prompt=override??c.prompt;if(override===undefined){c.prompt="";c.messages.push({author:"You",body:prompt});}c.running=true;c.error="";c.output="";c.blocks=[];c.activity="Connecting to agent…";c.acpContext=undefined;
- try{const b=bridge();if(!b)throw Error("Native desktop required");const r=context?(context.sessionKey?await b.RunAgentContextChat(name,agentStatus(name).path,context.model,context.sessionKey,context.request,prompt):await b.RunAgentContextTest(name,agentStatus(name).path,context.model,context.request,prompt)):await b.RunPrompt(name,agentStatus(name).path,override===undefined?c.dir:"",prompt);c.output="";c.error=r.error;if(r.output&&override===undefined)c.messages.push({author:context?.author??name,body:r.output,blocks:structuredClone(c.blocks)});return r}catch(e){c.error=String(e);return {output:"",error:c.error}}finally{c.running=false;c.activity=""}
+ try{
+  const b=bridge();if(!b)throw Error("Native desktop required");
+  const r=context?await b.RunAgentContextChat(name,agentStatus(name).path,context.model,context.projectId,context.author,context.request,prompt):await b.RunPrompt(name,agentStatus(name).path,c.dir,prompt);
+  c.output="";c.error=r.error;
+  if(!context){const stored=await readConversation(consoleKey(name));c.messages=stored.messages;if(stored.messages[stored.messages.length-1]?.error===r.error)c.error="";}
+  return r;
+ }catch(e){c.error=String(e);return {output:"",error:c.error}}finally{c.running=false;c.activity=""}
 }
 export async function stopPrompt(name:Agent){await bridge()?.StopPrompt(name)}
 export async function openTerminal(name:Agent){const b=bridge();if(!b)throw Error("Native desktop required");await b.OpenTerminal(name,agentStatus(name).path,consoles[name].dir)}

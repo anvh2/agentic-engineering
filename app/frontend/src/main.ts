@@ -4,6 +4,7 @@ import { syncRoles } from "./services/roles";
 import { emptyState, readLegacyState } from "./services/legacy-state";
 import { nativeRuntime } from "./services/issue-runtime";
 import { loadHarnessPaths } from "./services/agent-connection";
+import { readSelectedProject } from "./services/chat-history";
 import { createNavigation, createViewContext } from "./view-context";
 import { mountController } from "./controller";
 import { loadBoard } from "./services/work-board";
@@ -15,6 +16,7 @@ import { syncWorkingProjects } from "./services/working-projects";
 // Browser records only feed the first SQLite import; a browser preview has no data.
 const legacy = nativeRuntime() ? readLegacyState() : undefined;
 const state = legacy ?? emptyState();
+const navigation = createNavigation();
 async function openTeam() {
   for (let attempt = 0; ; attempt++) {
     try {
@@ -35,6 +37,8 @@ async function openTeam() {
       }
       await syncWorkingProjects(state, {migrate: importing});
       await loadBoard(true);
+      const selected = await readSelectedProject();
+      if (selected === "all" || state.projects.some(project => project.id === selected)) navigation.projectFilter = selected;
       return;
     } catch (error) {
       if (attempt >= 40 || !String(error).includes("desktop is not ready")) throw error;
@@ -43,7 +47,7 @@ async function openTeam() {
   }
 }
 void openTeam().then(
-  () => mountController(root, createViewContext(state, createNavigation())),
+  () => mountController(root, createViewContext(state, navigation)),
   error => {
     root.textContent = "Could not open the Team registry. " + String(error);
   },

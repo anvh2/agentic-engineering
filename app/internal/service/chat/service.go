@@ -19,6 +19,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
+	model "github.com/anvh2/agentic-engineering/app/internal/models/chat"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 )
 
@@ -59,10 +60,11 @@ type Service struct {
 	cfg Config
 	acp ACP
 
-	mu     sync.Mutex
-	active map[string]context.CancelFunc
-	closed bool
-	runs   sync.WaitGroup
+	mu      sync.Mutex
+	history History
+	active  map[string]context.CancelFunc
+	closed  bool
+	runs    sync.WaitGroup
 }
 
 func New(cfg Config, logger logr.Logger, pool ACP) *Service {
@@ -116,8 +118,14 @@ func (h *Service) RunPrompt(ctx context.Context, req Prompt, events Events) Resu
 		return Result{Error: err.Error()}
 	}
 	defer finish()
-	params := runParams{Prompt: req, conversation: "console"}
-	return h.runPrompt(ctx, params, events.Chat)
+	if strings.TrimSpace(req.Text) == "" || len(req.Text) > nativePromptLimit {
+		return Result{Error: "prompt is empty or too long"}
+	}
+	key := model.Key{Harness: req.Harness}
+	return h.recorded(ctx, key, req.Harness, req.Text, events, func(events Events) Result {
+		params := runParams{Prompt: req, conversation: "console"}
+		return h.runPrompt(ctx, params, events.Chat)
+	})
 }
 
 func (h *Service) beginRun(ctx context.Context, name string) (context.Context, func(), error) {
@@ -158,6 +166,14 @@ func nativeArgs(name, model string, standalone bool) []string {
 		args = append([]string{args[0], "--model", model}, args[1:]...)
 	}
 	return args
+}
+
+// sessionReport is the part of a result kept for the conversation.
+type sessionReport struct {
+	SessionID  string                  `json:"sessionId"`
+	Commands   []acpclient.Command     `json:"commands"`
+	ACPUsage   *acpclient.Usage        `json:"acpUsage,omitempty"`
+	ACPContext *acpclient.ContextUsage `json:"acpContext,omitempty"`
 }
 
 type runParams struct {
@@ -330,12 +346,13 @@ func (h *Service) OpenTerminal(ctx context.Context, name, path, dir string) erro
 }
 
 type AgentPrompt struct {
-	Harness      string
-	BinaryPath   string
-	Model        string
-	Conversation string
-	Knowledge    knowledge.KnowledgeContextRequest
-	Text         string
+	Harness    string
+	BinaryPath string
+	Model      string
+	ProjectID  string // empty outside any project
+	Author     string // the agent's display name
+	Knowledge  knowledge.KnowledgeContextRequest
+	Text       string
 }
 
 func (h *Service) RunAgentPrompt(ctx context.Context, req AgentPrompt, events Events) Result {
@@ -344,10 +361,26 @@ func (h *Service) RunAgentPrompt(ctx context.Context, req AgentPrompt, events Ev
 		return Result{Error: err.Error()}
 	}
 	defer finish()
-	name, path, model, conversationKey, request, prompt := req.Harness, req.BinaryPath, req.Model, req.Conversation, req.Knowledge, req.Text
-	if strings.TrimSpace(prompt) == "" {
-		return Result{Error: "enter a test message"}
+	if strings.TrimSpace(req.Text) == "" || len(req.Text) > nativePromptLimit {
+		return Result{Error: "prompt is empty or too long"}
 	}
+	key := model.Key{AgentID: req.Knowledge.AgentID, ProjectID: req.ProjectID}
+	// The native session is scoped the same way as the stored conversation.
+	scope := req.ProjectID
+	if scope == "" {
+		scope = "all"
+	}
+	identity, err := json.Marshal([]string{scope, req.Knowledge.AgentID})
+	if err != nil {
+		return h.failure(err, "identify the conversation")
+	}
+	return h.recorded(ctx, key, req.Author, req.Text, events, func(events Events) Result {
+		return h.runAgentPrompt(ctx, req, string(identity), events)
+	})
+}
+
+func (h *Service) runAgentPrompt(ctx context.Context, req AgentPrompt, conversationKey string, events Events) Result {
+	name, path, modelName, request, prompt := req.Harness, req.BinaryPath, req.Model, req.Knowledge, req.Text
 	selected, err := knowledge.BuildKnowledgeContext(ctx, request)
 	if err != nil {
 		return h.failure(err, "load engineering knowledge")
@@ -440,7 +473,7 @@ func (h *Service) RunAgentPrompt(ctx context.Context, req AgentPrompt, events Ev
 			Directory:  request.RepositoryDir,
 			Text:       contextText.String(),
 		},
-		model:        model,
+		model:        modelName,
 		knowledgeDir: selected.Directory,
 		onStart:      started,
 		conversation: conversationKey,

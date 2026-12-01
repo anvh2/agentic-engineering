@@ -28,6 +28,8 @@ export function SaveTeamAgents(arg1:Array<team.Profile>):Promise<void>;
 
 export function SaveWorkingIssue(arg1:working.Issue):Promise<working.Issue>;
 
+export function SelectedProject(arg1:string,arg2:boolean):Promise<string>;
+
 export function StartIssue(arg1:issues.StartRequest):Promise<issues.Execution>;
 
 export function StopIssue(arg1:string):Promise<issues.Execution>;
