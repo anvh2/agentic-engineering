@@ -80,8 +80,23 @@ func (r *IssueRuntime) SaveTeamAgents(profiles []team.Profile) error {
 	return registry.Save(ctx, profiles)
 }
 
-func (r *IssueRuntime) ConfigureHarnessPaths(paths map[string]string) {
-	r.configurePaths(paths)
+// ConfigureHarnessPaths saves any given executable choices, applies the saved
+// ones to execution preflight and returns them.
+func (r *IssueRuntime) ConfigureHarnessPaths(paths map[string]string, importing bool) (map[string]string, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return nil, err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return nil, err
+	}
+	saved, err := registry.HarnessPaths(ctx, paths, importing)
+	if err != nil {
+		return nil, err
+	}
+	r.configurePaths(saved)
+	return saved, nil
 }
 
 func (r *IssueRuntime) WorkingProjects(records []working.Project, importing bool) ([]working.Project, error) {

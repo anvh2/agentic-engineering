@@ -203,7 +203,9 @@ func recordNativeSessionID(ctx context.Context, tx store.Coordination, turnID, n
 
 // TurnOutcome is what the runner observed for a finished turn.
 type TurnOutcome struct {
-	Result    agent.TurnResult
+	Result agent.TurnResult
+	// Resumed marks a turn that continued an existing native session.
+	Resumed   bool
 	StartErr  error // the process could not be started or its stream failed
 	LogPath   string
 	LogSHA256 string
@@ -240,8 +242,20 @@ func (s *Service) FinishTurn(ctx context.Context, turnID string, o TurnOutcome) 
 		EndedAt:      now,
 	}
 	err := s.tx(ctx, func(tx store.Coordination) error {
+		// Retries of the transaction callback must start from the same values.
+		finish := finish
+		identityChanged := false
 		if r.NativeSessionID != "" {
-			if err := recordNativeSessionID(ctx, tx, turnID, r.NativeSessionID); err != nil {
+			err := recordNativeSessionID(ctx, tx, turnID, r.NativeSessionID)
+			if errors.Is(err, erp.Conflict) {
+				// The terminal state must still be recorded and the credential
+				// revoked when the harness answers from another session.
+				identityChanged = true
+				finish.NativeError = "native session identity changed"
+				if finish.State == "succeeded" {
+					finish.State = "failed"
+				}
+			} else if err != nil {
 				return err
 			}
 		}
@@ -260,8 +274,10 @@ func (s *Service) FinishTurn(ctx context.Context, turnID string, o TurnOutcome) 
 		if err := tx.RevokeTurnToken(ctx, turnID, now); err != nil {
 			return err
 		}
-		if state != "succeeded" && r.NativeSessionID == "" {
-			// A failed first launch may never have created a native session.
+		// A failed turn without a confirmed session may never have created one, or
+		// the native session expired. A stopped resumed turn keeps its session.
+		unconfirmed := r.NativeSessionID == "" && (state == "failed" || state == "interrupted" && !o.Resumed)
+		if identityChanged || unconfirmed {
 			return tx.FailTurnSession(ctx, turnID, now)
 		}
 		return nil

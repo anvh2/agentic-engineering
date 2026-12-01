@@ -20,6 +20,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
 	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 )
 
@@ -82,6 +83,7 @@ type TurnReport struct {
 	FinalText       string `json:"finalText"`
 	NativeSessionID string `json:"nativeSessionId"`
 	ToolFailures    int    `json:"toolFailures"`
+	ModelRejected   bool   `json:"modelRejected"`
 	EvidencePath    string `json:"evidencePath"`
 	EvidenceSHA256  string `json:"evidenceSha256"`
 	Error           string `json:"error,omitempty"`
@@ -229,13 +231,19 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	if r.lease != nil {
 		files = append([]*os.File{r.lease}, files...)
 	}
+	model := nativeModel(p.Model)
+	if req.Binding.ExecutionUID != "" {
+		// An execution resolves the model for every turn, so a retry can move
+		// to an available model and keep its worktree and session.
+		model = req.Binding.Model
+	}
 	spec := agent.TurnSpec{
 		LeaseFiles:   files,
 		Binary:       binary,
 		Workdir:      lease.Workdir,
 		Prompt:       req.Prompt,
 		Instructions: lease.Instructions,
-		Model:        nativeModel(p.Model),
+		Model:        model,
 		MCPURL:       r.mcpURL,
 		Token:        lease.Token,
 		Access:       req.Access,
@@ -265,7 +273,13 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	if ctx.Err() != nil {
 		result.Interrupted = true
 	}
-	outcome := core.TurnOutcome{Result: result, StartErr: err, LogPath: logPath, LogSHA256: logDigest}
+	outcome := core.TurnOutcome{
+		Result:    result,
+		Resumed:   !lease.NewSession,
+		StartErr:  err,
+		LogPath:   logPath,
+		LogSHA256: logDigest,
+	}
 	// Finishing must revoke the credential even if the invoking UI operation
 	// was cancelled. A bounded shutdown context is intentionally detached.
 	finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), finishDeadline)
@@ -286,6 +300,7 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	report.FinalText = result.FinalText
 	report.NativeSessionID = result.NativeSessionID
 	report.ToolFailures = result.ToolFailures
+	report.ModelRejected = agent.ModelRejected(result.NativeError)
 	report.EvidencePath = logPath
 	report.EvidenceSHA256 = logDigest
 	if result.Interrupted || ctx.Err() != nil {
@@ -331,6 +346,7 @@ func (r *Runner) execute(ctx context.Context, adapter Adapter, spec agent.TurnSp
 	writer := io.MultiWriter(file, digest)
 	var writeErr error
 	lastNativeID := ""
+	identityChanged := false
 	emit := func(ev agent.Event) {
 		// Provider events are already token-redacted by their adapters.
 		if writeErr != nil {
@@ -340,7 +356,15 @@ func (r *Runner) execute(ctx context.Context, adapter Adapter, spec agent.TurnSp
 			// Persist native session identity before subsequent provider work.
 			// In particular Codex may emit thread.started then crash, and the
 			// next process must never create a duplicate session by guessing.
-			if err := r.service.RecordNativeSessionID(ctx, turnID, ev.NativeID); err != nil {
+			// A stop must not lose the identity needed to resume the session.
+			recordCtx, cancelRecord := context.WithTimeout(context.WithoutCancel(ctx), finishDeadline)
+			err := r.service.RecordNativeSessionID(recordCtx, turnID, ev.NativeID)
+			cancelRecord()
+			if errors.Is(err, erp.Conflict) {
+				// The harness answered from another session. FinishTurn fails the
+				// turn and retires the session; keep collecting its evidence.
+				identityChanged = true
+			} else if err != nil {
 				writeErr = fmt.Errorf("record native session identity: %w", err)
 				cancel()
 				return
@@ -360,6 +384,15 @@ func (r *Runner) execute(ctx context.Context, adapter Adapter, spec agent.TurnSp
 		}
 	}
 	result, runErr := adapter.Run(runCtx, spec, emit)
+	if identityChanged {
+		// Work reported from another session is never a successful turn.
+		if result.NativeSessionID == "" {
+			result.NativeSessionID = lastNativeID
+		}
+		if result.NativeError == "" {
+			result.NativeError = "native session identity changed"
+		}
+	}
 	writeErr = errors.Join(writeErr, file.Sync(), file.Close())
 	if writeErr != nil {
 		return result, path, "", fmt.Errorf("write evidence: %w", errors.Join(writeErr, runErr))

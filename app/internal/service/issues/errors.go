@@ -10,11 +10,14 @@ import (
 // ErrExecutionFailed is the user-facing error for a failed internal operation.
 const ErrExecutionFailed = erp.IssueExecutionFailed
 
+// executionError reduces err to its public catalog code. The most specific code
+// wraps the others, so it is the first one found in the chain.
 func executionError(err error) error {
-	for _, expected := range []error{
-		ErrInvalidRequest, ErrNotFound, ErrAlreadyRunning, ErrAwaitingDirector,
-		ErrNotInReview, ErrStale, erp.Conflict, context.Canceled, context.DeadlineExceeded,
-	} {
+	var code erp.Code
+	if errors.As(err, &code) {
+		return code
+	}
+	for _, expected := range []error{context.Canceled, context.DeadlineExceeded} {
 		if errors.Is(err, expected) {
 			return expected
 		}

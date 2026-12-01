@@ -20,12 +20,19 @@ var verificationInvoker = regexp.MustCompile(`^(?:go (?:build|vet)|(?:npm|pnpm|y
 
 var commandCriterion = regexp.MustCompile(`\b(test|tests|build|typecheck|lint|vet|race)\b`)
 
+// implicitCriterion is reviewed when an issue lists no acceptance criteria, so
+// an approval still has to record what was verified.
+const implicitCriterion = "The change implements the issue as described."
+
 func criteriaOf(text string) []string {
 	var out []string
 	for _, line := range strings.Split(text, "\n") {
 		if trimmed := strings.TrimSpace(line); trimmed != "" {
 			out = append(out, trimmed)
 		}
+	}
+	if len(out) == 0 {
+		return []string{implicitCriterion}
 	}
 	return out
 }
@@ -59,7 +66,7 @@ func verifyCriteria(view Execution, text string, review core.Review) ([]Criterio
 		}
 		byID[item.ID] = item
 	}
-	passed := len(out) > 0 && len(out) == len(reported)
+	passed := len(out) == len(reported)
 	for i, expected := range out {
 		item, exists := byID[expected.ID]
 		if !exists {
@@ -86,7 +93,7 @@ func reviewCommandPassed(commands []Command, turnID, command string) bool {
 		return false
 	}
 	for _, observed := range commands {
-		if observed.TurnID != turnID || observed.ExitCode == nil || *observed.ExitCode != 0 || observed.Failed || observed.Background {
+		if observed.TurnID != turnID || !observed.Succeeded {
 			continue
 		}
 		normalized := strings.Trim(shellWrapper.ReplaceAllString(observed.Command, ""), "`'\"")

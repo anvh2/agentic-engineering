@@ -10,8 +10,8 @@ export function CommentOnIssue(arg1, arg2, arg3) {
   return window['go']['cmd']['IssueRuntime']['CommentOnIssue'](arg1, arg2, arg3);
 }
 
-export function ConfigureHarnessPaths(arg1) {
-  return window['go']['cmd']['IssueRuntime']['ConfigureHarnessPaths'](arg1);
+export function ConfigureHarnessPaths(arg1, arg2) {
+  return window['go']['cmd']['IssueRuntime']['ConfigureHarnessPaths'](arg1, arg2);
 }
 
 export function GetIssueExecution(arg1) {

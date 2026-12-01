@@ -62,8 +62,12 @@ func (s *Coordination) InsertTurn(ctx context.Context, in coordination.TurnStart
 func (s *Coordination) CaptureTurnAgent(ctx context.Context, turnID string) error {
 	_, err := s.queries.ExecContext(ctx, `INSERT INTO agent_run_snapshots(run_id, agent_id, configuration, created_at)
 		SELECT t.id, a.id, json_object('id', p.agent_id, 'username', p.handle, 'name', p.agent_name,
-			'role', p.role, 'harness', p.agent, 'model', p.model, 'knowledgeRoot', p.knowledge_root,
+			'role', p.role, 'harness', p.agent, 'model', coalesce(
+				(SELECT json_extract(er.launch, '$.model') FROM execution_runs er WHERE er.turn_id = t.id), p.model),
+			'knowledgeRoot', p.knowledge_root,
 			'languages', json(p.languages_json), 'assigned', json(p.assigned_json),
+			'assignedGroups', json(coalesce((SELECT json_extract(er.launch, '$.assignedGroups')
+				FROM execution_runs er WHERE er.turn_id = t.id), '[]')),
 			'binaryPath', se.binary_path, 'binaryVersion', se.binary_version,
 			'workdir', se.workdir, 'instructionsDigest', se.context_digest), t.started_at
 		FROM turns t JOIN sessions se ON se.id = t.session_id

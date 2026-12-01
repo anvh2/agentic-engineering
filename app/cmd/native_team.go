@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 )
 
@@ -33,7 +35,7 @@ func (r *nativeTeam) resolve(ctx context.Context, harness, model string) (agent.
 	r.mu.RUnlock()
 	status := discovery.Scan(ctx, harness, override)
 	if status.State != "Connected" {
-		return agent.Binary{}, "", fmt.Errorf("%s native login not verified: %s", harness, status.Diagnostic)
+		return agent.Binary{}, "", fmt.Errorf("%w: %s: %s", erp.IssueHarnessUnavailable, harness, status.Diagnostic)
 	}
 	path, err := filepath.EvalSymlinks(status.Path)
 	if err != nil {
@@ -43,8 +45,12 @@ func (r *nativeTeam) resolve(ctx context.Context, harness, model string) (agent.
 	if harness == team.HarnessCodex {
 		kind = agent.Codex
 		model, err = discovery.ResolveCodexModel(ctx, path, model)
+		var unavailable *discovery.ModelUnavailableError
+		if errors.As(err, &unavailable) {
+			return agent.Binary{}, "", fmt.Errorf("%w: %w", erp.IssueModelUnavailable, err)
+		}
 		if err != nil {
-			return agent.Binary{}, "", err
+			return agent.Binary{}, "", fmt.Errorf("%w: %w", erp.IssueHarnessUnavailable, err)
 		}
 	} else if model == "Default" {
 		model = ""

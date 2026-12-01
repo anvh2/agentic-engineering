@@ -64,4 +64,8 @@ type RunBinding struct {
 	BinaryPath        string   `json:"binaryPath"`
 	BinaryVersion     string   `json:"binaryVersion"`
 	KnowledgeRevision string   `json:"knowledgeRevision"`
+	// Model is the resolved override passed to this run; empty means the
+	// harness default.
+	Model          string   `json:"model"`
+	AssignedGroups []string `json:"assignedGroups"`
 }

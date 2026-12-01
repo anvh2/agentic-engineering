@@ -35,6 +35,8 @@ const (
 var (
 	// ErrNotRepository means the path is not the root of a Git checkout.
 	ErrNotRepository = errors.New("path is not the root of a Git checkout")
+	// ErrDirty means a checkout has uncommitted or untracked changes.
+	ErrDirty = errors.New("worktree has changes; preserve or resolve them before continuing")
 	// ErrPatchTooLarge means a change set exceeds MaxPatchBytes.
 	ErrPatchTooLarge = errors.New("change set exceeds the 8 MiB evidence limit")
 )
@@ -258,10 +260,15 @@ func (c Checkout) Tree(ctx context.Context) (string, error) {
 	if _, err := c.git(ctx, env, "read-tree", c.Base); err != nil {
 		return "", fmt.Errorf("read base tree: %w", err)
 	}
-	// The native harness's own bookkeeping is never part of a change set.
-	if _, err := c.git(ctx, env, "-C", c.Dir, "add", "--all", "--", ".",
-		":(exclude,glob)**/.claude/.cc-writes/**", ":(exclude,glob)**/.claude/settings.local.json", ":(exclude,top,glob).worktrees/**"); err != nil {
+	if _, err := c.git(ctx, env, "-C", c.Dir, "add", "--all", "--", "."); err != nil {
 		return "", fmt.Errorf("index worktree: %w", err)
+	}
+	// The native harness's own bookkeeping and linked worktrees are never part of
+	// a change set, so those paths return to their base state. Excluding them in
+	// "git add" fails when the repository ignores them.
+	if _, err := c.git(ctx, env, "-C", c.Dir, "reset", "--quiet", c.Base, "--",
+		":(top,glob)**/.claude/.cc-writes/**", ":(top,glob)**/.claude/settings.local.json", ":(top,glob).worktrees/**"); err != nil {
+		return "", fmt.Errorf("exclude harness files: %w", err)
 	}
 	tree, err := c.git(ctx, env, "write-tree")
 	if err != nil {
@@ -374,7 +381,7 @@ func (c Checkout) VerifyClean(ctx context.Context) error {
 		return fmt.Errorf("inspect review worktree: %w", err)
 	}
 	if status != "" {
-		return errors.New("review worktree has changes; preserve or resolve them before continuing")
+		return ErrDirty
 	}
 	return nil
 }

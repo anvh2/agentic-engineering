@@ -106,6 +106,9 @@ type ExecutionContextPreview struct {
 	Directory string `json:"-"`
 	// Release cleans up Directory when KeepDirectory is true.
 	Release func() error `json:"-"`
+	// knowledgeProblem keeps the cause for the caller's log. The preview itself
+	// carries no internal error text.
+	knowledgeProblem error
 }
 
 // contextStore is the SQLite-backed portion of the context resolution.
@@ -206,7 +209,8 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src Executio
 		kctx, err := knowledge.BuildKnowledgeContext(ctx, req)
 		if err != nil {
 			preview.KnowledgeVersion = "unavailable"
-			preview.KnowledgeStatus = fmt.Sprintf("error: %v", err)
+			preview.KnowledgeStatus = "could not be loaded; check the knowledge source"
+			preview.knowledgeProblem = err
 		} else {
 			preview.KnowledgeVersion = kctx.Version
 			preview.KnowledgeStatus = kctx.Status

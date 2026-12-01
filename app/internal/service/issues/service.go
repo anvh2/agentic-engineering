@@ -72,11 +72,18 @@ func (s *Service) PreviewExecutionContext(ctx context.Context, agentID, projectI
 	if builder == nil {
 		builder = NewContextBuilder(nil)
 	}
-	return builder.BuildExecutionContext(ctx, ExecutionContextSource{
+	preview, err := builder.BuildExecutionContext(ctx, ExecutionContextSource{
 		Profile:        profile,
 		Project:        projectPtr,
 		RepositoryDirs: repoDirs,
 	})
+	if err != nil {
+		return ExecutionContextPreview{}, err
+	}
+	if preview.knowledgeProblem != nil {
+		s.log.WithName("Service.PreviewExecutionContext").Error(preview.knowledgeProblem, "BuildKnowledgeContext", "agent_id", agentID)
+	}
+	return preview, nil
 }
 
 const (
@@ -85,6 +92,7 @@ const (
 	maxActivity            = 1000
 	maxCommands            = 500
 	maxAttempts            = 3
+	defaultHeartbeat       = 5 * time.Second
 )
 
 // Turns runs native turns.
@@ -134,6 +142,9 @@ type Config struct {
 	Knowledge   KnowledgeLoader
 	Harness     HarnessResolver
 	EvidenceDir string
+	// Heartbeat is how often a running turn checkpoints its progress. Zero
+	// selects the default.
+	Heartbeat time.Duration
 	// Notify reports that an issue's view changed. It must not block.
 	Notify          func(issueID string)
 	Log             logr.Logger
@@ -156,6 +167,7 @@ type Service struct {
 	notify         func(string)
 	log            logr.Logger
 	maxRounds      int
+	heartbeat      time.Duration
 
 	ctx        context.Context
 	cancel     context.CancelFunc
@@ -173,7 +185,10 @@ type Service struct {
 }
 
 type participant struct {
-	profile   team.Profile
+	profile team.Profile // configured Team profile captured for this execution
+	// model is the preflight-resolved model override; empty delegates to the
+	// harness default.
+	model     string
 	duty      core.Duty
 	id        string // collaboration participant id
 	checkouts []workspace.Checkout
@@ -219,6 +234,9 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 	if cfg.MaxReviewRounds <= 0 {
 		cfg.MaxReviewRounds = defaultMaxReviewRounds
 	}
+	if cfg.Heartbeat <= 0 {
+		cfg.Heartbeat = defaultHeartbeat
+	}
 	if cfg.Notify == nil {
 		cfg.Notify = func(string) {}
 	}
@@ -240,6 +258,7 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 		notify:         cfg.Notify,
 		log:            cfg.Log,
 		maxRounds:      cfg.MaxReviewRounds,
+		heartbeat:      cfg.Heartbeat,
 		executions:     map[string]*execution{},
 		done:           make(chan struct{}),
 	}
@@ -336,12 +355,19 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 	}
 	var e *execution
 	if previous != nil {
-		if !previous.resumable(req, assignee, reviewer) || previous.view.Attempt >= maxAttempts {
-			return Execution{}, fmt.Errorf("%w: retry needs the original assignment and scope and is limited to %d attempts", ErrInvalidRequest, maxAttempts)
+		if err := previous.retryError(req, assignee, reviewer); err != nil {
+			return Execution{}, err
 		}
 		e = cloneAttempt(previous)
 		e.view.Attempt++
 		e.view.Error = ""
+		if !e.prepared {
+			// No native turn depends on the earlier setup, so a retry applies
+			// the configuration the Director has now.
+			e.reconfigure(req, assignee, reviewer, project)
+		} else {
+			e.useModels(assignee.Model, reviewer.Model)
+		}
 		s.recordLocked(e, "lifecycle", "Director", fmt.Sprintf("Retry requested (attempt %d)", e.view.Attempt))
 	} else {
 		uid, err := uuid.NewRandom()
@@ -596,10 +622,14 @@ func (s *Service) accept(ctx context.Context, e *execution, note string) (result
 	if len(summary) > core.MaxSummaryBytes {
 		summary = strings.ToValidUTF8(summary[:core.MaxSummaryBytes], "")
 	}
+	deliveries := s.assessDelivery(ctx, e)
 	if _, err := s.store.SetTaskVerdict(ctx, objectiveID, tasks[0].ID, e.submittedRevision, true, summary, approved); err != nil {
 
 		return err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e.recordDelivery(deliveries)
 	return nil
 }
 
@@ -777,11 +807,8 @@ func (s *Service) assignment(ctx context.Context, req StartRequest) (team.Profil
 	if len(req.Comments) > 50 {
 		return none, none, invalid("too many comments to deliver at once")
 	}
-	if req.AssigneeID == "" || req.ReviewerID == "" {
-		return none, none, invalid("select an assignee and a reviewer from Team")
-	}
-	if req.AssigneeID == req.ReviewerID {
-		return none, none, invalid("the reviewer must be a different agent from the assignee")
+	if req.AssigneeID == "" || req.ReviewerID == "" || req.AssigneeID == req.ReviewerID {
+		return none, none, erp.IssueAssignmentRequired
 	}
 	agents, err := s.agents.List(ctx)
 	if err != nil {
@@ -797,11 +824,11 @@ func (s *Service) assignment(ctx context.Context, req StartRequest) (team.Profil
 	}
 	assignee, ok := find(req.AssigneeID)
 	if !ok {
-		return none, none, invalid("assignee is not a configured Team agent")
+		return none, none, erp.IssueAssignmentRequired
 	}
 	reviewer, ok := find(req.ReviewerID)
 	if !ok {
-		return none, none, invalid("reviewer is not a configured Team agent")
+		return none, none, erp.IssueAssignmentRequired
 	}
 	for _, p := range []*team.Profile{&assignee, &reviewer} {
 		if strings.TrimSpace(p.KnowledgeRoot) == "" && s.contextBuilder != nil && s.contextBuilder.store != nil {
@@ -812,7 +839,7 @@ func (s *Service) assignment(ctx context.Context, req StartRequest) (team.Profil
 			p.KnowledgeRoot = source["root"]
 		}
 		if strings.TrimSpace(p.KnowledgeRoot) == "" {
-			return none, none, invalid("connect engineering-knowledge before running %s", p.Name)
+			return none, none, erp.IssueKnowledgeRequired
 		}
 	}
 	return assignee, reviewer, nil
@@ -820,14 +847,14 @@ func (s *Service) assignment(ctx context.Context, req StartRequest) (team.Profil
 
 func (s *Service) resolveRepositories(ctx context.Context, repositories []workspace.Repository) ([]workspace.Repository, error) {
 	if len(repositories) == 0 || len(repositories) > maxRepositories {
-		return nil, fmt.Errorf("%w: link 1 to %d repositories to the project", ErrInvalidRequest, maxRepositories)
+		return nil, fmt.Errorf("%w: link 1 to %d repositories", erp.IssueRepositoryRequired, maxRepositories)
 	}
 	out := make([]workspace.Repository, 0, len(repositories))
 	seen := map[string]bool{}
 	for _, repository := range repositories {
 		path, err := workspace.Resolve(ctx, repository.Path)
 		if err != nil {
-			return nil, fmt.Errorf("%w: repository %s: %w", ErrInvalidRequest, repository.Name, err)
+			return nil, fmt.Errorf("%w: repository %s: %w", erp.IssueRepositoryRequired, repository.Name, err)
 		}
 		if seen[path] {
 			continue // Two links to one checkout share a workspace.
@@ -859,7 +886,6 @@ func (s *Service) newExecution(req StartRequest, assignee, reviewer team.Profile
 			MaxReviewRounds: s.maxRounds,
 			Assignee:        ref(assignee, core.DutyAssignee),
 			Reviewer:        ref(reviewer, core.DutyReviewer),
-			Repositories:    []RepositoryState{},
 			Runs:            []Run{},
 			Commands:        []Command{},
 			Activity:        []Activity{},
@@ -868,27 +894,69 @@ func (s *Service) newExecution(req StartRequest, assignee, reviewer team.Profile
 			Tasks:           []core.Task{},
 		},
 	}
-	for _, r := range req.Repositories {
-		e.view.Repositories = append(e.view.Repositories, RepositoryState{ID: r.ID, Name: r.Name, Path: r.Path})
-	}
+	e.view.Repositories = repositoryStates(req.Repositories)
 	return e
 }
 
-// resumable reports whether a retry may continue in the same worktrees and
-// native sessions: the assignment and repositories must be unchanged.
-func (e *execution) resumable(req StartRequest, assignee, reviewer team.Profile) bool {
+// retryError reports why a retry cannot continue this execution. Worktrees and
+// native sessions are reused, so what they were built from must be unchanged.
+// The model may change: it is chosen again for every turn.
+func (e *execution) retryError(req StartRequest, assignee, reviewer team.Profile) error {
 	if e.view.Phase != PhaseFailed && e.view.Phase != PhaseStopped && e.view.Phase != PhaseInterrupted {
-		return false
+		return ErrAlreadyRunning
+	}
+	bound := len(e.assignee.checkouts) > 0 || len(e.reviewer.checkouts) > 0
+	if bound && (!slices.Equal(e.request.Repositories, req.Repositories) ||
+		e.request.WorkspacePolicy != req.WorkspacePolicy || e.request.CommitPolicy != req.CommitPolicy) {
+		return erp.IssueRetryChanged
+	}
+	if !e.prepared {
+		// Preparation failures start no native turn and stay retryable.
+		return nil
 	}
 	same := func(a, b team.Profile) bool {
-		return a.ID == b.ID && a.Username == b.Username && a.Harness == b.Harness && a.Model == b.Model &&
+		return a.ID == b.ID && a.Username == b.Username && a.Harness == b.Harness &&
 			a.Role == b.Role && a.KnowledgeRoot == b.KnowledgeRoot &&
-			slices.Equal(a.Languages, b.Languages) && slices.Equal(a.Assigned, b.Assigned)
+			slices.Equal(a.Languages, b.Languages) && slices.Equal(a.Assigned, b.Assigned) &&
+			slices.Equal(a.AssignedGroups, b.AssignedGroups)
 	}
-	return same(e.assignee.profile, assignee) && same(e.reviewer.profile, reviewer) &&
-		slices.Equal(e.request.Repositories, req.Repositories) &&
-		e.request.WorkspacePolicy == req.WorkspacePolicy && e.request.CommitPolicy == req.CommitPolicy &&
-		e.request.Description == req.Description && e.request.AcceptanceCriteria == req.AcceptanceCriteria
+	if !same(e.assignee.profile, assignee) || !same(e.reviewer.profile, reviewer) ||
+		e.request.Title != req.Title || e.request.Description != req.Description ||
+		e.request.AcceptanceCriteria != req.AcceptanceCriteria {
+		return erp.IssueRetryChanged
+	}
+	if e.view.Attempt >= maxAttempts {
+		return erp.IssueAttemptsExhausted
+	}
+	return nil
+}
+
+// reconfigure replaces the setup of an execution whose preparation did not
+// finish. Bound worktrees are kept.
+func (e *execution) reconfigure(req StartRequest, assignee, reviewer team.Profile, project working.Project) {
+	e.request = req
+	e.assignee.profile, e.reviewer.profile = assignee, reviewer
+	e.projectSnapshot = &project
+	e.view.Title = req.Title
+	e.view.Assignee, e.view.Reviewer = ref(assignee, core.DutyAssignee), ref(reviewer, core.DutyReviewer)
+	if len(e.assignee.checkouts) > 0 || len(e.reviewer.checkouts) > 0 {
+		return
+	}
+	e.view.Repositories = repositoryStates(req.Repositories)
+}
+
+// useModels applies the Director's current model choice to a retry.
+func (e *execution) useModels(assignee, reviewer string) {
+	e.assignee.profile.Model, e.reviewer.profile.Model = assignee, reviewer
+	e.view.Assignee.Model, e.view.Reviewer.Model = assignee, reviewer
+}
+
+func repositoryStates(repositories []workspace.Repository) []RepositoryState {
+	out := make([]RepositoryState, 0, len(repositories))
+	for _, r := range repositories {
+		out = append(out, RepositoryState{ID: r.ID, Name: r.Name, Path: r.Path})
+	}
+	return out
 }
 
 var mentionPattern = regexp.MustCompile(`(?:^|[^\w@])@([a-z][a-z0-9_-]*)`)
@@ -938,10 +1006,12 @@ func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 		return // execute already handed the execution over.
 	}
 	e.running = false
+	// A result that already reached review survives a concurrent shutdown.
+	completed := err == nil && e.view.Phase == PhaseInReview
 	if e.persistErr != nil {
 		e.transition(PhaseFailed, "Persistence failed")
 		e.view.Error = ErrExecutionFailed.Error()
-	} else if ctx.Err() != nil {
+	} else if ctx.Err() != nil && !completed {
 		e.transition(PhaseStopped, "Stopped before completion")
 		s.recordLocked(e, "lifecycle", "Runtime", "Execution stopped")
 	} else if err != nil {

@@ -15,6 +15,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -65,7 +66,7 @@ func (s *Service) execute(ctx context.Context, e *execution) (resultErr error) {
 	if e.request.WorkspacePolicy == working.Current && len(e.view.Runs) == 0 {
 		for _, checkout := range e.assignee.checkouts {
 			if err := checkout.VerifyClean(ctx); err != nil {
-				return err
+				return fmt.Errorf("%w: %w", erp.IssueWorkspaceDirty, err)
 			}
 		}
 	}
@@ -138,18 +139,15 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 		return err
 	}
 	for _, p := range members {
-		requestedModel := p.profile.Model
-		_, resolvedModel, err := s.harness(ctx, p.profile.Harness, requestedModel)
+		_, resolvedModel, err := s.harness(ctx, p.profile.Harness, p.profile.Model)
 		if err != nil {
 			logger.Error(err, "Harness", "harness", p.profile.Harness)
+			s.recordModelRejection(e, p, err)
 			return fmt.Errorf("%s: %w", p.profile.Name, err)
 		}
-		p.profile.Model = resolvedModel
-		if requestedModel != "" && requestedModel != "Default" && requestedModel != resolvedModel {
-			s.mu.Lock()
-			s.recordLocked(e, "preflight", "Runtime", fmt.Sprintf("%s model %s is unavailable; using authenticated catalog default %s", p.profile.Harness, requestedModel, resolvedModel))
-			s.mu.Unlock()
-		}
+		s.mu.Lock()
+		p.model = resolvedModel
+		s.mu.Unlock()
 	}
 	if err := s.progress(e, PhasePreparing, "Loading engineering knowledge"); err != nil {
 		return err
@@ -159,7 +157,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 		knowledge, err := s.knowledge(ctx, p.profile, dirs)
 		if err != nil {
 			logger.Error(err, "Knowledge", "agent_id", p.profile.ID)
-			return fmt.Errorf("%s: %w", p.profile.Name, err)
+			return fmt.Errorf("%w: %s: %w", erp.KnowledgeFailed, p.profile.Name, err)
 		}
 		if knowledge.Release != nil {
 			if err := knowledge.Release(); err != nil {
@@ -190,6 +188,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 	if err := s.createWorktrees(ctx, e); err != nil {
 		return err
 	}
+	s.preflightTools(e)
 
 	projectID := e.request.ProjectID
 	if e.projectSnapshot == nil {
@@ -219,7 +218,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 			Handle:        p.profile.Username,
 			Role:          p.profile.Role,
 			Duty:          p.duty,
-			Model:         p.profile.Model,
+			Model:         p.model,
 			KnowledgeRoot: p.profile.KnowledgeRoot,
 			Languages:     p.profile.Languages,
 			Assigned:      p.profile.Assigned,
@@ -254,7 +253,7 @@ func (s *Service) createWorktrees(ctx context.Context, e *execution) error {
 		for i, repository := range e.request.Repositories {
 			if i < len(p.checkouts) {
 				if err := p.checkouts[i].VerifyBinding(ctx); err != nil {
-					return err
+					return fmt.Errorf("%w: %w", erp.IssueWorkspaceChanged, err)
 				}
 				continue
 			}
@@ -267,6 +266,9 @@ func (s *Service) createWorktrees(ctx context.Context, e *execution) error {
 				checkout, err = workspace.CreateAt(ctx, repository, name, e.assignee.checkouts[i].Base)
 			} else if e.request.WorkspacePolicy == working.Current {
 				checkout, err = workspace.BindCurrent(ctx, repository)
+				if errors.Is(err, workspace.ErrDirty) {
+					err = fmt.Errorf("%w: %w", erp.IssueWorkspaceDirty, err)
+				}
 			} else {
 				checkout, err = workspace.Create(ctx, repository, name)
 			}
@@ -396,7 +398,7 @@ func (s *Service) requireHandoff(ctx context.Context, e *execution, before int64
 		}
 	}
 	if missing != "" {
-		return fmt.Errorf("%s did not complete the handoff: %s", e.assignee.profile.Name, missing)
+		return fmt.Errorf("%w: %s: %s", erp.IssueHandoffIncomplete, e.assignee.profile.Name, missing)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -405,7 +407,7 @@ func (s *Service) requireHandoff(ctx context.Context, e *execution, before int64
 		changed = changed || len(r.Files) > 0
 	}
 	if !changed {
-		return fmt.Errorf("%s submitted no change in any linked repository", e.assignee.profile.Name)
+		return fmt.Errorf("%w: %s", erp.IssueNoChange, e.assignee.profile.Name)
 	}
 	e.submitted, e.verdict, e.view.ApprovedReview = true, "", ""
 	e.submittedRevision = submittedRevision
@@ -456,7 +458,7 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	for i, checkout := range e.reviewer.checkouts {
 		if err := checkout.Show(ctx, commits[i]); err != nil {
 			logger.Error(err, "workspace.Show", "repository", checkout.Repository.Name)
-			return err
+			return fmt.Errorf("%w: %w", erp.IssueWorkspaceChanged, err)
 		}
 	}
 	purpose, phase, prompt := purposeReview, PhaseReviewing, reviewPrompt(e, commits)
@@ -475,7 +477,7 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 		}
 	}
 	if verdict == nil && !answering {
-		return fmt.Errorf("%s did not submit a review verdict", e.reviewer.profile.Name)
+		return fmt.Errorf("%w: %s", erp.IssueReviewMissing, e.reviewer.profile.Name)
 	}
 	for i, checkout := range e.reviewer.checkouts {
 		if err := checkout.VerifyReview(ctx, commits[i]); err != nil {
@@ -495,6 +497,10 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	if verdict == nil {
 		return nil
 	}
+	var deliveries []workspace.Delivery
+	if verdict.Verdict == core.VerdictApproved {
+		deliveries = s.assessDelivery(ctx, e)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e.view.ReviewRounds++
@@ -505,9 +511,10 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 		if !passed {
 			e.verdict, e.view.ApprovedReview = "", ""
 			s.recordLocked(e, "review", e.reviewer.profile.Name, "Review did not establish all acceptance criteria")
-			return errors.Join(ErrNotInReview, s.persistLocked(e))
+			return errors.Join(erp.IssueUnverified, s.persistLocked(e))
 		}
 		e.view.ApprovedReview = verdict.ID
+		e.recordDelivery(deliveries)
 		s.recordLocked(e, "review", e.reviewer.profile.Name, "Approved the submitted change")
 		return s.persistLocked(e)
 	}
@@ -517,7 +524,7 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 		return err
 	}
 	if e.view.ReviewRounds >= s.maxRounds {
-		return fmt.Errorf("review still requests changes after %d rounds; comment with guidance and retry", e.view.ReviewRounds)
+		return fmt.Errorf("%w after %d rounds", erp.IssueReviewRounds, e.view.ReviewRounds)
 	}
 	return nil
 }
@@ -586,19 +593,20 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	if err := s.progress(e, phase, fmt.Sprintf("%s: %s", p.profile.Name, purpose)); err != nil {
 		return none, err
 	}
-	binary, _, err := s.harness(ctx, p.profile.Harness, p.profile.Model)
+	binary, model, err := s.harness(ctx, p.profile.Harness, p.profile.Model)
 	if err != nil {
 		logger.Error(err, "Harness")
+		s.recordModelRejection(e, p, err)
 		return none, fmt.Errorf("%s: %w", p.profile.Name, err)
 	}
 	dirs := make([]string, 0, len(p.checkouts))
 	for _, c := range p.checkouts {
 		if err := c.VerifyBinding(ctx); err != nil {
-			return none, err
+			return none, fmt.Errorf("%w: %w", erp.IssueWorkspaceChanged, err)
 		}
 		if p.duty == core.DutyAssignee && e.request.CommitPolicy == working.NoCommits {
 			if err := c.VerifyNoCommits(ctx); err != nil {
-				return none, err
+				return none, fmt.Errorf("%w: %w", erp.IssueCommitPolicy, err)
 			}
 		}
 		dirs = append(dirs, c.Dir)
@@ -606,7 +614,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	knowledge, err := s.knowledge(ctx, p.profile, dirs)
 	if err != nil {
 		logger.Error(err, "Knowledge")
-		return none, fmt.Errorf("%s: %w", p.profile.Name, err)
+		return none, fmt.Errorf("%w: %s: %w", erp.KnowledgeFailed, p.profile.Name, err)
 	}
 	if knowledge.Release != nil {
 		defer func() {
@@ -639,6 +647,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 
 	var turnID string
 	observer := agent.NewObserver(agent.Kind(strings.ToLower(p.profile.Harness)))
+	stopHeartbeat := s.startHeartbeat(ctx, e)
 	report, err := s.turns.RunTurn(ctx, collaboration.TurnRequest{
 		ParticipantID: p.id,
 		Trigger:       core.TriggerHuman,
@@ -654,6 +663,8 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 			Purpose:           purpose,
 			AdditionalDirs:    slices.Clone(dirs[1:]),
 			KnowledgeRevision: knowledge.Revision,
+			Model:             model,
+			AssignedGroups:    append([]string{}, p.profile.AssignedGroups...),
 		},
 		OnStart: func(id, _ string) error {
 			turnID = id
@@ -696,6 +707,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		},
 		BeforeFinish: s.events.Flush,
 	})
+	stopHeartbeat()
 	if err != nil {
 		logger.Error(err, "Turns.RunTurn")
 	}
@@ -709,7 +721,11 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		captureErr = s.capture(captureCtx, e)
 	}
 	if err == nil && report.State != "succeeded" {
-		err = errors.New(report.Error)
+		failure := erp.IssueNativeRunFailed
+		if report.ModelRejected {
+			failure = erp.IssueModelUnavailable
+		}
+		err = fmt.Errorf("%w: %s", failure, report.Error)
 	}
 	if err != nil {
 		return report, fmt.Errorf("%s %s run did not succeed: %w", p.profile.Name, purpose, err)
@@ -750,6 +766,7 @@ func (s *Service) appendObservations(e *execution, p *participant, turnID string
 				Command:    o.Command,
 				ExitCode:   o.ExitCode,
 				Failed:     o.Failed,
+				Succeeded:  o.Succeeded,
 				Background: o.Background,
 				Test:       o.Kind == agent.ObservedCommand && isTestCommand(o.Command),
 				Output:     o.Output,
@@ -798,7 +815,7 @@ func (s *Service) capture(ctx context.Context, e *execution) error {
 	for i, checkout := range e.assignee.checkouts {
 		if e.request.CommitPolicy == working.NoCommits {
 			if err := checkout.VerifyNoCommits(ctx); err != nil {
-				return err
+				return fmt.Errorf("%w: %w", erp.IssueCommitPolicy, err)
 			}
 		}
 		snapshot, err := checkout.Capture(ctx, "Agentic Engineering snapshot: "+e.request.IssueKey+" "+e.request.Title)
@@ -890,18 +907,36 @@ On-demand knowledge index (read a document only when relevant):
 	return base.String()
 }
 
+const (
+	maxRecoveryFiles    = 24
+	maxRecoveryEvidence = 200
+)
+
+// recoveryPrompt is the compact checkpoint of a retry: what changed, what was
+// verified and what the reviewer asked for. The objective and its history stay
+// available through MCP, so no transcript or diff is replayed.
 func recoveryPrompt(e *execution) string {
 	var prompt strings.Builder
 	prompt.WriteString("\n\nThis is a retry in existing worktrees. Get the objective and check current Git status and files before editing. Preserve partial edits. Use the following checkpoint as a starting point, since the worktree may be newer.\n")
-	remaining := 24
+	remaining := maxRecoveryFiles
 	for _, repo := range e.view.Repositories {
 		for _, file := range repo.Files {
 			if remaining == 0 {
-				return prompt.String()
+				break
 			}
-			fmt.Fprintf(&prompt, "- %s: %s\n", repo.Name, file.Path)
+			fmt.Fprintf(&prompt, "- changed %s: %s\n", repo.Name, file.Path)
 			remaining--
 		}
+	}
+	for _, result := range e.view.Verification {
+		evidence := result.Evidence
+		if len(evidence) > maxRecoveryEvidence {
+			evidence = strings.ToValidUTF8(evidence[:maxRecoveryEvidence], "") + "…"
+		}
+		fmt.Fprintf(&prompt, "- %s %s: %s\n", result.ID, result.Status, evidence)
+	}
+	if e.verdict == core.VerdictChangesRequested {
+		prompt.WriteString("- The reviewer requested changes. Read the findings with read_messages.\n")
 	}
 	return prompt.String()
 }

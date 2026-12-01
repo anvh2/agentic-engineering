@@ -19,6 +19,8 @@ import (
 const (
 	HarnessClaude = "Claude"
 	HarnessCodex  = "Codex"
+
+	maxExecutablePath = 4096
 )
 
 var usernamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
@@ -197,4 +199,36 @@ func (r *Registry) DesktopSettings(ctx context.Context, settings model.DesktopSe
 		}
 	}
 	return repository.DesktopSettings(ctx)
+}
+
+type harnessSettingsRepository interface {
+	HarnessPaths(context.Context) (map[string]string, error)
+	SaveHarnessPaths(context.Context, map[string]string, bool) error
+}
+
+// HarnessPaths saves any given executable choices and returns all of them.
+func (r *Registry) HarnessPaths(ctx context.Context, paths map[string]string, importing bool) (map[string]string, error) {
+	repository, ok := r.repository.(harnessSettingsRepository)
+	if !ok {
+		return nil, erp.IssueExecutionFailed
+	}
+	for harness, path := range paths {
+		known := harness == HarnessClaude || harness == HarnessCodex
+		usable := path == "" || filepath.IsAbs(path) || strings.HasPrefix(path, "~/")
+		if !known || !usable || len(path) > maxExecutablePath {
+			return nil, erp.IssueInvalid
+		}
+	}
+	if len(paths) > 0 {
+		if err := repository.SaveHarnessPaths(ctx, paths, importing); err != nil {
+			r.log.Error(err, "save harness settings")
+			return nil, erp.IssueExecutionFailed
+		}
+	}
+	saved, err := repository.HarnessPaths(ctx)
+	if err != nil {
+		r.log.Error(err, "read harness settings")
+		return nil, erp.IssueExecutionFailed
+	}
+	return saved, nil
 }

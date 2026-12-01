@@ -36,6 +36,14 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		notify = notification[0]
 	}
 	agents := team.NewRegistry(collaboration.store, log.WithName("team"))
+	paths, err := agents.HarnessPaths(ctx, nil, false)
+	if err != nil {
+		stopEvents()
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
+		defer cancel()
+		return nil, errors.Join(fmt.Errorf("load harness settings: %w", err), collaboration.close(cleanup))
+	}
+	native.configure(paths)
 	serviceConfig := issues.Config{
 		Turns:       collaboration.runner,
 		Store:       collaboration.service,

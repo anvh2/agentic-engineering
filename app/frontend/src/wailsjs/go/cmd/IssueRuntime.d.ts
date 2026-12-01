@@ -8,7 +8,7 @@ export function AcceptIssue(arg1:string,arg2:string):Promise<issues.Execution>;
 
 export function CommentOnIssue(arg1:string,arg2:string,arg3:string):Promise<issues.CommentResult>;
 
-export function ConfigureHarnessPaths(arg1:Record<string, string>):Promise<void>;
+export function ConfigureHarnessPaths(arg1:Record<string, string>,arg2:boolean):Promise<Record<string, string>>;
 
 export function GetIssueExecution(arg1:string):Promise<issues.Execution>;
 

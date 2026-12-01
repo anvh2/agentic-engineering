@@ -90,6 +90,8 @@ type RepositoryState struct {
 	PatchTruncated bool             `json:"patchTruncated"`
 	PatchSHA256    string           `json:"patchSha256"`
 	PatchPath      string           `json:"patchPath"`
+	// Delivery says how the approved change relates to the selected checkout.
+	Delivery workspace.Delivery `json:"delivery"`
 }
 
 // Usage is one model's provider-reported usage in one run. Nil means the
@@ -135,6 +137,7 @@ type Command struct {
 	Command    string    `json:"command"`
 	ExitCode   *int      `json:"exitCode"`
 	Failed     bool      `json:"failed"`
+	Succeeded  bool      `json:"succeeded"`
 	Background bool      `json:"background"`
 	// Test marks commands that look like a test run. The exit status is that
 	// of the whole shell command.

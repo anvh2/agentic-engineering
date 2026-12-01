@@ -21,6 +21,7 @@ const checkpointTimeout = 10 * time.Second
 
 type participantCheckpoint struct {
 	Profile   team.Profile         `json:"profile"`
+	Model     string               `json:"model"`
 	ID        string               `json:"id"`
 	Checkouts []workspace.Checkout `json:"checkouts"`
 }
@@ -33,19 +34,19 @@ type queuedComment struct {
 // ExecutionCheckpoint is the JSON stored in store.ExecutionCheckpoint.Data and
 // restored by New. It is exported so recovery tests can seed a stored execution.
 type ExecutionCheckpoint struct {
-	View              Execution              `json:"view"`
-	Request           StartRequest           `json:"request"`
-	Assignee          participantCheckpoint  `json:"assignee"`
-	Reviewer          participantCheckpoint  `json:"reviewer"`
-	Prepared          bool                   `json:"prepared"`
-	SubmittedRevision int64                  `json:"submittedRevision"`
-	Submitted         bool                   `json:"submitted"`
-	Verdict           core.Verdict           `json:"verdict"`
-	Trees             []string                          `json:"trees"`
-	Pending           map[core.Duty][]string            `json:"pending"`
-	Queued            []queuedComment                   `json:"queued"`
-	CommentsSeen      map[string]bool                   `json:"commentsSeen"`
-	ProjectSnapshot   *working.Project                  `json:"projectSnapshot,omitempty"`
+	View              Execution                             `json:"view"`
+	Request           StartRequest                          `json:"request"`
+	Assignee          participantCheckpoint                 `json:"assignee"`
+	Reviewer          participantCheckpoint                 `json:"reviewer"`
+	Prepared          bool                                  `json:"prepared"`
+	SubmittedRevision int64                                 `json:"submittedRevision"`
+	Submitted         bool                                  `json:"submitted"`
+	Verdict           core.Verdict                          `json:"verdict"`
+	Trees             []string                              `json:"trees"`
+	Pending           map[core.Duty][]string                `json:"pending"`
+	Queued            []queuedComment                       `json:"queued"`
+	CommentsSeen      map[string]bool                       `json:"commentsSeen"`
+	ProjectSnapshot   *working.Project                      `json:"projectSnapshot,omitempty"`
 	ContextSnapshots  map[core.Duty]ExecutionContextPreview `json:"contextSnapshots,omitempty"`
 }
 
@@ -102,7 +103,12 @@ func (s *Service) persistLocked(e *execution) error {
 }
 
 func (p participant) checkpoint() participantCheckpoint {
-	return participantCheckpoint{Profile: p.profile, ID: p.id, Checkouts: p.checkouts}
+	return participantCheckpoint{
+		Profile:   p.profile,
+		Model:     p.model,
+		ID:        p.id,
+		Checkouts: p.checkouts,
+	}
 }
 
 func (s *Service) restoreExecutions(ctx context.Context) error {
@@ -182,7 +188,13 @@ func (s *Service) restoreObservations(ctx context.Context, e *execution) error {
 }
 
 func restoreParticipant(cp participantCheckpoint, duty core.Duty) participant {
-	return participant{profile: cp.Profile, duty: duty, id: cp.ID, checkouts: cp.Checkouts}
+	return participant{
+		profile:   cp.Profile,
+		model:     cp.Model,
+		duty:      duty,
+		id:        cp.ID,
+		checkouts: cp.Checkouts,
+	}
 }
 
 func (s *Service) reconcile(ctx context.Context, e *execution) error {

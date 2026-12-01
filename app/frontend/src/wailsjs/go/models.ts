@@ -408,6 +408,7 @@ export namespace issues {
 	    command: string;
 	    exitCode?: number;
 	    failed: boolean;
+	    succeeded: boolean;
 	    background: boolean;
 	    test: boolean;
 	    output: string;
@@ -425,6 +426,7 @@ export namespace issues {
 	        this.command = source["command"];
 	        this.exitCode = source["exitCode"];
 	        this.failed = source["failed"];
+	        this.succeeded = source["succeeded"];
 	        this.background = source["background"];
 	        this.test = source["test"];
 	        this.output = source["output"];
@@ -584,6 +586,7 @@ export namespace issues {
 	    patchTruncated: boolean;
 	    patchSha256: string;
 	    patchPath: string;
+	    delivery: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new RepositoryState(source);
@@ -603,6 +606,7 @@ export namespace issues {
 	        this.patchTruncated = source["patchTruncated"];
 	        this.patchSha256 = source["patchSha256"];
 	        this.patchPath = source["patchPath"];
+	        this.delivery = source["delivery"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
