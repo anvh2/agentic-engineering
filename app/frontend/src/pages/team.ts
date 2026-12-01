@@ -202,11 +202,14 @@ async function fetchExecutionContextPreview(agentId: string, projectId: string):
  const key = `${agentId}:${projectId}`;
  const current = contextPreviewCache.get(key);
  if (current?.loading) return;
- contextPreviewCache.set(key, {loading: true});
+ const pending = {loading: true};
+ contextPreviewCache.set(key, pending);
  try {
   const data = await PreviewExecutionContext(agentId, projectId);
+  if (contextPreviewCache.get(key) !== pending) return;
   contextPreviewCache.set(key, {data});
  } catch (error) {
+  if (contextPreviewCache.get(key) !== pending) return;
   contextPreviewCache.set(key, {error: String(error)});
  }
  window.dispatchEvent(new CustomEvent("ae:context-preview-updated"));
@@ -240,7 +243,7 @@ function executionContextSection(agent: {id: string; name: string; role: string;
  const loaded = p.loadedDocuments ?? [];
  const available = p.availableDocuments ?? [];
  return `<div class="team-section" data-execution-context-preview>
-  <div class="between"><h3>Execution Context Preview</h3><div><small class="muted" style="margin-right:8px">Read-only · No agent run</small><button data-refresh-context-preview="${esc(agent.id)}">↻ Refresh</button></div></div>
+  <div class="between"><h3>Execution Context Preview</h3><div><small class="muted" style="margin-right:8px">Read-only · No agent run</small></div></div>
   <p class="team-note">${esc(p.issueSpecificNote || "Configuration context only; issue-specific instructions are added when execution starts.")}</p>
   <div class="team-library-row"><b>Global project</b>: ${esc(p.projectName || projectName)}</div>
   <div class="team-library-row"><b>Knowledge source</b>: ${esc(p.knowledgeRoot || "Not configured")} · <b>Version</b>: ${esc(p.knowledgeVersion || "—")} (${esc(p.knowledgeStatus || "—")}) · <b>Revision</b>: <code>${esc(p.knowledgeRevision ? p.knowledgeRevision.slice(0, 12) : "—")}</code></div>
