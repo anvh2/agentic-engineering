@@ -17,21 +17,21 @@ import (
 // Issues is an isolated, concurrency-safe Working issue store.
 // Project and agent relationships are seeded by the test fixture.
 type Issues struct {
-	mu sync.RWMutex
-	records map[string]working.Issue
-	order []string
-	projects map[string]map[string]bool
+	mu           sync.RWMutex
+	records      map[string]working.Issue
+	order        []string
+	projects     map[string]map[string]bool
 	repositories map[string]bool
-	agents map[string]bool
-	imported bool
+	agents       map[string]bool
+	imported     bool
 }
 
 func NewIssues(projects []working.Project, agentIDs []string) *Issues {
 	s := &Issues{
-		records: make(map[string]working.Issue),
-		projects: make(map[string]map[string]bool),
+		records:      make(map[string]working.Issue),
+		projects:     make(map[string]map[string]bool),
 		repositories: make(map[string]bool),
-		agents: make(map[string]bool),
+		agents:       make(map[string]bool),
 	}
 	for _, project := range projects {
 		links := make(map[string]bool)

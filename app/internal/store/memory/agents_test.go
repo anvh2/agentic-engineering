@@ -14,11 +14,11 @@ func TestAgents(t *testing.T) {
 	ctx := context.Background()
 	s := NewAgents()
 	first := team.Profile{
-		ID: "00000000-0000-4000-8000-000000000001",
+		ID:       "00000000-0000-4000-8000-000000000001",
 		Username: "dev", AssignedGroups: []string{"go"},
 	}
 	second := team.Profile{
-		ID: "00000000-0000-4000-8000-000000000002",
+		ID:       "00000000-0000-4000-8000-000000000002",
 		Username: "reviewer",
 	}
 	if err := s.SaveTeamAgents(ctx, []team.Profile{first, second}, false); err != nil {

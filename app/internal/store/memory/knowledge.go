@@ -11,19 +11,19 @@ import (
 // Knowledge extends the shared in-memory store with desktop configuration.
 type Knowledge struct {
 	*Executions
-	roles map[string]string
-	global map[string]map[string]string
-	imports map[string]bool
-	source map[string]string
+	roles    map[string]string
+	global   map[string]map[string]string
+	imports  map[string]bool
+	source   map[string]string
 	settings *team.DesktopSettings
 }
 
 func NewKnowledge() *Knowledge {
 	return &Knowledge{
 		Executions: NewExecutions(),
-		roles: make(map[string]string),
-		global: make(map[string]map[string]string),
-		imports: make(map[string]bool),
+		roles:      make(map[string]string),
+		global:     make(map[string]map[string]string),
+		imports:    make(map[string]bool),
 	}
 }
 
@@ -112,10 +112,10 @@ func (s *Knowledge) SaveKnowledgeSource(ctx context.Context, source map[string]s
 		return nil
 	}
 	s.source = map[string]string{
-		"root": source["root"],
+		"root":       source["root"],
 		"repository": source["repository"],
-		"ref": source["ref"],
-		"manifest": source["manifest"],
+		"ref":        source["ref"],
+		"manifest":   source["manifest"],
 	}
 	return nil
 }

@@ -15,13 +15,13 @@ import (
 type Agents struct {
 	*Board
 	profiles map[string]team.Profile
-	order []string
+	order    []string
 	imported bool
 }
 
 func NewAgents() *Agents {
 	return &Agents{
-		Board: NewBoard(),
+		Board:    NewBoard(),
 		profiles: make(map[string]team.Profile),
 	}
 }

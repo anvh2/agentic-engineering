@@ -13,38 +13,38 @@ import (
 
 type executionRecord struct {
 	checkpoint store.ExecutionCheckpoint
-	attempts map[int]string
+	attempts   map[int]string
 }
 
 type executionRun struct {
-	uid string
+	uid     string
 	attempt int
-	launch []byte
+	launch  []byte
 }
 
 type eventKey struct {
-	turn string
+	turn     string
 	sequence int
 }
 
 // Executions shares the board lock so checkpoint and issue transitions are atomic.
 type Executions struct {
 	*Agents
-	checkpoints map[string]executionRecord
+	checkpoints    map[string]executionRecord
 	executionOrder []string
-	runs map[string]executionRun
-	events []store.ExecutionEvent
-	eventIndex map[eventKey]store.ExecutionEvent
+	runs           map[string]executionRun
+	events         []store.ExecutionEvent
+	eventIndex     map[eventKey]store.ExecutionEvent
 }
 
 var _ store.Executions = (*Executions)(nil)
 
 func NewExecutions() *Executions {
 	return &Executions{
-		Agents: NewAgents(),
+		Agents:      NewAgents(),
 		checkpoints: make(map[string]executionRecord),
-		runs: make(map[string]executionRun),
-		eventIndex: make(map[eventKey]store.ExecutionEvent),
+		runs:        make(map[string]executionRun),
+		eventIndex:  make(map[eventKey]store.ExecutionEvent),
 	}
 }
 
@@ -203,7 +203,7 @@ func (s *Executions) RecentExecutionEvents(ctx context.Context, uid string, limi
 		return nil, err
 	}
 	var result []store.ExecutionEvent
-	for i := len(s.events)-1; i >= 0 && (limit < 0 || len(result) < limit); i-- {
+	for i := len(s.events) - 1; i >= 0 && (limit < 0 || len(result) < limit); i-- {
 		event := s.events[i]
 		if s.runs[event.TurnID].uid == uid {
 			result = append(result, event)

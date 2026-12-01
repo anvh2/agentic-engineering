@@ -13,19 +13,19 @@ import (
 // Board shares the issue lock and relationship registry with project operations.
 type Board struct {
 	*Issues
-	profiles map[string]working.Project
-	catalog map[string]working.Repository
-	paths map[string]string
-	importedProjects bool
+	profiles          map[string]working.Project
+	catalog           map[string]working.Repository
+	paths             map[string]string
+	importedProjects  bool
 	recoveredProjects bool
 }
 
 func NewBoard() *Board {
 	return &Board{
-		Issues: NewIssues(nil, nil),
+		Issues:   NewIssues(nil, nil),
 		profiles: make(map[string]working.Project),
-		catalog: make(map[string]working.Repository),
-		paths: make(map[string]string),
+		catalog:  make(map[string]working.Repository),
+		paths:    make(map[string]string),
 	}
 }
 

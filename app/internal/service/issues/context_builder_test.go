@@ -45,11 +45,11 @@ func TestContextBuilderResolvesRoleInstructions(t *testing.T) {
 	}
 
 	profile := team.Profile{
-		ID:      "00000000-0000-4000-8000-000000000001",
-		Name:    "Alex",
+		ID:       "00000000-0000-4000-8000-000000000001",
+		Name:     "Alex",
 		Username: "alex",
-		Role:    "Developer",
-		Harness: "Claude",
+		Role:     "Developer",
+		Harness:  "Claude",
 	}
 	preview, err := builder.BuildExecutionContext(ctx, issues.ExecutionContextSource{Profile: profile})
 	if err != nil {
@@ -287,12 +287,12 @@ func buildKnowledgePackFixture(t *testing.T) string {
 		"status":        "approved",
 		"entries": []map[string]any{
 			{
-				"id":     "eng-dna",
-				"path":   "knowledge/ENGINEERING.md",
-				"kind":   "engineering",
-				"load":   "bootstrap",
-				"status": "approved",
-				"roles":  []string{},
+				"id":        "eng-dna",
+				"path":      "knowledge/ENGINEERING.md",
+				"kind":      "engineering",
+				"load":      "bootstrap",
+				"status":    "approved",
+				"roles":     []string{},
 				"languages": []string{},
 			},
 		},
