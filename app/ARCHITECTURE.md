@@ -1,7 +1,7 @@
 # V2 Go architecture
 
 This refactor follows the approved Engineering Knowledge manifest at
-`anvh2/engineering-knowledge/main@1c9d388fd8eba483b6060a5193ebd69c3ce2898a`.
+`anvh2/engineering-knowledge/main@4a278a7f1ee2d0ec195b18419e8b12e7e23eda75`.
 The task uses the Developer role for implementation and the Architect role for
 boundary design. The Go service layout and its applicable chapters are used as
 patterns for the V2 Wails, embedded MCP and SQLite architecture. The Team Go
@@ -32,6 +32,10 @@ without reaching into services or handlers. `internal/pkg` holds utilities witho
 domain logic, including the public error catalog in `internal/pkg/erp`. Package
 rules are checked by `tools/dependencies_test.go` in the normal race suite.
 
+End-to-end tests drive issue execution with `tests/helpers/agentmock` in place of
+the native CLIs. `tests/helpers/execfixture` assembles the real store, worktrees,
+turn runner, issue service and, when asked, the MCP endpoint.
+
 ## State and compatibility
 
 | State | Writer and invariant |
@@ -41,7 +45,8 @@ rules are checked by `tools/dependencies_test.go` in the normal race suite.
 | Claims, submissions and Director verdicts | Core checks the task transition, actor and expected revision. SQLite applies a compare-and-swap update. Director acceptance requires the latest independent approval when the objective has a reviewer. |
 | Native sessions, turns and usage | Core persists session and turn intent, the token digest and any wake reservation before launch. Finish commits the guarded terminal state, usage and revocation together. Startup interrupts abandoned running turns and revokes their credentials. |
 | Issue execution view | The issue service owns phase transitions. SQLite commits checkpoints, attempts and the related Working issue status together. The process holds worker and lease handles. Only the desktop service exposes Director operations. |
-| Team and Working records | SQLite is authoritative for configured Team profiles, Working issues and comments. SQLite also owns Project repository links and the primary checkout. Additional Project profile settings still use browser persistence. |
+| Team and Working records | SQLite is authoritative for Team profiles, roles, global documents, the knowledge source, projects and their configuration, Working issues, comments, activity, desktop settings and harness executables. The frontend writes no browser storage. |
+| Run recovery | A running turn checkpoints every five seconds. A retry reuses worktrees and the native session; the model is chosen again per turn. A session that answers under another identity, or fails without confirming one, is retired. |
 | Knowledge and ACP chat | Knowledge selection produces selected and available events. Chat emits injected events when starting a new prompt with bootstrap. Session reuse sends the new prompt and refreshed paths. Native read evidence requires separate observation. |
 
 SQLite retains migrations 001–005 and appends forward migrations for Working and execution state.
@@ -52,6 +57,10 @@ lock wait defaults to ten seconds. WAL uses full synchronization so critical
 acknowledgements follow durable commits. That choice adds a sync to write
 transactions and needs a representative macOS performance baseline. Migrations
 recheck their version under the write lock and preserve the pre-upgrade copy.
+
+Delivery of an isolated change is checked with `git merge-tree` and `git status`,
+which leave the Director's checkout unchanged. That check needs Git 2.38 or later;
+older Git leaves the status unknown.
 
 Wails commands run from `app`. Project resources and bundle output
 stay under `app/build`, and generated bindings stay under `app/frontend/src/wailsjs`.
@@ -68,14 +77,14 @@ path for a failed upgrade.
 
 | Rule | Evidence and reason |
 | --- | --- |
-| ARC-07, DB-02, DB-05, DB-09, DB-10, MSG-02, MSG-06 | Issue attempts, pending comments and the issue restart map still live in `internal/service/issues/service.go`. The durable turn and message records survive restart, but there is no authoritative issue-to-objective recovery record, stable idempotency key for start/comment retries, or durable workflow checkpoint binding every worktree and attempt. Completing this requires the storage and frontend cutover already specified in the V2 M1 runtime hardening design. |
+| DB-05 | Start has no client idempotency key. A duplicate start is refused while the execution runs; comments are keyed. |
 | DB-12, DB-14, DB-15, DB-16, DB-19, DB-20, DB-21, DB-23 | Coordination migrations 001–003 already define text primary IDs, `handle`, lowercase status values, historical names such as `languages_json`, and incomplete schema comments. These identifiers are used in persisted data and MCP contracts. Converting them requires forward migrations and compatibility fixtures for deployed databases. Migration 004 documents the normalized desktop schema separately. |
 | ARC-10 | Legacy JSONL chat and collaboration still use separate native event parsers in `internal/service/chat/stream.go` and `internal/external/agent`. Interactive partial responses and collaboration's persisted provider counters have different output contracts. Consolidating shared decoding needs provider replay fixtures that cover both contracts. |
 | GO-15, SEC-09 | Native probes and workspace Git commands are time-bounded but still use package defaults. GitHub sync has configured timeouts and bounded subprocess output, while Git itself can download a checkout larger than the manifest and selected-document limits. Strict download quotas require an alternative fetch/materialization path or a repository-wide quota. |
 | GO-11, GO-13, OBS-04, OBS-05 | Coordination and MCP apply the central error catalog. Issue worker and knowledge source diagnostics still include some dependency-specific errors. Native JSONL evidence retains provider and command output with restricted permissions and known-token redaction. Arbitrary secrets embedded in native output and sensitive Wails framework diagnostics need a broader evidence redaction policy. |
 | OBS-01, OBS-03, OBS-06 | Local logs, event order and usage are available. Runtime latency/resource baselines, end-to-end trace propagation, and authenticated per-document read evidence remain unverified. |
-| SEC-03, TST-07, TST-11 | Unit and loopback tests cover scoped authorization, expiration, single flight and revocation. Authenticated Claude/Codex desktop runs, app restart acceptance and a clean-user distribution exercise require authorized native test sessions and an inference budget. |
-| GO-10, DEL-06 | The module requires Go 1.26.11 and lints with golangci-lint v2.15.0, limited to the analyzers the earlier v1 configuration ran. With `golang.org/x/net` v0.62.0, the default and macOS desktop-tagged `govulncheck` v1.1.4 scans find no called advisories. CI runs only the default scan. |
+| SEC-03, TST-07, TST-11 | Mock and loopback tests cover scoped authorization, expiration, revocation, single flight and recovery. Authenticated Claude/Codex runs and a clean-user distribution exercise require authorized native sessions and an inference budget. |
+| GO-10, DEL-06 | The module requires Go 1.26.11 and lints with golangci-lint v2.15.0, limited to the analyzers the earlier v1 configuration ran, plus gofmt. With `golang.org/x/net` v0.62.0, the default and macOS desktop-tagged `govulncheck` v1.1.4 scans find no called advisories. CI runs the desktop-tagged scan. |
 | DEL-06 | Source-only Gitleaks v8.30.1 found zero matches. The full local directory scan reported 18 generic-key matches under the ignored vendor tree. The CI workflow and README use the `github.com/zricethezav/gitleaks/v8` module path accepted by the pinned release. |
 
 The upgrade from `golang.org/x/net` v0.35.0 resolved desktop-tagged advisories
@@ -84,6 +93,21 @@ GO-2026-5030, GO-2026-6860 and GO-2026-6866. These results refer to static
 reachability. No vulnerability was reproduced.
 
 ## Executed verification
+
+M1 audit on 2026-12-01, darwin/arm64, Go 1.26.11. CI results are on PR #82.
+
+| Check | Result |
+| --- | --- |
+| Frontend typecheck and build | Passed. |
+| gofmt, `go vet` (also with `nativeacceptance`), `go build`, golangci-lint v2.15.0 | Passed, 0 lint issues. |
+| `go test -race ./...` and `-tags integration ./tests/...` | Passed. The execution, recovery, issue and native process packages also passed five repeated race runs. |
+| `govulncheck -tags desktop` | No called advisories. |
+| `wails build` in an isolated copy | Passed; generated bindings match the committed ones. |
+| Desktop smoke with an empty data directory | Preflight rejected an unavailable Codex model with zero native turns; the result survived a restart; no browser storage was written. |
+| Upgrade of a schema 18 database from the previous build | Upgraded to 20 with a backup; history intact; the pending result was accepted. |
+| Native Claude or Codex turns | Not run. |
+
+Earlier verification, before the M1 audit:
 
 The Wails rows below were recorded while the entry point was `cmd/desktop`,
 before it moved to `app/`.

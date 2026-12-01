@@ -1,3 +1,7 @@
+> **Current addendum — 2026-12-01, M1 audit and hardening (PR #82).** All M1 items were re-audited against source and tests. M1-01 to M1-18 are implemented with automated evidence; M1-19 and M1-22/23 are partial, and M1-20/21 are unverified. **M1 is not accepted:** authenticated native end-to-end runs and Director acceptance are still required. See [the checklist](m1-runtime-hardening.md) for evidence and fixed findings and [the runbook](m1-acceptance-runbook.md) for the acceptance scenario. No native inference was run in this pass.
+>
+---
+
 > **Current addendum — 2026-11-29, standards refactor.** The V2 application remains actively developed, not legacy.
 >
 > - Extracted knowledge manifest loading, applicability, selection, materialization and bounded Git access into `app/internal/knowledge`; Wails bindings remain DTO façades.

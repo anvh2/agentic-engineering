@@ -4,35 +4,37 @@ Follow-up to merged PR #79; tracks #78. Baseline: 23df9d05c22ffec1f7ac5920b281cd
 
 ## Remaining scope — dependency-ordered checklist
 
+A checked item is implemented and covered by automated evidence (unit, integration, agentmock end to end, or a build). A check is **not** native acceptance; see the evidence table for what native runs still have to confirm.
+
 ### 1. Storage foundation (P0)
 - [x] M1-01: Audit/reuse Storage contracts, SQLite adapter, migrations and transaction boundaries.
-- [ ] M1-02: Persist canonical Team Agent Registry and immutable run configuration snapshots.
-- [ ] M1-03: Persist issues, lifecycle, comments and activity; remove frontend localStorage as authoritative state.
+- [x] M1-02: Persist canonical Team Agent Registry and immutable run configuration snapshots.
+- [x] M1-03: Persist issues, lifecycle, comments and activity; remove frontend localStorage as authoritative state.
 
 ### 2. Durable execution (P0)
-- [ ] M1-04: Persist Execution, Attempt, Agent Run and lifecycle transitions.
-- [ ] M1-05: Normalize, sequence and route native events; stream real UI updates.
-- [ ] M1-06: Implement hybrid event persistence, bounded batching, backpressure and terminal flush barriers.
+- [x] M1-04: Persist Execution, Attempt, Agent Run and lifecycle transitions.
+- [x] M1-05: Normalize, sequence and route native events; stream real UI updates.
+- [x] M1-06: Implement hybrid event persistence, bounded batching, backpressure and terminal flush barriers.
 
 ### 3. Workspace and context continuity (P0)
-- [ ] M1-07: Enforce explicit current/isolated workspace and commit policy.
-- [ ] M1-08: Resolve all Project-linked repositories and persist execution workspace bindings and per-run references.
-- [ ] M1-09: Persist native session identity and compact recovery checkpoints; resume existing session/workspace on retry.
-- [ ] M1-10: Deliver code to intended workspace, detect conflicts, preserve uncommitted changes and collect per-repository evidence.
+- [x] M1-07: Enforce explicit current/isolated workspace and commit policy.
+- [x] M1-08: Resolve all Project-linked repositories and persist execution workspace bindings and per-run references.
+- [x] M1-09: Persist native session identity and compact recovery checkpoints; resume existing session/workspace on retry.
+- [x] M1-10: Deliver code to intended workspace, detect conflicts, preserve uncommitted changes and collect per-repository evidence.
 
 ### 4. Runtime reliability (P0)
-- [ ] M1-11: Preflight dependencies, permissions, repository access and test environment without bypass.
-- [ ] M1-12: Stop, cancellation, bounded retry, exclusive workspace leases and duplicate-run fencing.
-- [ ] M1-13: Graceful shutdown and crash/restart reconciliation; verify workspace/session continuity and safe cleanup.
+- [x] M1-11: Preflight dependencies, permissions, repository access and test environment without bypass.
+- [x] M1-12: Stop, cancellation, bounded retry, exclusive workspace leases and duplicate-run fencing.
+- [x] M1-13: Graceful shutdown and crash/restart reconciliation; verify workspace/session continuity and safe cleanup.
 
 ### 5. Acceptance and verification (P0)
-- [ ] M1-14: Track AC-level verification and actual diff/test evidence.
-- [ ] M1-15: Independent review gate; distinguish passed, failed, blocked and unverified.
-- [ ] M1-16: Director acceptance and correct issue lifecycle transitions.
+- [x] M1-14: Track AC-level verification and actual diff/test evidence.
+- [x] M1-15: Independent review gate; distinguish passed, failed, blocked and unverified.
+- [x] M1-16: Director acceptance and correct issue lifecycle transitions.
 
 ### 6. Usage accounting (P1)
-- [ ] M1-17: Audit native cumulative/delta usage, cache semantics and deduplication.
-- [ ] M1-18: Persist and aggregate usage per Agent, Run and Execution; unavailable stays unavailable.
+- [x] M1-17: Audit native cumulative/delta usage, cache semantics and deduplication.
+- [x] M1-18: Persist and aggregate usage per Agent, Run and Execution; unavailable stays unavailable.
 - [ ] M1-19: Benchmark retry context/token overhead and persistence latency/throughput.
 
 ### 7. Live acceptance (P0)
@@ -45,42 +47,61 @@ Apply approved engineering-knowledge v1.0.0 rules. Reuse existing runtime and MC
 
 ## PR #82 evidence
 
-The active Go layout follows the approved Engineering Knowledge pack at
-`1c9d388fd8eba483b6060a5193ebd69c3ce2898a`. Existing migrations 001–005 have the
-same contents as the PR baseline. The table records what was exercised and what
-still gates acceptance.
+Audited on 2026-12-01 against source and tests, on top of `8043dc1`. Rules follow the approved pack at `anvh2/engineering-knowledge/main@4a278a7f1ee2d0ec195b18419e8b12e7e23eda75` (this supersedes the earlier `1c9d388` reference). The exact commit and CI result are recorded on PR #82.
 
-| Item | Status | Evidence or remaining gate |
-| --- | --- | --- |
-| M1-01 | Verified locally | SQLite migration and upgrade fixtures, typed coordination adapter, transaction and import-boundary tests. |
-| M1-02 | Partial | SQLite Team Registry and immutable per-turn snapshots wired into launch. Browser import is one-time. Group assignment settings and full enum alignment still need coverage. |
-| M1-03 | Partial | Working issues, comments, keys and lifecycle changes persist. New comments have idempotency keys. Project repository links and default checkout persist. Prefix preferences and additional Project settings remain browser-owned. |
-| M1-04 | Partial | Execution checkpoints, attempts and native run links persist. Checkpoint/issue lifecycle CAS is exercised. Standalone coordination still uses historical state names. |
-| M1-05 | Partial | Sequenced command, MCP and assistant-message observations drive Working activity. Incremental usage and live desktop proof remain open. |
-| M1-06 | Partial | Bounded SQLite event queue, time/size flush, backpressure and terminal barrier. Queue tests cover saturation and error propagation. Recent committed observations replay on startup. Heartbeats and full journal replay remain open. |
-| M1-07 | Partial | Current and isolated checkout policies persist, and NO_COMMITS verifies branch/HEAD. A fresh current checkout must be clean. Native delivery under both policies remains unverified. |
-| M1-08 | Partial | The backend resolves persisted Project links and the configured primary checkout. SQLite tests cover multi-link and shared-repository changes. All resolved repositories bind before launch. Relational workspace IDs and native multi-repository acceptance remain open. |
-| M1-09 | Partial | Native ID, workspace checkpoint and bounded retry prompt persist. Idle incompatible or ID-less sessions can be replaced. Native resume and expired-session recovery remain unverified. |
-| M1-10 | Partial | Reviewer refuses dirty worktrees. Snapshots retain Git refs and hashed patch files. Current mode edits the target directly. Isolated integration after acceptance still uses the displayed cherry-pick. |
-| M1-11 | Partial | Both native logins, Git roots, checkout accessibility and knowledge are preflighted. Account model compatibility and project-specific test dependencies remain open. |
-| M1-12 | Partial | Three-attempt limit, cancellation, app/runtime and workspace leases, durable run fencing. Inherited lock behavior during native crash recovery still needs live evidence. |
-| M1-13 | Partial | A SQLite recovery test verifies an interrupted checkpoint and retains two workspace references. Shutdown drains event writers. Actual crash/restart with a live native child remains unverified. |
-| M1-14 | Partial | Persisted AC outcomes, Git diff, commands and review evidence appear in Working. Non-command criteria still rely on reviewer citations and test relevance needs stronger binding. |
-| M1-15 | Partial | Independent reviewer works on the exact snapshot; review does not pass with incomplete AC outcomes. Director acceptance checks the submitted task revision and latest review ID. Reviewer-requested rework needs live verification. |
-| M1-16 | Partial | Trusted Director action and persisted issue lifecycle gate Done. No Director acceptance has been obtained. |
-| M1-17 | Partial | Provider parsers keep cache counters and normalization provenance. Attribution across missing/mixed reports needs additional verification. |
-| M1-18 | Partial | Per-turn usage persists and Working/Insights show reported values and coverage. Complete aggregate cost on unavailable providers remains unknown. |
-| M1-19 | Partial | Apple M1 SQLite WAL benchmark measured 9,293 events/s at one event per transaction and 45,643 events/s at 100. Native retry token overhead was unmeasured. |
-| M1-20 | Unverified | Earlier Issue #78 report records a real Claude-to-Codex handoff with delivery and verification gaps. No repeat or Director acceptance was performed here. |
-| M1-21 | Blocked | The authorized Codex attempt failed with `model_not_in_accessible_catalog` for `gpt-6.2-sol` on the signed-in ChatGPT account. It produced no patch, review or usage. Claude review was not launched. |
-| M1-22 | Partial | Synthetic real-socket MCP tests pass. Native collaboration produced no messages in the authorized attempt. Authenticated Working UI acceptance remains open. |
-| M1-23 | Partial | Race tests, macOS package build and store-level checks are local evidence. Multi-repository native execution and crash recovery remain open. Check final CI against the PR head. |
+"Mock" means `agentmock` replaced the native CLI while SQLite, Git worktrees, the turn runner and the issue service were real. "Socket" means the mock agent also used the authenticated loopback MCP endpoint.
 
-The evidence includes one authenticated launch attempt. The owner authorized at
-most one native turn per provider. The Codex turn consumed its allocation;
-Claude did not launch. The restricted journal is retained locally. Its
-SHA-256 is `dd7c8a0d0811966fd19466134865118832b76aef6af16d218443fbf01d7d21c0`.
-No native delivery, acceptance or retry cost is inferred.
+| Item | Status | Evidence | Still needs native confirmation |
+| --- | --- | --- | --- |
+| M1-01 | Done | Migrations 001–020, upgrade fixtures, transaction and import-boundary tests. A database written by the previous build (schema 18, issue in review) upgraded, kept its history and was accepted. | — |
+| M1-02 | Done | SQLite Team Registry. Per-run snapshot includes the launched model, knowledge groups and instruction digest; asserted end to end. | — |
+| M1-03 | Done | Issues, lifecycle, comments, activity, projects, roles, knowledge source, settings and harness paths are in SQLite. The frontend writes no browser storage and ships no sample data; legacy storage is read once as import input. | — |
+| M1-04 | Done | Execution, attempt, run and transition persistence with compare-and-swap checkpoints (mock, restart). | — |
+| M1-05 | Done | Ordered native observations, UI change events, message visible while its turn is still running (socket). Usage arrives only in the terminal event. | Live stream shape of both CLIs. |
+| M1-06 | Done | Bounded queue, size and time batching, backpressure, terminal flush, write-failure test, five-second heartbeat checkpoint. Restart replays the latest 1000 events into the view. | — |
+| M1-07 | Done | Isolated and current policies; dirty start, agent commit and branch change are refused (mock). Current mode now works in repositories that ignore `.worktrees/`. | Delivery by a native agent. |
+| M1-08 | Done | All project repositories bind before launch (two repositories, mock). Runs record exact worktree paths; there is no separate relational workspace ID. | Native multi-repository run. |
+| M1-09 | Done | Stop, shutdown and crash retries resume the same session and worktree; a changed or expired session is replaced in the same worktree; retry prompt carries changed files and review results (mock). | Native resume and expired-session behaviour. |
+| M1-10 | Done | Per-repository snapshot, patch and digest. Delivery status: in place, applies, conflicts or local changes; the checkout is never modified. Isolated changes are applied by the Director. | — |
+| M1-11 | Done | Login, Codex model catalog (including the configured default), Git roots, checkout cleanliness and knowledge before any turn; toolchain and `node_modules` warnings. Claude models cannot be checked without inference. | — |
+| M1-12 | Done | Stop, three native attempts, leases, concurrent starts launch one turn, preflight failures never use up retries. A surviving child process keeps the lease (process test). | — |
+| M1-13 | Done | Shutdown drains writers. A `SIGKILL`ed application instance recovers as Interrupted with replayed events, revoked token, preserved partial work, no automatic launch (mock). | Crash with a live native child. |
+| M1-14 | Done | Per-criterion outcomes with observed command success for both harness formats; issues without criteria get one implicit criterion. Non-command criteria rest on the reviewer's cited evidence. | Native command events. |
+| M1-15 | Done | Independent review of the exact snapshot; rework, missing verdict, unverified and failed commands, exhausted rounds (mock, socket). | Native rework. |
+| M1-16 | Done | Only Director acceptance moves an issue to Done; stale or edited work is refused; UI offers no manual route to In Review or Done. | A real Director verdict. |
+| M1-17 | Done | Cumulative session totals become per-run shares; one row per run, provider and model; unreported values stay unknown (mock, unit). | Real provider reports on resume. |
+| M1-18 | Done | Usage per run, with per-agent and per-execution totals showing run coverage. | — |
+| M1-19 | Partial | Apple M2, SQLite WAL, `synchronous=FULL`: 9,373 events/s one per transaction, 61,258 events/s at 100. A resumed retry adds 279 prompt bytes in the fixture and resends no instructions. | Provider token overhead of a native resume. |
+| M1-20 | Unverified | Earlier Issue #78 report records a real Claude-to-Codex handoff with delivery and verification gaps. Not repeated. | Whole item. |
+| M1-21 | Unverified | The earlier Codex attempt failed with `model_not_in_accessible_catalog` for `gpt-6.2-sol`, which this account does not list. Preflight now rejects it before launch and lists the available models. Both live scenarios were dry-run up to preflight with zero native turns. | Whole item. |
+| M1-22 | Partial | Both directions over the real loopback MCP endpoint, including a mid-turn message visible in the view (socket). | Authenticated agents and the live Working UI. |
+| M1-23 | Partial | Mock multi-repository, retry, restart and crash recovery. Native desktop smoke: the real app rejected an unavailable model with zero native turns and kept the result across a restart. CI status is on PR #82. | Native multi-repository, interrupted retry and crash. |
+
+### Findings fixed by this audit
+
+| Finding | Effect before the fix |
+| --- | --- |
+| `codex app-server` answers nothing after its input ends | Every explicit Codex model override failed preflight, listed or not. |
+| Claude reports no exit code for a successful command | A Claude reviewer could never satisfy a build or test criterion. |
+| Resolved model overwrote the configured one | Retrying any agent that used `Default` was refused. |
+| Preflight failures counted as attempts and froze configuration | An unavailable model could leave an issue permanently unrunnable. |
+| Approval required at least one written criterion | An issue without acceptance criteria could never be approved. |
+| `git add` exclude pathspec named an ignored path | Current-checkout mode failed in repositories ignoring `.worktrees/`. |
+| Turn finish rejected a different native session ID | The turn stayed `running` with a live credential until restart. |
+| Failures were all reported as "issue execution failed" | The Director could not tell what to fix. |
+| Sample agents, projects, documents and a simulated knowledge playback | Fabricated data could be shown as real, or injected into agents. |
+| Overview compared run state in the wrong case | "Working agents" was always zero. |
+| Native acceptance test saved an issue before its project | The live scenario failed before launching anything. |
+| Eleven Go files were not gofmt-formatted | GO-01; CI now checks formatting. |
+
+### Open items for the owner
+
+- Native acceptance (M1-20 to M1-23) and the sandbox posture decision D1.
+- A prepared execution is limited to three attempts and has no "start fresh" action. Decide whether M1 needs one.
+- The stored budget and approval preferences are not enforced; Director acceptance is always required.
+- Global knowledge documents imported by earlier builds still apply to agents and have no editor.
+- Coordination tables keep their earlier lowercase enum values and text IDs (existing contracts, DB-20 and GEN-06).
+- The standards findings listed in `app/ARCHITECTURE.md` that predate M1 (legacy chat parser, evidence redaction, GitHub download quota, tracing).
 
 ## Approved decision — Durable Execution Lifecycle & Batched Event Persistence
 
@@ -148,10 +169,10 @@ Flush on either time or size threshold. Select and document SQLite synchronous s
 
 ### Recovery and acceptance
 
-- [ ] Graceful shutdown stops intake safely, drains pending events and closes storage after flush.
-- [ ] Abrupt termination reconciles nonterminal runs and never blindly starts duplicate native processes. Preserve completed history, usage, comments, evidence and review state across restart.
-- [ ] Buffered streaming events may be lost on abrupt termination before flush; required evidence must instead use a durable journal or synchronous persistence. Make gaps visible rather than presenting incomplete history as complete.
-- [ ] Test batch thresholds, ordering, idempotency, queue saturation, write failure, terminal flush, concurrent runs and restart/crash recovery.
+- [x] Graceful shutdown stops intake safely, drains pending events and closes storage after flush.
+- [x] Abrupt termination reconciles nonterminal runs and never blindly starts duplicate native processes. Preserve completed history, usage, comments, evidence and review state across restart.
+- [x] Buffered streaming events may be lost on abrupt termination before flush; required evidence must instead use a durable journal or synchronous persistence. Make gaps visible rather than presenting incomplete history as complete.
+- [x] Test batch thresholds, ordering, idempotency, queue saturation, write failure, terminal flush, concurrent runs and restart/crash recovery.
 - [ ] Live macOS acceptance: execute an issue, restart the app, verify persisted history and evidence, and reconcile interrupted execution without duplicate runs. Verify UI responsiveness and measure persistence latency/throughput under representative load.
 
 Owner approved the hybrid persistence architecture. Defaults are initial tuning proposals; implementation and benchmark evidence remain pending.
