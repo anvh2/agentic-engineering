@@ -179,9 +179,7 @@ func (s *claudeStream) line(line []byte) {
 	if len(line) == 0 {
 		return
 	}
-	if s.token != "" {
-		line = bytes.ReplaceAll(line, []byte(s.token), []byte("[REDACTED]"))
-	}
+	line = redactLine(line, s.token)
 	var event claudeEvent
 	if err := json.Unmarshal(line, &event); err != nil || event.Type == "" {
 		s.result.NativeError = "invalid Claude event stream"

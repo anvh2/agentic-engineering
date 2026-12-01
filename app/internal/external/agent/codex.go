@@ -71,10 +71,8 @@ func (s *codexStream) line(line []byte) {
 	if len(line) == 0 {
 		return
 	}
-	// Known application credentials must never enter raw events or diagnostics.
-	if s.token != "" {
-		line = bytes.ReplaceAll(line, []byte(s.token), []byte("[REDACTED]"))
-	}
+	// Credentials must never enter raw events or diagnostics.
+	line = redactLine(line, s.token)
 	var ev struct {
 		Type     string          `json:"type"`
 		ThreadID string          `json:"thread_id"`
