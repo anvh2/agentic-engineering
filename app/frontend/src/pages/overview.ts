@@ -15,11 +15,11 @@ export function renderOverview(ctx: ViewContext): string {
   const project = getProject(nav.projectFilter);
   if (!project) {
     const hasProjects = state.projects.length > 0;
-    return `<div class="home-overview home-welcome">${emptyState(
+    return emptyState(
       hasProjects ? "Select a project" : "Welcome to Engineering",
       hasProjects ? "Choose a project in Project Management to see its work." : "Create a project to connect repositories and start working with agents.",
       button(hasProjects ? "Manage projects" : "+ Create project", hasProjects ? 'data-page="Projects"' : 'data-open="project"', true)
-    )}</div>`;
+    );
   }
 
   const records = issues().filter(issue => issue.project === project.id);
