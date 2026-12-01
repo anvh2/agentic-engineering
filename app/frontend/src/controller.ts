@@ -31,7 +31,15 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if(detail.startsWith("agent:"))void loadConversation(detail.slice(6),projectFilter,()=>{if(page==="Chat"&&!modal)render()});
     else void loadConsole(detail==="Claude"?"Claude":"Codex",()=>{if(page==="Chat"&&!modal)render()});
   };
-  const render=()=>{Object.assign(nav,{page,projectFilter,detail,tab,modal,roleSelected});renderLayout(root,ctx);keepSelection();loadHistory();};
+  const render=()=>{
+    const sameProfile=page==="Team"&&nav.page===page&&nav.detail===detail&&nav.projectFilter===projectFilter&&!!root.querySelector(".team-split");
+    const selectors=["main",".page-content",".team-view",".team-profile",".team-properties"];
+    const positions=sameProfile?selectors.map(selector=>{const el=root.querySelector<HTMLElement>(selector);return {selector,top:el?.scrollTop??0,left:el?.scrollLeft??0};}):[];
+    Object.assign(nav,{page,projectFilter,detail,tab,modal,roleSelected});
+    renderLayout(root,ctx);
+    for(const position of positions){const el=root.querySelector<HTMLElement>(position.selector);if(el){el.scrollTop=position.top;el.scrollLeft=position.left;}}
+    keepSelection();loadHistory();
+  };
   const keepRepository=(key:Parameters<typeof saveRepository>[0],directory:string)=>void saveRepository(key,directory).catch(error=>window.alert("Could not save the repository choice. "+String(error)));
   subscribeChat(name=>{if(page==="Chat")updateChatStream(root,name,consoles[name].output,consoles[name].activity,consoles[name].blocks);if(page==="Chat"&&detail.startsWith("agent:")&&conversation(detail.slice(6),projectFilter).active?.harness===name){const panel=root.querySelector<HTMLDetailsElement>("#agent-session-monitor");if(panel){const template=document.createElement("template");template.innerHTML=renderSessionMonitor({...ctx,nav:{...ctx.nav,detail,projectFilter}});const next=template.content.firstElementChild as HTMLDetailsElement|null;if(next){next.open=panel.open;panel.replaceWith(next);}}}});
   window.addEventListener("ae:context-preview-updated",()=>{if(page==="Team"&&detail)render();});
@@ -313,11 +321,8 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       const selected=new Set(state.agentKnowledgeGroups[detail]??[]);
       if(event.target.checked)selected.add(groupID);else selected.delete(groupID);
       state.agentKnowledgeGroups[detail]=[...selected];
-      const scroll=root.querySelector<HTMLElement>(".team-properties")?.scrollTop??0;
       if(!await persistTeam([detail]))return;
       render();
-      const panel=root.querySelector<HTMLElement>(".team-properties");
-      if(panel)panel.scrollTop=scroll;
       return;
     }
     const el=event.target as HTMLInputElement;
@@ -335,10 +340,8 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
         const entry=pack.entries.find(e=>e.id===id);
         return entry&&knowledgeApplicable(entry,agent.role,state.agentLanguages![detail]);
       });
-      const scroll=root.querySelector<HTMLElement>(".team-properties")?.scrollTop??0;
       if(!await persistTeam([detail]))return;
       render();
-      const panel=root.querySelector<HTMLElement>(".team-properties");if(panel)panel.scrollTop=scroll;
       return;
     }
     if(el.id==="project-default-repo"){const p=getProject(detail);if(p&&p.repos.includes(el.value)){p.defaultRepo=el.value;if(await persistProjects())render();}return;}
