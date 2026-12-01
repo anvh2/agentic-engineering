@@ -1,5 +1,5 @@
 import type { ViewContext } from "../view-context";
-import { escapeHTML as e, action } from "../components/primitives";
+import { escapeHTML as e, action, emptyState } from "../components/primitives";
 export let machineTools:{name:string;path:string}[]=[];
 export function setMachineTools(tools:typeof machineTools){machineTools=tools;}
 const field=(label:string,id:string,value:string,multi=false)=>'<label style="display:grid;grid-template-columns:130px minmax(0,1fr);gap:16px;align-items:start;margin:16px 0"><span>'+label+'</span>'+(multi?'<textarea id="'+id+'">'+e(value)+'</textarea>':'<input id="'+id+'" value="'+e(value)+'">')+'</label>';
@@ -11,6 +11,7 @@ const actions=()=>'<div class="right" style="margin-top:24px">'+action("Discard"
 export function renderProjects(ctx:ViewContext):string {
  const {state,nav,getProject,repos}=ctx;
  const p=getProject(nav.detail);
+ if(!p && !state.projects.length)return emptyState("No projects yet", "Create a project to connect repositories and organize engineering work.", action("+ Create project", 'data-open="project"', true));
  if(!p)return '<div class="between" style="margin-bottom:12px"><input id="project-search" placeholder="Search projects..." style="max-width:260px"><small>'+state.projects.length+' projects</small></div>'+state.projects.map(p=>'<button class="between" style="width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--edge);border-radius:0;padding:16px 12px;box-shadow:none" data-project="'+e(p.id)+'" data-project-row><span style="display:flex;align-items:center;gap:12px"><span class="project-initial" style="width:38px;height:38px">'+e(p.name.trim().split(/\s+/).map(w=>w[0]).join("").slice(0,2).toUpperCase())+'</span><span><strong>'+e(p.name)+'</strong><small>'+e([p.profile?.application,p.profile?.architecture,p.repos.length+(p.repos.length===1?" repository":" repositories")].filter(Boolean).join(" · "))+'</small></span></span><span style="opacity:.65">›</span></button>').join("");
  const profile=p.profile;
  switch(nav.tab||"General"){
