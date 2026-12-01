@@ -1,5 +1,5 @@
 import type { ViewContext } from "../view-context";
-import { escapeHTML as e } from "../components/primitives";
+import { escapeHTML as e, emptyState } from "../components/primitives";
 import { issues, enumLabel, type Issue } from "../services/work-board";
 import { allExecutions } from "../services/issue-runtime";
 
@@ -15,7 +15,7 @@ export function renderOverview(ctx: ViewContext): string {
   const project = getProject(nav.projectFilter);
   if (!project) {
     const hasProjects = state.projects.length > 0;
-    return `<div class="home-overview home-welcome">${empty(
+    return `<div class="home-overview home-welcome">${emptyState(
       hasProjects ? "Select a project" : "Welcome to Engineering",
       hasProjects ? "Choose a project in Project Management to see its work." : "Create a project to connect repositories and start working with agents.",
       button(hasProjects ? "Manage projects" : "+ Create project", hasProjects ? 'data-page="Projects"' : 'data-open="project"', true)
