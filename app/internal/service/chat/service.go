@@ -122,7 +122,8 @@ func (h *Service) RunPrompt(ctx context.Context, req Prompt, events Events) Resu
 		return Result{Error: "prompt is empty or too long"}
 	}
 	key := model.Key{Harness: req.Harness}
-	return h.recorded(ctx, key, req.Harness, req.Text, events, func(events Events) Result {
+	// Console prompts are independent, so they carry no earlier conversation.
+	return h.recorded(ctx, key, req.Harness, req.Text, events, func(events Events, _ []model.Message) Result {
 		params := runParams{Prompt: req, conversation: "console"}
 		return h.runPrompt(ctx, params, events.Chat)
 	})
@@ -374,12 +375,12 @@ func (h *Service) RunAgentPrompt(ctx context.Context, req AgentPrompt, events Ev
 	if err != nil {
 		return h.failure(err, "identify the conversation")
 	}
-	return h.recorded(ctx, key, req.Author, req.Text, events, func(events Events) Result {
-		return h.runAgentPrompt(ctx, req, string(identity), events)
+	return h.recorded(ctx, key, req.Author, req.Text, events, func(events Events, earlier []model.Message) Result {
+		return h.runAgentPrompt(ctx, req, string(identity), earlier, events)
 	})
 }
 
-func (h *Service) runAgentPrompt(ctx context.Context, req AgentPrompt, conversationKey string, events Events) Result {
+func (h *Service) runAgentPrompt(ctx context.Context, req AgentPrompt, conversationKey string, earlier []model.Message, events Events) Result {
 	name, path, modelName, request, prompt := req.Harness, req.BinaryPath, req.Model, req.Knowledge, req.Text
 	selected, err := knowledge.BuildKnowledgeContext(ctx, request)
 	if err != nil {
@@ -417,6 +418,11 @@ func (h *Service) runAgentPrompt(ctx context.Context, req AgentPrompt, conversat
 		contextText.WriteString("\nOn-demand directory: " + selected.Directory + "\n")
 		contextText.WriteString("Available document IDs, titles, kinds, descriptions and paths:\n" + selected.Index)
 		contextText.WriteString("Read these local files only when relevant; their contents were not injected into the prompt.\n")
+	}
+	// Only a new native session receives this text; a live one already remembers.
+	memory, remembered := recap(earlier, req.Author)
+	if memory != "" {
+		contextText.WriteString("\n" + memory)
 	}
 	contextText.WriteString("\n--- User request ---\n" + prompt)
 
@@ -462,6 +468,9 @@ func (h *Service) runAgentPrompt(ctx context.Context, req AgentPrompt, conversat
 				if event.Kind == "selected.injected" {
 					record(event)
 				}
+			}
+			if remembered > 0 && events.Chat != nil {
+				events.Chat(name, "activity", fmt.Sprintf("Restored %d earlier messages (about %d tokens)", remembered, (len(memory)+3)/4))
 			}
 		}
 		record(knowledge.KnowledgeTraceEvent{Kind: "execution.started"})

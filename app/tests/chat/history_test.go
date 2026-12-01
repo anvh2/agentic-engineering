@@ -180,3 +180,96 @@ func (noACP) Run(context.Context, acpclient.Prompt, func(acpclient.Update), func
 }
 
 func (noACP) Close() error { return nil }
+
+// recordingACP stands in for the ACP pool: it keeps a session per conversation
+// until told to forget it, and records what each prompt would send.
+type recordingACP struct {
+	live map[string]bool
+	sent []string
+}
+
+func (a *recordingACP) Run(_ context.Context, prompt acpclient.Prompt, emit func(acpclient.Update), onStart func(bool)) (acpclient.Result, error) {
+	reused := a.live[prompt.Conversation]
+	a.live[prompt.Conversation] = true
+	if reused {
+		a.sent = append(a.sent, prompt.FollowUp)
+	} else {
+		a.sent = append(a.sent, prompt.Text)
+	}
+	onStart(reused)
+	emit(acpclient.Update{Text: "The service listens on 8088."})
+	return acpclient.Result{SessionID: "s", SessionReused: reused, StopReason: "end_turn"}, nil
+}
+
+func (a *recordingACP) Close() error { return nil }
+
+func TestNewNativeSessionRemembersAndLiveSessionPaysNothing(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	dir := t.TempDir()
+	db, err := sqlite.OpenCoordination(ctx, filepath.Join(dir, "app.sqlite"), sqlite.DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	profile := team.Profile{
+		ID:       agentID,
+		Name:     "Emma",
+		Username: "emma",
+		Role:     "Developer",
+		Harness:  "Claude",
+	}
+	if err := db.SaveTeamAgents(ctx, []team.Profile{profile}, false); err != nil {
+		t.Fatal(err)
+	}
+	binary, root := fakeClaude(t, filepath.Join(dir, "unused")), knowledgePack(t)
+	var activity []string
+	ask := func(pool *recordingACP, text string) {
+		t.Helper()
+		service := chat.New(chat.Config{Timeout: 30 * time.Second, CacheDir: dir}, logr.Discard(), pool)
+		service.UseHistory(db)
+		request := knowledge.KnowledgeContextRequest{AgentID: agentID, Root: root, Role: "Developer"}
+		result := service.RunAgentPrompt(ctx, chat.AgentPrompt{
+			Harness:    "Claude",
+			BinaryPath: binary,
+			Author:     "Emma",
+			Knowledge:  request,
+			Text:       text,
+		}, chat.Events{Chat: func(_, kind, body string) {
+			if kind == "activity" {
+				activity = append(activity, body)
+			}
+		}})
+		if result.Error != "" {
+			t.Fatalf("result = %+v", result)
+		}
+	}
+	first := &recordingACP{live: map[string]bool{}}
+	ask(first, "Which port does the service use?")
+	ask(first, "And in staging?")
+	// A restart or an idle timeout leaves a new pool with no live session.
+	restarted := &recordingACP{live: map[string]bool{}}
+	ask(restarted, "What did I ask first?")
+
+	if strings.Contains(first.sent[0], "Earlier conversation") {
+		t.Fatal("a first prompt has nothing to recap")
+	}
+	if strings.Contains(first.sent[1], "Earlier conversation") || strings.Contains(first.sent[1], "Which port") {
+		t.Fatalf("a live session already remembers: %q", first.sent[1])
+	}
+	for _, want := range []string{"Earlier conversation", "Director: Which port does the service use?", "Emma: The service listens on 8088.", "Director: And in staging?"} {
+		if !strings.Contains(restarted.sent[0], want) {
+			t.Fatalf("new session is missing %q in %q", want, restarted.sent[0])
+		}
+	}
+	if strings.Count(restarted.sent[0], "What did I ask first?") != 1 {
+		t.Fatal("the current question must not be repeated in the recap")
+	}
+	if !strings.Contains(strings.Join(activity, "|"), "Restored 4 earlier messages") {
+		t.Fatalf("activity = %q", activity)
+	}
+}

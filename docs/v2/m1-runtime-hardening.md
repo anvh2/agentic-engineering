@@ -99,7 +99,7 @@ Audited on 2026-12-01 against source and tests, on top of `8043dc1`. Rules follo
 
 By design these stay on disk: native JSONL evidence and patch files (SQLite records their paths, and digests for evidence), the knowledge pack checkout, Git worktrees and ACP chat working directories. The owner-approved persistence decision keeps filesystem journals for evidence.
 
-Chat history is a transcript. After a restart the native chat session starts fresh, so the agent does not remember the earlier conversation. There is no action to delete history.
+A native chat session ends on restart, after the idle timeout, or when the agent's knowledge, role or repository changes. The next prompt then carries a recap of the stored exchanges: the newest ones within 4,000 bytes (about 1,000 tokens by the bytes/4 estimate) plus the opening request. A live session receives no recap. Older exchanges and tool output are not recalled, the effect with real agents is unverified, and there is no action to delete history. Console prompts stay independent.
 
 ### Open items for the owner
 

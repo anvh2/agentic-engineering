@@ -103,9 +103,10 @@ func (h *Service) ChooseRepository(ctx context.Context, key model.Key, directory
 
 // recorded runs one native prompt between its two history writes: the
 // Director's message before anything starts, and the reply however the run
-// ends, including a stop or a failure.
+// ends, including a stop or a failure. The run receives the messages stored
+// before this prompt.
 func (h *Service) recorded(ctx context.Context, key model.Key, author, prompt string, events Events,
-	run func(Events) Result) Result {
+	run func(Events, []model.Message) Result) Result {
 	history, err := h.store(key)
 	if err != nil {
 		return Result{Error: "Chat history is unavailable"}
@@ -115,6 +116,11 @@ func (h *Service) recorded(ctx context.Context, key model.Key, author, prompt st
 		writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), historyTimeout)
 		defer cancel()
 		return work(writeCtx)
+	}
+	// A failed read only costs the agent its memory, so the prompt still runs.
+	earlier, err := history.ChatConversation(ctx, key)
+	if err != nil {
+		h.log.Error(err, "read chat history for recap")
 	}
 	question := model.Message{
 		Role:   model.Director,
@@ -134,7 +140,7 @@ func (h *Service) recorded(ctx context.Context, key model.Key, author, prompt st
 			forward(name, kind, body)
 		}
 	}
-	result := run(events)
+	result := run(events, earlier.Messages)
 
 	reply := model.Message{
 		Role:   model.Agent,
