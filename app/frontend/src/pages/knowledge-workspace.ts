@@ -4,7 +4,7 @@ import type { ViewContext } from "../view-context";
 import { knowledgeDisplayName, type KnowledgeEntry, type KnowledgePack } from "../services/knowledge-source";
 
 export const workspace={
- active:"",tabs:[] as string[],mode:"Preview",properties:false,query:"",kind:"All",load:"All",
+ active:"",removing:"",globalEdits:new Map<string,string>(),tabs:[] as string[],mode:"Preview",properties:false,query:"",kind:"All",load:"All",
  sources:new Map<string,string>(),edits:new Map<string,string>(),errors:new Map<string,string>()
 };
 export function resetWorkspace(){workspace.active="";workspace.tabs=[];workspace.sources.clear();workspace.edits.clear();workspace.errors.clear();}
@@ -91,8 +91,20 @@ function importPage(pack?:KnowledgePack):string {
  '<div data-knowledge-pane="json" hidden><label for="knowledge-json-input">Self-contained JSON pack</label><textarea id="knowledge-json-input" rows="10" spellcheck="false"></textarea><div class="kn-import-buttons">'+button("Import JSON","data-knowledge-json")+'</div></div>'+
  '<p data-knowledge-source-status role="status" aria-live="polite"></p><small>GitHub sources are read-only. Changes are saved only as local drafts.</small></div>';
 }
+// Documents saved in this application and given to every agent, independent of
+// the knowledge source.
+function globalDocuments(ctx:ViewContext):string {
+ const names=Object.keys(ctx.state.knowledge).sort();
+ const intro='<div class="kn-between"><strong>Global documents</strong><small>'+names.length+' documents</small></div><p class="kn-muted">Every agent receives these in its instructions, in addition to the knowledge source.</p>';
+ const items=names.map(name=>{
+  const remove=workspace.removing===name?button("Confirm delete",'data-global-delete="'+esc(name)+'"')+button("Keep",'data-global-keep'):button("Delete…",'data-global-remove="'+esc(name)+'"');
+  return '<section class="kn-section" data-global-document><strong>'+esc(name)+'</strong><textarea class="kn-raw" rows="8" spellcheck="false" aria-label="'+esc(name)+'" data-global-edit="'+esc(name)+'">'+esc(workspace.globalEdits.get(name)??ctx.state.knowledge[name])+'</textarea><div class="kn-import-buttons">'+button("Save",'data-global-save="'+esc(name)+'"')+remove+'</div></section>';
+ }).join("");
+ return '<div class="kn-workspace"><div class="kn-library">'+intro+(items||"<p>No global documents.</p>")+'</div></div>';
+}
 export function renderKnowledge(ctx:ViewContext):string {
  const pack=ctx.state.knowledgePack,tab=ctx.nav.tab||"Overview";
+ if(tab==="Global documents")return globalDocuments(ctx);
  const entry=pack?.entries.find(e=>e.id===workspace.active);
  if(pack&&entry)return '<div class="kn-workspace">'+editor(ctx,pack,entry)+'</div>';
  if(!pack&&tab!=="Import / Export")return emptyState(tab==="Sources"?"No knowledge sources":tab==="All documents"?"No documents yet":"No knowledge connected", "Connect a knowledge pack to make engineering standards and skills available to your agents.", emptyAction("Connect source", 'data-tab="Import / Export"', true), "book");

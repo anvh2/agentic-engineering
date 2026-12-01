@@ -292,6 +292,7 @@ export namespace chat {
 	    knowledgeEvents?: knowledge.KnowledgeTraceEvent[];
 	    sessionId?: string;
 	    sessionReused?: boolean;
+	    sessionResumed?: boolean;
 	    commands: acp.AvailableCommand[];
 	    acpUsage?: acp.Usage;
 	    acpContext?: acp.SessionUsageUpdate;
@@ -310,6 +311,7 @@ export namespace chat {
 	        this.knowledgeEvents = this.convertValues(source["knowledgeEvents"], knowledge.KnowledgeTraceEvent);
 	        this.sessionId = source["sessionId"];
 	        this.sessionReused = source["sessionReused"];
+	        this.sessionResumed = source["sessionResumed"];
 	        this.commands = this.convertValues(source["commands"], acp.AvailableCommand);
 	        this.acpUsage = this.convertValues(source["acpUsage"], acp.Usage);
 	        this.acpContext = this.convertValues(source["acpContext"], acp.SessionUsageUpdate);
@@ -756,6 +758,7 @@ export namespace issues {
 	    detail: string;
 	    error: string;
 	    attempt: number;
+	    firstAttempt: number;
 	    reviewRounds: number;
 	    maxReviewRounds: number;
 	    pendingComments: number;
@@ -790,6 +793,7 @@ export namespace issues {
 	        this.detail = source["detail"];
 	        this.error = source["error"];
 	        this.attempt = source["attempt"];
+	        this.firstAttempt = source["firstAttempt"];
 	        this.reviewRounds = source["reviewRounds"];
 	        this.maxReviewRounds = source["maxReviewRounds"];
 	        this.pendingComments = source["pendingComments"];
@@ -931,6 +935,8 @@ export namespace issues {
 	    commitPolicy: string;
 	    repositories: workspace.Repository[];
 	    comments: string[];
+	    requestId: string;
+	    fresh: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new StartRequest(source);
@@ -951,6 +957,8 @@ export namespace issues {
 	        this.commitPolicy = source["commitPolicy"];
 	        this.repositories = this.convertValues(source["repositories"], workspace.Repository);
 	        this.comments = source["comments"];
+	        this.requestId = source["requestId"];
+	        this.fresh = source["fresh"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1146,9 +1154,7 @@ export namespace knowledge {
 export namespace team {
 	
 	export class DesktopSettings {
-	    approval: boolean;
 	    budgetCents: number;
-	    budget: number;
 	    currency: string;
 	
 	    static createFrom(source: any = {}) {
@@ -1157,9 +1163,7 @@ export namespace team {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.approval = source["approval"];
 	        this.budgetCents = source["budgetCents"];
-	        this.budget = source["budget"];
 	        this.currency = source["currency"];
 	    }
 	}

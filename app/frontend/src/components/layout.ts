@@ -60,7 +60,7 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const teamLink=(name:string)=>'<button class="nav '+(teamTab===name?'active':'')+'" data-tab="'+name+'"><span class="nav-icon">'+icon(name==="Agents"?"Team":name==="Roles"?"Knowledge":"Settings")+'</span>'+name+'</button>';
  const teamSidebar='<small style="display:block;opacity:.65;margin:14px 10px 6px">Agents</small>'+teamLink("Agents")+'<small style="display:block;opacity:.65;margin:20px 10px 6px">Resources</small>'+teamLink("Roles")+teamLink("Harnesses");
  const knowledgeSidebar='<small style="display:block;opacity:.65;margin:14px 10px 6px">Library</small>'+
- knowledgeLink("Overview")+knowledgeLink("All documents","All documents",String(pack?.entries.length||""))+
+ knowledgeLink("Overview")+knowledgeLink("All documents","All documents",String(pack?.entries.length||""))+knowledgeLink("Global documents","Global documents",String(Object.keys(ctx.state.knowledge).length||""))+
  '<small style="display:block;opacity:.65;margin:20px 10px 6px">Groups</small>'+
  (pack?.groups||[]).map(g=>knowledgeLink(g.title,"Group:"+g.id,String(pack!.entries.filter(e=>e.group===g.id).length))).join("")+
  '<small style="display:block;opacity:.65;margin:20px 10px 6px">Management</small>'+

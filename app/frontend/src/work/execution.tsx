@@ -2,7 +2,7 @@
 // native runtime; values a harness did not report are shown as unavailable.
 import React,{useState} from "react";
 import {ChevronRight} from "lucide-react";
-import {acceptIssue,money,startIssue,stopIssue,tokens,totals,type Execution} from "../services/issue-runtime";
+import {acceptIssue,budgetStatus,money,startIssue,stopIssue,tokens,totals,type Execution} from "../services/issue-runtime";
 import type {Issue} from "../services/work-board";
 import type {AppState} from "../types";
 
@@ -13,6 +13,9 @@ const short=(commit?:string)=>commit?commit.slice(0,10):"";
 
 export function ExecutionStatus({issue,run,state,notice}:{issue:Issue;run?:Execution;state:AppState;notice:string}){
  const [note,setNote]=useState("");
+ // The webview has no reliable confirm dialog, so the choice is confirmed here.
+ const [confirmFresh,setConfirmFresh]=useState("");
+ const budget=budgetStatus(run?.runs??[],state.settings.budgetCents);
  const phase=run?.phase??"";
  const retry=phase==="FAILED"||phase==="STOPPED"||phase==="INTERRUPTED";
  const idle=!run&&!retry&&issue.status==="IN_PROGRESS";
@@ -22,12 +25,19 @@ export function ExecutionStatus({issue,run,state,notice}:{issue:Issue;run?:Execu
   {run?.error&&<p className="wk-error">{run.error}</p>}
   {phase==="INTERRUPTED"&&<p className="wk-unavailable">The previous app session ended while this execution was active.</p>}
   {Boolean(run?.pendingComments)&&<small>{run!.pendingComments} comment(s) waiting for delivery</small>}
+  {budget&&<small className={budget.exceeded?"wk-error":undefined}>{budget.exceeded?"Over budget: ":"Budget: "}{money(budget.spent)} of {money(budget.limit)} estimated{budget.costRuns<budget.runs?` (cost reported by ${budget.costRuns} of ${budget.runs} runs)`:""}</small>}
   {phase==="IN_REVIEW"&&<input aria-label="Acceptance note" placeholder="Acceptance note (optional)" value={note} onChange={e=>setNote(e.target.value)}/>}
   <div className="wk-run-actions">
    {phase==="IN_REVIEW"&&<button type="button" className="wk-primary" onClick={()=>void acceptIssue(issue.id,note)}>Accept</button>}
    {(run?.active||phase==="IN_REVIEW")&&<button type="button" disabled={phase==="STOPPING"||phase==="ACCEPTING"} onClick={()=>void stopIssue(issue.id)}>Stop</button>}
    {(retry||idle)&&<button type="button" className="wk-primary" onClick={()=>void startIssue(issue.id,state)}>{retry?"Retry":"Run"}</button>}
+   {retry&&confirmFresh!==issue.id&&<button type="button" onClick={()=>setConfirmFresh(issue.id)}>Start fresh…</button>}
   </div>
+  {retry&&confirmFresh===issue.id&&<div className="wk-run-actions">
+   <small>New worktrees and native sessions. Earlier worktrees, runs and evidence are kept; earlier messages and reviews leave this view.</small>
+   <button type="button" onClick={()=>{setConfirmFresh("");void startIssue(issue.id,state,true)}}>Start fresh</button>
+   <button type="button" onClick={()=>setConfirmFresh("")}>Cancel</button>
+  </div>}
   {notice&&<p className="wk-notice" role="status">{notice}</p>}
  </div>;
 }

@@ -48,6 +48,10 @@ type ExecutionCheckpoint struct {
 	CommentsSeen      map[string]bool                       `json:"commentsSeen"`
 	ProjectSnapshot   *working.Project                      `json:"projectSnapshot,omitempty"`
 	ContextSnapshots  map[core.Duty]ExecutionContextPreview `json:"contextSnapshots,omitempty"`
+	RequestID         string                                `json:"requestId,omitempty"`
+	Requests          map[string]bool                       `json:"requests,omitempty"`
+	History           []string                              `json:"history,omitempty"`
+	PriorRuns         int                                   `json:"priorRuns,omitempty"`
 }
 
 func (s *Service) persistLocked(e *execution) error {
@@ -74,6 +78,10 @@ func (s *Service) persistLocked(e *execution) error {
 		CommentsSeen:      e.commentsSeen,
 		ProjectSnapshot:   e.projectSnapshot,
 		ContextSnapshots:  e.contextSnapshots,
+		RequestID:         e.requestID,
+		Requests:          e.requests,
+		History:           e.history,
+		PriorRuns:         e.priorRuns,
 	}
 	data, err := json.Marshal(checkpoint)
 	if err == nil {
@@ -83,6 +91,7 @@ func (s *Service) persistLocked(e *execution) error {
 			ObjectiveID: e.view.ObjectiveID,
 			Phase:       string(e.view.Phase),
 			Attempt:     e.view.Attempt,
+			RequestID:   e.requestID,
 			Version:     e.version,
 			Data:        data,
 		}
@@ -142,6 +151,13 @@ func (s *Service) restoreExecutions(ctx context.Context) error {
 			commentsSeen:      cp.CommentsSeen,
 			projectSnapshot:   cp.ProjectSnapshot,
 			contextSnapshots:  cp.ContextSnapshots,
+			requestID:         cp.RequestID,
+			requests:          cp.Requests,
+			history:           cp.History,
+			priorRuns:         cp.PriorRuns,
+		}
+		if e.requests == nil {
+			e.requests = map[string]bool{}
 		}
 		if e.pending == nil {
 			e.pending = map[core.Duty][]string{}
@@ -226,5 +242,6 @@ func cloneAttempt(e *execution) *execution {
 	out.view.Activity = slices.Clone(e.view.Activity)
 	out.pending = maps.Clone(e.pending)
 	out.commentsSeen = maps.Clone(e.commentsSeen)
+	out.requests = maps.Clone(e.requests)
 	return &out
 }

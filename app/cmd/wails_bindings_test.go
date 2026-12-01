@@ -15,7 +15,7 @@ func TestWailsBindingsExposeOnlyDesktopOperations(t *testing.T) {
 			"RunAgentContextChat", "RunPrompt", "SaveChatRepository", "ScanProjectFolder", "StopPrompt",
 		},
 		"*cmd.IssueRuntime": {
-			"AcceptIssue", "CommentOnIssue", "ConfigureHarnessPaths", "GetIssueExecution", "ImportTeam", "ImportWorkingIssues",
+			"AcceptIssue", "CommentOnIssue", "ConfigureHarnessPaths", "DeleteWorkingGlobalKnowledge", "GetIssueExecution", "ImportTeam", "ImportWorkingIssues",
 			"ListIssueExecutions", "ListTeamAgents", "ListWorkingIssues", "PreviewExecutionContext", "SaveTeamAgents", "SaveWorkingIssue", "SelectedProject", "StartIssue", "StopIssue",
 			"WorkingDesktopSettings", "WorkingGlobalKnowledge", "WorkingKnowledgeSource", "WorkingProjects", "WorkingRoles",
 		},

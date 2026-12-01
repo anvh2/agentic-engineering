@@ -230,6 +230,20 @@ func (r *IssueRuntime) WorkingGlobalKnowledge(kind string, records map[string]st
 	return registry.GlobalKnowledge(ctx, kind, records, importing)
 }
 
+// DeleteWorkingGlobalKnowledge removes one global record the Director no
+// longer wants agents to receive.
+func (r *IssueRuntime) DeleteWorkingGlobalKnowledge(kind, name string) (map[string]string, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return nil, err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return nil, err
+	}
+	return registry.DeleteGlobalKnowledge(ctx, kind, name)
+}
+
 func (r *IssueRuntime) WorkingKnowledgeSource(source map[string]string, importing bool) (map[string]string, error) {
 	ctx, err := r.session.get()
 	if err != nil {

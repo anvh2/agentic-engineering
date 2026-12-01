@@ -63,6 +63,12 @@ type StartRequest struct {
 	Repositories []workspace.Repository `json:"repositories"`
 	// Comments are Director comments written before the execution started.
 	Comments []string `json:"comments"`
+	// RequestID identifies one Director action. Repeating it returns the
+	// execution it started instead of starting another attempt.
+	RequestID string `json:"requestId"`
+	// Fresh abandons the worktrees and native sessions of a failed, stopped or
+	// interrupted execution and starts again. Earlier records are kept.
+	Fresh bool `json:"fresh"`
 }
 
 // AgentRef is the configuration snapshot of an assigned Team agent.
@@ -166,15 +172,18 @@ type Message struct {
 
 // Execution is the full view of one issue's execution.
 type Execution struct {
-	IssueID         string            `json:"issueId"`
-	IssueKey        string            `json:"issueKey"`
-	ProjectID       string            `json:"projectId"`
-	Title           string            `json:"title"`
-	Phase           Phase             `json:"phase"`
-	Active          bool              `json:"active"`
-	Detail          string            `json:"detail"`
-	Error           string            `json:"error"`
-	Attempt         int               `json:"attempt"`
+	IssueID   string `json:"issueId"`
+	IssueKey  string `json:"issueKey"`
+	ProjectID string `json:"projectId"`
+	Title     string `json:"title"`
+	Phase     Phase  `json:"phase"`
+	Active    bool   `json:"active"`
+	Detail    string `json:"detail"`
+	Error     string `json:"error"`
+	Attempt   int    `json:"attempt"`
+	// FirstAttempt is the attempt that began the current worktrees; the retry
+	// limit counts from it.
+	FirstAttempt    int               `json:"firstAttempt"`
 	ReviewRounds    int               `json:"reviewRounds"`
 	MaxReviewRounds int               `json:"maxReviewRounds"`
 	PendingComments int               `json:"pendingComments"`

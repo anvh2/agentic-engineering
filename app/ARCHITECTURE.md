@@ -70,20 +70,20 @@ tables are preserved. A binding test fixes the set of operations exposed under
 `window.go.cmd`. Wails generates TypeScript model namespaces from their Go
 packages. The Team sync DTO lives in `cmd` for its frontend caller.
 The packaged macOS executable links UniformTypeIdentifiers explicitly for
-Wails file dialogs. Rollback to the previous application build can use the
-same migrated database. Each version retains the existing pre-migration backup
+Wails file dialogs. Migrations are forward-only and a build refuses a newer
+schema, so a rollback restores the pre-migration backup. Each version retains the existing pre-migration backup
 path for a failed upgrade.
 
 ## Open standards findings
 
 | Rule | Evidence and reason |
 | --- | --- |
-| DB-05 | Start has no client idempotency key. A duplicate start is refused while the execution runs; comments are keyed. |
+| DB-05 | Start and comments carry client keys. Accept does not: a repeated Accept is refused as not in review instead of returning the first result. |
 | DB-12, DB-14, DB-15, DB-16, DB-19, DB-20, DB-21, DB-23 | Coordination migrations 001–003 already define text primary IDs, `handle`, lowercase status values, historical names such as `languages_json`, and incomplete schema comments. These identifiers are used in persisted data and MCP contracts. Converting them requires forward migrations and compatibility fixtures for deployed databases. Migration 004 documents the normalized desktop schema separately. |
 | ARC-10 | Legacy JSONL chat and collaboration still use separate native event parsers in `internal/service/chat/stream.go` and `internal/external/agent`. Interactive partial responses and collaboration's persisted provider counters have different output contracts. Consolidating shared decoding needs provider replay fixtures that cover both contracts. |
 | GO-15, SEC-09 | Native probes and workspace Git commands are time-bounded but still use package defaults. GitHub sync has configured timeouts and bounded subprocess output, while Git itself can download a checkout larger than the manifest and selected-document limits. Strict download quotas require an alternative fetch/materialization path or a repository-wide quota. |
-| GO-11, GO-13, OBS-04, OBS-05 | Coordination and MCP apply the central error catalog. Issue worker and knowledge source diagnostics still include some dependency-specific errors. Native JSONL evidence retains provider and command output with restricted permissions and known-token redaction. Arbitrary secrets embedded in native output and sensitive Wails framework diagnostics need a broader evidence redaction policy. |
-| OBS-01, OBS-03, OBS-06 | Local logs, event order and usage are available. Runtime latency/resource baselines, end-to-end trace propagation, and authenticated per-document read evidence remain unverified. |
+| GO-11, GO-13, OBS-04, OBS-05 | Coordination and MCP apply the central error catalog. Issue worker and knowledge source diagnostics still include some dependency-specific errors. Native JSONL evidence retains provider and command output with restricted permissions. The turn token and recognizable credential formats are redacted from execution events; secrets without a recognizable format, patch evidence, chat replies and Wails framework diagnostics still need an evidence redaction policy. |
+| OBS-01, OBS-03, OBS-06 | Local logs, event order and usage are available, and storage write latency has benchmarks. Resource and UI responsiveness baselines, end-to-end trace propagation, and authenticated per-document read evidence remain unverified. |
 | SEC-03, TST-07, TST-11 | Mock and loopback tests cover scoped authorization, expiration, revocation, single flight and recovery. Authenticated Claude/Codex runs and a clean-user distribution exercise require authorized native sessions and an inference budget. |
 | GO-10, DEL-06 | The module requires Go 1.26.11 and lints with golangci-lint v2.15.0, limited to the analyzers the earlier v1 configuration ran, plus gofmt. With `golang.org/x/net` v0.62.0, the default and macOS desktop-tagged `govulncheck` v1.1.4 scans find no called advisories. CI runs the desktop-tagged scan. |
 | DEL-06 | Source-only Gitleaks v8.30.1 found zero matches. The full local directory scan reported 18 generic-key matches under the ignored vendor tree. The CI workflow and README use the `github.com/zricethezav/gitleaks/v8` module path accepted by the pinned release. |

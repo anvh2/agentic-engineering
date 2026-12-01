@@ -10,6 +10,8 @@ export function CommentOnIssue(arg1:string,arg2:string,arg3:string):Promise<issu
 
 export function ConfigureHarnessPaths(arg1:Record<string, string>,arg2:boolean):Promise<Record<string, string>>;
 
+export function DeleteWorkingGlobalKnowledge(arg1:string,arg2:string):Promise<Record<string, string>>;
+
 export function GetIssueExecution(arg1:string):Promise<issues.Execution>;
 
 export function ImportTeam(arg1:Array<team.Profile>):Promise<Array<team.Profile>>;

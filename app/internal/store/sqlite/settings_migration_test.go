@@ -29,21 +29,16 @@ func TestDesktopSettingsTypedPersistenceAcrossReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if initial.Currency != "USD" || initial.Approval || initial.BudgetCents != 0 {
+	if initial.Currency != "USD" || initial.BudgetCents != 0 {
 		t.Fatalf("unexpected initial settings: %+v", initial)
 	}
 
-	want := team.DesktopSettings{
-		Approval:    true,
-		BudgetCents: 1234,
-		BudgetUSD:   12.34,
-		Currency:    "USD",
-	}
+	want := team.DesktopSettings{BudgetCents: 1234, Currency: "USD"}
 	if err := coord.SaveDesktopSettings(ctx, want, false); err != nil {
 		t.Fatal(err)
 	}
 	// Importing must not overwrite existing persisted settings.
-	if err := coord.SaveDesktopSettings(ctx, team.DesktopSettings{Approval: false, BudgetCents: 9999, Currency: "USD"}, true); err != nil {
+	if err := coord.SaveDesktopSettings(ctx, team.DesktopSettings{BudgetCents: 9999, Currency: "USD"}, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
@@ -64,7 +59,7 @@ func TestDesktopSettingsTypedPersistenceAcrossReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Approval != want.Approval || got.BudgetCents != want.BudgetCents || got.Currency != "USD" || got.BudgetUSD != 12.34 {
+	if got != want {
 		t.Fatalf("restored settings = %+v, want %+v", got, want)
 	}
 }

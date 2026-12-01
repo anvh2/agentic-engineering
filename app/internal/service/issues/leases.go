@@ -38,6 +38,26 @@ func leaseWorkspaces(ctx context.Context, e *execution) ([]*os.File, error) {
 	return leases, nil
 }
 
+// verifyIdle reports a native process that still holds one of the execution's
+// worktrees. A worktree whose metadata was removed cannot be leased and is
+// skipped: replacing it is what a fresh start is for.
+func verifyIdle(e *execution) error {
+	checkouts := append(slices.Clone(e.assignee.checkouts), e.reviewer.checkouts...)
+	for _, checkout := range checkouts {
+		lease, err := agent.OpenLease(filepath.Join(checkout.GitDir, "agentic-engineering.lock"))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("%w: %w", erp.IssueWorkspaceBusy, err)
+		}
+		if err := lease.Close(); err != nil {
+			return fmt.Errorf("release workspace lease: %w", err)
+		}
+	}
+	return nil
+}
+
 func closeLeases(leases []*os.File) error {
 	var err error
 	for _, lease := range leases {

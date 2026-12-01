@@ -63,7 +63,7 @@ func (s *Service) execute(ctx context.Context, e *execution) (resultErr error) {
 	defer func() { resultErr = errors.Join(resultErr, closeLeases(leases)) }()
 	e.leases = leases
 	defer func() { e.leases = nil }()
-	if e.request.WorkspacePolicy == working.Current && len(e.view.Runs) == 0 {
+	if e.request.WorkspacePolicy == working.Current && len(e.view.Runs) == e.priorRuns {
 		for _, checkout := range e.assignee.checkouts {
 			if err := checkout.VerifyClean(ctx); err != nil {
 				return fmt.Errorf("%w: %w", erp.IssueWorkspaceDirty, err)
@@ -634,7 +634,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	comments := slices.Clone(e.pending[p.duty])
 	snap := e.contextSnapshots[p.duty]
 	s.mu.Unlock()
-	if e.view.Attempt > 1 {
+	if e.view.Attempt > e.firstAttempt() {
 		prompt += recoveryPrompt(e)
 	}
 	if len(comments) > 0 {

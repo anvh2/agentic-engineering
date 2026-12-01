@@ -33,6 +33,7 @@ type Executions struct {
 	checkpoints    map[string]executionRecord
 	executionOrder []string
 	runs           map[string]executionRun
+	requests       map[string]string // request ID to the execution that used it
 	events         []store.ExecutionEvent
 	eventIndex     map[eventKey]store.ExecutionEvent
 }
@@ -44,6 +45,7 @@ func NewExecutions() *Executions {
 		Agents:      NewAgents(),
 		checkpoints: make(map[string]executionRecord),
 		runs:        make(map[string]executionRun),
+		requests:    make(map[string]string),
 		eventIndex:  make(map[eventKey]store.ExecutionEvent),
 	}
 }
@@ -92,6 +94,12 @@ func (s *Executions) SaveExecution(ctx context.Context, cp store.ExecutionCheckp
 	attemptStatus, next := executionStatuses(cp.Phase, issue.Status)
 	if !issue.Status.Allows(next) {
 		return store.ErrStale
+	}
+	if _, recorded := current.attempts[cp.Attempt]; !recorded && cp.RequestID != "" {
+		if _, used := s.requests[cp.RequestID]; used {
+			return fmt.Errorf("execution request %q already began another attempt", cp.RequestID)
+		}
+		s.requests[cp.RequestID] = cp.UID
 	}
 	attempts := maps.Clone(current.attempts)
 	if attempts == nil {

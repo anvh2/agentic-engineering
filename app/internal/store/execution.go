@@ -10,8 +10,11 @@ type ExecutionCheckpoint struct {
 	ObjectiveID string
 	Phase       string
 	Attempt     int
-	Version     int64
-	Data        []byte
+	// RequestID is the client action that began the attempt; empty when the
+	// caller supplied none. It is unique across attempts.
+	RequestID string
+	Version   int64
+	Data      []byte
 }
 
 type Executions interface {

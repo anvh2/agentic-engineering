@@ -62,7 +62,7 @@ func TestKnowledgeSourceAndSettings(t *testing.T) {
 	if err != nil || settings.Currency != "USD" {
 		t.Fatalf("unexpected defaults: %+v, %v", settings, err)
 	}
-	settings = team.DesktopSettings{Approval: true, BudgetCents: 1250, BudgetUSD: 99}
+	settings = team.DesktopSettings{BudgetCents: 1250}
 	if err := s.SaveDesktopSettings(ctx, settings, false); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestKnowledgeSourceAndSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	settings, err = s.DesktopSettings(ctx)
-	if err != nil || !settings.Approval || settings.BudgetCents != 1250 || settings.BudgetUSD != 12.5 || settings.Currency != "USD" {
+	if err != nil || settings.BudgetCents != 1250 || settings.Currency != "USD" {
 		t.Fatalf("unexpected settings: %+v, %v", settings, err)
 	}
 }

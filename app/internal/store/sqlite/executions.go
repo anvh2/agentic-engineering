@@ -55,9 +55,11 @@ func (s *Coordination) SaveExecution(ctx context.Context, cp store.ExecutionChec
 			return err
 		}
 		attemptStatus, issueNext := executionStatuses(cp.Phase, issueStatus)
-		if _, err := tx.ExecContext(ctx, `INSERT INTO execution_attempts(execution_id, number, status, started_at, updated_at)
-			VALUES (?, ?, ?, ?, ?) ON CONFLICT(execution_id, number) DO UPDATE SET status = excluded.status,
-			updated_at = excluded.updated_at`, executionID, cp.Attempt, attemptStatus, utcNow(), utcNow()); err != nil {
+		// The request identity is written once, with the attempt it began; the
+		// unique index rejects its reuse for any other attempt.
+		if _, err := tx.ExecContext(ctx, `INSERT INTO execution_attempts(execution_id, number, status, request_id, started_at, updated_at)
+			VALUES (?, ?, ?, nullif(?, ''), ?, ?) ON CONFLICT(execution_id, number) DO UPDATE SET status = excluded.status,
+			updated_at = excluded.updated_at`, executionID, cp.Attempt, attemptStatus, cp.RequestID, utcNow(), utcNow()); err != nil {
 			return err
 		}
 		if issueNext == issueStatus {

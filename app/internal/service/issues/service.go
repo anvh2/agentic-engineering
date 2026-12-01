@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -92,6 +93,7 @@ const (
 	maxActivity            = 1000
 	maxCommands            = 500
 	maxAttempts            = 3
+	maxRequestIDBytes      = 64
 	defaultHeartbeat       = 5 * time.Second
 )
 
@@ -217,6 +219,10 @@ type execution struct {
 	queued            []queuedComment // Director comments written before the objective existed
 	projectSnapshot   *working.Project
 	contextSnapshots  map[core.Duty]ExecutionContextPreview
+	requestID         string          // the Director action that began this attempt
+	requests          map[string]bool // every accepted action; true for a fresh start
+	history           []string        // objectives abandoned by fresh starts
+	priorRuns         int             // runs recorded before the current worktrees
 
 	running bool
 	run     int // identifies the current worker
@@ -298,6 +304,17 @@ func (s *Service) closeDoneLocked() {
 // Exactly one execution of an issue can be active: concurrent calls get
 // ErrAlreadyRunning.
 func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error) {
+	if len(req.RequestID) > maxRequestIDBytes {
+		return Execution{}, fmt.Errorf("%w: request ID is too long", ErrInvalidRequest)
+	}
+	// A repeated action is answered before the board checks: the first call may
+	// already have moved the issue on.
+	s.mu.Lock()
+	original, repeated, err := s.repeatedStartLocked(req)
+	s.mu.Unlock()
+	if err != nil || repeated {
+		return original, err
+	}
 	issue, err := s.board.WorkingIssue(ctx, req.IssueID)
 	if err != nil {
 		return Execution{}, s.boardError(err)
@@ -339,6 +356,9 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 	if s.closing {
 		return Execution{}, errors.New("application is shutting down")
 	}
+	if original, repeated, err := s.repeatedStartLocked(req); err != nil || repeated {
+		return original, err
+	}
 	latest, err := s.board.WorkingIssue(ctx, req.IssueID)
 	if err != nil {
 		return Execution{}, s.boardError(err)
@@ -354,7 +374,11 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 		return Execution{}, ErrAwaitingDirector
 	}
 	var e *execution
-	if previous != nil {
+	if previous != nil && req.Fresh {
+		if e, err = s.freshExecution(previous, req, assignee, reviewer, project, latest); err != nil {
+			return Execution{}, err
+		}
+	} else if previous != nil {
 		if err := previous.retryError(req, assignee, reviewer); err != nil {
 			return Execution{}, err
 		}
@@ -378,21 +402,97 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 		e.uid = uid.String()
 		projCopy := project
 		e.projectSnapshot = &projCopy
-		for i, comment := range latest.Comments {
-			id := comment.ID
-			if id == "" {
-				id = uuid.NewSHA1(uuid.NameSpaceOID, []byte(fmt.Sprintf("%s:legacy:%d", req.IssueID, i))).String()
-			}
-			e.queued = append(e.queued, queuedComment{ID: id, Body: comment.Body})
-			e.commentsSeen[id] = true
-		}
+		e.queueBoardComments(latest)
 		s.recordLocked(e, "lifecycle", "Director", "Execution started (attempt 1)")
+	}
+	e.requestID = req.RequestID
+	if req.RequestID != "" {
+		e.requests[req.RequestID] = req.Fresh
 	}
 	if err := s.launchLocked(e, PhasePreparing); err != nil {
 		return Execution{}, err
 	}
 	s.executions[req.IssueID] = e
 	return s.cloneLocked(e), nil
+}
+
+// repeatedStartLocked reports whether req repeats an accepted Director action.
+// The same ID for another issue or intent is rejected. s.mu must be held.
+func (s *Service) repeatedStartLocked(req StartRequest) (Execution, bool, error) {
+	if req.RequestID == "" {
+		return Execution{}, false, nil
+	}
+	for issueID, e := range s.executions {
+		fresh, seen := e.requests[req.RequestID]
+		if !seen {
+			continue
+		}
+		if issueID != req.IssueID || fresh != req.Fresh {
+			return Execution{}, false, erp.Conflict
+		}
+		return s.cloneLocked(e), true, nil
+	}
+	return Execution{}, false, nil
+}
+
+// freshExecution replaces a failed, stopped or interrupted execution with new
+// worktrees, a new objective and new native sessions. The earlier worktrees,
+// runs, usage and evidence stay. s.mu must be held.
+func (s *Service) freshExecution(previous *execution, req StartRequest,
+	assignee, reviewer team.Profile, project working.Project, issue working.Issue) (*execution, error) {
+	if !previous.retryable() {
+		return nil, ErrAlreadyRunning
+	}
+	// A surviving native process still holds the lease of its worktree; it
+	// must exit before a second writer starts anywhere.
+	if err := verifyIdle(previous); err != nil {
+		return nil, err
+	}
+	e := s.newExecution(req, assignee, reviewer, previous.view.Attempt+1)
+	e.uid, e.version = previous.uid, previous.version
+	e.view.FirstAttempt = e.view.Attempt
+	e.view.Runs = slices.Clone(previous.view.Runs)
+	e.view.Commands = slices.Clone(previous.view.Commands)
+	e.view.Activity = slices.Clone(previous.view.Activity)
+	e.priorRuns = len(e.view.Runs)
+	e.history = slices.Clone(previous.history)
+	if previous.view.ObjectiveID != "" {
+		e.history = append(e.history, previous.view.ObjectiveID)
+	}
+	e.requests = maps.Clone(previous.requests)
+	if e.requests == nil {
+		e.requests = map[string]bool{}
+	}
+	e.projectSnapshot = &project
+	e.queueBoardComments(issue)
+	s.recordLocked(e, "lifecycle", "Director", fmt.Sprintf("Fresh execution started (attempt %d)", e.view.Attempt))
+	for _, p := range []participant{previous.assignee, previous.reviewer} {
+		for _, checkout := range p.checkouts {
+			s.recordLocked(e, "lifecycle", "Runtime", "Kept the earlier "+string(p.duty)+" worktree "+checkout.Dir)
+		}
+	}
+	return e, nil
+}
+
+func (e *execution) queueBoardComments(issue working.Issue) {
+	for i, comment := range issue.Comments {
+		id := comment.ID
+		if id == "" {
+			id = uuid.NewSHA1(uuid.NameSpaceOID, []byte(fmt.Sprintf("%s:legacy:%d", issue.ID, i))).String()
+		}
+		e.queued = append(e.queued, queuedComment{ID: id, Body: comment.Body})
+		e.commentsSeen[id] = true
+	}
+}
+
+func (e *execution) retryable() bool {
+	return e.view.Phase == PhaseFailed || e.view.Phase == PhaseStopped || e.view.Phase == PhaseInterrupted
+}
+
+// firstAttempt is the attempt that began the current worktrees. Checkpoints
+// written before fresh starts existed record none.
+func (e *execution) firstAttempt() int {
+	return max(e.view.FirstAttempt, 1)
 }
 
 // Stop interrupts an active execution, or withdraws a result that waits for
@@ -643,14 +743,12 @@ func (s *Service) Get(ctx context.Context, issueID string) (Execution, error) {
 		return Execution{}, nil
 	}
 	view := s.cloneLocked(e)
+	history := slices.Clone(e.history)
 	s.mu.Unlock()
-	if view.ObjectiveID == "" {
-		return view, nil
-	}
 	for i := range view.Repositories {
 		s.restorePatchPreview(&view.Repositories[i])
 	}
-	return s.hydrate(ctx, view)
+	return s.hydrate(ctx, view, history)
 }
 
 // List returns every execution with runs and usage but without patches,
@@ -658,7 +756,9 @@ func (s *Service) Get(ctx context.Context, issueID string) (Execution, error) {
 func (s *Service) List(ctx context.Context) ([]Execution, error) {
 	s.mu.Lock()
 	views := make([]Execution, 0, len(s.executions))
-	for _, e := range s.executions {
+	histories := make(map[string][]string, len(s.executions))
+	for issueID, e := range s.executions {
+		histories[issueID] = slices.Clone(e.history)
 		view := s.cloneLocked(e)
 		view.Activity, view.Commands = []Activity{}, []Command{}
 		for i := range view.Repositories {
@@ -669,10 +769,7 @@ func (s *Service) List(ctx context.Context) ([]Execution, error) {
 	s.mu.Unlock()
 	sort.Slice(views, func(i, j int) bool { return views[i].IssueKey < views[j].IssueKey })
 	for i := range views {
-		if views[i].ObjectiveID == "" {
-			continue
-		}
-		full, err := s.hydrate(ctx, views[i])
+		full, err := s.hydrate(ctx, views[i], histories[views[i].IssueID])
 		if err != nil {
 			return nil, err
 		}
@@ -693,8 +790,22 @@ func (s *Service) ObjectiveChanged(objectiveID string) {
 	}
 }
 
-// hydrate adds the durable collaboration records to a view.
-func (s *Service) hydrate(ctx context.Context, view Execution) (Execution, error) {
+// hydrate adds the durable collaboration records to a view. Runs and usage of
+// objectives abandoned by fresh starts are included; their messages, tasks and
+// reviews stay stored but are not part of the current view.
+func (s *Service) hydrate(ctx context.Context, view Execution, history []string) (Execution, error) {
+	var earlier []core.TurnSummary
+	for _, objectiveID := range history {
+		turns, err := s.store.ListTurns(ctx, objectiveID, core.MaxReadLimit)
+		if err != nil {
+			return view, err
+		}
+		earlier = append(earlier, turns...)
+	}
+	if view.ObjectiveID == "" {
+		applyTurns(&view, earlier)
+		return view, nil
+	}
 	messages, err := s.store.ListMessages(ctx, view.ObjectiveID, 0, 0)
 	if err != nil {
 
@@ -719,9 +830,14 @@ func (s *Service) hydrate(ctx context.Context, view Execution) (Execution, error
 	}
 	turns, err := s.store.ListTurns(ctx, view.ObjectiveID, core.MaxReadLimit)
 	if err != nil {
-
 		return view, err
 	}
+	applyTurns(&view, append(earlier, turns...))
+	return view, nil
+}
+
+// applyTurns completes the view's runs from their durable turn records.
+func applyTurns(view *Execution, turns []core.TurnSummary) {
 	byTurn := make(map[string]core.TurnSummary, len(turns))
 	usage := make(map[string][]Usage, len(turns))
 	for _, turn := range turns {
@@ -768,7 +884,6 @@ func (s *Service) hydrate(ctx context.Context, view Execution) (Execution, error
 			run.Usage = records
 		}
 	}
-	return view, nil
 }
 
 func usageView(u core.TurnUsageSummary) Usage {
@@ -876,6 +991,7 @@ func (s *Service) newExecution(req StartRequest, assignee, reviewer team.Profile
 		reviewer:     participant{profile: reviewer, duty: core.DutyReviewer},
 		pending:      map[core.Duty][]string{},
 		commentsSeen: map[string]bool{},
+		requests:     map[string]bool{},
 
 		view: Execution{
 			IssueID:         req.IssueID,
@@ -883,6 +999,7 @@ func (s *Service) newExecution(req StartRequest, assignee, reviewer team.Profile
 			ProjectID:       req.ProjectID,
 			Title:           req.Title,
 			Attempt:         attempt,
+			FirstAttempt:    1,
 			MaxReviewRounds: s.maxRounds,
 			Assignee:        ref(assignee, core.DutyAssignee),
 			Reviewer:        ref(reviewer, core.DutyReviewer),
@@ -902,7 +1019,7 @@ func (s *Service) newExecution(req StartRequest, assignee, reviewer team.Profile
 // native sessions are reused, so what they were built from must be unchanged.
 // The model may change: it is chosen again for every turn.
 func (e *execution) retryError(req StartRequest, assignee, reviewer team.Profile) error {
-	if e.view.Phase != PhaseFailed && e.view.Phase != PhaseStopped && e.view.Phase != PhaseInterrupted {
+	if !e.retryable() {
 		return ErrAlreadyRunning
 	}
 	bound := len(e.assignee.checkouts) > 0 || len(e.reviewer.checkouts) > 0
@@ -925,7 +1042,7 @@ func (e *execution) retryError(req StartRequest, assignee, reviewer team.Profile
 		e.request.AcceptanceCriteria != req.AcceptanceCriteria {
 		return erp.IssueRetryChanged
 	}
-	if e.view.Attempt >= maxAttempts {
+	if e.view.Attempt-e.firstAttempt()+1 >= maxAttempts {
 		return erp.IssueAttemptsExhausted
 	}
 	return nil

@@ -15,12 +15,18 @@ type Profile struct {
 	AssignedGroups []string `json:"assignedGroups"`
 }
 
-// DesktopSettings holds persisted desktop preferences for Approval and Budget.
-// BudgetCents is the canonical monetary representation in USD minor units (cents).
-// These are persisted preferences and estimates, distinct from actual usage and enforcement.
+const (
+	// CurrencyUSD is the only supported budget currency; harness cost
+	// estimates are reported in it.
+	CurrencyUSD = "USD"
+	// MaxBudgetCents keeps the value exact in the JavaScript frontend.
+	MaxBudgetCents = 100_000_000_00
+)
+
+// DesktopSettings is the Director's budget: the estimated cost one issue may
+// reach, in minor units of Currency. Zero means no budget. It is compared with
+// harness-reported estimates to warn the Director and never stops a run.
 type DesktopSettings struct {
-	Approval    bool    `json:"approval"`
-	BudgetCents int64   `json:"budgetCents"`
-	BudgetUSD   float64 `json:"budget"`
-	Currency    string  `json:"currency"`
+	BudgetCents int64  `json:"budgetCents"`
+	Currency    string `json:"currency"`
 }

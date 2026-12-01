@@ -4,7 +4,6 @@ package team
 import (
 	"context"
 	"errors"
-	"math"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -120,6 +119,7 @@ func (r *Registry) Roles(ctx context.Context, records map[string]string, importi
 type globalKnowledgeRepository interface {
 	GlobalKnowledge(context.Context, string) (map[string]string, error)
 	SaveGlobalKnowledge(context.Context, string, map[string]string, bool) error
+	DeleteGlobalKnowledge(context.Context, string, string) error
 }
 
 func (r *Registry) GlobalKnowledge(ctx context.Context, kind string, records map[string]string, importing bool) (map[string]string, error) {
@@ -142,6 +142,28 @@ func (r *Registry) GlobalKnowledge(ctx context.Context, kind string, records map
 		}
 	}
 	return repository.GlobalKnowledge(ctx, kind)
+}
+
+// DeleteGlobalKnowledge removes one record and returns the remaining ones.
+// Removing a missing record succeeds, so a repeated request is safe.
+func (r *Registry) DeleteGlobalKnowledge(ctx context.Context, kind, name string) (map[string]string, error) {
+	repository, ok := r.repository.(globalKnowledgeRepository)
+	if !ok {
+		return nil, erp.IssueExecutionFailed
+	}
+	if (kind != "DOCUMENT" && kind != "DRAFT") || strings.TrimSpace(name) == "" {
+		return nil, erp.IssueInvalid
+	}
+	if err := repository.DeleteGlobalKnowledge(ctx, kind, name); err != nil {
+		r.log.Error(err, "delete global knowledge")
+		return nil, erp.IssueExecutionFailed
+	}
+	records, err := repository.GlobalKnowledge(ctx, kind)
+	if err != nil {
+		r.log.Error(err, "read global knowledge")
+		return nil, erp.IssueExecutionFailed
+	}
+	return records, nil
 }
 
 type knowledgeSourceRepository interface {
@@ -178,21 +200,11 @@ func (r *Registry) DesktopSettings(ctx context.Context, settings model.DesktopSe
 	}
 	if save {
 		if settings.Currency == "" {
-			settings.Currency = "USD"
+			settings.Currency = model.CurrencyUSD
 		}
-		if settings.Currency != "USD" {
+		if settings.Currency != model.CurrencyUSD || settings.BudgetCents < 0 || settings.BudgetCents > model.MaxBudgetCents {
 			return model.DesktopSettings{}, erp.IssueInvalid
 		}
-		if settings.BudgetCents == 0 && settings.BudgetUSD > 0 {
-			if math.IsNaN(settings.BudgetUSD) || math.IsInf(settings.BudgetUSD, 0) {
-				return model.DesktopSettings{}, erp.IssueInvalid
-			}
-			settings.BudgetCents = int64(math.Round(settings.BudgetUSD * 100))
-		}
-		if settings.BudgetCents < 0 || settings.BudgetUSD < 0 || math.IsNaN(settings.BudgetUSD) || math.IsInf(settings.BudgetUSD, 0) {
-			return model.DesktopSettings{}, erp.IssueInvalid
-		}
-		settings.BudgetUSD = float64(settings.BudgetCents) / 100.0
 		if err := repository.SaveDesktopSettings(ctx, settings, importing); err != nil {
 			r.log.Error(err, "save desktop settings")
 			return model.DesktopSettings{}, erp.IssueExecutionFailed

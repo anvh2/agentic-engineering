@@ -24,7 +24,7 @@ const sampleDocuments: Record<string, string> = {
 };
 
 export function emptyState(): AppState {
-  return { projects: [], repos: [], roles: {}, knowledge: {}, settings: { budget: 0, approval: false } };
+  return { projects: [], repos: [], roles: {}, knowledge: {}, settings: { budgetCents: 0 } };
 }
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -45,14 +45,17 @@ export function readLegacyState(): AppState | undefined {
   const projects = old.projects
     .map(project => ({ ...project, knowledge: project.knowledge ?? {}, repos: (project.repos ?? []).filter(id => repos.some(repo => repo.id === id)) }))
     .filter(project => sampleProjects[project.id] !== project.name || project.repos.length > 0 || Object.keys(project.knowledge).length > 0);
-  const settings = old.settings?.budget === 10 && old.settings.approval === true ? undefined : old.settings;
+  // Earlier builds kept a dollar amount; 10 with approval on was sample data.
+  const previous = (value.settings ?? {}) as { budget?: unknown; approval?: unknown };
+  const dollars = previous.budget === 10 && previous.approval === true ? 0 : Number(previous.budget);
+  const budgetCents = Number.isFinite(dollars) && dollars > 0 ? Math.round(dollars * 100) : 0;
   return {
     ...emptyState(),
     projects,
     repos,
     roles: edited(old.roles, sampleRoles),
     knowledge: edited(old.knowledge, sampleDocuments),
-    settings: settings ?? emptyState().settings,
+    settings: { budgetCents },
     agentProfiles: old.agentProfiles,
     agentKnowledge: old.agentKnowledge,
     agentKnowledgeGroups: old.agentKnowledgeGroups,

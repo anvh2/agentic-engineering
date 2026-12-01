@@ -1,6 +1,6 @@
-import { syncDesktopSettings } from "./services/desktop-settings";
+import { budgetCentsFrom, syncDesktopSettings } from "./services/desktop-settings";
 import { persistKnowledgeSource } from "./services/knowledge-source";
-import { syncGlobalKnowledge } from "./services/global-knowledge";
+import { deleteGlobalDocument, syncGlobalKnowledge } from "./services/global-knowledge";
 import { syncRoles } from "./services/roles";
 import { detectProjectTools, scanProjectFolder } from "./services/harness-console";
 import { setMachineTools } from "./pages/projects";
@@ -187,6 +187,20 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     }
     if("knowledgeProperties" in data){workspace.properties=!workspace.properties;render();return;}
     if("knowledgeDiscard" in data){workspace.edits.delete(workspace.active);render();return;}
+    if(data.globalSave){
+      const name=data.globalSave,content=el.closest("[data-global-document]")?.querySelector("textarea")?.value;
+      if(content===undefined)return;
+      try { await syncGlobalKnowledge(state,"DOCUMENT",false,{[name]:content}); }
+      catch(error) { window.alert(String(error)); return; }
+      workspace.globalEdits.delete(name);invalidateExecutionContextPreview();render();return;
+    }
+    if(data.globalRemove){workspace.removing=data.globalRemove;render();return;}
+    if("globalKeep" in data){workspace.removing="";render();return;}
+    if(data.globalDelete){
+      try { await deleteGlobalDocument(state,data.globalDelete); }
+      catch(error) { window.alert(String(error)); return; }
+      workspace.globalEdits.delete(data.globalDelete);workspace.removing="";invalidateExecutionContextPreview();render();return;
+    }
     if("knowledgeSave" in data){
       const pack=state.knowledgePack,id=workspace.active,content=workspace.edits.get(id);
       if(!pack||!pack.entries.some(e=>e.id===id)||content===undefined)return;
@@ -252,7 +266,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     }
     else if(data.unlink&&project){project.repos=project.repos.filter((id)=>id!==data.unlink);for(const path of Object.keys(project.sources??{})){project.sources![path]=project.sources![path].filter(id=>id!==data.unlink);}if(project.defaultRepo===data.unlink)project.defaultRepo=project.repos[0];if(!await persistProjects())return;}
     else if("saveRole" in data){try{const instructions=value("role-knowledge");await syncRoles(state,false,{[roleSelected]:instructions});state.roles[roleSelected]=instructions;}catch(error){window.alert(String(error));return;}}
-    else if("saveBudget" in data){try{await syncDesktopSettings(state,false,{approval:state.settings.approval,budget:Number(value("budget"))},true);}catch(error){window.alert(String(error));return;}}
+    else if("saveBudget" in data){try{await syncDesktopSettings(state,false,{budgetCents:budgetCentsFrom(value("budget"))},true);}catch(error){window.alert(String(error));return;}}
     else return;
     render();
   });
@@ -264,6 +278,9 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   root.addEventListener("input",(event)=>{
     if(event.target instanceof HTMLInputElement&&event.target.hasAttribute("data-project-tag-entry"))event.target.setCustomValidity("");
     if(page==="Projects"&&event.target instanceof HTMLInputElement&&event.target.id==="project-search"){const query=event.target.value.toLowerCase();root.querySelectorAll<HTMLElement>("[data-project-row]").forEach(row=>{row.hidden=!(row.textContent||"").toLowerCase().includes(query);});return;}
+    if(page==="Engineering DNA"&&event.target instanceof HTMLTextAreaElement&&event.target.dataset.globalEdit){
+      workspace.globalEdits.set(event.target.dataset.globalEdit,event.target.value);return;
+    }
     if(page==="Engineering DNA"&&event.target instanceof HTMLTextAreaElement&&event.target.id==="knowledge-markdown"){
       if(!workspace.active)return;
       workspace.edits.set(workspace.active,event.target.value);

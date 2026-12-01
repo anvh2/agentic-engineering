@@ -14,6 +14,10 @@ export function ConfigureHarnessPaths(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['ConfigureHarnessPaths'](arg1, arg2);
 }
 
+export function DeleteWorkingGlobalKnowledge(arg1, arg2) {
+  return window['go']['cmd']['IssueRuntime']['DeleteWorkingGlobalKnowledge'](arg1, arg2);
+}
+
 export function GetIssueExecution(arg1) {
   return window['go']['cmd']['IssueRuntime']['GetIssueExecution'](arg1);
 }

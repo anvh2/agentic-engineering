@@ -57,8 +57,11 @@ export function initIssueRuntime(changed:()=>void){
  }).catch(e=>console.error("ListIssueExecutions",e));
 }
 
-/** Starts a new execution, or resumes a failed or stopped one. */
-export async function startIssue(issueId:string,state:AppState){
+/**
+ * Starts a new execution, or resumes a failed or stopped one. A fresh start
+ * abandons its worktrees and native sessions and keeps the earlier records.
+ */
+export async function startIssue(issueId:string,state:AppState,fresh=false){
  const issue=issues().find(x=>x.id===issueId);
  if(!issue)return;
  notices.delete(issueId);
@@ -66,7 +69,7 @@ export async function startIssue(issueId:string,state:AppState){
   if(!nativeRuntime())throw new Error(needsDesktop);
   const project=state.projects.find(p=>p.id===issue.project);
   if(!project)throw new Error("The issue's project no longer exists.");
-  store(await StartIssue(model.StartRequest.createFrom({issueId:issue.id})));
+  store(await StartIssue(model.StartRequest.createFrom({issueId:issue.id,requestId:crypto.randomUUID(),fresh})));
   await loadBoard();
   publish();
  }catch(e){tell(issueId,String(e));}
@@ -139,3 +142,15 @@ export function totals(runs:model.Run[]):Totals{
 }
 export const tokens=(n:number|null|undefined)=>n==null?"Unavailable":n.toLocaleString();
 export const money=(n:number|null|undefined)=>n==null?"Unavailable":"$"+n.toFixed(4);
+
+export interface Budget {limit:number;spent:number;costRuns:number;runs:number;exceeded:boolean}
+/**
+ * Compares an issue's reported cost estimate with its budget, in dollars.
+ * Undefined means there is nothing to compare: no budget or no reported cost.
+ * The total covers only the runs that reported one.
+ */
+export function budgetStatus(runs:model.Run[],budgetCents:number):Budget|undefined{
+ const sum=totals(runs);
+ if(budgetCents<=0||sum.cost==null)return undefined;
+ return {limit:budgetCents/100,spent:sum.cost,costRuns:sum.costRuns,runs:sum.runs,exceeded:Math.round(sum.cost*100)>budgetCents};
+}

@@ -74,6 +74,16 @@ func (s *Knowledge) SaveGlobalKnowledge(ctx context.Context, kind string, record
 	return nil
 }
 
+func (s *Knowledge) DeleteGlobalKnowledge(ctx context.Context, kind, name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	delete(s.global[kind], name)
+	return nil
+}
+
 // mergeRecords requires the shared write lock. Imports preserve existing
 // records and consume their marker even when the submitted batch is empty.
 func (s *Knowledge) mergeRecords(key string, current, records map[string]string, importing bool) map[string]string {
@@ -147,7 +157,6 @@ func (s *Knowledge) SaveDesktopSettings(ctx context.Context, settings team.Deskt
 	if importing && s.settings != nil {
 		return nil
 	}
-	settings.BudgetUSD = float64(settings.BudgetCents) / 100
 	s.settings = &settings
 	return nil
 }

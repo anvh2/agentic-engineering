@@ -43,3 +43,8 @@ func (s *Coordination) SaveGlobalKnowledge(ctx context.Context, kind string, rec
 		return nil
 	})
 }
+
+func (s *Coordination) DeleteGlobalKnowledge(ctx context.Context, kind, name string) error {
+	_, err := s.db.ExecContext(ctx, "DELETE FROM global_knowledge WHERE kind = ? AND name = ?", kind, name)
+	return err
+}
