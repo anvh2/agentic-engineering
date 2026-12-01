@@ -79,6 +79,10 @@ type ProcessSpec struct {
 	Dir        string
 	LeaseFiles []*os.File
 	Stdin      []byte // the prompt; keeps task text out of argv, which other local processes can read
+	// HoldStdin keeps standard input open after Stdin is written, until the
+	// channel closes. Use it for request/response protocols that stop answering
+	// at end of input. Nil closes input immediately after Stdin.
+	HoldStdin <-chan struct{}
 	// OnLine receives each stdout line in order, without the newline. The
 	// slice is only valid during the call.
 	OnLine func(line []byte)
@@ -122,7 +126,14 @@ func RunProcess(ctx context.Context, spec ProcessSpec) (ProcessResult, error) {
 	cmd.Dir = spec.Dir
 	cmd.ExtraFiles = spec.LeaseFiles
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if spec.Stdin != nil {
+	var held io.WriteCloser
+	if spec.HoldStdin != nil {
+		pipe, err := cmd.StdinPipe()
+		if err != nil {
+			return ProcessResult{}, err
+		}
+		held = pipe
+	} else if spec.Stdin != nil {
 		cmd.Stdin = strings.NewReader(string(spec.Stdin))
 	} // nil Stdin is /dev/null: the CLIs otherwise wait for piped input
 	stdout, err := cmd.StdoutPipe()
@@ -171,6 +182,29 @@ func RunProcess(ctx context.Context, spec ProcessSpec) (ProcessResult, error) {
 		}
 	}()
 
+	inputDone := make(chan struct{})
+	var inputErr error
+	if held == nil {
+		close(inputDone)
+	} else {
+		go func() {
+			defer close(inputDone)
+			if _, err := held.Write(spec.Stdin); err != nil {
+				inputErr = fmt.Errorf("write held standard input: %w", err)
+			} else {
+				select {
+				case <-spec.HoldStdin:
+				case <-exited:
+				case <-ctx.Done():
+				}
+			}
+			// Wait also closes this pipe, so a second close is not a failure.
+			if err := held.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
+				inputErr = errors.Join(inputErr, fmt.Errorf("close held standard input: %w", err))
+			}
+		}()
+	}
+
 	if spec.OnStart != nil {
 		spec.OnStart()
 	}
@@ -187,6 +221,10 @@ func RunProcess(ctx context.Context, spec ProcessSpec) (ProcessResult, error) {
 	waitErr := cmd.Wait()
 	close(exited)
 	<-watcherDone
+	<-inputDone
+	if inputErr != nil && !errors.Is(inputErr, syscall.EPIPE) {
+		readErr = errors.Join(readErr, inputErr)
+	}
 	close(watcherErr)
 	for err := range watcherErr {
 		readErr = errors.Join(readErr, err)

@@ -25,6 +25,23 @@ const (
 // tool calls all failed.
 const ErrCollaborationUnavailable = "every collaboration tool call failed"
 
+// ModelRejected reports whether provider error text says the account cannot use
+// the requested model. It only selects a clearer message for the Director.
+func ModelRejected(nativeError string) bool {
+	text := strings.ToLower(nativeError)
+	for _, marker := range []string{
+		"model_not_in_accessible_catalog",
+		"model_not_found",
+		"issue with the selected model",
+		"model is not supported",
+	} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 // MaxNativeErrorBytes bounds provider error text kept with a turn.
 const MaxNativeErrorBytes = 600
 

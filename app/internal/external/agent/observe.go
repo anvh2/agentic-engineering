@@ -30,6 +30,10 @@ type Observation struct {
 	// ExitCode is nil when the harness did not report one.
 	ExitCode *int
 	Failed   bool
+	// Succeeded means the harness reported a finished command without failure.
+	// Claude Code reports no exit code for a successful command, so success is
+	// recorded separately instead of inventing one.
+	Succeeded bool
 	// Background marks a command whose completion was not observed.
 	Background bool
 	Output     string // bounded tail
@@ -85,13 +89,15 @@ func (o *Observer) codex(raw json.RawMessage) []Observation {
 		if item.Status == "declined" {
 			return []Observation{{Kind: ObservedDenied, Tool: "shell", Command: item.Command, Failed: true}}
 		}
+		failed = failed || (item.ExitCode != nil && *item.ExitCode != 0)
 		return []Observation{{
-			Kind:     ObservedCommand,
-			Tool:     "shell",
-			Command:  item.Command,
-			ExitCode: item.ExitCode,
-			Failed:   failed || (item.ExitCode != nil && *item.ExitCode != 0),
-			Output:   tail(item.Output),
+			Kind:      ObservedCommand,
+			Tool:      "shell",
+			Command:   item.Command,
+			ExitCode:  item.ExitCode,
+			Failed:    failed,
+			Succeeded: !failed && item.ExitCode != nil,
+			Output:    tail(item.Output),
 		}}
 	}
 	if item.Type == "file_change" {
@@ -205,6 +211,7 @@ func claudeFinish(observed Observation, block claudeBlock) Observation {
 		return observed
 	}
 	observed.Output = tail(text)
+	observed.Succeeded = !block.IsError && !observed.Background
 	if match := claudeExitCode.FindStringSubmatch(text); block.IsError && match != nil {
 		if code, err := strconv.Atoi(match[1]); err == nil {
 			observed.ExitCode = &code

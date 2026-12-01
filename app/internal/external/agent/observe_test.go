@@ -64,3 +64,42 @@ func TestClaudeObservationsSeparateRefusalsFromResults(t *testing.T) {
 		t.Fatalf("a refused command never ran: %+v", got[2])
 	}
 }
+
+// Claude reports no exit code when a command succeeds, Codex reports zero. Both
+// must count as success, and nothing else may.
+func TestObservedCommandSuccess(t *testing.T) {
+	cases := []struct {
+		name string
+		kind Kind
+		raw  []string
+		want bool
+	}{
+		{name: "codex exit zero", kind: Codex, want: true, raw: []string{
+			`{"type":"item.completed","item":{"type":"command_execution","command":"go test","status":"completed","exit_code":0}}`}},
+		{name: "codex nonzero exit", kind: Codex, raw: []string{
+			`{"type":"item.completed","item":{"type":"command_execution","command":"go test","status":"completed","exit_code":1}}`}},
+		{name: "codex without exit code", kind: Codex, raw: []string{
+			`{"type":"item.completed","item":{"type":"command_execution","command":"go test","status":"completed"}}`}},
+		{name: "claude success", kind: Claude, want: true, raw: []string{
+			`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"1","name":"Bash","input":{"command":"go test"}}]}}`,
+			`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"1","content":"ok"}]}}`}},
+		{name: "claude failure", kind: Claude, raw: []string{
+			`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"1","name":"Bash","input":{"command":"go test"}}]}}`,
+			`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"1","content":"Exit code 1","is_error":true}]}}`}},
+		{name: "claude background", kind: Claude, raw: []string{
+			`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"1","name":"Bash","input":{"command":"go test","run_in_background":true}}]}}`,
+			`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"1","content":"started"}]}}`}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			observer := NewObserver(tc.kind)
+			var observed []Observation
+			for _, raw := range tc.raw {
+				observed = append(observed, observer.Observe(Event{Raw: []byte(raw)})...)
+			}
+			if len(observed) != 1 || observed[0].Succeeded != tc.want {
+				t.Fatalf("observations = %+v, want success %t", observed, tc.want)
+			}
+		})
+	}
+}
