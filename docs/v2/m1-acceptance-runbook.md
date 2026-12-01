@@ -7,7 +7,7 @@ Status: **implementation complete with automated evidence; native E2E and Direct
 - Candidate: PR #82 `feat/v2-m1-runtime-hardening`. Engineering knowledge pack **1.0.0** from `anvh2/engineering-knowledge/main`.
 - Desktop: Wails v2.10.2, Go 1.26.11, Node 22. MCP binds a random IPv4 loopback port and requires per-turn bearer tokens.
 - **Execution** runs from **Work > Working**. SQLite stores execution checkpoints, attempts, native runs, events, messages, tasks, reviews and usage. A running turn checkpoints every five seconds. Startup marks interrupted executions and never launches a turn on its own.
-- The database upgrades to schema 21 on first start and writes a `.bak` snapshot beside it first. Older builds refuse the upgraded database. Migration 020 removes only unedited sample records that earlier builds imported.
+- The database upgrades to schema 23 on first start and writes a `.bak` snapshot beside it first. Older builds refuse the upgraded database. Migration 020 removes only unedited sample records that earlier builds imported.
 - **Native permissions:** no bypass flag is used. Unattended turns run inside each harness's own sandbox: Codex `--sandbox workspace-write`; Claude `--settings` sandbox with `allowUnsandboxedCommands: false`, plus `--permission-mode acceptEdits` for the assignee only. User hooks and deny rules still apply. This permission posture needs Director approval (decision D1).
 - Agent submission and reviewer approval are not acceptance. Only **Accept** in the desktop UI moves an issue to Done.
 
@@ -82,10 +82,12 @@ Prepare two disposable repositories with one commit each and `.worktrees/` in `.
 4. **Realtime (M1-22):** while the assignee runs, watch the Activity and Collaboration tabs update without reloading. Post `@<username> ...` and confirm the delivery notice and the reply.
 5. **Rework:** ask the reviewer by comment to require one more change. Confirm a new handoff, a new verdict and, in Changes & evidence, the observed test command.
 6. **Stop and retry:** repeat on a second issue, press **Stop** during the assignee turn, then **Retry**. The run log must show the same native session and the same worktree, with the partial edit preserved.
-7. **Restart and crash (M1-23):** quit the app during a turn and start it again; then repeat with `kill -9` on the app process. The issue must show Interrupted or Stopped, keep its history and usage, and start nothing by itself. If the native CLI is still running, the app must refuse a second writer until it exits.
-8. **Chat history:** send a message on the Chat page, quit and reopen. The transcript and the selected project must still be there. Then ask about something said before the restart. The activity line should say the previous native session was resumed (or report the restored messages if it could not be), and the agent should answer from it. Agent chat needs the ACP adapters: `npm install -g @agentclientprotocol/claude-agent-acp @agentclientprotocol/codex-acp`.
-9. **Acceptance:** read the diff, the criteria table, the usage and the delivery status, then **Accept**. The issue moves to Done. In isolated mode apply the shown `git cherry-pick`.
-10. Repeat steps 3 and 9 with Codex as assignee and Claude as reviewer (M1-21).
+7. **Fresh start:** on a stopped or failed issue press **Start fresh…** and confirm. A new worktree and native session must appear, the earlier worktree must keep its changes, and the earlier runs and usage must stay listed.
+8. **Budget and global documents:** set a budget below the cost of a finished Claude run in **Settings** and reopen that issue; it must warn without stopping anything. Under **Engineering DNA > Global documents**, edit or delete a document and confirm the change in the agent's Execution Context Preview.
+9. **Restart and crash (M1-23):** quit the app during a turn and start it again; then repeat with `kill -9` on the app process. The issue must show Interrupted or Stopped, keep its history and usage, and start nothing by itself. If the native CLI is still running, the app must refuse a second writer until it exits.
+10. **Chat history:** send a message on the Chat page, quit and reopen. The transcript and the selected project must still be there. Then ask about something said before the restart. The activity line should say the previous native session was resumed (or report the restored messages if it could not be), and the agent should answer from it. Agent chat needs the ACP adapters: `npm install -g @agentclientprotocol/claude-agent-acp @agentclientprotocol/codex-acp`.
+11. **Acceptance:** read the diff, the criteria table, the usage and the delivery status, then **Accept**. The issue moves to Done. In isolated mode apply the shown `git cherry-pick`.
+12. Repeat steps 3 and 11 with Codex as assignee and Claude as reviewer (M1-21).
 
 Expected failure messages are specific: unavailable model, unverified login, dirty current checkout, changed or busy workspace, incomplete handoff, missing verdict, unverified criteria, exhausted review rounds or retries.
 

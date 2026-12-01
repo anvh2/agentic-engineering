@@ -47,13 +47,13 @@ Apply approved engineering-knowledge v1.0.0 rules. Reuse existing runtime and MC
 
 ## PR #82 evidence
 
-Audited on 2026-12-01 against source and tests, on top of `8043dc1`. Rules follow the approved pack at `anvh2/engineering-knowledge/main@4a278a7f1ee2d0ec195b18419e8b12e7e23eda75` (this supersedes the earlier `1c9d388` reference). The exact commit and CI result are recorded on PR #82.
+Audited on 2026-12-01 against source and tests, on top of `8043dc1`, and extended the same day on top of `cf41d57` (fresh start, start request identity, budget, global documents, redaction). Rules follow the approved pack at `anvh2/engineering-knowledge/main@4a278a7f1ee2d0ec195b18419e8b12e7e23eda75` (this supersedes the earlier `1c9d388` reference). The exact commit and CI result are recorded on PR #82.
 
 "Mock" means `agentmock` replaced the native CLI while SQLite, Git worktrees, the turn runner and the issue service were real. "Socket" means the mock agent also used the authenticated loopback MCP endpoint.
 
 | Item | Status | Evidence | Still needs native confirmation |
 | --- | --- | --- | --- |
-| M1-01 | Done | Migrations 001–021, upgrade fixtures, transaction and import-boundary tests. A database written by the previous build (schema 18, issue in review) upgraded to 21, kept its history and was accepted. | — |
+| M1-01 | Done | Migrations 001–023, upgrade fixtures (including 021 to 023), transaction and import-boundary tests. A database written by the previous build (schema 18, issue in review) upgraded to 21, kept its history and was accepted. | — |
 | M1-02 | Done | SQLite Team Registry. Per-run snapshot includes the launched model, knowledge groups and instruction digest; asserted end to end. | — |
 | M1-03 | Done | Issues, lifecycle, comments, activity, projects, roles, knowledge source, settings, harness paths, chat history and the selected project are in SQLite. The frontend writes no browser storage and ships no sample data; legacy storage is read once as import input. | — |
 | M1-04 | Done | Execution, attempt, run and transition persistence with compare-and-swap checkpoints (mock, restart). | — |
@@ -64,14 +64,14 @@ Audited on 2026-12-01 against source and tests, on top of `8043dc1`. Rules follo
 | M1-09 | Done | Stop, shutdown and crash retries resume the same session and worktree; a changed or expired session is replaced in the same worktree; retry prompt carries changed files and review results (mock). | Native resume and expired-session behaviour. |
 | M1-10 | Done | Per-repository snapshot, patch and digest. Delivery status: in place, applies, conflicts or local changes; the checkout is never modified. Isolated changes are applied by the Director. | — |
 | M1-11 | Done | Login, Codex model catalog (including the configured default), Git roots, checkout cleanliness and knowledge before any turn; toolchain and `node_modules` warnings. Claude models cannot be checked without inference. | — |
-| M1-12 | Done | Stop, three native attempts, leases, concurrent starts launch one turn, preflight failures never use up retries. A surviving child process keeps the lease (process test). | — |
+| M1-12 | Done | Stop, three native attempts per set of worktrees, leases, concurrent starts launch one turn, a repeated start request returns the first result across a restart, preflight failures never use up retries. **Start fresh** abandons the worktrees and sessions and keeps them with their runs, usage and evidence. A surviving child process keeps the lease (process test). | Native fresh start. |
 | M1-13 | Done | Shutdown drains writers. A `SIGKILL`ed application instance recovers as Interrupted with replayed events, revoked token, preserved partial work, no automatic launch (mock). | Crash with a live native child. |
 | M1-14 | Done | Per-criterion outcomes with observed command success for both harness formats; issues without criteria get one implicit criterion. Non-command criteria rest on the reviewer's cited evidence. | Native command events. |
 | M1-15 | Done | Independent review of the exact snapshot; rework, missing verdict, unverified and failed commands, exhausted rounds (mock, socket). | Native rework. |
 | M1-16 | Done | Only Director acceptance moves an issue to Done; stale or edited work is refused; UI offers no manual route to In Review or Done. | A real Director verdict. |
 | M1-17 | Done | Cumulative session totals become per-run shares; one row per run, provider and model; unreported values stay unknown (mock, unit). | Real provider reports on resume. |
 | M1-18 | Done | Usage per run, with per-agent and per-execution totals showing run coverage. | — |
-| M1-19 | Partial | Apple M2, SQLite WAL, `synchronous=FULL`: 9,373 events/s one per transaction, 61,258 events/s at 100. A resumed retry adds 279 prompt bytes in the fixture and resends no instructions. | Provider token overhead of a native resume. |
+| M1-19 | Partial | Apple M2, SQLite WAL, `synchronous=FULL`: about 14,600 events/s one per transaction and 64,200 at 100. A synchronous write stays at p50 35 µs and p99 85 µs while four runs stream through the batch writer (p99 83 µs idle). A resumed retry adds 279 prompt bytes in the fixture and resends no instructions. | UI responsiveness under load; provider token overhead of a native resume. |
 | M1-20 | Unverified | Earlier Issue #78 report records a real Claude-to-Codex handoff with delivery and verification gaps. Not repeated. | Whole item. |
 | M1-21 | Unverified | The earlier Codex attempt failed with `model_not_in_accessible_catalog` for `gpt-6.2-sol`, which this account does not list. Preflight now rejects it before launch and lists the available models. Both live scenarios were dry-run up to preflight with zero native turns. | Whole item. |
 | M1-22 | Partial | Both directions over the real loopback MCP endpoint, including a mid-turn message visible in the view (socket). | Authenticated agents and the live Working UI. |
@@ -94,6 +94,11 @@ Audited on 2026-12-01 against source and tests, on top of `8043dc1`. Rules follo
 | Overview compared run state in the wrong case | "Working agents" was always zero. |
 | Native acceptance test saved an issue before its project | The live scenario failed before launching anything. |
 | Eleven Go files were not gofmt-formatted | GO-01; CI now checks formatting. |
+| An issue with three failed attempts had no way forward | The Director could not continue it, although the approved retry design makes a fresh execution explicit. |
+| Start had no request identity | DB-05; a repeated action could be taken as another attempt. |
+| Imported global documents had no editor | Text the Director could not see or remove kept reaching agents. |
+| The budget was stored twice, once as a float, beside an unread approval flag | Two representations of one amount, labelled per objective, with no use. |
+| Only the turn token was redacted from native events | Credentials printed by a command reached evidence, storage and the UI. |
 
 ### Storage outside SQLite
 
@@ -106,11 +111,11 @@ The default chat runtime needs `claude-agent-acp` and `codex-acp` on the search 
 ### Open items for the owner
 
 - Native acceptance (M1-20 to M1-23) and the sandbox posture decision D1.
-- A prepared execution is limited to three attempts and has no "start fresh" action. Decide whether M1 needs one.
-- The stored budget and approval preferences are not enforced; Director acceptance is always required.
-- Global knowledge documents imported by earlier builds still apply to agents and have no editor.
+- The budget is an estimate per issue that warns and never stops a run. Codex reports no cost, so a blocking limit would only see part of the spend.
+- A fresh start keeps earlier messages, tasks and reviews in storage but shows only the current objective's; earlier runs, usage, commands and activity stay in the view.
+- In current-checkout mode a fresh start is refused until the Director resolves the partial changes in that checkout.
 - Coordination tables keep their earlier lowercase enum values and text IDs (existing contracts, DB-20 and GEN-06).
-- The standards findings listed in `app/ARCHITECTURE.md` that predate M1 (legacy chat parser, evidence redaction, GitHub download quota, tracing).
+- Standards findings still listed in `app/ARCHITECTURE.md`: two native event parsers (needs provider replay fixtures for both output contracts), configured deadlines and download quotas, redaction of unrecognizable secrets, tracing.
 
 ## Approved decision — Durable Execution Lifecycle & Batched Event Persistence
 
