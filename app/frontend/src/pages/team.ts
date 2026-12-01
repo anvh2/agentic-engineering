@@ -56,27 +56,38 @@ function knowledgePreview(agent:{id:string;name:string;role:string;harness:strin
  const label=(x:number,y:number,t:string)=>'<text x="'+x+'" y="'+y+'" fill="var(--subtle)" font-size="10">'+esc(t)+'</text>';
  const palette={agent:["#29263b","#a99ad9"],claude:["#352821","#d97757"],codex:["#27272a","#d4d4d8"]};
  const box=(x:number,y:number,w:number,h:number,t:string,sub:string,colors:string[])=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="7" fill="'+colors[0]+'" stroke="'+colors[1]+'"/><text x="'+(x+12)+'" y="'+(y+22)+'" fill="var(--ink)" font-size="13">'+esc(t)+'</text>'+label(x+12,y+40,sub);
- const node=(e:typeof entries[number],x:number,y:number,w:number)=>
-  '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="52" rx="6" fill="var(--raised)" stroke="var(--edge)"/><text x="'+(x+10)+'" y="'+(y+19)+'" fill="var(--ink)" font-size="12">'+esc(e.name.length>34?e.name.slice(0,31)+"…":e.name)+'</text>'+label(x+10,y+37,status(e)+' · '+e.tokens+' est. tokens');
+ const node=(e:typeof entries[number],x:number,y:number,w:number,start:number)=>
+  '<rect '+phaseStyle(start,true)+' x="'+x+'" y="'+y+'" width="'+w+'" height="52" rx="6" fill="var(--raised)" stroke="var(--edge)"/><text x="'+(x+10)+'" y="'+(y+19)+'" fill="var(--ink)" font-size="12">'+esc(e.name.length>34?e.name.slice(0,31)+"…":e.name)+'</text>'+label(x+10,y+37,status(e)+' · '+e.tokens+' est. tokens');
  const groupNode=(g:typeof foundation[number],x:number,y:number,w:number,section:string)=>{
   const tokens=g.docs.reduce((sum,e)=>sum+e.tokens,0);
   const key=groupKey(g,section),open=expandedKnowledgeGroups.has(key);
-  return '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+groupHeight(g,section)+'" rx="6" fill="var(--raised)" stroke="var(--edge)"/>'+
+  const start=groupStart(section,local.indexOf(g));
+  return '<rect '+phaseStyle(start,true)+' x="'+x+'" y="'+y+'" width="'+w+'" height="'+groupHeight(g,section)+'" rx="6" fill="var(--raised)" stroke="var(--edge)"/>'+
    '<g data-knowledge-group-toggle="'+esc(key)+'" role="button" tabindex="0" aria-expanded="'+open+'" aria-label="'+esc(g.title)+'" style="cursor:pointer"><rect x="'+x+'" y="'+y+'" width="'+w+'" height="52" fill="transparent"/><text x="'+(x+10)+'" y="'+(y+19)+'" fill="var(--ink)" font-size="12">'+esc(g.title)+'</text>'+label(x+10,y+37,g.docs.length+' documents · '+tokens.toLocaleString()+' est. tokens')+'<text x="'+(x+w-18)+'" y="'+(y+19)+'" fill="var(--subtle)" font-size="12">'+(open?'⌃':'⌄')+'</text></g>'+
-   (open?g.docs.map((e,i)=>node(e,x+8,y+54+i*62,w-16)).join(""):"");
+   (open?g.docs.map((e,i)=>node(e,x+8,y+54+i*62,w-16,start)).join(""):"");
  };
- const edge=(d:string,delay:number)=>'<path d="'+d+'" fill="none" stroke="var(--edge)"/><path class="knowledge-flow-active" style="animation-delay:'+delay+'s" d="'+d+'" fill="none" stroke="#79a98e" stroke-width="1.5" opacity="0"/>';
+ const cycle=3+Math.max(1,local.length)*1.3+8;
+ const phaseStyle=(start:number,node:boolean)=>'class="knowledge-playback" style="animation:knowledge-'+(node?"node":"edge")+'-'+Math.round(start*100)+' '+cycle+'s linear infinite"';
+ const motion=(start:number,node:boolean)=>{
+  const at=(n:number)=>(100*n/cycle).toFixed(4)+"%";
+  const idle=node?"fill:var(--raised);stroke:var(--edge)":"stroke:var(--edge);stroke-dasharray:4 4;stroke-dashoffset:24";
+  const active=node?"fill:#25332d;stroke:#79a98e":"stroke:#79a98e;stroke-dasharray:5 7;stroke-dashoffset:24";
+  const settled=node?active:"stroke:#79a98e;stroke-dasharray:none;stroke-dashoffset:0";
+  return '@keyframes knowledge-'+(node?"node":"edge")+'-'+Math.round(start*100)+'{0%,'+at(start)+'{'+idle+'}'+at(start+.05)+'{'+active+'}'+at(start+(node ? .35 : 1.25))+'{'+(node?active:"stroke:#79a98e;stroke-dasharray:5 7;stroke-dashoffset:0")+'}'+at(start+(node ? .36 : 1.26))+',99.9%{'+settled+'}100%{'+idle+'}}';
+ };
+ const groupStart=(section:string,index:number)=>section==="bootstrap"?1.4:3+index*1.3+1.25;
+ const edge=(d:string,start:number)=>'<path '+phaseStyle(start,false)+' d="'+d+'" fill="none" stroke="var(--edge)"/>';
  const graph='<div class="overflow"><svg role="img" aria-label="Knowledge selection for this agent" viewBox="0 0 660 '+height+'" style="width:100%;min-width:460px;display:block;border:1px solid var(--edge);border-radius:7px">'+
-  '<style>@keyframes knowledge-flow{0%{opacity:0;stroke-dasharray:5 7;stroke-dashoffset:24}15%{opacity:1}85%{opacity:1}100%{opacity:0;stroke-dasharray:5 7;stroke-dashoffset:0}}.knowledge-flow-active{animation:knowledge-flow .65s linear 2}@media(prefers-reduced-motion:reduce){.knowledge-flow-active{animation:none}}</style>'+ 
+  '<style>'+motion(.1,false)+motion(1.4,true)+motion(1.5,false)+local.map((_,i)=>motion(3+i*1.3,false)+motion(groupStart("local",i),true)).join("")+'@media(prefers-reduced-motion:reduce){.knowledge-playback{animation:none!important}}</style>'+
   box(220,18,220,58,agent.name,agent.role+" · "+(agent.harness==="Claude"?"Claude Code":agent.harness),palette.agent)+
-  edge("M330 76V99",0)+
+  edge("M330 76V99",.1)+
   '<rect x="24" y="99" width="612" height="'+(bootstrapBottom-99)+'" rx="8" fill="#25332d22" stroke="#455c4e"/>'+
   label(40,120,"BOOTSTRAP CONTEXT")+
   foundation.map((g,i)=>groupNode(g,40+(i%2)*294,134+rowHeights.slice(0,Math.floor(i/2)).reduce((a,b)=>a+b,0),286,"bootstrap")).join("")+
-  edge("M330 "+bootstrapBottom+"V"+(harnessY-22)+"H157V"+harnessY,0.75)+
+  edge("M330 "+bootstrapBottom+"V"+(harnessY-22)+"H157V"+harnessY,1.5)+
   label(24,harnessY-10,"NATIVE HARNESS")+label(362,harnessY-10,"ON-DEMAND KNOWLEDGE")+
   box(24,harnessY,266,60,agent.harness==="Claude"?"Claude Code":agent.harness,"Reads assigned documents when relevant",agent.harness==="Claude"?palette.claude:palette.codex)+
-  local.map((g,i)=>edge("M290 "+(harnessY+30)+"H340V"+(harnessY+localOffsets[i]+26)+"H362",1.5)+groupNode(g,362,harnessY+localOffsets[i],274,"local")).join("")+
+  local.map((g,i)=>edge("M290 "+(harnessY+30)+"H340V"+(harnessY+localOffsets[i]+26)+"H362",3+i*1.3)+groupNode(g,362,harnessY+localOffsets[i],274,"local")).join("")+
   (!local.length?label(362,harnessY+25,"No assigned documents"):"")+
   '</svg></div>';
  const documents='<div class="overflow"><table><thead><tr><th>Knowledge</th><th>Kind</th><th>Selected by</th><th>Availability</th></tr></thead><tbody>'+entries.map(e=>'<tr><td>'+esc(e.name)+'</td><td>'+esc(e.kind)+'</td><td>'+esc(e.reason)+'</td><td>'+esc(status(e))+'</td></tr>').join("")+'</tbody></table></div>';
