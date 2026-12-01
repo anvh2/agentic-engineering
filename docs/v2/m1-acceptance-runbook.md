@@ -83,7 +83,7 @@ Prepare two disposable repositories with one commit each and `.worktrees/` in `.
 5. **Rework:** ask the reviewer by comment to require one more change. Confirm a new handoff, a new verdict and, in Changes & evidence, the observed test command.
 6. **Stop and retry:** repeat on a second issue, press **Stop** during the assignee turn, then **Retry**. The run log must show the same native session and the same worktree, with the partial edit preserved.
 7. **Restart and crash (M1-23):** quit the app during a turn and start it again; then repeat with `kill -9` on the app process. The issue must show Interrupted or Stopped, keep its history and usage, and start nothing by itself. If the native CLI is still running, the app must refuse a second writer until it exits.
-8. **Chat history:** send a message on the Chat page, quit and reopen. The transcript and the selected project must still be there. Then ask about something said before the restart: the activity line reports the restored messages and the agent should answer from them.
+8. **Chat history:** send a message on the Chat page, quit and reopen. The transcript and the selected project must still be there. Then ask about something said before the restart. The activity line should say the previous native session was resumed (or report the restored messages if it could not be), and the agent should answer from it. Agent chat needs the ACP adapters: `npm install -g @agentclientprotocol/claude-agent-acp @agentclientprotocol/codex-acp`.
 9. **Acceptance:** read the diff, the criteria table, the usage and the delivery status, then **Accept**. The issue moves to Done. In isolated mode apply the shown `git cherry-pick`.
 10. Repeat steps 3 and 9 with Codex as assignee and Claude as reviewer (M1-21).
 

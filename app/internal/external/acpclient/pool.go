@@ -36,14 +36,17 @@ type Pool struct {
 }
 
 type acpChatSession struct {
-	conn     *acp.ClientSideConnection
-	client   *desktopACPClient
-	id       acp.SessionId
-	busy     bool
-	timer    *time.Timer
-	shutdown func() error
-	once     sync.Once
-	closeErr error
+	// resumed and resumeErr describe how this adapter's session started.
+	resumed   bool
+	resumeErr error
+	conn      *acp.ClientSideConnection
+	client    *desktopACPClient
+	id        acp.SessionId
+	busy      bool
+	timer     *time.Timer
+	shutdown  func() error
+	once      sync.Once
+	closeErr  error
 }
 
 func (s *acpChatSession) close() error {
@@ -82,7 +85,7 @@ func findACPAdapter(name, nativePath string) (string, string, error) {
 	return "", "", fmt.Errorf("ACP adapter not installed: %s", binary)
 }
 
-func startACPSession(ctx context.Context, name, nativePath, directory string) (_ *acpChatSession, err error) {
+func startACPSession(ctx context.Context, name, nativePath, directory, resumeID string) (_ *acpChatSession, err error) {
 	executable, searchPath, err := findACPAdapter(name, nativePath)
 	if err != nil {
 		return nil, err
@@ -139,6 +142,20 @@ func startACPSession(ctx context.Context, name, nativePath, directory string) (_
 	if init.ProtocolVersion != acp.ProtocolVersionNumber {
 		return nil, errors.New("unsupported ACP protocol")
 	}
+	if resumeID != "" && init.AgentCapabilities.SessionCapabilities.Resume != nil {
+		request := acp.ResumeSessionRequest{
+			SessionId:  acp.SessionId(resumeID),
+			Cwd:        directory,
+			McpServers: []acp.McpServer{},
+		}
+		if _, err := session.conn.ResumeSession(ctx, request); err != nil {
+			// An expired or unknown session is not fatal: start a fresh one.
+			session.resumeErr = fmt.Errorf("ACP resume session: %w", err)
+		} else {
+			session.id, session.resumed = request.SessionId, true
+			return session, nil
+		}
+	}
 	created, err := session.conn.NewSession(ctx, acp.NewSessionRequest{Cwd: directory, McpServers: []acp.McpServer{}})
 	if err != nil {
 		return nil, fmt.Errorf("ACP new session: %w", err)
@@ -147,7 +164,7 @@ func startACPSession(ctx context.Context, name, nativePath, directory string) (_
 	return session, nil
 }
 
-func (p *Pool) acquire(ctx context.Context, key, name, nativePath, directory string) (*acpChatSession, bool, error) {
+func (p *Pool) acquire(ctx context.Context, key, name, nativePath, directory, resumeID string) (*acpChatSession, bool, error) {
 	var stale *acpChatSession
 	p.mu.Lock()
 	if p.closed {
@@ -187,7 +204,7 @@ func (p *Pool) acquire(ctx context.Context, key, name, nativePath, directory str
 	if stale != nil {
 		p.closeIdleSession(stale, "close stale ACP session")
 	}
-	session, err := startACPSession(ctx, name, nativePath, directory)
+	session, err := startACPSession(ctx, name, nativePath, directory, resumeID)
 	p.mu.Lock()
 	defer p.pending.Done()
 	delete(p.starting, key)
@@ -325,22 +342,32 @@ type Prompt struct {
 	Text         string
 	Conversation string
 	FollowUp     string
+	// ResumeSessionID asks a new adapter to continue this native session, which
+	// then receives FollowUp instead of Text. Empty always starts fresh.
+	ResumeSessionID string
+}
+
+// Start says what the prompted session already knows.
+type Start struct {
+	Reused  bool // a live pooled session
+	Resumed bool // an earlier native session continued by a new adapter
 }
 
 type Result struct {
-	SessionID     string
-	SessionReused bool
-	Commands      []acp.AvailableCommand
-	Usage         *acp.Usage
-	Context       *acp.SessionUsageUpdate
-	StopReason    string
+	SessionID      string
+	SessionReused  bool
+	SessionResumed bool
+	Commands       []acp.AvailableCommand
+	Usage          *acp.Usage
+	Context        *acp.SessionUsageUpdate
+	StopReason     string
 }
 
 var ErrCommandUnavailable = errors.New("command unavailable in current ACP session")
 
-func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart func(bool)) (Result, error) {
+func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart func(Start)) (Result, error) {
 	key := acpPoolKey(req.Harness, req.NativePath, req.Directory, req.Conversation)
-	session, reused, err := p.acquire(ctx, key, req.Harness, req.NativePath, req.Directory)
+	session, reused, err := p.acquire(ctx, key, req.Harness, req.NativePath, req.Directory, req.ResumeSessionID)
 	if err != nil {
 		return Result{}, err
 	}
@@ -348,8 +375,12 @@ func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart f
 	defer func() { p.release(key, session, healthy) }()
 	session.client.setUpdates(emit)
 	defer session.client.setUpdates(nil)
+	resumed := !reused && session.resumed
+	if !reused && session.resumeErr != nil {
+		p.log.Error(session.resumeErr, "resume ACP session", "harness", req.Harness)
+	}
 	prompt := req.Text
-	if reused && req.FollowUp != "" {
+	if (reused || resumed) && req.FollowUp != "" {
 		prompt = req.FollowUp
 	}
 	// Provider commands must be advertised and sent verbatim.
@@ -362,7 +393,7 @@ func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart f
 		prompt = req.FollowUp
 	}
 	if onStart != nil {
-		onStart(reused)
+		onStart(Start{Reused: reused, Resumed: resumed})
 	}
 	response, err := session.conn.Prompt(ctx, acp.PromptRequest{
 		SessionId: session.id,
@@ -371,10 +402,11 @@ func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart f
 	session.client.setUpdates(nil)
 	commands, usage := session.client.metadata()
 	result := Result{
-		SessionID:     string(session.id),
-		SessionReused: reused,
-		Commands:      commands,
-		Context:       usage,
+		SessionID:      string(session.id),
+		SessionReused:  reused,
+		SessionResumed: resumed,
+		Commands:       commands,
+		Context:        usage,
 	}
 	if err != nil {
 		return result, fmt.Errorf("ACP prompt: %w", err)

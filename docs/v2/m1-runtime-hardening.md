@@ -99,7 +99,9 @@ Audited on 2026-12-01 against source and tests, on top of `8043dc1`. Rules follo
 
 By design these stay on disk: native JSONL evidence and patch files (SQLite records their paths, and digests for evidence), the knowledge pack checkout, Git worktrees and ACP chat working directories. The owner-approved persistence decision keeps filesystem journals for evidence.
 
-A native chat session ends on restart, after the idle timeout, or when the agent's knowledge, role or repository changes. The next prompt then carries a recap of the stored exchanges: the newest ones within 4,000 bytes (about 1,000 tokens by the bytes/4 estimate) plus the opening request. A live session receives no recap. Older exchanges and tool output are not recalled, the effect with real agents is unverified, and there is no action to delete history. Console prompts stay independent.
+Chat memory belongs to the harness. After a restart or the idle timeout, a new ACP adapter continues the stored native session with `session/resume`, so the harness keeps and compacts its own context; the provider re-reads that history, which costs more as it grows. When the session cannot be resumed (the adapter does not offer it, the session is gone, or the knowledge, role or repository changed), the new session receives a recap of the stored exchanges within 4,000 bytes plus the opening request. A resumed session that fails is not resumed again. The JSONL chat mode (`AE_CHAT_RUNTIME=legacy`) always uses the recap. Console prompts stay independent. Verified with a fake adapter speaking ACP; real agents are unverified. There is no action to delete history.
+
+The default chat runtime needs `claude-agent-acp` and `codex-acp` on the search path. Neither was installed on the development machine on 2026-12-01.
 
 ### Open items for the owner
 

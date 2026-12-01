@@ -56,8 +56,8 @@ func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		var forwarded int
 		events := Events{Chat: func(string, string, string) { forwarded++ }}
-		result := service(history).recorded(ctx, key, "Claude", "hello", events, func(events Events, earlier []model.Message) Result {
-			if len(earlier) != 0 {
+		result := service(history).recorded(ctx, key, "Claude", "hello", events, func(events Events, earlier model.Conversation) Result {
+			if len(earlier.Messages) != 0 {
 				t.Fatalf("nothing came before this prompt: %+v", earlier)
 			}
 			if len(history.messages) != 1 || history.messages[0].Role != model.Director || history.messages[0].Body != "hello" {
@@ -90,7 +90,7 @@ func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
 
 	t.Run("nothing is sent when the prompt cannot be stored", func(t *testing.T) {
 		for _, history := range []History{nil, &memoryHistory{failAfter: 1}} {
-			result := service(history).recorded(context.Background(), key, "Claude", "hello", Events{}, func(Events, []model.Message) Result {
+			result := service(history).recorded(context.Background(), key, "Claude", "hello", Events{}, func(Events, model.Conversation) Result {
 				t.Fatal("must not run an unrecorded prompt")
 				return Result{}
 			})
@@ -102,7 +102,7 @@ func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
 
 	t.Run("a lost reply is reported", func(t *testing.T) {
 		history := &memoryHistory{failAfter: 2}
-		result := service(history).recorded(context.Background(), key, "Claude", "hello", Events{}, func(Events, []model.Message) Result {
+		result := service(history).recorded(context.Background(), key, "Claude", "hello", Events{}, func(Events, model.Conversation) Result {
 			return Result{Output: "answer"}
 		})
 		if result.Output != "answer" || result.Error != "the reply could not be saved" {

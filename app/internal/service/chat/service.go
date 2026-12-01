@@ -34,13 +34,16 @@ type Result struct {
 	KnowledgeEvents        []knowledge.KnowledgeTraceEvent `json:"knowledgeEvents,omitempty"`
 	SessionID              string                          `json:"sessionId,omitempty"`
 	SessionReused          bool                            `json:"sessionReused,omitempty"`
+	SessionResumed         bool                            `json:"sessionResumed,omitempty"`
 	Commands               []acpclient.Command             `json:"commands"`
 	ACPUsage               *acpclient.Usage                `json:"acpUsage,omitempty"`
 	ACPContext             *acpclient.ContextUsage         `json:"acpContext,omitempty"`
+	// scope identifies the configuration a native session was created for.
+	scope string
 }
 
 type ACP interface {
-	Run(context.Context, acpclient.Prompt, func(acpclient.Update), func(bool)) (acpclient.Result, error)
+	Run(context.Context, acpclient.Prompt, func(acpclient.Update), func(acpclient.Start)) (acpclient.Result, error)
 	Close() error
 }
 
@@ -123,7 +126,7 @@ func (h *Service) RunPrompt(ctx context.Context, req Prompt, events Events) Resu
 	}
 	key := model.Key{Harness: req.Harness}
 	// Console prompts are independent, so they carry no earlier conversation.
-	return h.recorded(ctx, key, req.Harness, req.Text, events, func(events Events, _ []model.Message) Result {
+	return h.recorded(ctx, key, req.Harness, req.Text, events, func(events Events, _ model.Conversation) Result {
 		params := runParams{Prompt: req, conversation: "console"}
 		return h.runPrompt(ctx, params, events.Chat)
 	})
@@ -171,7 +174,10 @@ func nativeArgs(name, model string, standalone bool) []string {
 
 // sessionReport is the part of a result kept for the conversation.
 type sessionReport struct {
-	SessionID  string                  `json:"sessionId"`
+	SessionID string `json:"sessionId"`
+	// Scope guards a resume: the harness, directory, knowledge and role must
+	// still be the ones the session was created for.
+	Scope      string                  `json:"scope,omitempty"`
 	Commands   []acpclient.Command     `json:"commands"`
 	ACPUsage   *acpclient.Usage        `json:"acpUsage,omitempty"`
 	ACPContext *acpclient.ContextUsage `json:"acpContext,omitempty"`
@@ -183,7 +189,8 @@ type runParams struct {
 	knowledgeDir string
 	conversation string
 	followUp     string
-	onStart      func(bool)
+	resume       string
+	onStart      func(acpclient.Start)
 }
 
 func (h *Service) runPrompt(ctx context.Context, req runParams, emit func(string, string, string)) Result {
@@ -216,12 +223,13 @@ func (h *Service) runPrompt(ctx context.Context, req runParams, emit func(string
 			return Result{Error: "ACP model selection is not implemented; select Default"}
 		}
 		acpPrompt := acpclient.Prompt{
-			Harness:      name,
-			NativePath:   path,
-			Directory:    dir,
-			Text:         prompt,
-			Conversation: req.conversation,
-			FollowUp:     req.followUp,
+			Harness:         name,
+			NativePath:      path,
+			Directory:       dir,
+			Text:            prompt,
+			Conversation:    req.conversation,
+			FollowUp:        req.followUp,
+			ResumeSessionID: req.resume,
 		}
 		return h.runACP(ctx, acpPrompt, stream, req.onStart)
 	}
@@ -239,7 +247,7 @@ func (h *Service) runPrompt(ctx context.Context, req runParams, emit func(string
 		OnLine: stream.line,
 		OnStart: func() {
 			if req.onStart != nil {
-				req.onStart(false)
+				req.onStart(acpclient.Start{})
 			}
 		},
 	}
@@ -254,7 +262,7 @@ func (h *Service) runPrompt(ctx context.Context, req runParams, emit func(string
 	return result
 }
 
-func (h *Service) runACP(ctx context.Context, req acpclient.Prompt, stream *chatStream, onStart func(bool)) Result {
+func (h *Service) runACP(ctx context.Context, req acpclient.Prompt, stream *chatStream, onStart func(acpclient.Start)) Result {
 	stream.activity("Connecting to " + req.Harness + " ACP…")
 	updates := func(update acpclient.Update) {
 		stream.text(update.Text)
@@ -268,24 +276,30 @@ func (h *Service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 			stream.emit("acp-usage", string(body))
 		}
 	}
-	started := func(reused bool) {
-		if reused {
+	started := func(state acpclient.Start) {
+		switch {
+		case state.Reused:
 			stream.activity("ACP session reused")
-		} else {
+		case state.Resumed:
+			stream.activity("Resumed the previous native session")
+		case req.ResumeSessionID != "":
+			stream.activity("The previous session could not be resumed; starting a new one")
+		default:
 			stream.activity("ACP session created")
 		}
 		if onStart != nil {
-			onStart(reused)
+			onStart(state)
 		}
 	}
 	outcome, err := h.acp.Run(ctx, req, updates, started)
 	result := Result{
-		Output:        stream.answer.String(),
-		SessionID:     outcome.SessionID,
-		SessionReused: outcome.SessionReused,
-		Commands:      outcome.Commands,
-		ACPUsage:      outcome.Usage,
-		ACPContext:    outcome.Context,
+		Output:         stream.answer.String(),
+		SessionID:      outcome.SessionID,
+		SessionReused:  outcome.SessionReused,
+		SessionResumed: outcome.SessionResumed,
+		Commands:       outcome.Commands,
+		ACPUsage:       outcome.Usage,
+		ACPContext:     outcome.Context,
 	}
 	if ctx.Err() != nil {
 		result.Error = "ACP prompt cancelled or timed out"
@@ -375,12 +389,12 @@ func (h *Service) RunAgentPrompt(ctx context.Context, req AgentPrompt, events Ev
 	if err != nil {
 		return h.failure(err, "identify the conversation")
 	}
-	return h.recorded(ctx, key, req.Author, req.Text, events, func(events Events, earlier []model.Message) Result {
+	return h.recorded(ctx, key, req.Author, req.Text, events, func(events Events, earlier model.Conversation) Result {
 		return h.runAgentPrompt(ctx, req, string(identity), earlier, events)
 	})
 }
 
-func (h *Service) runAgentPrompt(ctx context.Context, req AgentPrompt, conversationKey string, earlier []model.Message, events Events) Result {
+func (h *Service) runAgentPrompt(ctx context.Context, req AgentPrompt, conversationKey string, earlier model.Conversation, events Events) Result {
 	name, path, modelName, request, prompt := req.Harness, req.BinaryPath, req.Model, req.Knowledge, req.Text
 	selected, err := knowledge.BuildKnowledgeContext(ctx, request)
 	if err != nil {
@@ -420,7 +434,7 @@ func (h *Service) runAgentPrompt(ctx context.Context, req AgentPrompt, conversat
 		contextText.WriteString("Read these local files only when relevant; their contents were not injected into the prompt.\n")
 	}
 	// Only a new native session receives this text; a live one already remembers.
-	memory, remembered := recap(earlier, req.Author)
+	memory, remembered := recap(earlier.Messages, req.Author)
 	if memory != "" {
 		contextText.WriteString("\n" + memory)
 	}
@@ -462,8 +476,18 @@ func (h *Service) runAgentPrompt(ctx context.Context, req AgentPrompt, conversat
 		fingerprint := sha256.Sum256([]byte(identity))
 		conversationKey += fmt.Sprintf(":%x", fingerprint[:])
 	}
-	started := func(reused bool) {
-		if !reused {
+	// Memory belongs to the harness: a new adapter continues the stored native
+	// session, and the recap above is only for when that is not possible. The
+	// session must have been created for this same configuration.
+	scopeDigest := sha256.Sum256([]byte(name + "\x00" + request.RepositoryDir + "\x00" + conversationKey))
+	scope := fmt.Sprintf("%x", scopeDigest[:16])
+	var previous sessionReport
+	resume := ""
+	if err := json.Unmarshal(earlier.LastSession, &previous); err == nil && previous.Scope == scope {
+		resume = previous.SessionID
+	}
+	started := func(state acpclient.Start) {
+		if !state.Reused && !state.Resumed {
 			for _, event := range initial {
 				if event.Kind == "selected.injected" {
 					record(event)
@@ -487,11 +511,13 @@ func (h *Service) runAgentPrompt(ctx context.Context, req AgentPrompt, conversat
 		onStart:      started,
 		conversation: conversationKey,
 		followUp:     followUp.String(),
+		resume:       resume,
 	}
 	result := h.runPrompt(ctx, params, events.Chat)
+	result.scope = scope
 	result.RunID = runID
 	estimate := contextText.Len()
-	if result.SessionReused {
+	if result.SessionReused || result.SessionResumed {
 		estimate = followUp.Len()
 	}
 	result.EstimatedContextTokens = int64((estimate + 3) / 4)

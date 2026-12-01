@@ -103,10 +103,10 @@ func (h *Service) ChooseRepository(ctx context.Context, key model.Key, directory
 
 // recorded runs one native prompt between its two history writes: the
 // Director's message before anything starts, and the reply however the run
-// ends, including a stop or a failure. The run receives the messages stored
-// before this prompt.
+// ends, including a stop or a failure. The run receives the conversation as
+// stored before this prompt.
 func (h *Service) recorded(ctx context.Context, key model.Key, author, prompt string, events Events,
-	run func(Events, []model.Message) Result) Result {
+	run func(Events, model.Conversation) Result) Result {
 	history, err := h.store(key)
 	if err != nil {
 		return Result{Error: "Chat history is unavailable"}
@@ -140,7 +140,8 @@ func (h *Service) recorded(ctx context.Context, key model.Key, author, prompt st
 			forward(name, kind, body)
 		}
 	}
-	result := run(events, earlier.Messages)
+	result := run(events, earlier)
+	stopped := ctx.Err() != nil
 
 	reply := model.Message{
 		Role:   model.Agent,
@@ -156,8 +157,13 @@ func (h *Service) recorded(ctx context.Context, key model.Key, author, prompt st
 		if result.SessionID == "" {
 			return nil
 		}
+		// A resumed session that fails on its own is not resumed again.
+		if result.SessionResumed && result.Error != "" && ctx.Err() == nil && !stopped {
+			return history.SaveChatSession(ctx, key, json.RawMessage("{}"))
+		}
 		session, err := json.Marshal(sessionReport{
 			SessionID:  result.SessionID,
+			Scope:      result.scope,
 			Commands:   result.Commands,
 			ACPUsage:   result.ACPUsage,
 			ACPContext: result.ACPContext,

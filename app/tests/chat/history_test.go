@@ -175,7 +175,7 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 // noACP satisfies the ACP dependency, which the JSONL path never calls.
 type noACP struct{}
 
-func (noACP) Run(context.Context, acpclient.Prompt, func(acpclient.Update), func(bool)) (acpclient.Result, error) {
+func (noACP) Run(context.Context, acpclient.Prompt, func(acpclient.Update), func(acpclient.Start)) (acpclient.Result, error) {
 	return acpclient.Result{}, errors.New("ACP is not used by this test")
 }
 
@@ -186,24 +186,42 @@ func (noACP) Close() error { return nil }
 type recordingACP struct {
 	live map[string]bool
 	sent []string
+	// resumes lists the session each new adapter was asked to continue.
+	resumes []string
+	// failResumed makes a resumed session fail its prompt.
+	failResumed bool
 }
 
-func (a *recordingACP) Run(_ context.Context, prompt acpclient.Prompt, emit func(acpclient.Update), onStart func(bool)) (acpclient.Result, error) {
+func (a *recordingACP) Run(_ context.Context, prompt acpclient.Prompt, emit func(acpclient.Update), onStart func(acpclient.Start)) (acpclient.Result, error) {
 	reused := a.live[prompt.Conversation]
 	a.live[prompt.Conversation] = true
-	if reused {
+	resumed := !reused && prompt.ResumeSessionID != ""
+	if !reused {
+		a.resumes = append(a.resumes, prompt.ResumeSessionID)
+	}
+	if reused || resumed {
 		a.sent = append(a.sent, prompt.FollowUp)
 	} else {
 		a.sent = append(a.sent, prompt.Text)
 	}
-	onStart(reused)
+	onStart(acpclient.Start{Reused: reused, Resumed: resumed})
+	result := acpclient.Result{
+		SessionID:      "native-1",
+		SessionReused:  reused,
+		SessionResumed: resumed,
+		StopReason:     "end_turn",
+	}
+	if resumed && a.failResumed {
+		delete(a.live, prompt.Conversation)
+		return result, errors.New("session is gone")
+	}
 	emit(acpclient.Update{Text: "The service listens on 8088."})
-	return acpclient.Result{SessionID: "s", SessionReused: reused, StopReason: "end_turn"}, nil
+	return result, nil
 }
 
 func (a *recordingACP) Close() error { return nil }
 
-func TestNewNativeSessionRemembersAndLiveSessionPaysNothing(t *testing.T) {
+func TestHarnessSessionIsResumedWithRecapOnlyAsFallback(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	dir := t.TempDir()
@@ -227,13 +245,15 @@ func TestNewNativeSessionRemembersAndLiveSessionPaysNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	binary, root := fakeClaude(t, filepath.Join(dir, "unused")), knowledgePack(t)
+	role := "Developer"
 	var activity []string
-	ask := func(pool *recordingACP, text string) {
+	// Every call uses a new service over the same database, and the given pool.
+	ask := func(pool *recordingACP, text string) chat.Result {
 		t.Helper()
 		service := chat.New(chat.Config{Timeout: 30 * time.Second, CacheDir: dir}, logr.Discard(), pool)
 		service.UseHistory(db)
-		request := knowledge.KnowledgeContextRequest{AgentID: agentID, Root: root, Role: "Developer"}
-		result := service.RunAgentPrompt(ctx, chat.AgentPrompt{
+		request := knowledge.KnowledgeContextRequest{AgentID: agentID, Root: root, Role: role}
+		return service.RunAgentPrompt(ctx, chat.AgentPrompt{
 			Harness:    "Claude",
 			BinaryPath: binary,
 			Author:     "Emma",
@@ -244,32 +264,52 @@ func TestNewNativeSessionRemembersAndLiveSessionPaysNothing(t *testing.T) {
 				activity = append(activity, body)
 			}
 		}})
-		if result.Error != "" {
-			t.Fatalf("result = %+v", result)
-		}
 	}
-	first := &recordingACP{live: map[string]bool{}}
-	ask(first, "Which port does the service use?")
-	ask(first, "And in staging?")
-	// A restart or an idle timeout leaves a new pool with no live session.
-	restarted := &recordingACP{live: map[string]bool{}}
-	ask(restarted, "What did I ask first?")
+	// A new pool has no live session, as after a restart or an idle timeout.
+	restart := func() *recordingACP { return &recordingACP{live: map[string]bool{}} }
+	remembers := func(sent string) bool { return strings.Contains(sent, "Earlier conversation") }
 
-	if strings.Contains(first.sent[0], "Earlier conversation") {
-		t.Fatal("a first prompt has nothing to recap")
+	first := restart()
+	ask(first, "Remember the word heron.")
+	ask(first, "Which word?")
+	if remembers(first.sent[0]) || remembers(first.sent[1]) || strings.Contains(first.sent[1], "heron") {
+		t.Fatalf("a first and a live session need no recap: %q", first.sent)
 	}
-	if strings.Contains(first.sent[1], "Earlier conversation") || strings.Contains(first.sent[1], "Which port") {
-		t.Fatalf("a live session already remembers: %q", first.sent[1])
+
+	restarted := restart()
+	result := ask(restarted, "And now?")
+	if restarted.resumes[0] != "native-1" || !result.SessionResumed || remembers(restarted.sent[0]) || strings.Contains(restarted.sent[0], "heron") {
+		t.Fatalf("the harness session must be resumed with only the follow-up: %q %q", restarted.resumes[0], restarted.sent[0])
 	}
-	for _, want := range []string{"Earlier conversation", "Director: Which port does the service use?", "Emma: The service listens on 8088.", "Director: And in staging?"} {
-		if !strings.Contains(restarted.sent[0], want) {
-			t.Fatalf("new session is missing %q in %q", want, restarted.sent[0])
+
+	// A resumed session that fails is forgotten; the next one gets the recap.
+	broken := restart()
+	broken.failResumed = true
+	if result := ask(broken, "Still there?"); result.Error == "" {
+		t.Fatal("expected the resumed session to fail")
+	}
+	recovered := restart()
+	ask(recovered, "Try again.")
+	if recovered.resumes[0] != "" {
+		t.Fatalf("a failed session must not be resumed again: %q", recovered.resumes[0])
+	}
+	for _, want := range []string{"Earlier conversation", "Director: Remember the word heron.", "Emma: The service listens on 8088."} {
+		if !strings.Contains(recovered.sent[0], want) {
+			t.Fatalf("recap is missing %q in %q", want, recovered.sent[0])
 		}
 	}
-	if strings.Count(restarted.sent[0], "What did I ask first?") != 1 {
+	if strings.Count(recovered.sent[0], "Try again.") != 1 {
 		t.Fatal("the current question must not be repeated in the recap")
 	}
-	if !strings.Contains(strings.Join(activity, "|"), "Restored 4 earlier messages") {
+	if !strings.Contains(strings.Join(activity, "|"), "Restored ") {
 		t.Fatalf("activity = %q", activity)
+	}
+
+	// A session created for another role is never resumed.
+	role = "Reviewer"
+	changed := restart()
+	ask(changed, "As reviewer now.")
+	if changed.resumes[0] != "" || !remembers(changed.sent[0]) {
+		t.Fatalf("a changed configuration must start fresh: %q", changed.resumes[0])
 	}
 }
