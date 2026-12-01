@@ -21,8 +21,27 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 )
 
-// This deliberate live scenario can launch at most one native turn per provider.
+// These deliberate live scenarios launch at most one native turn per provider
+// and use paid inference. Each needs its own new AE_M1_EVIDENCE directory.
 func TestNativeM1CodexImplementationClaudeReview(t *testing.T) {
+	runNativeM1(t, team.HarnessCodex, team.HarnessClaude)
+}
+
+func TestNativeM1ClaudeImplementationCodexReview(t *testing.T) {
+	runNativeM1(t, team.HarnessClaude, team.HarnessCodex)
+}
+
+func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
+	t.Helper()
+	models := map[string]string{
+		team.HarnessClaude: os.Getenv("AE_M1_CLAUDE_MODEL"),
+		team.HarnessCodex:  os.Getenv("AE_M1_CODEX_MODEL"),
+	}
+	for harness, model := range models {
+		if model == "" {
+			models[harness] = "Default"
+		}
+	}
 	dir := os.Getenv("AE_M1_EVIDENCE")
 	knowledge := os.Getenv("AE_M1_KNOWLEDGE")
 	if !filepath.IsAbs(dir) || !filepath.IsAbs(knowledge) || os.Getenv("AE_M1_LIVE") != "1" {
@@ -77,8 +96,8 @@ func TestNativeM1CodexImplementationClaudeReview(t *testing.T) {
 		Name:          "Implementation",
 		Username:      "implementation",
 		Role:          "Developer",
-		Harness:       team.HarnessCodex,
-		Model:         os.Getenv("AE_M1_CODEX_MODEL"),
+		Harness:       assigneeHarness,
+		Model:         models[assigneeHarness],
 		KnowledgeRoot: knowledge,
 		Languages:     []string{"shell"},
 	}
@@ -87,11 +106,20 @@ func TestNativeM1CodexImplementationClaudeReview(t *testing.T) {
 		Name:          "Review",
 		Username:      "review",
 		Role:          "Reviewer",
-		Harness:       team.HarnessClaude,
+		Harness:       reviewerHarness,
+		Model:         models[reviewerHarness],
 		KnowledgeRoot: knowledge,
 		Languages:     []string{"shell"},
 	}
 	if err := agents.Save(ctx, []team.Profile{assignee, reviewer}); err != nil {
+		t.Fatal(err)
+	}
+	project := working.Project{
+		ID:           "fixture",
+		Name:         "Acceptance fixture",
+		Repositories: []working.Repository{{ID: "fixture-repository", Name: "fixture", Path: fixture}},
+	}
+	if _, err := service.Projects(ctx, []working.Project{project}, false); err != nil {
 		t.Fatal(err)
 	}
 	issue := working.Issue{
@@ -109,14 +137,6 @@ func TestNativeM1CodexImplementationClaudeReview(t *testing.T) {
 		CommitPolicy:    working.NoCommits,
 	}
 	if _, err := service.SaveIssue(ctx, issue); err != nil {
-		t.Fatal(err)
-	}
-	project := working.Project{
-		ID:           "fixture",
-		Name:         "Acceptance fixture",
-		Repositories: []working.Repository{{ID: "fixture-repository", Name: "fixture", Path: fixture}},
-	}
-	if _, err := service.Projects(ctx, []working.Project{project}, false); err != nil {
 		t.Fatal(err)
 	}
 	req := issues.StartRequest{IssueID: issue.ID}
@@ -137,7 +157,12 @@ func TestNativeM1CodexImplementationClaudeReview(t *testing.T) {
 			if view.Active {
 				continue
 			}
-			t.Logf("phase=%s runs=%d reviews=%d commands=%d messages=%d criteria=%v", view.Phase, len(view.Runs), len(view.Reviews), len(view.Commands), len(view.Messages), view.Verification)
+			t.Logf("phase=%s error=%q runs=%d reviews=%d commands=%d messages=%d criteria=%v", view.Phase, view.Error, len(view.Runs), len(view.Reviews), len(view.Commands), len(view.Messages), view.Verification)
+			for _, activity := range view.Activity {
+				if activity.Kind == "preflight" {
+					t.Log(activity.Text)
+				}
+			}
 			for _, run := range view.Runs {
 				t.Logf("harness=%s purpose=%s state=%s usage_rows=%d evidence_sha256=%s", run.Harness, run.Purpose, run.State, len(run.Usage), run.EvidenceSHA256)
 			}
