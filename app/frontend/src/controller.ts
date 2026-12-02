@@ -79,6 +79,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       input.value=values.join(", ");return;
     }
     if(page==="Projects"&&"back" in data){detail="";tab="";render();return;}
+    if(data.viewTrace){page="Execution Tracer";detail=data.viewTrace;tab="";render();return;}
     if(data.homeIssue){page="Objectives";tab="";detail=data.homeIssue==="new"?"new-issue:TODO":data.homeIssue;render();return;}
     if(data.homeTeam){page="Team";tab="";detail=data.homeTeam==="new"?"new-agent":data.homeTeam;render();return;}
     if("homeRepositories" in data){page="Projects";detail=projectFilter;tab="Repositories";render();return;}
