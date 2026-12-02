@@ -54,45 +54,52 @@ func WriteCodexTelemetryConfig(cfg CodexTelemetry, token string) (string, func()
 // and remove it after the managed process exits. Existing profiles are never
 // overwritten. The profile contains a short-lived receiver credential.
 func StageCodexTelemetryProfile(home string, cfg CodexTelemetry, token string) (string, func() error, error) {
+	name, _, cleanup, err := StageLeasedCodexTelemetryProfile(home, cfg, token)
+	return name, cleanup, err
+}
+
+// StageLeasedCodexTelemetryProfile exposes the owned descriptor for inheritance
+// by managed child processes. Cleanup remains the responsibility of the caller.
+func StageLeasedCodexTelemetryProfile(home string, cfg CodexTelemetry, token string) (string, *os.File, func() error, error) {
 	if !filepath.IsAbs(home) {
-		return "", nil, errors.New("Codex home must be absolute")
+		return "", nil, nil, errors.New("Codex home must be absolute")
 	}
 	info, err := os.Lstat(home)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	if !info.IsDir() || info.Mode().Perm()&0022 != 0 {
-		return "", nil, errors.New("Codex home must be a private writable directory")
+		return "", nil, nil, errors.New("Codex home must be a private writable directory")
 	}
 	staged, removeStaged, err := WriteCodexTelemetryConfig(cfg, token)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	body, err := os.ReadFile(staged)
 	err = errors.Join(err, removeStaged())
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	var nonce [16]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	name := "ae-otel-" + hex.EncodeToString(nonce[:])
 	path := filepath.Join(home, name+".config.toml")
 	lease, err := createProfileLease(home, name)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
-		return "", nil, errors.Join(err, lease.close())
+		return "", nil, nil, errors.Join(err, lease.close())
 	}
 	cleanup := func() error {
 		return lease.removeProfile(path)
 	}
 	_, writeErr := file.Write(body)
 	if err := errors.Join(writeErr, file.Close()); err != nil {
-		return "", nil, errors.Join(err, cleanup())
+		return "", nil, nil, errors.Join(err, cleanup())
 	}
-	return name, cleanup, nil
+	return name, lease.file, cleanup, nil
 }

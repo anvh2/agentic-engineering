@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 )
 
 // CodexAdapter executes one Codex CLI turn with the native session, workspace
@@ -17,22 +18,27 @@ func (CodexAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (r
 	if err != nil {
 		return TurnResult{}, fmt.Errorf("prepare codex turn: %w", err)
 	}
+	leaseFiles := append([]*os.File(nil), spec.LeaseFiles...)
+	env := map[string]string{TokenEnv: spec.Token}
 	if spec.CodexTelemetry != nil {
-		profileArgs, cleanup, stageErr := prepareCodexTelemetryArgs(args, *spec.CodexTelemetry)
+		target := spec.CodexTelemetry
+		profile, lease, cleanup, stageErr := StageLeasedCodexTelemetryProfile(target.Home, target.Config, target.Token)
 		if stageErr != nil {
 			return TurnResult{}, fmt.Errorf("prepare Codex telemetry: %w", stageErr)
 		}
 		defer func() {
 			err = errors.Join(err, cleanup())
 		}()
-		args = profileArgs
+		args = append([]string{"--profile", profile}, args...)
+		leaseFiles = append(leaseFiles, lease)
+		env["CODEX_HOME"] = target.Home
 	}
 	stream := &codexStream{token: spec.Token, emit: emit}
 	outcome, err := RunProcess(ctx, ProcessSpec{
-		LeaseFiles: spec.LeaseFiles,
+		LeaseFiles: leaseFiles,
 		Path:       spec.Binary.Path,
 		Args:       args,
-		Env:        CleanEnv(map[string]string{TokenEnv: spec.Token}),
+		Env:        CleanEnv(env),
 		Dir:        spec.Workdir,
 		Stdin:      []byte(spec.Prompt),
 		OnLine:     stream.line,
