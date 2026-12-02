@@ -33,12 +33,12 @@ func TestEnginePersistence(t *testing.T) {
 	}
 	batch := testBatch()
 	batch.Usage = []Usage{{
-		UID: "usage-1",
-		SpanUID: "span-1",
-		Provider: "CLAUDE",
-		Model: "test",
+		UID:        "usage-1",
+		SpanUID:    "span-1",
+		Provider:   "CLAUDE",
+		Model:      "test",
 		ObservedAt: batch.Trace.StartedAt,
-		CostKind: "UNAVAILABLE",
+		CostKind:   "UNAVAILABLE",
 	}}
 	for i := 0; i < 2; i++ {
 		if err := store.Ingest(ctx, batch); err != nil {

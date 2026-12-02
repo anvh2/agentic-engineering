@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	_ "github.com/duckdb/duckdb-go/v2"
 )
 
 // Open creates or opens a dedicated analytical database using a registered

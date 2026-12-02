@@ -183,7 +183,7 @@ func splitStatements(script string) []string {
 			if statement := strings.TrimSpace(string(runes[start:i])); statement != "" {
 				statements = append(statements, statement)
 			}
-			start = i+1
+			start = i + 1
 		}
 	}
 	if tail := strings.TrimSpace(string(runes[start:])); tail != "" {
