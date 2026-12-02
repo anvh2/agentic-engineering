@@ -1,7 +1,6 @@
 package duckdb
 
 import (
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -61,7 +60,6 @@ func TestFingerprintIsStableAndDetectsChangedIntent(t *testing.T) {
 	changed,err:=fingerprint(map[string]string{"b":"2","a":"3"})
 	if err!=nil{t.Fatal(err)}
 	if first!=second || first==changed {t.Fatalf("fingerprints incorrect: %s, %s, %s",first,second,changed)}
-	if !errors.Is(ErrConflictingReplay,ErrConflictingReplay){t.Fatal("expected replay sentinel")}
 }
 
 func TestSafeAttributes(t *testing.T) {
