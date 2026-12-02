@@ -28,6 +28,8 @@ jobs:
           npm ci
           npm run typecheck
           npm run build
+      - name: Deterministic efficiency tools
+        run: python3 -m unittest discover -s app/tests/efficiency -v
       - name: Go lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:

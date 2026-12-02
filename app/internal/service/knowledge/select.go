@@ -83,7 +83,7 @@ func selectKnowledge(pack KnowledgePack, request KnowledgeContextRequest) ([]Kno
 		if !knowledgeApplicable(entry, request.Role, request.Languages) {
 			continue
 		}
-		if entry.Load == "bootstrap" || (entry.Load == "on-demand" && (assigned[entry.ID] || groups[entry.Group])) {
+		if entry.Load == "bootstrap" || (entry.Load == "on-demand" && (assigned[entry.ID] || discoverForTask(entry, request) || (groups[entry.Group] && relevantGroupEntry(entry, request)))) {
 			selected = append(selected, entry)
 			delete(assigned, entry.ID)
 		}
@@ -128,4 +128,38 @@ func readSelectedKnowledge(ctx context.Context, root string, entries []Knowledge
 		result = append(result, selectedKnowledge{entry: entry, body: raw, hash: hash})
 	}
 	return result, nil
+}
+
+// discoverForTask uses manifest metadata, never paths or provider identities.
+// Applicable language standards remain discoverable even without a group assignment.
+func discoverForTask(entry KnowledgeEntry, request KnowledgeContextRequest) bool {
+	if entry.Kind == "standards" && len(entry.Languages) > 0 {
+		return true
+	}
+	for _, capability := range entry.Capabilities {
+		if (request.Phase == "review" || request.Phase == "revise" || request.Phase == "complete verification") && capability == "quality" {
+			return true
+		}
+		for _, word := range strings.FieldsFunc(strings.ToLower(request.Task), func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') }) {
+			if word == strings.ToLower(capability) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func relevantGroupEntry(entry KnowledgeEntry, request KnowledgeContextRequest) bool {
+	if request.Task == "" || entry.Kind == "standards" {
+		return true
+	}
+	if discoverForTask(entry, request) {
+		return true
+	}
+	for _, capability := range entry.Capabilities {
+		if capability == "quality" {
+			return true
+		}
+	}
+	return false
 }

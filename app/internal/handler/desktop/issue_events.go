@@ -15,15 +15,24 @@ const (
 	issueEventInterval = 200 * time.Millisecond
 )
 
+// Emitter is the narrow event seam salvaged from m1-remaining.
+// Production defaults to Wails; tests can observe events without a webview.
+type Emitter func(context.Context, string, ...any)
+
 type IssueEvents struct {
+	emit    Emitter
 	mu      sync.Mutex
 	changed map[string]bool
 	signal  chan struct{}
 }
 
 // StartIssueEvents owns the worker that coalesces updates for the webview.
-func StartIssueEvents(ctx context.Context) (*IssueEvents, func()) {
-	events := &IssueEvents{changed: make(map[string]bool), signal: make(chan struct{}, 1)}
+func StartIssueEvents(ctx context.Context, observers ...Emitter) (*IssueEvents, func()) {
+	var emit Emitter = runtime.EventsEmit
+	if len(observers) > 0 && observers[0] != nil {
+		emit = observers[0]
+	}
+	events := &IssueEvents{emit: emit, changed: make(map[string]bool), signal: make(chan struct{}, 1)}
 	eventCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go events.emitChanges(eventCtx, done)
@@ -59,7 +68,7 @@ func (e *IssueEvents) emitChanges(ctx context.Context, done chan<- struct{}) {
 		clear(e.changed)
 		e.mu.Unlock()
 		for _, id := range ids {
-			runtime.EventsEmit(ctx, issueEvent, id)
+			e.emit(ctx, issueEvent, id)
 		}
 		select {
 		case <-ctx.Done():

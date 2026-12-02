@@ -63,6 +63,8 @@ type ObjectiveView struct {
 	You                Participant   `json:"you"`
 	Participants       []Participant `json:"participants"`
 	Tasks              []Task        `json:"tasks"`
+	TasksHasMore       bool          `json:"tasks_has_more,omitempty"`
+	TasksNextOffset    int           `json:"tasks_next_offset,omitempty"`
 }
 
 // TaskStatus values. Agents may set Open (release), InProgress, Blocked and

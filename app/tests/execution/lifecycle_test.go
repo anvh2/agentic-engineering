@@ -752,3 +752,27 @@ func TestApprovalWithUnestablishedCriteriaIsSentBackOnce(t *testing.T) {
 		}
 	})
 }
+
+func TestClaudeIncreasingInvocationUsageSurvivesResume(t *testing.T) {
+	f := execfixture.New(t, execfixture.Options{AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, Criteria: testCriteria})
+	first := cumulativeUsage(agent.Claude, 100, 10, ptr(0.01))
+	first.SessionCumulative = false
+	second := cumulativeUsage(agent.Claude, 250, 30, ptr(0.03))
+	second.SessionCumulative = false
+	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "draft\n"}, first))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"fix lib"},{"id":"AC-2","status":"UNVERIFIED"}]`, nil))
+	f.AssigneeAdapter().Queue(f.Implement(change, second))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.Start(t)
+	view := f.Wait(t, issues.PhaseInReview)
+	if len(view.Runs) != 4 || len(view.Runs[2].Usage) != 1 {
+		t.Fatalf("runs %+v", view.Runs)
+	}
+	got := view.Runs[2].Usage[0]
+	if got.UncachedInput == nil || *got.UncachedInput != 250 || got.Output == nil || *got.Output != 30 || got.CostUSD == nil || *got.CostUSD != 0.03 {
+		t.Fatalf("invocation undercounted: %+v", got)
+	}
+	if !view.Runs[2].Context.Resumed || view.Runs[2].Context.InjectedBootstrapBytes != 0 {
+		t.Fatal("resume injected bootstrap")
+	}
+}

@@ -56,7 +56,8 @@ export function AgentLog({run,duty,children}:{run?:Execution;duty:"assignee"|"re
    {runs.map((r,i)=><details className="wk-run" key={r.turnId}>
     <summary><span>#{i+1} {r.purpose}</span><small className="wk-run-state" data-state={stateKey(r.state)}>{stateLabel(r.state)}</small></summary>
     <small>{r.harness} · started {time(r.startedAt)}{r.endedAt?` · ${Math.max(0,Math.round((+new Date(r.endedAt)-+new Date(r.startedAt))/1000))}s`:""} · {r.events} events</small>
-    {(r.usage??[]).length?r.usage.map((u,k)=><small key={k}>{u.model||"Model unavailable"}: {tokens(u.inputTokens)} in ({tokens(u.cacheRead)} cached) · {tokens(u.outputTokens)} out · {money(u.costUsd)}</small>):<small>Token usage and cost: Unavailable</small>}
+    <small>Context: {r.context?.injectedBootstrapBytes ?? "Unknown"} bootstrap bytes injected · {r.context?.phasePromptBytes ?? "Unknown"} prompt bytes · {r.context?.nativeRequests ?? "Unknown"} observed requests · {r.context?.nativeToolCalls ?? "Unknown"} tool calls · {r.context?.mcpResponseBytes ?? "Unknown"} MCP response bytes · {r.context?.knowledgeReads ?? "Unknown"} observed knowledge reads</small>
+    {(r.usage??[]).length?r.usage.map((u,k)=><small key={k}>{u.model||"Model unavailable"}: {tokens(u.uncachedInput)} uncached · {tokens(u.cacheRead)} cache read · {tokens(u.cacheWrite)} cache creation · {tokens(u.outputTokens)} out · {tokens(u.reasoning)} reasoning · {money(u.costUsd)} API estimate</small>):<small>Token usage and cost: Unavailable</small>}
     <small>Knowledge {r.knowledgeVersion||"Unavailable"} · Turn {r.turnId}</small>
     {r.nativeSessionId&&<small>Native session {r.nativeSessionId}</small>}
     {r.evidencePath&&<small>Events: {r.evidencePath} · SHA-256 {short(r.evidenceSha256)}</small>}

@@ -254,6 +254,17 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	} else {
 		spec.NativeSessionID = lease.NativeSessionID
 	}
+	if err == nil && req.OnEvent != nil {
+		payload, marshalErr := json.Marshal(struct {
+			Resumed  bool `json:"resumed"`
+			Injected int  `json:"injected"`
+		}{!lease.NewSession, len(lease.Instructions)})
+		if marshalErr != nil {
+			err = marshalErr
+		} else {
+			err = req.OnEvent(agent.Event{Type: "context.launch", Raw: payload})
+		}
+	}
 	if !lease.NewSession && spec.NativeSessionID == "" {
 		// A crash before the first native ID cannot safely resume that
 		// process. The core records failure; a replacement session is needed.
@@ -264,6 +275,10 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 		logPath   string
 		logDigest string
 	)
+	if err == nil {
+		spec.CacheDirectory = filepath.Join(os.TempDir(), "ae-native-cache", lease.SessionID)
+		err = os.MkdirAll(spec.CacheDirectory, 0700)
+	}
 	if err == nil {
 		err = r.reserveNativeTurn(kind)
 	}

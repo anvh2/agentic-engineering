@@ -146,7 +146,8 @@ type Config struct {
 	EvidenceDir string
 	// Heartbeat is how often a running turn checkpoints its progress. Zero
 	// selects the default.
-	Heartbeat time.Duration
+	Heartbeat    time.Duration
+	ProbeTimeout time.Duration
 	// Notify reports that an issue's view changed. It must not block.
 	Notify          func(issueID string)
 	Log             logr.Logger
@@ -170,6 +171,7 @@ type Service struct {
 	log            logr.Logger
 	maxRounds      int
 	heartbeat      time.Duration
+	probeTimeout   time.Duration
 
 	ctx        context.Context
 	cancel     context.CancelFunc
@@ -240,6 +242,9 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 	if cfg.MaxReviewRounds <= 0 {
 		cfg.MaxReviewRounds = defaultMaxReviewRounds
 	}
+	if cfg.ProbeTimeout <= 0 {
+		cfg.ProbeTimeout = 5 * time.Second
+	}
 	if cfg.Heartbeat <= 0 {
 		cfg.Heartbeat = defaultHeartbeat
 	}
@@ -265,6 +270,7 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 		log:            cfg.Log,
 		maxRounds:      cfg.MaxReviewRounds,
 		heartbeat:      cfg.Heartbeat,
+		probeTimeout:   cfg.ProbeTimeout,
 		executions:     map[string]*execution{},
 		done:           make(chan struct{}),
 	}
@@ -895,11 +901,14 @@ func applyTurns(view *Execution, turns []core.TurnSummary) {
 
 func usageView(u core.TurnUsageSummary) Usage {
 	out := Usage{
-		Model:      u.Model,
-		CacheRead:  u.CacheRead,
-		CacheWrite: u.CacheWrite,
-		Output:     u.Output,
-		CostUSD:    u.CostUSD,
+		Model:         u.Model,
+		UncachedInput: u.UncachedInput,
+		Reasoning:     u.Reasoning,
+		CostKind:      u.CostKind,
+		CacheRead:     u.CacheRead,
+		CacheWrite:    u.CacheWrite,
+		Output:        u.Output,
+		CostUSD:       u.CostUSD,
 	}
 	if u.UncachedInput == nil || u.CacheRead == nil || (u.Provider != string(agent.Codex) && u.CacheWrite == nil) {
 		return out
@@ -1201,12 +1210,18 @@ func (s *Service) cloneLocked(e *execution) Execution {
 	}
 	view.Runs = slices.Clone(view.Runs)
 	for i := range view.Runs {
+		if n := view.Runs[i].Context.NativeRequests; n != nil {
+			value := *n
+			view.Runs[i].Context.NativeRequests = &value
+		}
 		view.Runs[i].Usage = slices.Clone(view.Runs[i].Usage)
 		for j := range view.Runs[i].Usage {
 			usage := &view.Runs[i].Usage[j]
 			usage.InputTokens = cloneInt64(usage.InputTokens)
 			usage.CacheRead = cloneInt64(usage.CacheRead)
 			usage.CacheWrite = cloneInt64(usage.CacheWrite)
+			usage.UncachedInput = cloneInt64(usage.UncachedInput)
+			usage.Reasoning = cloneInt64(usage.Reasoning)
 			usage.Output = cloneInt64(usage.Output)
 			usage.CostUSD = cloneFloat64(usage.CostUSD)
 		}

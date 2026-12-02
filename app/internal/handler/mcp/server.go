@@ -183,8 +183,12 @@ func registerTools(s *sdk.Server, c Core, log logr.Logger) {
 		}
 		return c.ReadMessages(ctx, p, after, in.Limit)
 	})
-	tool(s, log, "get_objective", "Read your objective, acceptance criteria, participants and task revisions.", func(ctx context.Context, p core.Principal, _ struct{}) (core.ObjectiveView, error) {
-		return c.GetObjective(ctx, p)
+	tool(s, log, "get_objective", "Read your objective, acceptance criteria, participants and task revisions.", func(ctx context.Context, p core.Principal, in objectiveInput) (core.ObjectiveView, error) {
+		view, err := c.GetObjective(ctx, p)
+		if err != nil {
+			return core.ObjectiveView{}, err
+		}
+		return projectObjective(view, in)
 	})
 	tool(s, log, "claim_task", "Atomically claim an open task at the expected revision; conflicting claims fail.", func(ctx context.Context, p core.Principal, in claimInput) (core.Task, error) {
 		if in.TaskID == "" || len(in.TaskID) > 128 || in.ExpectedRevision < 0 {

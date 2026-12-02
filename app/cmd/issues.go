@@ -46,18 +46,19 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 	}
 	native.configure(paths)
 	serviceConfig := issues.Config{
-		Turns:       collaboration.runner,
-		Store:       collaboration.service,
-		Board:       collaboration.store,
-		Durable:     collaboration.store,
-		Events:      collaboration.events,
-		Agents:      agents,
-		Context:     issues.NewContextBuilder(collaboration.store),
-		Knowledge:   issues.LoadAgentKnowledge,
-		Harness:     harnessResolver(native),
-		EvidenceDir: filepath.Join(cfg.DataDir, "evidence"),
-		Notify:      notify,
-		Log:         log,
+		Turns:        collaboration.runner,
+		ProbeTimeout: cfg.ProbeTimeout,
+		Store:        collaboration.service,
+		Board:        collaboration.store,
+		Durable:      collaboration.store,
+		Events:       collaboration.events,
+		Agents:       agents,
+		Context:      issues.NewContextBuilder(collaboration.store),
+		Knowledge:    issues.LoadAgentKnowledge,
+		Harness:      harnessResolver(native),
+		EvidenceDir:  filepath.Join(cfg.DataDir, "evidence"),
+		Notify:       notify,
+		Log:          log,
 	}
 	service, err := issues.New(ctx, serviceConfig)
 	if err != nil {

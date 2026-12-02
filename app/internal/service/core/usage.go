@@ -36,19 +36,11 @@ func (c usageCounters) counts() []*int64 {
 	return []*int64{c.UncachedInput, c.CacheRead, c.CacheWrite, c.Output, c.Reasoning}
 }
 
-// since returns the share of c added after previous, both totals of one native
-// session. A smaller total means the harness restarted its counters, so c
-// already describes only the new work. A counter missing on either side stays
-// unknown.
+// since subtracts an explicitly cumulative provider report. A regression is
+// unknown, never guessed to be an invocation counter reset.
 func (c usageCounters) since(previous usageCounters) usageCounters {
-	before := previous.counts()
-	for i, now := range c.counts() {
-		if now != nil && before[i] != nil && *now < *before[i] {
-			return c
-		}
-	}
 	sub := func(now, then *int64) *int64 {
-		if now == nil || then == nil {
+		if now == nil || then == nil || *now < *then {
 			return nil
 		}
 		n := *now - *then
@@ -61,7 +53,7 @@ func (c usageCounters) since(previous usageCounters) usageCounters {
 		Output:        sub(c.Output, previous.Output),
 		Reasoning:     sub(c.Reasoning, previous.Reasoning),
 	}
-	if c.Cost != nil && previous.Cost != nil {
+	if c.Cost != nil && previous.Cost != nil && *c.Cost >= *previous.Cost {
 		cost := max(*c.Cost-*previous.Cost, 0)
 		out.Cost = &cost
 	}

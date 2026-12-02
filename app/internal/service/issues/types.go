@@ -5,6 +5,7 @@
 package issues
 
 import (
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 
@@ -103,36 +104,41 @@ type RepositoryState struct {
 // Usage is one model's provider-reported usage in one run. Nil means the
 // harness did not report it.
 type Usage struct {
-	Model       string `json:"model"`
-	InputTokens *int64 `json:"inputTokens"` // includes cache reads and writes
-	CacheRead   *int64 `json:"cacheRead"`
-	CacheWrite  *int64 `json:"cacheWrite"`
-	Output      *int64 `json:"outputTokens"`
+	Model         string `json:"model"`
+	UncachedInput *int64 `json:"uncachedInput"`
+	Reasoning     *int64 `json:"reasoning"`
+	CostKind      string `json:"costKind"`
+	InputTokens   *int64 `json:"inputTokens"` // includes cache reads and writes
+	CacheRead     *int64 `json:"cacheRead"`
+	CacheWrite    *int64 `json:"cacheWrite"`
+	Output        *int64 `json:"outputTokens"`
 	// CostUSD is the harness's own API-equivalent estimate.
 	CostUSD *float64 `json:"costUsd"`
 }
 
 // Run is one native turn.
 type Run struct {
-	TurnID            string    `json:"turnId"`
-	Duty              core.Duty `json:"duty"`
-	AgentID           string    `json:"agentId"`
-	AgentName         string    `json:"agentName"`
-	Harness           string    `json:"harness"`
-	Purpose           string    `json:"purpose"`
-	State             string    `json:"state"` // running, succeeded, failed, interrupted
-	StartedAt         string    `json:"startedAt"`
-	EndedAt           string    `json:"endedAt"`
-	Error             string    `json:"error"`
-	FinalText         string    `json:"finalText"`
-	Events            int       `json:"events"`
-	ToolFailures      int       `json:"toolFailures"`
-	Usage             []Usage   `json:"usage"`
-	KnowledgeVersion  string    `json:"knowledgeVersion"`
-	KnowledgeRevision string    `json:"knowledgeRevision"`
-	EvidencePath      string    `json:"evidencePath"`
-	EvidenceSHA256    string    `json:"evidenceSha256"`
-	NativeSessionID   string    `json:"nativeSessionId"`
+	TurnID             string               `json:"turnId"`
+	Context            agent.ContextMetrics `json:"context"`
+	VerificationParent string               `json:"verificationParent,omitempty"`
+	Duty               core.Duty            `json:"duty"`
+	AgentID            string               `json:"agentId"`
+	AgentName          string               `json:"agentName"`
+	Harness            string               `json:"harness"`
+	Purpose            string               `json:"purpose"`
+	State              string               `json:"state"` // running, succeeded, failed, interrupted
+	StartedAt          string               `json:"startedAt"`
+	EndedAt            string               `json:"endedAt"`
+	Error              string               `json:"error"`
+	FinalText          string               `json:"finalText"`
+	Events             int                  `json:"events"`
+	ToolFailures       int                  `json:"toolFailures"`
+	Usage              []Usage              `json:"usage"`
+	KnowledgeVersion   string               `json:"knowledgeVersion"`
+	KnowledgeRevision  string               `json:"knowledgeRevision"`
+	EvidencePath       string               `json:"evidencePath"`
+	EvidenceSHA256     string               `json:"evidenceSha256"`
+	NativeSessionID    string               `json:"nativeSessionId"`
 }
 
 // Command is a shell command observed in a native event stream.

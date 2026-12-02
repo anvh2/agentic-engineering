@@ -171,6 +171,8 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 				Profile:        p.profile,
 				Project:        e.projectSnapshot,
 				RepositoryDirs: dirs,
+				Task:           e.request.Title + " " + e.request.Description + " " + e.request.AcceptanceCriteria,
+				Phase:          initialPurpose(p),
 			})
 			if err != nil {
 				logger.Error(err, "BuildExecutionContext", "agent_id", p.profile.ID)
@@ -189,7 +191,9 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 	if err := s.createWorktrees(ctx, e); err != nil {
 		return err
 	}
-	s.preflightTools(e)
+	if err := s.preflightTools(ctx, e); err != nil {
+		return err
+	}
 
 	projectID := e.request.ProjectID
 	if e.projectSnapshot == nil {
@@ -495,7 +499,7 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 		s.mu.Lock()
 		s.recordLocked(e, "review", e.reviewer.profile.Name, "Approval left criteria unestablished; asking the reviewer to complete the verification")
 		s.mu.Unlock()
-		next, err := s.reviewTurn(ctx, e, PhaseReviewing, purposeVerify, verificationFollowUpPrompt(results)+verificationInstructions(e.request.AcceptanceCriteria))
+		next, err := s.reviewTurn(ctx, e, PhaseReviewing, purposeVerify, verificationFollowUpPrompt(results))
 		if err != nil {
 			return err
 		}
@@ -636,7 +640,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		}
 		dirs = append(dirs, c.Dir)
 	}
-	knowledge, err := s.knowledge(ctx, p.profile, dirs)
+	knowledge, err := s.turnKnowledge(ctx, e, p, dirs, purpose)
 	if err != nil {
 		logger.Error(err, "Knowledge")
 		return none, fmt.Errorf("%w: %s: %w", erp.KnowledgeFailed, p.profile.Name, err)
@@ -659,6 +663,9 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	comments := slices.Clone(e.pending[p.duty])
 	snap := e.contextSnapshots[p.duty]
 	s.mu.Unlock()
+	if knowledge.Index != "" && knowledge.Index != snap.KnowledgeIndex {
+		prompt += "\n\nCurrent on-demand discovery index (read only relevant documents):\n" + knowledge.Index
+	}
 	if e.view.Attempt > e.firstAttempt() {
 		prompt += recoveryPrompt(e)
 	}
@@ -671,6 +678,15 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	}
 
 	var turnID string
+	meter := agent.NewContextMeter(knowledge.Index)
+	meter.Metrics.BootstrapBytes = len(instructions(e, p, knowledge, snap))
+	meter.Metrics.PhasePromptBytes = len(prompt)
+	meter.Metrics.RoleBytes = len(snap.RoleInstructions)
+	meter.Metrics.KnowledgeBytes = len(snap.BootstrapContent)
+	meter.Metrics.IndexBytes = len(snap.KnowledgeIndex)
+	meter.Metrics.ConfigurationBytes = len(snap.EffectiveInstructions) - meter.Metrics.RoleBytes - meter.Metrics.KnowledgeBytes - meter.Metrics.IndexBytes
+	meter.Metrics.SelectedDocuments = len(snap.LoadedDocuments)
+	meter.Metrics.AvailableDocuments = len(snap.AvailableDocuments)
 	observer := agent.NewObserver(agent.Kind(strings.ToUpper(p.profile.Harness)))
 	stopHeartbeat := s.startHeartbeat(ctx, e)
 	report, err := s.turns.RunTurn(ctx, collaboration.TurnRequest{
@@ -696,22 +712,48 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			e.view.Runs = append(e.view.Runs, Run{
-				TurnID:            id,
-				Duty:              p.duty,
-				AgentID:           p.profile.ID,
-				AgentName:         p.profile.Name,
-				Harness:           p.profile.Harness,
-				Purpose:           purpose,
-				State:             "RUNNING",
-				StartedAt:         now(),
-				Usage:             []Usage{},
-				KnowledgeVersion:  knowledge.Version,
-				KnowledgeRevision: knowledge.Revision,
+				TurnID:             id,
+				Context:            meter.Metrics,
+				VerificationParent: verificationParent(e.view.Runs, purpose),
+				Duty:               p.duty,
+				AgentID:            p.profile.ID,
+				AgentName:          p.profile.Name,
+				Harness:            p.profile.Harness,
+				Purpose:            purpose,
+				State:              "RUNNING",
+				StartedAt:          now(),
+				Usage:              []Usage{},
+				KnowledgeVersion:   knowledge.Version,
+				KnowledgeRevision:  knowledge.Revision,
 			})
 			s.recordLocked(e, "run", p.profile.Name, fmt.Sprintf("Started %s run on %s", purpose, p.profile.Harness))
 			return s.persistLocked(e)
 		},
 		OnEvent: func(event agent.Event) error {
+			if event.Type == "context.launch" {
+				var launch struct {
+					Resumed  bool `json:"resumed"`
+					Injected int  `json:"injected"`
+				}
+				if json.Unmarshal(event.Raw, &launch) == nil {
+					meter.Metrics.Resumed = launch.Resumed
+					meter.Metrics.InjectedBootstrapBytes = launch.Injected
+					if !launch.Resumed {
+						meter.Metrics.InjectedDocuments = meter.Metrics.SelectedDocuments
+					}
+				}
+			}
+			meter.Observe(event)
+			s.mu.Lock()
+			for i := range e.view.Runs {
+				if e.view.Runs[i].TurnID == turnID {
+					e.view.Runs[i].Context = meter.Metrics
+				}
+			}
+			s.mu.Unlock()
+			if event.Type == "context.launch" {
+				return nil
+			}
 			observations := observer.Observe(event)
 			payload, err := json.Marshal(append([]agent.Observation{}, observations...))
 			if err != nil {
@@ -968,7 +1010,7 @@ func recoveryPrompt(e *execution) string {
 
 func implementPrompt(e *execution) string {
 	return fmt.Sprintf(`Implement the issue now.
-1. Call get_objective, then read_messages.
+1. Call get_objective, then read_messages (omit after to fetch only unread messages).
 2. Claim the task with claim_task (or, if you already own it, set it to IN_PROGRESS with update_task).
 3. Make the change in your worktrees, in every repository the issue requires.
 4. Run the relevant tests and fix what fails.
@@ -977,8 +1019,8 @@ func implementPrompt(e *execution) string {
 }
 
 func revisePrompt(e *execution) string {
-	return fmt.Sprintf(`The independent reviewer requested changes.
-1. Call get_objective and read_messages to get the findings.
+	return actionableRevision(e) + fmt.Sprintf(`The independent reviewer requested changes.
+1. Read unread messages (omit after) for actionable review findings; get_objective only if requirements or task revisions are needed. Preserve existing workspace changes.
 2. Address each finding, or explain why you will not.
 3. Rerun the relevant tests.
 4. Set the task to IN_PROGRESS and then "SUBMITTED" with update_task, with new test evidence.
@@ -997,7 +1039,7 @@ func reviewPrompt(e *execution, commits []string) string {
 		fmt.Fprintf(&changes, "- %s: in %s run `git diff %s %s`\n", c.Repository.Name, c.Dir, c.Base, commits[i])
 	}
 	return fmt.Sprintf(`Independently review the change submitted by "%s".
-1. Call get_objective and read_messages to read the handoff.
+1. Call get_objective and read_messages (omit after to fetch only unread messages) to read the handoff.
 2. The exact submitted change is checked out in your worktrees:
 %s3. Check it against the acceptance criteria, look for defects, and run the tests yourself. Do not modify the implementation.
 4. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results in verification. Request changes for any blocking defect.`,
@@ -1029,7 +1071,7 @@ func verificationFollowUpPrompt(results []CriterionResult) string {
 		}
 		fmt.Fprintf(&b, "- %s (%s): %s\n", r.ID, r.Status, reason)
 	}
-	b.WriteString("Run each of those checks yourself in this turn, one command per tool call, then call submit_review once more with the complete verification. If a criterion truly fails, use CHANGES_REQUESTED instead.")
+	b.WriteString("Run each of those checks yourself in this turn, one command per tool call. Return a JSON array of criterion id, status, evidence and one exact command in submit_review.verification. Retain evidence for previously passed criteria; submit the complete verification. If a criterion truly fails, use CHANGES_REQUESTED instead.")
 	return b.String()
 }
 

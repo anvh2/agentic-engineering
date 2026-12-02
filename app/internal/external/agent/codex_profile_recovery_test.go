@@ -20,7 +20,7 @@ func TestDiscoverUnlockedCodexProfiles(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	for _, name := range []string{orphan+".lease", orphan+".config.toml", "config.toml", "ae-otel-invalid.lease"} {
+	for _, name := range []string{orphan + ".lease", orphan + ".config.toml", "config.toml", "ae-otel-invalid.lease"} {
 		if err := os.WriteFile(filepath.Join(home, name), nil, 0600); err != nil {
 			t.Fatal(err)
 		}

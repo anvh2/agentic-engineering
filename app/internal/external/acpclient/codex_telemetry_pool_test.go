@@ -47,16 +47,16 @@ func TestCodexTelemetryPoolLifecycle(t *testing.T) {
 				}
 			}()
 			req := Prompt{
-				Harness: "Codex",
-				NativePath: native,
-				Directory: dir,
-				Text: "initial",
-				FollowUp: "follow up",
+				Harness:      "Codex",
+				NativePath:   native,
+				Directory:    dir,
+				Text:         "initial",
+				FollowUp:     "follow up",
 				Conversation: "chat",
 				CodexTelemetry: &agent.CodexTelemetryTarget{
-					Home: home,
+					Home:   home,
 					Config: agent.CodexTelemetry{Endpoint: "http://127.0.0.1:4318"},
-					Token: strings.Repeat("ab", 32),
+					Token:  strings.Repeat("ab", 32),
 				},
 			}
 			if mode == "one shot" {

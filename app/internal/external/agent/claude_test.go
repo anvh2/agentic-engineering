@@ -151,7 +151,7 @@ func TestClaudeAccessStaysInsideNativeSandbox(t *testing.T) {
 	}
 }
 
-func TestClaudeModelUsageIsSessionCumulative(t *testing.T) {
+func TestClaudeModelUsageIsInvocationScoped(t *testing.T) {
 	s := &claudeStream{resumed: true}
 	s.line([]byte(`{"type":"result","subtype":"success","session_id":"s","total_cost_usd":0.5,"usage":{"input_tokens":1},` +
 		`"modelUsage":{"model-b":{"inputTokens":3,"outputTokens":4,"cacheReadInputTokens":5,"cacheCreationInputTokens":6,"costUSD":0.2},` +
@@ -160,12 +160,12 @@ func TestClaudeModelUsageIsSessionCumulative(t *testing.T) {
 		t.Fatalf("usage %+v", s.result)
 	}
 	first := s.result.Usage[0]
-	if first.Model != "model-a" || !first.SessionCumulative || *first.CostUSDEstimate != 0.1 || first.CacheRead != nil {
+	if first.Model != "model-a" || first.SessionCumulative || *first.CostUSDEstimate != 0.1 || first.CacheRead != nil {
 		t.Fatalf("model usage %+v", first)
 	}
 	fallback := &claudeStream{resumed: true}
 	fallback.line([]byte(`{"type":"result","subtype":"success","session_id":"s","total_cost_usd":0.5,"usage":{"input_tokens":1}}`))
-	if usage := fallback.result.Usage; len(usage) != 1 || usage[0].CostUSDEstimate != nil || usage[0].SessionCumulative {
+	if usage := fallback.result.Usage; len(usage) != 1 || usage[0].CostUSDEstimate == nil || usage[0].SessionCumulative {
 		t.Fatalf("a session cost must not be attributed to a resumed turn: %+v", usage)
 	}
 }
@@ -179,5 +179,24 @@ func TestClaudeCollaborationOutageFailsTheTurn(t *testing.T) {
 	s.checkCollaboration()
 	if s.result.ToolFailures != 1 || s.result.NativeError != ErrCollaborationUnavailable {
 		t.Fatalf("outage not reported: %+v", s.result)
+	}
+}
+
+func TestClaudeIncreasingInvocationCountersAndReplay(t *testing.T) {
+	for _, raw := range []string{
+		`{"type":"result","subtype":"success","session_id":"s","modelUsage":{"sonnet":{"inputTokens":28,"cacheReadInputTokens":900786,"cacheCreationInputTokens":43090,"outputTokens":9065}}}`,
+		`{"type":"result","subtype":"success","session_id":"s","modelUsage":{"sonnet":{"inputTokens":30,"cacheReadInputTokens":950000,"cacheCreationInputTokens":52000,"outputTokens":10000}}}`,
+	} {
+		stream := &claudeStream{resumed: true}
+		stream.line([]byte(raw))
+		stream.line([]byte(raw))
+		if stream.result.NativeError != "" || len(stream.result.Usage) != 1 || stream.result.Usage[0].SessionCumulative {
+			t.Fatalf("invocation/replay: %+v", stream.result)
+		}
+	}
+	interrupted := &claudeStream{}
+	interrupted.line([]byte(`{"type":"assistant","message":{"usage":{"input_tokens":99}}}`))
+	if len(interrupted.result.Usage) != 0 {
+		t.Fatal("partial usage invented an invocation total")
 	}
 }

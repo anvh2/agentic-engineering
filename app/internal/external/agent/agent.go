@@ -87,6 +87,7 @@ type TurnSpec struct {
 	LeaseFiles     []*os.File
 	Telemetry      *ClaudeTelemetry      `json:"-"`
 	CodexTelemetry *CodexTelemetryTarget `json:"-"`
+	CacheDirectory string                // owned per-session temporary Go cache, never a global setting
 }
 
 // Access is the native permission posture of one turn. Every value keeps the
@@ -128,13 +129,13 @@ type Usage struct {
 	NormalizationVersion int             `json:"normalization_version"`
 	Raw                  json.RawMessage `json:"raw"`
 	// SessionCumulative marks counters that total the whole native session, not
-	// this turn. Both CLIs report this way after a resume; core stores the
+	// this turn. Codex reports this way; Claude reports invocation totals. Core stores the
 	// difference from the session's previous report.
 	SessionCumulative bool `json:"session_cumulative"`
 }
 
 // NormalizationVersion is bumped whenever Usage mapping rules change.
-const NormalizationVersion = 2
+const NormalizationVersion = 3
 
 // TurnResult reports what the native stream said. Success is derived from
 // structured events, never from the exit code alone: Codex exits 0 even when
@@ -163,4 +164,16 @@ func nativeError(prefix, detail string) string {
 		detail = strings.ToValidUTF8(detail[:MaxNativeErrorBytes], "") + "…"
 	}
 	return prefix + ": " + detail
+}
+
+// TurnEnv keeps cache configuration local to this child process.
+func TurnEnv(spec TurnSpec, extra map[string]string) []string {
+	values := map[string]string{TokenEnv: spec.Token}
+	for key, value := range extra {
+		values[key] = value
+	}
+	if spec.CacheDirectory != "" {
+		values["GOCACHE"] = spec.CacheDirectory
+	}
+	return CleanEnv(values)
 }

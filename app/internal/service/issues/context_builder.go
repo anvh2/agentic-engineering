@@ -22,6 +22,8 @@ import (
 type ExecutionContextSource struct {
 	// Profile is the agent's persisted Team profile.
 	Profile team.Profile
+	Task    string
+	Phase   string
 	// RoleInstructions is the content of the role matching Profile.Role.
 	// Empty when no matching role is recorded.
 	RoleInstructions string
@@ -197,6 +199,8 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src Executio
 	if root != "" {
 		req := knowledge.KnowledgeContextRequest{
 			AgentID:        src.Profile.ID,
+			Task:           src.Task,
+			Phase:          src.Phase,
 			Root:           root,
 			Role:           src.Profile.Role,
 			Languages:      src.Profile.Languages,

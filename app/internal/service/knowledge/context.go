@@ -68,7 +68,7 @@ func BuildKnowledgeContext(ctx context.Context, request KnowledgeContextRequest)
 		} else {
 			onDemand = append(onDemand, doc)
 			result.Available = append(result.Available, entry.ID)
-			fmt.Fprintf(&index, "- %s | %s | %s | %s | %s\n", entry.ID, entry.Title, entry.Kind, entry.Description, entry.Path)
+			fmt.Fprintf(&index, "- %s | %s | %s | %s | %s | %s\n", entry.ID, entry.Title, entry.Kind, entry.Description, entry.Status, entry.Path)
 			event.Kind = "knowledge.available"
 			if entry.Load == "bootstrap" {
 				// A bootstrap document that did not fit stays reachable and is reported.

@@ -1,6 +1,7 @@
 package issues
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -60,9 +61,29 @@ func onPath(tool, searchPath string) bool {
 }
 
 // preflightTools records environment warnings for every assignee worktree.
-func (s *Service) preflightTools(e *execution) {
+func (s *Service) preflightTools(ctx context.Context, e *execution) error {
 	searchPath := agent.ResolvedPATH()
+	if e.projectSnapshot != nil {
+		for name, tool := range e.projectSnapshot.Tools {
+			if !tool.Enabled {
+				continue
+			}
+			switch name {
+			case "git", "go", "node", "npm", "docker", "kubectl", "gh":
+				if !onPath(name, searchPath) {
+					return fmt.Errorf("preflight: enabled project tool %s is unavailable", name)
+				}
+			default:
+				s.mu.Lock()
+				s.recordLocked(e, "preflight", "Runtime", "Integration "+name+": availability is controlled by the native harness; not verified by host preflight")
+				s.mu.Unlock()
+			}
+		}
+	}
 	for _, checkout := range e.assignee.checkouts {
+		if err := environmentCheck(ctx, checkout.Dir, searchPath, s.probeTimeout); err != nil {
+			return err
+		}
 		warnings := environmentWarnings(checkout.Dir, searchPath)
 		if len(warnings) == 0 {
 			continue
@@ -71,6 +92,7 @@ func (s *Service) preflightTools(e *execution) {
 		s.recordLocked(e, "preflight", "Runtime", checkout.Repository.Name+": "+strings.Join(warnings, "; "))
 		s.mu.Unlock()
 	}
+	return nil
 }
 
 // recordModelRejection tells the Director which models the account offers.

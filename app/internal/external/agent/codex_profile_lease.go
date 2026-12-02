@@ -12,7 +12,7 @@ type profileLease struct {
 	file *os.File
 	path string
 	once sync.Once
-	err error
+	err  error
 }
 
 func createProfileLease(home, name string) (*profileLease, error) {

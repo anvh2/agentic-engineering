@@ -38,7 +38,7 @@ func (CodexAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (r
 		LeaseFiles: leaseFiles,
 		Path:       spec.Binary.Path,
 		Args:       args,
-		Env:        CleanEnv(env),
+		Env:        TurnEnv(spec, env),
 		Dir:        spec.Workdir,
 		Stdin:      []byte(spec.Prompt),
 		OnLine:     stream.line,

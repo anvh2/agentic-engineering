@@ -54,3 +54,36 @@ func LoadAgentKnowledge(ctx context.Context, profile team.Profile, repositoryDir
 		Release:   release,
 	}, nil
 }
+
+func initialPurpose(p *participant) string {
+	if p.duty == "REVIEWER" {
+		return purposeReview
+	}
+	return purposeImplement
+}
+
+// turnKnowledge materializes exactly the task/phase selection advertised for this
+// turn. Native sessions retain the original bootstrap; only the on-demand index
+// and directory can expand between phases.
+func (s *Service) turnKnowledge(ctx context.Context, e *execution, p *participant, dirs []string, phase string) (Knowledge, error) {
+	if s.contextBuilder == nil {
+		return s.knowledge(ctx, p.profile, dirs)
+	}
+	preview, err := s.contextBuilder.BuildExecutionContext(ctx, ExecutionContextSource{
+		Profile: p.profile, Project: e.projectSnapshot, RepositoryDirs: dirs,
+		Task:  e.request.Title + " " + e.request.Description + " " + e.request.AcceptanceCriteria,
+		Phase: phase, KeepDirectory: true,
+	})
+	if err != nil {
+		return Knowledge{}, err
+	}
+	if preview.KnowledgeRoot == "" {
+		return s.knowledge(ctx, p.profile, dirs)
+	}
+	if preview.knowledgeProblem != nil {
+		return Knowledge{}, preview.knowledgeProblem
+	}
+	return Knowledge{Version: preview.KnowledgeVersion, Status: preview.KnowledgeStatus,
+		Revision: preview.KnowledgeRevision, Bootstrap: preview.BootstrapContent,
+		Index: preview.KnowledgeIndex, Directory: preview.Directory, Release: preview.Release}, nil
+}

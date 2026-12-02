@@ -138,7 +138,7 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 		Path:       spec.Binary.Path,
 		Args:       args,
 		Dir:        spec.Workdir,
-		Env:        CleanEnv(env),
+		Env:        TurnEnv(spec, env),
 		Stdin:      []byte(spec.Prompt),
 		OnLine:     stream.line,
 	})
@@ -162,12 +162,13 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 }
 
 type claudeStream struct {
-	result    TurnResult
-	token     string
-	emit      func(Event)
-	seq       int
-	completed bool
-	resumed   bool
+	result     TurnResult
+	token      string
+	emit       func(Event)
+	seq        int
+	completed  bool
+	completion []byte
+	resumed    bool
 	// collaboration holds the ids of in-flight calls to this app's MCP tools.
 	collaboration map[string]bool
 	succeeded     int
@@ -218,10 +219,14 @@ func (s *claudeStream) line(line []byte) {
 		return
 	}
 	if s.completed {
+		if bytes.Equal(s.completion, line) {
+			return
+		}
 		s.result.NativeError = "duplicate Claude terminal event"
 		return
 	}
 	s.completed = true
+	s.completion = append([]byte(nil), line...)
 	s.result.FinalText = event.Result
 	if event.IsError || event.Subtype != "success" {
 		s.result.NativeError = nativeError("Claude turn failed", event.Result)
@@ -281,9 +286,9 @@ type claudeCounters struct {
 	Cost       *float64 `json:"costUSD"`
 }
 
-// claudeUsage prefers modelUsage, which covers every model the session used
-// and totals the whole session. The older per-invocation usage object is the
-// fallback; its session-total cost cannot be attributed to a resumed turn.
+// claudeUsage uses invocation totals, including resumed invocations. N01 replay
+// evidence reconciles modelUsage input counters with this invocation alone.
+// Auxiliary model usage is available only in modelUsage.
 func claudeUsage(event claudeEvent, resumed bool) ([]Usage, error) {
 	if len(event.ModelUsage) > 0 {
 		models := make([]string, 0, len(event.ModelUsage))
@@ -310,7 +315,7 @@ func claudeUsage(event claudeEvent, resumed bool) ([]Usage, error) {
 				Output:               c.Output,
 				Reasoning:            c.Reasoning,
 				CostUSDEstimate:      c.Cost,
-				SessionCumulative:    true,
+				SessionCumulative:    false,
 				Raw:                  append(json.RawMessage(nil), event.ModelUsage[model]...),
 			})
 		}
@@ -332,9 +337,7 @@ func claudeUsage(event claudeEvent, resumed bool) ([]Usage, error) {
 		return nil, errors.New("negative usage")
 	}
 	cost := event.TotalCost
-	if resumed {
-		cost = nil
-	}
+	_ = resumed // Resume does not change Claude invocation usage semantics.
 	return []Usage{{
 		Provider:             Claude,
 		NormalizationVersion: NormalizationVersion,

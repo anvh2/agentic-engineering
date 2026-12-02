@@ -140,6 +140,55 @@ export namespace acp {
 
 }
 
+export namespace agent {
+	
+	export class ContextMetrics {
+	    roleBytes: number;
+	    knowledgeBytes: number;
+	    indexBytes: number;
+	    configurationBytes: number;
+	    selectedDocuments: number;
+	    availableDocuments: number;
+	    injectedDocuments: number;
+	    bootstrapBytes: number;
+	    injectedBootstrapBytes: number;
+	    phasePromptBytes: number;
+	    resumed: boolean;
+	    nativeRequests?: number;
+	    nativeToolCalls: number;
+	    mcpRequestBytes: number;
+	    mcpResponseBytes: number;
+	    knowledgeReads: number;
+	    repeatedKnowledgeReads: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ContextMetrics(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.roleBytes = source["roleBytes"];
+	        this.knowledgeBytes = source["knowledgeBytes"];
+	        this.indexBytes = source["indexBytes"];
+	        this.configurationBytes = source["configurationBytes"];
+	        this.selectedDocuments = source["selectedDocuments"];
+	        this.availableDocuments = source["availableDocuments"];
+	        this.injectedDocuments = source["injectedDocuments"];
+	        this.bootstrapBytes = source["bootstrapBytes"];
+	        this.injectedBootstrapBytes = source["injectedBootstrapBytes"];
+	        this.phasePromptBytes = source["phasePromptBytes"];
+	        this.resumed = source["resumed"];
+	        this.nativeRequests = source["nativeRequests"];
+	        this.nativeToolCalls = source["nativeToolCalls"];
+	        this.mcpRequestBytes = source["mcpRequestBytes"];
+	        this.mcpResponseBytes = source["mcpResponseBytes"];
+	        this.knowledgeReads = source["knowledgeReads"];
+	        this.repeatedKnowledgeReads = source["repeatedKnowledgeReads"];
+	    }
+	}
+
+}
+
 export namespace chat {
 	
 	export class Block {
@@ -608,6 +657,9 @@ export namespace issues {
 	}
 	export class Usage {
 	    model: string;
+	    uncachedInput?: number;
+	    reasoning?: number;
+	    costKind: string;
 	    inputTokens?: number;
 	    cacheRead?: number;
 	    cacheWrite?: number;
@@ -621,6 +673,9 @@ export namespace issues {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.model = source["model"];
+	        this.uncachedInput = source["uncachedInput"];
+	        this.reasoning = source["reasoning"];
+	        this.costKind = source["costKind"];
 	        this.inputTokens = source["inputTokens"];
 	        this.cacheRead = source["cacheRead"];
 	        this.cacheWrite = source["cacheWrite"];
@@ -630,6 +685,8 @@ export namespace issues {
 	}
 	export class Run {
 	    turnId: string;
+	    context: agent.ContextMetrics;
+	    verificationParent?: string;
 	    duty: string;
 	    agentId: string;
 	    agentName: string;
@@ -656,6 +713,8 @@ export namespace issues {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.turnId = source["turnId"];
+	        this.context = this.convertValues(source["context"], agent.ContextMetrics);
+	        this.verificationParent = source["verificationParent"];
 	        this.duty = source["duty"];
 	        this.agentId = source["agentId"];
 	        this.agentName = source["agentName"];
@@ -993,6 +1052,7 @@ export namespace knowledge {
 	    assigned: string[];
 	    assignedGroups: string[];
 	    task: string;
+	    phase?: string;
 	    skipRoleDocuments?: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -1009,6 +1069,7 @@ export namespace knowledge {
 	        this.assigned = source["assigned"];
 	        this.assignedGroups = source["assignedGroups"];
 	        this.task = source["task"];
+	        this.phase = source["phase"];
 	        this.skipRoleDocuments = source["skipRoleDocuments"];
 	    }
 	}
