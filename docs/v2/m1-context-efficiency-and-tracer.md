@@ -100,5 +100,19 @@ Implemented and tested with mock subprocesses: ownership lease per profile, disc
 
 ## 8. Known limits
 
-- Owner-app acceptance with AgentMock is **blocked**: the owner's `wails dev` binary is the default build and contains no mock harness (the `agentmock` build tag keeps it out of the release binary). Switching the owner's app to a mock build would restart it and replace its configuration, which needs approval. The same scenarios were run in an isolated instance (own data directory and port) instead; see the acceptance section of the final report.
+- Owner-app acceptance with AgentMock ran **after the owner approved a restart** of their `wails dev` with `-tags agentmock` against their own data directory (section 9). The owner's app stays a mock build until they restart it normally. Scripted agents only; no native inference.
 - Native gates (N01 to N08, B01 to B05 native) are unverified.
+
+## 9. Owner-app AgentMock acceptance (2026-12-03, mock evidence)
+
+Method: with the owner's approval their `wails dev` was stopped and restarted from the canonical checkout with `-tags agentmock`, same data directory. `tests/ui/owner-acceptance.mjs` then added a project and five issues through the Wails bridge, started them by dragging cards on the board, stopped and freshly restarted one, and the Director accepted one through the UI. No database was edited directly. A pre-run copy of both stores is in `~/.ae-acceptance/2026-12-03/db-backups/` (outside Git, mode 0600). The earlier owner data (project `p1`, agents, AEP issues) was not modified; the selected project was restored to `p1`.
+
+| Issue | Issue UID | Trace ID | Attempts | Outcome |
+| --- | --- | --- | --- | --- |
+| M1A-01 Execution Lifecycle | 111a80ef-f0e8-421a-9c6b-101ad01f0e51 | edc79058537a38728e97f5cd6e41ef7a | 1 | Accepted by the Director in the UI |
+| M1A-02 Review and Revision (defect) | f746d3fc-dec4-4886-825a-93d0ea375e27 | 156630c669ae4a4c0d36a2e8f5cc4f1e | 1 | 2 reviews, 1 revision, In Review |
+| M1A-03 Context Efficiency | 649b1917-7c9d-4cc1-89e9-76b073757007 | d7924b58008c49d9059321a4c614f353 | 1 | In Review |
+| M1A-04 Execution Tracer | f720b0df-69d7-4f64-9476-838781974613 | 3a36cf5875c4c9aa4797554a07218591 | 1 | In Review |
+| M1A-05 Attempt Comparison | 09c52af0-0e37-41ae-995f-6fd7ac05762e | 14a675e5d5bc8c5054062d6a2e98a4e3 | 2 (stopped, then fresh start) | In Review |
+
+Screenshots: `~/.ae-acceptance/2026-12-03/shots/` (`owner-*.png`). Result: 21 of 22 checks passed on the first run; the one failure (`OWN-08`) was the script reading the phase 1.5 s after clicking Accept, and the UI Accept itself succeeded (phase ACCEPTED) on retry; the script now polls. Usage shown is simulated and costless; no price is shown for it.
