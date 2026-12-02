@@ -28,6 +28,7 @@ export function ExecutionStatus({issue,run,state,notice}:{issue:Issue;run?:Execu
   {budget&&<small className={budget.exceeded?"wk-error":undefined}>{budget.exceeded?"Over budget: ":"Budget: "}{money(budget.spent)} of {money(budget.limit)} estimated{budget.costRuns<budget.runs?` (cost reported by ${budget.costRuns} of ${budget.runs} runs)`:""}</small>}
   {phase==="IN_REVIEW"&&<input aria-label="Acceptance note" placeholder="Acceptance note (optional)" value={note} onChange={e=>setNote(e.target.value)}/>}
   <div className="wk-run-actions">
+   <button type="button" data-view-trace={issue.id}>View trace</button>
    {phase==="IN_REVIEW"&&<button type="button" className="wk-primary" onClick={()=>void acceptIssue(issue.id,note)}>Accept</button>}
    {(run?.active||phase==="IN_REVIEW")&&<button type="button" disabled={phase==="STOPPING"||phase==="ACCEPTING"} onClick={()=>void stopIssue(issue.id)}>Stop</button>}
    {(retry||idle)&&<button type="button" className="wk-primary" onClick={()=>void startIssue(issue.id,state)}>{retry?"Retry":"Run"}</button>}
