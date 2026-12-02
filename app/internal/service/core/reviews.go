@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
@@ -24,6 +25,8 @@ type SubmitReviewInput struct {
 // may call it, and only while submitted work exists. A verdict is never
 // acceptance: that stays with the Director.
 func (s *Service) SubmitReview(ctx context.Context, p Principal, in SubmitReviewInput) (Review, error) {
+	// Agents and older callers wrote lower case; the canonical form is UPPER_SNAKE_CASE (DB-20).
+	in.Verdict = Verdict(strings.ToUpper(strings.TrimSpace(string(in.Verdict))))
 	if in.Verdict != VerdictApproved && in.Verdict != VerdictChangesRequested {
 		return Review{}, invalid("verdict must be %q or %q", VerdictApproved, VerdictChangesRequested)
 	}
@@ -45,7 +48,7 @@ func (s *Service) SubmitReview(ctx context.Context, p Principal, in SubmitReview
 	review := Review{
 		ID:           "rev_" + sha256Hex(p.TurnID+"\x00"+string(payload)),
 		ObjectiveID:  p.ObjectiveID,
-		Reviewer:     p.Handle,
+		Reviewer:     p.Username,
 		TurnID:       p.TurnID,
 		Verdict:      in.Verdict,
 		Summary:      in.Summary,
@@ -92,7 +95,7 @@ func (s *Service) SubmitReview(ctx context.Context, p Principal, in SubmitReview
 			Message: Message{
 				ID:          messageID,
 				ObjectiveID: p.ObjectiveID,
-				From:        p.Handle,
+				From:        p.Username,
 				To:          assignee,
 				Body:        body,
 				CreatedAt:   now,

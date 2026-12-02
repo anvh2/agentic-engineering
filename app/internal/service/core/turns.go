@@ -23,9 +23,9 @@ const MaxTurnDuration = 4 * time.Hour
 type Trigger string
 
 const (
-	TriggerStart Trigger = "start"
-	TriggerWake  Trigger = "wake"
-	TriggerHuman Trigger = "human"
+	TriggerStart Trigger = "START"
+	TriggerWake  Trigger = "WAKE"
+	TriggerHuman Trigger = "HUMAN"
 )
 
 // TurnLease is everything needed to run one native turn. Token is the only
@@ -34,7 +34,7 @@ type TurnLease struct {
 	TurnID          string
 	SessionID       string
 	ObjectiveID     string
-	Handle          string
+	Username        string
 	Agent           agent.Kind
 	Workdir         string
 	NativeSessionID string // empty for a new Codex session; pre-assigned for a new Claude session
@@ -64,8 +64,8 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 		if err != nil {
 			return err
 		}
-		l.ObjectiveID, l.Handle, l.Agent, l.Workdir = p.ObjectiveID, p.Username, agent.Kind(p.Provider), p.Workdir
-		if p.Status != "active" {
+		l.ObjectiveID, l.Username, l.Agent, l.Workdir = p.ObjectiveID, p.Username, agent.Kind(p.Provider), p.Workdir
+		if p.Status != "ACTIVE" {
 			return conflict("objective is %s", p.Status)
 		}
 		if trigger == TriggerWake {
@@ -111,7 +111,7 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 		}
 		err = tx.InsertTurn(ctx, turn)
 		if errors.Is(err, store.ErrTurnRunning) {
-			return conflict("a turn is already running for %s", l.Handle)
+			return conflict("a turn is already running for %s", l.Username)
 		}
 		if err != nil {
 			return err
@@ -215,12 +215,12 @@ type TurnOutcome struct {
 // credential. Usage rows are idempotent per turn, provider and model.
 func (s *Service) FinishTurn(ctx context.Context, turnID string, o TurnOutcome) error {
 	r := o.Result
-	state := "succeeded"
+	state := "SUCCEEDED"
 	switch {
 	case r.Interrupted:
-		state = "interrupted"
+		state = "INTERRUPTED"
 	case o.StartErr != nil, r.NativeError != "", r.ExitCode != 0:
-		state = "failed"
+		state = "FAILED"
 	}
 	var nativeErr string
 	if o.StartErr != nil || r.NativeError != "" {
@@ -252,8 +252,8 @@ func (s *Service) FinishTurn(ctx context.Context, turnID string, o TurnOutcome) 
 				// revoked when the harness answers from another session.
 				identityChanged = true
 				finish.NativeError = "native session identity changed"
-				if finish.State == "succeeded" {
-					finish.State = "failed"
+				if finish.State == "SUCCEEDED" {
+					finish.State = "FAILED"
 				}
 			} else if err != nil {
 				return err
@@ -276,7 +276,7 @@ func (s *Service) FinishTurn(ctx context.Context, turnID string, o TurnOutcome) 
 		}
 		// A failed turn without a confirmed session may never have created one, or
 		// the native session expired. A stopped resumed turn keeps its session.
-		unconfirmed := r.NativeSessionID == "" && (state == "failed" || state == "interrupted" && !o.Resumed)
+		unconfirmed := r.NativeSessionID == "" && (state == "FAILED" || state == "INTERRUPTED" && !o.Resumed)
 		if identityChanged || unconfirmed {
 			return tx.FailTurnSession(ctx, turnID, now)
 		}

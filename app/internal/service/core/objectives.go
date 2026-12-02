@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -28,11 +29,11 @@ func (s *Service) CreateProject(ctx context.Context, name, description string) (
 // ParticipantInput assigns an agent in a role. Workdir is the worktree the
 // participant's sessions run in; it must be absolute.
 type ParticipantInput struct {
-	Agent   string // native harness: claude or codex
-	AgentID string
-	Name    string
-	Handle  string
-	Role    string
+	Agent    string // native harness: claude or codex
+	AgentID  string
+	Name     string
+	Username string
+	Role     string
 	// Duty assigns implementation or independent review. An objective with a
 	// reviewer needs exactly one assignee and cannot be accepted without that
 	// reviewer's approval.
@@ -113,7 +114,9 @@ func (s *Service) CreateObjective(ctx context.Context, in ObjectiveInput) (Objec
 		}
 		seenAgentIDs := make(map[string]bool, len(in.Participants))
 		for _, p := range in.Participants {
-			if p.Agent != "claude" && p.Agent != "codex" {
+			// Callers written before UPPER_SNAKE_CASE (DB-20) still send lower case.
+			p.Agent = strings.ToUpper(strings.TrimSpace(p.Agent))
+			if p.Agent != string(agent.Claude) && p.Agent != string(agent.Codex) {
 				return invalid("unsupported harness %q", p.Agent)
 			}
 			if strings.TrimSpace(p.Role) == "" {
@@ -122,22 +125,22 @@ func (s *Service) CreateObjective(ctx context.Context, in ObjectiveInput) (Objec
 			if !filepath.IsAbs(p.Workdir) {
 				return invalid("participant workdir must be absolute")
 			}
-			h := handleFor(p.Agent, p.Role) // legacy sessions
+			h := usernameFor(p.Agent, p.Role) // legacy sessions
 			if p.AgentID != "" {
 				if len(p.AgentID) > 128 || strings.TrimSpace(p.AgentID) != p.AgentID ||
-					strings.TrimSpace(p.Name) == "" || !participantHandlePattern.MatchString(p.Handle) {
+					strings.TrimSpace(p.Name) == "" || !participantHandlePattern.MatchString(p.Username) {
 					return invalid("valid Team agent ID, name and handle are required")
 				}
 				if seenAgentIDs[p.AgentID] {
 					return invalid("Team agent %q assigned twice", p.AgentID)
 				}
 				seenAgentIDs[p.AgentID] = true
-				h = p.Handle
+				h = p.Username
 				if !filepath.IsAbs(p.KnowledgeRoot) {
 					return invalid("Team agent knowledge source must be an absolute path")
 				}
 			}
-			if h == HandleHuman || h == HandleSystem {
+			if h == UsernameHuman || h == UsernameSystem {
 				return invalid("reserved handle %q", h)
 			}
 			if _, dup := rec.Participants[h]; dup {
@@ -151,7 +154,7 @@ func (s *Service) CreateObjective(ctx context.Context, in ObjectiveInput) (Objec
 			participant := ParticipantRecord{
 				ID:            id,
 				ObjectiveID:   rec.ID,
-				Handle:        h,
+				Username:      h,
 				Agent:         p.Agent,
 				AgentID:       p.AgentID,
 				Name:          p.Name,
@@ -210,12 +213,12 @@ func (s *Service) GetObjective(ctx context.Context, p Principal) (ObjectiveView,
 			return err
 		}
 		view.You = Participant{
-			Handle:  p.Handle,
-			Agent:   p.Agent,
-			AgentID: p.AgentID,
-			Name:    p.AgentName,
-			Role:    p.Role,
-			Duty:    p.Duty,
+			Username: p.Username,
+			Agent:    p.Agent,
+			AgentID:  p.AgentID,
+			Name:     p.AgentName,
+			Role:     p.Role,
+			Duty:     p.Duty,
 		}
 		view.Participants, err = tx.ListObjectiveParticipants(ctx, p.ObjectiveID)
 		if err != nil {
@@ -224,6 +227,11 @@ func (s *Service) GetObjective(ctx context.Context, p Principal) (ObjectiveView,
 		view.Tasks, err = tx.ListTasks(ctx, p.ObjectiveID)
 		return err
 	})
+	// Deprecated alias for agents written before DB-19.
+	view.You.Handle = view.You.Username
+	for i := range view.Participants {
+		view.Participants[i].Handle = view.Participants[i].Username
+	}
 	return view, s.translate(ctx, "get objective", err)
 }
 

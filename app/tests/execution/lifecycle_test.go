@@ -100,7 +100,7 @@ func TestReworkAcceptanceAndRestartInBothDirections(t *testing.T) {
 			var purposes []string
 			for _, run := range view.Runs {
 				purposes = append(purposes, run.Purpose)
-				if run.State != "succeeded" || run.NativeSessionID == "" || run.EvidenceSHA256 == "" {
+				if run.State != "SUCCEEDED" || run.NativeSessionID == "" || run.EvidenceSHA256 == "" {
 					t.Fatalf("incomplete run: %+v", run)
 				}
 			}
@@ -142,7 +142,7 @@ func TestReworkAcceptanceAndRestartInBothDirections(t *testing.T) {
 			// Each run keeps the configuration it launched with.
 			for _, run := range view.Runs {
 				snapshot := f.RunSnapshot(t, run.TurnID)
-				if snapshot["harness"] != strings.ToLower(run.Harness) || snapshot["username"] == "" || snapshot["instructionsDigest"] == "" {
+				if snapshot["harness"] != strings.ToUpper(run.Harness) || snapshot["username"] == "" || snapshot["instructionsDigest"] == "" {
 					t.Fatalf("snapshot = %v", snapshot)
 				}
 				if _, ok := snapshot["assignedGroups"].([]any); !ok {
@@ -220,7 +220,7 @@ func TestStopKeepsPartialWorkAndRetryResumes(t *testing.T) {
 		t.Fatal(err)
 	}
 	stopped := f.Wait(t, issues.PhaseStopped)
-	if len(stopped.Runs) != 1 || stopped.Runs[0].State != "interrupted" {
+	if len(stopped.Runs) != 1 || stopped.Runs[0].State != "INTERRUPTED" {
 		t.Fatalf("runs = %+v", stopped.Runs)
 	}
 	if _, err := f.Core.Authenticate(context.Background(), first.Token); err == nil {
@@ -434,7 +434,7 @@ func TestIncompleteHandoffAndReviewGates(t *testing.T) {
 				f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), nil))
 			},
 			want:   erp.IssueUnverified,
-			runs:   2,
+			runs:   3, // implement, review, and one follow-up that records no better verdict
 			rounds: 1,
 		},
 		{
@@ -445,7 +445,7 @@ func TestIncompleteHandoffAndReviewGates(t *testing.T) {
 					agentmock.CommandEvents(agent.Codex, 1, "go test ./...", false)))
 			},
 			want:   erp.IssueUnverified,
-			runs:   2,
+			runs:   3, // implement, review, and one follow-up that records no better verdict
 			rounds: 1,
 		},
 		{
@@ -545,7 +545,7 @@ func TestChangedNativeSessionIsReplacedOnRetry(t *testing.T) {
 	if second.Workdir != first.Workdir || second.Instructions == "" || view.Attempt != 2 {
 		t.Fatal("a new session keeps the workspace and receives the role instructions")
 	}
-	if view.Runs[0].State != "failed" || view.Runs[0].EndedAt == "" {
+	if view.Runs[0].State != "FAILED" || view.Runs[0].EndedAt == "" {
 		t.Fatalf("first run not terminal: %+v", view.Runs[0])
 	}
 }
@@ -557,7 +557,7 @@ func TestSuccessFromAnotherSessionIsNotAccepted(t *testing.T) {
 	f.AssigneeAdapter().Queue(response)
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseFailed)
-	if len(view.Runs) != 1 || view.Runs[0].State != "failed" || view.Error != erp.IssueNativeRunFailed.Error() {
+	if len(view.Runs) != 1 || view.Runs[0].State != "FAILED" || view.Error != erp.IssueNativeRunFailed.Error() {
 		t.Fatalf("error=%q runs=%+v", view.Error, view.Runs)
 	}
 }
@@ -684,7 +684,7 @@ func TestShutdownStopsTheRunningTurn(t *testing.T) {
 	first := <-started
 	f.Restart(t)
 	view := f.View(t)
-	if view.Phase != issues.PhaseStopped || view.Active || len(view.Runs) != 1 || view.Runs[0].State != "interrupted" {
+	if view.Phase != issues.PhaseStopped || view.Active || len(view.Runs) != 1 || view.Runs[0].State != "INTERRUPTED" {
 		t.Fatalf("after shutdown: %s %+v", view.Phase, view.Runs)
 	}
 	runToReview(t, f)
@@ -701,7 +701,54 @@ func TestEventPersistenceFailureFailsTheExecution(t *testing.T) {
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseFailed)
-	if len(view.Runs) != 1 || view.Runs[0].State == "succeeded" {
+	if len(view.Runs) != 1 || view.Runs[0].State == "SUCCEEDED" {
 		t.Fatalf("a run with lost evidence must not succeed: %+v", view.Runs)
 	}
+}
+
+// A Reviewer that approves but cites several commands in one field leaves a
+// criterion unestablished. The runtime sends the review back once, in the same
+// session, and accepts the completed verification; a second incomplete approval
+// still fails the issue. Found in the first native run of this product.
+func TestApprovalWithUnestablishedCriteriaIsSentBackOnce(t *testing.T) {
+	incomplete := execfixture.Passed("", "go test ./...; go vet ./...")
+	t.Run("completed on the follow-up", func(t *testing.T) {
+		f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+		kind := kindOf(f.Harnesses.ReviewerHarness)
+		f.AssigneeAdapter().Queue(f.Implement(change))
+		f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, incomplete, passingTests(kind)))
+		f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kind)))
+		f.Start(t)
+		view := f.Wait(t, issues.PhaseInReview)
+		var purposes []string
+		for _, run := range view.Runs {
+			purposes = append(purposes, run.Purpose)
+		}
+		if !slices.Equal(purposes, []string{"implement", "review", "complete verification"}) {
+			t.Fatalf("runs = %v", purposes)
+		}
+		if view.Runs[1].NativeSessionID != view.Runs[2].NativeSessionID {
+			t.Fatalf("the follow-up must resume the reviewer's session: %+v", view.Runs)
+		}
+		for _, v := range view.Verification {
+			if v.Status != "PASSED" {
+				t.Fatalf("criterion %s is %s", v.ID, v.Status)
+			}
+		}
+		if view.ApprovedReview == "" || f.IssueStatus(t) != working.InReview {
+			t.Fatalf("approved=%q status=%s", view.ApprovedReview, f.IssueStatus(t))
+		}
+	})
+	t.Run("still incomplete after one follow-up", func(t *testing.T) {
+		f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+		kind := kindOf(f.Harnesses.ReviewerHarness)
+		f.AssigneeAdapter().Queue(f.Implement(change))
+		f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, incomplete, passingTests(kind)))
+		f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, incomplete, passingTests(kind)))
+		f.Start(t)
+		view := f.Wait(t, issues.PhaseFailed)
+		if view.Error != erp.IssueUnverified.Error() || len(view.Runs) != 3 || f.IssueStatus(t) == working.Done {
+			t.Fatalf("error=%q runs=%d status=%s", view.Error, len(view.Runs), f.IssueStatus(t))
+		}
+	})
 }

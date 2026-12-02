@@ -15,7 +15,7 @@ import (
 
 func (s *Coordination) FindTurnParticipant(ctx context.Context, participantID string) (coordination.TurnParticipant, error) {
 	var p coordination.TurnParticipant
-	err := s.queries.QueryRowContext(ctx, `SELECT p.objective_id, p.handle, p.agent, p.workdir, o.status, o.wake_budget, o.wakes_used
+	err := s.queries.QueryRowContext(ctx, `SELECT p.objective_id, p.username, p.agent, p.workdir, o.status, o.wake_budget, o.wakes_used
         FROM participants p JOIN objectives o ON o.id = p.objective_id WHERE p.id = ?`, participantID).
 		Scan(&p.ObjectiveID, &p.Username, &p.Provider, &p.Workdir, &p.Status, &p.WakeBudget, &p.WakesUsed)
 	return p, missing(err)
@@ -28,27 +28,27 @@ func (s *Coordination) CountWake(ctx context.Context, objectiveID string) error 
 
 func (s *Coordination) FindActiveSession(ctx context.Context, participantID string) (coordination.TurnSession, error) {
 	var session coordination.TurnSession
-	err := s.queries.QueryRowContext(ctx, `SELECT id, native_session_id, binary_path, binary_version, workdir FROM sessions WHERE participant_id = ? AND state = 'active'`, participantID).
+	err := s.queries.QueryRowContext(ctx, `SELECT id, native_session_id, binary_path, binary_version, workdir FROM sessions WHERE participant_id = ? AND state = 'ACTIVE'`, participantID).
 		Scan(&session.ID, &session.NativeID, &session.BinaryPath, &session.BinaryVersion, &session.Workdir)
 	return session, missing(err)
 }
 
 func (s *Coordination) RetireIdleSession(ctx context.Context, id string, at time.Time) error {
-	return singleWrite(s.queries.ExecContext(ctx, `UPDATE sessions SET state = 'closed', closed_at = ?
-		WHERE id = ? AND state = 'active' AND NOT EXISTS (SELECT 1 FROM turns WHERE session_id = ? AND state = 'running')`,
+	return singleWrite(s.queries.ExecContext(ctx, `UPDATE sessions SET state = 'CLOSED', closed_at = ?
+		WHERE id = ? AND state = 'ACTIVE' AND NOT EXISTS (SELECT 1 FROM turns WHERE session_id = ? AND state = 'RUNNING')`,
 		at.Format(time.RFC3339Nano), id, id))
 }
 
 func (s *Coordination) InsertSession(ctx context.Context, in coordination.TurnSession) error {
 	_, err := s.queries.ExecContext(ctx, `INSERT INTO sessions(id, participant_id, native_session_id, binary_path, binary_version, workdir, context_text, context_digest, state, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`, in.ID, in.ParticipantID, in.NativeID, in.BinaryPath, in.BinaryVersion, in.Workdir,
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)`, in.ID, in.ParticipantID, in.NativeID, in.BinaryPath, in.BinaryVersion, in.Workdir,
 		in.Instructions, in.InstructionsDigest, in.CreatedAt.Format(time.RFC3339Nano))
 	return err
 }
 
 func (s *Coordination) InsertTurn(ctx context.Context, in coordination.TurnStart) error {
 	_, err := s.queries.ExecContext(ctx, `INSERT INTO turns(id, session_id, seq, trigger, prompt, state, started_at)
-        VALUES (?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM turns WHERE session_id = ?), ?, ?, 'running', ?)`,
+        VALUES (?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM turns WHERE session_id = ?), ?, ?, 'RUNNING', ?)`,
 		in.ID, in.SessionID, in.SessionID, in.Trigger, in.Prompt, in.StartedAt.Format(time.RFC3339Nano))
 	var constraint *sqlite.Error
 	if errors.As(err, &constraint) && constraint.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE {
@@ -61,7 +61,7 @@ func (s *Coordination) InsertTurn(ctx context.Context, in coordination.TurnStart
 // mutable configuration. Older standalone objectives may lack a Team agent.
 func (s *Coordination) CaptureTurnAgent(ctx context.Context, turnID string) error {
 	_, err := s.queries.ExecContext(ctx, `INSERT INTO agent_run_snapshots(run_id, agent_id, configuration, created_at)
-		SELECT t.id, a.id, json_object('id', p.agent_id, 'username', p.handle, 'name', p.agent_name,
+		SELECT t.id, a.id, json_object('id', p.agent_id, 'username', p.username, 'name', p.agent_name,
 			'role', p.role, 'harness', p.agent, 'model', coalesce(
 				(SELECT json_extract(er.launch, '$.model') FROM execution_runs er WHERE er.turn_id = t.id), p.model),
 			'knowledgeRoot', p.knowledge_root,
@@ -85,7 +85,7 @@ func (s *Coordination) InsertTurnToken(ctx context.Context, turnID, digest strin
 func (s *Coordination) RecordWakeCursor(ctx context.Context, participantID string) error {
 	_, err := s.queries.ExecContext(ctx, `UPDATE participants SET notified_seq = MAX(notified_seq, COALESCE((
         SELECT MAX(m.seq) FROM messages m WHERE m.objective_id = participants.objective_id
-        AND m.from_handle <> participants.handle AND (m.to_handle = '' OR m.to_handle = participants.handle)), 0))
+        AND m.from_username <> participants.username AND (m.to_username = '' OR m.to_username = participants.username)), 0))
         WHERE id = ?`, participantID)
 	return err
 }
@@ -95,22 +95,22 @@ func (s *Coordination) LiveTurnExpiration(ctx context.Context, p coordination.Pr
 	err := s.queries.QueryRowContext(ctx, `SELECT k.expires_at FROM turn_tokens k
         JOIN turns t ON t.id = k.turn_id JOIN sessions se ON se.id = t.session_id
         JOIN participants pa ON pa.id = se.participant_id JOIN objectives o ON o.id = pa.objective_id
-        WHERE t.id = ? AND se.id = ? AND pa.id = ? AND pa.handle = ? AND pa.duty = ? AND o.id = ?
-        AND k.revoked_at IS NULL AND t.state = 'running' AND se.state = 'active' AND o.status = 'active'`,
-		p.TurnID, p.SessionID, p.ParticipantID, p.Handle, p.Duty, p.ObjectiveID).
+        WHERE t.id = ? AND se.id = ? AND pa.id = ? AND pa.username = ? AND pa.duty = ? AND o.id = ?
+        AND k.revoked_at IS NULL AND t.state = 'RUNNING' AND se.state = 'ACTIVE' AND o.status = 'ACTIVE'`,
+		p.TurnID, p.SessionID, p.ParticipantID, p.Username, p.Duty, p.ObjectiveID).
 		Scan(scanTime(&expires))
 	return expires, missing(err)
 }
 
 func (s *Coordination) UpdateNativeSession(ctx context.Context, turnID, nativeID string) error {
 	return singleWrite(s.queries.ExecContext(ctx, `UPDATE sessions SET native_session_id = ?
-        WHERE id = (SELECT session_id FROM turns WHERE id = ? AND state = 'running')
+        WHERE id = (SELECT session_id FROM turns WHERE id = ? AND state = 'RUNNING')
         AND (native_session_id = '' OR native_session_id = ?)`, nativeID, turnID, nativeID))
 }
 
 func (s *Coordination) FinishTurn(ctx context.Context, result coordination.TurnFinish) error {
 	return singleWrite(s.queries.ExecContext(ctx, `UPDATE turns SET state = ?, exit_code = ?, tool_failures = ?, native_error = ?, final_text = ?, log_path = ?, log_sha256 = ?, ended_at = ?
-        WHERE id = ? AND state = 'running'`, result.State, result.ExitCode, result.ToolFailures, result.NativeError,
+        WHERE id = ? AND state = 'RUNNING'`, result.State, result.ExitCode, result.ToolFailures, result.NativeError,
 		result.FinalText, result.LogPath, result.LogSHA256, result.EndedAt.Format(time.RFC3339Nano), result.ID))
 }
 
@@ -121,20 +121,20 @@ func (s *Coordination) RevokeTurnToken(ctx context.Context, turnID string, ended
 }
 
 func (s *Coordination) FailTurnSession(ctx context.Context, turnID string, endedAt time.Time) error {
-	return singleWrite(s.queries.ExecContext(ctx, `UPDATE sessions SET state = 'failed', closed_at = ?
-        WHERE id = (SELECT session_id FROM turns WHERE id = ?) AND state = 'active'`,
+	return singleWrite(s.queries.ExecContext(ctx, `UPDATE sessions SET state = 'FAILED', closed_at = ?
+        WHERE id = (SELECT session_id FROM turns WHERE id = ?) AND state = 'ACTIVE'`,
 		endedAt.Format(time.RFC3339Nano), turnID))
 }
 
 func (s *Coordination) RevokeInterruptedTokens(ctx context.Context, endedAt time.Time) error {
 	_, err := s.queries.ExecContext(ctx, `UPDATE turn_tokens SET revoked_at = ? WHERE revoked_at IS NULL
-        AND turn_id IN (SELECT id FROM turns WHERE state = 'running')`, endedAt.Format(time.RFC3339Nano))
+        AND turn_id IN (SELECT id FROM turns WHERE state = 'RUNNING')`, endedAt.Format(time.RFC3339Nano))
 	return err
 }
 
 func (s *Coordination) InterruptRunningTurns(ctx context.Context, endedAt time.Time) (int64, error) {
-	res, err := s.queries.ExecContext(ctx, `UPDATE turns SET state = 'interrupted', native_error = 'application stopped during the turn', ended_at = ?
-        WHERE state = 'running'`, endedAt.Format(time.RFC3339Nano))
+	res, err := s.queries.ExecContext(ctx, `UPDATE turns SET state = 'INTERRUPTED', native_error = 'application stopped during the turn', ended_at = ?
+        WHERE state = 'RUNNING'`, endedAt.Format(time.RFC3339Nano))
 	if err != nil {
 		return 0, err
 	}
@@ -144,14 +144,14 @@ func (s *Coordination) InterruptRunningTurns(ctx context.Context, endedAt time.T
 func (s *Coordination) FindTurnToken(ctx context.Context, digest string) (coordination.Principal, time.Time, error) {
 	var p coordination.Principal
 	var expires time.Time
-	err := s.queries.QueryRowContext(ctx, `SELECT t.id, se.id, pa.id, pa.handle, pa.agent, pa.agent_id, pa.agent_name, pa.role, pa.duty, o.id, o.project_id, k.expires_at
+	err := s.queries.QueryRowContext(ctx, `SELECT t.id, se.id, pa.id, pa.username, pa.agent, pa.agent_id, pa.agent_name, pa.role, pa.duty, o.id, o.project_id, k.expires_at
         FROM turn_tokens k
         JOIN turns t ON t.id = k.turn_id
         JOIN sessions se ON se.id = t.session_id
         JOIN participants pa ON pa.id = se.participant_id
         JOIN objectives o ON o.id = pa.objective_id
-        WHERE k.token_sha256 = ? AND k.revoked_at IS NULL AND t.state = 'running' AND se.state = 'active' AND o.status = 'active'`,
-		digest).Scan(&p.TurnID, &p.SessionID, &p.ParticipantID, &p.Handle, &p.Agent, &p.AgentID, &p.AgentName, &p.Role,
+        WHERE k.token_sha256 = ? AND k.revoked_at IS NULL AND t.state = 'RUNNING' AND se.state = 'ACTIVE' AND o.status = 'ACTIVE'`,
+		digest).Scan(&p.TurnID, &p.SessionID, &p.ParticipantID, &p.Username, &p.Agent, &p.AgentID, &p.AgentName, &p.Role,
 		&p.Duty, &p.ObjectiveID, &p.ProjectID, scanTime(&expires))
 	return p, expires, missing(err)
 }

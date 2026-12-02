@@ -240,7 +240,7 @@ func (a *Agent) develop(ctx context.Context, spec agent.TurnSpec, mcp *client, v
 	for _, p := range view.Participants {
 		if p.Duty == coordination.DutyReviewer {
 			key := fmt.Sprintf("handoff-%s-%d", task.ID, task.Revision)
-			return mcp.call(ctx, "send_message", map[string]any{"to": p.Handle, "body": "Handoff: implemented and tested, please review the submitted snapshot.", "idempotency_key": key}, nil)
+			return mcp.call(ctx, "send_message", map[string]any{"to": p.Username, "body": "Handoff: implemented and tested, please review the submitted snapshot.", "idempotency_key": key}, nil)
 		}
 	}
 	return fmt.Errorf("no reviewer on the objective")

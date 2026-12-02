@@ -7,7 +7,7 @@ const rows=()=>allExecutions().flatMap(x=>(x.runs??[]).map(run=>({issue:x.issueK
 export function renderRunTimeline():string {
  const runs=rows();
  const body=runs.map(({issue,run})=>`<tr><td>${safe(issue)}</td><td>${safe(run.agentName)}<small>${safe(run.harness)} · ${safe(run.duty)}</small></td>
-   <td>${safe(run.purpose)}</td><td>${safe(run.state)}</td><td>${safe(run.startedAt)}</td><td>${safe(run.toolFailures)}</td>
+   <td>${safe(run.purpose)}</td><td>${safe(String(run.state).toLowerCase().replace(/_/g," "))}</td><td>${safe(run.startedAt)}</td><td>${safe(run.toolFailures)}</td>
    <td><small style="overflow-wrap:anywhere">${safe(run.evidencePath||"Unavailable")}</small></td></tr>`).join("");
  return `<section class="panel"><h3>Native issue runs <small>${runs.length}</small></h3>
    ${runs.length?`<div class="overflow"><table><thead><tr><th>Issue</th><th>Agent</th><th>Purpose</th><th>State</th><th>Started</th><th>MCP failures</th><th>Evidence</th></tr></thead><tbody>${body}</tbody></table></div>`:'<p>No native runs yet. Move a Working issue to In Progress.</p>'}

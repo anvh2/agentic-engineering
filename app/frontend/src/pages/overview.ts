@@ -26,7 +26,7 @@ export function renderOverview(ctx: ViewContext): string {
   const executions = allExecutions().filter(run => records.some(issue => issue.id === run.issueId));
   const agents = Object.entries(state.agentProfiles ?? {});
   const runs = executions.flatMap(execution => (execution.runs ?? []).map(run => ({ execution, run })));
-  const activeNames = new Set(runs.filter(({ execution, run }) => execution.active && run.state === "running").map(({ run }) => run.agentName));
+  const activeNames = new Set(runs.filter(({ execution, run }) => execution.active && run.state === "RUNNING").map(({ run }) => run.agentName));
   const count = (status: Issue["status"]) => records.filter(issue => issue.status === status).length;
   const current = records.filter(issue => ["TODO", "IN_PROGRESS", "IN_REVIEW"].includes(issue.status));
   const newIssue = button("+ New issue", 'data-home-issue="new"', true);

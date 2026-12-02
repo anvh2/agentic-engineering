@@ -182,6 +182,12 @@ func migrate(ctx context.Context, db *sql.DB, path string) error {
 		}
 	}
 	for _, m := range ms[current:] {
+		if strings.HasPrefix(m.sql, foreignKeysOffDirective) {
+			if err := applyWithForeignKeysOff(ctx, db, m); err != nil {
+				return fmt.Errorf("apply %s: %w", m.name, err)
+			}
+			continue
+		}
 		err := withTransaction(ctx, db, func(tx *sql.Tx) error {
 			// Another desktop process may have upgraded between discovery
 			// and the acquisition of this write lock.
@@ -250,4 +256,58 @@ func hasLegacyDesktopRecords(ctx context.Context, tx *sql.Tx) (bool, error) {
 		return false, errors.New("legacy desktop schema is incomplete; expected all three desktop tables")
 	}
 	return true, nil
+}
+
+// foreignKeysOffDirective marks a migration that rebuilds tables. SQLite can
+// only change a CHECK constraint by creating a new table, which needs foreign
+// keys off; the pragma cannot change inside a transaction, so the migration runs
+// on one pinned connection. Before commit, foreign_key_check must report nothing.
+const foreignKeysOffDirective = "-- migrate: foreign-keys-off"
+
+func applyWithForeignKeysOff(ctx context.Context, db *sql.DB, m migration) (err error) {
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, conn.Close()) }()
+	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
+		return err
+	}
+	// Whatever happens, the connection returns to the pool with enforcement on.
+	defer func() {
+		if _, restoreErr := conn.ExecContext(context.WithoutCancel(ctx), "PRAGMA foreign_keys = ON"); restoreErr != nil {
+			err = errors.Join(err, fmt.Errorf("restore foreign keys: %w", restoreErr))
+		}
+	}()
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin SQLite transaction: %w", err)
+	}
+	defer func() { err = rollbackOnReturn(tx, err) }()
+	var applied int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_migrations WHERE version = ?", m.version).Scan(&applied); err != nil || applied != 0 {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, m.sql); err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, "PRAGMA foreign_key_check")
+	if err != nil {
+		return err
+	}
+	violations := 0
+	for rows.Next() {
+		violations++
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	if violations > 0 {
+		return fmt.Errorf("%d foreign key violations after the rebuild; the migration was rolled back", violations)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)`,
+		m.version, m.name, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

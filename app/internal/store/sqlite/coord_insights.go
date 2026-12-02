@@ -11,7 +11,7 @@ import (
 // ListTurns is a trusted desktop query. The MCP agent interface intentionally
 // offers no cross-session event or billing access.
 func (s *Coordination) ListTurns(ctx context.Context, objectiveID string, limit int) ([]coordination.TurnSummary, error) {
-	rows, err := s.queries.QueryContext(ctx, `SELECT t.id, t.session_id, p.id, p.handle, p.agent, p.agent_id, p.agent_name, p.role,
+	rows, err := s.queries.QueryContext(ctx, `SELECT t.id, t.session_id, p.id, p.username, p.agent, p.agent_id, p.agent_name, p.role,
 		t.trigger, t.state, t.started_at, t.ended_at, t.tool_failures, t.log_path, t.log_sha256,
 		t.native_error, t.final_text, se.native_session_id
 		FROM turns t JOIN sessions se ON se.id = t.session_id
@@ -29,7 +29,7 @@ func (s *Coordination) ListTurns(ctx context.Context, objectiveID string, limit 
 			ended   sql.NullString
 		)
 		if err := rows.Scan(&turn.TurnID, &turn.SessionID, &turn.ParticipantID,
-			&turn.Handle, &turn.Agent, &turn.AgentID, &turn.Name, &turn.Role, &turn.Trigger, &turn.State,
+			&turn.Username, &turn.Agent, &turn.AgentID, &turn.Name, &turn.Role, &turn.Trigger, &turn.State,
 			&started, &ended, &turn.ToolFailures, &turn.LogPath, &turn.LogSHA256,
 			&turn.NativeError, &turn.FinalText, &turn.NativeSessionID); err != nil {
 			return nil, finishRows(rows, "close turn rows", err)

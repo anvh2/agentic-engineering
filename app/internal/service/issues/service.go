@@ -901,7 +901,7 @@ func usageView(u core.TurnUsageSummary) Usage {
 		Output:     u.Output,
 		CostUSD:    u.CostUSD,
 	}
-	if u.UncachedInput == nil || u.CacheRead == nil || (u.Provider != "codex" && u.CacheWrite == nil) {
+	if u.UncachedInput == nil || u.CacheRead == nil || (u.Provider != string(agent.Codex) && u.CacheWrite == nil) {
 		return out
 	}
 	total := *u.UncachedInput

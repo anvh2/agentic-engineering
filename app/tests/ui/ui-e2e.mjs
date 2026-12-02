@@ -70,6 +70,8 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   await click("Collaboration"); await sleep(600); await shot("04-collaboration");
   const collab = await text();
   check("E2E-08", "Collaboration shows the handoff and the review verdict", /Handoff/.test(collab) && /Approved|approved/.test(collab));
+  const evidence = await evaluate(`({table:!!document.querySelector("[data-review-evidence] table"),rows:document.querySelectorAll("[data-review-evidence] tbody tr").length,raw:/\\[\\{"id":"AC-/.test(document.body.innerText)})`);
+  check("A03", "review evidence is a readable criteria table, not raw JSON", evidence.table && evidence.rows >= 5 && !evidence.raw, JSON.stringify(evidence));
   await click("Changes & evidence"); await sleep(600); await shot("05-changes-evidence");
   const ev = await text();
   check("E2E-12", "Changes & evidence lists both repositories' commands with results", /go test \.\/\.\.\./.test(ev) && /node --test/.test(ev), "");
@@ -81,7 +83,7 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   let ex2;
   for (let i = 0; i < 240; i++) { ex2 = await phase(ID2); if (ex2.phase === "IN_REVIEW" || ex2.phase === "FAILED") break; await sleep(500); }
   const purposes = ex2.runs?.map((r) => r.purpose).join();
-  check("E2E-07", "issue 2: review requested changes, revision ran, second review approved", purposes === "implement,review,revise,review" && ex2.reviews?.[0]?.verdict === "changes_requested" && ex2.reviews?.[1]?.verdict === "approved", purposes);
+  check("E2E-07", "issue 2: review requested changes, revision ran, second review approved", purposes === "implement,review,revise,review" && ex2.reviews?.[0]?.verdict === "CHANGES_REQUESTED" && ex2.reviews?.[1]?.verdict === "APPROVED", purposes);
   check("E2E-07", "the issue waited for the Director instead of finishing itself", ex2.phase === "IN_REVIEW");
 
   const during = await perf(evaluate);

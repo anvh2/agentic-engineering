@@ -272,7 +272,7 @@ func (f *Fixture) Reply(body string) agentmock.Response {
 	return agentmock.Response{
 		Do: func(ctx context.Context, spec agent.TurnSpec) error {
 			return f.with(ctx, spec, func(c Collaborator) error {
-				return c.Send(ctx, core.HandleHuman, body, key(spec, "reply"))
+				return c.Send(ctx, core.UsernameHuman, body, key(spec, "reply"))
 			})
 		},
 	}

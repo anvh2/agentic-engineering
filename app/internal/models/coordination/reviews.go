@@ -4,16 +4,16 @@ package coordination
 type Duty string
 
 const (
-	DutyAssignee Duty = "assignee"
-	DutyReviewer Duty = "reviewer"
+	DutyAssignee Duty = "ASSIGNEE"
+	DutyReviewer Duty = "REVIEWER"
 )
 
 // Verdict is an independent reviewer's conclusion about submitted work.
 type Verdict string
 
 const (
-	VerdictApproved         Verdict = "approved"
-	VerdictChangesRequested Verdict = "changes_requested"
+	VerdictApproved         Verdict = "APPROVED"
+	VerdictChangesRequested Verdict = "CHANGES_REQUESTED"
 )
 
 // Review is one recorded verdict.

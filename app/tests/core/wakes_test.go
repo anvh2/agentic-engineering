@@ -90,12 +90,12 @@ func TestCollaborationFailureClassification(t *testing.T) {
 				ToolFailures:    1,
 				NativeError:     agent.ErrCollaborationUnavailable,
 			},
-			"failed",
+			"FAILED",
 		},
 		{
 			"recovered failure",
 			agent.TurnResult{NativeSessionID: "thread", ToolFailures: 1},
-			"succeeded",
+			"SUCCEEDED",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

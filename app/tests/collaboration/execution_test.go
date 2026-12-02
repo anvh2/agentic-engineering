@@ -82,7 +82,7 @@ func TestWorkflowOverRealMCPInBothDirections(t *testing.T) {
 				t.Fatalf("rounds=%d runs=%d messages=%d", view.ReviewRounds, len(view.Runs), len(view.Messages))
 			}
 			for _, run := range view.Runs {
-				if run.State != "succeeded" {
+				if run.State != "SUCCEEDED" {
 					t.Fatalf("run = %+v", run)
 				}
 			}

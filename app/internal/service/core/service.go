@@ -110,12 +110,12 @@ func conflict(format string, a ...any) error {
 
 // Reserved handles that are never participants.
 const (
-	HandleHuman  = "human"
-	HandleSystem = "system"
+	UsernameHuman  = "human"
+	UsernameSystem = "system"
 )
 
-// handleFor derives a participant handle such as "codex-developer".
-func handleFor(agent, role string) string {
+// usernameFor derives a participant username such as "codex-developer".
+func usernameFor(agent, role string) string {
 	r := strings.ToLower(strings.TrimSpace(role))
 	r = strings.Map(func(c rune) rune {
 		switch {
@@ -125,5 +125,5 @@ func handleFor(agent, role string) string {
 			return '-'
 		}
 	}, r)
-	return agent + "-" + strings.Trim(r, "-")
+	return strings.ToLower(agent) + "-" + strings.Trim(r, "-")
 }

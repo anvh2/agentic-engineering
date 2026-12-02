@@ -111,7 +111,7 @@ func (s *Collaboration) FindObjective(ctx context.Context, id string) (c.Objecti
 		return c.ObjectiveView{}, store.ErrMissing
 	}
 	o := r.objective
-	return c.ObjectiveView{ID: o.ID, Title: o.Title, Description: o.Description, AcceptanceCriteria: o.AcceptanceCriteria, Status: "active"}, nil
+	return c.ObjectiveView{ID: o.ID, Title: o.Title, Description: o.Description, AcceptanceCriteria: o.AcceptanceCriteria, Status: "ACTIVE"}, nil
 }
 
 func copyParticipant(p c.ParticipantRecord) c.ParticipantRecord {
@@ -133,7 +133,7 @@ func (s *Collaboration) InsertParticipant(ctx context.Context, p c.ParticipantRe
 		return store.ErrStale
 	}
 	for _, r := range s.participants {
-		if r.profile.ObjectiveID == p.ObjectiveID && r.profile.Handle == p.Handle {
+		if r.profile.ObjectiveID == p.ObjectiveID && r.profile.Username == p.Username {
 			return store.ErrStale
 		}
 	}
@@ -166,7 +166,7 @@ func (s *Collaboration) ListParticipantRecords(ctx context.Context, id string) (
 			out = append(out, copyParticipant(p.profile))
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Handle < out[j].Handle })
+	sort.Slice(out, func(i, j int) bool { return out[i].Username < out[j].Username })
 	return out, nil
 }
 
@@ -177,7 +177,7 @@ func (s *Collaboration) ListObjectiveParticipants(ctx context.Context, id string
 	}
 	var out []c.Participant
 	for _, p := range records {
-		out = append(out, c.Participant{Handle: p.Handle, Agent: p.Agent, AgentID: p.AgentID, Name: p.Name, Role: p.Role, Duty: p.Duty})
+		out = append(out, c.Participant{Username: p.Username, Agent: p.Agent, AgentID: p.AgentID, Name: p.Name, Role: p.Role, Duty: p.Duty})
 	}
 	return out, nil
 }
@@ -189,7 +189,7 @@ func (s *Collaboration) RequireRecipient(ctx context.Context, id, handle string)
 		return err
 	}
 	for _, p := range s.participants {
-		if p.profile.ObjectiveID == id && p.profile.Handle == handle {
+		if p.profile.ObjectiveID == id && p.profile.Username == handle {
 			return nil
 		}
 	}
@@ -261,7 +261,7 @@ func (s *Collaboration) AdvanceReadCursor(ctx context.Context, id string, seq in
 }
 
 func (s *Collaboration) ListInbox(ctx context.Context, p c.Principal, after int64, limit int) ([]c.Message, error) {
-	return s.listMessages(ctx, p.ObjectiveID, after, limit, func(m c.Message) bool { return m.From != p.Handle && (m.To == "" || m.To == p.Handle) })
+	return s.listMessages(ctx, p.ObjectiveID, after, limit, func(m c.Message) bool { return m.From != p.Username && (m.To == "" || m.To == p.Username) })
 }
 
 func (s *Collaboration) ListMessages(ctx context.Context, id string, after int64, limit int) ([]c.Message, error) {
@@ -376,7 +376,7 @@ func (s *Collaboration) FindAssignee(ctx context.Context, id string) (string, er
 	}
 	for _, p := range ps {
 		if p.Duty == c.DutyAssignee {
-			return p.Handle, nil
+			return p.Username, nil
 		}
 	}
 	return "", store.ErrMissing
@@ -425,7 +425,7 @@ func (s *Collaboration) InsertReview(ctx context.Context, participantID string, 
 			return store.ErrStale
 		}
 	}
-	r.Reviewer = p.profile.Handle
+	r.Reviewer = p.profile.Username
 	s.reviews = append(s.reviews, r)
 	return nil
 }

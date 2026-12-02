@@ -22,7 +22,7 @@ func TestTurnEvidenceDurabilityAndSessionContinuity(t *testing.T) {
 	r, participant := turntest.New(t, service, "http://127.0.0.1:1/mcp", &turntest.Adapter{KindValue: agent.Claude})
 	binary := agent.Binary{Kind: agent.Claude, Path: "/bin/true", Version: "fixture"}
 	first, err := r.RunTurn(ctx, turntest.Request(participant, "first", "approved bootstrap", binary))
-	if err != nil || first.State != "succeeded" || first.EvidencePath == "" || first.EvidenceSHA256 == "" {
+	if err != nil || first.State != "SUCCEEDED" || first.EvidencePath == "" || first.EvidenceSHA256 == "" {
 		t.Fatalf("first turn: %+v %v", first, err)
 	}
 	bytes, err := os.ReadFile(first.EvidencePath)
@@ -34,7 +34,7 @@ func TestTurnEvidenceDurabilityAndSessionContinuity(t *testing.T) {
 		t.Fatal("persisted event bytes do not match SHA-256 evidence")
 	}
 	second, err := r.RunTurn(ctx, turntest.Request(participant, "second", "should not reinject", binary))
-	if err != nil || second.State != "succeeded" || second.SessionID != first.SessionID ||
+	if err != nil || second.State != "SUCCEEDED" || second.SessionID != first.SessionID ||
 		second.NativeSessionID != first.NativeSessionID {
 		t.Fatalf("resume continuity: %+v %+v %v", first, second, err)
 	}
@@ -70,7 +70,7 @@ func TestCancellationRevokesTurn(t *testing.T) {
 	cancel()
 	select {
 	case result := <-finished:
-		if result.err != nil || result.report.State != "interrupted" {
+		if result.err != nil || result.report.State != "INTERRUPTED" {
 			t.Fatalf("cancelled turn was not interrupted: %+v %v", result.report, result.err)
 		}
 	case <-time.After(3 * time.Second):

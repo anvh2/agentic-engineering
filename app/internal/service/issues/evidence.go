@@ -43,13 +43,13 @@ func describe(o agent.Observation) string {
 		command = strings.ToValidUTF8(command[:maxActivityCommandBytes], "") + "…"
 	}
 	if o.Kind == agent.ObservedCommand {
-		outcome := "succeeded"
+		outcome := "SUCCEEDED"
 		if o.Background {
 			outcome = "started in background; result not observed"
 		} else if o.ExitCode != nil {
 			outcome = fmt.Sprintf("exit %d", *o.ExitCode)
 		} else if o.Failed {
-			outcome = "failed"
+			outcome = "FAILED"
 		}
 		return fmt.Sprintf("ran `%s` (%s)", command, outcome)
 	}

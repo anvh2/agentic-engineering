@@ -220,9 +220,9 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	report := TurnReport{
 		TurnID:      lease.TurnID,
 		SessionID:   lease.SessionID,
-		Participant: lease.Handle,
+		Participant: lease.Username,
 		Provider:    p.Agent,
-		State:       "failed",
+		State:       "FAILED",
 	}
 	if req.OnStart != nil {
 		err = req.OnStart(lease.TurnID, lease.SessionID)
@@ -304,12 +304,12 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	report.EvidencePath = logPath
 	report.EvidenceSHA256 = logDigest
 	if result.Interrupted || ctx.Err() != nil {
-		report.State = "interrupted"
+		report.State = "INTERRUPTED"
 		report.Error = "turn interrupted"
 	} else if err != nil {
 		report.Error = "native turn failed; see application diagnostics"
 	} else if result.ExitCode == 0 && result.NativeError == "" {
-		report.State = "succeeded"
+		report.State = "SUCCEEDED"
 	} else {
 		if result.NativeError == agent.ErrCollaborationUnavailable {
 			report.Error = result.NativeError

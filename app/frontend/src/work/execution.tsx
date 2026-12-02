@@ -48,12 +48,12 @@ export function AgentLog({run,duty,children}:{run?:Execution;duty:"assignee"|"re
  const cost=sum.cost==null?"Unavailable":money(sum.cost)+(sum.costRuns<sum.runs?` (${sum.costRuns}/${sum.runs} runs)`:"");
  const latest=runs[runs.length-1];
  return <details className="wk-execution">
-  <summary className="wk-execution-head">{children}{latest&&<small className="wk-run-state" data-state={latest.state}>{latest.state}</small>}<ChevronRight className="wk-disclosure" size={14}/></summary>
+  <summary className="wk-execution-head">{children}{latest&&<small className="wk-run-state" data-state={stateKey(latest.state)}>{stateLabel(latest.state)}</small>}<ChevronRight className="wk-disclosure" size={14}/></summary>
   <div className="wk-execution-body">
    <div className="wk-execution-metrics">{([["Input tokens",tokens(sum.input)],["Output tokens",tokens(sum.output)],["Est. cost",cost],["Runs",String(runs.length)]] as const).map(([label,value])=><div key={label}><small>{label}</small><div>{runs.length?value:"—"}</div></div>)}</div>
    {!runs.length&&<p className="wk-unavailable">No native run yet.</p>}
    {runs.map((r,i)=><details className="wk-run" key={r.turnId}>
-    <summary><span>#{i+1} {r.purpose}</span><small className="wk-run-state" data-state={r.state}>{r.state}</small></summary>
+    <summary><span>#{i+1} {r.purpose}</span><small className="wk-run-state" data-state={stateKey(r.state)}>{stateLabel(r.state)}</small></summary>
     <small>{r.harness} · started {time(r.startedAt)}{r.endedAt?` · ${Math.max(0,Math.round((+new Date(r.endedAt)-+new Date(r.startedAt))/1000))}s`:""} · {r.events} events</small>
     {(r.usage??[]).length?r.usage.map((u,k)=><small key={k}>{u.model||"Model unavailable"}: {tokens(u.inputTokens)} in ({tokens(u.cacheRead)} cached) · {tokens(u.outputTokens)} out · {money(u.costUsd)}</small>):<small>Token usage and cost: Unavailable</small>}
     <small>Knowledge {r.knowledgeVersion||"Unavailable"} · Turn {r.turnId}</small>
@@ -106,12 +106,12 @@ export function Evidence({run}:{run?:Execution}){
    {summary?<pre>{summary}</pre>:<small>No submission yet.</small>}
    {(run.verification??[]).length>0&&<section><h4>Acceptance criteria</h4><ul>{run.verification.map(item=><li key={item.id}><strong>{item.id} · {item.status}</strong><p>{item.evidence}</p>{item.command&&<code>{item.command}</code>}</li>)}</ul></section>}
    <h4>Independent review</h4>
-   {reviews.length?reviews.map(r=><section key={r.id}><strong>{r.verdict==="approved"?"Approved":"Changes requested"} · @{r.reviewer}</strong><small>{time(r.created_at)}</small><pre>{r.summary}</pre><small>Reviewer verification</small><pre>{r.verification}</pre></section>):<small>No verdict yet.</small>}
+   {reviews.length?reviews.map(r=><section key={r.id}><strong>{r.verdict.toUpperCase()==="APPROVED"?"Approved":"Changes requested"} · @{r.reviewer}</strong><small>{time(r.created_at)}</small><pre>{r.summary}</pre><small>Reviewer verification</small><pre>{r.verification}</pre></section>):<small>No verdict yet.</small>}
   </div>}
  </details>;
 }
 
-import {parseReviewMessage,verdictLabel,type ParsedReview} from "./reviewMessage";
+import {parseReviewMessage,verdictLabel,stateLabel,stateKey,type ParsedReview} from "./reviewMessage";
 type Item={at:string;key:string;actor:string;text:string;block:boolean;review?:ParsedReview};
 
 export function Timeline({issue,run,tab}:{issue:Issue;run?:Execution;tab:string}){

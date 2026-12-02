@@ -40,7 +40,7 @@ func (f *fakeCore) Authenticate(_ context.Context, token string) (core.Principal
 		ParticipantID: token,
 		ProjectID:     token + "-project",
 		ObjectiveID:   token + "-objective",
-		Handle:        token,
+		Username:      token,
 	}, nil
 }
 func (f *fakeCore) record(p core.Principal) error {
@@ -54,7 +54,7 @@ func (f *fakeCore) record(p core.Principal) error {
 	return f.err
 }
 func (f *fakeCore) SendMessage(_ context.Context, p core.Principal, in core.SendMessageInput) (core.Message, error) {
-	return core.Message{From: p.Handle, Body: in.Body, ObjectiveID: p.ObjectiveID}, f.record(p)
+	return core.Message{From: p.Username, Body: in.Body, ObjectiveID: p.ObjectiveID}, f.record(p)
 }
 func (f *fakeCore) ReadMessages(_ context.Context, p core.Principal, after int64, limit int) (core.MessagePage, error) {
 	return core.MessagePage{Messages: []core.Message{}, NextAfter: after}, f.record(p)
@@ -63,7 +63,7 @@ func (f *fakeCore) GetObjective(_ context.Context, p core.Principal) (core.Objec
 	return core.ObjectiveView{ID: p.ObjectiveID}, f.record(p)
 }
 func (f *fakeCore) ClaimTask(_ context.Context, p core.Principal, id string, rev int64) (core.Task, error) {
-	return core.Task{ID: id, Owner: p.Handle, Revision: rev + 1}, f.record(p)
+	return core.Task{ID: id, Owner: p.Username, Revision: rev + 1}, f.record(p)
 }
 func (f *fakeCore) UpdateTask(_ context.Context, p core.Principal, in core.UpdateTaskInput) (core.Task, error) {
 	return core.Task{ID: in.TaskID, Status: in.Status, Revision: in.ExpectedRevision + 1}, f.record(p)
@@ -152,7 +152,7 @@ func TestRejectsForgedIdentityAndInvalidArguments(t *testing.T) {
 			"submit_review",
 			map[string]any{"verdict": "accepted", "summary": "x", "verification": "y"},
 		},
-		{"submit_review", map[string]any{"verdict": "approved", "summary": "x"}},
+		{"submit_review", map[string]any{"verdict": "APPROVED", "summary": "x"}},
 	} {
 		t.Run(tc.name+fmt.Sprint(len(tc.args)), func(t *testing.T) {
 			f := &fakeCore{}

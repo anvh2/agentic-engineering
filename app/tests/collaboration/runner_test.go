@@ -92,7 +92,7 @@ func TestRealSocketAuthenticationSingleFlightAndRevocation(t *testing.T) {
 	close(probe.Release)
 	select {
 	case finished := <-done:
-		if finished.err != nil || finished.report.State != "succeeded" {
+		if finished.err != nil || finished.report.State != "SUCCEEDED" {
 			t.Fatalf("turn failed: %+v %v", finished.report, finished.err)
 		}
 	case <-time.After(3 * time.Second):

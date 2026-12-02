@@ -8,7 +8,7 @@ type Principal struct {
 	SessionID     string
 	TurnID        string
 	ParticipantID string
-	Handle        string // participant handle visible to agents, e.g. "codex-developer"
+	Username      string // participant handle visible to agents, e.g. "codex-developer"
 	ObjectiveID   string
 	ProjectID     string
 	Agent         string // native harness (legacy field)
@@ -41,12 +41,16 @@ type MessagePage struct {
 // Participant is an agent assigned to an objective in a role. Sessions are
 // attempts of a participant, so mail survives a replacement session.
 type Participant struct {
-	Handle  string `json:"handle"`
+	Username string `json:"username"`
+	// Handle is the deprecated name of Username, kept so agents and clients
+	// written before DB-19 still read the participant list. It is removed in a
+	// later release; new code reads Username.
+	Handle  string `json:"handle,omitempty"`
 	Agent   string `json:"agent"` // native harness
 	AgentID string `json:"agentId,omitempty"`
 	Name    string `json:"name,omitempty"`
 	Role    string `json:"role"`
-	Duty    Duty   `json:"duty,omitempty"` // "assignee" or "reviewer" on this objective
+	Duty    Duty   `json:"duty,omitempty"` // ASSIGNEE or REVIEWER on this objective
 }
 
 // ObjectiveView is the scoped objective an agent may read.
@@ -67,12 +71,12 @@ type ObjectiveView struct {
 type TaskStatus string
 
 const (
-	TaskOpen       TaskStatus = "open"
-	TaskInProgress TaskStatus = "in_progress"
-	TaskBlocked    TaskStatus = "blocked"
-	TaskSubmitted  TaskStatus = "submitted"
-	TaskAccepted   TaskStatus = "accepted"
-	TaskRejected   TaskStatus = "rejected"
+	TaskOpen       TaskStatus = "OPEN"
+	TaskInProgress TaskStatus = "IN_PROGRESS"
+	TaskBlocked    TaskStatus = "BLOCKED"
+	TaskSubmitted  TaskStatus = "SUBMITTED"
+	TaskAccepted   TaskStatus = "ACCEPTED"
+	TaskRejected   TaskStatus = "REJECTED"
 )
 
 // Task is a unit of owned work inside an objective. Revision increments on

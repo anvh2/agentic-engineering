@@ -145,7 +145,7 @@ func TestAbruptTerminationRecovery(t *testing.T) {
 	if view.Phase != issues.PhaseInterrupted || view.Active || view.Attempt != 1 || view.ApprovedReview != "" {
 		t.Fatalf("recovered state: %s active=%t attempt=%d", view.Phase, view.Active, view.Attempt)
 	}
-	if len(view.Runs) != 1 || view.Runs[0].State != "interrupted" {
+	if len(view.Runs) != 1 || view.Runs[0].State != "INTERRUPTED" {
 		t.Fatalf("recovered runs: %+v", view.Runs)
 	}
 	replayed := slices.ContainsFunc(view.Commands, func(c issues.Command) bool { return c.Command == "go test ./..." && c.Succeeded })

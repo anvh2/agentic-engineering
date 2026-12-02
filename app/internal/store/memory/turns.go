@@ -51,7 +51,7 @@ func (s *Turns) FindTurnParticipant(ctx context.Context, id string) (c.TurnParti
 		return c.TurnParticipant{}, store.ErrMissing
 	}
 	o := s.objectives[p.profile.ObjectiveID]
-	return c.TurnParticipant{ObjectiveID: p.profile.ObjectiveID, Username: p.profile.Handle, Provider: p.profile.Agent, Workdir: p.profile.Workdir, Status: "active", WakeBudget: o.objective.WakeBudget, WakesUsed: o.wakes}, nil
+	return c.TurnParticipant{ObjectiveID: p.profile.ObjectiveID, Username: p.profile.Username, Provider: p.profile.Agent, Workdir: p.profile.Workdir, Status: "ACTIVE", WakeBudget: o.objective.WakeBudget, WakesUsed: o.wakes}, nil
 }
 func (s *Turns) CountWake(ctx context.Context, id string) error {
 	s.mu.Lock()
@@ -74,7 +74,7 @@ func (s *Turns) FindActiveSession(ctx context.Context, id string) (c.TurnSession
 		return c.TurnSession{}, err
 	}
 	for _, r := range s.sessions {
-		if r.session.ParticipantID == id && r.state == "active" {
+		if r.session.ParticipantID == id && r.state == "ACTIVE" {
 			return r.session, nil
 		}
 	}
@@ -93,11 +93,11 @@ func (s *Turns) InsertSession(ctx context.Context, in c.TurnSession) error {
 		return store.ErrStale
 	}
 	for _, r := range s.sessions {
-		if r.session.ParticipantID == in.ParticipantID && r.state == "active" {
+		if r.session.ParticipantID == in.ParticipantID && r.state == "ACTIVE" {
 			return store.ErrStale
 		}
 	}
-	s.sessions[in.ID] = sessionRecord{in, "active"}
+	s.sessions[in.ID] = sessionRecord{in, "ACTIVE"}
 	return nil
 }
 func (s *Turns) RetireIdleSession(ctx context.Context, id string, _ time.Time) error {
@@ -107,15 +107,15 @@ func (s *Turns) RetireIdleSession(ctx context.Context, id string, _ time.Time) e
 		return err
 	}
 	r := s.sessions[id]
-	if r.state != "active" {
+	if r.state != "ACTIVE" {
 		return store.ErrStale
 	}
 	for _, t := range s.turns {
-		if t.start.SessionID == id && t.state == "running" {
+		if t.start.SessionID == id && t.state == "RUNNING" {
 			return store.ErrStale
 		}
 	}
-	r.state = "closed"
+	r.state = "CLOSED"
 	s.sessions[id] = r
 	return nil
 }
@@ -132,11 +132,11 @@ func (s *Turns) InsertTurn(ctx context.Context, in c.TurnStart) error {
 		return store.ErrTurnRunning
 	}
 	for _, t := range s.turns {
-		if t.start.SessionID == in.SessionID && t.state == "running" {
+		if t.start.SessionID == in.SessionID && t.state == "RUNNING" {
 			return store.ErrTurnRunning
 		}
 	}
-	s.turns[in.ID] = turnRecord{start: in, state: "running"}
+	s.turns[in.ID] = turnRecord{start: in, state: "RUNNING"}
 	s.turnOrder = append(s.turnOrder, in.ID)
 	return nil
 }
@@ -176,10 +176,10 @@ func (s *Turns) principal(k tokenRecord) (c.Principal, time.Time, error) {
 	se := s.sessions[t.start.SessionID]
 	p := s.participants[se.session.ParticipantID].profile
 	o := s.objectives[p.ObjectiveID].objective
-	if k.revoked || t.state != "running" || se.state != "active" {
+	if k.revoked || t.state != "RUNNING" || se.state != "ACTIVE" {
 		return c.Principal{}, time.Time{}, store.ErrMissing
 	}
-	return c.Principal{TurnID: k.turn, SessionID: se.session.ID, ParticipantID: p.ID, Handle: p.Handle, Agent: p.Agent, AgentID: p.AgentID, AgentName: p.Name, Role: p.Role, Duty: p.Duty, ObjectiveID: p.ObjectiveID, ProjectID: o.ProjectID}, k.expires, nil
+	return c.Principal{TurnID: k.turn, SessionID: se.session.ID, ParticipantID: p.ID, Username: p.Username, Agent: p.Agent, AgentID: p.AgentID, AgentName: p.Name, Role: p.Role, Duty: p.Duty, ObjectiveID: p.ObjectiveID, ProjectID: o.ProjectID}, k.expires, nil
 }
 func (s *Turns) FindTurnToken(ctx context.Context, digest string) (c.Principal, time.Time, error) {
 	s.mu.RLock()
@@ -197,7 +197,7 @@ func (s *Turns) LiveTurnExpiration(ctx context.Context, p c.Principal) (time.Tim
 	}
 	for _, k := range s.tokens {
 		q, at, err := s.principal(k)
-		if err == nil && q.TurnID == p.TurnID && q.SessionID == p.SessionID && q.ParticipantID == p.ParticipantID && q.Handle == p.Handle && q.Duty == p.Duty && q.ObjectiveID == p.ObjectiveID {
+		if err == nil && q.TurnID == p.TurnID && q.SessionID == p.SessionID && q.ParticipantID == p.ParticipantID && q.Username == p.Username && q.Duty == p.Duty && q.ObjectiveID == p.ObjectiveID {
 			return at, nil
 		}
 	}
@@ -211,7 +211,7 @@ func (s *Turns) UpdateNativeSession(ctx context.Context, id, native string) erro
 	}
 	t := s.turns[id]
 	r := s.sessions[t.start.SessionID]
-	if t.state != "running" || (r.session.NativeID != "" && r.session.NativeID != native) {
+	if t.state != "RUNNING" || (r.session.NativeID != "" && r.session.NativeID != native) {
 		return store.ErrStale
 	}
 	r.session.NativeID = native
@@ -225,7 +225,7 @@ func (s *Turns) FinishTurn(ctx context.Context, in c.TurnFinish) error {
 		return err
 	}
 	t := s.turns[in.ID]
-	if t.state != "running" {
+	if t.state != "RUNNING" {
 		return store.ErrStale
 	}
 	t.state = in.State
@@ -255,10 +255,10 @@ func (s *Turns) FailTurnSession(ctx context.Context, id string, _ time.Time) err
 	}
 	t := s.turns[id]
 	r := s.sessions[t.start.SessionID]
-	if r.state != "active" {
+	if r.state != "ACTIVE" {
 		return store.ErrStale
 	}
-	r.state = "failed"
+	r.state = "FAILED"
 	s.sessions[r.session.ID] = r
 	return nil
 }
@@ -269,7 +269,7 @@ func (s *Turns) RevokeInterruptedTokens(ctx context.Context, _ time.Time) error 
 		return err
 	}
 	for key, k := range s.tokens {
-		if s.turns[k.turn].state == "running" {
+		if s.turns[k.turn].state == "RUNNING" {
 			k.revoked = true
 			s.tokens[key] = k
 		}
@@ -284,8 +284,8 @@ func (s *Turns) InterruptRunningTurns(ctx context.Context, at time.Time) (int64,
 	}
 	var n int64
 	for id, t := range s.turns {
-		if t.state == "running" {
-			t.state = "interrupted"
+		if t.state == "RUNNING" {
+			t.state = "INTERRUPTED"
 			t.finish = c.TurnFinish{ID: id, State: t.state, NativeError: "application stopped during the turn", EndedAt: at}
 			s.turns[id] = t
 			n++
@@ -305,7 +305,7 @@ func (s *Turns) RecordWakeCursor(ctx context.Context, id string) error {
 	}
 	for _, r := range s.messages {
 		m := r.Message
-		if m.ObjectiveID == p.profile.ObjectiveID && m.From != p.profile.Handle && (m.To == "" || m.To == p.profile.Handle) {
+		if m.ObjectiveID == p.profile.ObjectiveID && m.From != p.profile.Username && (m.To == "" || m.To == p.profile.Username) {
 			p.notified = max(p.notified, m.Seq)
 		}
 	}
@@ -326,7 +326,7 @@ func (s *Turns) PendingWakeParticipants(ctx context.Context, limit int) ([]c.Par
 		}
 		ready := false
 		for _, se := range s.sessions {
-			if se.session.ParticipantID == id && se.state == "active" && se.session.NativeID != "" {
+			if se.session.ParticipantID == id && se.state == "ACTIVE" && se.session.NativeID != "" {
 				ready = true
 				break
 			}
@@ -336,7 +336,7 @@ func (s *Turns) PendingWakeParticipants(ctx context.Context, limit int) ([]c.Par
 		}
 		for _, r := range s.messages {
 			m := r.Message
-			if m.ObjectiveID == p.profile.ObjectiveID && m.Seq > p.notified && m.From != p.profile.Handle && (m.To == "" || m.To == p.profile.Handle) {
+			if m.ObjectiveID == p.profile.ObjectiveID && m.Seq > p.notified && m.From != p.profile.Username && (m.To == "" || m.To == p.profile.Username) {
 				out = append(out, copyParticipant(p.profile))
 				break
 			}
@@ -421,7 +421,7 @@ func (s *Turns) ListTurns(ctx context.Context, id string, limit int) ([]c.TurnSu
 			continue
 		}
 		f := t.finish
-		r := c.TurnSummary{TurnID: key, SessionID: se.ID, ParticipantID: p.ID, Handle: p.Handle, Agent: p.Agent, AgentID: p.AgentID, Name: p.Name, Role: p.Role, Trigger: t.start.Trigger, State: t.state, StartedAt: t.start.StartedAt, ToolFailures: f.ToolFailures, NativeError: f.NativeError, FinalText: f.FinalText, NativeSessionID: se.NativeID, LogPath: f.LogPath, LogSHA256: f.LogSHA256}
+		r := c.TurnSummary{TurnID: key, SessionID: se.ID, ParticipantID: p.ID, Username: p.Username, Agent: p.Agent, AgentID: p.AgentID, Name: p.Name, Role: p.Role, Trigger: t.start.Trigger, State: t.state, StartedAt: t.start.StartedAt, ToolFailures: f.ToolFailures, NativeError: f.NativeError, FinalText: f.FinalText, NativeSessionID: se.NativeID, LogPath: f.LogPath, LogSHA256: f.LogSHA256}
 		if !f.EndedAt.IsZero() {
 			r.EndedAt = clonePointer(&f.EndedAt)
 		}

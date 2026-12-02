@@ -5,7 +5,7 @@ package coordination
 type ParticipantRecord struct {
 	ID            string   `json:"id"`
 	ObjectiveID   string   `json:"objectiveId"`
-	Handle        string   `json:"handle"`
+	Username      string   `json:"username"`
 	Agent         string   `json:"agent"` // native harness
 	AgentID       string   `json:"agentId,omitempty"`
 	Name          string   `json:"name,omitempty"`

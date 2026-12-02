@@ -96,7 +96,7 @@ func TestParticipantHandlesAndObjectiveView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.You.Handle != "codex-developer" || len(v.Participants) != 2 || len(v.Tasks) != 2 || v.ID != f.obj.ID {
+	if v.You.Username != "codex-developer" || len(v.Participants) != 2 || len(v.Tasks) != 2 || v.ID != f.obj.ID {
 		t.Fatalf("unexpected view: %+v", v)
 	}
 }
@@ -452,7 +452,7 @@ func TestUsageRecordedOnceWithUnknownsPreserved(t *testing.T) {
 	if err := f.db.QueryRow(`SELECT COUNT(*), MAX(reasoning), MAX(cost_usd_estimate), MAX(cost_kind) FROM usage_records`).Scan(&n, &reasoning, &cost, &kind); err != nil {
 		t.Fatal(err)
 	}
-	if n != 1 || reasoning != nil || cost != nil || kind != "unknown" {
+	if n != 1 || reasoning != nil || cost != nil || kind != "UNKNOWN" {
 		t.Fatalf("usage rows=%d reasoning=%v cost=%v kind=%s", n, reasoning, cost, kind)
 	}
 }

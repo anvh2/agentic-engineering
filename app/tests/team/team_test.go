@@ -43,7 +43,7 @@ func TestTeamAgentsShareHarnessWithDistinctIdentity(t *testing.T) {
 				Agent:         "codex",
 				AgentID:       "agent-dev",
 				Name:          "Alex",
-				Handle:        "alex",
+				Username:      "alex",
 				Role:          "Developer",
 				Model:         "gpt-test",
 				KnowledgeRoot: knowledge,
@@ -55,7 +55,7 @@ func TestTeamAgentsShareHarnessWithDistinctIdentity(t *testing.T) {
 				Agent:         "codex",
 				AgentID:       "agent-review",
 				Name:          "Max",
-				Handle:        "max",
+				Username:      "max",
 				Role:          "Reviewer",
 				Model:         "Default",
 				KnowledgeRoot: knowledge,
@@ -73,8 +73,8 @@ func TestTeamAgentsShareHarnessWithDistinctIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dev.AgentID != "agent-dev" || dev.Name != "Alex" || dev.Handle != "alex" ||
-		dev.Role != "Developer" || dev.Agent != "codex" || dev.Model != "gpt-test" ||
+	if dev.AgentID != "agent-dev" || dev.Name != "Alex" || dev.Username != "alex" ||
+		dev.Role != "Developer" || dev.Agent != "CODEX" || dev.Model != "gpt-test" ||
 		dev.KnowledgeRoot != knowledge || len(dev.Languages) != 1 ||
 		dev.Languages[0] != "go" || len(dev.Assigned) != 1 ||
 		dev.Assigned[0] != "skill-one" {
@@ -84,8 +84,8 @@ func TestTeamAgentsShareHarnessWithDistinctIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reviewer.Agent != "codex" || reviewer.AgentID != "agent-review" ||
-		reviewer.Role != "Reviewer" || reviewer.Handle != "max" {
+	if reviewer.Agent != "CODEX" || reviewer.AgentID != "agent-review" ||
+		reviewer.Role != "Reviewer" || reviewer.Username != "max" {
 		t.Fatalf("wrong reviewer: %+v", reviewer)
 	}
 	encoded, err := json.Marshal(dev)
@@ -109,7 +109,7 @@ func TestTeamAgentsShareHarnessWithDistinctIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	if principal.AgentID != "agent-dev" || principal.AgentName != "Alex" ||
-		principal.Agent != "codex" || principal.Handle != "alex" {
+		principal.Agent != "CODEX" || principal.Username != "alex" {
 		t.Fatalf("MCP identity lost: %+v", principal)
 	}
 	view, err := svc.GetObjective(ctx, principal)
@@ -145,7 +145,7 @@ func TestTeamAgentAssignmentsRejectDuplicates(t *testing.T) {
 		Agent:         "claude",
 		AgentID:       "team-1",
 		Name:          "One",
-		Handle:        "one",
+		Username:      "one",
 		Role:          "Developer",
 		KnowledgeRoot: knowledge,
 		Workdir:       t.TempDir(),
@@ -155,7 +155,7 @@ func TestTeamAgentAssignmentsRejectDuplicates(t *testing.T) {
 			Agent:         "codex",
 			AgentID:       "team-1",
 			Name:          "Other",
-			Handle:        "two",
+			Username:      "two",
 			Role:          "Reviewer",
 			KnowledgeRoot: knowledge,
 			Workdir:       t.TempDir(),
@@ -164,7 +164,7 @@ func TestTeamAgentAssignmentsRejectDuplicates(t *testing.T) {
 			Agent:         "claude",
 			AgentID:       "team-2",
 			Name:          "Other",
-			Handle:        "one",
+			Username:      "one",
 			Role:          "Reviewer",
 			KnowledgeRoot: knowledge,
 			Workdir:       t.TempDir(),
@@ -173,7 +173,7 @@ func TestTeamAgentAssignmentsRejectDuplicates(t *testing.T) {
 			Agent:         "claude",
 			AgentID:       "team-2",
 			Name:          "Other",
-			Handle:        "human",
+			Username:      "human",
 			Role:          "Reviewer",
 			KnowledgeRoot: knowledge,
 			Workdir:       t.TempDir(),

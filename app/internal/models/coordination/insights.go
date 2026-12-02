@@ -20,7 +20,7 @@ type TurnSummary struct {
 	TurnID          string             `json:"turnId"`
 	SessionID       string             `json:"sessionId"`
 	ParticipantID   string             `json:"participantId"`
-	Handle          string             `json:"handle"`
+	Username        string             `json:"username"`
 	Agent           string             `json:"agent"` // native harness
 	AgentID         string             `json:"agentId,omitempty"`
 	Name            string             `json:"name,omitempty"`

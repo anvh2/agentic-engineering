@@ -36,3 +36,11 @@ export function parseReviewMessage(body: string): ParsedReview | undefined {
 // and agents write them in lower case; both read the same way.
 export const verdictLabel = (verdict: string): string =>
   verdict.toUpperCase() === "APPROVED" ? "Approved" : verdict.toUpperCase() === "CHANGES_REQUESTED" ? "Changes requested" : verdict;
+
+// Run, verdict and task states reach the UI in UPPER_SNAKE_CASE (DB-20). The UI
+// translates them to labels here; styles key off the lower-case form.
+export const stateLabel = (state: string): string => {
+  const text = state.toLowerCase().replace(/_/g, " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
+export const stateKey = (state: string): string => state.toLowerCase();

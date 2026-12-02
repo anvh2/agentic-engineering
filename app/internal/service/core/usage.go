@@ -93,9 +93,9 @@ func (s *Service) recordUsage(ctx context.Context, tx store.Coordination, turnID
 			share = share.since(before)
 		}
 	}
-	kind := "unknown"
+	kind := "UNKNOWN"
 	if share.Cost != nil {
-		kind = "provider_api_equivalent_estimate"
+		kind = "PROVIDER_API_EQUIVALENT_ESTIMATE"
 	}
 	raw := string(u.Raw)
 	if raw == "" {

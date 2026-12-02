@@ -7,7 +7,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
 )
 
-const taskColumns = `id, objective_id, title, description, status, owner_handle, summary, revision, updated_at`
+const taskColumns = `id, objective_id, title, description, status, owner_username, summary, revision, updated_at`
 
 func scanTask(row interface{ Scan(...any) error }) (coordination.Task, error) {
 	var task coordination.Task
@@ -45,6 +45,6 @@ func (s *Coordination) InsertTask(ctx context.Context, task coordination.Task) e
 }
 
 func (s *Coordination) UpdateTask(ctx context.Context, task coordination.Task) error {
-	return singleWrite(s.queries.ExecContext(ctx, `UPDATE tasks SET status = ?, owner_handle = ?, summary = ?, revision = revision + 1, updated_at = ?
+	return singleWrite(s.queries.ExecContext(ctx, `UPDATE tasks SET status = ?, owner_username = ?, summary = ?, revision = revision + 1, updated_at = ?
         WHERE id = ? AND revision = ?`, task.Status, task.Owner, task.Summary, task.UpdatedAt.Format(time.RFC3339Nano), task.ID, task.Revision))
 }

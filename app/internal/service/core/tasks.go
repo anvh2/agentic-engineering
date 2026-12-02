@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -42,7 +43,7 @@ func (s *Service) ClaimTask(ctx context.Context, p Principal, taskID string, exp
 		if t.Status != TaskOpen || !t.CanTransition(TaskInProgress) {
 			return conflict("task is %s, owned by %q", t.Status, t.Owner)
 		}
-		t.Status, t.Owner = TaskInProgress, p.Handle
+		t.Status, t.Owner = TaskInProgress, p.Username
 		return s.writeTask(ctx, tx, &t)
 	})
 	return t, s.translate(ctx, "claim task", err)
@@ -51,6 +52,7 @@ func (s *Service) ClaimTask(ctx context.Context, p Principal, taskID string, exp
 // UpdateTask changes a task the caller owns. Setting TaskOpen releases it.
 // Agents can never set accepted or rejected.
 func (s *Service) UpdateTask(ctx context.Context, p Principal, in UpdateTaskInput) (Task, error) {
+	in.Status = TaskStatus(strings.ToUpper(strings.TrimSpace(string(in.Status))))
 	if in.Status != TaskOpen && in.Status != TaskInProgress && in.Status != TaskBlocked && in.Status != TaskSubmitted {
 		if in.Status == TaskAccepted || in.Status == TaskRejected {
 			return Task{}, erp.Forbidden
@@ -72,7 +74,7 @@ func (s *Service) UpdateTask(ctx context.Context, p Principal, in UpdateTaskInpu
 		if t.Revision != in.ExpectedRevision {
 			return conflict("revision is %d", t.Revision)
 		}
-		if t.Owner != p.Handle {
+		if t.Owner != p.Username {
 			return conflict("task is owned by %q", t.Owner)
 		}
 		if !t.CanTransition(in.Status) {

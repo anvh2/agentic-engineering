@@ -24,10 +24,10 @@ func (s *Service) SendMessage(ctx context.Context, p Principal, in SendMessageIn
 	if in.IdempotencyKey == "" || len(in.IdempotencyKey) > MaxIdempotencyKeyBytes {
 		return Message{}, invalid("idempotency_key is required and at most %d bytes", MaxIdempotencyKeyBytes)
 	}
-	if in.To == p.Handle {
+	if in.To == p.Username {
 		return Message{}, invalid("cannot send a message to yourself")
 	}
-	m, created, err := s.insertMessage(ctx, p.ObjectiveID, p.Handle, &p, in)
+	m, created, err := s.insertMessage(ctx, p.ObjectiveID, p.Username, &p, in)
 	if err == nil && created {
 		s.notifyMessage(p.ObjectiveID)
 	}
@@ -47,7 +47,7 @@ func (s *Service) PostHumanMessage(ctx context.Context, objectiveID, to, body, i
 			return Message{}, err
 		}
 	}
-	m, created, err := s.insertMessage(ctx, objectiveID, HandleHuman, nil, SendMessageInput{To: to, Body: body, IdempotencyKey: idempotencyKey})
+	m, created, err := s.insertMessage(ctx, objectiveID, UsernameHuman, nil, SendMessageInput{To: to, Body: body, IdempotencyKey: idempotencyKey})
 	if err == nil && created {
 		s.notifyMessage(objectiveID)
 	}
@@ -77,7 +77,7 @@ func (s *Service) insertMessage(ctx context.Context, objectiveID, from string, a
 				return err
 			}
 		}
-		if in.To != "" && in.To != HandleHuman {
+		if in.To != "" && in.To != UsernameHuman {
 			if err := tx.RequireRecipient(ctx, objectiveID, in.To); err != nil {
 				return err
 			}

@@ -22,7 +22,7 @@ func (s *Coordination) RequireProject(ctx context.Context, projectID string) err
 func (s *Coordination) InsertObjective(ctx context.Context, record coordination.Objective, createdAt time.Time) error {
 	stamp := createdAt.Format(time.RFC3339Nano)
 	_, err := s.queries.ExecContext(ctx, `INSERT INTO objectives(id, project_id, title, description, acceptance_criteria, status, wake_budget, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?)`, record.ID, record.ProjectID, record.Title, record.Description,
+        VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?)`, record.ID, record.ProjectID, record.Title, record.Description,
 		record.AcceptanceCriteria, record.WakeBudget, stamp, stamp)
 	return err
 }
@@ -37,9 +37,9 @@ func (s *Coordination) InsertParticipant(ctx context.Context, p coordination.Par
 		return err
 	}
 	_, err = s.queries.ExecContext(ctx, `INSERT INTO participants
-        (id, objective_id, handle, agent, role, workdir, created_at, agent_id, agent_name, model, knowledge_root, languages, assigned, duty)
+        (id, objective_id, username, agent, role, workdir, created_at, agent_id, agent_name, model, knowledge_root, languages, assigned, duty)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		p.ID, p.ObjectiveID, p.Handle, p.Agent, p.Role, p.Workdir, createdAt.Format(time.RFC3339Nano),
+		p.ID, p.ObjectiveID, p.Username, p.Agent, p.Role, p.Workdir, createdAt.Format(time.RFC3339Nano),
 		p.AgentID, p.Name, p.Model, p.KnowledgeRoot, string(languages), string(assigned), p.Duty)
 	return err
 }
@@ -52,7 +52,7 @@ func (s *Coordination) FindObjective(ctx context.Context, objectiveID string) (c
 }
 
 func (s *Coordination) ListObjectiveParticipants(ctx context.Context, objectiveID string) (_ []coordination.Participant, err error) {
-	rows, err := s.queries.QueryContext(ctx, `SELECT handle, agent, agent_id, agent_name, role, duty FROM participants WHERE objective_id = ? ORDER BY handle`, objectiveID)
+	rows, err := s.queries.QueryContext(ctx, `SELECT username, agent, agent_id, agent_name, role, duty FROM participants WHERE objective_id = ? ORDER BY username`, objectiveID)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +60,7 @@ func (s *Coordination) ListObjectiveParticipants(ctx context.Context, objectiveI
 	var participants []coordination.Participant
 	for rows.Next() {
 		var p coordination.Participant
-		if err := rows.Scan(&p.Handle, &p.Agent, &p.AgentID, &p.Name, &p.Role, &p.Duty); err != nil {
+		if err := rows.Scan(&p.Username, &p.Agent, &p.AgentID, &p.Name, &p.Role, &p.Duty); err != nil {
 			return nil, err
 		}
 		participants = append(participants, p)

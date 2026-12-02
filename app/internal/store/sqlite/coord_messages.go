@@ -9,22 +9,22 @@ import (
 
 func (s *Coordination) RequireRecipient(ctx context.Context, objectiveID, username string) error {
 	var one int
-	return missing(s.queries.QueryRowContext(ctx, `SELECT 1 FROM participants WHERE objective_id = ? AND handle = ?`,
+	return missing(s.queries.QueryRowContext(ctx, `SELECT 1 FROM participants WHERE objective_id = ? AND username = ?`,
 		objectiveID, username).Scan(&one))
 }
 
 func (s *Coordination) FindMessageReplay(ctx context.Context, objectiveID, from, key string) (coordination.Message, string, error) {
 	message := coordination.Message{ObjectiveID: objectiveID, From: from}
 	var digest string
-	err := s.queries.QueryRowContext(ctx, `SELECT seq, id, to_handle, body, created_at, body_sha256 FROM messages
-        WHERE objective_id = ? AND from_handle = ? AND idempotency_key = ?`, objectiveID, from, key).
+	err := s.queries.QueryRowContext(ctx, `SELECT seq, id, to_username, body, created_at, body_sha256 FROM messages
+        WHERE objective_id = ? AND from_username = ? AND idempotency_key = ?`, objectiveID, from, key).
 		Scan(&message.Seq, &message.ID, &message.To, &message.Body, scanTime(&message.CreatedAt), &digest)
 	return message, digest, missing(err)
 }
 
 func (s *Coordination) InsertMessage(ctx context.Context, input coordination.MessageInsert) (int64, error) {
 	m := input.Message
-	res, err := s.queries.ExecContext(ctx, `INSERT INTO messages(id, objective_id, from_handle, from_turn_id, to_handle, body, body_sha256, idempotency_key, created_at)
+	res, err := s.queries.ExecContext(ctx, `INSERT INTO messages(id, objective_id, from_username, from_turn_id, to_username, body, body_sha256, idempotency_key, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, m.ID, m.ObjectiveID, m.From, input.TurnID, m.To, m.Body, input.Digest,
 		input.Key, m.CreatedAt.Format(time.RFC3339Nano))
 	if err != nil {
@@ -45,13 +45,13 @@ func (s *Coordination) AdvanceReadCursor(ctx context.Context, participantID stri
 }
 
 func (s *Coordination) ListInbox(ctx context.Context, principal coordination.Principal, after int64, limit int) ([]coordination.Message, error) {
-	return s.listMessages(ctx, principal.ObjectiveID, `SELECT seq, id, from_handle, to_handle, body, created_at FROM messages
-        WHERE objective_id = ? AND seq > ? AND from_handle <> ? AND (to_handle = '' OR to_handle = ?)
-        ORDER BY seq LIMIT ?`, principal.ObjectiveID, after, principal.Handle, principal.Handle, limit)
+	return s.listMessages(ctx, principal.ObjectiveID, `SELECT seq, id, from_username, to_username, body, created_at FROM messages
+        WHERE objective_id = ? AND seq > ? AND from_username <> ? AND (to_username = '' OR to_username = ?)
+        ORDER BY seq LIMIT ?`, principal.ObjectiveID, after, principal.Username, principal.Username, limit)
 }
 
 func (s *Coordination) ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]coordination.Message, error) {
-	return s.listMessages(ctx, objectiveID, `SELECT seq, id, from_handle, to_handle, body, created_at FROM messages
+	return s.listMessages(ctx, objectiveID, `SELECT seq, id, from_username, to_username, body, created_at FROM messages
         WHERE objective_id = ? AND seq > ? ORDER BY seq LIMIT ?`, objectiveID, after, limit)
 }
 

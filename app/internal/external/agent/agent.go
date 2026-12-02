@@ -17,8 +17,8 @@ import (
 type Kind string
 
 const (
-	Claude Kind = "claude"
-	Codex  Kind = "codex"
+	Claude Kind = "CLAUDE"
+	Codex  Kind = "CODEX"
 )
 
 // ErrCollaborationUnavailable is the NativeError of a turn whose collaboration

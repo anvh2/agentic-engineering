@@ -20,10 +20,10 @@ func TestDesktopRecordsSurviveReopen(t *testing.T) {
 	store := NewDesktopStore(db)
 	for _, statement := range []string{
 		"INSERT INTO projects(id,name,created_at) VALUES ('p','Project','now')",
-		"INSERT INTO objectives(id,project_id,title,status,wake_budget,created_at,updated_at) VALUES ('o','p','Objective','active',1,'now','now')",
-		"INSERT INTO participants(id,objective_id,handle,agent,role,workdir,created_at) VALUES ('a','o','emma','claude','developer','/tmp','now')",
-		"INSERT INTO sessions(id,participant_id,workdir,state,created_at) VALUES ('s','a','/tmp','active','now')",
-		"INSERT INTO turns(id,session_id,seq,trigger,prompt,state,started_at) VALUES ('run-1','s',1,'start','test','running','now')",
+		"INSERT INTO objectives(id,project_id,title,status,wake_budget,created_at,updated_at) VALUES ('o','p','Objective','ACTIVE',1,'now','now')",
+		"INSERT INTO participants(id,objective_id,username,agent,role,workdir,created_at) VALUES ('a','o','emma','CLAUDE','developer','/tmp','now')",
+		"INSERT INTO sessions(id,participant_id,workdir,state,created_at) VALUES ('s','a','/tmp','ACTIVE','now')",
+		"INSERT INTO turns(id,session_id,seq,trigger,prompt,state,started_at) VALUES ('run-1','s',1,'START','test','RUNNING','now')",
 	} {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
 			t.Fatal(err)

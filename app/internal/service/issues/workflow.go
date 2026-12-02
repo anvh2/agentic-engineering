@@ -30,6 +30,7 @@ const (
 	purposeHandoff   = "complete handoff"
 	purposeReview    = "review"
 	purposeVerdict   = "complete verdict"
+	purposeVerify    = "complete verification"
 	purposeRespond   = "respond to Director"
 )
 
@@ -212,10 +213,10 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 	}
 	for _, p := range members {
 		input.Participants = append(input.Participants, core.ParticipantInput{
-			Agent:         strings.ToLower(p.profile.Harness),
+			Agent:         strings.ToUpper(p.profile.Harness),
 			AgentID:       p.profile.ID,
 			Name:          p.profile.Name,
-			Handle:        p.profile.Username,
+			Username:      p.profile.Username,
 			Role:          p.profile.Role,
 			Duty:          p.duty,
 			Model:         p.model,
@@ -257,7 +258,7 @@ func (s *Service) createWorktrees(ctx context.Context, e *execution) error {
 				}
 				continue
 			}
-			name := "ae-" + label + "-" + string(p.duty)
+			name := "ae-" + label + "-" + strings.ToLower(string(p.duty))
 			var (
 				checkout workspace.Checkout
 				err      error
@@ -479,6 +480,30 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	if verdict == nil && !answering {
 		return fmt.Errorf("%w: %s", erp.IssueReviewMissing, e.reviewer.profile.Name)
 	}
+	// An approval that leaves criteria unestablished is not accepted, and it is
+	// not dropped either: the reviewer is asked once, in the same session, to
+	// run the checks it skipped and record them (product finding from the first
+	// native run, where a Reviewer approved but cited several commands in one
+	// field). A second incomplete approval still fails the issue as before.
+	for attempt := 0; verdict != nil && verdict.Verdict == core.VerdictApproved && attempt < maxVerificationFollowUps; attempt++ {
+		s.mu.Lock()
+		results, established := verifyCriteria(e.view, e.request.AcceptanceCriteria, *verdict)
+		s.mu.Unlock()
+		if established {
+			break
+		}
+		s.mu.Lock()
+		s.recordLocked(e, "review", e.reviewer.profile.Name, "Approval left criteria unestablished; asking the reviewer to complete the verification")
+		s.mu.Unlock()
+		next, err := s.reviewTurn(ctx, e, PhaseReviewing, purposeVerify, verificationFollowUpPrompt(results)+verificationInstructions(e.request.AcceptanceCriteria))
+		if err != nil {
+			return err
+		}
+		if next == nil {
+			break
+		}
+		verdict = next
+	}
 	for i, checkout := range e.reviewer.checkouts {
 		if err := checkout.VerifyReview(ctx, commits[i]); err != nil {
 			logger.Error(err, "verify review snapshot", "repository", checkout.Repository.Name)
@@ -646,7 +671,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	}
 
 	var turnID string
-	observer := agent.NewObserver(agent.Kind(strings.ToLower(p.profile.Harness)))
+	observer := agent.NewObserver(agent.Kind(strings.ToUpper(p.profile.Harness)))
 	stopHeartbeat := s.startHeartbeat(ctx, e)
 	report, err := s.turns.RunTurn(ctx, collaboration.TurnRequest{
 		ParticipantID: p.id,
@@ -677,7 +702,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 				AgentName:         p.profile.Name,
 				Harness:           p.profile.Harness,
 				Purpose:           purpose,
-				State:             "running",
+				State:             "RUNNING",
 				StartedAt:         now(),
 				Usage:             []Usage{},
 				KnowledgeVersion:  knowledge.Version,
@@ -720,7 +745,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		defer cancel()
 		captureErr = s.capture(captureCtx, e)
 	}
-	if err == nil && report.State != "succeeded" {
+	if err == nil && report.State != "SUCCEEDED" {
 		failure := erp.IssueNativeRunFailed
 		if report.ModelRejected {
 			failure = erp.IssueModelUnavailable
@@ -787,7 +812,7 @@ func (s *Service) finishRun(e *execution, p *participant, turnID string, report 
 	defer s.mu.Unlock()
 	state, message := report.State, report.Error
 	if runErr != nil {
-		state, message = "failed", ErrExecutionFailed.Error()
+		state, message = "FAILED", ErrExecutionFailed.Error()
 	}
 	for i := range e.view.Runs {
 		run := &e.view.Runs[i]
@@ -944,10 +969,10 @@ func recoveryPrompt(e *execution) string {
 func implementPrompt(e *execution) string {
 	return fmt.Sprintf(`Implement the issue now.
 1. Call get_objective, then read_messages.
-2. Claim the task with claim_task (or, if you already own it, set it to in_progress with update_task).
+2. Claim the task with claim_task (or, if you already own it, set it to IN_PROGRESS with update_task).
 3. Make the change in your worktrees, in every repository the issue requires.
 4. Run the relevant tests and fix what fails.
-5. Call update_task with status "submitted" and a summary listing changed files, the exact test commands you ran with their results, and known gaps.
+5. Call update_task with status "SUBMITTED" and a summary listing changed files, the exact test commands you ran with their results, and known gaps.
 6. Call send_message to "%s" with a handoff: what changed, where, and how to verify it.`, e.reviewer.profile.Username)
 }
 
@@ -956,13 +981,13 @@ func revisePrompt(e *execution) string {
 1. Call get_objective and read_messages to get the findings.
 2. Address each finding, or explain why you will not.
 3. Rerun the relevant tests.
-4. Set the task to in_progress and then "submitted" with update_task, with new test evidence.
+4. Set the task to IN_PROGRESS and then "SUBMITTED" with update_task, with new test evidence.
 5. Call send_message to "%s" with a new handoff.`, e.reviewer.profile.Username)
 }
 
 func handoffPrompt(e *execution, missing string) string {
 	return fmt.Sprintf(`Your handoff is incomplete: %s.
-Do not redo finished work. Verify your change, call update_task with status "submitted" and your test evidence, and call send_message to "%s" with the handoff.`,
+Do not redo finished work. Verify your change, call update_task with status "SUBMITTED" and your test evidence, and call send_message to "%s" with the handoff.`,
 		missing, e.reviewer.profile.Username)
 }
 
@@ -975,12 +1000,41 @@ func reviewPrompt(e *execution, commits []string) string {
 1. Call get_objective and read_messages to read the handoff.
 2. The exact submitted change is checked out in your worktrees:
 %s3. Check it against the acceptance criteria, look for defects, and run the tests yourself. Do not modify the implementation.
-4. Finish by calling submit_review once: verdict "approved" or "changes_requested", your findings in summary, and the commands you ran with their results in verification. Request changes for any blocking defect.`,
+4. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results in verification. Request changes for any blocking defect.`,
 		e.assignee.profile.Username, changes.String())
 }
 
+// maxVerificationFollowUps bounds how often one review is sent back for
+// incomplete verification.
+const maxVerificationFollowUps = 1
+
+// verificationFollowUpPrompt names each criterion that was not established and
+// why, so the reviewer can fix exactly that.
+func verificationFollowUpPrompt(results []CriterionResult) string {
+	var b strings.Builder
+	b.WriteString("Your approval did not establish every acceptance criterion, so it cannot be accepted yet. ")
+	b.WriteString("Criteria that are not established:\n")
+	for _, r := range results {
+		if r.Status == "PASSED" {
+			continue
+		}
+		reason := "no usable evidence was recorded"
+		switch {
+		case strings.ContainsAny(r.Command, ";|&\n"):
+			reason = "its command field holds several commands; cite exactly one command"
+		case strings.TrimSpace(r.Command) == "":
+			reason = "no command was cited"
+		case r.Status == "PASSED" || r.Status == "UNVERIFIED":
+			reason = "the cited command was not observed to succeed in this turn; run it again now and cite it exactly as you ran it"
+		}
+		fmt.Fprintf(&b, "- %s (%s): %s\n", r.ID, r.Status, reason)
+	}
+	b.WriteString("Run each of those checks yourself in this turn, one command per tool call, then call submit_review once more with the complete verification. If a criterion truly fails, use CHANGES_REQUESTED instead.")
+	return b.String()
+}
+
 func verdictPrompt() string {
-	return `You have not recorded a verdict. Finish your review and call submit_review with "approved" or "changes_requested", a summary and your verification.`
+	return `You have not recorded a verdict. Finish your review and call submit_review with "APPROVED" or "CHANGES_REQUESTED", a summary and your verification.`
 }
 
 func respondPrompt() string {
