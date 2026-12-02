@@ -8,12 +8,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
+	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
@@ -53,7 +55,10 @@ func (s *Service) execute(ctx context.Context, e *execution) (resultErr error) {
 	prepared := e.prepared
 	s.mu.Unlock()
 	if !prepared {
-		if err := s.prepare(ctx, e); err != nil {
+		span, parent := s.startStep(e, "PREPARATION", "execution.prepare", nil)
+		err := s.prepare(ctx, e)
+		s.endStep(e, span, parent, err)
+		if err != nil {
 			return err
 		}
 	}
@@ -88,6 +93,16 @@ func (s *Service) execute(ctx context.Context, e *execution) (resultErr error) {
 		if next == stepStopped {
 			return context.Canceled
 		}
+		kind, name := "IMPLEMENTATION", "implementation"
+		switch {
+		case next == stepAnswerAssignee:
+			kind, name = "RESPONSE", "director.response"
+		case next == stepReview:
+			kind, name = "REVIEW", "review"
+		case e.view.ReviewRounds > 0:
+			kind, name = "REVISION", "revision"
+		}
+		span, parent := s.startStep(e, kind, name, map[string]string{"round": strconv.Itoa(e.view.ReviewRounds)})
 		if next == stepImplement {
 			err = s.implement(ctx, e)
 		} else if next == stepAnswerAssignee {
@@ -95,6 +110,7 @@ func (s *Service) execute(ctx context.Context, e *execution) (resultErr error) {
 		} else {
 			err = s.review(ctx, e)
 		}
+		s.endStep(e, span, parent, err)
 		if err != nil {
 			return err
 		}
@@ -139,30 +155,36 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 	if err := s.progress(e, PhasePreparing, "Verifying native harness logins"); err != nil {
 		return err
 	}
+	dispatch, dispatchParent := s.startStep(e, "DISPATCH", "agent.dispatch", nil)
 	for _, p := range members {
 		_, resolvedModel, err := s.harness(ctx, p.profile.Harness, p.profile.Model)
 		if err != nil {
 			logger.Error(err, "Harness", "harness", p.profile.Harness)
 			s.recordModelRejection(e, p, err)
+			s.endStep(e, dispatch, dispatchParent, err)
 			return fmt.Errorf("%s: %w", p.profile.Name, err)
 		}
 		s.mu.Lock()
 		p.model = resolvedModel
 		s.mu.Unlock()
 	}
+	s.endStep(e, dispatch, dispatchParent, nil)
 	if err := s.progress(e, PhasePreparing, "Loading engineering knowledge"); err != nil {
 		return err
 	}
 	snapshots := make(map[core.Duty]ExecutionContextPreview, len(members))
+	build, buildParent := s.startStep(e, "CONTEXT", "context.build", nil)
 	for _, p := range members {
 		knowledge, err := s.knowledge(ctx, p.profile, dirs)
 		if err != nil {
 			logger.Error(err, "Knowledge", "agent_id", p.profile.ID)
+			s.endStep(e, build, buildParent, err)
 			return fmt.Errorf("%w: %s: %w", erp.KnowledgeFailed, p.profile.Name, err)
 		}
 		if knowledge.Release != nil {
 			if err := knowledge.Release(); err != nil {
 				s.log.WithName("Service.prepare").Error(err, "Knowledge.Release", "agent_id", p.profile.ID)
+				s.endStep(e, build, buildParent, err)
 				return fmt.Errorf("release knowledge for %s: %w", p.profile.Name, err)
 			}
 		}
@@ -176,22 +198,31 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 			})
 			if err != nil {
 				logger.Error(err, "BuildExecutionContext", "agent_id", p.profile.ID)
+				s.endStep(e, build, buildParent, err)
 				return fmt.Errorf("%s: build execution context: %w", p.profile.Name, err)
 			}
 			snapshots[p.duty] = snap
+			s.traceAgentContext(e, build, p, snap)
 		}
 	}
 	s.mu.Lock()
 	e.contextSnapshots = snapshots
 	s.mu.Unlock()
+	s.endStep(e, build, buildParent, nil)
 
 	if err := s.progress(e, PhasePreparing, "Binding execution worktrees"); err != nil {
 		return err
 	}
-	if err := s.createWorktrees(ctx, e); err != nil {
+	bind, bindParent := s.startStep(e, "WORKSPACE", "workspace.bind", map[string]string{"repository_count": strconv.Itoa(len(e.request.Repositories))})
+	err := s.createWorktrees(ctx, e)
+	s.endStep(e, bind, bindParent, err)
+	if err != nil {
 		return err
 	}
-	if err := s.preflightTools(ctx, e); err != nil {
+	preflight, preflightParent := s.startStep(e, "PREFLIGHT", "environment.preflight", nil)
+	err = s.preflightTools(ctx, e)
+	s.endStep(e, preflight, preflightParent, err)
+	if err != nil {
 		return err
 	}
 
@@ -536,6 +567,7 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	e.verdict = verdict.Verdict
 	results, passed := verifyCriteria(e.view, e.request.AcceptanceCriteria, *verdict)
 	e.view.Verification = results
+	s.traceVerification(e, results, verdict.Verdict == core.VerdictApproved && passed)
 	if verdict.Verdict == core.VerdictApproved {
 		if !passed {
 			e.verdict, e.view.ApprovedReview = "", ""
@@ -622,12 +654,27 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	if err := s.progress(e, phase, fmt.Sprintf("%s: %s", p.profile.Name, purpose)); err != nil {
 		return none, err
 	}
+	trace := s.traceAttempt(e)
+	e.turnSeq++
+	turnKey := "turn:" + strconv.Itoa(e.turnSeq)
+	turnStarted := time.Now()
+	turnParent := e.span
+	if turnParent == nil {
+		turnParent = e.runSpan
+	}
+	turnSpan := trace.Start(turnParent, "AGENT", "agent.turn", observability.SourceAeRuntime, turnKey, map[string]string{
+		"phase": string(phase), "purpose": strings.ReplaceAll(purpose, " ", "_"), "duty": strings.ToUpper(string(p.duty)),
+		"harness": identifierOr(p.profile.Harness, "unknown"),
+	})
+	defer turnSpan.End(observability.SpanStatusFailed, map[string]string{"error_code": "FAILED"}) // no-op once the turn is recorded
 	binary, model, err := s.harness(ctx, p.profile.Harness, p.profile.Model)
 	if err != nil {
 		logger.Error(err, "Harness")
 		s.recordModelRejection(e, p, err)
 		return none, fmt.Errorf("%s: %w", p.profile.Name, err)
 	}
+	simulated := binary.Simulated()
+	agentSnapshot := trace.Agent(p.profile.ID, p.profile.Role, p.profile.Harness)
 	dirs := make([]string, 0, len(p.checkouts))
 	for _, c := range p.checkouts {
 		if err := c.VerifyBinding(ctx); err != nil {
@@ -640,7 +687,9 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		}
 		dirs = append(dirs, c.Dir)
 	}
+	selectSpan := trace.Start(turnSpan, "KNOWLEDGE", "knowledge.select", observability.SourceAeRuntime, turnKey+":knowledge", nil)
 	knowledge, err := s.turnKnowledge(ctx, e, p, dirs, purpose)
+	selectSpan.End(spanStatus(err), errorAttributes(err))
 	if err != nil {
 		logger.Error(err, "Knowledge")
 		return none, fmt.Errorf("%w: %s: %w", erp.KnowledgeFailed, p.profile.Name, err)
@@ -687,6 +736,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	meter.Metrics.ConfigurationBytes = len(snap.EffectiveInstructions) - meter.Metrics.RoleBytes - meter.Metrics.KnowledgeBytes - meter.Metrics.IndexBytes
 	meter.Metrics.SelectedDocuments = len(snap.LoadedDocuments)
 	meter.Metrics.AvailableDocuments = len(snap.AvailableDocuments)
+	traceContext(trace, selectSpan, snap, meter.Metrics)
 	observer := agent.NewObserver(agent.Kind(strings.ToUpper(p.profile.Harness)))
 	stopHeartbeat := s.startHeartbeat(ctx, e)
 	report, err := s.turns.RunTurn(ctx, collaboration.TurnRequest{
@@ -779,6 +829,11 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		logger.Error(err, "Turns.RunTurn")
 	}
 	err = errors.Join(err, s.finishRun(e, p, turnID, report, err))
+	turnState := report.State
+	if err != nil && turnState == "" {
+		turnState = "FAILED"
+	}
+	s.traceTurnOutcome(ctx, e, trace, turnSpan, selectSpan, turnKey, turnID, agentSnapshot, string(phase), simulated, turnStarted, meter, turnState)
 
 	var captureErr error
 	if p.duty == core.DutyAssignee {

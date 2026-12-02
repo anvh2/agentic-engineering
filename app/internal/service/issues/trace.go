@@ -1,0 +1,352 @@
+package issues
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
+	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
+)
+
+// Tracing is observation only. SQLite remains authoritative for lifecycle and
+// budgets, every call here is non-blocking, and a nil recorder disables it.
+
+// traceAttempt returns the attempt's trace, creating it on first use.
+// s.mu must not be held.
+func (s *Service) traceAttempt(e *execution) *tracing.Attempt {
+	if s.tracer == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.traceAttemptLocked(e)
+}
+
+// traceAttemptLocked is traceAttempt for callers holding s.mu.
+func (s *Service) traceAttemptLocked(e *execution) *tracing.Attempt {
+	if s.tracer == nil {
+		return nil
+	}
+	if e.trace == nil && e.uid != "" {
+		e.trace = s.tracer.Begin(tracing.AttemptInfo{
+			ProjectUID: e.request.ProjectID, IssueUID: e.request.IssueID, ExecutionUID: e.uid,
+			Attempt: e.view.Attempt, Name: e.view.IssueKey + " " + e.request.Title,
+		})
+		e.trace.Configuration(configurationFingerprint(e), map[string]string{
+			"harness": strings.ToUpper(e.assignee.profile.Harness),
+			"role":    strings.ToUpper(e.assignee.profile.Role),
+		})
+	}
+	return e.trace
+}
+
+func configurationFingerprint(e *execution) string {
+	return fmt.Sprintf("%x", tracing.Fingerprint(
+		e.assignee.profile.ID, e.assignee.profile.Harness, e.assignee.model,
+		e.reviewer.profile.ID, e.reviewer.profile.Harness, e.reviewer.model,
+		string(e.request.WorkspacePolicy), string(e.request.CommitPolicy),
+		strconv.Itoa(len(e.request.Repositories))))
+}
+
+// startStep opens a child of the current step (or the run) and makes it the
+// parent of what follows. Callers pair it with endStep.
+func (s *Service) startStep(e *execution, kind, name string, attrs map[string]string) (*tracing.Span, *tracing.Span) {
+	trace := s.traceAttempt(e)
+	if trace == nil {
+		return nil, nil
+	}
+	parent := e.span
+	if parent == nil {
+		parent = e.runSpan
+	}
+	if parent == nil {
+		parent = trace.Root()
+	}
+	span := trace.Start(parent, kind, name, observability.SourceAeRuntime, "", attrs)
+	e.span = span
+	return span, parent
+}
+
+func (s *Service) endStep(e *execution, span, parent *tracing.Span, err error) {
+	if span == nil {
+		return
+	}
+	span.End(spanStatus(err), errorAttributes(err))
+	e.span = parent
+}
+
+func spanStatus(err error) observability.SpanStatus {
+	switch {
+	case err == nil:
+		return observability.SpanStatusSucceeded
+	case isCancellation(err):
+		return observability.SpanStatusStopped
+	default:
+		return observability.SpanStatusFailed
+	}
+}
+
+func isCancellation(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}
+
+// errorAttributes carries a stable code, never the error text, which may hold
+// paths or tool output.
+func errorAttributes(err error) map[string]string {
+	if err == nil {
+		return nil
+	}
+	if isCancellation(err) {
+		return map[string]string{"error_code": "CANCELED"}
+	}
+	return map[string]string{"error_code": "FAILED"}
+}
+
+// traceContext records the selection, injection and availability evidence of
+// one agent's context for the span that consumed it.
+func traceContext(trace *tracing.Attempt, span *tracing.Span, snap ExecutionContextPreview, m agent.ContextMetrics) []string {
+	if trace == nil {
+		return nil
+	}
+	var components []string
+	for _, id := range snap.LoadedDocuments {
+		components = append(components, trace.Context(span, observability.ContextComponent{
+			ComponentKey: id, Kind: "KNOWLEDGE", Action: observability.ContextActionInjected, LoadPolicy: "BOOTSTRAP",
+			Version: sanitizeVersion(snap.KnowledgeVersion), SelectionReason: "bootstrap document selected for the role and task",
+		}))
+	}
+	for _, id := range snap.AvailableDocuments {
+		if slices.Contains(snap.LoadedDocuments, id) {
+			continue
+		}
+		components = append(components, trace.Context(span, observability.ContextComponent{
+			ComponentKey: id, Kind: "KNOWLEDGE", Action: observability.ContextActionAvailable, LoadPolicy: "ON_DEMAND",
+			Version: sanitizeVersion(snap.KnowledgeVersion),
+		}))
+	}
+	size := int64(m.BootstrapBytes)
+	trace.Context(span, observability.ContextComponent{
+		ComponentKey: "bootstrap", Kind: "BOOTSTRAP", Action: observability.ContextActionInjected, ContentBytes: &size,
+		SelectionReason: "role, standards, project and issue context",
+	})
+	return components
+}
+
+func sanitizeVersion(value string) string {
+	if value == "" || len(value) > 128 {
+		return ""
+	}
+	for _, c := range value {
+		if !strings.ContainsRune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:/-", c) {
+			return ""
+		}
+	}
+	return value
+}
+
+// traceTurnOutcome records measured context counters on the turn and, when the
+// harness reported usage, one MODEL span per model with that usage.
+func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tracing.Attempt, turn, knowledge *tracing.Span, turnKey, turnID string,
+	agentSnapshot, phase string, simulated bool, started time.Time, meter *agent.ContextMeter, state string) {
+	if trace == nil {
+		return
+	}
+	m := meter.Metrics
+	status := observability.TurnStatusFailed
+	spanState := observability.SpanStatusFailed
+	switch state {
+	case "SUCCEEDED":
+		status, spanState = observability.TurnStatusSucceeded, observability.SpanStatusSucceeded
+	case "STOPPED":
+		status, spanState = observability.TurnStatusStopped, observability.SpanStatusStopped
+	}
+	turnUID := trace.Turn(turn, agentSnapshot, turnKey, phase, status, started)
+	for id := range meter.Reads() {
+		trace.KnowledgeAccess(turnUID, trace.Context(knowledge, observability.ContextComponent{
+			ComponentKey: id, Kind: "KNOWLEDGE", Action: observability.ContextActionRetrieved, LoadPolicy: "ON_DEMAND",
+			SelectionReason: "read by the agent during the turn",
+		}))
+	}
+	attrs := map[string]string{
+		"bootstrap_bytes": strconv.Itoa(m.BootstrapBytes), "phase_prompt_bytes": strconv.Itoa(m.PhasePromptBytes),
+		"selected_documents": strconv.Itoa(m.SelectedDocuments), "available_documents": strconv.Itoa(m.AvailableDocuments),
+		"tool_calls": strconv.Itoa(m.NativeToolCalls), "mcp_request_bytes": strconv.Itoa(m.MCPRequestBytes),
+		"mcp_response_bytes": strconv.Itoa(m.MCPResponseBytes), "knowledge_reads": strconv.Itoa(m.KnowledgeReads),
+		"repeated_knowledge_reads": strconv.Itoa(m.RepeatedKnowledgeReads), "resumed": strconv.FormatBool(m.Resumed),
+	}
+	if m.NativeRequests != nil {
+		attrs["native_requests"] = strconv.Itoa(*m.NativeRequests)
+	}
+	if simulated {
+		attrs["simulated"] = "true"
+	}
+	s.mu.Lock()
+	objective := e.view.ObjectiveID
+	s.mu.Unlock()
+	if turns, err := s.store.ListTurns(ctx, objective, 1000); err == nil {
+		for _, record := range turns {
+			if record.TurnID != turnID {
+				continue
+			}
+			for _, u := range record.Usage {
+				model := trace.Start(turn, "MODEL", "model.usage", observability.SourceNativeHarness,
+					"model:"+turnKey+":"+u.Model, map[string]string{
+						"provider": providerKey(u.Provider), "model": modelKey(u.Model), "granularity": "turn_total",
+						"simulated": strconv.FormatBool(simulated),
+					})
+				usage := observability.Usage{
+					Provider: providerKey(u.Provider), Model: modelKey(u.Model),
+					UncachedInputTokens: u.UncachedInput, CacheReadTokens: u.CacheRead, CacheCreationTokens: u.CacheWrite,
+					OutputTokens: u.Output, ReasoningTokens: u.Reasoning,
+				}
+				if simulated {
+					usage.Provider = observability.ProviderAgentMock
+				} else if u.CostUSD != nil {
+					micro := int64(math.Round(*u.CostUSD * 1e6))
+					usage.CostMicroUSD, usage.CostKind = &micro, observability.CostKindEstimated
+				}
+				trace.Usage(model, usage)
+				model.End(observability.SpanStatusSucceeded, nil)
+			}
+		}
+	}
+	turn.End(spanState, attrs)
+}
+
+func providerKey(value string) string {
+	if value = strings.ToUpper(strings.TrimSpace(value)); value != "" && len(value) <= 64 {
+		return value
+	}
+	return "UNKNOWN"
+}
+
+func modelKey(value string) string {
+	if value == "" || len(value) > 120 {
+		return "unknown"
+	}
+	for _, c := range value {
+		if !strings.ContainsRune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:/-", c) {
+			return "unknown"
+		}
+	}
+	return value
+}
+
+// traceVerification records each criterion verdict observed in a review.
+func (s *Service) traceVerification(e *execution, results []CriterionResult, approved bool) {
+	trace := e.trace
+	if trace == nil {
+		return
+	}
+	parent := e.span
+	if parent == nil {
+		parent = e.runSpan
+	}
+	span := trace.Start(parent, "VERIFICATION", "acceptance.verify", observability.SourceAeRuntime, "", nil)
+	for _, r := range results {
+		verdict := observability.AcceptanceVerdictUnverified
+		switch r.Status {
+		case "PASSED":
+			verdict = observability.AcceptanceVerdictPassed
+		case "FAILED":
+			verdict = observability.AcceptanceVerdictFailed
+		}
+		trace.Acceptance(span, r.ID, verdict, "")
+	}
+	status := observability.SpanStatusSucceeded
+	if !approved {
+		status = observability.SpanStatusFailed
+	}
+	span.End(status, nil)
+}
+
+// traceDelivery records the per-repository delivery assessment.
+func (s *Service) traceDelivery(e *execution) {
+	trace := e.trace
+	if trace == nil {
+		return
+	}
+	parent := e.span
+	if parent == nil {
+		parent = trace.Root()
+	}
+	span := trace.Start(parent, "DELIVERY", "code.deliver", observability.SourceAeRuntime, "", nil)
+	for _, r := range e.view.Repositories {
+		if r.SnapshotCommit == "" {
+			continue
+		}
+		short := r.SnapshotCommit
+		if len(short) > 12 {
+			short = short[:12]
+		}
+		trace.Delivery(span, observability.ArtifactKindCommit, r.Name+"@"+short)
+		if r.Delivery != "" {
+			trace.Delivery(span, observability.ArtifactKindCheck, r.Name+" delivery "+string(r.Delivery))
+		}
+	}
+	span.End(observability.SpanStatusSucceeded, nil)
+}
+
+// traceRunEnd closes the run span and finalizes the trace when the attempt
+// reached a terminal state. An execution waiting for the Director stays open:
+// a later Director comment adds spans to the same attempt. s.mu must be held.
+func (s *Service) traceRunEnd(e *execution, err error) {
+	trace := e.trace
+	if trace == nil {
+		return
+	}
+	attrs := map[string]string{"phase": string(e.view.Phase)}
+	for k, v := range errorAttributes(err) {
+		attrs[k] = v
+	}
+	status := spanStatus(err)
+	if e.view.Phase == PhaseStopped {
+		status = observability.SpanStatusStopped
+	}
+	e.runSpan.End(status, attrs)
+	e.runSpan, e.span = nil, nil
+	switch e.view.Phase {
+	case PhaseFailed:
+		trace.Finish(observability.TraceStatusFailed)
+	case PhaseStopped:
+		trace.Finish(observability.TraceStatusStopped)
+	case PhaseInterrupted:
+		trace.Finish(observability.TraceStatusInterrupted)
+	}
+}
+
+// traceAccepted records delivery and finalizes the attempt. s.mu must be held.
+func (s *Service) traceAccepted(e *execution) {
+	if e.trace == nil {
+		return
+	}
+	s.traceDelivery(e)
+	e.trace.Finish(observability.TraceStatusSucceeded)
+}
+
+// traceAgentContext records one participant's selected context under the
+// context-building span.
+func (s *Service) traceAgentContext(e *execution, build *tracing.Span, p *participant, snap ExecutionContextPreview) {
+	trace := e.trace
+	if trace == nil || build == nil {
+		return
+	}
+	span := trace.Start(build, "CONTEXT", "context.agent", observability.SourceAeRuntime, "context:"+string(p.duty),
+		map[string]string{"duty": strings.ToUpper(string(p.duty)), "role": identifierOr(p.profile.Role, "unknown")})
+	traceContext(trace, span, snap, agent.ContextMetrics{BootstrapBytes: len(snap.EffectiveInstructions)})
+	span.End(observability.SpanStatusSucceeded, nil)
+}
+
+func identifierOr(value, fallback string) string {
+	if clean := modelKey(value); clean != "unknown" {
+		return clean
+	}
+	return fallback
+}

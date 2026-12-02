@@ -177,3 +177,7 @@ func TurnEnv(spec TurnSpec, extra map[string]string) []string {
 	}
 	return CleanEnv(values)
 }
+
+// Simulated reports whether the binary is the AgentMock stand-in. Its usage is
+// simulated and never provider billing.
+func (b Binary) Simulated() bool { return strings.HasPrefix(b.Path, "/mock/") }

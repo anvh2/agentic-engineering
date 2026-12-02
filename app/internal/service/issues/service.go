@@ -19,11 +19,13 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
+	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -152,6 +154,8 @@ type Config struct {
 	Notify          func(issueID string)
 	Log             logr.Logger
 	MaxReviewRounds int
+	// Tracer receives execution telemetry. Nil disables tracing.
+	Tracer *tracing.Recorder
 }
 
 // Service owns every issue execution. It is safe for concurrent use; each
@@ -172,6 +176,7 @@ type Service struct {
 	maxRounds      int
 	heartbeat      time.Duration
 	probeTimeout   time.Duration
+	tracer         *tracing.Recorder
 
 	ctx        context.Context
 	cancel     context.CancelFunc
@@ -226,6 +231,12 @@ type execution struct {
 	history           []string        // objectives abandoned by fresh starts
 	priorRuns         int             // runs recorded before the current worktrees
 
+	// Tracing state, owned by the single worker of this attempt.
+	trace   *tracing.Attempt
+	runSpan *tracing.Span
+	span    *tracing.Span // parent for the step in progress
+	turnSeq int
+
 	running bool
 	run     int // identifies the current worker
 	cancel  context.CancelFunc
@@ -256,6 +267,7 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 		contextBuilder = NewContextBuilder(nil)
 	}
 	s := &Service{
+		tracer:         cfg.Tracer,
 		turns:          cfg.Turns,
 		store:          cfg.Store,
 		board:          cfg.Board,
@@ -684,6 +696,7 @@ func (s *Service) Accept(ctx context.Context, issueID, note string) (Execution, 
 	}
 	e.transition(PhaseAccepted, "Accepted by the Director")
 	e.view.AcceptedAt, e.view.AcceptNote = now(), note
+	s.traceAccepted(e)
 	s.recordLocked(e, "lifecycle", "Director", "Accepted the reviewed change")
 	err = s.persistLocked(e)
 	return s.cloneLocked(e), err
@@ -1132,9 +1145,15 @@ func (s *Service) launchLocked(e *execution, phase Phase) error {
 func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execution, run int) {
 	defer s.finishWorker()
 	defer cancel()
+	trace := s.traceAttempt(e)
+	if trace != nil {
+		e.runSpan = trace.Start(trace.Root(), "RUN", "execution.run", observability.SourceAeRuntime, "", map[string]string{"phase": string(e.view.Phase)})
+		e.span = e.runSpan
+	}
 	err := s.execute(ctx, e)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.traceRunEnd(e, err)
 	if e.run != run || !e.running || e.view.Phase == PhaseAccepting {
 		return // execute already handed the execution over.
 	}

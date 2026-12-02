@@ -166,3 +166,12 @@ func (m *ContextMeter) read(path string) {
 		m.reads[id]++
 	}
 }
+
+// Reads returns how often each knowledge document was observably read.
+func (m *ContextMeter) Reads() map[string]int {
+	out := make(map[string]int, len(m.reads))
+	for id, n := range m.reads {
+		out[id] = n
+	}
+	return out
+}

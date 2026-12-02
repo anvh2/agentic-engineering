@@ -1,0 +1,127 @@
+//go:build duckdbintegration
+
+package execution_test
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+
+	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
+	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
+	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
+)
+
+func openTraceStore(t *testing.T, path string) (*duckdb.Store, func()) {
+	t.Helper()
+	ctx := t.Context()
+	db, err := duckdb.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := duckdb.ApplyMigrations(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	store, err := duckdb.New(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store, func() { _ = db.Close() }
+}
+
+// TestExecutionTraceThroughTheRealOrchestration runs the rework flow with
+// AgentMock and reads the trace back from DuckDB through the query contract.
+func TestExecutionTraceThroughTheRealOrchestration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "observability.duckdb")
+	store, closeStore := openTraceStore(t, path)
+	recorder, err := tracing.New(store, tracing.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, Tracer: recorder})
+	assignee, reviewer := kindOf(f.Harnesses.AssigneeHarness), kindOf(f.Harnesses.ReviewerHarness)
+	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "draft\n"}, cumulativeUsage(assignee, 100, 10, ptr(0.01))))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested,
+		`[{"id":"AC-1","status":"FAILED","evidence":"lib.txt is unchanged"},{"id":"AC-2","status":"UNVERIFIED","evidence":""}]`,
+		nil, cumulativeUsage(reviewer, 40, 4, nil)))
+	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(assignee, 250, 30, ptr(0.03))))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(reviewer), cumulativeUsage(reviewer, 90, 9, nil)))
+	f.Start(t)
+	view := f.Wait(t, issues.PhaseInReview)
+	if _, err := f.Service.Accept(context.Background(), f.IssueID, "verified"); err != nil {
+		t.Fatal(err)
+	}
+	if err := recorder.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if s := recorder.Stats(); s.Dropped != 0 || s.Failed != 0 || s.Persisted == 0 {
+		t.Fatalf("telemetry lost: %+v", s)
+	}
+
+	traces, err := store.ListTraces(t.Context(), f.IssueID, 10)
+	if err != nil || len(traces) != 1 {
+		t.Fatalf("traces: %v %+v", err, traces)
+	}
+	summary := traces[0]
+	if !summary.Finalized || summary.Trace.Status != observability.TraceStatusSucceeded || summary.Trace.Attempt != 1 {
+		t.Fatalf("accepted attempt must be finalized as succeeded: %+v", summary)
+	}
+	detail, err := store.GetTrace(t.Context(), summary.Trace.ExecutionUID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := map[string]int{}
+	byUID := map[string]observability.Span{}
+	for _, span := range detail.Spans {
+		kinds[span.Kind]++
+		byUID[span.UID] = span
+		if span.ParentUID != "" && byUID[span.ParentUID].UID == "" {
+			t.Fatalf("span %s precedes its parent", span.Name)
+		}
+		if span.Status == observability.SpanStatusRunning {
+			t.Fatalf("every span of a finished attempt must be finalized: %+v", span)
+		}
+	}
+	for kind, want := range map[string]int{"EXECUTION": 1, "RUN": 1, "PREPARATION": 1, "CONTEXT": 3, "PREFLIGHT": 1,
+		"AGENT": 4, "REVIEW": 2, "REVISION": 1, "IMPLEMENTATION": 1, "VERIFICATION": 2, "DELIVERY": 1, "MODEL": 4} {
+		if kinds[kind] != want {
+			t.Errorf("span kind %s = %d, want %d (all: %v)", kind, kinds[kind], want, kinds)
+		}
+	}
+	if len(detail.Turns) != 4 || len(detail.Agents) != 2 || len(detail.Context) == 0 || len(detail.Acceptance) == 0 || len(detail.Delivery) == 0 {
+		t.Fatalf("evidence incomplete: turns=%d agents=%d context=%d acceptance=%d delivery=%d",
+			len(detail.Turns), len(detail.Agents), len(detail.Context), len(detail.Acceptance), len(detail.Delivery))
+	}
+
+	// Usage reconciles with the authoritative SQLite view and is flagged as simulated.
+	var want, got int64
+	for _, run := range view.Runs {
+		for _, u := range run.Usage {
+			want += *u.Output
+		}
+	}
+	for _, u := range detail.Usage {
+		if u.Provider != observability.ProviderAgentMock || u.CostMicroUSD != nil || u.CostKind != observability.CostKindUnavailable {
+			t.Fatalf("mock usage must be simulated and unpriced: %+v", u)
+		}
+		got += *u.OutputTokens
+	}
+	if want == 0 || got != want || !detail.Summary.Usage.Simulated {
+		t.Fatalf("usage output tokens trace=%d sqlite=%d simulated=%v", got, want, detail.Summary.Usage.Simulated)
+	}
+
+	// The data survives reopening the store.
+	if err := recorder.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	closeStore()
+	reopened, closeReopened := openTraceStore(t, path)
+	defer closeReopened()
+	again, err := reopened.GetTrace(t.Context(), summary.Trace.ExecutionUID, 1)
+	if err != nil || len(again.Spans) != len(detail.Spans) || again.Summary.Usage.OutputTokens == nil || *again.Summary.Usage.OutputTokens != got {
+		t.Fatalf("trace lost on reopen: %v", err)
+	}
+}

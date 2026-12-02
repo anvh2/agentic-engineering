@@ -26,6 +26,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
@@ -46,6 +47,8 @@ type Options struct {
 	Heartbeat time.Duration
 	// WriteEvents replaces the event persistence, to inject failures.
 	WriteEvents func(context.Context, []store.ExecutionEvent) error
+	// Tracer records execution telemetry; nil leaves tracing off.
+	Tracer *tracing.Recorder
 }
 
 // Seed identifies a fixture's durable records so that another process, or a
@@ -244,6 +247,7 @@ func (f *Fixture) start(t *testing.T) {
 		EvidenceDir: filepath.Join(f.Dir, "evidence"),
 		Heartbeat:   f.options.Heartbeat,
 		Log:         log,
+		Tracer:      f.options.Tracer,
 	})
 	must(t, "start issue service", err)
 	f.open = true
