@@ -11,19 +11,19 @@ import (
 // TraceRecord is a persisted attempt anchor; SQLite is still the authority
 // for live execution and issue status.
 type TraceRecord struct {
-	ID int64
+	ID    int64
 	Trace Trace
 }
 
 type SpanRecord struct {
-	ID int64
+	ID   int64
 	Span Span
 }
 
 type UsageSummary struct {
-	Records int64
-	CostedRecords int64
-	CacheReadTokens *int64
+	Records           int64
+	CostedRecords     int64
+	CacheReadTokens   *int64
 	KnownCostMicroUSD *int64
 }
 
@@ -73,9 +73,9 @@ func (s *Store) ListSpans(ctx context.Context, traceUID string, limit int) ([]Sp
 	result := make([]SpanRecord, 0)
 	for rows.Next() {
 		var (
-			record SpanRecord
-			ended sql.NullTime
-			duration sql.NullInt64
+			record     SpanRecord
+			ended      sql.NullTime
+			duration   sql.NullInt64
 			attributes string
 		)
 		if err := rows.Scan(&record.ID, &record.Span.UID, &record.Span.ParentUID,
