@@ -1,6 +1,8 @@
 package telemetry
 
 import (
+	"context"
+	"time"
 	"testing"
 
 	"go.opentelemetry.io/otel/propagation"
@@ -11,7 +13,9 @@ func TestProviderPropagationAndFlush(t *testing.T) {
 	exporter := tracetest.NewInMemoryExporter()
 	provider := New(Config{Exporter: exporter})
 	t.Cleanup(func() {
-		if err := provider.Shutdown(t.Context()); err != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := provider.Shutdown(ctx); err != nil {
 			t.Error(err)
 		}
 	})
