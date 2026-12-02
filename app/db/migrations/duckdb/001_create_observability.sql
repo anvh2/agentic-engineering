@@ -18,6 +18,7 @@ CREATE SEQUENCE budget_snapshots_id_seq START 1;
 CREATE TABLE traces (
     id BIGINT PRIMARY KEY DEFAULT nextval('traces_id_seq'), -- Internal FK target, e.g. 1.
     uid VARCHAR NOT NULL UNIQUE, -- Public opaque UUID, e.g. '5d716e98-e0d3-434b-8544-e05ef000c21c'.
+    payload_sha256 VARCHAR(64) NOT NULL, -- SHA-256 of canonical insert fields; rejects changed intent on retries.
     trace_id VARCHAR(32) NOT NULL UNIQUE, -- W3C 32-hex trace ID; e.g. '0123456789abcdef0123456789abcdef'.
     project_uid VARCHAR NOT NULL, -- SQLite project public ID, e.g. 'project-demo'; no cross-DB FK.
     issue_uid VARCHAR NOT NULL, -- SQLite issue public ID, e.g. 'issue-demo'.
@@ -39,6 +40,7 @@ CREATE INDEX idx_traces_issue_uid_attempt ON traces(issue_uid, attempt);
 CREATE TABLE spans (
     id BIGINT PRIMARY KEY DEFAULT nextval('spans_id_seq'), -- Internal PK, e.g. 10.
     uid VARCHAR NOT NULL UNIQUE, -- Stable globally unique span UID; e.g. 'span-demo-10'.
+    payload_sha256 VARCHAR(64) NOT NULL, -- SHA-256 of canonical insert fields; rejects changed intent on retries.
     trace_id BIGINT NOT NULL REFERENCES traces(id), -- Owner internal trace PK, e.g. 1.
     parent_id BIGINT REFERENCES spans(id), -- Parent internal PK; NULL for root span.
     name VARCHAR NOT NULL, -- Operation name, e.g. 'knowledge.select'.
@@ -63,6 +65,7 @@ CREATE INDEX idx_spans_parent_id ON spans(parent_id);
 CREATE TABLE span_events (
     id BIGINT PRIMARY KEY DEFAULT nextval('span_events_id_seq'), -- Internal PK, e.g. 20.
     uid VARCHAR NOT NULL UNIQUE, -- Stable replay-safe event UUID, e.g. 'event-demo-20'.
+    payload_sha256 VARCHAR(64) NOT NULL, -- SHA-256 of canonical insert fields; rejects changed intent on retries.
     trace_id BIGINT NOT NULL REFERENCES traces(id), -- Owner internal trace PK, e.g. 1.
     span_id BIGINT NOT NULL REFERENCES spans(id), -- Owner internal span PK, e.g. 10.
     name VARCHAR NOT NULL, -- Event name, e.g. 'operation.started'.
@@ -80,6 +83,7 @@ CREATE INDEX idx_span_events_span_occurred_at ON span_events(span_id, occurred_a
 CREATE TABLE usage_records (
     id BIGINT PRIMARY KEY DEFAULT nextval('usage_records_id_seq'), -- Internal PK, e.g. 30.
     uid VARCHAR NOT NULL UNIQUE, -- Stable request/event UUID for deduplication, e.g. 'usage-demo-30'.
+    payload_sha256 VARCHAR(64) NOT NULL, -- SHA-256 of canonical insert fields; rejects changed intent on retries.
     trace_id BIGINT NOT NULL REFERENCES traces(id), -- Owner internal trace PK, e.g. 1.
     span_id BIGINT NOT NULL REFERENCES spans(id), -- Observed model invocation PK; do not attach usage to inferred parent phases.
     provider VARCHAR NOT NULL, -- Provider identifier, e.g. 'CLAUDE'.
@@ -103,6 +107,7 @@ CREATE INDEX idx_usage_records_trace_observed_at ON usage_records(trace_id, obse
 CREATE TABLE context_components (
     id BIGINT PRIMARY KEY DEFAULT nextval('context_components_id_seq'), -- Internal PK, e.g. 40.
     uid VARCHAR NOT NULL UNIQUE, -- Stable event UUID, e.g. 'context-demo-40'.
+    payload_sha256 VARCHAR(64) NOT NULL, -- SHA-256 of canonical insert fields; rejects changed intent on retries.
     trace_id BIGINT NOT NULL REFERENCES traces(id), -- Owner internal trace PK, e.g. 1.
     span_id BIGINT REFERENCES spans(id), -- Observed selection/retrieval span PK; NULL if not tied to a span.
     component_key VARCHAR NOT NULL, -- Stable knowledge/role/skill ID, e.g. 'ENGINEERING.md'.
@@ -126,6 +131,7 @@ CREATE INDEX idx_context_components_trace_occurred_at ON context_components(trac
 CREATE TABLE configuration_snapshots (
     id BIGINT PRIMARY KEY DEFAULT nextval('configuration_snapshots_id_seq'), -- Internal PK, e.g. 50.
     uid VARCHAR NOT NULL UNIQUE, -- Public snapshot UUID, e.g. 'config-demo-50'.
+    payload_sha256 VARCHAR(64) NOT NULL, -- SHA-256 of canonical insert fields; rejects changed intent on retries.
     trace_id BIGINT NOT NULL REFERENCES traces(id), -- Owner internal trace PK, e.g. 1.
     fingerprint VARCHAR NOT NULL, -- Hash of sanitized config, e.g. a 64-character SHA-256 hex.
     metadata JSON NOT NULL DEFAULT '{}', -- Safe version references only, e.g. '{"knowledge_pack":"1.0.0","role":"developer"}'; no raw config.
@@ -137,6 +143,7 @@ CREATE TABLE configuration_snapshots (
 CREATE TABLE budget_snapshots (
     id BIGINT PRIMARY KEY DEFAULT nextval('budget_snapshots_id_seq'), -- Internal PK, e.g. 60.
     uid VARCHAR NOT NULL UNIQUE, -- Snapshot UUID, e.g. 'budget-demo-60'.
+    payload_sha256 VARCHAR(64) NOT NULL, -- SHA-256 of canonical insert fields; rejects changed intent on retries.
     trace_id BIGINT NOT NULL REFERENCES traces(id), -- Owner internal trace PK, e.g. 1.
     currency VARCHAR NOT NULL DEFAULT 'USD' CHECK (currency = 'USD'), -- Currency ISO code, e.g. 'USD'.
     limit_microusd BIGINT CHECK (limit_microusd >= 0), -- Configured cap in micro-USD; NULL if unset.
