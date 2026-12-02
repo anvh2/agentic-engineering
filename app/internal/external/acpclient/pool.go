@@ -86,7 +86,11 @@ func findACPAdapter(name, nativePath string) (string, string, error) {
 	return "", "", fmt.Errorf("ACP adapter not installed: %s", binary)
 }
 
-func startACPSession(ctx context.Context, name, nativePath, directory, resumeID string, telemetry ...*agent.ClaudeTelemetry) (_ *acpChatSession, err error) {
+func startACPSession(ctx context.Context, name, nativePath, directory, resumeID string, telemetry ...*agent.ClaudeTelemetry) (*acpChatSession, error) {
+	return startConfiguredACPSession(ctx, name, nativePath, directory, resumeID, nil, telemetry...)
+}
+
+func startConfiguredACPSession(ctx context.Context, name, nativePath, directory, resumeID string, codex *agent.CodexTelemetryTarget, telemetry ...*agent.ClaudeTelemetry) (_ *acpChatSession, err error) {
 	executable, searchPath, err := findACPAdapter(name, nativePath)
 	if err != nil {
 		return nil, err
@@ -97,6 +101,15 @@ func startACPSession(ctx context.Context, name, nativePath, directory, resumeID 
 	if err != nil {
 		return nil, err
 	}
+	cleanup, err := configureCodexProcess(name, nativePath, env, codex)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, cleanup())
+		}
+	}()
 	cmd.Env = agent.CleanEnv(env)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdin, err := cmd.StdinPipe()
@@ -132,7 +145,7 @@ func startACPSession(ctx context.Context, name, nativePath, directory, resumeID 
 		if session.conn != nil {
 			<-session.conn.Done()
 		}
-		return closeErr
+		return errors.Join(closeErr, cleanup())
 	}
 	defer func() {
 		if err != nil {
@@ -170,6 +183,10 @@ func startACPSession(ctx context.Context, name, nativePath, directory, resumeID 
 }
 
 func (p *Pool) acquire(ctx context.Context, key, name, nativePath, directory, resumeID string, telemetry ...*agent.ClaudeTelemetry) (*acpChatSession, bool, error) {
+	return p.acquireConfigured(ctx, key, name, nativePath, directory, resumeID, nil, telemetry...)
+}
+
+func (p *Pool) acquireConfigured(ctx context.Context, key, name, nativePath, directory, resumeID string, codex *agent.CodexTelemetryTarget, telemetry ...*agent.ClaudeTelemetry) (*acpChatSession, bool, error) {
 	var stale *acpChatSession
 	p.mu.Lock()
 	if p.closed {
@@ -209,7 +226,7 @@ func (p *Pool) acquire(ctx context.Context, key, name, nativePath, directory, re
 	if stale != nil {
 		p.closeIdleSession(stale, "close stale ACP session")
 	}
-	session, err := startACPSession(ctx, name, nativePath, directory, resumeID, telemetry...)
+	session, err := startConfiguredACPSession(ctx, name, nativePath, directory, resumeID, codex, telemetry...)
 	p.mu.Lock()
 	defer p.pending.Done()
 	delete(p.starting, key)
@@ -351,6 +368,7 @@ type Prompt struct {
 	// then receives FollowUp instead of Text. Empty always starts fresh.
 	ResumeSessionID string
 	Telemetry *agent.ClaudeTelemetry `json:"-"`
+	CodexTelemetry *agent.CodexTelemetryTarget `json:"-"`
 }
 
 // Start says what the prompted session already knows.
@@ -383,7 +401,17 @@ func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart f
 			key = fmt.Sprintf("%s\x00otel:%x", key, digest)
 		}
 	}
-	session, reused, err := p.acquire(ctx, key, req.Harness, req.NativePath, req.Directory, req.ResumeSessionID, req.Telemetry)
+	if req.CodexTelemetry != nil {
+		if req.Harness != "Codex" || req.Telemetry != nil {
+			return Result{}, errors.New("invalid Codex ACP telemetry selection")
+		}
+		if key != "" {
+			target := req.CodexTelemetry
+			digest := sha256.Sum256([]byte(target.Home + "\x00" + target.Config.Endpoint + "\x00" + target.Token))
+			key = fmt.Sprintf("%s\x00codex-otel:%x", key, digest)
+		}
+	}
+	session, reused, err := p.acquireConfigured(ctx, key, req.Harness, req.NativePath, req.Directory, req.ResumeSessionID, req.CodexTelemetry, req.Telemetry)
 	if err != nil {
 		return Result{}, err
 	}
