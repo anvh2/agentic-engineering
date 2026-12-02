@@ -19,7 +19,9 @@ jobs:
           go-version-file: app/go.mod
           cache-dependency-path: app/go.sum
       - name: Resolve pinned driver in disposable checkout
-        run: go get github.com/duckdb/duckdb-go/v2@v2.20001.0
+        run: |
+          go get github.com/duckdb/duckdb-go/v2@v2.20001.0
+          git diff -- go.mod go.sum
       - name: Test actual DuckDB
         env:
           CGO_ENABLED: '1'
