@@ -86,10 +86,6 @@ func findACPAdapter(name, nativePath string) (string, string, error) {
 	return "", "", fmt.Errorf("ACP adapter not installed: %s", binary)
 }
 
-func startACPSession(ctx context.Context, name, nativePath, directory, resumeID string, telemetry ...*agent.ClaudeTelemetry) (*acpChatSession, error) {
-	return startConfiguredACPSession(ctx, name, nativePath, directory, resumeID, nil, telemetry...)
-}
-
 func startConfiguredACPSession(ctx context.Context, name, nativePath, directory, resumeID string, codex *agent.CodexTelemetryTarget, telemetry ...*agent.ClaudeTelemetry) (_ *acpChatSession, err error) {
 	executable, searchPath, err := findACPAdapter(name, nativePath)
 	if err != nil {
@@ -183,10 +179,6 @@ func startConfiguredACPSession(ctx context.Context, name, nativePath, directory,
 	}
 	session.id = created.SessionId
 	return session, nil
-}
-
-func (p *Pool) acquire(ctx context.Context, key, name, nativePath, directory, resumeID string, telemetry ...*agent.ClaudeTelemetry) (*acpChatSession, bool, error) {
-	return p.acquireConfigured(ctx, key, name, nativePath, directory, resumeID, nil, telemetry...)
 }
 
 func (p *Pool) acquireConfigured(ctx context.Context, key, name, nativePath, directory, resumeID string, codex *agent.CodexTelemetryTarget, telemetry ...*agent.ClaudeTelemetry) (*acpChatSession, bool, error) {

@@ -32,10 +32,6 @@ func countersOf(u agent.Usage) usageCounters {
 	}
 }
 
-func (c usageCounters) counts() []*int64 {
-	return []*int64{c.UncachedInput, c.CacheRead, c.CacheWrite, c.Output, c.Reasoning}
-}
-
 // since subtracts an explicitly cumulative provider report. A regression is
 // unknown, never guessed to be an invocation counter reset.
 func (c usageCounters) since(previous usageCounters) usageCounters {
