@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestEnginePersistence(t *testing.T) {
@@ -118,5 +119,57 @@ func TestUsageAttribution(t *testing.T) {
 	spans, err := store.ListSpans(ctx, batch.Trace.UID, 100)
 	if err != nil || len(spans) != 1 {
 		t.Fatalf("invalid attribution left partial spans: %+v, %v", spans, err)
+	}
+}
+
+func TestCanonicalReplayAndProviderRequest(t *testing.T) {
+	ctx := t.Context()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "canonical.duckdb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := ApplyMigrations(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	store, err := New(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch := testBatch()
+	batch.Spans[0].Attributes = nil
+	batch.Usage = []Usage{{
+		UID:               "usage-canonical",
+		SpanUID:           "span-1",
+		Provider:          "CLAUDE",
+		ProviderRequestID: "req_synthetic",
+		Model:             "test",
+		ObservedAt:        batch.Trace.StartedAt,
+		CostKind:          "UNAVAILABLE",
+	}}
+	if err := store.Ingest(ctx, batch); err != nil {
+		t.Fatal(err)
+	}
+	zone := time.FixedZone("UTC+7", 7*60*60)
+	batch.Trace.StartedAt = batch.Trace.StartedAt.In(zone)
+	batch.Spans[0].StartedAt = batch.Spans[0].StartedAt.In(zone)
+	batch.Spans[0].Attributes = map[string]string{}
+	batch.Usage[0].ObservedAt = batch.Usage[0].ObservedAt.In(zone)
+	if err := store.Ingest(ctx, batch); err != nil {
+		t.Fatalf("canonical replay rejected: %v", err)
+	}
+	batch.Spans[0].UID = "span-duplicate-request"
+	batch.Usage[0].UID = "usage-duplicate-request"
+	batch.Usage[0].SpanUID = batch.Spans[0].UID
+	if err := store.Ingest(ctx, batch); err == nil {
+		t.Fatal("duplicate provider request accepted across spans")
+	}
+	summary, err := store.SummarizeUsage(ctx, batch.Trace.UID)
+	if err != nil || summary.Records != 1 {
+		t.Fatalf("duplicate request changed usage: %+v, %v", summary, err)
+	}
+	spans, err := store.ListSpans(ctx, batch.Trace.UID, 100)
+	if err != nil || len(spans) != 1 {
+		t.Fatalf("duplicate request left partial spans: %+v, %v", spans, err)
 	}
 }
