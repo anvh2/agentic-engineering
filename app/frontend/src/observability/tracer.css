@@ -27,3 +27,15 @@
 .tracer-inspector .tracer-tabs button{flex:1 0 auto;padding:5px 4px;font-size:11px}
 .tracer-detail{overflow:auto;min-height:0}
 @media(max-width:900px){.tracer-split{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(120px,35%)}.tracer-split.no-inspector{grid-template-rows:minmax(0,1fr)}.tracer-budget{flex-wrap:wrap}.tracer-budget-main{flex-basis:100%}}
+
+/* Explicitly fill the available shell area; keep both panes independently scrollable. */
+.tracer-page .page-content{width:100%;max-width:none;box-sizing:border-box;align-items:stretch;padding-bottom:8px}
+#trace-root,.tracer{width:100%;max-width:none;box-sizing:border-box;align-items:stretch}
+.tracer .tracer-split{display:grid;flex:1 1 0;align-self:stretch;width:100%;max-width:none;grid-template-columns:minmax(0,1fr) minmax(270px,30%);grid-template-rows:minmax(0,1fr);align-items:stretch;justify-items:stretch;box-sizing:border-box}
+.tracer .tracer-split.no-inspector{grid-template-columns:minmax(0,1fr)}
+.tracer .tracer-tree,.tracer .tracer-inspector{width:100%;height:100%;max-width:none;max-height:none;min-height:0;align-self:stretch;overflow:auto;box-sizing:border-box}
+.tracer-search{position:relative;flex:1;min-width:0;display:flex;align-items:center}
+.tracer-search svg{position:absolute;left:10px;pointer-events:none;opacity:.7}
+.tracer .tracer-search input{width:100%;min-width:0;padding-left:32px;box-sizing:border-box}
+.tracer-toolbar>button{flex-shrink:0}
+@media(max-width:900px){.tracer .tracer-split{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(100px,35%)}.tracer .tracer-split.no-inspector{grid-template-rows:minmax(0,1fr)}}
