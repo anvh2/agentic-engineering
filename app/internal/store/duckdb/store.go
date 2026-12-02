@@ -61,6 +61,16 @@ func (s *Store) Ingest(ctx context.Context, batch Batch) (err error) {
 			return fmt.Errorf("write span %s: %w", span.UID, err)
 		}
 	}
+	for _, agent := range batch.Agents {
+		if err = insertAgent(ctx, transaction, traceID, agent); err != nil {
+			return fmt.Errorf("write agent %s: %w", agent.UID, err)
+		}
+	}
+	for _, turn := range batch.Turns {
+		if err = insertTurn(ctx, transaction, traceID, turn); err != nil {
+			return fmt.Errorf("write turn %s: %w", turn.UID, err)
+		}
+	}
 	for _, event := range batch.Events {
 		if err = insertEvent(ctx, transaction, traceID, event); err != nil {
 			return fmt.Errorf("write event %s: %w", event.UID, err)

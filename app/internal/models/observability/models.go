@@ -97,6 +97,8 @@ type BudgetSnapshot struct {
 // precede their children. Usage must reference model spans already in the batch
 // or committed in an earlier batch.
 type Batch struct {
+	Agents         []TraceAgent
+	Turns          []AgentTurn
 	Trace          Trace
 	Spans          []Span
 	Events         []Event
@@ -105,4 +107,3 @@ type Batch struct {
 	Configurations []ConfigurationSnapshot
 	Budgets        []BudgetSnapshot
 }
-

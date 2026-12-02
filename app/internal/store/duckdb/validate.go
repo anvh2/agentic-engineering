@@ -63,8 +63,21 @@ func validateBatch(batch Batch) error {
 			return errors.New("W3C trace_id must use lowercase hex")
 		}
 	}
-	if len(batch.Spans)+len(batch.Events)+len(batch.Usage)+len(batch.Context)+len(batch.Configurations)+len(batch.Budgets) > maxBatchRows {
+	if len(batch.Spans)+len(batch.Events)+len(batch.Usage)+len(batch.Context)+len(batch.Configurations)+len(batch.Budgets)+len(batch.Agents)+len(batch.Turns) > maxBatchRows {
 		return errors.New("telemetry batch exceeds row limit")
+	}
+	for _, agent := range batch.Agents {
+		if agent.UID == "" || agent.AgentUID == "" || agent.Role == "" || agent.Harness == "" || agent.CapturedAt.IsZero() {
+			return fmt.Errorf("invalid trace agent %q", agent.UID)
+		}
+	}
+	for _, turn := range batch.Turns {
+		if turn.UID == "" || turn.TraceAgentUID == "" || turn.SpanUID == "" || turn.Ordinal < 1 || turn.Phase == "" || turn.Status == "" || turn.StartedAt.IsZero() {
+			return fmt.Errorf("invalid agent turn %q", turn.UID)
+		}
+		if turn.EndedAt != nil && turn.EndedAt.Before(turn.StartedAt) {
+			return fmt.Errorf("invalid agent turn interval %q", turn.UID)
+		}
 	}
 	for _, span := range batch.Spans {
 		if span.UID == "" || span.Name == "" || span.Kind == "" || span.Status == "" ||
