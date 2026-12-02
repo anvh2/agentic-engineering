@@ -53,3 +53,37 @@ func TestPrivateCodexTelemetryConfigRejectsInvalidInput(t *testing.T) {
 		t.Fatal("invalid endpoint accepted")
 	}
 }
+
+func TestStageCodexTelemetryProfile(t *testing.T) {
+	home := t.TempDir()
+	original := []byte("model = \"existing\"\n")
+	config := filepath.Join(home, "config.toml")
+	if err := os.WriteFile(config, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := CodexTelemetry{Endpoint: "http://127.0.0.1:4318"}
+	name, cleanup, err := StageCodexTelemetryProfile(home, cfg, strings.Repeat("ab", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := cleanup(); err != nil {
+			t.Error(err)
+		}
+	})
+	path := filepath.Join(home, name+".config.toml")
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal("profile missing or permissions incorrect")
+	}
+	got, err := os.ReadFile(config)
+	if err != nil || string(got) != string(original) {
+		t.Fatal("original user configuration changed")
+	}
+	if err := cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("profile remains after cleanup")
+	}
+}

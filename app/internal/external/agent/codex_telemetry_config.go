@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"os"
@@ -46,4 +47,52 @@ func WriteCodexTelemetryConfig(cfg CodexTelemetry, token string) (string, func()
 		return "", nil, errors.Join(err, cleanup())
 	}
 	return path, cleanup, nil
+}
+
+// StageCodexTelemetryProfile creates a unique user-level profile, not a
+// replacement for config.toml. The caller must select the profile explicitly
+// and remove it after the managed process exits. Existing profiles are never
+// overwritten. The profile contains a short-lived receiver credential.
+func StageCodexTelemetryProfile(home string, cfg CodexTelemetry, token string) (string, func() error, error) {
+	if !filepath.IsAbs(home) {
+		return "", nil, errors.New("Codex home must be absolute")
+	}
+	info, err := os.Lstat(home)
+	if err != nil {
+		return "", nil, err
+	}
+	if !info.IsDir() || info.Mode().Perm()&0022 != 0 {
+		return "", nil, errors.New("Codex home must be a private writable directory")
+	}
+	staged, removeStaged, err := WriteCodexTelemetryConfig(cfg, token)
+	if err != nil {
+		return "", nil, err
+	}
+	body, err := os.ReadFile(staged)
+	err = errors.Join(err, removeStaged())
+	if err != nil {
+		return "", nil, err
+	}
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return "", nil, err
+	}
+	name := "ae-otel-" + hex.EncodeToString(nonce[:])
+	path := filepath.Join(home, name+".config.toml")
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return "", nil, err
+	}
+	cleanup := func() error {
+		err := os.Remove(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	_, writeErr := file.Write(body)
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		return "", nil, errors.Join(err, cleanup())
+	}
+	return name, cleanup, nil
 }
