@@ -150,10 +150,7 @@ func validateBatch(batch Batch) error {
 func insertImmutable(ctx context.Context, transaction *sql.Tx, uid string, payload any, insertSQL string, selectSQL string, args ...any) (int64, error) {
 	// Include resolved foreign keys in the fingerprint so a UID cannot be
 	// silently replayed into another trace or parent.
-	checksum, err := fingerprint(struct {
-		Payload    any
-		Parameters []any
-	}{Payload: payload, Parameters: args})
+	checksum, err := fingerprint(args)
 	if err != nil {
 		return 0, err
 	}
@@ -171,9 +168,43 @@ func insertImmutable(ctx context.Context, transaction *sql.Tx, uid string, paylo
 		return 0, err
 	}
 	if storedChecksum != checksum {
-		return 0, fmt.Errorf("%w: %q", ErrConflictingReplay, uid)
+		legacy, err := fingerprint(struct {
+			Payload    any
+			Parameters []any
+		}{Payload: payload, Parameters: args})
+		if err != nil {
+			return 0, err
+		}
+		if storedChecksum != legacy {
+			matched, err := matchesLegacyUsage(storedChecksum, payload, args)
+			if err != nil {
+				return 0, err
+			}
+			if !matched {
+				return 0, fmt.Errorf("%w: %q", ErrConflictingReplay, uid)
+			}
+		}
 	}
 	return id, nil
+}
+
+// matchesLegacyUsage preserves exact replay of usage written before migration 003.
+func matchesLegacyUsage(checksum string, payload any, args []any) (bool, error) {
+	usage, ok := payload.(Usage)
+	if !ok || usage.ProviderRequestID != "" || len(args) != 13 {
+		return false, nil
+	}
+	data, err := json.Marshal(usage)
+	if err != nil {
+		return false, err
+	}
+	// Preserve the original struct field order used by the legacy hash.
+	data = []byte(strings.Replace(string(data), `"ProviderRequestID":"",`, "", 1))
+	legacy, err := fingerprint(struct {
+		Payload    json.RawMessage
+		Parameters []any
+	}{Payload: data, Parameters: args[:len(args)-1]})
+	return checksum == legacy, err
 }
 
 func findSpan(ctx context.Context, transaction *sql.Tx, traceID int64, uid string) (int64, string, error) {
