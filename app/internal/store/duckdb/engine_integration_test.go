@@ -59,3 +59,64 @@ func TestEnginePersistence(t *testing.T) {
 		t.Fatalf("unexpected persisted spans: %+v, %v", spans, err)
 	}
 }
+
+func TestUsageAttribution(t *testing.T) {
+	ctx := t.Context()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "usage.duckdb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := ApplyMigrations(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	store, err := New(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch := testBatch()
+	cache, cost := int64(1200), int64(250)
+	batch.Usage = []Usage{{
+		UID:             "usage-1",
+		SpanUID:         "span-1",
+		Provider:        "CLAUDE",
+		Model:           "test",
+		ObservedAt:      batch.Trace.StartedAt,
+		CacheReadTokens: &cache,
+		CostMicroUSD:    &cost,
+		CostKind:        "ESTIMATED",
+	}}
+	if err := store.Ingest(ctx, batch); err != nil {
+		t.Fatal(err)
+	}
+	batch.Usage[0].UID = "overlapping-usage"
+	if err := store.Ingest(ctx, batch); err == nil {
+		t.Fatal("overlapping usage accepted")
+	}
+	summary, err := store.SummarizeUsage(ctx, batch.Trace.UID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.Records != 1 || summary.CacheReadTokens == nil || *summary.CacheReadTokens != cache ||
+		summary.KnownCostMicroUSD == nil || *summary.KnownCostMicroUSD != cost {
+		t.Fatalf("unexpected usage summary: %+v", summary)
+	}
+	for _, kind := range []string{"AGENT", "MODEL"} {
+		candidate := testBatch()
+		candidate.Spans[0].UID = "invalid-" + kind
+		candidate.Spans[0].Kind = kind
+		if kind == "MODEL" {
+			candidate.Spans[0].Source = "INFERRED"
+		}
+		candidate.Usage = append([]Usage(nil), batch.Usage...)
+		candidate.Usage[0].SpanUID = candidate.Spans[0].UID
+		candidate.Usage[0].UID = "invalid-usage-" + kind
+		if err := store.Ingest(ctx, candidate); err == nil {
+			t.Fatalf("invalid usage attribution accepted: %s", kind)
+		}
+	}
+	spans, err := store.ListSpans(ctx, batch.Trace.UID, 100)
+	if err != nil || len(spans) != 1 {
+		t.Fatalf("invalid attribution left partial spans: %+v, %v", spans, err)
+	}
+}
