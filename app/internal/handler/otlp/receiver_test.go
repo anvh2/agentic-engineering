@@ -1,0 +1,57 @@
+package otlp
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"google.golang.org/protobuf/proto"
+)
+
+type testSink struct {
+	signal Signal
+	err error
+}
+
+func (s *testSink) Admit(_ context.Context, signal Signal, _ proto.Message) error {
+	s.signal = signal
+	return s.err
+}
+
+func TestReceiverAdmission(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		path string
+		token string
+		body string
+		fail bool
+		want int
+		signal Signal
+	}{
+		{"trace", "/v1/traces", "secret", "", false, 200, SignalTraces},
+		{"logs", "/v1/logs", "secret", "", false, 200, SignalLogs},
+		{"metrics", "/v1/metrics", "secret", "", false, 200, SignalMetrics},
+		{"unauthorized", "/v1/traces", "wrong", "", false, 401, ""},
+		{"malformed", "/v1/traces", "secret", "\xff", false, 400, ""},
+		{"oversize", "/v1/traces", "secret", strings.Repeat("x", (2<<20)+1), false, 413, ""},
+		{"backpressure", "/v1/traces", "secret", "", true, 503, SignalTraces},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := &testSink{}
+			if tc.fail {
+				sink.err = errors.New("queue full")
+			}
+			req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
+			req.Header.Set("Authorization", "Bearer "+tc.token)
+			req.Header.Set("Content-Type", "application/x-protobuf")
+			w := httptest.NewRecorder()
+			handler(sink, "secret").ServeHTTP(w, req)
+			if w.Code != tc.want || sink.signal != tc.signal {
+				t.Fatalf("status=%d signal=%s", w.Code, sink.signal)
+			}
+		})
+	}
+}
