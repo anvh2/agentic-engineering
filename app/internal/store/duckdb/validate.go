@@ -33,6 +33,9 @@ func safeAttributes(attributes map[string]string) (string, error) {
 			return "", fmt.Errorf("invalid telemetry attribute size for %q", key)
 		}
 		normalized := strings.ToLower(key)
+		if strings.ContainsAny(value, "\r\n") || strings.Contains(strings.ToLower(value), "bearer ") || strings.Contains(value, "-----BEGIN ") {
+			return "", errors.New("telemetry attribute contains prohibited content")
+		}
 		for _, denied := range []string{"password", "secret", "credential", "api_key", "authorization", "raw_output", "source_code", "prompt", "transcript", "private_key", "access_token"} {
 			if strings.Contains(normalized, denied) {
 				return "", fmt.Errorf("telemetry attribute %q is not allowed", key)

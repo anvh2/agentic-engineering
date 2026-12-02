@@ -66,8 +66,23 @@ func insertUsage(ctx context.Context, transaction *sql.Tx, traceID int64, usage 
 	if err != nil {
 		return err
 	}
-	if kind != "MODEL" && kind != "AGENT" {
-		return fmt.Errorf("usage %q requires observed MODEL or AGENT span, got %q", usage.UID, kind)
+	if kind != "MODEL" {
+		return fmt.Errorf("usage %q requires MODEL span, got %q", usage.UID, kind)
+	}
+	var source string
+	if err := transaction.QueryRowContext(ctx, "SELECT source FROM spans WHERE id = ?", spanID).Scan(&source); err != nil {
+		return err
+	}
+	if source != "NATIVE_HARNESS" {
+		return fmt.Errorf("usage %q requires native harness provenance", usage.UID)
+	}
+	var existing int
+	if err := transaction.QueryRowContext(ctx,
+		"SELECT count(*) FROM usage_records WHERE span_id = ? AND uid <> ?", spanID, usage.UID).Scan(&existing); err != nil {
+		return err
+	}
+	if existing != 0 {
+		return fmt.Errorf("usage %q overlaps existing model span usage", usage.UID)
 	}
 	const insertSQL = `INSERT INTO usage_records (
 		uid, payload_sha256, trace_id, span_id, provider, model, observed_at,
