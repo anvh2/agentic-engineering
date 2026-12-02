@@ -5,7 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"time"
+
+	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
 )
 
 // Store operates on an already opened DuckDB connection. The caller owns the
@@ -21,109 +22,17 @@ func New(database *sql.DB) (*Store, error) {
 	return &Store{database: database}, nil
 }
 
-// Trace is one immutable execution-attempt anchor, not the authoritative
-// runtime state. The later integration will record live status changes as
-// additional events, without using DuckDB to govern acceptance or budget.
-type Trace struct {
-	UID          string
-	TraceID      string
-	ProjectUID   string
-	IssueUID     string
-	ExecutionUID string
-	Attempt      int
-	Name         string
-	Status       string
-	StartedAt    time.Time
-	EndedAt      *time.Time
-}
-
-// Span identifies one observed or explicitly inferred operation.
-type Span struct {
-	UID        string
-	ParentUID  string
-	Name       string
-	Kind       string
-	Status     string
-	Source     string
-	StartedAt  time.Time
-	EndedAt    *time.Time
-	DurationMS *int64
-	Attributes map[string]string
-}
-
-// Event is a diagnostic marker attached to an existing span.
-type Event struct {
-	UID        string
-	SpanUID    string
-	Name       string
-	OccurredAt time.Time
-	Source     string
-	Attributes map[string]string
-}
-
-// Usage attaches provider-reported or estimated tokens to exactly one model
-// span. Nil values represent unknown measurements, not zero consumption.
-type Usage struct {
-	UID                 string
-	SpanUID             string
-	Provider            string
-	Model               string
-	ObservedAt          time.Time
-	UncachedInputTokens *int64
-	CacheReadTokens     *int64
-	CacheCreationTokens *int64
-	OutputTokens        *int64
-	ReasoningTokens     *int64
-	CostMicroUSD        *int64
-	CostKind            string
-}
-
-// ContextComponent distinguishes availability, selection, injection and
-// observed retrieval; counts marked estimated are never native usage records.
-type ContextComponent struct {
-	UID             string
-	SpanUID         string
-	ComponentKey    string
-	Kind            string
-	Action          string
-	LoadPolicy      string
-	Version         string
-	ContentSHA256   string
-	ContentBytes    *int64
-	EstimatedTokens *int64
-	SelectionReason string
-	OccurredAt      time.Time
-	Source          string
-}
-
-type ConfigurationSnapshot struct {
-	UID         string
-	Fingerprint string
-	Metadata    map[string]string
-	CapturedAt  time.Time
-}
-
-type BudgetSnapshot struct {
-	UID                string
-	Currency           string
-	LimitMicroUSD      *int64
-	KnownSpendMicroUSD *int64
-	CoverageStatus     string
-	RecordedAt         time.Time
-}
-
-// Batch is one atomic, replayable set of trace observations. Root spans must
-// precede their children. Usage must reference model spans already in the batch
-// or committed in an earlier batch.
-type Batch struct {
-	Trace          Trace
-	Spans          []Span
-	Events         []Event
-	Usage          []Usage
-	Context        []ContextComponent
-	Configurations []ConfigurationSnapshot
-	Budgets        []BudgetSnapshot
-}
+// Compatibility aliases keep existing storage callers source-compatible.
+type (
+	Trace                 = observability.Trace
+	Span                  = observability.Span
+	Event                 = observability.Event
+	Usage                 = observability.Usage
+	ContextComponent      = observability.ContextComponent
+	ConfigurationSnapshot = observability.ConfigurationSnapshot
+	BudgetSnapshot        = observability.BudgetSnapshot
+	Batch                 = observability.Batch
+)
 
 var ErrConflictingReplay = errors.New("same telemetry UID submitted with different content")
 
