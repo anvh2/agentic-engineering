@@ -118,7 +118,7 @@ func insertImmutable(ctx context.Context, transaction *sql.Tx, uid string, paylo
 	// Include resolved foreign keys in the fingerprint so a UID cannot be
 	// silently replayed into another trace or parent.
 	checksum, err := fingerprint(struct {
-		Payload any
+		Payload    any
 		Parameters []any
 	}{Payload: payload, Parameters: args})
 	if err != nil {
@@ -131,7 +131,7 @@ func insertImmutable(ctx context.Context, transaction *sql.Tx, uid string, paylo
 		return 0, err
 	}
 	var (
-		id int64
+		id             int64
 		storedChecksum string
 	)
 	if err := transaction.QueryRowContext(ctx, selectSQL, uid).Scan(&id, &storedChecksum); err != nil {
@@ -148,7 +148,7 @@ func findSpan(ctx context.Context, transaction *sql.Tx, traceID int64, uid strin
 		return 0, "", errors.New("span uid is required")
 	}
 	var (
-		id int64
+		id   int64
 		kind string
 	)
 	err := transaction.QueryRowContext(ctx,
