@@ -37,7 +37,7 @@ func (s *Coordination) InsertParticipant(ctx context.Context, p coordination.Par
 		return err
 	}
 	_, err = s.queries.ExecContext(ctx, `INSERT INTO participants
-        (id, objective_id, handle, agent, role, workdir, created_at, agent_id, agent_name, model, knowledge_root, languages_json, assigned_json, duty)
+        (id, objective_id, handle, agent, role, workdir, created_at, agent_id, agent_name, model, knowledge_root, languages, assigned, duty)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		p.ID, p.ObjectiveID, p.Handle, p.Agent, p.Role, p.Workdir, createdAt.Format(time.RFC3339Nano),
 		p.AgentID, p.Name, p.Model, p.KnowledgeRoot, string(languages), string(assigned), p.Duty)

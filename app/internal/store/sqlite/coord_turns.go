@@ -65,7 +65,7 @@ func (s *Coordination) CaptureTurnAgent(ctx context.Context, turnID string) erro
 			'role', p.role, 'harness', p.agent, 'model', coalesce(
 				(SELECT json_extract(er.launch, '$.model') FROM execution_runs er WHERE er.turn_id = t.id), p.model),
 			'knowledgeRoot', p.knowledge_root,
-			'languages', json(p.languages_json), 'assigned', json(p.assigned_json),
+			'languages', json(p.languages), 'assigned', json(p.assigned),
 			'assignedGroups', json(coalesce((SELECT json_extract(er.launch, '$.assignedGroups')
 				FROM execution_runs er WHERE er.turn_id = t.id), '[]')),
 			'binaryPath', se.binary_path, 'binaryVersion', se.binary_version,
