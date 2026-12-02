@@ -17,9 +17,9 @@ func TestCodexACPLauncher(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := agent.CodexTelemetryTarget{
-		Home: home,
+		Home:   home,
 		Config: agent.CodexTelemetry{Endpoint: "http://127.0.0.1:4318"},
-		Token: strings.Repeat("ab", 32),
+		Token:  strings.Repeat("ab", 32),
 	}
 	env := map[string]string{"PATH": "/usr/bin:/bin"}
 	cleanup, err := configureCodexProcess("Codex", native, env, &target)
@@ -90,13 +90,13 @@ func TestCodexACPLauncherRejectsInvalidInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := agent.CodexTelemetryTarget{
-		Home: home,
+		Home:   home,
 		Config: agent.CodexTelemetry{Endpoint: "http://127.0.0.1:4318"},
-		Token: strings.Repeat("ab", 32),
+		Token:  strings.Repeat("ab", 32),
 	}
 	for _, tc := range []struct {
-		name string
-		path string
+		name  string
+		path  string
 		token string
 	}{
 		{"Claude", native, target.Token},

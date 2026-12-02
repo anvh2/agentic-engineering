@@ -367,8 +367,8 @@ type Prompt struct {
 	// ResumeSessionID asks a new adapter to continue this native session, which
 	// then receives FollowUp instead of Text. Empty always starts fresh.
 	ResumeSessionID string
-	Telemetry *agent.ClaudeTelemetry `json:"-"`
-	CodexTelemetry *agent.CodexTelemetryTarget `json:"-"`
+	Telemetry       *agent.ClaudeTelemetry      `json:"-"`
+	CodexTelemetry  *agent.CodexTelemetryTarget `json:"-"`
 }
 
 // Start says what the prompted session already knows.

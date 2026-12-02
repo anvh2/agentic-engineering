@@ -83,9 +83,9 @@ type TurnSpec struct {
 	// worktrees of the other linked repositories and its knowledge copy.
 	AddDirs []string
 	// Access selects the native permission mode for an unattended turn.
-	Access     Access
-	LeaseFiles []*os.File
-	Telemetry  *ClaudeTelemetry `json:"-"`
+	Access         Access
+	LeaseFiles     []*os.File
+	Telemetry      *ClaudeTelemetry      `json:"-"`
 	CodexTelemetry *CodexTelemetryTarget `json:"-"`
 }
 

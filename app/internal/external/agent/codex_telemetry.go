@@ -27,7 +27,7 @@ func (c CodexTelemetry) Overrides() ([]string, error) {
 	}
 	args := []string{"-c", "otel.log_user_prompt=false"}
 	for _, signal := range []struct {
-		key string
+		key  string
 		path string
 	}{
 		{"exporter", "/v1/logs"},

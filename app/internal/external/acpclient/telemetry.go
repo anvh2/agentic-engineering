@@ -9,7 +9,7 @@ import (
 
 func claudeProcessEnvironment(name, searchPath string, telemetry ...*agent.ClaudeTelemetry) (map[string]string, error) {
 	env := map[string]string{
-		"PATH": searchPath,
+		"PATH":               searchPath,
 		"INITIAL_AGENT_MODE": "read-only",
 	}
 	if len(telemetry) == 0 || telemetry[0] == nil {

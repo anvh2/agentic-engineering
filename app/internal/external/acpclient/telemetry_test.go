@@ -10,7 +10,7 @@ import (
 func TestClaudeProcessEnvironment(t *testing.T) {
 	cfg := &agent.ClaudeTelemetry{
 		Endpoint: "http://127.0.0.1:4318",
-		Token: strings.Repeat("ab", 32),
+		Token:    strings.Repeat("ab", 32),
 	}
 	env, err := claudeProcessEnvironment("Claude", "/usr/bin", cfg)
 	if err != nil {

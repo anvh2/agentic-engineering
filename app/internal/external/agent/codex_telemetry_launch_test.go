@@ -9,9 +9,9 @@ import (
 
 func TestPrepareCodexTelemetryArgs(t *testing.T) {
 	target := CodexTelemetryTarget{
-		Home: t.TempDir(),
+		Home:   t.TempDir(),
 		Config: CodexTelemetry{Endpoint: "http://127.0.0.1:4318"},
-		Token: strings.Repeat("ab", 32),
+		Token:  strings.Repeat("ab", 32),
 	}
 	for _, original := range [][]string{{"exec", "--json", "-"}, {"exec", "--json", "resume", "session-1", "-"}} {
 		args, cleanup, err := prepareCodexTelemetryArgs(original, target)
