@@ -10,6 +10,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
+	fixtures "github.com/anvh2/agentic-engineering/app/tests/fixtures/observability"
 )
 
 func TestEnginePersistence(t *testing.T) {
@@ -33,7 +34,7 @@ func TestEnginePersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	batch := testBatch()
+	batch := fixtures.Batch()
 	batch.Usage = []observability.Usage{{
 		UID:               "usage-1",
 		SpanUID:           "span-1",
@@ -78,7 +79,7 @@ func TestUsageAttribution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	batch := testBatch()
+	batch := fixtures.Batch()
 	cache, cost := int64(1200), int64(250)
 	batch.Usage = []observability.Usage{{
 		UID:               "usage-1",
@@ -106,7 +107,7 @@ func TestUsageAttribution(t *testing.T) {
 		t.Fatalf("unexpected usage summary: %+v", summary)
 	}
 	for _, kind := range []string{"AGENT", "MODEL"} {
-		candidate := testBatch()
+		candidate := fixtures.Batch()
 		candidate.Spans[0].UID = "invalid-" + kind
 		candidate.Spans[0].Kind = kind
 		if kind == "MODEL" {
@@ -139,7 +140,7 @@ func TestCanonicalReplayAndProviderRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	batch := testBatch()
+	batch := fixtures.Batch()
 	batch.Spans[0].Attributes = nil
 	batch.Usage = []observability.Usage{{
 		UID:               "usage-canonical",

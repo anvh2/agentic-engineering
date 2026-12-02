@@ -3,33 +3,8 @@ package duckdb
 import (
 	"strings"
 	"testing"
-	"time"
+	fixtures "github.com/anvh2/agentic-engineering/app/tests/fixtures/observability"
 )
-
-func testBatch() Batch {
-	return Batch{
-		Trace: Trace{
-			UID:          "e9eb6e93-bdfc-4359-b022-7400939734c5",
-			TraceID:      "0123456789abcdef0123456789abcdef",
-			ProjectUID:   "project-1",
-			IssueUID:     "issue-1",
-			ExecutionUID: "execution-1",
-			Attempt:      1,
-			Name:         "Synthetic test",
-			Status:       "RUNNING",
-			StartedAt:    time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC),
-		},
-		Spans: []Span{{
-			UID:        "span-1",
-			Name:       "model.invoke",
-			Kind:       "MODEL",
-			Status:     "SUCCEEDED",
-			Source:     "NATIVE_HARNESS",
-			StartedAt:  time.Date(2026, 12, 2, 10, 0, 1, 0, time.UTC),
-			Attributes: map[string]string{"model": "test"},
-		}},
-	}
-}
 
 func TestValidateBatch(t *testing.T) {
 	cases := []struct {
@@ -57,7 +32,7 @@ func TestValidateBatch(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			value := testBatch()
+			value := fixtures.Batch()
 			if tc.change != nil {
 				tc.change(&value)
 			}
@@ -120,7 +95,7 @@ func TestMetadataAllowlist(t *testing.T) {
 
 func TestSensitiveTextRejected(t *testing.T) {
 	for _, value := range []string{"Bearer synthetic", "password=synthetic", "line\nbreak", strings.Repeat("a", 513)} {
-		batch := testBatch()
+		batch := fixtures.Batch()
 		batch.Trace.Name = value
 		if err := validateBatch(batch); err == nil {
 			t.Fatal("unsafe trace name accepted")

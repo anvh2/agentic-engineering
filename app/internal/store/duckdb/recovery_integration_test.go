@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
+	fixtures "github.com/anvh2/agentic-engineering/app/tests/fixtures/observability"
 )
 
 func TestMigrationUpgradeAndRecovery(t *testing.T) {
@@ -40,7 +41,7 @@ func TestMigrationUpgradeAndRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	batch := testBatch()
+	batch := fixtures.Batch()
 	if err := store.Ingest(ctx, batch); err != nil {
 		t.Fatal(err)
 	}
@@ -76,10 +77,10 @@ func TestMigrationUpgradeAndRecovery(t *testing.T) {
 	if err != nil || len(spans) != 1 || spans[0].Span.UID != batch.Spans[0].UID {
 		t.Fatalf("upgrade lost existing span: %+v, %v", spans, err)
 	}
-	if err := upgraded.Ingest(ctx, evidenceBatch()); err != nil {
+	if err := upgraded.Ingest(ctx, fixtures.EvidenceBatch()); err != nil {
 		t.Fatal(err)
 	}
-	assertEvidenceCounts(t, reopened)
+	fixtures.AssertEvidenceCounts(t, reopened)
 	if err := ApplyMigrations(ctx, reopened); err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +142,7 @@ func TestLegacyUsageUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	batch := testBatch()
+	batch := fixtures.Batch()
 	if err := store.Ingest(ctx, batch); err != nil {
 		t.Fatal(err)
 	}

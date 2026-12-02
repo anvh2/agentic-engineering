@@ -9,6 +9,7 @@ on:
       - 'app/internal/store/duckdb/**'
       - 'app/internal/models/observability/**'
       - 'app/tests/integration/duckdb/**'
+      - 'app/tests/fixtures/observability/**'
       - 'app/db/**'
       - 'app/go.mod'
       - 'app/go.sum'
@@ -28,7 +29,7 @@ jobs:
       - name: Verify committed dependencies
         run: go mod verify
       - name: Check formatting
-        run: test -z "$(gofmt -l internal/store/duckdb internal/models/observability tests/integration/duckdb db/observability.go)"
+        run: test -z "$(gofmt -l internal/store/duckdb internal/models/observability tests/integration/duckdb tests/fixtures/observability db/observability.go)"
       - name: SQLite regression
         run: go test -mod=readonly -race -count=1 ./internal/store/sqlite/...
       - name: Test actual DuckDB

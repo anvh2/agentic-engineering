@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
+	fixtures "github.com/anvh2/agentic-engineering/app/tests/fixtures/observability"
 )
 
 func TestConcurrentIngestion(t *testing.T) {
@@ -39,7 +40,7 @@ func TestConcurrentIngestion(t *testing.T) {
 	for i := 0; i < writers; i++ {
 		go func() {
 			<-start
-			results <- store.Ingest(ctx, evidenceBatch())
+			results <- store.Ingest(ctx, fixtures.EvidenceBatch())
 		}()
 	}
 	close(start)
@@ -51,12 +52,12 @@ func TestConcurrentIngestion(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	assertEvidenceCounts(t, db)
+	fixtures.AssertEvidenceCounts(t, db)
 
 	start = make(chan struct{})
 	for i := 0; i < writers; i++ {
 		go func(index int) {
-			batch := evidenceBatch()
+			batch := fixtures.EvidenceBatch()
 			if index%2 == 0 {
 				batch.Acceptance[0].UID = "rollback-candidate"
 				batch.Delivery[0].ArtifactRef = "conflicting-commit"
@@ -80,5 +81,5 @@ func TestConcurrentIngestion(t *testing.T) {
 	if succeeded != writers/2 || conflicted != writers/2 {
 		t.Fatalf("got %d successes and %d conflicts", succeeded, conflicted)
 	}
-	assertEvidenceCounts(t, db)
+	fixtures.AssertEvidenceCounts(t, db)
 }
