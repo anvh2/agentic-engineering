@@ -55,3 +55,11 @@ type Reader interface {
 	// GetTrace returns ErrTraceNotFound when no telemetry exists.
 	GetTrace(ctx context.Context, executionUID string, attempt int) (TraceDetail, error)
 }
+
+// ResumePoint is what a new process needs to continue a persisted attempt
+// without colliding with what an earlier process already wrote.
+type ResumePoint struct {
+	Trace    Trace             // the stored anchor, byte for byte
+	Agents   map[string]string // agent UID -> trace agent snapshot UID
+	Ordinals map[string]int    // snapshot UID -> highest turn ordinal
+}

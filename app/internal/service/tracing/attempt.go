@@ -1,6 +1,7 @@
 package tracing
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"strconv"
@@ -36,6 +37,10 @@ type Attempt struct {
 	ordinals map[string]int    // turn key -> assigned ordinal, so a replay keeps it
 	root     *Span
 	finished bool
+	sent     map[string]bool  // record UIDs already submitted: replays are ignored
+	spans    map[string]*Span // by UID: starting a key twice returns the first span
+	epoch    string           // separates keys written by a resumed process from earlier ones
+	resumed  bool
 }
 
 // Span is one operation. End is idempotent.
@@ -66,6 +71,15 @@ func (r *Recorder) Begin(info AttemptInfo) *Attempt {
 		info.StartedAt = time.Now()
 	}
 	sum := sha256.Sum256([]byte("trace|" + info.ExecutionUID + "|" + strconv.Itoa(info.Attempt)))
+	var existing *observability.ResumePoint
+	if lookup, ok := r.sink.(Lookup); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		point, found, err := lookup.FindAttempt(ctx, info.ExecutionUID, info.Attempt)
+		cancel()
+		if err == nil && found {
+			existing = &point
+		}
+	}
 	a := &Attempt{
 		recorder: r,
 		trace: observability.Trace{
@@ -77,11 +91,26 @@ func (r *Recorder) Begin(info AttemptInfo) *Attempt {
 			Attempt:      info.Attempt,
 			Name:         clean(info.Name, "Execution"),
 			Status:       observability.TraceStatusRunning,
-			StartedAt:    info.StartedAt.UTC(),
+			// DuckDB keeps microseconds; the anchor must round-trip for replay.
+			StartedAt: info.StartedAt.UTC().Truncate(time.Microsecond),
 		},
-		counters: map[string]int{}, agents: map[string]string{}, turns: map[string]int{}, ordinals: map[string]int{},
+		counters: map[string]int{}, agents: map[string]string{}, turns: map[string]int{}, ordinals: map[string]int{}, spans: map[string]*Span{}, sent: map[string]bool{},
 	}
-	a.root = a.Start(nil, "EXECUTION", "execution", observability.SourceAeRuntime, "root", nil)
+	if existing != nil {
+		a.trace, a.resumed, a.epoch = existing.Trace, true, strconv.FormatInt(time.Now().UnixNano(), 36)
+		for k, v := range existing.Agents {
+			a.agents[k] = v
+		}
+		for k, v := range existing.Ordinals {
+			a.turns[k] = v
+		}
+	}
+	// The root span is deterministic so a resumed process adopts the original.
+	a.root = &Span{attempt: a, uid: uid("span", a.trace.UID, "root"), started: a.trace.StartedAt, kind: "EXECUTION"}
+	a.submit(observability.Batch{Spans: []observability.Span{{
+		UID: a.root.uid, Name: "execution", Kind: "EXECUTION", Status: observability.SpanStatusRunning,
+		Source: observability.SourceAeRuntime, StartedAt: a.trace.StartedAt,
+	}}})
 	return a
 }
 
@@ -126,7 +155,15 @@ func (a *Attempt) Start(parent *Span, kind, name string, source observability.So
 		key = name + "#" + strconv.Itoa(a.counters[name])
 		a.mu.Unlock()
 	}
-	span := &Span{attempt: a, uid: uid("span", a.trace.UID, key), started: time.Now().UTC(), kind: kind}
+	spanUID := uid("span", a.trace.UID, a.epoch, key)
+	a.mu.Lock()
+	if existing, ok := a.spans[spanUID]; ok {
+		a.mu.Unlock()
+		return existing
+	}
+	span := &Span{attempt: a, uid: spanUID, started: time.Now().UTC(), kind: kind}
+	a.spans[spanUID] = span
+	a.mu.Unlock()
 	if parent != nil {
 		span.parent = parent.uid
 	}
@@ -211,10 +248,12 @@ func (a *Attempt) Turn(span *Span, agentSnapshot, turnKey, phase string, status 
 	a.mu.Unlock()
 	ended := time.Now().UTC()
 	turn := observability.AgentTurn{
-		UID: uid("turn", a.trace.UID, turnKey), TraceAgentUID: agentSnapshot, SpanUID: span.uid,
+		UID: uid("turn", a.trace.UID, a.epoch, turnKey), TraceAgentUID: agentSnapshot, SpanUID: span.uid,
 		Ordinal: ordinal, Phase: enumish(phase), Status: status, StartedAt: startedAt.UTC(), EndedAt: &ended,
 	}
-	a.submit(observability.Batch{Turns: []observability.AgentTurn{turn}})
+	if a.once(turn.UID) {
+		a.submit(observability.Batch{Turns: []observability.AgentTurn{turn}})
+	}
 	return turn.UID
 }
 
@@ -233,13 +272,18 @@ func (a *Attempt) Context(span *Span, c observability.ContextComponent) string {
 		c.OccurredAt = time.Now().UTC()
 	}
 	c.SelectionReason = clean(c.SelectionReason, "")
-	a.submit(observability.Batch{Context: []observability.ContextComponent{c}})
+	if a.once(c.UID) {
+		a.submit(observability.Batch{Context: []observability.ContextComponent{c}})
+	}
 	return c.UID
 }
 
 // KnowledgeAccess links a turn to observed context evidence.
 func (a *Attempt) KnowledgeAccess(turnUID, componentUID string) {
 	if a == nil || turnUID == "" || componentUID == "" {
+		return
+	}
+	if !a.once(uid("access", turnUID, componentUID)) {
 		return
 	}
 	a.submit(observability.Batch{Knowledge: []observability.KnowledgeAccess{{
@@ -261,12 +305,17 @@ func (a *Attempt) Usage(modelSpan *Span, u observability.Usage) {
 	if u.CostMicroUSD == nil {
 		u.CostKind = observability.CostKindUnavailable
 	}
-	a.submit(observability.Batch{Usage: []observability.Usage{u}})
+	if a.once(u.UID) {
+		a.submit(observability.Batch{Usage: []observability.Usage{u}})
+	}
 }
 
 // Acceptance records an observed criterion verdict (not approval state).
 func (a *Attempt) Acceptance(span *Span, criterion string, verdict observability.AcceptanceVerdict, ref string) {
 	if a == nil {
+		return
+	}
+	if !a.once(uid("acceptance", a.trace.UID, criterion, span.UID(), string(verdict))) {
 		return
 	}
 	a.submit(observability.Batch{Acceptance: []observability.AcceptanceEvidence{{
@@ -280,15 +329,18 @@ func (a *Attempt) Delivery(span *Span, kind observability.ArtifactKind, ref stri
 	if a == nil || strings.TrimSpace(ref) == "" {
 		return
 	}
+	if !a.once(uid("delivery", a.trace.UID, span.UID(), string(kind), ref)) {
+		return
+	}
 	a.submit(observability.Batch{Delivery: []observability.DeliveryArtifact{{
-		UID: uid("delivery", a.trace.UID, string(kind), ref), SpanUID: span.UID(),
+		UID: uid("delivery", a.trace.UID, span.UID(), string(kind), ref), SpanUID: span.UID(),
 		Kind: kind, ArtifactRef: clean(ref, "artifact"), ObservedAt: time.Now().UTC(),
 	}}})
 }
 
 // Configuration records a sanitized configuration fingerprint.
 func (a *Attempt) Configuration(fingerprint string, metadata map[string]string) {
-	if a == nil || fingerprint == "" {
+	if a == nil || fingerprint == "" || a.resumed {
 		return
 	}
 	a.submit(observability.Batch{Configurations: []observability.ConfigurationSnapshot{{
@@ -299,6 +351,9 @@ func (a *Attempt) Configuration(fingerprint string, metadata map[string]string) 
 // Budget records the historical budget view; it never enforces anything.
 func (a *Attempt) Budget(key string, limitMicroUSD, knownSpendMicroUSD *int64, coverage observability.CoverageStatus) {
 	if a == nil {
+		return
+	}
+	if a.resumed {
 		return
 	}
 	a.submit(observability.Batch{Budgets: []observability.BudgetSnapshot{{
@@ -379,4 +434,17 @@ func enumish(value string) string {
 func Fingerprint(parts ...string) []byte {
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x1f")))
 	return sum[:]
+}
+
+func nowUTC() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
+
+// once reports whether this is the first submission of the record UID.
+func (a *Attempt) once(uid string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.sent[uid] {
+		return false
+	}
+	a.sent[uid] = true
+	return true
 }

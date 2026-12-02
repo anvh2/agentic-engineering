@@ -152,10 +152,11 @@ func decodeAttributes(raw string) (map[string]string, error) {
 
 func (s *Store) readSpans(ctx context.Context, id int64, d *observability.TraceDetail) (bool, error) {
 	rows, err := s.database.QueryContext(ctx, `SELECT s.uid, COALESCE(p.uid, ''), s.name, s.kind,
-		COALESCE(o.status, s.status), s.source, s.started_at, COALESCE(o.ended_at, s.ended_at),
+		COALESCE(o.status, CASE WHEN t.finalized THEN 'UNAVAILABLE' ELSE s.status END), s.source, s.started_at, COALESCE(o.ended_at, s.ended_at),
 		COALESCE(o.duration_ms, s.duration_ms), CAST(s.attributes AS VARCHAR), CAST(o.attributes AS VARCHAR)
 		FROM spans s LEFT JOIN spans p ON p.id = s.parent_id LEFT JOIN span_outcomes o ON o.span_id = s.id
-		WHERE s.trace_id = ? ORDER BY s.started_at, s.id LIMIT ?`, id, maxReadSpans+1)
+		CROSS JOIN (SELECT EXISTS(SELECT 1 FROM trace_outcomes WHERE trace_id = ?) AS finalized) t
+		WHERE s.trace_id = ? ORDER BY s.started_at, s.id LIMIT ?`, id, id, maxReadSpans+1)
 	if err != nil {
 		return false, err
 	}
@@ -407,4 +408,65 @@ func (s *Store) readBudgets(ctx context.Context, id int64, d *observability.Trac
 		d.Budgets = append(d.Budgets, b)
 	}
 	return truncate(&d.Budgets, maxReadRows), closeRowsWithError(rows.Err(), rows)
+}
+
+// ListUnfinalized returns trace anchors that never received an outcome, such
+// as attempts cut short by a crash. It is bounded and oldest first.
+func (s *Store) ListUnfinalized(ctx context.Context, limit int) ([]observability.Trace, error) {
+	if limit < 1 || limit > maxReadRows {
+		return nil, fmt.Errorf("invalid unfinalized page limit %d", limit)
+	}
+	rows, err := s.database.QueryContext(ctx, summarySelect+` WHERE o.id IS NULL ORDER BY t.started_at, t.id LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list unfinalized traces: %w", err)
+	}
+	var result []observability.Trace
+	for rows.Next() {
+		summary, _, err := scanSummary(rows)
+		if err != nil {
+			return nil, closeRowsWithError(err, rows)
+		}
+		result = append(result, summary.Trace)
+	}
+	return result, closeRowsWithError(rows.Err(), rows)
+}
+
+// FindAttempt returns the stored anchor and numbering state of an attempt so a
+// later process can continue it. The anchor is returned exactly as written.
+func (s *Store) FindAttempt(ctx context.Context, executionUID string, attempt int) (observability.ResumePoint, bool, error) {
+	var point observability.ResumePoint
+	var (
+		ended sql.NullTime
+		id    int64
+	)
+	t := &point.Trace
+	err := s.database.QueryRowContext(ctx, `SELECT id, uid, trace_id, project_uid, issue_uid, execution_uid, attempt, name, status, started_at, ended_at
+		FROM traces WHERE execution_uid = ? AND attempt = ?`, executionUID, attempt).Scan(
+		&id, &t.UID, &t.TraceID, &t.ProjectUID, &t.IssueUID, &t.ExecutionUID, &t.Attempt, &t.Name, &t.Status, &t.StartedAt, &ended)
+	if errors.Is(err, sql.ErrNoRows) {
+		return point, false, nil
+	}
+	if err != nil {
+		return point, false, fmt.Errorf("find attempt: %w", err)
+	}
+	t.StartedAt = t.StartedAt.UTC()
+	if ended.Valid {
+		value := ended.Time.UTC()
+		t.EndedAt = &value
+	}
+	point.Agents, point.Ordinals = map[string]string{}, map[string]int{}
+	rows, err := s.database.QueryContext(ctx, `SELECT a.agent_uid, a.uid, COALESCE(MAX(t.ordinal), 0)
+		FROM trace_agents a LEFT JOIN agent_turns t ON t.trace_agent_id = a.id WHERE a.trace_id = ? GROUP BY a.agent_uid, a.uid`, id)
+	if err != nil {
+		return point, false, fmt.Errorf("find attempt agents: %w", err)
+	}
+	for rows.Next() {
+		var agentUID, snapshot string
+		var ordinal int
+		if err := rows.Scan(&agentUID, &snapshot, &ordinal); err != nil {
+			return point, false, closeRowsWithError(err, rows)
+		}
+		point.Agents[agentUID], point.Ordinals[snapshot] = snapshot, ordinal
+	}
+	return point, true, closeRowsWithError(rows.Err(), rows)
 }
