@@ -115,7 +115,12 @@ func validateBatch(batch Batch) error {
 }
 
 func insertImmutable(ctx context.Context, transaction *sql.Tx, uid string, payload any, insertSQL string, selectSQL string, args ...any) (int64, error) {
-	checksum, err := fingerprint(payload)
+	// Include resolved foreign keys in the fingerprint so a UID cannot be
+	// silently replayed into another trace or parent.
+	checksum, err := fingerprint(struct {
+		Payload any
+		Parameters []any
+	}{Payload: payload, Parameters: args})
 	if err != nil {
 		return 0, err
 	}
