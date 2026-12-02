@@ -124,3 +124,5 @@ details[open]>summary>.wk-disclosure{transform:rotate(90deg)}
 .wk-shell,.wk-menu{line-height:var(--line-ui)}
 .wk-shell .wk-primary,.wk-shell .ae-empty button{font-size:var(--type-control);font-weight:var(--weight-medium);min-height:var(--control-height);padding:var(--control-padding);border-radius:var(--radius-control)}
 .wk-shell .ae-empty button.primary{background:#e2e2e7;color:#161618}
+
+.wk-review p{margin:6px 0}.wk-review-table{width:100%;border-collapse:collapse;margin:6px 0;font-size:var(--type-meta)}.wk-review-table th,.wk-review-table td{text-align:left;padding:6px 8px;border-top:1px solid var(--border-default);vertical-align:top;overflow-wrap:anywhere}.wk-review-table th{color:var(--subtle);font-weight:var(--weight-medium)}.wk-review-table code{font-size:var(--type-xs);color:#d0d0d6}

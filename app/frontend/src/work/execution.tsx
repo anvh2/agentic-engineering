@@ -111,7 +111,8 @@ export function Evidence({run}:{run?:Execution}){
  </details>;
 }
 
-type Item={at:string;key:string;actor:string;text:string;block:boolean};
+import {parseReviewMessage,verdictLabel,type ParsedReview} from "./reviewMessage";
+type Item={at:string;key:string;actor:string;text:string;block:boolean;review?:ParsedReview};
 
 export function Timeline({issue,run,tab}:{issue:Issue;run?:Execution;tab:string}){
  const names:Record<string,string>={human:"You",system:"System"};
@@ -120,7 +121,7 @@ export function Timeline({issue,run,tab}:{issue:Issue;run?:Execution;tab:string}
  const created:Item={at:issue.createdAt??"",key:"created",actor:"You",text:"created this issue",block:false};
  const comments:Item[]=(issue.comments??[]).map((c,i)=>({at:c.at,key:"c"+i,actor:"You",text:c.body,block:true}));
  const activity:Item[]=(run?.activity??[]).filter(a=>a.kind!=="comment").map(a=>({at:a.at,key:"a"+a.seq,actor:a.actor,text:a.text,block:false}));
- const message=(m:Execution["messages"][number]):Item=>({at:m.at,key:"m"+m.seq,actor:`${name(m.from)} → ${m.to?name(m.to):"everyone"}`,text:m.body,block:true});
+ const message=(m:Execution["messages"][number]):Item=>({at:m.at,key:"m"+m.seq,actor:`${name(m.from)} → ${m.to?name(m.to):"everyone"}`,text:m.body,block:true,review:parseReviewMessage(m.body)});
  const messages=run?.messages??[];
  let items:Item[];
  if(tab==="Activity")items=[created,...activity];
@@ -130,6 +131,17 @@ export function Timeline({issue,run,tab}:{issue:Issue;run?:Execution;tab:string}
  items.sort((a,b)=>(Date.parse(a.at)||0)-(Date.parse(b.at)||0));
  if(!items.length)return <p className="wk-unavailable">{tab==="Collaboration"?"No agent messages yet.":"No comments yet."}</p>;
  return <div className="wk-timeline">{items.map(item=>item.block?
-  <div className="wk-message" key={item.key}><span className="wk-avatar">{item.actor[0]}</span><div><small>{item.actor} · {time(item.at)}</small><p>{item.text}</p></div></div>:
+  <div className="wk-message" key={item.key}><span className="wk-avatar">{item.actor[0]}</span><div><small>{item.actor} · {time(item.at)}</small>{item.review?<ReviewEvidence review={item.review}/>:<p>{item.text}</p>}</div></div>:
   <div className="wk-activity" key={item.key}><span className="wk-avatar">{item.actor[0]}</span><span><b>{item.actor}</b> {item.text}</span><time>{time(item.at)}</time></div>)}</div>;
+}
+
+function ReviewEvidence({review}:{review:ParsedReview}){
+ const outcome=(status:string)=>status.toUpperCase()==="PASSED"?"Accepted":status.toUpperCase()==="FAILED"?"Failed":"Running";
+ return <div className="wk-review" data-review-evidence>
+  <p><span className="pill" data-status={review.verdict.toUpperCase()==="APPROVED"?"Accepted":"Failed"}>{verdictLabel(review.verdict)}</span></p>
+  {review.findings&&<p>{review.findings}</p>}
+  <table className="wk-review-table"><thead><tr><th>Criterion</th><th>Result</th><th>Evidence</th></tr></thead><tbody>
+   {review.criteria.map(c=><tr key={c.id}><td>{c.id}</td><td><span className="pill" data-status={outcome(c.status)}>{c.status}</span></td><td>{c.evidence}{c.command&&<> <code>{c.command}</code></>}</td></tr>)}
+  </tbody></table>
+ </div>;
 }
