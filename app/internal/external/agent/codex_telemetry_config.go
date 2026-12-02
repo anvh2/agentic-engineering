@@ -79,16 +79,16 @@ func StageCodexTelemetryProfile(home string, cfg CodexTelemetry, token string) (
 	}
 	name := "ae-otel-" + hex.EncodeToString(nonce[:])
 	path := filepath.Join(home, name+".config.toml")
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	lease, err := createProfileLease(home, name)
 	if err != nil {
 		return "", nil, err
 	}
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return "", nil, errors.Join(err, lease.close())
+	}
 	cleanup := func() error {
-		err := os.Remove(path)
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		return err
+		return lease.removeProfile(path)
 	}
 	_, writeErr := file.Write(body)
 	if err := errors.Join(writeErr, file.Close()); err != nil {
