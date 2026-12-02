@@ -63,8 +63,13 @@ func validateBatch(batch Batch) error {
 			return errors.New("W3C trace_id must use lowercase hex")
 		}
 	}
-	if len(batch.Spans)+len(batch.Events)+len(batch.Usage)+len(batch.Context)+len(batch.Configurations)+len(batch.Budgets)+len(batch.Agents)+len(batch.Turns) > maxBatchRows {
+	if len(batch.Spans)+len(batch.Events)+len(batch.Usage)+len(batch.Context)+len(batch.Configurations)+len(batch.Budgets)+len(batch.Agents)+len(batch.Turns)+len(batch.Knowledge) > maxBatchRows {
 		return errors.New("telemetry batch exceeds row limit")
+	}
+	for _, access := range batch.Knowledge {
+		if access.UID == "" || access.AgentTurnUID == "" || access.ContextComponentUID == "" || access.OccurredAt.IsZero() {
+			return fmt.Errorf("invalid knowledge access %q", access.UID)
+		}
 	}
 	for _, agent := range batch.Agents {
 		if agent.UID == "" || agent.AgentUID == "" || agent.Role == "" || agent.Harness == "" || agent.CapturedAt.IsZero() {

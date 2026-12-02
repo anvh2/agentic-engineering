@@ -86,6 +86,11 @@ func (s *Store) Ingest(ctx context.Context, batch Batch) (err error) {
 			return fmt.Errorf("write context %s: %w", component.UID, err)
 		}
 	}
+	for _, access := range batch.Knowledge {
+		if err = insertKnowledgeAccess(ctx, transaction, traceID, access); err != nil {
+			return fmt.Errorf("write knowledge access %s: %w", access.UID, err)
+		}
+	}
 	for _, config := range batch.Configurations {
 		if err = insertConfiguration(ctx, transaction, traceID, config); err != nil {
 			return fmt.Errorf("write configuration %s: %w", config.UID, err)

@@ -99,6 +99,7 @@ type BudgetSnapshot struct {
 type Batch struct {
 	Agents         []TraceAgent
 	Turns          []AgentTurn
+	Knowledge      []KnowledgeAccess
 	Trace          Trace
 	Spans          []Span
 	Events         []Event
