@@ -1,0 +1,1195 @@
+{
+  "schema_version": 1,
+  "fixture": true,
+  "trace": {
+    "issue_key": "DEMO-05",
+    "issue_title": "Service health monitoring",
+    "attempt": 1,
+    "status": "ACCEPTED",
+    "duration_ms": 240000
+  },
+  "budget_snapshot": {
+    "limit_usd": 5,
+    "enforcement": "ADVISORY"
+  },
+  "spans": [
+    {
+      "span_id": "root",
+      "parent_span_id": null,
+      "name": "Execute issue",
+      "kind": "WORKFLOW",
+      "start_ms": 0,
+      "duration_ms": 240000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    },
+    {
+      "span_id": "prepare",
+      "parent_span_id": "root",
+      "name": "Prepare execution",
+      "kind": "RUNTIME",
+      "start_ms": 0,
+      "duration_ms": 8000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    },
+    {
+      "span_id": "resolve",
+      "parent_span_id": "prepare",
+      "name": "Resolve project and agents",
+      "kind": "RUNTIME",
+      "start_ms": 0,
+      "duration_ms": 1000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    },
+    {
+      "span_id": "workspace",
+      "parent_span_id": "prepare",
+      "name": "Prepare repository workspaces",
+      "kind": "RUNTIME",
+      "start_ms": 1000,
+      "duration_ms": 3000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    },
+    {
+      "span_id": "preflight",
+      "parent_span_id": "prepare",
+      "name": "Environment preflight",
+      "kind": "RUNTIME",
+      "start_ms": 4000,
+      "duration_ms": 4000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    },
+    {
+      "span_id": "dev",
+      "parent_span_id": "root",
+      "name": "Claude · Developer",
+      "kind": "AGENT",
+      "start_ms": 8000,
+      "duration_ms": 127000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    },
+    {
+      "span_id": "context",
+      "parent_span_id": "dev",
+      "name": "Build execution context",
+      "kind": "CONTEXT",
+      "start_ms": 8000,
+      "duration_ms": 2000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    },
+    {
+      "span_id": "ctx0",
+      "parent_span_id": "context",
+      "name": "Load Engineering DNA",
+      "kind": "CONTEXT",
+      "start_ms": 8000,
+      "duration_ms": 200,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {
+        "load_policy": "BOOTSTRAP",
+        "content_bytes": 2173
+      }
+    },
+    {
+      "span_id": "ctx1",
+      "parent_span_id": "context",
+      "name": "Load Developer role",
+      "kind": "CONTEXT",
+      "start_ms": 8200,
+      "duration_ms": 200,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {
+        "load_policy": "BOOTSTRAP",
+        "content_bytes": 772
+      }
+    },
+    {
+      "span_id": "ctx2",
+      "parent_span_id": "context",
+      "name": "Load Security standards",
+      "kind": "CONTEXT",
+      "start_ms": 8400,
+      "duration_ms": 200,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {
+        "load_policy": "BOOTSTRAP",
+        "content_bytes": 2729
+      }
+    },
+    {
+      "span_id": "ctx3",
+      "parent_span_id": "context",
+      "name": "Load Coding standards",
+      "kind": "CONTEXT",
+      "start_ms": 8600,
+      "duration_ms": 200,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {
+        "load_policy": "BOOTSTRAP",
+        "content_bytes": 1264
+      }
+    },
+    {
+      "span_id": "ctx4",
+      "parent_span_id": "context",
+      "name": "Load Autonomy instructions",
+      "kind": "CONTEXT",
+      "start_ms": 8800,
+      "duration_ms": 200,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {
+        "load_policy": "BOOTSTRAP",
+        "content_bytes": 1974
+      }
+    },
+    {
+      "span_id": "ctx5",
+      "parent_span_id": "context",
+      "name": "Load Skills index",
+      "kind": "CONTEXT",
+      "start_ms": 9000,
+      "duration_ms": 200,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {
+        "load_policy": "BOOTSTRAP",
+        "content_bytes": 520
+      }
+    },
+    {
+      "span_id": "ctx6",
+      "parent_span_id": "context",
+      "name": "Load Knowledge index",
+      "kind": "CONTEXT",
+      "start_ms": 9200,
+      "duration_ms": 200,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {
+        "load_policy": "BOOTSTRAP",
+        "content_bytes": 1552
+      }
+    },
+    {
+      "span_id": "ctx7",
+      "parent_span_id": "context",
+      "name": "Load Project configuration",
+      "kind": "CONTEXT",
+      "start_ms": 9400,
+      "duration_ms": 200,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {
+        "load_policy": "BOOTSTRAP",
+        "content_bytes": 359
+      }
+    },
+    {
+      "span_id": "ctx8",
+      "parent_span_id": "context",
+      "name": "Load Issue context",
+      "kind": "CONTEXT",
+      "start_ms": 9600,
+      "duration_ms": 200,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {
+        "load_policy": "BOOTSTRAP",
+        "content_bytes": 1526
+      }
+    },
+    {
+      "span_id": "session",
+      "parent_span_id": "dev",
+      "name": "Initialize native session",
+      "kind": "SESSION",
+      "start_ms": 10000,
+      "duration_ms": 2000,
+      "status": "SUCCEEDED",
+      "source": "NATIVE_HARNESS",
+      "attributes": {}
+    },
+    {
+      "span_id": "investigate",
+      "parent_span_id": "dev",
+      "name": "Investigate repository",
+      "kind": "PHASE",
+      "start_ms": 12000,
+      "duration_ms": 31000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    },
+    {
+      "span_id": "read",
+      "parent_span_id": "investigate",
+      "name": "Read repository structure",
+      "kind": "TOOL",
+      "start_ms": 12000,
+      "duration_ms": 6000,
+      "status": "SUCCEEDED",
+      "source": "NATIVE_HARNESS",
+      "attributes": {}
+    },
+    {
+      "span_id": "guide",
+      "parent_span_id": "investigate",
+      "name": "Retrieve testing guide",
+      "kind": "KNOWLEDGE",
+      "start_ms": 18000,
+      "duration_ms": 2000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {
+        "document": "testing-guide",
+        "version": "fixture-v1",
+        "load_policy": "ON_DEMAND",
+        "selection_reason": "Testing conventions for the issue",
+        "content_bytes": 12893,
+        "read_count": 1
+      }
+    },
+    {
+      "span_id": "skill",
+      "parent_span_id": "investigate",
+      "name": "Retrieve testing skill",
+      "kind": "SKILL",
+      "start_ms": 20000,
+      "duration_ms": 1000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    },
+    {
+      "span_id": "analysis",
+      "parent_span_id": "investigate",
+      "name": "Model response · analysis",
+      "kind": "MODEL",
+      "start_ms": 21000,
+      "duration_ms": 22000,
+      "status": "SUCCEEDED",
+      "source": "NATIVE_HARNESS",
+      "attributes": {}
+    },
+    {
+      "span_id": "implement",
+      "parent_span_id": "dev",
+      "name": "Implement changes",
+      "kind": "PHASE",
+      "start_ms": 43000,
+      "duration_ms": 60000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    },
+    {
+      "span_id": "edit1",
+      "parent_span_id": "implement",
+      "name": "Edit backend health handler",
+      "kind": "TOOL",
+      "start_ms": 43000,
+      "duration_ms": 10000,
+      "status": "SUCCEEDED",
+      "source": "NATIVE_HARNESS",
+      "attributes": {}
+    },
+    {
+      "span_id": "model1",
+      "parent_span_id": "implement",
+      "name": "Model response · implementation",
+      "kind": "MODEL",
+      "start_ms": 53000,
+      "duration_ms": 27000,
+      "status": "SUCCEEDED",
+      "source": "NATIVE_HARNESS",
+      "attributes": {}
+    },
+    {
+      "span_id": "edit2",
+      "parent_span_id": "implement",
+      "name": "Edit frontend health state",
+      "kind": "TOOL",
+      "start_ms": 80000,
+      "duration_ms": 23000,
+      "status": "SUCCEEDED",
+      "source": "NATIVE_HARNESS",
+      "attributes": {}
+    },
+    {
+      "span_id": "test",
+      "parent_span_id": "dev",
+      "name": "Run tests",
+      "kind": "PHASE",
+      "start_ms": 103000,
+      "duration_ms": 25000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    },
+    {
+      "span_id": "test1",
+      "parent_span_id": "test",
+      "name": "Run Go tests",
+      "kind": "TOOL",
+      "start_ms": 103000,
+      "duration_ms": 7000,
+      "status": "SUCCEEDED",
+      "source": "NATIVE_HARNESS",
+      "attributes": {}
+    },
+    {
+      "span_id": "test2",
+      "parent_span_id": "test",
+      "name": "Run frontend tests",
+      "kind": "TOOL",
+      "start_ms": 110000,
+      "duration_ms": 7000,
+      "status": "SUCCEEDED",
+      "source": "NATIVE_HARNESS",
+      "attributes": {}
+    },
+    {
+      "span_id": "model2",
+      "parent_span_id": "test",
+      "name": "Model response · verification",
+      "kind": "MODEL",
+      "start_ms": 117000,
+      "duration_ms": 11000,
+      "status": "SUCCEEDED",
+      "source": "NATIVE_HARNESS",
+      "attributes": {}
+    },
+    {
+      "span_id": "handoff",
+      "parent_span_id": "dev",
+      "name": "Submit implementation",
+      "kind": "MCP",
+      "start_ms": 128000,
+      "duration_ms": 7000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    },
+    {
+      "span_id": "review",
+      "parent_span_id": "root",
+      "name": "Codex · Reviewer",
+      "kind": "AGENT",
+      "start_ms": 135000,
+      "duration_ms": 45000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    },
+    {
+      "span_id": "rctx",
+      "parent_span_id": "review",
+      "name": "Build reviewer context",
+      "kind": "CONTEXT",
+      "start_ms": 135000,
+      "duration_ms": 2000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    },
+    {
+      "span_id": "inspect",
+      "parent_span_id": "review",
+      "name": "Inspect changes",
+      "kind": "PHASE",
+      "start_ms": 137000,
+      "duration_ms": 20000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    },
+    {
+      "span_id": "model3",
+      "parent_span_id": "inspect",
+      "name": "Model response · review",
+      "kind": "MODEL",
+      "start_ms": 137000,
+      "duration_ms": 20000,
+      "status": "SUCCEEDED",
+      "source": "NATIVE_HARNESS",
+      "attributes": {}
+    },
+    {
+      "span_id": "rtest",
+      "parent_span_id": "review",
+      "name": "Independent tests",
+      "kind": "TOOL",
+      "start_ms": 157000,
+      "duration_ms": 15000,
+      "status": "SUCCEEDED",
+      "source": "NATIVE_HARNESS",
+      "attributes": {}
+    },
+    {
+      "span_id": "feedback",
+      "parent_span_id": "review",
+      "name": "Changes requested",
+      "kind": "MCP",
+      "start_ms": 172000,
+      "duration_ms": 8000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    },
+    {
+      "span_id": "revision",
+      "parent_span_id": "root",
+      "name": "Claude · Revision",
+      "kind": "AGENT",
+      "start_ms": 180000,
+      "duration_ms": 30000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    },
+    {
+      "span_id": "resume",
+      "parent_span_id": "revision",
+      "name": "Resume native session",
+      "kind": "SESSION",
+      "start_ms": 180000,
+      "duration_ms": 2000,
+      "status": "SUCCEEDED",
+      "source": "NATIVE_HARNESS",
+      "attributes": {}
+    },
+    {
+      "span_id": "readfeedback",
+      "parent_span_id": "revision",
+      "name": "Read review feedback",
+      "kind": "MCP",
+      "start_ms": 182000,
+      "duration_ms": 4000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    },
+    {
+      "span_id": "fix",
+      "parent_span_id": "revision",
+      "name": "Apply revision",
+      "kind": "PHASE",
+      "start_ms": 186000,
+      "duration_ms": 16000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    },
+    {
+      "span_id": "model4",
+      "parent_span_id": "fix",
+      "name": "Model response · revision",
+      "kind": "MODEL",
+      "start_ms": 186000,
+      "duration_ms": 10000,
+      "status": "SUCCEEDED",
+      "source": "NATIVE_HARNESS",
+      "attributes": {}
+    },
+    {
+      "span_id": "edit3",
+      "parent_span_id": "fix",
+      "name": "Edit health validation",
+      "kind": "TOOL",
+      "start_ms": 196000,
+      "duration_ms": 6000,
+      "status": "SUCCEEDED",
+      "source": "NATIVE_HARNESS",
+      "attributes": {}
+    },
+    {
+      "span_id": "retest",
+      "parent_span_id": "revision",
+      "name": "Retest",
+      "kind": "TOOL",
+      "start_ms": 202000,
+      "duration_ms": 8000,
+      "status": "SUCCEEDED",
+      "source": "NATIVE_HARNESS",
+      "attributes": {}
+    },
+    {
+      "span_id": "rereview",
+      "parent_span_id": "root",
+      "name": "Codex · Re-review",
+      "kind": "AGENT",
+      "start_ms": 210000,
+      "duration_ms": 22000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    },
+    {
+      "span_id": "verify",
+      "parent_span_id": "rereview",
+      "name": "Verify revised changes",
+      "kind": "PHASE",
+      "start_ms": 210000,
+      "duration_ms": 16000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    },
+    {
+      "span_id": "model5",
+      "parent_span_id": "verify",
+      "name": "Model response · re-review",
+      "kind": "MODEL",
+      "start_ms": 210000,
+      "duration_ms": 12000,
+      "status": "SUCCEEDED",
+      "source": "NATIVE_HARNESS",
+      "attributes": {}
+    },
+    {
+      "span_id": "rtest2",
+      "parent_span_id": "verify",
+      "name": "Run independent tests",
+      "kind": "TOOL",
+      "start_ms": 222000,
+      "duration_ms": 4000,
+      "status": "SUCCEEDED",
+      "source": "NATIVE_HARNESS",
+      "attributes": {}
+    },
+    {
+      "span_id": "approve",
+      "parent_span_id": "rereview",
+      "name": "Approve review",
+      "kind": "MCP",
+      "start_ms": 226000,
+      "duration_ms": 6000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    },
+    {
+      "span_id": "gate",
+      "parent_span_id": "root",
+      "name": "Verify acceptance criteria",
+      "kind": "RUNTIME",
+      "start_ms": 232000,
+      "duration_ms": 2000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    },
+    {
+      "span_id": "accept",
+      "parent_span_id": "root",
+      "name": "Director acceptance",
+      "kind": "RUNTIME",
+      "start_ms": 234000,
+      "duration_ms": 3000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    },
+    {
+      "span_id": "delivery",
+      "parent_span_id": "root",
+      "name": "Deliver repository changes",
+      "kind": "RUNTIME",
+      "start_ms": 237000,
+      "duration_ms": 3000,
+      "status": "SUCCEEDED",
+      "source": "AE_RUNTIME",
+      "attributes": {}
+    }
+  ],
+  "usage_records": [
+    {
+      "span_id": "analysis",
+      "uncached_input_tokens": 100,
+      "cache_read_tokens": 28000,
+      "cache_creation_tokens": 8500,
+      "output_tokens": 400,
+      "cost_usd": 0.041
+    },
+    {
+      "span_id": "model1",
+      "uncached_input_tokens": 120,
+      "cache_read_tokens": 42000,
+      "cache_creation_tokens": 0,
+      "output_tokens": 1200,
+      "cost_usd": 0.031
+    },
+    {
+      "span_id": "model2",
+      "uncached_input_tokens": 140,
+      "cache_read_tokens": 43000,
+      "cache_creation_tokens": 0,
+      "output_tokens": 500,
+      "cost_usd": 0.021
+    },
+    {
+      "span_id": "model3",
+      "uncached_input_tokens": 160,
+      "cache_read_tokens": 39000,
+      "cache_creation_tokens": 0,
+      "output_tokens": 700,
+      "cost_usd": null
+    },
+    {
+      "span_id": "model4",
+      "uncached_input_tokens": 180,
+      "cache_read_tokens": 45000,
+      "cache_creation_tokens": 0,
+      "output_tokens": 900,
+      "cost_usd": 0.028
+    },
+    {
+      "span_id": "model5",
+      "uncached_input_tokens": 200,
+      "cache_read_tokens": 38000,
+      "cache_creation_tokens": 0,
+      "output_tokens": 1000,
+      "cost_usd": null
+    }
+  ],
+  "span_events": [
+    {
+      "span_id": "root",
+      "at_ms": 0,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "root",
+      "at_ms": 240000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "prepare",
+      "at_ms": 0,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "prepare",
+      "at_ms": 8000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "resolve",
+      "at_ms": 0,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "resolve",
+      "at_ms": 1000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "workspace",
+      "at_ms": 1000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "workspace",
+      "at_ms": 4000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "preflight",
+      "at_ms": 4000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "preflight",
+      "at_ms": 8000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "dev",
+      "at_ms": 8000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "dev",
+      "at_ms": 135000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "context",
+      "at_ms": 8000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "context",
+      "at_ms": 10000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "ctx0",
+      "at_ms": 8000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "ctx0",
+      "at_ms": 8200,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "ctx1",
+      "at_ms": 8200,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "ctx1",
+      "at_ms": 8400,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "ctx2",
+      "at_ms": 8400,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "ctx2",
+      "at_ms": 8600,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "ctx3",
+      "at_ms": 8600,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "ctx3",
+      "at_ms": 8800,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "ctx4",
+      "at_ms": 8800,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "ctx4",
+      "at_ms": 9000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "ctx5",
+      "at_ms": 9000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "ctx5",
+      "at_ms": 9200,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "ctx6",
+      "at_ms": 9200,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "ctx6",
+      "at_ms": 9400,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "ctx7",
+      "at_ms": 9400,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "ctx7",
+      "at_ms": 9600,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "ctx8",
+      "at_ms": 9600,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "ctx8",
+      "at_ms": 9800,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "session",
+      "at_ms": 10000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "session",
+      "at_ms": 12000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "investigate",
+      "at_ms": 12000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "investigate",
+      "at_ms": 43000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "read",
+      "at_ms": 12000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "read",
+      "at_ms": 18000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "guide",
+      "at_ms": 18000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "guide",
+      "at_ms": 20000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "skill",
+      "at_ms": 20000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "skill",
+      "at_ms": 21000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "analysis",
+      "at_ms": 21000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "analysis",
+      "at_ms": 43000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "implement",
+      "at_ms": 43000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "implement",
+      "at_ms": 103000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "edit1",
+      "at_ms": 43000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "edit1",
+      "at_ms": 53000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "model1",
+      "at_ms": 53000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "model1",
+      "at_ms": 80000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "edit2",
+      "at_ms": 80000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "edit2",
+      "at_ms": 103000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "test",
+      "at_ms": 103000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "test",
+      "at_ms": 128000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "test1",
+      "at_ms": 103000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "test1",
+      "at_ms": 110000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "test2",
+      "at_ms": 110000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "test2",
+      "at_ms": 117000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "model2",
+      "at_ms": 117000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "model2",
+      "at_ms": 128000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "handoff",
+      "at_ms": 128000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "handoff",
+      "at_ms": 135000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "review",
+      "at_ms": 135000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "review",
+      "at_ms": 180000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "rctx",
+      "at_ms": 135000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "rctx",
+      "at_ms": 137000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "inspect",
+      "at_ms": 137000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "inspect",
+      "at_ms": 157000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "model3",
+      "at_ms": 137000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "model3",
+      "at_ms": 157000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "rtest",
+      "at_ms": 157000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "rtest",
+      "at_ms": 172000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "feedback",
+      "at_ms": 172000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "feedback",
+      "at_ms": 180000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "revision",
+      "at_ms": 180000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "revision",
+      "at_ms": 210000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "resume",
+      "at_ms": 180000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "resume",
+      "at_ms": 182000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "readfeedback",
+      "at_ms": 182000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "readfeedback",
+      "at_ms": 186000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "fix",
+      "at_ms": 186000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "fix",
+      "at_ms": 202000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "model4",
+      "at_ms": 186000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "model4",
+      "at_ms": 196000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "edit3",
+      "at_ms": 196000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "edit3",
+      "at_ms": 202000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "retest",
+      "at_ms": 202000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "retest",
+      "at_ms": 210000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "rereview",
+      "at_ms": 210000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "rereview",
+      "at_ms": 232000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "verify",
+      "at_ms": 210000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "verify",
+      "at_ms": 226000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "model5",
+      "at_ms": 210000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "model5",
+      "at_ms": 222000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "rtest2",
+      "at_ms": 222000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "rtest2",
+      "at_ms": 226000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "approve",
+      "at_ms": 226000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "approve",
+      "at_ms": 232000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "gate",
+      "at_ms": 232000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "gate",
+      "at_ms": 234000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "accept",
+      "at_ms": 234000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "accept",
+      "at_ms": 237000,
+      "name": "Operation ended"
+    },
+    {
+      "span_id": "delivery",
+      "at_ms": 237000,
+      "name": "Operation started"
+    },
+    {
+      "span_id": "delivery",
+      "at_ms": 240000,
+      "name": "Operation ended"
+    }
+  ]
+}
