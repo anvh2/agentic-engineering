@@ -103,8 +103,8 @@ func (s *Store) ListSpans(ctx context.Context, traceUID string, limit int) ([]Sp
 	return result, nil
 }
 
-// SummarizeUsage aggregates only leaf usage records, never parent spans, so
-// cached tokens and priced usage are not counted twice in a waterfall.
+// SummarizeUsage aggregates stored usage observations. Producers must avoid
+// overlapping provider totals and per-request usage records.
 func (s *Store) SummarizeUsage(ctx context.Context, traceUID string) (UsageSummary, error) {
 	var summary UsageSummary
 	var (
@@ -112,8 +112,8 @@ func (s *Store) SummarizeUsage(ctx context.Context, traceUID string) (UsageSumma
 		knownCost sql.NullInt64
 	)
 	err := s.database.QueryRowContext(ctx, `SELECT
-		COUNT(u.id), COUNT(u.cost_microusd), SUM(u.cache_read_tokens),
-		SUM(u.cost_microusd)
+		COUNT(u.id), COUNT(u.cost_microusd), CAST(SUM(u.cache_read_tokens) AS BIGINT),
+		CAST(SUM(u.cost_microusd) AS BIGINT)
 		FROM usage_records u
 		JOIN traces t ON t.id = u.trace_id
 		WHERE t.uid = ?`, traceUID).Scan(

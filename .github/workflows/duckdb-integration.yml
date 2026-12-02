@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'app/internal/store/duckdb/**'
+      - 'app/internal/models/observability/**'
       - 'app/db/**'
       - 'app/go.mod'
       - 'app/go.sum'
@@ -22,6 +23,8 @@ jobs:
           cache-dependency-path: app/go.sum
       - name: Verify committed dependencies
         run: go mod verify
+      - name: Check formatting
+        run: test -z "$(gofmt -l internal/store/duckdb internal/models/observability db/observability.go)"
       - name: Test actual DuckDB
         env:
           CGO_ENABLED: '1'
