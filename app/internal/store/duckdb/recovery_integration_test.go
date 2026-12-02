@@ -6,6 +6,9 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
 )
 
 func TestMigrationUpgradeAndRecovery(t *testing.T) {
@@ -109,5 +112,88 @@ func TestRejectNewerMigrationSchema(t *testing.T) {
 	}
 	if err := ApplyMigrations(ctx, db); !errors.Is(err, ErrNewerSchema) {
 		t.Fatalf("expected newer schema rejection, got %v", err)
+	}
+}
+
+func TestLegacyUsageUpgrade(t *testing.T) {
+	ctx := t.Context()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "legacy.duckdb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	available, err := migrations()
+	if err != nil || len(available) < 3 {
+		t.Fatalf("missing migrations: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `CREATE TABLE schema_migrations (
+		version INTEGER PRIMARY KEY, name VARCHAR NOT NULL,
+		checksum VARCHAR NOT NULL, applied_at TIMESTAMP NOT NULL DEFAULT current_timestamp
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, migration := range available[:2] {
+		if err := applyOne(ctx, db, migration); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store, err := New(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch := testBatch()
+	if err := store.Ingest(ctx, batch); err != nil {
+		t.Fatal(err)
+	}
+	usage := Usage{
+		UID: "legacy-usage", SpanUID: "span-1", Provider: "CLAUDE",
+		Model: "test", ObservedAt: batch.Trace.StartedAt, CostKind: "UNAVAILABLE",
+	}
+	var traceID, spanID int64
+	if err := db.QueryRowContext(ctx, "SELECT id FROM traces WHERE uid = ?", batch.Trace.UID).Scan(&traceID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, "SELECT id FROM spans WHERE uid = ?", usage.SpanUID).Scan(&spanID); err != nil {
+		t.Fatal(err)
+	}
+	// Reproduce the pre-v003 payload shape independently of the fallback.
+	legacyPayload := struct {
+		UID, SpanUID, Provider, Model string
+		ObservedAt time.Time
+		UncachedInputTokens, CacheReadTokens, CacheCreationTokens, OutputTokens, ReasoningTokens, CostMicroUSD *int64
+		CostKind observability.CostKind
+	}{
+		UID: usage.UID, SpanUID: usage.SpanUID, Provider: usage.Provider,
+		Model: usage.Model, ObservedAt: usage.ObservedAt, CostKind: usage.CostKind,
+	}
+	args := []any{traceID, spanID, usage.Provider, usage.Model, utc(usage.ObservedAt),
+		nil, nil, nil, nil, nil, nil, usage.CostKind}
+	checksum, err := fingerprint(struct {
+		Payload any
+		Parameters []any
+	}{Payload: legacyPayload, Parameters: args})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO usage_records
+		(uid, payload_sha256, trace_id, span_id, provider, model, observed_at, cost_kind)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, usage.UID, checksum, traceID, spanID,
+		usage.Provider, usage.Model, usage.ObservedAt, usage.CostKind); err != nil {
+		t.Fatal(err)
+	}
+	if err := ApplyMigrations(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	batch.Usage = []Usage{usage}
+	if err := store.Ingest(ctx, batch); err != nil {
+		t.Fatalf("legacy usage replay failed: %v", err)
+	}
+	batch.Usage[0].ProviderRequestID = "changed-request"
+	if err := store.Ingest(ctx, batch); !errors.Is(err, ErrConflictingReplay) {
+		t.Fatalf("expected changed legacy intent rejection, got %v", err)
+	}
+	summary, err := store.SummarizeUsage(ctx, batch.Trace.UID)
+	if err != nil || summary.Records != 1 {
+		t.Fatalf("legacy usage not preserved: %+v, %v", summary, err)
 	}
 }
