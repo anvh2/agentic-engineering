@@ -66,6 +66,25 @@ To check the setup for free first, set `AE_M1_CODEX_MODEL=ae-nonexistent-model`:
 
 A pass reaches **In Review** with two runs. It does not accept the work.
 
+## Desktop acceptance without inference (scripted agents)
+
+`app/tests/ui` runs the real desktop application with scripted agents in place of the native CLIs. Build tag `agentmock` replaces only the native agent processes; SQLite, the MCP endpoint, Git worktrees, the runner and the UI are the production ones, and the release binary contains none of it. The Developer writes real code and runs the real `go test` and `node --test`; the Reviewer inspects the snapshot in its own worktrees and decides from what it finds.
+
+```bash
+export AE_KNOWLEDGE_ROOT=/absolute/path/to/engineering-knowledge   # a checkout of main
+app/tests/ui/run.sh /absolute/new/empty/work-dir
+```
+
+It needs `wails`, Node 22, Google Chrome, Git and Go. It copies the app into the work directory, builds it there with its own data directory and its own dev-server port (`AE_UI_PORT`, default 34120), seeds a team and two disposable repositories, drives the UI in headless Chrome (`ui-e2e.mjs`, then `walk.mjs`), writes screenshots and `*-results.json` to `work-dir/shots`, and stops only the processes it started. It never touches `app/build` or another running instance. Set `AE_MOCK_STEPS` and `AE_MOCK_PACE_MS` to change the length of each scripted turn's live stream.
+
+## Native acceptance prerequisites (checked on 2026-12-02)
+
+- Claude Code 2.1.59 and Codex 0.161.0 were installed and signed in. The Codex model catalog listed `gpt-5.6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-6-astra`, `gpt-6-luna`, `gpt-6-sol`, `gpt-6.1-sol` and `gpt-6.1-terra`. Claude models cannot be listed without inference; use `Default`.
+- The zero-inference preflight passed: `AE_M1_CODEX_MODEL=ae-nonexistent-model` failed in preflight with the model list and **zero native turns**.
+- `go vet -tags nativeacceptance ./...` compiles both scenarios.
+- Chat uses ACP adapters that were **not installed**. Install them yourself, because they are global npm packages: `npm install -g @agentclientprotocol/claude-agent-acp @agentclientprotocol/codex-acp` (current npm versions 0.114.0 and 2.13.0).
+- Each scenario needs its own new, absolute evidence directory and `AE_M1_KNOWLEDGE` set to a checkout of `main` (4a278a7 or later).
+
 ## Desktop acceptance scenario (M1-20 to M1-23)
 
 Use a separate data directory so acceptance does not touch daily data:

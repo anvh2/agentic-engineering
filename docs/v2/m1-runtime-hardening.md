@@ -111,6 +111,20 @@ Audited on 2026-12-01 against source and tests, on top of `8043dc1`, and extende
 | E2E-01. A new database has no sample agents, projects, issues, roles, documents or source; team, source and global document edits and removals survive restarts. | `tests/acceptance` `TestE2E01CleanInstallBootstrapAndRestart`. |
 | M1-19. Eight concurrent streams of 3,000 events each: all 24,000 events persisted once and in order, about 47,500 events/s, enqueue latency p50 250 ns, p99 2.4 ms (backpressure), flush 75 ms, 147% of one core, no goroutine leak. Apple M2, no race detector. | `TestStreamingLoadKeepsEveryEventInOrder`. |
 
+#### Second pass: desktop UI, deadlines, quota, redaction and names
+
+Run on the exact HEAD recorded on PR #82, against engineering-knowledge `main` at 4a278a7 (44 entries). An earlier local checkout was stale (40 entries); with `main` the bootstrap context is **8,141 bytes** for every role and language mix, 33% of the 24 KB budget. The earlier measurement of 24,220 bytes came from the stale checkout. Overflow is now handled, not failed: a full budget defers the lowest-priority bootstrap documents (never Engineering DNA or the role) to the on-demand index and reports each one (`Deferred`, reason `bootstrap budget`).
+
+| Area | Result | Evidence |
+| --- | --- | --- |
+| Wails build | `wails build` succeeded in an isolated copy (10.7 s); generated bindings identical to the committed ones; the packaged app started with an empty data directory, migrated to schema 24, restarted cleanly and wrote no error. The release binary contains no scripted-agent code. | Isolated copy, own data directory; the packaged window itself was not driven. |
+| Desktop UI under scripted agents | 24/24 scenario checks (`ui-e2e.mjs`): drag-to-start, live activity without reload, autonomous rework, concurrent executions, Accept, Insights usage, budget warning, reload from SQLite. 22/22 screen checks (`walk.mjs`): every page and tab renders real content, Agent Properties, Roles synchronization, Execution Context Preview, simulated Knowledge Graph with working Replay, no console errors. | `tests/ui/run.sh`; screenshots and JSON kept outside Git. |
+| UI under load | Two executions streaming together: timer drift p50 0.1 ms, p95 2.2 ms, p99 14.4 ms, max 35 ms, one long task in 19.6 s; tab switches at most 20 ms; the app process peaked at 103 MiB RSS and 26% of one core (mean 7%). | Chrome headless on the same machine as the app. |
+| E2E-06/07/12 | A Go backend and a JavaScript frontend in two repositories: real code, real `go test` and `node --test` in worktrees, review decided by what the Reviewer finds, rework through MCP feedback, accepted patches applied to the checkouts and tested there. | `TestE2E06HealthServiceLifecycle`, `TestE2E07...` |
+| E2E-14 | Login failure, quota, timeout, a credential in native output and an unavailable harness are reported with a reason, never as success, with bounded retries and no secret in SQLite, its write-ahead log or evidence. The test found that the mock bypassed adapter redaction; the runner now redacts every event, error and final text itself. | `TestE2E14...` |
+| GO-15, SEC-09 | Probe, model catalog and workspace Git deadlines are configurable; knowledge sync omits blobs over 2 MiB and refuses a checkout above the quota. | `config`, `internal/external/github` tests. |
+| DB-14, DB-21 | Migration 025 renames five indexes and two columns; upgrade from schema 24 keeps data and single flight. | `TestUpgradeFromVersion024...` |
+
 #### Scenario traceability
 
 Every scenario of the acceptance assignment, with the automated test that exercises it. "Mock" means agentmock replaced only the native CLI.
