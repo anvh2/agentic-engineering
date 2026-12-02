@@ -16,7 +16,7 @@ export async function syncRoles(state: AppState, importing = false, records: Rec
   state.roles = await runtime.WorkingRoles(importing ? state.roles : records, importing);
   if (runtime.WorkingRoleRecords) {
     const stored = await runtime.WorkingRoleRecords();
-    state.roleOrigins = Object.fromEntries(stored.map(r => [r.name, r.retired ? "RETIRED" : r.origin]));
+    state.roleOrigins = Object.fromEntries((stored ?? []).map(r => [r.name, r.retired ? "RETIRED" : r.origin]));
   }
 }
 

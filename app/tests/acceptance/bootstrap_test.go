@@ -57,6 +57,10 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 	if list, err := a.db.WorkingIssues(ctx); err != nil || len(list) != 0 {
 		t.Fatalf("issues on a new install: %v %+v", err, list)
 	}
+	// The desktop bridge turns a nil slice into null, which broke the Team page.
+	if records, err := a.registry.RoleRecords(ctx); err != nil || records == nil || len(records) != 0 {
+		t.Fatalf("role records on a new install must be an empty, non-nil list: %v %#v", err, records)
+	}
 	if roles, err := a.registry.Roles(ctx, nil, false); err != nil || len(roles) != 0 {
 		t.Fatalf("roles on a new install: %v %+v", err, roles)
 	}

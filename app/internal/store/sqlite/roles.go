@@ -37,7 +37,8 @@ func (s *Coordination) RoleRecords(ctx context.Context) ([]team.RoleRecord, erro
 const roleSelect = "SELECT name, instructions, origin, source_id, stable_id, version, revision, checksum, retired FROM roles"
 
 func scanRoleRecords(rows *sql.Rows) ([]team.RoleRecord, error) {
-	var records []team.RoleRecord
+	// Never nil: the Wails bridge would send null for an empty list.
+	records := []team.RoleRecord{}
 	for rows.Next() {
 		var r team.RoleRecord
 		var retired int
