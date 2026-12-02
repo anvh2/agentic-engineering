@@ -5,6 +5,8 @@ on:
     paths:
       - 'app/internal/store/duckdb/**'
       - 'app/db/**'
+      - 'app/go.mod'
+      - 'app/go.sum'
       - '.github/workflows/duckdb-integration.yml'
 jobs:
   integration:
@@ -18,11 +20,9 @@ jobs:
         with:
           go-version-file: app/go.mod
           cache-dependency-path: app/go.sum
-      - name: Resolve pinned driver in disposable checkout
-        run: |
-          go get github.com/duckdb/duckdb-go/v2@v2.20001.0
-          git diff -- go.mod go.sum
+      - name: Verify committed dependencies
+        run: go mod verify
       - name: Test actual DuckDB
         env:
           CGO_ENABLED: '1'
-        run: go test -race -tags duckdbintegration -count=1 -v ./internal/store/duckdb
+        run: go test -mod=readonly -race -tags duckdbintegration -count=1 -v ./internal/store/duckdb
