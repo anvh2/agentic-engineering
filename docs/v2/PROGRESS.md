@@ -1,3 +1,7 @@
+> **Current addendum — 2026-12-02, native acceptance started and handed off.** First native run (N01, Claude Developer → Codex Reviewer, in the owner's own app) produced a real autonomous review and revision, and exposed a runtime defect (an approval leaving criteria unestablished failed the issue at once); fixed in `08a273e`. DB-19 and DB-20 are implemented (migration 026). Remaining work, the state of the owner's app and the exact next steps are in [handoff-m1-final-to-codex.md](handoff-m1-final-to-codex.md). M1 is **not** accepted.
+>
+---
+
 > **Current addendum — 2026-12-02, M1 acceptance pass (PR #82).** Knowledge roles now import from the manifest into SQLite (migration 024) and the execution context injects role text once; Accept is idempotent (DB-05); new end-to-end scenarios cover a clean install, concurrent executions and persistence under concurrent streams. Static gates pass: golangci-lint v2.15.0, `govulncheck -tags desktop`, Gitleaks v8.30.1, `go vet` with the `integration` and `nativeacceptance` tags. Authenticated native runs (M1-20 to M1-23) are **not** run and M1 is **not** accepted. A second pass added a scripted-agent run of the real desktop app (`app/tests/ui`, 46 checks), configurable deadlines and download quota, runner-level redaction and migration 025. See [the checklist](m1-runtime-hardening.md#2026-12-02-acceptance-pass-agentmock-no-native-inference).
 >
 ---
