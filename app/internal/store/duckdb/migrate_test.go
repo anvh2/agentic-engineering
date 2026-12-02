@@ -10,8 +10,8 @@ func TestMigrationsAreVersioned(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load DuckDB migrations: %v", err)
 	}
-	if len(list) != 1 || list[0].version != 1 {
-		t.Fatalf("expected initial migration v1, got %#v", list)
+	if len(list) != 2 || list[0].version != 1 || list[1].version != 2 {
+		t.Fatalf("expected migrations v1 and v2, got %#v", list)
 	}
 	if len(list[0].checksum) != 64 {
 		t.Fatalf("expected SHA-256 checksum, got %q", list[0].checksum)
@@ -33,6 +33,24 @@ func TestMigrationsAreVersioned(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("migration is missing %s", table)
+		}
+	}
+}
+
+func TestExecutionEvidenceMigration(t *testing.T) {
+	list, err := migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || len(list[1].checksum) != 64 {
+		t.Fatal("missing versioned execution evidence migration")
+	}
+	for _, table := range []string{
+		"trace_agents", "agent_turns", "knowledge_accesses",
+		"acceptance_evidence", "delivery_artifacts",
+	} {
+		if !strings.Contains(list[1].body, "CREATE TABLE "+table+" (") {
+			t.Errorf("migration v2 is missing %s", table)
 		}
 	}
 }
