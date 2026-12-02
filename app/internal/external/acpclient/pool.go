@@ -101,7 +101,7 @@ func startConfiguredACPSession(ctx context.Context, name, nativePath, directory,
 	if err != nil {
 		return nil, err
 	}
-	cleanup, err := configureCodexProcess(name, nativePath, env, codex)
+	lease, cleanup, err := configureLeasedCodexProcess(name, nativePath, env, codex)
 	if err != nil {
 		return nil, err
 	}
@@ -110,6 +110,9 @@ func startConfiguredACPSession(ctx context.Context, name, nativePath, directory,
 			err = errors.Join(err, cleanup())
 		}
 	}()
+	if lease != nil {
+		cmd.ExtraFiles = append(cmd.ExtraFiles, lease)
+	}
 	cmd.Env = agent.CleanEnv(env)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdin, err := cmd.StdinPipe()
