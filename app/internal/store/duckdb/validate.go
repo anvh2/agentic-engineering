@@ -1,0 +1,170 @@
+package duckdb
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+const maxBatchRows = 4096
+
+func fingerprint(input any) (string, error) {
+	data, err := json.Marshal(input)
+	if err != nil {
+		return "", fmt.Errorf("encode telemetry fingerprint: %w", err)
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data)), nil
+}
+
+func safeAttributes(attributes map[string]string) (string, error) {
+	if len(attributes) > 64 {
+		return "", errors.New("telemetry attributes exceed 64 keys")
+	}
+	for key, value := range attributes {
+		if len(key) == 0 || len(key) > 80 || len(value) > 512 {
+			return "", fmt.Errorf("invalid telemetry attribute size for %q", key)
+		}
+		normalized := strings.ToLower(key)
+		for _, denied := range []string{"password", "secret", "credential", "api_key", "authorization", "raw_output", "source_code", "prompt", "transcript", "private_key", "access_token"} {
+			if strings.Contains(normalized, denied) {
+				return "", fmt.Errorf("telemetry attribute %q is not allowed", key)
+			}
+		}
+	}
+	value, err := json.Marshal(attributes)
+	if err != nil {
+		return "", fmt.Errorf("encode telemetry attributes: %w", err)
+	}
+	if len(value) > 16384 {
+		return "", errors.New("telemetry attributes exceed 16 KiB")
+	}
+	return string(value), nil
+}
+
+func validateBatch(batch Batch) error {
+	if batch.Trace.UID == "" || batch.Trace.TraceID == "" || batch.Trace.ProjectUID == "" ||
+		batch.Trace.IssueUID == "" || batch.Trace.ExecutionUID == "" || batch.Trace.Name == "" ||
+		batch.Trace.Attempt < 1 || batch.Trace.StartedAt.IsZero() {
+		return errors.New("trace requires uid, trace_id, project, issue, execution, name, attempt and start")
+	}
+	if len(batch.Trace.TraceID) != 32 {
+		return errors.New("W3C trace_id must be 32 hexadecimal characters")
+	}
+	for _, char := range batch.Trace.TraceID {
+		if !strings.ContainsRune("0123456789abcdef", char) {
+			return errors.New("W3C trace_id must use lowercase hex")
+		}
+	}
+	if len(batch.Spans)+len(batch.Events)+len(batch.Usage)+len(batch.Context)+len(batch.Configurations)+len(batch.Budgets) > maxBatchRows {
+		return errors.New("telemetry batch exceeds row limit")
+	}
+	for _, span := range batch.Spans {
+		if span.UID == "" || span.Name == "" || span.Kind == "" || span.Status == "" ||
+			span.Source == "" || span.StartedAt.IsZero() || span.UID == span.ParentUID {
+			return fmt.Errorf("invalid span %q", span.UID)
+		}
+		if _, err := safeAttributes(span.Attributes); err != nil {
+			return err
+		}
+	}
+	for _, item := range batch.Events {
+		if item.UID == "" || item.SpanUID == "" || item.Name == "" || item.OccurredAt.IsZero() || item.Source == "" {
+			return fmt.Errorf("invalid span event %q", item.UID)
+		}
+		if _, err := safeAttributes(item.Attributes); err != nil {
+			return err
+		}
+	}
+	for _, item := range batch.Usage {
+		if item.UID == "" || item.SpanUID == "" || item.Provider == "" || item.Model == "" || item.ObservedAt.IsZero() {
+			return fmt.Errorf("invalid usage %q", item.UID)
+		}
+		if item.CostKind == "UNAVAILABLE" && item.CostMicroUSD != nil ||
+			item.CostKind != "UNAVAILABLE" && item.CostMicroUSD == nil {
+			return fmt.Errorf("usage %q: cost coverage disagrees with amount", item.UID)
+		}
+	}
+	for _, item := range batch.Context {
+		if item.UID == "" || item.ComponentKey == "" || item.Kind == "" || item.Action == "" ||
+			item.Source == "" || item.OccurredAt.IsZero() {
+			return fmt.Errorf("invalid context component %q", item.UID)
+		}
+	}
+	for _, item := range batch.Configurations {
+		if item.UID == "" || item.Fingerprint == "" || item.CapturedAt.IsZero() {
+			return fmt.Errorf("invalid configuration snapshot %q", item.UID)
+		}
+		if _, err := safeAttributes(item.Metadata); err != nil {
+			return err
+		}
+	}
+	for _, item := range batch.Budgets {
+		if item.UID == "" || item.Currency != "USD" || item.CoverageStatus == "" || item.RecordedAt.IsZero() {
+			return fmt.Errorf("invalid budget snapshot %q", item.UID)
+		}
+	}
+	return nil
+}
+
+func insertImmutable(ctx context.Context, transaction *sql.Tx, uid string, payload any, insertSQL string, selectSQL string, args ...any) (int64, error) {
+	checksum, err := fingerprint(payload)
+	if err != nil {
+		return 0, err
+	}
+	parameters := make([]any, 0, len(args)+2)
+	parameters = append(parameters, uid, checksum)
+	parameters = append(parameters, args...)
+	if _, err := transaction.ExecContext(ctx, insertSQL, parameters...); err != nil {
+		return 0, err
+	}
+	var (
+		id int64
+		storedChecksum string
+	)
+	if err := transaction.QueryRowContext(ctx, selectSQL, uid).Scan(&id, &storedChecksum); err != nil {
+		return 0, err
+	}
+	if storedChecksum != checksum {
+		return 0, fmt.Errorf("%w: %q", ErrConflictingReplay, uid)
+	}
+	return id, nil
+}
+
+func findSpan(ctx context.Context, transaction *sql.Tx, traceID int64, uid string) (int64, string, error) {
+	if uid == "" {
+		return 0, "", errors.New("span uid is required")
+	}
+	var (
+		id int64
+		kind string
+	)
+	err := transaction.QueryRowContext(ctx,
+		`SELECT id, kind FROM spans WHERE trace_id = ? AND uid = ?`, traceID, uid).Scan(&id, &kind)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, "", fmt.Errorf("span %q does not exist in this trace", uid)
+	}
+	return id, kind, err
+}
+
+func optionalString(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
+}
+
+func utc(value time.Time) time.Time {
+	return value.UTC()
+}
+
+func optionalUTC(value *time.Time) any {
+	if value == nil {
+		return nil
+	}
+	return value.UTC()
+}
