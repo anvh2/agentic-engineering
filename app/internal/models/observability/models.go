@@ -32,6 +32,24 @@ type Span struct {
 	Attributes map[string]string
 }
 
+// SpanOutcome finalizes one previously written span. Spans are immutable, so
+// completion is recorded once and merged over the start record on read.
+type SpanOutcome struct {
+	UID        string
+	SpanUID    string
+	Status     SpanStatus
+	EndedAt    time.Time
+	DurationMS *int64
+	Attributes map[string]string
+}
+
+// TraceOutcome finalizes one trace attempt.
+type TraceOutcome struct {
+	UID     string
+	Status  TraceStatus
+	EndedAt time.Time
+}
+
 // Event is a diagnostic marker attached to an existing span.
 type Event struct {
 	UID        string
@@ -110,4 +128,6 @@ type Batch struct {
 	Context        []ContextComponent
 	Configurations []ConfigurationSnapshot
 	Budgets        []BudgetSnapshot
+	SpanOutcomes   []SpanOutcome
+	TraceOutcome   *TraceOutcome
 }

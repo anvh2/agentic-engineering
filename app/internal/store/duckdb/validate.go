@@ -21,6 +21,19 @@ func fingerprint(input any) (string, error) {
 	return fmt.Sprintf("%x", sha256.Sum256(data)), nil
 }
 
+// allowedAttributeKeys lists identifier-valued metadata. Prompts, paths, tool
+// output and source code never belong here; sizes and counts are numerals.
+var allowedAttributeKeys = map[string]struct{}{
+	"model": {}, "provider": {}, "harness": {}, "phase": {}, "status": {}, "operation": {},
+	"error_code": {}, "component_key": {}, "version": {}, "load_policy": {},
+	"simulated": {}, "granularity": {}, "purpose": {}, "duty": {}, "state": {}, "round": {},
+	"verdict": {}, "outcome": {}, "resumed": {}, "role": {}, "repository_count": {},
+	"bootstrap_bytes": {}, "phase_prompt_bytes": {}, "role_bytes": {}, "knowledge_bytes": {},
+	"index_bytes": {}, "selected_documents": {}, "available_documents": {}, "injected_documents": {},
+	"native_requests": {}, "tool_calls": {}, "mcp_request_bytes": {}, "mcp_response_bytes": {},
+	"knowledge_reads": {}, "repeated_knowledge_reads": {}, "turn_id": {}, "native_session": {},
+}
+
 func safeAttributes(attributes map[string]string) (string, error) {
 	if attributes == nil {
 		return "{}", nil
@@ -29,8 +42,7 @@ func safeAttributes(attributes map[string]string) (string, error) {
 		return "", errors.New("telemetry attributes exceed 64 keys")
 	}
 	for key, value := range attributes {
-		switch key {
-		case "model", "provider", "harness", "phase", "status", "operation", "error_code", "component_key", "version", "load_policy":
+		if _, ok := allowedAttributeKeys[key]; ok {
 			if value == "" || len(value) > 128 {
 				return "", errors.New("invalid telemetry metadata length")
 			}
@@ -39,7 +51,7 @@ func safeAttributes(attributes map[string]string) (string, error) {
 					return "", errors.New("telemetry metadata requires an identifier")
 				}
 			}
-		default:
+		} else {
 			return "", errors.New("telemetry metadata key is not allowed")
 		}
 	}
@@ -161,6 +173,17 @@ func validateBatch(batch Batch) error {
 		if turn.EndedAt != nil && turn.EndedAt.Before(turn.StartedAt) {
 			return fmt.Errorf("invalid agent turn interval %q", turn.UID)
 		}
+	}
+	for _, outcome := range batch.SpanOutcomes {
+		if outcome.UID == "" || outcome.SpanUID == "" || outcome.EndedAt.IsZero() || outcome.Status == "" || outcome.Status == SpanStatusRunning {
+			return fmt.Errorf("invalid span outcome %q", outcome.UID)
+		}
+		if _, err := safeAttributes(outcome.Attributes); err != nil {
+			return err
+		}
+	}
+	if o := batch.TraceOutcome; o != nil && (o.UID == "" || o.EndedAt.IsZero() || o.Status == "" || o.Status == TraceStatusRunning) {
+		return fmt.Errorf("invalid trace outcome %q", o.UID)
 	}
 	for _, span := range batch.Spans {
 		if span.UID == "" || span.Name == "" || !validEnumKey(span.Kind) || span.Status == "" ||
