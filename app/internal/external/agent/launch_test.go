@@ -123,8 +123,18 @@ func TestCancelKillsGroupWhenSIGINTIgnored(t *testing.T) {
 	if grandchild == 0 {
 		t.Fatal("grandchild pid not reported")
 	}
-	if err := syscall.Kill(grandchild, 0); !errors.Is(err, syscall.ESRCH) {
-		t.Fatalf("grandchild %d survived the group kill: %v", grandchild, err)
+	// SIGKILL delivery and orphan reaping are asynchronous. The direct
+	// child has been waited for, but its descendant may still have a PID.
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		err := syscall.Kill(grandchild, 0)
+		if errors.Is(err, syscall.ESRCH) {
+			break
+		}
+		if err != nil || time.Now().After(deadline) {
+			t.Fatalf("grandchild %d remained after group kill: %v", grandchild, err)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
