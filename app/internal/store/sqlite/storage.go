@@ -123,6 +123,9 @@ func loadMigrations() ([]migration, error) {
 	}
 	var out []migration
 	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".sql") {
+			continue
+		}
 		n := e.Name()
 		v, err := strconv.Atoi(strings.SplitN(n, "_", 2)[0])
 		if err != nil {
