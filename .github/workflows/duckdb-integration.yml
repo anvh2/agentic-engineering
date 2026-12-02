@@ -1,6 +1,9 @@
 name: DuckDB integration
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feat/v2-m1-runtime-hardening
   pull_request:
     paths:
       - 'app/internal/store/duckdb/**'
@@ -25,6 +28,8 @@ jobs:
         run: go mod verify
       - name: Check formatting
         run: test -z "$(gofmt -l internal/store/duckdb internal/models/observability db/observability.go)"
+      - name: SQLite regression
+        run: go test -mod=readonly -race -count=1 ./internal/store/sqlite/...
       - name: Test actual DuckDB
         env:
           CGO_ENABLED: '1'
