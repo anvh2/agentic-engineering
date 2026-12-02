@@ -86,6 +86,7 @@ type TurnSpec struct {
 	Access     Access
 	LeaseFiles []*os.File
 	Telemetry  *ClaudeTelemetry `json:"-"`
+	CodexTelemetry *CodexTelemetryTarget `json:"-"`
 }
 
 // Access is the native permission posture of one turn. Every value keeps the

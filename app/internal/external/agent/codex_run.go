@@ -12,10 +12,20 @@ type CodexAdapter struct{}
 
 func (CodexAdapter) Kind() Kind { return Codex }
 
-func (CodexAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (TurnResult, error) {
+func (CodexAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (result TurnResult, err error) {
 	args, err := CodexArgs(spec)
 	if err != nil {
 		return TurnResult{}, fmt.Errorf("prepare codex turn: %w", err)
+	}
+	if spec.CodexTelemetry != nil {
+		profileArgs, cleanup, stageErr := prepareCodexTelemetryArgs(args, *spec.CodexTelemetry)
+		if stageErr != nil {
+			return TurnResult{}, fmt.Errorf("prepare Codex telemetry: %w", stageErr)
+		}
+		defer func() {
+			err = errors.Join(err, cleanup())
+		}()
+		args = profileArgs
 	}
 	stream := &codexStream{token: spec.Token, emit: emit}
 	outcome, err := RunProcess(ctx, ProcessSpec{
@@ -36,7 +46,7 @@ func (CodexAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (T
 		}
 		return stream.result, fmt.Errorf("run codex: %w", err)
 	}
-	result, err := stream.finish(outcome.ExitCode, outcome.Interrupted, nil)
+	result, err = stream.finish(outcome.ExitCode, outcome.Interrupted, nil)
 	if err != nil {
 		// Interrupted and provider-reported failures are durable outcomes.
 		if result.Interrupted || result.ExitCode != 0 || result.NativeError != "" {
