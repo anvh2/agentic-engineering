@@ -152,7 +152,8 @@ func splitStatements(script string) []string {
 		start int
 	)
 	runes := []rune(script)
-	for i, char := range runes {
+	for i := 0; i < len(runes); i++ {
+		char := runes[i]
 		if lineComment {
 			if char == '\n' {
 				lineComment = false
@@ -162,11 +163,8 @@ func splitStatements(script string) []string {
 		if quoted != 0 {
 			if char == quoted {
 				if i+1 < len(runes) && runes[i+1] == quoted {
-					// Doubled SQL quote is part of the string. The next rune
-					// would close the quote; skip it when examining closures.
-					continue
-				}
-				if i > 0 && runes[i-1] == quoted {
+					// Skip the escaped quote pair without closing the literal.
+					i++
 					continue
 				}
 				quoted = 0
