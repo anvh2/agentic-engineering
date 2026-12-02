@@ -11,7 +11,7 @@ import (
 // never be serialized with a turn or included in command arguments.
 type ClaudeTelemetry struct {
 	Endpoint string
-	Token string
+	Token    string
 }
 
 func (c ClaudeTelemetry) Environment() (map[string]string, error) {
@@ -29,15 +29,15 @@ func (c ClaudeTelemetry) Environment() (map[string]string, error) {
 		return nil, errors.New("invalid Claude telemetry credential")
 	}
 	return map[string]string{
-		"CLAUDE_CODE_ENABLE_TELEMETRY": "1",
-		"OTEL_EXPORTER_OTLP_ENDPOINT": c.Endpoint,
-		"OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
-		"OTEL_EXPORTER_OTLP_HEADERS": "Authorization=Bearer%20" + c.Token,
+		"CLAUDE_CODE_ENABLE_TELEMETRY":   "1",
+		"OTEL_EXPORTER_OTLP_ENDPOINT":    c.Endpoint,
+		"OTEL_EXPORTER_OTLP_PROTOCOL":    "http/protobuf",
+		"OTEL_EXPORTER_OTLP_HEADERS":     "Authorization=Bearer%20" + c.Token,
 		"OTEL_EXPORTER_OTLP_COMPRESSION": "none",
-		"OTEL_METRICS_EXPORTER": "otlp",
-		"OTEL_LOGS_EXPORTER": "otlp",
-		"OTEL_TRACES_EXPORTER": "none",
-		"OTEL_LOG_USER_PROMPTS": "0",
-		"OTEL_LOG_TOOL_DETAILS": "0",
+		"OTEL_METRICS_EXPORTER":          "otlp",
+		"OTEL_LOGS_EXPORTER":             "otlp",
+		"OTEL_TRACES_EXPORTER":           "none",
+		"OTEL_LOG_USER_PROMPTS":          "0",
+		"OTEL_LOG_TOOL_DETAILS":          "0",
 	}, nil
 }

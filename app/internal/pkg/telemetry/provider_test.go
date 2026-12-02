@@ -2,8 +2,8 @@ package telemetry
 
 import (
 	"context"
-	"time"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"

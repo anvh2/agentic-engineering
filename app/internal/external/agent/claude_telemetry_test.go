@@ -8,7 +8,7 @@ import (
 func TestClaudeTelemetryEnvironment(t *testing.T) {
 	cfg := ClaudeTelemetry{
 		Endpoint: "http://127.0.0.1:4318",
-		Token: strings.Repeat("ab", 32),
+		Token:    strings.Repeat("ab", 32),
 	}
 	env, err := cfg.Environment()
 	if err != nil {
