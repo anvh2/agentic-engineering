@@ -19,12 +19,13 @@ import (
 )
 
 type collaborationRuntime struct {
-	runner   *collaboration.Runner
-	service  *core.Service
-	endpoint *mcp.Endpoint
-	store    *sqlite.Coordination
-	lease    *os.File
-	events   *store.EventWriter
+	runner        *collaboration.Runner
+	service       *core.Service
+	endpoint      *mcp.Endpoint
+	store         *sqlite.Coordination
+	lease         *os.File
+	events        *store.EventWriter
+	observability *observabilityRuntime
 }
 
 func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger) (_ *collaborationRuntime, err error) {
@@ -47,6 +48,15 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, database.Close())
+		}
+	}()
+	telemetry, telemetryErr := startObservability(ctx, cfg.DataDir)
+	if telemetryErr != nil {
+		log.Error(telemetryErr, "observability unavailable")
+	}
+	defer func() {
+		if err != nil && telemetry != nil {
+			err = errors.Join(err, telemetry.close())
 		}
 	}()
 	service := core.New(database, log)
@@ -93,12 +103,12 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 		return nil, fmt.Errorf("start collaboration runner: %w", err)
 	}
 	service.SetMessageNotifier(runner.NotifyMessage)
-	return &collaborationRuntime{runner: runner, service: service, endpoint: endpoint, store: database, lease: lease, events: events}, nil
+	return &collaborationRuntime{runner: runner, service: service, endpoint: endpoint, store: database, lease: lease, events: events, observability: telemetry}, nil
 }
 
 func (r *collaborationRuntime) close(ctx context.Context) error {
 	r.runner.Close()
 	// No producer is active after runner.Close and the issue workers have
 	// drained. The event writer must finish before closing SQLite.
-	return errors.Join(r.endpoint.Close(ctx), r.events.Close(context.WithoutCancel(ctx)), r.store.Close(), r.lease.Close())
+	return errors.Join(r.endpoint.Close(ctx), r.events.Close(context.WithoutCancel(ctx)), r.store.Close(), r.observability.close(), r.lease.Close())
 }
