@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	_ "github.com/duckdb/duckdb-go/v2"
 )
@@ -15,6 +16,24 @@ import (
 // DuckDB driver. Migration remains an explicit caller-owned operation.
 // The caller must close the returned connection.
 func Open(ctx context.Context, path string) (*sql.DB, error) {
+	return OpenWithConfig(ctx, path, DefaultConfig())
+}
+
+type Config struct {
+	MaxOpenConns    int
+	MaxIdleConns    int
+	ConnMaxLifetime time.Duration
+}
+
+// DefaultConfig serializes writes until multi-connection ingestion is verified.
+func DefaultConfig() Config {
+	return Config{MaxOpenConns: 1, MaxIdleConns: 1}
+}
+
+func OpenWithConfig(ctx context.Context, path string, config Config) (*sql.DB, error) {
+	if config.MaxOpenConns != 1 || config.MaxIdleConns < 0 || config.MaxIdleConns > config.MaxOpenConns || config.ConnMaxLifetime < 0 {
+		return nil, errors.New("invalid DuckDB pool configuration: single connection required")
+	}
 	if !filepath.IsAbs(path) || filepath.Ext(path) != ".duckdb" {
 		return nil, errors.New("an absolute .duckdb database path is required")
 	}
@@ -33,8 +52,9 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 		return nil, fmt.Errorf("open analytical database: %w", err)
 	}
 	// Serialize transactions until the ingestion concurrency contract is tested.
-	database.SetMaxOpenConns(1)
-	database.SetMaxIdleConns(1)
+	database.SetMaxOpenConns(config.MaxOpenConns)
+	database.SetMaxIdleConns(config.MaxIdleConns)
+	database.SetConnMaxLifetime(config.ConnMaxLifetime)
 	if err := database.PingContext(ctx); err != nil {
 		return nil, errors.Join(err, database.Close())
 	}
