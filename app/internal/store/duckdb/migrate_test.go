@@ -1,0 +1,58 @@
+package duckdb
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestMigrationsAreVersioned(t *testing.T) {
+	list, err := migrations()
+	if err != nil {
+		t.Fatalf("load DuckDB migrations: %v", err)
+	}
+	if len(list) != 1 || list[0].version != 1 {
+		t.Fatalf("expected initial migration v1, got %#v", list)
+	}
+	if len(list[0].checksum) != 64 {
+		t.Fatalf("expected SHA-256 checksum, got %q", list[0].checksum)
+	}
+	statements := splitStatements(list[0].body)
+	if len(statements) < 20 {
+		t.Fatalf("incomplete initial schema: got %d statements", len(statements))
+	}
+	need := []string{"CREATE TABLE traces", "CREATE TABLE spans", "CREATE TABLE span_events",
+		"CREATE TABLE usage_records", "CREATE TABLE context_components",
+		"CREATE TABLE configuration_snapshots", "CREATE TABLE budget_snapshots"}
+	for _, table := range need {
+		found := false
+		for _, statement := range statements {
+			if strings.Contains(statement, table) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("migration is missing %s", table)
+		}
+	}
+}
+
+func TestSplitStatements(t *testing.T) {
+	input := "-- a comment with ; is not a statement\n" +
+		"SELECT ';' AS value;\n" +
+		"CREATE TABLE test (payload JSON DEFAULT '{}');\n"
+	statements := splitStatements(input)
+	if len(statements) != 2 {
+		t.Fatalf("expected 2 statements, got %d: %#v", len(statements), statements)
+	}
+	if !strings.Contains(statements[0], "SELECT ';' AS value") {
+		t.Errorf("single-quoted semicolon was split: %q", statements[0])
+	}
+}
+
+func TestApplyMigrationsRejectsNilConnection(t *testing.T) {
+	err := ApplyMigrations(t.Context(), nil)
+	if err == nil {
+		t.Fatal("expected error for nil DuckDB connection")
+	}
+}
