@@ -1,27 +1,34 @@
 //go:build duckdbintegration
 
-package duckdb
+package duckdb_test
 
 import (
 	"errors"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"io/fs"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
+	schema "github.com/anvh2/agentic-engineering/app/db"
+	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 	fixtures "github.com/anvh2/agentic-engineering/app/tests/fixtures/observability"
 )
 
 func TestMigrationUpgradeAndRecovery(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "upgrade.duckdb")
-	db, err := Open(ctx, path)
+	db, err := duckdb.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
-	available, err := migrations()
+	available, err := fs.ReadDir(schema.ObservabilityMigrations, "migrations/duckdb")
 	if err != nil || len(available) < 2 {
 		t.Fatalf("expected two migrations: %v", err)
 	}
@@ -34,10 +41,10 @@ func TestMigrationUpgradeAndRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := applyOne(ctx, db, available[0]); err != nil {
+	if err := seedMigration(t, db, available[0]); err != nil {
 		t.Fatal(err)
 	}
-	store, err := New(db)
+	store, err := duckdb.New(db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,30 +53,35 @@ func TestMigrationUpgradeAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	broken := available[1]
-	broken.body = "CREATE TABLE recovery_probe (id INTEGER); INSERT INTO missing_table VALUES (1);"
-	if err := applyOne(ctx, db, broken); err == nil {
+	// Force the real v002 migration to fail after its first DDL statements.
+	if _, err := db.ExecContext(ctx, "CREATE TABLE trace_agents (id INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := duckdb.ApplyMigrations(ctx, db); err == nil {
 		t.Fatal("invalid migration unexpectedly succeeded")
 	}
 	var count int
 	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM schema_migrations").Scan(&count); err != nil || count != 1 {
 		t.Fatalf("failed migration changed ledger: %d, %v", count, err)
 	}
-	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM information_schema.tables WHERE table_name = 'recovery_probe'").Scan(&count); err != nil || count != 0 {
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM duckdb_sequences() WHERE sequence_name = 'trace_agents_id_seq'").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("failed migration left partial DDL: %d, %v", count, err)
+	}
+	if _, err := db.ExecContext(ctx, "DROP TABLE trace_agents"); err != nil {
+		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := Open(ctx, path)
+	reopened, err := duckdb.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = reopened.Close() })
-	if err := ApplyMigrations(ctx, reopened); err != nil {
+	if err := duckdb.ApplyMigrations(ctx, reopened); err != nil {
 		t.Fatal(err)
 	}
-	upgraded, err := New(reopened)
+	upgraded, err := duckdb.New(reopened)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,28 +93,28 @@ func TestMigrationUpgradeAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	fixtures.AssertEvidenceCounts(t, reopened)
-	if err := ApplyMigrations(ctx, reopened); err != nil {
+	if err := duckdb.ApplyMigrations(ctx, reopened); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := reopened.ExecContext(ctx, "UPDATE schema_migrations SET checksum = ? WHERE version = 1", "invalid"); err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplyMigrations(ctx, reopened); !errors.Is(err, ErrMigrationMismatch) {
+	if err := duckdb.ApplyMigrations(ctx, reopened); !errors.Is(err, duckdb.ErrMigrationMismatch) {
 		t.Fatalf("expected checksum mismatch, got %v", err)
 	}
 }
 
 func TestRejectNewerMigrationSchema(t *testing.T) {
 	ctx := t.Context()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "newer.duckdb"))
+	db, err := duckdb.Open(ctx, filepath.Join(t.TempDir(), "newer.duckdb"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	if err := ApplyMigrations(ctx, db); err != nil {
+	if err := duckdb.ApplyMigrations(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	available, err := migrations()
+	available, err := fs.ReadDir(schema.ObservabilityMigrations, "migrations/duckdb")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,19 +123,19 @@ func TestRejectNewerMigrationSchema(t *testing.T) {
 		len(available)+1, "future.sql", "future"); err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplyMigrations(ctx, db); !errors.Is(err, ErrNewerSchema) {
+	if err := duckdb.ApplyMigrations(ctx, db); !errors.Is(err, duckdb.ErrNewerSchema) {
 		t.Fatalf("expected newer schema rejection, got %v", err)
 	}
 }
 
 func TestLegacyUsageUpgrade(t *testing.T) {
 	ctx := t.Context()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "legacy.duckdb"))
+	db, err := duckdb.Open(ctx, filepath.Join(t.TempDir(), "legacy.duckdb"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	available, err := migrations()
+	available, err := fs.ReadDir(schema.ObservabilityMigrations, "migrations/duckdb")
 	if err != nil || len(available) < 3 {
 		t.Fatalf("missing migrations: %v", err)
 	}
@@ -134,11 +146,11 @@ func TestLegacyUsageUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, migration := range available[:2] {
-		if err := applyOne(ctx, db, migration); err != nil {
+		if err := seedMigration(t, db, migration); err != nil {
 			t.Fatal(err)
 		}
 	}
-	store, err := New(db)
+	store, err := duckdb.New(db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +158,7 @@ func TestLegacyUsageUpgrade(t *testing.T) {
 	if err := store.Ingest(ctx, batch); err != nil {
 		t.Fatal(err)
 	}
-	usage := Usage{
+	usage := observability.Usage{
 		UID: "legacy-usage", SpanUID: "span-1", Provider: "CLAUDE",
 		Model: "test", ObservedAt: batch.Trace.StartedAt, CostKind: "UNAVAILABLE",
 	}
@@ -167,34 +179,61 @@ func TestLegacyUsageUpgrade(t *testing.T) {
 		UID: usage.UID, SpanUID: usage.SpanUID, Provider: usage.Provider,
 		Model: usage.Model, ObservedAt: usage.ObservedAt, CostKind: usage.CostKind,
 	}
-	args := []any{traceID, spanID, usage.Provider, usage.Model, utc(usage.ObservedAt),
+	args := []any{traceID, spanID, usage.Provider, usage.Model, usage.ObservedAt.UTC(),
 		nil, nil, nil, nil, nil, nil, usage.CostKind}
-	checksum, err := fingerprint(struct {
+	encoded, err := json.Marshal(struct {
 		Payload any
 		Parameters []any
 	}{Payload: legacyPayload, Parameters: args})
 	if err != nil {
 		t.Fatal(err)
 	}
+	checksum := fmt.Sprintf("%x", sha256.Sum256(encoded))
 	if _, err := db.ExecContext(ctx, `INSERT INTO usage_records
 		(uid, payload_sha256, trace_id, span_id, provider, model, observed_at, cost_kind)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, usage.UID, checksum, traceID, spanID,
 		usage.Provider, usage.Model, usage.ObservedAt, usage.CostKind); err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplyMigrations(ctx, db); err != nil {
+	if err := duckdb.ApplyMigrations(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	batch.Usage = []Usage{usage}
+	batch.Usage = []observability.Usage{usage}
 	if err := store.Ingest(ctx, batch); err != nil {
 		t.Fatalf("legacy usage replay failed: %v", err)
 	}
 	batch.Usage[0].ProviderRequestID = "changed-request"
-	if err := store.Ingest(ctx, batch); !errors.Is(err, ErrConflictingReplay) {
+	if err := store.Ingest(ctx, batch); !errors.Is(err, duckdb.ErrConflictingReplay) {
 		t.Fatalf("expected changed legacy intent rejection, got %v", err)
 	}
 	summary, err := store.SummarizeUsage(ctx, batch.Trace.UID)
 	if err != nil || summary.Records != 1 {
 		t.Fatalf("legacy usage not preserved: %+v, %v", summary, err)
 	}
+}
+
+// seedMigration installs a historical schema from the actual embedded SQL.
+// It is test-only and deliberately independent of the production migration runner.
+func seedMigration(t *testing.T, db *sql.DB, entry fs.DirEntry) error {
+	t.Helper()
+	body, err := schema.ObservabilityMigrations.ReadFile("migrations/duckdb/" + entry.Name())
+	if err != nil {
+		return err
+	}
+	var version int
+	if _, err := fmt.Sscanf(entry.Name(), "%d_", &version); err != nil {
+		return err
+	}
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(t.Context(), string(body)); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(t.Context(), "INSERT INTO schema_migrations (version, name, checksum) VALUES (?, ?, ?)", version, entry.Name(), fmt.Sprintf("%x", sha256.Sum256(body))); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
