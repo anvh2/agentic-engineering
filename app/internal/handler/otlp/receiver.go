@@ -22,8 +22,8 @@ import (
 type Signal string
 
 const (
-	SignalTraces Signal = "TRACES"
-	SignalLogs Signal = "LOGS"
+	SignalTraces  Signal = "TRACES"
+	SignalLogs    Signal = "LOGS"
 	SignalMetrics Signal = "METRICS"
 )
 
@@ -35,10 +35,10 @@ type Sink interface {
 }
 
 type Receiver struct {
-	server *http.Server
+	server   *http.Server
 	endpoint string
-	token string
-	done chan error
+	token    string
+	done     chan error
 }
 
 func Start(sink Sink) (*Receiver, error) {
@@ -55,16 +55,16 @@ func Start(sink Sink) (*Receiver, error) {
 	}
 	r := &Receiver{
 		endpoint: "http://" + listener.Addr().String(),
-		token: hex.EncodeToString(secret[:]),
-		done: make(chan error, 1),
+		token:    hex.EncodeToString(secret[:]),
+		done:     make(chan error, 1),
 	}
 	r.server = &http.Server{
-		Handler: handler(sink, r.token),
+		Handler:           handler(sink, r.token),
 		ReadHeaderTimeout: 3 * time.Second,
-		ReadTimeout: 10 * time.Second,
-		WriteTimeout: 10 * time.Second,
-		IdleTimeout: 30 * time.Second,
-		MaxHeaderBytes: 8192,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       30 * time.Second,
+		MaxHeaderBytes:    8192,
 	}
 	go func() {
 		err := r.server.Serve(listener)
@@ -103,8 +103,8 @@ func handler(sink Sink, token string) http.Handler {
 			return
 		}
 		var (
-			signal Signal
-			request proto.Message
+			signal   Signal
+			request  proto.Message
 			response proto.Message
 		)
 		switch r.URL.Path {

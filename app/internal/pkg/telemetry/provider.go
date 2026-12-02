@@ -13,12 +13,12 @@ import (
 )
 
 type Config struct {
-	Exporter sdktrace.SpanExporter
+	Exporter     sdktrace.SpanExporter
 	BatchOptions []sdktrace.BatchSpanProcessorOption
 }
 
 type Provider struct {
-	sdk *sdktrace.TracerProvider
+	sdk        *sdktrace.TracerProvider
 	propagator propagation.TextMapPropagator
 }
 
@@ -38,7 +38,7 @@ func New(cfg Config) *Provider {
 		)
 	}
 	return &Provider{
-		sdk: sdktrace.NewTracerProvider(options...),
+		sdk:        sdktrace.NewTracerProvider(options...),
 		propagator: propagation.TraceContext{},
 	}
 }

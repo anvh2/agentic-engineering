@@ -13,7 +13,7 @@ import (
 
 type testSink struct {
 	signal Signal
-	err error
+	err    error
 }
 
 func (s *testSink) Admit(_ context.Context, signal Signal, _ proto.Message) error {
@@ -23,12 +23,12 @@ func (s *testSink) Admit(_ context.Context, signal Signal, _ proto.Message) erro
 
 func TestReceiverAdmission(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		path string
-		token string
-		body string
-		fail bool
-		want int
+		name   string
+		path   string
+		token  string
+		body   string
+		fail   bool
+		want   int
 		signal Signal
 	}{
 		{"trace", "/v1/traces", "secret", "", false, 200, SignalTraces},
