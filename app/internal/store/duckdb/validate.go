@@ -66,7 +66,23 @@ func validateText(value string) error {
 	return nil
 }
 
+// validEnumKey permits extensible enum values without accepting display labels.
+func validEnumKey(value string) bool {
+	if value == "" || len(value) > 80 || value[0] < 'A' || value[0] > 'Z' {
+		return false
+	}
+	for _, char := range value {
+		if !strings.ContainsRune("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_", char) {
+			return false
+		}
+	}
+	return true
+}
+
 func validateBatch(batch Batch) error {
+	if batch.Trace.EndedAt != nil && batch.Trace.EndedAt.Before(batch.Trace.StartedAt) {
+		return errors.New("invalid trace interval")
+	}
 	if err := validateText(batch.Trace.Name); err != nil {
 		return err
 	}
@@ -139,7 +155,7 @@ func validateBatch(batch Batch) error {
 		}
 	}
 	for _, turn := range batch.Turns {
-		if turn.UID == "" || turn.TraceAgentUID == "" || turn.SpanUID == "" || turn.Ordinal < 1 || turn.Phase == "" || turn.Status == "" || turn.StartedAt.IsZero() {
+		if turn.UID == "" || turn.TraceAgentUID == "" || turn.SpanUID == "" || turn.Ordinal < 1 || !validEnumKey(turn.Phase) || turn.Status == "" || turn.StartedAt.IsZero() {
 			return fmt.Errorf("invalid agent turn %q", turn.UID)
 		}
 		if turn.EndedAt != nil && turn.EndedAt.Before(turn.StartedAt) {
@@ -147,9 +163,12 @@ func validateBatch(batch Batch) error {
 		}
 	}
 	for _, span := range batch.Spans {
-		if span.UID == "" || span.Name == "" || span.Kind == "" || span.Status == "" ||
+		if span.UID == "" || span.Name == "" || !validEnumKey(span.Kind) || span.Status == "" ||
 			span.Source == "" || span.StartedAt.IsZero() || span.UID == span.ParentUID {
 			return fmt.Errorf("invalid span %q", span.UID)
+		}
+		if span.EndedAt != nil && span.EndedAt.Before(span.StartedAt) {
+			return errors.New("invalid span interval")
 		}
 		if _, err := safeAttributes(span.Attributes); err != nil {
 			return err
@@ -173,7 +192,10 @@ func validateBatch(batch Batch) error {
 		}
 	}
 	for _, item := range batch.Context {
-		if item.UID == "" || item.ComponentKey == "" || item.Kind == "" || item.Action == "" ||
+		if item.LoadPolicy != "" && !validEnumKey(item.LoadPolicy) {
+			return errors.New("invalid context load policy")
+		}
+		if item.UID == "" || item.ComponentKey == "" || !validEnumKey(item.Kind) || item.Action == "" ||
 			item.Source == "" || item.OccurredAt.IsZero() {
 			return fmt.Errorf("invalid context component %q", item.UID)
 		}

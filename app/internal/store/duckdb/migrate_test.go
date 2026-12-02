@@ -10,8 +10,8 @@ func TestMigrationsAreVersioned(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load DuckDB migrations: %v", err)
 	}
-	if len(list) != 3 || list[0].version != 1 || list[1].version != 2 || list[2].version != 3 {
-		t.Fatalf("expected migrations v1 through v3, got %#v", list)
+	if len(list) < 4 || list[0].version != 1 || list[1].version != 2 || list[2].version != 3 || list[3].version != 4 {
+		t.Fatalf("expected migrations v1 through v4, got %#v", list)
 	}
 	if len(list[0].checksum) != 64 {
 		t.Fatalf("expected SHA-256 checksum, got %q", list[0].checksum)
