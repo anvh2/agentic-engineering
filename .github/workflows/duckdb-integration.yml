@@ -1,0 +1,25 @@
+name: DuckDB integration
+on:
+  pull_request:
+    paths:
+      - 'app/internal/store/duckdb/**'
+      - 'app/db/**'
+      - '.github/workflows/duckdb-integration.yml'
+jobs:
+  integration:
+    runs-on: macos-14
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: app/go.mod
+          cache-dependency-path: app/go.sum
+      - name: Resolve pinned driver in disposable checkout
+        run: go get github.com/duckdb/duckdb-go/v2@v2.20001.0
+      - name: Test actual DuckDB
+        env:
+          CGO_ENABLED: '1'
+        run: go test -race -tags duckdbintegration -count=1 -v ./internal/store/duckdb
