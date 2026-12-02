@@ -1,7 +1,7 @@
 import { budgetCentsFrom, syncDesktopSettings } from "./services/desktop-settings";
 import { persistKnowledgeSource } from "./services/knowledge-source";
 import { deleteGlobalDocument, syncGlobalKnowledge } from "./services/global-knowledge";
-import { syncRoles } from "./services/roles";
+import { syncRoles, roleReadOnly } from "./services/roles";
 import { detectProjectTools, scanProjectFolder } from "./services/harness-console";
 import { setMachineTools } from "./pages/projects";
 import { toggleKnowledgeGroup, invalidateExecutionContextPreview, refreshExecutionContextPreview } from "./pages/team";
@@ -161,6 +161,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       try{
         const pack=isJSON?await importKnowledgeJSON(json):await syncKnowledge(url,selectedRef);
         await persistKnowledgeSource(pack);
+        await syncRoles(state,false,{});
         state.knowledgePack=pack;
         resetWorkspace();
         const valid=new Set(pack.entries.map(e=>e.id));
@@ -273,7 +274,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       modal="";
     }
     else if(data.unlink&&project){project.repos=project.repos.filter((id)=>id!==data.unlink);for(const path of Object.keys(project.sources??{})){project.sources![path]=project.sources![path].filter(id=>id!==data.unlink);}if(project.defaultRepo===data.unlink)project.defaultRepo=project.repos[0];if(!await persistProjects())return;}
-    else if("saveRole" in data){try{const instructions=value("role-knowledge");await syncRoles(state,false,{[roleSelected]:instructions});state.roles[roleSelected]=instructions;}catch(error){window.alert(String(error));return;}}
+    else if("saveRole" in data){if(roleReadOnly(state,roleSelected))return;try{const instructions=value("role-knowledge");await syncRoles(state,false,{[roleSelected]:instructions});state.roles[roleSelected]=instructions;}catch(error){window.alert(String(error));return;}}
     else if("saveBudget" in data){try{await syncDesktopSettings(state,false,{budgetCents:budgetCentsFrom(value("budget"))},true);}catch(error){window.alert(String(error));return;}}
     else return;
     render();

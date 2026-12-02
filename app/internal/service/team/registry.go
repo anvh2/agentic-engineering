@@ -35,6 +35,17 @@ type Repository interface {
 type Registry struct {
 	repository Repository
 	log        logr.Logger
+	roles      RoleLoader
+}
+
+// RoleLoader reads the role definitions of the knowledge pack at root. It is
+// injected, so the Team registry does not depend on the knowledge service.
+type RoleLoader func(ctx context.Context, root string) (model.RoleSource, []model.RoleDefinition, error)
+
+// WithRoleLoader makes a knowledge source change import the roles of its pack.
+func (r *Registry) WithRoleLoader(load RoleLoader) *Registry {
+	r.roles = load
+	return r
 }
 
 func NewRegistry(repository Repository, log logr.Logger) *Registry {
@@ -109,6 +120,9 @@ func (r *Registry) Roles(ctx context.Context, records map[string]string, importi
 	}
 	if len(records) > 0 {
 		if err := repository.SaveRoles(ctx, records, importing); err != nil {
+			if errors.Is(err, model.ErrRoleReadOnly) {
+				return nil, erp.Conflict
+			}
 			r.log.Error(err, "save roles")
 			return nil, erp.IssueExecutionFailed
 		}
@@ -171,21 +185,64 @@ type knowledgeSourceRepository interface {
 	SaveKnowledgeSource(context.Context, map[string]string, bool) error
 }
 
+// KnowledgeSource stores the selected knowledge source and, in the same
+// transaction, reconciles the roles its manifest defines.
 func (r *Registry) KnowledgeSource(ctx context.Context, source map[string]string, importing bool) (map[string]string, error) {
+	saved, _, err := r.SyncKnowledgeSource(ctx, source, importing)
+	return saved, err
+}
+
+type roleSyncRepository interface {
+	SaveKnowledgeSourceAndRoles(context.Context, map[string]string, bool, model.RoleSource, []model.RoleDefinition) (model.RoleSyncResult, error)
+	RoleRecords(context.Context) ([]model.RoleRecord, error)
+}
+
+// SyncKnowledgeSource is KnowledgeSource that also reports what the role
+// import changed. The manifest is read before anything is written, so an
+// unreadable or invalid pack leaves the previous source and roles in place.
+func (r *Registry) SyncKnowledgeSource(ctx context.Context, source map[string]string, importing bool) (map[string]string, model.RoleSyncResult, error) {
+	var result model.RoleSyncResult
 	repository, ok := r.repository.(knowledgeSourceRepository)
 	if !ok {
-		return nil, erp.IssueExecutionFailed
+		return nil, result, erp.IssueExecutionFailed
 	}
 	if len(source) > 0 {
 		if !filepath.IsAbs(source["root"]) {
-			return nil, erp.IssueInvalid
+			return nil, result, erp.IssueInvalid
 		}
-		if err := repository.SaveKnowledgeSource(ctx, source, importing); err != nil {
+		if syncer, ok := r.repository.(roleSyncRepository); ok && r.roles != nil {
+			from, definitions, err := r.roles(ctx, source["root"])
+			if err != nil {
+				r.log.Error(err, "read knowledge roles", "root", source["root"])
+				return nil, result, erp.KnowledgeFailed
+			}
+			result, err = syncer.SaveKnowledgeSourceAndRoles(ctx, source, importing, from, definitions)
+			if err != nil {
+				r.log.Error(err, "save knowledge source and roles")
+				return nil, result, erp.IssueExecutionFailed
+			}
+		} else if err := repository.SaveKnowledgeSource(ctx, source, importing); err != nil {
 			r.log.Error(err, "save knowledge source")
-			return nil, erp.IssueExecutionFailed
+			return nil, result, erp.IssueExecutionFailed
 		}
 	}
-	return repository.KnowledgeSource(ctx)
+	saved, err := repository.KnowledgeSource(ctx)
+	return saved, result, err
+}
+
+// RoleRecords lists the stored roles with their origin, so callers can tell
+// read-only imported roles from editable custom ones.
+func (r *Registry) RoleRecords(ctx context.Context) ([]model.RoleRecord, error) {
+	repository, ok := r.repository.(roleSyncRepository)
+	if !ok {
+		return nil, erp.IssueExecutionFailed
+	}
+	records, err := repository.RoleRecords(ctx)
+	if err != nil {
+		r.log.Error(err, "read role records")
+		return nil, erp.IssueExecutionFailed
+	}
+	return records, nil
 }
 
 type desktopSettingsRepository interface {

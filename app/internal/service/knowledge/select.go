@@ -77,6 +77,9 @@ func selectKnowledge(pack KnowledgePack, request KnowledgeContextRequest) ([]Kno
 	}
 	selected := make([]KnowledgeEntry, 0, len(pack.Entries))
 	for _, entry := range pack.Entries {
+		if request.SkipRoleDocuments && entry.Kind == KindRoles {
+			continue
+		}
 		if !knowledgeApplicable(entry, request.Role, request.Languages) {
 			continue
 		}

@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/models/team"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
@@ -216,6 +217,20 @@ func (r *IssueRuntime) WorkingRoles(records map[string]string, importing bool) (
 		return nil, err
 	}
 	return registry.Roles(ctx, records, importing)
+}
+
+// WorkingRoleRecords lists the roles with their origin so the UI can show
+// imported roles as read-only.
+func (r *IssueRuntime) WorkingRoleRecords() ([]teammodel.RoleRecord, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return nil, err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return nil, err
+	}
+	return registry.RoleRecords(ctx)
 }
 
 func (r *IssueRuntime) WorkingGlobalKnowledge(kind string, records map[string]string, importing bool) (map[string]string, error) {

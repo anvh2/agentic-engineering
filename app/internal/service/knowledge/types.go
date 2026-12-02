@@ -12,6 +12,9 @@ type KnowledgeContextRequest struct {
 	Assigned       []string `json:"assigned"`
 	AssignedGroups []string `json:"assignedGroups"`
 	Task           string   `json:"task"`
+	// SkipRoleDocuments omits role definition documents because the caller
+	// already supplies the role instructions from SQLite.
+	SkipRoleDocuments bool `json:"skipRoleDocuments,omitempty"`
 }
 
 type KnowledgeTraceEvent struct {

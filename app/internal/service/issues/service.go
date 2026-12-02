@@ -632,6 +632,13 @@ func (s *Service) Accept(ctx context.Context, issueID, note string) (Execution, 
 		s.mu.Unlock()
 		return Execution{}, ErrNotFound
 	}
+	// A repeated Accept of an accepted issue returns the first result and
+	// changes nothing (DB-05): no second delivery check, activity entry or note.
+	if !e.running && e.view.Phase == PhaseAccepted {
+		view := s.cloneLocked(e)
+		s.mu.Unlock()
+		return view, nil
+	}
 	if e.running || e.view.Phase != PhaseInReview || e.verdict != core.VerdictApproved || e.pendingCount() > 0 || s.closing {
 		s.mu.Unlock()
 		return Execution{}, ErrNotInReview

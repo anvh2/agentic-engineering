@@ -44,4 +44,6 @@ export function WorkingKnowledgeSource(arg1:Record<string, string>,arg2:boolean)
 
 export function WorkingProjects(arg1:Array<working.Project>,arg2:boolean):Promise<Array<working.Project>>;
 
+export function WorkingRoleRecords():Promise<Array<team.RoleRecord>>;
+
 export function WorkingRoles(arg1:Record<string, string>,arg2:boolean):Promise<Record<string, string>>;

@@ -202,6 +202,8 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src Executio
 			Languages:      src.Profile.Languages,
 			Assigned:       src.Profile.Assigned,
 			AssignedGroups: src.Profile.AssignedGroups,
+			// SQLite is the canonical role text; do not inject it twice.
+			SkipRoleDocuments: preview.RoleInstructions != "",
 		}
 		for _, dir := range src.RepositoryDirs {
 			req.Languages = knowledge.RepositoryLanguages(dir, req.Languages)

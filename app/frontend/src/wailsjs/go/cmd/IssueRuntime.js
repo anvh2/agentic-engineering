@@ -82,6 +82,10 @@ export function WorkingProjects(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['WorkingProjects'](arg1, arg2);
 }
 
+export function WorkingRoleRecords() {
+  return window['go']['cmd']['IssueRuntime']['WorkingRoleRecords']();
+}
+
 export function WorkingRoles(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['WorkingRoles'](arg1, arg2);
 }

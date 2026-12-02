@@ -12,6 +12,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/config"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/desktop"
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 )
 
@@ -35,7 +36,7 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 	} else {
 		notify = notification[0]
 	}
-	agents := team.NewRegistry(collaboration.store, log.WithName("team"))
+	agents := team.NewRegistry(collaboration.store, log.WithName("team")).WithRoleLoader(knowledge.LoadRoles)
 	paths, err := agents.HarnessPaths(ctx, nil, false)
 	if err != nil {
 		stopEvents()

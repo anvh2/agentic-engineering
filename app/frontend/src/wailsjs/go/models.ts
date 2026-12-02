@@ -993,6 +993,7 @@ export namespace knowledge {
 	    assigned: string[];
 	    assignedGroups: string[];
 	    task: string;
+	    skipRoleDocuments?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new KnowledgeContextRequest(source);
@@ -1008,6 +1009,7 @@ export namespace knowledge {
 	        this.assigned = source["assigned"];
 	        this.assignedGroups = source["assignedGroups"];
 	        this.task = source["task"];
+	        this.skipRoleDocuments = source["skipRoleDocuments"];
 	    }
 	}
 	export class KnowledgeEntry {
@@ -1195,6 +1197,34 @@ export namespace team {
 	        this.languages = source["languages"];
 	        this.assigned = source["assigned"];
 	        this.assignedGroups = source["assignedGroups"];
+	    }
+	}
+	export class RoleRecord {
+	    name: string;
+	    instructions: string;
+	    origin: string;
+	    sourceId: string;
+	    stableId: string;
+	    version: string;
+	    revision: string;
+	    checksum: string;
+	    retired: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new RoleRecord(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.instructions = source["instructions"];
+	        this.origin = source["origin"];
+	        this.sourceId = source["sourceId"];
+	        this.stableId = source["stableId"];
+	        this.version = source["version"];
+	        this.revision = source["revision"];
+	        this.checksum = source["checksum"];
+	        this.retired = source["retired"];
 	    }
 	}
 

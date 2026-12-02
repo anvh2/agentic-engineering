@@ -173,6 +173,18 @@ func TestReworkAcceptanceAndRestartInBothDirections(t *testing.T) {
 			if f.IssueStatus(t) != working.Done {
 				t.Fatalf("issue status = %s", f.IssueStatus(t))
 			}
+			// DB-05: a repeated Accept, here with another note, returns the first
+			// result and records nothing new, also across a restart.
+			for _, restart := range []bool{false, true} {
+				if restart {
+					f.Restart(t)
+				}
+				repeated, err := f.Service.Accept(context.Background(), f.IssueID, "second click")
+				if err != nil || repeated.Phase != issues.PhaseAccepted || repeated.AcceptNote != "verified" ||
+					repeated.AcceptedAt != accepted.AcceptedAt || len(repeated.Activity) != len(accepted.Activity) {
+					t.Fatalf("repeated accept (restart=%v): %v %+v", restart, err, repeated)
+				}
+			}
 			f.Restart(t)
 			if final := f.View(t); final.Phase != issues.PhaseAccepted || final.AcceptNote != "verified" || final.Tasks[0].Status != core.TaskAccepted {
 				t.Fatalf("acceptance lost: %+v", final)
