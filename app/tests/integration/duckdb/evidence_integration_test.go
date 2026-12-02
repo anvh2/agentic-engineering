@@ -3,12 +3,12 @@
 package duckdb_test
 
 import (
-	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 	"errors"
 	"path/filepath"
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
+	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 )
 
 func TestEvidenceReplayRollbackAndReopen(t *testing.T) {
@@ -48,7 +48,7 @@ func TestEvidenceReplayRollbackAndReopen(t *testing.T) {
 	foreign.Trace.ExecutionUID = "execution-2"
 	foreign.Spans[0].UID = "span-2"
 	foreign.Agents = []observability.TraceAgent{{
-		UID:        "agent-snapshot-2",
+		UID:               "agent-snapshot-2",
 		AgentUID:   "agent-2",
 		Role:       "DEVELOPER",
 		Harness:    "CLAUDE",

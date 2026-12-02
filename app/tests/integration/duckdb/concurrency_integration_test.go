@@ -3,12 +3,13 @@
 package duckdb_test
 
 import (
-	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 	"context"
 	"errors"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 )
 
 func TestConcurrentIngestion(t *testing.T) {

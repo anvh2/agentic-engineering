@@ -3,12 +3,13 @@
 package duckdb_test
 
 import (
-	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
-	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
 	"errors"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
+	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 )
 
 func TestEnginePersistence(t *testing.T) {
@@ -34,12 +35,12 @@ func TestEnginePersistence(t *testing.T) {
 	}
 	batch := testBatch()
 	batch.Usage = []observability.Usage{{
-		UID:        "usage-1",
-		SpanUID:    "span-1",
-		Provider:   "CLAUDE",
-		Model:      "test",
-		ObservedAt: batch.Trace.StartedAt,
-		CostKind:   "UNAVAILABLE",
+		UID:               "usage-1",
+		SpanUID:           "span-1",
+		Provider:          "CLAUDE",
+		Model:             "test",
+		ObservedAt:        batch.Trace.StartedAt,
+		CostKind:          "UNAVAILABLE",
 	}}
 	for i := 0; i < 2; i++ {
 		if err := store.Ingest(ctx, batch); err != nil {
@@ -80,14 +81,14 @@ func TestUsageAttribution(t *testing.T) {
 	batch := testBatch()
 	cache, cost := int64(1200), int64(250)
 	batch.Usage = []observability.Usage{{
-		UID:             "usage-1",
-		SpanUID:         "span-1",
-		Provider:        "CLAUDE",
-		Model:           "test",
-		ObservedAt:      batch.Trace.StartedAt,
+		UID:               "usage-1",
+		SpanUID:           "span-1",
+		Provider:          "CLAUDE",
+		Model:             "test",
+		ObservedAt:        batch.Trace.StartedAt,
 		CacheReadTokens: &cache,
 		CostMicroUSD:    &cost,
-		CostKind:        "ESTIMATED",
+		CostKind:          "ESTIMATED",
 	}}
 	if err := store.Ingest(ctx, batch); err != nil {
 		t.Fatal(err)
