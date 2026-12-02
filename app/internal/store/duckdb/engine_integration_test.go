@@ -3,7 +3,6 @@
 package duckdb
 
 import (
-	"database/sql"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -14,7 +13,7 @@ import (
 func TestEnginePersistence(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "observability.duckdb")
-	db, err := sql.Open("duckdb", path)
+	db, err := Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,7 +22,6 @@ func TestEnginePersistence(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	db.SetMaxOpenConns(1)
 	for i := 0; i < 2; i++ {
 		if err := ApplyMigrations(ctx, db); err != nil {
 			t.Fatalf("apply migrations: %v", err)
