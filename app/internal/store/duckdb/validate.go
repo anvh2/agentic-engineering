@@ -22,6 +22,9 @@ func fingerprint(input any) (string, error) {
 }
 
 func safeAttributes(attributes map[string]string) (string, error) {
+	if attributes == nil {
+		return "{}", nil
+	}
 	if len(attributes) > 64 {
 		return "", errors.New("telemetry attributes exceed 64 keys")
 	}
@@ -52,7 +55,7 @@ func validateBatch(batch Batch) error {
 		batch.Trace.Attempt < 1 || batch.Trace.StartedAt.IsZero() {
 		return errors.New("trace requires uid, trace_id, project, issue, execution, name, attempt and start")
 	}
-	if len(batch.Trace.TraceID) != 32 {
+	if len(batch.Trace.TraceID) != 32 || batch.Trace.TraceID == strings.Repeat("0", 32) {
 		return errors.New("W3C trace_id must be 32 hexadecimal characters")
 	}
 	for _, char := range batch.Trace.TraceID {
