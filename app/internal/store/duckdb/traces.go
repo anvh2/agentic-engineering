@@ -84,16 +84,29 @@ func insertUsage(ctx context.Context, transaction *sql.Tx, traceID int64, usage 
 	if existing != 0 {
 		return fmt.Errorf("usage %q overlaps existing model span usage", usage.UID)
 	}
+	if usage.ProviderRequestID != "" {
+		if len(usage.ProviderRequestID) > 256 {
+			return fmt.Errorf("provider request identity exceeds size limit")
+		}
+		if err := transaction.QueryRowContext(ctx,
+			"SELECT count(*) FROM usage_records WHERE provider = ? AND provider_request_id = ? AND uid <> ?",
+			usage.Provider, usage.ProviderRequestID, usage.UID).Scan(&existing); err != nil {
+			return err
+		}
+		if existing != 0 {
+			return fmt.Errorf("usage %q overlaps existing provider request", usage.UID)
+		}
+	}
 	const insertSQL = `INSERT INTO usage_records (
 		uid, payload_sha256, trace_id, span_id, provider, model, observed_at,
 		uncached_input_tokens, cache_read_tokens, cache_creation_tokens,
-		output_tokens, reasoning_tokens, cost_microusd, cost_kind
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		output_tokens, reasoning_tokens, cost_microusd, cost_kind, provider_request_id
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(uid) DO NOTHING`
 	const selectSQL = `SELECT id, payload_sha256 FROM usage_records WHERE uid = ?`
 	_, err = insertImmutable(ctx, transaction, usage.UID, usage, insertSQL, selectSQL,
 		traceID, spanID, usage.Provider, usage.Model, utc(usage.ObservedAt),
 		usage.UncachedInputTokens, usage.CacheReadTokens, usage.CacheCreationTokens,
-		usage.OutputTokens, usage.ReasoningTokens, usage.CostMicroUSD, usage.CostKind)
+		usage.OutputTokens, usage.ReasoningTokens, usage.CostMicroUSD, usage.CostKind, optionalString(usage.ProviderRequestID))
 	return err
 }

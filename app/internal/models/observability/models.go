@@ -48,6 +48,7 @@ type Usage struct {
 	UID                 string
 	SpanUID             string
 	Provider            string
+	ProviderRequestID   string
 	Model               string
 	ObservedAt          time.Time
 	UncachedInputTokens *int64
