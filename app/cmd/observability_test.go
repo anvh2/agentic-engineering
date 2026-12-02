@@ -14,10 +14,10 @@ func TestObservabilityLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		if runtime.store == nil {
-			_ = runtime.close()
+			_ = runtime.close(t.Context())
 			t.Fatal("missing observability store")
 		}
-		if err := runtime.close(); err != nil {
+		if err := runtime.close(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -35,7 +35,7 @@ func TestObservabilityUnavailable(t *testing.T) {
 	if err == nil || runtime != nil {
 		t.Fatal("expected unavailable observability store")
 	}
-	if err := runtime.close(); err != nil {
+	if err := runtime.close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 }

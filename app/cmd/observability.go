@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/telemetry"
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 )
 
@@ -14,6 +15,7 @@ import (
 type observabilityRuntime struct {
 	database *sql.DB
 	store    *duckdb.Store
+	provider *telemetry.Provider
 }
 
 func startObservability(ctx context.Context, dataDir string) (_ *observabilityRuntime, err error) {
@@ -33,12 +35,12 @@ func startObservability(ctx context.Context, dataDir string) (_ *observabilityRu
 	if err != nil {
 		return nil, fmt.Errorf("initialize observability store: %w", err)
 	}
-	return &observabilityRuntime{database: database, store: store}, nil
+	return &observabilityRuntime{database: database, store: store, provider: telemetry.New(telemetry.Config{})}, nil
 }
 
-func (r *observabilityRuntime) close() error {
+func (r *observabilityRuntime) close(ctx context.Context) error {
 	if r == nil {
 		return nil
 	}
-	return r.database.Close()
+	return errors.Join(r.provider.Shutdown(ctx), r.database.Close())
 }

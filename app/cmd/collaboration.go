@@ -56,7 +56,9 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 	}
 	defer func() {
 		if err != nil && telemetry != nil {
-			err = errors.Join(err, telemetry.close())
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
+			defer cancel()
+			err = errors.Join(err, telemetry.close(cleanup))
 		}
 	}()
 	service := core.New(database, log)
@@ -110,5 +112,5 @@ func (r *collaborationRuntime) close(ctx context.Context) error {
 	r.runner.Close()
 	// No producer is active after runner.Close and the issue workers have
 	// drained. The event writer must finish before closing SQLite.
-	return errors.Join(r.endpoint.Close(ctx), r.events.Close(context.WithoutCancel(ctx)), r.store.Close(), r.observability.close(), r.lease.Close())
+	return errors.Join(r.endpoint.Close(ctx), r.events.Close(context.WithoutCancel(ctx)), r.store.Close(), r.observability.close(ctx), r.lease.Close())
 }
