@@ -20,10 +20,12 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/github"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/desktop"
+	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/chat"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	"github.com/anvh2/agentic-engineering/app/internal/service/tracer"
 )
 
 type desktopHandlers struct {
@@ -31,6 +33,7 @@ type desktopHandlers struct {
 	Knowledge  *desktop.KnowledgeSource
 	Console    *desktop.HarnessConsole
 	Issues     *desktop.IssueRuntime
+	Tracer     *desktop.ExecutionTracer
 }
 
 type application struct {
@@ -69,6 +72,7 @@ func Run() error {
 		Knowledge:  desktop.NewKnowledgeSource(app.session, source, log),
 		Console:    desktop.NewHarnessConsole(app.session, app.chat, workspace.Current, workspace.Resolve),
 		Issues:     desktop.NewIssueRuntime(app.session, app.readyIssues, app.readyTeam, app.team.configure),
+		Tracer:     desktop.NewExecutionTracer(app.session, app.readyTracer),
 	}
 	settings := &options.App{
 		Title:            "Agentic Engineering",
@@ -112,6 +116,24 @@ func (a *application) readyIssues() (desktop.IssueService, error) {
 		return nil, erp.IssueExecutionFailed
 	}
 	return nil, erp.NotReady
+}
+
+// readyTracer serves persisted telemetry. Without observability storage the
+// service still answers, with an unavailable view.
+func (a *application) readyTracer() (desktop.TraceService, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.issues == nil {
+		if a.startFailed {
+			return nil, erp.IssueExecutionFailed
+		}
+		return nil, erp.NotReady
+	}
+	var reader observability.Reader
+	if telemetry := a.issues.collaboration.observability; telemetry != nil {
+		reader = telemetry.store
+	}
+	return tracer.New(reader, a.issues.service), nil
 }
 
 func (a *application) readyTeam() (*team.Registry, error) {

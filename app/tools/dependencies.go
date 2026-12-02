@@ -71,7 +71,7 @@ func allowed(source, importPath string) bool {
 	target, isLocal := strings.CutPrefix(importPath, module+"internal/")
 	if !isLocal {
 		if importPath == module+"db" {
-			return source == "store/sqlite"
+			return source == "store/sqlite" || source == "store/duckdb"
 		}
 		if importPath == module+"config" || importPath == module+"frontend" {
 			return source == "cmd"
@@ -107,6 +107,8 @@ func allowed(source, importPath string) bool {
 
 func serviceOrder(pkg string) int {
 	switch pkg {
+	case "service/tracer":
+		return 4
 	case "service/issues":
 		return 3
 	case "service/chat", "service/collaboration":

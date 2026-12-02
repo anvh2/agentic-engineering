@@ -59,6 +59,8 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		EvidenceDir:  filepath.Join(cfg.DataDir, "evidence"),
 		Notify:       notify,
 		Log:          log,
+		Tracer:       collaboration.observability.tracer(),
+		Settings:     collaboration.store.DesktopSettings,
 	}
 	service, err := issues.New(ctx, serviceConfig)
 	if err != nil {
@@ -69,6 +71,15 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		return nil, errors.Join(fmt.Errorf("create issue service: %w", err), collaboration.close(cleanup))
 	}
 	collaboration.runner.OnMessage(service.ObjectiveChanged)
+	if recorder := collaboration.observability.tracer(); recorder != nil {
+		reconcileCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
+		if n, err := recorder.Reconcile(reconcileCtx, collaboration.observability.store, service.TraceResolver(reconcileCtx)); err != nil {
+			log.Error(err, "reconcile execution traces")
+		} else if n > 0 {
+			log.Info("finalized execution traces left open by an earlier run", "count", n)
+		}
+		cancel()
+	}
 	return &issueRuntime{service: service, agents: agents, collaboration: collaboration, stopEvents: stopEvents}, nil
 }
 

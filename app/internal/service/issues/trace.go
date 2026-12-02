@@ -350,3 +350,45 @@ func identifierOr(value, fallback string) string {
 	}
 	return fallback
 }
+
+// TraceResolver tells the tracing pipeline how an attempt left open by an
+// earlier process ended, from the authoritative durable state. It leaves
+// attempts open when the state is unknown or the Director still owes review.
+func (s *Service) TraceResolver(ctx context.Context) tracing.Resolver {
+	return func(t observability.Trace) (observability.TraceStatus, bool) {
+		view, err := s.Get(ctx, t.IssueUID)
+		if err != nil || view.Phase == "" {
+			return "", false
+		}
+		if view.Attempt > t.Attempt {
+			return observability.TraceStatusStopped, true
+		}
+		switch view.Phase {
+		case PhaseInReview:
+			return "", false
+		case PhaseAccepted:
+			return observability.TraceStatusSucceeded, true
+		case PhaseFailed:
+			return observability.TraceStatusFailed, true
+		case PhaseStopped:
+			return observability.TraceStatusStopped, true
+		default:
+			return observability.TraceStatusInterrupted, true
+		}
+	}
+}
+
+// traceBudget records the budget in effect when the attempt started. It is a
+// historical view; SQLite settings remain the only budget authority and the
+// budget only warns. The known spend is derived at read time from usage.
+func (s *Service) traceBudget(ctx context.Context, trace *tracing.Attempt) {
+	if trace == nil || s.settings == nil {
+		return
+	}
+	settings, err := s.settings(ctx)
+	if err != nil || settings.BudgetCents <= 0 {
+		return
+	}
+	limit := settings.BudgetCents * 10_000 // one US cent is 10,000 micro-USD
+	trace.Budget("start", &limit, nil, observability.CoverageStatusUnavailable)
+}

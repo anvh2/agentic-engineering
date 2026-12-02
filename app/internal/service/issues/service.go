@@ -156,6 +156,8 @@ type Config struct {
 	MaxReviewRounds int
 	// Tracer receives execution telemetry. Nil disables tracing.
 	Tracer *tracing.Recorder
+	// Settings reads the Director's budget for the trace's historical snapshot.
+	Settings func(context.Context) (team.DesktopSettings, error)
 }
 
 // Service owns every issue execution. It is safe for concurrent use; each
@@ -177,6 +179,7 @@ type Service struct {
 	heartbeat      time.Duration
 	probeTimeout   time.Duration
 	tracer         *tracing.Recorder
+	settings       func(context.Context) (team.DesktopSettings, error)
 
 	ctx        context.Context
 	cancel     context.CancelFunc
@@ -268,6 +271,7 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 	}
 	s := &Service{
 		tracer:         cfg.Tracer,
+		settings:       cfg.Settings,
 		turns:          cfg.Turns,
 		store:          cfg.Store,
 		board:          cfg.Board,
@@ -1146,6 +1150,7 @@ func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 	defer s.finishWorker()
 	defer cancel()
 	trace := s.traceAttempt(e)
+	s.traceBudget(ctx, trace)
 	if trace != nil {
 		e.runSpan = trace.Start(trace.Root(), "RUN", "execution.run", observability.SourceAeRuntime, "", map[string]string{"phase": string(e.view.Phase)})
 		e.span = e.runSpan

@@ -9,6 +9,7 @@ type AgentConnection struct{ *desktop.AgentConnection }
 type KnowledgeSource struct{ *desktop.KnowledgeSource }
 type HarnessConsole struct{ *desktop.HarnessConsole }
 type IssueRuntime struct{ *desktop.IssueRuntime }
+type ExecutionTracer struct{ *desktop.ExecutionTracer }
 
 func wailsBindings(handlers desktopHandlers) []any {
 	return []any{
@@ -16,5 +17,6 @@ func wailsBindings(handlers desktopHandlers) []any {
 		&KnowledgeSource{handlers.Knowledge},
 		&HarnessConsole{handlers.Console},
 		&IssueRuntime{handlers.Issues},
+		&ExecutionTracer{handlers.Tracer},
 	}
 }
