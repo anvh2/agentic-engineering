@@ -305,3 +305,42 @@ func TestSyncRealEngineeringKnowledge(t *testing.T) {
 		t.Fatalf("second sync changed roles: %+v", again)
 	}
 }
+
+// TestRealPackBootstrapSizeAndNoDuplicateRole measures the actual bootstrap
+// context of every role in an engineering-knowledge checkout, for each
+// supported language mix. Skipped unless AE_KNOWLEDGE_ROOT names one.
+func TestRealPackBootstrapSizeAndNoDuplicateRole(t *testing.T) {
+	root := os.Getenv("AE_KNOWLEDGE_ROOT")
+	if root == "" {
+		t.Skip("AE_KNOWLEDGE_ROOT is not set")
+	}
+	ctx := context.Background()
+	a := open(t, filepath.Join(t.TempDir(), "ae.db"))
+	defer a.close(t)
+	a.sync(t, root)
+	builder := issues.NewContextBuilder(a.store)
+	for _, role := range []string{"Architect", "Developer", "Lead", "Reviewer"} {
+		for _, languages := range [][]string{nil, {"go"}, {"go", "typescript"}} {
+			profile := teamSvc.Profile{ID: "00000000-0000-4000-8000-0000000000b1", Name: "X", Username: "x", Role: role, Harness: teamSvc.HarnessClaude, KnowledgeRoot: root, Languages: languages}
+			preview, err := builder.BuildExecutionContext(ctx, issues.ExecutionContextSource{Profile: profile})
+			if err != nil || preview.KnowledgeVersion == "unavailable" {
+				t.Fatalf("%s %v: %v %s", role, languages, err, preview.KnowledgeStatus)
+			}
+			if len(preview.BootstrapContent) > 24*1024 {
+				t.Fatalf("%s %v: bootstrap body is %d bytes, above the 24 KB budget", role, languages, len(preview.BootstrapContent))
+			}
+			first := strings.SplitN(preview.RoleInstructions, "\n", 3)
+			marker := strings.TrimSpace(first[len(first)-1])
+			if n := strings.Count(preview.EffectiveInstructions, marker); n != 1 {
+				t.Fatalf("%s %v: role instructions appear %d times", role, languages, n)
+			}
+			for _, id := range preview.LoadedDocuments {
+				if strings.HasPrefix(id, "roles.") {
+					t.Fatalf("%s %v: role document %s injected beside the stored role", role, languages, id)
+				}
+			}
+			t.Logf("%-9s langs=%-12v bootstrap=%5d B documents=%2d on-demand=%2d effective=%5d B ~%d tokens", role, languages,
+				len(preview.BootstrapContent), len(preview.LoadedDocuments), len(preview.AvailableDocuments), len(preview.EffectiveInstructions), preview.EstimatedTokens)
+		}
+	}
+}

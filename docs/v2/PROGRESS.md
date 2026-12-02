@@ -1,3 +1,7 @@
+> **Current addendum — 2026-12-02, M1 acceptance pass (PR #82).** Knowledge roles now import from the manifest into SQLite (migration 024) and the execution context injects role text once; Accept is idempotent (DB-05); new end-to-end scenarios cover a clean install, concurrent executions and persistence under concurrent streams. Static gates pass: golangci-lint v2.15.0, `govulncheck -tags desktop`, Gitleaks v8.30.1, `go vet` with the `integration` and `nativeacceptance` tags. Authenticated native runs (M1-20 to M1-23) are **not** run and M1 is **not** accepted. See [the checklist](m1-runtime-hardening.md#2026-12-02-acceptance-pass-agentmock-no-native-inference).
+>
+---
+
 > **Current addendum — 2026-12-01, M1 audit and hardening (PR #82).** All M1 items were re-audited against source and tests. M1-01 to M1-18 are implemented with automated evidence; M1-19 and M1-22/23 are partial, and M1-20/21 are unverified. **M1 is not accepted:** authenticated native end-to-end runs and Director acceptance are still required. See [the checklist](m1-runtime-hardening.md) for evidence and fixed findings and [the runbook](m1-acceptance-runbook.md) for the acceptance scenario. No native inference was run in this pass.
 >
 ---

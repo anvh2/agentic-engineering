@@ -88,7 +88,7 @@ func BenchmarkCriticalWriteUnderStreaming(b *testing.B) {
 func streamTurn(i int) string { return fmt.Sprintf("turn-%d", i) }
 
 // seedStreams records one running turn per stream under a single execution.
-func seedStreams(b *testing.B, db *Coordination, streams int) {
+func seedStreams(b testing.TB, db *Coordination, streams int) {
 	b.Helper()
 	const at = "'2026-12-01T00:00:00Z'"
 	seeds := []string{

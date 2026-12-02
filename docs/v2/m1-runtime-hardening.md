@@ -100,6 +100,39 @@ Audited on 2026-12-01 against source and tests, on top of `8043dc1`, and extende
 | The budget was stored twice, once as a float, beside an unread approval flag | Two representations of one amount, labelled per objective, with no use. |
 | Only the turn token was redacted from native events | Credentials printed by a command reached evidence, storage and the UI. |
 
+### 2026-12-02 acceptance pass (agentmock, no native inference)
+
+| Change | Evidence |
+| --- | --- |
+| A01. Roles are imported from the manifest `kind: roles` entries into SQLite in the same transaction that records the knowledge source (migration 024). Imported roles keep source id, entry ID, version, revision and checksum, update in place by entry ID, are read-only, never overwrite a custom role (a name clash is reported and skipped), and are retired instead of deleted while an agent uses them. A failed or invalid source changes nothing. | `tests/knowledge` (initial import, repeat, update, collision, custom role, referenced removal, broken source, restart); `TestUpgradeFromVersion023KeepsCustomRoles`; the real engineering-knowledge checkout imported four roles; a real `wails dev` app with an empty data directory showed them read-only in Team > Roles. |
+| The execution context takes role text from SQLite only and skips the role document the manifest also marks as bootstrap. | The same tests count the role text once; every role and language mix of the real pack stays under the 24 KB bootstrap budget (largest: Reviewer with Go and TypeScript, 24,220 of 24,576 bytes). |
+| DB-05. A repeated Accept of an accepted issue returns the first result, also after a restart, and records nothing new. | `TestReworkAcceptanceAndRestartInBothDirections` (both harness directions). |
+| E2E-11. Four issues run at once with the real MCP endpoint; a duplicate Start is refused; objectives, worktrees, turns and runs stay separate and survive a restart. | `tests/acceptance` `TestE2E11ConcurrentExecutions`, three repeated race runs. |
+| E2E-01. A new database has no sample agents, projects, issues, roles, documents or source; team, source and global document edits and removals survive restarts. | `tests/acceptance` `TestE2E01CleanInstallBootstrapAndRestart`. |
+| M1-19. Eight concurrent streams of 3,000 events each: all 24,000 events persisted once and in order, about 47,500 events/s, enqueue latency p50 250 ns, p99 2.4 ms (backpressure), flush 75 ms, 147% of one core, no goroutine leak. Apple M2, no race detector. | `TestStreamingLoadKeepsEveryEventInOrder`. |
+
+#### Scenario traceability
+
+Every scenario of the acceptance assignment, with the automated test that exercises it. "Mock" means agentmock replaced only the native CLI.
+
+| Scenario | Automated evidence | Gap |
+| --- | --- | --- |
+| E2E-01 clean install | `TestE2E01CleanInstallBootstrapAndRestart`; empty-data-directory `wails dev` smoke | Packaged DMG not exercised |
+| E2E-02 knowledge lifecycle | `tests/knowledge`, E2E-01 test (global documents) | Download failure of a Git source is covered only by `internal/service/knowledge` source tests |
+| E2E-03 team | E2E-01 test, `tests/team`, preview tests | — |
+| E2E-04 multi-repository project | `TestAgentMockFullHappyPathAndContextBuilder`, `TestE2E11ConcurrentExecutions` (two repositories each) | — |
+| E2E-05 chat continuity | `tests/chat` | Real ACP adapters are not installed |
+| E2E-06 lifecycle | `tests/execution` happy path, `TestWorkflowOverRealMCPInBothDirections` | Generic files, not the health-service sample |
+| E2E-07 rework | `TestReworkAcceptanceAndRestartInBothDirections`, `TestDirectorCommentsAndStaleApproval` | — |
+| E2E-08 realtime | `TestWorkflowOverRealMCPInBothDirections`, `tests/collaboration` | Live Working UI is native-only |
+| E2E-09 stop, retry, fresh | `TestStopKeepsPartialWorkAndRetryResumes`, `TestChangedNativeSessionIsReplacedOnRetry`, `TestRetryKeepsScopeAndIsBounded`, `tests/execution/fresh_test.go` | — |
+| E2E-10 restart and crash | `tests/recovery`, `TestShutdownStopsTheRunningTurn`, `TestFreshStartWaitsForASurvivingProcess` | Native child surviving a crash |
+| E2E-11 concurrency | `TestE2E11ConcurrentExecutions`, `TestConcurrentStartsRunOnce` | — |
+| E2E-12 acceptance and delivery | `TestCurrentCheckoutDeliveryPolicy`, `TestDeliveryReportsConflicts`, stale and unreviewed refusals, repeated Accept | — |
+| E2E-13 usage and budget | rework test (per-run shares, unavailable stays unavailable), `TestUsageRecordedOnceWithUnknownsPreserved`, `TestBudgetValidationAndGlobalDocumentRemoval` | Insights page not driven |
+| E2E-14 security and failure | `TestRealSocketAuthenticationSingleFlightAndRevocation`, `TestTokenLifecycle`, `TestForeignObjectiveTaskIsNotFound`, `TestUnavailableModelCanBeReplaced`, `TestEventPersistenceFailureFailsTheExecution` | Native login, timeout and quota failures |
+| E2E-15 upgrade | `TestMigrationFromReleasedSchema`, `TestUpgradeFromVersion011ToLatest`, `TestUpgradeFromVersion023KeepsCustomRoles` | — |
+
 ### Storage outside SQLite
 
 By design these stay on disk: native JSONL evidence and patch files (SQLite records their paths, and digests for evidence), the knowledge pack checkout, Git worktrees and ACP chat working directories. The owner-approved persistence decision keeps filesystem journals for evidence.
