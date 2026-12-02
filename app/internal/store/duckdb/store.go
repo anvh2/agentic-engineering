@@ -101,6 +101,16 @@ func (s *Store) Ingest(ctx context.Context, batch Batch) (err error) {
 			return fmt.Errorf("write budget %s: %w", budget.UID, err)
 		}
 	}
+	for _, evidence := range batch.Acceptance {
+		if err = insertAcceptance(ctx, transaction, traceID, evidence); err != nil {
+			return fmt.Errorf("write acceptance evidence %s: %w", evidence.UID, err)
+		}
+	}
+	for _, artifact := range batch.Delivery {
+		if err = insertDelivery(ctx, transaction, traceID, artifact); err != nil {
+			return fmt.Errorf("write delivery artifact %s: %w", artifact.UID, err)
+		}
+	}
 	if err = transaction.Commit(); err != nil {
 		return fmt.Errorf("commit DuckDB ingestion: %w", err)
 	}

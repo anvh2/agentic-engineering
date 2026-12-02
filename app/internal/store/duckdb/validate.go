@@ -63,8 +63,20 @@ func validateBatch(batch Batch) error {
 			return errors.New("W3C trace_id must use lowercase hex")
 		}
 	}
-	if len(batch.Spans)+len(batch.Events)+len(batch.Usage)+len(batch.Context)+len(batch.Configurations)+len(batch.Budgets)+len(batch.Agents)+len(batch.Turns)+len(batch.Knowledge) > maxBatchRows {
+	if len(batch.Spans)+len(batch.Events)+len(batch.Usage)+len(batch.Context)+len(batch.Configurations)+len(batch.Budgets)+len(batch.Agents)+len(batch.Turns)+len(batch.Knowledge)+len(batch.Acceptance)+len(batch.Delivery) > maxBatchRows {
 		return errors.New("telemetry batch exceeds row limit")
+	}
+	for _, evidence := range batch.Acceptance {
+		if evidence.UID == "" || evidence.CriterionKey == "" || evidence.ObservedAt.IsZero() ||
+			(evidence.Verdict != "PASSED" && evidence.Verdict != "FAILED" && evidence.Verdict != "UNVERIFIED") {
+			return fmt.Errorf("invalid acceptance evidence %q", evidence.UID)
+		}
+	}
+	for _, artifact := range batch.Delivery {
+		if artifact.UID == "" || artifact.ArtifactRef == "" || artifact.ObservedAt.IsZero() ||
+			(artifact.Kind != "COMMIT" && artifact.Kind != "PULL_REQUEST" && artifact.Kind != "CHECK" && artifact.Kind != "PATCH") {
+			return fmt.Errorf("invalid delivery artifact %q", artifact.UID)
+		}
 	}
 	for _, access := range batch.Knowledge {
 		if access.UID == "" || access.AgentTurnUID == "" || access.ContextComponentUID == "" || access.OccurredAt.IsZero() {

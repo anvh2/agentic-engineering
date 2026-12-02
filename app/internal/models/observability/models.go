@@ -100,6 +100,8 @@ type Batch struct {
 	Agents         []TraceAgent
 	Turns          []AgentTurn
 	Knowledge      []KnowledgeAccess
+	Acceptance     []AcceptanceEvidence
+	Delivery       []DeliveryArtifact
 	Trace          Trace
 	Spans          []Span
 	Events         []Event
