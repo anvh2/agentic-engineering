@@ -4,8 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"time"
 )
 
 // TraceRecord is a persisted attempt anchor; SQLite is still the authority
@@ -82,7 +82,7 @@ func (s *Store) ListSpans(ctx context.Context, traceUID string, limit int) ([]Sp
 			&record.Span.Name, &record.Span.Kind, &record.Span.Status,
 			&record.Span.Source, &record.Span.StartedAt, &ended, &duration,
 			&attributes); err != nil {
-			return nil, errorsJoinClose(err, rows)
+			return nil, closeRowsWithError(err, rows)
 		}
 		if ended.Valid {
 			value := ended.Time.UTC()
@@ -93,11 +93,11 @@ func (s *Store) ListSpans(ctx context.Context, traceUID string, limit int) ([]Sp
 			record.Span.DurationMS = &value
 		}
 		if err := json.Unmarshal([]byte(attributes), &record.Span.Attributes); err != nil {
-			return nil, errorsJoinClose(fmt.Errorf("decode span %s attributes: %w", record.Span.UID, err), rows)
+			return nil, closeRowsWithError(fmt.Errorf("decode span %s attributes: %w", record.Span.UID, err), rows)
 		}
 		result = append(result, record)
 	}
-	if err := errorsJoinClose(rows.Err(), rows); err != nil {
+	if err := closeRowsWithError(rows.Err(), rows); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -132,6 +132,6 @@ func (s *Store) SummarizeUsage(ctx context.Context, traceUID string) (UsageSumma
 	return summary, nil
 }
 
-// Append-only records use UTC. Keep this file free of any business-state
-// updates; cross-database consistency is handled by later ingestion design.
-var _ = time.UTC
+func closeRowsWithError(err error, rows *sql.Rows) error {
+	return errors.Join(err, rows.Close())
+}
