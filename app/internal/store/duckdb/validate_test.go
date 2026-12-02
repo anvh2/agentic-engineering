@@ -101,3 +101,29 @@ func TestSafeAttributes(t *testing.T) {
 		t.Fatal("oversized attribute accepted")
 	}
 }
+
+func TestMetadataAllowlist(t *testing.T) {
+	if _, err := safeAttributes(map[string]string{"model": "claude-sonnet-4-6"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, attributes := range []map[string]string{
+		{"unknown": "value"},
+		{"model": "raw prompt text"},
+		{"model": "line\nbreak"},
+		{"model": strings.Repeat("a", 129)},
+	} {
+		if _, err := safeAttributes(attributes); err == nil {
+			t.Fatal("unsafe metadata accepted")
+		}
+	}
+}
+
+func TestSensitiveTextRejected(t *testing.T) {
+	for _, value := range []string{"Bearer synthetic", "password=synthetic", "line\nbreak", strings.Repeat("a", 513)} {
+		batch := testBatch()
+		batch.Trace.Name = value
+		if err := validateBatch(batch); err == nil {
+			t.Fatal("unsafe trace name accepted")
+		}
+	}
+}

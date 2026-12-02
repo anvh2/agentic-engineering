@@ -29,17 +29,18 @@ func safeAttributes(attributes map[string]string) (string, error) {
 		return "", errors.New("telemetry attributes exceed 64 keys")
 	}
 	for key, value := range attributes {
-		if len(key) == 0 || len(key) > 80 || len(value) > 512 {
-			return "", fmt.Errorf("invalid telemetry attribute size for %q", key)
-		}
-		normalized := strings.ToLower(key)
-		if strings.ContainsAny(value, "\r\n") || strings.Contains(strings.ToLower(value), "bearer ") || strings.Contains(value, "-----BEGIN ") {
-			return "", errors.New("telemetry attribute contains prohibited content")
-		}
-		for _, denied := range []string{"password", "secret", "credential", "api_key", "authorization", "raw_output", "source_code", "prompt", "transcript", "private_key", "access_token"} {
-			if strings.Contains(normalized, denied) {
-				return "", fmt.Errorf("telemetry attribute %q is not allowed", key)
+		switch key {
+		case "model", "provider", "harness", "phase", "status", "operation", "error_code", "component_key", "version", "load_policy":
+			if value == "" || len(value) > 128 {
+				return "", errors.New("invalid telemetry metadata length")
 			}
+			for _, char := range value {
+				if !strings.ContainsRune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:/-", char) {
+					return "", errors.New("telemetry metadata requires an identifier")
+				}
+			}
+		default:
+			return "", errors.New("telemetry metadata key is not allowed")
 		}
 	}
 	value, err := json.Marshal(attributes)
@@ -52,7 +53,53 @@ func safeAttributes(attributes map[string]string) (string, error) {
 	return string(value), nil
 }
 
+func validateText(value string) error {
+	if len(value) > 512 || strings.ContainsAny(value, "\r\n\x00") {
+		return errors.New("invalid telemetry text length or control character")
+	}
+	lower := strings.ToLower(value)
+	for _, marker := range []string{"bearer ", "-----begin ", "api_key=", "password=", "access_token=", "sk-ant-", "ghp_", "github_pat_"} {
+		if strings.Contains(lower, marker) {
+			return errors.New("telemetry text contains prohibited content")
+		}
+	}
+	return nil
+}
+
 func validateBatch(batch Batch) error {
+	if err := validateText(batch.Trace.Name); err != nil {
+		return err
+	}
+	for _, span := range batch.Spans {
+		if err := validateText(span.Name); err != nil {
+			return err
+		}
+	}
+	for _, event := range batch.Events {
+		if err := validateText(event.Name); err != nil {
+			return err
+		}
+	}
+	for _, component := range batch.Context {
+		if err := validateText(component.SelectionReason); err != nil {
+			return err
+		}
+	}
+	for _, evidence := range batch.Acceptance {
+		if err := validateText(evidence.EvidenceRef); err != nil {
+			return err
+		}
+	}
+	for _, artifact := range batch.Delivery {
+		if err := validateText(artifact.ArtifactRef); err != nil {
+			return err
+		}
+	}
+	for _, usage := range batch.Usage {
+		if err := validateText(usage.ProviderRequestID); err != nil {
+			return err
+		}
+	}
 	if batch.Trace.UID == "" || batch.Trace.TraceID == "" || batch.Trace.ProjectUID == "" ||
 		batch.Trace.IssueUID == "" || batch.Trace.ExecutionUID == "" || batch.Trace.Name == "" ||
 		batch.Trace.Attempt < 1 || batch.Trace.StartedAt.IsZero() {
