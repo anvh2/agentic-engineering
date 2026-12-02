@@ -17,14 +17,14 @@ import (
 )
 
 var (
-	ErrNewerSchema = errors.New("observability schema is newer than this build")
+	ErrNewerSchema       = errors.New("observability schema is newer than this build")
 	ErrMigrationMismatch = errors.New("observability migration was changed after application")
 )
 
 type migration struct {
-	version int
-	name string
-	body string
+	version  int
+	name     string
+	body     string
 	checksum string
 }
 
@@ -52,7 +52,7 @@ func migrations() ([]migration, error) {
 			return nil, fmt.Errorf("read %s: %w", entry.Name(), err)
 		}
 		checksum := fmt.Sprintf("%x", sha256.Sum256(body))
-		result = append(result, migration{version:version, name:entry.Name(), body:string(body), checksum:checksum})
+		result = append(result, migration{version: version, name: entry.Name(), body: string(body), checksum: checksum})
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].version < result[j].version })
 	for i, item := range result {
@@ -146,10 +146,10 @@ func applyOne(ctx context.Context, database *sql.DB, next migration) (err error)
 // SQL is trusted, reviewed DDL; this is not a parser for arbitrary user SQL.
 func splitStatements(script string) []string {
 	var (
-		statements []string
-		quoted rune
+		statements  []string
+		quoted      rune
 		lineComment bool
-		start int
+		start       int
 	)
 	runes := []rune(script)
 	for i := 0; i < len(runes); i++ {
