@@ -122,13 +122,23 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 	if err != nil {
 		return TurnResult{}, err
 	}
+	env := map[string]string{TokenEnv: spec.Token}
+	if spec.Telemetry != nil {
+		extra, err := spec.Telemetry.Environment()
+		if err != nil {
+			return TurnResult{}, err
+		}
+		for key, value := range extra {
+			env[key] = value
+		}
+	}
 	stream := &claudeStream{token: spec.Token, emit: emit, resumed: spec.NativeSessionID != ""}
 	result, err := RunProcess(ctx, ProcessSpec{
 		LeaseFiles: spec.LeaseFiles,
 		Path:       spec.Binary.Path,
 		Args:       args,
 		Dir:        spec.Workdir,
-		Env:        CleanEnv(map[string]string{TokenEnv: spec.Token}),
+		Env:        CleanEnv(env),
 		Stdin:      []byte(spec.Prompt),
 		OnLine:     stream.line,
 	})

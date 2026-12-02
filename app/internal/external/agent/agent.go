@@ -85,6 +85,7 @@ type TurnSpec struct {
 	// Access selects the native permission mode for an unattended turn.
 	Access     Access
 	LeaseFiles []*os.File
+	Telemetry *ClaudeTelemetry `json:"-"`
 }
 
 // Access is the native permission posture of one turn. Every value keeps the
