@@ -49,7 +49,7 @@ func TestEvidenceReplayRollbackAndReopen(t *testing.T) {
 	foreign.Trace.ExecutionUID = "execution-2"
 	foreign.Spans[0].UID = "span-2"
 	foreign.Agents = []observability.TraceAgent{{
-		UID:               "agent-snapshot-2",
+		UID:        "agent-snapshot-2",
 		AgentUID:   "agent-2",
 		Role:       "DEVELOPER",
 		Harness:    "CLAUDE",

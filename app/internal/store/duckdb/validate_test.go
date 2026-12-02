@@ -1,9 +1,9 @@
 package duckdb
 
 import (
+	fixtures "github.com/anvh2/agentic-engineering/app/tests/fixtures/observability"
 	"strings"
 	"testing"
-	fixtures "github.com/anvh2/agentic-engineering/app/tests/fixtures/observability"
 )
 
 func TestValidateBatch(t *testing.T) {

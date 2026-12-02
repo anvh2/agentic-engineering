@@ -3,18 +3,18 @@
 package duckdb_test
 
 import (
-	"errors"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
 	schema "github.com/anvh2/agentic-engineering/app/db"
+	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 	fixtures "github.com/anvh2/agentic-engineering/app/tests/fixtures/observability"
 )
@@ -171,10 +171,10 @@ func TestLegacyUsageUpgrade(t *testing.T) {
 	}
 	// Reproduce the pre-v003 payload shape independently of the fallback.
 	legacyPayload := struct {
-		UID, SpanUID, Provider, Model string
-		ObservedAt time.Time
+		UID, SpanUID, Provider, Model                                                                          string
+		ObservedAt                                                                                             time.Time
 		UncachedInputTokens, CacheReadTokens, CacheCreationTokens, OutputTokens, ReasoningTokens, CostMicroUSD *int64
-		CostKind observability.CostKind
+		CostKind                                                                                               observability.CostKind
 	}{
 		UID: usage.UID, SpanUID: usage.SpanUID, Provider: usage.Provider,
 		Model: usage.Model, ObservedAt: usage.ObservedAt, CostKind: usage.CostKind,
@@ -182,7 +182,7 @@ func TestLegacyUsageUpgrade(t *testing.T) {
 	args := []any{traceID, spanID, usage.Provider, usage.Model, usage.ObservedAt.UTC(),
 		nil, nil, nil, nil, nil, nil, usage.CostKind}
 	encoded, err := json.Marshal(struct {
-		Payload any
+		Payload    any
 		Parameters []any
 	}{Payload: legacyPayload, Parameters: args})
 	if err != nil {

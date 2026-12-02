@@ -36,12 +36,12 @@ func TestEnginePersistence(t *testing.T) {
 	}
 	batch := fixtures.Batch()
 	batch.Usage = []observability.Usage{{
-		UID:               "usage-1",
-		SpanUID:           "span-1",
-		Provider:          "CLAUDE",
-		Model:             "test",
-		ObservedAt:        batch.Trace.StartedAt,
-		CostKind:          "UNAVAILABLE",
+		UID:        "usage-1",
+		SpanUID:    "span-1",
+		Provider:   "CLAUDE",
+		Model:      "test",
+		ObservedAt: batch.Trace.StartedAt,
+		CostKind:   "UNAVAILABLE",
 	}}
 	for i := 0; i < 2; i++ {
 		if err := store.Ingest(ctx, batch); err != nil {
@@ -82,14 +82,14 @@ func TestUsageAttribution(t *testing.T) {
 	batch := fixtures.Batch()
 	cache, cost := int64(1200), int64(250)
 	batch.Usage = []observability.Usage{{
-		UID:               "usage-1",
-		SpanUID:           "span-1",
-		Provider:          "CLAUDE",
-		Model:             "test",
-		ObservedAt:        batch.Trace.StartedAt,
+		UID:             "usage-1",
+		SpanUID:         "span-1",
+		Provider:        "CLAUDE",
+		Model:           "test",
+		ObservedAt:      batch.Trace.StartedAt,
 		CacheReadTokens: &cache,
 		CostMicroUSD:    &cost,
-		CostKind:          "ESTIMATED",
+		CostKind:        "ESTIMATED",
 	}}
 	if err := store.Ingest(ctx, batch); err != nil {
 		t.Fatal(err)
