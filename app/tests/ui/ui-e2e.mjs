@@ -128,6 +128,19 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   check("E2E-13", "the warning stops nothing: the execution stays In Review", ex2b.phase === "IN_REVIEW", ex2b.phase);
   await bridge(`window.go.cmd.IssueRuntime.WorkingDesktopSettings({budgetCents:0,currency:"USD"},false,true)`);
 
+  // E2E-TRC: the Execution Tracer serves the persisted telemetry of these real runs.
+  const tv1 = await bridge(`window.go.cmd.ExecutionTracer.GetExecutionTrace("${ID1}",0)`);
+  const kinds = (v) => Object.fromEntries((v?.attempt?.spans || []).reduce((m, x) => m.set(x.kind, (m.get(x.kind) || 0) + 1), new Map()));
+  check("E2E-TRC", "the trace API returns the persisted attempt of issue 1", tv1.available && tv1.attempt?.spans?.length > 5 && tv1.attempt.finalized, JSON.stringify({ status: tv1.attempt?.status, spans: tv1.attempt?.spans?.length, kinds: kinds(tv1) }));
+  const tv2 = await bridge(`window.go.cmd.ExecutionTracer.GetExecutionTrace("${ID2}",0)`);
+  const k2 = kinds(tv2);
+  check("E2E-TRC", "the revised issue records a revision and two reviews", tv2.available && k2.REVISION >= 1 && k2.REVIEW >= 2, JSON.stringify(k2));
+  check("E2E-TRC", "scripted usage is flagged simulated and never priced as zero", tv2.attempt?.totals?.simulated === true && tv2.attempt.usage.every((u) => u.costMicroUsd === null || u.costMicroUsd > 0), JSON.stringify(tv2.attempt?.totals));
+  check("E2E-TRC", "unknown issue yields an honest empty view", (await bridge(`window.go.cmd.ExecutionTracer.GetExecutionTrace("no-such-issue",0)`)).available === false);
+  await evaluate(`document.querySelector('[data-view-trace="${ID2}"]')?.click()`); await sleep(1800);
+  const tui = await text(); await shot("10c-tracer");
+  check("E2E-TRC", "the Tracer screen renders the real trace, labelled simulated", /Agent turns/.test(tui) && /Simulated/.test(tui) && /execution\.run/.test(tui) && !/Illustrative budget/.test(tui), (tui.match(/[^\n]*Simulated[^\n]*/) || [""])[0]);
+
   // E2E-10 (UI): reload the page and the history is still there.
   await evaluate("location.reload()"); await sleep(3500); await waitFor("document.body.innerText.length>50");
   await click("Work"); await sleep(1000);

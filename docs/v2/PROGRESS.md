@@ -1,3 +1,12 @@
+> **Current addendum — 2026-12-03, Execution Tracer and context efficiency (PR #82).** Details: `docs/v2/m1-context-efficiency-and-tracer.md`.
+>
+> - The Execution Tracer records through a bounded async recorder, finalizes traces through append-only outcomes (DuckDB migration 005), reconciles unfinalized traces from SQLite at startup and serves them to the Tracer screen through `ExecutionTracer.GetExecutionTrace`. The screen reads persisted data only; unknown usage is null, mock usage is flagged simulated, and the budget is an advisory snapshot.
+> - Evidence is **mock, unit and integration**. No native Claude or Codex inference was run, so there is no native token, cost or savings claim, and N01 to N08 plus the native benchmarks are still unverified. M1 is **not** fully accepted.
+> - Owner-app AgentMock acceptance is blocked: the owner's `wails dev` binary has no mock harness. The same scenarios ran in an isolated instance (own data dir and port).
+> - Codex profile orphan removal exists but is intentionally not wired to startup until native child liveness can be established.
+>
+---
+
 > **Current addendum — 2026-12-02, native acceptance started and handed off.** First native run (N01, Claude Developer → Codex Reviewer, in the owner's own app) produced a real autonomous review and revision, and exposed a runtime defect (an approval leaving criteria unestablished failed the issue at once); fixed in `08a273e`. DB-19 and DB-20 are implemented (migration 026). Remaining work, the state of the owner's app and the exact next steps are in [handoff-m1-final-to-codex.md](handoff-m1-final-to-codex.md). M1 is **not** accepted.
 >
 ---

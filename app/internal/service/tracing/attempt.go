@@ -122,6 +122,17 @@ func (a *Attempt) TraceUID() string {
 	return a.trace.UID
 }
 
+// Traceparent returns the W3C trace context that names span as the parent of
+// work started under it, or "" when tracing is disabled. The span ID is the
+// first 8 bytes of a hash of the public span UID, so it is stable across replays.
+func (a *Attempt) Traceparent(span *Span) string {
+	if a == nil || span == nil || a.trace.TraceID == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte("span|" + span.uid))
+	return fmt.Sprintf("00-%s-%x-01", a.trace.TraceID, sum[:8])
+}
+
 // TraceID returns the W3C trace ID ("" when disabled).
 func (a *Attempt) TraceID() string {
 	if a == nil {

@@ -748,6 +748,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		Access:        access,
 		AddDirs:       addDirs,
 		LeaseFiles:    e.leases,
+		Traceparent:   trace.Traceparent(turnSpan),
 		Binding: coordination.RunBinding{
 			ExecutionUID:      e.uid,
 			Attempt:           e.view.Attempt,

@@ -88,6 +88,9 @@ type TurnSpec struct {
 	Telemetry      *ClaudeTelemetry      `json:"-"`
 	CodexTelemetry *CodexTelemetryTarget `json:"-"`
 	CacheDirectory string                // owned per-session temporary Go cache, never a global setting
+	// Traceparent is the W3C trace context of the AGENT span for this turn. It is
+	// exported to the child as TRACEPARENT so tools it starts can correlate.
+	Traceparent string
 }
 
 // Access is the native permission posture of one turn. Every value keeps the
@@ -174,6 +177,10 @@ func TurnEnv(spec TurnSpec, extra map[string]string) []string {
 	}
 	if spec.CacheDirectory != "" {
 		values["GOCACHE"] = spec.CacheDirectory
+	}
+	if parts := strings.Split(spec.Traceparent, "-"); len(parts) == 4 && len(parts[1]) == 32 && len(parts[2]) == 16 {
+		values["TRACEPARENT"] = spec.Traceparent
+		values["AE_TRACE_ID"] = parts[1]
 	}
 	return CleanEnv(values)
 }

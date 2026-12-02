@@ -3,6 +3,7 @@ package tracing
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -176,5 +177,26 @@ func TestIdentifiersAreStableAndReplaySafe(t *testing.T) {
 	}
 	if len(ordinals) != 1 {
 		t.Fatalf("a replayed turn must keep its ordinal: %v", ordinals)
+	}
+}
+
+func TestTraceparentIsW3CStableAndNilSafe(t *testing.T) {
+	r := newRecorder(t, &fakeSink{}, Config{FlushInterval: time.Hour})
+	a := r.Begin(info())
+	child := a.Start(a.Root(), "AGENT", "agent.turn", observability.SourceAeRuntime, "turn:1", nil)
+	got := a.Traceparent(child)
+	parts := strings.Split(got, "-")
+	if len(parts) != 4 || parts[0] != "00" || parts[1] != a.TraceID() || len(parts[2]) != 16 || parts[3] != "01" {
+		t.Fatalf("not a W3C traceparent for this trace: %q", got)
+	}
+	if again := a.Traceparent(child); again != got {
+		t.Fatalf("span ID must be stable: %q != %q", again, got)
+	}
+	if other := a.Traceparent(a.Root()); other == got {
+		t.Fatal("distinct spans must have distinct span IDs")
+	}
+	var disabled *Attempt
+	if disabled.Traceparent(child) != "" || a.Traceparent(nil) != "" {
+		t.Fatal("disabled tracing or a missing span must yield no trace context")
 	}
 }

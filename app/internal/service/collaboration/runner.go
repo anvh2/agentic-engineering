@@ -106,6 +106,8 @@ type TurnRequest struct {
 	BeforeFinish func(context.Context) error
 	Binding      coordination.RunBinding
 	LeaseFiles   []*os.File
+	// Traceparent is the W3C trace context handed to the native process.
+	Traceparent string
 }
 
 // Start initializes the independent runner and starts its managed wake loop.
@@ -248,6 +250,7 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 		Token:        lease.Token,
 		Access:       req.Access,
 		AddDirs:      req.AddDirs,
+		Traceparent:  req.Traceparent,
 	}
 	if lease.NewSession && kind == agent.Claude {
 		spec.NewSessionID = lease.NativeSessionID
