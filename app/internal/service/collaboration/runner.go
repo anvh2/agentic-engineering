@@ -348,7 +348,9 @@ func (r *Runner) execute(ctx context.Context, adapter Adapter, spec agent.TurnSp
 	lastNativeID := ""
 	identityChanged := false
 	emit := func(ev agent.Event) {
-		// Provider events are already token-redacted by their adapters.
+		// Adapters redact their own lines; redact again so the guarantee does
+		// not depend on which adapter ran.
+		ev = agent.RedactEvent(ev, spec.Token)
 		if writeErr != nil {
 			return
 		}
@@ -384,6 +386,8 @@ func (r *Runner) execute(ctx context.Context, adapter Adapter, spec agent.TurnSp
 		}
 	}
 	result, runErr := adapter.Run(runCtx, spec, emit)
+	result.NativeError = agent.Redact(result.NativeError, spec.Token)
+	result.FinalText = agent.Redact(result.FinalText, spec.Token)
 	if identityChanged {
 		// Work reported from another session is never a successful turn.
 		if result.NativeSessionID == "" {

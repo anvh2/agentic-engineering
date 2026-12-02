@@ -35,3 +35,16 @@ func redactLine(line []byte, token string) []byte {
 	}
 	return bearerPattern.ReplaceAll(line, []byte("${1}"+redacted))
 }
+
+// Redact removes the turn's own token and recognizable credentials from text a
+// native process produced. The runner applies it to every event and result, so
+// a secret cannot reach evidence, storage or the UI through any adapter.
+func Redact(text, token string) string {
+	return string(redactLine([]byte(text), token))
+}
+
+// RedactEvent returns the event with its raw payload redacted.
+func RedactEvent(ev Event, token string) Event {
+	ev.Raw = redactLine(ev.Raw, token)
+	return ev
+}

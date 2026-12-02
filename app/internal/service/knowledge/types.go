@@ -45,4 +45,7 @@ type KnowledgeContext struct {
 	Events          []KnowledgeTraceEvent `json:"events"`
 	Loaded          []string              `json:"loaded"`
 	Available       []string              `json:"available"`
+	// Deferred lists bootstrap documents moved to the on-demand index because
+	// the 24 KB bootstrap budget was full.
+	Deferred []string `json:"deferred,omitempty"`
 }

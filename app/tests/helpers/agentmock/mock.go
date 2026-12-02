@@ -27,6 +27,10 @@ type Response struct {
 	// collaboration tools, or block until ctx is cancelled to simulate a long
 	// turn. An empty Result.NativeSessionID then takes the turn's session id.
 	Do func(ctx context.Context, spec agent.TurnSpec) error
+	// Observe runs before the turn's events are emitted and returns events
+	// that describe what it actually did, such as the real exit code of a
+	// command the turn ran. Its events follow the static Events.
+	Observe func(ctx context.Context, spec agent.TurnSpec) ([]agent.Event, error)
 }
 
 // Adapter is a reusable, goroutine-safe fake native adapter. Enqueue
@@ -210,6 +214,13 @@ func (a *Adapter) Run(ctx context.Context, spec agent.TurnSpec, emit func(agent.
 		return agent.TurnResult{Interrupted: true}, nil
 	}
 	events := resp.Events
+	if resp.Observe != nil {
+		observed, err := resp.Observe(ctx, spec)
+		if err != nil {
+			return agent.TurnResult{}, err
+		}
+		events = append(append([]agent.Event(nil), events...), observed...)
+	}
 	if resp.Do != nil {
 		// Scripted turns announce the session first, as both CLIs do.
 		session := resp.Result.NativeSessionID

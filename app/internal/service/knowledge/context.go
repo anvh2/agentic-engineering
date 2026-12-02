@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/github"
@@ -43,11 +44,14 @@ func BuildKnowledgeContext(ctx context.Context, request KnowledgeContextRequest)
 	}
 
 	var (
-		bootstrap      strings.Builder
-		index          strings.Builder
-		bootstrapBytes int
+		bootstrap strings.Builder
+		index     strings.Builder
 	)
 	onDemand := make([]selectedKnowledge, 0, len(docs))
+	inBootstrap, err := fitBootstrap(docs)
+	if err != nil {
+		return KnowledgeContext{}, err
+	}
 	for _, doc := range docs {
 		entry := doc.entry
 		event := KnowledgeTraceEvent{
@@ -56,12 +60,8 @@ func BuildKnowledgeContext(ctx context.Context, request KnowledgeContextRequest)
 			SHA256:          doc.hash,
 			EstimatedTokens: int64((len(doc.body) + 3) / 4),
 		}
-		if entry.Load == "bootstrap" {
+		if inBootstrap[entry.ID] {
 			body := knowledgeMarkdownBody(doc.body)
-			bootstrapBytes += len(body)
-			if bootstrapBytes > knowledgeBootstrapLimit {
-				return KnowledgeContext{}, errors.New("knowledge bootstrap body exceeds 24 KB limit")
-			}
 			fmt.Fprintf(&bootstrap, "\n--- %s (%s, %s) ---\n%s\n", entry.Title, entry.ID, entry.Status, body)
 			result.Loaded = append(result.Loaded, entry.ID)
 			event.Kind = "knowledge.selected"
@@ -70,6 +70,11 @@ func BuildKnowledgeContext(ctx context.Context, request KnowledgeContextRequest)
 			result.Available = append(result.Available, entry.ID)
 			fmt.Fprintf(&index, "- %s | %s | %s | %s | %s\n", entry.ID, entry.Title, entry.Kind, entry.Description, entry.Path)
 			event.Kind = "knowledge.available"
+			if entry.Load == "bootstrap" {
+				// A bootstrap document that did not fit stays reachable and is reported.
+				event.Reason = reasonBootstrapBudget
+				result.Deferred = append(result.Deferred, entry.ID)
+			}
 		}
 		result.Events = append(result.Events, event)
 	}
@@ -83,6 +88,53 @@ func BuildKnowledgeContext(ctx context.Context, request KnowledgeContextRequest)
 		}
 	}
 	return result, nil
+}
+
+const reasonBootstrapBudget = "bootstrap budget: read this document on demand"
+
+// bootstrapPriority orders bootstrap documents for the size budget: Engineering
+// DNA first, then the role, then approved rules, then the remaining standards.
+func bootstrapPriority(entry KnowledgeEntry) int {
+	switch {
+	case entry.Kind == "engineering":
+		return 0
+	case entry.Kind == KindRoles:
+		return 1
+	case strings.EqualFold(entry.Status, "approved"):
+		return 2
+	default:
+		return 3
+	}
+}
+
+// fitBootstrap chooses which bootstrap documents are injected within the
+// 24 KB body budget. The limit is not raised: a document that does not fit is
+// deferred to the on-demand index, in reverse priority order, and the caller
+// reports it. Only Engineering DNA and the role must fit, or the context fails.
+func fitBootstrap(docs []selectedKnowledge) (map[string]bool, error) {
+	candidates := make([]selectedKnowledge, 0, len(docs))
+	for _, doc := range docs {
+		if doc.entry.Load == "bootstrap" {
+			candidates = append(candidates, doc)
+		}
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		return bootstrapPriority(candidates[i].entry) < bootstrapPriority(candidates[j].entry)
+	})
+	fit := make(map[string]bool, len(candidates))
+	used := 0
+	for _, doc := range candidates {
+		size := len(knowledgeMarkdownBody(doc.body))
+		if used+size > knowledgeBootstrapLimit {
+			if bootstrapPriority(doc.entry) <= 1 {
+				return nil, errors.New("knowledge bootstrap body exceeds 24 KB limit")
+			}
+			continue
+		}
+		used += size
+		fit[doc.entry.ID] = true
+	}
+	return fit, nil
 }
 
 // repositoryLanguages supplements explicit agent languages with project markers.

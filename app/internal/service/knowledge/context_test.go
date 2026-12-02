@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -173,12 +174,57 @@ func TestBuildKnowledgeContextRejectsInvalidAssignment(t *testing.T) {
 }
 func TestBuildKnowledgeContextEnforcesBodyBudget(t *testing.T) {
 	content := "---\ntitle: Test\n---\n" + strings.Repeat("x", knowledgeBootstrapLimit+1)
-	root := writeKnowledgeFixture(t, []KnowledgeEntry{{ID: "dna", Path: "dna.md", Load: "bootstrap"}}, map[string]string{"dna.md": content})
+	root := writeKnowledgeFixture(t, []KnowledgeEntry{{ID: "dna", Path: "dna.md", Kind: "engineering", Load: "bootstrap"}}, map[string]string{"dna.md": content})
 	_, err := BuildKnowledgeContext(context.Background(), KnowledgeContextRequest{Root: root})
 	if err == nil || !strings.Contains(err.Error(), "24 KB") {
 		t.Fatalf("expected bootstrap limit error, got %v", err)
 	}
 }
+
+// A full bootstrap budget defers the lowest-priority documents to the
+// on-demand index instead of failing or raising the limit.
+func TestBuildKnowledgeContextDefersDocumentsThatDoNotFit(t *testing.T) {
+	half := strings.Repeat("x", knowledgeBootstrapLimit/2+100)
+	root := writeKnowledgeFixture(t, []KnowledgeEntry{
+		{ID: "dna", Path: "dna.md", Kind: "engineering", Load: "bootstrap", Status: "draft"},
+		{ID: "std.a", Path: "a.md", Kind: "standards", Load: "bootstrap", Status: "approved"},
+		{ID: "std.b", Path: "b.md", Kind: "standards", Load: "bootstrap", Status: "draft"},
+		{ID: "std.c", Path: "c.md", Kind: "standards", Load: "bootstrap", Status: "draft"},
+	}, map[string]string{"dna.md": "Verify everything.", "a.md": half, "b.md": half, "c.md": "small"})
+	got, err := BuildKnowledgeContext(context.Background(), KnowledgeContextRequest{Root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if got.Directory != "" {
+			if err := os.RemoveAll(got.Directory); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	if len(got.Bootstrap) > knowledgeBootstrapLimit+512 { // headers are outside the body budget
+		t.Fatalf("bootstrap is %d bytes", len(got.Bootstrap))
+	}
+	if !slices.Equal(got.Deferred, []string{"std.b"}) || !slices.Contains(got.Available, "std.b") || !strings.Contains(got.Index, "std.b") {
+		t.Fatalf("deferred=%v available=%v index=%q", got.Deferred, got.Available, got.Index)
+	}
+	if !slices.Contains(got.Loaded, "dna") || !slices.Contains(got.Loaded, "std.a") || !slices.Contains(got.Loaded, "std.c") {
+		t.Fatalf("loaded=%v", got.Loaded)
+	}
+	if _, err := os.Stat(filepath.Join(got.Directory, "b.md")); err != nil {
+		t.Fatalf("a deferred document must be readable on demand: %v", err)
+	}
+	reported := false
+	for _, e := range got.Events {
+		if e.DocumentID == "std.b" && e.Kind == "knowledge.available" && e.Reason == reasonBootstrapBudget {
+			reported = true
+		}
+	}
+	if !reported {
+		t.Fatalf("deferral not reported: %+v", got.Events)
+	}
+}
+
 func TestBuildKnowledgeContextVerifiesHash(t *testing.T) {
 	root := writeKnowledgeFixture(t, []KnowledgeEntry{{ID: "dna", Path: "dna.md", Load: "bootstrap", SHA256: "0000"}}, map[string]string{"dna.md": "real"})
 	_, err := BuildKnowledgeContext(context.Background(), KnowledgeContextRequest{Root: root})

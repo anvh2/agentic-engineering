@@ -28,6 +28,8 @@ type Collaborator interface {
 	Update(ctx context.Context, taskID string, revision int64, status core.TaskStatus, summary string) error
 	Send(ctx context.Context, to, body, key string) error
 	Review(ctx context.Context, verdict core.Verdict, summary, verification string) error
+	// Messages reads the bodies of the messages addressed to the agent.
+	Messages(ctx context.Context) ([]string, error)
 	Close() error
 }
 
@@ -95,6 +97,18 @@ func (d *direct) Review(ctx context.Context, verdict core.Verdict, summary, veri
 	return err
 }
 
+func (d *direct) Messages(ctx context.Context) ([]string, error) {
+	page, err := d.service.ReadMessages(ctx, d.principal, 0, 0)
+	if err != nil {
+		return nil, err
+	}
+	bodies := make([]string, 0, len(page.Messages))
+	for _, m := range page.Messages {
+		bodies = append(bodies, m.Body)
+	}
+	return bodies, nil
+}
+
 func (d *direct) Close() error { return nil }
 
 type remote struct{ session *sdk.ClientSession }
@@ -145,7 +159,25 @@ func (r *remote) Review(ctx context.Context, verdict core.Verdict, summary, veri
 	return r.call(ctx, "submit_review", map[string]any{"verdict": verdict, "summary": summary, "verification": verification}, nil)
 }
 
+func (r *remote) Messages(ctx context.Context) ([]string, error) {
+	var page core.MessagePage
+	if err := r.call(ctx, "read_messages", map[string]any{"after": 0}, &page); err != nil {
+		return nil, err
+	}
+	bodies := make([]string, 0, len(page.Messages))
+	for _, m := range page.Messages {
+		bodies = append(bodies, m.Body)
+	}
+	return bodies, nil
+}
+
 func (r *remote) Close() error { return r.session.Close() }
+
+// WithCollaborator runs work as the turn's agent, over the same transport the
+// native CLI would use.
+func (f *Fixture) WithCollaborator(ctx context.Context, spec agent.TurnSpec, work func(Collaborator) error) error {
+	return f.with(ctx, spec, work)
+}
 
 func (f *Fixture) with(ctx context.Context, spec agent.TurnSpec, work func(Collaborator) error) (err error) {
 	collaborator, err := f.Collaborate(ctx, spec)
