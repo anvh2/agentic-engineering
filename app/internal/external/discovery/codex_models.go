@@ -10,14 +10,11 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 )
 
 const (
-	modelCatalogTimeout = 15 * time.Second
-
 	catalogRequest = 2
 	configRequest  = 3
 )
@@ -108,7 +105,7 @@ func readCodexAccount(parent context.Context, binaryPath string) (codexAccount, 
 	if err != nil {
 		return codexAccount{}, fmt.Errorf("resolve home directory for model discovery: %w", err)
 	}
-	ctx, cancel := context.WithTimeout(parent, modelCatalogTimeout)
+	ctx, cancel := context.WithTimeout(parent, Timeouts().ModelCatalog)
 	defer cancel()
 	requests := strings.Join([]string{
 		`{"id":1,"method":"initialize","params":{"clientInfo":{"name":"agentic-engineering","version":"2"},"capabilities":{"experimentalApi":true}}}`,

@@ -19,7 +19,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 )
@@ -29,7 +28,6 @@ const (
 	MaxPatchBytes = 8 << 20
 
 	maxStderrBytes = 4 << 10
-	commandTimeout = 2 * time.Minute
 )
 
 var (
@@ -433,7 +431,7 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 }
 
 func run(ctx context.Context, env map[string]string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
+	ctx, cancel := context.WithTimeout(ctx, CommandTimeout())
 	defer cancel()
 	safe := []string{"--no-pager", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"}
 	cmd := exec.CommandContext(ctx, "git", append(safe, args...)...)

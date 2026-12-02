@@ -60,7 +60,9 @@ func Run() error {
 		team:    &nativeTeam{},
 	}
 	cache := filepath.Join(cfg.CacheDir, "knowledge")
-	git := github.New(cache, cfg.GitTimeout, cfg.GitRefsTimeout)
+	discovery.SetTimeouts(discovery.Deadlines{Probe: cfg.ProbeTimeout, ModelCatalog: cfg.ModelCatalogTimeout})
+	workspace.SetCommandTimeout(cfg.WorkspaceCommandTimeout)
+	git := github.New(cache, cfg.GitTimeout, cfg.GitRefsTimeout).WithMaxBytes(cfg.KnowledgeMaxBytes)
 	source := knowledge.NewSource(cache, git)
 	handlers := desktopHandlers{
 		Connection: desktop.NewAgentConnection(app.session, discovery.Scan),

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/url"
 	"os"
 	"os/exec"
@@ -24,6 +25,51 @@ type Client struct {
 	syncTimeout time.Duration
 	refsTimeout time.Duration
 	syncSlot    chan struct{}
+	maxBytes    int64
+}
+
+// DefaultMaxBytes bounds a synced knowledge checkout, .git included (SEC-09).
+const DefaultMaxBytes = 64 << 20
+
+// blobLimit asks the server to leave out any single file larger than the
+// per-document limit, so an oversized blob is never downloaded.
+const blobLimit = "--filter=blob:limit=2m"
+
+// WithMaxBytes sets the checkout size quota. A non-positive value keeps the default.
+func (c *Client) WithMaxBytes(n int64) *Client {
+	if n > 0 {
+		c.maxBytes = n
+	}
+	return c
+}
+
+// ErrTooLarge reports a checkout that exceeds the download quota.
+var ErrTooLarge = errors.New("knowledge source exceeds the download size limit")
+
+// checkoutSize adds up the regular files under dir, stopping once limit is passed.
+func checkoutSize(ctx context.Context, dir string, limit int64) (int64, error) {
+	var total int64
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if cerr := ctx.Err(); cerr != nil {
+			return cerr
+		}
+		if d.IsDir() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		total += info.Size()
+		if total > limit {
+			return ErrTooLarge
+		}
+		return nil
+	})
+	return total, err
 }
 
 func New(directory string, syncTimeout, refsTimeout time.Duration) *Client {
@@ -32,6 +78,7 @@ func New(directory string, syncTimeout, refsTimeout time.Duration) *Client {
 		syncTimeout: syncTimeout,
 		refsTimeout: refsTimeout,
 		syncSlot:    make(chan struct{}, 1),
+		maxBytes:    DefaultMaxBytes,
 	}
 }
 
@@ -117,7 +164,10 @@ func (c *Client) Sync(ctx context.Context, rawURL, selectedRef string) (root, re
 			}
 		}()
 		target := filepath.Join(temp, "repo")
-		if _, err := command(ctx, "clone", "--depth=1", "--branch", ref, "--quiet", repo+".git", target); err != nil {
+		if _, err := command(ctx, "clone", "--depth=1", blobLimit, "--branch", ref, "--quiet", repo+".git", target); err != nil {
+			return "", "", fmt.Errorf("clone GitHub source: %w", err)
+		}
+		if _, err := checkoutSize(ctx, target, c.maxBytes); err != nil {
 			return "", "", fmt.Errorf("clone GitHub source: %w", err)
 		}
 		if err := os.Rename(target, root); err != nil {
@@ -131,7 +181,11 @@ func (c *Client) Sync(ctx context.Context, rawURL, selectedRef string) (root, re
 	if !info.IsDir() {
 		return "", "", errors.New("GitHub cache path is not a directory")
 	}
-	if _, err := command(ctx, "-C", root, "fetch", "--quiet", "--depth=1", repo+".git", ref); err != nil {
+	if _, err := command(ctx, "-C", root, "fetch", "--quiet", "--depth=1", blobLimit, repo+".git", ref); err != nil {
+		return "", "", fmt.Errorf("fetch GitHub source: %w", err)
+	}
+	// The working tree still holds the previous good revision until the reset.
+	if _, err := checkoutSize(ctx, root, c.maxBytes); err != nil {
 		return "", "", fmt.Errorf("fetch GitHub source: %w", err)
 	}
 	if _, err := command(ctx, "-C", root, "reset", "--hard", "FETCH_HEAD"); err != nil {

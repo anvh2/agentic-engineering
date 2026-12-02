@@ -85,7 +85,7 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 		NativeTurnLimit: cfg.NativeTurnLimit,
 		MCPURL:          endpoint.URL,
 		EvidenceDir:     filepath.Join(cfg.DataDir, "evidence"),
-		Adapters:        []collaboration.Adapter{agent.ClaudeAdapter{}, agent.CodexAdapter{}},
+		Adapters:        nativeAdapters(),
 		Log:             log,
 	}
 	runner, err := collaboration.Start(ctx, runnerConfig)

@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"time"
 
 	model "github.com/anvh2/agentic-engineering/app/internal/models/discovery"
 )
@@ -45,7 +44,7 @@ func probe(ctx context.Context, path string, args ...string) (string, error) {
 }
 
 func probeStreams(parent context.Context, path string, args ...string) (string, string, error) {
-	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+	ctx, cancel := context.WithTimeout(parent, Timeouts().Probe)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
 	// Finder does not inherit the interactive shell PATH. Include the binary's

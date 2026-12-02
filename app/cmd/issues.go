@@ -54,7 +54,7 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		Agents:      agents,
 		Context:     issues.NewContextBuilder(collaboration.store),
 		Knowledge:   issues.LoadAgentKnowledge,
-		Harness:     native.resolve,
+		Harness:     harnessResolver(native),
 		EvidenceDir: filepath.Join(cfg.DataDir, "evidence"),
 		Notify:      notify,
 		Log:         log,
