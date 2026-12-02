@@ -2,6 +2,7 @@ package acpclient
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -85,14 +86,18 @@ func findACPAdapter(name, nativePath string) (string, string, error) {
 	return "", "", fmt.Errorf("ACP adapter not installed: %s", binary)
 }
 
-func startACPSession(ctx context.Context, name, nativePath, directory, resumeID string) (_ *acpChatSession, err error) {
+func startACPSession(ctx context.Context, name, nativePath, directory, resumeID string, telemetry ...*agent.ClaudeTelemetry) (_ *acpChatSession, err error) {
 	executable, searchPath, err := findACPAdapter(name, nativePath)
 	if err != nil {
 		return nil, err
 	}
 	cmd := exec.Command(executable)
 	cmd.Dir = directory
-	cmd.Env = agent.CleanEnv(map[string]string{"PATH": searchPath, "INITIAL_AGENT_MODE": "read-only"})
+	env, err := claudeProcessEnvironment(name, searchPath, telemetry...)
+	if err != nil {
+		return nil, err
+	}
+	cmd.Env = agent.CleanEnv(env)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -164,7 +169,7 @@ func startACPSession(ctx context.Context, name, nativePath, directory, resumeID 
 	return session, nil
 }
 
-func (p *Pool) acquire(ctx context.Context, key, name, nativePath, directory, resumeID string) (*acpChatSession, bool, error) {
+func (p *Pool) acquire(ctx context.Context, key, name, nativePath, directory, resumeID string, telemetry ...*agent.ClaudeTelemetry) (*acpChatSession, bool, error) {
 	var stale *acpChatSession
 	p.mu.Lock()
 	if p.closed {
@@ -204,7 +209,7 @@ func (p *Pool) acquire(ctx context.Context, key, name, nativePath, directory, re
 	if stale != nil {
 		p.closeIdleSession(stale, "close stale ACP session")
 	}
-	session, err := startACPSession(ctx, name, nativePath, directory, resumeID)
+	session, err := startACPSession(ctx, name, nativePath, directory, resumeID, telemetry...)
 	p.mu.Lock()
 	defer p.pending.Done()
 	delete(p.starting, key)
@@ -345,6 +350,7 @@ type Prompt struct {
 	// ResumeSessionID asks a new adapter to continue this native session, which
 	// then receives FollowUp instead of Text. Empty always starts fresh.
 	ResumeSessionID string
+	Telemetry *agent.ClaudeTelemetry `json:"-"`
 }
 
 // Start says what the prompted session already knows.
@@ -367,7 +373,17 @@ var ErrCommandUnavailable = errors.New("command unavailable in current ACP sessi
 
 func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart func(Start)) (Result, error) {
 	key := acpPoolKey(req.Harness, req.NativePath, req.Directory, req.Conversation)
-	session, reused, err := p.acquire(ctx, key, req.Harness, req.NativePath, req.Directory, req.ResumeSessionID)
+	if req.Telemetry != nil {
+		if _, err := claudeProcessEnvironment(req.Harness, "", req.Telemetry); err != nil {
+			return Result{}, err
+		}
+		if key != "" {
+			// Never reuse a process configured for another export destination.
+			digest := sha256.Sum256([]byte(req.Telemetry.Endpoint + "\x00" + req.Telemetry.Token))
+			key = fmt.Sprintf("%s\x00otel:%x", key, digest)
+		}
+	}
+	session, reused, err := p.acquire(ctx, key, req.Harness, req.NativePath, req.Directory, req.ResumeSessionID, req.Telemetry)
 	if err != nil {
 		return Result{}, err
 	}
