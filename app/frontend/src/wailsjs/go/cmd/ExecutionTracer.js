@@ -5,3 +5,7 @@
 export function GetExecutionTrace(arg1, arg2) {
   return window['go']['cmd']['ExecutionTracer']['GetExecutionTrace'](arg1, arg2);
 }
+
+export function ListAttemptSummaries(arg1) {
+  return window['go']['cmd']['ExecutionTracer']['ListAttemptSummaries'](arg1);
+}

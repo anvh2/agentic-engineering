@@ -1,4 +1,4 @@
-import {GetExecutionTrace} from "../wailsjs/go/cmd/ExecutionTracer";
+import {GetExecutionTrace,ListAttemptSummaries} from "../wailsjs/go/cmd/ExecutionTracer";
 import {ListIssueExecutions} from "../wailsjs/go/cmd/IssueRuntime";
 
 // Contract of tracer.View (internal/service/tracer). Unknown measurements are
@@ -82,4 +82,22 @@ export function descendants(spans:Span[],id:string):Set<string>{
 export function usageFor(attempt:Attempt,id:string):Totals{
  const ids=descendants(attempt.spans,id);
  return sumUsage(attempt.usage.filter(u=>ids.has(u.spanId)));
+}
+
+export type ExplorerRow=AttemptSummary & {issueId:string;issueKey:string;title:string};
+export async function listTraceSummaries():Promise<{rows:ExplorerRow[];limited:boolean;failed:number}>{
+ const issues=await listExecutions();
+ const selected=issues.slice(0,100);
+ const rows:ExplorerRow[]=[];
+ let failed=0;
+ // Bound concurrency and history; never load full spans for the overview.
+ for(let i=0;i<selected.length;i+=4){
+  await Promise.all(selected.slice(i,i+4).map(async issue=>{
+   try{
+    const attempts=await ListAttemptSummaries(issue.issueId) as AttemptSummary[];
+    for(const a of attempts)rows.push({...a,issueId:issue.issueId,issueKey:issue.issueKey,title:issue.title});
+   }catch{failed++;}
+  }));
+ }
+ return {rows,limited:issues.length>100||rows.length>=50&&selected.some(issue=>rows.filter(r=>r.issueId===issue.issueId).length>=50),failed};
 }

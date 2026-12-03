@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"errors"
 	"context"
 
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
@@ -16,6 +17,26 @@ type TraceService interface {
 type ExecutionTracer struct {
 	session *Session
 	ready   func() (TraceService, error)
+}
+
+// ListAttemptSummaries returns lightweight persisted attempt summaries.
+func (t *ExecutionTracer) ListAttemptSummaries(issueID string) ([]tracer.AttemptSummary, error) {
+	ctx, err := t.session.get()
+	if err != nil {
+		return nil, err
+	}
+	service, err := t.ready()
+	if err != nil {
+		return nil, err
+	}
+	reader, ok := service.(interface {
+		ListAttemptSummaries(context.Context, string) ([]tracer.AttemptSummary, error)
+	})
+	if !ok {
+		return nil, errors.New("trace summaries unavailable")
+	}
+	rows, err := reader.ListAttemptSummaries(ctx, issueID)
+	return rows, issues.PublicError(err)
 }
 
 func NewExecutionTracer(session *Session, ready func() (TraceService, error)) *ExecutionTracer {

@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useState} from "react";
 import {Activity,ChevronDown,ChevronRight,PanelRight,Search} from "lucide-react";
-import {fixtureSource,listExecutions,productionSource,previewEnabled,usageFor,type Attempt,type ExecutionRow,type AttemptSummary,type Count,type Span,type Totals,type TraceView} from "./source";
+import {fixtureSource,listTraceSummaries,productionSource,previewEnabled,usageFor,type Attempt,type ExplorerRow,type AttemptSummary,type Count,type Span,type Totals,type TraceView} from "./source";
 import "./tracer.css";
 
 // Unknown stays unknown: null renders as an em dash, never as zero.
@@ -24,7 +24,7 @@ export function Tracer({issueId:routed}:{issueId:string}){
  const [loading,setLoading]=useState(true);
  const [error,setError]=useState("");
  const [reload,setReload]=useState(0);
- useEffect(()=>{setAttempt(0)},[issueId,preview]);
+ useEffect(()=>{if(preview)setAttempt(0)},[preview]);
  useEffect(()=>{
   if(!issueId&&!preview){setLoading(false);setView(null);return;}
   let active=true;setLoading(true);setError("");
@@ -36,26 +36,53 @@ export function Tracer({issueId:routed}:{issueId:string}){
  },[issueId,preview,attempt,reload]);
  const title=view?.issue.key?view.issue.key+" · "+view.issue.title:"";
  return <section className="tracer">
-  <header className="tracer-heading"><div className="tracer-issue-title" title={title}>{!routed&&picked&&<button aria-label="Back to executions" onClick={()=>{setPicked("");setView(null)}}>← Executions</button>} {title}</div>{previewEnabled&&<button onClick={()=>setPreview(v=>!v)}>{preview?"Exit fixture preview":"Open fixture preview"}</button>}</header>
+  <header className="tracer-heading"><div className="tracer-issue-title" title={title}>{!routed&&picked&&<button className="tracer-crumb" aria-label="Trace explorer" onClick={()=>{setPicked("");setView(null);setAttempt(0)}}>Tracer /</button>} {title}</div>{previewEnabled&&<button onClick={()=>setPreview(v=>!v)}>{preview?"Exit fixture preview":"Open fixture preview"}</button>}</header>
   {preview&&<small className="tracer-fixture-label">Development fixture · Synthetic telemetry</small>}
   {error?<div className="tracer-empty" role="alert"><Activity size={28}/><h2>Trace could not be loaded</h2><p>{error}</p><button onClick={()=>setReload(n=>n+1)}>Retry</button></div>
   :loading&&!view?<p>Loading trace…</p>
-  :!issueId&&!preview?<ExecutionList onPick={setPicked}/>
+  :!issueId&&!preview?<TraceExplorer onPick={(id,n)=>{setAttempt(n);setPicked(id)}}/>
   :view&&view.available&&view.attempt?<TraceBody key={view.attempt.traceId} view={view} attempt={view.attempt} select={setAttempt} loading={loading}/>
   :<div className="tracer-empty"><Activity size={28}/><h2>No execution telemetry</h2><p>{reasons[view?.reason??""]??"Telemetry is unavailable."}</p>{view&&view.attempts.length>1&&<AttemptPicker attempts={view.attempts} value={attempt} onChange={setAttempt}/>}</div>}
  </section>;
 }
 
-function ExecutionList({onPick}:{onPick:(id:string)=>void}){
- const [rows,setRows]=useState<ExecutionRow[]|null>(null);
- const [error,setError]=useState("");
- useEffect(()=>{let active=true;listExecutions().then(r=>{if(active)setRows(r)}).catch(e=>{if(active)setError(e instanceof Error?e.message:String(e))});return()=>{active=false}},[]);
- if(error)return <div className="tracer-empty" role="alert"><Activity size={28}/><h2>Executions could not be loaded</h2><p>{error}</p></div>;
- if(!rows)return <p>Loading executions…</p>;
- if(!rows.length)return <div className="tracer-empty"><Activity size={28}/><h2>No executions yet</h2><p>Start an issue from Work to record a trace.</p></div>;
- return <div className="tracer-tree" role="list" aria-label="Executions">
-  <div className="tracer-row tracer-columns" style={{gridTemplateColumns:"90px minmax(180px,2fr) 150px 70px"}}><span>Issue</span><span style={{textAlign:"left"}}>Title</span><span>Phase</span><span>Attempt</span></div>
-  {rows.map(r=><button key={r.issueId} role="listitem" className="tracer-row" style={{gridTemplateColumns:"90px minmax(180px,2fr) 150px 70px",width:"100%",textAlign:"left",background:"transparent",border:0,color:"inherit"}} onClick={()=>onPick(r.issueId)}><span>{r.issueKey}</span><span className="tracer-name" style={{textAlign:"left"}} title={r.title}>{r.title}</span><span>{r.phase}</span><span>{r.attempt}</span></button>)}
+function TraceExplorer({onPick}:{onPick:(id:string,attempt:number)=>void}){
+ const [data,setData]=useState<Awaited<ReturnType<typeof listTraceSummaries>>|null>(null);
+ const [error,setError]=useState(""),[reload,setReload]=useState(0);
+ const [query,setQuery]=useState(""),[status,setStatus]=useState("All statuses"),[hours,setHours]=useState(24),[metric,setMetric]=useState("Duration");
+ const [hover,setHover]=useState<ExplorerRow|null>(null);
+ const [now,setNow]=useState(Date.now);
+ useEffect(()=>{
+  let active=true;setError("");setData(null);setNow(Date.now());
+  listTraceSummaries().then(r=>{if(active)setData(r)}).catch(e=>{if(active)setError(String(e))});
+  return()=>{active=false};
+ },[reload]);
+ const from=now-hours*3600000;
+ const rows=(data?.rows??[]).filter(r=>Date.parse(r.startedAt)>=from&&Date.parse(r.startedAt)<=now&&(status==="All statuses"||r.status===status)&&(r.issueKey+" "+r.title).toLowerCase().includes(query.toLowerCase()));
+ const value=(r:ExplorerRow)=>metric==="Duration"?r.durationMs===null?null:r.durationMs/1000:metric==="Cache read"?r.totals.cacheReadTokens:r.totals.costMicroUsd===null?null:r.totals.costMicroUsd/1e6;
+ const points=rows.filter(r=>value(r)!==null);
+ const latencies=rows.flatMap(r=>r.finalized&&r.durationMs!==null?[r.durationMs]:[]).sort((a,b)=>a-b);
+ const percentile=(p:number)=>latencies.length?duration(latencies[Math.ceil(p*latencies.length)-1]):"—";
+ const max=Math.max(metric==="Known cost"?0.01:1,...points.map(r=>value(r)??0));
+ const color=(r:ExplorerRow)=>r.status==="FAILED"?"#d18b8b":r.status==="STOPPED"?"#9999a2":!r.finalized?"#c6ab79":"#83a5bf";
+ const label=(n:number)=>metric==="Duration"?n.toFixed(1)+"s":metric==="Known cost"?"$"+n.toFixed(4):Math.round(n).toLocaleString();
+ const failed=rows.filter(r=>r.status==="FAILED").length;
+ return <div className="tracer-explorer">
+  <div className="tracer-between"><h2>Trace explorer</h2><button onClick={()=>setReload(n=>n+1)}>Refresh</button></div>
+  <div className="tracer-toolbar"><div className="tracer-search"><Search size={15}/><input placeholder="Search issue or title…" value={query} onChange={e=>{setQuery(e.target.value);setHover(null)}}/></div><select aria-label="Status" value={status} onChange={e=>{setStatus(e.target.value);setHover(null)}}>{["All statuses",...new Set((data?.rows??[]).map(r=>r.status))].map(s=><option key={s}>{s}</option>)}</select><select aria-label="Time range" value={hours} onChange={e=>{setHours(Number(e.target.value));setHover(null)}}>{[1,6,12,24,168].map(h=><option key={h} value={h}>{h===168?"Last 7 days":"Last "+h+"h"}</option>)}</select></div>
+  {error?<div className="tracer-empty" role="alert"><h3>Trace summaries could not be loaded</h3><p>{error}</p></div>:!data?<p>Loading trace summaries…</p>:<>
+  {(data.limited||data.failed>0)&&<div className="tracer-notice">Partial overview: bounded history or unavailable summaries. {data.failed} issue queries failed.</div>}
+  <div className="tracer-budget">{[["Traces",rows.length],["P50 latency",percentile(.5)],["P95 latency",percentile(.95)],["Failed",rows.length?(100*failed/rows.length).toFixed(1)+"%":"—"]].map(([k,v])=><div className="tracer-stat" key={k}><small>{k}</small><strong>{v}</strong></div>)}</div>
+  <div className="tracer-chart"><div className="tracer-between"><h3>Trace distribution</h3><select aria-label="Metric" value={metric} onChange={e=>{setMetric(e.target.value);setHover(null)}}>{["Duration","Cache read","Known cost"].map(m=><option key={m}>{m}</option>)}</select></div>
+  <svg viewBox="0 0 720 260" role="group" aria-label="Trace distribution by start time">
+   {[0,1,2,3,4].map(i=><g key={i}><line x1="90" x2="700" y1={220-i*47} y2={220-i*47} stroke="currentColor" opacity=".12"/><text x="82" y={224-i*47} textAnchor="end">{label(max*i/4)}</text><text x={90+i*152.5} y="244" textAnchor={i===4?"end":i===0?"start":"middle"}>{new Date(from+(now-from)*i/4).toLocaleString(undefined,{hour:"2-digit",minute:"2-digit",...(hours>24?{month:"short",day:"numeric"}:{})})}</text></g>)}
+   {points.map(r=><circle key={r.issueId+":"+r.attempt} cx={90+(Date.parse(r.startedAt)-from)/(now-from)*610} cy={220-(value(r)??0)/max*188} r="4.5" fill={color(r)} tabIndex={0} role="button" aria-label={r.issueKey+" attempt "+r.attempt} onMouseEnter={()=>setHover(r)} onMouseLeave={()=>setHover(null)} onFocus={()=>setHover(r)} onBlur={()=>setHover(null)} onClick={()=>onPick(r.issueId,r.attempt)} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onPick(r.issueId,r.attempt)}}}><title>{r.issueKey+" · "+r.title+" · "+r.status+" · "+label(value(r)??0)}</title></circle>)}
+  </svg>
+  <small>Completed · Failed · Open · Stopped — {points.length} plotted; {rows.length-points.length} without this metric. Latency percentiles use finalized attempts only.</small>
+  </div>
+  <div className="tracer-empty">{hover?<><h3>{hover.issueKey} · {hover.title}</h3><p>Attempt {hover.attempt} · {hover.status} · {duration(hover.durationMs)} · {money(hover.totals.costMicroUsd)}{hover.totals.simulated?" · Simulated":""}</p></>:<><Activity size={28}/><h3>{points.length?"Select a trace":"No matching trace measurements"}</h3><p>{points.length?"Click a point to inspect its waterfall and spans.":"Change the filters or record an execution."}</p></>}</div>
+  <small>Issue traces only · Known cost is not subscription quota. Simulated usage is not provider billing.</small>
+  </>}
  </div>;
 }
 

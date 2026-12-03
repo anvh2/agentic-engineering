@@ -3,3 +3,5 @@
 import {tracer} from '../models';
 
 export function GetExecutionTrace(arg1:string,arg2:number):Promise<tracer.View>;
+
+export function ListAttemptSummaries(arg1:string):Promise<tracer.AttemptSummary[]>;

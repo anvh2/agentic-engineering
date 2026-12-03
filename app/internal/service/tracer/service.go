@@ -491,3 +491,23 @@ func count(v string) int64 {
 	}
 	return n
 }
+
+// ListAttemptSummaries reads persisted summaries without loading span detail.
+func (s *Service) ListAttemptSummaries(ctx context.Context, issueID string) ([]AttemptSummary, error) {
+	out := []AttemptSummary{}
+	if s.reader == nil {
+		return nil, errors.New("observability storage unavailable")
+	}
+	var live issues.Execution
+	if s.issues != nil {
+		live, _ = s.issues.Get(ctx, issueID)
+	}
+	rows, err := s.reader.ListTraces(ctx, issueID, maxAttempts)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out = append(out, summarize(row, live))
+	}
+	return out, nil
+}

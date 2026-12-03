@@ -39,3 +39,14 @@
 .tracer .tracer-search input{width:100%;min-width:0;padding-left:32px;box-sizing:border-box}
 .tracer-toolbar>button{flex-shrink:0}
 @media(max-width:900px){.tracer .tracer-split{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(100px,35%)}.tracer .tracer-split.no-inspector{grid-template-rows:minmax(0,1fr)}}
+
+.tracer-explorer{display:flex;flex:1;min-height:0;flex-direction:column;gap:10px;overflow:auto}
+.tracer-explorer h2{font-size:15px;font-weight:600}
+.tracer-explorer .tracer-stat:first-child{border-left:0}
+.tracer-explorer .tracer-toolbar select{max-width:160px;min-width:0}
+.tracer-chart{border:1px solid var(--border,#303035);border-radius:7px;padding:10px;display:grid;gap:8px}
+.tracer-chart svg{width:100%;height:clamp(180px,35vh,300px)}
+.tracer-chart svg text{fill:currentColor;opacity:.65;font-size:10px}
+.tracer-chart circle{cursor:pointer;outline:none}
+.tracer-chart circle:hover,.tracer-chart circle:focus{stroke:currentColor;stroke-width:2;r:6}
+.tracer .tracer-crumb{border:0;background:transparent;padding:0;color:inherit;opacity:.7;font-weight:400}
