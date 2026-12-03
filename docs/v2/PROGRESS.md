@@ -1,3 +1,13 @@
+> **Current addendum — 2026-12-04, project switching and execution preflight (PR #82).**
+>
+> - AEP-07 failed at `environment.preflight` (34 ms, zero agent turns) in all eight attempts. The persisted evidence kept only the generic catalog message and the span code `FAILED`, so the cause was reproduced against the AEP-07 worktree: the check required `node_modules` inside a fresh worktree, which never has one (the install lives in the source checkout). The earlier `GOTOOLCHAIN=local` probe was a second, independent defect that fails a module needing a newer, already cached toolchain.
+> - Preflight now follows the repository: manifests are discovered (depth 3, nested modules and monorepos), Go is resolved the way the agent resolves it (cached toolchain accepted, `GOPROXY=off`, never downloads), a missing install is a warning with a remedy, only manifest-implied tools and `git` are required, other enabled project tools are advisory.
+> - A failed preflight is a typed `PreflightError`: the Execution Log records phase, code, requirement, repository, cause and remedy (sanitized), the trace span carries `error_code`, `failed_phase`, `requirement`, `repository` plus failure/remedy events, failed spans are red, and worktrees created by that attempt are removed unless git reports changes.
+> - Project scope is taken from the issue's own project on every start and frozen in the execution request; AgentMock tests cover A → B → A, a switch during a running execution, retry after a failed preflight, and zero native inference on failure.
+> - **Not done:** the owner application was not restarted, so acceptance results are not on the owner's UI yet. No native inference was run. M1 is **not** fully accepted.
+>
+---
+
 > **Current addendum — 2026-12-03, M1 final hardening (PR #82).** Evidence index: `docs/v2/m1-final-hardening-evidence.md`.
 >
 > - Native telemetry ingestion is wired for Claude (authenticated loopback OTLP receiver, normalization, correlation, dedup, bounded async recorder). Codex is deliberately not offered a target. Observability failure degrades, never fails an execution, and the Tracer shows `completeness` and pipeline state.

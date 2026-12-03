@@ -19,90 +19,36 @@ import (
 )
 
 // environmentCheck performs bounded, no-inference probes. It never executes
-// repository scripts or installs dependencies. Unknown version expressions fail
-// explicitly instead of silently declaring compatibility.
+// repository scripts, installs dependencies or downloads toolchains. Every
+// manifest found in the checkout is checked, so nested modules and monorepos
+// are covered. A requirement that is not met returns a *PreflightError;
+// conditions that only make some work harder (a fresh worktree without
+// node_modules) are reported by environmentWarnings instead.
 func environmentCheck(ctx context.Context, directory, searchPath string, timeout time.Duration) error {
-	for _, relative := range markerDirectories {
+	roots := []string{directory}
+	for _, relative := range manifestDirectories(directory) {
 		base := filepath.Join(directory, relative)
+		manifest := filepath.ToSlash(relative)
 		for _, marker := range toolMarkers {
 			if _, err := os.Stat(filepath.Join(base, marker.file)); err == nil && !onPath(marker.tool, searchPath) {
-				return fmt.Errorf("preflight: required executable %s is unavailable", marker.tool)
+				return newPreflightError(roots, codeToolMissing, "executable."+marker.tool,
+					"executable "+marker.tool+" on the agent PATH", manifest,
+					marker.tool+" is required by "+filepath.ToSlash(filepath.Join(relative, marker.file))+" but is not on the agent PATH ("+searchPath+")",
+					"Install "+marker.tool+" or add its directory to the PATH the application starts with (a desktop app does not read shell profiles), then retry.")
 			}
 		}
-		raw, err := os.ReadFile(filepath.Join(base, "go.mod"))
-		if err == nil {
-			match := goDirective.FindStringSubmatch(string(raw))
-			output, err := probeVersion(ctx, base, searchPath, timeout, "go", "version")
-			if err != nil {
-				return err
-			}
-			fields := strings.Fields(output)
-			if len(fields) < 3 || !version.IsValid(fields[2]) {
-				return errors.New("preflight: unrecognized Go version")
-			}
-			if len(match) > 1 && version.Compare(fields[2], "go"+match[1]) < 0 {
-				return fmt.Errorf("preflight: Go %s required, found %s", match[1], fields[2])
-			}
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("read go.mod: %w", err)
-		}
-		raw, err = os.ReadFile(filepath.Join(base, "package.json"))
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return fmt.Errorf("read package.json: %w", err)
-		}
-		var pkg struct {
-			Engines         map[string]string          `json:"engines"`
-			Scripts         map[string]string          `json:"scripts"`
-			Dependencies    map[string]json.RawMessage `json:"dependencies"`
-			DevDependencies map[string]json.RawMessage `json:"devDependencies"`
-		}
-		if err := json.Unmarshal(raw, &pkg); err != nil {
-			return fmt.Errorf("parse package.json: %w", err)
-		}
-		output, err := probeVersion(ctx, base, searchPath, timeout, "node", "--version")
-		if err != nil {
+		if err := checkGoModule(ctx, roots, base, manifest, searchPath, timeout); err != nil {
 			return err
 		}
-		major, err := strconv.Atoi(strings.Split(strings.TrimPrefix(strings.TrimSpace(output), "v"), ".")[0])
-		if err != nil {
-			return errors.New("preflight: unrecognized Node version")
-		}
-		for _, script := range pkg.Scripts {
-			if strings.Contains(script, "--experimental-strip-types") && major < 22 {
-				return errors.New("preflight: --experimental-strip-types requires Node >=22")
-			}
-		}
-		for _, filename := range []string{".node-version", ".nvmrc"} {
-			versionFile, readErr := os.ReadFile(filepath.Join(base, filename))
-			if readErr == nil {
-				if err := checkNodeEngine(strings.TrimSpace(output), strings.TrimSpace(string(versionFile))); err != nil {
-					return err
-				}
-			} else if !errors.Is(readErr, os.ErrNotExist) {
-				return fmt.Errorf("read Node version requirement: %w", readErr)
-			}
-		}
-		if expression := pkg.Engines["node"]; expression != "" {
-			if err := checkNodeEngine(strings.TrimSpace(output), expression); err != nil {
-				return err
-			}
-		}
-		if !onPath("npm", searchPath) {
-			return errors.New("preflight: npm is unavailable")
-		}
-		if len(pkg.Dependencies)+len(pkg.DevDependencies) > 0 {
-			if !dependenciesInstalled(base) {
-				return errors.New("preflight: install repository dependencies before native execution")
-			}
+		if err := checkNodePackage(ctx, roots, base, manifest, searchPath, timeout); err != nil {
+			return err
 		}
 	}
 	// Probe only an owned temporary file, never shared cache contents.
 	cacheProbe, err := os.CreateTemp(os.TempDir(), "ae-cache-preflight-*")
 	if err != nil {
-		return fmt.Errorf("preflight: temporary cache root is not writable: %w", err)
+		return newPreflightError(roots, codeWorkspaceNotWritten, "cache.writable", "a writable temporary directory", "",
+			"the temporary cache root is not writable: "+err.Error(), "Free space or fix permissions on the system temporary directory, then retry.")
 	}
 	cacheName := cacheProbe.Name()
 	if err := errors.Join(cacheProbe.Close(), os.Remove(cacheName)); err != nil {
@@ -111,10 +57,129 @@ func environmentCheck(ctx context.Context, directory, searchPath string, timeout
 	// Prove workspace writes without changing tracked files. Remove only our probe.
 	probe, err := os.CreateTemp(directory, ".ae-preflight-*")
 	if err != nil {
-		return fmt.Errorf("preflight: workspace is not writable: %w", err)
+		return newPreflightError(roots, codeWorkspaceNotWritten, "workspace.writable", "a writable worktree", "",
+			"the worktree is not writable: "+err.Error(), "Fix the permissions or free the disk space of the worktree, then retry.")
 	}
 	name := probe.Name()
 	return errors.Join(probe.Close(), os.Remove(name))
+}
+
+// checkGoModule verifies the Go toolchain the agent would actually get in the
+// module. It does not force GOTOOLCHAIN=local: Go's own selection decides, so
+// an already cached toolchain for the go.mod version counts. Downloads are
+// switched off (GOPROXY=off), so a toolchain that is not cached is reported
+// instead of fetched.
+func checkGoModule(ctx context.Context, roots []string, base, manifest, searchPath string, timeout time.Duration) error {
+	raw, err := os.ReadFile(filepath.Join(base, "go.mod"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return newPreflightError(roots, codeManifestUnreadable, "manifest.go", "a readable go.mod", manifest,
+			"go.mod cannot be read: "+err.Error(), "Fix the permissions of go.mod, then retry.")
+	}
+	required := ""
+	if match := goDirective.FindStringSubmatch(string(raw)); len(match) > 1 && version.IsValid("go"+match[1]) {
+		required = match[1]
+	}
+	requirement := "a working Go toolchain"
+	if required != "" {
+		requirement = "Go >= " + required
+	}
+	output, probeErr := probeVersion(ctx, base, searchPath, timeout, map[string]string{"GOPROXY": "off"}, "go", "version")
+	if probeErr != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		local, _ := probeVersion(ctx, base, searchPath, timeout, map[string]string{"GOTOOLCHAIN": "local", "GOPROXY": "off"}, "go", "version")
+		found := "an unrecognized Go"
+		if fields := strings.Fields(local); len(fields) >= 3 {
+			found = "Go " + strings.TrimPrefix(fields[2], "go")
+		}
+		code, detail, remediation := codeProbeFailed, "go version failed in the module: "+probeErr.Error(), "Run `go version` in the repository to see the error, then retry."
+		if required != "" {
+			code = codeGoToolchainMissing
+			detail = "go.mod requires Go " + required + "; the PATH provides " + found + " and no cached go" + required +
+				" toolchain could be selected (downloads are disabled during preflight). " + probeErr.Error()
+			remediation = "Cache the toolchain once with `GOTOOLCHAIN=go" + required + " go version` in the repository, or install Go " +
+				required + " or newer on the PATH, then retry."
+		}
+		return newPreflightError(roots, code, "go.toolchain", requirement, manifest, detail, remediation)
+	}
+	fields := strings.Fields(output)
+	if len(fields) < 3 || !version.IsValid(fields[2]) {
+		return newPreflightError(roots, codeProbeFailed, "go.version", requirement, manifest,
+			"the Go version output was not recognized: "+output, "Run `go version` in the repository to see what it prints, then retry.")
+	}
+	if required != "" && version.Compare(fields[2], "go"+required) < 0 {
+		return newPreflightError(roots, codeGoVersion, "go.version", requirement, manifest,
+			"Go "+strings.TrimPrefix(fields[2], "go")+" is selected for this module but go.mod requires "+required,
+			"Allow automatic toolchain selection (unset GOTOOLCHAIN=local) or install Go "+required+" or newer, then retry.")
+	}
+	return nil
+}
+
+// checkNodePackage verifies the Node requirements a package.json declares. A
+// missing node_modules is not a failure: a fresh worktree never has one and
+// the agent can install dependencies itself.
+func checkNodePackage(ctx context.Context, roots []string, base, manifest, searchPath string, timeout time.Duration) error {
+	raw, err := os.ReadFile(filepath.Join(base, "package.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return newPreflightError(roots, codeManifestUnreadable, "manifest.node", "a readable package.json", manifest,
+			"package.json cannot be read: "+err.Error(), "Fix the permissions of package.json, then retry.")
+	}
+	var pkg struct {
+		Engines map[string]string `json:"engines"`
+		Scripts map[string]string `json:"scripts"`
+	}
+	if err := json.Unmarshal(raw, &pkg); err != nil {
+		return newPreflightError(roots, codeManifestUnreadable, "manifest.node", "a valid package.json", manifest,
+			"package.json is not valid JSON: "+err.Error(), "Fix package.json, then retry.")
+	}
+	output, err := probeVersion(ctx, base, searchPath, timeout, nil, "node", "--version")
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return newPreflightError(roots, codeProbeFailed, "node.version", "a working Node.js", manifest,
+			err.Error(), "Run `node --version` in the repository to see the error, then retry.")
+	}
+	actual := strings.TrimSpace(output)
+	major, err := strconv.Atoi(strings.Split(strings.TrimPrefix(actual, "v"), ".")[0])
+	if err != nil {
+		return newPreflightError(roots, codeNodeVersion, "node.version", "a recognizable Node.js version", manifest,
+			"node --version printed "+actual, "Run `node --version` in the repository to see what it prints, then retry.")
+	}
+	unmet := func(requirement string) error {
+		return newPreflightError(roots, codeNodeVersion, "node.version", "Node.js "+requirement, manifest,
+			"Node "+actual+" does not satisfy "+requirement,
+			"Install a Node.js version that satisfies "+requirement+" and put it on the PATH the application starts with, then retry.")
+	}
+	for _, script := range pkg.Scripts {
+		if strings.Contains(script, "--experimental-strip-types") && major < 22 {
+			return unmet(">=22 (--experimental-strip-types)")
+		}
+	}
+	for _, filename := range []string{".node-version", ".nvmrc"} {
+		versionFile, readErr := os.ReadFile(filepath.Join(base, filename))
+		if readErr == nil {
+			if err := checkNodeEngine(actual, strings.TrimSpace(string(versionFile))); err != nil {
+				return unmet(strings.TrimSpace(string(versionFile)) + " (" + filename + ")")
+			}
+		} else if !errors.Is(readErr, os.ErrNotExist) {
+			return newPreflightError(roots, codeManifestUnreadable, "manifest.node", "a readable "+filename, manifest,
+				filename+" cannot be read: "+readErr.Error(), "Fix its permissions, then retry.")
+		}
+	}
+	if expression := pkg.Engines["node"]; expression != "" {
+		if err := checkNodeEngine(actual, expression); err != nil {
+			return unmet(expression + " (engines.node)")
+		}
+	}
+	return nil
 }
 
 var goDirective = regexp.MustCompile(`(?m)^go\s+([0-9.]+)`)
@@ -170,7 +235,10 @@ func checkNodeEngine(actual, requirement string) error {
 	return fmt.Errorf("preflight: Node %s does not satisfy supported engine constraint %q", actual, requirement)
 }
 
-func probeVersion(ctx context.Context, directory, searchPath string, timeout time.Duration, tool string, args ...string) (string, error) {
+// probeVersion runs one version probe in the agent's environment and returns
+// its bounded output, which is kept on failure so the diagnostic can show it.
+// extra overrides single variables of that environment.
+func probeVersion(ctx context.Context, directory, searchPath string, timeout time.Duration, extra map[string]string, tool string, args ...string) (string, error) {
 	var binary string
 	for _, dir := range filepath.SplitList(searchPath) {
 		path, err := exec.LookPath(filepath.Join(dir, tool))
@@ -180,22 +248,29 @@ func probeVersion(ctx context.Context, directory, searchPath string, timeout tim
 		}
 	}
 	if binary == "" {
-		return "", fmt.Errorf("preflight: %s is unavailable", tool)
+		return "", fmt.Errorf("%s is unavailable", tool)
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(probeCtx, binary, args...)
 	cmd.Dir = directory
-	cmd.Env = agent.CleanEnv(map[string]string{"PATH": searchPath, "GOTOOLCHAIN": "local"})
+	env := map[string]string{"PATH": searchPath}
+	for k, v := range extra {
+		env[k] = v
+	}
+	cmd.Env = agent.CleanEnv(env)
 	var output boundedProbeOutput
 	cmd.Stdout = &output
 	cmd.Stderr = &output
 	err := cmd.Run()
-	if err != nil {
-		return "", fmt.Errorf("preflight: %s version probe failed: %w", tool, err)
-	}
 	if output.overflow {
-		return "", errors.New("preflight: version output exceeded limit")
+		return "", errors.New("version output exceeded limit")
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return output.String(), ctx.Err()
+		}
+		return output.String(), fmt.Errorf("%s %s failed: %w: %s", tool, strings.Join(args, " "), err, strings.TrimSpace(output.String()))
 	}
 	return output.String(), nil
 }

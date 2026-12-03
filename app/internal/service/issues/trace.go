@@ -80,6 +80,14 @@ func (s *Service) endStep(e *execution, span, parent *tracing.Span, err error) {
 	if span == nil {
 		return
 	}
+	if failure := preflightFailure(err); failure != nil {
+		// Event names are text, not identifiers: they carry what the
+		// attributes cannot, already sanitized and bounded.
+		span.Event("Failure: "+failure.Detail, nil)
+		if failure.Remediation != "" {
+			span.Event("Remediation: "+failure.Remediation, nil)
+		}
+	}
 	span.End(spanStatus(err), errorAttributes(err))
 	e.span = parent
 }
@@ -99,14 +107,24 @@ func isCancellation(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
-// errorAttributes carries a stable code, never the error text, which may hold
-// paths or tool output.
+// errorAttributes carries stable identifiers, never the error text, which may
+// hold paths or tool output. A preflight failure adds the failed phase, the
+// requirement and the repository.
 func errorAttributes(err error) map[string]string {
 	if err == nil {
 		return nil
 	}
 	if isCancellation(err) {
 		return map[string]string{"error_code": "CANCELED"}
+	}
+	if failure := preflightFailure(err); failure != nil {
+		attributes := map[string]string{
+			"error_code": failure.Code, "failed_phase": preflightPhase, "requirement": failure.Key,
+		}
+		if failure.Repository != "" {
+			attributes["repository"] = identifier(failure.Repository)
+		}
+		return attributes
 	}
 	return map[string]string{"error_code": "FAILED"}
 }

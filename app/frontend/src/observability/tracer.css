@@ -68,3 +68,5 @@
 .tracer-status-dot[data-status=FAILED]{background:#d18b8b}
 .tracer-status-dot[data-status=STOPPED]{background:#9999a2}
 .tracer-status-dot[data-status=AWAITING_REVIEW],.tracer-status-dot[data-status=OPEN]{background:#c6ab79}
+.tracer-row[data-status=FAILED] .tracer-name,.tracer-row[data-status=FAILED]>span{color:#d18b8b}
+.tracer-row[data-status=FAILED] .tracer-dot,.tracer-row[data-status=FAILED] .tracer-waterfall i{background:#d18b8b}

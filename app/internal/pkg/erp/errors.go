@@ -44,6 +44,7 @@ const (
 	IssueReviewRounds
 	AgentBusy
 	AgentReferenced
+	IssuePreflightFailed
 	end
 )
 
@@ -84,6 +85,7 @@ var messages = [end]string{
 	IssueReviewRounds:       "review rounds are exhausted; comment with guidance and retry",
 	AgentBusy:               "the agent is part of a running execution; stop it first",
 	AgentReferenced:         "the agent has issues, runs or chats on record; deactivate it instead of deleting it",
+	IssuePreflightFailed:    "the execution environment does not meet a requirement; see the failure details in the Issue Execution Log",
 }
 
 func (code Code) Error() string {

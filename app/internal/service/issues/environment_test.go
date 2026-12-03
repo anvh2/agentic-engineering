@@ -2,10 +2,15 @@ package issues
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 )
 
 func TestEnvironmentPreflightRejectsUnsupportedNodeBeforeInference(t *testing.T) {
@@ -80,7 +85,148 @@ func TestDependenciesAreFoundInTheRepositoryAboveAnIsolatedWorktree(t *testing.T
 	if err := os.RemoveAll(filepath.Join(repo, "node_modules")); err != nil {
 		t.Fatal(err)
 	}
-	if err := environmentCheck(context.Background(), worktree, tools, 10*time.Second); err == nil {
-		t.Fatal("declared dependencies with no install anywhere must still be rejected before inference")
+	// A fresh worktree has no node_modules; that is not a reason to refuse a
+	// valid repository. The agent installs, and preflight says so as a warning.
+	if err := environmentCheck(context.Background(), worktree, tools, 10*time.Second); err != nil {
+		t.Fatalf("missing dependencies must not fail preflight: %v", err)
+	}
+	if got := environmentWarnings(worktree, tools); len(got) != 1 || !strings.Contains(got[0], "npm ci") {
+		t.Fatalf("missing dependencies must be reported with a remedy: %q", got)
+	}
+}
+
+// fakeTools writes executable shell scripts into a fresh directory.
+func fakeTools(t *testing.T, scripts map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, body := range scripts {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func writeFiles(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for name, body := range files {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// goSelection imitates go's own selection: with GOTOOLCHAIN=local it reports
+// the installed 1.25.10; otherwise it switches to a cached 1.26.11 unless
+// downloads are off and the cache is empty.
+const goSelection = `if [ "$GOTOOLCHAIN" = local ]; then echo "go version go1.25.10 darwin/arm64"; exit 0; fi
+if [ -n "$CACHED" ] || [ -f "$HOME/.cached" ]; then echo "go version go1.26.11 darwin/arm64"; exit 0; fi
+if [ "$GOPROXY" = off ]; then echo "go: download go1.26.11 for darwin/arm64: toolchain not available" >&2; exit 1; fi
+echo "go version go1.26.11 darwin/arm64"`
+
+func TestGoToolchainFollowsTheModuleAndUsesACachedToolchain(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"app/go.mod": "module x\n\ngo 1.26.11\n"})
+	tools := fakeTools(t, map[string]string{"go": goSelection})
+
+	// Not cached: the failure names the toolchain gap and never downloads.
+	err := environmentCheck(context.Background(), dir, tools, 5*time.Second)
+	failure := preflightFailure(err)
+	if failure == nil || failure.Code != codeGoToolchainMissing || failure.Path != "app" {
+		t.Fatalf("uncached toolchain = %#v (%v)", failure, err)
+	}
+	for _, want := range []string{"1.26.11", "1.25.10", "GOTOOLCHAIN=go1.26.11"} {
+		if !strings.Contains(failure.Report(), want) {
+			t.Errorf("report lacks %q: %s", want, failure.Report())
+		}
+	}
+	if !errors.Is(err, erp.IssuePreflightFailed) {
+		t.Fatalf("public error is not the catalog code: %v", err)
+	}
+
+	// Cached: the same module passes although the installed Go is older.
+	writeFiles(t, home, map[string]string{".cached": ""})
+	if err := environmentCheck(context.Background(), dir, tools, 5*time.Second); err != nil {
+		t.Fatalf("a cached toolchain must satisfy go.mod: %v", err)
+	}
+}
+
+func TestGoVersionBelowTheModuleIsReportedWhenSelectionIsPinnedLocal(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"go.mod": "module x\n\ngo 1.26.11\n"})
+	tools := fakeTools(t, map[string]string{"go": `echo "go version go1.25.10 darwin/arm64"`})
+	failure := preflightFailure(environmentCheck(context.Background(), dir, tools, 5*time.Second))
+	if failure == nil || failure.Code != codeGoVersion || failure.Key != "go.version" {
+		t.Fatalf("failure = %#v", failure)
+	}
+}
+
+func TestMissingRequiredToolIsActionableAndSanitized(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"web/package.json": "{}"})
+	tools := fakeTools(t, map[string]string{"node": "echo v22.14.0"})
+	err := environmentCheck(context.Background(), dir, tools, 5*time.Second)
+	failure := preflightFailure(err)
+	if failure == nil || failure.Code != codeToolMissing || failure.Key != "executable.npm" || failure.Path != "web" {
+		t.Fatalf("failure = %#v (%v)", failure, err)
+	}
+	if failure.Remediation == "" || strings.Contains(failure.Report(), dir) {
+		t.Fatalf("report must carry a remedy and hide the worktree path: %s", failure.Report())
+	}
+}
+
+func TestNestedManifestsAreDiscoveredWithoutAFixedLayout(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod":                            "module root\n",
+		"services/billing/go.mod":           "module billing\n",
+		"packages/ui/package.json":          "{}",
+		"node_modules/dep/package.json":     "{}",
+		".worktrees/old/go.mod":             "module old\n",
+		"vendor/x/go.mod":                   "module vendored\n",
+		"a/b/c/d/deep/go.mod":               "module toodeep\n",
+		"web/node_modules/pkg/package.json": "{}",
+	})
+	got := manifestDirectories(dir)
+	want := []string{".", "packages/ui", "services/billing"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("manifestDirectories = %q, want %q", got, want)
+	}
+}
+
+func TestOptionalProjectToolDoesNotBlockButARepositoryRequirementDoes(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"go.mod": "module x\n"})
+	tools := fakeTools(t, map[string]string{"go": `echo "go version go1.26.11 darwin/arm64"`})
+	if err := environmentCheck(context.Background(), dir, tools, 5*time.Second); err != nil {
+		t.Fatalf("a repository whose tools exist must pass: %v", err)
+	}
+	if err := os.Remove(filepath.Join(tools, "go")); err != nil {
+		t.Fatal(err)
+	}
+	if failure := preflightFailure(environmentCheck(context.Background(), dir, tools, 5*time.Second)); failure == nil || failure.Code != codeToolMissing {
+		t.Fatalf("missing go for a Go module = %#v", failure)
+	}
+}
+
+func TestDiagnosticsAreSanitized(t *testing.T) {
+	t.Setenv("HOME", "/Users/someone")
+	got := sanitizeDiagnostic("failed in /work/tree/app with /Users/someone/.npmrc token=abc123 Bearer xyz\nline two\x00", "/work/tree")
+	for _, leaked := range []string{"/work/tree", "/Users/someone", "abc123", "xyz", "\n", "\x00"} {
+		if strings.Contains(got, leaked) {
+			t.Errorf("%q leaked from %q", leaked, got)
+		}
+	}
+	if long := sanitizeDiagnostic(strings.Repeat("x", 5000)); len([]rune(long)) > maxDiagnosticRunes {
+		t.Fatalf("diagnostic length %d", len([]rune(long)))
+	}
+	if got := identifier("my repo/é"); strings.ContainsAny(got, " é") {
+		t.Fatalf("identifier = %q", got)
 	}
 }

@@ -4,17 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
+	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 )
 
-// toolMarkers map a project file to the command its checks need. Directories
-// follow the ones knowledge selection inspects for languages.
+// toolMarkers map a project file to the command its checks need.
 var toolMarkers = []struct{ file, tool string }{
 	{"go.mod", "go"},
 	{"package.json", "npm"},
@@ -22,14 +24,68 @@ var toolMarkers = []struct{ file, tool string }{
 	{"pyproject.toml", "python3"},
 }
 
-var markerDirectories = []string{".", "app", "frontend", filepath.Join("app", "frontend")}
+const (
+	// maxManifestDepth bounds how far below the checkout root a nested module
+	// or package is looked for; maxManifestScan bounds the directories visited.
+	maxManifestDepth = 3
+	maxManifestScan  = 4000
+)
 
-// environmentWarnings reports what is likely to stop a test run in a worktree.
-// It runs nothing and grants nothing; the agents still verify for themselves.
+// skippedDirectories never hold the repository's own manifests.
+var skippedDirectories = map[string]bool{
+	"node_modules": true, "vendor": true, "dist": true, "build": true, "target": true,
+	"testdata": true, "__pycache__": true,
+}
+
+// manifestDirectories lists the directories, relative to root and root first,
+// that hold a tool marker. It follows the repository's own layout instead of a
+// fixed list, so nested modules, monorepo packages and workspaces are found.
+// Hidden directories (including .git and .worktrees), dependency and build
+// output directories are skipped, and symbolic links are not followed.
+func manifestDirectories(root string) []string {
+	var found []string
+	visited := 0
+	_ = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			if entry != nil && entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !entry.IsDir() {
+			return nil
+		}
+		relative, relErr := filepath.Rel(root, path)
+		if relErr != nil {
+			return fs.SkipDir
+		}
+		if relative != "." {
+			name := entry.Name()
+			if strings.HasPrefix(name, ".") || skippedDirectories[name] || strings.Count(relative, string(filepath.Separator)) >= maxManifestDepth {
+				return fs.SkipDir
+			}
+		}
+		if visited++; visited > maxManifestScan {
+			return fs.SkipAll
+		}
+		for _, marker := range toolMarkers {
+			if _, statErr := os.Stat(filepath.Join(path, marker.file)); statErr == nil {
+				found = append(found, relative)
+				break
+			}
+		}
+		return nil
+	})
+	return found
+}
+
+// environmentWarnings reports what is likely to stop a test run in a worktree
+// without making the repository unusable. It runs nothing and grants nothing;
+// the agents still verify for themselves.
 func environmentWarnings(directory, searchPath string) []string {
 	var warnings []string
 	missing := map[string]bool{}
-	for _, relative := range markerDirectories {
+	for _, relative := range manifestDirectories(directory) {
 		base := filepath.Join(directory, relative)
 		for _, marker := range toolMarkers {
 			if _, err := os.Stat(filepath.Join(base, marker.file)); err != nil {
@@ -39,11 +95,8 @@ func environmentWarnings(directory, searchPath string) []string {
 				missing[marker.tool] = true
 				warnings = append(warnings, fmt.Sprintf("%s was not found on the agent PATH", marker.tool))
 			}
-			if marker.tool != "npm" {
-				continue
-			}
-			if !dependenciesInstalled(base) {
-				warnings = append(warnings, fmt.Sprintf("%s has no installed node_modules; frontend checks may be blocked without network access",
+			if marker.tool == "npm" && !dependenciesInstalled(base) {
+				warnings = append(warnings, fmt.Sprintf("%s has no installed node_modules; run npm ci there before frontend checks (needs the npm cache or network access)",
 					filepath.ToSlash(filepath.Join(relative, "package.json"))))
 			}
 		}
@@ -60,28 +113,63 @@ func onPath(tool, searchPath string) bool {
 	return false
 }
 
-// preflightTools records environment warnings for every assignee worktree.
+// requiredProjectTools are enabled project tools whose absence blocks every
+// execution. Anything else a project enables is advisory: it is reported, and
+// work that does not need it still runs. The tools a repository itself needs
+// are derived from its manifests by environmentCheck.
+var requiredProjectTools = map[string]bool{"git": true}
+
+// checkProjectTools applies the project's enabled tools to searchPath. A
+// missing required tool fails; a missing optional one, or an integration the
+// native harness owns, is returned as a note for the Execution Log.
+func checkProjectTools(tools map[string]working.ProjectTool, searchPath string) (notes []string, err error) {
+	names := make([]string, 0, len(tools))
+	for name, tool := range tools {
+		if tool.Enabled {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		switch name {
+		case "git", "go", "node", "npm", "docker", "kubectl", "gh":
+			if onPath(name, searchPath) {
+				continue
+			}
+			if requiredProjectTools[name] {
+				return notes, newPreflightError(nil, codeToolMissing, "executable."+name, "executable "+name+" on the agent PATH", "",
+					"the project enables "+name+" but it is not on the agent PATH ("+searchPath+")",
+					"Install "+name+" or add its directory to the PATH the application starts with, then retry.")
+			}
+			notes = append(notes, "Optional project tool "+name+" was not found on the agent PATH; work that needs it will be blocked")
+		default:
+			notes = append(notes, "Integration "+name+": availability is controlled by the native harness; not verified by host preflight")
+		}
+	}
+	return notes, nil
+}
+
+// preflightTools verifies the environment of every assignee worktree. A
+// failed requirement returns a *PreflightError naming the repository; what
+// merely may get in the way is recorded as a warning.
 func (s *Service) preflightTools(ctx context.Context, e *execution) error {
 	searchPath := agent.ResolvedPATH()
 	if e.projectSnapshot != nil {
-		for name, tool := range e.projectSnapshot.Tools {
-			if !tool.Enabled {
-				continue
-			}
-			switch name {
-			case "git", "go", "node", "npm", "docker", "kubectl", "gh":
-				if !onPath(name, searchPath) {
-					return fmt.Errorf("preflight: enabled project tool %s is unavailable", name)
-				}
-			default:
-				s.mu.Lock()
-				s.recordLocked(e, "preflight", "Runtime", "Integration "+name+": availability is controlled by the native harness; not verified by host preflight")
-				s.mu.Unlock()
-			}
+		notes, err := checkProjectTools(e.projectSnapshot.Tools, searchPath)
+		s.mu.Lock()
+		for _, note := range notes {
+			s.recordLocked(e, "preflight", "Runtime", note)
+		}
+		s.mu.Unlock()
+		if err != nil {
+			return err
 		}
 	}
 	for _, checkout := range e.assignee.checkouts {
 		if err := environmentCheck(ctx, checkout.Dir, searchPath, s.probeTimeout); err != nil {
+			if failure := preflightFailure(err); failure != nil && failure.Repository == "" {
+				failure.Repository = sanitizeDiagnostic(checkout.Repository.Name)
+			}
 			return err
 		}
 		warnings := environmentWarnings(checkout.Dir, searchPath)

@@ -1,10 +1,13 @@
 package issues
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 )
 
 func TestEnvironmentWarnings(t *testing.T) {
@@ -30,7 +33,7 @@ func TestEnvironmentWarnings(t *testing.T) {
 		{
 			name:  "dependencies not installed",
 			files: []string{"app/frontend/package.json"},
-			want:  []string{"app/frontend/package.json has no installed node_modules; frontend checks may be blocked without network access"},
+			want:  []string{"app/frontend/package.json has no installed node_modules; run npm ci there before frontend checks (needs the npm cache or network access)"},
 		},
 	}
 	for _, tc := range cases {
@@ -43,5 +46,31 @@ func TestEnvironmentWarnings(t *testing.T) {
 				t.Fatalf("warnings = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestProjectToolsRequireGitAndOnlyWarnAboutTheRest(t *testing.T) {
+	empty := t.TempDir() // nothing is on this PATH
+	notes, err := checkProjectTools(map[string]working.ProjectTool{
+		"docker": {Enabled: true}, "kubectl": {Enabled: true}, "gh": {Enabled: false}, "jira": {Enabled: true},
+	}, empty)
+	if err != nil {
+		t.Fatalf("optional tools must not block: %v", err)
+	}
+	want := []string{
+		"Optional project tool docker was not found on the agent PATH; work that needs it will be blocked",
+		"Integration jira: availability is controlled by the native harness; not verified by host preflight",
+		"Optional project tool kubectl was not found on the agent PATH; work that needs it will be blocked",
+	}
+	if !slices.Equal(notes, want) {
+		t.Fatalf("notes = %q, want %q", notes, want)
+	}
+	_, err = checkProjectTools(map[string]working.ProjectTool{"git": {Enabled: true}}, empty)
+	failure := preflightFailure(err)
+	if failure == nil || failure.Code != codeToolMissing || failure.Key != "executable.git" || failure.Remediation == "" {
+		t.Fatalf("a missing required tool must be an actionable failure: %v", err)
+	}
+	if !errors.Is(err, errors.Unwrap(failure)) {
+		t.Fatal("the failure must map to its catalog code")
 	}
 }

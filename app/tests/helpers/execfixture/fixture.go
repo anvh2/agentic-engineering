@@ -333,17 +333,37 @@ func (f *Fixture) Start(t *testing.T) issues.Execution {
 // View returns the issue's current execution.
 func (f *Fixture) View(t *testing.T) issues.Execution {
 	t.Helper()
-	view, err := f.Service.Get(context.Background(), f.IssueID)
+	return f.ViewIssue(t, f.IssueID)
+}
+
+// ViewIssue returns the current execution of any issue of the fixture.
+func (f *Fixture) ViewIssue(t *testing.T, issueID string) issues.Execution {
+	t.Helper()
+	view, err := f.Service.Get(context.Background(), issueID)
 	must(t, "get execution", err)
+	return view
+}
+
+// StartIssue begins or retries any issue of the fixture.
+func (f *Fixture) StartIssue(t *testing.T, issueID string, fresh bool) issues.Execution {
+	t.Helper()
+	view, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: issueID, Fresh: fresh})
+	must(t, "start issue", err)
 	return view
 }
 
 // Wait blocks until no worker runs the issue and checks the phase it ended in.
 func (f *Fixture) Wait(t *testing.T, want issues.Phase) issues.Execution {
 	t.Helper()
+	return f.WaitIssue(t, f.IssueID, want)
+}
+
+// WaitIssue is Wait for any issue of the fixture.
+func (f *Fixture) WaitIssue(t *testing.T, issueID string, want issues.Phase) issues.Execution {
+	t.Helper()
 	deadline := time.Now().Add(waitTimeout)
 	for {
-		view := f.View(t)
+		view := f.ViewIssue(t, issueID)
 		if !view.Active {
 			if view.Phase != want {
 				t.Fatalf("phase = %s (error %q), want %s; activity=%+v", view.Phase, view.Error, want, view.Activity)
@@ -383,6 +403,7 @@ func InitRepository(t *testing.T, dir string, files map[string]string) {
 	t.Helper()
 	must(t, "create repository", os.MkdirAll(dir, 0o700))
 	for name, content := range files {
+		must(t, "create repository directory", os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o700))
 		must(t, "write repository file", os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
 	}
 	Git(t, dir, "init", "--quiet")

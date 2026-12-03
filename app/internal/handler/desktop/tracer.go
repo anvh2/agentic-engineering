@@ -1,8 +1,8 @@
 package desktop
 
 import (
-	"errors"
 	"context"
+	"errors"
 
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
 	"github.com/anvh2/agentic-engineering/app/internal/service/tracer"

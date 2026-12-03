@@ -37,6 +37,8 @@ var allowedAttributeKeys = map[string]struct{}{
 	"request_id": {}, "input_tokens": {}, "output_tokens": {}, "cache_read_tokens": {},
 	"cache_creation_tokens": {}, "reasoning_tokens": {}, "reason": {},
 	"injected_bootstrap_bytes": {}, "prompt_bytes": {}, "context_fingerprint": {},
+	// Failure location: identifiers only.
+	"failed_phase": {}, "requirement": {}, "repository": {},
 }
 
 func safeAttributes(attributes map[string]string) (string, error) {

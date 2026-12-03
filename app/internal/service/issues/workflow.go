@@ -214,6 +214,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 		return err
 	}
 	bind, bindParent := s.startStep(e, "WORKSPACE", "workspace.bind", map[string]string{"repository_count": strconv.Itoa(len(e.request.Repositories))})
+	bound := [2]int{len(e.assignee.checkouts), len(e.reviewer.checkouts)}
 	err := s.createWorktrees(ctx, e)
 	s.endStep(e, bind, bindParent, err)
 	if err != nil {
@@ -223,6 +224,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 	err = s.preflightTools(ctx, e)
 	s.endStep(e, preflight, preflightParent, err)
 	if err != nil {
+		s.discardUnusedWorktrees(ctx, e, bound)
 		return err
 	}
 
@@ -273,6 +275,51 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 	e.view.ObjectiveID, e.prepared = objective.ID, true
 	s.recordLocked(e, "lifecycle", "Runtime", fmt.Sprintf("Prepared worktrees for %d repositories", len(e.request.Repositories)))
 	return s.persistLocked(e)
+}
+
+// discardUnusedWorktrees removes the worktrees this preparation created when it
+// fails before any agent ran, so a failed environment check leaves nothing
+// behind and a retry starts from the repository. Worktrees from earlier
+// attempts, the Director's current checkout, and any worktree git reports as
+// holding changes are kept: removal is refused for those, and the refusal is
+// only logged. bound is how many checkouts each participant already held.
+func (s *Service) discardUnusedWorktrees(ctx context.Context, e *execution, bound [2]int) {
+	logger := s.log.WithName("Service.discardUnusedWorktrees").WithValues("issue_id", e.request.IssueID)
+	// The caller's context may be the reason preparation failed.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	s.worktreeMu.Lock()
+	defer s.worktreeMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	removed := 0
+	for i, p := range []*participant{&e.assignee, &e.reviewer} {
+		for len(p.checkouts) > bound[i] {
+			last := p.checkouts[len(p.checkouts)-1]
+			if last.Dir == last.Repository.Path {
+				break // the Director's own checkout is never removed
+			}
+			if err := workspace.Discard(ctx, last); err != nil {
+				logger.Error(err, "workspace.Discard", "repository", last.Repository.Name)
+				s.recordLocked(e, "lifecycle", "Runtime", "Kept the "+string(p.duty)+" worktree of "+last.Repository.Name+" because it could not be removed safely")
+				break
+			}
+			p.checkouts = p.checkouts[:len(p.checkouts)-1]
+			removed++
+			index := len(p.checkouts)
+			if index < len(e.view.Repositories) {
+				state := &e.view.Repositories[index]
+				if p.duty == core.DutyAssignee {
+					state.AssigneeDir, state.BaseCommit = "", ""
+				} else {
+					state.ReviewerDir = ""
+				}
+			}
+		}
+	}
+	if removed > 0 {
+		s.recordLocked(e, "lifecycle", "Runtime", fmt.Sprintf("Removed %d unused worktrees created by the failed preflight", removed))
+	}
 }
 
 var labelPattern = regexp.MustCompile(`[^a-z0-9]+`)

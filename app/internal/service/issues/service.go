@@ -1175,6 +1175,9 @@ func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 		e.transition(PhaseFailed, "Execution failed")
 		e.view.Error = executionError(err).Error()
 		s.recordLocked(e, "lifecycle", "Runtime", "Execution failed: "+e.view.Error)
+		if failure := preflightFailure(err); failure != nil {
+			s.recordLocked(e, "preflight", "Runtime", failure.Report())
+		}
 	}
 	if e.view.Phase == PhaseInReview && err == nil {
 		if e.pendingCount() > 0 && !s.closing {
