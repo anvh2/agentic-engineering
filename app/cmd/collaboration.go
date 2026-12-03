@@ -52,10 +52,10 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 	}()
 	telemetry, telemetryErr := startObservability(ctx, cfg.DataDir)
 	if telemetryErr != nil {
-		log.Error(telemetryErr, "observability unavailable")
+		log.Error(telemetryErr, "observability unavailable; executions continue without traces")
 	}
 	defer func() {
-		if err != nil && telemetry != nil {
+		if err != nil {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
 			defer cancel()
 			err = errors.Join(err, telemetry.close(cleanup))
@@ -92,13 +92,15 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 		}
 	}()
 	runnerConfig := collaboration.Config{
-		Service:         service,
-		Lease:           lease,
-		NativeTurnLimit: cfg.NativeTurnLimit,
-		MCPURL:          endpoint.URL,
-		EvidenceDir:     filepath.Join(cfg.DataDir, "evidence"),
-		Adapters:        nativeAdapters(),
-		Log:             log,
+		Service:             service,
+		Lease:               lease,
+		NativeTurnLimit:     cfg.NativeTurnLimit,
+		MCPURL:              endpoint.URL,
+		EvidenceDir:         filepath.Join(cfg.DataDir, "evidence"),
+		Adapters:            nativeAdapters(),
+		Log:                 log,
+		Telemetry:           telemetry.targets,
+		OnTelemetryDegraded: telemetry.telemetryDegraded,
 	}
 	runner, err := collaboration.Start(ctx, runnerConfig)
 	if err != nil {

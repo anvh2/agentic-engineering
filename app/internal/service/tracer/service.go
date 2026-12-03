@@ -50,6 +50,8 @@ type Observability struct {
 	// normally but some telemetry is not being collected; Reasons says which.
 	State   string   `json:"state"`
 	Reasons []string `json:"reasons"`
+	// Providers says per harness whether provider telemetry is ENABLED or NOT_CONFIGURED.
+	Providers map[string]string `json:"providers"`
 	// Provider telemetry (OTLP) counters since this process started.
 	Admitted     uint64 `json:"admitted"`
 	Rejected     uint64 `json:"rejected"`

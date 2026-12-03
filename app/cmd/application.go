@@ -130,10 +130,11 @@ func (a *application) readyTracer() (desktop.TraceService, error) {
 		return nil, erp.NotReady
 	}
 	var reader observability.Reader
-	if telemetry := a.issues.collaboration.observability; telemetry != nil {
-		reader = telemetry.store
+	telemetry := a.issues.collaboration.observability
+	if store := telemetry.reader(); store != nil {
+		reader = store
 	}
-	return tracer.New(reader, a.issues.service), nil
+	return tracer.New(reader, a.issues.service).WithHealth(telemetry.health, telemetry.pipeline), nil
 }
 
 func (a *application) readyTeam() (*team.Registry, error) {

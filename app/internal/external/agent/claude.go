@@ -123,15 +123,20 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 		return TurnResult{}, err
 	}
 	env := map[string]string{TokenEnv: spec.Token}
+	telemetryDegraded := ""
 	if spec.Telemetry != nil {
-		extra, err := spec.Telemetry.Environment()
-		if err != nil {
-			return TurnResult{}, err
-		}
-		for key, value := range extra {
-			env[key] = value
+		// Telemetry is optional. A configuration that fails validation is never
+		// handed to the child (so the credential cannot reach an unvetted
+		// endpoint) and the turn runs without it.
+		if extra, err := spec.Telemetry.Environment(); err != nil {
+			telemetryDegraded = TelemetryInvalidConfiguration
+		} else {
+			for key, value := range extra {
+				env[key] = value
+			}
 		}
 	}
+	defer func() { turnResult.TelemetryDegraded = telemetryDegraded }()
 	stream := &claudeStream{token: spec.Token, emit: emit, resumed: spec.NativeSessionID != ""}
 	result, err := RunProcess(ctx, ProcessSpec{
 		LeaseFiles: spec.LeaseFiles,

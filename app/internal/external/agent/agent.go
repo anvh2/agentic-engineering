@@ -155,7 +155,19 @@ type TurnResult struct {
 	NativeError  string `json:"native_error,omitempty"`
 	ExitCode     int    `json:"exit_code"`
 	Interrupted  bool   `json:"interrupted"`
+	// TelemetryDegraded names why optional observability was skipped or could
+	// not be cleaned up for this turn. It never fails or changes the turn: a
+	// turn that ran without telemetry is still a successful turn.
+	TelemetryDegraded string `json:"telemetry_degraded,omitempty"`
 }
+
+// Reasons optional telemetry is skipped. They are stable identifiers, not
+// error text, so no credential or path can leak through them.
+const (
+	TelemetryInvalidConfiguration = "invalid_configuration"
+	TelemetryProfileUnavailable   = "profile_unavailable"
+	TelemetryCleanupFailed        = "cleanup_failed"
+)
 
 // nativeError joins a stable prefix with bounded provider text.
 func nativeError(prefix, detail string) string {

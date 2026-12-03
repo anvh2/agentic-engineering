@@ -43,14 +43,27 @@ type Adapter interface {
 	Run(context.Context, agent.TurnSpec, func(agent.Event)) (agent.TurnResult, error)
 }
 
+// TelemetryTargets are the process-local export targets for one turn. A nil
+// member means that provider gets no telemetry configuration.
+type TelemetryTargets struct {
+	Claude *agent.ClaudeTelemetry
+	Codex  *agent.CodexTelemetryTarget
+}
+
 type Config struct {
-	Service         TurnStore
-	MCPURL          string
-	EvidenceDir     string
-	Lease           *os.File
-	NativeTurnLimit int
-	Adapters        []Adapter
-	Log             logr.Logger
+	// Telemetry returns the targets for the next turn. It is optional and is
+	// called per turn so a receiver that stopped is simply not offered.
+	Telemetry func() TelemetryTargets
+	// OnTelemetryDegraded is told when a turn ran without, or could not clean
+	// up, its optional telemetry. It must not block.
+	OnTelemetryDegraded func(kind agent.Kind, reason string)
+	Service             TurnStore
+	MCPURL              string
+	EvidenceDir         string
+	Lease               *os.File
+	NativeTurnLimit     int
+	Adapters            []Adapter
+	Log                 logr.Logger
 }
 
 type Runner struct {
@@ -70,6 +83,9 @@ type Runner struct {
 	closing bool
 	observe func(objectiveID string)
 	wg      sync.WaitGroup
+
+	telemetry           func() TelemetryTargets
+	onTelemetryDegraded func(agent.Kind, string)
 }
 
 // TurnReport is the outcome of one native turn. Usage is read from core, which
@@ -124,16 +140,18 @@ func Start(ctx context.Context, cfg Config) (*Runner, error) {
 		adapters[adapter.Kind()] = adapter
 	}
 	r := &Runner{
-		service:         cfg.Service,
-		mcpURL:          cfg.MCPURL,
-		evidenceDir:     cfg.EvidenceDir,
-		lease:           cfg.Lease,
-		nativeTurnLimit: cfg.NativeTurnLimit,
-		launched:        make(map[agent.Kind]int),
-		log:             cfg.Log,
-		active:          make(map[string]context.CancelFunc),
-		wakeSignal:      make(chan struct{}, 1),
-		agents:          adapters,
+		telemetry:           cfg.Telemetry,
+		onTelemetryDegraded: cfg.OnTelemetryDegraded,
+		service:             cfg.Service,
+		mcpURL:              cfg.MCPURL,
+		evidenceDir:         cfg.EvidenceDir,
+		lease:               cfg.Lease,
+		nativeTurnLimit:     cfg.NativeTurnLimit,
+		launched:            make(map[agent.Kind]int),
+		log:                 cfg.Log,
+		active:              make(map[string]context.CancelFunc),
+		wakeSignal:          make(chan struct{}, 1),
+		agents:              adapters,
 	}
 	wakeCtx, cancel := context.WithCancel(ctx)
 	r.wakeCancel = cancel
@@ -252,6 +270,15 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 		AddDirs:      req.AddDirs,
 		Traceparent:  req.Traceparent,
 	}
+	if r.telemetry != nil {
+		targets := r.telemetry()
+		switch kind {
+		case agent.Claude:
+			spec.Telemetry = targets.Claude
+		case agent.Codex:
+			spec.CodexTelemetry = targets.Codex
+		}
+	}
 	if lease.NewSession && kind == agent.Claude {
 		spec.NewSessionID = lease.NativeSessionID
 	} else {
@@ -290,6 +317,9 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	}
 	if ctx.Err() != nil {
 		result.Interrupted = true
+	}
+	if result.TelemetryDegraded != "" && r.onTelemetryDegraded != nil {
+		r.onTelemetryDegraded(kind, result.TelemetryDegraded)
 	}
 	outcome := core.TurnOutcome{
 		Result:    result,

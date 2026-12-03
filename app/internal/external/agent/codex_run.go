@@ -20,18 +20,32 @@ func (CodexAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (r
 	}
 	leaseFiles := append([]*os.File(nil), spec.LeaseFiles...)
 	env := map[string]string{TokenEnv: spec.Token}
+	telemetryDegraded := ""
+	defer func() {
+		if telemetryDegraded != "" {
+			result.TelemetryDegraded = telemetryDegraded
+		}
+	}()
 	if spec.CodexTelemetry != nil {
 		target := spec.CodexTelemetry
 		profile, lease, cleanup, stageErr := StageLeasedCodexTelemetryProfile(target.Home, target.Config, target.Token)
 		if stageErr != nil {
-			return TurnResult{}, fmt.Errorf("prepare Codex telemetry: %w", stageErr)
+			// Optional observability: run the turn without it. Nothing was
+			// staged, so there is nothing to clean up or hand to the child.
+			telemetryDegraded = TelemetryProfileUnavailable
+		} else {
+			defer func() {
+				// A profile that cannot be removed is a leaked credential-bearing
+				// file; report it as degraded, never fail the finished turn.
+				// Guarded orphan recovery owns what is left behind.
+				if cleanupErr := cleanup(); cleanupErr != nil {
+					telemetryDegraded = TelemetryCleanupFailed
+				}
+			}()
+			args = append([]string{"--profile", profile}, args...)
+			leaseFiles = append(leaseFiles, lease)
+			env["CODEX_HOME"] = target.Home
 		}
-		defer func() {
-			err = errors.Join(err, cleanup())
-		}()
-		args = append([]string{"--profile", profile}, args...)
-		leaseFiles = append(leaseFiles, lease)
-		env["CODEX_HOME"] = target.Home
 	}
 	stream := &codexStream{token: spec.Token, emit: emit}
 	outcome, err := RunProcess(ctx, ProcessSpec{
