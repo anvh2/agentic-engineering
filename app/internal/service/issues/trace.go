@@ -134,12 +134,13 @@ func traceContext(trace *tracing.Attempt, span *tracing.Span, snap ExecutionCont
 		}))
 	}
 	if !bootstrapKnown {
-		// A turn's bootstrap is recorded once its session is known to be new or
-		// resumed (traceTurnContext); only a preview may assume injection.
+		// The planned context is only selected here. Whether a turn injects or
+		// reuses it is known once its session is new or resumed, and is recorded
+		// on that turn (traceTurnContext), so the same bytes are never counted twice.
 		size := int64(m.BootstrapBytes)
 		trace.Context(span, observability.ContextComponent{
-			ComponentKey: "bootstrap", Kind: "BOOTSTRAP", Action: observability.ContextActionInjected, ContentBytes: &size,
-			SelectionReason: "role, standards, project and issue context",
+			ComponentKey: "bootstrap", Kind: "BOOTSTRAP", Action: observability.ContextActionSelected, ContentBytes: &size,
+			SelectionReason: "planned role, standards, project and issue context; injection is recorded per turn",
 		})
 	}
 	return components
