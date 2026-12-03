@@ -93,6 +93,21 @@ The one failure, `OWN-08`, was a **script defect**, not an application one: `cli
 
 The usage figures shown are simulated and costless; the default AgentMock turns here report no usage, so the Usage tab shows `0/4 usage records`, not a price.
 
+## N01 native retry (2026-12-03, real Claude/Codex, owner-authorized)
+
+AEP-05 (`m1-claude-dev` Claude `sonnet` as Developer, `m1-codex-rev` Codex `gpt-6-sol` as Reviewer, project "Agentic Engineering — M1 Acceptance") was retried from the UI on the normal (non-mock) build. **Result: FAILED again, `the review did not establish every acceptance criterion` (not IN_REVIEW).** Only the Codex reviewer ran in the retry (a review turn and the targeted "complete verification" follow-up); no Claude turn ran. Evidence: `~/.ae-acceptance/2026-12-03/n01/` (`n01-retry.log`, `aep05-execution-after-retry.json`); pre-run DB copy `db-backups-before-n01/`.
+
+Root cause, replayed against `internal/service/issues/verification.go` and the commands each review turn actually ran:
+
+- Criteria AC-4 (go test and race) and AC-5 (frontend tests and build) each need more than one check. The reviewer cited them as one composite command (`cmd1; cmd2`). `reviewCommandPassed` rejects a command containing `;`, `|` or `&`, so those criteria stay UNVERIFIED and the approval is incomplete. This happened in both approvals before the follow-up.
+- In the follow-up the reviewer split them correctly, but as **two entries with the same id** (`AC-4` twice, `AC-5` twice), each citing a command that really ran and passed. `verifyCriteria` treats a repeated id as an invalid report and marks every criterion UNVERIFIED, so the issue failed.
+
+So the verification protocol gives a reviewer no valid way to establish a criterion that needs several checks. This is a product defect found by native evidence, not a provider or infrastructure error. Candidate fix, **not applied** (it changes a verification gate and needs the owner's decision): accept repeated ids when every entry is PASSED with evidence and an observed successful command, or let `command` carry a list. Until then, criteria written as "X and Y" will fail natively.
+
+Usage of the retry (provider-reported): review turn input 51,402 and cache read 781,312; follow-up input 6,638 and cache read 564,352; no cost estimate reported for Codex.
+
+Tracer for that execution: attempt 2 FAILED, completeness COMPLETE, pipeline ACTIVE, 50 fragments persisted, 0 failed or dropped, bootstrap SELECTED (reused) on both resumed reviewer turns. Provider OTLP `admitted` stayed 0 because no Claude turn ran, so **Claude native telemetry export and `TRACEPARENT` forwarding are still unverified**, and Codex is not offered a target.
+
 ## Not done in this pass
 
 - Native Claude/Codex runs (N01 to N08, B01 to B05 native): 0 invocations, unverified.
