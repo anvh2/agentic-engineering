@@ -75,7 +75,25 @@ The approved screen is reused. It now shows a notice when the pipeline is DEGRAD
 
 `gofmt -l` clean; `go vet ./...` plus `-tags nativeacceptance ./tests/...` and `-tags duckdbintegration ./...`; `go build ./...`; `go test -race -count=1 ./...`; `go test -race -tags integration ./tests/...`; `go test -race -tags duckdbintegration ./internal/store/duckdb ./tests/integration/duckdb ./tests/execution`: all pass. Frontend typecheck and build pass. Production `wails build` passes (not launched). Not run: golangci-lint, govulncheck and gitleaks locally (CI), `tests/ui` E2E, any native harness.
 
+## Owner-app acceptance on the final head (2026-12-03, AgentMock, no native inference)
+
+With the owner's go-ahead, `wails dev -tags agentmock -nosyncgomod -skipbindings` was started from the main checkout at `2ab68b3` (no other app process was running; port 34115). `tests/ui/owner-acceptance.mjs` then created project **`m1-mock-final` ("Mock Final Hardening (AgentMock)", prefix `M1F`)** in the owner's data directory through the Wails bridge and the board, on fresh disposable repos in `~/.ae-acceptance/2026-12-03/repos-final`. No database was edited. Pre-run copies are in `~/.ae-acceptance/2026-12-03/db-backups-final/`; screenshots are in `shots-final/`; logs are `owner-run-final.log` and `wails-final.log`. The earlier project `m1-mock-acceptance` was left untouched. The owner's selected project was restored to `p1`.
+
+| Issue | Issue UID | Trace ID | Attempts | State |
+| --- | --- | --- | --- | --- |
+| M1F-01 Execution Lifecycle | 0adf5ca1-2b53-45e7-a264-4e738c32a5bb | 3b12aeea050ba1fa808913b683a4729f | 1 | Accepted through the `AcceptIssue` bridge call (see below) |
+| M1F-02 Review and Revision [defect] | 23447887-04c0-4a9a-bb37-eb981213db6e | 52de93bb6a5ab563df9335afe840584c | 1 | Accepted by clicking the Accept button in the UI |
+| M1F-03 Context Efficiency | a48dbc47-dfbf-4cb0-aa94-5fc69fd20698 | 3fab94ecbd582c63f48f0fdd2f68a0bb | 1 | In Review |
+| M1F-04 Execution Tracer | 60fb1324-6c78-4a0c-a12b-2ea4bb168435 | 0fea9bd931cea2a8c132f81d3e3a57b6 | 1 | In Review |
+| M1F-05 Attempt Comparison | 1ea5945d-fd91-43ee-822a-c99ba7e1743a | 5d6ae32ef17f9a79a71927477ec29358 | 2 (stopped, then fresh start) | In Review |
+
+Result: **21 of 22 checks passed** in the first run. Read back through `ExecutionTracer.GetExecutionTrace`: every trace is `COMPLETE`; the pipeline is `ACTIVE` (Claude `ENABLED`, Codex `NOT_CONFIGURED`) with 790 persisted fragments and 0 failed or dropped; each trace has 2 bootstrap components INJECTED (one per new session), and M1F-02 additionally 2 SELECTED as reused on the revision and re-review turns; usage is labelled simulated.
+
+The one failure, `OWN-08`, was a **script defect**, not an application one: `click("Accept*")` matched the `<summary>` "Acceptance criteria" before the Accept button, so nothing was accepted. Calling `AcceptIssue` through the bridge on M1F-01 returned ACCEPTED, and after changing the selector to the exact label `Accept`, clicking the button in the UI accepted M1F-02. The fix is in `owner-acceptance.mjs`. A single run of the corrected script was not repeated end to end, so OWN-08 passed only in these two separate steps.
+
+The usage figures shown are simulated and costless; the default AgentMock turns here report no usage, so the Usage tab shows `0/4 usage records`, not a price.
+
 ## Not done in this pass
 
-- **Owner-app acceptance data (Workstream F on the main app) was not created.** It needs a rebuild or restart of the owner's running `wails dev`, which requires the owner's explicit authorization. Nothing was synced into the canonical checkout.
-- The app and screenshots for those rounds were therefore not produced; the rounds above ran as automated tests in isolated temp directories.
+- Native Claude/Codex runs (N01 to N08, B01 to B05 native): 0 invocations, unverified.
+- Rounds 1 to 9 as scripted fixtures ran as automated tests in temp directories. On the owner's app only the five-issue `owner-acceptance.mjs` flow was run, not each scenario fixture.

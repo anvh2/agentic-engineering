@@ -7,7 +7,10 @@
 import { drag } from "./lib.mjs";
 import { writeFileSync } from "node:fs";
 
-const PROJECT = "m1-mock-acceptance";
+const PROJECT = process.env.PROJECT_ID || "m1-mock-acceptance";
+const PROJECT_NAME = process.env.PROJECT_NAME || "M1 Acceptance (AgentMock)";
+const PREFIX = process.env.ISSUE_PREFIX || "M1A";
+const REPO = PREFIX.toLowerCase();
 const results = [];
 const check = (id, name, ok, detail = "") => { results.push({ id, name, ok: !!ok, detail }); console.log(`${ok ? "PASS" : "FAIL"} ${id} ${name}${detail ? " — " + detail : ""}`); };
 
@@ -25,8 +28,8 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   const reviewer = agents.find((a) => a.role === "Reviewer");
   check("OWN-01", "the owner's Developer and Reviewer profiles exist", developer && reviewer, `${developer?.username}/${developer?.harness} -> ${reviewer?.username}/${reviewer?.harness}`);
 
-  const project = { id: PROJECT, name: "M1 Acceptance (AgentMock)", description: "Scripted-agent acceptance. No native inference.", issuePrefix: "M1A", profile: {}, sources: {}, tools: {}, environments: [],
-    repositories: [{ id: "m1a-backend", name: "m1a-backend", path: R + "/backend" }, { id: "m1a-frontend", name: "m1a-frontend", path: R + "/frontend" }], defaultRepository: "m1a-backend", knowledge: {} };
+  const project = { id: PROJECT, name: PROJECT_NAME, description: "Scripted-agent acceptance. No native inference.", issuePrefix: PREFIX, profile: {}, sources: {}, tools: {}, environments: [],
+    repositories: [{ id: REPO + "-backend", name: REPO + "-backend", path: R + "/backend" }, { id: REPO + "-frontend", name: REPO + "-frontend", path: R + "/frontend" }], defaultRepository: REPO + "-backend", knowledge: {} };
   const saved = await bridge(`window.go.cmd.IssueRuntime.WorkingProjects(${js([project])},false).then(p=>p.map(x=>x.id))`);
   check("OWN-02", "the acceptance project is added without touching other projects", saved.includes(PROJECT) && saved.length >= 2, js(saved));
   await bridge(`window.go.cmd.IssueRuntime.SelectedProject(${js(PROJECT)},true)`);
@@ -44,7 +47,7 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   const issues = [];
   for (const [i, title] of titles.entries()) {
     const id = await evaluate("crypto.randomUUID()");
-    const saved = await bridge(`window.go.cmd.IssueRuntime.SaveWorkingIssue(${js({ id, issueKey: "M1A", project: PROJECT, title, description: "Backend and frontend health monitoring.", criteria, assignee: developer.id, reviewer: reviewer.id, repository: "m1a-backend", priority: "HIGH", status: "TODO", createdAt: new Date().toISOString(), revision: 0, workspacePolicy: "ISOLATED", commitPolicy: "NO_COMMITS", comments: [] })})`);
+    const saved = await bridge(`window.go.cmd.IssueRuntime.SaveWorkingIssue(${js({ id, issueKey: PREFIX, project: PROJECT, title, description: "Backend and frontend health monitoring.", criteria, assignee: developer.id, reviewer: reviewer.id, repository: REPO + "-backend", priority: "HIGH", status: "TODO", createdAt: new Date().toISOString(), revision: 0, workspacePolicy: "ISOLATED", commitPolicy: "NO_COMMITS", comments: [] })})`);
     issues.push({ id: saved.id || id, title, key: saved.issueKey, saved });
     console.log("issue", saved.issueKey, saved.id, saved.status, saved.error || "");
   }
@@ -85,7 +88,7 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   // Director accepts the lifecycle issue through the UI.
   await click("Work"); await sleep(800);
   await evaluate(`document.querySelector('[data-board-id="${issues[0].id}"]')?.click()`); await sleep(1500); await shot("owner-04-before-accept");
-  const clicked = await click("Accept*"); await sleep(1500);
+  const clicked = await click("Accept"); await sleep(1500);
   if (await evaluate(`!!document.querySelector("dialog, [role=dialog], .modal")`)) { await shot("owner-04b-accept-dialog"); await click("Accept"); await sleep(1500); }
   let accepted = await phase(issues[0].id);
   for (let i = 0; i < 20 && accepted?.phase !== "ACCEPTED"; i++) { await sleep(1000); accepted = await phase(issues[0].id); }
