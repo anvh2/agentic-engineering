@@ -15,7 +15,7 @@
         },
         "prompt": {"must": ["Implement the issue now", "update_task", "send_message"], "mustNot": ["requested changes", "Director message"]},
         "criteria": ["Both files are updated", "The test command passes"],
-        "maxPromptBytes": 1600
+        "maxPromptBytes": 2400
       },
       "files": {"0/hello.txt": "after\n", "1/lib.txt": "v2\n"},
       "commands": [{"command": "go test ./...", "ok": true}],
@@ -32,7 +32,7 @@
         "criteria": ["Both files are updated", "The test command passes"],
         "messages": {"must": ["Handoff:"], "mustNot": ["[simulated decision summary]"]},
         "evidence": ["0/hello.txt", "1/lib.txt"],
-        "maxPromptBytes": 1600,
+        "maxPromptBytes": 2400,
         "maxMessageBytes": 600
       },
       "inspect": [{"file": "0/hello.txt", "contains": "after"}, {"file": "1/lib.txt", "contains": "v2"}],

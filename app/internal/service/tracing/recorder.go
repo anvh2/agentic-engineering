@@ -130,6 +130,9 @@ type Recorder struct {
 	errMu                                                     sync.Mutex
 	lastError                                                 string
 
+	flushMu  sync.Mutex
+	reported lossCounters // loss already returned by a Flush
+
 	attemptsMu sync.Mutex
 	attempts   map[string]*Attempt // W3C trace ID -> attempt, bounded
 	attemptLRU []string
@@ -186,19 +189,19 @@ func (r *Recorder) Submit(batch observability.Batch) bool {
 }
 
 // Flush waits until every fragment submitted before it was settled. It returns
-// nil only when nothing was lost in that window: a fragment that was attempted
-// and failed, abandoned or dropped yields an *IncompleteError, so a nil result
-// is evidence of persistence and not merely of a drained queue.
+// nil only when no loss has occurred that an earlier Flush did not already
+// report: a fragment that failed, was abandoned or was dropped yields an
+// *IncompleteError once, so a nil result is evidence of persistence and not
+// merely of a drained queue. Per-trace state stays available through Health.
 func (r *Recorder) Flush(ctx context.Context) error {
 	if r == nil {
 		return nil
 	}
-	base := lossCounters{r.failed.Load(), r.abandoned.Load(), r.dropped.Load()}
 	barrier := make(chan struct{})
 	r.mu.RLock()
 	if r.closed {
 		r.mu.RUnlock()
-		return r.lossSince(base)
+		return r.reportLoss()
 	}
 	select {
 	case r.queue <- item{barrier: barrier}:
@@ -209,7 +212,7 @@ func (r *Recorder) Flush(ctx context.Context) error {
 	}
 	select {
 	case <-barrier:
-		return r.lossSince(base)
+		return r.reportLoss()
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -217,12 +220,17 @@ func (r *Recorder) Flush(ctx context.Context) error {
 
 type lossCounters struct{ failed, abandoned, dropped uint64 }
 
-func (r *Recorder) lossSince(base lossCounters) error {
+// reportLoss returns the loss no earlier Flush has reported, then marks it reported.
+func (r *Recorder) reportLoss() error {
+	r.flushMu.Lock()
+	defer r.flushMu.Unlock()
 	now := lossCounters{r.failed.Load(), r.abandoned.Load(), r.dropped.Load()}
-	if now == base {
+	if now == r.reported {
 		return nil
 	}
-	return &IncompleteError{Failed: now.failed - base.failed, Abandoned: now.abandoned - base.abandoned, Dropped: now.dropped - base.dropped}
+	err := &IncompleteError{Failed: now.failed - r.reported.failed, Abandoned: now.abandoned - r.reported.abandoned, Dropped: now.dropped - r.reported.dropped}
+	r.reported = now
+	return err
 }
 
 // Close stops accepting fragments, drains the queue and waits for the writer.
