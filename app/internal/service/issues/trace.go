@@ -2,6 +2,8 @@ package issues
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
@@ -111,7 +113,7 @@ func errorAttributes(err error) map[string]string {
 
 // traceContext records the selection, injection and availability evidence of
 // one agent's context for the span that consumed it.
-func traceContext(trace *tracing.Attempt, span *tracing.Span, snap ExecutionContextPreview, m agent.ContextMetrics) []string {
+func traceContext(trace *tracing.Attempt, span *tracing.Span, snap ExecutionContextPreview, m agent.ContextMetrics, bootstrapKnown bool) []string {
 	if trace == nil {
 		return nil
 	}
@@ -131,11 +133,15 @@ func traceContext(trace *tracing.Attempt, span *tracing.Span, snap ExecutionCont
 			Version: sanitizeVersion(snap.KnowledgeVersion),
 		}))
 	}
-	size := int64(m.BootstrapBytes)
-	trace.Context(span, observability.ContextComponent{
-		ComponentKey: "bootstrap", Kind: "BOOTSTRAP", Action: observability.ContextActionInjected, ContentBytes: &size,
-		SelectionReason: "role, standards, project and issue context",
-	})
+	if !bootstrapKnown {
+		// A turn's bootstrap is recorded once its session is known to be new or
+		// resumed (traceTurnContext); only a preview may assume injection.
+		size := int64(m.BootstrapBytes)
+		trace.Context(span, observability.ContextComponent{
+			ComponentKey: "bootstrap", Kind: "BOOTSTRAP", Action: observability.ContextActionInjected, ContentBytes: &size,
+			SelectionReason: "role, standards, project and issue context",
+		})
+	}
 	return components
 }
 
@@ -154,7 +160,7 @@ func sanitizeVersion(value string) string {
 // traceTurnOutcome records measured context counters on the turn and, when the
 // harness reported usage, one MODEL span per model with that usage.
 func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tracing.Attempt, turn, knowledge *tracing.Span, turnKey, turnID string,
-	agentSnapshot, phase string, simulated bool, started time.Time, meter *agent.ContextMeter, state string) {
+	agentSnapshot, phase string, simulated bool, started time.Time, meter *agent.ContextMeter, state string, tc turnContext) {
 	if trace == nil {
 		return
 	}
@@ -168,6 +174,7 @@ func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tra
 		status, spanState = observability.TurnStatusStopped, observability.SpanStatusStopped
 	}
 	turnUID := trace.Turn(turn, agentSnapshot, turnKey, phase, status, started)
+	traceTurnContext(trace, turn, m, tc)
 	for id := range meter.Reads() {
 		trace.KnowledgeAccess(turnUID, trace.Context(knowledge, observability.ContextComponent{
 			ComponentKey: id, Kind: "KNOWLEDGE", Action: observability.ContextActionRetrieved, LoadPolicy: "ON_DEMAND",
@@ -184,6 +191,9 @@ func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tra
 	if m.NativeRequests != nil {
 		attrs["native_requests"] = strconv.Itoa(*m.NativeRequests)
 	}
+	attrs["injected_bootstrap_bytes"] = strconv.Itoa(m.InjectedBootstrapBytes)
+	attrs["prompt_bytes"] = strconv.Itoa(m.PhasePromptBytes)
+	attrs["context_fingerprint"] = tc.fingerprint
 	if simulated {
 		attrs["simulated"] = "true"
 	}
@@ -340,7 +350,7 @@ func (s *Service) traceAgentContext(e *execution, build *tracing.Span, p *partic
 	}
 	span := trace.Start(build, "CONTEXT", "context.agent", observability.SourceAeRuntime, "context:"+string(p.duty),
 		map[string]string{"duty": strings.ToUpper(string(p.duty)), "role": identifierOr(p.profile.Role, "unknown")})
-	traceContext(trace, span, snap, agent.ContextMetrics{BootstrapBytes: len(snap.EffectiveInstructions)})
+	traceContext(trace, span, snap, agent.ContextMetrics{BootstrapBytes: len(snap.EffectiveInstructions)}, false)
 	span.End(observability.SpanStatusSucceeded, nil)
 }
 
@@ -391,4 +401,57 @@ func (s *Service) traceBudget(ctx context.Context, trace *tracing.Attempt) {
 	}
 	limit := settings.BudgetCents * 10_000 // one US cent is 10,000 micro-USD
 	trace.Budget("start", &limit, nil, observability.CoverageStatusUnavailable)
+}
+
+// promptPart is one measured piece of a turn's phase prompt. Only its size and
+// digest are kept: the text itself is never persisted by the application.
+type promptPart struct {
+	key, reason string
+	bytes       int64
+	sha256      string
+}
+
+func newPromptPart(key, reason, text string) promptPart {
+	sum := sha256.Sum256([]byte(text))
+	return promptPart{key: key, reason: reason, bytes: int64(len(text)), sha256: hex.EncodeToString(sum[:])}
+}
+
+// turnContext is what the application itself put in front of the native agent.
+type turnContext struct {
+	parts       []promptPart
+	fingerprint string
+}
+
+// contextFingerprint identifies the exact effective context of a turn without
+// storing it, so a stale or duplicated context can be told from a fresh one.
+func contextFingerprint(instructions, prompt string) string {
+	sum := sha256.Sum256([]byte(instructions + "\x00" + prompt))
+	return hex.EncodeToString(sum[:16])
+}
+
+// traceTurnContext records, per turn, what the runtime pushed: the bootstrap
+// (injected for a new session, only reused for a resumed compatible one) and
+// each part of the phase prompt with its size, digest and token estimate.
+// Application-controlled context only: what the native harness adds around
+// this is not observable and is never claimed.
+func traceTurnContext(trace *tracing.Attempt, span *tracing.Span, m agent.ContextMetrics, tc turnContext) {
+	if trace == nil {
+		return
+	}
+	bootstrap := int64(m.BootstrapBytes)
+	tokens := (bootstrap + 3) / 4
+	action, reason := observability.ContextActionInjected, "new native session: role, standards, project and issue context injected once"
+	if m.Resumed {
+		action, reason = observability.ContextActionSelected, "compatible native session resumed: bootstrap reused, not resent"
+	}
+	trace.Context(span, observability.ContextComponent{
+		ComponentKey: "bootstrap", Kind: "BOOTSTRAP", Action: action, ContentBytes: &bootstrap, EstimatedTokens: &tokens, SelectionReason: reason,
+	})
+	for _, part := range tc.parts {
+		size, estimate := part.bytes, (part.bytes+3)/4
+		trace.Context(span, observability.ContextComponent{
+			ComponentKey: part.key, Kind: "PROMPT", Action: observability.ContextActionInjected, ContentSHA256: part.sha256,
+			ContentBytes: &size, EstimatedTokens: &estimate, SelectionReason: part.reason,
+		})
+	}
 }

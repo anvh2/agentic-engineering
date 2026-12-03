@@ -703,9 +703,16 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		}()
 	}
 	addDirs := slices.Clone(dirs[1:])
+	parts := []promptPart{newPromptPart("phase_prompt", "phase prompt for "+purpose, prompt)}
+	// appendPart grows the prompt and records the addition as its own measured
+	// component, so a turn's context can be explained part by part.
+	appendPart := func(key, reason, text string) {
+		prompt += text
+		parts = append(parts, newPromptPart(key, reason, text))
+	}
 	if knowledge.Directory != "" {
 		addDirs = append(addDirs, knowledge.Directory)
-		prompt += "\n\nOn-demand knowledge is available for this turn in: " + knowledge.Directory
+		appendPart("knowledge_directory", "run-scoped on-demand knowledge location", "\n\nOn-demand knowledge is available for this turn in: "+knowledge.Directory)
 	}
 
 	s.mu.Lock()
@@ -713,13 +720,13 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	snap := e.contextSnapshots[p.duty]
 	s.mu.Unlock()
 	if knowledge.Index != "" && knowledge.Index != snap.KnowledgeIndex {
-		prompt += "\n\nCurrent on-demand discovery index (read only relevant documents):\n" + knowledge.Index
+		appendPart("discovery_index_update", "the knowledge index changed since the session bootstrap", "\n\nCurrent on-demand discovery index (read only relevant documents):\n"+knowledge.Index)
 	}
 	if e.view.Attempt > e.firstAttempt() {
-		prompt += recoveryPrompt(e)
+		appendPart("recovery_checkpoint", "retry in existing worktrees: changed files and verified criteria only", recoveryPrompt(e))
 	}
 	if len(comments) > 0 {
-		prompt += "\n\nDirector message(s) for you. Address them and reply with send_message to \"human\":\n- " + strings.Join(comments, "\n- ")
+		appendPart("director_messages", "Director messages pending for this duty", "\n\nDirector message(s) for you. Address them and reply with send_message to \"human\":\n- "+strings.Join(comments, "\n- "))
 	}
 	access := agent.AccessImplement
 	if p.duty == core.DutyReviewer {
@@ -728,7 +735,8 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 
 	var turnID string
 	meter := agent.NewContextMeter(knowledge.Index)
-	meter.Metrics.BootstrapBytes = len(instructions(e, p, knowledge, snap))
+	instructionText := instructions(e, p, knowledge, snap)
+	meter.Metrics.BootstrapBytes = len(instructionText)
 	meter.Metrics.PhasePromptBytes = len(prompt)
 	meter.Metrics.RoleBytes = len(snap.RoleInstructions)
 	meter.Metrics.KnowledgeBytes = len(snap.BootstrapContent)
@@ -736,7 +744,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	meter.Metrics.ConfigurationBytes = len(snap.EffectiveInstructions) - meter.Metrics.RoleBytes - meter.Metrics.KnowledgeBytes - meter.Metrics.IndexBytes
 	meter.Metrics.SelectedDocuments = len(snap.LoadedDocuments)
 	meter.Metrics.AvailableDocuments = len(snap.AvailableDocuments)
-	traceContext(trace, selectSpan, snap, meter.Metrics)
+	traceContext(trace, selectSpan, snap, meter.Metrics, true)
 	observer := agent.NewObserver(agent.Kind(strings.ToUpper(p.profile.Harness)))
 	stopHeartbeat := s.startHeartbeat(ctx, e)
 	report, err := s.turns.RunTurn(ctx, collaboration.TurnRequest{
@@ -834,7 +842,8 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	if err != nil && turnState == "" {
 		turnState = "FAILED"
 	}
-	s.traceTurnOutcome(ctx, e, trace, turnSpan, selectSpan, turnKey, turnID, agentSnapshot, string(phase), simulated, turnStarted, meter, turnState)
+	s.traceTurnOutcome(ctx, e, trace, turnSpan, selectSpan, turnKey, turnID, agentSnapshot, string(phase), simulated, turnStarted, meter, turnState,
+		turnContext{parts: parts, fingerprint: contextFingerprint(instructionText, prompt)})
 
 	var captureErr error
 	if p.duty == core.DutyAssignee {
