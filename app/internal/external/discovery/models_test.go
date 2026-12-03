@@ -25,7 +25,8 @@ func TestClaudeModelsComeFromTheCLIWithoutItsOwnDefault(t *testing.T) {
 	reply := `{"type":"control_response","response":{"subtype":"success","request_id":"models","response":{"models":[` +
 		`{"value":"default","displayName":"Default (recommended)","description":"Sonnet"},` +
 		`{"value":"opus","displayName":"Opus","description":"Most capable"},` +
-		`{"value":"haiku","description":"Fastest"}]}}}`
+		`{"value":"haiku","description":"Fastest"},` +
+		`{"value":"sonnet","displayName":"sonnet","description":"Everyday"}]}}}`
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	got, err := claudeModels(ctx, fakeClaude(t, reply))
@@ -36,10 +37,10 @@ func TestClaudeModelsComeFromTheCLIWithoutItsOwnDefault(t *testing.T) {
 	for _, m := range got {
 		values = append(values, m.Value)
 	}
-	if !slices.Equal(values, []string{"opus", "haiku"}) {
+	if !slices.Equal(values, []string{"opus", "haiku", "sonnet"}) {
 		t.Fatalf("models = %v", values)
 	}
-	if got[0].Label != "Opus" || got[1].Label != "haiku" || got[0].Description != "Most capable" {
+	if got[0].Label != "Opus" || got[1].Label != "Haiku" || got[2].Label != "Sonnet" || got[0].Description != "Most capable" {
 		t.Fatalf("labels must fall back to the value: %+v", got)
 	}
 }

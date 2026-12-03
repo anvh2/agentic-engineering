@@ -96,9 +96,11 @@ func claudeModels(parent context.Context, binaryPath string) ([]ModelOption, err
 				if m.Value == "" || strings.EqualFold(m.Value, "default") {
 					continue
 				}
+				// The CLI lists aliases such as sonnet; the version behind one is
+				// only known once a run starts, so no version is guessed here.
 				label := m.DisplayName
-				if label == "" {
-					label = m.Value
+				if label == "" || label == m.Value {
+					label = capitalize(m.Value)
 				}
 				listed = append(listed, ModelOption{Value: m.Value, Label: label, Description: m.Description})
 			}
@@ -135,4 +137,13 @@ func codexModels(ctx context.Context, binaryPath string) ([]ModelOption, error) 
 		listed = append(listed, ModelOption{Value: m.Model, Label: label, Description: m.Description})
 	}
 	return listed, nil
+}
+
+// capitalize writes an alias such as "sonnet" the way the CLI's own display
+// names are written, without changing what it says.
+func capitalize(value string) string {
+	if value == "" {
+		return value
+	}
+	return strings.ToUpper(value[:1]) + value[1:]
 }
