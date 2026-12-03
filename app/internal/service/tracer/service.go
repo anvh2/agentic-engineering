@@ -7,7 +7,10 @@ package tracer
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
@@ -32,9 +35,60 @@ type IssueSource interface {
 	Get(ctx context.Context, issueID string) (issues.Execution, error)
 }
 
+// Persistence is what the recorder knows about one trace's writes. Pending
+// fragments were accepted but are not yet committed.
+type Persistence struct{ Dropped, Failed, Abandoned, Pending uint64 }
+
+// HealthSource reports process-local persistence health. known is false when
+// the process cannot vouch for the trace (loss tracking overflowed).
+type HealthSource func(traceUID string) (health Persistence, known bool)
+
+// Observability describes the telemetry pipeline itself, not one trace. It is
+// how a degraded or absent pipeline becomes visible instead of silent.
+type Observability struct {
+	// State is ACTIVE, DEGRADED or UNAVAILABLE. DEGRADED means executions run
+	// normally but some telemetry is not being collected; Reasons says which.
+	State   string   `json:"state"`
+	Reasons []string `json:"reasons"`
+	// Provider telemetry (OTLP) counters since this process started.
+	Admitted     uint64 `json:"admitted"`
+	Rejected     uint64 `json:"rejected"`
+	Duplicates   uint64 `json:"duplicates"`
+	Uncorrelated uint64 `json:"uncorrelated"`
+	// Recorder counters since this process started.
+	Persisted uint64 `json:"persisted"`
+	Pending   uint64 `json:"pending"`
+	Failed    uint64 `json:"failed"`
+	Dropped   uint64 `json:"dropped"`
+	Abandoned uint64 `json:"abandoned"`
+}
+
 type Service struct {
 	reader observability.Reader
 	issues IssueSource
+	health HealthSource
+	status func() Observability
+}
+
+// WithHealth attaches live persistence health. Without it completeness comes
+// from the stored trace alone.
+func (s *Service) WithHealth(health HealthSource, pipeline func() Observability) *Service {
+	s.health, s.status = health, pipeline
+	return s
+}
+
+// Telemetry completeness values.
+const (
+	CompletenessComplete    = "COMPLETE"
+	CompletenessPartial     = "PARTIAL"
+	CompletenessUnavailable = "UNAVAILABLE"
+)
+
+// Completeness says whether the stored trace can be read as the whole story.
+// A partial trace always carries the reasons; it is never shown as complete.
+type Completeness struct {
+	Status  string   `json:"status"`
+	Reasons []string `json:"reasons"`
 }
 
 // New accepts a nil reader, which yields an honest unavailable view.
@@ -49,6 +103,8 @@ type View struct {
 	Issue         IssueInfo        `json:"issue"`
 	Attempts      []AttemptSummary `json:"attempts"`
 	Attempt       *Attempt         `json:"attempt"`
+	// Pipeline is nil when the process has no telemetry pipeline to describe.
+	Pipeline *Observability `json:"pipeline"`
 }
 
 type IssueInfo struct {
@@ -103,6 +159,7 @@ type Attempt struct {
 	Configurations []Configuration `json:"configurations"`
 	Budget         *Budget         `json:"budget"`
 	Truncated      []string        `json:"truncated"`
+	Completeness   Completeness    `json:"completeness"`
 }
 
 type Span struct {
@@ -209,6 +266,10 @@ type Budget struct {
 // attempt 0 selects the latest.
 func (s *Service) GetExecutionTrace(ctx context.Context, issueID string, attempt int) (View, error) {
 	view := View{SchemaVersion: SchemaVersion, Attempts: []AttemptSummary{}, Issue: IssueInfo{ID: issueID}}
+	if s.status != nil {
+		pipeline := s.status()
+		view.Pipeline = &pipeline
+	}
 	var live issues.Execution
 	if s.issues != nil {
 		if execution, err := s.issues.Get(ctx, issueID); err == nil {
@@ -255,6 +316,7 @@ func (s *Service) GetExecutionTrace(ctx context.Context, issueID string, attempt
 	}
 	view.Available = true
 	view.Attempt = project(detail, live)
+	view.Attempt.Completeness = s.completeness(detail)
 	return view, nil
 }
 
@@ -377,4 +439,53 @@ func nonNil(m map[string]string) map[string]string {
 		return map[string]string{}
 	}
 	return m
+}
+
+// lossEvent mirrors tracing.LossEventName; the read model must not import the writer.
+const lossEvent = "telemetry.loss"
+
+// completeness combines three independent witnesses: loss markers persisted in
+// the trace, the live recorder's counters, and the stored trace's own shape.
+func (s *Service) completeness(d observability.TraceDetail) Completeness {
+	var reasons []string
+	var dropped, failed, abandoned int64
+	for _, e := range d.Events {
+		if e.Name != lossEvent {
+			continue
+		}
+		// Each marker holds cumulative counts; the largest is the latest.
+		dropped = max(dropped, count(e.Attributes["dropped"]))
+		failed = max(failed, count(e.Attributes["failed"]))
+		abandoned = max(abandoned, count(e.Attributes["abandoned"]))
+	}
+	if dropped+failed+abandoned > 0 {
+		reasons = append(reasons, fmt.Sprintf("telemetry fragments were lost: %d dropped, %d failed, %d abandoned", dropped, failed, abandoned))
+	}
+	if s.health != nil {
+		h, known := s.health(d.Summary.Trace.UID)
+		switch {
+		case !known:
+			reasons = append(reasons, "telemetry loss tracking overflowed; completeness cannot be vouched for")
+		case h.Pending > 0:
+			reasons = append(reasons, fmt.Sprintf("%d telemetry fragments are accepted but not yet persisted", h.Pending))
+		}
+		if h.Dropped+h.Failed+h.Abandoned > 0 && dropped+failed+abandoned == 0 {
+			reasons = append(reasons, fmt.Sprintf("telemetry fragments were lost and the loss is not yet persisted: %d dropped, %d failed, %d abandoned", h.Dropped, h.Failed, h.Abandoned))
+		}
+	}
+	if len(d.Truncated) > 0 {
+		reasons = append(reasons, "bounded read truncated: "+strings.Join(d.Truncated, ", "))
+	}
+	if len(reasons) == 0 {
+		return Completeness{Status: CompletenessComplete, Reasons: []string{}}
+	}
+	return Completeness{Status: CompletenessPartial, Reasons: reasons}
+}
+
+func count(v string) int64 {
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
 }

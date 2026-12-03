@@ -2,6 +2,7 @@ package tracer
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -109,5 +110,44 @@ func TestCostCoverageClassification(t *testing.T) {
 		if got := totals(c.usage).CostCoverage; got != c.want {
 			t.Errorf("%+v = %s, want %s", c.usage, got, c.want)
 		}
+	}
+}
+
+func detail(events ...observability.Event) observability.TraceDetail {
+	return observability.TraceDetail{Summary: summary(1, true, observability.UsageTotals{}), Events: events}
+}
+
+func TestCompletenessIsPartialWhenFragmentsWereLostOrAreStillPending(t *testing.T) {
+	complete := New(fakeReader{}, nil).completeness(detail())
+	if complete.Status != CompletenessComplete || len(complete.Reasons) != 0 {
+		t.Fatalf("a trace with no loss evidence is complete: %+v", complete)
+	}
+	marker := observability.Event{Name: lossEvent, Attributes: map[string]string{"dropped": "1", "failed": "2", "abandoned": "0"}}
+	later := observability.Event{Name: lossEvent, Attributes: map[string]string{"dropped": "1", "failed": "3", "abandoned": "0"}}
+	got := New(fakeReader{}, nil).completeness(detail(marker, later))
+	if got.Status != CompletenessPartial || len(got.Reasons) != 1 || !strings.Contains(got.Reasons[0], "1 dropped, 3 failed") {
+		t.Fatalf("the persisted marker must make the trace partial with the latest counts: %+v", got)
+	}
+	live := New(fakeReader{}, nil).WithHealth(func(string) (Persistence, bool) { return Persistence{Pending: 4}, true }, nil)
+	if got := live.completeness(detail()); got.Status != CompletenessPartial || !strings.Contains(got.Reasons[0], "4 telemetry fragments") {
+		t.Fatalf("pending persistence is not completeness: %+v", got)
+	}
+	unknown := New(fakeReader{}, nil).WithHealth(func(string) (Persistence, bool) { return Persistence{}, false }, nil)
+	if got := unknown.completeness(detail()); got.Status != CompletenessPartial {
+		t.Fatalf("an unvouched trace must not read as complete: %+v", got)
+	}
+	truncated := observability.TraceDetail{Summary: summary(1, true, observability.UsageTotals{}), Truncated: []string{"spans"}}
+	if got := New(fakeReader{}, nil).completeness(truncated); got.Status != CompletenessPartial {
+		t.Fatalf("a truncated read is partial: %+v", got)
+	}
+}
+
+func TestPipelineStateIsSurfacedWithoutATrace(t *testing.T) {
+	service := New(nil, nil).WithHealth(nil, func() Observability {
+		return Observability{State: "DEGRADED", Reasons: []string{"OTLP receiver unavailable"}}
+	})
+	view, err := service.GetExecutionTrace(t.Context(), "i", 0)
+	if err != nil || view.Pipeline == nil || view.Pipeline.State != "DEGRADED" || view.Reason != ReasonUnavailable {
+		t.Fatalf("degraded observability must be visible even with no trace: %v %+v", err, view)
 	}
 }
