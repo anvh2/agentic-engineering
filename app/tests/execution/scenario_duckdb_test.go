@@ -55,6 +55,13 @@ func TestRound2ContextEvidenceSurvivesRealDuckDBWithoutPromptText(t *testing.T) 
 		t.Fatalf("a fully persisted trace is complete: %+v", attempt.Completeness)
 	}
 
+	// Usage is the sum of what each turn reported, however its harness reports
+	// (per invocation or session-cumulative), and it is labelled simulated.
+	tot := attempt.Totals
+	if tot.UncachedInputTokens == nil || *tot.UncachedInputTokens != 1910 || tot.CacheReadTokens == nil || *tot.CacheReadTokens != 2300 ||
+		tot.OutputTokens == nil || *tot.OutputTokens != 540 || !tot.Simulated {
+		t.Fatalf("usage totals must equal the fixture's per-turn figures and be simulated: %+v", tot)
+	}
 	records := run.Records()
 	var injected, reused int
 	prompts := map[string][]int64{}
