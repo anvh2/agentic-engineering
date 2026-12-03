@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useState} from "react";
 import {Activity,ChevronDown,ChevronRight,PanelRight,Search} from "lucide-react";
-import {fixtureSource,productionSource,previewEnabled,usageFor,type Attempt,type AttemptSummary,type Count,type Span,type Totals,type TraceView} from "./source";
+import {fixtureSource,listExecutions,productionSource,previewEnabled,usageFor,type Attempt,type ExecutionRow,type AttemptSummary,type Count,type Span,type Totals,type TraceView} from "./source";
 import "./tracer.css";
 
 // Unknown stays unknown: null renders as an em dash, never as zero.
@@ -15,7 +15,9 @@ const reasons:Record<string,string>={
  NO_SUCH_ATTEMPT:"The selected attempt has no recorded telemetry.",
 };
 
-export function Tracer({issueId}:{issueId:string}){
+export function Tracer({issueId:routed}:{issueId:string}){
+ const [picked,setPicked]=useState("");
+ const issueId=routed||picked;
  const [view,setView]=useState<TraceView|null>(null);
  const [preview,setPreview]=useState(false);
  const [attempt,setAttempt]=useState(0);
@@ -34,14 +36,27 @@ export function Tracer({issueId}:{issueId:string}){
  },[issueId,preview,attempt,reload]);
  const title=view?.issue.key?view.issue.key+" · "+view.issue.title:"";
  return <section className="tracer">
-  <header className="tracer-heading"><div className="tracer-issue-title" title={title}>{title}</div>{previewEnabled&&<button onClick={()=>setPreview(v=>!v)}>{preview?"Exit fixture preview":"Open fixture preview"}</button>}</header>
+  <header className="tracer-heading"><div className="tracer-issue-title" title={title}>{!routed&&picked&&<button aria-label="Back to executions" onClick={()=>{setPicked("");setView(null)}}>← Executions</button>} {title}</div>{previewEnabled&&<button onClick={()=>setPreview(v=>!v)}>{preview?"Exit fixture preview":"Open fixture preview"}</button>}</header>
   {preview&&<small className="tracer-fixture-label">Development fixture · Synthetic telemetry</small>}
   {error?<div className="tracer-empty" role="alert"><Activity size={28}/><h2>Trace could not be loaded</h2><p>{error}</p><button onClick={()=>setReload(n=>n+1)}>Retry</button></div>
   :loading&&!view?<p>Loading trace…</p>
-  :!issueId&&!preview?<div className="tracer-empty"><Activity size={28}/><h2>No execution selected</h2><p>Select an issue from Executions or Working.</p></div>
+  :!issueId&&!preview?<ExecutionList onPick={setPicked}/>
   :view&&view.available&&view.attempt?<TraceBody key={view.attempt.traceId} view={view} attempt={view.attempt} select={setAttempt} loading={loading}/>
   :<div className="tracer-empty"><Activity size={28}/><h2>No execution telemetry</h2><p>{reasons[view?.reason??""]??"Telemetry is unavailable."}</p>{view&&view.attempts.length>1&&<AttemptPicker attempts={view.attempts} value={attempt} onChange={setAttempt}/>}</div>}
  </section>;
+}
+
+function ExecutionList({onPick}:{onPick:(id:string)=>void}){
+ const [rows,setRows]=useState<ExecutionRow[]|null>(null);
+ const [error,setError]=useState("");
+ useEffect(()=>{let active=true;listExecutions().then(r=>{if(active)setRows(r)}).catch(e=>{if(active)setError(e instanceof Error?e.message:String(e))});return()=>{active=false}},[]);
+ if(error)return <div className="tracer-empty" role="alert"><Activity size={28}/><h2>Executions could not be loaded</h2><p>{error}</p></div>;
+ if(!rows)return <p>Loading executions…</p>;
+ if(!rows.length)return <div className="tracer-empty"><Activity size={28}/><h2>No executions yet</h2><p>Start an issue from Work to record a trace.</p></div>;
+ return <div className="tracer-tree" role="list" aria-label="Executions">
+  <div className="tracer-row tracer-columns" style={{gridTemplateColumns:"90px minmax(180px,2fr) 150px 70px"}}><span>Issue</span><span style={{textAlign:"left"}}>Title</span><span>Phase</span><span>Attempt</span></div>
+  {rows.map(r=><button key={r.issueId} role="listitem" className="tracer-row" style={{gridTemplateColumns:"90px minmax(180px,2fr) 150px 70px",width:"100%",textAlign:"left",background:"transparent",border:0,color:"inherit"}} onClick={()=>onPick(r.issueId)}><span>{r.issueKey}</span><span className="tracer-name" style={{textAlign:"left"}} title={r.title}>{r.title}</span><span>{r.phase}</span><span>{r.attempt}</span></button>)}
+ </div>;
 }
 
 function AttemptPicker({attempts,value,onChange}:{attempts:AttemptSummary[];value:number;onChange:(n:number)=>void}){

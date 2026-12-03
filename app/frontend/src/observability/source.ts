@@ -1,4 +1,5 @@
 import {GetExecutionTrace} from "../wailsjs/go/cmd/ExecutionTracer";
+import {ListIssueExecutions} from "../wailsjs/go/cmd/IssueRuntime";
 
 // Contract of tracer.View (internal/service/tracer). Unknown measurements are
 // null and must never be rendered as zero.
@@ -24,6 +25,13 @@ export interface TraceView{schemaVersion:number;available:boolean;reason:string;
 export interface TraceSource{load(issueId:string,attempt:number):Promise<TraceView>}
 // Production reads persisted telemetry through the application API only.
 export const productionSource:TraceSource={async load(issueId,attempt){return await GetExecutionTrace(issueId,attempt) as TraceView;}};
+
+export interface ExecutionRow{issueId:string;issueKey:string;projectId:string;title:string;phase:string;attempt:number;updatedAt:string}
+// Executions the Tracer can open, newest first. Reads the application API only.
+export async function listExecutions():Promise<ExecutionRow[]>{
+ const rows=await ListIssueExecutions() as unknown as ExecutionRow[];
+ return rows.filter(r=>r.issueId).sort((a,b)=>String(b.updatedAt??"").localeCompare(String(a.updatedAt??"")));
+}
 
 export const previewEnabled=import.meta.env.DEV;
 // The fixture is a development preview; it never ships in production builds.
