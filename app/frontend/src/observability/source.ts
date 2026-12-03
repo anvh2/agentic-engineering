@@ -12,12 +12,14 @@ export interface ContextItem{id:string;spanId:string;key:string;kind:string;acti
 export interface Agent{id:string;agentId:string;role:string;harness:string}
 export interface Turn{id:string;agentId:string;spanId:string;ordinal:number;phase:string;status:string;startMs:number;durationMs:Count}
 export interface Budget{currency:string;limitMicroUsd:Count;coverage:string;enforcement:string}
+export interface Completeness{status:"COMPLETE"|"PARTIAL"|"UNAVAILABLE";reasons:string[]}
+export interface Pipeline{state:"ACTIVE"|"DEGRADED"|"UNAVAILABLE";reasons:string[];providers:Record<string,string>;admitted:number;rejected:number;duplicates:number;uncorrelated:number;persisted:number;pending:number;failed:number;dropped:number;abandoned:number}
 export interface Attempt extends AttemptSummary{
  traceId:string;spans:Span[];events:TraceEvent[];usage:Usage[];context:ContextItem[];agents:Agent[];turns:Turn[];
- budget:Budget|null;truncated:string[];
+ budget:Budget|null;truncated:string[];completeness?:Completeness;
 }
 export interface IssueInfo{id:string;key:string;title:string;phase:string;active:boolean;currentAttempt:number;assignee:string;reviewer:string;repositoryCount:number}
-export interface TraceView{schemaVersion:number;available:boolean;reason:string;issue:IssueInfo;attempts:AttemptSummary[];attempt:Attempt|null}
+export interface TraceView{schemaVersion:number;available:boolean;reason:string;issue:IssueInfo;attempts:AttemptSummary[];attempt:Attempt|null;pipeline?:Pipeline|null}
 
 export interface TraceSource{load(issueId:string,attempt:number):Promise<TraceView>}
 // Production reads persisted telemetry through the application API only.

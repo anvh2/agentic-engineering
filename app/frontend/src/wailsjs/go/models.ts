@@ -1343,6 +1343,20 @@ export namespace tracer {
 	        this.harness = source["harness"];
 	    }
 	}
+	export class Completeness {
+	    status: string;
+	    reasons: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Completeness(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.status = source["status"];
+	        this.reasons = source["reasons"];
+	    }
+	}
 	export class Budget {
 	    currency: string;
 	    limitMicroUsd?: number;
@@ -1585,6 +1599,7 @@ export namespace tracer {
 	    configurations: Configuration[];
 	    budget?: Budget;
 	    truncated: string[];
+	    completeness: Completeness;
 	
 	    static createFrom(source: any = {}) {
 	        return new Attempt(source);
@@ -1613,6 +1628,7 @@ export namespace tracer {
 	        this.configurations = this.convertValues(source["configurations"], Configuration);
 	        this.budget = this.convertValues(source["budget"], Budget);
 	        this.truncated = source["truncated"];
+	        this.completeness = this.convertValues(source["completeness"], Completeness);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1682,6 +1698,7 @@ export namespace tracer {
 	
 	
 	
+	
 	export class IssueInfo {
 	    id: string;
 	    key: string;
@@ -1710,6 +1727,40 @@ export namespace tracer {
 	        this.repositoryCount = source["repositoryCount"];
 	    }
 	}
+	export class Observability {
+	    state: string;
+	    reasons: string[];
+	    providers: Record<string, string>;
+	    admitted: number;
+	    rejected: number;
+	    duplicates: number;
+	    uncorrelated: number;
+	    persisted: number;
+	    pending: number;
+	    failed: number;
+	    dropped: number;
+	    abandoned: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Observability(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.state = source["state"];
+	        this.reasons = source["reasons"];
+	        this.providers = source["providers"];
+	        this.admitted = source["admitted"];
+	        this.rejected = source["rejected"];
+	        this.duplicates = source["duplicates"];
+	        this.uncorrelated = source["uncorrelated"];
+	        this.persisted = source["persisted"];
+	        this.pending = source["pending"];
+	        this.failed = source["failed"];
+	        this.dropped = source["dropped"];
+	        this.abandoned = source["abandoned"];
+	    }
+	}
 	
 	
 	
@@ -1721,6 +1772,7 @@ export namespace tracer {
 	    issue: IssueInfo;
 	    attempts: AttemptSummary[];
 	    attempt?: Attempt;
+	    pipeline?: Observability;
 	
 	    static createFrom(source: any = {}) {
 	        return new View(source);
@@ -1734,6 +1786,7 @@ export namespace tracer {
 	        this.issue = this.convertValues(source["issue"], IssueInfo);
 	        this.attempts = this.convertValues(source["attempts"], AttemptSummary);
 	        this.attempt = this.convertValues(source["attempt"], Attempt);
+	        this.pipeline = this.convertValues(source["pipeline"], Observability);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
