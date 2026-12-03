@@ -24,7 +24,7 @@ type efficiencyRow struct {
 	KnowledgeReads    int    `json:"knowledgeReads"`
 }
 
-func measure(t *testing.T, name string, options execfixture.Options, documents int) efficiencyRow {
+func measure(t *testing.T, name string, options execfixture.Options) efficiencyRow {
 	t.Helper()
 	f, run := runScenario(t, name, options, issues.PhaseInReview)
 	requireNoViolations(t, run)
@@ -58,11 +58,11 @@ func measure(t *testing.T, name string, options execfixture.Options, documents i
 
 func TestRound8ContextEfficiencyIsMeasuredAndNotRegressed(t *testing.T) {
 	rows := []efficiencyRow{
-		measure(t, "round2-revision", execfixture.Options{Criteria: testCriteria}, 0),
+		measure(t, "round2-revision", execfixture.Options{Criteria: testCriteria}),
 		measure(t, "round4-knowledge", execfixture.Options{
 			Criteria: "The migration is reversible.", Title: "Add a database migration for the user service",
 			Description: "Go service change.", Languages: []string{"go"}, Knowledge: roundKnowledge,
-		}, len(roundKnowledge)),
+		}),
 	}
 	for _, r := range rows {
 		t.Logf("%s: %d turns (%d new sessions), delivered %d bytes (~%d tokens) vs resend-everything %d bytes (~%d tokens), %d knowledge reads",
