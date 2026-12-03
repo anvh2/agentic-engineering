@@ -31,6 +31,9 @@ type Response struct {
 	// that describe what it actually did, such as the real exit code of a
 	// command the turn ran. Its events follow the static Events.
 	Observe func(ctx context.Context, spec agent.TurnSpec) ([]agent.Event, error)
+	// Usage computes the turn's usage once its session is known, so cumulative
+	// harness reports can be built from what the same session reported before.
+	Usage func(spec agent.TurnSpec) []agent.Usage
 }
 
 // Adapter is a reusable, goroutine-safe fake native adapter. Enqueue
@@ -252,6 +255,9 @@ func (a *Adapter) Run(ctx context.Context, spec agent.TurnSpec, emit func(agent.
 	}
 	if resp.Err != nil {
 		return agent.TurnResult{}, resp.Err
+	}
+	if resp.Usage != nil {
+		resp.Result.Usage = resp.Usage(spec)
 	}
 	return resp.Result, nil
 }

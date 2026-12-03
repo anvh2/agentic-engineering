@@ -1,0 +1,46 @@
+{
+  "schema": "scenario/v1",
+  "name": "round4-knowledge",
+  "simulated": true,
+  "note": "Simulated artifacts. The task is a Go database change: Go and database knowledge must be discoverable and is retrieved on demand, TypeScript and UI material must not be offered.",
+  "turns": [
+    {
+      "id": "dev-1", "duty": "ASSIGNEE", "phase": "implement",
+      "decision": "A schema change touches storage and Go code, so the Go standard and the database guide apply; the UI skill does not.",
+      "expect": {
+        "bootstrap": "sent",
+        "instructions": {
+          "must": ["Verify everything", "Never log secrets", "Never bypass native permissions"],
+          "mustNot": ["UI skill body", "TypeScript standard body"]
+        },
+        "criteria": ["The migration is reversible"],
+        "discoverable": ["go-standards", "database-guide"],
+        "notDiscoverable": ["ts-standards", "ui-skill"]
+      },
+      "reads": ["go-standards", "database-guide"],
+      "files": {"0/hello.txt": "migration up/down\n", "1/lib.txt": "v2\n"},
+      "commands": [{"command": "go test ./...", "ok": true}],
+      "handoff": "Added a reversible migration; go test ./... passed.",
+      "usage": {"input": 1400, "cacheRead": 0, "cacheWrite": 600, "output": 320}
+    },
+    {
+      "id": "rev-1", "duty": "REVIEWER", "phase": "review",
+      "decision": "Review applies the quality standard in addition to the mandatory constraints.",
+      "expect": {
+        "bootstrap": "sent",
+        "instructions": {"must": ["Verify everything", "Never log secrets"], "mustNot": ["UI skill body"]},
+        "discoverable": ["go-standards", "quality-standard"],
+        "notDiscoverable": ["ts-standards", "ui-skill"],
+        "evidence": ["0/hello.txt"]
+      },
+      "reads": ["quality-standard"],
+      "inspect": [{"file": "0/hello.txt", "contains": "up/down"}],
+      "commands": [{"command": "go test ./...", "ok": true}],
+      "onPass": {
+        "verdict": "APPROVED", "summary": "The migration has both directions and the quality standard is met.",
+        "verification": [{"id": "AC-1", "status": "PASSED", "evidence": "hello.txt documents the up and down migration.", "command": "go test ./..."}]
+      },
+      "usage": {"input": 900, "cacheRead": 0, "cacheWrite": 0, "output": 180}
+    }
+  ]
+}

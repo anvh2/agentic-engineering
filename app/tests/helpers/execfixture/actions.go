@@ -28,8 +28,11 @@ type Collaborator interface {
 	Update(ctx context.Context, taskID string, revision int64, status core.TaskStatus, summary string) error
 	Send(ctx context.Context, to, body, key string) error
 	Review(ctx context.Context, verdict core.Verdict, summary, verification string) error
-	// Messages reads the bodies of the messages addressed to the agent.
+	// Messages reads the bodies of every message addressed to the agent.
 	Messages(ctx context.Context) ([]string, error)
+	// Unread reads only the messages not fetched before, as an agent that
+	// omits the after argument does.
+	Unread(ctx context.Context) ([]string, error)
 	Close() error
 }
 
@@ -109,6 +112,18 @@ func (d *direct) Messages(ctx context.Context) ([]string, error) {
 	return bodies, nil
 }
 
+func (d *direct) Unread(ctx context.Context) ([]string, error) {
+	page, err := d.service.ReadMessages(ctx, d.principal, core.AfterUnread, 0)
+	if err != nil {
+		return nil, err
+	}
+	bodies := make([]string, 0, len(page.Messages))
+	for _, m := range page.Messages {
+		bodies = append(bodies, m.Body)
+	}
+	return bodies, nil
+}
+
 func (d *direct) Close() error { return nil }
 
 type remote struct{ session *sdk.ClientSession }
@@ -162,6 +177,18 @@ func (r *remote) Review(ctx context.Context, verdict core.Verdict, summary, veri
 func (r *remote) Messages(ctx context.Context) ([]string, error) {
 	var page core.MessagePage
 	if err := r.call(ctx, "read_messages", map[string]any{"after": 0}, &page); err != nil {
+		return nil, err
+	}
+	bodies := make([]string, 0, len(page.Messages))
+	for _, m := range page.Messages {
+		bodies = append(bodies, m.Body)
+	}
+	return bodies, nil
+}
+
+func (r *remote) Unread(ctx context.Context) ([]string, error) {
+	var page core.MessagePage
+	if err := r.call(ctx, "read_messages", map[string]any{}, &page); err != nil {
 		return nil, err
 	}
 	bodies := make([]string, 0, len(page.Messages))

@@ -49,6 +49,20 @@ type Options struct {
 	WriteEvents func(context.Context, []store.ExecutionEvent) error
 	// Tracer records execution telemetry; nil leaves tracing off.
 	Tracer *tracing.Recorder
+	// Title and Description replace the default issue text. Knowledge
+	// selection reads the title and description, so they steer on-demand discovery.
+	Title, Description string
+	// Languages are applied to both Team agents; standards for a language are
+	// only discoverable by agents that work in it.
+	Languages []string
+	// Knowledge replaces the default one-document pack.
+	Knowledge []KnowledgeDoc
+}
+
+// KnowledgeDoc is one document of a fixture knowledge pack.
+type KnowledgeDoc struct {
+	ID, Path, Kind, Load, Status, Body string
+	Roles, Languages, Capabilities     []string
 }
 
 // Seed identifies a fixture's durable records so that another process, or a
@@ -120,7 +134,7 @@ func Create(t *testing.T, dir string, options Options) Seed {
 	}
 	InitRepository(t, seed.Repos[0], map[string]string{".gitignore": ".worktrees/\n", "hello.txt": "before\n"})
 	InitRepository(t, seed.Repos[1], map[string]string{".gitignore": ".worktrees/\n", "lib.txt": "v1\n"})
-	knowledge := writeKnowledge(t, filepath.Join(dir, "knowledge-pack"))
+	knowledge := writeKnowledge(t, filepath.Join(dir, "knowledge-pack"), options.Knowledge)
 
 	ctx := context.Background()
 	db, err := sqlite.OpenCoordination(ctx, filepath.Join(dir, "runtime.sqlite"), sqlite.DefaultConfig())
@@ -135,7 +149,7 @@ func Create(t *testing.T, dir string, options Options) Seed {
 			Harness:        harness,
 			Model:          "Default",
 			KnowledgeRoot:  knowledge,
-			Languages:      []string{},
+			Languages:      append([]string{}, options.Languages...),
 			Assigned:       []string{},
 			AssignedGroups: []string{},
 		}
@@ -157,8 +171,8 @@ func Create(t *testing.T, dir string, options Options) Seed {
 		ID:              seed.IssueID,
 		IssueKey:        "FIX",
 		Project:         seed.Project,
-		Title:           "Update greeting",
-		Description:     "Update hello.txt and lib.txt.",
+		Title:           cmpOr(options.Title, "Update greeting"),
+		Description:     cmpOr(options.Description, "Update hello.txt and lib.txt."),
 		Criteria:        options.Criteria,
 		Assignee:        seed.Assignee.ID,
 		Reviewer:        seed.Reviewer.ID,
@@ -388,28 +402,41 @@ func Git(t *testing.T, dir string, args ...string) string {
 	return string(out)
 }
 
-func writeKnowledge(t *testing.T, root string) string {
+func writeKnowledge(t *testing.T, root string, docs []KnowledgeDoc) string {
 	t.Helper()
-	must(t, "create knowledge directory", os.MkdirAll(filepath.Join(root, "knowledge"), 0o700))
-	must(t, "write knowledge document", os.WriteFile(filepath.Join(root, "knowledge", "ENGINEERING.md"),
-		[]byte("# Engineering DNA\nVerify everything."), 0o600))
-	manifest := map[string]any{
-		"schemaVersion": 1,
-		"id":            "engineering-knowledge",
-		"version":       "1.0.0",
-		"status":        "approved",
-		"entries": []map[string]any{{
-			"id":     "dna",
-			"path":   "knowledge/ENGINEERING.md",
-			"kind":   "engineering",
-			"load":   "bootstrap",
-			"status": "approved",
-		}},
+	if len(docs) == 0 {
+		docs = []KnowledgeDoc{{ID: "dna", Path: "knowledge/ENGINEERING.md", Kind: "engineering", Load: "bootstrap", Status: "approved",
+			Body: "# Engineering DNA\nVerify everything."}}
 	}
+	entries := make([]map[string]any, 0, len(docs))
+	for _, doc := range docs {
+		full := filepath.Join(root, filepath.FromSlash(doc.Path))
+		must(t, "create knowledge directory", os.MkdirAll(filepath.Dir(full), 0o700))
+		must(t, "write knowledge document", os.WriteFile(full, []byte(doc.Body), 0o600))
+		entries = append(entries, map[string]any{
+			"id": doc.ID, "path": doc.Path, "kind": doc.Kind, "load": doc.Load, "status": cmpOr(doc.Status, "approved"),
+			"roles": nonNil(doc.Roles), "languages": nonNil(doc.Languages), "capabilities": nonNil(doc.Capabilities),
+		})
+	}
+	manifest := map[string]any{"schemaVersion": 1, "id": "engineering-knowledge", "version": "1.0.0", "status": "approved", "entries": entries}
 	raw, err := json.Marshal(manifest)
 	must(t, "encode manifest", err)
 	must(t, "write manifest", os.WriteFile(filepath.Join(root, "manifest.json"), raw, 0o600))
 	return root
+}
+
+func cmpOr(value, fallback string) string {
+	if value == "" {
+		return fallback
+	}
+	return value
+}
+
+func nonNil(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return values
 }
 
 func must(t *testing.T, step string, err error) {
