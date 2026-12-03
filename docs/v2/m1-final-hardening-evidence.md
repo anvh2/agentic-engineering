@@ -1,0 +1,81 @@
+# M1 final hardening: evidence index (2026-12-03)
+
+Scope: audit fixes A01 to A07, scenario-driven AgentMock (C), context evidence (D), Tracer completeness (E) and the non-native acceptance rounds (F). **Native Claude/Codex inference invocations: 0.** Every result below is unit, integration or AgentMock evidence. N01 to N08, B01 to B05 native and authenticated native E2E are unverified, and M1 is **not** fully accepted. No token or cost saving is claimed.
+
+## Telemetry pipeline (A01 to A04)
+
+| Area | Behavior | Evidence |
+| --- | --- | --- |
+| Receiver and ingestion (A01) | `cmd/observability.go` starts an authenticated loopback OTLP receiver (Bearer token, 2 MiB cap, 4 decode slots, protobuf only). `tracing.Ingestor` normalizes logs/spans, correlates by the W3C trace and span IDs the runtime exported as `TRACEPARENT`, dedups through the attempt, and stores NATIVE_HARNESS spans/events with an allowlisted attribute policy. Metrics are counted, not stored. Provider token figures stay event attributes and never reach the usage ledger (no double count) | `internal/handler/otlp/ingest_test.go`, `tests/integration/duckdb/otlp_integration_test.go` |
+| Offered providers | Claude only. **Codex is deliberately not offered a telemetry target**: its leased `ae-otel-<nonce>` profile exists, but wiring it into live runs needs native evidence | `cmd/observability_test.go` |
+| Shutdown (A02) | Recorder `Close(ctx)` cancels the writer on expiry, waits a 2 s grace and returns `ErrWriterRunning` if a sink call is still running. The DB stays open in that case, so nothing writes after close | `tracing/recorder_test.go` |
+| Flush and coverage (A03) | `Stats`: submitted, persisted, dropped, failed, abandoned, retried, pending, queued. `Flush` returns `*IncompleteError` once for loss no earlier `Flush` reported. A `telemetry.loss` event is persisted. The Tracer shows `completeness` COMPLETE, PARTIAL or UNAVAILABLE with reasons, and a pipeline state ACTIVE, DEGRADED or UNAVAILABLE | `tracer/service_test.go`, `tests/execution/telemetry_resilience_test.go` |
+| Failure isolation (A04) | A rejected, unstageable or uncleanable telemetry configuration is reported as `TurnResult.TelemetryDegraded` and the turn still runs. A rejected configuration is never passed to the child. Store failure and a full queue drop telemetry, never the execution | `internal/external/agent/telemetry_degraded_test.go`, Round 7 |
+
+## Codex profile recovery (A05)
+
+Ownership leases, discovery of unlocked candidates and guarded removal (`RemoveConfirmedCodexOrphan`, exclusive lease plus independently established absence of native users) exist and are tested with mock subprocesses. **Startup deletion stays disabled.** Deletion based only on PID, prefix or age is not implemented anywhere. C02 is not claimed verified.
+
+## CI and build (A06)
+
+- The DuckDB integration workflow used `macos-14`. All 30 recorded runs were cancelled and the macOS job ended one second after start with no runner assigned, so it never produced a result. It now uses `macos-latest`, the label the CI workflow already runs on. This is confirmed only by the next CI run on the pushed head.
+- `ci.yml` additionally vets and runs the DuckDB/OTLP integration tests with `-tags duckdbintegration` and builds the production desktop app (`wails build -skipbindings`, then removes `build/bin`).
+- Production `wails build` ran on macOS arm64 in this isolated worktree (`app/build` of the owner's checkout was not touched): success in 17 s. The app was **not launched**.
+- Local `golangci-lint` is built with Go 1.25 and cannot load this module (Go 1.26.11), so lint ran only in CI.
+
+## Context evidence (D) and measurements (A07)
+
+Per-turn evidence is recorded by `internal/service/issues/trace.go` as measured metadata only: bootstrap bytes with action INJECTED on a new native session and SELECTED ("reused, not resent") on resume, per-part PROMPT components with sha256, bytes and estimated tokens, and turn attributes `injected_bootstrap_bytes`, `prompt_bytes`, `context_fingerprint`. The preview span no longer claims injection, so the same bootstrap bytes are not counted twice. **Prompt and instruction text are never persisted.** Only AgentMock tests hold full synthetic payloads in memory.
+
+Estimated tokens are `(bytes + 3) / 4`, a byte-based estimate and not a provider count.
+
+| Scenario (AgentMock, `tests/execution/efficiency_test.go`) | Turns | New sessions | Delivered bytes (est. tokens) | Resend-everything counterfactual bytes (est. tokens) |
+| --- | --- | --- | --- | --- |
+| round2-revision | 4 | 2 | 7,571 (~1,893) | 10,876 (~2,719) |
+| round4-knowledge | 2 | 2 | 6,339 (~1,585) | 6,785 (~1,697) |
+
+The counterfactual is a model, not a measured alternative implementation: it resends the bootstrap on every turn and injects every discoverable document body. The test asserts only that delivered context stays below it, as a regression guard. It is not evidence of provider token savings. The knowledge-only baseline (bootstrap and index bytes per role) stays in `m1-context-efficiency-and-tracer.md`.
+
+## Scenario-driven AgentMock (C)
+
+`app/tests/helpers/scenario` runs JSON fixtures (`scenario/v1`) through the real workflow. The simulated agent validates what its turn actually received (instructions, prompt, criteria, unread messages, evidence paths) and fails fast on missing context. Reviewer verdicts derive from inspecting the files, findings gate the fix, usage is per-invocation (Claude) or session-cumulative (Codex), and knowledge reads come from actual tool invocations. Violation kinds: `missing_context` (fatal), `duplicate_bootstrap`, `forbidden_context`, `irrelevant_knowledge`, `oversized_context`.
+
+| Round | Test | Notes |
+| --- | --- | --- |
+| 1 simple task | `TestRound1SimpleAutonomousTask` | one implementation and one review turn |
+| 2 review and revision | `TestRound2ReviewAndRevision` | reviewer finds the seeded defect by inspection |
+| 3 multi-session handoff | `TestRound3MultiSessionHandoffCarriesFindingsNotTranscripts` | own session per duty, no bootstrap resend, no foreign transcript, compact prompt |
+| 4 knowledge-driven | `TestRound4KnowledgeDrivenEngineering` | selected, available, injected and actually read stay distinct |
+| 5 verification follow-up | `TestRound5TargetedVerificationFollowUp` | follow-up carries only unestablished criteria |
+| 6 stop/resume/retry | `TestStopKeepsPartialWorkAndRetryResumes`, `fresh_test.go` | existing coverage |
+| 7 telemetry resilience | `TestRound7*` | broken store and full queue |
+| 8 efficiency regression | `TestRound8ContextEfficiencyIsMeasuredAndNotRegressed` | table above |
+| 9 crash recovery | `tests/recovery` `TestAbruptTerminationRecovery` | SIGKILLs a helper process in a temp dir, never the owner's app |
+| D/E with real DuckDB | `TestRound2ContextEvidenceSurvivesRealDuckDBWithoutPromptText` (tag `duckdbintegration`) | bootstrap INJECTED/reused counts match sessions, fingerprints differ, usage totals equal the fixture and are labelled simulated, no prompt line is stored |
+
+Negative controls: `scenario/check_test.go` (11) and `tests/execution/scenario_negative_test.go` (2 end to end) prove the checker fails on a missing criterion, a duplicated bootstrap, forbidden or irrelevant knowledge and oversized context.
+
+Provider usage replay (Claude per invocation, Codex cumulative, cache, reasoning, duplicates, resume, interrupted) is covered by `internal/external/agent/{claude,codex}_test.go`, `internal/service/core/usage_test.go` and `TestClaudeIncreasingInvocationUsageSurvivesResume`. The fixtures there are synthetic. **ARC-10 stays open**: it needs sanitized replay from real native evidence.
+
+## Tracer UI (E)
+
+The approved screen is reused. It now shows a notice when the pipeline is DEGRADED or UNAVAILABLE and when an attempt is PARTIAL, naming the reasons and stating that absent figures are unknown, not zero. Wails bindings were regenerated with `wails generate module`. `npm run typecheck` and `npm run build` pass. The UI E2E script (`tests/ui`) was **not** re-run on this head.
+
+## Audit items (B)
+
+| Item | State |
+| --- | --- |
+| OWN-08 | `tests/ui/owner-acceptance.mjs` polls the phase for up to 20 s after Accept instead of a fixed 1.5 s read. It needs the owner's mock-built app, so it was **not re-run** |
+| E2E-10 | Passes in an isolated process (Round 9) |
+| AC04/AC05 | Targeted follow-up verified by Round 5 and the existing finalization tests |
+| DB-15 | Audit only, no rewrite: **not implemented, decision still open** (SQLite coordination tables keep public text IDs embedded in tokens, evidence paths and run snapshots) |
+| ARC-10 | **Open**, needs real native evidence |
+
+## Verification run on this head
+
+`gofmt -l` clean; `go vet ./...` plus `-tags nativeacceptance ./tests/...` and `-tags duckdbintegration ./...`; `go build ./...`; `go test -race -count=1 ./...`; `go test -race -tags integration ./tests/...`; `go test -race -tags duckdbintegration ./internal/store/duckdb ./tests/integration/duckdb ./tests/execution`: all pass. Frontend typecheck and build pass. Production `wails build` passes (not launched). Not run: golangci-lint, govulncheck and gitleaks locally (CI), `tests/ui` E2E, any native harness.
+
+## Not done in this pass
+
+- **Owner-app acceptance data (Workstream F on the main app) was not created.** It needs a rebuild or restart of the owner's running `wails dev`, which requires the owner's explicit authorization. Nothing was synced into the canonical checkout.
+- The app and screenshots for those rounds were therefore not produced; the rounds above ran as automated tests in isolated temp directories.

@@ -1,3 +1,12 @@
+> **Current addendum — 2026-12-03, M1 final hardening (PR #82).** Evidence index: `docs/v2/m1-final-hardening-evidence.md`.
+>
+> - Native telemetry ingestion is wired for Claude (authenticated loopback OTLP receiver, normalization, correlation, dedup, bounded async recorder). Codex is deliberately not offered a target. Observability failure degrades, never fails an execution, and the Tracer shows `completeness` and pipeline state.
+> - Scenario-driven AgentMock rounds 1 to 9 plus negative controls and a real-DuckDB context-evidence test pass. Context overhead is measured per prompt as metadata only. Counterfactual byte figures are a model, not a saving claim.
+> - The DuckDB workflow's `macos-14` job never obtained a runner; it now uses `macos-latest`, pending confirmation by CI. Production `wails build` passed locally and was not launched.
+> - **No native inference was run.** N01 to N08 and B01 to B05 native stay unverified; DB-15 and ARC-10 stay open; owner-app acceptance data was not created because it needs the owner to authorize a restart. M1 is **not** fully accepted.
+>
+---
+
 > **Current addendum — 2026-12-03, Execution Tracer and context efficiency (PR #82).** Details: `docs/v2/m1-context-efficiency-and-tracer.md`.
 >
 > - The Execution Tracer records through a bounded async recorder, finalizes traces through append-only outcomes (DuckDB migration 005), reconciles unfinalized traces from SQLite at startup and serves them to the Tracer screen through `ExecutionTracer.GetExecutionTrace`. The screen reads persisted data only; unknown usage is null, mock usage is flagged simulated, and the budget is an advisory snapshot.
