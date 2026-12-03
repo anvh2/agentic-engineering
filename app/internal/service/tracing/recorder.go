@@ -130,6 +130,10 @@ type Recorder struct {
 	errMu                                                     sync.Mutex
 	lastError                                                 string
 
+	attemptsMu sync.Mutex
+	attempts   map[string]*Attempt // W3C trace ID -> attempt, bounded
+	attemptLRU []string
+
 	healthMu  sync.Mutex
 	health    map[string]*traceLoss
 	untracked bool // loss tracking overflowed: unknown traces are not "complete"
@@ -148,7 +152,7 @@ func New(sink Sink, cfg Config) (*Recorder, error) {
 	runCtx, cancel := context.WithCancel(context.Background())
 	r := &Recorder{
 		sink: sink, cfg: cfg, queue: make(chan item, cfg.QueueSize), done: make(chan struct{}),
-		runCtx: runCtx, cancel: cancel, health: map[string]*traceLoss{},
+		runCtx: runCtx, cancel: cancel, health: map[string]*traceLoss{}, attempts: map[string]*Attempt{},
 	}
 	go r.run()
 	return r, nil
@@ -557,4 +561,27 @@ func appendBatch(a, b observability.Batch) observability.Batch {
 		a.TraceOutcome = b.TraceOutcome
 	}
 	return a
+}
+
+// maxRegisteredAttempts bounds the trace IDs provider telemetry can correlate to.
+const maxRegisteredAttempts = 256
+
+func (r *Recorder) register(a *Attempt) {
+	r.attemptsMu.Lock()
+	defer r.attemptsMu.Unlock()
+	if _, ok := r.attempts[a.trace.TraceID]; !ok {
+		r.attemptLRU = append(r.attemptLRU, a.trace.TraceID)
+		if len(r.attemptLRU) > maxRegisteredAttempts {
+			delete(r.attempts, r.attemptLRU[0])
+			r.attemptLRU = r.attemptLRU[1:]
+		}
+	}
+	r.attempts[a.trace.TraceID] = a
+}
+
+// attemptFor resolves a W3C trace ID to the attempt that issued it.
+func (r *Recorder) attemptFor(traceID string) *Attempt {
+	r.attemptsMu.Lock()
+	defer r.attemptsMu.Unlock()
+	return r.attempts[traceID]
 }

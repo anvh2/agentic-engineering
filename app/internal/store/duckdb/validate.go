@@ -32,6 +32,10 @@ var allowedAttributeKeys = map[string]struct{}{
 	"index_bytes": {}, "selected_documents": {}, "available_documents": {}, "injected_documents": {},
 	"native_requests": {}, "tool_calls": {}, "mcp_request_bytes": {}, "mcp_response_bytes": {},
 	"knowledge_reads": {}, "repeated_knowledge_reads": {}, "turn_id": {}, "native_session": {},
+	// Loss markers and provider-telemetry evidence: identifiers and counts only.
+	"dropped": {}, "failed": {}, "abandoned": {}, "evidence": {}, "signal": {}, "correlation": {},
+	"request_id": {}, "input_tokens": {}, "output_tokens": {}, "cache_read_tokens": {},
+	"cache_creation_tokens": {}, "reasoning_tokens": {}, "reason": {},
 }
 
 func safeAttributes(attributes map[string]string) (string, error) {

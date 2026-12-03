@@ -37,6 +37,7 @@ type Attempt struct {
 	ordinals map[string]int    // turn key -> assigned ordinal, so a replay keeps it
 	root     *Span
 	finished bool
+	parents  map[string]*Span // W3C span ID -> span, for every traceparent handed out
 	sent     map[string]bool  // record UIDs already submitted: replays are ignored
 	spans    map[string]*Span // by UID: starting a key twice returns the first span
 	epoch    string           // separates keys written by a resumed process from earlier ones
@@ -94,7 +95,7 @@ func (r *Recorder) Begin(info AttemptInfo) *Attempt {
 			// DuckDB keeps microseconds; the anchor must round-trip for replay.
 			StartedAt: info.StartedAt.UTC().Truncate(time.Microsecond),
 		},
-		counters: map[string]int{}, agents: map[string]string{}, turns: map[string]int{}, ordinals: map[string]int{}, spans: map[string]*Span{}, sent: map[string]bool{},
+		counters: map[string]int{}, agents: map[string]string{}, turns: map[string]int{}, ordinals: map[string]int{}, spans: map[string]*Span{}, parents: map[string]*Span{}, sent: map[string]bool{},
 	}
 	if existing != nil {
 		a.trace, a.resumed, a.epoch = existing.Trace, true, strconv.FormatInt(time.Now().UnixNano(), 36)
@@ -105,6 +106,7 @@ func (r *Recorder) Begin(info AttemptInfo) *Attempt {
 			a.turns[k] = v
 		}
 	}
+	r.register(a)
 	// The root span is deterministic so a resumed process adopts the original.
 	a.root = &Span{attempt: a, uid: uid("span", a.trace.UID, "root"), started: a.trace.StartedAt, kind: "EXECUTION"}
 	a.submit(observability.Batch{Spans: []observability.Span{{
@@ -130,7 +132,11 @@ func (a *Attempt) Traceparent(span *Span) string {
 		return ""
 	}
 	sum := sha256.Sum256([]byte("span|" + span.uid))
-	return fmt.Sprintf("00-%s-%x-01", a.trace.TraceID, sum[:8])
+	spanID := fmt.Sprintf("%x", sum[:8])
+	a.mu.Lock()
+	a.parents[spanID] = span
+	a.mu.Unlock()
+	return fmt.Sprintf("00-%s-%s-01", a.trace.TraceID, spanID)
 }
 
 // TraceID returns the W3C trace ID ("" when disabled).

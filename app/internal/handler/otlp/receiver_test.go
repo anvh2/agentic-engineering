@@ -48,7 +48,7 @@ func TestReceiverAdmission(t *testing.T) {
 			req.Header.Set("Authorization", "Bearer "+tc.token)
 			req.Header.Set("Content-Type", "application/x-protobuf")
 			w := httptest.NewRecorder()
-			handler(sink, "secret").ServeHTTP(w, req)
+			handler(sink, "secret", &counters{}).ServeHTTP(w, req)
 			if w.Code != tc.want || sink.signal != tc.signal {
 				t.Fatalf("status=%d signal=%s", w.Code, sink.signal)
 			}

@@ -11,6 +11,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	logs "go.opentelemetry.io/proto/otlp/collector/logs/v1"
@@ -39,6 +40,23 @@ type Receiver struct {
 	endpoint string
 	token    string
 	done     chan error
+	stats    *counters
+}
+
+// Stats counts requests refused before reaching the sink, by reason.
+type Stats struct {
+	Unauthorized, Malformed, TooLarge, Busy, UnsupportedMedia, Unavailable uint64
+}
+
+type counters struct {
+	unauthorized, malformed, tooLarge, busy, unsupported, unavailable atomic.Uint64
+}
+
+func (r *Receiver) Stats() Stats {
+	return Stats{
+		Unauthorized: r.stats.unauthorized.Load(), Malformed: r.stats.malformed.Load(), TooLarge: r.stats.tooLarge.Load(),
+		Busy: r.stats.busy.Load(), UnsupportedMedia: r.stats.unsupported.Load(), Unavailable: r.stats.unavailable.Load(),
+	}
 }
 
 func Start(sink Sink) (*Receiver, error) {
@@ -57,9 +75,10 @@ func Start(sink Sink) (*Receiver, error) {
 		endpoint: "http://" + listener.Addr().String(),
 		token:    hex.EncodeToString(secret[:]),
 		done:     make(chan error, 1),
+		stats:    &counters{},
 	}
 	r.server = &http.Server{
-		Handler:           handler(sink, r.token),
+		Handler:           handler(sink, r.token, r.stats),
 		ReadHeaderTimeout: 3 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
@@ -89,11 +108,12 @@ func (r *Receiver) Close(ctx context.Context) error {
 	return <-r.done
 }
 
-func handler(sink Sink, token string) http.Handler {
+func handler(sink Sink, token string, stats *counters) http.Handler {
 	// Bound simultaneous decoding as well as individual request size.
 	slots := make(chan struct{}, 4)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
+			stats.unauthorized.Add(1)
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -127,6 +147,7 @@ func handler(sink Sink, token string) http.Handler {
 		media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if err != nil || media != "application/x-protobuf" ||
 			(r.Header.Get("Content-Encoding") != "" && r.Header.Get("Content-Encoding") != "identity") {
+			stats.unsupported.Add(1)
 			http.Error(w, "unsupported encoding", http.StatusUnsupportedMediaType)
 			return
 		}
@@ -134,6 +155,7 @@ func handler(sink Sink, token string) http.Handler {
 		case slots <- struct{}{}:
 			defer func() { <-slots }()
 		default:
+			stats.busy.Add(1)
 			w.Header().Set("Retry-After", "1")
 			http.Error(w, "receiver busy", http.StatusServiceUnavailable)
 			return
@@ -142,17 +164,21 @@ func handler(sink Sink, token string) http.Handler {
 		if err != nil {
 			var tooLarge *http.MaxBytesError
 			if errors.As(err, &tooLarge) {
+				stats.tooLarge.Add(1)
 				http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
 				return
 			}
+			stats.malformed.Add(1)
 			http.Error(w, "invalid body", http.StatusBadRequest)
 			return
 		}
 		if err := (proto.UnmarshalOptions{RecursionLimit: 64, DiscardUnknown: true}).Unmarshal(body, request); err != nil {
+			stats.malformed.Add(1)
 			http.Error(w, "invalid protobuf", http.StatusBadRequest)
 			return
 		}
 		if err := sink.Admit(r.Context(), signal, request); err != nil {
+			stats.unavailable.Add(1)
 			w.Header().Set("Retry-After", "1")
 			http.Error(w, "ingestion unavailable", http.StatusServiceUnavailable)
 			return
