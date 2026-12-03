@@ -130,3 +130,34 @@ func TestRound5TargetedVerificationFollowUp(t *testing.T) {
 		}
 	}
 }
+
+// Round 3: context crosses sessions only as the compact handoff the runtime
+// builds, never as a replay of another session's transcript or prompt.
+func TestRound3MultiSessionHandoffCarriesFindingsNotTranscripts(t *testing.T) {
+	_, run := runScenario(t, "round2-revision", execfixture.Options{Criteria: testCriteria}, issues.PhaseInReview)
+	requireNoViolations(t, run)
+	records := run.Records()
+	if len(records) != 4 {
+		t.Fatalf("developer, reviewer, revision and re-review turns expected: %d", len(records))
+	}
+	developer, reviewer, revision, rereview := records[0], records[1], records[2], records[3]
+	if developer.Session == reviewer.Session || developer.Session != revision.Session || reviewer.Session != rereview.Session {
+		t.Fatalf("each duty keeps its own native session across revision: %s %s %s %s", developer.Session, reviewer.Session, revision.Session, rereview.Session)
+	}
+	if revision.Instructions != "" || rereview.Instructions != "" {
+		t.Fatal("a resumed session must not be sent its bootstrap again")
+	}
+	for _, rec := range []scenario.PromptRecord{revision, rereview} {
+		for _, foreign := range []string{developer.Prompt, reviewer.Prompt, developer.Instructions, reviewer.Instructions} {
+			if foreign != "" && strings.Contains(rec.Prompt, foreign) {
+				t.Fatalf("turn %s replays another turn's context", rec.Turn)
+			}
+		}
+		if len(rec.Prompt) > 2400 {
+			t.Fatalf("the handoff prompt must stay compact: %d bytes", len(rec.Prompt))
+		}
+	}
+	if len(revision.Observed.Messages) == 0 {
+		t.Fatal("the revision turn must read the reviewer's findings through collaboration, not its prompt")
+	}
+}
