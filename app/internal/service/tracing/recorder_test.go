@@ -120,11 +120,12 @@ func TestFailureIsIsolatedRetriedAndNeverPanics(t *testing.T) {
 	a := r.Begin(info())
 	a.Start(a.Root(), "STEP", poison, observability.SourceAeRuntime, "bad", nil)
 	a.Start(a.Root(), "STEP", "good", observability.SourceAeRuntime, "good", nil)
-	if err := r.Flush(t.Context()); err != nil {
-		t.Fatal(err)
+	var incomplete *IncompleteError
+	if err := r.Flush(t.Context()); !errors.Is(err, ErrIncomplete) || !errors.As(err, &incomplete) || incomplete.Failed != 1 {
+		t.Fatalf("flush must report the lost fragment instead of success: %v", err)
 	}
 	s := r.Stats()
-	if s.Failed != 1 || s.Retried == 0 || s.LastError == "" || sink.spans() != 2 {
+	if s.Pending != 0 || s.Failed != 1 || s.Retried == 0 || s.LastError == "" || sink.spans() != 2 {
 		t.Fatalf("bad fragment must fail alone after bounded retry: %+v spans=%d", s, sink.spans())
 	}
 }
@@ -198,5 +199,155 @@ func TestTraceparentIsW3CStableAndNilSafe(t *testing.T) {
 	var disabled *Attempt
 	if disabled.Traceparent(child) != "" || a.Traceparent(nil) != "" {
 		t.Fatal("disabled tracing or a missing span must yield no trace context")
+	}
+}
+
+// ctxSink honours cancellation; it blocks until released or cancelled.
+type ctxSink struct {
+	started chan struct{}
+	release chan struct{}
+	once    sync.Once
+	mu      sync.Mutex
+	written int
+}
+
+func (c *ctxSink) Ingest(ctx context.Context, _ observability.Batch) error {
+	c.once.Do(func() { close(c.started) })
+	select {
+	case <-c.release:
+		c.mu.Lock()
+		c.written++
+		c.mu.Unlock()
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (c *ctxSink) writes() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.written
+}
+
+func TestExpiredShutdownCancelsWriterAndAbandonsPendingWork(t *testing.T) {
+	sink := &ctxSink{started: make(chan struct{}), release: make(chan struct{})}
+	r, err := New(sink, Config{FlushInterval: time.Millisecond, Retries: 3, RetryBackoff: time.Hour, QueueSize: 16})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := r.Begin(info())
+	<-sink.started
+	for i := range 4 {
+		a.Start(a.Root(), "STEP", "queued", observability.SourceAeRuntime, "k"+string(rune('a'+i)), nil)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if err := r.Close(ctx); !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrWriterRunning) {
+		t.Fatalf("an expired deadline must cancel the writer and still terminate it: %v", err)
+	}
+	select {
+	case <-r.Done():
+	default:
+		t.Fatal("writer must have terminated when Close returned")
+	}
+	s := r.Stats()
+	if s.Pending != 0 || s.Persisted != 0 || s.Failed+s.Abandoned != s.Submitted {
+		t.Fatalf("every accepted fragment must settle as failed or abandoned, never vanish: %+v", s)
+	}
+	if sink.writes() != 0 {
+		t.Fatal("nothing may be written after cancellation")
+	}
+	health, known := r.Health(a.TraceUID())
+	if !known || health.Complete() || health.Pending != 0 {
+		t.Fatalf("a trace that lost fragments must not look complete: %+v", health)
+	}
+}
+
+func TestRetryBackoffIsCancelledByShutdown(t *testing.T) {
+	sink := &fakeSink{fail: func(observability.Batch) error { return errors.New("down") }}
+	r, err := New(sink, Config{FlushInterval: time.Hour, Retries: 5, RetryBackoff: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := r.Begin(info())
+	a.Start(a.Root(), "STEP", "x", observability.SourceAeRuntime, "x", nil)
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	err = r.Close(ctx)
+	if time.Since(start) > time.Second || errors.Is(err, ErrWriterRunning) {
+		t.Fatalf("shutdown must not wait out an hour of backoff: %v after %s", err, time.Since(start))
+	}
+}
+
+func TestWriterThatIgnoresCancellationIsReportedNotAssumedStopped(t *testing.T) {
+	sink := &fakeSink{block: make(chan struct{})}
+	r, err := New(sink, Config{FlushInterval: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Begin(info())
+	time.Sleep(20 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
+	defer cancel()
+	if err := r.Close(ctx); !errors.Is(err, ErrWriterRunning) {
+		t.Fatalf("the owner must be told the sink is still in use: %v", err)
+	}
+	close(sink.block)
+	select {
+	case <-r.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("writer must exit once the sink returns")
+	}
+}
+
+func TestLossIsPersistedAsAnEventOnTheNextSuccessfulWrite(t *testing.T) {
+	failFirst := true
+	sink := &fakeSink{fail: func(observability.Batch) error {
+		if failFirst {
+			failFirst = false
+			return errors.New("transient")
+		}
+		return nil
+	}}
+	r := newRecorder(t, sink, Config{Retries: -1, FlushInterval: time.Hour})
+	a := r.Begin(info())
+	if err := r.Flush(t.Context()); !errors.Is(err, ErrIncomplete) {
+		t.Fatalf("first fragment failed: %v", err)
+	}
+	a.Start(a.Root(), "STEP", "later", observability.SourceAeRuntime, "later", nil)
+	if err := r.Flush(t.Context()); err != nil {
+		t.Fatalf("later window lost nothing: %v", err)
+	}
+	var found bool
+	sink.mu.Lock()
+	for _, b := range sink.batches {
+		for _, e := range b.Events {
+			if e.Name == LossEventName && e.Attributes["failed"] == "1" {
+				found = true
+			}
+		}
+	}
+	sink.mu.Unlock()
+	if !found {
+		t.Fatal("the trace must carry a persisted loss marker so it can be shown as partial")
+	}
+}
+
+func TestSubmittedIsNotEvidenceOfPersistence(t *testing.T) {
+	sink := &ctxSink{started: make(chan struct{}), release: make(chan struct{})}
+	r := newRecorder(t, sink, Config{FlushInterval: time.Millisecond})
+	r.Begin(info())
+	<-sink.started
+	if s := r.Stats(); s.Submitted != 1 || s.Persisted != 0 || s.Pending != 1 {
+		t.Fatalf("an accepted but unwritten fragment is pending: %+v", s)
+	}
+	close(sink.release)
+	if err := r.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if s := r.Stats(); s.Persisted != 1 || s.Pending != 0 {
+		t.Fatalf("persisted only after commit: %+v", s)
 	}
 }

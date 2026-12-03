@@ -6,6 +6,7 @@ package tracing
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -61,10 +62,48 @@ type Stats struct {
 	Persisted uint64 // fragments committed
 	Dropped   uint64 // rejected: queue full or recorder closed
 	Failed    uint64 // fragments abandoned after bounded retries
+	Abandoned uint64 // accepted but never written because shutdown cancelled the writer
 	Retried   uint64
+	Pending   uint64 // accepted and neither persisted, failed nor abandoned yet
 	Queued    int
 	LastError string
 }
+
+// ErrIncomplete reports that telemetry was lost, not merely delayed. It is
+// matched with errors.Is and carries the counts in an *IncompleteError.
+var ErrIncomplete = errors.New("telemetry persistence incomplete")
+
+// ErrWriterRunning reports that Close gave up waiting: the writer is still
+// inside a sink call that ignored cancellation. The sink must stay open.
+var ErrWriterRunning = errors.New("telemetry writer still running")
+
+// IncompleteError says how much was lost in the window a Flush covered.
+type IncompleteError struct{ Failed, Abandoned, Dropped uint64 }
+
+func (e *IncompleteError) Error() string {
+	return fmt.Sprintf("telemetry persistence incomplete: %d failed, %d abandoned, %d dropped", e.Failed, e.Abandoned, e.Dropped)
+}
+
+func (e *IncompleteError) Is(target error) bool { return target == ErrIncomplete }
+
+// TraceHealth is what the recorder knows about one trace's persistence. It is
+// process-local; losses are also written to the trace as a "telemetry.loss"
+// event as soon as a later fragment of the trace persists.
+type TraceHealth struct {
+	Dropped, Failed, Abandoned uint64
+	Pending                    uint64
+}
+
+// Complete reports whether nothing known about the trace was lost or is waiting.
+func (h TraceHealth) Complete() bool {
+	return h.Dropped == 0 && h.Failed == 0 && h.Abandoned == 0 && h.Pending == 0
+}
+
+// maxTrackedTraces bounds loss tracking. Past it a trace's health is unknown.
+const maxTrackedTraces = 8192
+
+// LossEventName is the event written to a trace once a loss can be persisted.
+const LossEventName = "telemetry.loss"
 
 type item struct {
 	batch   observability.Batch
@@ -81,9 +120,24 @@ type Recorder struct {
 	queue  chan item
 	done   chan struct{}
 
-	submitted, persisted, dropped, failed, retried atomic.Uint64
-	errMu                                          sync.Mutex
-	lastError                                      string
+	// runCtx bounds every persistence attempt and backoff. Close cancels it
+	// when its own deadline expires, so the writer terminates instead of
+	// writing after the owner closed the store.
+	runCtx context.Context
+	cancel context.CancelFunc
+
+	submitted, persisted, dropped, failed, abandoned, retried atomic.Uint64
+	errMu                                                     sync.Mutex
+	lastError                                                 string
+
+	healthMu  sync.Mutex
+	health    map[string]*traceLoss
+	untracked bool // loss tracking overflowed: unknown traces are not "complete"
+}
+
+type traceLoss struct {
+	dropped, failed, abandoned, pending uint64
+	reported                            [3]uint64 // counts already written as a loss event
 }
 
 func New(sink Sink, cfg Config) (*Recorder, error) {
@@ -91,7 +145,11 @@ func New(sink Sink, cfg Config) (*Recorder, error) {
 		return nil, errors.New("telemetry sink is required")
 	}
 	cfg = cfg.withDefaults()
-	r := &Recorder{sink: sink, cfg: cfg, queue: make(chan item, cfg.QueueSize), done: make(chan struct{})}
+	runCtx, cancel := context.WithCancel(context.Background())
+	r := &Recorder{
+		sink: sink, cfg: cfg, queue: make(chan item, cfg.QueueSize), done: make(chan struct{}),
+		runCtx: runCtx, cancel: cancel, health: map[string]*traceLoss{},
+	}
 	go r.run()
 	return r, nil
 }
@@ -105,28 +163,38 @@ func (r *Recorder) Submit(batch observability.Batch) bool {
 	defer r.mu.RUnlock()
 	if r.closed {
 		r.dropped.Add(1)
+		r.markLoss(batch.Trace.UID, lossDropped)
 		return false
 	}
+	// Count before the send so the writer can never settle a fragment the
+	// pending figure has not seen.
+	r.markPending(batch.Trace.UID, 1)
 	select {
 	case r.queue <- item{batch: batch}:
 		r.submitted.Add(1)
 		return true
 	default:
+		r.markPending(batch.Trace.UID, -1)
 		r.dropped.Add(1)
+		r.markLoss(batch.Trace.UID, lossDropped)
 		return false
 	}
 }
 
-// Flush waits until every fragment submitted before it was attempted.
+// Flush waits until every fragment submitted before it was settled. It returns
+// nil only when nothing was lost in that window: a fragment that was attempted
+// and failed, abandoned or dropped yields an *IncompleteError, so a nil result
+// is evidence of persistence and not merely of a drained queue.
 func (r *Recorder) Flush(ctx context.Context) error {
 	if r == nil {
 		return nil
 	}
+	base := lossCounters{r.failed.Load(), r.abandoned.Load(), r.dropped.Load()}
 	barrier := make(chan struct{})
 	r.mu.RLock()
 	if r.closed {
 		r.mu.RUnlock()
-		return nil
+		return r.lossSince(base)
 	}
 	select {
 	case r.queue <- item{barrier: barrier}:
@@ -137,13 +205,28 @@ func (r *Recorder) Flush(ctx context.Context) error {
 	}
 	select {
 	case <-barrier:
-		return nil
+		return r.lossSince(base)
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 }
 
+type lossCounters struct{ failed, abandoned, dropped uint64 }
+
+func (r *Recorder) lossSince(base lossCounters) error {
+	now := lossCounters{r.failed.Load(), r.abandoned.Load(), r.dropped.Load()}
+	if now == base {
+		return nil
+	}
+	return &IncompleteError{Failed: now.failed - base.failed, Abandoned: now.abandoned - base.abandoned, Dropped: now.dropped - base.dropped}
+}
+
 // Close stops accepting fragments, drains the queue and waits for the writer.
+// When ctx expires first it cancels the writer, counts what it never wrote as
+// abandoned and waits once more, bounded by writerGrace. The writer's contract:
+// after Close returns nil it has terminated and will never touch the sink
+// again. After ErrWriterRunning it may still be inside one sink call that
+// ignored cancellation, so the caller must not close the store under it.
 func (r *Recorder) Close(ctx context.Context) error {
 	if r == nil {
 		return nil
@@ -158,8 +241,135 @@ func (r *Recorder) Close(ctx context.Context) error {
 	case <-r.done:
 		return nil
 	case <-ctx.Done():
-		return ctx.Err()
 	}
+	r.cancel()
+	grace := time.NewTimer(writerGrace)
+	defer grace.Stop()
+	select {
+	case <-r.done:
+		return fmt.Errorf("telemetry shutdown deadline expired: %w", ctx.Err())
+	case <-grace.C:
+		return errors.Join(ctx.Err(), ErrWriterRunning)
+	}
+}
+
+// writerGrace is how long Close waits for a cancelled writer to return.
+const writerGrace = 2 * time.Second
+
+// Done is closed once the writer has terminated.
+func (r *Recorder) Done() <-chan struct{} { return r.done }
+
+// Health reports what is known about one trace. Unknown traces are complete
+// unless loss tracking overflowed.
+func (r *Recorder) Health(traceUID string) (TraceHealth, bool) {
+	if r == nil {
+		return TraceHealth{}, false
+	}
+	r.healthMu.Lock()
+	defer r.healthMu.Unlock()
+	if l, ok := r.health[traceUID]; ok {
+		return TraceHealth{Dropped: l.dropped, Failed: l.failed, Abandoned: l.abandoned, Pending: l.pending}, true
+	}
+	return TraceHealth{}, !r.untracked
+}
+
+type lossKind int
+
+const (
+	lossDropped lossKind = iota
+	lossFailed
+	lossAbandoned
+)
+
+func (r *Recorder) loss(trace string) *traceLoss {
+	l, ok := r.health[trace]
+	if ok {
+		return l
+	}
+	if len(r.health) >= maxTrackedTraces {
+		r.untracked = true
+		return nil
+	}
+	l = &traceLoss{}
+	r.health[trace] = l
+	return l
+}
+
+func (r *Recorder) markPending(trace string, delta int) {
+	r.healthMu.Lock()
+	defer r.healthMu.Unlock()
+	if l := r.loss(trace); l != nil {
+		if delta > 0 {
+			l.pending += uint64(delta)
+		} else if l.pending > 0 {
+			l.pending--
+		}
+	}
+}
+
+func (r *Recorder) markLoss(trace string, kind lossKind) {
+	r.healthMu.Lock()
+	defer r.healthMu.Unlock()
+	l := r.loss(trace)
+	if l == nil {
+		return
+	}
+	switch kind {
+	case lossDropped:
+		l.dropped++
+	case lossFailed:
+		l.failed++
+	case lossAbandoned:
+		l.abandoned++
+	}
+}
+
+// settle records that one accepted fragment is no longer pending, with its fate.
+func (r *Recorder) settle(trace string, kind lossKind, persisted bool) {
+	r.markPending(trace, -1)
+	if persisted {
+		r.persisted.Add(1)
+		return
+	}
+	if kind == lossAbandoned {
+		r.abandoned.Add(1)
+	} else {
+		r.failed.Add(1)
+	}
+	r.markLoss(trace, kind)
+}
+
+// lossEvent returns the loss marker to persist with the trace's next fragment
+// and a commit func that records it as reported only after it persisted.
+func (r *Recorder) lossEvent(batch observability.Batch) (observability.Event, func(), bool) {
+	r.healthMu.Lock()
+	defer r.healthMu.Unlock()
+	l, ok := r.health[batch.Trace.UID]
+	if !ok {
+		return observability.Event{}, nil, false
+	}
+	now := [3]uint64{l.dropped, l.failed, l.abandoned}
+	if now == l.reported || now == [3]uint64{} {
+		return observability.Event{}, nil, false
+	}
+	event := observability.Event{
+		UID:        uid("telemetry-loss", batch.Trace.UID, fmt.Sprint(now)),
+		SpanUID:    uid("span", batch.Trace.UID, "root"),
+		Name:       LossEventName,
+		OccurredAt: time.Now().UTC().Truncate(time.Microsecond),
+		Source:     observability.SourceAeRuntime,
+		Attributes: map[string]string{
+			"dropped": fmt.Sprint(now[0]), "failed": fmt.Sprint(now[1]), "abandoned": fmt.Sprint(now[2]),
+		},
+	}
+	uidTrace := batch.Trace.UID
+	return event, func() {
+		r.healthMu.Lock()
+		defer r.healthMu.Unlock()
+		if cur, ok := r.health[uidTrace]; ok {
+			cur.reported = now
+		}
+	}, true
 }
 
 func (r *Recorder) Stats() Stats {
@@ -169,9 +379,14 @@ func (r *Recorder) Stats() Stats {
 	r.errMu.Lock()
 	last := r.lastError
 	r.errMu.Unlock()
+	submitted, persisted, failed, abandoned := r.submitted.Load(), r.persisted.Load(), r.failed.Load(), r.abandoned.Load()
+	var pending uint64
+	if settled := persisted + failed + abandoned; submitted > settled {
+		pending = submitted - settled
+	}
 	return Stats{
-		Submitted: r.submitted.Load(), Persisted: r.persisted.Load(), Dropped: r.dropped.Load(),
-		Failed: r.failed.Load(), Retried: r.retried.Load(), Queued: len(r.queue), LastError: last,
+		Submitted: submitted, Persisted: persisted, Dropped: r.dropped.Load(), Failed: failed, Abandoned: abandoned,
+		Retried: r.retried.Load(), Pending: pending, Queued: len(r.queue), LastError: last,
 	}
 }
 
@@ -216,43 +431,82 @@ func batchRows(b observability.Batch) int {
 
 // write merges consecutive fragments of one trace, preserving order so parents
 // precede children, and falls back to per-fragment writes to isolate a bad one.
+// Every fragment is settled exactly once: persisted, failed or abandoned.
 func (r *Recorder) write(pending []observability.Batch) {
 	for _, group := range merge(pending) {
+		if r.runCtx.Err() != nil {
+			r.abandon(group.parts)
+			continue
+		}
 		if len(group.parts) > 1 {
 			if err := r.attempt(group.merged); err == nil {
-				r.persisted.Add(uint64(len(group.parts)))
+				for _, part := range group.parts {
+					r.settle(part.Trace.UID, 0, true)
+				}
 				continue
 			}
 		}
-		for _, part := range group.parts {
+		for i, part := range group.parts {
 			if err := r.withRetry(part); err != nil {
-				r.failed.Add(1)
+				if r.runCtx.Err() != nil {
+					r.abandon(group.parts[i:])
+					break
+				}
+				r.settle(part.Trace.UID, lossFailed, false)
 				r.remember(err)
 				continue
 			}
-			r.persisted.Add(1)
+			r.settle(part.Trace.UID, 0, true)
 		}
 	}
 }
 
+func (r *Recorder) abandon(parts []observability.Batch) {
+	for _, part := range parts {
+		r.settle(part.Trace.UID, lossAbandoned, false)
+	}
+}
+
+// withRetry stops as soon as the writer is cancelled, including mid-backoff.
 func (r *Recorder) withRetry(batch observability.Batch) (err error) {
 	for attempt := 0; attempt <= r.cfg.Retries; attempt++ {
 		if attempt > 0 {
 			r.retried.Add(1)
-			time.Sleep(r.cfg.RetryBackoff * time.Duration(attempt))
+			timer := time.NewTimer(r.cfg.RetryBackoff * time.Duration(attempt))
+			select {
+			case <-timer.C:
+			case <-r.runCtx.Done():
+				timer.Stop()
+				return r.runCtx.Err()
+			}
 		}
 		if err = r.attempt(batch); err == nil {
 			return nil
+		}
+		if r.runCtx.Err() != nil {
+			return err
 		}
 	}
 	return err
 }
 
+// attempt is one bounded persistence try. Its context derives from the
+// writer's lifetime: a normal shutdown still drains (runCtx is only cancelled
+// once Close gives up), and a cancelled writer stops mid-write.
 func (r *Recorder) attempt(batch observability.Batch) error {
-	// Shutdown must still flush, so the write is bound by its own deadline only.
-	ctx, cancel := context.WithTimeout(context.Background(), r.cfg.WriteTimeout)
+	ctx, cancel := context.WithTimeout(r.runCtx, r.cfg.WriteTimeout)
 	defer cancel()
-	return r.sink.Ingest(ctx, batch)
+	event, commit, lost := r.lossEvent(batch)
+	if lost {
+		batch.Events = append(append([]observability.Event(nil), batch.Events...), event)
+	}
+	if err := r.sink.Ingest(ctx, batch); err != nil {
+		return err
+	}
+	if lost {
+		commit()
+	}
+	return nil
 }
 
 func (r *Recorder) remember(err error) {
