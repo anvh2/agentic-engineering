@@ -1128,7 +1128,7 @@ func verificationFollowUpPrompt(results []CriterionResult) string {
 		reason := "no usable evidence was recorded"
 		switch {
 		case strings.ContainsAny(r.Command, ";|&\n"):
-			reason = "its command field holds several commands; cite exactly one command"
+			reason = "its command field holds several commands; give one entry per command, repeating the id, each with exactly one command"
 		case strings.TrimSpace(r.Command) == "":
 			reason = "no command was cited"
 		case r.Status == "PASSED" || r.Status == "UNVERIFIED":

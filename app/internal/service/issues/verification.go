@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
@@ -46,6 +47,7 @@ func verificationInstructions(text string) string {
 		`Example: [{"id":"AC-1","status":"PASSED","evidence":"path/to/file describes the reviewed change","command":"go test ./..."}]. ` +
 		"Use PASSED, FAILED, BLOCKED or UNVERIFIED for each listed criterion. " +
 		"For build and test criteria, run the command yourself, report the exact command and use one command per tool call. " +
+		"A criterion that needs several commands gets one entry per command, repeating its id; never chain commands in one command field. " +
 		"Approve only when each criterion passed. Criteria:" + criteria.String()
 }
 
@@ -59,33 +61,71 @@ func verifyCriteria(view Execution, text string, review core.Review) ([]Criterio
 	if err := json.Unmarshal([]byte(review.Verification), &reported); err != nil {
 		return out, false
 	}
-	byID := make(map[string]CriterionResult, len(reported))
+	// A criterion that needs several checks is reported as several entries with
+	// the same id, one command each: a single command field may not chain commands.
+	byID := make(map[string][]CriterionResult, len(reported))
 	for _, item := range reported {
-		if _, ok := byID[item.ID]; ok {
-			return out, false
-		}
-		byID[item.ID] = item
+		byID[item.ID] = append(byID[item.ID], item)
 	}
-	passed := len(out) == len(reported)
+	passed := true
+	for id := range byID {
+		if !slices.ContainsFunc(out, func(r CriterionResult) bool { return r.ID == id }) {
+			passed = false // a result for a criterion that does not exist
+		}
+	}
 	for i, expected := range out {
-		item, exists := byID[expected.ID]
+		entries, exists := byID[expected.ID]
 		if !exists {
 			passed = false
 			continue
 		}
-		switch item.Status {
-		case "PASSED", "FAILED", "BLOCKED", "UNVERIFIED":
-		default:
-			item.Status = "UNVERIFIED"
+		for j := range entries {
+			entries[j] = establishedEntry(view, review.TurnID, criteria[i], entries[j])
 		}
-		if item.Status == "PASSED" && (strings.TrimSpace(item.Evidence) == "" ||
-			commandCriterion.MatchString(strings.ToLower(criteria[i])) && !reviewCommandPassedForRun(view, review.TurnID, item.Command)) {
-			item.Status = "UNVERIFIED"
-		}
-		passed = passed && item.Status == "PASSED"
-		out[i] = item
+		out[i] = combineEntries(entries)
+		passed = passed && out[i].Status == "PASSED"
 	}
 	return out, passed
+}
+
+// establishedEntry downgrades a PASSED entry that carries no evidence or, for a
+// command criterion, cites a command the reviewer was not observed to pass.
+func establishedEntry(view Execution, turnID, criterion string, item CriterionResult) CriterionResult {
+	switch item.Status {
+	case "PASSED", "FAILED", "BLOCKED", "UNVERIFIED":
+	default:
+		item.Status = "UNVERIFIED"
+	}
+	if item.Status == "PASSED" && (strings.TrimSpace(item.Evidence) == "" ||
+		commandCriterion.MatchString(strings.ToLower(criterion)) && !reviewCommandPassedForRun(view, turnID, item.Command)) {
+		item.Status = "UNVERIFIED"
+	}
+	return item
+}
+
+// combineEntries merges the entries of one criterion. It passes only when every
+// entry passed; otherwise the most severe status wins.
+func combineEntries(entries []CriterionResult) CriterionResult {
+	if len(entries) == 1 {
+		return entries[0]
+	}
+	rank := map[string]int{"PASSED": 0, "UNVERIFIED": 1, "BLOCKED": 2, "FAILED": 3}
+	out := CriterionResult{ID: entries[0].ID, Status: "PASSED"}
+	var evidence, commands []string
+	for _, e := range entries {
+		if rank[e.Status] > rank[out.Status] {
+			out.Status = e.Status
+		}
+		if strings.TrimSpace(e.Evidence) != "" {
+			evidence = append(evidence, strings.TrimSpace(e.Evidence))
+		}
+		if strings.TrimSpace(e.Command) != "" {
+			commands = append(commands, strings.TrimSpace(e.Command))
+		}
+	}
+	out.Evidence = strings.Join(evidence, " | ")
+	out.Command = strings.Join(commands, " + ")
+	return out
 }
 
 func reviewCommandPassed(commands []Command, turnID, command string) bool {

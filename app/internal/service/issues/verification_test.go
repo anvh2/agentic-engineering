@@ -2,6 +2,7 @@ package issues
 
 import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	"strings"
 	"testing"
 )
 
@@ -13,5 +14,70 @@ func TestFollowUpReusesOnlyImmediateReviewEvidence(t *testing.T) {
 	view.Runs[0].Purpose = purposeRevise
 	if reviewCommandPassedForRun(view, "follow", "go test ./...") {
 		t.Fatal("trusted evidence across a revision")
+	}
+}
+
+// repeatedIDView has a reviewer turn that ran exactly the listed commands.
+func repeatedIDView(commands ...string) Execution {
+	view := Execution{Runs: []Run{{TurnID: "rev", Duty: core.DutyReviewer, Purpose: purposeReview}}}
+	for _, c := range commands {
+		view.Commands = append(view.Commands, Command{TurnID: "rev", Command: c, Succeeded: true})
+	}
+	return view
+}
+
+func reviewWith(t *testing.T, entries string) core.Review {
+	t.Helper()
+	return core.Review{TurnID: "rev", Verification: entries}
+}
+
+func TestACriterionNeedingSeveralChecksIsEstablishedByRepeatedEntries(t *testing.T) {
+	criteria := "Backend tests pass and the race detector is clean."
+	view := repeatedIDView("go test ./...", "go test -race ./...")
+	results, ok := verifyCriteria(view, criteria, reviewWith(t, `[
+		{"id":"AC-1","status":"PASSED","evidence":"unit tests ran","command":"go test ./..."},
+		{"id":"AC-1","status":"PASSED","evidence":"race run clean","command":"go test -race ./..."}]`))
+	if !ok || results[0].Status != "PASSED" || results[0].Command != "go test ./... + go test -race ./..." {
+		t.Fatalf("every entry passed with an observed command: %+v ok=%v", results, ok)
+	}
+}
+
+func TestRepeatedEntriesStillNeedEveryCommandObservedAndEveryEntryPassed(t *testing.T) {
+	criteria := "Backend tests pass and the race detector is clean."
+	two := `[{"id":"AC-1","status":"PASSED","evidence":"e","command":"go test ./..."},{"id":"AC-1","status":"%s","evidence":"e","command":"go test -race ./..."}]`
+	cases := map[string]struct {
+		view   Execution
+		status string
+		want   string
+	}{
+		"an entry cites a command that was never run": {repeatedIDView("go test ./..."), "PASSED", "UNVERIFIED"},
+		"an entry failed":     {repeatedIDView("go test ./...", "go test -race ./..."), "FAILED", "FAILED"},
+		"an entry is blocked": {repeatedIDView("go test ./...", "go test -race ./..."), "BLOCKED", "BLOCKED"},
+	}
+	for name, c := range cases {
+		results, ok := verifyCriteria(c.view, criteria, reviewWith(t, strings.Replace(two, "%s", c.status, 1)))
+		if ok || results[0].Status != c.want {
+			t.Errorf("%s: want %s and not established, got %+v ok=%v", name, c.want, results, ok)
+		}
+	}
+}
+
+func TestVerificationStillRejectsMissingUnknownAndChainedEntries(t *testing.T) {
+	criteria := "Backend tests pass.\nFrontend tests pass."
+	view := repeatedIDView("go test ./...", "npm test")
+	good := `{"id":"AC-1","status":"PASSED","evidence":"e","command":"go test ./..."}`
+	if _, ok := verifyCriteria(view, criteria, reviewWith(t, "["+good+"]")); ok {
+		t.Error("a criterion without any entry must not be established")
+	}
+	both := "[" + good + `,{"id":"AC-2","status":"PASSED","evidence":"e","command":"npm test"}`
+	if _, ok := verifyCriteria(view, criteria, reviewWith(t, both+"]")); !ok {
+		t.Error("one passing entry per criterion is established")
+	}
+	if _, ok := verifyCriteria(view, criteria, reviewWith(t, both+`,{"id":"AC-9","status":"PASSED","evidence":"e","command":"npm test"}]`)); ok {
+		t.Error("an entry for a criterion that does not exist must not be accepted")
+	}
+	chained := repeatedIDView("go test ./...; npm test")
+	if _, ok := verifyCriteria(chained, "Tests pass.", reviewWith(t, `[{"id":"AC-1","status":"PASSED","evidence":"e","command":"go test ./...; npm test"}]`)); ok {
+		t.Error("a chained command must still be rejected")
 	}
 }
