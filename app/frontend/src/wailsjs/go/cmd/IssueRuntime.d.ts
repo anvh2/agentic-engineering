@@ -10,6 +10,8 @@ export function CommentOnIssue(arg1:string,arg2:string,arg3:string):Promise<issu
 
 export function ConfigureHarnessPaths(arg1:Record<string, string>,arg2:boolean):Promise<Record<string, string>>;
 
+export function DeleteTeamAgent(arg1:string):Promise<void>;
+
 export function DeleteWorkingGlobalKnowledge(arg1:string,arg2:string):Promise<Record<string, string>>;
 
 export function GetIssueExecution(arg1:string):Promise<issues.Execution>;
@@ -17,6 +19,8 @@ export function GetIssueExecution(arg1:string):Promise<issues.Execution>;
 export function ImportTeam(arg1:Array<team.Profile>):Promise<Array<team.Profile>>;
 
 export function ImportWorkingIssues(arg1:Array<working.Issue>):Promise<Array<working.Issue>>;
+
+export function ListInactiveTeamAgents():Promise<Array<team.Profile>>;
 
 export function ListIssueExecutions():Promise<Array<issues.Execution>>;
 
@@ -31,6 +35,8 @@ export function SaveTeamAgents(arg1:Array<team.Profile>):Promise<void>;
 export function SaveWorkingIssue(arg1:working.Issue):Promise<working.Issue>;
 
 export function SelectedProject(arg1:string,arg2:boolean):Promise<string>;
+
+export function SetTeamAgentActive(arg1:string,arg2:boolean):Promise<void>;
 
 export function StartIssue(arg1:issues.StartRequest):Promise<issues.Execution>;
 

@@ -42,6 +42,8 @@ const (
 	IssueReviewMissing
 	IssueUnverified
 	IssueReviewRounds
+	AgentBusy
+	AgentReferenced
 	end
 )
 
@@ -80,6 +82,8 @@ var messages = [end]string{
 	IssueReviewMissing:      "the reviewer did not record a verdict",
 	IssueUnverified:         "the review did not establish every acceptance criterion",
 	IssueReviewRounds:       "review rounds are exhausted; comment with guidance and retry",
+	AgentBusy:               "the agent is part of a running execution; stop it first",
+	AgentReferenced:         "the agent has issues, runs or chats on record; deactivate it instead of deleting it",
 }
 
 func (code Code) Error() string {

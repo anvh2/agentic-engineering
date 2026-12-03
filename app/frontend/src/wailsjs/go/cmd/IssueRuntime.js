@@ -14,6 +14,10 @@ export function ConfigureHarnessPaths(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['ConfigureHarnessPaths'](arg1, arg2);
 }
 
+export function DeleteTeamAgent(arg1) {
+  return window['go']['cmd']['IssueRuntime']['DeleteTeamAgent'](arg1);
+}
+
 export function DeleteWorkingGlobalKnowledge(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['DeleteWorkingGlobalKnowledge'](arg1, arg2);
 }
@@ -28,6 +32,10 @@ export function ImportTeam(arg1) {
 
 export function ImportWorkingIssues(arg1) {
   return window['go']['cmd']['IssueRuntime']['ImportWorkingIssues'](arg1);
+}
+
+export function ListInactiveTeamAgents() {
+  return window['go']['cmd']['IssueRuntime']['ListInactiveTeamAgents']();
 }
 
 export function ListIssueExecutions() {
@@ -56,6 +64,10 @@ export function SaveWorkingIssue(arg1) {
 
 export function SelectedProject(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['SelectedProject'](arg1, arg2);
+}
+
+export function SetTeamAgentActive(arg1, arg2) {
+  return window['go']['cmd']['IssueRuntime']['SetTeamAgentActive'](arg1, arg2);
 }
 
 export function StartIssue(arg1) {

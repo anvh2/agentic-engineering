@@ -1,7 +1,11 @@
-import {ImportTeam, ListTeamAgents, SaveTeamAgents} from "../wailsjs/go/cmd/IssueRuntime";
+import {DeleteTeamAgent, ImportTeam, ListInactiveTeamAgents, ListTeamAgents, SaveTeamAgents, SetTeamAgentActive} from "../wailsjs/go/cmd/IssueRuntime";
 import {team} from "../wailsjs/go/models";
 import type {AppState} from "../types";
 import {nativeRuntime} from "./issue-runtime";
+
+/** Deactivated agents: out of the Team and assignment lists, history kept. */
+let inactive: team.Profile[] = [];
+export const inactiveAgents = (): team.Profile[] => inactive;
 
 function teamProfiles(state: AppState, ids: string[]): team.Profile[] {
   return ids.flatMap(id => {
@@ -34,6 +38,12 @@ export async function loadTeam(state: AppState, migrate = false): Promise<void> 
   } else {
     registered = await ListTeamAgents();
   }
+  try {
+    inactive = (await ListInactiveTeamAgents()) ?? [];
+  } catch (error) {
+    console.error("Read inactive Team agents", error);
+    inactive = [];
+  }
   state.agentProfiles = Object.fromEntries((registered ?? []).map(agent => [agent.id, {
     name: agent.name,
     username: agent.username,
@@ -50,4 +60,15 @@ export async function loadTeam(state: AppState, migrate = false): Promise<void> 
 export async function saveTeam(state: AppState, ids = Object.keys(state.agentProfiles ?? {})): Promise<void> {
   if (!nativeRuntime()) return;
   await SaveTeamAgents(teamProfiles(state, ids));
+}
+
+export async function setAgentActive(id: string, active: boolean): Promise<void> {
+  if (!nativeRuntime()) return;
+  await SetTeamAgentActive(id, active);
+}
+
+/** Deletes an agent with no issues, runs or chats on record; others must be deactivated. */
+export async function deleteAgent(id: string): Promise<void> {
+  if (!nativeRuntime()) return;
+  await DeleteTeamAgent(id);
 }

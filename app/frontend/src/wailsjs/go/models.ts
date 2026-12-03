@@ -500,6 +500,22 @@ export namespace desktop {
 
 export namespace discovery {
 	
+	export class ModelOption {
+	    value: string;
+	    label: string;
+	    description: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ModelOption(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.value = source["value"];
+	        this.label = source["label"];
+	        this.description = source["description"];
+	    }
+	}
 	export class Status {
 	    name: string;
 	    path: string;

@@ -73,6 +73,67 @@ func (r *Registry) Import(ctx context.Context, profiles []Profile) ([]Profile, e
 	return r.List(ctx)
 }
 
+type lifecycleRepository interface {
+	InactiveTeamAgents(context.Context) ([]Profile, error)
+	SetTeamAgentActive(context.Context, string, bool) error
+	DeleteTeamAgent(context.Context, string) error
+}
+
+func (r *Registry) lifecycle() (lifecycleRepository, error) {
+	repository, ok := r.repository.(lifecycleRepository)
+	if !ok {
+		return nil, erp.IssueExecutionFailed
+	}
+	return repository, nil
+}
+
+// Inactive lists the deactivated agents, which can be activated again.
+func (r *Registry) Inactive(ctx context.Context) ([]Profile, error) {
+	repository, err := r.lifecycle()
+	if err != nil {
+		return nil, err
+	}
+	agents, err := repository.InactiveTeamAgents(ctx)
+	if err != nil {
+		r.log.Error(err, "read inactive Team agents")
+		return nil, erp.IssueExecutionFailed
+	}
+	return agents, nil
+}
+
+// SetActive deactivates or reactivates an agent without losing its history.
+func (r *Registry) SetActive(ctx context.Context, id string, active bool) error {
+	repository, err := r.lifecycle()
+	if err != nil {
+		return err
+	}
+	return r.lifecycleError(repository.SetTeamAgentActive(ctx, id, active), "change Team agent status")
+}
+
+// Delete removes an agent that nothing refers to.
+func (r *Registry) Delete(ctx context.Context, id string) error {
+	repository, err := r.lifecycle()
+	if err != nil {
+		return err
+	}
+	return r.lifecycleError(repository.DeleteTeamAgent(ctx, id), "delete Team agent")
+}
+
+func (r *Registry) lifecycleError(err error, action string) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, store.ErrMissing):
+		return erp.NotFound
+	case errors.Is(err, store.ErrAgentBusy):
+		return erp.AgentBusy
+	case errors.Is(err, store.ErrAgentReferenced):
+		return erp.AgentReferenced
+	}
+	r.log.Error(err, action)
+	return erp.IssueExecutionFailed
+}
+
 func (r *Registry) Save(ctx context.Context, profiles []Profile) error {
 	return r.save(ctx, profiles, false)
 }

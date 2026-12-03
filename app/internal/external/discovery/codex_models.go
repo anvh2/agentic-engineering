@@ -20,9 +20,11 @@ const (
 )
 
 type codexModel struct {
-	ID     string `json:"id"`
-	Model  string `json:"model"`
-	Hidden bool   `json:"hidden"`
+	ID          string `json:"id"`
+	Model       string `json:"model"`
+	DisplayName string `json:"displayName"`
+	Description string `json:"description"`
+	Hidden      bool   `json:"hidden"`
 }
 
 type codexAccount struct {

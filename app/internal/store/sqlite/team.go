@@ -15,8 +15,17 @@ import (
 )
 
 func (s *Coordination) TeamAgents(ctx context.Context) ([]team.Profile, error) {
+	return s.teamAgents(ctx, "ACTIVE")
+}
+
+// InactiveTeamAgents lists the deactivated agents, which keep their history.
+func (s *Coordination) InactiveTeamAgents(ctx context.Context) ([]team.Profile, error) {
+	return s.teamAgents(ctx, "INACTIVE")
+}
+
+func (s *Coordination) teamAgents(ctx context.Context, status string) ([]team.Profile, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT uid, name, username, role, harness, model, knowledge_root,
-		languages, assigned, assigned_groups FROM agents WHERE status = 'ACTIVE' ORDER BY id`)
+		languages, assigned, assigned_groups FROM agents WHERE status = ? ORDER BY id`, status)
 	if err != nil {
 		return nil, err
 	}
@@ -113,4 +122,85 @@ func saveTeamAgent(ctx context.Context, tx *sql.Tx, profile team.Profile, import
 		return store.ErrStale
 	}
 	return err
+}
+
+// runningPhases are the execution phases in which a native turn may be running
+// or is about to be. An execution waiting for the Director or ended is idle.
+const runningPhases = `('PREPARING','IMPLEMENTING','REVIEWING','REVISING','RESPONDING','STOPPING','ACCEPTING')`
+
+// SetTeamAgentActive deactivates or reactivates an agent. A deactivated agent
+// leaves the Team and the assignment lists but keeps its record, its username
+// and every issue, run and chat that refers to it. An agent in a running
+// execution cannot be deactivated.
+func (s *Coordination) SetTeamAgentActive(ctx context.Context, uid string, active bool) error {
+	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		id, err := agentKey(ctx, tx, uid)
+		if err != nil {
+			return err
+		}
+		status := "ACTIVE"
+		if !active {
+			status = "INACTIVE"
+			if err := requireIdle(ctx, tx, id); err != nil {
+				return err
+			}
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE agents SET status = ?, updated_at = ? WHERE id = ?", status, utcNow(), id)
+		return err
+	})
+}
+
+// DeleteTeamAgent removes an agent nothing refers to. Issues, run snapshots and
+// chats keep their foreign key to the agent, so an agent with history is
+// refused and has to be deactivated instead.
+func (s *Coordination) DeleteTeamAgent(ctx context.Context, uid string) error {
+	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		id, err := agentKey(ctx, tx, uid)
+		if err != nil {
+			return err
+		}
+		if err := requireIdle(ctx, tx, id); err != nil {
+			return err
+		}
+		var referenced int
+		if err := tx.QueryRowContext(ctx, `SELECT
+			(SELECT count(*) FROM issues WHERE assignee_id = ?1 OR reviewer_id = ?1) +
+			(SELECT count(*) FROM agent_run_snapshots WHERE agent_id = ?1) +
+			(SELECT count(*) FROM chat_conversations WHERE agent_id = ?1)`, id).Scan(&referenced); err != nil {
+			return fmt.Errorf("count agent references: %w", err)
+		}
+		if referenced > 0 {
+			return store.ErrAgentReferenced
+		}
+		_, err = tx.ExecContext(ctx, "DELETE FROM agents WHERE id = ?", id)
+		var constraint *sqlite.Error
+		if errors.As(err, &constraint) && constraint.Code()&0xff == sqlite3.SQLITE_CONSTRAINT {
+			return store.ErrAgentReferenced
+		}
+		return err
+	})
+}
+
+func agentKey(ctx context.Context, tx *sql.Tx, uid string) (int64, error) {
+	var id int64
+	err := tx.QueryRowContext(ctx, "SELECT id FROM agents WHERE uid = ?", uid).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, store.ErrMissing
+	}
+	if err != nil {
+		return 0, fmt.Errorf("find agent: %w", err)
+	}
+	return id, nil
+}
+
+func requireIdle(ctx context.Context, tx *sql.Tx, id int64) error {
+	var running int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM executions e JOIN issues i ON i.id = e.issue_id
+		WHERE e.phase IN `+runningPhases+` AND (i.assignee_id = ?1 OR i.reviewer_id = ?1)`, id).Scan(&running); err != nil {
+		return fmt.Errorf("check agent executions: %w", err)
+	}
+	if running > 0 {
+		return store.ErrAgentBusy
+	}
+	return nil
 }

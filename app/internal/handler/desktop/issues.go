@@ -69,6 +69,45 @@ func (r *IssueRuntime) ListTeamAgents() ([]team.Profile, error) {
 	return registry.List(ctx)
 }
 
+// ListInactiveTeamAgents lists the deactivated agents.
+func (r *IssueRuntime) ListInactiveTeamAgents() ([]team.Profile, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return nil, err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return nil, err
+	}
+	return registry.Inactive(ctx)
+}
+
+// SetTeamAgentActive deactivates an agent, keeping its history, or activates it again.
+func (r *IssueRuntime) SetTeamAgentActive(id string, active bool) error {
+	ctx, err := r.session.get()
+	if err != nil {
+		return err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return err
+	}
+	return registry.SetActive(ctx, id, active)
+}
+
+// DeleteTeamAgent removes an agent that has no issues, runs or chats on record.
+func (r *IssueRuntime) DeleteTeamAgent(id string) error {
+	ctx, err := r.session.get()
+	if err != nil {
+		return err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return err
+	}
+	return registry.Delete(ctx, id)
+}
+
 func (r *IssueRuntime) SaveTeamAgents(profiles []team.Profile) error {
 	ctx, err := r.session.get()
 	if err != nil {
