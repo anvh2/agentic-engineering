@@ -42,7 +42,7 @@ func environmentWarnings(directory, searchPath string) []string {
 			if marker.tool != "npm" {
 				continue
 			}
-			if _, err := os.Stat(filepath.Join(base, "node_modules")); errors.Is(err, os.ErrNotExist) {
+			if !dependenciesInstalled(base) {
 				warnings = append(warnings, fmt.Sprintf("%s has no installed node_modules; frontend checks may be blocked without network access",
 					filepath.ToSlash(filepath.Join(relative, "package.json"))))
 			}

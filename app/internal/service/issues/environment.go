@@ -94,7 +94,7 @@ func environmentCheck(ctx context.Context, directory, searchPath string, timeout
 			return errors.New("preflight: npm is unavailable")
 		}
 		if len(pkg.Dependencies)+len(pkg.DevDependencies) > 0 {
-			if info, err := os.Stat(filepath.Join(base, "node_modules")); err != nil || !info.IsDir() {
+			if !dependenciesInstalled(base) {
 				return errors.New("preflight: install repository dependencies before native execution")
 			}
 		}
@@ -215,4 +215,22 @@ func (b *boundedProbeOutput) Write(p []byte) (int, error) {
 	}
 	_, err := b.Buffer.Write(p)
 	return n, err
+}
+
+// dependenciesInstalled reports whether node_modules exists in dir or in one of
+// its parents, which is where Node and npm resolve packages from. An isolated
+// worktree lives inside its repository, so the repository's install is found
+// from there; a fresh worktree never holds its own copy because node_modules is
+// not tracked.
+func dependenciesInstalled(dir string) bool {
+	for current := filepath.Clean(dir); ; {
+		if info, err := os.Stat(filepath.Join(current, "node_modules")); err == nil && info.IsDir() {
+			return true
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return false
+		}
+		current = parent
+	}
 }
