@@ -102,11 +102,22 @@ Root cause, replayed against `internal/service/issues/verification.go` and the c
 - Criteria AC-4 (go test and race) and AC-5 (frontend tests and build) each need more than one check. The reviewer cited them as one composite command (`cmd1; cmd2`). `reviewCommandPassed` rejects a command containing `;`, `|` or `&`, so those criteria stay UNVERIFIED and the approval is incomplete. This happened in both approvals before the follow-up.
 - In the follow-up the reviewer split them correctly, but as **two entries with the same id** (`AC-4` twice, `AC-5` twice), each citing a command that really ran and passed. `verifyCriteria` treats a repeated id as an invalid report and marks every criterion UNVERIFIED, so the issue failed.
 
-So the verification protocol gives a reviewer no valid way to establish a criterion that needs several checks. This is a product defect found by native evidence, not a provider or infrastructure error. Candidate fix, **not applied** (it changes a verification gate and needs the owner's decision): accept repeated ids when every entry is PASSED with evidence and an observed successful command, or let `command` carry a list. Until then, criteria written as "X and Y" will fail natively.
+So the verification protocol gives a reviewer no valid way to establish a criterion that needs several checks. This is a product defect found by native evidence, not a provider or infrastructure error. Fix applied after the owner asked for it (415fe5e): repeated entries for one criterion are combined, the criterion passes only when every entry passed with evidence and an observed, successful command, and the worst status wins otherwise. Chained commands are still rejected and the reviewer prompt now says to give one entry per command.
 
 Usage of the retry (provider-reported): review turn input 51,402 and cache read 781,312; follow-up input 6,638 and cache read 564,352; no cost estimate reported for Codex.
 
 Tracer for that execution: attempt 2 FAILED, completeness COMPLETE, pipeline ACTIVE, 50 fragments persisted, 0 failed or dropped, bootstrap SELECTED (reused) on both resumed reviewer turns. Provider OTLP `admitted` stayed 0 because no Claude turn ran, so **Claude native telemetry export and `TRACEPARENT` forwarding are still unverified**, and Codex is not offered a target.
+
+## N01b native retry with Haiku (2026-12-03, AEP-06)
+
+AEP-06 ran with Claude `claude-haiku-4-5` as Developer and as Reviewer (owner asked for the cheapest model). Two further product defects surfaced and were fixed before and after it:
+
+1. **Preflight in a fresh isolated worktree** (e4beaff): `environment.preflight` failed because `node_modules` is gitignored and absent in a new worktree; Node resolves it from the repository above. `dependenciesInstalled` now walks the parents. Test: `TestDependenciesAreFoundInTheRepositoryAboveAnIsolatedWorktree`. The user only saw the generic "issue execution failed" message; the cause was found by reproducing the check in a test.
+2. **Observed command matching** (this change): the Haiku reviewer ran `cd <worktree> && npm test 2>&1` because a two-repository task needs `cd`, then cited `npm test`. The gate compared the strings exactly, so AC-2, AC-3 and AC-5 stayed UNVERIFIED and the issue failed (`the review did not establish every acceptance criterion`) although implement, review and the follow-up all ran and the checks passed. A leading `cd <dir> &&` and a trailing `2>&1` are now ignored on both sides; any other chaining, a command substitution in the directory, or `cd` alone still does not match. Limitation, stated plainly: the directory is not checked against the reviewer's worktrees.
+
+Result of the Haiku run itself: **FAILED** (implement SUCCEEDED, review APPROVED, follow-up APPROVED, 72 observed actions). Replaying its recorded citations against the new matching shows every command criterion would now be established; this is a replay, not a new native run. The reviewer also cited `N/A` and a chained `git log; git diff` for non-command criteria, which only need evidence and are unaffected. Usage (provider-reported, all haiku-4-5): implement 6,279 input / 634,789 cache read; review 4,612 / 269,089; follow-up 3,249 / 133,293. No cost is reported.
+
+Evidence: `~/.ae-acceptance/2026-12-03/n01/` (`n01b-haiku.log`, `n01b-retry.log`, `aep06-execution-after-retry.json`). Claude native telemetry export for this run has not been inspected yet, so it remains unverified. A third native run has not been done.
 
 ## Not done in this pass
 

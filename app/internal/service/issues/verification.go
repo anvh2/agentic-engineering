@@ -128,7 +128,23 @@ func combineEntries(entries []CriterionResult) CriterionResult {
 	return out
 }
 
+// Reviewers of a multi-repository task must enter each worktree, and shells
+// are often asked to merge stderr. Neither changes which check ran, so a
+// leading `cd <dir> &&` and a trailing `2>&1` do not count as a different
+// command. Any other chaining is still a different command.
+var (
+	leadingChangeDir = regexp.MustCompile(`^cd\s+(?:"[^"$\x60]+"|'[^']+'|[^\s;|&$\x60()<>"']+)\s*&&\s*`)
+	trailingMergeErr = regexp.MustCompile(`\s+2>&1$`)
+)
+
+func canonicalCommand(command string) string {
+	command = strings.Trim(shellWrapper.ReplaceAllString(strings.TrimSpace(command), ""), "`'\"")
+	command = strings.TrimSpace(leadingChangeDir.ReplaceAllString(strings.TrimSpace(command), ""))
+	return strings.TrimSpace(trailingMergeErr.ReplaceAllString(command, ""))
+}
+
 func reviewCommandPassed(commands []Command, turnID, command string) bool {
+	command = canonicalCommand(command)
 	if command == "" || strings.ContainsAny(command, ";|&\n") || (!isTestCommand(command) && !verificationInvoker.MatchString(command)) {
 		return false
 	}
@@ -136,8 +152,7 @@ func reviewCommandPassed(commands []Command, turnID, command string) bool {
 		if observed.TurnID != turnID || !observed.Succeeded {
 			continue
 		}
-		normalized := strings.Trim(shellWrapper.ReplaceAllString(observed.Command, ""), "`'\"")
-		if normalized == command {
+		if canonicalCommand(observed.Command) == command {
 			return true
 		}
 	}
