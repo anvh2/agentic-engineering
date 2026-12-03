@@ -50,3 +50,21 @@
 .tracer-chart circle{cursor:pointer;outline:none}
 .tracer-chart circle:hover,.tracer-chart circle:focus{stroke:currentColor;stroke-width:2;r:6}
 .tracer .tracer-crumb{border:0;background:transparent;padding:0;color:inherit;opacity:.7;font-weight:400}
+
+.tracer-icon-button{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0!important;flex-shrink:0}
+.tracer-executions h2{font-size:15px;font-weight:600}
+.tracer-executions .tracer-toolbar select{max-width:145px;min-width:0}
+.tracer-execution-table{flex:1;min-height:0;overflow:auto;border:1px solid var(--border,#303035);border-radius:7px}
+.tracer-execution-table table{width:100%;border-collapse:collapse;font-size:12px;table-layout:auto}
+.tracer-execution-table th{position:sticky;top:0;background:var(--panel,#202024);text-align:left;font-weight:500;white-space:nowrap}
+.tracer-execution-table th,.tracer-execution-table td{padding:9px 10px;border-bottom:1px solid var(--border,#303035)}
+.tracer-execution-table td:first-child{width:40%;min-width:150px}
+.tracer-execution-table td:not(:first-child){white-space:nowrap}
+.tracer-execution-table tr{cursor:pointer}
+.tracer-execution-table tbody tr:hover{background:rgba(140,140,155,.09)}
+.tracer-execution-table small{display:block;margin-top:3px;opacity:.7}
+.tracer-execution-title{border:0;background:none;padding:0;text-align:left;color:inherit;font-weight:500}
+.tracer-status-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#83a5bf;margin-right:6px}
+.tracer-status-dot[data-status=FAILED]{background:#d18b8b}
+.tracer-status-dot[data-status=STOPPED]{background:#9999a2}
+.tracer-status-dot[data-status=AWAITING_REVIEW],.tracer-status-dot[data-status=OPEN]{background:#c6ab79}

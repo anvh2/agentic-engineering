@@ -85,8 +85,8 @@ export function usageFor(attempt:Attempt,id:string):Totals{
 }
 
 export type ExplorerRow=AttemptSummary & {issueId:string;issueKey:string;title:string};
-export async function listTraceSummaries():Promise<{rows:ExplorerRow[];limited:boolean;failed:number}>{
- const issues=await listExecutions();
+export async function listTraceSummaries(projectId="all"):Promise<{rows:ExplorerRow[];limited:boolean;failed:number}>{
+ const issues=(await listExecutions()).filter(r=>projectId==="all"||r.projectId===projectId);
  const selected=issues.slice(0,100);
  const rows:ExplorerRow[]=[];
  let failed=0;

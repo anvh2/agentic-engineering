@@ -40,6 +40,11 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     for(const position of positions){const el=root.querySelector<HTMLElement>(position.selector);if(el){el.scrollTop=position.top;el.scrollLeft=position.left;}}
     keepSelection();loadHistory();
   };
+  window.addEventListener("ae:open-trace",event=>{
+    const selected=(event as CustomEvent<{issueId:string;attempt:number}>).detail;
+    if(!selected?.issueId)return;
+    page="Execution Tracer";detail=selected.issueId;tab=String(selected.attempt);render();
+  });
   const keepRepository=(key:Parameters<typeof saveRepository>[0],directory:string)=>void saveRepository(key,directory).catch(error=>window.alert("Could not save the repository choice. "+String(error)));
   subscribeChat(name=>{if(page==="Chat")updateChatStream(root,name,consoles[name].output,consoles[name].activity,consoles[name].blocks);if(page==="Chat"&&detail.startsWith("agent:")&&conversation(detail.slice(6),projectFilter).active?.harness===name){const panel=root.querySelector<HTMLDetailsElement>("#agent-session-monitor");if(panel){const template=document.createElement("template");template.innerHTML=renderSessionMonitor({...ctx,nav:{...ctx.nav,detail,projectFilter}});const next=template.content.firstElementChild as HTMLDetailsElement|null;if(next){next.open=panel.open;panel.replaceWith(next);}}}});
   window.addEventListener("ae:context-preview-updated",()=>{if(page==="Team"&&detail)render();});

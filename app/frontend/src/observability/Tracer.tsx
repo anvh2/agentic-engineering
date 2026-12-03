@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useState} from "react";
-import {Activity,ChevronDown,ChevronRight,PanelRight,Search} from "lucide-react";
-import {fixtureSource,listTraceSummaries,productionSource,previewEnabled,usageFor,type Attempt,type ExplorerRow,type AttemptSummary,type Count,type Span,type Totals,type TraceView} from "./source";
+import {Activity,ChevronDown,ChevronRight,PanelRight,Search,RefreshCw,ArrowUpRight} from "lucide-react";
+import {listTraceSummaries,productionSource,usageFor,type Attempt,type ExplorerRow,type AttemptSummary,type Count,type Span,type Totals,type TraceView} from "./source";
 import "./tracer.css";
 
 // Unknown stays unknown: null renders as an em dash, never as zero.
@@ -15,38 +15,35 @@ const reasons:Record<string,string>={
  NO_SUCH_ATTEMPT:"The selected attempt has no recorded telemetry.",
 };
 
-export function Tracer({issueId:routed}:{issueId:string}){
+export function Tracer({issueId:routed,initialAttempt=0,projectId="all"}:{issueId:string;initialAttempt?:number;projectId?:string}){
  const [picked,setPicked]=useState("");
  const issueId=routed||picked;
  const [view,setView]=useState<TraceView|null>(null);
- const [preview,setPreview]=useState(false);
- const [attempt,setAttempt]=useState(0);
+ const [attempt,setAttempt]=useState(initialAttempt);
  const [loading,setLoading]=useState(true);
  const [error,setError]=useState("");
  const [reload,setReload]=useState(0);
- useEffect(()=>{if(preview)setAttempt(0)},[preview]);
  useEffect(()=>{
-  if(!issueId&&!preview){setLoading(false);setView(null);return;}
+  if(!issueId){setLoading(false);setView(null);return;}
   let active=true;setLoading(true);setError("");
-  void (preview?fixtureSource:productionSource).load(issueId,attempt)
+  void productionSource.load(issueId,attempt)
    .then(result=>{if(active)setView(result)})
    .catch(e=>{if(active){setView(null);setError(e instanceof Error?e.message:String(e))}})
    .finally(()=>{if(active)setLoading(false)});
   return()=>{active=false};
- },[issueId,preview,attempt,reload]);
+ },[issueId,attempt,reload]);
  const title=view?.issue.key?view.issue.key+" · "+view.issue.title:"";
  return <section className="tracer">
-  <header className="tracer-heading"><div className="tracer-issue-title" title={title}>{!routed&&picked&&<button className="tracer-crumb" aria-label="Trace explorer" onClick={()=>{setPicked("");setView(null);setAttempt(0)}}>Tracer /</button>} {title}</div>{previewEnabled&&<button onClick={()=>setPreview(v=>!v)}>{preview?"Exit fixture preview":"Open fixture preview"}</button>}</header>
-  {preview&&<small className="tracer-fixture-label">Development fixture · Synthetic telemetry</small>}
+  {issueId&&<header className="tracer-heading"><div className="tracer-issue-title" title={title}>{!routed&&picked&&<button className="tracer-crumb" aria-label="Trace explorer" onClick={()=>{setPicked("");setView(null);setAttempt(0)}}>Tracer /</button>} {title}</div></header>}
   {error?<div className="tracer-empty" role="alert"><Activity size={28}/><h2>Trace could not be loaded</h2><p>{error}</p><button onClick={()=>setReload(n=>n+1)}>Retry</button></div>
   :loading&&!view?<p>Loading trace…</p>
-  :!issueId&&!preview?<TraceExplorer onPick={(id,n)=>{setAttempt(n);setPicked(id)}}/>
+  :!issueId?<TraceExplorer projectId={projectId} onPick={(id,n)=>{setAttempt(n);setPicked(id)}}/>
   :view&&view.available&&view.attempt?<TraceBody key={view.attempt.traceId} view={view} attempt={view.attempt} select={setAttempt} loading={loading}/>
   :<div className="tracer-empty"><Activity size={28}/><h2>No execution telemetry</h2><p>{reasons[view?.reason??""]??"Telemetry is unavailable."}</p>{view&&view.attempts.length>1&&<AttemptPicker attempts={view.attempts} value={attempt} onChange={setAttempt}/>}</div>}
  </section>;
 }
 
-function TraceExplorer({onPick}:{onPick:(id:string,attempt:number)=>void}){
+function TraceExplorer({onPick,projectId}:{onPick:(id:string,attempt:number)=>void;projectId:string}){
  const [data,setData]=useState<Awaited<ReturnType<typeof listTraceSummaries>>|null>(null);
  const [error,setError]=useState(""),[reload,setReload]=useState(0);
  const [query,setQuery]=useState(""),[status,setStatus]=useState("All statuses"),[hours,setHours]=useState(24),[metric,setMetric]=useState("Duration");
@@ -54,9 +51,9 @@ function TraceExplorer({onPick}:{onPick:(id:string,attempt:number)=>void}){
  const [now,setNow]=useState(Date.now);
  useEffect(()=>{
   let active=true;setError("");setData(null);setNow(Date.now());
-  listTraceSummaries().then(r=>{if(active)setData(r)}).catch(e=>{if(active)setError(String(e))});
+  listTraceSummaries(projectId).then(r=>{if(active)setData(r)}).catch(e=>{if(active)setError(String(e))});
   return()=>{active=false};
- },[reload]);
+ },[reload,projectId]);
  const from=now-hours*3600000;
  const rows=(data?.rows??[]).filter(r=>Date.parse(r.startedAt)>=from&&Date.parse(r.startedAt)<=now&&(status==="All statuses"||r.status===status)&&(r.issueKey+" "+r.title).toLowerCase().includes(query.toLowerCase()));
  const value=(r:ExplorerRow)=>metric==="Duration"?r.durationMs===null?null:r.durationMs/1000:metric==="Cache read"?r.totals.cacheReadTokens:r.totals.costMicroUsd===null?null:r.totals.costMicroUsd/1e6;
@@ -68,8 +65,8 @@ function TraceExplorer({onPick}:{onPick:(id:string,attempt:number)=>void}){
  const label=(n:number)=>metric==="Duration"?n.toFixed(1)+"s":metric==="Known cost"?"$"+n.toFixed(4):Math.round(n).toLocaleString();
  const failed=rows.filter(r=>r.status==="FAILED").length;
  return <div className="tracer-explorer">
-  <div className="tracer-between"><h2>Trace explorer</h2><button onClick={()=>setReload(n=>n+1)}>Refresh</button></div>
-  <div className="tracer-toolbar"><div className="tracer-search"><Search size={15}/><input placeholder="Search issue or title…" value={query} onChange={e=>{setQuery(e.target.value);setHover(null)}}/></div><select aria-label="Status" value={status} onChange={e=>{setStatus(e.target.value);setHover(null)}}>{["All statuses",...new Set((data?.rows??[]).map(r=>r.status))].map(s=><option key={s}>{s}</option>)}</select><select aria-label="Time range" value={hours} onChange={e=>{setHours(Number(e.target.value));setHover(null)}}>{[1,6,12,24,168].map(h=><option key={h} value={h}>{h===168?"Last 7 days":"Last "+h+"h"}</option>)}</select></div>
+  <div className="tracer-between"><h2>Trace explorer</h2></div>
+  <div className="tracer-toolbar"><div className="tracer-search"><Search size={15}/><input placeholder="Search issue or title…" value={query} onChange={e=>{setQuery(e.target.value);setHover(null)}}/></div><select aria-label="Status" value={status} onChange={e=>{setStatus(e.target.value);setHover(null)}}>{["All statuses",...new Set((data?.rows??[]).map(r=>r.status))].map(s=><option key={s}>{s}</option>)}</select><select aria-label="Time range" value={hours} onChange={e=>{setHours(Number(e.target.value));setHover(null)}}>{[1,6,12,24,168].map(h=><option key={h} value={h}>{h===168?"Last 7 days":"Last "+h+"h"}</option>)}</select><button className="tracer-icon-button" title="Refresh traces" aria-label="Refresh traces" onClick={()=>{setHover(null);setReload(n=>n+1)}}><RefreshCw size={15}/></button></div>
   {error?<div className="tracer-empty" role="alert"><h3>Trace summaries could not be loaded</h3><p>{error}</p></div>:!data?<p>Loading trace summaries…</p>:<>
   {(data.limited||data.failed>0)&&<div className="tracer-notice">Partial overview: bounded history or unavailable summaries. {data.failed} issue queries failed.</div>}
   <div className="tracer-budget">{[["Traces",rows.length],["P50 latency",percentile(.5)],["P95 latency",percentile(.95)],["Failed",rows.length?(100*failed/rows.length).toFixed(1)+"%":"—"]].map(([k,v])=><div className="tracer-stat" key={k}><small>{k}</small><strong>{v}</strong></div>)}</div>
@@ -183,4 +180,29 @@ function CompareTab({attempts,current,select}:{attempts:AttemptSummary[];current
  return <div className="tracer-detail"><h3>Compare execution attempts</h3><p><small>Select an attempt to open its trace. Unknown values stay blank rather than zero.</small></p>
  <div className="tracer-tree"><div className="tracer-row tracer-columns" style={{gridTemplateColumns:"72px minmax(130px,1.6fr) repeat(6,minmax(64px,1fr))"}}><span>Attempt</span><span>Status</span><span>Time</span><span>Steps</span><span>Uncached</span><span>Cache read</span><span>Output</span><span>Cost</span></div>
  {attempts.map(a=><div key={a.attempt} className={"tracer-row"+(a.attempt===current?" selected":"")} style={{gridTemplateColumns:"72px minmax(130px,1.6fr) repeat(6,minmax(64px,1fr))"}}><button onClick={()=>select(a.attempt)}>#{a.attempt}</button><span>{a.status}</span><span>{a.durationMs===null?"open":duration(a.durationMs)}</span><span>{a.spanCount}</span><span>{number(a.totals.uncachedInputTokens)}</span><span>{number(a.totals.cacheReadTokens)}</span><span>{number(a.totals.outputTokens)}</span><span>{money(a.totals.costMicroUsd)}{a.totals.costCoverage==="PARTIAL"?" (partial)":""}{a.totals.simulated?" (sim.)":""}</span></div>)}</div></div>;
+}
+
+export function Executions({projectId}:{projectId:string}){
+ const [data,setData]=useState<Awaited<ReturnType<typeof listTraceSummaries>>|null>(null);
+ const [error,setError]=useState(""),[reload,setReload]=useState(0);
+ const [query,setQuery]=useState(""),[status,setStatus]=useState("All statuses"),[sort,setSort]=useState("Latest");
+ useEffect(()=>{
+  let active=true;setData(null);setError("");
+  listTraceSummaries(projectId).then(r=>{if(active)setData(r)}).catch(e=>{if(active)setError(String(e))});
+  return()=>{active=false};
+ },[projectId,reload]);
+ const rows=(data?.rows??[]).filter(r=>(status==="All statuses"||r.status===status)&&(r.issueKey+" "+r.title).toLowerCase().includes(query.toLowerCase())).sort((a,b)=>sort==="Duration"?(b.durationMs??-1)-(a.durationMs??-1):sort==="Known cost"?(b.totals.costMicroUsd??-1)-(a.totals.costMicroUsd??-1):Date.parse(b.startedAt)-Date.parse(a.startedAt));
+ const tokens=(t:Totals)=>{
+  const values=[t.uncachedInputTokens,t.cacheReadTokens,t.cacheCreationTokens,t.outputTokens];
+  return values.every(v=>v===null)?"—":(values.some(v=>v===null)?"≥":"")+values.reduce<number>((sum,v)=>sum+(v??0),0).toLocaleString();
+ };
+ const open=(r:ExplorerRow)=>window.dispatchEvent(new CustomEvent("ae:open-trace",{detail:{issueId:r.issueId,attempt:r.attempt}}));
+ return <section className="tracer tracer-executions">
+  <div className="tracer-between"><div><h2>Executions</h2><small>Execution attempts across issues</small></div><small>{data?rows.length+" attempts":""}</small></div>
+  <div className="tracer-toolbar"><div className="tracer-search"><Search size={15}/><input placeholder="Search execution or issue…" value={query} onChange={e=>setQuery(e.target.value)}/></div><select aria-label="Origin"><option>Issue</option></select><select aria-label="Status" value={status} onChange={e=>setStatus(e.target.value)}>{["All statuses",...new Set((data?.rows??[]).map(r=>r.status))].map(s=><option key={s}>{s}</option>)}</select><select aria-label="Sort" value={sort} onChange={e=>setSort(e.target.value)}>{["Latest","Duration","Known cost"].map(s=><option key={s}>{s}</option>)}</select><button className="tracer-icon-button" title="Refresh executions" aria-label="Refresh executions" onClick={()=>setReload(n=>n+1)}><RefreshCw size={15}/></button></div>
+  {error?<div className="tracer-empty" role="alert"><h3>Executions could not be loaded</h3><p>{error}</p></div>:!data?<p>Loading executions…</p>:<>
+  {(data.limited||data.failed>0)&&<div className="tracer-notice">Partial history · {data.failed} issue queries failed.</div>}
+  {rows.length?<div className="tracer-execution-table"><table><thead><tr><th>Execution</th><th>Status</th><th>Duration</th><th>Tokens</th><th>Known cost</th><th aria-label="Open trace"/></tr></thead><tbody>{rows.map(r=><tr key={r.issueId+":"+r.attempt} onClick={()=>open(r)}><td><button className="tracer-execution-title" onClick={e=>{e.stopPropagation();open(r)}}>{r.title}</button><small>{r.issueKey} · Issue · #{r.attempt}</small></td><td><span className="tracer-status-dot" data-status={r.status}/>{r.status.toLowerCase().replace(/_/g," ")}</td><td>{duration(r.durationMs)}</td><td>{tokens(r.totals)}</td><td>{money(r.totals.costMicroUsd)}{r.totals.simulated&&<small>Simulated</small>}{r.totals.costCoverage==="PARTIAL"&&<small>Partial</small>}</td><td><ArrowUpRight size={14}/></td></tr>)}</tbody></table></div>:<div className="tracer-empty"><Activity size={28}/><h3>No matching executions</h3><p>Change filters or start an issue execution.</p></div>}
+  <small>Persisted issue traces · Known cost is not subscription quota. Simulated usage is not provider billing.</small></>}
+ </section>;
 }
