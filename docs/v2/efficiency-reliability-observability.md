@@ -28,7 +28,7 @@ Status: branch `feat/v2-runtime-efficiency-observability`. Baseline: the indepen
 | C | Prompt cache | HYPOTHESIS refuted by repository evidence, no argv change | see "Cache decision" |
 | B | Persistent native sessions | DESIGNED, NOT IMPLEMENTED, blocked on native protocol evidence | see "Persistent sessions" |
 | E | Tool-output limits | IMPLEMENTED for runtime-owned message pages; native-tool outputs remain outside runtime control | `read_messages` 64 KiB body-page cap, `tool.call` events, `proposals/` |
-| G | Runtime-run verification engine | DESIGNED, NOT IMPLEMENTED, needs an owner decision on sandboxing | see "Verification" |
+| G | Runtime-run verification engine | OFFLINE PROTOTYPE only, production disabled pending an owner decision on isolation | `internal/verification`, see "Verification" |
 | I | Experiment 2 | READY, NOT RUN | `experiment-2-readiness.md` |
 
 ## Capability matrix
@@ -102,7 +102,7 @@ Selected, injected and read stay distinct, and an available document is never pr
 
 Today the Reviewer runs the build and test commands in its own sandbox. The runtime observes them from the native stream and downgrades a `PASSED` criterion whose cited command was not observed to succeed in that turn (`establishedEntry`). That already means a reviewer cannot pass a command that visibly failed or never ran.
 
-A runtime-run verification engine would execute configured commands itself and persist command, working directory, toolchain, exit code, duration, evidence reference and snapshot SHA. It is not implemented here. The runtime would execute repository code outside any native sandbox, which the V2 rules forbid bypassing, and `environment.go` deliberately never executes repository scripts. It needs an owner decision on isolation (a restricted environment, no network, a timeout and an output cap) and on where the allowed commands are configured. The preflight now verifies the toolchain the Reviewer will resolve, which removes the failure that triggered this item in the audit.
+An offline executor prototype can run exact approved argv in a pinned worktree and persist command, directory, executable digest, exit code, duration, output digest and snapshot SHA. It is not connected to the runtime. Running repository code outside an approved isolation backend would bypass the native sandbox boundary; `environment.go` still never executes repository scripts. Production needs an owner decision on isolation and command policy. The preflight verifies the toolchain the Reviewer will resolve, which removes the failure that triggered this item in the audit.
 
 ### Token accounting semantics
 
