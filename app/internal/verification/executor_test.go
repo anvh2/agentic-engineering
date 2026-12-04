@@ -2,6 +2,10 @@ package verification
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -28,8 +32,17 @@ func TestApprovedCommandEvidenceAndExitCode(t *testing.T) {
 	dir, sha := testRepo(t)
 	command := Command{Path: "/bin/sh", Args: []string{"-c", "printf abc; exit 7"}}
 	e, err := (Local{}).Run(t.Context(), Request{Worktree: dir, Snapshot: sha, Command: command, Approved: []Command{command}, EvidenceDir: filepath.Join(t.TempDir(), "evidence"), Timeout: time.Second, OutputLimit: 2})
-	if err != nil || e.ExitCode != 7 || e.Output != "ab" || !e.OutputTruncated || e.SnapshotAfter != sha || e.OutputSHA256 == "" {
+	wantHash := sha256.Sum256([]byte("abc"))
+	if err != nil || e.ExitCode != 7 || e.Output != "ab" || !e.OutputTruncated || e.SnapshotAfter != sha || e.OutputSHA256 != hex.EncodeToString(wantHash[:]) || e.ToolchainSHA256 == "" || e.EvidenceRef == "" {
 		t.Fatalf("e=%+v err=%v", e, err)
+	}
+	b, err := os.ReadFile(e.EvidenceRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved Evidence
+	if err := json.Unmarshal(b, &saved); err != nil || saved.ExitCode != 7 || saved.ToolchainSHA256 != e.ToolchainSHA256 {
+		t.Fatalf("saved=%+v err=%v", saved, err)
 	}
 }
 
@@ -52,6 +65,15 @@ func TestTimeoutKillsProcessGroup(t *testing.T) {
 	command := Command{Path: "/bin/sleep", Args: []string{"30"}}
 	e, err := (Local{}).Run(t.Context(), Request{Worktree: dir, Snapshot: sha, Command: command, Approved: []Command{command}, EvidenceDir: t.TempDir(), Timeout: 20 * time.Millisecond, OutputLimit: 100})
 	if err != nil || !e.TimedOut || e.ExitCode == 0 {
+		t.Fatalf("e=%+v err=%v", e, err)
+	}
+}
+
+func TestChangedSnapshotStillPersistsEvidence(t *testing.T) {
+	dir, sha := testRepo(t)
+	command := Command{Path: "/usr/bin/git", Args: []string{"-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "changed"}}
+	e, err := (Local{}).Run(t.Context(), Request{Worktree: dir, Snapshot: sha, Command: command, Approved: []Command{command}, EvidenceDir: t.TempDir(), Timeout: time.Second, OutputLimit: 100})
+	if err == nil || !strings.Contains(err.Error(), "snapshot changed during") || e.SnapshotAfter == sha || e.EvidenceRef == "" {
 		t.Fatalf("e=%+v err=%v", e, err)
 	}
 }

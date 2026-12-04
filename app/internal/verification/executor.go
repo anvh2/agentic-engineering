@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"hash"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,12 +44,14 @@ type Evidence struct {
 	Command         Command       `json:"command"`
 	Worktree        string        `json:"worktree"`
 	Toolchain       string        `json:"toolchain"`
+	ToolchainSHA256 string        `json:"toolchain_sha256"`
 	ExitCode        int           `json:"exit_code"`
 	TimedOut        bool          `json:"timed_out"`
 	Duration        time.Duration `json:"duration"`
 	Output          string        `json:"output"`
 	OutputTruncated bool          `json:"output_truncated"`
 	OutputSHA256    string        `json:"output_sha256"`
+	EvidenceRef     string        `json:"-"`
 }
 
 // Runner makes deterministic AgentMock scenarios possible without a process.
@@ -80,6 +83,10 @@ func (Local) Run(ctx context.Context, r Request) (Evidence, error) {
 	if before != r.Snapshot {
 		return Evidence{}, fmt.Errorf("snapshot changed before verification: %s", before)
 	}
+	toolchainSHA, err := fileSHA256(r.Command.Path)
+	if err != nil {
+		return Evidence{}, fmt.Errorf("identify toolchain: %w", err)
+	}
 	start := time.Now()
 	runCtx, cancel := context.WithTimeout(ctx, r.Timeout)
 	defer cancel()
@@ -93,7 +100,9 @@ func (Local) Run(ctx context.Context, r Request) (Evidence, error) {
 		return Evidence{}, err
 	}
 	done := make(chan struct{})
+	watcherDone := make(chan struct{})
 	go func() {
+		defer close(watcherDone)
 		select {
 		case <-runCtx.Done():
 			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
@@ -102,17 +111,22 @@ func (Local) Run(ctx context.Context, r Request) (Evidence, error) {
 	}()
 	waitErr := cmd.Wait()
 	close(done)
-	after, headErr := head(ctx, r.Worktree)
+	<-watcherDone
+	postCtx, postCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer postCancel()
+	after, headErr := head(postCtx, r.Worktree)
 	e := Evidence{SnapshotBefore: before, SnapshotAfter: after, Command: r.Command, Worktree: r.Worktree,
-		Toolchain: r.Command.Path, ExitCode: cmd.ProcessState.ExitCode(), TimedOut: errors.Is(runCtx.Err(), context.DeadlineExceeded),
+		Toolchain: r.Command.Path, ToolchainSHA256: toolchainSHA, ExitCode: cmd.ProcessState.ExitCode(), TimedOut: errors.Is(runCtx.Err(), context.DeadlineExceeded),
 		Duration: time.Since(start), Output: output.String(), OutputTruncated: output.Truncated(),
 		OutputSHA256: hex.EncodeToString(output.Sum())}
 	if headErr != nil {
 		return e, headErr
 	}
-	if err := persist(r.EvidenceDir, e); err != nil {
+	ref, err := persist(r.EvidenceDir, e)
+	if err != nil {
 		return e, err
 	}
+	e.EvidenceRef = ref
 	if after != before {
 		return e, errors.New("snapshot changed during verification")
 	}
@@ -124,44 +138,75 @@ func (Local) Run(ctx context.Context, r Request) (Evidence, error) {
 }
 
 func head(ctx context.Context, dir string) (string, error) {
-	cmd := exec.CommandContext(ctx, "/usr/bin/git", "-C", dir, "rev-parse", "HEAD")
+	cmd := exec.CommandContext(ctx, "/usr/bin/git", "-C", dir, "rev-parse", "--show-toplevel", "HEAD")
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "GIT_TERMINAL_PROMPT=0"}
 	b, err := cmd.Output()
 	if err != nil {
 		return "", fmt.Errorf("read worktree HEAD: %w", err)
 	}
-	return strings.TrimSpace(string(b)), nil
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if len(lines) != 2 {
+		return "", errors.New("unexpected worktree identity")
+	}
+	root, err := filepath.EvalSymlinks(lines[0])
+	if err != nil {
+		return "", err
+	}
+	requested, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", err
+	}
+	if root != requested {
+		return "", errors.New("verification directory is not the worktree root")
+	}
+	return lines[1], nil
 }
 
-func persist(dir string, e Evidence) error {
+func fileSHA256(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func persist(dir string, e Evidence) (string, error) {
 	if !filepath.IsAbs(dir) {
-		return errors.New("evidence directory must be absolute")
+		return "", errors.New("evidence directory must be absolute")
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
+		return "", err
 	}
 	b, err := json.Marshal(e)
 	if err != nil {
-		return err
+		return "", err
 	}
 	h := sha256.Sum256(b)
 	name := filepath.Join(dir, hex.EncodeToString(h[:])+".json")
 	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if errors.Is(err, os.ErrExist) {
-		return nil
+		return name, nil
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
 	if _, err := f.Write(b); err != nil {
 		_ = f.Close()
-		return err
+		return "", err
 	}
 	if err := f.Sync(); err != nil {
 		_ = f.Close()
-		return err
+		return "", err
 	}
-	return f.Close()
+	if err := f.Close(); err != nil {
+		return "", err
+	}
+	return name, nil
 }
 
 type boundedWriter struct {
