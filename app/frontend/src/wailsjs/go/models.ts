@@ -707,6 +707,10 @@ export namespace issues {
 	    agentId: string;
 	    agentName: string;
 	    harness: string;
+	    requestedModel?: string;
+	    effectiveModel?: string;
+	    modelCheck?: string;
+	    binaryVersion?: string;
 	    purpose: string;
 	    state: string;
 	    startedAt: string;
@@ -735,6 +739,10 @@ export namespace issues {
 	        this.agentId = source["agentId"];
 	        this.agentName = source["agentName"];
 	        this.harness = source["harness"];
+	        this.requestedModel = source["requestedModel"];
+	        this.effectiveModel = source["effectiveModel"];
+	        this.modelCheck = source["modelCheck"];
+	        this.binaryVersion = source["binaryVersion"];
 	        this.purpose = source["purpose"];
 	        this.state = source["state"];
 	        this.startedAt = source["startedAt"];

@@ -125,20 +125,28 @@ type Run struct {
 	AgentID            string               `json:"agentId"`
 	AgentName          string               `json:"agentName"`
 	Harness            string               `json:"harness"`
-	Purpose            string               `json:"purpose"`
-	State              string               `json:"state"` // running, succeeded, failed, interrupted
-	StartedAt          string               `json:"startedAt"`
-	EndedAt            string               `json:"endedAt"`
-	Error              string               `json:"error"`
-	FinalText          string               `json:"finalText"`
-	Events             int                  `json:"events"`
-	ToolFailures       int                  `json:"toolFailures"`
-	Usage              []Usage              `json:"usage"`
-	KnowledgeVersion   string               `json:"knowledgeVersion"`
-	KnowledgeRevision  string               `json:"knowledgeRevision"`
-	EvidencePath       string               `json:"evidencePath"`
-	EvidenceSHA256     string               `json:"evidenceSha256"`
-	NativeSessionID    string               `json:"nativeSessionId"`
+	// RequestedModel is what the runtime asked the harness for; empty means it
+	// delegated to the harness default. EffectiveModel is what the native stream
+	// reported it ran, and ModelCheck how the two agree (see agent.CheckModel).
+	// BinaryVersion is the native CLI version resolved before the turn.
+	RequestedModel    string  `json:"requestedModel,omitempty"`
+	EffectiveModel    string  `json:"effectiveModel,omitempty"`
+	ModelCheck        string  `json:"modelCheck,omitempty"`
+	BinaryVersion     string  `json:"binaryVersion,omitempty"`
+	Purpose           string  `json:"purpose"`
+	State             string  `json:"state"` // running, succeeded, failed, interrupted
+	StartedAt         string  `json:"startedAt"`
+	EndedAt           string  `json:"endedAt"`
+	Error             string  `json:"error"`
+	FinalText         string  `json:"finalText"`
+	Events            int     `json:"events"`
+	ToolFailures      int     `json:"toolFailures"`
+	Usage             []Usage `json:"usage"`
+	KnowledgeVersion  string  `json:"knowledgeVersion"`
+	KnowledgeRevision string  `json:"knowledgeRevision"`
+	EvidencePath      string  `json:"evidencePath"`
+	EvidenceSHA256    string  `json:"evidenceSha256"`
+	NativeSessionID   string  `json:"nativeSessionId"`
 }
 
 // Command is a shell command observed in a native event stream.

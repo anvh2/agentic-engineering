@@ -20,6 +20,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -832,6 +833,8 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 				AgentName:          p.profile.Name,
 				Harness:            p.profile.Harness,
 				Purpose:            purpose,
+				RequestedModel:     model,
+				BinaryVersion:      binary.Version,
 				State:              "RUNNING",
 				StartedAt:          now(),
 				Usage:              []Usage{},
@@ -858,6 +861,9 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 			if event.NativeID != "" {
 				// A new native thread learns its ID here; binding is idempotent.
 				trace.BindSession(turnSpan, event.NativeID)
+			}
+			if observed, ok := agent.ObservedModel(event); ok {
+				s.recordEffectiveModel(e, p, turnID, turnSpan, model, binary.Version, observed)
 			}
 			meter.Observe(event)
 			s.mu.Lock()
@@ -929,6 +935,28 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 }
 
 // observed adds native actions to the execution while the turn runs.
+// recordEffectiveModel keeps what the native stream says it ran next to what
+// was requested. A mismatch is a warning, never a failure: the harness chose
+// the model, and the Director needs to know that the Team profile was not
+// honoured (audit finding F-04). Evidence is OBSERVED from the init event.
+func (s *Service) recordEffectiveModel(e *execution, p *participant, turnID string, span *tracing.Span, requested, binaryVersion, observed string) {
+	check := agent.CheckModel(requested, observed)
+	s.mu.Lock()
+	for i := range e.view.Runs {
+		if e.view.Runs[i].TurnID == turnID {
+			e.view.Runs[i].EffectiveModel, e.view.Runs[i].ModelCheck = observed, check
+		}
+	}
+	if check == agent.ModelMismatch {
+		s.recordLocked(e, "model", "Runtime", fmt.Sprintf("%s ran %s but %s was requested", p.profile.Name, observed, requested))
+	}
+	s.mu.Unlock()
+	span.Event("model.effective", map[string]string{
+		"requested_model": identifierOr(requested, "default"), "effective_model": identifierOr(observed, "unknown"),
+		"check": check, "binary_version": identifierOr(binaryVersion, "unknown"), "evidence": "OBSERVED",
+	})
+}
+
 func (s *Service) observed(e *execution, p *participant, turnID string, sequence int, observations []agent.Observation) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -984,6 +1012,9 @@ func (s *Service) finishRun(e *execution, p *participant, turnID string, report 
 			continue
 		}
 		run.State, run.Error, run.EndedAt = state, message, now()
+		if run.ModelCheck == "" {
+			run.ModelCheck = agent.ModelUnavailable // the stream never named a model
+		}
 		run.FinalText, run.ToolFailures = report.FinalText, report.ToolFailures
 		run.EvidencePath, run.EvidenceSHA256 = report.EvidencePath, report.EvidenceSHA256
 		run.NativeSessionID = report.NativeSessionID
