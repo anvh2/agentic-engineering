@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/buildinfo"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -50,6 +51,8 @@ type application struct {
 
 func Run() error {
 	log := logr.FromSlogHandler(slog.NewTextHandler(os.Stderr, nil))
+	build := buildinfo.Current()
+	log.Info("starting", "revision", build.Label(), "vcsStamped", build.Known, "go", build.GoVersion)
 	cfg, err := config.Load()
 	if err != nil {
 		return err

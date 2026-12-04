@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/buildinfo"
 	"math"
 	"slices"
 	"strconv"
@@ -41,12 +42,26 @@ func (s *Service) traceAttemptLocked(e *execution) *tracing.Attempt {
 			ProjectUID: e.request.ProjectID, IssueUID: e.request.IssueID, ExecutionUID: e.uid,
 			Attempt: e.view.Attempt, Name: e.view.IssueKey + " " + e.request.Title,
 		})
-		e.trace.Configuration(configurationFingerprint(e), map[string]string{
-			"harness": strings.ToUpper(e.assignee.profile.Harness),
-			"role":    strings.ToUpper(e.assignee.profile.Role),
-		})
+		e.trace.Configuration(configurationFingerprint(e), configurationMetadata(e))
 	}
 	return e.trace
+}
+
+// configurationMetadata records what the Director configured and which build
+// ran it. The effective model is only known from native evidence, so it is
+// recorded per turn from usage, never here.
+func configurationMetadata(e *execution) map[string]string {
+	build := buildinfo.Current()
+	return map[string]string{
+		"harness":          strings.ToUpper(e.assignee.profile.Harness),
+		"role":             strings.ToUpper(e.assignee.profile.Role),
+		"assignee_model":   e.assignee.model,
+		"reviewer_harness": strings.ToUpper(e.reviewer.profile.Harness),
+		"reviewer_model":   e.reviewer.model,
+		"app_revision":     build.Revision,
+		"app_dirty":        strconv.FormatBool(build.Dirty),
+		"app_vcs_known":    strconv.FormatBool(build.Known),
+	}
 }
 
 func configurationFingerprint(e *execution) string {
