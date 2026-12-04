@@ -99,3 +99,8 @@
   outline: 1px solid currentColor;
   outline-offset: 2px;
 }
+
+/* Match the trace workspace edges and keep the comparison table independently scrollable. */
+.tracer .tracer-compare{display:flex;flex-direction:column;flex:1 1 0;min-height:0;padding:0;gap:8px;overflow:hidden}
+.tracer .tracer-compare>h3,.tracer .tracer-compare>p{flex-shrink:0}
+.tracer .tracer-compare>.tracer-tree{flex:1 1 0;height:auto;min-height:0;overflow:auto}
