@@ -7,7 +7,7 @@ import "./tracer.css";
 const number=(n:Count)=>n===null?"—":n.toLocaleString();
 const money=(micro:Count)=>micro===null?"—":"$"+(micro/1e6).toFixed(4);
 const duration=(ms:Count)=>ms===null?"running":ms<1000?ms+"ms":(ms/1000).toFixed(ms%1000?1:0)+"s";
-const tabs=["Trace","Context","Usage","Compare"];
+const tabs=["Trace","Requests & tools","Context","Usage","Compare"];
 const inspectorTabs=["Overview","Context","Events","Raw"];
 const reasons:Record<string,string>={
  STORAGE_UNAVAILABLE:"Observability storage is unavailable, so no telemetry can be shown.",
@@ -23,6 +23,11 @@ export function Tracer({issueId:routed,initialAttempt=0,projectId="all"}:{issueI
  const [loading,setLoading]=useState(true);
  const [error,setError]=useState("");
  const [reload,setReload]=useState(0);
+ useEffect(()=>{
+  if(!issueId||!view?.attempt||view.attempt.finalized)return;
+  const timer=window.setInterval(()=>setReload(n=>n+1),3000);
+  return()=>window.clearInterval(timer);
+ },[issueId,view?.attempt?.finalized,view?.attempt?.traceId]);
  useEffect(()=>{
   if(!issueId){setLoading(false);setView(null);return;}
   let active=true;setLoading(true);setError("");
@@ -141,10 +146,33 @@ function TraceBody({view,attempt,select,loading}:{view:TraceView;attempt:Attempt
  :inspect==="Events"?<dl>{attempt.events.filter(e=>e.spanId===current.id).map(e=><div className="tracer-attribute" key={e.id}><dt>+{duration(e.atMs-current.startMs)}</dt><dd>{e.name}</dd></div>)}{!attempt.events.some(e=>e.spanId===current.id)&&<dd>No events recorded.</dd>}</dl>
  :<pre>{JSON.stringify(current,null,2)}</pre>}
  </aside>}</div></>
+ :tab==="Requests & tools"?<RequestToolTab attempt={attempt}/>
  :tab==="Context"?<div className="tracer-detail"><h3>Context composition</h3><p><small>Bytes are measured by the runtime; token figures marked ≈ are estimates. Available, selected and injected are distinct states.</small></p><ContextList items={attempt.context} empty="No context telemetry was recorded for this attempt."/></div>
  :tab==="Usage"?<UsageTab attempt={attempt}/>
  :<CompareTab attempts={view.attempts} current={attempt.attempt} select={select}/>}
  </>;
+}
+
+function RequestToolTab({attempt}:{attempt:Attempt}){
+ const requests=attempt.events.filter(e=>e.name==="model.request").sort((a,b)=>a.atMs-b.atMs);
+ const tools=attempt.events.filter(e=>e.name==="tool.call").sort((a,b)=>a.atMs-b.atMs);
+ const parsed=(value:string|undefined):number|null=>value!==undefined&&/^\d+$/.test(value)?Number(value):null;
+ const prompt=requests.map(e=>parsed(e.attributes.prompt_tokens));
+ const reads=requests.map(e=>parsed(e.attributes.cache_read_tokens));
+ const known=requests.length>0&&!attempt.truncated.some(v=>v.toLowerCase().includes("event"))&&requests.every((_,i)=>prompt[i]!==null&&reads[i]!==null);
+ const totalPrompt=known?prompt.reduce<number>((sum,n)=>sum+(n??0),0):null;
+ const totalRead=known?reads.reduce<number>((sum,n)=>sum+(n??0),0):null;
+ const efficiency=totalPrompt!==null&&totalPrompt>0&&totalRead!==null?100*totalRead/totalPrompt:null;
+ const agent=(spanId:string)=>{const turn=attempt.turns.find(t=>t.spanId===spanId);return attempt.agents.find(a=>a.id===turn?.agentId)};
+ const unavailable=attempt.turns.filter(t=>attempt.spans.find(s=>s.id===t.spanId)?.attributes.request_granularity==="UNAVAILABLE");
+ return <div className="tracer-detail tracer-request-detail"><h3>Native requests and tools</h3>
+  <p><small>Recorded request events are observed from native streams; cache states and efficiency are derived. Turn usage totals are separate and are not added here. This view replays stored events and refreshes while the attempt runs.</small></p>
+  <div className="tracer-budget"><div className="tracer-stat"><small>Cache efficiency · read / prompt</small><strong>{efficiency===null?"UNAVAILABLE":efficiency.toFixed(1)+"%"}</strong></div><div className="tracer-stat"><small>Observed requests</small><strong>{requests.length}</strong></div><div className="tracer-stat"><small>Observed tool calls</small><strong>{tools.length}</strong></div></div>
+  {unavailable.length>0&&<div className="tracer-notice">Per-request evidence UNAVAILABLE for {unavailable.map(t=>{const a=agent(t.spanId);return `turn #${t.ordinal} (${a?.harness||"unknown harness"})`}).join(", ")}. Native stream capability or evidence was unavailable.</div>}
+  {attempt.truncated.some(v=>v.toLowerCase().includes("event"))&&<div className="tracer-notice">Event history is truncated. Cache efficiency is UNAVAILABLE for this view.</div>}
+  <h3>Requests</h3>{requests.length===0?<p>Per-request evidence UNAVAILABLE.</p>:<div className="tracer-data-table"><table><thead><tr><th>Turn</th><th>Request</th><th>Model</th><th>Prompt</th><th>Cache read</th><th>Cache creation</th><th>Output</th><th>Cache state</th></tr></thead><tbody>{requests.map(e=>{const a=agent(e.spanId);const turn=attempt.turns.find(t=>t.spanId===e.spanId);return <tr key={e.id}><td>#{turn?.ordinal??"?"} {a?.harness??""}</td><td>{e.attributes.ordinal??"UNAVAILABLE"}</td><td>{e.attributes.model??"UNAVAILABLE"}</td><td>{number(parsed(e.attributes.prompt_tokens))}</td><td>{number(parsed(e.attributes.cache_read_tokens))}</td><td>{number(parsed(e.attributes.cache_creation_tokens))}</td><td>{number(parsed(e.attributes.output_tokens))}</td><td>{e.attributes.cache_state??"UNAVAILABLE"}</td></tr>})}</tbody></table></div>}
+  <h3>Tools</h3>{tools.length===0?<p>Tool call evidence UNAVAILABLE.</p>:<div className="tracer-data-table"><table><thead><tr><th>Turn</th><th>Tool</th><th>Request</th><th>Result bytes</th><th>Latency</th><th>Result</th></tr></thead><tbody>{tools.map(e=>{const turn=attempt.turns.find(t=>t.spanId===e.spanId);return <tr key={e.id}><td>#{turn?.ordinal??"?"}</td><td>{e.attributes.tool??"UNAVAILABLE"}</td><td>{e.attributes.request_ordinal??"UNAVAILABLE"}</td><td>{number(parsed(e.attributes.result_bytes))}</td><td>{e.attributes.latency_ms===undefined?"UNAVAILABLE":e.attributes.latency_ms+" ms"}</td><td>{e.attributes.completed==="false"?"Incomplete":e.attributes.completed!=="true"?"UNAVAILABLE":e.attributes.is_error==="true"?"Error":e.attributes.is_error==="false"?"Completed":"UNAVAILABLE"}{e.attributes.large_result==="true"?" · Large":""}</td></tr>})}</tbody></table></div>}
+ </div>;
 }
 
 function ContextList({items,empty}:{items:Attempt["context"];empty:string}){

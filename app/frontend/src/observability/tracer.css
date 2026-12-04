@@ -70,3 +70,9 @@
 .tracer-status-dot[data-status=AWAITING_REVIEW],.tracer-status-dot[data-status=OPEN]{background:#c6ab79}
 .tracer-row[data-status=FAILED] .tracer-name,.tracer-row[data-status=FAILED]>span{color:#d18b8b}
 .tracer-row[data-status=FAILED] .tracer-dot,.tracer-row[data-status=FAILED] .tracer-waterfall i{background:#d18b8b}
+.tracer-request-detail{max-width:none;align-content:start}
+.tracer-request-detail .tracer-stat:first-child{border-left:0}
+.tracer-data-table{overflow:auto;border:1px solid var(--border,#303035);border-radius:7px}
+.tracer-data-table table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.tracer-data-table th,.tracer-data-table td{padding:7px 10px;border-bottom:1px solid var(--border,#303035);text-align:left;white-space:nowrap}
+.tracer-data-table th{position:sticky;top:0;background:var(--panel,#202024)}
