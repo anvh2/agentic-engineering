@@ -1,3 +1,12 @@
+> **Current addendum — 2026-12-04, execution efficiency, reliability and observability.** Decisions, status per workstream, capability matrix and what is not done: [efficiency-reliability-observability.md](efficiency-reliability-observability.md). Experiment 2 is prepared in [experiment-2-readiness.md](experiment-2-readiness.md) and was **not run**.
+>
+> - Fixed from the AEP-07 audit: review rounds restart per attempt, the reviewer's own PATH is verified before dispatch, build identity and configured and effective models are recorded.
+> - New and opt-in: hard budget enforcement (migration 027) and a lean native profile (migration 028). Both default to the previous behavior.
+> - The trace now records each native model request and tool call with derived cache state, and correlates provider telemetry by native session. Whether Claude Code exports `session.id` is unverified.
+> - **No native inference was run.** Persistent sessions and a runtime verification engine are designed, not built. Native behavior of everything above stays unverified, and M1 is **not** accepted.
+>
+---
+
 > **Current addendum — 2026-12-04, project switching and execution preflight (PR #82).**
 >
 > - AEP-07 failed at `environment.preflight` (34 ms, zero agent turns) in all eight attempts. The persisted evidence kept only the generic catalog message and the span code `FAILED`, so the cause was reproduced against the AEP-07 worktree: the check required `node_modules` inside a fresh worktree, which never has one (the install lives in the source checkout). The earlier `GOTOOLCHAIN=local` probe was a second, independent defect that fails a module needing a newer, already cached toolchain.
