@@ -303,6 +303,9 @@ func (s *Service) RecoverInterrupted(ctx context.Context) (int, error) {
 
 // Authenticate resolves a live per-turn token to a scoped principal.
 func (s *Service) Authenticate(ctx context.Context, token string) (Principal, error) {
+	if strings.HasPrefix(token, sessionTokenPrefix) && len(token) <= 128 {
+		return s.authenticateSession(ctx, token)
+	}
 	if !strings.HasPrefix(token, tokenPrefix) || len(token) > 128 {
 		return Principal{}, erp.Unauthenticated
 	}
@@ -319,7 +322,12 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 	return p, nil
 }
 
-const tokenPrefix = "aet_"
+const (
+	tokenPrefix = "aet_"
+	// sessionTokenPrefix marks a process credential. It is held in memory only
+	// and means "whichever turn of this session is running now".
+	sessionTokenPrefix = "aes_"
+)
 
 func newToken() (string, error) {
 	b := make([]byte, 32)
@@ -337,4 +345,65 @@ func newUUID() (string, error) {
 	b[6] = b[6]&0x0f | 0x40
 	b[8] = b[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
+}
+
+// SessionCredential returns the process credential of a session, creating it on
+// first use. A native process that outlives its turn is launched with it once.
+// It authenticates only while the session has a running turn, and then as that
+// turn: between turns every call is refused, so a kept-alive process holds no
+// standing authority. It exists in memory only, so it dies with the application,
+// and a restarted application starts a new process with a new credential.
+func (s *Service) SessionCredential(sessionID string) (string, error) {
+	s.credentialsMu.Lock()
+	defer s.credentialsMu.Unlock()
+	for digest, id := range s.credentials {
+		if id == sessionID {
+			if token, ok := s.credentialTokens[digest]; ok {
+				return token, nil
+			}
+		}
+	}
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("generate session credential: %w", err)
+	}
+	token := sessionTokenPrefix + base64.RawURLEncoding.EncodeToString(b)
+	if s.credentials == nil {
+		s.credentials, s.credentialTokens = map[string]string{}, map[string]string{}
+	}
+	digest := sha256Hex(token)
+	s.credentials[digest], s.credentialTokens[digest] = sessionID, token
+	return token, nil
+}
+
+// ReleaseSessionCredential revokes a session's process credential.
+func (s *Service) ReleaseSessionCredential(sessionID string) {
+	s.credentialsMu.Lock()
+	defer s.credentialsMu.Unlock()
+	for digest, id := range s.credentials {
+		if id == sessionID {
+			delete(s.credentials, digest)
+			delete(s.credentialTokens, digest)
+		}
+	}
+}
+
+func (s *Service) authenticateSession(ctx context.Context, token string) (Principal, error) {
+	s.credentialsMu.Lock()
+	sessionID, ok := s.credentials[sha256Hex(token)]
+	s.credentialsMu.Unlock()
+	if !ok {
+		return Principal{}, erp.Unauthenticated
+	}
+	p, expires, err := s.store.FindSessionTurn(ctx, sessionID)
+	if errors.Is(err, store.ErrMissing) {
+		return Principal{}, erp.Unauthenticated
+	}
+	if err != nil {
+		return Principal{}, s.translate(ctx, "authenticate session", err)
+	}
+	if !s.now().Before(expires) {
+		return Principal{}, erp.Unauthenticated
+	}
+	return p, nil
 }

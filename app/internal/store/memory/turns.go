@@ -190,6 +190,22 @@ func (s *Turns) FindTurnToken(ctx context.Context, digest string) (c.Principal, 
 	}
 	return s.principal(s.tokens[digest])
 }
+func (s *Turns) FindSessionTurn(ctx context.Context, sessionID string) (c.Principal, time.Time, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if err := ctx.Err(); err != nil {
+		return c.Principal{}, time.Time{}, err
+	}
+	for _, k := range s.tokens {
+		if s.turns[k.turn].start.SessionID != sessionID {
+			continue
+		}
+		if p, at, err := s.principal(k); err == nil {
+			return p, at, nil
+		}
+	}
+	return c.Principal{}, time.Time{}, store.ErrMissing
+}
 func (s *Turns) LiveTurnExpiration(ctx context.Context, p c.Principal) (time.Time, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
