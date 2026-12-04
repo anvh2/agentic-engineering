@@ -1,3 +1,5 @@
+> **PR83 handover checkpoint — 2026-12-04.** The four local Claude commits through `1de64e2` were pushed. An offline verification executor prototype now lives in `app/internal/verification`: exact argv approval, pinned HEAD checks, bounded output with SHA-256, timeout/process-group cleanup, durable JSON evidence, and fake runner tests. It is intentionally not wired into the runtime. Its isolation backend, toolchain version identity, and AgentMock execution scenarios remain open; production verification is not enabled. Tasks 2–4 and final acceptance are pending. No native inference was run.
+>
 > **Current addendum — 2026-12-04, execution efficiency, reliability and observability.** Decisions, status per workstream, capability matrix and what is not done: [efficiency-reliability-observability.md](efficiency-reliability-observability.md). Experiment 2 is prepared in [experiment-2-readiness.md](experiment-2-readiness.md) and was **not run**.
 >
 > - Fixed from the AEP-07 audit: review rounds restart per attempt, the reviewer's own PATH is verified before dispatch, build identity and configured and effective models are recorded.
