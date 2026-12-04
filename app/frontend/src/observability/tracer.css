@@ -76,3 +76,26 @@
 .tracer-data-table table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .tracer-data-table th,.tracer-data-table td{padding:7px 10px;border-bottom:1px solid var(--border,#303035);text-align:left;white-space:nowrap}
 .tracer-data-table th{position:sticky;top:0;background:var(--panel,#202024)}
+
+/* Compact attempt navigation within the comparison table. */
+.tracer-detail .tracer-row > button.tracer-attempt-link {
+  justify-self: start;
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.tracer-detail .tracer-row > button.tracer-attempt-link:hover {
+  text-decoration: underline;
+}
+.tracer-detail .tracer-row > button.tracer-attempt-link:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: 2px;
+}
