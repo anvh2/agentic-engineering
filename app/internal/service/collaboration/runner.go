@@ -131,6 +131,8 @@ type TurnRequest struct {
 	// MaxBudgetUSD is the most this turn may spend where the harness can cap
 	// it. Zero means no native cap.
 	MaxBudgetUSD float64
+	// Lean asks for the lean native profile where the harness supports it.
+	Lean bool
 }
 
 // Start initializes the independent runner and starts its managed wake loop.
@@ -277,6 +279,7 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 		AddDirs:      req.AddDirs,
 		Traceparent:  req.Traceparent,
 		MaxBudgetUSD: req.MaxBudgetUSD,
+		Lean:         req.Lean,
 	}
 	if r.telemetry != nil {
 		targets := r.telemetry()

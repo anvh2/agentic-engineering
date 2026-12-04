@@ -56,6 +56,9 @@ func ClaudeArgs(spec TurnSpec, mcpConfigPath string) ([]string, error) {
 	if spec.Model != "" {
 		args = append(args, "--model", spec.Model)
 	}
+	if spec.Lean {
+		args = append(args, "--strict-mcp-config", "--disable-slash-commands")
+	}
 	if spec.MaxBudgetUSD > 0 {
 		// Rounded up to a cent so a sub-cent remainder never becomes "0".
 		args = append(args, "--max-budget-usd", strconv.FormatFloat(math.Ceil(spec.MaxBudgetUSD*100)/100, 'f', 2, 64))

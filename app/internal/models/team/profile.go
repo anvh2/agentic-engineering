@@ -30,6 +30,13 @@ const (
 	BudgetEnforcementHard = "HARD"
 )
 
+// Native harness profiles. NATIVE is the default and leaves the harness as the
+// user configured it, which is what a native baseline measures.
+const (
+	NativeProfileNative = "NATIVE"
+	NativeProfileLean   = "LEAN"
+)
+
 // DesktopSettings is the Director's budget: the estimated cost one issue may
 // reach, in minor units of Currency. Zero means no budget. It is compared with
 // harness-reported estimates. Under WARN the Director is told and nothing
@@ -39,6 +46,17 @@ type DesktopSettings struct {
 	BudgetCents       int64  `json:"budgetCents"`
 	Currency          string `json:"currency"`
 	BudgetEnforcement string `json:"budgetEnforcement"`
+	// NativeProfile selects how much of the harness's own configuration an
+	// unattended turn keeps. Empty means NATIVE.
+	NativeProfile string `json:"nativeProfile"`
+}
+
+// Profile returns the effective native profile, treating an unset value as NATIVE.
+func (s DesktopSettings) Profile() string {
+	if s.NativeProfile == NativeProfileLean {
+		return NativeProfileLean
+	}
+	return NativeProfileNative
 }
 
 // Enforcement returns the effective mode, treating an unset value as WARN.

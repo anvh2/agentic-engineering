@@ -711,6 +711,7 @@ export namespace issues {
 	    effectiveModel?: string;
 	    modelCheck?: string;
 	    binaryVersion?: string;
+	    nativeProfile?: string;
 	    purpose: string;
 	    state: string;
 	    startedAt: string;
@@ -743,6 +744,7 @@ export namespace issues {
 	        this.effectiveModel = source["effectiveModel"];
 	        this.modelCheck = source["modelCheck"];
 	        this.binaryVersion = source["binaryVersion"];
+	        this.nativeProfile = source["nativeProfile"];
 	        this.purpose = source["purpose"];
 	        this.state = source["state"];
 	        this.startedAt = source["startedAt"];
@@ -1244,6 +1246,7 @@ export namespace team {
 	    budgetCents: number;
 	    currency: string;
 	    budgetEnforcement: string;
+	    nativeProfile: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new DesktopSettings(source);
@@ -1254,6 +1257,7 @@ export namespace team {
 	        this.budgetCents = source["budgetCents"];
 	        this.currency = source["currency"];
 	        this.budgetEnforcement = source["budgetEnforcement"];
+	        this.nativeProfile = source["nativeProfile"];
 	    }
 	}
 	export class Profile {

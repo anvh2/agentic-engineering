@@ -1,0 +1,40 @@
+package execution_test
+
+import (
+	"testing"
+
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/models/team"
+	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
+)
+
+// The lean profile is only ever applied where the harness can honour it, it is
+// recorded per run, and the default leaves every turn exactly as before.
+func TestLeanProfileAppliesToClaudeOnlyAndIsRecordedPerRun(t *testing.T) {
+	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Criteria: testCriteria})
+	f.SetNativeProfile(t, team.NativeProfileLean)
+	f.AssigneeAdapter().Queue(f.Implement(change))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.Start(t)
+	view := f.Wait(t, issues.PhaseInReview)
+
+	if !f.AssigneeAdapter().LastSpec().Lean || f.ReviewerAdapter().LastSpec().Lean {
+		t.Fatalf("lean must reach Claude and never Codex: claude=%v codex=%v", f.AssigneeAdapter().LastSpec().Lean, f.ReviewerAdapter().LastSpec().Lean)
+	}
+	if view.Runs[0].NativeProfile != team.NativeProfileLean || view.Runs[1].NativeProfile != team.NativeProfileNative {
+		t.Fatalf("each run must record the profile it really ran with: %q %q", view.Runs[0].NativeProfile, view.Runs[1].NativeProfile)
+	}
+}
+
+func TestDefaultProfileLeavesEveryTurnNative(t *testing.T) {
+	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Criteria: testCriteria})
+	f.AssigneeAdapter().Queue(f.Implement(change))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.Start(t)
+	view := f.Wait(t, issues.PhaseInReview)
+	if f.AssigneeAdapter().LastSpec().Lean || view.Runs[0].NativeProfile != team.NativeProfileNative {
+		t.Fatalf("an unset profile must be NATIVE: %+v", view.Runs[0])
+	}
+}

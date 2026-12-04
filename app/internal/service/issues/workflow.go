@@ -724,9 +724,10 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	if turnParent == nil {
 		turnParent = e.runSpan
 	}
+	profile := s.nativeProfile(ctx, p.profile.Harness)
 	turnSpan := trace.Start(turnParent, "AGENT", "agent.turn", observability.SourceAeRuntime, turnKey, map[string]string{
 		"phase": string(phase), "purpose": strings.ReplaceAll(purpose, " ", "_"), "duty": strings.ToUpper(string(p.duty)),
-		"harness": identifierOr(p.profile.Harness, "unknown"),
+		"harness": identifierOr(p.profile.Harness, "unknown"), "native_profile": profile,
 	})
 	defer turnSpan.End(observability.SpanStatusFailed, map[string]string{"error_code": "FAILED"}) // no-op once the turn is recorded
 	binary, model, err := s.harness(ctx, p.profile.Harness, p.profile.Model)
@@ -826,6 +827,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		Traceparent:   trace.Traceparent(turnSpan),
 		OnSession:     func(id string) { trace.BindSession(turnSpan, id) },
 		MaxBudgetUSD:  budgetCap,
+		Lean:          profile == profileLean,
 		Binding: coordination.RunBinding{
 			ExecutionUID:      e.uid,
 			Attempt:           e.view.Attempt,
@@ -849,6 +851,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 				Harness:            p.profile.Harness,
 				Purpose:            purpose,
 				RequestedModel:     model,
+				NativeProfile:      profile,
 				BinaryVersion:      binary.Version,
 				State:              "RUNNING",
 				StartedAt:          now(),

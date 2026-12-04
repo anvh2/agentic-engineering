@@ -291,6 +291,13 @@ func (f *Fixture) SetBudget(t *testing.T, cents int64, enforcement string) {
 		teammodel.DesktopSettings{BudgetCents: cents, Currency: teammodel.CurrencyUSD, BudgetEnforcement: enforcement}, false))
 }
 
+// SetNativeProfile saves the native harness profile the way the settings screen does.
+func (f *Fixture) SetNativeProfile(t *testing.T, profile string) {
+	t.Helper()
+	must(t, "save native profile", f.DB.SaveDesktopSettings(context.Background(),
+		teammodel.DesktopSettings{Currency: teammodel.CurrencyUSD, NativeProfile: profile}, false))
+}
+
 // SetResolver replaces the harness preflight.
 func (f *Fixture) SetResolver(resolve func(harness, model string) (string, error)) {
 	f.mu.Lock()

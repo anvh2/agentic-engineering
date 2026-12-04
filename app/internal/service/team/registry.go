@@ -323,6 +323,12 @@ func (r *Registry) DesktopSettings(ctx context.Context, settings model.DesktopSe
 		if settings.BudgetEnforcement == "" {
 			settings.BudgetEnforcement = model.BudgetEnforcementWarn
 		}
+		if settings.NativeProfile == "" {
+			settings.NativeProfile = model.NativeProfileNative
+		}
+		if settings.NativeProfile != model.NativeProfileNative && settings.NativeProfile != model.NativeProfileLean {
+			return model.DesktopSettings{}, erp.IssueInvalid
+		}
 		if settings.BudgetEnforcement != model.BudgetEnforcementWarn && settings.BudgetEnforcement != model.BudgetEnforcementHard {
 			return model.DesktopSettings{}, erp.IssueInvalid
 		}
