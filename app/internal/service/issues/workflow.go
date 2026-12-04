@@ -754,7 +754,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		s.recordModelRejection(e, p, err)
 		return none, fmt.Errorf("%s: %w", p.profile.Name, err)
 	}
-	budgetCap, err := s.budgetGate(ctx, e, trace, turnSpan)
+	budgetCap, err := s.budgetGate(ctx, e, trace, turnSpan, p.profile.Harness)
 	if err != nil {
 		return none, err
 	}
@@ -885,6 +885,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 			return s.persistLocked(e)
 		},
 		OnEvent: func(event agent.Event) error {
+			event = agent.DecodeClaudeEvent(event)
 			if event.Type == "context.launch" {
 				var launch struct {
 					Resumed  bool `json:"resumed"`

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/models/team"
@@ -18,26 +19,26 @@ const softBudgetPercent = 80
 // Budget decisions. Each one is recorded once per attempt as a trace event and
 // an activity entry, so the reason a turn did not start is never only a log line.
 const (
-	budgetDecisionSoft                     = "SOFT_LIMIT"
-	budgetDecisionExceeded                 = "LIMIT_PASSED_WARN_ONLY"
-	budgetDecisionHardStop                 = "HARD_STOP"
-	budgetDecisionPartialSpend             = "PARTIAL_SPEND"
-	budgetDecisionUnmeasurable             = "UNMEASURABLE"
-	budgetDecisionSettingsUnreadable       = "SETTINGS_UNAVAILABLE"
-	budgetDecisionSpendUnreadable          = "SPEND_UNAVAILABLE"
-	budgetEventName                        = "budget.decision"
-	budgetPolicyEvent                      = "budget.policy"
-	budgetCoverageComplete                 = "COMPLETE"
-	budgetCoveragePartial                  = "PARTIAL"
-	budgetCoverageUnavailable              = "UNAVAILABLE"
-	microUSDPerCent                  int64 = 10_000
+	budgetDecisionSoft                      = "SOFT_LIMIT"
+	budgetDecisionExceeded                  = "LIMIT_PASSED_WARN_ONLY"
+	budgetDecisionHardStop                  = "HARD_STOP"
+	budgetDecisionPartialSpend              = "PARTIAL_SPEND"
+	budgetDecisionUnmeasurable              = "UNMEASURABLE"
+	budgetDecisionHarnessUnmeasurable       = "HARNESS_COST_UNAVAILABLE"
+	budgetDecisionSettingsUnreadable        = "SETTINGS_UNAVAILABLE"
+	budgetDecisionSpendUnreadable           = "SPEND_UNAVAILABLE"
+	budgetEventName                         = "budget.decision"
+	budgetPolicyEvent                       = "budget.policy"
+	budgetCoverageComplete                  = "COMPLETE"
+	budgetCoveragePartial                   = "PARTIAL"
+	budgetCoverageUnavailable               = "UNAVAILABLE"
+	microUSDPerCent                   int64 = 10_000
 )
 
-// Enforcement guarantees say what a HARD budget can actually promise for the
-// spend measured so far. They are recorded with every decision.
+// Enforcement coverage says what a HARD budget can check from recorded cost
+// estimates. No value promises the provider's total bill.
 const (
-	guaranteeFull          = "FULL"           // every recorded turn reported a cost
-	guaranteeReportedOnly  = "REPORTED_ONLY"  // some turns reported no cost; only the reported part is enforced
+	guaranteeReportedOnly  = "REPORTED_ONLY"  // recorded estimates cannot guarantee total provider spend
 	guaranteeNone          = "NONE"           // nothing could be measured: no enforcement is possible
 	guaranteeNotApplicable = "NOT_APPLICABLE" // no budget, or warn only
 )
@@ -67,7 +68,7 @@ func (b budgetSpend) coverage() string {
 	}
 }
 
-// guarantee is what a HARD budget can promise for this spend.
+// guarantee describes the source of cost evidence, not total spend.
 func (b budgetSpend) guarantee() string {
 	switch b.coverage() {
 	case budgetCoverageUnavailable:
@@ -75,7 +76,7 @@ func (b budgetSpend) guarantee() string {
 	case budgetCoveragePartial:
 		return guaranteeReportedOnly
 	}
-	return guaranteeFull
+	return guaranteeReportedOnly
 }
 
 // budgetVerdict is the pure decision for one spend against one budget. Keeping
@@ -96,14 +97,14 @@ func decideBudget(settings team.DesktopSettings, spend budgetSpend) budgetVerdic
 		return budgetVerdict{decision: budgetDecisionHardStop, stop: true}
 	case spend.micro >= limit:
 		return budgetVerdict{decision: budgetDecisionExceeded}
-	case spend.micro*100 >= limit*softBudgetPercent:
-		return budgetVerdict{decision: budgetDecisionSoft}
 	case hard && spend.coverage() == budgetCoverageUnavailable:
 		// Something already ran and no part of it was measurable: a hard budget
 		// cannot be promised for the next turn, so it is not started.
 		return budgetVerdict{decision: budgetDecisionUnmeasurable, stop: true}
 	case hard && spend.coverage() == budgetCoveragePartial:
-		return budgetVerdict{decision: budgetDecisionPartialSpend}
+		return budgetVerdict{decision: budgetDecisionPartialSpend, stop: true}
+	case spend.micro*100 >= limit*softBudgetPercent:
+		return budgetVerdict{decision: budgetDecisionSoft}
 	}
 	return budgetVerdict{}
 }
@@ -138,7 +139,7 @@ func (s *Service) issueSpend(ctx context.Context, e *execution) (budgetSpend, er
 // unless the last budget this execution read was demonstrably not HARD. In every
 // mode each distinct decision is recorded once per attempt. It returns the
 // remaining dollars a native harness may be capped to, or zero for no cap.
-func (s *Service) budgetGate(ctx context.Context, e *execution, trace *tracing.Attempt, span *tracing.Span) (float64, error) {
+func (s *Service) budgetGate(ctx context.Context, e *execution, trace *tracing.Attempt, span *tracing.Span, harness string) (float64, error) {
 	if s.settings == nil {
 		return 0, nil // no budget source is configured at all
 	}
@@ -176,6 +177,11 @@ func (s *Service) budgetGate(ctx context.Context, e *execution, trace *tracing.A
 		return 0, nil
 	}
 	verdict := decideBudget(settings, spend)
+	if hard && strings.EqualFold(harness, "codex") && !verdict.stop {
+		verdict = budgetVerdict{decision: budgetDecisionHarnessUnmeasurable, stop: true}
+		s.recordBudgetDecision(e, trace, span, settings, spend, limit, verdict, observability.CoverageStatusUnavailable)
+		return 0, fmt.Errorf("%w: Codex does not report cost or enforce a native dollar cap", erp.IssueBudgetUnverifiable)
+	}
 	if verdict.decision != "" {
 		s.recordBudgetDecision(e, trace, span, settings, spend, limit, verdict, observability.CoverageStatus(spend.coverage()))
 	}
@@ -184,7 +190,7 @@ func (s *Service) budgetGate(ctx context.Context, e *execution, trace *tracing.A
 		return 0, fmt.Errorf("%w: reported estimate $%.2f of $%.2f", erp.IssueBudgetReached,
 			float64(spend.micro)/1e6, float64(limit)/1e6)
 	case verdict.stop:
-		return 0, fmt.Errorf("%w: no recorded turn reported a cost", erp.IssueBudgetUnverifiable)
+		return 0, fmt.Errorf("%w: recorded cost coverage is %s", erp.IssueBudgetUnverifiable, spend.coverage())
 	case hard:
 		return float64(limit-spend.micro) / 1e6, nil
 	}
@@ -237,7 +243,9 @@ func budgetText(decision string, settings team.DesktopSettings, spend budgetSpen
 	case budgetDecisionSoft:
 		return fmt.Sprintf("Budget %d%% used: %s", softBudgetPercent, figures)
 	case budgetDecisionPartialSpend:
-		return fmt.Sprintf("Hard budget enforces the reported estimate only: %d record(s) reported no cost and %d finished turn(s) recorded no usage (%s)", spend.unreported, spend.unmeasured, figures)
+		return fmt.Sprintf("Hard budget stopped before the next turn: %d record(s) reported no cost and %d finished turn(s) recorded no usage (%s). Reported cost does not establish total spend.", spend.unreported, spend.unmeasured, figures)
+	case budgetDecisionHarnessUnmeasurable:
+		return "Hard budget stopped before a Codex turn: this harness reports no cost and provides no native dollar cap. Use a cost-reporting harness or switch to warn only."
 	case budgetDecisionSettingsUnreadable:
 		if settings.BudgetCents > 0 && settings.Enforcement() != team.BudgetEnforcementHard {
 			return "Budget settings could not be read; continuing under the last known warn-only budget"

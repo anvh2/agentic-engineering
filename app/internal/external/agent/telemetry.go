@@ -51,6 +51,7 @@ func NewContextMeter(index string) *ContextMeter {
 }
 
 func (m *ContextMeter) Observe(event Event) {
+	event = DecodeClaudeEvent(event)
 	var e struct {
 		Type    string `json:"type"`
 		Message struct {
@@ -67,7 +68,13 @@ func (m *ContextMeter) Observe(event Event) {
 			ExitCode  *int            `json:"exit_code"`
 		} `json:"item"`
 	}
-	if json.Unmarshal(event.Raw, &e) != nil {
+	if event.Type == "assistant" || event.Type == "user" {
+		message := event.claudeMessage()
+		if message == nil {
+			return
+		}
+		e.Type, e.Message.ID = event.Type, message.ID
+	} else if json.Unmarshal(event.Raw, &e) != nil {
 		return
 	}
 	if e.Type == "assistant" {
@@ -76,16 +83,7 @@ func (m *ContextMeter) Observe(event Event) {
 			n := len(m.requests)
 			m.Metrics.NativeRequests = &n
 		}
-		var blocks []struct {
-			Type  string          `json:"type"`
-			ID    string          `json:"id"`
-			Name  string          `json:"name"`
-			Input json.RawMessage `json:"input"`
-		}
-		if json.Unmarshal(e.Message.Content, &blocks) != nil {
-			return
-		}
-		for _, b := range blocks {
+		for _, b := range event.claudeMessage().Blocks {
 			if b.Type != "tool_use" || b.ID == "" || m.calls[b.ID] {
 				continue
 			}
@@ -104,27 +102,18 @@ func (m *ContextMeter) Observe(event Event) {
 		}
 	}
 	if e.Type == "user" {
-		var blocks []struct {
-			Type    string          `json:"type"`
-			ID      string          `json:"tool_use_id"`
-			Error   bool            `json:"is_error"`
-			Content json.RawMessage `json:"content"`
-		}
-		if json.Unmarshal(e.Message.Content, &blocks) != nil {
-			return
-		}
-		for _, b := range blocks {
-			if b.Type != "tool_result" || b.ID == "" || m.results[b.ID] {
+		for _, b := range event.claudeMessage().Blocks {
+			if b.Type != "tool_result" || b.ToolUseID == "" || m.results[b.ToolUseID] {
 				continue
 			}
-			m.results[b.ID] = true
-			if m.mcp[b.ID] {
+			m.results[b.ToolUseID] = true
+			if m.mcp[b.ToolUseID] {
 				m.Metrics.MCPResponseBytes += len(b.Content)
 			}
-			if !b.Error {
+			if !b.IsError {
 				for key := range m.calls {
-					if strings.HasPrefix(key, "read:"+b.ID+":") {
-						m.read(strings.TrimPrefix(key, "read:"+b.ID+":"))
+					if strings.HasPrefix(key, "read:"+b.ToolUseID+":") {
+						m.read(strings.TrimPrefix(key, "read:"+b.ToolUseID+":"))
 					}
 				}
 			}

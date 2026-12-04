@@ -60,15 +60,21 @@ type ToolRecord struct {
 // stream. Codex exec exposes only turn totals, so its ledger stays empty and
 // callers must report that as unavailable rather than as zero requests.
 type RequestLedger struct {
-	now      func() time.Time
-	order    []string
-	requests map[string]*RequestRecord
-	tools    []*ToolRecord
-	byTool   map[string]*ToolRecord
+	now                 func() time.Time
+	order               []string
+	requests            map[string]*RequestRecord
+	tools               []*ToolRecord
+	byTool              map[string]*ToolRecord
+	ordinal             int
+	previousPrompt      int64
+	retired             map[string]bool
+	retiredOrder        []string
+	retiredRequests     map[string]bool
+	retiredRequestOrder []string
 }
 
 func NewRequestLedger() *RequestLedger {
-	return &RequestLedger{now: time.Now, requests: map[string]*RequestRecord{}, byTool: map[string]*ToolRecord{}}
+	return &RequestLedger{now: time.Now, requests: map[string]*RequestRecord{}, byTool: map[string]*ToolRecord{}, retired: map[string]bool{}, retiredRequests: map[string]bool{}}
 }
 
 type streamUsage struct {
@@ -78,42 +84,77 @@ type streamUsage struct {
 	Output     int64 `json:"output_tokens"`
 }
 
+type claudeMessage struct {
+	ID      string          `json:"id"`
+	Model   string          `json:"model"`
+	Usage   streamUsage     `json:"usage"`
+	Content json.RawMessage `json:"content"`
+	Blocks  []claudeBlock   `json:"-"`
+}
+
+// DecodeClaudeEvent shares one normalized message across stream consumers.
+func DecodeClaudeEvent(event Event) Event {
+	if event.claude != nil {
+		return event
+	}
+	if event.Type == "" {
+		var kind struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal(event.Raw, &kind) == nil {
+			event.Type = kind.Type
+		}
+	}
+	if event.Type != "assistant" && event.Type != "user" {
+		return event
+	}
+	var envelope struct {
+		Message claudeMessage `json:"message"`
+	}
+	if json.Unmarshal(event.Raw, &envelope) != nil {
+		return event
+	}
+	_ = json.Unmarshal(envelope.Message.Content, &envelope.Message.Blocks)
+	event.claude = &envelope.Message
+	return event
+}
+
+func (event Event) claudeMessage() *claudeMessage {
+	if event.claude != nil {
+		return event.claude
+	}
+	return DecodeClaudeEvent(event).claude
+}
+
 // Observe reads one native event. Events that are not Claude assistant or
 // tool-result messages are ignored.
 func (l *RequestLedger) Observe(event Event) {
+	event = DecodeClaudeEvent(event)
 	if event.Type != "assistant" && event.Type != "user" {
 		return
 	}
-	var e struct {
-		Message struct {
-			ID      string          `json:"id"`
-			Model   string          `json:"model"`
-			Usage   streamUsage     `json:"usage"`
-			Content json.RawMessage `json:"content"`
-		} `json:"message"`
-	}
-	if json.Unmarshal(event.Raw, &e) != nil {
+	message := event.claudeMessage()
+	if message == nil {
 		return
 	}
-	var blocks []struct {
-		Type    string          `json:"type"`
-		ID      string          `json:"id"`
-		Name    string          `json:"name"`
-		UseID   string          `json:"tool_use_id"`
-		IsError bool            `json:"is_error"`
-		Content json.RawMessage `json:"content"`
-	}
-	_ = json.Unmarshal(e.Message.Content, &blocks) // string content carries no blocks
 	if event.Type == "assistant" {
-		l.assistant(e.Message.ID, e.Message.Model, e.Message.Usage, blocks)
+		l.assistant(message.ID, message.Model, message.Usage, message.Blocks)
 		return
 	}
-	for _, b := range blocks {
-		if b.Type != "tool_result" {
+	for _, b := range message.Blocks {
+		if b.Type != "tool_result" || b.ToolUseID == "" {
 			continue
 		}
-		tool := l.byTool[b.UseID]
-		if tool == nil || tool.Completed {
+		tool := l.byTool[b.ToolUseID]
+		if l.retired[b.ToolUseID] {
+			continue
+		}
+		if tool == nil {
+			// Keep a native result without a known call as uncorrelated evidence.
+			tool = &ToolRecord{ID: b.ToolUseID}
+			l.byTool[b.ToolUseID], l.tools = tool, append(l.tools, tool)
+		}
+		if tool.Completed {
 			continue
 		}
 		sum := sha256.Sum256(b.Content)
@@ -124,20 +165,37 @@ func (l *RequestLedger) Observe(event Event) {
 	}
 }
 
-func (l *RequestLedger) assistant(id, model string, usage streamUsage, blocks []struct {
-	Type    string          `json:"type"`
-	ID      string          `json:"id"`
-	Name    string          `json:"name"`
-	UseID   string          `json:"tool_use_id"`
-	IsError bool            `json:"is_error"`
-	Content json.RawMessage `json:"content"`
-}) {
+// CompactPending bounds unmatched tool calls after their starts have been
+// emitted. A later result remains observable but its call details are unknown.
+func (l *RequestLedger) CompactPending(limit int) []string {
+	if limit < 0 || len(l.tools) <= limit {
+		return nil
+	}
+	var evicted []string
+	remaining := l.tools[:0]
+	for _, tool := range l.tools {
+		if len(l.tools)-len(evicted) > limit && !tool.Completed {
+			evicted = append(evicted, tool.ID)
+			delete(l.byTool, tool.ID)
+			continue
+		}
+		remaining = append(remaining, tool)
+	}
+	l.tools = remaining
+	return evicted
+}
+
+func (l *RequestLedger) assistant(id, model string, usage streamUsage, blocks []claudeBlock) {
 	if id == "" {
+		return
+	}
+	if l.retiredRequests[id] {
 		return
 	}
 	r := l.requests[id]
 	if r == nil {
-		r = &RequestRecord{Ordinal: len(l.order) + 1, MessageID: id, SeenAt: l.now()}
+		l.ordinal++
+		r = &RequestRecord{Ordinal: l.ordinal, MessageID: id, SeenAt: l.now()}
 		l.requests[id], l.order = r, append(l.order, id)
 	}
 	// One message arrives as several events with growing output counts; the
@@ -146,7 +204,7 @@ func (l *RequestLedger) assistant(id, model string, usage streamUsage, blocks []
 	r.Input, r.CacheRead = max(r.Input, usage.Input), max(r.CacheRead, usage.CacheRead)
 	r.CacheWrite, r.Output = max(r.CacheWrite, usage.CacheWrite), max(r.Output, usage.Output)
 	for _, b := range blocks {
-		if b.Type != "tool_use" || b.ID == "" || l.byTool[b.ID] != nil {
+		if b.Type != "tool_use" || b.ID == "" || l.byTool[b.ID] != nil || l.retired[b.ID] {
 			continue
 		}
 		tool := &ToolRecord{ID: b.ID, Name: b.Name, RequestOrdinal: r.Ordinal, calledAt: l.now()}
@@ -168,18 +226,64 @@ func firstNonEmpty(values ...string) string {
 // their derived prompt size, growth and cache state.
 func (l *RequestLedger) Requests() []RequestRecord {
 	out := make([]RequestRecord, 0, len(l.order))
-	var previous int64
-	for i, id := range l.order {
+	previous := l.previousPrompt
+	for _, id := range l.order {
 		r := *l.requests[id]
 		r.Prompt = r.Input + r.CacheRead + r.CacheWrite
-		if i > 0 {
+		if r.Ordinal > 1 {
 			r.Growth = r.Prompt - previous
 		}
-		r.CacheState = cacheState(i == 0, r, previous)
+		r.CacheState = cacheState(r.Ordinal == 1, r, previous)
 		previous = r.Prompt
 		out = append(out, r)
 	}
 	return out
+}
+
+// Compact discards records only after the caller has submitted their trace
+// events. The current request and unsettled tools remain available for later
+// native updates. Historical observations live in the trace store.
+func (l *RequestLedger) Compact(requests int, settledTools []string) {
+	if requests > len(l.order) {
+		requests = len(l.order)
+	}
+	if requests > 0 {
+		final := l.requests[l.order[requests-1]]
+		l.previousPrompt = final.Input + final.CacheRead + final.CacheWrite
+		for _, id := range l.order[:requests] {
+			delete(l.requests, id)
+			l.retiredRequests[id] = true
+			l.retiredRequestOrder = append(l.retiredRequestOrder, id)
+		}
+		l.order = l.order[requests:]
+		const recentRequestIDs = 512
+		for len(l.retiredRequestOrder) > recentRequestIDs {
+			delete(l.retiredRequests, l.retiredRequestOrder[0])
+			l.retiredRequestOrder = l.retiredRequestOrder[1:]
+		}
+	}
+	if len(settledTools) == 0 {
+		return
+	}
+	settled := make(map[string]bool, len(settledTools))
+	for _, id := range settledTools {
+		settled[id] = true
+		delete(l.byTool, id)
+		l.retired[id] = true
+		l.retiredOrder = append(l.retiredOrder, id)
+	}
+	remaining := l.tools[:0]
+	for _, tool := range l.tools {
+		if !settled[tool.ID] {
+			remaining = append(remaining, tool)
+		}
+	}
+	l.tools = remaining
+	const recentToolIDs = 512
+	for len(l.retiredOrder) > recentToolIDs {
+		delete(l.retired, l.retiredOrder[0])
+		l.retiredOrder = l.retiredOrder[1:]
+	}
 }
 
 func cacheState(first bool, r RequestRecord, previousPrompt int64) string {

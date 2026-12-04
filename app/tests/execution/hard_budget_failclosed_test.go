@@ -10,6 +10,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	serviceteam "github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -42,6 +43,20 @@ func TestUnreadableBudgetSettingsStopTheTurnInsteadOfFailingOpen(t *testing.T) {
 	}
 	if entries := budgetEntries(stopped); len(entries) != 1 {
 		t.Fatalf("the stop must be recorded once: %v", entries)
+	}
+}
+
+func TestHardBudgetRejectsHarnessWithoutCostOrNativeCapBeforeFirstTurn(t *testing.T) {
+	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, AssigneeHarness: serviceteam.HarnessCodex})
+	f.SetBudget(t, 400, team.BudgetEnforcementHard)
+	f.AssigneeAdapter().Queue(f.Implement(change))
+	f.Start(t)
+	stopped := f.Wait(t, issues.PhaseFailed)
+	if stopped.Error != erp.IssueBudgetUnverifiable.Error() || len(stopped.Runs) != 0 {
+		t.Fatalf("unpriced harness started under HARD: error=%q runs=%+v", stopped.Error, stopped.Runs)
+	}
+	if entries := budgetEntries(stopped); len(entries) != 1 {
+		t.Fatalf("the decision must be recorded once: %v", entries)
 	}
 }
 

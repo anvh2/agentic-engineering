@@ -267,9 +267,6 @@ func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tra
 	turn.End(spanState, attrs)
 }
 
-// Bounds on what one turn may add as request and tool events.
-const maxTracedRequests, maxTracedTools = 300, 300
-
 // requestTracer turns the native stream into trace events while the turn runs,
 // so the Tracer sees a request, a tool call and its result as they happen and
 // not only after the turn ends. Token counts and sizes are OBSERVED from the
@@ -286,13 +283,17 @@ type requestTracer struct {
 	emit           func(name string, attributes map[string]string)
 	ledger         *agent.RequestLedger
 	requestsSent   int
+	requestsTotal  int
+	peakPrompt     int64
+	cacheBreaks    int
+	largeResults   int
+	firstRequest   agent.RequestRecord
 	toolsStarted   map[string]bool
-	toolsSettled   map[string]bool
 	toolEventCount int
 }
 
 func newRequestTracer(emit func(string, map[string]string), ledger *agent.RequestLedger) *requestTracer {
-	return &requestTracer{emit: emit, ledger: ledger, toolsStarted: map[string]bool{}, toolsSettled: map[string]bool{}}
+	return &requestTracer{emit: emit, ledger: ledger, toolsStarted: map[string]bool{}}
 }
 
 // observe feeds one native event to the ledger and emits whatever it settled.
@@ -300,29 +301,45 @@ func (t *requestTracer) observe(event agent.Event) {
 	t.ledger.Observe(event)
 	requests, tools := t.ledger.Requests(), t.ledger.Tools()
 	for t.requestsSent < len(requests)-1 { // the newest request may still be growing
-		t.emitRequest(requests[t.requestsSent])
+		t.recordRequest(requests[t.requestsSent])
 		t.requestsSent++
 	}
+	var settled []string
 	for _, tool := range tools {
-		if !t.toolsStarted[tool.ID] {
+		if tool.RequestOrdinal > 0 && !t.toolsStarted[tool.ID] {
 			t.toolsStarted[tool.ID] = true
-			if t.toolEventCount < maxTracedTools {
-				t.emit("tool.start", map[string]string{
-					"tool": identifierOr(tool.Name, "unknown"), "tool_use_id": identifierOr(tool.ID, "unknown"),
-					"request_ordinal": strconv.Itoa(tool.RequestOrdinal), "evidence": "OBSERVED",
-				})
-			}
+			t.emit("tool.start", map[string]string{
+				"tool": identifierOr(tool.Name, "unknown"), "tool_use_id": identifierOr(tool.ID, "unknown"),
+				"request_ordinal": strconv.Itoa(tool.RequestOrdinal), "evidence": "OBSERVED",
+			})
 		}
-		if tool.Completed && !t.toolsSettled[tool.ID] {
+		if tool.Completed {
 			t.emitTool(tool)
+			settled = append(settled, tool.ID)
+			delete(t.toolsStarted, tool.ID)
 		}
+	}
+	t.ledger.Compact(t.requestsSent, settled)
+	t.requestsSent = 0
+	for _, id := range t.ledger.CompactPending(512) {
+		delete(t.toolsStarted, id)
+		t.emit("tool.pending_unresolved", map[string]string{"tool_use_id": identifierOr(id, "unknown"), "evidence": "OBSERVED"})
+	}
+}
+
+func (t *requestTracer) recordRequest(r agent.RequestRecord) {
+	t.emitRequest(r)
+	if t.requestsTotal == 0 {
+		t.firstRequest = r
+	}
+	t.requestsTotal++
+	t.peakPrompt = max(t.peakPrompt, r.Prompt)
+	if r.CacheState == agent.CacheBreakFull || r.CacheState == agent.CacheBreakPart {
+		t.cacheBreaks++
 	}
 }
 
 func (t *requestTracer) emitRequest(r agent.RequestRecord) {
-	if r.Ordinal > maxTracedRequests {
-		return
-	}
 	t.emit("model.request", map[string]string{
 		"ordinal": strconv.Itoa(r.Ordinal), "message_id": identifierOr(r.MessageID, "unknown"), "model": identifierOr(r.Model, "unknown"),
 		"input_tokens": strconv.FormatInt(r.Input, 10), "cache_read_tokens": strconv.FormatInt(r.CacheRead, 10),
@@ -333,16 +350,19 @@ func (t *requestTracer) emitRequest(r agent.RequestRecord) {
 }
 
 func (t *requestTracer) emitTool(tool agent.ToolRecord) {
-	t.toolsSettled[tool.ID] = true
 	t.toolEventCount++
-	if t.toolEventCount > maxTracedTools {
-		return
+	if tool.Large {
+		t.largeResults++
+	}
+	correlation := "REQUEST"
+	if tool.RequestOrdinal == 0 {
+		correlation = "UNAVAILABLE"
 	}
 	t.emit("tool.call", map[string]string{
 		"tool": identifierOr(tool.Name, "unknown"), "tool_use_id": identifierOr(tool.ID, "unknown"), "request_ordinal": strconv.Itoa(tool.RequestOrdinal),
 		"completed": strconv.FormatBool(tool.Completed), "is_error": strconv.FormatBool(tool.IsError),
 		"result_bytes": strconv.FormatInt(tool.ResultBytes, 10), "result_sha256_8": tool.ResultSHA256,
-		"large_result": strconv.FormatBool(tool.Large), "latency_ms": strconv.FormatInt(tool.Latency.Milliseconds(), 10), "evidence": "OBSERVED",
+		"large_result": strconv.FormatBool(tool.Large), "latency_ms": strconv.FormatInt(tool.Latency.Milliseconds(), 10), "evidence": "OBSERVED", "correlation": correlation,
 	})
 }
 
@@ -350,40 +370,24 @@ func (t *requestTracer) emitTool(tool agent.ToolRecord) {
 // summarize the requests and tools.
 func (t *requestTracer) finish(resumed bool) map[string]string {
 	requests, tools := t.ledger.Requests(), t.ledger.Tools()
-	if len(requests) == 0 {
+	if len(requests) == 0 && t.requestsTotal == 0 {
 		return map[string]string{"request_granularity": "UNAVAILABLE"}
 	}
 	for ; t.requestsSent < len(requests); t.requestsSent++ {
-		t.emitRequest(requests[t.requestsSent])
+		t.recordRequest(requests[t.requestsSent])
 	}
-	summary := map[string]string{"request_granularity": "REQUEST", "requests_observed": strconv.Itoa(len(requests))}
-	var peak int64
-	breaks, large := 0, 0
-	for _, r := range requests {
-		peak = max(peak, r.Prompt)
-		if r.CacheState == agent.CacheBreakFull || r.CacheState == agent.CacheBreakPart {
-			breaks++
-		}
-	}
+	summary := map[string]string{"request_granularity": "REQUEST", "requests_observed": strconv.Itoa(t.requestsTotal)}
 	for _, tool := range tools {
-		if tool.Large {
-			large++
-		}
-		if !t.toolsSettled[tool.ID] {
-			t.emitTool(tool) // a call that never returned is recorded as such
-		}
+		t.emitTool(tool) // a call that never returned is recorded as such
 	}
-	summary["max_prompt_tokens"] = strconv.FormatInt(peak, 10)
-	summary["cache_breaks"] = strconv.Itoa(breaks)
-	summary["large_tool_results"] = strconv.Itoa(large)
-	summary["first_request_cache_state"] = requests[0].CacheState
+	summary["max_prompt_tokens"] = strconv.FormatInt(t.peakPrompt, 10)
+	summary["cache_breaks"] = strconv.Itoa(t.cacheBreaks)
+	summary["large_tool_results"] = strconv.Itoa(t.largeResults)
+	summary["first_request_cache_state"] = t.firstRequest.CacheState
 	// The pattern the audit confirmed on every resumed turn: the first request
 	// of a resumed session reads nothing and rewrites its whole prompt. Recorded
 	// as a fact about the turn; its cause is not asserted here.
-	summary["resume_cache_cold"] = strconv.FormatBool(resumed && requests[0].CacheState == agent.CacheColdStart && requests[0].CacheWrite > 0)
-	if len(requests) > maxTracedRequests || len(tools) > maxTracedTools {
-		summary["request_events_truncated"] = "true"
-	}
+	summary["resume_cache_cold"] = strconv.FormatBool(resumed && t.firstRequest.CacheState == agent.CacheColdStart && t.firstRequest.CacheWrite > 0)
 	return summary
 }
 

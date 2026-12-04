@@ -218,12 +218,13 @@ func metricPoints(m *otlpmetrics.Metric) uint64 {
 // sessionKeys are the attributes a provider uses to name its own session.
 var sessionKeys = []string{"session.id", "conversation.id"}
 
-// resolve finds the attempt a record belongs to. A known W3C trace ID wins;
-// only when it is absent or unknown does the provider's session identifier
-// decide, and then the returned span is the turn bound to that session.
+// resolve finds the attempt a record belongs to. A W3C trace ID is exact
+// evidence; an unknown ID must not be overridden by a session hint. Session
+// fallback is allowed only when the record carries no trace ID and the session
+// identifies one turn unambiguously.
 func (i *Ingestor) resolve(traceID string, resource, record []*commonv1.KeyValue) (*Attempt, *Span) {
-	if a := i.rec.attemptFor(traceID); a != nil {
-		return a, nil
+	if traceID != "" {
+		return i.rec.attemptFor(traceID), nil
 	}
 	for _, attrs := range [][]*commonv1.KeyValue{record, resource} {
 		for _, key := range sessionKeys {

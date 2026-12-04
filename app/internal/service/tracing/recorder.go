@@ -600,13 +600,13 @@ func (r *Recorder) attemptFor(traceID string) *Attempt {
 // resumed it, so provider telemetry that names only the session still lands
 // under the right turn.
 type sessionBinding struct {
-	attempt *Attempt
-	span    *Span
+	attempt   *Attempt
+	span      *Span
+	ambiguous bool
 }
 
-// bindSession records that sessionID is served by span. A later binding for the
-// same session (a resumed turn) replaces the earlier one: telemetry carries no
-// turn marker, so the newest turn is the only attribution that is not stale.
+// bindSession only permits session fallback while it identifies one turn.
+// A reused session has no turn marker, and delayed records may name either turn.
 func (r *Recorder) bindSession(sessionID string, a *Attempt, span *Span) {
 	r.attemptsMu.Lock()
 	defer r.attemptsMu.Unlock()
@@ -620,6 +620,13 @@ func (r *Recorder) bindSession(sessionID string, a *Attempt, span *Span) {
 			r.sessionLRU = r.sessionLRU[1:]
 		}
 	}
+	if prior, ok := r.sessions[sessionID]; ok {
+		if prior.span != span || prior.attempt != a {
+			prior.ambiguous = true
+			r.sessions[sessionID] = prior
+		}
+		return
+	}
 	r.sessions[sessionID] = sessionBinding{attempt: a, span: span}
 }
 
@@ -628,5 +635,5 @@ func (r *Recorder) sessionFor(sessionID string) (sessionBinding, bool) {
 	r.attemptsMu.Lock()
 	defer r.attemptsMu.Unlock()
 	b, ok := r.sessions[sessionID]
-	return b, ok
+	return b, ok && !b.ambiguous
 }

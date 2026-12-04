@@ -57,7 +57,7 @@ func (o *Observer) Observe(event Event) []Observation {
 	if o.kind == Codex {
 		return o.codex(event.Raw)
 	}
-	return o.claude(event.Raw)
+	return o.claude(DecodeClaudeEvent(event))
 }
 
 func (o *Observer) codex(raw json.RawMessage) []Observation {
@@ -121,30 +121,19 @@ type claudeBlock struct {
 	ToolUseID string          `json:"tool_use_id"`
 	IsError   bool            `json:"is_error"`
 	Content   json.RawMessage `json:"content"`
-	Input     struct {
-		Command      string `json:"command"`
-		FilePath     string `json:"file_path"`
-		NotebookPath string `json:"notebook_path"`
-		Background   bool   `json:"run_in_background"`
-	} `json:"input"`
+	Input     json.RawMessage `json:"input"`
 }
 
-func (o *Observer) claude(raw json.RawMessage) []Observation {
-	var event struct {
-		Type    string `json:"type"`
-		Message struct {
-			Content json.RawMessage `json:"content"`
-		} `json:"message"`
-	}
-	if err := json.Unmarshal(raw, &event); err != nil || (event.Type != "assistant" && event.Type != "user") {
+func (o *Observer) claude(event Event) []Observation {
+	if event.Type != "assistant" && event.Type != "user" {
 		return nil
 	}
-	var blocks []claudeBlock
-	if err := json.Unmarshal(event.Message.Content, &blocks); err != nil {
+	message := event.claudeMessage()
+	if message == nil {
 		return nil
 	}
 	var out []Observation
-	for _, block := range blocks {
+	for _, block := range message.Blocks {
 		if event.Type == "assistant" && block.Type == "text" && strings.TrimSpace(block.Text) != "" {
 			out = append(out, Observation{Kind: ObservedText, Output: tail(block.Text)})
 		}
@@ -166,20 +155,27 @@ func (o *Observer) claude(raw json.RawMessage) []Observation {
 }
 
 func (o *Observer) claudeStart(block claudeBlock) {
+	var input struct {
+		Command      string `json:"command"`
+		FilePath     string `json:"file_path"`
+		NotebookPath string `json:"notebook_path"`
+		Background   bool   `json:"run_in_background"`
+	}
+	_ = json.Unmarshal(block.Input, &input)
 	prefix := "mcp__" + MCPServerName + "__"
 	if block.Name == "Bash" {
 		o.pending[block.ID] = Observation{
 			Kind:       ObservedCommand,
 			Tool:       block.Name,
-			Command:    block.Input.Command,
-			Background: block.Input.Background,
+			Command:    input.Command,
+			Background: input.Background,
 		}
 		return
 	}
 	if block.Name == "Edit" || block.Name == "Write" || block.Name == "NotebookEdit" || block.Name == "MultiEdit" {
-		path := block.Input.FilePath
+		path := input.FilePath
 		if path == "" {
-			path = block.Input.NotebookPath
+			path = input.NotebookPath
 		}
 		o.pending[block.ID] = Observation{Kind: ObservedEdit, Tool: block.Name, Paths: []string{path}}
 		return

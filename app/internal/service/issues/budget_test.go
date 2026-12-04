@@ -1,10 +1,34 @@
 package issues
 
 import (
+	"context"
+	"errors"
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/models/team"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 )
+
+type unavailableSpendStore struct{ Store }
+
+func (unavailableSpendStore) ObjectiveSpend(context.Context, string) (core.SpendTotals, error) {
+	return core.SpendTotals{}, errors.New("sqlite unavailable")
+}
+
+func TestHardBudgetStopsWhenSpendPersistenceCannotBeRead(t *testing.T) {
+	s := &Service{store: unavailableSpendStore{}, settings: func(context.Context) (team.DesktopSettings, error) {
+		return team.DesktopSettings{BudgetCents: 100, BudgetEnforcement: team.BudgetEnforcementHard}, nil
+	}}
+	e := &execution{}
+	e.view.ObjectiveID = "objective"
+	if _, err := s.budgetGate(t.Context(), e, nil, nil, "claude"); !errors.Is(err, erp.IssueBudgetUnverifiable) {
+		t.Fatalf("unreadable persisted spend must stop HARD before a turn: %v", err)
+	}
+	if len(e.view.Activity) != 1 || e.view.Activity[0].Kind != "budget" {
+		t.Fatalf("the failure decision must remain visible: %+v", e.view.Activity)
+	}
+}
 
 func TestDecideBudgetPolicy(t *testing.T) {
 	const cent = microUSDPerCent
@@ -30,7 +54,8 @@ func TestDecideBudgetPolicy(t *testing.T) {
 		{"hard mode with no reported cost cannot promise a limit", hard, budgetSpend{unreported: 2}, budgetDecisionUnmeasurable, true},
 		{"hard mode with only unmeasured turns cannot promise a limit", hard, budgetSpend{unmeasured: 1}, budgetDecisionUnmeasurable, true},
 		{"warn mode with no reported cost is silent", warn, budgetSpend{unreported: 2}, "", false},
-		{"hard mode with partial cost says so", hard, budgetSpend{micro: 10 * cent, reported: 1, unreported: 1}, budgetDecisionPartialSpend, false},
+		{"hard mode with partial cost stops", hard, budgetSpend{micro: 10 * cent, reported: 1, unreported: 1}, budgetDecisionPartialSpend, true},
+		{"partial cost takes precedence over soft warning", hard, budgetSpend{micro: 90 * cent, reported: 1, unreported: 1}, budgetDecisionPartialSpend, true},
 		{"partial cost still stops once the reported part reaches the limit", hard, budgetSpend{micro: 100 * cent, reported: 1, unreported: 3}, budgetDecisionHardStop, true},
 		{"a fresh issue under hard mode is silent", hard, budgetSpend{}, "", false},
 	}
@@ -68,7 +93,7 @@ func TestBudgetSpendGuarantee(t *testing.T) {
 		spend budgetSpend
 		want  string
 	}{
-		"all reported":  {budgetSpend{reported: 3}, guaranteeFull},
+		"all reported":  {budgetSpend{reported: 3}, guaranteeReportedOnly},
 		"some reported": {budgetSpend{reported: 1, unreported: 1}, guaranteeReportedOnly},
 		"none reported": {budgetSpend{unreported: 1}, guaranteeNone},
 	}

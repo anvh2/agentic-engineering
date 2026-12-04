@@ -67,9 +67,9 @@ func TestRequestLedgerCorrelatesToolCallsWithTheirResults(t *testing.T) {
 	l.Observe(resultEvent("tu_Read", strings.Repeat("x", LargeToolResultBytes+1), false))
 	l.Observe(resultEvent("tu_Read", "duplicate delivery", false)) // a replayed result changes nothing
 	l.Observe(resultEvent("tu_Bash", "ok", true))
-	l.Observe(resultEvent("tu_Unknown", "orphan", false)) // a result for no known call is not invented into a record
+	l.Observe(resultEvent("tu_Unknown", "orphan", false)) // the native result is retained without a guessed request
 	tools := l.Tools()
-	if len(tools) != 2 {
+	if len(tools) != 3 {
 		t.Fatalf("tools = %+v", tools)
 	}
 	read, bash := tools[0], tools[1]
@@ -78,6 +78,9 @@ func TestRequestLedgerCorrelatesToolCallsWithTheirResults(t *testing.T) {
 	}
 	if !bash.Completed || !bash.IsError || bash.Large || bash.ResultBytes == 0 {
 		t.Fatalf("bash = %+v", bash)
+	}
+	if orphan := tools[2]; !orphan.Completed || orphan.RequestOrdinal != 0 || orphan.Name != "" {
+		t.Fatalf("orphan must remain unresolved: %+v", orphan)
 	}
 	if l.Requests()[0].ToolCalls != 2 {
 		t.Fatalf("the request must know how many calls it made: %+v", l.Requests()[0])
@@ -91,5 +94,17 @@ func TestRequestLedgerIgnoresWhatItCannotAttribute(t *testing.T) {
 	l.Observe(Event{Type: "item.completed", Raw: json.RawMessage(`{"type":"item.completed"}`)})
 	if len(l.Requests()) != 0 || len(l.Tools()) != 0 {
 		t.Fatalf("a Codex stream and unattributable events must leave the ledger empty: %v %v", l.Requests(), l.Tools())
+	}
+}
+
+func TestDecodedClaudeMessageIsSharedAcrossConsumers(t *testing.T) {
+	event := DecodeClaudeEvent(assistantEvent("m1", 1, 2, 3, 4, "Bash"))
+	event.Raw = json.RawMessage(`not json`) // consumers must use the normalized message
+	ledger := NewRequestLedger()
+	ledger.Observe(event)
+	meter := NewContextMeter("")
+	meter.Observe(event)
+	if len(ledger.Requests()) != 1 || len(ledger.Tools()) != 1 || meter.Metrics.NativeRequests == nil || *meter.Metrics.NativeRequests != 1 || meter.Metrics.NativeToolCalls != 1 {
+		t.Fatalf("decoded event was not reused: requests=%+v tools=%+v context=%+v", ledger.Requests(), ledger.Tools(), meter.Metrics)
 	}
 }

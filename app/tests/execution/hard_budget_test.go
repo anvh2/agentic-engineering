@@ -8,6 +8,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	serviceteam "github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -24,7 +25,7 @@ func budgetEntries(view issues.Execution) []string {
 // A hard budget stops the execution before the next turn starts, records why,
 // and a retry after the Director raises the budget continues the same issue.
 func TestHardBudgetStopsBeforeTheNextTurnAndResumesAfterARaise(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, ReviewerHarness: serviceteam.HarnessClaude})
 	f.SetBudget(t, 4, team.BudgetEnforcementHard) // $0.04
 	assignee := kindOf(f.Harnesses.AssigneeHarness)
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(assignee, 100, 10, ptr(0.05))))

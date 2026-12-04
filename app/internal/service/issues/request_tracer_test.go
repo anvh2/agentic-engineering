@@ -53,6 +53,10 @@ func TestRequestTracerEmitsWhileTheStreamAdvances(t *testing.T) {
 	if got := names(); len(got) != 3 || got[2] != "model.request:1" {
 		t.Fatalf("request 1 is final when request 2 starts: %v", got)
 	}
+	tracer.observe(assistant("m1", 0, 30_000, "Grep")) // delayed replay
+	if got := names(); len(got) != 3 {
+		t.Fatalf("a settled request must not be emitted twice: %v", got)
+	}
 	summary := tracer.finish(false)
 	if got := names(); len(got) != 4 || got[3] != "model.request:2" {
 		t.Fatalf("the last request is emitted when the turn finishes: %v", got)
@@ -67,7 +71,7 @@ func TestRequestTracerEmitsWhileTheStreamAdvances(t *testing.T) {
 	}
 }
 
-func TestRequestTracerRecordsACallThatNeverReturnedAndCapsEvents(t *testing.T) {
+func TestRequestTracerRecordsACallThatNeverReturnedAndStreamsLongHistory(t *testing.T) {
 	var out []emitted
 	tracer := newRequestTracer(func(name string, attributes map[string]string) {
 		out = append(out, emitted{name, attributes})
@@ -85,18 +89,46 @@ func TestRequestTracerRecordsACallThatNeverReturnedAndCapsEvents(t *testing.T) {
 	}
 
 	out = nil
-	capped := newRequestTracer(func(name string, attributes map[string]string) { out = append(out, emitted{name, attributes}) }, agent.NewRequestLedger())
-	for i := 1; i <= maxTracedRequests+20; i++ {
-		capped.observe(assistant("m"+strconv.Itoa(i), 0, 10, ""))
+	stream := newRequestTracer(func(name string, attributes map[string]string) { out = append(out, emitted{name, attributes}) }, agent.NewRequestLedger())
+	const count = 1200
+	for i := 1; i <= count; i++ {
+		stream.observe(assistant("m"+strconv.Itoa(i), 0, 10, ""))
+		if pending := len(stream.ledger.Requests()); pending > 1 {
+			t.Fatalf("request memory grew with the stream: %d", pending)
+		}
 	}
-	summary := capped.finish(false)
+	summary := stream.finish(false)
 	requests := 0
 	for _, e := range out {
 		if e.name == "model.request" {
 			requests++
 		}
 	}
-	if requests != maxTracedRequests || summary["request_events_truncated"] != "true" {
+	if requests != count || summary["requests_observed"] != strconv.Itoa(count) {
 		t.Fatalf("requests emitted = %d, summary = %v", requests, summary)
+	}
+}
+
+func TestRequestTracerBoundsOutstandingToolsAndKeepsLateResultEvidence(t *testing.T) {
+	var out []emitted
+	tracer := newRequestTracer(func(name string, attrs map[string]string) { out = append(out, emitted{name, attrs}) }, agent.NewRequestLedger())
+	for i := 0; i < 600; i++ {
+		tracer.observe(assistant("m"+strconv.Itoa(i), 0, 10, "Bash"+strconv.Itoa(i)))
+	}
+	if pending := len(tracer.ledger.Tools()); pending > 512 {
+		t.Fatalf("unmatched tool memory grew without a bound: %d", pending)
+	}
+	tracer.observe(nativeEvent("user", map[string]any{"content": []map[string]any{{"type": "tool_result", "tool_use_id": "tu_Bash0", "content": "late"}}}))
+	var unresolved, late bool
+	for _, event := range out {
+		if event.name == "tool.pending_unresolved" && event.attributes["tool_use_id"] == "tu_Bash0" {
+			unresolved = true
+		}
+		if event.name == "tool.call" && event.attributes["tool_use_id"] == "tu_Bash0" && event.attributes["completed"] == "true" && event.attributes["request_ordinal"] == "0" {
+			late = true
+		}
+	}
+	if !unresolved || !late {
+		t.Fatalf("evicted start and late uncorrelated result must both remain evidence: unresolved=%v late=%v", unresolved, late)
 	}
 }

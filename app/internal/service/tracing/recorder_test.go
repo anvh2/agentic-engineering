@@ -59,6 +59,28 @@ func info() AttemptInfo {
 	return AttemptInfo{ProjectUID: "p", IssueUID: "i", ExecutionUID: "e", Attempt: 1, Name: "Run"}
 }
 
+func TestSessionFallbackRejectsReusedSession(t *testing.T) {
+	r := newRecorder(t, &fakeSink{}, Config{})
+	a := r.Begin(info())
+	first := a.Start(a.Root(), "AGENT", "first", observability.SourceAeRuntime, "first", nil)
+	a.BindSession(first, "session-1")
+	if got, ok := r.sessionFor("session-1"); !ok || got.span != first {
+		t.Fatal("one session binding must resolve")
+	}
+	a.BindSession(first, "session-1") // duplicate notification is not ambiguous
+	if _, ok := r.sessionFor("session-1"); !ok {
+		t.Fatal("duplicate binding must retain exact correlation")
+	}
+	second := a.Start(a.Root(), "AGENT", "second", observability.SourceAeRuntime, "second", nil)
+	a.BindSession(second, "session-1")
+	if _, ok := r.sessionFor("session-1"); ok {
+		t.Fatal("delayed session-only telemetry could name either turn")
+	}
+	if got := r.attemptFor(a.TraceID()); got != a {
+		t.Fatal("W3C trace correlation must remain available")
+	}
+}
+
 func TestBatchesCoalesceInOrderAndFlushOnClose(t *testing.T) {
 	sink := &fakeSink{}
 	r := newRecorder(t, sink, Config{FlushInterval: time.Hour})

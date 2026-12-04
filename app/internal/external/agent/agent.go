@@ -125,6 +125,7 @@ type Event struct {
 	Type     string          `json:"type"`
 	NativeID string          `json:"native_id,omitempty"`
 	Raw      json.RawMessage `json:"raw"`
+	claude   *claudeMessage
 }
 
 // Usage is one provider-reported usage record, normalized without inventing
