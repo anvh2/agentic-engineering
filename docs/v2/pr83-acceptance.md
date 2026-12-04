@@ -1,5 +1,7 @@
 # PR83 acceptance evidence
 
+Final issue-by-issue audit, correctness findings, exact SHA, skipped checks and CI: [pr83-final-audit.md](pr83-final-audit.md).
+
 Date: 2026-12-04. Branch: `feat/v2-runtime-efficiency-observability`.
 
 ## Implemented
@@ -21,7 +23,7 @@ The frontend build preceded Go verification. The pinned local Go toolchain was 1
 | `go test -race -count=1 -tags duckdbintegration ./internal/store/duckdb ./tests/integration/duckdb` | 0 | DuckDB storage and integration fixtures |
 | `go test -race -count=1 ./tests/execution` | 0 | Full deterministic AgentMock execution scenarios |
 | `wails build -skipbindings -s -m -nosyncgomod -nopackage` | 0 | Production macOS arm64 binary in a temporary `git archive` export; it was not launched |
-| `go test -race -count=1 ./...` | pending final rerun | Earlier run failed one compactness scenario, which was fixed and passed alone and in the full AgentMock suite |
+| `go test -race -count=1 ./...` | 0 | Final rerun on `093751b` passed all default packages, including the compact handoff scenario; log `/private/tmp/pr83-final-race.log` |
 
 Existing upgrade tests cover additive migration defaults from schema 021 through 029; recovery scenarios run in the default race suite. Read-only inspection found no owner `wails dev` or app process. The owner database's immutable snapshot reported `MAX(schema_migrations.version)=29`; it was not modified.
 
