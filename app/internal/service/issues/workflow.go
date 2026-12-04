@@ -611,9 +611,23 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	results, passed := verifyCriteria(e.view, e.request.AcceptanceCriteria, *verdict)
+	if blocked, ok := reviewIsBlocked(results); ok && verdict.Verdict == core.VerdictChangesRequested {
+		// An obstacle, not a defect: no round is used, no revision is requested,
+		// and the submitted change stays awaiting review, so a retry re-reviews it.
+		e.verdict = ""
+		e.view.Verification = results
+		s.traceVerification(e, results, false)
+		e.trace.Root().Event("review.blocked", map[string]string{
+			"classification": "ENVIRONMENT_BLOCKED", "criteria": strings.Join(blocked, ","), "rounds_used": strconv.Itoa(e.view.ReviewRounds),
+		})
+		s.recordLocked(e, "review", e.reviewer.profile.Name, fmt.Sprintf(
+			"Review blocked, not a defect: %s could not be verified. No review round used and no revision requested; fix the environment, then retry to review the same change",
+			strings.Join(blocked, ", ")))
+		return errors.Join(erp.IssueReviewBlocked, s.persistLocked(e))
+	}
 	e.view.ReviewRounds++
 	e.verdict = verdict.Verdict
-	results, passed := verifyCriteria(e.view, e.request.AcceptanceCriteria, *verdict)
 	e.view.Verification = results
 	s.traceVerification(e, results, verdict.Verdict == core.VerdictApproved && passed)
 	if verdict.Verdict == core.VerdictApproved {

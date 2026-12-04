@@ -215,3 +215,21 @@ func actionableRevision(e *execution) string {
 	}
 	return ""
 }
+
+// reviewIsBlocked reports whether a rejection is an obstacle to verifying the
+// change rather than a defect in it: the reviewer found nothing wrong
+// (no criterion FAILED) but could not check at least one criterion (BLOCKED).
+// The assignee cannot fix that by editing code, so sending the change back for
+// revision only spends a round and a model turn. The rule reads the structured
+// verdict the reviewer recorded; it never inspects free text.
+func reviewIsBlocked(results []CriterionResult) (blocked []string, ok bool) {
+	for _, r := range results {
+		switch r.Status {
+		case "FAILED":
+			return nil, false
+		case "BLOCKED":
+			blocked = append(blocked, r.ID)
+		}
+	}
+	return blocked, len(blocked) > 0
+}

@@ -113,3 +113,25 @@ func TestAReviewerMayEnterAWorktreeAndMergeStderrWithoutChangingTheCheck(t *test
 		}
 	}
 }
+
+func TestReviewIsBlockedOnlyWhenNothingFailed(t *testing.T) {
+	r := func(id, status string) CriterionResult { return CriterionResult{ID: id, Status: status} }
+	cases := []struct {
+		name    string
+		results []CriterionResult
+		blocked []string
+		ok      bool
+	}{
+		{"nothing blocked", []CriterionResult{r("AC-1", "PASSED")}, nil, false},
+		{"blocked and passed", []CriterionResult{r("AC-1", "PASSED"), r("AC-2", "BLOCKED")}, []string{"AC-2"}, true},
+		{"several blocked", []CriterionResult{r("AC-1", "BLOCKED"), r("AC-2", "BLOCKED")}, []string{"AC-1", "AC-2"}, true},
+		{"a failure makes it a defect", []CriterionResult{r("AC-1", "FAILED"), r("AC-2", "BLOCKED")}, nil, false},
+		{"unverified alone is not a blocker", []CriterionResult{r("AC-1", "UNVERIFIED")}, nil, false},
+	}
+	for _, tc := range cases {
+		blocked, ok := reviewIsBlocked(tc.results)
+		if ok != tc.ok || strings.Join(blocked, ",") != strings.Join(tc.blocked, ",") {
+			t.Errorf("%s: blocked=%v ok=%v, want %v %v", tc.name, blocked, ok, tc.blocked, tc.ok)
+		}
+	}
+}
