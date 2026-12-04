@@ -26,16 +26,27 @@ const claudeSandboxSettings = `{"sandbox":{"enabled":true,"autoAllowBashIfSandbo
 func (ClaudeAdapter) Kind() Kind { return Claude }
 
 func ClaudeArgs(spec TurnSpec, mcpConfigPath string) ([]string, error) {
+	return claudeArgs(spec, mcpConfigPath, false)
+}
+
+// claudeArgs builds the argument list. A persistent process reads its prompts
+// from standard input as they arrive, so it needs no first prompt and no
+// per-invocation budget cap: --max-budget-usd bounds one invocation, and a
+// persistent process is one invocation for its whole life.
+func claudeArgs(spec TurnSpec, mcpConfigPath string, persistent bool) ([]string, error) {
 	if spec.Binary.Kind != Claude || !filepath.IsAbs(spec.Binary.Path) ||
-		!filepath.IsAbs(spec.Workdir) || spec.Prompt == "" || spec.Token == "" ||
+		!filepath.IsAbs(spec.Workdir) || (spec.Prompt == "" && !persistent) || spec.Token == "" ||
 		!filepath.IsAbs(mcpConfigPath) {
 		return nil, errors.New("invalid Claude turn specification")
 	}
 	if err := validateMCPURL(spec.MCPURL); err != nil {
 		return nil, err
 	}
-	args := []string{"-p", "--output-format", "stream-json", "--verbose",
-		"--mcp-config", mcpConfigPath, "--allowedTools"}
+	args := []string{"-p", "--output-format", "stream-json"}
+	if persistent {
+		args = append(args, "--input-format", "stream-json")
+	}
+	args = append(args, "--verbose", "--mcp-config", mcpConfigPath, "--allowedTools")
 	for _, tool := range CollaborationTools {
 		args = append(args, "mcp__"+MCPServerName+"__"+tool)
 	}
@@ -59,7 +70,7 @@ func ClaudeArgs(spec TurnSpec, mcpConfigPath string) ([]string, error) {
 	if spec.Lean {
 		args = append(args, "--strict-mcp-config", "--disable-slash-commands")
 	}
-	if spec.MaxBudgetUSD > 0 {
+	if spec.MaxBudgetUSD > 0 && !persistent {
 		// Rounded up to a cent so a sub-cent remainder never becomes "0".
 		args = append(args, "--max-budget-usd", strconv.FormatFloat(math.Ceil(spec.MaxBudgetUSD*100)/100, 'f', 2, 64))
 	}

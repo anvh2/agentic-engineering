@@ -100,6 +100,9 @@ type TurnSpec struct {
 	// default, and a harness that cannot do it ignores it. Whether it lowers the
 	// native prompt is a measurement to make, not an assumption.
 	Lean bool
+	// SessionID is the runtime session this turn belongs to. A persistent
+	// transport keys its long-lived process by it; a per-turn adapter ignores it.
+	SessionID string
 }
 
 // Access is the native permission posture of one turn. Every value keeps the
@@ -168,7 +171,26 @@ type TurnResult struct {
 	// not be cleaned up for this turn. It never fails or changes the turn: a
 	// turn that ran without telemetry is still a successful turn.
 	TelemetryDegraded string `json:"telemetry_degraded,omitempty"`
+	// Transport says how the turn reached the harness: TransportProcess (one
+	// process per turn, resumed by session id), TransportPersistent (a process
+	// that outlives its turn), or TransportFallback (persistent was asked for and
+	// the turn ran per-turn instead; FallbackReason says why). Empty means a
+	// per-turn adapter that has no persistent mode.
+	Transport      string `json:"transport,omitempty"`
+	FallbackReason string `json:"fallback_reason,omitempty"`
+	// UsageUnverified marks usage read from a process that outlives its turn.
+	// Whether Claude then reports per-turn or process-cumulative counters has not
+	// been established against a real harness, so the numbers are provider
+	// reports of unknown scope and must not be summed as if they were per-turn.
+	UsageUnverified bool `json:"usage_unverified,omitempty"`
 }
+
+// Transports a turn may have used.
+const (
+	TransportProcess    = "PROCESS"
+	TransportPersistent = "PERSISTENT"
+	TransportFallback   = "FALLBACK"
+)
 
 // Reasons optional telemetry is skipped. They are stable identifiers, not
 // error text, so no credential or path can leak through them.

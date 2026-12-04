@@ -846,6 +846,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		OnSession:     func(id string) { trace.BindSession(turnSpan, id) },
 		MaxBudgetUSD:  budgetCap,
 		Lean:          profile == profileLean,
+		Persistent:    s.persistentTurn(ctx, p.profile.Harness, budgetCap),
 		Binding: coordination.RunBinding{
 			ExecutionUID:      e.uid,
 			Attempt:           e.view.Attempt,
@@ -1055,6 +1056,10 @@ func (s *Service) finishRun(e *execution, p *participant, turnID string, report 
 		run.FinalText, run.ToolFailures = report.FinalText, report.ToolFailures
 		run.EvidencePath, run.EvidenceSHA256 = report.EvidencePath, report.EvidenceSHA256
 		run.NativeSessionID = report.NativeSessionID
+		run.Transport, run.TransportReason, run.UsageUnverified = report.Transport, report.FallbackReason, report.UsageUnverified
+	}
+	if report.Transport == agent.TransportFallback {
+		s.recordLocked(e, "session", "Runtime", fmt.Sprintf("%s ran per-turn: the persistent session was unavailable (%s)", p.profile.Name, report.FallbackReason))
 	}
 	text := "Run " + state
 	if message != "" {

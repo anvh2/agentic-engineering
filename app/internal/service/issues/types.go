@@ -134,7 +134,15 @@ type Run struct {
 	ModelCheck     string `json:"modelCheck,omitempty"`
 	BinaryVersion  string `json:"binaryVersion,omitempty"`
 	// NativeProfile is the profile the turn really ran with (NATIVE or LEAN).
-	NativeProfile     string  `json:"nativeProfile,omitempty"`
+	NativeProfile string `json:"nativeProfile,omitempty"`
+	// Transport is how the turn reached the harness: PROCESS (one process per
+	// turn), PERSISTENT (a process that outlives the turn) or FALLBACK (persistent
+	// was requested and the turn ran per-turn; TransportReason says why).
+	Transport       string `json:"transport,omitempty"`
+	TransportReason string `json:"transportReason,omitempty"`
+	// UsageUnverified marks usage from a persistent process, whose reporting
+	// scope has not been established against a real harness.
+	UsageUnverified   bool    `json:"usageUnverified,omitempty"`
 	Purpose           string  `json:"purpose"`
 	State             string  `json:"state"` // running, succeeded, failed, interrupted
 	StartedAt         string  `json:"startedAt"`

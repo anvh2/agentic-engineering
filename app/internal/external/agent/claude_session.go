@@ -1,0 +1,467 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// A persistent Claude process stays alive between turns so the harness keeps
+// its prompt cache and conversation in memory instead of re-reading the
+// transcript on every resume. It is opt-in and never the default.
+//
+// What is verified: the stream protocol shape follows the official Claude Code
+// SDK types (--input-format stream-json, a "result" event as the end of a turn,
+// a control_request "interrupt"). What is not: behaviour against a real
+// harness. Every failure here therefore degrades to the per-turn resume path,
+// which remains the reference behaviour.
+
+// ErrSessionLost means the persistent process ended while a turn was in flight
+// or before it could accept one.
+var ErrSessionLost = errors.New("persistent Claude process ended")
+
+// DefaultSessionIdle is how long a session may sit between turns before its
+// process is stopped. The next turn resumes the native session in a new one.
+const DefaultSessionIdle = 5 * time.Minute
+
+// PersistentClaude runs Claude turns through long-lived processes, one per
+// runtime session, and falls back to ClaudeAdapter for anything it cannot do.
+type PersistentClaude struct {
+	// Credential returns the process credential of a session. The process is
+	// launched with it once; it authenticates only while that session has a
+	// running turn, so a kept-alive process holds no standing authority.
+	Credential func(sessionID string) (string, error)
+	// Release revokes a session's credential when its process ends.
+	Release func(sessionID string)
+	// Fallback runs a turn per-turn; the zero value is the ordinary adapter.
+	Fallback ClaudeAdapter
+	// Idle bounds the time between turns; zero means DefaultSessionIdle.
+	Idle time.Duration
+	// Grace bounds how long an interrupted or closing process may take to answer
+	// before its process group is killed; zero means DefaultGrace.
+	Grace time.Duration
+
+	mu       sync.Mutex
+	sessions map[string]*claudeSession
+}
+
+func (*PersistentClaude) Kind() Kind { return Claude }
+
+// Run executes one turn. It never reports a persistence problem as a turn
+// failure: a process that cannot start, or that died before the turn produced
+// anything, is replaced by a per-turn resume of the same native session.
+func (p *PersistentClaude) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (TurnResult, error) {
+	if spec.SessionID == "" || p.Credential == nil {
+		return p.fallback(ctx, spec, emit, "no_session_identity")
+	}
+	s, err := p.session(ctx, spec)
+	if err != nil {
+		return p.fallback(ctx, spec, emit, "start_failed")
+	}
+	result, err := s.turn(ctx, spec.Prompt, emit)
+	switch {
+	case errors.Is(err, errBeforeTurn):
+		p.Evict(spec.SessionID)
+		return p.fallback(ctx, spec, emit, "process_gone_before_turn")
+	case err != nil:
+		p.Evict(spec.SessionID) // the next turn resumes the native session in a new process
+		result.Transport = TransportPersistent
+		return result, err
+	}
+	result.Transport = TransportPersistent
+	if !s.alive() {
+		p.Evict(spec.SessionID) // an interrupt the harness did not answer ended its process
+		return result, nil
+	}
+	p.touch(spec.SessionID)
+	return result, nil
+}
+
+func (p *PersistentClaude) fallback(ctx context.Context, spec TurnSpec, emit func(Event), reason string) (TurnResult, error) {
+	result, err := p.Fallback.Run(ctx, spec, emit)
+	result.Transport, result.FallbackReason = TransportFallback, reason
+	return result, err
+}
+
+// Evict stops a session's process and revokes its credential. It is safe to call
+// for a session that has none.
+func (p *PersistentClaude) Evict(sessionID string) {
+	p.mu.Lock()
+	s := p.sessions[sessionID]
+	delete(p.sessions, sessionID)
+	p.mu.Unlock()
+	if s != nil {
+		s.close(p.grace())
+	}
+	if p.Release != nil {
+		p.Release(sessionID)
+	}
+}
+
+// Close stops every process. The runner calls it on shutdown.
+func (p *PersistentClaude) Close() {
+	p.mu.Lock()
+	ids := make([]string, 0, len(p.sessions))
+	for id := range p.sessions {
+		ids = append(ids, id)
+	}
+	p.mu.Unlock()
+	for _, id := range ids {
+		p.Evict(id)
+	}
+}
+
+// Live reports how many processes are currently kept alive.
+func (p *PersistentClaude) Live() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.sessions)
+}
+
+func (p *PersistentClaude) grace() time.Duration {
+	if p.Grace > 0 {
+		return p.Grace
+	}
+	return DefaultGrace
+}
+
+func (p *PersistentClaude) idle() time.Duration {
+	if p.Idle > 0 {
+		return p.Idle
+	}
+	return DefaultSessionIdle
+}
+
+// touch (re)arms the idle timer once a turn has finished.
+func (p *PersistentClaude) touch(sessionID string) {
+	p.mu.Lock()
+	s := p.sessions[sessionID]
+	p.mu.Unlock()
+	if s == nil {
+		return
+	}
+	s.armIdle(p.idle(), func() { p.Evict(sessionID) })
+}
+
+// session returns the live process for the turn's session, starting one when
+// there is none or when what the turn needs differs from what the process was
+// launched with (a different model, access mode, directories or binary).
+func (p *PersistentClaude) session(ctx context.Context, spec TurnSpec) (*claudeSession, error) {
+	fingerprint := sessionFingerprint(spec)
+	p.mu.Lock()
+	s := p.sessions[spec.SessionID]
+	p.mu.Unlock()
+	if s != nil && s.alive() && s.fingerprint == fingerprint {
+		s.stopIdle()
+		return s, nil
+	}
+	if s != nil {
+		p.Evict(spec.SessionID)
+		if s.nativeID != "" && spec.NativeSessionID == "" {
+			spec.NativeSessionID, spec.NewSessionID = s.nativeID, ""
+		}
+	}
+	credential, err := p.Credential(spec.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	started, err := startClaudeSession(ctx, spec, credential, fingerprint, p.grace())
+	if err != nil {
+		if p.Release != nil {
+			p.Release(spec.SessionID)
+		}
+		return nil, err
+	}
+	p.mu.Lock()
+	if p.sessions == nil {
+		p.sessions = map[string]*claudeSession{}
+	}
+	p.sessions[spec.SessionID] = started
+	p.mu.Unlock()
+	return started, nil
+}
+
+func sessionFingerprint(spec TurnSpec) string {
+	return strings.Join([]string{spec.Binary.Path, spec.Binary.Version, spec.Workdir, spec.Model, string(spec.Access),
+		strings.Join(spec.AddDirs, "\x00"), strconv.FormatBool(spec.Lean), spec.MCPURL}, "\x1f")
+}
+
+// claudeSession is one live process.
+type claudeSession struct {
+	grace       time.Duration
+	fingerprint string
+	credential  string // redacted from every event; never logged
+	nativeID    string
+	cmd         *exec.Cmd
+	stdin       io.WriteCloser
+	pgid        int
+	cleanup     func() error
+	tail        *tailBuffer
+
+	turnMu sync.Mutex // one turn at a time
+
+	mu      sync.Mutex
+	handler func([]byte) // the line sink of the turn in flight; nil between turns
+	idle    *time.Timer
+	done    chan struct{} // closed when the process has exited and its stream is drained
+	exit    int
+	exitErr error
+	nextReq int
+}
+
+// errBeforeTurn marks a process that was already gone when a turn was handed to
+// it: nothing was sent, so replaying the turn per-turn cannot duplicate work.
+var errBeforeTurn = errors.New("persistent Claude process unavailable")
+
+func startClaudeSession(ctx context.Context, spec TurnSpec, credential, fingerprint string, grace time.Duration) (_ *claudeSession, err error) {
+	directory, err := os.MkdirTemp("", "ae-claude-mcp-*")
+	if err != nil {
+		return nil, fmt.Errorf("create MCP config directory: %w", err)
+	}
+	cleanup := func() error { return os.RemoveAll(directory) }
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, cleanup())
+		}
+	}()
+	path, err := writeClaudeMCPConfig(directory, spec.MCPURL)
+	if err != nil {
+		return nil, err
+	}
+	launch := spec
+	launch.Token = credential
+	args, err := claudeArgs(launch, path, true)
+	if err != nil {
+		return nil, err
+	}
+	env := map[string]string{TokenEnv: credential}
+	if spec.Telemetry != nil {
+		if extra, terr := spec.Telemetry.Environment(); terr == nil {
+			for k, v := range extra {
+				env[k] = v
+			}
+		}
+	}
+	cmd := exec.Command(spec.Binary.Path, args...)
+	cmd.Env = TurnEnv(launch, env)
+	cmd.Dir = spec.Workdir
+	cmd.ExtraFiles = spec.LeaseFiles
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	s := &claudeSession{grace: grace, fingerprint: fingerprint, credential: credential, cmd: cmd, stdin: stdin, cleanup: cleanup,
+		tail: &tailBuffer{max: StderrTailBytes}, done: make(chan struct{})}
+	cmd.Stderr = s.tail
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	s.pgid = cmd.Process.Pid
+	if spec.NativeSessionID != "" {
+		s.nativeID = spec.NativeSessionID
+	} else {
+		s.nativeID = spec.NewSessionID
+	}
+	go s.read(stdout)
+	return s, nil
+}
+
+// read feeds stdout lines to whichever turn is in flight and records how the
+// process ended. Lines that arrive between turns are not attributed to any turn.
+func (s *claudeSession) read(stdout io.Reader) {
+	readErr := readLines(stdout, func(line []byte) {
+		s.mu.Lock()
+		h := s.handler
+		s.mu.Unlock()
+		if h != nil {
+			h(line)
+		}
+	})
+	if readErr != nil {
+		_ = signalProcessGroup(s.pgid, syscall.SIGKILL)
+		_, _ = io.Copy(io.Discard, stdout)
+	}
+	waitErr := s.cmd.Wait()
+	s.mu.Lock()
+	s.exit = s.cmd.ProcessState.ExitCode()
+	var exitErr *exec.ExitError
+	if waitErr != nil && !errors.As(waitErr, &exitErr) {
+		s.exitErr = waitErr
+	}
+	s.exitErr = errors.Join(s.exitErr, readErr)
+	s.mu.Unlock()
+	close(s.done)
+}
+
+func (s *claudeSession) alive() bool {
+	select {
+	case <-s.done:
+		return false
+	default:
+		return true
+	}
+}
+
+func (s *claudeSession) setHandler(h func([]byte)) {
+	s.mu.Lock()
+	s.handler = h
+	s.mu.Unlock()
+}
+
+func (s *claudeSession) armIdle(after time.Duration, expire func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.idle != nil {
+		s.idle.Stop()
+	}
+	s.idle = time.AfterFunc(after, expire)
+}
+
+func (s *claudeSession) stopIdle() {
+	s.mu.Lock()
+	if s.idle != nil {
+		s.idle.Stop()
+		s.idle = nil
+	}
+	s.mu.Unlock()
+}
+
+type userMessage struct {
+	Type            string      `json:"type"`
+	SessionID       string      `json:"session_id"`
+	Message         userContent `json:"message"`
+	ParentToolUseID *string     `json:"parent_tool_use_id"`
+}
+
+type userContent struct {
+	Role    string      `json:"role"`
+	Content []textBlock `json:"content"`
+}
+
+type textBlock struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+// turn sends one prompt and returns when the harness reports its result. The
+// "result" event is the only turn boundary: a process that stays silent is not
+// finished, and one that ends first has lost the turn.
+func (s *claudeSession) turn(ctx context.Context, prompt string, emit func(Event)) (TurnResult, error) {
+	s.turnMu.Lock()
+	defer s.turnMu.Unlock()
+	s.stopIdle()
+	if !s.alive() {
+		return TurnResult{}, errBeforeTurn
+	}
+	stream := &claudeStream{token: s.credential, emit: emit, resumed: true}
+	finished := make(chan struct{})
+	var once sync.Once
+	s.setHandler(func(line []byte) {
+		stream.line(line)
+		if stream.completed {
+			once.Do(func() { close(finished) })
+		}
+	})
+	defer s.setHandler(nil)
+
+	payload, err := json.Marshal(userMessage{Type: "user", Message: userContent{Role: "user",
+		Content: []textBlock{{Type: "text", Text: prompt}}}})
+	if err != nil {
+		return TurnResult{}, err
+	}
+	if _, err := s.stdin.Write(append(payload, '\n')); err != nil {
+		if !s.alive() || errors.Is(err, syscall.EPIPE) || errors.Is(err, os.ErrClosed) {
+			return TurnResult{}, errBeforeTurn
+		}
+		return TurnResult{}, fmt.Errorf("send turn: %w", err)
+	}
+
+	select {
+	case <-finished:
+	case <-s.done:
+		// The result may have landed in the same instant the process ended.
+		select {
+		case <-finished:
+		default:
+			stream.result.ExitCode = s.exitCode()
+			return stream.result, fmt.Errorf("%w: exit code %d", ErrSessionLost, s.exitCode())
+		}
+	case <-ctx.Done():
+		stream.result.Interrupted = true
+		s.interrupt(finished, s.grace)
+		return s.finish(stream), nil
+	}
+	return s.finish(stream), nil
+}
+
+func (s *claudeSession) finish(stream *claudeStream) TurnResult {
+	stream.checkCollaboration()
+	stream.result.UsageUnverified = true
+	if s.nativeID == "" {
+		s.nativeID = stream.result.NativeSessionID
+	}
+	return stream.result
+}
+
+// interrupt asks the harness to stop the turn in flight and waits for its
+// result. A harness that does not answer within the grace period is killed:
+// the session is then gone, and the next turn resumes it in a new process.
+func (s *claudeSession) interrupt(finished <-chan struct{}, grace time.Duration) {
+	s.mu.Lock()
+	s.nextReq++
+	id := "ae-interrupt-" + strconv.Itoa(s.nextReq)
+	s.mu.Unlock()
+	request, err := json.Marshal(map[string]any{"type": "control_request", "request_id": id,
+		"request": map[string]string{"subtype": "interrupt"}})
+	if err == nil {
+		_, err = s.stdin.Write(append(request, '\n'))
+	}
+	if err == nil {
+		select {
+		case <-finished:
+			return
+		case <-s.done:
+			return
+		case <-time.After(grace):
+		}
+	}
+	_ = signalProcessGroup(s.pgid, syscall.SIGKILL)
+	<-s.done
+}
+
+func (s *claudeSession) exitCode() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.exit
+}
+
+// close ends the process: closing input is the harness's own clean exit; the
+// process group is killed if it has not gone within the grace period.
+func (s *claudeSession) close(grace time.Duration) {
+	s.stopIdle()
+	_ = s.stdin.Close()
+	select {
+	case <-s.done:
+	case <-time.After(grace):
+		_ = signalProcessGroup(s.pgid, syscall.SIGKILL)
+		<-s.done
+	}
+	if s.cleanup != nil {
+		_ = s.cleanup()
+		s.cleanup = nil
+	}
+}

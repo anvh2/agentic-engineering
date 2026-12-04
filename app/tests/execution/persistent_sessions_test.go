@@ -1,0 +1,128 @@
+package execution_test
+
+import (
+	"context"
+	"sync"
+	"testing"
+
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/models/team"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
+)
+
+// persistentSpy stands in for the persistent transport: it records the turns the
+// runner routes to it and answers them through the mock adapter, labelled with
+// the transport it claims to have used.
+type persistentSpy struct {
+	inner    collaboration.Adapter
+	mu       sync.Mutex
+	sessions []string
+	fallback string
+}
+
+func (p *persistentSpy) Kind() agent.Kind { return agent.Claude }
+
+func (p *persistentSpy) Run(ctx context.Context, spec agent.TurnSpec, emit func(agent.Event)) (agent.TurnResult, error) {
+	p.mu.Lock()
+	p.sessions = append(p.sessions, spec.SessionID)
+	p.mu.Unlock()
+	result, err := p.inner.Run(ctx, spec, emit)
+	result.Transport, result.UsageUnverified = agent.TransportPersistent, true
+	if p.fallback != "" {
+		result.Transport, result.FallbackReason = agent.TransportFallback, p.fallback
+	}
+	return result, err
+}
+
+func (p *persistentSpy) routed() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]string(nil), p.sessions...)
+}
+
+func persistentFixture(t *testing.T, spy *persistentSpy) *execfixture.Fixture {
+	return execfixture.New(t, execfixture.Options{
+		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessClaude, Criteria: testCriteria,
+		Persistent: func(inner collaboration.Adapter) collaboration.Adapter { spy.inner = inner; return spy },
+	})
+}
+
+func approve(f *execfixture.Fixture) {
+	f.AssigneeAdapter().Queue(f.Implement(change))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Claude)))
+}
+
+// The default is the unchanged per-turn path: the Director opts in.
+func TestPersistentSessionsAreOffByDefault(t *testing.T) {
+	spy := &persistentSpy{}
+	f := persistentFixture(t, spy)
+	approve(f)
+	f.Start(t)
+	view := f.Wait(t, issues.PhaseInReview)
+	if got := spy.routed(); len(got) != 0 {
+		t.Fatalf("no turn may use a persistent process unless the Director opted in: %v", got)
+	}
+	for _, run := range view.Runs {
+		if run.Transport != "" {
+			t.Fatalf("a per-turn run reports no persistent transport: %+v", run)
+		}
+	}
+}
+
+// Developer and Reviewer run in their own sessions, so each keeps its own process.
+func TestPersistentSessionsRouteEachRoleThroughItsOwnSession(t *testing.T) {
+	spy := &persistentSpy{}
+	f := persistentFixture(t, spy)
+	f.SetSettings(t, teammodel.DesktopSettings{Currency: teammodel.CurrencyUSD, PersistentSessions: teammodel.PersistentSessionsOn})
+	approve(f)
+	f.Start(t)
+	view := f.Wait(t, issues.PhaseInReview)
+	routed := spy.routed()
+	if len(routed) < 2 || routed[0] == "" || routed[0] == routed[len(routed)-1] {
+		t.Fatalf("each role must use its own session: %v", routed)
+	}
+	for _, run := range view.Runs {
+		if run.Transport != agent.TransportPersistent || !run.UsageUnverified {
+			t.Fatalf("the run must say how it ran and that its usage scope is unverified: %+v", run)
+		}
+	}
+}
+
+func TestPersistentFallbackIsRecordedAndDoesNotFailTheTurn(t *testing.T) {
+	spy := &persistentSpy{fallback: "process_gone_before_turn"}
+	f := persistentFixture(t, spy)
+	f.SetSettings(t, teammodel.DesktopSettings{Currency: teammodel.CurrencyUSD, PersistentSessions: teammodel.PersistentSessionsOn})
+	approve(f)
+	f.Start(t)
+	view := f.Wait(t, issues.PhaseInReview)
+	found := false
+	for _, a := range view.Activity {
+		if a.Kind == "session" {
+			found = true
+		}
+	}
+	if !found || view.Runs[0].Transport != agent.TransportFallback || view.Runs[0].TransportReason != "process_gone_before_turn" {
+		t.Fatalf("a fallback must be visible, with its reason: %+v", view.Runs[0])
+	}
+}
+
+// A hard budget bounds each native invocation and measures spend from per-turn
+// usage; a process that outlives its turn can promise neither, so such a turn
+// runs per-turn.
+func TestPersistentSessionsAreNotUsedUnderAHardBudget(t *testing.T) {
+	spy := &persistentSpy{}
+	f := persistentFixture(t, spy)
+	f.SetSettings(t, teammodel.DesktopSettings{BudgetCents: 1000, Currency: teammodel.CurrencyUSD,
+		BudgetEnforcement: teammodel.BudgetEnforcementHard, PersistentSessions: teammodel.PersistentSessionsOn})
+	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Claude, 100, 10, ptr(0.001))))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Claude)))
+	f.Start(t)
+	f.Wait(t, issues.PhaseInReview)
+	if got := spy.routed(); len(got) != 0 {
+		t.Fatalf("a turn under a hard budget cap must not use a persistent process: %v", got)
+	}
+}

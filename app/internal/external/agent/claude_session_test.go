@@ -1,0 +1,326 @@
+package agent
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// TestFakeClaudeProcess is the stand-in harness the tests below launch: the test
+// binary re-executed with AE_FAKE_CLAUDE set. It speaks the stream-json protocol
+// of a persistent session, or answers one prompt and exits when started the
+// per-turn way. It exercises the transport; it says nothing about the real CLI.
+func TestFakeClaudeProcess(t *testing.T) {
+	if os.Getenv("AE_FAKE_CLAUDE") != "1" {
+		t.Skip("stand-in harness, started by the tests below")
+	}
+	args := strings.Join(os.Args, " ")
+	persistent := strings.Contains(args, "--input-format stream-json")
+	out := func(v map[string]any) {
+		data, _ := json.Marshal(v)
+		fmt.Println(string(data))
+	}
+	reply := func(turn int, prompt string) {
+		text := fmt.Sprintf("turn=%d pid=%d persistent=%v budget=%v resume=%v token=%s",
+			turn, os.Getpid(), persistent, strings.Contains(args, "--max-budget-usd"),
+			strings.Contains(args, "--resume"), os.Getenv("AE_TOKEN"))
+		out(map[string]any{"type": "assistant", "session_id": "native-1", "message": map[string]any{"id": "m", "content": []any{}}})
+		out(map[string]any{"type": "result", "subtype": "success", "is_error": false, "result": text, "session_id": "native-1",
+			"usage": map[string]any{"input_tokens": 3, "output_tokens": 4}, "total_cost_usd": 0.01})
+	}
+	if !persistent {
+		prompt, _ := bufio.NewReader(os.Stdin).ReadString(0)
+		reply(1, prompt)
+		os.Exit(0)
+	}
+	sc := bufio.NewScanner(os.Stdin)
+	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	turn := 0
+	for sc.Scan() {
+		var m struct {
+			Type    string `json:"type"`
+			Request struct {
+				Subtype string `json:"subtype"`
+			} `json:"request"`
+			Message struct {
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal(sc.Bytes(), &m) != nil {
+			continue
+		}
+		if m.Type == "control_request" {
+			if os.Getenv("AE_STUBBORN") != "1" && m.Request.Subtype == "interrupt" {
+				out(map[string]any{"type": "result", "subtype": "error_during_execution", "is_error": true,
+					"result": "interrupted", "session_id": "native-1"})
+			}
+			continue
+		}
+		if m.Type != "user" || len(m.Message.Content) == 0 {
+			continue
+		}
+		turn++
+		prompt := m.Message.Content[0].Text
+		switch {
+		case strings.HasPrefix(prompt, "CRASH_MIDTURN"):
+			out(map[string]any{"type": "assistant", "session_id": "native-1", "message": map[string]any{"id": "m", "content": []any{}}})
+			os.Exit(3)
+		case strings.HasPrefix(prompt, "SILENT"):
+			continue
+		}
+		reply(turn, prompt)
+		if strings.HasPrefix(prompt, "DIE_AFTER") {
+			os.Exit(0)
+		}
+	}
+}
+
+type sessionHarness struct {
+	t        *testing.T
+	binary   string
+	released []string
+	mu       sync.Mutex
+	pool     *PersistentClaude
+	workdir  string
+}
+
+func newSessionHarness(t *testing.T, stubborn bool) *sessionHarness {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(t.TempDir(), "claude")
+	body := fmt.Sprintf("#!/bin/sh\nexec env AE_FAKE_CLAUDE=1 AE_STUBBORN=%d '%s' -test.run='^TestFakeClaudeProcess$' -- \"$@\"\n",
+		map[bool]int{false: 0, true: 1}[stubborn], exe)
+	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h := &sessionHarness{t: t, binary: script, workdir: t.TempDir()}
+	h.pool = &PersistentClaude{
+		Credential: func(string) (string, error) { return "aes_testcredential", nil },
+		Release: func(id string) {
+			h.mu.Lock()
+			h.released = append(h.released, id)
+			h.mu.Unlock()
+		},
+		Grace: 300 * time.Millisecond,
+	}
+	t.Cleanup(h.pool.Close)
+	return h
+}
+
+func (h *sessionHarness) spec(prompt string) TurnSpec {
+	return TurnSpec{
+		Binary: Binary{Kind: Claude, Path: h.binary, Version: "fake"}, Workdir: h.workdir, SessionID: "ses_1",
+		Prompt: prompt, NewSessionID: "00000000-0000-4000-8000-000000000001", MCPURL: "http://127.0.0.1:41001/mcp",
+		Token: "aet_perturn", MaxBudgetUSD: 1,
+	}
+}
+
+func (h *sessionHarness) releases() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.released)
+}
+
+func pidOf(t *testing.T, r TurnResult) string {
+	t.Helper()
+	for _, f := range strings.Fields(r.FinalText) {
+		if strings.HasPrefix(f, "pid=") {
+			return f
+		}
+	}
+	t.Fatalf("no pid in %q", r.FinalText)
+	return ""
+}
+
+func TestPersistentSessionKeepsOneProcessAcrossTurns(t *testing.T) {
+	h := newSessionHarness(t, false)
+	var seqs []int
+	emit := func(e Event) { seqs = append(seqs, e.Seq) }
+	first, err := h.pool.Run(context.Background(), h.spec("first"), emit)
+	if err != nil || first.Transport != TransportPersistent || first.NativeError != "" {
+		t.Fatalf("first turn: %+v %v", first, err)
+	}
+	second, err := h.pool.Run(context.Background(), h.spec("second"), emit)
+	if err != nil || second.Transport != TransportPersistent {
+		t.Fatalf("second turn: %+v %v", second, err)
+	}
+	if pidOf(t, first) != pidOf(t, second) || !strings.Contains(second.FinalText, "turn=2") {
+		t.Fatalf("both turns must reach one process: %q / %q", first.FinalText, second.FinalText)
+	}
+	if got := fmt.Sprint(seqs); got != "[1 2 1 2]" {
+		t.Fatalf("event sequence restarts for each turn, so each turn's evidence stands alone: %s", got)
+	}
+	if !first.UsageUnverified || first.Usage == nil {
+		t.Fatalf("persistent usage must be reported with unknown scope: %+v", first)
+	}
+	for _, r := range []TurnResult{first, second} {
+		if !strings.Contains(r.FinalText, "persistent=true") || !strings.Contains(r.FinalText, "budget=false") {
+			t.Fatalf("a persistent process takes no per-invocation budget cap: %q", r.FinalText)
+		}
+		if strings.Contains(r.FinalText, "aes_testcredential") || !strings.Contains(r.FinalText, "token=[REDACTED]") {
+			t.Fatalf("the process credential must be redacted from every event and result: %q", r.FinalText)
+		}
+	}
+	if h.pool.Live() != 1 || h.releases() != 0 {
+		t.Fatalf("live=%d releases=%d", h.pool.Live(), h.releases())
+	}
+	h.pool.Evict("ses_1")
+	if h.pool.Live() != 0 || h.releases() != 1 {
+		t.Fatalf("evicting must stop the process and revoke its credential: live=%d releases=%d", h.pool.Live(), h.releases())
+	}
+}
+
+func TestPersistentSessionFallsBackWhenItCannotStart(t *testing.T) {
+	h := newSessionHarness(t, false)
+	h.pool.Credential = func(string) (string, error) { return "", errors.New("no credential") }
+	result, err := h.pool.Run(context.Background(), h.spec("only"), nil)
+	if err != nil || result.Transport != TransportFallback || result.FallbackReason != "start_failed" {
+		t.Fatalf("a persistent failure must degrade to the per-turn path: %+v %v", result, err)
+	}
+	if !strings.Contains(result.FinalText, "persistent=false") || !strings.Contains(result.FinalText, "budget=true") {
+		t.Fatalf("the fallback is the ordinary per-turn adapter, budget cap included: %q", result.FinalText)
+	}
+	none := h.spec("no identity")
+	none.SessionID = ""
+	if r, err := h.pool.Run(context.Background(), none, nil); err != nil || r.FallbackReason != "no_session_identity" {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
+
+func TestPersistentSessionCrashMidTurnFailsTheTurnAndNextTurnResumes(t *testing.T) {
+	h := newSessionHarness(t, false)
+	if _, err := h.pool.Run(context.Background(), h.spec("warm"), nil); err != nil {
+		t.Fatal(err)
+	}
+	crashed, err := h.pool.Run(context.Background(), h.spec("CRASH_MIDTURN"), nil)
+	if !errors.Is(err, ErrSessionLost) || crashed.ExitCode != 3 {
+		t.Fatalf("a crash with work in flight must fail the turn, not replay it: %+v %v", crashed, err)
+	}
+	if h.pool.Live() != 0 || h.releases() != 1 {
+		t.Fatalf("a dead process must be evicted and its credential revoked: live=%d releases=%d", h.pool.Live(), h.releases())
+	}
+	next := h.spec("after the crash")
+	next.NativeSessionID, next.NewSessionID = "native-1", ""
+	result, err := h.pool.Run(context.Background(), next, nil)
+	if err != nil || result.Transport != TransportPersistent || !strings.Contains(result.FinalText, "resume=true") {
+		t.Fatalf("the next turn resumes the native session in a new process: %+v %v", result, err)
+	}
+}
+
+func TestPersistentSessionDeadBetweenTurnsReplaysOnThePerTurnPath(t *testing.T) {
+	h := newSessionHarness(t, false)
+	first, err := h.pool.Run(context.Background(), h.spec("DIE_AFTER"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		h.pool.mu.Lock()
+		s := h.pool.sessions["ses_1"]
+		h.pool.mu.Unlock()
+		if s == nil || !s.alive() {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("process did not exit")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// The dead process is replaced before the turn is sent, so the prompt reaches
+	// exactly one process: nothing was delivered twice.
+	next := h.spec("hello again")
+	next.NativeSessionID, next.NewSessionID = "native-1", ""
+	result, err := h.pool.Run(context.Background(), next, nil)
+	if err != nil || result.Transport != TransportPersistent || pidOf(t, result) == pidOf(t, first) {
+		t.Fatalf("%+v %v", result, err)
+	}
+}
+
+func TestPersistentSessionInterruptKeepsTheProcessWhenTheHarnessAnswers(t *testing.T) {
+	h := newSessionHarness(t, false)
+	warm, err := h.pool.Run(context.Background(), h.spec("warm"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	stopped, err := h.pool.Run(ctx, h.spec("SILENT"), nil)
+	if err != nil || !stopped.Interrupted {
+		t.Fatalf("a cancelled turn is reported as interrupted: %+v %v", stopped, err)
+	}
+	again, err := h.pool.Run(context.Background(), h.spec("back"), nil)
+	if err != nil || pidOf(t, again) != pidOf(t, warm) {
+		t.Fatalf("an answered interrupt leaves the session usable: %+v %v", again, err)
+	}
+}
+
+func TestPersistentSessionKillsAHarnessThatIgnoresTheInterrupt(t *testing.T) {
+	h := newSessionHarness(t, true)
+	warm, err := h.pool.Run(context.Background(), h.spec("warm"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	stopped, err := h.pool.Run(ctx, h.spec("SILENT"), nil)
+	if err != nil || !stopped.Interrupted {
+		t.Fatalf("%+v %v", stopped, err)
+	}
+	if time.Since(started) > 5*time.Second {
+		t.Fatal("the grace period must bound how long a stubborn process is waited for")
+	}
+	if h.pool.Live() != 0 || h.releases() != 1 {
+		t.Fatalf("a killed process is evicted: live=%d releases=%d", h.pool.Live(), h.releases())
+	}
+	next := h.spec("fresh")
+	next.NativeSessionID, next.NewSessionID = "native-1", ""
+	result, err := h.pool.Run(context.Background(), next, nil)
+	if err != nil || pidOf(t, result) == pidOf(t, warm) {
+		t.Fatalf("a new process continues the session: %+v %v", result, err)
+	}
+}
+
+func TestPersistentSessionStopsWhenIdle(t *testing.T) {
+	h := newSessionHarness(t, false)
+	h.pool.Idle = 150 * time.Millisecond
+	if _, err := h.pool.Run(context.Background(), h.spec("one"), nil); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for h.pool.Live() != 0 || h.releases() != 1 {
+		if time.Now().After(deadline) {
+			t.Fatalf("an idle session must stop its process and revoke its credential: live=%d releases=%d", h.pool.Live(), h.releases())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestPersistentSessionRestartsWhenTheLaunchConfigurationChanges(t *testing.T) {
+	h := newSessionHarness(t, false)
+	spec := h.spec("a")
+	first, err := h.pool.Run(context.Background(), spec, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := spec
+	changed.Prompt, changed.Model = "b", "opus"
+	changed.NativeSessionID, changed.NewSessionID = "native-1", ""
+	second, err := h.pool.Run(context.Background(), changed, nil)
+	if err != nil || pidOf(t, second) == pidOf(t, first) {
+		t.Fatalf("a different model needs a different process: %+v %v", second, err)
+	}
+}

@@ -63,7 +63,12 @@ type Config struct {
 	Lease               *os.File
 	NativeTurnLimit     int
 	Adapters            []Adapter
-	Log                 logr.Logger
+	// PersistentClaude, when set, runs Claude turns that ask for it through a
+	// process that outlives the turn. It is opt-in per turn (TurnRequest.Persistent)
+	// and falls back to the ordinary adapter itself. If it has a Close method the
+	// runner calls it on shutdown.
+	PersistentClaude Adapter
+	Log              logr.Logger
 }
 
 type Runner struct {
@@ -74,6 +79,7 @@ type Runner struct {
 	nativeTurnLimit int
 	launched        map[agent.Kind]int
 	agents          map[agent.Kind]Adapter
+	persistent      Adapter
 	log             logr.Logger
 	wakeSignal      chan struct{}
 	wakeCancel      context.CancelFunc
@@ -100,6 +106,11 @@ type TurnReport struct {
 	NativeSessionID string `json:"nativeSessionId"`
 	ToolFailures    int    `json:"toolFailures"`
 	ModelRejected   bool   `json:"modelRejected"`
+	// Transport is how the turn reached the harness (agent.Transport*); empty for
+	// an adapter with no persistent mode. FallbackReason explains a fallback.
+	Transport       string `json:"transport,omitempty"`
+	FallbackReason  string `json:"fallbackReason,omitempty"`
+	UsageUnverified bool   `json:"usageUnverified,omitempty"`
 	EvidencePath    string `json:"evidencePath"`
 	EvidenceSHA256  string `json:"evidenceSha256"`
 	Error           string `json:"error,omitempty"`
@@ -133,6 +144,9 @@ type TurnRequest struct {
 	MaxBudgetUSD float64
 	// Lean asks for the lean native profile where the harness supports it.
 	Lean bool
+	// Persistent asks for a process that outlives the turn where the harness
+	// supports it. The turn still succeeds on the per-turn path when it cannot.
+	Persistent bool
 }
 
 // Start initializes the independent runner and starts its managed wake loop.
@@ -157,6 +171,7 @@ func Start(ctx context.Context, cfg Config) (*Runner, error) {
 		lease:               cfg.Lease,
 		nativeTurnLimit:     cfg.NativeTurnLimit,
 		launched:            make(map[agent.Kind]int),
+		persistent:          cfg.PersistentClaude,
 		log:                 cfg.Log,
 		active:              make(map[string]context.CancelFunc),
 		wakeSignal:          make(chan struct{}, 1),
@@ -199,6 +214,9 @@ func (r *Runner) Close() {
 	}
 	r.mu.Unlock()
 	r.wg.Wait()
+	if closer, ok := r.persistent.(interface{ Close() }); ok {
+		closer.Close()
+	}
 }
 
 func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, error) {
@@ -232,6 +250,9 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	adapter := r.agents[kind]
 	if adapter == nil {
 		return TurnReport{}, errors.New("unsupported agent provider")
+	}
+	if req.Persistent && kind == agent.Claude && r.persistent != nil {
+		adapter = r.persistent
 	}
 
 	var binding []coordination.RunBinding
@@ -280,6 +301,7 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 		Traceparent:  req.Traceparent,
 		MaxBudgetUSD: req.MaxBudgetUSD,
 		Lean:         req.Lean,
+		SessionID:    lease.SessionID,
 	}
 	if r.telemetry != nil {
 		targets := r.telemetry()
@@ -363,6 +385,7 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	report.NativeSessionID = result.NativeSessionID
 	report.ToolFailures = result.ToolFailures
 	report.ModelRejected = agent.ModelRejected(result.NativeError)
+	report.Transport, report.FallbackReason, report.UsageUnverified = result.Transport, result.FallbackReason, result.UsageUnverified
 	report.EvidencePath = logPath
 	report.EvidenceSHA256 = logDigest
 	if result.Interrupted || ctx.Err() != nil {

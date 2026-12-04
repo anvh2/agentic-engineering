@@ -60,6 +60,9 @@ type Options struct {
 	Knowledge []KnowledgeDoc
 	// Settings wraps the desktop settings reader, to inject read failures.
 	Settings func(next func(context.Context) (teammodel.DesktopSettings, error)) func(context.Context) (teammodel.DesktopSettings, error)
+	// Persistent installs the runner's persistent Claude transport, built around
+	// the mock Claude adapter it should fall back to.
+	Persistent func(inner collaboration.Adapter) collaboration.Adapter
 }
 
 // KnowledgeDoc is one document of a fixture knowledge pack.
@@ -246,12 +249,17 @@ func (f *Fixture) start(t *testing.T) {
 	}
 	f.events, err = store.StartEventWriter(ctx, store.DefaultEventConfig(), write)
 	must(t, "start event writer", err)
+	var persistent collaboration.Adapter
+	if f.options.Persistent != nil {
+		persistent = f.options.Persistent(f.Claude)
+	}
 	f.runner, err = collaboration.Start(ctx, collaboration.Config{
-		Service:     f.Core,
-		MCPURL:      url,
-		EvidenceDir: filepath.Join(f.Dir, "evidence"),
-		Adapters:    []collaboration.Adapter{f.Claude, f.Codex},
-		Log:         log,
+		PersistentClaude: persistent,
+		Service:          f.Core,
+		MCPURL:           url,
+		EvidenceDir:      filepath.Join(f.Dir, "evidence"),
+		Adapters:         []collaboration.Adapter{f.Claude, f.Codex},
+		Log:              log,
 	})
 	must(t, "start turn runner", err)
 	f.Core.SetMessageNotifier(f.runner.NotifyMessage)
@@ -298,6 +306,12 @@ func (f *Fixture) SetBudget(t *testing.T, cents int64, enforcement string) {
 	t.Helper()
 	must(t, "save budget", f.DB.SaveDesktopSettings(context.Background(),
 		teammodel.DesktopSettings{BudgetCents: cents, Currency: teammodel.CurrencyUSD, BudgetEnforcement: enforcement}, false))
+}
+
+// SetSettings saves the whole desktop settings record.
+func (f *Fixture) SetSettings(t *testing.T, settings teammodel.DesktopSettings) {
+	t.Helper()
+	must(t, "save settings", f.DB.SaveDesktopSettings(context.Background(), settings, false))
 }
 
 // SetNativeProfile saves the native harness profile the way the settings screen does.

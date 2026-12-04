@@ -25,3 +25,17 @@ func (s *Service) nativeProfile(ctx context.Context, harness string) (applied st
 	}
 	return model.NativeProfileLean
 }
+
+// persistentTurn reports whether a turn should ask for a process that outlives
+// it. It is the Director's opt-in, honoured only where the harness can and where
+// its guarantees hold: a HARD budget caps each invocation natively and bounds
+// spend from per-turn usage, neither of which a process that outlives its turn
+// can promise, so a turn under a hard budget cap always runs per-turn. An
+// unreadable setting is OFF, the unchanged default.
+func (s *Service) persistentTurn(ctx context.Context, harness string, budgetCap float64) bool {
+	if s.settings == nil || budgetCap > 0 || !strings.EqualFold(harness, team.HarnessClaude) {
+		return false
+	}
+	settings, err := s.settings(ctx)
+	return err == nil && settings.Persistent() == model.PersistentSessionsOn
+}

@@ -98,6 +98,7 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 		MCPURL:              endpoint.URL,
 		EvidenceDir:         filepath.Join(cfg.DataDir, "evidence"),
 		Adapters:            nativeAdapters(),
+		PersistentClaude:    persistentClaude(service),
 		Log:                 log,
 		Telemetry:           telemetry.targets,
 		OnTelemetryDegraded: telemetry.telemetryDegraded,
