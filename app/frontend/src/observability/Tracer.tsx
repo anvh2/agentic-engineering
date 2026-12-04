@@ -101,7 +101,7 @@ function TraceBody({view,attempt,select,loading}:{view:TraceView;attempt:Attempt
  const [tab,setTab]=useState("Trace"),[inspect,setInspect]=useState("Overview");
  const roots=useMemo(()=>attempt.spans.filter(s=>!s.parentId||!attempt.spans.some(p=>p.id===s.parentId)),[attempt]);
  const [selected,setSelected]=useState(roots[0]?.id??"");
- const [expanded,setExpanded]=useState(()=>new Set(attempt.spans.filter(s=>s.kind==="EXECUTION"||s.kind==="RUN").map(s=>s.id)));
+ const [collapsed,setCollapsed]=useState<Set<string>>(()=>new Set());
  const [query,setQuery]=useState(""),[panel,setPanel]=useState(true);
  const byId=useMemo(()=>new Map(attempt.spans.map(s=>[s.id,s])),[attempt]);
  const ordered=useMemo(()=>{
@@ -114,10 +114,11 @@ function TraceBody({view,attempt,select,loading}:{view:TraceView;attempt:Attempt
  },[attempt,byId]);
  const hasChildren=(id:string)=>attempt.spans.some(s=>s.parentId===id);
  const depth=(s:Span):number=>byId.has(s.parentId)?1+depth(byId.get(s.parentId)!):0;
- const visible=(s:Span):boolean=>!byId.has(s.parentId)||(expanded.has(s.parentId)&&visible(byId.get(s.parentId)!));
+ const visible=(s:Span):boolean=>!byId.has(s.parentId)||(!collapsed.has(s.parentId)&&visible(byId.get(s.parentId)!));
  const current=byId.get(selected)??ordered[0];
  const span=Math.max(1,attempt.durationMs??0,...attempt.spans.map(s=>s.startMs+(s.durationMs??0)));
- const toggle=(id:string)=>setExpanded(old=>{const n=new Set(old);if(n.has(id))n.delete(id);else n.add(id);return n});
+ const allExpanded=attempt.spans.every(s=>!hasChildren(s.id)||!collapsed.has(s.id));
+ const toggle=(id:string)=>setCollapsed(old=>{const n=new Set(old);if(n.has(id))n.delete(id);else n.add(id);return n});
  const pick=(id:string)=>{setSelected(id);setPanel(true);setInspect("Overview")};
  const move=(delta:number)=>{const i=ordered.findIndex(s=>s.id===current?.id);const next=ordered[Math.max(0,Math.min(ordered.length-1,i+delta))];if(next)pick(next.id)};
  const t=attempt.totals,limit=attempt.budget?.limitMicroUsd??null;
@@ -133,13 +134,13 @@ function TraceBody({view,attempt,select,loading}:{view:TraceView;attempt:Attempt
  <div className="tracer-budget"><div className="tracer-budget-main"><small>Known estimated cost{limit!==null?" / budget":""}</small><strong>{money(t.costMicroUsd)}{limit!==null&&<small> / {money(limit)}</small>}</strong>{share!==null&&<div className="tracer-meter"><i style={{width:Math.min(100,share)+"%"}}/></div>}<small>{limit===null?"No budget snapshot recorded · ":share!==null?share.toFixed(1)+"% of snapshot budget · "+(attempt.budget?.enforcement??"")+" · ":""}{coverageLabel(t)}</small></div><div className="tracer-stat"><small>Cache read</small><strong>{number(t.cacheReadTokens)}</strong></div><div className="tracer-stat"><small>{attempt.finalized?"Elapsed":"Elapsed so far"}</small><strong>{duration(attempt.durationMs??span)}</strong></div><div className="tracer-stat"><small>Agent turns</small><strong>{turnsCount}</strong></div></div>
  <div className="tracer-tabs">{tabs.map(n=><button key={n} className={tab===n?"active":""} onClick={()=>setTab(n)}>{n}</button>)}</div>
  {tab==="Trace"?<>
- <div className="tracer-toolbar"><div className="tracer-search"><Search size={15} aria-hidden="true"/><input aria-label="Filter steps" placeholder="Filter steps…" value={query} onChange={e=>setQuery(e.target.value)}/></div><button onClick={()=>setExpanded(expanded.size>=attempt.spans.filter(s=>hasChildren(s.id)).length?new Set():new Set(attempt.spans.map(s=>s.id)))}>{expanded.size>=attempt.spans.filter(s=>hasChildren(s.id)).length?"Collapse":"Expand"}</button><button aria-label="Toggle inspector" onClick={()=>setPanel(v=>!v)}><PanelRight size={16}/></button></div>
+ <div className="tracer-toolbar"><div className="tracer-search"><Search size={15} aria-hidden="true"/><input aria-label="Filter steps" placeholder="Filter steps…" value={query} onChange={e=>setQuery(e.target.value)}/></div><button onClick={()=>setCollapsed(allExpanded?new Set(attempt.spans.filter(s=>hasChildren(s.id)).map(s=>s.id)):new Set())}>{allExpanded?"Collapse":"Expand"}</button><button aria-label="Toggle inspector" onClick={()=>setPanel(v=>!v)}><PanelRight size={16}/></button></div>
  <div className={"tracer-split"+(panel?"":" no-inspector")}>
  <div className="tracer-tree"><div className="tracer-row tracer-columns"><span>Step</span><span>Waterfall</span><span>Time</span><span>Cache</span><span>Cost</span></div>
  {visibleSpans.length===0&&<p style={{padding:10}}>No steps match.</p>}
  {visibleSpans.map(s=>{
   const u=usageFor(attempt,s.id);
-  return <div key={s.id} data-status={s.status} className={"tracer-row"+(current?.id===s.id?" selected":"")}><div className="tracer-step" style={{paddingLeft:(query?0:depth(s))*13}}>{hasChildren(s.id)&&!query?<button aria-label={(expanded.has(s.id)?"Collapse ":"Expand ")+s.name} onClick={()=>toggle(s.id)}>{expanded.has(s.id)?<ChevronDown size={13}/>:<ChevronRight size={13}/>}</button>:<span className="tracer-indent"/>}<button className="tracer-name" title={s.name} onClick={()=>pick(s.id)}><span className="tracer-dot" data-kind={s.kind}/>{s.name}</button></div><div className="tracer-waterfall"><i data-kind={s.kind} style={{left:Math.min(99,s.startMs/span*100)+"%",width:Math.max(0.5,(s.durationMs??0)/span*100)+"%"}}/></div><span>{duration(s.durationMs)}</span><span>{u.records?number(u.cacheReadTokens):"—"}</span><span>{money(u.costMicroUsd)}</span></div>})}</div>
+  return <div key={s.id} data-status={s.status} className={"tracer-row"+(current?.id===s.id?" selected":"")}><div className="tracer-step" style={{paddingLeft:(query?0:depth(s))*13}}>{hasChildren(s.id)&&!query?<button aria-label={(!collapsed.has(s.id)?"Collapse ":"Expand ")+s.name} onClick={()=>toggle(s.id)}>{!collapsed.has(s.id)?<ChevronDown size={13}/>:<ChevronRight size={13}/>}</button>:<span className="tracer-indent"/>}<button className="tracer-name" title={s.name} onClick={()=>pick(s.id)}><span className="tracer-dot" data-kind={s.kind}/>{s.name}</button></div><div className="tracer-waterfall"><i data-kind={s.kind} style={{left:Math.min(99,s.startMs/span*100)+"%",width:Math.max(0.5,(s.durationMs??0)/span*100)+"%"}}/></div><span>{duration(s.durationMs)}</span><span>{u.records?number(u.cacheReadTokens):"—"}</span><span>{money(u.costMicroUsd)}</span></div>})}</div>
  {panel&&current&&details&&<aside className="tracer-inspector"><div className="tracer-between"><small>{current.kind} · {current.id.slice(0,8)}</small><div className="tracer-inspector-actions"><button aria-label="Previous span" onClick={()=>move(-1)}>‹</button><button aria-label="Next span" onClick={()=>move(1)}>›</button><button aria-label="Close inspector" onClick={()=>setPanel(false)}>×</button></div></div><h3>{current.name}</h3><div className="tracer-tabs">{inspectorTabs.map(n=><button key={n} className={inspect===n?"active":""} onClick={()=>setInspect(n)}>{n}</button>)}</div>
  {inspect==="Overview"?<dl><dt>Duration</dt><dd>{duration(current.durationMs)}</dd><dt>Source</dt><dd>{current.source}</dd><dt>Status</dt><dd>{current.status}</dd><dt>Cache read</dt><dd>{details.records?number(details.cacheReadTokens):"Unavailable"}</dd><dt>Known cost</dt><dd>{money(details.costMicroUsd)}</dd>{Object.entries(current.attributes).map(([k,v])=><div className="tracer-attribute" key={k}><dt>{k.replaceAll("_"," ")}</dt><dd>{v}</dd></div>)}</dl>
  :inspect==="Context"?<ContextList items={attempt.context.filter(c=>c.spanId===current.id)} empty="No context items recorded for this step."/>
