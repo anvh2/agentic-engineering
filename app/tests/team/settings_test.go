@@ -28,13 +28,15 @@ func TestBudgetValidationAndGlobalDocumentRemoval(t *testing.T) {
 	registry := team.NewRegistry(storage.NewCoordination(db), logr.Discard())
 
 	saved, err := registry.DesktopSettings(ctx, model.DesktopSettings{BudgetCents: 250}, false, true)
-	if err != nil || saved != (model.DesktopSettings{BudgetCents: 250, Currency: model.CurrencyUSD}) {
+	if err != nil || saved != (model.DesktopSettings{BudgetCents: 250, Currency: model.CurrencyUSD, BudgetEnforcement: model.BudgetEnforcementWarn, NativeProfile: model.NativeProfileNative}) {
 		t.Fatalf("saved = %+v, %v", saved, err)
 	}
 	for name, invalid := range map[string]model.DesktopSettings{
-		"negative":       {BudgetCents: -1},
-		"too large":      {BudgetCents: model.MaxBudgetCents + 1},
-		"other currency": {BudgetCents: 1, Currency: "EUR"},
+		"negative":            {BudgetCents: -1},
+		"too large":           {BudgetCents: model.MaxBudgetCents + 1},
+		"other currency":      {BudgetCents: 1, Currency: "EUR"},
+		"unknown enforcement": {BudgetCents: 1, BudgetEnforcement: "STRICT"},
+		"unknown profile":     {BudgetCents: 1, NativeProfile: "MINIMAL"},
 	} {
 		if _, err := registry.DesktopSettings(ctx, invalid, false, true); !errors.Is(err, erp.IssueInvalid) {
 			t.Errorf("%s: %v", name, err)
