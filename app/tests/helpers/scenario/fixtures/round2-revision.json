@@ -1,0 +1,80 @@
+{
+  "schema": "scenario/v1",
+  "name": "round2-revision",
+  "simulated": true,
+  "note": "Simulated artifacts. The first implementation carries a seeded defect (an upper-case greeting). The reviewer finds it by inspecting the worktree; the revision only completes when it received the finding.",
+  "turns": [
+    {
+      "id": "dev-1", "duty": "ASSIGNEE", "phase": "implement",
+      "decision": "Writing the greeting as a constant in capitals keeps the edit minimal.",
+      "expect": {
+        "bootstrap": "sent",
+        "instructions": {"must": ["ASSIGNEE (implementation)", "Never bypass native permissions", "Verify everything"]},
+        "prompt": {"must": ["Implement the issue now"], "mustNot": ["requested changes"]},
+        "criteria": ["Both files are updated", "The test command passes"]
+      },
+      "files": {"0/hello.txt": "HELLO\n", "1/lib.txt": "v2\n"},
+      "commands": [{"command": "go test ./...", "ok": true}],
+      "handoff": "Updated hello.txt and lib.txt; go test ./... passed.",
+      "usage": {"input": 1000, "cacheRead": 0, "cacheWrite": 500, "output": 250}
+    },
+    {
+      "id": "rev-1", "duty": "REVIEWER", "phase": "review",
+      "decision": "The greeting is capitalised; the acceptance criteria describe the lower case greeting, so this is a defect.",
+      "expect": {
+        "bootstrap": "sent",
+        "instructions": {"must": ["INDEPENDENT REVIEWER"], "mustNot": ["ASSIGNEE (implementation)"]},
+        "prompt": {"must": ["Independently review the change", "git diff"]},
+        "criteria": ["Both files are updated"],
+        "messages": {"must": ["Handoff:"], "mustNot": ["[simulated decision summary]"]},
+        "evidence": ["0/hello.txt", "1/lib.txt"],
+        "maxMessageBytes": 600
+      },
+      "inspect": [{"file": "0/hello.txt", "contains": "hello"}],
+      "commands": [{"command": "cat hello.txt", "ok": true}],
+      "onDefect": {
+        "verdict": "CHANGES_REQUESTED",
+        "summary": "hello.txt holds HELLO. The task asks for the lower case greeting hello; fix the file and rerun the tests.",
+        "verification": [
+          {"id": "AC-1", "status": "FAILED", "evidence": "hello.txt contains HELLO, not the lower case greeting."},
+          {"id": "AC-2", "status": "UNVERIFIED", "evidence": ""}
+        ]
+      },
+      "usage": {"input": 700, "cacheRead": 0, "cacheWrite": 0, "output": 150}
+    },
+    {
+      "id": "dev-2", "duty": "ASSIGNEE", "phase": "revise",
+      "decision": "The finding is specific: replace the capitalised greeting with the lower case one and keep the other file.",
+      "expect": {
+        "bootstrap": "reused",
+        "prompt": {"must": ["The independent reviewer requested changes", "Address each finding"], "mustNot": ["Implement the issue now"]},
+        "messages": {"must": ["lower case greeting"], "mustNot": ["Handoff:", "[simulated decision summary]"]},
+        "maxMessageBytes": 400
+      },
+      "fix": {"whenFinding": "lower case greeting", "files": {"0/hello.txt": "hello\n"}},
+      "commands": [{"command": "go test ./...", "ok": true}],
+      "handoff": "Changed hello.txt to the lower case greeting; go test ./... passed.",
+      "usage": {"input": 120, "cacheRead": 1400, "cacheWrite": 0, "output": 80}
+    },
+    {
+      "id": "rev-2", "duty": "REVIEWER", "phase": "review",
+      "decision": "The finding is resolved and nothing else changed, so the criteria hold.",
+      "expect": {
+        "bootstrap": "reused",
+        "prompt": {"must": ["Independently review the change"]},
+        "messages": {"must": ["Handoff:", "lower case greeting"], "mustNot": ["[simulated decision summary]"]},
+        "evidence": ["0/hello.txt"]
+      },
+      "inspect": [{"file": "0/hello.txt", "contains": "hello"}],
+      "commands": [{"command": "go test ./...", "ok": true}],
+      "onPass": {
+        "verdict": "APPROVED", "summary": "The previous finding is fixed and both criteria hold.",
+        "verification": [
+          {"id": "AC-1", "status": "PASSED", "evidence": "hello.txt now holds the lower case greeting.", "command": "go test ./..."},
+          {"id": "AC-2", "status": "PASSED", "evidence": "The test command passed in the review worktree.", "command": "go test ./..."}
+        ]
+      },
+      "usage": {"input": 90, "cacheRead": 900, "cacheWrite": 0, "output": 60}
+    }
+  ]
+}

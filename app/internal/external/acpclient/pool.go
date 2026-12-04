@@ -1,0 +1,457 @@
+package acpclient
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/coder/acp-go-sdk"
+	"github.com/go-logr/logr"
+
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+)
+
+// ACP sessions are process-local. Each conversation keeps its adapter process,
+// connection, and ACP session alive between prompts, bounded by an idle TTL.
+type Pool struct {
+	mu          sync.Mutex
+	sessions    map[string]*acpChatSession
+	owned       map[*acpChatSession]struct{}
+	idleTimeout time.Duration
+	starting    map[string]bool
+	closed      bool
+	closeOnce   sync.Once
+	closeErr    error
+	pending     sync.WaitGroup // every in-flight startup is joined on shutdown
+	runs        sync.WaitGroup // every acquired session call is joined on shutdown
+	timers      sync.WaitGroup // every started or stopped idle callback is joined
+	log         logr.Logger
+}
+
+type acpChatSession struct {
+	// resumed and resumeErr describe how this adapter's session started.
+	resumed   bool
+	resumeErr error
+	conn      *acp.ClientSideConnection
+	client    *desktopACPClient
+	id        acp.SessionId
+	busy      bool
+	timer     *time.Timer
+	shutdown  func() error
+	once      sync.Once
+	closeErr  error
+}
+
+func (s *acpChatSession) close() error {
+	s.once.Do(func() {
+		if s.shutdown != nil {
+			s.closeErr = s.shutdown()
+		}
+	})
+	return s.closeErr
+}
+
+// New creates a process-local pool with a configured session idle limit.
+func New(idleTimeout time.Duration, logger logr.Logger) *Pool {
+	return &Pool{idleTimeout: idleTimeout, log: logger}
+}
+
+func acpPoolKey(name, adapterPath, directory, conversationKey string) string {
+	if conversationKey == "" {
+		return ""
+	}
+	return strings.Join([]string{name, adapterPath, filepath.Clean(directory), conversationKey}, "\x00")
+}
+
+func findACPAdapter(name, nativePath string) (string, string, error) {
+	binary := "claude-agent-acp"
+	if name == "Codex" {
+		binary = "codex-acp"
+	}
+	searchPath := filepath.Dir(nativePath) + string(os.PathListSeparator) + agent.ResolvedPATH()
+	for _, base := range filepath.SplitList(searchPath) {
+		candidate := filepath.Join(base, binary)
+		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0 {
+			return candidate, searchPath, nil
+		}
+	}
+	return "", "", fmt.Errorf("ACP adapter not installed: %s", binary)
+}
+
+func startConfiguredACPSession(ctx context.Context, name, nativePath, directory, resumeID string, codex *agent.CodexTelemetryTarget, telemetry ...*agent.ClaudeTelemetry) (_ *acpChatSession, err error) {
+	executable, searchPath, err := findACPAdapter(name, nativePath)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(executable)
+	cmd.Dir = directory
+	env, err := claudeProcessEnvironment(name, searchPath, telemetry...)
+	if err != nil {
+		return nil, err
+	}
+	lease, cleanup, err := configureLeasedCodexProcess(name, nativePath, env, codex)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, cleanup())
+		}
+	}()
+	if lease != nil {
+		cmd.ExtraFiles = append(cmd.ExtraFiles, lease)
+	}
+	cmd.Env = agent.CleanEnv(env)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, errors.Join(err, closeACPStream(stdin, "stdin"))
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, errors.Join(err, closeACPStream(stdin, "stdin"), closeACPStream(stdout, "stdout"))
+	}
+	session := &acpChatSession{client: &desktopACPClient{}}
+	session.shutdown = func() error {
+		var closeErr error
+		killed := false
+		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil {
+			if !errors.Is(err, syscall.ESRCH) {
+				closeErr = errors.Join(closeErr, fmt.Errorf("kill ACP adapter: %w", err))
+			}
+		} else {
+			killed = true
+		}
+		closeErr = errors.Join(closeErr, closeACPStream(stdin, "stdin"))
+		closeErr = errors.Join(closeErr, closeACPStream(stdout, "stdout"))
+		if err := cmd.Wait(); err != nil {
+			var exitErr *exec.ExitError
+			if !killed || !errors.As(err, &exitErr) {
+				closeErr = errors.Join(closeErr, fmt.Errorf("wait for ACP adapter: %w", err))
+			}
+		}
+		if session.conn != nil {
+			<-session.conn.Done()
+		}
+		return errors.Join(closeErr, cleanup())
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, session.close())
+		}
+	}()
+	session.conn = acp.NewClientSideConnection(session.client, stdin, stdout)
+	init, err := session.conn.Initialize(ctx, acp.InitializeRequest{ProtocolVersion: acp.ProtocolVersionNumber})
+	if err != nil {
+		return nil, fmt.Errorf("ACP initialize: %w", err)
+	}
+	if init.ProtocolVersion != acp.ProtocolVersionNumber {
+		return nil, errors.New("unsupported ACP protocol")
+	}
+	if resumeID != "" && init.AgentCapabilities.SessionCapabilities.Resume != nil {
+		request := acp.ResumeSessionRequest{
+			SessionId:  acp.SessionId(resumeID),
+			Cwd:        directory,
+			McpServers: []acp.McpServer{},
+		}
+		if _, err := session.conn.ResumeSession(ctx, request); err != nil {
+			// An expired or unknown session is not fatal: start a fresh one.
+			session.resumeErr = fmt.Errorf("ACP resume session: %w", err)
+		} else {
+			session.id, session.resumed = request.SessionId, true
+			return session, nil
+		}
+	}
+	created, err := session.conn.NewSession(ctx, acp.NewSessionRequest{Cwd: directory, McpServers: []acp.McpServer{}})
+	if err != nil {
+		return nil, fmt.Errorf("ACP new session: %w", err)
+	}
+	session.id = created.SessionId
+	return session, nil
+}
+
+func (p *Pool) acquireConfigured(ctx context.Context, key, name, nativePath, directory, resumeID string, codex *agent.CodexTelemetryTarget, telemetry ...*agent.ClaudeTelemetry) (*acpChatSession, bool, error) {
+	var stale *acpChatSession
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return nil, false, errors.New("ACP pool closed")
+	}
+	if key != "" {
+		if p.starting[key] {
+			p.mu.Unlock()
+			return nil, false, errors.New("ACP conversation already starting")
+		}
+		if current := p.sessions[key]; current != nil {
+			select {
+			case <-current.conn.Done():
+				delete(p.sessions, key)
+				p.stopIdleTimerLocked(current)
+				stale = current
+			default:
+				if current.busy {
+					p.mu.Unlock()
+					return nil, false, errors.New("ACP conversation already running")
+				}
+				p.stopIdleTimerLocked(current)
+				current.busy = true
+				p.runs.Add(1)
+				p.mu.Unlock()
+				return current, true, nil
+			}
+		}
+		if p.starting == nil {
+			p.starting = make(map[string]bool)
+		}
+		p.starting[key] = true
+	}
+	p.pending.Add(1)
+	p.mu.Unlock()
+	if stale != nil {
+		p.closeIdleSession(stale, "close stale ACP session")
+	}
+	session, err := startConfiguredACPSession(ctx, name, nativePath, directory, resumeID, codex, telemetry...)
+	p.mu.Lock()
+	defer p.pending.Done()
+	delete(p.starting, key)
+	if err != nil {
+		p.mu.Unlock()
+		return nil, false, err
+	}
+	if p.closed {
+		p.mu.Unlock()
+		return nil, false, errors.Join(errors.New("ACP pool closed"), session.close())
+	}
+	if p.owned == nil {
+		p.owned = make(map[*acpChatSession]struct{})
+	}
+	p.owned[session] = struct{}{}
+	p.runs.Add(1)
+	session.busy = true
+	if key != "" {
+		if p.sessions == nil {
+			p.sessions = make(map[string]*acpChatSession)
+		}
+		p.sessions[key] = session
+	}
+	p.mu.Unlock()
+	return session, false, nil
+}
+
+func (p *Pool) release(key string, session *acpChatSession, healthy bool) {
+	defer p.runs.Done()
+	if key == "" {
+		p.closeIdleSession(session, "close one-shot ACP session")
+		return
+	}
+	p.mu.Lock()
+	if p.closed || p.sessions[key] != session {
+		p.mu.Unlock()
+		p.closeIdleSession(session, "close detached ACP session")
+		return
+	}
+	if !healthy {
+		delete(p.sessions, key)
+		p.mu.Unlock()
+		p.closeIdleSession(session, "close unhealthy ACP session")
+		return
+	}
+	session.busy = false
+	p.timers.Add(1)
+	var timer *time.Timer
+	timer = time.AfterFunc(p.idleTimeout, func() {
+		defer p.timers.Done()
+		p.mu.Lock()
+		if p.sessions[key] != session || session.busy || session.timer != timer {
+			p.mu.Unlock()
+			return
+		}
+		delete(p.sessions, key)
+		p.mu.Unlock()
+		p.closeIdleSession(session, "expire idle ACP session")
+	})
+	session.timer = timer
+	p.mu.Unlock()
+}
+
+func (p *Pool) Close() error {
+	p.closeOnce.Do(func() { p.closeErr = p.close() })
+	return p.closeErr
+}
+
+func (p *Pool) close() error {
+	p.mu.Lock()
+	p.closed = true
+	sessions := p.sessions
+	p.sessions = nil
+	for _, session := range sessions {
+		p.stopIdleTimerLocked(session)
+	}
+	owned := make(map[*acpChatSession]struct{}, len(p.owned)+len(sessions))
+	for session := range p.owned {
+		owned[session] = struct{}{}
+	}
+	for _, session := range sessions {
+		owned[session] = struct{}{}
+	}
+	p.owned = nil
+	p.mu.Unlock()
+	var closeErr error
+	for session := range owned {
+		if err := session.close(); err != nil {
+			closeErr = errors.Join(closeErr, err)
+		}
+	}
+	// Startup goroutines have observed the closed flag and terminated their
+	// newly spawned adapters before the pool can finish shutting down.
+	p.pending.Wait()
+	p.timers.Wait()
+	p.runs.Wait()
+	return closeErr
+}
+
+// stopIdleTimerLocked prevents new callback work, and accounts for callbacks
+// that were prevented from starting. p.mu must be held.
+func (p *Pool) stopIdleTimerLocked(session *acpChatSession) {
+	if session.timer == nil {
+		return
+	}
+	if session.timer.Stop() {
+		p.timers.Done()
+	}
+	session.timer = nil
+}
+
+func (p *Pool) closeIdleSession(session *acpChatSession, message string) {
+	p.mu.Lock()
+	p.stopIdleTimerLocked(session)
+	p.mu.Unlock()
+	if err := session.close(); err != nil {
+		p.log.Error(err, message)
+	}
+	p.mu.Lock()
+	delete(p.owned, session)
+	p.mu.Unlock()
+}
+
+func closeACPStream(stream interface{ Close() error }, name string) error {
+	if err := stream.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
+		return fmt.Errorf("close ACP %s: %w", name, err)
+	}
+	return nil
+}
+
+type Prompt struct {
+	Harness      string
+	NativePath   string
+	Directory    string
+	Text         string
+	Conversation string
+	FollowUp     string
+	// ResumeSessionID asks a new adapter to continue this native session, which
+	// then receives FollowUp instead of Text. Empty always starts fresh.
+	ResumeSessionID string
+	Telemetry       *agent.ClaudeTelemetry      `json:"-"`
+	CodexTelemetry  *agent.CodexTelemetryTarget `json:"-"`
+}
+
+// Start says what the prompted session already knows.
+type Start struct {
+	Reused  bool // a live pooled session
+	Resumed bool // an earlier native session continued by a new adapter
+}
+
+type Result struct {
+	SessionID      string
+	SessionReused  bool
+	SessionResumed bool
+	Commands       []acp.AvailableCommand
+	Usage          *acp.Usage
+	Context        *acp.SessionUsageUpdate
+	StopReason     string
+}
+
+var ErrCommandUnavailable = errors.New("command unavailable in current ACP session")
+
+func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart func(Start)) (Result, error) {
+	key := acpPoolKey(req.Harness, req.NativePath, req.Directory, req.Conversation)
+	if req.Telemetry != nil {
+		if _, err := claudeProcessEnvironment(req.Harness, "", req.Telemetry); err != nil {
+			return Result{}, err
+		}
+		if key != "" {
+			// Never reuse a process configured for another export destination.
+			digest := sha256.Sum256([]byte(req.Telemetry.Endpoint + "\x00" + req.Telemetry.Token))
+			key = fmt.Sprintf("%s\x00otel:%x", key, digest)
+		}
+	}
+	if req.CodexTelemetry != nil {
+		if req.Harness != "Codex" || req.Telemetry != nil {
+			return Result{}, errors.New("invalid Codex ACP telemetry selection")
+		}
+		if key != "" {
+			target := req.CodexTelemetry
+			digest := sha256.Sum256([]byte(target.Home + "\x00" + target.Config.Endpoint + "\x00" + target.Token))
+			key = fmt.Sprintf("%s\x00codex-otel:%x", key, digest)
+		}
+	}
+	session, reused, err := p.acquireConfigured(ctx, key, req.Harness, req.NativePath, req.Directory, req.ResumeSessionID, req.CodexTelemetry, req.Telemetry)
+	if err != nil {
+		return Result{}, err
+	}
+	healthy := false
+	defer func() { p.release(key, session, healthy) }()
+	session.client.setUpdates(emit)
+	defer session.client.setUpdates(nil)
+	resumed := !reused && session.resumed
+	if !reused && session.resumeErr != nil {
+		p.log.Error(session.resumeErr, "resume ACP session", "harness", req.Harness)
+	}
+	prompt := req.Text
+	if (reused || resumed) && req.FollowUp != "" {
+		prompt = req.FollowUp
+	}
+	// Provider commands must be advertised and sent verbatim.
+	if strings.HasPrefix(req.FollowUp, "/") {
+		command := strings.TrimPrefix(strings.Fields(req.FollowUp)[0], "/")
+		if !reused || !session.client.supports(command) {
+			healthy = reused
+			return Result{}, ErrCommandUnavailable
+		}
+		prompt = req.FollowUp
+	}
+	if onStart != nil {
+		onStart(Start{Reused: reused, Resumed: resumed})
+	}
+	response, err := session.conn.Prompt(ctx, acp.PromptRequest{
+		SessionId: session.id,
+		Prompt:    []acp.ContentBlock{acp.TextBlock(prompt)},
+	})
+	session.client.setUpdates(nil)
+	commands, usage := session.client.metadata()
+	result := Result{
+		SessionID:      string(session.id),
+		SessionReused:  reused,
+		SessionResumed: resumed,
+		Commands:       commands,
+		Context:        usage,
+	}
+	if err != nil {
+		return result, fmt.Errorf("ACP prompt: %w", err)
+	}
+	healthy = ctx.Err() == nil
+	result.Usage = response.Usage
+	result.StopReason = string(response.StopReason)
+	return result, nil
+}

@@ -1,0 +1,46 @@
+name: DuckDB integration
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/v2-m1-runtime-hardening
+  pull_request:
+    paths:
+      - 'app/internal/store/duckdb/**'
+      - 'app/internal/models/observability/**'
+      - 'app/tests/integration/duckdb/**'
+      - 'app/tests/fixtures/observability/**'
+      - 'app/db/**'
+      - 'app/go.mod'
+      - 'app/go.sum'
+      - '.github/workflows/duckdb-integration.yml'
+jobs:
+  integration:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: app/go.mod
+          cache-dependency-path: app/go.sum
+      - name: Verify committed dependencies
+        run: go mod verify
+      - name: Check formatting
+        run: test -z "$(gofmt -l internal/store/duckdb internal/models/observability tests/integration/duckdb tests/fixtures/observability db/observability.go)"
+      - name: Build storage packages
+        run: go build -mod=readonly ./internal/store/duckdb ./internal/store/sqlite/...
+      - name: Vet storage and integration tests
+        run: go vet -mod=readonly -tags duckdbintegration ./internal/store/duckdb ./tests/integration/duckdb ./tests/fixtures/observability
+      - name: SQLite regression
+        run: go test -mod=readonly -race -count=1 ./internal/store/sqlite/...
+      - name: Test actual DuckDB
+        env:
+          CGO_ENABLED: '1'
+        run: go test -mod=readonly -race -tags duckdbintegration -count=1 -v ./internal/store/duckdb ./tests/integration/duckdb

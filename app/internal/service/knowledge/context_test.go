@@ -1,0 +1,246 @@
+package knowledge
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func writeKnowledgeFixture(t *testing.T, entries []KnowledgeEntry, documents map[string]string) string {
+	t.Helper()
+	root := t.TempDir()
+	for i := range entries {
+		if entries[i].Kind == "" {
+			entries[i].Kind = "standards"
+		}
+		if entries[i].Status == "" {
+			entries[i].Status = "approved"
+		}
+	}
+	for path, content := range documents {
+		file := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	manifest := KnowledgePack{
+		SchemaVersion: 1,
+		ID:            "fixture-knowledge",
+		Version:       "1",
+		Status:        "approved",
+		Entries:       entries,
+	}
+	raw, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(root, "manifest.json"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+func TestBuildKnowledgeContextSelectsByRoleAndLanguage(t *testing.T) {
+	entries := []KnowledgeEntry{
+		{
+			ID:     "dna",
+			Path:   "knowledge/ENGINEERING.md",
+			Kind:   "engineering",
+			Load:   "bootstrap",
+			Status: "draft",
+		},
+		{
+			ID:    "developer",
+			Path:  "knowledge/roles/developer/ROLE.md",
+			Kind:  "roles",
+			Load:  "bootstrap",
+			Roles: []string{"developer"},
+		},
+		{
+			ID:    "reviewer",
+			Path:  "knowledge/roles/reviewer/ROLE.md",
+			Kind:  "roles",
+			Load:  "bootstrap",
+			Roles: []string{"reviewer"},
+		},
+		{
+			ID:        "go-standard",
+			Path:      "knowledge/standards/go/STANDARD.md",
+			Kind:      "standards",
+			Load:      "bootstrap",
+			Roles:     []string{"developer"},
+			Languages: []string{"go"},
+		},
+		{
+			ID:        "ts-standard",
+			Path:      "knowledge/standards/typescript/STANDARD.md",
+			Kind:      "standards",
+			Load:      "bootstrap",
+			Roles:     []string{"developer"},
+			Languages: []string{"typescript"},
+		},
+		{
+			ID:          "skill",
+			Title:       "Debugging",
+			Description: "Use when debugging",
+			Path:        "knowledge/skills/debugging/SKILL.md",
+			Kind:        "skills",
+			Load:        "on-demand",
+			Roles:       []string{"developer"},
+		},
+		{
+			ID:    "reference",
+			Path:  "knowledge/references/secret.md",
+			Kind:  "references",
+			Load:  "on-demand",
+			Roles: []string{"reviewer"},
+		},
+	}
+	docs := map[string]string{}
+	for _, e := range entries {
+		docs[e.Path] = "# " + e.ID
+	}
+	docs["knowledge/ENGINEERING.md"] = "---\ntitle: Core\n---\n# DNA"
+	root := writeKnowledgeFixture(t, entries, docs)
+	ctx, err := BuildKnowledgeContext(context.Background(), KnowledgeContextRequest{
+		AgentID:   "emma",
+		Root:      root,
+		Role:      "Developer",
+		Languages: []string{"go"},
+		Assigned:  []string{"skill"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(ctx.Directory); err != nil {
+			t.Errorf("remove knowledge fixture: %v", err)
+		}
+	})
+	if len(ctx.Loaded) != 3 {
+		t.Fatalf("bootstrap=%v", ctx.Loaded)
+	}
+	if !strings.Contains(ctx.Bootstrap, "# DNA") || strings.Contains(ctx.Bootstrap, "title: Core") {
+		t.Errorf("frontmatter or body mismatch: %s", ctx.Bootstrap)
+	}
+	if strings.Contains(ctx.Bootstrap, "ts-standard") || strings.Contains(ctx.Bootstrap, "reviewer") || strings.Contains(ctx.Bootstrap, "# skill") {
+		t.Errorf("overloaded bootstrap: %s", ctx.Bootstrap)
+	}
+	if len(ctx.Available) != 1 || ctx.Available[0] != "skill" {
+		t.Fatalf("on demand=%v", ctx.Available)
+	}
+	if _, err := os.Stat(filepath.Join(ctx.Directory, "knowledge/skills/debugging/SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(ctx.Directory, "knowledge/references/secret.md")); !os.IsNotExist(err) {
+		t.Fatalf("unassigned document exposed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(ctx.Directory, "knowledge/standards/typescript/STANDARD.md")); !os.IsNotExist(err) {
+		t.Fatalf("irrelevant standard exposed: %v", err)
+	}
+	selected, available := 0, 0
+	for _, e := range ctx.Events {
+		if e.Kind == "knowledge.selected" {
+			selected++
+			if e.SHA256 == "" {
+				t.Error("missing selected document hash")
+			}
+		}
+		if e.Kind == "knowledge.available" {
+			available++
+		}
+	}
+	if selected != 3 || available != 1 {
+		t.Fatalf("events=%+v", ctx.Events)
+	}
+}
+func TestBuildKnowledgeContextRejectsInvalidAssignment(t *testing.T) {
+	e := []KnowledgeEntry{{ID: "dna", Path: "dna.md", Load: "bootstrap"}, {ID: "review", Path: "review.md", Load: "on-demand", Roles: []string{"reviewer"}}}
+	root := writeKnowledgeFixture(t, e, map[string]string{"dna.md": "Hello", "review.md": "Review"})
+	_, err := BuildKnowledgeContext(context.Background(), KnowledgeContextRequest{Root: root, Role: "developer", Assigned: []string{"review"}})
+	if err == nil {
+		t.Fatal("expected rejection for foreign role")
+	}
+	_, err = BuildKnowledgeContext(context.Background(), KnowledgeContextRequest{Root: root, Role: "developer", Assigned: []string{"missing"}})
+	if err == nil {
+		t.Fatal("expected rejection for missing assignment")
+	}
+}
+func TestBuildKnowledgeContextEnforcesBodyBudget(t *testing.T) {
+	content := "---\ntitle: Test\n---\n" + strings.Repeat("x", knowledgeBootstrapLimit+1)
+	root := writeKnowledgeFixture(t, []KnowledgeEntry{{ID: "dna", Path: "dna.md", Kind: "engineering", Load: "bootstrap"}}, map[string]string{"dna.md": content})
+	_, err := BuildKnowledgeContext(context.Background(), KnowledgeContextRequest{Root: root})
+	if err == nil || !strings.Contains(err.Error(), "24 KB") {
+		t.Fatalf("expected bootstrap limit error, got %v", err)
+	}
+}
+
+// A full bootstrap budget defers the lowest-priority documents to the
+// on-demand index instead of failing or raising the limit.
+func TestBuildKnowledgeContextDefersDocumentsThatDoNotFit(t *testing.T) {
+	half := strings.Repeat("x", knowledgeBootstrapLimit/2+100)
+	root := writeKnowledgeFixture(t, []KnowledgeEntry{
+		{ID: "dna", Path: "dna.md", Kind: "engineering", Load: "bootstrap", Status: "draft"},
+		{ID: "std.a", Path: "a.md", Kind: "standards", Load: "bootstrap", Status: "approved"},
+		{ID: "std.b", Path: "b.md", Kind: "standards", Load: "bootstrap", Status: "draft"},
+		{ID: "std.c", Path: "c.md", Kind: "standards", Load: "bootstrap", Status: "draft"},
+	}, map[string]string{"dna.md": "Verify everything.", "a.md": half, "b.md": half, "c.md": "small"})
+	got, err := BuildKnowledgeContext(context.Background(), KnowledgeContextRequest{Root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if got.Directory != "" {
+			if err := os.RemoveAll(got.Directory); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	if len(got.Bootstrap) > knowledgeBootstrapLimit+512 { // headers are outside the body budget
+		t.Fatalf("bootstrap is %d bytes", len(got.Bootstrap))
+	}
+	if !slices.Equal(got.Deferred, []string{"std.b"}) || !slices.Contains(got.Available, "std.b") || !strings.Contains(got.Index, "std.b") {
+		t.Fatalf("deferred=%v available=%v index=%q", got.Deferred, got.Available, got.Index)
+	}
+	if !slices.Contains(got.Loaded, "dna") || !slices.Contains(got.Loaded, "std.a") || !slices.Contains(got.Loaded, "std.c") {
+		t.Fatalf("loaded=%v", got.Loaded)
+	}
+	if _, err := os.Stat(filepath.Join(got.Directory, "b.md")); err != nil {
+		t.Fatalf("a deferred document must be readable on demand: %v", err)
+	}
+	reported := false
+	for _, e := range got.Events {
+		if e.DocumentID == "std.b" && e.Kind == "knowledge.available" && e.Reason == reasonBootstrapBudget {
+			reported = true
+		}
+	}
+	if !reported {
+		t.Fatalf("deferral not reported: %+v", got.Events)
+	}
+}
+
+func TestBuildKnowledgeContextVerifiesHash(t *testing.T) {
+	root := writeKnowledgeFixture(t, []KnowledgeEntry{{ID: "dna", Path: "dna.md", Load: "bootstrap", SHA256: "0000"}}, map[string]string{"dna.md": "real"})
+	_, err := BuildKnowledgeContext(context.Background(), KnowledgeContextRequest{Root: root})
+	if err == nil || !strings.Contains(err.Error(), "checksum") {
+		t.Fatalf("expected checksum error, got %v", err)
+	}
+}
+
+func TestBuildKnowledgeContextCancelled(t *testing.T) {
+	root := writeKnowledgeFixture(t, []KnowledgeEntry{
+		{ID: "DNA", Path: "dna.md", Load: "bootstrap"},
+	}, map[string]string{"dna.md": "content"})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := BuildKnowledgeContext(ctx, KnowledgeContextRequest{Root: root})
+	if err != context.Canceled {
+		t.Fatalf("expected context canceled, got %v", err)
+	}
+}

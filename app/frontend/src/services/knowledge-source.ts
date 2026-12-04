@@ -9,16 +9,14 @@ export interface KnowledgePack {
  schemaVersion:number; id:string; version:string; status:string; language:string;
  entries:KnowledgeEntry[]; root:string; ref:string; repository?:string; manifest?:string;
 }
-type Bridge={go?:{main?:{KnowledgeSource?:{
- SyncGitHub(ref:string):Promise<KnowledgePack>;
+type Bridge={go?:{cmd?:{KnowledgeSource?:{
  SyncRepository(repository:string,ref:string,manifest:string):Promise<KnowledgePack>;
  ListGitRefs(repository:string):Promise<Array<{name:string;kind:string}>>;
  ImportJSON(raw:string):Promise<KnowledgePack>;
- LoadLocal(path:string):Promise<KnowledgePack>;
+ LoadLocal(root:string):Promise<KnowledgePack>;
  ReadEntry(root:string,id:string):Promise<string>;
 }}}};
-const native=()=>(window as unknown as Bridge).go?.main?.KnowledgeSource;
-export const knowledgeAvailable=()=>Boolean(native());
+const native=()=>(window as unknown as Bridge).go?.cmd?.KnowledgeSource;
 const needsRestart=()=>new Error("Native knowledge adapter is outdated. Stop the app, run wails dev again, then retry.");
 export async function syncKnowledge(repository:string, selectedRef=""):Promise<KnowledgePack> {
  const adapter=native();
@@ -35,9 +33,10 @@ export async function importKnowledgeJSON(raw:string):Promise<KnowledgePack> {
  if(!adapter?.ImportJSON)throw needsRestart();
  return adapter.ImportJSON(raw);
 }
-export async function loadKnowledgeDirectory(path:string):Promise<KnowledgePack> {
- const adapter=native();if(!adapter)throw new Error("Open the Wails desktop app to open local knowledge.");
- return adapter.LoadLocal(path);
+export async function loadLocalKnowledge(root:string):Promise<KnowledgePack> {
+ const adapter=native();
+ if(!adapter?.LoadLocal)throw needsRestart();
+ return adapter.LoadLocal(root);
 }
 export async function readKnowledgeEntry(pack:KnowledgePack,id:string):Promise<string> {
  const adapter=native();if(!adapter)throw new Error("Native file adapter is unavailable.");
@@ -61,17 +60,37 @@ export function knowledgeApplicable(e:KnowledgeEntry,role:string,languages:strin
  const langs=e.languages?.map(v=>v.toLowerCase())??[];
  return (!roles.length||roles.includes(role.toLowerCase())) && (!langs.length||languages.some(l=>langs.includes(l.toLowerCase())));
 }
-export const knowledgePhase=(e:KnowledgeEntry):number=>{
- if(e.kind==="engineering"||e.kind==="roles")return 1;
- if(e.id.includes("testing")||e.id.includes("code-review"))return 6;
- if(e.id.includes("debugging"))return 5;
- if(e.kind==="references"||e.kind==="guides")return 4;
- return 3;
-};
 // Manifest metadata is authoritative. Bootstrap applies by role and language;
 // on-demand material is included only when explicitly assigned to the agent.
-export function knowledgeForAgent(pack:KnowledgePack|undefined,role:string,assigned:string[],languages:string[]=[]):KnowledgeEntry[]{
+export function knowledgeForAgent(pack:KnowledgePack|undefined,role:string,assigned:string[],languages:string[]=[],assignedGroups:string[]=[]):KnowledgeEntry[]{
  if(!pack)return [];
  const selected=new Set(assigned);
- return pack.entries.filter(e=>knowledgeApplicable(e,role,languages)&&(e.load==="bootstrap"||selected.has(e.id)));
+ const groups=new Set(assignedGroups);
+ return pack.entries.filter(e=>knowledgeApplicable(e,role,languages)&&(e.load==="bootstrap"||selected.has(e.id)||(e.load==="on-demand"&&!!e.group&&groups.has(e.group))));
+}
+
+type Selection = Record<string, string>;
+type SelectionBridge = {go?: {cmd?: {IssueRuntime?: {
+ WorkingKnowledgeSource(source: Selection, importing: boolean): Promise<Selection>;
+}}}};
+
+export async function persistKnowledgeSource(pack?: KnowledgePack, importing = false): Promise<Selection> {
+ const runtime = (window as unknown as SelectionBridge).go?.cmd?.IssueRuntime;
+ if (!runtime) return {};
+ if (!runtime.WorkingKnowledgeSource) throw needsRestart();
+ const source = pack ? {root:pack.root, repository:pack.repository ?? "", ref:pack.ref ?? "", manifest:pack.manifest ?? ""} : {};
+ return runtime.WorkingKnowledgeSource(source, importing);
+}
+
+export async function restoreKnowledgeSource(legacy?: KnowledgePack, legacyRoot?: string): Promise<KnowledgePack | undefined> {
+ const runtime = (window as unknown as SelectionBridge).go?.cmd?.IssueRuntime;
+ if (!runtime) return legacy;
+ let selected = await persistKnowledgeSource();
+ if (!selected.root) {
+  const candidate = legacy?.root ? await loadLocalKnowledge(legacy.root) : legacyRoot ? await loadLocalKnowledge(legacyRoot) : undefined;
+  if (!candidate) return undefined;
+  selected = await persistKnowledgeSource({...candidate, repository:legacy?.repository ?? candidate.repository, ref:legacy?.ref ?? candidate.ref, manifest:legacy?.manifest ?? candidate.manifest}, true);
+ }
+ const pack = await loadLocalKnowledge(selected.root);
+ return {...pack, repository:selected.repository || pack.repository, ref:selected.ref || pack.ref, manifest:selected.manifest || pack.manifest};
 }

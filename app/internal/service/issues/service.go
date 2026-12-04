@@ -1,0 +1,1304 @@
+package issues
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/go-logr/logr"
+	"github.com/google/uuid"
+
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
+	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
+	"github.com/anvh2/agentic-engineering/app/internal/models/working"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
+)
+
+// PreviewExecutionContext composes the read-only execution context for an agent
+// and optional globally-selected project using the same ContextBuilder that
+// runtime execution uses. It never creates an execution or launches an agent.
+func (s *Service) PreviewExecutionContext(ctx context.Context, agentID, projectID string) (ExecutionContextPreview, error) {
+	if strings.TrimSpace(agentID) == "" {
+		return ExecutionContextPreview{}, ErrInvalidRequest
+	}
+	agents, err := s.agents.List(ctx)
+	if err != nil {
+		return ExecutionContextPreview{}, err
+	}
+	var profile team.Profile
+	var found bool
+	for _, a := range agents {
+		if a.ID == agentID {
+			profile = a
+			found = true
+			break
+		}
+	}
+	if !found {
+		return ExecutionContextPreview{}, ErrNotFound
+	}
+	var projectPtr *working.Project
+	var repoDirs []string
+	if strings.TrimSpace(projectID) != "" {
+		p, err := s.board.WorkingProject(ctx, projectID)
+		if err != nil {
+			if errors.Is(err, store.ErrMissing) {
+				projectPtr = nil
+			} else {
+				return ExecutionContextPreview{}, s.boardError(err)
+			}
+		} else {
+			projectPtr = &p
+			for _, r := range p.Repositories {
+				if r.Path != "" {
+					repoDirs = append(repoDirs, r.Path)
+				}
+			}
+		}
+	}
+	builder := s.contextBuilder
+	if builder == nil {
+		builder = NewContextBuilder(nil)
+	}
+	preview, err := builder.BuildExecutionContext(ctx, ExecutionContextSource{
+		Profile:        profile,
+		Project:        projectPtr,
+		RepositoryDirs: repoDirs,
+	})
+	if err != nil {
+		return ExecutionContextPreview{}, err
+	}
+	if preview.knowledgeProblem != nil {
+		s.log.WithName("Service.PreviewExecutionContext").Error(preview.knowledgeProblem, "BuildKnowledgeContext", "agent_id", agentID)
+	}
+	return preview, nil
+}
+
+const (
+	defaultMaxReviewRounds = 3
+	maxRepositories        = 16
+	maxActivity            = 1000
+	maxCommands            = 500
+	maxAttempts            = 3
+	maxRequestIDBytes      = 64
+	defaultHeartbeat       = 5 * time.Second
+)
+
+// Turns runs native turns.
+type Turns interface {
+	RunTurn(context.Context, collaboration.TurnRequest) (collaboration.TurnReport, error)
+}
+
+// Store is the part of the collaboration store this service uses.
+type Store interface {
+	CreateProject(ctx context.Context, name, description string) (core.Project, error)
+	CreateObjective(ctx context.Context, in core.ObjectiveInput) (core.ObjectiveRecord, error)
+	PostHumanMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string) (core.Message, error)
+	ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]core.Message, error)
+	ListTasks(ctx context.Context, objectiveID string) ([]core.Task, error)
+	ListReviews(ctx context.Context, objectiveID string) ([]core.Review, error)
+	ListTurns(ctx context.Context, objectiveID string, limit int) ([]core.TurnSummary, error)
+	SetTaskVerdict(ctx context.Context, objectiveID, taskID string, expectedRevision int64, accepted bool, summary string, expectedReview ...string) (core.Task, error)
+}
+
+// Knowledge is the engineering knowledge selected for one agent.
+type Knowledge struct {
+	Version   string
+	Status    string
+	Revision  string
+	Bootstrap string
+	Index     string
+	Directory string // on-demand documents; valid until Release
+	Release   func() error
+}
+
+// KnowledgeLoader loads an agent's knowledge for the given repositories.
+type KnowledgeLoader func(ctx context.Context, profile team.Profile, repositoryDirs []string) (Knowledge, error)
+
+// HarnessResolver returns the authenticated executable and a catalog-validated
+// model override. An empty resolved model delegates to the harness default.
+type HarnessResolver func(ctx context.Context, harness, model string) (agent.Binary, string, error)
+
+// Config wires a Service.
+type Config struct {
+	Turns       Turns
+	Store       Store
+	Board       BoardStore
+	Durable     store.Executions
+	Events      *store.EventWriter
+	Agents      *team.Registry
+	Context     *ContextBuilder
+	Knowledge   KnowledgeLoader
+	Harness     HarnessResolver
+	EvidenceDir string
+	// Heartbeat is how often a running turn checkpoints its progress. Zero
+	// selects the default.
+	Heartbeat    time.Duration
+	ProbeTimeout time.Duration
+	// Notify reports that an issue's view changed. It must not block.
+	Notify          func(issueID string)
+	Log             logr.Logger
+	MaxReviewRounds int
+	// Tracer receives execution telemetry. Nil disables tracing.
+	Tracer *tracing.Recorder
+	// Settings reads the Director's budget for the trace's historical snapshot.
+	Settings func(context.Context) (team.DesktopSettings, error)
+}
+
+// Service owns every issue execution. It is safe for concurrent use; each
+// execution has its own worktrees, objective, sessions and worker.
+type Service struct {
+	turns          Turns
+	store          Store
+	board          BoardStore
+	durable        store.Executions
+	events         *store.EventWriter
+	agents         *team.Registry
+	contextBuilder *ContextBuilder
+	knowledge      KnowledgeLoader
+	harness        HarnessResolver
+	evidenceDir    string
+	notify         func(string)
+	log            logr.Logger
+	maxRounds      int
+	heartbeat      time.Duration
+	probeTimeout   time.Duration
+	tracer         *tracing.Recorder
+	settings       func(context.Context) (team.DesktopSettings, error)
+
+	ctx        context.Context
+	cancel     context.CancelFunc
+	workers    int
+	done       chan struct{}
+	doneClosed bool
+
+	// worktreeMu serializes worktree creation: concurrent "git worktree add"
+	// calls on one repository can fail on Git's own locks.
+	worktreeMu sync.Mutex
+
+	mu         sync.Mutex
+	executions map[string]*execution
+	closing    bool
+}
+
+type participant struct {
+	profile team.Profile // configured Team profile captured for this execution
+	// model is the preflight-resolved model override; empty delegates to the
+	// harness default.
+	model     string
+	duty      core.Duty
+	id        string // collaboration participant id
+	checkouts []workspace.Checkout
+}
+
+// execution is one issue's state. Service.mu guards every field except the
+// participants' checkouts and ids, which the single worker writes during
+// preparation before prepared is set.
+type execution struct {
+	uid          string
+	version      int64
+	persistErr   error
+	commentsSeen map[string]bool
+	leases       []*os.File
+	view         Execution
+	request      StartRequest
+	assignee     participant
+	reviewer     participant
+
+	prepared          bool
+	submittedRevision int64
+	submitted         bool         // the assignee handed off the captured snapshot
+	verdict           core.Verdict // reviewer's verdict on that snapshot
+	trees             []string     // captured tree per repository
+	pending           map[core.Duty][]string
+	queued            []queuedComment // Director comments written before the objective existed
+	projectSnapshot   *working.Project
+	contextSnapshots  map[core.Duty]ExecutionContextPreview
+	requestID         string          // the Director action that began this attempt
+	requests          map[string]bool // every accepted action; true for a fresh start
+	history           []string        // objectives abandoned by fresh starts
+	priorRuns         int             // runs recorded before the current worktrees
+
+	// Tracing state, owned by the single worker of this attempt.
+	trace   *tracing.Attempt
+	runSpan *tracing.Span
+	span    *tracing.Span // parent for the step in progress
+	turnSeq int
+
+	running bool
+	run     int // identifies the current worker
+	cancel  context.CancelFunc
+}
+
+// New returns a Service whose workers live within ctx.
+func New(ctx context.Context, cfg Config) (*Service, error) {
+	if cfg.Turns == nil || cfg.Store == nil || cfg.Board == nil || cfg.Durable == nil || cfg.Events == nil || cfg.Agents == nil || cfg.Knowledge == nil || cfg.Harness == nil {
+		return nil, errors.New("issue service requires turns, store, agents, knowledge and harness")
+	}
+	if !filepath.IsAbs(cfg.EvidenceDir) {
+		return nil, errors.New("issue evidence directory must be absolute")
+	}
+	if cfg.MaxReviewRounds <= 0 {
+		cfg.MaxReviewRounds = defaultMaxReviewRounds
+	}
+	if cfg.ProbeTimeout <= 0 {
+		cfg.ProbeTimeout = 5 * time.Second
+	}
+	if cfg.Heartbeat <= 0 {
+		cfg.Heartbeat = defaultHeartbeat
+	}
+	if cfg.Notify == nil {
+		cfg.Notify = func(string) {}
+	}
+	contextBuilder := cfg.Context
+	if contextBuilder == nil {
+		contextBuilder = NewContextBuilder(nil)
+	}
+	s := &Service{
+		tracer:         cfg.Tracer,
+		settings:       cfg.Settings,
+		turns:          cfg.Turns,
+		store:          cfg.Store,
+		board:          cfg.Board,
+		durable:        cfg.Durable,
+		events:         cfg.Events,
+		agents:         cfg.Agents,
+		contextBuilder: contextBuilder,
+		knowledge:      cfg.Knowledge,
+		harness:        cfg.Harness,
+		evidenceDir:    cfg.EvidenceDir,
+		notify:         cfg.Notify,
+		log:            cfg.Log,
+		maxRounds:      cfg.MaxReviewRounds,
+		heartbeat:      cfg.Heartbeat,
+		probeTimeout:   cfg.ProbeTimeout,
+		executions:     map[string]*execution{},
+		done:           make(chan struct{}),
+	}
+	s.ctx, s.cancel = context.WithCancel(ctx)
+	if err := s.restoreExecutions(ctx); err != nil {
+		s.cancel()
+		return nil, err
+	}
+	return s, nil
+}
+
+// Close interrupts every execution and waits for its worker.
+func (s *Service) Close(ctx context.Context) error {
+	s.mu.Lock()
+	s.closing = true
+	s.cancel()
+	s.closeDoneLocked()
+	s.mu.Unlock()
+	select {
+	case <-s.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// closeDoneLocked publishes worker completion after shutdown has begun.
+// s.mu must be held.
+func (s *Service) closeDoneLocked() {
+	if s.closing && s.workers == 0 && !s.doneClosed {
+		close(s.done)
+		s.doneClosed = true
+	}
+}
+
+// Start begins executing an issue, or resumes one that failed or was stopped.
+// Exactly one execution of an issue can be active: concurrent calls get
+// ErrAlreadyRunning.
+func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error) {
+	if len(req.RequestID) > maxRequestIDBytes {
+		return Execution{}, fmt.Errorf("%w: request ID is too long", ErrInvalidRequest)
+	}
+	// A repeated action is answered before the board checks: the first call may
+	// already have moved the issue on.
+	s.mu.Lock()
+	original, repeated, err := s.repeatedStartLocked(req)
+	s.mu.Unlock()
+	if err != nil || repeated {
+		return original, err
+	}
+	issue, err := s.board.WorkingIssue(ctx, req.IssueID)
+	if err != nil {
+		return Execution{}, s.boardError(err)
+	}
+	if issue.Status != working.Todo && issue.Status != working.InProgress {
+		return Execution{}, ErrInvalidRequest
+	}
+	req.IssueKey, req.ProjectID, req.Title = issue.IssueKey, issue.Project, issue.Title
+	req.Description, req.AcceptanceCriteria = issue.Description, issue.Criteria
+	req.WorkspacePolicy, req.CommitPolicy = issue.WorkspacePolicy, issue.CommitPolicy
+	req.AssigneeID, req.ReviewerID = issue.Assignee, issue.Reviewer
+	assignee, reviewer, err := s.assignment(ctx, req)
+	if err != nil {
+		return Execution{}, err
+	}
+	project, err := s.board.WorkingProject(ctx, issue.Project)
+	if err != nil {
+		return Execution{}, s.boardError(err)
+	}
+	req.ProjectName = project.Name
+	req.Repositories = nil
+	for _, r := range project.Repositories {
+		repo := workspace.Repository{ID: r.ID, Name: r.Name, Path: r.Path}
+		if r.ID == project.DefaultRepository {
+			req.Repositories = append([]workspace.Repository{repo}, req.Repositories...)
+		} else {
+			req.Repositories = append(req.Repositories, repo)
+		}
+	}
+	repositories, err := s.resolveRepositories(ctx, req.Repositories)
+	if err != nil {
+		return Execution{}, err
+	}
+	req.Repositories = repositories
+	req.Comments = slices.Clone(req.Comments)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return Execution{}, errors.New("application is shutting down")
+	}
+	if original, repeated, err := s.repeatedStartLocked(req); err != nil || repeated {
+		return original, err
+	}
+	latest, err := s.board.WorkingIssue(ctx, req.IssueID)
+	if err != nil {
+		return Execution{}, s.boardError(err)
+	}
+	if latest.Revision != issue.Revision {
+		return Execution{}, erp.Conflict
+	}
+	previous := s.executions[req.IssueID]
+	if previous != nil && previous.running {
+		return Execution{}, ErrAlreadyRunning
+	}
+	if previous != nil && previous.view.Phase == PhaseInReview {
+		return Execution{}, ErrAwaitingDirector
+	}
+	var e *execution
+	if previous != nil && req.Fresh {
+		if e, err = s.freshExecution(previous, req, assignee, reviewer, project, latest); err != nil {
+			return Execution{}, err
+		}
+	} else if previous != nil {
+		if err := previous.retryError(req, assignee, reviewer); err != nil {
+			return Execution{}, err
+		}
+		e = cloneAttempt(previous)
+		e.view.Attempt++
+		e.view.Error = ""
+		if !e.prepared {
+			// No native turn depends on the earlier setup, so a retry applies
+			// the configuration the Director has now.
+			e.reconfigure(req, assignee, reviewer, project)
+		} else {
+			e.useModels(assignee.Model, reviewer.Model)
+		}
+		s.recordLocked(e, "lifecycle", "Director", fmt.Sprintf("Retry requested (attempt %d)", e.view.Attempt))
+	} else {
+		uid, err := uuid.NewRandom()
+		if err != nil {
+			return Execution{}, fmt.Errorf("create execution identity: %w", err)
+		}
+		e = s.newExecution(req, assignee, reviewer, 1)
+		e.uid = uid.String()
+		projCopy := project
+		e.projectSnapshot = &projCopy
+		e.queueBoardComments(latest)
+		s.recordLocked(e, "lifecycle", "Director", "Execution started (attempt 1)")
+	}
+	e.requestID = req.RequestID
+	if req.RequestID != "" {
+		e.requests[req.RequestID] = req.Fresh
+	}
+	if err := s.launchLocked(e, PhasePreparing); err != nil {
+		return Execution{}, err
+	}
+	s.executions[req.IssueID] = e
+	return s.cloneLocked(e), nil
+}
+
+// repeatedStartLocked reports whether req repeats an accepted Director action.
+// The same ID for another issue or intent is rejected. s.mu must be held.
+func (s *Service) repeatedStartLocked(req StartRequest) (Execution, bool, error) {
+	if req.RequestID == "" {
+		return Execution{}, false, nil
+	}
+	for issueID, e := range s.executions {
+		fresh, seen := e.requests[req.RequestID]
+		if !seen {
+			continue
+		}
+		if issueID != req.IssueID || fresh != req.Fresh {
+			return Execution{}, false, erp.Conflict
+		}
+		return s.cloneLocked(e), true, nil
+	}
+	return Execution{}, false, nil
+}
+
+// freshExecution replaces a failed, stopped or interrupted execution with new
+// worktrees, a new objective and new native sessions. The earlier worktrees,
+// runs, usage and evidence stay. s.mu must be held.
+func (s *Service) freshExecution(previous *execution, req StartRequest,
+	assignee, reviewer team.Profile, project working.Project, issue working.Issue) (*execution, error) {
+	if !previous.retryable() {
+		return nil, ErrAlreadyRunning
+	}
+	// A surviving native process still holds the lease of its worktree; it
+	// must exit before a second writer starts anywhere.
+	if err := verifyIdle(previous); err != nil {
+		return nil, err
+	}
+	e := s.newExecution(req, assignee, reviewer, previous.view.Attempt+1)
+	e.uid, e.version = previous.uid, previous.version
+	e.view.FirstAttempt = e.view.Attempt
+	e.view.Runs = slices.Clone(previous.view.Runs)
+	e.view.Commands = slices.Clone(previous.view.Commands)
+	e.view.Activity = slices.Clone(previous.view.Activity)
+	e.priorRuns = len(e.view.Runs)
+	e.history = slices.Clone(previous.history)
+	if previous.view.ObjectiveID != "" {
+		e.history = append(e.history, previous.view.ObjectiveID)
+	}
+	e.requests = maps.Clone(previous.requests)
+	if e.requests == nil {
+		e.requests = map[string]bool{}
+	}
+	e.projectSnapshot = &project
+	e.queueBoardComments(issue)
+	s.recordLocked(e, "lifecycle", "Director", fmt.Sprintf("Fresh execution started (attempt %d)", e.view.Attempt))
+	for _, p := range []participant{previous.assignee, previous.reviewer} {
+		for _, checkout := range p.checkouts {
+			s.recordLocked(e, "lifecycle", "Runtime", "Kept the earlier "+string(p.duty)+" worktree "+checkout.Dir)
+		}
+	}
+	return e, nil
+}
+
+func (e *execution) queueBoardComments(issue working.Issue) {
+	for i, comment := range issue.Comments {
+		id := comment.ID
+		if id == "" {
+			id = uuid.NewSHA1(uuid.NameSpaceOID, []byte(fmt.Sprintf("%s:legacy:%d", issue.ID, i))).String()
+		}
+		e.queued = append(e.queued, queuedComment{ID: id, Body: comment.Body})
+		e.commentsSeen[id] = true
+	}
+}
+
+func (e *execution) retryable() bool {
+	return e.view.Phase == PhaseFailed || e.view.Phase == PhaseStopped || e.view.Phase == PhaseInterrupted
+}
+
+// firstAttempt is the attempt that began the current worktrees. Checkpoints
+// written before fresh starts existed record none.
+func (e *execution) firstAttempt() int {
+	return max(e.view.FirstAttempt, 1)
+}
+
+// Stop interrupts an active execution, or withdraws a result that waits for
+// the Director. Stopping a stopped execution has no effect.
+func (s *Service) Stop(issueID string) (Execution, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.executions[issueID]
+	if e == nil {
+		return Execution{}, ErrNotFound
+	}
+	if e.view.Phase == PhaseAccepting || e.view.Phase == PhaseAccepted {
+		return Execution{}, fmt.Errorf("%w: the Director's acceptance cannot be stopped", ErrInvalidRequest)
+	}
+	if e.running {
+		if e.view.Phase == PhaseInReview {
+			return Execution{}, ErrAlreadyRunning
+		}
+		if e.view.Phase != PhaseStopping {
+			e.transition(PhaseStopping, "Interrupting the native turn")
+			s.recordLocked(e, "lifecycle", "Director", "Stop requested")
+			e.cancel()
+			if err := s.persistLocked(e); err != nil {
+				return Execution{}, err
+			}
+		}
+		return s.cloneLocked(e), nil
+	}
+	if e.view.Phase == PhaseInReview || e.view.Phase == PhaseFailed || e.view.Phase == PhaseInterrupted {
+		// A stopped result needs a fresh independent verdict.
+		e.transition(PhaseStopped, "Stopped by the Director")
+		e.view.ApprovedReview = ""
+		e.verdict = ""
+		s.recordLocked(e, "lifecycle", "Director", "Stopped")
+		if err := s.persistLocked(e); err != nil {
+			return Execution{}, err
+		}
+	}
+	return s.cloneLocked(e), nil
+}
+
+// Comment delivers a Director comment. Mentioned agents receive it in their
+// next turn; on a result in review, a mention starts that turn immediately.
+func (s *Service) Comment(ctx context.Context, issueID, requestID, body string) (CommentResult, error) {
+	body = strings.TrimSpace(body)
+	if body == "" || len(body) > core.MaxMessageBytes {
+		return CommentResult{}, fmt.Errorf("%w: a comment needs 1 to %d bytes", ErrInvalidRequest, core.MaxMessageBytes)
+	}
+	if id, err := uuid.Parse(requestID); err != nil || id.String() != requestID {
+		return CommentResult{}, ErrInvalidRequest
+	}
+	s.mu.Lock()
+	if _, err := s.board.AppendIssueComment(ctx, issueID, working.Comment{ID: requestID, Body: body}); err != nil {
+		s.mu.Unlock()
+		return CommentResult{}, s.boardError(err)
+	}
+	e := s.executions[issueID]
+	if e == nil {
+		s.mu.Unlock()
+		return CommentResult{Delivery: "recorded", Recipients: []string{}}, nil
+	}
+	if e.commentsSeen[requestID] {
+		s.mu.Unlock()
+		return CommentResult{Delivery: "recorded", Recipients: []string{}}, nil
+	}
+	targets := e.mentioned(body)
+	result := CommentResult{Delivery: "recorded", Recipients: []string{}}
+	for _, p := range targets {
+		result.Recipients = append(result.Recipients, p.profile.Username)
+	}
+	if e.view.ObjectiveID == "" {
+		e.queued = append(e.queued, queuedComment{ID: requestID, Body: body})
+		result.Delivery = "on_retry"
+		if e.running {
+			result.Delivery = "queued"
+		}
+		e.commentsSeen[requestID] = true
+		s.recordLocked(e, "comment", "Director", body)
+		err := s.persistLocked(e)
+		if err != nil {
+			e.queued = e.queued[:len(e.queued)-1]
+			delete(e.commentsSeen, requestID)
+		}
+		s.mu.Unlock()
+		return result, err
+	}
+	objectiveID := e.view.ObjectiveID
+	s.mu.Unlock()
+
+	to := ""
+	if len(targets) == 1 {
+		to = targets[0].profile.Username
+	}
+	if _, err := s.store.PostHumanMessage(ctx, objectiveID, to, body, requestID); err != nil {
+
+		return CommentResult{}, fmt.Errorf("record comment: %w", err)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e.commentsSeen[requestID] {
+		return result, nil
+	}
+	e.commentsSeen[requestID] = true
+	s.recordLocked(e, "comment", "Director", body)
+	if s.executions[issueID] != e || e.view.Phase == PhaseAccepting || e.view.Phase == PhaseAccepted || len(targets) == 0 {
+		return result, s.persistLocked(e)
+	}
+	for _, p := range targets {
+		e.pending[p.duty] = append(e.pending[p.duty], body)
+	}
+	e.view.PendingComments = e.pendingCount()
+	if e.running {
+		result.Delivery = "queued"
+		return result, s.persistLocked(e)
+	}
+	if e.view.Phase == PhaseInReview && !s.closing {
+		result.Delivery = "started"
+		e.view.ReviewRounds = 0
+		return result, s.launchLocked(e, PhaseResponding)
+	}
+	result.Delivery = "on_retry"
+	return result, s.persistLocked(e)
+}
+
+// Accept records the Director's acceptance of an independently approved
+// result. It is refused while work is running, without a current approval, or
+// when the implementation differs from what was approved.
+func (s *Service) Accept(ctx context.Context, issueID, note string) (Execution, error) {
+	note = strings.TrimSpace(note)
+	if len(note) > core.MaxSummaryBytes/2 {
+		return Execution{}, fmt.Errorf("%w: acceptance note is too long", ErrInvalidRequest)
+	}
+	s.mu.Lock()
+	e := s.executions[issueID]
+	if e == nil {
+		s.mu.Unlock()
+		return Execution{}, ErrNotFound
+	}
+	// A repeated Accept of an accepted issue returns the first result and
+	// changes nothing (DB-05): no second delivery check, activity entry or note.
+	if !e.running && e.view.Phase == PhaseAccepted {
+		view := s.cloneLocked(e)
+		s.mu.Unlock()
+		return view, nil
+	}
+	if e.running || e.view.Phase != PhaseInReview || e.verdict != core.VerdictApproved || e.pendingCount() > 0 || s.closing {
+		s.mu.Unlock()
+		return Execution{}, ErrNotInReview
+	}
+	e.running = true
+	e.transition(PhaseAccepting, "Verifying the approved change")
+	e.view.AcceptNote = note
+	if err := s.persistLocked(e); err != nil {
+		e.running = false
+		s.mu.Unlock()
+		return Execution{}, err
+	}
+	s.workers++
+	s.mu.Unlock()
+
+	defer s.finishWorker()
+	// Acceptance is caller-scoped and also stops on application shutdown.
+	acceptCtx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(s.ctx, cancel)
+	defer cancel()
+	defer stop()
+	err := s.accept(acceptCtx, e, note)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e.running = false
+	if errors.Is(err, ErrStale) {
+		e.transition(PhaseFailed, "Acceptance refused")
+		e.view.Error, e.view.ApprovedReview = ErrStale.Error(), ""
+		e.submitted, e.verdict = false, ""
+		s.recordLocked(e, "lifecycle", "Runtime", "Acceptance refused: "+err.Error())
+		return s.cloneLocked(e), errors.Join(err, s.persistLocked(e))
+	}
+	if err != nil {
+		e.transition(PhaseInReview, "Waiting for the Director")
+		return s.cloneLocked(e), errors.Join(err, s.persistLocked(e))
+	}
+	e.transition(PhaseAccepted, "Accepted by the Director")
+	e.view.AcceptedAt, e.view.AcceptNote = now(), note
+	s.traceAccepted(e)
+	s.recordLocked(e, "lifecycle", "Director", "Accepted the reviewed change")
+	err = s.persistLocked(e)
+	return s.cloneLocked(e), err
+}
+
+func (s *Service) accept(ctx context.Context, e *execution, note string) (resultErr error) {
+	leases, err := leaseWorkspaces(ctx, e)
+	if err != nil {
+		return err
+	}
+	defer func() { resultErr = errors.Join(resultErr, closeLeases(leases)) }()
+	s.mu.Lock()
+	objectiveID, approved := e.view.ObjectiveID, e.view.ApprovedReview
+	trees := slices.Clone(e.trees)
+	commits := make([]string, 0, len(e.view.Repositories))
+	for _, r := range e.view.Repositories {
+		commits = append(commits, r.Name+"@"+r.SnapshotCommit)
+	}
+	s.mu.Unlock()
+
+	reviews, err := s.store.ListReviews(ctx, objectiveID)
+	if err != nil {
+
+		return err
+	}
+	if len(reviews) == 0 || reviews[len(reviews)-1].ID != approved || reviews[len(reviews)-1].Verdict != core.VerdictApproved {
+		return ErrNotInReview
+	}
+	for i, checkout := range e.reviewer.checkouts {
+		if err := checkout.VerifyReview(ctx, e.view.Repositories[i].SnapshotCommit); err != nil {
+			return ErrStale
+		}
+	}
+	if err := s.verifyUnchanged(ctx, e, trees); err != nil {
+		return err
+	}
+	tasks, err := s.store.ListTasks(ctx, objectiveID)
+	if err != nil {
+
+		return err
+	}
+	if len(tasks) != 1 || e.submittedRevision == 0 || tasks[0].Revision != e.submittedRevision {
+		return fmt.Errorf("%w: submitted task revision changed", ErrNotInReview)
+	}
+	summary := fmt.Sprintf("Director accepted. Approved review %s of %s.", approved, strings.Join(commits, ", "))
+	if note != "" {
+		summary += " Note: " + note
+	}
+	if len(summary) > core.MaxSummaryBytes {
+		summary = strings.ToValidUTF8(summary[:core.MaxSummaryBytes], "")
+	}
+	deliveries := s.assessDelivery(ctx, e)
+	if _, err := s.store.SetTaskVerdict(ctx, objectiveID, tasks[0].ID, e.submittedRevision, true, summary, approved); err != nil {
+
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e.recordDelivery(deliveries)
+	return nil
+}
+
+// Get returns the issue's full view. An issue never executed in this app
+// session has an empty view with no phase.
+func (s *Service) Get(ctx context.Context, issueID string) (Execution, error) {
+	s.mu.Lock()
+	e := s.executions[issueID]
+	if e == nil {
+		s.mu.Unlock()
+		return Execution{}, nil
+	}
+	view := s.cloneLocked(e)
+	history := slices.Clone(e.history)
+	s.mu.Unlock()
+	for i := range view.Repositories {
+		s.restorePatchPreview(&view.Repositories[i])
+	}
+	return s.hydrate(ctx, view, history)
+}
+
+// List returns every execution with runs and usage but without patches,
+// commands, activity or messages.
+func (s *Service) List(ctx context.Context) ([]Execution, error) {
+	s.mu.Lock()
+	views := make([]Execution, 0, len(s.executions))
+	histories := make(map[string][]string, len(s.executions))
+	for issueID, e := range s.executions {
+		histories[issueID] = slices.Clone(e.history)
+		view := s.cloneLocked(e)
+		view.Activity, view.Commands = []Activity{}, []Command{}
+		for i := range view.Repositories {
+			view.Repositories[i].Patch = ""
+		}
+		views = append(views, view)
+	}
+	s.mu.Unlock()
+	sort.Slice(views, func(i, j int) bool { return views[i].IssueKey < views[j].IssueKey })
+	for i := range views {
+		full, err := s.hydrate(ctx, views[i], histories[views[i].IssueID])
+		if err != nil {
+			return nil, err
+		}
+		full.Messages = []Message{}
+		views[i] = full
+	}
+	return views, nil
+}
+
+// ObjectiveChanged notifies the view of the issue that owns an objective.
+func (s *Service) ObjectiveChanged(objectiveID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.executions {
+		if e.view.ObjectiveID == objectiveID {
+			s.changedLocked(e)
+		}
+	}
+}
+
+// hydrate adds the durable collaboration records to a view. Runs and usage of
+// objectives abandoned by fresh starts are included; their messages, tasks and
+// reviews stay stored but are not part of the current view.
+func (s *Service) hydrate(ctx context.Context, view Execution, history []string) (Execution, error) {
+	var earlier []core.TurnSummary
+	for _, objectiveID := range history {
+		turns, err := s.store.ListTurns(ctx, objectiveID, core.MaxReadLimit)
+		if err != nil {
+			return view, err
+		}
+		earlier = append(earlier, turns...)
+	}
+	if view.ObjectiveID == "" {
+		applyTurns(&view, earlier)
+		return view, nil
+	}
+	messages, err := s.store.ListMessages(ctx, view.ObjectiveID, 0, 0)
+	if err != nil {
+
+		return view, err
+	}
+	for _, m := range messages {
+		view.Messages = append(view.Messages, Message{
+			Seq:  m.Seq,
+			From: m.From,
+			To:   m.To,
+			Body: m.Body,
+			At:   m.CreatedAt.Format(time.RFC3339Nano),
+		})
+	}
+	if view.Reviews, err = s.store.ListReviews(ctx, view.ObjectiveID); err != nil {
+
+		return view, err
+	}
+	if view.Tasks, err = s.store.ListTasks(ctx, view.ObjectiveID); err != nil {
+
+		return view, err
+	}
+	turns, err := s.store.ListTurns(ctx, view.ObjectiveID, core.MaxReadLimit)
+	if err != nil {
+		return view, err
+	}
+	applyTurns(&view, append(earlier, turns...))
+	return view, nil
+}
+
+// applyTurns completes the view's runs from their durable turn records.
+func applyTurns(view *Execution, turns []core.TurnSummary) {
+	byTurn := make(map[string]core.TurnSummary, len(turns))
+	usage := make(map[string][]Usage, len(turns))
+	for _, turn := range turns {
+		byTurn[turn.TurnID] = turn
+		for _, u := range turn.Usage {
+			usage[turn.TurnID] = append(usage[turn.TurnID], usageView(u))
+		}
+	}
+	known := make(map[string]bool, len(view.Runs))
+	for _, run := range view.Runs {
+		known[run.TurnID] = true
+	}
+	for _, turn := range turns {
+		if known[turn.TurnID] {
+			continue
+		}
+		assigned := view.Assignee
+		if assigned.ID != turn.AgentID {
+			assigned = view.Reviewer
+		}
+		run := Run{
+			TurnID:       turn.TurnID,
+			Duty:         assigned.Duty,
+			AgentID:      turn.AgentID,
+			AgentName:    turn.Name,
+			Harness:      assigned.Harness,
+			Purpose:      "Recovered run",
+			StartedAt:    turn.StartedAt.Format(time.RFC3339Nano),
+			FinalText:    turn.FinalText,
+			ToolFailures: turn.ToolFailures,
+		}
+		view.Runs = append(view.Runs, run)
+	}
+	for i := range view.Runs {
+		run := &view.Runs[i]
+		if record, ok := byTurn[run.TurnID]; ok {
+			run.State, run.NativeSessionID = record.State, record.NativeSessionID
+			run.EvidencePath, run.EvidenceSHA256 = record.LogPath, record.LogSHA256
+			if record.EndedAt != nil {
+				run.EndedAt = record.EndedAt.Format(time.RFC3339Nano)
+			}
+		}
+		if records := usage[run.TurnID]; records != nil {
+			run.Usage = records
+		}
+	}
+}
+
+func usageView(u core.TurnUsageSummary) Usage {
+	out := Usage{
+		Model:         u.Model,
+		UncachedInput: u.UncachedInput,
+		Reasoning:     u.Reasoning,
+		CostKind:      u.CostKind,
+		CacheRead:     u.CacheRead,
+		CacheWrite:    u.CacheWrite,
+		Output:        u.Output,
+		CostUSD:       u.CostUSD,
+	}
+	if u.UncachedInput == nil || u.CacheRead == nil || (u.Provider != string(agent.Codex) && u.CacheWrite == nil) {
+		return out
+	}
+	total := *u.UncachedInput
+	if u.CacheRead != nil {
+		total += *u.CacheRead
+	}
+	if u.CacheWrite != nil {
+		total += *u.CacheWrite
+	}
+	out.InputTokens = &total
+	return out
+}
+
+func (s *Service) assignment(ctx context.Context, req StartRequest) (team.Profile, team.Profile, error) {
+	var none team.Profile
+	invalid := func(format string, a ...any) error {
+		return fmt.Errorf("%w: %s", ErrInvalidRequest, fmt.Sprintf(format, a...))
+	}
+	if req.IssueID == "" || strings.TrimSpace(req.Title) == "" {
+		return none, none, invalid("issue ID and title are required")
+	}
+	if len(req.Title)+len(req.Description)+len(req.AcceptanceCriteria) > core.MaxMessageBytes*4 {
+		return none, none, invalid("issue text is too long")
+	}
+	if len(req.Comments) > 50 {
+		return none, none, invalid("too many comments to deliver at once")
+	}
+	if req.AssigneeID == "" || req.ReviewerID == "" || req.AssigneeID == req.ReviewerID {
+		return none, none, erp.IssueAssignmentRequired
+	}
+	agents, err := s.agents.List(ctx)
+	if err != nil {
+		return none, none, err
+	}
+	find := func(id string) (team.Profile, bool) {
+		for _, profile := range agents {
+			if profile.ID == id {
+				return profile, true
+			}
+		}
+		return none, false
+	}
+	assignee, ok := find(req.AssigneeID)
+	if !ok {
+		return none, none, erp.IssueAssignmentRequired
+	}
+	reviewer, ok := find(req.ReviewerID)
+	if !ok {
+		return none, none, erp.IssueAssignmentRequired
+	}
+	for _, p := range []*team.Profile{&assignee, &reviewer} {
+		if strings.TrimSpace(p.KnowledgeRoot) == "" && s.contextBuilder != nil && s.contextBuilder.store != nil {
+			source, err := s.contextBuilder.store.KnowledgeSource(ctx)
+			if err != nil {
+				return none, none, err
+			}
+			p.KnowledgeRoot = source["root"]
+		}
+		if strings.TrimSpace(p.KnowledgeRoot) == "" {
+			return none, none, erp.IssueKnowledgeRequired
+		}
+	}
+	return assignee, reviewer, nil
+}
+
+func (s *Service) resolveRepositories(ctx context.Context, repositories []workspace.Repository) ([]workspace.Repository, error) {
+	if len(repositories) == 0 || len(repositories) > maxRepositories {
+		return nil, fmt.Errorf("%w: link 1 to %d repositories", erp.IssueRepositoryRequired, maxRepositories)
+	}
+	out := make([]workspace.Repository, 0, len(repositories))
+	seen := map[string]bool{}
+	for _, repository := range repositories {
+		path, err := workspace.Resolve(ctx, repository.Path)
+		if err != nil {
+			return nil, fmt.Errorf("%w: repository %s: %w", erp.IssueRepositoryRequired, repository.Name, err)
+		}
+		if seen[path] {
+			continue // Two links to one checkout share a workspace.
+		}
+		seen[path] = true
+		repository.Path = path
+		if strings.TrimSpace(repository.Name) == "" {
+			repository.Name = filepath.Base(path)
+		}
+		out = append(out, repository)
+	}
+	return out, nil
+}
+
+func (s *Service) newExecution(req StartRequest, assignee, reviewer team.Profile, attempt int) *execution {
+	e := &execution{
+		request:      req,
+		assignee:     participant{profile: assignee, duty: core.DutyAssignee},
+		reviewer:     participant{profile: reviewer, duty: core.DutyReviewer},
+		pending:      map[core.Duty][]string{},
+		commentsSeen: map[string]bool{},
+		requests:     map[string]bool{},
+
+		view: Execution{
+			IssueID:         req.IssueID,
+			IssueKey:        req.IssueKey,
+			ProjectID:       req.ProjectID,
+			Title:           req.Title,
+			Attempt:         attempt,
+			FirstAttempt:    1,
+			MaxReviewRounds: s.maxRounds,
+			Assignee:        ref(assignee, core.DutyAssignee),
+			Reviewer:        ref(reviewer, core.DutyReviewer),
+			Runs:            []Run{},
+			Commands:        []Command{},
+			Activity:        []Activity{},
+			Messages:        []Message{},
+			Reviews:         []core.Review{},
+			Tasks:           []core.Task{},
+		},
+	}
+	e.view.Repositories = repositoryStates(req.Repositories)
+	return e
+}
+
+// retryError reports why a retry cannot continue this execution. Worktrees and
+// native sessions are reused, so what they were built from must be unchanged.
+// The model may change: it is chosen again for every turn.
+func (e *execution) retryError(req StartRequest, assignee, reviewer team.Profile) error {
+	if !e.retryable() {
+		return ErrAlreadyRunning
+	}
+	bound := len(e.assignee.checkouts) > 0 || len(e.reviewer.checkouts) > 0
+	if bound && (!slices.Equal(e.request.Repositories, req.Repositories) ||
+		e.request.WorkspacePolicy != req.WorkspacePolicy || e.request.CommitPolicy != req.CommitPolicy) {
+		return erp.IssueRetryChanged
+	}
+	if !e.prepared {
+		// Preparation failures start no native turn and stay retryable.
+		return nil
+	}
+	same := func(a, b team.Profile) bool {
+		return a.ID == b.ID && a.Username == b.Username && a.Harness == b.Harness &&
+			a.Role == b.Role && a.KnowledgeRoot == b.KnowledgeRoot &&
+			slices.Equal(a.Languages, b.Languages) && slices.Equal(a.Assigned, b.Assigned) &&
+			slices.Equal(a.AssignedGroups, b.AssignedGroups)
+	}
+	if !same(e.assignee.profile, assignee) || !same(e.reviewer.profile, reviewer) ||
+		e.request.Title != req.Title || e.request.Description != req.Description ||
+		e.request.AcceptanceCriteria != req.AcceptanceCriteria {
+		return erp.IssueRetryChanged
+	}
+	if e.view.Attempt-e.firstAttempt()+1 >= maxAttempts {
+		return erp.IssueAttemptsExhausted
+	}
+	return nil
+}
+
+// reconfigure replaces the setup of an execution whose preparation did not
+// finish. Bound worktrees are kept.
+func (e *execution) reconfigure(req StartRequest, assignee, reviewer team.Profile, project working.Project) {
+	e.request = req
+	e.assignee.profile, e.reviewer.profile = assignee, reviewer
+	e.projectSnapshot = &project
+	e.view.Title = req.Title
+	e.view.Assignee, e.view.Reviewer = ref(assignee, core.DutyAssignee), ref(reviewer, core.DutyReviewer)
+	if len(e.assignee.checkouts) > 0 || len(e.reviewer.checkouts) > 0 {
+		return
+	}
+	e.view.Repositories = repositoryStates(req.Repositories)
+}
+
+// useModels applies the Director's current model choice to a retry.
+func (e *execution) useModels(assignee, reviewer string) {
+	e.assignee.profile.Model, e.reviewer.profile.Model = assignee, reviewer
+	e.view.Assignee.Model, e.view.Reviewer.Model = assignee, reviewer
+}
+
+func repositoryStates(repositories []workspace.Repository) []RepositoryState {
+	out := make([]RepositoryState, 0, len(repositories))
+	for _, r := range repositories {
+		out = append(out, RepositoryState{ID: r.ID, Name: r.Name, Path: r.Path})
+	}
+	return out
+}
+
+var mentionPattern = regexp.MustCompile(`(?:^|[^\w@])@([a-z][a-z0-9_-]*)`)
+
+func (e *execution) mentioned(body string) []participant {
+	handles := map[string]bool{}
+	for _, match := range mentionPattern.FindAllStringSubmatch(strings.ToLower(body), -1) {
+		handles[match[1]] = true
+	}
+	var out []participant
+	for _, p := range []participant{e.assignee, e.reviewer} {
+		if handles[p.profile.Username] {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func (e *execution) pendingCount() int {
+	return len(e.pending[core.DutyAssignee]) + len(e.pending[core.DutyReviewer])
+}
+
+// launchLocked starts the execution's worker. s.mu must be held.
+func (s *Service) launchLocked(e *execution, phase Phase) error {
+	previousPhase, previousDetail := e.view.Phase, e.view.Detail
+	e.transition(phase, "Starting")
+	e.view.Error = ""
+	if err := s.persistLocked(e); err != nil {
+		e.view.Phase, e.view.Detail = previousPhase, previousDetail
+		return err
+	}
+	ctx, cancel := context.WithCancel(s.ctx)
+	e.running, e.cancel = true, cancel
+	e.run++
+	s.workers++
+	go s.work(ctx, cancel, e, e.run)
+	return nil
+}
+
+func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execution, run int) {
+	defer s.finishWorker()
+	defer cancel()
+	trace := s.traceAttempt(e)
+	s.traceBudget(ctx, trace)
+	if trace != nil {
+		e.runSpan = trace.Start(trace.Root(), "RUN", "execution.run", observability.SourceAeRuntime, "", map[string]string{"phase": string(e.view.Phase)})
+		e.span = e.runSpan
+	}
+	err := s.execute(ctx, e)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	defer s.traceRunEnd(e, err)
+	if e.run != run || !e.running || e.view.Phase == PhaseAccepting {
+		return // execute already handed the execution over.
+	}
+	e.running = false
+	// A result that already reached review survives a concurrent shutdown.
+	completed := err == nil && e.view.Phase == PhaseInReview
+	if e.persistErr != nil {
+		e.transition(PhaseFailed, "Persistence failed")
+		e.view.Error = ErrExecutionFailed.Error()
+	} else if ctx.Err() != nil && !completed {
+		e.transition(PhaseStopped, "Stopped before completion")
+		s.recordLocked(e, "lifecycle", "Runtime", "Execution stopped")
+	} else if err != nil {
+		e.transition(PhaseFailed, "Execution failed")
+		e.view.Error = executionError(err).Error()
+		s.recordLocked(e, "lifecycle", "Runtime", "Execution failed: "+e.view.Error)
+		if failure := preflightFailure(err); failure != nil {
+			s.recordLocked(e, "preflight", "Runtime", failure.Report())
+		}
+	}
+	if e.view.Phase == PhaseInReview && err == nil {
+		if e.pendingCount() > 0 && !s.closing {
+			if err := s.launchLocked(e, PhaseResponding); err != nil {
+				e.view.Error = err.Error()
+			}
+		} else {
+			s.notify(e.view.IssueID)
+		}
+		return
+	}
+	if err := s.persistLocked(e); err != nil {
+		e.view.Error = err.Error()
+	}
+}
+
+func (s *Service) finishWorker() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.workers--
+	s.closeDoneLocked()
+}
+
+// recordLocked appends an activity entry. s.mu must be held.
+func (s *Service) recordLocked(e *execution, kind, actor, text string) {
+	seq := 1
+	if n := len(e.view.Activity); n > 0 {
+		seq = e.view.Activity[n-1].Seq + 1
+	}
+	e.view.Activity = append(e.view.Activity, Activity{
+		Seq:   seq,
+		At:    now(),
+		Kind:  kind,
+		Actor: actor,
+		Text:  text,
+	})
+	if over := len(e.view.Activity) - maxActivity; over > 0 {
+		e.view.Activity = slices.Delete(e.view.Activity, 0, over)
+	}
+}
+
+// changedLocked stamps the view and notifies listeners. s.mu must be held; the
+// notifier never blocks.
+func (s *Service) changedLocked(e *execution) {
+	e.view.UpdatedAt = now()
+	s.notify(e.view.IssueID)
+}
+
+// cloneLocked returns a copy that shares no memory with the execution.
+func (s *Service) cloneLocked(e *execution) Execution {
+	view := e.view
+	view.Active = e.running
+	view.PendingComments = e.pendingCount()
+	view.Repositories = slices.Clone(view.Repositories)
+	for i := range view.Repositories {
+		view.Repositories[i].Files = slices.Clone(view.Repositories[i].Files)
+	}
+	view.Runs = slices.Clone(view.Runs)
+	for i := range view.Runs {
+		if n := view.Runs[i].Context.NativeRequests; n != nil {
+			value := *n
+			view.Runs[i].Context.NativeRequests = &value
+		}
+		view.Runs[i].Usage = slices.Clone(view.Runs[i].Usage)
+		for j := range view.Runs[i].Usage {
+			usage := &view.Runs[i].Usage[j]
+			usage.InputTokens = cloneInt64(usage.InputTokens)
+			usage.CacheRead = cloneInt64(usage.CacheRead)
+			usage.CacheWrite = cloneInt64(usage.CacheWrite)
+			usage.UncachedInput = cloneInt64(usage.UncachedInput)
+			usage.Reasoning = cloneInt64(usage.Reasoning)
+			usage.Output = cloneInt64(usage.Output)
+			usage.CostUSD = cloneFloat64(usage.CostUSD)
+		}
+	}
+	view.Commands = slices.Clone(view.Commands)
+	for i := range view.Commands {
+		view.Commands[i].ExitCode = cloneInt(view.Commands[i].ExitCode)
+	}
+	view.Activity = slices.Clone(view.Activity)
+	view.Messages = slices.Clone(view.Messages)
+	view.Reviews = slices.Clone(view.Reviews)
+	view.Tasks = slices.Clone(view.Tasks)
+	view.Verification = slices.Clone(view.Verification)
+	return view
+}
+
+func cloneInt(value *int) *int {
+	if value == nil {
+		return nil
+	}
+	copy := *value
+	return &copy
+}
+
+func cloneInt64(value *int64) *int64 {
+	if value == nil {
+		return nil
+	}
+	copy := *value
+	return &copy
+}
+
+func cloneFloat64(value *float64) *float64 {
+	if value == nil {
+		return nil
+	}
+	copy := *value
+	return &copy
+}
+
+func ref(p team.Profile, duty core.Duty) AgentRef {
+	return AgentRef{
+		ID:       p.ID,
+		Name:     p.Name,
+		Username: p.Username,
+		Role:     p.Role,
+		Harness:  p.Harness,
+		Model:    p.Model,
+		Duty:     duty,
+	}
+}
+
+func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }

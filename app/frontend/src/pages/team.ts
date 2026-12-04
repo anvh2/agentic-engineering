@@ -1,11 +1,19 @@
 import { profiles } from "../services/agent-chat";
 import type { ViewContext } from "../view-context";
-import { escapeHTML, pill, action, heading, panel, line } from "../components/primitives";
+import { escapeHTML, pill, action, heading, panel, line, emptyState } from "../components/primitives";
 import { agentNames, agentStatus, configuredPath } from "../services/agent-connection";
-import { knowledgeForAgent, knowledgeDisplayName, knowledgeRoleName, knowledgeApplicable, knowledgePhase } from "../services/knowledge-source";
+import { modelCatalog } from "../services/agent-models";
+import { inactiveAgents } from "../services/team-registry";
+import type { Agent } from "../types";
+import { knowledgeForAgent, knowledgeDisplayName, knowledgeRoleName, knowledgeApplicable } from "../services/knowledge-source";
+import { PreviewExecutionContext } from "../wailsjs/go/cmd/IssueRuntime";
+import { issues } from "../wailsjs/go/models";
+import { nativeRuntime } from "../services/issue-runtime";
+import { roleReadOnly } from "../services/roles";
 function renderHarnesses(ctx:ViewContext):string {
  const {state,nav,tabs,options}=ctx;
- if(nav.tab==="Roles")return heading("Team","Native harnesses and reusable role knowledge")+tabs(["Agents","Roles","Harnesses"])+`<div class="between space"><select id="role-select">${options(Object.keys(state.roles),nav.roleSelected)}</select>${action("+ New role",'data-open="role"')}</div>`+panel("Base knowledge",`<textarea id="role-knowledge" class="editor">${escapeHTML(state.roles[nav.roleSelected])}</textarea><div class="right">${action("Save role","data-save-role",true)}</div>`);
+ if(nav.tab==="Roles" && !Object.keys(state.roles).length)return emptyState("No roles yet", "Create reusable role instructions for your agents.", action("+ New role", 'data-open="role"', true), "book");
+ if(nav.tab==="Roles")return heading("Team","Native harnesses and reusable role knowledge")+tabs(["Agents","Roles","Harnesses"])+`<div class="between space"><select id="role-select">${options(Object.keys(state.roles),nav.roleSelected)}</select>${action("+ New role",'data-open="role"')}</div>`+panel("Base knowledge",roleReadOnly(state,nav.roleSelected)?`<p class="team-note">${state.roleOrigins?.[nav.roleSelected]==="RETIRED"?"Retired: the knowledge source no longer lists this role, but an agent still uses it.":"Imported from the knowledge source; sync a new revision to change it."}</p><textarea id="role-knowledge" class="editor" readonly>${escapeHTML(state.roles[nav.roleSelected])}</textarea>`:`<textarea id="role-knowledge" class="editor">${escapeHTML(state.roles[nav.roleSelected])}</textarea><div class="right">${action("Save role","data-save-role",true)}</div>`);
  return heading("Team","Native execution environments",action("Rescan all","data-rescan"))+tabs(["Agents","Roles","Harnesses"])+agentNames.map(name=>{
  const s=agentStatus(name), expanded=nav.detail===name;
  return `<section class="panel harness-panel"><button class="harness-row" data-harness="${name}" aria-expanded="${expanded}"><span><b>${name==="Claude"?"Claude Code":"Codex CLI"}</b><small>${escapeHTML(s.version||"Native CLI")}</small></span><span>${pill(s.state)} <span aria-hidden="true">${expanded?"⌃":"⌄"}</span></span></button>${expanded? `<div class="harness-detail">`+line("Executable",escapeHTML(s.path||"Not detected"))+line("Authentication",escapeHTML(s.authentication))+line("MCP","Not verified")+ `<label for="agent-path-${name}">Executable override (optional)</label><input id="agent-path-${name}" value="${escapeHTML(configuredPath(name))}" placeholder="Automatic discovery"><div class="right"><button data-check-agent="${name}" ${s.state==="Checking"?"disabled":""}>Test connection</button></div><p class="note">${escapeHTML(s.diagnostic)}</p>`+ "</div>":""}</section>`;
@@ -13,21 +21,66 @@ function renderHarnesses(ctx:ViewContext):string {
 }
 
 
-// Trace uses the connected local source manifest and this agent's assignments.
-// The playback is illustrative until native file-read events are connected.
+// Shows which manifest documents apply to the agent. It is configuration, not
+// runtime telemetry: nothing here claims that a document was read.
 const expandedKnowledgeGroups=new Set<string>();
+
+const knowledgePlaybackPhases=["Waiting","Bootstrap","Repository discovery","Planning","Implementation","Debugging","Verification"];
+let knowledgePlaybackRoot:Element|null=null;
+let knowledgePlaybackStart=0;
+let knowledgePlaybackStep=-1;
+function updateKnowledgePlayback(root:Element,step:number){
+ const entries=JSON.parse(root.getAttribute("data-knowledge-entries")||"[]") as {phase:number;tokens:number;kind:string}[];
+ const loaded=entries.filter(e=>e.phase<=step);
+ const total=loaded.reduce((sum,e)=>sum+e.tokens,0);
+ const set=(selector:string,value:string)=>root.querySelectorAll(selector).forEach(el=>el.textContent=value);
+ set("[data-knowledge-phase]",knowledgePlaybackPhases[step]);
+ set("[data-knowledge-count]",loaded.length+" / "+entries.length);
+ set("[data-knowledge-total]",total.toLocaleString());
+ set("[data-knowledge-total-svg]",total.toLocaleString()+" est. tokens");
+ root.querySelectorAll("[data-knowledge-node],[data-knowledge-edge]").forEach(el=>{
+  const node=el.hasAttribute("data-knowledge-node");
+  const phase=Number(el.getAttribute(node?"data-knowledge-node":"data-knowledge-edge"));
+  el.setAttribute("stroke",phase<=step?"#79a98e":"var(--edge)");
+  if(node)el.setAttribute("fill",phase<=step?"#25332d":"var(--raised)");
+  else el.setAttribute("stroke-dasharray",phase<=step?"none":"4 4");
+  el.classList.toggle(node?"knowledge-node-active":"knowledge-flow-active",phase===step);
+ });
+ root.querySelectorAll("[data-knowledge-label]").forEach(el=>el.textContent=Number(el.getAttribute("data-knowledge-label"))<=step?"Preview loaded · "+el.getAttribute("data-tokens")+" est. tokens":"Available");
+ root.querySelectorAll("[data-knowledge-status]").forEach(el=>el.textContent=Number(el.getAttribute("data-knowledge-status"))<=step?"Preview loaded":"Available");
+ for(const kind of ["DNA","Role","Standard","Skill","Reference"]){
+  const n=loaded.filter(e=>e.kind===kind).reduce((sum,e)=>sum+e.tokens,0);
+  set('[data-knowledge-category="'+kind+'"]',n.toLocaleString()+" tokens");
+  root.querySelectorAll<HTMLElement>('[data-knowledge-bar="'+kind+'"]').forEach(el=>el.style.width=(total?100*n/total:0)+"%");
+ }
+}
+function tickKnowledgePlayback(){
+ const root=document.querySelector("[data-knowledge-preview][data-knowledge-entries]");
+ if(root!==knowledgePlaybackRoot){knowledgePlaybackRoot=root;knowledgePlaybackStart=performance.now();knowledgePlaybackStep=-1;}
+ if(!root)return;
+ const elapsed=(performance.now()-knowledgePlaybackStart)%17100;
+ const step=Math.min(6,Math.floor(elapsed/1300));
+ if(step!==knowledgePlaybackStep){knowledgePlaybackStep=step;updateKnowledgePlayback(root,step);}
+}
+window.setInterval(tickKnowledgePlayback,100);
+document.addEventListener("click",event=>{
+ if(event.target instanceof Element&&event.target.closest("[data-knowledge-replay]")){
+  knowledgePlaybackStart=performance.now();knowledgePlaybackStep=-1;tickKnowledgePlayback();
+ }
+});
+
 function knowledgePreview(agent:{id:string;name:string;role:string;harness:string},ctx:ViewContext):string{
  const esc=escapeHTML;
  const pack=ctx.state.knowledgePack;
- const eligible=knowledgeForAgent(pack,agent.role,ctx.state.agentKnowledge?.[agent.id]??[],ctx.state.agentLanguages?.[agent.id]??[]);
+ const eligible=knowledgeForAgent(pack,agent.role,ctx.state.agentKnowledge?.[agent.id]??[],ctx.state.agentLanguages?.[agent.id]??[],ctx.state.agentKnowledgeGroups?.[agent.id]??[]);
  if(!pack)return panel("Knowledge trace",'<p class="team-note">Connect engineering-knowledge to see the files selected for this agent.</p><button data-page="Engineering DNA">Connect knowledge source</button>');
  const entries=eligible.map(e=>({
   id:e.id,name:knowledgeDisplayName(e),kind:e.kind==="engineering"?"DNA":e.kind==="roles"?"Role":e.kind==="skills"?"Skill":e.kind==="standards"?"Standard":"Reference",
-  phase:e.load==="bootstrap"?1:Math.max(2,knowledgePhase(e)),tokens:e.tokens,reason:e.kind==="engineering"?"Workspace":e.kind==="roles"?"Role":"Direct assignment"
+  phase:e.load==="bootstrap"?1:Math.max(2,(e.id.includes('testing')||e.id.includes('code-review')?6:e.id.includes('debugging')?5:e.kind==='references'||e.kind==='guides'?4:3)),tokens:e.tokens,reason:e.kind==="engineering"?"Workspace":e.kind==="roles"?"Role":"Direct assignment"
  }));
  const phases=["Waiting","Bootstrap","Repository discovery","Planning","Implementation","Debugging","Verification"];
- const match=/^Knowledge (Graph|Timeline|Context) ([0-6])$/.exec(ctx.nav.tab);
- const view=match?.[1]||"Graph",step=Number(match?.[2]||0);
+ const match=/^Knowledge (Graph|Timeline|Documents|Context)(?: ([0-6]))?$/.exec(ctx.nav.tab);
+ const view=match?.[1]==="Documents"?"Timeline":match?.[1]||"Graph",step=Number(match?.[2]||0);
  const loaded=entries.filter(e=>e.phase<=step);
  const total=loaded.reduce((sum,e)=>sum+e.tokens,0);
  const motion='<style>@keyframes knowledge-flow{from{stroke-dasharray:5 7;stroke-dashoffset:24}to{stroke-dasharray:5 7;stroke-dashoffset:0}}@keyframes knowledge-node{from{opacity:.45}to{opacity:1}}.knowledge-flow-active{animation:knowledge-flow .65s linear 2}.knowledge-node-active{animation:knowledge-node .65s ease-out}[data-knowledge-node],[data-knowledge-edge]{transition:stroke .35s ease,fill .35s ease}[data-knowledge-bar]{transition:width .4s ease}@media(prefers-reduced-motion:reduce){.knowledge-flow-active,.knowledge-node-active{animation:none}}</style>';
@@ -57,7 +110,7 @@ function knowledgePreview(agent:{id:string;name:string;role:string;harness:strin
  const box=(x:number,y:number,w:number,h:number,t:string,sub:string,colors:string[])=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="7" fill="'+colors[0]+'" stroke="'+colors[1]+'"/><text x="'+(x+12)+'" y="'+(y+22)+'" fill="var(--ink)" font-size="13">'+esc(t)+'</text>'+label(x+12,y+40,sub);
  const node=(e:typeof entries[number],x:number,y:number,w:number)=>{
   const active=e.phase<=step;
-  return '<rect data-knowledge-node="'+e.phase+'" class="'+(active&&e.phase===step?'knowledge-node-active':'')+'" x="'+x+'" y="'+y+'" width="'+w+'" height="52" rx="6" fill="'+(active?'#25332d':'var(--raised)')+'" stroke="'+(active?'#79a98e':'var(--edge)')+'"/><text x="'+(x+10)+'" y="'+(y+19)+'" fill="var(--ink)" font-size="12">'+esc(e.name.length>34?e.name.slice(0,31)+"…":e.name)+'</text><text data-knowledge-label="'+e.phase+'" data-tokens="'+e.tokens+'" x="'+(x+10)+'" y="'+(y+37)+'" fill="var(--subtle)" font-size="10">'+(active?'Loaded · '+e.tokens+' est. tokens':'Available')+'</text>';
+  return '<rect data-knowledge-node="'+e.phase+'" class="'+(active&&e.phase===step?'knowledge-node-active':'')+'" x="'+x+'" y="'+y+'" width="'+w+'" height="52" rx="6" fill="'+(active?'#25332d':'var(--raised)')+'" stroke="'+(active?'#79a98e':'var(--edge)')+'"/><text x="'+(x+10)+'" y="'+(y+19)+'" fill="var(--ink)" font-size="12">'+esc(e.name.length>34?e.name.slice(0,31)+"…":e.name)+'</text><text data-knowledge-label="'+e.phase+'" data-tokens="'+e.tokens+'" x="'+(x+10)+'" y="'+(y+37)+'" fill="var(--subtle)" font-size="10">'+(active?'Preview loaded · '+e.tokens+' est. tokens':'Available')+'</text>';
  };
  const groupNode=(g:typeof foundation[number],x:number,y:number,w:number,section:string)=>{
   const phase=Math.min(...g.docs.map(e=>e.phase));
@@ -69,7 +122,7 @@ function knowledgePreview(agent:{id:string;name:string;role:string;harness:strin
    (open?g.docs.map((e,i)=>node(e,x+8,y+54+i*62,w-16)).join(""):"");
  };
  const edge=(phase:number,d:string)=>'<path data-knowledge-edge="'+phase+'" class="'+(phase===step?'knowledge-flow-active':'')+'" d="'+d+'" fill="none" stroke="'+(phase<=step?'#79a98e':'var(--edge)')+'" stroke-dasharray="'+(phase<=step?'none':'4 4')+'"/>';
- const graph='<div class="overflow"><svg role="img" aria-label="Target knowledge runtime flow, simulated preview" viewBox="0 0 660 '+height+'" style="width:100%;min-width:460px;display:block;background:radial-gradient(var(--edge) 1px,transparent 1px);background-size:15px 15px;border:1px solid var(--edge);border-radius:7px">'+
+ const graph='<div class="overflow"><svg role="img" aria-label="Target knowledge runtime flow, simulated preview" viewBox="0 0 660 '+height+'" style="width:100%;min-width:460px;display:block;border:1px solid var(--edge);border-radius:7px">'+
  box(220,18,220,58,agent.name,agent.role+" · "+(agent.harness==="Claude"?"Claude Code":agent.harness),palette.agent)+
  edge(1,"M330 76V99")+
  '<rect x="24" y="99" width="612" height="'+(bootstrapBottom-99)+'" rx="8" fill="#25332d22" stroke="#455c4e"/>'+
@@ -90,7 +143,7 @@ function knowledgePreview(agent:{id:string;name:string;role:string;harness:strin
  label(24,height-12,"Configuration preview · Simulated execution")+'</svg></div>';
  const timeline='<div class="overflow"><table><thead><tr><th>Phase</th><th>Knowledge</th><th>Source</th><th>Status</th></tr></thead><tbody>'+entries.map(e=>'<tr><td>'+esc(phases[e.phase])+'</td><td>'+esc(e.name)+'</td><td>'+esc(e.reason)+'</td><td data-knowledge-status="'+e.phase+'">'+(e.phase<=step?'Loaded':'Available')+'</td></tr>').join("")+'</tbody></table></div>';
  const usage=["DNA","Role","Standard","Skill","Reference"].map(k=>{const n=loaded.filter(e=>e.kind===k).reduce((sum,e)=>sum+e.tokens,0);return line(esc(k),'<span data-knowledge-category="'+k+'">'+n.toLocaleString()+' tokens</span>')+'<div class="progress"><i data-knowledge-bar="'+k+'" style="width:'+(total?100*n/total:0)+'%"></i></div>';}).join("");
- return '<div data-knowledge-preview data-knowledge-entries="'+esc(JSON.stringify(entries))+'">'+motion+'<section class="panel"><div class="between"><h3>Knowledge preview</h3><small class="muted" title="Selected files from '+esc(pack.id)+' '+esc(pack.version)+'; playback is illustrative, not native read telemetry">Preview</small></div><div class="chips" role="group" aria-label="Knowledge view">'+["Graph","Timeline","Context"].map(v=>'<button data-tab="Knowledge '+v+' '+step+'" aria-pressed="'+(v===view)+'" style="padding:5px 10px;'+(v===view?'background:var(--raised);':'')+'">'+v+'</button>').join("")+'</div><div class="between space" style="flex-wrap:wrap;gap:8px"><span data-knowledge-phase>'+esc(phases[step])+'</span><span class="muted"><span data-knowledge-count>'+loaded.length+" / "+entries.length+'</span> loaded · <span title="Size-derived estimate (bytes / 4); not actual model token usage"><span data-knowledge-total>'+total.toLocaleString()+'</span> est. tokens</span></span></div>'+(view==="Graph"?graph:view==="Timeline"?timeline:usage)+'<div class="between space"><small class="muted">File-first knowledge · No model calls</small><button data-knowledge-replay>↻ Replay</button></div></section></div>';
+ return '<div data-knowledge-preview data-knowledge-entries="'+esc(JSON.stringify(entries))+'">'+motion+'<section class="panel"><div class="between"><h3>Knowledge preview</h3><small class="muted" title="Selected files from '+esc(pack.id)+' '+esc(pack.version)+'; playback is illustrative, not native read telemetry">Preview</small></div><div class="chips" role="group" aria-label="Knowledge view">'+["Graph","Timeline","Context"].map(v=>'<button data-tab="Knowledge '+v+'" aria-pressed="'+(v===view)+'" style="padding:5px 10px;'+(v===view?'background:var(--raised);':'')+'">'+v+'</button>').join("")+'</div><div class="between space" style="flex-wrap:wrap;gap:8px"><span data-knowledge-phase>'+esc(phases[step])+'</span><span class="muted"><span data-knowledge-count>'+loaded.length+" / "+entries.length+'</span> loaded · <span title="Size-derived estimate (bytes / 4); not actual model token usage"><span data-knowledge-total>'+total.toLocaleString()+'</span> est. tokens</span></span></div>'+(view==="Graph"?graph:view==="Timeline"?timeline:usage)+'<div class="between space"><small class="muted">Simulated playback · No model calls</small><button data-knowledge-replay>↻ Replay</button></div></section></div>';
 }
 
 // Agents refer to document IDs, not copied skill or standard contents.
@@ -102,21 +155,21 @@ function assignmentPanel(ctx:ViewContext,id:string,role:string):string{
  const languages=ctx.state.agentLanguages?.[id]??[];
  const availableLanguages=[...new Set(pack.entries.flatMap(e=>e.languages??[]).map(x=>x.toLowerCase()))].sort();
  const inherited=pack.entries.filter(e=>e.load==="bootstrap"&&knowledgeApplicable(e,role,languages));
- const group=(title:string,kinds:string[])=>{
-  const items=pack.entries.filter(e=>e.load==="on-demand"&&kinds.includes(e.kind)&&knowledgeApplicable(e,role,languages));
-  const assigned=items.filter(e=>saved.includes(e.id));
-  return '<section class="team-assignment"><div class="between"><strong>'+esc(title)+' · '+assigned.length+'</strong><button data-assignment-open="'+esc(title)+'" aria-label="Assign '+esc(title)+'">+</button></div>'+
-   assigned.map(e=>'<div class="team-assignment-row"><span title="'+esc(e.path)+'">'+esc(knowledgeDisplayName(e))+'</span><small>'+esc(e.status||"unknown")+'</small></div>').join("")+
-   (!assigned.length?'<p class="team-note">No direct assignments.</p>':'')+
-   '<details data-assignment-picker="'+esc(title)+'" hidden><summary>Choose from library</summary>'+items.map(e=>'<label class="team-assignment-choice"><input type="checkbox" data-assignment-doc="'+esc(e.id)+'" '+(saved.includes(e.id)?'checked':'')+'><span title="'+esc(e.path)+'">'+esc(knowledgeDisplayName(e))+' <small>· '+esc(e.status||"unknown")+'</small></span></label>').join("")+
-   '<button data-assignment-done>Done</button></details></section>';
- };
+
+ const assignedGroups=ctx.state.agentKnowledgeGroups?.[id]??[];
+ const groupPanel='<section class="team-assignment"><strong>Knowledge groups</strong><p class="team-note">Assign groups to make applicable on-demand knowledge available. Files are loaded only when relevant.</p>'+
+  (pack.groups??[]).map(g=>{
+   const matching=pack.entries.filter(e=>e.group===g.id&&e.load==="on-demand"&&knowledgeApplicable(e,role,languages));
+   return matching.length?'<label class="team-assignment-choice"><input type="checkbox" data-agent-knowledge-group="'+esc(g.id)+'" '+(assignedGroups.includes(g.id)?"checked":"")+'><span>'+esc(g.title)+' <small>· '+matching.length+' applicable documents</small></span></label>':"";
+  }).join("")+'</section>';
+ const individual=pack.entries.filter(e=>e.load==="on-demand"&&saved.includes(e.id)&&knowledgeApplicable(e,role,languages));
+ const legacyPanel=individual.length?'<section class="team-assignment"><strong>Existing file assignments · '+individual.length+'</strong>'+individual.map(e=>'<div class="team-assignment-row"><span>'+esc(knowledgeDisplayName(e))+'</span></div>').join("")+'</section>':"";
  const languagePanel='<section class="team-assignment"><strong>Project languages</strong><p class="team-note">Select languages for this agent. Language-specific standards only apply to matching projects.</p>'+
   (availableLanguages.length?availableLanguages.map(lang=>'<label class="team-assignment-choice"><input type="checkbox" data-agent-language="'+esc(lang)+'" '+(languages.includes(lang)?'checked':'')+'><span>'+esc(lang)+'</span></label>').join(""):'<p class="team-note">No language-specific documents.</p>')+'</section>';
  return languagePanel+
  '<section class="team-assignment"><strong>Automatic bootstrap · '+inherited.length+'</strong><p class="team-note">Engineering DNA, matching role and applicable standards. Draft entries remain provisional.</p>'+
  inherited.map(e=>'<div class="team-assignment-row"><span title="'+esc(e.path)+'">'+esc(knowledgeDisplayName(e))+'</span><small>'+esc(e.status||"unknown")+'</small></div>').join("")+'</section>'+
- group("Skills",["skills"])+group("References",["references","guides","profiles","lesson","standards"])+
+ groupPanel+legacyPanel+
  '<section class="team-assignment"><strong>Source</strong><p class="team-note">'+esc(pack.id)+' · '+esc(pack.version)+' · '+esc(pack.status)+'</p><p class="team-note">Role and language applicability from manifest.json</p><button data-page="Engineering DNA">Open knowledge library</button></section>';
 }
 
@@ -132,8 +185,138 @@ export function toggleKnowledgeGroup(target:Element,ctx:ViewContext):boolean {
  template.innerHTML=knowledgePreview(agent,ctx);
  const next=template.content.querySelector("svg");
  const current=preview.querySelector("svg");
- if(next&&current){current.replaceWith(next);Array.from(next.querySelectorAll("[data-knowledge-group-toggle]")).find(el=>el.getAttribute("data-knowledge-group-toggle")===key)?.dispatchEvent(new Event("focus"));}
+ if(next&&current){current.replaceWith(next);if(knowledgePlaybackStep>=0)updateKnowledgePlayback(preview,knowledgePlaybackStep);Array.from(next.querySelectorAll("[data-knowledge-group-toggle]")).find(el=>el.getAttribute("data-knowledge-group-toggle")===key)?.dispatchEvent(new Event("focus"));}
  return true;
+}
+
+const contextPreviewCache = new Map<string, {loading?: boolean; error?: string; data?: issues.ExecutionContextPreview}>();
+
+export function invalidateExecutionContextPreview(): void {
+ contextPreviewCache.clear();
+}
+
+export function refreshExecutionContextPreview(agentId: string, projectId: string): void {
+ const key = `${agentId}:${projectId}`;
+ contextPreviewCache.delete(key);
+ void fetchExecutionContextPreview(agentId, projectId);
+}
+
+async function fetchExecutionContextPreview(agentId: string, projectId: string): Promise<void> {
+ if (!nativeRuntime()) return;
+ const key = `${agentId}:${projectId}`;
+ const current = contextPreviewCache.get(key);
+ if (current?.loading) return;
+ const pending = {loading: true};
+ contextPreviewCache.set(key, pending);
+ try {
+  const data = await PreviewExecutionContext(agentId, projectId);
+  if (contextPreviewCache.get(key) !== pending) return;
+  contextPreviewCache.set(key, {data});
+ } catch (error) {
+  if (contextPreviewCache.get(key) !== pending) return;
+  contextPreviewCache.set(key, {error: String(error)});
+ }
+ window.dispatchEvent(new CustomEvent("ae:context-preview-updated"));
+}
+
+function executionContextSection(agent: {id: string; name: string; role: string; harness: string}, ctx: ViewContext): string {
+ const esc = escapeHTML;
+ const projectId = ctx.nav.projectFilter === "all" ? "" : ctx.nav.projectFilter;
+ const projectName = projectId ? (ctx.getProject(projectId)?.name || projectId) : "None selected globally";
+ if (!nativeRuntime()) {
+  return `<div class="team-section"><h3>Execution Context Preview</h3><p class="team-note">Backend Execution Context Preview requires the native desktop runtime.</p></div>`;
+ }
+ const key = `${agent.id}:${projectId}`;
+ const entry = contextPreviewCache.get(key);
+ if (!entry) {
+  void fetchExecutionContextPreview(agent.id, projectId);
+ }
+ if (!entry || entry.loading) {
+  return `<div class="team-section" data-execution-context-preview><div class="between"><h3>Execution Context Preview</h3><small class="muted">Loading from SQLite…</small></div></div>`;
+ }
+ if (entry.error) {
+  return `<div class="team-section" data-execution-context-preview><div class="between"><h3>Execution Context Preview</h3><button data-refresh-context-preview="${esc(agent.id)}">↻ Retry</button></div><p class="team-note">${esc(entry.error)}</p></div>`;
+ }
+ const p = entry.data!;
+ const globalDocs = Object.entries(p.globalDocuments ?? {});
+ const projectKnowledge = Object.entries(p.projectKnowledge ?? {});
+ const projectTools = Object.entries(p.projectTools ?? {}).filter(([, t]) => t.enabled);
+ const projectEnvs = p.projectEnvironments ?? [];
+ const assigned = p.assigned ?? [];
+ const assignedGroups = p.assignedGroups ?? [];
+ const loaded = p.loadedDocuments ?? [];
+ const available = p.availableDocuments ?? [];
+ return `<div class="team-section" data-execution-context-preview>
+  <div class="between"><h3>Execution Context Preview</h3><div><small class="muted" style="margin-right:8px">Read-only · No agent run</small></div></div>
+  <p class="team-note">${esc(p.issueSpecificNote || "Configuration context only; issue-specific instructions are added when execution starts.")}</p>
+  <div class="team-library-row"><b>Global project</b>: ${esc(p.projectName || projectName)}</div>
+  <div class="team-library-row"><b>Knowledge source</b>: ${esc(p.knowledgeRoot || "Not configured")} · <b>Version</b>: ${esc(p.knowledgeVersion || "—")} (${esc(p.knowledgeStatus || "—")}) · <b>Revision</b>: <code>${esc(p.knowledgeRevision ? p.knowledgeRevision.slice(0, 12) : "—")}</code></div>
+  <div class="team-library-row"><b>Estimated token usage</b>: ${Number(p.estimatedTokens || 0).toLocaleString()} est. tokens <small class="muted">(size-derived bytes / 4; not actual provider usage)</small></div>
+  <div class="team-library-row"><b>Bootstrap documents (${loaded.length})</b>: ${loaded.length ? loaded.map(id => `<code>${esc(id)}</code>`).join(", ") : '<span class="team-note">None</span>'}</div>
+  <div class="team-library-row"><b>Assigned knowledge</b>: ${assigned.length ? assigned.map(id => `<code>${esc(id)}</code>`).join(", ") : '<span class="team-note">None</span>'} · <b>Groups</b>: ${assignedGroups.length ? assignedGroups.map(id => `<code>${esc(id)}</code>`).join(", ") : '<span class="team-note">None</span>'} · <b>Available on-demand</b>: ${available.length}</div>
+  <details style="margin-top:10px"><summary>Role instructions (${esc(p.role || "None")})</summary><pre style="white-space:pre-wrap;font-size:12px;background:var(--raised);padding:10px;border-radius:6px">${esc(p.roleInstructions || "No role instructions recorded in SQLite.")}</pre></details>
+  <details style="margin-top:8px"><summary>Global Knowledge (${globalDocs.length} approved documents; drafts excluded)</summary>${globalDocs.length ? globalDocs.map(([name, content]) => `<div style="margin:6px 0"><b>${esc(name)}</b><pre style="white-space:pre-wrap;font-size:12px;background:var(--raised);padding:8px;border-radius:6px">${esc(content)}</pre></div>`).join("") : '<p class="team-note">No global knowledge documents.</p>'}</details>
+  <details style="margin-top:8px"><summary>Project Configuration (${esc(p.projectName || "None")})</summary>${p.projectId ? `
+    <p class="team-note">Profile: ${esc(p.projectProfile?.application || "—")} · Languages: ${esc(p.projectProfile?.languages || "—")} · Frameworks: ${esc(p.projectProfile?.frameworks || "—")}</p>
+    ${p.projectProfile?.instructions ? `<pre style="white-space:pre-wrap;font-size:12px;background:var(--raised);padding:8px;border-radius:6px">${esc(p.projectProfile.instructions)}</pre>` : ""}
+    <p class="team-note">Enabled tools: ${projectTools.length ? projectTools.map(([n]) => esc(n)).join(", ") : "None"} · Environments: ${projectEnvs.length ? projectEnvs.map(e => esc(e.name)).join(", ") : "None"} · Project knowledge: ${projectKnowledge.length}</p>
+  ` : '<p class="team-note">No project selected globally.</p>'}</details>
+  <details open style="margin-top:10px"><summary>Effective instructions (digest: <code>${esc((p.contextDigest || "").slice(0, 12))}</code>)</summary><pre style="white-space:pre-wrap;font-size:12px;background:var(--raised);padding:10px;border-radius:6px;max-height:320px;overflow:auto">${esc(p.effectiveInstructions || "No instructions composed.")}</pre></details>
+ </div>`;
+}
+
+/** Model picker body for one harness: a select of what the CLI offers, or free text when the CLI cannot say. */
+function modelLabel(harness:string,value:string):string{
+ const catalog=harness==="Claude"||harness==="Codex"?modelCatalog(harness as Agent):undefined;
+ const label=catalog?.options?.find(o=>o.value===value)?.label;
+ return label||({haiku:"Haiku",sonnet:"Sonnet",opus:"Opus"} as Record<string,string>)[value]||value;
+}
+function modelRefresh(harness:string):string{
+ return `<button type="button" class="team-model-refresh" data-model-refresh="${escapeHTML(harness)}" aria-label="Refresh models" title="Refresh models"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5M5.5 8a7 7 0 0 1 12-2L20 12M4 12l2.5 6a7 7 0 0 0 12-2"/></svg></button>`;
+}
+function agentActions(id:string,inactive=false):string{
+ const key=escapeHTML(id);
+ return `<details class="team-actions"><summary aria-label="Agent actions" title="Agent actions">···</summary><div class="team-action-menu"><button data-agent-${inactive?"activate":"deactivate"}="${key}">${inactive?"Activate":"Deactivate"}</button><button class="team-danger" data-agent-delete="${key}">Delete</button></div></details>`;
+}
+function modelControl(id:string,harness:string,current:string):string{
+ const esc=escapeHTML,value=current||"Default";
+ const catalog=harness==="Claude"||harness==="Codex"?modelCatalog(harness as Agent):undefined;
+ if(!catalog)return `<div class="team-model-row"><select aria-label="Model" id="${id}" data-model-input disabled><option>${esc(value)}</option></select></div><small class="team-note">Loading models from the ${esc(harness)} CLI…</small>`;
+ if(catalog.state==="error")return `<div class="team-model-row"><input aria-label="Model (Default or custom model identifier)" id="${id}" data-model-input value="${esc(value)}">${modelRefresh(harness)}</div><small class="team-note">${esc(harness)} models are unavailable (${esc(catalog.error)}). Enter Default or a model identifier.</small>`;
+ const known=catalog.options.some(o=>o.value===value);
+ const options=(known?catalog.options:[...catalog.options,{value,label:value+" (not offered by the CLI)",description:""}])
+  .map(o=>`<option value="${esc(o.value)}" title="${esc(o.description)}"${o.value===value?" selected":""}>${esc((o.value===value&&!known?o.label:modelLabel(harness,o.value)))}</option>`).join("");
+ const picked=catalog.options.find(o=>o.value===value);
+ return `<div class="team-model-row"><select aria-label="Model" id="${id}" data-model-input>${options}</select>${modelRefresh(harness)}</div><small class="team-note">${esc(picked?.description||"From the "+harness+" CLI /model list.")}</small>`;
+}
+function modelField(id:string,harnessField:string,harness:string,current:string):string{
+ return `<div class="team-prop" data-model-field data-harness-field="${harnessField}"><span>Model</span><div class="model-control">${modelControl(id,harness,current)}</div></div>`;
+}
+/** Redraws the model pickers on screen after the harness or the CLI model list changed. */
+export function syncModelFields(root:HTMLElement,reset:boolean):void{
+ for(const field of Array.from(root.querySelectorAll<HTMLElement>("[data-model-field]"))){
+  const harness=root.querySelector<HTMLSelectElement>("#"+field.dataset.harnessField)?.value;
+  const control=field.querySelector<HTMLElement>(".model-control");
+  const input=control?.querySelector<HTMLInputElement|HTMLSelectElement>("[data-model-input]");
+  if(!control||!input||!harness)continue;
+  const id=input.id,current=reset?"Default":(input as HTMLSelectElement).disabled?(input as HTMLSelectElement).options[0]?.text||"Default":input.value;
+  control.innerHTML=modelControl(id,harness,current);
+ }
+}
+/** Harnesses whose model list the open page still needs. */
+export function missingModelHarnesses(root:HTMLElement):Agent[]{
+ const found=new Set<Agent>();
+ for(const field of Array.from(root.querySelectorAll<HTMLElement>("[data-model-field]"))){
+  const harness=root.querySelector<HTMLSelectElement>("#"+field.dataset.harnessField)?.value;
+  if((harness==="Claude"||harness==="Codex")&&!modelCatalog(harness))found.add(harness);
+ }
+ return [...found];
+}
+
+function inactiveSection():string{
+ const esc=escapeHTML,list=inactiveAgents();
+ if(!list.length)return "";
+ return `<details class="team-section team-inactive" data-inactive-agents><summary>Inactive agents (${list.length})</summary><p class="team-note">Kept with their history; not offered for assignment.</p><div class="overflow"><table><thead><tr>${["Agent","Role","Harness","Model",""].map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${list.map(a=>`<tr><td>${esc(a.name)} <small class="muted">@${esc(a.username)}</small></td><td>${esc(a.role)}</td><td>${a.harness==="Claude"?"Claude Code":"Codex"}</td><td>${esc(modelLabel(a.harness,a.model))}</td><td>${agentActions(a.id,true)}</td></tr>`).join("")}</tbody></table></div></details>`;
 }
 
 export function renderTeam(ctx:ViewContext):string {
@@ -141,11 +324,12 @@ export function renderTeam(ctx:ViewContext):string {
  if(nav.tab==="Harnesses")return renderHarnesses(ctx);
  if(nav.tab==="Roles")return renderHarnesses(ctx);
  const agents=profiles(state);
+ if(!agents.length && !inactiveAgents().length && nav.detail!=="new-agent")return emptyState("No agents yet", "Create your first agent and configure its role and native harness.", action("+ New agent", "data-agent-new", true), "team");
  const esc=escapeHTML;
  const selected=agents.find(a=>a.id===nav.detail);
- const css=`<style>.team-view{font-size:13px;min-width:0}.team-view .team-toolbar{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--edge);padding:0 18px;height:49px}.team-view .team-toolbar h2{margin:0;flex:1;font-size:14px;font-weight:500}.team-view .team-avatar{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:8px;background:#50545d;color:#eee;margin-right:10px}.team-view .team-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,26%);gap:0}.team-view .team-profile{padding:24px 28px;min-width:0}.team-view .team-properties{position:sticky;top:0;align-self:start;max-height:calc(100vh - 120px);overflow-y:auto;width:auto;max-width:none;min-width:0;height:auto;display:block;background:transparent;border:0;border-left:1px solid var(--edge);padding:18px 16px}.team-view .team-section{margin:22px 0 0;padding-top:18px;border-top:1px solid var(--edge)}.team-view .team-section h3{font-size:13px;margin:0 0 10px;font-weight:600}.team-view .team-link,.team-view .team-toolbar button,.team-view .team-section>button,.team-view .team-properties button{border:0;background:transparent;color:inherit;text-align:left;padding:5px 8px;border-radius:6px}.team-view button:hover{background:var(--raised)}.team-view .team-prop{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px;padding:7px 0;align-items:center}.team-view .team-prop input,.team-view .team-prop select{width:100%;min-width:0;box-sizing:border-box;font:inherit;padding:5px 6px;background:transparent;border:1px solid transparent;border-radius:4px;color:inherit}.team-view .team-prop input:hover,.team-view .team-prop select:hover,.team-view .team-prop input:focus,.team-view .team-prop select:focus{border-color:var(--edge);background:var(--raised)}.team-view .team-prop span:first-child{color:var(--subtle)}.team-view td{white-space:nowrap}.team-view .team-note{color:var(--subtle);font-size:12px}.team-view .team-identity{display:flex;align-items:center;margin:0 0 8px;font-size:24px;font-weight:600}.team-view .team-identity .team-avatar{width:42px;height:42px;font-size:20px}.team-view .team-profile>p{margin:0}.team-view .team-section details summary{cursor:pointer;color:var(--subtle)}.team-view .team-section details p{white-space:pre-wrap;line-height:1.6}.team-view .team-section .team-library-row{padding:7px 0;border-bottom:1px solid var(--edge)}.team-view .team-assignment{border-top:1px solid var(--edge);margin-top:16px;padding-top:14px}.team-view .team-assignment-row,.team-view .team-assignment-choice{display:flex;gap:8px;align-items:start;padding:7px 0;overflow-wrap:anywhere}.team-view .team-assignment-row span,.team-view .team-assignment-choice span{flex:1;min-width:0}.team-view .team-assignment small{color:var(--subtle);font-size:11px}.team-view .team-assignment details{margin-top:8px}.team-view .team-assignment details[hidden]{display:none}@media(max-width:850px){.team-view .team-split{grid-template-columns:minmax(0,1fr)}.team-view .team-properties{position:static;max-height:none;border-left:0;border-top:1px solid var(--edge)}.team-view .team-profile{padding:18px}}</style>`;
+ const css=`<style>.team-view{font-size:13px;min-width:0}.team-view .team-toolbar{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--edge);padding:0 18px;height:49px}.team-view .team-toolbar h2{margin:0;flex:1;font-size:14px;font-weight:500}.team-view .team-avatar{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:8px;background:#50545d;color:#eee;margin-right:10px}.team-view .team-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,26%);gap:0}.team-view .team-profile{padding:24px 28px;min-width:0}.team-view .team-properties{position:sticky;top:0;align-self:start;max-height:calc(100vh - 120px);overflow-y:auto;width:auto;max-width:none;min-width:0;height:auto;display:block;background:transparent;border:0;border-left:1px solid var(--edge);padding:18px 16px}.team-view .team-section{margin:22px 0 0;padding-top:18px;border-top:1px solid var(--edge)}.team-view .team-section h3{font-size:13px;margin:0 0 10px;font-weight:600}.team-view .team-link,.team-view .team-toolbar button,.team-view .team-section>button,.team-view .team-properties button{border:0;background:transparent;color:inherit;text-align:left;padding:5px 8px;border-radius:6px}.team-view button:hover{background:var(--raised)}.team-view .team-prop{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px;padding:4px 0;align-items:center}.team-view .team-prop input,.team-view .team-prop select{width:100%;min-width:0;box-sizing:border-box;font:inherit;height:28px;padding:0 8px;background:var(--raised);border:1px solid var(--edge);border-radius:5px;color:inherit;box-shadow:none;-webkit-appearance:none;appearance:none}.team-view .team-prop input:hover,.team-view .team-prop select:hover,.team-view .team-prop input:focus,.team-view .team-prop select:focus{border-color:var(--edge);background:var(--raised)}.team-view .team-prop select{-webkit-appearance:none;appearance:none;cursor:pointer;padding-right:24px;background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2712%27 height=%2712%27 viewBox=%270 0 12 12%27%3E%3Cpath d=%27m3 4.5 3 3 3-3%27 fill=%27none%27 stroke=%27%239b9ba3%27 stroke-width=%271.3%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 7px center}.team-view .team-properties .team-save-properties{width:auto;display:block;margin:8px 0 0 auto;height:28px;text-align:center;background:var(--raised);color:inherit;border:1px solid var(--edge);padding:0 10px;font-size:12px;font-weight:500;box-shadow:none}.team-view .team-properties .team-save-properties:hover{opacity:.85}.team-connection-status{display:flex;align-items:center;gap:6px}.team-connection-status i{width:6px;height:6px;border-radius:50%;background:var(--subtle);flex:none}.team-connection-status.connected i{background:#69a88e}.team-view .team-prop span:first-child{color:var(--subtle)}.team-view td{white-space:nowrap}.team-view .team-note{color:var(--subtle);font-size:12px}.team-view .team-identity{display:flex;align-items:center;margin:0 0 8px;font-size:24px;font-weight:600}.team-view .team-identity .team-avatar{width:42px;height:42px;font-size:20px}.team-view .team-profile>p{margin:0}.team-view .team-section details summary{cursor:pointer;color:var(--subtle)}.team-view .team-section details p{white-space:pre-wrap;line-height:1.6}.team-view .team-section .team-library-row{padding:7px 0;border-bottom:1px solid var(--edge)}.team-view .team-assignment{border-top:1px solid var(--edge);margin-top:16px;padding-top:14px}.team-view .team-assignment-row,.team-view .team-assignment-choice{display:flex;gap:8px;align-items:start;padding:4px 0;overflow-wrap:anywhere}.team-view .team-assignment-row span,.team-view .team-assignment-choice span{flex:1;min-width:0}.team-view .team-assignment small{color:var(--subtle);font-size:11px}.team-view .team-assignment details{margin-top:8px}.team-view .team-assignment details[hidden]{display:none}@media(max-width:850px){.team-view .team-split{grid-template-columns:minmax(0,1fr)}.team-view .team-properties{position:static;max-height:none;border-left:0;border-top:1px solid var(--edge)}.team-view .team-profile{padding:18px}}.team-view [data-model-field]{align-items:start}.team-view [data-model-field]>span:first-child{padding-top:6px}.team-view .model-control{min-width:0;display:grid;gap:5px}.team-view .team-model-row{display:flex;align-items:center;gap:5px;min-width:0}.team-view .team-model-row select,.team-view .team-model-row input{flex:1;width:0}.team-view .model-control small{display:block;font-size:11px;line-height:1.4;overflow-wrap:anywhere}.team-view button.team-model-refresh{display:inline-grid;place-items:center;flex:0 0 28px;height:28px;padding:0;border:1px solid var(--edge);border-radius:5px;background:transparent;color:var(--subtle)}.team-view .team-actions{position:relative;display:inline-block}.team-view .team-actions summary{list-style:none;cursor:pointer;display:grid;place-items:center;width:28px;height:28px;border-radius:5px;color:var(--subtle);font-size:19px;line-height:1}.team-view .team-actions summary::-webkit-details-marker{display:none}.team-view .team-actions summary:hover,.team-view .team-actions[open] summary{background:var(--raised)}.team-view .team-action-menu{position:absolute;right:0;top:100%;z-index:20;min-width:124px;padding:4px;border:1px solid var(--edge);border-radius:6px;background:var(--raised);box-shadow:0 4px 12px #0003}.team-view .team-action-menu button{display:block;width:100%;border:0;background:transparent;text-align:left;font:inherit;padding:6px 9px;border-radius:4px}.team-view .team-action-menu button:hover{background:var(--edge)}.team-view .team-action-menu .team-danger{color:#d18b8b}.team-view .team-inactive>summary{cursor:pointer;font-weight:500;color:inherit}.team-view .team-inactive .team-note{margin:10px 0}.team-view .team-properties .team-save-properties{margin-top:12px}.team-view .overflow:has(.team-actions[open]){padding-bottom:76px}</style>`;
  const avatar=(a:typeof agents[number])=>`<span class="team-avatar">${esc(a.name[0])}</span>`;
  const prop=(k:string,v:string)=>`<div class="team-prop"><span>${esc(k)}</span><span>${esc(v)}</span></div>`;
- const body=nav.detail==="new-agent"?`<div class="team-toolbar"><button data-back>← All agents</button><h2>New agent</h2></div><div class="team-profile"><div class="team-prop"><span>Name</span><input id="new-agent-name" maxlength="80"></div><div class="team-prop"><span>Handle</span><input id="new-agent-handle" maxlength="40"></div><div class="team-prop"><span>Role</span><select id="new-agent-role">${ctx.options([...new Set([...Object.keys(state.roles),...(state.knowledgePack?.entries.filter(e=>e.kind==="roles").map(knowledgeRoleName)??[])])],"")}</select></div><div class="team-prop"><span>Harness</span><select id="new-agent-harness">${ctx.options(["Claude","Codex"],"Claude")}</select></div><div class="team-prop"><span>Model</span><input id="new-agent-model" value="Default"></div><button data-agent-create>Create agent</button><p data-profile-status class="team-note"></p></div>`:selected? `<div class="team-toolbar"><button data-back>← All agents</button><h2>${esc(selected.name)}</h2><button data-profile-chat="${selected.id}">Chat</button></div><div class="team-split"><div class="team-profile"><h2 class="team-identity">${avatar(selected)}${esc(selected.name)}</h2><p class="team-note">${esc(selected.role)} · @${esc(selected.handle)}</p><div class="team-section">${knowledgePreview(selected,ctx)}</div><div class="team-section"><h3>Recent work</h3><p class="team-note">Agent-specific run history is not connected.</p></div><div class="team-section"><h3>Instructions</h3><details><summary>View role instructions</summary><p>${esc(state.roles[selected.role]||"No role knowledge configured.")}</p></details></div></div><aside class="team-properties"><h3>Properties</h3>${prop("Status",agentStatus(selected.harness).state)}<div class="team-prop"><span>Handle</span><input aria-label="Handle" id="profile-handle" value="${esc(selected.handle)}"></div><div class="team-prop"><span>Role</span><select aria-label="Role" id="profile-role">${ctx.options([...new Set([selected.role,...(state.knowledgePack?.entries.filter(e=>e.kind==="roles").map(knowledgeRoleName)??Object.keys(state.roles))])],selected.role)}</select></div><div class="team-prop"><span>Harness</span><select aria-label="Harness" id="profile-harness">${ctx.options(["Claude","Codex"],selected.harness)}</select></div><div class="team-prop"><span>Model</span><input aria-label="Model" id="profile-model" value="${esc(selected.model)}"></div><button data-profile-save="${selected.id}">Save properties</button><p data-profile-status class="team-note"></p><button data-tab="Harnesses">Harness settings</button>${assignmentPanel(ctx,selected.id,selected.role)}</aside></div>`:`<div class="team-toolbar"><h2>All agents</h2><button data-agent-new>+ New agent</button></div><div class="overflow"><table><thead><tr>${["Agent","Role","Status","Harness","Model","Last active","Runs"].map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${agents.map(a=>`<tr><td><button class="team-link" data-harness="${a.id}">${avatar(a)}${esc(a.name)}</button></td><td>${esc(a.role)}</td><td>${esc(agentStatus(a.harness).state)}</td><td>${a.harness==="Claude"?"Claude Code":"Codex"}</td><td>${esc(a.model)}</td><td>—</td><td>—</td></tr>`).join("")}</tbody></table></div><p class="team-note">${agents.length} agents</p>`;
+ const body=nav.detail==="new-agent"?`<div class="team-toolbar"><button data-back>← All agents</button><h2>New agent</h2></div><div class="team-profile"><div class="team-prop"><span>Name</span><input id="new-agent-name" maxlength="80"></div><div class="team-prop"><span>Username</span><input id="new-agent-username" maxlength="40"></div><div class="team-prop"><span>Role</span><select id="new-agent-role">${ctx.options([...new Set([...Object.keys(state.roles),...(state.knowledgePack?.entries.filter(e=>e.kind==="roles").map(knowledgeRoleName)??[])])],"")}</select></div><div class="team-prop"><span>Harness</span><select id="new-agent-harness">${ctx.options(["Claude","Codex"],"Claude")}</select></div>${modelField("new-agent-model","new-agent-harness","Claude","Default")}<button data-agent-create>Create agent</button><p data-profile-status class="team-note"></p></div>`:selected? `<div class="team-toolbar"><button data-back>← All agents</button><h2>${esc(selected.name)}</h2><button data-profile-chat="${selected.id}">Chat</button>${agentActions(selected.id)}</div><div class="team-split"><div class="team-profile"><h2 class="team-identity">${avatar(selected)}${esc(selected.name)}</h2><p class="team-note">${esc(selected.role)} · @${esc(selected.username)}</p><div class="team-section">${knowledgePreview(selected,ctx)}</div>${executionContextSection(selected,ctx)}<div class="team-section"><h3>Recent work</h3><p class="team-note">Agent-specific run history is not connected.</p></div><div class="team-section"><h3>Instructions</h3><details><summary>View role instructions</summary><p>${esc(state.roles[selected.role]||"No role knowledge configured.")}</p></details></div></div><aside class="team-properties"><h3>Properties</h3><div class="team-prop"><span>Status</span><span class="team-connection-status ${agentStatus(selected.harness).state==="Connected"?"connected":""}"><i aria-hidden="true"></i>${esc(agentStatus(selected.harness).state)}</span></div><div class="team-prop"><span>Username</span><input aria-label="Username" id="profile-username" value="${esc(selected.username)}"></div><div class="team-prop"><span>Role</span><select aria-label="Role" id="profile-role">${ctx.options([...new Set([selected.role,...(state.knowledgePack?.entries.filter(e=>e.kind==="roles").map(knowledgeRoleName)??Object.keys(state.roles))])],selected.role)}</select></div><div class="team-prop"><span>Harness</span><select aria-label="Harness" id="profile-harness">${ctx.options(["Claude","Codex"],selected.harness)}</select></div>${modelField("profile-model","profile-harness",selected.harness,selected.model)}<button class="primary team-save-properties" data-profile-save="${selected.id}">Save changes</button><p data-profile-status class="team-note"></p>${assignmentPanel(ctx,selected.id,selected.role)}</aside></div>`:`<div class="team-toolbar"><h2>All agents</h2><button data-agent-new>+ New agent</button></div><div class="overflow"><table><thead><tr>${["Agent","Role","Status","Harness","Model","Last active","Runs",""].map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${agents.map(a=>`<tr><td><button class="team-link" data-harness="${a.id}">${avatar(a)}${esc(a.name)}</button></td><td>${esc(a.role)}</td><td>${esc(agentStatus(a.harness).state)}</td><td>${a.harness==="Claude"?"Claude Code":"Codex"}</td><td>${esc(modelLabel(a.harness,a.model))}</td><td>—</td><td>—</td><td>${agentActions(a.id)}</td></tr>`).join("")}</tbody></table></div><p class="team-note">${agents.length} agents</p>${inactiveSection()}`;
  return css+`<div class="team-view">${body}</div>`;
 }

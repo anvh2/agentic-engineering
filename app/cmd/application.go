@@ -1,0 +1,161 @@
+package cmd
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"github.com/go-logr/logr"
+	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/options"
+	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/mac"
+
+	"github.com/anvh2/agentic-engineering/app/config"
+	"github.com/anvh2/agentic-engineering/app/frontend"
+	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
+	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
+	"github.com/anvh2/agentic-engineering/app/internal/external/github"
+	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
+	"github.com/anvh2/agentic-engineering/app/internal/handler/desktop"
+	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	"github.com/anvh2/agentic-engineering/app/internal/service/chat"
+	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	"github.com/anvh2/agentic-engineering/app/internal/service/tracer"
+)
+
+type desktopHandlers struct {
+	Connection *desktop.AgentConnection
+	Knowledge  *desktop.KnowledgeSource
+	Console    *desktop.HarnessConsole
+	Issues     *desktop.IssueRuntime
+	Tracer     *desktop.ExecutionTracer
+}
+
+type application struct {
+	cfg     config.Config
+	log     logr.Logger
+	session *desktop.Session
+	chat    *chat.Service
+	team    *nativeTeam
+
+	mu          sync.RWMutex
+	issues      *issueRuntime
+	startFailed bool
+}
+
+func Run() error {
+	log := logr.FromSlogHandler(slog.NewTextHandler(os.Stderr, nil))
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	chatConfig := chat.Config{Timeout: cfg.ChatTimeout, CacheDir: cfg.CacheDir, Legacy: cfg.LegacyChat}
+	app := &application{
+		cfg:     cfg,
+		log:     log,
+		session: &desktop.Session{},
+		chat:    chat.New(chatConfig, log, acpclient.New(cfg.ACPIdle, log)),
+		team:    &nativeTeam{},
+	}
+	cache := filepath.Join(cfg.CacheDir, "knowledge")
+	discovery.SetTimeouts(discovery.Deadlines{Probe: cfg.ProbeTimeout, ModelCatalog: cfg.ModelCatalogTimeout})
+	workspace.SetCommandTimeout(cfg.WorkspaceCommandTimeout)
+	git := github.New(cache, cfg.GitTimeout, cfg.GitRefsTimeout).WithMaxBytes(cfg.KnowledgeMaxBytes)
+	source := knowledge.NewSource(cache, git)
+	handlers := desktopHandlers{
+		Connection: desktop.NewAgentConnection(app.session, discovery.Scan, discovery.ListModels),
+		Knowledge:  desktop.NewKnowledgeSource(app.session, source, log),
+		Console:    desktop.NewHarnessConsole(app.session, app.chat, workspace.Current, workspace.Resolve),
+		Issues:     desktop.NewIssueRuntime(app.session, app.readyIssues, app.readyTeam, app.team.configure),
+		Tracer:     desktop.NewExecutionTracer(app.session, app.readyTracer),
+	}
+	settings := &options.App{
+		Title:            "Agentic Engineering",
+		ErrorFormatter:   func(err error) any { return erp.Public(err).Error() },
+		Bind:             wailsBindings(handlers),
+		OnStartup:        app.start,
+		OnShutdown:       app.stop,
+		Width:            1200,
+		Height:           850,
+		MinWidth:         760,
+		MinHeight:        540,
+		AssetServer:      &assetserver.Options{Assets: frontend.Assets()},
+		BackgroundColour: &options.RGBA{R: 17, G: 17, B: 19, A: 255},
+		Mac:              &mac.Options{TitleBar: mac.TitleBarHidden()},
+	}
+	return wails.Run(settings)
+}
+
+func (a *application) start(ctx context.Context) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	runtime, err := startIssues(ctx, a.cfg, a.log, a.team)
+	if err != nil {
+		a.log.Error(err, "start issue runtime")
+		a.startFailed = true
+		return
+	}
+	a.issues = runtime
+	// Chat history shares the store, so it opens before requests are accepted.
+	a.chat.UseHistory(runtime.collaboration.store)
+	a.session.Set(ctx)
+}
+
+func (a *application) readyIssues() (desktop.IssueService, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.issues != nil {
+		return a.issues.service, nil
+	}
+	if a.startFailed {
+		return nil, erp.IssueExecutionFailed
+	}
+	return nil, erp.NotReady
+}
+
+// readyTracer serves persisted telemetry. Without observability storage the
+// service still answers, with an unavailable view.
+func (a *application) readyTracer() (desktop.TraceService, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.issues == nil {
+		if a.startFailed {
+			return nil, erp.IssueExecutionFailed
+		}
+		return nil, erp.NotReady
+	}
+	var reader observability.Reader
+	telemetry := a.issues.collaboration.observability
+	if store := telemetry.reader(); store != nil {
+		reader = store
+	}
+	return tracer.New(reader, a.issues.service).WithHealth(telemetry.health, telemetry.pipeline), nil
+}
+
+func (a *application) readyTeam() (*team.Registry, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.issues == nil {
+		return nil, erp.NotReady
+	}
+	return a.issues.agents, nil
+}
+
+func (a *application) stop(ctx context.Context) {
+	a.session.Clear()
+	if err := a.chat.Close(); err != nil {
+		a.log.Error(err, "close native chat")
+	}
+	a.mu.Lock()
+	runtime := a.issues
+	a.issues = nil
+	a.mu.Unlock()
+	if runtime != nil {
+		runtime.close(ctx, a.cfg.ShutdownTimeout, a.log)
+	}
+}

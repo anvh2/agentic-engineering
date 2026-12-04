@@ -1,0 +1,1196 @@
+package issues
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
+	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
+	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
+	"github.com/anvh2/agentic-engineering/app/internal/models/working"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
+)
+
+const (
+	maxPatchPreview = 200 << 10
+	captureTimeout  = 3 * time.Minute
+
+	purposeImplement = "implement"
+	purposeRevise    = "revise"
+	purposeHandoff   = "complete handoff"
+	purposeReview    = "review"
+	purposeVerdict   = "complete verdict"
+	purposeVerify    = "complete verification"
+	purposeRespond   = "respond to Director"
+)
+
+// step is what the worker must do next.
+type step int
+
+const (
+	stepImplement step = iota
+	stepAnswerAssignee
+	stepReview
+	stepStopped
+	stepDone
+)
+
+// execute drives an issue until its change is approved. The order is fixed:
+// the assignee submits and hands off, the reviewer judges that exact
+// snapshot, and requested changes return to the assignee.
+func (s *Service) execute(ctx context.Context, e *execution) (resultErr error) {
+	s.mu.Lock()
+	prepared := e.prepared
+	s.mu.Unlock()
+	if !prepared {
+		span, parent := s.startStep(e, "PREPARATION", "execution.prepare", nil)
+		err := s.prepare(ctx, e)
+		s.endStep(e, span, parent, err)
+		if err != nil {
+			return err
+		}
+	}
+	leases, err := leaseWorkspaces(ctx, e)
+	if err != nil {
+		return err
+	}
+	defer func() { resultErr = errors.Join(resultErr, closeLeases(leases)) }()
+	e.leases = leases
+	defer func() { e.leases = nil }()
+	if e.request.WorkspacePolicy == working.Current && len(e.view.Runs) == e.priorRuns {
+		for _, checkout := range e.assignee.checkouts {
+			if err := checkout.VerifyClean(ctx); err != nil {
+				return fmt.Errorf("%w: %w", erp.IssueWorkspaceDirty, err)
+			}
+		}
+	}
+	if err := s.deliverQueued(ctx, e); err != nil {
+		return err
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		next, err := s.next(e)
+		if err != nil {
+			return err
+		}
+		if next == stepDone {
+			return nil
+		}
+		if next == stepStopped {
+			return context.Canceled
+		}
+		kind, name := "IMPLEMENTATION", "implementation"
+		switch {
+		case next == stepAnswerAssignee:
+			kind, name = "RESPONSE", "director.response"
+		case next == stepReview:
+			kind, name = "REVIEW", "review"
+		case e.view.ReviewRounds > 0:
+			kind, name = "REVISION", "revision"
+		}
+		span, parent := s.startStep(e, kind, name, map[string]string{"round": strconv.Itoa(e.view.ReviewRounds)})
+		if next == stepImplement {
+			err = s.implement(ctx, e)
+		} else if next == stepAnswerAssignee {
+			err = s.answer(ctx, e)
+		} else {
+			err = s.review(ctx, e)
+		}
+		s.endStep(e, span, parent, err)
+		if err != nil {
+			return err
+		}
+	}
+}
+
+// next decides the next step. Completion is published under the same lock that
+// reads the pending comments, so a comment can never be lost between them.
+func (s *Service) next(e *execution) (step, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e.view.Phase == PhaseStopping {
+		return stepStopped, nil
+	}
+	if !e.submitted {
+		return stepImplement, nil
+	}
+	if len(e.pending[core.DutyAssignee]) > 0 {
+		return stepAnswerAssignee, nil
+	}
+	if e.verdict != core.VerdictApproved || len(e.pending[core.DutyReviewer]) > 0 {
+		return stepReview, nil
+	}
+	e.transition(PhaseInReview, "Waiting for the Director")
+	s.recordLocked(e, "lifecycle", "Runtime", "Implementation and independent review complete; waiting for the Director")
+	if err := s.persistLocked(e); err != nil {
+		return stepDone, err
+	}
+	return stepDone, nil
+}
+
+// prepare verifies both agents can run, creates their worktrees for every
+// linked repository and records the objective.
+func (s *Service) prepare(ctx context.Context, e *execution) error {
+	logger := s.log.WithName("Service.prepare").WithValues("issue_id", e.request.IssueID)
+	members := []*participant{&e.assignee, &e.reviewer}
+	dirs := make([]string, 0, len(e.request.Repositories))
+	for _, r := range e.request.Repositories {
+		dirs = append(dirs, r.Path)
+	}
+
+	if err := s.progress(e, PhasePreparing, "Verifying native harness logins"); err != nil {
+		return err
+	}
+	dispatch, dispatchParent := s.startStep(e, "DISPATCH", "agent.dispatch", nil)
+	for _, p := range members {
+		_, resolvedModel, err := s.harness(ctx, p.profile.Harness, p.profile.Model)
+		if err != nil {
+			logger.Error(err, "Harness", "harness", p.profile.Harness)
+			s.recordModelRejection(e, p, err)
+			s.endStep(e, dispatch, dispatchParent, err)
+			return fmt.Errorf("%s: %w", p.profile.Name, err)
+		}
+		s.mu.Lock()
+		p.model = resolvedModel
+		s.mu.Unlock()
+	}
+	s.endStep(e, dispatch, dispatchParent, nil)
+	if err := s.progress(e, PhasePreparing, "Loading engineering knowledge"); err != nil {
+		return err
+	}
+	snapshots := make(map[core.Duty]ExecutionContextPreview, len(members))
+	build, buildParent := s.startStep(e, "CONTEXT", "context.build", nil)
+	for _, p := range members {
+		knowledge, err := s.knowledge(ctx, p.profile, dirs)
+		if err != nil {
+			logger.Error(err, "Knowledge", "agent_id", p.profile.ID)
+			s.endStep(e, build, buildParent, err)
+			return fmt.Errorf("%w: %s: %w", erp.KnowledgeFailed, p.profile.Name, err)
+		}
+		if knowledge.Release != nil {
+			if err := knowledge.Release(); err != nil {
+				s.log.WithName("Service.prepare").Error(err, "Knowledge.Release", "agent_id", p.profile.ID)
+				s.endStep(e, build, buildParent, err)
+				return fmt.Errorf("release knowledge for %s: %w", p.profile.Name, err)
+			}
+		}
+		if s.contextBuilder != nil {
+			snap, err := s.contextBuilder.BuildExecutionContext(ctx, ExecutionContextSource{
+				Profile:        p.profile,
+				Project:        e.projectSnapshot,
+				RepositoryDirs: dirs,
+				Task:           e.request.Title + " " + e.request.Description + " " + e.request.AcceptanceCriteria,
+				Phase:          initialPurpose(p),
+			})
+			if err != nil {
+				logger.Error(err, "BuildExecutionContext", "agent_id", p.profile.ID)
+				s.endStep(e, build, buildParent, err)
+				return fmt.Errorf("%s: build execution context: %w", p.profile.Name, err)
+			}
+			snapshots[p.duty] = snap
+			s.traceAgentContext(e, build, p, snap)
+		}
+	}
+	s.mu.Lock()
+	e.contextSnapshots = snapshots
+	s.mu.Unlock()
+	s.endStep(e, build, buildParent, nil)
+
+	if err := s.progress(e, PhasePreparing, "Binding execution worktrees"); err != nil {
+		return err
+	}
+	bind, bindParent := s.startStep(e, "WORKSPACE", "workspace.bind", map[string]string{"repository_count": strconv.Itoa(len(e.request.Repositories))})
+	bound := [2]int{len(e.assignee.checkouts), len(e.reviewer.checkouts)}
+	err := s.createWorktrees(ctx, e)
+	s.endStep(e, bind, bindParent, err)
+	if err != nil {
+		return err
+	}
+	preflight, preflightParent := s.startStep(e, "PREFLIGHT", "environment.preflight", nil)
+	err = s.preflightTools(ctx, e)
+	s.endStep(e, preflight, preflightParent, err)
+	if err != nil {
+		s.discardUnusedWorktrees(ctx, e, bound)
+		return err
+	}
+
+	projectID := e.request.ProjectID
+	if e.projectSnapshot == nil {
+		project, err := s.store.CreateProject(ctx, projectName(e.request), "Working issue execution")
+		if err != nil {
+			return fmt.Errorf("create execution project: %w", err)
+		}
+		projectID = project.ID
+	}
+	input := core.ObjectiveInput{
+		ProjectID:          projectID,
+		Title:              e.request.Title,
+		Description:        e.request.Description,
+		AcceptanceCriteria: e.request.AcceptanceCriteria,
+		Tasks: []core.TaskInput{{
+			Title:       e.request.Title,
+			Description: "Implement the issue and hand it off for independent review.",
+		}},
+		// The service is the only driver: automatic wakes would race it.
+		WakeBudget: 0,
+	}
+	for _, p := range members {
+		input.Participants = append(input.Participants, core.ParticipantInput{
+			Agent:         strings.ToUpper(p.profile.Harness),
+			AgentID:       p.profile.ID,
+			Name:          p.profile.Name,
+			Username:      p.profile.Username,
+			Role:          p.profile.Role,
+			Duty:          p.duty,
+			Model:         p.model,
+			KnowledgeRoot: p.profile.KnowledgeRoot,
+			Languages:     p.profile.Languages,
+			Assigned:      p.profile.Assigned,
+			Workdir:       p.checkouts[0].Dir,
+		})
+	}
+	objective, err := s.store.CreateObjective(ctx, input)
+	if err != nil {
+		return fmt.Errorf("create execution objective: %w", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range members {
+		p.id = objective.Participants[p.profile.Username]
+	}
+	e.view.ObjectiveID, e.prepared = objective.ID, true
+	s.recordLocked(e, "lifecycle", "Runtime", fmt.Sprintf("Prepared worktrees for %d repositories", len(e.request.Repositories)))
+	return s.persistLocked(e)
+}
+
+// discardUnusedWorktrees removes the worktrees this preparation created when it
+// fails before any agent ran, so a failed environment check leaves nothing
+// behind and a retry starts from the repository. Worktrees from earlier
+// attempts, the Director's current checkout, and any worktree git reports as
+// holding changes are kept: removal is refused for those, and the refusal is
+// only logged. bound is how many checkouts each participant already held.
+func (s *Service) discardUnusedWorktrees(ctx context.Context, e *execution, bound [2]int) {
+	logger := s.log.WithName("Service.discardUnusedWorktrees").WithValues("issue_id", e.request.IssueID)
+	// The caller's context may be the reason preparation failed.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	s.worktreeMu.Lock()
+	defer s.worktreeMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	removed := 0
+	for i, p := range []*participant{&e.assignee, &e.reviewer} {
+		for len(p.checkouts) > bound[i] {
+			last := p.checkouts[len(p.checkouts)-1]
+			if last.Dir == last.Repository.Path {
+				break // the Director's own checkout is never removed
+			}
+			if err := workspace.Discard(ctx, last); err != nil {
+				logger.Error(err, "workspace.Discard", "repository", last.Repository.Name)
+				s.recordLocked(e, "lifecycle", "Runtime", "Kept the "+string(p.duty)+" worktree of "+last.Repository.Name+" because it could not be removed safely")
+				break
+			}
+			p.checkouts = p.checkouts[:len(p.checkouts)-1]
+			removed++
+			index := len(p.checkouts)
+			if index < len(e.view.Repositories) {
+				state := &e.view.Repositories[index]
+				if p.duty == core.DutyAssignee {
+					state.AssigneeDir, state.BaseCommit = "", ""
+				} else {
+					state.ReviewerDir = ""
+				}
+			}
+		}
+	}
+	if removed > 0 {
+		s.recordLocked(e, "lifecycle", "Runtime", fmt.Sprintf("Removed %d unused worktrees created by the failed preflight", removed))
+	}
+}
+
+var labelPattern = regexp.MustCompile(`[^a-z0-9]+`)
+
+func (s *Service) createWorktrees(ctx context.Context, e *execution) error {
+	logger := s.log.WithName("Service.createWorktrees").WithValues("issue_id", e.request.IssueID)
+	s.worktreeMu.Lock()
+	defer s.worktreeMu.Unlock()
+	label := strings.Trim(labelPattern.ReplaceAllString(strings.ToLower(e.request.IssueKey), "-"), "-")
+	if label == "" || len(label) > 24 {
+		label = "issue"
+	}
+	for _, p := range []*participant{&e.assignee, &e.reviewer} {
+		for i, repository := range e.request.Repositories {
+			if i < len(p.checkouts) {
+				if err := p.checkouts[i].VerifyBinding(ctx); err != nil {
+					return fmt.Errorf("%w: %w", erp.IssueWorkspaceChanged, err)
+				}
+				continue
+			}
+			name := "ae-" + label + "-" + strings.ToLower(string(p.duty))
+			var (
+				checkout workspace.Checkout
+				err      error
+			)
+			if p.duty == core.DutyReviewer {
+				checkout, err = workspace.CreateAt(ctx, repository, name, e.assignee.checkouts[i].Base)
+			} else if e.request.WorkspacePolicy == working.Current {
+				checkout, err = workspace.BindCurrent(ctx, repository)
+				if errors.Is(err, workspace.ErrDirty) {
+					err = fmt.Errorf("%w: %w", erp.IssueWorkspaceDirty, err)
+				}
+			} else {
+				checkout, err = workspace.Create(ctx, repository, name)
+			}
+			if err != nil {
+				logger.Error(err, "workspace.Create", "repository", repository.Name)
+				return err
+			}
+			s.mu.Lock()
+			p.checkouts = append(p.checkouts, checkout)
+			state := &e.view.Repositories[i]
+			if p.duty == core.DutyAssignee {
+				state.BaseCommit, state.AssigneeDir = checkout.Base, checkout.Dir
+			} else {
+				state.ReviewerDir = checkout.Dir
+			}
+			err = s.persistLocked(e)
+			s.mu.Unlock()
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// deliverQueued posts Director comments written before the objective existed.
+func (s *Service) deliverQueued(ctx context.Context, e *execution) error {
+	for {
+		s.mu.Lock()
+		if len(e.queued) == 0 {
+			s.mu.Unlock()
+			return nil
+		}
+		comment, objectiveID := e.queued[0], e.view.ObjectiveID
+		targets := e.mentioned(comment.Body)
+		s.mu.Unlock()
+		to := ""
+		if len(targets) == 1 {
+			to = targets[0].profile.Username
+		}
+		if _, err := s.store.PostHumanMessage(ctx, objectiveID, to, comment.Body, comment.ID); err != nil {
+
+			return fmt.Errorf("deliver Director comment: %w", err)
+		}
+		s.mu.Lock()
+		e.queued = e.queued[1:]
+		for _, p := range targets {
+			e.pending[p.duty] = append(e.pending[p.duty], comment.Body)
+		}
+		err := s.persistLocked(e)
+		s.mu.Unlock()
+		if err != nil {
+			return err
+		}
+	}
+}
+
+// implement runs the assignee until the change is submitted, handed off and
+// captured.
+func (s *Service) implement(ctx context.Context, e *execution) error {
+	s.mu.Lock()
+	revising := e.verdict == core.VerdictChangesRequested
+	s.mu.Unlock()
+	purpose, phase, prompt := purposeImplement, PhaseImplementing, implementPrompt(e)
+	if revising {
+		purpose, phase, prompt = purposeRevise, PhaseRevising, revisePrompt(e)
+	}
+	before, err := s.lastMessage(ctx, e)
+	if err != nil {
+		return err
+	}
+	if _, err := s.turn(ctx, e, &e.assignee, phase, purpose, prompt); err != nil {
+		return err
+	}
+	return s.requireHandoff(ctx, e, before)
+}
+
+// answer lets the assignee respond to the Director. A change to the code
+// withdraws the approval and needs a new handoff.
+func (s *Service) answer(ctx context.Context, e *execution) error {
+	before, err := s.lastMessage(ctx, e)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	reviewed := slices.Clone(e.trees)
+	s.mu.Unlock()
+	if _, err := s.turn(ctx, e, &e.assignee, PhaseResponding, purposeRespond, respondPrompt()); err != nil {
+		s.withdrawIfChanged(e, reviewed)
+		return err
+	}
+	if !s.withdrawIfChanged(e, reviewed) {
+		return nil
+	}
+	return s.requireHandoff(ctx, e, before)
+}
+
+// withdrawIfChanged drops the handoff and approval when the captured content
+// differs from what was handed off.
+func (s *Service) withdrawIfChanged(e *execution, reviewed []string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if slices.Equal(reviewed, e.trees) {
+		return false
+	}
+	e.submitted, e.verdict, e.view.ApprovedReview = false, "", ""
+	s.recordLocked(e, "lifecycle", "Runtime", "Implementation changed; the previous review no longer applies")
+	// A failed checkpoint cancels the worker before its next native launch.
+	_ = s.persistLocked(e)
+	return true
+}
+
+// requireHandoff verifies, from durable records, that the assignee submitted
+// the task and messaged the reviewer after the given message. One reminder turn
+// is allowed.
+func (s *Service) requireHandoff(ctx context.Context, e *execution, before int64) error {
+	missing, submittedRevision, err := s.missingHandoff(ctx, e, before)
+	if err != nil {
+		return err
+	}
+	if missing != "" {
+		if _, err := s.turn(ctx, e, &e.assignee, PhaseImplementing, purposeHandoff, handoffPrompt(e, missing)); err != nil {
+			return err
+		}
+		if missing, submittedRevision, err = s.missingHandoff(ctx, e, before); err != nil {
+			return err
+		}
+	}
+	if missing != "" {
+		return fmt.Errorf("%w: %s: %s", erp.IssueHandoffIncomplete, e.assignee.profile.Name, missing)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	changed := false
+	for _, r := range e.view.Repositories {
+		changed = changed || len(r.Files) > 0
+	}
+	if !changed {
+		return fmt.Errorf("%w: %s", erp.IssueNoChange, e.assignee.profile.Name)
+	}
+	e.submitted, e.verdict, e.view.ApprovedReview = true, "", ""
+	e.submittedRevision = submittedRevision
+	s.recordLocked(e, "handoff", e.assignee.profile.Name, "Submitted the implementation and sent a handoff to @"+e.reviewer.profile.Username)
+	return s.persistLocked(e)
+}
+
+func (s *Service) missingHandoff(ctx context.Context, e *execution, before int64) (string, int64, error) {
+	tasks, err := s.store.ListTasks(ctx, e.view.ObjectiveID)
+	if err != nil {
+
+		return "", 0, err
+	}
+	var (
+		missing  []string
+		revision int64
+	)
+	if len(tasks) != 1 || tasks[0].Status != core.TaskSubmitted || tasks[0].Owner != e.assignee.profile.Username || tasks[0].Revision <= e.submittedRevision {
+		missing = append(missing, "the latest revision was not submitted by you with update_task")
+	} else {
+		revision = tasks[0].Revision
+	}
+	messages, err := s.store.ListMessages(ctx, e.view.ObjectiveID, before, 0)
+	if err != nil {
+
+		return "", 0, err
+	}
+	sent := slices.ContainsFunc(messages, func(m core.Message) bool {
+		return m.From == e.assignee.profile.Username && (m.To == e.reviewer.profile.Username || m.To == "")
+	})
+	if !sent {
+		missing = append(missing, "no handoff message to @"+e.reviewer.profile.Username+" was sent with send_message")
+	}
+	return strings.Join(missing, "; "), revision, nil
+}
+
+// review runs the independent reviewer on the captured snapshot.
+func (s *Service) review(ctx context.Context, e *execution) error {
+	logger := s.log.WithName("Service.review").WithValues("issue_id", e.request.IssueID)
+	s.mu.Lock()
+	commits := make([]string, len(e.view.Repositories))
+	for i, r := range e.view.Repositories {
+		commits[i] = r.SnapshotCommit
+	}
+	trees := slices.Clone(e.trees)
+	answering := e.verdict == core.VerdictApproved
+	s.mu.Unlock()
+	for i, checkout := range e.reviewer.checkouts {
+		if err := checkout.Show(ctx, commits[i]); err != nil {
+			logger.Error(err, "workspace.Show", "repository", checkout.Repository.Name)
+			return fmt.Errorf("%w: %w", erp.IssueWorkspaceChanged, err)
+		}
+	}
+	purpose, phase, prompt := purposeReview, PhaseReviewing, reviewPrompt(e, commits)
+	if answering {
+		purpose, phase, prompt = purposeRespond, PhaseResponding, respondPrompt()
+	}
+	prompt += verificationInstructions(e.request.AcceptanceCriteria)
+	verdict, err := s.reviewTurn(ctx, e, phase, purpose, prompt)
+	if err != nil {
+		return err
+	}
+	if verdict == nil && !answering {
+		verdict, err = s.reviewTurn(ctx, e, PhaseReviewing, purposeVerdict, verdictPrompt()+verificationInstructions(e.request.AcceptanceCriteria))
+		if err != nil {
+			return err
+		}
+	}
+	if verdict == nil && !answering {
+		return fmt.Errorf("%w: %s", erp.IssueReviewMissing, e.reviewer.profile.Name)
+	}
+	// An approval that leaves criteria unestablished is not accepted, and it is
+	// not dropped either: the reviewer is asked once, in the same session, to
+	// run the checks it skipped and record them (product finding from the first
+	// native run, where a Reviewer approved but cited several commands in one
+	// field). A second incomplete approval still fails the issue as before.
+	for attempt := 0; verdict != nil && verdict.Verdict == core.VerdictApproved && attempt < maxVerificationFollowUps; attempt++ {
+		s.mu.Lock()
+		results, established := verifyCriteria(e.view, e.request.AcceptanceCriteria, *verdict)
+		s.mu.Unlock()
+		if established {
+			break
+		}
+		s.mu.Lock()
+		s.recordLocked(e, "review", e.reviewer.profile.Name, "Approval left criteria unestablished; asking the reviewer to complete the verification")
+		s.mu.Unlock()
+		next, err := s.reviewTurn(ctx, e, PhaseReviewing, purposeVerify, verificationFollowUpPrompt(results))
+		if err != nil {
+			return err
+		}
+		if next == nil {
+			break
+		}
+		verdict = next
+	}
+	for i, checkout := range e.reviewer.checkouts {
+		if err := checkout.VerifyReview(ctx, commits[i]); err != nil {
+			logger.Error(err, "verify review snapshot", "repository", checkout.Repository.Name)
+			s.mu.Lock()
+			e.verdict, e.view.ApprovedReview = "", ""
+			s.mu.Unlock()
+			return ErrStale
+		}
+	}
+	if err := s.verifyUnchanged(ctx, e, trees); err != nil {
+		s.mu.Lock()
+		e.submitted, e.verdict, e.view.ApprovedReview = false, "", ""
+		s.mu.Unlock()
+		return fmt.Errorf("verdict discarded: %w", err)
+	}
+	if verdict == nil {
+		return nil
+	}
+	var deliveries []workspace.Delivery
+	if verdict.Verdict == core.VerdictApproved {
+		deliveries = s.assessDelivery(ctx, e)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e.view.ReviewRounds++
+	e.verdict = verdict.Verdict
+	results, passed := verifyCriteria(e.view, e.request.AcceptanceCriteria, *verdict)
+	e.view.Verification = results
+	s.traceVerification(e, results, verdict.Verdict == core.VerdictApproved && passed)
+	if verdict.Verdict == core.VerdictApproved {
+		if !passed {
+			e.verdict, e.view.ApprovedReview = "", ""
+			s.recordLocked(e, "review", e.reviewer.profile.Name, "Review did not establish all acceptance criteria")
+			return errors.Join(erp.IssueUnverified, s.persistLocked(e))
+		}
+		e.view.ApprovedReview = verdict.ID
+		e.recordDelivery(deliveries)
+		s.recordLocked(e, "review", e.reviewer.profile.Name, "Approved the submitted change")
+		return s.persistLocked(e)
+	}
+	e.submitted, e.view.ApprovedReview = false, ""
+	s.recordLocked(e, "review", e.reviewer.profile.Name, "Requested changes")
+	if err := s.persistLocked(e); err != nil {
+		return err
+	}
+	if e.view.ReviewRounds >= s.maxRounds {
+		return fmt.Errorf("%w after %d rounds", erp.IssueReviewRounds, e.view.ReviewRounds)
+	}
+	return nil
+}
+
+// reviewTurn runs one reviewer turn and returns the verdict that turn
+// recorded, or nil when it recorded none.
+func (s *Service) reviewTurn(ctx context.Context, e *execution, phase Phase, purpose, prompt string) (*core.Review, error) {
+	report, err := s.turn(ctx, e, &e.reviewer, phase, purpose, prompt)
+	if err != nil {
+		return nil, err
+	}
+	reviews, err := s.store.ListReviews(ctx, e.view.ObjectiveID)
+	if err != nil {
+
+		return nil, err
+	}
+	for _, review := range slices.Backward(reviews) {
+		if review.TurnID == report.TurnID {
+			return &review, nil
+		}
+	}
+	return nil, nil
+}
+
+// verifyUnchanged refuses a verdict or acceptance when the assignee's
+// worktrees no longer hold the captured content.
+func (s *Service) verifyUnchanged(ctx context.Context, e *execution, trees []string) error {
+	logger := s.log.WithName("Service.verifyUnchanged").WithValues("issue_id", e.request.IssueID)
+	if len(trees) != len(e.assignee.checkouts) {
+		return ErrStale
+	}
+	for i, checkout := range e.assignee.checkouts {
+		tree, err := checkout.Tree(ctx)
+		if err != nil {
+			logger.Error(err, "workspace.Tree", "repository", checkout.Repository.Name)
+			return err
+		}
+		if tree != trees[i] {
+			return fmt.Errorf("%w in %s", ErrStale, checkout.Repository.Name)
+		}
+	}
+	return nil
+}
+
+func (s *Service) lastMessage(ctx context.Context, e *execution) (int64, error) {
+	var last int64
+	for {
+		messages, err := s.store.ListMessages(ctx, e.view.ObjectiveID, last, 0)
+		if err != nil {
+
+			return 0, err
+		}
+		if len(messages) == 0 {
+			return last, nil
+		}
+		last = messages[len(messages)-1].Seq
+	}
+}
+
+// turn runs one native turn of a participant. Pending Director comments for the
+// participant travel in the prompt and are restored when the turn fails. After
+// every assignee turn the actual worktree change is captured.
+func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase Phase, purpose, prompt string) (result collaboration.TurnReport, resultErr error) {
+	logger := s.log.WithName("Service.turn").WithValues("issue_id", e.request.IssueID, "agent_id", p.profile.ID, "purpose", purpose)
+	var none collaboration.TurnReport
+	if err := s.progress(e, phase, fmt.Sprintf("%s: %s", p.profile.Name, purpose)); err != nil {
+		return none, err
+	}
+	trace := s.traceAttempt(e)
+	e.turnSeq++
+	turnKey := "turn:" + strconv.Itoa(e.turnSeq)
+	turnStarted := time.Now()
+	turnParent := e.span
+	if turnParent == nil {
+		turnParent = e.runSpan
+	}
+	turnSpan := trace.Start(turnParent, "AGENT", "agent.turn", observability.SourceAeRuntime, turnKey, map[string]string{
+		"phase": string(phase), "purpose": strings.ReplaceAll(purpose, " ", "_"), "duty": strings.ToUpper(string(p.duty)),
+		"harness": identifierOr(p.profile.Harness, "unknown"),
+	})
+	defer turnSpan.End(observability.SpanStatusFailed, map[string]string{"error_code": "FAILED"}) // no-op once the turn is recorded
+	binary, model, err := s.harness(ctx, p.profile.Harness, p.profile.Model)
+	if err != nil {
+		logger.Error(err, "Harness")
+		s.recordModelRejection(e, p, err)
+		return none, fmt.Errorf("%s: %w", p.profile.Name, err)
+	}
+	simulated := binary.Simulated()
+	agentSnapshot := trace.Agent(p.profile.ID, p.profile.Role, p.profile.Harness)
+	dirs := make([]string, 0, len(p.checkouts))
+	for _, c := range p.checkouts {
+		if err := c.VerifyBinding(ctx); err != nil {
+			return none, fmt.Errorf("%w: %w", erp.IssueWorkspaceChanged, err)
+		}
+		if p.duty == core.DutyAssignee && e.request.CommitPolicy == working.NoCommits {
+			if err := c.VerifyNoCommits(ctx); err != nil {
+				return none, fmt.Errorf("%w: %w", erp.IssueCommitPolicy, err)
+			}
+		}
+		dirs = append(dirs, c.Dir)
+	}
+	selectSpan := trace.Start(turnSpan, "KNOWLEDGE", "knowledge.select", observability.SourceAeRuntime, turnKey+":knowledge", nil)
+	knowledge, err := s.turnKnowledge(ctx, e, p, dirs, purpose)
+	selectSpan.End(spanStatus(err), errorAttributes(err))
+	if err != nil {
+		logger.Error(err, "Knowledge")
+		return none, fmt.Errorf("%w: %s: %w", erp.KnowledgeFailed, p.profile.Name, err)
+	}
+	if knowledge.Release != nil {
+		defer func() {
+			if err := knowledge.Release(); err != nil {
+				logger.Error(err, "Knowledge.Release")
+				resultErr = errors.Join(resultErr, fmt.Errorf("release knowledge: %w", err))
+			}
+		}()
+	}
+	addDirs := slices.Clone(dirs[1:])
+	parts := []promptPart{newPromptPart("phase_prompt", "phase prompt for "+purpose, prompt)}
+	// appendPart grows the prompt and records the addition as its own measured
+	// component, so a turn's context can be explained part by part.
+	appendPart := func(key, reason, text string) {
+		prompt += text
+		parts = append(parts, newPromptPart(key, reason, text))
+	}
+	if knowledge.Directory != "" {
+		addDirs = append(addDirs, knowledge.Directory)
+		appendPart("knowledge_directory", "run-scoped on-demand knowledge location", "\n\nOn-demand knowledge is available for this turn in: "+knowledge.Directory)
+	}
+
+	s.mu.Lock()
+	comments := slices.Clone(e.pending[p.duty])
+	snap := e.contextSnapshots[p.duty]
+	s.mu.Unlock()
+	if knowledge.Index != "" && knowledge.Index != snap.KnowledgeIndex {
+		appendPart("discovery_index_update", "the knowledge index changed since the session bootstrap", "\n\nCurrent on-demand discovery index (read only relevant documents):\n"+knowledge.Index)
+	}
+	if e.view.Attempt > e.firstAttempt() {
+		appendPart("recovery_checkpoint", "retry in existing worktrees: changed files and verified criteria only", recoveryPrompt(e))
+	}
+	if len(comments) > 0 {
+		appendPart("director_messages", "Director messages pending for this duty", "\n\nDirector message(s) for you. Address them and reply with send_message to \"human\":\n- "+strings.Join(comments, "\n- "))
+	}
+	access := agent.AccessImplement
+	if p.duty == core.DutyReviewer {
+		access = agent.AccessReview
+	}
+
+	var turnID string
+	meter := agent.NewContextMeter(knowledge.Index)
+	instructionText := instructions(e, p, knowledge, snap)
+	meter.Metrics.BootstrapBytes = len(instructionText)
+	meter.Metrics.PhasePromptBytes = len(prompt)
+	meter.Metrics.RoleBytes = len(snap.RoleInstructions)
+	meter.Metrics.KnowledgeBytes = len(snap.BootstrapContent)
+	meter.Metrics.IndexBytes = len(snap.KnowledgeIndex)
+	meter.Metrics.ConfigurationBytes = len(snap.EffectiveInstructions) - meter.Metrics.RoleBytes - meter.Metrics.KnowledgeBytes - meter.Metrics.IndexBytes
+	meter.Metrics.SelectedDocuments = len(snap.LoadedDocuments)
+	meter.Metrics.AvailableDocuments = len(snap.AvailableDocuments)
+	traceContext(trace, selectSpan, snap, meter.Metrics, true)
+	observer := agent.NewObserver(agent.Kind(strings.ToUpper(p.profile.Harness)))
+	stopHeartbeat := s.startHeartbeat(ctx, e)
+	report, err := s.turns.RunTurn(ctx, collaboration.TurnRequest{
+		ParticipantID: p.id,
+		Trigger:       core.TriggerHuman,
+		Prompt:        prompt,
+		Instructions:  instructions(e, p, knowledge, snap),
+		Binary:        binary,
+		Access:        access,
+		AddDirs:       addDirs,
+		LeaseFiles:    e.leases,
+		Traceparent:   trace.Traceparent(turnSpan),
+		Binding: coordination.RunBinding{
+			ExecutionUID:      e.uid,
+			Attempt:           e.view.Attempt,
+			Purpose:           purpose,
+			AdditionalDirs:    slices.Clone(dirs[1:]),
+			KnowledgeRevision: knowledge.Revision,
+			Model:             model,
+			AssignedGroups:    append([]string{}, p.profile.AssignedGroups...),
+		},
+		OnStart: func(id, _ string) error {
+			turnID = id
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			e.view.Runs = append(e.view.Runs, Run{
+				TurnID:             id,
+				Context:            meter.Metrics,
+				VerificationParent: verificationParent(e.view.Runs, purpose),
+				Duty:               p.duty,
+				AgentID:            p.profile.ID,
+				AgentName:          p.profile.Name,
+				Harness:            p.profile.Harness,
+				Purpose:            purpose,
+				State:              "RUNNING",
+				StartedAt:          now(),
+				Usage:              []Usage{},
+				KnowledgeVersion:   knowledge.Version,
+				KnowledgeRevision:  knowledge.Revision,
+			})
+			s.recordLocked(e, "run", p.profile.Name, fmt.Sprintf("Started %s run on %s", purpose, p.profile.Harness))
+			return s.persistLocked(e)
+		},
+		OnEvent: func(event agent.Event) error {
+			if event.Type == "context.launch" {
+				var launch struct {
+					Resumed  bool `json:"resumed"`
+					Injected int  `json:"injected"`
+				}
+				if json.Unmarshal(event.Raw, &launch) == nil {
+					meter.Metrics.Resumed = launch.Resumed
+					meter.Metrics.InjectedBootstrapBytes = launch.Injected
+					if !launch.Resumed {
+						meter.Metrics.InjectedDocuments = meter.Metrics.SelectedDocuments
+					}
+				}
+			}
+			meter.Observe(event)
+			s.mu.Lock()
+			for i := range e.view.Runs {
+				if e.view.Runs[i].TurnID == turnID {
+					e.view.Runs[i].Context = meter.Metrics
+				}
+			}
+			s.mu.Unlock()
+			if event.Type == "context.launch" {
+				return nil
+			}
+			observations := observer.Observe(event)
+			payload, err := json.Marshal(append([]agent.Observation{}, observations...))
+			if err != nil {
+				return err
+			}
+			s.observed(e, p, turnID, event.Seq, observations)
+			entry := store.ExecutionEvent{
+				TurnID:   turnID,
+				Sequence: event.Seq,
+				Kind:     event.Type,
+				Payload:  string(payload),
+				At:       now(),
+			}
+			// Terminal provider events can arrive while cancellation drains the native stream.
+			eventCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), checkpointTimeout)
+			defer cancel()
+			return s.events.Enqueue(eventCtx, entry)
+		},
+		BeforeFinish: s.events.Flush,
+	})
+	stopHeartbeat()
+	if err != nil {
+		logger.Error(err, "Turns.RunTurn")
+	}
+	err = errors.Join(err, s.finishRun(e, p, turnID, report, err))
+	turnState := report.State
+	if err != nil && turnState == "" {
+		turnState = "FAILED"
+	}
+	s.traceTurnOutcome(ctx, e, trace, turnSpan, selectSpan, turnKey, turnID, agentSnapshot, string(phase), simulated, turnStarted, meter, turnState,
+		turnContext{parts: parts, fingerprint: contextFingerprint(instructionText, prompt)})
+
+	var captureErr error
+	if p.duty == core.DutyAssignee {
+		// Capture partial work even when the turn was stopped or failed.
+		captureCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), captureTimeout)
+		defer cancel()
+		captureErr = s.capture(captureCtx, e)
+	}
+	if err == nil && report.State != "SUCCEEDED" {
+		failure := erp.IssueNativeRunFailed
+		if report.ModelRejected {
+			failure = erp.IssueModelUnavailable
+		}
+		err = fmt.Errorf("%w: %s", failure, report.Error)
+	}
+	if err != nil {
+		return report, fmt.Errorf("%s %s run did not succeed: %w", p.profile.Name, purpose, err)
+	}
+	if len(comments) > 0 {
+		s.mu.Lock()
+		e.pending[p.duty] = e.pending[p.duty][len(comments):]
+		err = s.persistLocked(e)
+		s.mu.Unlock()
+	}
+	return report, errors.Join(captureErr, err)
+}
+
+// observed adds native actions to the execution while the turn runs.
+func (s *Service) observed(e *execution, p *participant, turnID string, sequence int, observations []agent.Observation) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.appendObservations(e, p, turnID, sequence, now(), observations) {
+		s.changedLocked(e)
+	}
+}
+
+func (s *Service) appendObservations(e *execution, p *participant, turnID string, sequence int, at string, observations []agent.Observation) bool {
+	for i := range e.view.Runs {
+		if e.view.Runs[i].TurnID == turnID {
+			if sequence <= e.view.Runs[i].Events {
+				return false
+			}
+			e.view.Runs[i].Events = sequence
+		}
+	}
+	for _, o := range observations {
+		if o.Kind == agent.ObservedCommand || (o.Kind == agent.ObservedDenied && o.Command != "") {
+			e.view.Commands = append(e.view.Commands, Command{
+				TurnID:     turnID,
+				Duty:       p.duty,
+				AgentName:  p.profile.Name,
+				Command:    o.Command,
+				ExitCode:   o.ExitCode,
+				Failed:     o.Failed,
+				Succeeded:  o.Succeeded,
+				Background: o.Background,
+				Test:       o.Kind == agent.ObservedCommand && isTestCommand(o.Command),
+				Output:     o.Output,
+				At:         at,
+			})
+			if over := len(e.view.Commands) - maxCommands; over > 0 {
+				e.view.Commands = slices.Delete(e.view.Commands, 0, over)
+			}
+		}
+		s.recordLocked(e, string(o.Kind), p.profile.Name, describe(o))
+		e.view.Activity[len(e.view.Activity)-1].At = at
+	}
+	return len(observations) > 0
+}
+
+func (s *Service) finishRun(e *execution, p *participant, turnID string, report collaboration.TurnReport, runErr error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state, message := report.State, report.Error
+	if runErr != nil {
+		state, message = "FAILED", ErrExecutionFailed.Error()
+	}
+	for i := range e.view.Runs {
+		run := &e.view.Runs[i]
+		if run.TurnID != turnID {
+			continue
+		}
+		run.State, run.Error, run.EndedAt = state, message, now()
+		run.FinalText, run.ToolFailures = report.FinalText, report.ToolFailures
+		run.EvidencePath, run.EvidenceSHA256 = report.EvidencePath, report.EvidenceSHA256
+		run.NativeSessionID = report.NativeSessionID
+	}
+	text := "Run " + state
+	if message != "" {
+		text += ": " + message
+	}
+	s.recordLocked(e, "run", p.profile.Name, text)
+	return s.persistLocked(e)
+}
+
+// capture records the assignee's actual change in every linked repository.
+func (s *Service) capture(ctx context.Context, e *execution) error {
+	logger := s.log.WithName("Service.capture").WithValues("issue_id", e.request.IssueID)
+	snapshots := make([]workspace.Snapshot, len(e.assignee.checkouts))
+	paths := make([]string, len(e.assignee.checkouts))
+	for i, checkout := range e.assignee.checkouts {
+		if e.request.CommitPolicy == working.NoCommits {
+			if err := checkout.VerifyNoCommits(ctx); err != nil {
+				return fmt.Errorf("%w: %w", erp.IssueCommitPolicy, err)
+			}
+		}
+		snapshot, err := checkout.Capture(ctx, "Agentic Engineering snapshot: "+e.request.IssueKey+" "+e.request.Title)
+		if err != nil {
+			logger.Error(err, "workspace.Capture", "repository", checkout.Repository.Name)
+			return fmt.Errorf("capture change in %s: %w", checkout.Repository.Name, err)
+		}
+		snapshots[i] = snapshot
+		if !snapshot.Changed() {
+			continue
+		}
+		paths[i] = filepath.Join(s.evidenceDir, e.view.ObjectiveID+"-"+snapshot.Commit+".patch")
+		if err := writePatch(paths[i], snapshot.Patch); err != nil {
+			logger.Error(err, "os.WriteFile", "path", paths[i])
+			return fmt.Errorf("write patch evidence: %w", err)
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e.trees = make([]string, len(snapshots))
+	for i, snapshot := range snapshots {
+		e.trees[i] = snapshot.Tree
+		state := &e.view.Repositories[i]
+		state.SnapshotCommit, state.Files, state.PatchPath = snapshot.Commit, snapshot.Files, paths[i]
+		state.Patch, state.PatchSHA256, state.PatchTruncated = snapshot.Patch, snapshot.PatchSHA256, false
+		if len(state.Patch) > maxPatchPreview {
+			state.Patch, state.PatchTruncated = strings.ToValidUTF8(state.Patch[:maxPatchPreview], ""), true
+		}
+		if !snapshot.Changed() {
+			state.PatchSHA256 = ""
+		}
+	}
+	return s.persistLocked(e)
+}
+
+func (s *Service) progress(e *execution, phase Phase, detail string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e.view.Phase == PhaseStopping {
+		return context.Canceled
+	}
+	e.transition(phase, detail)
+	return s.persistLocked(e)
+}
+
+func projectName(req StartRequest) string {
+	if name := strings.TrimSpace(req.ProjectName); name != "" {
+		return name
+	}
+	return req.ProjectID
+}
+
+func instructions(e *execution, p *participant, k Knowledge, snap ExecutionContextPreview) string {
+	peer, duty, peerDuty := &e.reviewer, "ASSIGNEE (implementation)", "independent reviewer"
+	if p.duty == core.DutyReviewer {
+		peer, duty, peerDuty = &e.assignee, "INDEPENDENT REVIEWER", "assignee"
+	}
+	var repositories strings.Builder
+	for _, c := range p.checkouts {
+		fmt.Fprintf(&repositories, "- %s: %s (base commit %s)\n", c.Repository.Name, c.Dir, c.Base)
+	}
+	var base strings.Builder
+	fmt.Fprintf(&base, `You are %s (@%s), a Team agent with the role %s. On this objective your duty is %s.
+Your teammate is %s (@%s), the %s. "human" is the Director, who alone accepts work.
+
+Collaborate only through the agentic_engineering MCP tools (get_objective, read_messages, send_message, claim_task, update_task, submit_review).
+
+Repositories of this objective. These are the exact worktrees assigned to you:
+%s
+Rules:
+- Work only inside these worktrees. Do not push, merge, rebase or switch branches. The commit policy is %s; leave HEAD unchanged under NO_COMMITS. The reviewer must leave the review worktree unchanged.
+- Read each repository's AGENTS.md or CLAUDE.md, when present, before working in it.
+- Never bypass native permissions or sandboxes. If a command is refused, use a simpler command (one command per call) or report the limitation.
+- Report only commands you actually ran, with their observed results.
+`,
+		p.profile.Name, p.profile.Username, p.profile.Role, duty,
+		peer.profile.Name, peer.profile.Username, peerDuty,
+		repositories.String(), e.request.CommitPolicy)
+
+	if snap.EffectiveInstructions != "" {
+		fmt.Fprintf(&base, "\n%s", snap.EffectiveInstructions)
+		return base.String()
+	}
+	fmt.Fprintf(&base, `
+Engineering Knowledge %s (pack status: %s, revision: %s). Documents marked draft are provisional; approved rules are binding.
+%s
+On-demand knowledge index (read a document only when relevant):
+%s`, k.Version, k.Status, k.Revision, k.Bootstrap, k.Index)
+	return base.String()
+}
+
+const (
+	maxRecoveryFiles    = 24
+	maxRecoveryEvidence = 200
+)
+
+// recoveryPrompt is the compact checkpoint of a retry: what changed, what was
+// verified and what the reviewer asked for. The objective and its history stay
+// available through MCP, so no transcript or diff is replayed.
+func recoveryPrompt(e *execution) string {
+	var prompt strings.Builder
+	prompt.WriteString("\n\nThis is a retry in existing worktrees. Get the objective and check current Git status and files before editing. Preserve partial edits. Use the following checkpoint as a starting point, since the worktree may be newer.\n")
+	remaining := maxRecoveryFiles
+	for _, repo := range e.view.Repositories {
+		for _, file := range repo.Files {
+			if remaining == 0 {
+				break
+			}
+			fmt.Fprintf(&prompt, "- changed %s: %s\n", repo.Name, file.Path)
+			remaining--
+		}
+	}
+	for _, result := range e.view.Verification {
+		evidence := result.Evidence
+		if len(evidence) > maxRecoveryEvidence {
+			evidence = strings.ToValidUTF8(evidence[:maxRecoveryEvidence], "") + "…"
+		}
+		fmt.Fprintf(&prompt, "- %s %s: %s\n", result.ID, result.Status, evidence)
+	}
+	if e.verdict == core.VerdictChangesRequested {
+		prompt.WriteString("- The reviewer requested changes. Read the findings with read_messages.\n")
+	}
+	return prompt.String()
+}
+
+func implementPrompt(e *execution) string {
+	return fmt.Sprintf(`Implement the issue now.
+1. Call get_objective, then read_messages (omit after to fetch only unread messages).
+2. Claim the task with claim_task (or, if you already own it, set it to IN_PROGRESS with update_task).
+3. Make the change in your worktrees, in every repository the issue requires.
+4. Run the relevant tests and fix what fails.
+5. Call update_task with status "SUBMITTED" and a summary listing changed files, the exact test commands you ran with their results, and known gaps.
+6. Call send_message to "%s" with a handoff: what changed, where, and how to verify it.`, e.reviewer.profile.Username)
+}
+
+func revisePrompt(e *execution) string {
+	return actionableRevision(e) + fmt.Sprintf(`The independent reviewer requested changes.
+1. Read unread messages (omit after) for actionable review findings; get_objective only if requirements or task revisions are needed. Preserve existing workspace changes.
+2. Address each finding, or explain why you will not.
+3. Rerun the relevant tests.
+4. Set the task to IN_PROGRESS and then "SUBMITTED" with update_task, with new test evidence.
+5. Call send_message to "%s" with a new handoff.`, e.reviewer.profile.Username)
+}
+
+func handoffPrompt(e *execution, missing string) string {
+	return fmt.Sprintf(`Your handoff is incomplete: %s.
+Do not redo finished work. Verify your change, call update_task with status "SUBMITTED" and your test evidence, and call send_message to "%s" with the handoff.`,
+		missing, e.reviewer.profile.Username)
+}
+
+func reviewPrompt(e *execution, commits []string) string {
+	var changes strings.Builder
+	for i, c := range e.reviewer.checkouts {
+		fmt.Fprintf(&changes, "- %s: in %s run `git diff %s %s`\n", c.Repository.Name, c.Dir, c.Base, commits[i])
+	}
+	return fmt.Sprintf(`Independently review the change submitted by "%s".
+1. Call get_objective and read_messages (omit after to fetch only unread messages) to read the handoff.
+2. The exact submitted change is checked out in your worktrees:
+%s3. Check it against the acceptance criteria, look for defects, and run the tests yourself. Do not modify the implementation.
+4. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results in verification. Request changes for any blocking defect.`,
+		e.assignee.profile.Username, changes.String())
+}
+
+// maxVerificationFollowUps bounds how often one review is sent back for
+// incomplete verification.
+const maxVerificationFollowUps = 1
+
+// verificationFollowUpPrompt names each criterion that was not established and
+// why, so the reviewer can fix exactly that.
+func verificationFollowUpPrompt(results []CriterionResult) string {
+	var b strings.Builder
+	b.WriteString("Your approval did not establish every acceptance criterion, so it cannot be accepted yet. ")
+	b.WriteString("Criteria that are not established:\n")
+	for _, r := range results {
+		if r.Status == "PASSED" {
+			continue
+		}
+		reason := "no usable evidence was recorded"
+		switch {
+		case strings.ContainsAny(r.Command, ";|&\n"):
+			reason = "its command field holds several commands; give one entry per command, repeating the id, each with exactly one command"
+		case strings.TrimSpace(r.Command) == "":
+			reason = "no command was cited"
+		case r.Status == "PASSED" || r.Status == "UNVERIFIED":
+			reason = "the cited command was not observed to succeed in this turn; run it again now and cite it exactly as you ran it"
+		}
+		fmt.Fprintf(&b, "- %s (%s): %s\n", r.ID, r.Status, reason)
+	}
+	b.WriteString("Run each of those checks yourself in this turn, one command per tool call. Return a JSON array of criterion id, status, evidence and one exact command in submit_review.verification. Retain evidence for previously passed criteria; submit the complete verification. If a criterion truly fails, use CHANGES_REQUESTED instead.")
+	return b.String()
+}
+
+func verdictPrompt() string {
+	return `You have not recorded a verdict. Finish your review and call submit_review with "APPROVED" or "CHANGES_REQUESTED", a summary and your verification.`
+}
+
+func respondPrompt() string {
+	return `The Director sent you a message. Call read_messages if needed, handle the request within your duty, and reply with send_message to "human".`
+}

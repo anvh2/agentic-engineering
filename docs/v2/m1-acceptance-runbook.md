@@ -1,44 +1,122 @@
 # M1 collaboration acceptance runbook (Issue #78)
 
-Status: **implementation candidate; owner E2E and Director acceptance pending**. Record the CI result at the exact commit. Scripted or socket tests are not proof of authenticated native model turns.
+Status: **implementation complete with automated evidence; native E2E and Director acceptance pending**. Scripted and socket tests are not proof of authenticated native model turns. Native runs use paid inference and need the owner's authorization.
 
 ## Baseline and invariants
 
-- Candidate: PR #79 `feat/v2-agent-runtime`. Engineering knowledge pack **1.0.0**; draft documents stay provisional.
-- Desktop: Wails v2, Go 1.25, Node 22. MCP binds a random IPv4 loopback port and requires per-turn bearer tokens.
-- **Execution** runs from **Work > Working**. The Go runtime is the only authority for execution state, which is held in memory: after a restart an unfinished or unaccepted issue shows *Interrupted by restart* and needs Retry. Turns, messages, tasks, reviews and usage stay in `collaboration.sqlite`.
-- Migration 003 adds participant duty, reviews and session-cumulative usage. A pre-migration `.bak` snapshot is written next to the database; older builds refuse the migrated database.
+- Candidate: PR #82 `feat/v2-m1-runtime-hardening`. Engineering knowledge pack **1.0.0** from `anvh2/engineering-knowledge/main`.
+- Desktop: Wails v2.10.2, Go 1.26.11, Node 22. MCP binds a random IPv4 loopback port and requires per-turn bearer tokens.
+- **Execution** runs from **Work > Working**. SQLite stores execution checkpoints, attempts, native runs, events, messages, tasks, reviews and usage. A running turn checkpoints every five seconds. Startup marks interrupted executions and never launches a turn on its own.
+- The database upgrades to schema 23 on first start and writes a `.bak` snapshot beside it first. Older builds refuse the upgraded database. Migration 020 removes only unedited sample records that earlier builds imported.
 - **Native permissions:** no bypass flag is used. Unattended turns run inside each harness's own sandbox: Codex `--sandbox workspace-write`; Claude `--settings` sandbox with `allowUnsandboxedCommands: false`, plus `--permission-mode acceptEdits` for the assignee only. User hooks and deny rules still apply. This permission posture needs Director approval (decision D1).
 - Agent submission and reviewer approval are not acceptance. Only **Accept** in the desktop UI moves an issue to Done.
 
-## Flow
+## Native provider configuration
 
-1. Team: create two agents (any names, roles and harnesses). Connect an Engineering Knowledge source.
-2. Projects: link one or more local Git repository roots. Every linked repository is inherited by its issues; the default repository is the primary working directory.
-3. Working: create an issue, select Assignee and Reviewer, move it to In Progress.
-4. The runtime creates one worktree per participant and repository under `<repository>/.worktrees/`, from the current `HEAD`. Uncommitted changes in your checkout are not included.
-5. Assignee implements, runs tests, submits the task and messages the reviewer through MCP. The runtime captures the change (including new files and any agent commit) as a snapshot commit.
-6. Reviewer gets exactly that snapshot in its own worktrees and records `submit_review`. Requested changes return to the assignee, for at most three review rounds.
-7. The issue moves to In Review. A Director comment with an `@handle` starts that agent; a code change withdraws the approval and requires a new review.
-8. **Accept** verifies the assignee worktrees still match the approved snapshot, then marks the task accepted. Apply the change with the `git cherry-pick` command shown under Changes & evidence.
+Preflight runs before any native turn and costs no inference:
 
-## Verification
+| Check | Behaviour |
+| --- | --- |
+| Login | `claude auth status` and `codex login status` must report a signed-in account. |
+| Codex model override | Must be listed by `codex app-server` `model/list` for the signed-in account. |
+| Codex `Default` | The model named in `~/.codex/config.toml` must be listed, unless a non-OpenAI `model_provider` is configured. |
+| Claude model | Cannot be verified without inference. A provider rejection during a turn is reported as an unavailable model. |
+
+`model_not_in_accessible_catalog` (the earlier M1-21 failure with `gpt-6.2-sol`) means the signed-in ChatGPT account does not list that model. On 2026-12-01 this account listed `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra` and `gpt-5.6-luna`; `gpt-6.2-sol` was not listed, and the configured default was `gpt-6-astra`. Check the current list before a run:
+
+```bash
+codex debug models   # catalog listing, no inference
+```
+
+Fix it by selecting a listed model or `Default` on the agent in **Team**, then **Retry** on the issue. A retry may change the model; it keeps the worktrees and native sessions.
+
+The app launches the first `claude` and `codex` found on its search path. Set an executable override under **Team > Harnesses** if another installation should be used. The override is stored in SQLite.
+
+## Automated verification
 
 ```bash
 cd app/frontend && npm ci && npm run typecheck && npm run build
-cd .. && gofmt -l internal main.go issue_runtime.go && go vet ./... && go test -race ./... && go build ./...
-wails dev
+cd .. && gofmt -l cmd config db internal tests tools frontend/assets.go main.go
+go vet ./... && go vet -tags nativeacceptance ./tests/...
+go test -race ./...
+go test -race -tags integration ./tests/...
+go build ./...
+wails build
 ```
 
-To keep a test run away from your real collaboration data, start with `AE_DATA_DIR=/absolute/empty/directory wails dev`.
+If a local `vendor/` directory is out of date, prefix the Go commands with `GOFLAGS=-mod=readonly`.
+
+## Opt-in native scenarios (paid)
+
+Each scenario uses a disposable repository, the current checkout with the no-commits policy, and at most one native turn per provider. Each needs its own new, absolute evidence directory. Without `AE_M1_LIVE=1` it is skipped.
+
+```bash
+cd app
+export AE_M1_LIVE=1
+export AE_M1_KNOWLEDGE=/absolute/path/to/engineering-knowledge   # checkout of main
+# Optional: AE_M1_CODEX_MODEL, AE_M1_CLAUDE_MODEL (default "Default")
+
+AE_M1_EVIDENCE=/absolute/new/dir-a go test -tags nativeacceptance -count=1 -v \
+  -run TestNativeM1ClaudeImplementationCodexReview ./tests/execution/
+AE_M1_EVIDENCE=/absolute/new/dir-b go test -tags nativeacceptance -count=1 -v \
+  -run TestNativeM1CodexImplementationClaudeReview ./tests/execution/
+```
+
+To check the setup for free first, set `AE_M1_CODEX_MODEL=ae-nonexistent-model`: both scenarios must fail in preflight with the list of available models and zero native turns.
+
+A pass reaches **In Review** with two runs. It does not accept the work.
+
+## Desktop acceptance without inference (scripted agents)
+
+`app/tests/ui` runs the real desktop application with scripted agents in place of the native CLIs. Build tag `agentmock` replaces only the native agent processes; SQLite, the MCP endpoint, Git worktrees, the runner and the UI are the production ones, and the release binary contains none of it. The Developer writes real code and runs the real `go test` and `node --test`; the Reviewer inspects the snapshot in its own worktrees and decides from what it finds.
+
+```bash
+export AE_KNOWLEDGE_ROOT=/absolute/path/to/engineering-knowledge   # a checkout of main
+app/tests/ui/run.sh /absolute/new/empty/work-dir
+```
+
+It needs `wails`, Node 22, Google Chrome, Git and Go. It copies the app into the work directory, builds it there with its own data directory and its own dev-server port (`AE_UI_PORT`, default 34120), seeds a team and two disposable repositories, drives the UI in headless Chrome (`ui-e2e.mjs`, then `walk.mjs`), writes screenshots and `*-results.json` to `work-dir/shots`, and stops only the processes it started. It never touches `app/build` or another running instance. Set `AE_MOCK_STEPS` and `AE_MOCK_PACE_MS` to change the length of each scripted turn's live stream.
+
+## Native acceptance prerequisites (checked on 2026-12-02)
+
+- Claude Code 2.1.59 and Codex 0.161.0 were installed and signed in. The Codex model catalog listed `gpt-5.6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-6-astra`, `gpt-6-luna`, `gpt-6-sol`, `gpt-6.1-sol` and `gpt-6.1-terra`. Claude models cannot be listed without inference; use `Default`.
+- The zero-inference preflight passed: `AE_M1_CODEX_MODEL=ae-nonexistent-model` failed in preflight with the model list and **zero native turns**.
+- `go vet -tags nativeacceptance ./...` compiles both scenarios.
+- Chat uses ACP adapters that were **not installed**. Install them yourself, because they are global npm packages: `npm install -g @agentclientprotocol/claude-agent-acp @agentclientprotocol/codex-acp` (current npm versions 0.114.0 and 2.13.0).
+- Each scenario needs its own new, absolute evidence directory and `AE_M1_KNOWLEDGE` set to a checkout of `main` (4a278a7 or later).
+
+## Desktop acceptance scenario (M1-20 to M1-23)
+
+Use a separate data directory so acceptance does not touch daily data:
+
+```bash
+cd app && AE_DATA_DIR=/absolute/empty/directory wails dev
+```
+
+Prepare two disposable repositories with one commit each and `.worktrees/` in `.gitignore`.
+
+1. **Team:** connect the knowledge source. Create a Claude agent and a Codex agent with different usernames. Open each profile and check **Execution Context Preview**.
+2. **Projects:** link both repositories and pick a default.
+3. **Working:** create an issue that needs a change in both repositories, with one acceptance criterion that requires a test command. Assign Claude as assignee and Codex as reviewer (M1-20). Move it to In Progress.
+4. **Realtime (M1-22):** while the assignee runs, watch the Activity and Collaboration tabs update without reloading. Post `@<username> ...` and confirm the delivery notice and the reply.
+5. **Rework:** ask the reviewer by comment to require one more change. Confirm a new handoff, a new verdict and, in Changes & evidence, the observed test command.
+6. **Stop and retry:** repeat on a second issue, press **Stop** during the assignee turn, then **Retry**. The run log must show the same native session and the same worktree, with the partial edit preserved.
+7. **Fresh start:** on a stopped or failed issue press **Start fresh…** and confirm. A new worktree and native session must appear, the earlier worktree must keep its changes, and the earlier runs and usage must stay listed.
+8. **Budget and global documents:** set a budget below the cost of a finished Claude run in **Settings** and reopen that issue; it must warn without stopping anything. Under **Engineering DNA > Global documents**, edit or delete a document and confirm the change in the agent's Execution Context Preview.
+9. **Restart and crash (M1-23):** quit the app during a turn and start it again; then repeat with `kill -9` on the app process. The issue must show Interrupted or Stopped, keep its history and usage, and start nothing by itself. If the native CLI is still running, the app must refuse a second writer until it exits.
+10. **Chat history:** send a message on the Chat page, quit and reopen. The transcript and the selected project must still be there. Then ask about something said before the restart. The activity line should say the previous native session was resumed (or report the restored messages if it could not be), and the agent should answer from it. Agent chat needs the ACP adapters: `npm install -g @agentclientprotocol/claude-agent-acp @agentclientprotocol/codex-acp`.
+11. **Acceptance:** read the diff, the criteria table, the usage and the delivery status, then **Accept**. The issue moves to Done. In isolated mode apply the shown `git cherry-pick`.
+12. Repeat steps 3 and 11 with Codex as assignee and Claude as reviewer (M1-21).
+
+Expected failure messages are specific: unavailable model, unverified login, dirty current checkout, changed or busy workspace, incomplete handoff, missing verdict, unverified criteria, exhausted review rounds or retries.
 
 ## Evidence report template
 
 - Commit SHA / CI run URL / Go and frontend results:
 - macOS version / Wails build result:
-- Native Claude and Codex versions and login status:
-- Per issue: assignee and reviewer harness, snapshot commits, observed test commands, review verdict, usage, Director decision:
-- Stop, retry and restart observations:
+- Native Claude and Codex versions, models and login status:
+- Per issue: assignee and reviewer harness, snapshot commits, observed test commands, review verdict, usage per run, delivery status, Director decision:
+- Stop, retry, restart and crash observations:
 - Known gaps and unverified claims:
 
 Keep raw logs and evidence outside Git, mode 0600, and review them for private data before sharing.

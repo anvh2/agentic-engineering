@@ -1,0 +1,122 @@
+package knowledge
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// ImportJSON stores a self-contained manifest and its embedded document contents.
+func (s *Source) ImportJSON(ctx context.Context, raw string) (_ KnowledgePack, err error) {
+	if err := ctx.Err(); err != nil {
+		return KnowledgePack{}, err
+	}
+	if len(raw) == 0 || len(raw) > 8<<20 {
+		return KnowledgePack{}, errors.New("JSON is empty or too large")
+	}
+	var p KnowledgePack
+	if err := json.Unmarshal([]byte(raw), &p); err != nil {
+		return p, fmt.Errorf("invalid JSON: %w", err)
+	}
+	if p.SchemaVersion != 1 || strings.TrimSpace(p.ID) == "" || len(p.Entries) == 0 || len(p.Entries) > 500 {
+		return KnowledgePack{}, errors.New("unsupported manifest")
+	}
+	var payload struct {
+		Entries []struct {
+			ID      string  `json:"id"`
+			Path    string  `json:"path"`
+			Content *string `json:"content"`
+		} `json:"entries"`
+	}
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		return KnowledgePack{}, err
+	}
+	if len(payload.Entries) != len(p.Entries) {
+		return KnowledgePack{}, errors.New("invalid manifest entries")
+	}
+	parent := filepath.Join(s.cacheDir, "inline-json")
+	if err := os.MkdirAll(parent, 0700); err != nil {
+		return KnowledgePack{}, err
+	}
+	root := filepath.Join(parent, fmt.Sprintf("%x", sha256.Sum256([]byte(raw))))
+	if _, err := os.Stat(root); err == nil {
+		p, err := LoadLocal(ctx, root)
+		if err == nil {
+			p.Ref = "inline-json"
+		}
+		return p, err
+	} else if !os.IsNotExist(err) {
+		return KnowledgePack{}, err
+	}
+	temp, err := os.MkdirTemp(parent, "import-*")
+	if err != nil {
+		return KnowledgePack{}, err
+	}
+	defer func() {
+		if cleanupErr := os.RemoveAll(temp); cleanupErr != nil {
+			err = errors.Join(err, fmt.Errorf("remove incomplete knowledge import: %w", cleanupErr))
+		}
+	}()
+	seenID, seenPath := map[string]bool{}, map[string]bool{}
+	for i, e := range payload.Entries {
+		if err := ctx.Err(); err != nil {
+			return KnowledgePack{}, err
+		}
+		if e.ID == "" || e.ID != p.Entries[i].ID || e.Path != p.Entries[i].Path || seenID[e.ID] || seenPath[e.Path] {
+			return KnowledgePack{}, errors.New("duplicate or invalid document ID/path")
+		}
+		seenID[e.ID] = true
+		seenPath[e.Path] = true
+		if e.Content == nil {
+			return KnowledgePack{}, fmt.Errorf("document %s has no content; use GitHub URL for path-only manifests", e.ID)
+		}
+		if len(*e.Content) > 2<<20 {
+			return KnowledgePack{}, fmt.Errorf("document %s is too large", e.ID)
+		}
+		if filepath.IsAbs(e.Path) || e.Path == "" || strings.Contains(e.Path, "\\") {
+			return KnowledgePack{}, errors.New("invalid document path")
+		}
+		clean := filepath.Clean(e.Path)
+		if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(os.PathSeparator)) || clean == "manifest.json" || clean == ".git" || strings.HasPrefix(clean, ".git"+string(os.PathSeparator)) {
+			return KnowledgePack{}, errors.New("unsafe document path")
+		}
+		path := filepath.Join(temp, clean)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			return KnowledgePack{}, err
+		}
+		if err := os.WriteFile(path, []byte(*e.Content), 0600); err != nil {
+			return KnowledgePack{}, err
+		}
+	}
+	p.Root = ""
+	p.Repository = ""
+	p.Ref = ""
+	p.Manifest = ""
+	manifest, err := json.Marshal(p)
+	if err != nil {
+		return KnowledgePack{}, err
+	}
+	if err := os.WriteFile(filepath.Join(temp, "manifest.json"), manifest, 0600); err != nil {
+		return KnowledgePack{}, err
+	}
+	if _, err := LoadLocal(ctx, temp); err != nil {
+		return KnowledgePack{}, err
+	}
+	if err := os.Rename(temp, root); err != nil {
+		// A concurrent import of the same immutable payload may win.
+		if _, statErr := os.Stat(root); statErr != nil {
+			return KnowledgePack{}, errors.Join(err, statErr)
+		}
+	}
+	p, err = LoadLocal(ctx, root)
+	if err != nil {
+		return p, err
+	}
+	p.Ref = "inline-json"
+	return p, nil
+}

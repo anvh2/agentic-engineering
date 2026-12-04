@@ -1,0 +1,334 @@
+package desktop
+
+import (
+	"context"
+
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/models/team"
+	"github.com/anvh2/agentic-engineering/app/internal/models/working"
+	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+)
+
+// IssueService is the trusted issue API available to the desktop.
+type IssueService interface {
+	Projects(context.Context, []working.Project, bool) ([]working.Project, error)
+	Board(context.Context) ([]working.Issue, error)
+	ImportBoard(context.Context, []working.Issue) ([]working.Issue, error)
+	SaveIssue(context.Context, working.Issue) (working.Issue, error)
+	Start(context.Context, issues.StartRequest) (issues.Execution, error)
+	Stop(string) (issues.Execution, error)
+	Comment(context.Context, string, string, string) (issues.CommentResult, error)
+	Accept(context.Context, string, string) (issues.Execution, error)
+	Get(context.Context, string) (issues.Execution, error)
+	List(context.Context) ([]issues.Execution, error)
+	PreviewExecutionContext(context.Context, string, string) (issues.ExecutionContextPreview, error)
+}
+
+type IssueRuntime struct {
+	session        *Session
+	ready          func() (IssueService, error)
+	readyTeam      func() (*team.Registry, error)
+	configurePaths func(map[string]string)
+}
+
+func NewIssueRuntime(session *Session, ready func() (IssueService, error), readyTeam func() (*team.Registry, error), configurePaths func(map[string]string)) *IssueRuntime {
+	return &IssueRuntime{session: session, ready: ready, readyTeam: readyTeam, configurePaths: configurePaths}
+}
+
+func (r *IssueRuntime) current() (IssueService, context.Context, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return nil, nil, err
+	}
+	service, err := r.ready()
+	return service, ctx, err
+}
+
+// ImportTeam loads the canonical registry, seeding it on first launch.
+func (r *IssueRuntime) ImportTeam(profiles []team.Profile) ([]team.Profile, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return nil, err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return nil, err
+	}
+	return registry.Import(ctx, profiles)
+}
+
+func (r *IssueRuntime) ListTeamAgents() ([]team.Profile, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return nil, err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return nil, err
+	}
+	return registry.List(ctx)
+}
+
+// ListInactiveTeamAgents lists the deactivated agents.
+func (r *IssueRuntime) ListInactiveTeamAgents() ([]team.Profile, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return nil, err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return nil, err
+	}
+	return registry.Inactive(ctx)
+}
+
+// SetTeamAgentActive deactivates an agent, keeping its history, or activates it again.
+func (r *IssueRuntime) SetTeamAgentActive(id string, active bool) error {
+	ctx, err := r.session.get()
+	if err != nil {
+		return err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return err
+	}
+	return registry.SetActive(ctx, id, active)
+}
+
+// DeleteTeamAgent removes an agent that has no issues, runs or chats on record.
+func (r *IssueRuntime) DeleteTeamAgent(id string) error {
+	ctx, err := r.session.get()
+	if err != nil {
+		return err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return err
+	}
+	return registry.Delete(ctx, id)
+}
+
+func (r *IssueRuntime) SaveTeamAgents(profiles []team.Profile) error {
+	ctx, err := r.session.get()
+	if err != nil {
+		return err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return err
+	}
+	return registry.Save(ctx, profiles)
+}
+
+// SelectedProject saves the Director's project selection when asked, and
+// returns the stored one.
+func (r *IssueRuntime) SelectedProject(project string, save bool) (string, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return "", err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return "", err
+	}
+	return registry.SelectedProject(ctx, project, save)
+}
+
+// ConfigureHarnessPaths saves any given executable choices, applies the saved
+// ones to execution preflight and returns them.
+func (r *IssueRuntime) ConfigureHarnessPaths(paths map[string]string, importing bool) (map[string]string, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return nil, err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return nil, err
+	}
+	saved, err := registry.HarnessPaths(ctx, paths, importing)
+	if err != nil {
+		return nil, err
+	}
+	r.configurePaths(saved)
+	return saved, nil
+}
+
+func (r *IssueRuntime) WorkingProjects(records []working.Project, importing bool) ([]working.Project, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return nil, err
+	}
+	return service.Projects(ctx, records, importing)
+}
+
+func (r *IssueRuntime) ListWorkingIssues() ([]working.Issue, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return nil, err
+	}
+	return service.Board(ctx)
+}
+
+func (r *IssueRuntime) ImportWorkingIssues(records []working.Issue) ([]working.Issue, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return nil, err
+	}
+	return service.ImportBoard(ctx, records)
+}
+
+func (r *IssueRuntime) SaveWorkingIssue(record working.Issue) (working.Issue, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return working.Issue{}, err
+	}
+	return service.SaveIssue(ctx, record)
+}
+
+// StartIssue executes an issue, or resumes a failed or stopped execution.
+func (r *IssueRuntime) StartIssue(req issues.StartRequest) (issues.Execution, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return issues.Execution{}, err
+	}
+	result, err := service.Start(ctx, req)
+	return result, issues.PublicError(err)
+}
+
+// StopIssue interrupts the issue's execution.
+func (r *IssueRuntime) StopIssue(issueID string) (issues.Execution, error) {
+	service, _, err := r.current()
+	if err != nil {
+		return issues.Execution{}, err
+	}
+	result, err := service.Stop(issueID)
+	return result, issues.PublicError(err)
+}
+
+// CommentOnIssue records a Director comment and delivers it to mentioned agents.
+func (r *IssueRuntime) CommentOnIssue(issueID, requestID, body string) (issues.CommentResult, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return issues.CommentResult{}, err
+	}
+	result, err := service.Comment(ctx, issueID, requestID, body)
+	return result, issues.PublicError(err)
+}
+
+// AcceptIssue records the Director's acceptance of a reviewed result.
+func (r *IssueRuntime) AcceptIssue(issueID, note string) (issues.Execution, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return issues.Execution{}, err
+	}
+	result, err := service.Accept(ctx, issueID, note)
+	return result, issues.PublicError(err)
+}
+
+// GetIssueExecution returns an issue's execution; its phase is empty when the
+// issue was not executed since the app started.
+func (r *IssueRuntime) GetIssueExecution(issueID string) (issues.Execution, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return issues.Execution{}, err
+	}
+	result, err := service.Get(ctx, issueID)
+	return result, issues.PublicError(err)
+}
+
+// ListIssueExecutions summarizes every execution with its runs and usage.
+func (r *IssueRuntime) ListIssueExecutions() ([]issues.Execution, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return nil, err
+	}
+	result, err := service.List(ctx)
+	return result, issues.PublicError(err)
+}
+
+func (r *IssueRuntime) WorkingRoles(records map[string]string, importing bool) (map[string]string, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return nil, err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return nil, err
+	}
+	return registry.Roles(ctx, records, importing)
+}
+
+// WorkingRoleRecords lists the roles with their origin so the UI can show
+// imported roles as read-only.
+func (r *IssueRuntime) WorkingRoleRecords() ([]teammodel.RoleRecord, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return nil, err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return nil, err
+	}
+	return registry.RoleRecords(ctx)
+}
+
+func (r *IssueRuntime) WorkingGlobalKnowledge(kind string, records map[string]string, importing bool) (map[string]string, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return nil, err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return nil, err
+	}
+	return registry.GlobalKnowledge(ctx, kind, records, importing)
+}
+
+// DeleteWorkingGlobalKnowledge removes one global record the Director no
+// longer wants agents to receive.
+func (r *IssueRuntime) DeleteWorkingGlobalKnowledge(kind, name string) (map[string]string, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return nil, err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return nil, err
+	}
+	return registry.DeleteGlobalKnowledge(ctx, kind, name)
+}
+
+func (r *IssueRuntime) WorkingKnowledgeSource(source map[string]string, importing bool) (map[string]string, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return nil, err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return nil, err
+	}
+	return registry.KnowledgeSource(ctx, source, importing)
+}
+
+func (r *IssueRuntime) WorkingDesktopSettings(settings team.DesktopSettings, importing, save bool) (team.DesktopSettings, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return team.DesktopSettings{}, err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return team.DesktopSettings{}, err
+	}
+	return registry.DesktopSettings(ctx, settings, importing, save)
+}
+
+// PreviewExecutionContext composes the read-only execution context for an agent
+// and the globally selected project without starting an agent or execution.
+func (r *IssueRuntime) PreviewExecutionContext(agentID, projectID string) (issues.ExecutionContextPreview, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return issues.ExecutionContextPreview{}, err
+	}
+	result, err := service.PreviewExecutionContext(ctx, agentID, projectID)
+	return result, issues.PublicError(err)
+}

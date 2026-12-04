@@ -1,0 +1,105 @@
+// Package erp (error repository) defines the public errors shared by desktop and MCP handlers.
+package erp
+
+import (
+	"errors"
+)
+
+type Code uint16
+
+const (
+	Internal Code = iota + 1
+	NotReady
+	Unauthenticated
+	NotFound
+	Conflict
+	InvalidArgument
+	Forbidden
+	WakeBudgetExhausted
+	IssueInvalid
+	IssueNotFound
+	IssueRunning
+	IssueAwaitingDirector
+	IssueNotInReview
+	IssueStale
+	IssueExecutionFailed
+	KnowledgeFailed
+	TerminalFailed
+	IssueAssignmentRequired
+	IssueKnowledgeRequired
+	IssueRepositoryRequired
+	IssueRetryChanged
+	IssueAttemptsExhausted
+	IssueModelUnavailable
+	IssueHarnessUnavailable
+	IssueWorkspaceDirty
+	IssueWorkspaceChanged
+	IssueWorkspaceBusy
+	IssueCommitPolicy
+	IssueNativeRunFailed
+	IssueHandoffIncomplete
+	IssueNoChange
+	IssueReviewMissing
+	IssueUnverified
+	IssueReviewRounds
+	AgentBusy
+	AgentReferenced
+	IssuePreflightFailed
+	end
+)
+
+var messages = [end]string{
+	Internal:                "internal error",
+	NotReady:                "desktop is not ready",
+	Unauthenticated:         "unauthenticated",
+	NotFound:                "not found",
+	Conflict:                "conflict",
+	InvalidArgument:         "invalid argument",
+	Forbidden:               "forbidden",
+	WakeBudgetExhausted:     "wake budget exhausted",
+	IssueInvalid:            "invalid issue execution request",
+	IssueNotFound:           "issue has no execution",
+	IssueRunning:            "issue is already being executed",
+	IssueAwaitingDirector:   "issue is in review and waits for the Director",
+	IssueNotInReview:        "only an independently reviewed issue can be accepted",
+	IssueStale:              "implementation changed after review approval",
+	IssueExecutionFailed:    "issue execution failed; see application diagnostics",
+	KnowledgeFailed:         "unable to complete the requested knowledge operation",
+	TerminalFailed:          "unable to open the native harness in Terminal",
+	IssueAssignmentRequired: "select a configured assignee and a different configured reviewer",
+	IssueKnowledgeRequired:  "connect engineering knowledge before running the issue",
+	IssueRepositoryRequired: "link the project to an existing Git repository root",
+	IssueRetryChanged:       "retry needs the original agents, repositories, workspace policy and issue scope; start fresh to apply changes",
+	IssueAttemptsExhausted:  "this issue reached its retry limit; start fresh to continue",
+	IssueModelUnavailable:   "the configured model is not available to this account; choose a listed model or Default and retry",
+	IssueHarnessUnavailable: "the native harness login could not be verified",
+	IssueWorkspaceDirty:     "the current checkout has uncommitted changes; commit or move them before running",
+	IssueWorkspaceChanged:   "an execution worktree is missing or was changed; resolve it before retrying",
+	IssueWorkspaceBusy:      "another execution or a still running native process holds this workspace",
+	IssueCommitPolicy:       "HEAD or branch changed under the no commits policy",
+	IssueNativeRunFailed:    "the native turn failed; see the run evidence",
+	IssueHandoffIncomplete:  "the assignee did not submit the task and hand it off to the reviewer",
+	IssueNoChange:           "the assignee submitted no change in any linked repository",
+	IssueReviewMissing:      "the reviewer did not record a verdict",
+	IssueUnverified:         "the review did not establish every acceptance criterion",
+	IssueReviewRounds:       "review rounds are exhausted; comment with guidance and retry",
+	AgentBusy:               "the agent is part of a running execution; stop it first",
+	AgentReferenced:         "the agent has issues, runs or chats on record; deactivate it instead of deleting it",
+	IssuePreflightFailed:    "the execution environment does not meet a requirement; see the failure details in the Issue Execution Log",
+}
+
+func (code Code) Error() string {
+	if code == 0 || code >= end {
+		return messages[Internal]
+	}
+	return messages[code]
+}
+
+// Public exposes only catalog messages even when an error carries a private cause.
+func Public(err error) Code {
+	var code Code
+	if errors.As(err, &code) {
+		return code
+	}
+	return Internal
+}

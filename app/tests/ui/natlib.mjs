@@ -1,0 +1,4 @@
+// Helpers for driving the owner's running application through its dev-server page.
+export const setValue = (evaluate, selector, value) => evaluate(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el)return false;const proto=el.tagName==="TEXTAREA"?HTMLTextAreaElement.prototype:el.tagName==="SELECT"?HTMLSelectElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,"value").set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event("input",{bubbles:true}));el.dispatchEvent(new Event("change",{bubbles:true}));return true})()`);
+export const visible = (evaluate, selector) => evaluate(`!!document.querySelector(${JSON.stringify(selector)})?.offsetParent`);
+export const bridge = (evaluate, expr) => evaluate(`(async()=>{try{return await ${expr}}catch(e){return {error:String(e)}}})()`);

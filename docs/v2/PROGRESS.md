@@ -1,3 +1,55 @@
+> **Current addendum — 2026-12-04, project switching and execution preflight (PR #82).**
+>
+> - AEP-07 failed at `environment.preflight` (34 ms, zero agent turns) in all eight attempts. The persisted evidence kept only the generic catalog message and the span code `FAILED`, so the cause was reproduced against the AEP-07 worktree: the check required `node_modules` inside a fresh worktree, which never has one (the install lives in the source checkout). The earlier `GOTOOLCHAIN=local` probe was a second, independent defect that fails a module needing a newer, already cached toolchain.
+> - Preflight now follows the repository: manifests are discovered (depth 3, nested modules and monorepos), Go is resolved the way the agent resolves it (cached toolchain accepted, `GOPROXY=off`, never downloads), a missing install is a warning with a remedy, only manifest-implied tools and `git` are required, other enabled project tools are advisory.
+> - A failed preflight is a typed `PreflightError`: the Execution Log records phase, code, requirement, repository, cause and remedy (sanitized), the trace span carries `error_code`, `failed_phase`, `requirement`, `repository` plus failure/remedy events, failed spans are red, and worktrees created by that attempt are removed unless git reports changes.
+> - Project scope is taken from the issue's own project on every start and frozen in the execution request; AgentMock tests cover A → B → A, a switch during a running execution, retry after a failed preflight, and zero native inference on failure.
+> - **Not done:** the owner application was not restarted, so acceptance results are not on the owner's UI yet. No native inference was run. M1 is **not** fully accepted.
+>
+---
+
+> **Current addendum — 2026-12-03, M1 final hardening (PR #82).** Evidence index: `docs/v2/m1-final-hardening-evidence.md`.
+>
+> - Native telemetry ingestion is wired for Claude (authenticated loopback OTLP receiver, normalization, correlation, dedup, bounded async recorder). Codex is deliberately not offered a target. Observability failure degrades, never fails an execution, and the Tracer shows `completeness` and pipeline state.
+> - Scenario-driven AgentMock rounds 1 to 9 plus negative controls and a real-DuckDB context-evidence test pass. Context overhead is measured per prompt as metadata only. Counterfactual byte figures are a model, not a saving claim.
+> - The DuckDB workflow's `macos-14` job never obtained a runner; it now uses `macos-latest`, pending confirmation by CI. Production `wails build` passed locally and was not launched.
+> - **No native inference was run.** N01 to N08 and B01 to B05 native stay unverified; DB-15 and ARC-10 stay open; owner-app acceptance data was not created because it needs the owner to authorize a restart. M1 is **not** fully accepted.
+>
+---
+
+> **Current addendum — 2026-12-03, Execution Tracer and context efficiency (PR #82).** Details: `docs/v2/m1-context-efficiency-and-tracer.md`.
+>
+> - The Execution Tracer records through a bounded async recorder, finalizes traces through append-only outcomes (DuckDB migration 005), reconciles unfinalized traces from SQLite at startup and serves them to the Tracer screen through `ExecutionTracer.GetExecutionTrace`. The screen reads persisted data only; unknown usage is null, mock usage is flagged simulated, and the budget is an advisory snapshot.
+> - Evidence is **mock, unit and integration**. No native Claude or Codex inference was run, so there is no native token, cost or savings claim, and N01 to N08 plus the native benchmarks are still unverified. M1 is **not** fully accepted.
+> - Owner-app AgentMock acceptance is blocked: the owner's `wails dev` binary has no mock harness. The same scenarios ran in an isolated instance (own data dir and port).
+> - Codex profile orphan removal exists but is intentionally not wired to startup until native child liveness can be established.
+>
+---
+
+> **Current addendum — 2026-12-02, native acceptance started and handed off.** First native run (N01, Claude Developer → Codex Reviewer, in the owner's own app) produced a real autonomous review and revision, and exposed a runtime defect (an approval leaving criteria unestablished failed the issue at once); fixed in `08a273e`. DB-19 and DB-20 are implemented (migration 026). Remaining work, the state of the owner's app and the exact next steps are in [handoff-m1-final-to-codex.md](handoff-m1-final-to-codex.md). M1 is **not** accepted.
+>
+---
+
+> **Current addendum — 2026-12-02, M1 acceptance pass (PR #82).** Knowledge roles now import from the manifest into SQLite (migration 024) and the execution context injects role text once; Accept is idempotent (DB-05); new end-to-end scenarios cover a clean install, concurrent executions and persistence under concurrent streams. Static gates pass: golangci-lint v2.15.0, `govulncheck -tags desktop`, Gitleaks v8.30.1, `go vet` with the `integration` and `nativeacceptance` tags. Authenticated native runs (M1-20 to M1-23) are **not** run and M1 is **not** accepted. A second pass added a scripted-agent run of the real desktop app (`app/tests/ui`, 46 checks), configurable deadlines and download quota, runner-level redaction and migration 025. See [the checklist](m1-runtime-hardening.md#2026-12-02-acceptance-pass-agentmock-no-native-inference).
+>
+---
+
+> **Current addendum — 2026-12-01, M1 audit and hardening (PR #82).** All M1 items were re-audited against source and tests. M1-01 to M1-18 are implemented with automated evidence; M1-19 and M1-22/23 are partial, and M1-20/21 are unverified. **M1 is not accepted:** authenticated native end-to-end runs and Director acceptance are still required. See [the checklist](m1-runtime-hardening.md) for evidence and fixed findings and [the runbook](m1-acceptance-runbook.md) for the acceptance scenario. No native inference was run in this pass.
+>
+---
+
+> **Current addendum — 2026-11-29, standards refactor.** The V2 application remains actively developed, not legacy.
+>
+> - Extracted knowledge manifest loading, applicability, selection, materialization and bounded Git access into `app/internal/knowledge`; Wails bindings remain DTO façades.
+> - Propagated random-ID and stored-timestamp failures, checked SQL row closure, batched usage reads instead of issuing one query per turn, and made SQLite pool/lock-wait bounds configurable.
+> - Joined native process cancellation watchers and the embedded MCP serving goroutine. Issue shutdown now tracks workers without starting an unowned waiter. ACP adapter shutdown reports cleanup errors.
+> - Default tests are hermetic. Tests that bind the loopback MCP endpoint use the `integration` build tag and run separately in CI.
+> - Added a pinned golangci-lint configuration plus CI vulnerability and secret scans. Local evidence from this change: `go test ./...`, `go test -race ./...`, `go vet ./...`, `go build ./...` and `golangci-lint run --timeout=5m ./...` pass. Frontend typecheck/build pass.
+> - Integration tests compile with their tag, but the sandbox blocks loopback listener creation. The desktop-tag Go build reaches the linker and fails on `_OBJC_CLASS_$_UTType`; native packaging and authenticated E2E remain unverified.
+> - The configured `govulncheck` and Gitleaks scans were not run locally: this sandbox cannot resolve `proxy.golang.org` to download their pinned tools. CI has not yet run on this change, so its scan results are pending.
+>
+---
+
 > **Current addendum — 2026-11-28, Agentic Engineering v2 Knowledge Runtime (draft PR #77).** The November 26 report below is a historical checkpoint, not the current stop-work directive. Engineering Director has authorized continuation on Knowledge Runtime.
 >
 > - Source of truth: `anvh2/engineering-knowledge/main` v1.0.0, including document-level `status`, `roles`, `languages`, and `load` applicability. The pack being approved does not approve its draft entries.

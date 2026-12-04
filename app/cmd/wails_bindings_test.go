@@ -1,0 +1,44 @@
+package cmd
+
+import (
+	"reflect"
+	"slices"
+	"testing"
+)
+
+func TestWailsBindingsExposeOnlyDesktopOperations(t *testing.T) {
+	expected := map[string][]string{
+		"*cmd.AgentConnection": {"ListAgentModels", "ScanAgent"},
+		"*cmd.KnowledgeSource": {"ImportJSON", "ListGitRefs", "LoadLocal", "ReadEntry", "SyncRepository"},
+		"*cmd.HarnessConsole": {
+			"BrowseRepository", "ChatHistory", "CurrentRepository", "DetectProjectTools", "OpenTerminal", "RecordChatNote",
+			"RunAgentContextChat", "RunPrompt", "SaveChatRepository", "ScanProjectFolder", "StopPrompt",
+		},
+		"*cmd.ExecutionTracer": {"GetExecutionTrace", "ListAttemptSummaries"},
+		"*cmd.IssueRuntime": {
+			"AcceptIssue", "CommentOnIssue", "ConfigureHarnessPaths", "DeleteTeamAgent", "DeleteWorkingGlobalKnowledge", "GetIssueExecution", "ImportTeam", "ImportWorkingIssues",
+			"ListInactiveTeamAgents", "ListIssueExecutions", "ListTeamAgents", "ListWorkingIssues", "PreviewExecutionContext", "SaveTeamAgents", "SaveWorkingIssue", "SelectedProject", "SetTeamAgentActive", "StartIssue", "StopIssue",
+			"WorkingDesktopSettings", "WorkingGlobalKnowledge", "WorkingKnowledgeSource", "WorkingProjects", "WorkingRoleRecords", "WorkingRoles",
+		},
+	}
+	bindings := wailsBindings(desktopHandlers{})
+	if len(bindings) != len(expected) {
+		t.Fatalf("got %d bound objects, want %d", len(bindings), len(expected))
+	}
+	for _, binding := range bindings {
+		typ := reflect.TypeOf(binding)
+		want, ok := expected[typ.String()]
+		if !ok {
+			t.Errorf("unexpected bound object %s", typ)
+			continue
+		}
+		delete(expected, typ.String())
+		got := make([]string, 0, typ.NumMethod())
+		for i := range typ.NumMethod() {
+			got = append(got, typ.Method(i).Name)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s methods = %v, want %v", typ, got, want)
+		}
+	}
+}

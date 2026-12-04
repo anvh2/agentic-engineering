@@ -1,0 +1,468 @@
+// Package execfixture drives issue executions end to end with agentmock in
+// place of the native CLIs: real SQLite, real Git worktrees, the real turn
+// runner and, optionally, the real MCP transport.
+package execfixture
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/go-logr/logr/testr"
+	"github.com/google/uuid"
+
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
+	"github.com/anvh2/agentic-engineering/app/internal/models/working"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
+	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
+)
+
+const waitTimeout = 60 * time.Second
+
+// Options describe one fixture. Zero values give a Claude assignee, a Codex
+// reviewer, two repositories in isolated worktrees and the in-process
+// collaboration transport.
+type Options struct {
+	AssigneeHarness string
+	ReviewerHarness string
+	Criteria        string
+	Policy          working.WorkspacePolicy
+	// MCP serves the real loopback MCP endpoint and makes mock agents use it.
+	MCP       bool
+	Heartbeat time.Duration
+	// WriteEvents replaces the event persistence, to inject failures.
+	WriteEvents func(context.Context, []store.ExecutionEvent) error
+	// Tracer records execution telemetry; nil leaves tracing off.
+	Tracer *tracing.Recorder
+	// Title and Description replace the default issue text. Knowledge
+	// selection reads the title and description, so they steer on-demand discovery.
+	Title, Description string
+	// Languages are applied to both Team agents; standards for a language are
+	// only discoverable by agents that work in it.
+	Languages []string
+	// Knowledge replaces the default one-document pack.
+	Knowledge []KnowledgeDoc
+}
+
+// KnowledgeDoc is one document of a fixture knowledge pack.
+type KnowledgeDoc struct {
+	ID, Path, Kind, Load, Status, Body string
+	Roles, Languages, Capabilities     []string
+}
+
+// Seed identifies a fixture's durable records so that another process, or a
+// restarted application, can open the same data.
+type Seed struct {
+	Dir       string        `json:"dir"`
+	Repos     []string      `json:"repos"`
+	IssueID   string        `json:"issueId"`
+	Project   string        `json:"project"`
+	Assignee  team.Profile  `json:"assignee"`
+	Reviewer  team.Profile  `json:"reviewer"`
+	Harnesses seededOptions `json:"harnesses"`
+}
+
+type seededOptions struct {
+	AssigneeHarness string `json:"assigneeHarness"`
+	ReviewerHarness string `json:"reviewerHarness"`
+}
+
+// Fixture is one running application instance over a seeded directory.
+type Fixture struct {
+	Seed
+
+	DB      *sqlite.Coordination
+	Core    *core.Service
+	Service *issues.Service
+	Agents  *team.Registry
+	Claude  *agentmock.Adapter
+	Codex   *agentmock.Adapter
+
+	options  Options
+	runner   *collaboration.Runner
+	events   *store.EventWriter
+	endpoint *mcp.Endpoint
+	open     bool
+
+	mu      sync.Mutex
+	resolve func(harness, model string) (string, error)
+}
+
+// New seeds a temporary directory and opens the application over it.
+func New(t *testing.T, options Options) *Fixture {
+	t.Helper()
+	seed := Create(t, t.TempDir(), options)
+	return Open(t, seed, options)
+}
+
+// Create writes repositories, knowledge, Team, project and issue records.
+func Create(t *testing.T, dir string, options Options) Seed {
+	t.Helper()
+	// Git reports canonical paths, and macOS temporary directories are links.
+	dir, err := filepath.EvalSymlinks(dir)
+	must(t, "resolve fixture directory", err)
+	if options.AssigneeHarness == "" {
+		options.AssigneeHarness = team.HarnessClaude
+	}
+	if options.ReviewerHarness == "" {
+		options.ReviewerHarness = team.HarnessCodex
+	}
+	if options.Policy == "" {
+		options.Policy = working.Isolated
+	}
+	seed := Seed{
+		Dir:       dir,
+		Repos:     []string{filepath.Join(dir, "repo-primary"), filepath.Join(dir, "repo-secondary")},
+		IssueID:   uuid.NewString(),
+		Project:   "project-" + uuid.NewString(),
+		Harnesses: seededOptions{AssigneeHarness: options.AssigneeHarness, ReviewerHarness: options.ReviewerHarness},
+	}
+	InitRepository(t, seed.Repos[0], map[string]string{".gitignore": ".worktrees/\n", "hello.txt": "before\n"})
+	InitRepository(t, seed.Repos[1], map[string]string{".gitignore": ".worktrees/\n", "lib.txt": "v1\n"})
+	knowledge := writeKnowledge(t, filepath.Join(dir, "knowledge-pack"), options.Knowledge)
+
+	ctx := context.Background()
+	db, err := sqlite.OpenCoordination(ctx, filepath.Join(dir, "runtime.sqlite"), sqlite.DefaultConfig())
+	must(t, "open store", err)
+	defer func() { must(t, "close seeding store", db.Close()) }()
+	profile := func(name, username, role, harness string) team.Profile {
+		return team.Profile{
+			ID:             uuid.NewString(),
+			Name:           name,
+			Username:       username,
+			Role:           role,
+			Harness:        harness,
+			Model:          "Default",
+			KnowledgeRoot:  knowledge,
+			Languages:      append([]string{}, options.Languages...),
+			Assigned:       []string{},
+			AssignedGroups: []string{},
+		}
+	}
+	seed.Assignee = profile("Dev Agent", "dev", "Developer", options.AssigneeHarness)
+	seed.Reviewer = profile("Rev Agent", "rev", "Reviewer", options.ReviewerHarness)
+	must(t, "save Team", db.SaveTeamAgents(ctx, []team.Profile{seed.Assignee, seed.Reviewer}, false))
+	project := working.Project{
+		ID:   seed.Project,
+		Name: "Fixture",
+		Repositories: []working.Repository{
+			{ID: "repo-primary-" + seed.Project, Name: "primary", Path: seed.Repos[0]},
+			{ID: "repo-secondary-" + seed.Project, Name: "secondary", Path: seed.Repos[1]},
+		},
+		DefaultRepository: "repo-primary-" + seed.Project,
+	}
+	must(t, "save project", db.SaveWorkingProjects(ctx, []working.Project{project}, false))
+	issue := working.Issue{
+		ID:              seed.IssueID,
+		IssueKey:        "FIX",
+		Project:         seed.Project,
+		Title:           cmpOr(options.Title, "Update greeting"),
+		Description:     cmpOr(options.Description, "Update hello.txt and lib.txt."),
+		Criteria:        options.Criteria,
+		Assignee:        seed.Assignee.ID,
+		Reviewer:        seed.Reviewer.ID,
+		Priority:        working.High,
+		Status:          working.Todo,
+		WorkspacePolicy: options.Policy,
+		CommitPolicy:    working.NoCommits,
+	}
+	must(t, "save issue", db.SaveWorkingIssue(ctx, issue))
+	return seed
+}
+
+// Open starts an application instance over seeded data, recovering whatever a
+// previous instance left behind.
+func Open(t *testing.T, seed Seed, options Options) *Fixture {
+	t.Helper()
+	f := &Fixture{
+		Seed:    seed,
+		Claude:  agentmock.NewClaude(),
+		Codex:   agentmock.NewCodex(),
+		options: options,
+		resolve: func(_, model string) (string, error) {
+			if model == "Default" {
+				return "", nil
+			}
+			return model, nil
+		},
+	}
+	f.start(t)
+	t.Cleanup(func() { f.Close(t) })
+	return f
+}
+
+func (f *Fixture) start(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
+	log := testr.New(t)
+	var err error
+	f.DB, err = sqlite.OpenCoordination(ctx, filepath.Join(f.Dir, "runtime.sqlite"), sqlite.DefaultConfig())
+	must(t, "open store", err)
+	f.Core = core.New(f.DB, log)
+	_, err = f.Core.RecoverInterrupted(ctx)
+	must(t, "recover interrupted turns", err)
+	url := "http://127.0.0.1:1/mcp"
+	if f.options.MCP {
+		f.endpoint, err = mcp.Start(ctx, f.Core, log)
+		must(t, "start MCP endpoint", err)
+		url = f.endpoint.URL
+	}
+	write := f.options.WriteEvents
+	if write == nil {
+		write = f.DB.WriteExecutionEvents
+	}
+	f.events, err = store.StartEventWriter(ctx, store.DefaultEventConfig(), write)
+	must(t, "start event writer", err)
+	f.runner, err = collaboration.Start(ctx, collaboration.Config{
+		Service:     f.Core,
+		MCPURL:      url,
+		EvidenceDir: filepath.Join(f.Dir, "evidence"),
+		Adapters:    []collaboration.Adapter{f.Claude, f.Codex},
+		Log:         log,
+	})
+	must(t, "start turn runner", err)
+	f.Core.SetMessageNotifier(f.runner.NotifyMessage)
+	f.Agents = team.NewRegistry(f.DB, log).WithRoleLoader(knowledge.LoadRoles)
+	f.Service, err = issues.New(ctx, issues.Config{
+		Turns:     f.runner,
+		Store:     f.Core,
+		Board:     f.DB,
+		Durable:   f.DB,
+		Events:    f.events,
+		Agents:    f.Agents,
+		Context:   issues.NewContextBuilder(f.DB),
+		Knowledge: issues.LoadAgentKnowledge,
+		Harness: func(_ context.Context, harness, model string) (agent.Binary, string, error) {
+			f.mu.Lock()
+			resolve := f.resolve
+			f.mu.Unlock()
+			resolved, err := resolve(harness, model)
+			kind := agent.Claude
+			if harness == team.HarnessCodex {
+				kind = agent.Codex
+			}
+			return agent.Binary{Kind: kind, Path: "/mock/" + string(kind), Version: "mock-1"}, resolved, err
+		},
+		EvidenceDir: filepath.Join(f.Dir, "evidence"),
+		Heartbeat:   f.options.Heartbeat,
+		Log:         log,
+		Tracer:      f.options.Tracer,
+	})
+	must(t, "start issue service", err)
+	f.open = true
+}
+
+// SetResolver replaces the harness preflight.
+func (f *Fixture) SetResolver(resolve func(harness, model string) (string, error)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.resolve = resolve
+}
+
+// Close shuts the instance down in the application's order.
+func (f *Fixture) Close(t *testing.T) {
+	t.Helper()
+	if !f.open {
+		return
+	}
+	f.open = false
+	ctx, cancel := context.WithTimeout(context.Background(), waitTimeout)
+	defer cancel()
+	if err := f.Service.Close(ctx); err != nil {
+		t.Errorf("close issue service: %v", err)
+	}
+	f.runner.Close()
+	if f.endpoint != nil {
+		if err := f.endpoint.Close(ctx); err != nil {
+			t.Errorf("close MCP endpoint: %v", err)
+		}
+		f.endpoint = nil
+	}
+	if err := f.events.Close(ctx); err != nil && f.options.WriteEvents == nil {
+		t.Errorf("close event writer: %v", err)
+	}
+	if err := f.DB.Close(); err != nil {
+		t.Errorf("close store: %v", err)
+	}
+}
+
+// Restart closes the instance and opens a new one over the same data. The mock
+// adapters keep their recorded specs and queued responses.
+func (f *Fixture) Restart(t *testing.T) {
+	t.Helper()
+	f.Close(t)
+	f.start(t)
+}
+
+// AssigneeAdapter is the mock adapter of the assignee's harness.
+func (f *Fixture) AssigneeAdapter() *agentmock.Adapter { return f.adapter(f.Harnesses.AssigneeHarness) }
+
+// ReviewerAdapter is the mock adapter of the reviewer's harness.
+func (f *Fixture) ReviewerAdapter() *agentmock.Adapter { return f.adapter(f.Harnesses.ReviewerHarness) }
+
+func (f *Fixture) adapter(harness string) *agentmock.Adapter {
+	if harness == team.HarnessCodex {
+		return f.Codex
+	}
+	return f.Claude
+}
+
+// Start begins or retries the issue.
+func (f *Fixture) Start(t *testing.T) issues.Execution {
+	t.Helper()
+	view, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: f.IssueID})
+	must(t, "start issue", err)
+	return view
+}
+
+// View returns the issue's current execution.
+func (f *Fixture) View(t *testing.T) issues.Execution {
+	t.Helper()
+	return f.ViewIssue(t, f.IssueID)
+}
+
+// ViewIssue returns the current execution of any issue of the fixture.
+func (f *Fixture) ViewIssue(t *testing.T, issueID string) issues.Execution {
+	t.Helper()
+	view, err := f.Service.Get(context.Background(), issueID)
+	must(t, "get execution", err)
+	return view
+}
+
+// StartIssue begins or retries any issue of the fixture.
+func (f *Fixture) StartIssue(t *testing.T, issueID string, fresh bool) issues.Execution {
+	t.Helper()
+	view, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: issueID, Fresh: fresh})
+	must(t, "start issue", err)
+	return view
+}
+
+// Wait blocks until no worker runs the issue and checks the phase it ended in.
+func (f *Fixture) Wait(t *testing.T, want issues.Phase) issues.Execution {
+	t.Helper()
+	return f.WaitIssue(t, f.IssueID, want)
+}
+
+// WaitIssue is Wait for any issue of the fixture.
+func (f *Fixture) WaitIssue(t *testing.T, issueID string, want issues.Phase) issues.Execution {
+	t.Helper()
+	deadline := time.Now().Add(waitTimeout)
+	for {
+		view := f.ViewIssue(t, issueID)
+		if !view.Active {
+			if view.Phase != want {
+				t.Fatalf("phase = %s (error %q), want %s; activity=%+v", view.Phase, view.Error, want, view.Activity)
+			}
+			return view
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("execution still active in %s: %s", view.Phase, view.Detail)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// IssueStatus is the board status of the fixture issue.
+func (f *Fixture) IssueStatus(t *testing.T) working.Status {
+	t.Helper()
+	issue, err := f.DB.WorkingIssue(context.Background(), f.IssueID)
+	must(t, "read issue", err)
+	return issue.Status
+}
+
+// RunSnapshot is the immutable agent configuration recorded for a native run.
+func (f *Fixture) RunSnapshot(t *testing.T, turnID string) map[string]any {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(f.Dir, "runtime.sqlite"))
+	must(t, "open snapshot reader", err)
+	defer func() { must(t, "close snapshot reader", db.Close()) }()
+	var raw string
+	must(t, "read run snapshot", db.QueryRow("SELECT configuration FROM agent_run_snapshots WHERE run_id = ?", turnID).Scan(&raw))
+	var snapshot map[string]any
+	must(t, "decode run snapshot", json.Unmarshal([]byte(raw), &snapshot))
+	return snapshot
+}
+
+// InitRepository creates a Git repository with one commit.
+func InitRepository(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	must(t, "create repository", os.MkdirAll(dir, 0o700))
+	for name, content := range files {
+		must(t, "create repository directory", os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o700))
+		must(t, "write repository file", os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
+	}
+	Git(t, dir, "init", "--quiet")
+	Git(t, dir, "add", ".")
+	Git(t, dir, "-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "--quiet", "-m", "init")
+}
+
+// Git runs a Git command in dir and returns its output.
+func Git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	command := exec.Command("git", args...)
+	command.Dir = dir
+	out, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return string(out)
+}
+
+func writeKnowledge(t *testing.T, root string, docs []KnowledgeDoc) string {
+	t.Helper()
+	if len(docs) == 0 {
+		docs = []KnowledgeDoc{{ID: "dna", Path: "knowledge/ENGINEERING.md", Kind: "engineering", Load: "bootstrap", Status: "approved",
+			Body: "# Engineering DNA\nVerify everything."}}
+	}
+	entries := make([]map[string]any, 0, len(docs))
+	for _, doc := range docs {
+		full := filepath.Join(root, filepath.FromSlash(doc.Path))
+		must(t, "create knowledge directory", os.MkdirAll(filepath.Dir(full), 0o700))
+		must(t, "write knowledge document", os.WriteFile(full, []byte(doc.Body), 0o600))
+		entries = append(entries, map[string]any{
+			"id": doc.ID, "path": doc.Path, "kind": doc.Kind, "load": doc.Load, "status": cmpOr(doc.Status, "approved"),
+			"roles": nonNil(doc.Roles), "languages": nonNil(doc.Languages), "capabilities": nonNil(doc.Capabilities),
+		})
+	}
+	manifest := map[string]any{"schemaVersion": 1, "id": "engineering-knowledge", "version": "1.0.0", "status": "approved", "entries": entries}
+	raw, err := json.Marshal(manifest)
+	must(t, "encode manifest", err)
+	must(t, "write manifest", os.WriteFile(filepath.Join(root, "manifest.json"), raw, 0o600))
+	return root
+}
+
+func cmpOr(value, fallback string) string {
+	if value == "" {
+		return fallback
+	}
+	return value
+}
+
+func nonNil(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return values
+}
+
+func must(t *testing.T, step string, err error) {
+	t.Helper()
+	if err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("%s: %v", step, err)
+	}
+}
