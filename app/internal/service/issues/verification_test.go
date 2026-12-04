@@ -114,24 +114,46 @@ func TestAReviewerMayEnterAWorktreeAndMergeStderrWithoutChangingTheCheck(t *test
 	}
 }
 
-func TestReviewIsBlockedOnlyWhenNothingFailed(t *testing.T) {
-	r := func(id, status string) CriterionResult { return CriterionResult{ID: id, Status: status} }
+func TestClassifyRejection(t *testing.T) {
+	r := func(id, status, blocker string) CriterionResult {
+		return CriterionResult{ID: id, Status: status, Blocker: blocker}
+	}
 	cases := []struct {
-		name    string
-		results []CriterionResult
-		blocked []string
-		ok      bool
+		name     string
+		results  []CriterionResult
+		kind     string
+		criteria string
 	}{
-		{"nothing blocked", []CriterionResult{r("AC-1", "PASSED")}, nil, false},
-		{"blocked and passed", []CriterionResult{r("AC-1", "PASSED"), r("AC-2", "BLOCKED")}, []string{"AC-2"}, true},
-		{"several blocked", []CriterionResult{r("AC-1", "BLOCKED"), r("AC-2", "BLOCKED")}, []string{"AC-1", "AC-2"}, true},
-		{"a failure makes it a defect", []CriterionResult{r("AC-1", "FAILED"), r("AC-2", "BLOCKED")}, nil, false},
-		{"unverified alone is not a blocker", []CriterionResult{r("AC-1", "UNVERIFIED")}, nil, false},
+		{"nothing blocked", []CriterionResult{r("AC-1", "PASSED", "")}, "", ""},
+		{"environment only", []CriterionResult{r("AC-1", "PASSED", ""), r("AC-2", "BLOCKED", BlockerEnvironment)}, BlockerEnvironment, "AC-2"},
+		{"several environment", []CriterionResult{r("AC-1", "BLOCKED", BlockerEnvironment), r("AC-2", "BLOCKED", BlockerEnvironment)}, BlockerEnvironment, "AC-1,AC-2"},
+		{"ambiguity needs the director", []CriterionResult{r("AC-1", "BLOCKED", BlockerAmbiguity)}, BlockerAmbiguity, "AC-1"},
+		{"ambiguity outranks environment", []CriterionResult{r("AC-1", "BLOCKED", BlockerEnvironment), r("AC-2", "BLOCKED", BlockerAmbiguity)}, BlockerAmbiguity, "AC-2,AC-1"},
+		{"missing evidence is the assignee's to supply", []CriterionResult{r("AC-1", "BLOCKED", BlockerMissingEvidence)}, "", ""},
+		{"a declared defect is a defect", []CriterionResult{r("AC-1", "BLOCKED", BlockerDefect)}, "", ""},
+		{"an unclassified block is never assumed to be the environment", []CriterionResult{r("AC-1", "BLOCKED", "")}, "", ""},
+		{"an unknown class is unclassified", []CriterionResult{r("AC-1", "BLOCKED", "NETWORK")}, "", ""},
+		{"anything actionable wins over an environment block", []CriterionResult{r("AC-1", "BLOCKED", BlockerEnvironment), r("AC-2", "BLOCKED", BlockerMissingEvidence)}, "", ""},
+		{"a failure makes it a defect", []CriterionResult{r("AC-1", "FAILED", ""), r("AC-2", "BLOCKED", BlockerEnvironment)}, "", ""},
+		{"unverified alone is not a blocker", []CriterionResult{r("AC-1", "UNVERIFIED", "")}, "", ""},
 	}
 	for _, tc := range cases {
-		blocked, ok := reviewIsBlocked(tc.results)
-		if ok != tc.ok || strings.Join(blocked, ",") != strings.Join(tc.blocked, ",") {
-			t.Errorf("%s: blocked=%v ok=%v, want %v %v", tc.name, blocked, ok, tc.blocked, tc.ok)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			got := classifyRejection(tc.results)
+			if got.Kind != tc.kind || strings.Join(got.Criteria, ",") != tc.criteria {
+				t.Fatalf("classifyRejection = %+v, want %s [%s]", got, tc.kind, tc.criteria)
+			}
+			if got.pauses() != (tc.kind != "") {
+				t.Fatalf("pauses = %v for %q", got.pauses(), tc.kind)
+			}
+		})
+	}
+}
+
+func TestBlockerOnlyMeansSomethingOnABlockedEntry(t *testing.T) {
+	review := reviewWith(t, `[{"id":"AC-1","status":"PASSED","evidence":"x","blocker":"environment_blocker"},{"id":"AC-2","status":"BLOCKED","evidence":"y","blocker":" environment_blocker "}]`)
+	results, _ := verifyCriteria(Execution{}, "one\ntwo", review)
+	if results[0].Blocker != "" || results[1].Blocker != BlockerEnvironment {
+		t.Fatalf("blockers = %q, %q", results[0].Blocker, results[1].Blocker)
 	}
 }

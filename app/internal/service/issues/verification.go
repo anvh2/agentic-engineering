@@ -15,7 +15,29 @@ type CriterionResult struct {
 	Status   string `json:"status"`
 	Evidence string `json:"evidence"`
 	Command  string `json:"command"`
+	// Blocker says why a BLOCKED criterion could not be verified. It is the
+	// reviewer's structured claim, never inferred from the evidence text.
+	Blocker string `json:"blocker,omitempty"`
 }
+
+// Why a criterion could not be established. A reviewer names one of these for
+// every BLOCKED entry; the runtime acts on the class and never on free text.
+const (
+	// BlockerEnvironment: the reviewer's environment prevented the check
+	// (toolchain, network, permissions). The assignee cannot fix it by editing.
+	BlockerEnvironment = "ENVIRONMENT_BLOCKER"
+	// BlockerMissingEvidence: the change gives the reviewer nothing to check
+	// (no test, no output, no documented behaviour). The assignee can supply it.
+	BlockerMissingEvidence = "MISSING_EVIDENCE"
+	// BlockerAmbiguity: the criterion itself cannot be decided as written. Only
+	// the Director can clarify it.
+	BlockerAmbiguity = "REQUIREMENT_AMBIGUITY"
+	// BlockerDefect: what stops the check is a defect in the change.
+	BlockerDefect = "IMPLEMENTATION_DEFECT"
+	// blockerUnclassified is a BLOCKED entry that named no valid class. It is
+	// never assumed to be an environment problem.
+	blockerUnclassified = "UNCLASSIFIED"
+)
 
 var verificationInvoker = regexp.MustCompile(`^(?:go (?:build|vet)|(?:npm|pnpm|yarn|bun) (?:run )?(?:build|typecheck|lint)|(?:sh|bash) [\w./-]*test[\w./-]*\.sh)\b`)
 
@@ -46,6 +68,9 @@ func verificationInstructions(text string) string {
 	return "\n\nRecord verification as a JSON array in submit_review.verification. " +
 		`Example: [{"id":"AC-1","status":"PASSED","evidence":"path/to/file describes the reviewed change","command":"go test ./..."}]. ` +
 		"Use PASSED, FAILED, BLOCKED or UNVERIFIED for each listed criterion. " +
+		"A BLOCKED entry must also carry \"blocker\": ENVIRONMENT_BLOCKER when your environment stopped the check, " +
+		"MISSING_EVIDENCE when the change gives you nothing to check, REQUIREMENT_AMBIGUITY when the criterion cannot be decided as written, " +
+		"or IMPLEMENTATION_DEFECT when a defect in the change stops the check. " +
 		"For build and test criteria, run the command yourself, report the exact command and use one command per tool call. " +
 		"A criterion that needs several commands gets one entry per command, repeating its id; never chain commands in one command field. " +
 		"Approve only when each criterion passed. Criteria:" + criteria.String()
@@ -96,6 +121,10 @@ func establishedEntry(view Execution, turnID, criterion string, item CriterionRe
 	default:
 		item.Status = "UNVERIFIED"
 	}
+	item.Blocker = strings.ToUpper(strings.TrimSpace(item.Blocker))
+	if item.Status != "BLOCKED" {
+		item.Blocker = "" // a class only means something on a BLOCKED entry
+	}
 	if item.Status == "PASSED" && (strings.TrimSpace(item.Evidence) == "" ||
 		commandCriterion.MatchString(strings.ToLower(criterion)) && !reviewCommandPassedForRun(view, turnID, item.Command)) {
 		item.Status = "UNVERIFIED"
@@ -114,7 +143,7 @@ func combineEntries(entries []CriterionResult) CriterionResult {
 	var evidence, commands []string
 	for _, e := range entries {
 		if rank[e.Status] > rank[out.Status] {
-			out.Status = e.Status
+			out.Status, out.Blocker = e.Status, e.Blocker
 		}
 		if strings.TrimSpace(e.Evidence) != "" {
 			evidence = append(evidence, strings.TrimSpace(e.Evidence))
@@ -216,20 +245,82 @@ func actionableRevision(e *execution) string {
 	return ""
 }
 
-// reviewIsBlocked reports whether a rejection is an obstacle to verifying the
-// change rather than a defect in it: the reviewer found nothing wrong
-// (no criterion FAILED) but could not check at least one criterion (BLOCKED).
-// The assignee cannot fix that by editing code, so sending the change back for
-// revision only spends a round and a model turn. The rule reads the structured
-// verdict the reviewer recorded; it never inspects free text.
-func reviewIsBlocked(results []CriterionResult) (blocked []string, ok bool) {
+// reviewClass is the runtime's reading of a rejected review.
+type reviewClass struct {
+	// Kind is one of the Blocker* classes, or "" when the rejection is an
+	// ordinary defect of the change.
+	Kind string
+	// Criteria are the blocked criteria that decided the class.
+	Criteria []string
+}
+
+// pauses reports whether the rejection is an obstacle the assignee cannot fix
+// by editing code: it uses no round and requests no revision.
+func (c reviewClass) pauses() bool {
+	return c.Kind == BlockerEnvironment || c.Kind == BlockerAmbiguity
+}
+
+// classifyRejection reads the structured verdict a reviewer recorded; it never
+// inspects free text. Precedence favours the assignee: anything the assignee can
+// act on makes the whole rejection an ordinary one.
+//
+//  1. Any FAILED criterion is a defect.
+//  2. A BLOCKED criterion that is a defect, missing evidence or has no valid
+//     class is actionable by the assignee, so it is ordinary too. An
+//     unclassified block is never assumed to be an environment problem.
+//  3. Otherwise a REQUIREMENT_AMBIGUITY needs the Director.
+//  4. Otherwise every blocked criterion is an ENVIRONMENT_BLOCKER.
+//
+// A rejection with no BLOCKED criterion at all is ordinary.
+func classifyRejection(results []CriterionResult) reviewClass {
+	var environment, ambiguous []string
+	actionable := false
 	for _, r := range results {
 		switch r.Status {
 		case "FAILED":
-			return nil, false
+			return reviewClass{}
 		case "BLOCKED":
-			blocked = append(blocked, r.ID)
+			switch r.Blocker {
+			case BlockerEnvironment:
+				environment = append(environment, r.ID)
+			case BlockerAmbiguity:
+				ambiguous = append(ambiguous, r.ID)
+			default: // defect, missing evidence, or unclassified
+				actionable = true
+			}
 		}
 	}
-	return blocked, len(blocked) > 0
+	switch {
+	case actionable:
+		return reviewClass{}
+	case len(ambiguous) > 0:
+		return reviewClass{Kind: BlockerAmbiguity, Criteria: append(ambiguous, environment...)}
+	case len(environment) > 0:
+		return reviewClass{Kind: BlockerEnvironment, Criteria: environment}
+	}
+	return reviewClass{}
+}
+
+// blockedClasses lists the distinct classes of the BLOCKED criteria, in a stable
+// order, or "" when none is blocked.
+func blockedClasses(results []CriterionResult) string {
+	seen := map[string]bool{}
+	for _, r := range results {
+		if r.Status != "BLOCKED" {
+			continue
+		}
+		class := r.Blocker
+		switch class {
+		case BlockerEnvironment, BlockerMissingEvidence, BlockerAmbiguity, BlockerDefect:
+		default:
+			class = blockerUnclassified
+		}
+		seen[class] = true
+	}
+	classes := make([]string, 0, len(seen))
+	for class := range seen {
+		classes = append(classes, class)
+	}
+	slices.Sort(classes)
+	return strings.Join(classes, ",")
 }

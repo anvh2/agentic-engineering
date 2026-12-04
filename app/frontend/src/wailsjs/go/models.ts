@@ -638,6 +638,7 @@ export namespace issues {
 	    status: string;
 	    evidence: string;
 	    command: string;
+	    blocker?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new CriterionResult(source);
@@ -649,6 +650,7 @@ export namespace issues {
 	        this.status = source["status"];
 	        this.evidence = source["evidence"];
 	        this.command = source["command"];
+	        this.blocker = source["blocker"];
 	    }
 	}
 	export class Message {

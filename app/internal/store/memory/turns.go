@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"math"
 	"sort"
 	"time"
 
@@ -448,4 +449,45 @@ func (s *Turns) ListTurns(ctx context.Context, id string, limit int) ([]c.TurnSu
 		out = out[:limit]
 	}
 	return out, nil
+}
+
+// ObjectiveSpend aggregates every usage row of the objective.
+func (s *Turns) ObjectiveSpend(ctx context.Context, id string) (c.SpendTotals, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var totals c.SpendTotals
+	if err := ctx.Err(); err != nil {
+		return totals, err
+	}
+	counted := map[string]bool{}
+	for key, t := range s.turns {
+		se := s.sessions[t.start.SessionID].session
+		if s.participants[se.ParticipantID].profile.ObjectiveID != id {
+			continue
+		}
+		totals.TurnsCounted++
+		counted[key] = true
+		if t.state != "RUNNING" {
+			totals.TurnsWithoutUsage++
+		}
+	}
+	withUsage := map[string]bool{}
+	for _, u := range s.usage {
+		if !counted[u.TurnID] {
+			continue
+		}
+		if !withUsage[u.TurnID] && counted[u.TurnID] {
+			withUsage[u.TurnID] = true
+			if s.turns[u.TurnID].state != "RUNNING" {
+				totals.TurnsWithoutUsage--
+			}
+		}
+		if u.CostUSD == nil {
+			totals.UnreportedRecords++
+			continue
+		}
+		totals.ReportedRecords++
+		totals.CostMicroUSD += int64(math.Round(*u.CostUSD * 1e6))
+	}
+	return totals, nil
 }

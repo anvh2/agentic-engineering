@@ -183,9 +183,14 @@ func (s *Service) preflightParticipant(ctx context.Context, e *execution, p *par
 	}
 	label := fmt.Sprintf("%s (%s, %s)", p.profile.Name, p.profile.Role, p.profile.Harness)
 	if probeErr != nil {
-		s.mu.Lock()
-		s.recordLocked(e, "preflight", "Runtime", label+": the harness PATH could not be probed ("+sanitizeDiagnostic(probeErr.Error())+"); the application PATH was checked instead")
-		s.mu.Unlock()
+		// The application PATH says nothing about the environment this harness
+		// resolves tools in (AEP-07), so a failed probe is a failed check, not a
+		// reason to approve the worktree against a different PATH.
+		failure := newPreflightError(nil, codeHarnessPathUnknown, "harness.path", "a verified tool search path for "+p.profile.Harness, "",
+			"the "+p.profile.Harness+" harness PATH could not be probed: "+probeErr.Error(),
+			"Fix the login shell so it starts cleanly, or retry; the application PATH is not accepted as evidence for this harness.")
+		failure.Agent = sanitizeDiagnostic(label)
+		return failure
 	}
 	for _, checkout := range p.checkouts {
 		if err := environmentCheck(ctx, checkout.Dir, searchPath, s.probeTimeout); err != nil {

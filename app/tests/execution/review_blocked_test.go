@@ -18,7 +18,7 @@ func TestBlockedReviewIsNotADefectAndUsesNoRound(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested,
-		`[{"id":"AC-1","status":"PASSED","evidence":"hello.txt and lib.txt are updated"},{"id":"AC-2","status":"BLOCKED","evidence":"go: toolchain too old to build"}]`, nil))
+		`[{"id":"AC-1","status":"PASSED","evidence":"hello.txt and lib.txt are updated"},{"id":"AC-2","status":"BLOCKED","blocker":"ENVIRONMENT_BLOCKER","evidence":"go: toolchain too old to build"}]`, nil))
 	f.Start(t)
 	blocked := f.Wait(t, issues.PhaseFailed)
 
@@ -37,7 +37,7 @@ func TestBlockedReviewIsNotADefectAndUsesNoRound(t *testing.T) {
 	}
 	var noted bool
 	for _, a := range blocked.Activity {
-		noted = noted || (a.Kind == "review" && strings.Contains(a.Text, "Review blocked, not a defect: AC-2"))
+		noted = noted || (a.Kind == "review" && strings.Contains(a.Text, "Review blocked, not a defect (ENVIRONMENT_BLOCKER): AC-2"))
 	}
 	if !noted {
 		t.Fatalf("the classification must be recorded: %+v", blocked.Activity)
@@ -64,12 +64,48 @@ func TestFailedCriterionStillCountsAsADefect(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested,
-		`[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"},{"id":"AC-2","status":"BLOCKED","evidence":"no toolchain"}]`, nil))
+		`[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"},{"id":"AC-2","status":"BLOCKED","blocker":"ENVIRONMENT_BLOCKER","evidence":"no toolchain"}]`, nil))
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseInReview)
 	if view.ReviewRounds != 2 {
 		t.Fatalf("a failed criterion must use a round: %d", view.ReviewRounds)
+	}
+}
+
+// A criterion that cannot be decided as written needs the Director, not another
+// model turn: no round is used and no revision is requested, with its own code.
+func TestAmbiguousCriterionPausesForTheDirector(t *testing.T) {
+	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f.AssigneeAdapter().Queue(f.Implement(change))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested,
+		`[{"id":"AC-1","status":"PASSED","evidence":"updated"},{"id":"AC-2","status":"BLOCKED","blocker":"REQUIREMENT_AMBIGUITY","evidence":"two incompatible readings"}]`, nil))
+	f.Start(t)
+	paused := f.Wait(t, issues.PhaseFailed)
+	if paused.Error != erp.IssueRequirementAmbiguous.Error() || paused.ReviewRounds != 0 || len(paused.Runs) != 2 {
+		t.Fatalf("error=%q rounds=%d runs=%d", paused.Error, paused.ReviewRounds, len(paused.Runs))
+	}
+}
+
+// Missing evidence and an unclassified block are things the assignee can act on:
+// they are ordinary rejections that use a round and return to the assignee.
+func TestMissingEvidenceAndUnclassifiedBlocksReturnToTheAssignee(t *testing.T) {
+	for name, entry := range map[string]string{
+		"missing evidence": `"status":"BLOCKED","blocker":"MISSING_EVIDENCE","evidence":"no test covers it"`,
+		"unclassified":     `"status":"BLOCKED","evidence":"could not check"`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+			f.AssigneeAdapter().Queue(f.Implement(change))
+			f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, `[{"id":"AC-1","status":"PASSED","evidence":"ok"},{"id":"AC-2",`+entry+`}]`, nil))
+			f.AssigneeAdapter().Queue(f.Implement(change))
+			f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+			f.Start(t)
+			view := f.Wait(t, issues.PhaseInReview)
+			if view.ReviewRounds != 2 {
+				t.Fatalf("an actionable block must use a round: %d", view.ReviewRounds)
+			}
+		})
 	}
 }

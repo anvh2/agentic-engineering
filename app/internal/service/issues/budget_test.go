@@ -27,7 +27,9 @@ func TestDecideBudgetPolicy(t *testing.T) {
 		{"hard mode stops exactly at the limit", hard, complete(100 * cent), budgetDecisionHardStop, true},
 		{"hard mode stops past the limit", hard, complete(250 * cent), budgetDecisionHardStop, true},
 		{"unset enforcement is warn", team.DesktopSettings{BudgetCents: 100}, complete(150 * cent), budgetDecisionExceeded, false},
-		{"hard mode with no reported cost says so", hard, budgetSpend{unreported: 2}, budgetDecisionUnmeasurable, false},
+		{"hard mode with no reported cost cannot promise a limit", hard, budgetSpend{unreported: 2}, budgetDecisionUnmeasurable, true},
+		{"hard mode with only unmeasured turns cannot promise a limit", hard, budgetSpend{unmeasured: 1}, budgetDecisionUnmeasurable, true},
+		{"warn mode with no reported cost is silent", warn, budgetSpend{unreported: 2}, "", false},
 		{"hard mode with partial cost says so", hard, budgetSpend{micro: 10 * cent, reported: 1, unreported: 1}, budgetDecisionPartialSpend, false},
 		{"partial cost still stops once the reported part reaches the limit", hard, budgetSpend{micro: 100 * cent, reported: 1, unreported: 3}, budgetDecisionHardStop, true},
 		{"a fresh issue under hard mode is silent", hard, budgetSpend{}, "", false},
@@ -47,14 +49,32 @@ func TestBudgetSpendCoverage(t *testing.T) {
 		spend budgetSpend
 		want  string
 	}{
-		"nothing ran":   {budgetSpend{}, budgetCoverageComplete},
-		"all reported":  {budgetSpend{reported: 3}, budgetCoverageComplete},
-		"none reported": {budgetSpend{unreported: 3}, budgetCoverageUnavailable},
-		"some reported": {budgetSpend{reported: 1, unreported: 2}, budgetCoveragePartial},
+		"nothing ran":                       {budgetSpend{}, budgetCoverageComplete},
+		"all reported":                      {budgetSpend{reported: 3}, budgetCoverageComplete},
+		"none reported":                     {budgetSpend{unreported: 3}, budgetCoverageUnavailable},
+		"some reported":                     {budgetSpend{reported: 1, unreported: 2}, budgetCoveragePartial},
+		"a finished turn recorded no usage": {budgetSpend{reported: 1, unmeasured: 1}, budgetCoveragePartial},
+		"only unmeasured turns":             {budgetSpend{unmeasured: 1}, budgetCoverageUnavailable},
 	}
 	for name, tc := range cases {
 		if got := tc.spend.coverage(); got != tc.want {
 			t.Errorf("%s: coverage = %s, want %s", name, got, tc.want)
+		}
+	}
+}
+
+func TestBudgetSpendGuarantee(t *testing.T) {
+	cases := map[string]struct {
+		spend budgetSpend
+		want  string
+	}{
+		"all reported":  {budgetSpend{reported: 3}, guaranteeFull},
+		"some reported": {budgetSpend{reported: 1, unreported: 1}, guaranteeReportedOnly},
+		"none reported": {budgetSpend{unreported: 1}, guaranteeNone},
+	}
+	for name, tc := range cases {
+		if got := tc.spend.guarantee(); got != tc.want {
+			t.Errorf("%s: guarantee = %s, want %s", name, got, tc.want)
 		}
 	}
 }

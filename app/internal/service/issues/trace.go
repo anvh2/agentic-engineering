@@ -194,7 +194,7 @@ func sanitizeVersion(value string) string {
 // traceTurnOutcome records measured context counters on the turn and, when the
 // harness reported usage, one MODEL span per model with that usage.
 func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tracing.Attempt, turn, knowledge *tracing.Span, turnKey, turnID string,
-	agentSnapshot, phase string, simulated bool, started time.Time, meter *agent.ContextMeter, ledger *agent.RequestLedger, state string, tc turnContext) {
+	agentSnapshot, phase string, simulated bool, started time.Time, meter *agent.ContextMeter, requests *requestTracer, state string, tc turnContext) {
 	if trace == nil {
 		return
 	}
@@ -261,7 +261,7 @@ func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tra
 			}
 		}
 	}
-	for k, v := range traceRequests(turn, ledger, m.Resumed) {
+	for k, v := range requests.finish(m.Resumed) {
 		attrs[k] = v
 	}
 	turn.End(spanState, attrs)
@@ -270,50 +270,108 @@ func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tra
 // Bounds on what one turn may add as request and tool events.
 const maxTracedRequests, maxTracedTools = 300, 300
 
-// traceRequests records each native model request and tool call as an event
-// under the turn, and returns turn-level attributes that summarize them. Token
-// counts and sizes are OBSERVED from the native stream; the cache state and
-// prompt growth are DERIVED from them. The events carry no usage records: the
-// usage ledger is fed only by the turn totals, so nothing is counted twice. A
-// harness whose stream exposes no per-request data (Codex exec) yields
-// granularity UNAVAILABLE instead of an empty-looking zero.
-func traceRequests(turn *tracing.Span, ledger *agent.RequestLedger, resumed bool) map[string]string {
-	requests, tools := ledger.Requests(), ledger.Tools()
+// requestTracer turns the native stream into trace events while the turn runs,
+// so the Tracer sees a request, a tool call and its result as they happen and
+// not only after the turn ends. Token counts and sizes are OBSERVED from the
+// native stream; the cache state and prompt growth are DERIVED from them. The
+// events carry no usage records: the usage ledger is fed only by the turn
+// totals, so nothing is counted twice. A harness whose stream exposes no
+// per-request data (Codex exec) yields granularity UNAVAILABLE instead of an
+// empty-looking zero.
+//
+// A request is final only once its successor starts (one message arrives as
+// several events with growing output counts), so a request event is emitted
+// when the next request begins, and the last one when the turn finishes.
+type requestTracer struct {
+	emit           func(name string, attributes map[string]string)
+	ledger         *agent.RequestLedger
+	requestsSent   int
+	toolsStarted   map[string]bool
+	toolsSettled   map[string]bool
+	toolEventCount int
+}
+
+func newRequestTracer(emit func(string, map[string]string), ledger *agent.RequestLedger) *requestTracer {
+	return &requestTracer{emit: emit, ledger: ledger, toolsStarted: map[string]bool{}, toolsSettled: map[string]bool{}}
+}
+
+// observe feeds one native event to the ledger and emits whatever it settled.
+func (t *requestTracer) observe(event agent.Event) {
+	t.ledger.Observe(event)
+	requests, tools := t.ledger.Requests(), t.ledger.Tools()
+	for t.requestsSent < len(requests)-1 { // the newest request may still be growing
+		t.emitRequest(requests[t.requestsSent])
+		t.requestsSent++
+	}
+	for _, tool := range tools {
+		if !t.toolsStarted[tool.ID] {
+			t.toolsStarted[tool.ID] = true
+			if t.toolEventCount < maxTracedTools {
+				t.emit("tool.start", map[string]string{
+					"tool": identifierOr(tool.Name, "unknown"), "tool_use_id": identifierOr(tool.ID, "unknown"),
+					"request_ordinal": strconv.Itoa(tool.RequestOrdinal), "evidence": "OBSERVED",
+				})
+			}
+		}
+		if tool.Completed && !t.toolsSettled[tool.ID] {
+			t.emitTool(tool)
+		}
+	}
+}
+
+func (t *requestTracer) emitRequest(r agent.RequestRecord) {
+	if r.Ordinal > maxTracedRequests {
+		return
+	}
+	t.emit("model.request", map[string]string{
+		"ordinal": strconv.Itoa(r.Ordinal), "message_id": identifierOr(r.MessageID, "unknown"), "model": identifierOr(r.Model, "unknown"),
+		"input_tokens": strconv.FormatInt(r.Input, 10), "cache_read_tokens": strconv.FormatInt(r.CacheRead, 10),
+		"cache_creation_tokens": strconv.FormatInt(r.CacheWrite, 10), "output_tokens": strconv.FormatInt(r.Output, 10),
+		"prompt_tokens": strconv.FormatInt(r.Prompt, 10), "prompt_growth_tokens": strconv.FormatInt(r.Growth, 10),
+		"cache_state": r.CacheState, "tool_calls": strconv.Itoa(r.ToolCalls), "evidence": "OBSERVED", "cache_state_evidence": "DERIVED",
+	})
+}
+
+func (t *requestTracer) emitTool(tool agent.ToolRecord) {
+	t.toolsSettled[tool.ID] = true
+	t.toolEventCount++
+	if t.toolEventCount > maxTracedTools {
+		return
+	}
+	t.emit("tool.call", map[string]string{
+		"tool": identifierOr(tool.Name, "unknown"), "tool_use_id": identifierOr(tool.ID, "unknown"), "request_ordinal": strconv.Itoa(tool.RequestOrdinal),
+		"completed": strconv.FormatBool(tool.Completed), "is_error": strconv.FormatBool(tool.IsError),
+		"result_bytes": strconv.FormatInt(tool.ResultBytes, 10), "result_sha256_8": tool.ResultSHA256,
+		"large_result": strconv.FormatBool(tool.Large), "latency_ms": strconv.FormatInt(tool.Latency.Milliseconds(), 10), "evidence": "OBSERVED",
+	})
+}
+
+// finish emits what is still pending and returns turn-level attributes that
+// summarize the requests and tools.
+func (t *requestTracer) finish(resumed bool) map[string]string {
+	requests, tools := t.ledger.Requests(), t.ledger.Tools()
 	if len(requests) == 0 {
 		return map[string]string{"request_granularity": "UNAVAILABLE"}
+	}
+	for ; t.requestsSent < len(requests); t.requestsSent++ {
+		t.emitRequest(requests[t.requestsSent])
 	}
 	summary := map[string]string{"request_granularity": "REQUEST", "requests_observed": strconv.Itoa(len(requests))}
 	var peak int64
 	breaks, large := 0, 0
-	for i, r := range requests {
+	for _, r := range requests {
 		peak = max(peak, r.Prompt)
 		if r.CacheState == agent.CacheBreakFull || r.CacheState == agent.CacheBreakPart {
 			breaks++
 		}
-		if i >= maxTracedRequests {
-			continue
-		}
-		turn.Event("model.request", map[string]string{
-			"ordinal": strconv.Itoa(r.Ordinal), "message_id": identifierOr(r.MessageID, "unknown"), "model": identifierOr(r.Model, "unknown"),
-			"input_tokens": strconv.FormatInt(r.Input, 10), "cache_read_tokens": strconv.FormatInt(r.CacheRead, 10),
-			"cache_creation_tokens": strconv.FormatInt(r.CacheWrite, 10), "output_tokens": strconv.FormatInt(r.Output, 10),
-			"prompt_tokens": strconv.FormatInt(r.Prompt, 10), "prompt_growth_tokens": strconv.FormatInt(r.Growth, 10),
-			"cache_state": r.CacheState, "tool_calls": strconv.Itoa(r.ToolCalls), "evidence": "OBSERVED", "cache_state_evidence": "DERIVED",
-		})
 	}
-	for i, t := range tools {
-		if t.Large {
+	for _, tool := range tools {
+		if tool.Large {
 			large++
 		}
-		if i >= maxTracedTools {
-			continue
+		if !t.toolsSettled[tool.ID] {
+			t.emitTool(tool) // a call that never returned is recorded as such
 		}
-		turn.Event("tool.call", map[string]string{
-			"tool": identifierOr(t.Name, "unknown"), "tool_use_id": identifierOr(t.ID, "unknown"), "request_ordinal": strconv.Itoa(t.RequestOrdinal),
-			"completed": strconv.FormatBool(t.Completed), "is_error": strconv.FormatBool(t.IsError),
-			"result_bytes": strconv.FormatInt(t.ResultBytes, 10), "result_sha256_8": t.ResultSHA256,
-			"large_result": strconv.FormatBool(t.Large), "latency_ms": strconv.FormatInt(t.Latency.Milliseconds(), 10), "evidence": "OBSERVED",
-		})
 	}
 	summary["max_prompt_tokens"] = strconv.FormatInt(peak, 10)
 	summary["cache_breaks"] = strconv.Itoa(breaks)
@@ -487,25 +545,48 @@ func (s *Service) TraceResolver(ctx context.Context) tracing.Resolver {
 	}
 }
 
-// traceBudget records the budget in effect when the attempt started. It is a
+// Budget policy statuses recorded on every attempt, so a trace can always say
+// what budget applied, including that none did or that it could not be read.
+const (
+	budgetStatusEnabled       = "ENABLED"
+	budgetStatusDisabled      = "DISABLED"
+	budgetStatusUnavailable   = "SETTINGS_UNAVAILABLE"
+	budgetStatusNotConfigured = "NOT_CONFIGURED"
+)
+
+// traceBudget records the budget policy in effect when the attempt started, for
+// every attempt: enabled, disabled, not configured or unreadable. It is a
 // historical view; SQLite settings remain the only budget authority and the
 // enforcement decisions are made by budgetGate. The known spend is derived at
 // read time from usage.
 func (s *Service) traceBudget(ctx context.Context, trace *tracing.Attempt) {
-	if trace == nil || s.settings == nil {
+	if trace == nil {
 		return
 	}
-	settings, err := s.settings(ctx)
-	if err != nil || settings.BudgetCents <= 0 {
-		return
+	status, enforcement := budgetStatusNotConfigured, "NONE"
+	var limit *int64
+	if s.settings != nil {
+		settings, err := s.settings(ctx)
+		switch {
+		case err != nil:
+			status, enforcement = budgetStatusUnavailable, "UNKNOWN"
+		case settings.BudgetCents <= 0:
+			status, enforcement = budgetStatusDisabled, settings.Enforcement()
+		default:
+			status, enforcement = budgetStatusEnabled, settings.Enforcement()
+			value := settings.BudgetCents * microUSDPerCent
+			limit = &value
+		}
 	}
-	limit := settings.BudgetCents * microUSDPerCent
-	trace.Budget("start", &limit, nil, observability.CoverageStatusUnavailable)
-	// The snapshot has no mode column, so the policy in force is its own event:
-	// the Tracer must not guess whether this attempt could have been stopped.
-	trace.Root().Event(budgetPolicyEvent, map[string]string{
-		"enforcement": settings.Enforcement(), "limit_micro_usd": strconv.FormatInt(limit, 10),
-	})
+	trace.Budget("start", limit, nil, observability.CoverageStatusUnavailable)
+	// The snapshot has no mode or status column, so the policy in force is its
+	// own event: the Tracer must not guess whether this attempt could have been
+	// stopped.
+	attributes := map[string]string{"status": status, "enforcement": enforcement, "limit_micro_usd": "none"}
+	if limit != nil {
+		attributes["limit_micro_usd"] = strconv.FormatInt(*limit, 10)
+	}
+	trace.Root().Event(budgetPolicyEvent, attributes)
 }
 
 // promptPart is one measured piece of a turn's phase prompt. Only its size and

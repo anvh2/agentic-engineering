@@ -28,7 +28,9 @@ const maxPathProbeBytes = 64 << 10
 // The login-shell behaviour is inferred from one observed run plus a
 // deterministic reproduction, not from Codex documentation. It is isolated here
 // so that it can be corrected in one place. When the shell cannot be probed the
-// application PATH is returned together with the reason.
+// path is empty and the reason is returned: the application PATH is never
+// offered as a stand-in, because it is exactly the environment this probe exists
+// to distrust.
 func HarnessSearchPath(ctx context.Context, kind Kind, timeout time.Duration) (path string, probeErr error) {
 	base := ResolvedPATH()
 	if kind != Codex {
@@ -39,7 +41,7 @@ func HarnessSearchPath(ctx context.Context, kind Kind, timeout time.Duration) (p
 		shell = "/bin/zsh"
 	}
 	if !filepath.IsAbs(shell) {
-		return base, fmt.Errorf("login shell %q is not an absolute path", shell)
+		return "", fmt.Errorf("login shell %q is not an absolute path", shell)
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -49,18 +51,18 @@ func HarnessSearchPath(ctx context.Context, kind Kind, timeout time.Duration) (p
 	cmd.Stdout = &out
 	runErr := cmd.Run()
 	if ctx.Err() != nil {
-		return base, ctx.Err()
+		return "", ctx.Err()
 	}
 	if out.overflow {
-		return base, errors.New("login shell PATH output exceeded limit")
+		return "", errors.New("login shell PATH output exceeded limit")
 	}
 	if runErr != nil {
-		return base, fmt.Errorf("probe login shell PATH: %w", runErr)
+		return "", fmt.Errorf("probe login shell PATH: %w", runErr)
 	}
 	if resolved := strings.TrimSpace(out.String()); resolved != "" {
 		return resolved, nil
 	}
-	return base, errors.New("login shell printed an empty PATH")
+	return "", errors.New("login shell printed an empty PATH")
 }
 
 // limitedBuffer deliberately does not embed bytes.Buffer: its promoted

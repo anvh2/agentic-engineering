@@ -23,6 +23,7 @@ const (
 	codeManifestUnreadable  = "PREFLIGHT_MANIFEST_UNREADABLE"
 	codeWorkspaceNotWritten = "PREFLIGHT_WORKSPACE_NOT_WRITABLE"
 	codeProbeFailed         = "PREFLIGHT_PROBE_FAILED"
+	codeHarnessPathUnknown  = "PREFLIGHT_HARNESS_PATH_UNVERIFIED"
 )
 
 const maxDiagnosticRunes = 400

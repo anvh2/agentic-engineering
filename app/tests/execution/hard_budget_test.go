@@ -66,17 +66,27 @@ func TestWarnBudgetReportsAndNeverStops(t *testing.T) {
 	}
 }
 
-// A hard budget that no turn can measure is reported as unmeasurable instead of
-// pretending to protect the issue.
-func TestHardBudgetWithoutReportedCostSaysItCannotEnforce(t *testing.T) {
+// A hard budget that no recorded turn could measure cannot be promised, so the
+// next turn is not started; the stop says why and a retry on warn only runs.
+func TestHardBudgetWithoutReportedCostStopsInsteadOfPretendingToProtect(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
 	f.SetBudget(t, 4, team.BudgetEnforcementHard)
 	assignee := kindOf(f.Harnesses.AssigneeHarness)
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(assignee, 100, 10, nil)))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
-	if entries := budgetEntries(view); len(entries) != 1 || !strings.Contains(entries[0], "cannot be measured") {
+	stopped := f.Wait(t, issues.PhaseFailed)
+	if stopped.Error != erp.IssueBudgetUnverifiable.Error() {
+		t.Fatalf("error = %q, want the unverifiable budget code", stopped.Error)
+	}
+	if len(stopped.Runs) != 1 {
+		t.Fatalf("no turn may start once the budget cannot be measured: %+v", stopped.Runs)
+	}
+	if entries := budgetEntries(stopped); len(entries) != 1 || !strings.Contains(entries[0], "cannot be measured") {
 		t.Fatalf("unmeasurable spend must be said, not silently ignored: %v", entries)
 	}
+	f.SetBudget(t, 4, team.BudgetEnforcementWarn)
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.AssigneeAdapter().Queue(f.Implement(change))
+	f.Start(t)
+	f.Wait(t, issues.PhaseInReview)
 }

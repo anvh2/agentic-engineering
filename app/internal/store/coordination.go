@@ -85,6 +85,8 @@ type Turns interface {
 	FindPreviousUsage(ctx context.Context, turnID, provider, model string) (string, error)
 	InsertUsage(context.Context, coordination.UsageRecord) error
 	ListTurns(context.Context, string, int) ([]coordination.TurnSummary, error)
+	// ObjectiveSpend aggregates every recorded usage row of an objective.
+	ObjectiveSpend(context.Context, string) (coordination.SpendTotals, error)
 }
 
 type Reviews interface {

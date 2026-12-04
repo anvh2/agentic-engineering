@@ -38,7 +38,7 @@ func TestHarnessSearchPathCodexFollowsTheLoginShell(t *testing.T) {
 	}
 }
 
-func TestHarnessSearchPathFallsBackAndSaysWhy(t *testing.T) {
+func TestHarnessSearchPathNeverSubstitutesTheApplicationPath(t *testing.T) {
 	cases := map[string]string{
 		"shell fails":  `exit 3`,
 		"empty path":   `printf ''`,
@@ -48,7 +48,7 @@ func TestHarnessSearchPathFallsBackAndSaysWhy(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("SHELL", fakeShell(t, body))
 			got, err := HarnessSearchPath(context.Background(), Codex, 5*time.Second)
-			if err == nil || got != ResolvedPATH() {
+			if err == nil || got != "" {
 				t.Fatalf("got %q err %v", got, err)
 			}
 		})

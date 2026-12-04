@@ -612,19 +612,31 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	results, passed := verifyCriteria(e.view, e.request.AcceptanceCriteria, *verdict)
-	if blocked, ok := reviewIsBlocked(results); ok && verdict.Verdict == core.VerdictChangesRequested {
+	if class := classifyRejection(results); class.pauses() && verdict.Verdict == core.VerdictChangesRequested {
 		// An obstacle, not a defect: no round is used, no revision is requested,
 		// and the submitted change stays awaiting review, so a retry re-reviews it.
 		e.verdict = ""
 		e.view.Verification = results
 		s.traceVerification(e, results, false)
 		e.trace.Root().Event("review.blocked", map[string]string{
-			"classification": "ENVIRONMENT_BLOCKED", "criteria": strings.Join(blocked, ","), "rounds_used": strconv.Itoa(e.view.ReviewRounds),
+			"classification": class.Kind, "criteria": strings.Join(class.Criteria, ","), "rounds_used": strconv.Itoa(e.view.ReviewRounds),
+			"evidence": "REVIEWER_REPORTED",
 		})
+		code, action := erp.IssueReviewBlocked, "fix the environment, then retry to review the same change"
+		if class.Kind == BlockerAmbiguity {
+			code, action = erp.IssueRequirementAmbiguous, "clarify the acceptance criterion, then retry to review the same change"
+		}
 		s.recordLocked(e, "review", e.reviewer.profile.Name, fmt.Sprintf(
-			"Review blocked, not a defect: %s could not be verified. No review round used and no revision requested; fix the environment, then retry to review the same change",
-			strings.Join(blocked, ", ")))
-		return errors.Join(erp.IssueReviewBlocked, s.persistLocked(e))
+			"Review blocked, not a defect (%s): %s could not be verified. No review round used and no revision requested; %s",
+			class.Kind, strings.Join(class.Criteria, ", "), action))
+		return errors.Join(code, s.persistLocked(e))
+	}
+	if classes := blockedClasses(results); classes != "" {
+		// The assignee can act on these, so the rejection is ordinary; the
+		// classes stay on the trace so the Director can see why.
+		e.trace.Root().Event("review.blocked", map[string]string{
+			"classification": "ACTIONABLE", "blocker_classes": classes, "evidence": "REVIEWER_REPORTED",
+		})
 	}
 	e.view.ReviewRounds++
 	e.verdict = verdict.Verdict
@@ -802,7 +814,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 
 	var turnID string
 	meter := agent.NewContextMeter(knowledge.Index)
-	ledger := agent.NewRequestLedger()
+	requests := newRequestTracer(turnSpan.Event, agent.NewRequestLedger())
 	instructionText := instructions(e, p, knowledge, snap)
 	meter.Metrics.BootstrapBytes = len(instructionText)
 	meter.Metrics.PhasePromptBytes = len(prompt)
@@ -884,7 +896,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 				s.recordEffectiveModel(e, p, turnID, turnSpan, model, binary.Version, observed)
 			}
 			meter.Observe(event)
-			ledger.Observe(event)
+			requests.observe(event)
 			s.mu.Lock()
 			for i := range e.view.Runs {
 				if e.view.Runs[i].TurnID == turnID {
@@ -924,7 +936,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	if err != nil && turnState == "" {
 		turnState = "FAILED"
 	}
-	s.traceTurnOutcome(ctx, e, trace, turnSpan, selectSpan, turnKey, turnID, agentSnapshot, string(phase), simulated, turnStarted, meter, ledger, turnState,
+	s.traceTurnOutcome(ctx, e, trace, turnSpan, selectSpan, turnKey, turnID, agentSnapshot, string(phase), simulated, turnStarted, meter, requests, turnState,
 		turnContext{parts: parts, fingerprint: contextFingerprint(instructionText, prompt)})
 
 	var captureErr error

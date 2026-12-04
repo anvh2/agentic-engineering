@@ -58,6 +58,8 @@ type Options struct {
 	Languages []string
 	// Knowledge replaces the default one-document pack.
 	Knowledge []KnowledgeDoc
+	// Settings wraps the desktop settings reader, to inject read failures.
+	Settings func(next func(context.Context) (teammodel.DesktopSettings, error)) func(context.Context) (teammodel.DesktopSettings, error)
 }
 
 // KnowledgeDoc is one document of a fixture knowledge pack.
@@ -278,10 +280,17 @@ func (f *Fixture) start(t *testing.T) {
 		Heartbeat:   f.options.Heartbeat,
 		Log:         log,
 		Tracer:      f.options.Tracer,
-		Settings:    f.DB.DesktopSettings,
+		Settings:    f.settingsReader(),
 	})
 	must(t, "start issue service", err)
 	f.open = true
+}
+
+func (f *Fixture) settingsReader() func(context.Context) (teammodel.DesktopSettings, error) {
+	if f.options.Settings == nil {
+		return f.DB.DesktopSettings
+	}
+	return f.options.Settings(f.DB.DesktopSettings)
 }
 
 // SetBudget saves the Director's budget the way the settings screen does.

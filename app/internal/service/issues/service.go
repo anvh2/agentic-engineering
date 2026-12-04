@@ -113,6 +113,7 @@ type Store interface {
 	ListTasks(ctx context.Context, objectiveID string) ([]core.Task, error)
 	ListReviews(ctx context.Context, objectiveID string) ([]core.Review, error)
 	ListTurns(ctx context.Context, objectiveID string, limit int) ([]core.TurnSummary, error)
+	ObjectiveSpend(ctx context.Context, objectiveID string) (core.SpendTotals, error)
 	SetTaskVerdict(ctx context.Context, objectiveID, taskID string, expectedRevision int64, accepted bool, summary string, expectedReview ...string) (core.Task, error)
 }
 
@@ -229,11 +230,12 @@ type execution struct {
 	queued            []queuedComment // Director comments written before the objective existed
 	projectSnapshot   *working.Project
 	contextSnapshots  map[core.Duty]ExecutionContextPreview
-	requestID         string          // the Director action that began this attempt
-	requests          map[string]bool // every accepted action; true for a fresh start
-	history           []string        // objectives abandoned by fresh starts
-	budgetDecisions   map[string]bool // attempt/decision pairs already recorded
-	priorRuns         int             // runs recorded before the current worktrees
+	requestID         string                // the Director action that began this attempt
+	requests          map[string]bool       // every accepted action; true for a fresh start
+	history           []string              // objectives abandoned by fresh starts
+	budgetDecisions   map[string]bool       // attempt/decision pairs already recorded
+	lastBudget        *team.DesktopSettings // the last budget settings this execution read successfully
+	priorRuns         int                   // runs recorded before the current worktrees
 
 	// Tracing state, owned by the single worker of this attempt.
 	trace   *tracing.Attempt
