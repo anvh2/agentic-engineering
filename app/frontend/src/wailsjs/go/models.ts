@@ -714,6 +714,9 @@ export namespace issues {
 	    modelCheck?: string;
 	    binaryVersion?: string;
 	    nativeProfile?: string;
+	    transport?: string;
+	    transportReason?: string;
+	    usageUnverified?: boolean;
 	    purpose: string;
 	    state: string;
 	    startedAt: string;
@@ -747,6 +750,9 @@ export namespace issues {
 	        this.modelCheck = source["modelCheck"];
 	        this.binaryVersion = source["binaryVersion"];
 	        this.nativeProfile = source["nativeProfile"];
+	        this.transport = source["transport"];
+	        this.transportReason = source["transportReason"];
+	        this.usageUnverified = source["usageUnverified"];
 	        this.purpose = source["purpose"];
 	        this.state = source["state"];
 	        this.startedAt = source["startedAt"];
