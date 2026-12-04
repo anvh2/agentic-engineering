@@ -65,15 +65,11 @@ func verificationInstructions(text string) string {
 	for i, line := range criteriaOf(text) {
 		fmt.Fprintf(&criteria, "\nAC-%d %s", i+1, line)
 	}
-	return "\n\nRecord verification as a JSON array in submit_review.verification. " +
-		`Example: [{"id":"AC-1","status":"PASSED","evidence":"path/to/file describes the reviewed change","command":"go test ./..."}]. ` +
-		"Use PASSED, FAILED, BLOCKED or UNVERIFIED for each listed criterion. " +
-		"A BLOCKED entry must also carry \"blocker\": ENVIRONMENT_BLOCKER when your environment stopped the check, " +
-		"MISSING_EVIDENCE when the change gives you nothing to check, REQUIREMENT_AMBIGUITY when the criterion cannot be decided as written, " +
-		"or IMPLEMENTATION_DEFECT when a defect in the change stops the check. " +
-		"For build and test criteria, run the command yourself, report the exact command and use one command per tool call. " +
-		"A criterion that needs several commands gets one entry per command, repeating its id; never chain commands in one command field. " +
-		"Approve only when each criterion passed. Criteria:" + criteria.String()
+	return "\n\nSubmit verification as a JSON array of {id,status,evidence,command} entries. " +
+		"Use PASSED, FAILED, BLOCKED or UNVERIFIED. For BLOCKED add blocker: " +
+		"ENVIRONMENT_BLOCKER, MISSING_EVIDENCE, REQUIREMENT_AMBIGUITY or IMPLEMENTATION_DEFECT. " +
+		"Run each build/test command yourself; cite one exact command per entry. Repeat an id for multiple commands, never chain them. " +
+		"Approve only if every criterion passed. Criteria:" + criteria.String()
 }
 
 func verifyCriteria(view Execution, text string, review core.Review) ([]CriterionResult, bool) {

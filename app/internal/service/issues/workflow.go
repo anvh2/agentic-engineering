@@ -808,7 +808,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		appendPart("discovery_index_update", "the knowledge index changed since the session bootstrap", "\n\nCurrent on-demand discovery index (read only relevant documents):\n"+knowledge.Index)
 	}
 	if profile == profileLean {
-		appendPart("lean_read_guidance", "scoped, filter-first reads for this turn", "\n\nFor this turn, prefer repository CLI searches with path and pattern filters. List matching files before opening them, read only the needed ranges, and summarize large tool results. Use the on-demand knowledge index to open documents relevant to your role, language and assignment. These are reading instructions, not permission to skip required checks or capabilities.")
+		appendPart("lean_read_guidance", "scoped reads", "\n\nUse filtered CLI searches and scoped file ranges. Open only relevant on-demand knowledge. Run all required checks.")
 	}
 	if e.view.Attempt > e.firstAttempt() {
 		appendPart("recovery_checkpoint", "retry in existing worktrees: changed files and verified criteria only", recoveryPrompt(e))
