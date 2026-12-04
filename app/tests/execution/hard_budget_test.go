@@ -1,0 +1,82 @@
+package execution_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/anvh2/agentic-engineering/app/internal/models/team"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
+)
+
+func budgetEntries(view issues.Execution) []string {
+	var out []string
+	for _, a := range view.Activity {
+		if a.Kind == "budget" {
+			out = append(out, a.Text)
+		}
+	}
+	return out
+}
+
+// A hard budget stops the execution before the next turn starts, records why,
+// and a retry after the Director raises the budget continues the same issue.
+func TestHardBudgetStopsBeforeTheNextTurnAndResumesAfterARaise(t *testing.T) {
+	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f.SetBudget(t, 4, team.BudgetEnforcementHard) // $0.04
+	assignee := kindOf(f.Harnesses.AssigneeHarness)
+	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(assignee, 100, 10, ptr(0.05))))
+	f.Start(t)
+	stopped := f.Wait(t, issues.PhaseFailed)
+
+	if stopped.Error != erp.IssueBudgetReached.Error() {
+		t.Fatalf("error = %q, want the budget code", stopped.Error)
+	}
+	if len(stopped.Runs) != 1 || stopped.Runs[0].Purpose != "implement" {
+		t.Fatalf("no turn may start after the limit was reached: %+v", stopped.Runs)
+	}
+	if entries := budgetEntries(stopped); len(entries) != 1 || !strings.Contains(entries[0], "execution stopped before the next turn") {
+		t.Fatalf("the stop must be recorded once with its reason: %v", entries)
+	}
+
+	f.SetBudget(t, 1000, team.BudgetEnforcementHard)
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.AssigneeAdapter().Queue(f.Implement(change))
+	f.Start(t)
+	done := f.Wait(t, issues.PhaseInReview)
+	if done.Attempt != 2 || done.Error != "" {
+		t.Fatalf("raising the budget must allow the retry: attempt=%d error=%q", done.Attempt, done.Error)
+	}
+}
+
+// Warn mode keeps the behaviour every existing installation has: the budget is
+// reported and nothing stops.
+func TestWarnBudgetReportsAndNeverStops(t *testing.T) {
+	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f.SetBudget(t, 4, team.BudgetEnforcementWarn)
+	assignee := kindOf(f.Harnesses.AssigneeHarness)
+	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(assignee, 100, 10, ptr(0.05))))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.Start(t)
+	view := f.Wait(t, issues.PhaseInReview)
+	if entries := budgetEntries(view); len(entries) != 1 || !strings.Contains(entries[0], "warn only") {
+		t.Fatalf("a passed budget must be reported once: %v", entries)
+	}
+}
+
+// A hard budget that no turn can measure is reported as unmeasurable instead of
+// pretending to protect the issue.
+func TestHardBudgetWithoutReportedCostSaysItCannotEnforce(t *testing.T) {
+	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f.SetBudget(t, 4, team.BudgetEnforcementHard)
+	assignee := kindOf(f.Harnesses.AssigneeHarness)
+	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(assignee, 100, 10, nil)))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.Start(t)
+	view := f.Wait(t, issues.PhaseInReview)
+	if entries := budgetEntries(view); len(entries) != 1 || !strings.Contains(entries[0], "cannot be measured") {
+		t.Fatalf("unmeasurable spend must be said, not silently ignored: %v", entries)
+	}
+}

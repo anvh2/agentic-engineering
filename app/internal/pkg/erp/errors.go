@@ -45,6 +45,7 @@ const (
 	AgentBusy
 	AgentReferenced
 	IssuePreflightFailed
+	IssueBudgetReached
 	end
 )
 
@@ -86,6 +87,7 @@ var messages = [end]string{
 	AgentBusy:               "the agent is part of a running execution; stop it first",
 	AgentReferenced:         "the agent has issues, runs or chats on record; deactivate it instead of deleting it",
 	IssuePreflightFailed:    "the execution environment does not meet a requirement; see the failure details in the Issue Execution Log",
+	IssueBudgetReached:      "the issue reached the Director's budget before the next turn; raise the budget or switch it to warn only, then retry",
 }
 
 func (code Code) Error() string {

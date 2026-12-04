@@ -91,6 +91,10 @@ type TurnSpec struct {
 	// Traceparent is the W3C trace context of the AGENT span for this turn. It is
 	// exported to the child as TRACEPARENT so tools it starts can correlate.
 	Traceparent string
+	// MaxBudgetUSD caps this one invocation where the harness supports it
+	// (Claude's --max-budget-usd). Zero means no native cap. Codex has no such
+	// flag, so a Codex turn is only ever bounded between turns.
+	MaxBudgetUSD float64
 }
 
 // Access is the native permission posture of one turn. Every value keeps the

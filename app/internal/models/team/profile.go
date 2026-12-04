@@ -23,10 +23,28 @@ const (
 	MaxBudgetCents = 100_000_000_00
 )
 
+// Budget enforcement modes. WARN is the default and the only behaviour a
+// database from before the setting existed ever had.
+const (
+	BudgetEnforcementWarn = "WARN"
+	BudgetEnforcementHard = "HARD"
+)
+
 // DesktopSettings is the Director's budget: the estimated cost one issue may
 // reach, in minor units of Currency. Zero means no budget. It is compared with
-// harness-reported estimates to warn the Director and never stops a run.
+// harness-reported estimates. Under WARN the Director is told and nothing
+// stops; under HARD the runtime refuses to start the next turn once the
+// reported estimate reaches the budget. An empty enforcement means WARN.
 type DesktopSettings struct {
-	BudgetCents int64  `json:"budgetCents"`
-	Currency    string `json:"currency"`
+	BudgetCents       int64  `json:"budgetCents"`
+	Currency          string `json:"currency"`
+	BudgetEnforcement string `json:"budgetEnforcement"`
+}
+
+// Enforcement returns the effective mode, treating an unset value as WARN.
+func (s DesktopSettings) Enforcement() string {
+	if s.BudgetEnforcement == BudgetEnforcementHard {
+		return BudgetEnforcementHard
+	}
+	return BudgetEnforcementWarn
 }

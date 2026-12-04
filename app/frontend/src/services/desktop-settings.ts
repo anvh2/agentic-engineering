@@ -24,7 +24,7 @@ export async function syncDesktopSettings(
     state.settings = settings;
     return;
   }
-  const payload = team.DesktopSettings.createFrom({ budgetCents: settings.budgetCents, currency: "USD" });
+  const payload = team.DesktopSettings.createFrom({ budgetCents: settings.budgetCents, currency: "USD", budgetEnforcement: settings.budgetEnforcement ?? "WARN" });
   const saved = await WorkingDesktopSettings(payload, importing, save);
-  state.settings = { budgetCents: saved.budgetCents };
+  state.settings = { budgetCents: saved.budgetCents, budgetEnforcement: saved.budgetEnforcement === "HARD" ? "HARD" : "WARN" };
 }

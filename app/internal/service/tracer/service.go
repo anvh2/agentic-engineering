@@ -431,7 +431,7 @@ func project(d observability.TraceDetail, live issues.Execution) *Attempt {
 	}
 	if n := len(d.Budgets); n > 0 {
 		b := d.Budgets[n-1]
-		out.Budget = &Budget{Currency: b.Currency, LimitMicroUSD: b.LimitMicroUSD, Coverage: string(b.CoverageStatus), Enforcement: "WARN_ONLY"}
+		out.Budget = &Budget{Currency: b.Currency, LimitMicroUSD: b.LimitMicroUSD, Coverage: string(b.CoverageStatus), Enforcement: budgetEnforcement(d.Events)}
 	}
 	return out
 }
@@ -510,4 +510,25 @@ func (s *Service) ListAttemptSummaries(ctx context.Context, issueID string) ([]A
 		out = append(out, summarize(row, live))
 	}
 	return out, nil
+}
+
+// budgetEnforcement reports the policy the runtime recorded for the attempt.
+// Traces from before enforcement existed carry no policy event and could only
+// ever warn, so that is the one case where WARN_ONLY is a fact and not a guess.
+func budgetEnforcement(events []observability.Event) string {
+	mode := ""
+	for _, e := range events {
+		if e.Name == "budget.policy" || e.Name == "budget.decision" {
+			if v := e.Attributes["enforcement"]; v != "" {
+				mode = v
+			}
+		}
+	}
+	switch mode {
+	case "HARD":
+		return "HARD_STOP"
+	case "WARN":
+		return "WARN_ONLY"
+	}
+	return "WARN_ONLY"
 }

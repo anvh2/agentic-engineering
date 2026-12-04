@@ -720,6 +720,10 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		s.recordModelRejection(e, p, err)
 		return none, fmt.Errorf("%s: %w", p.profile.Name, err)
 	}
+	budgetCap, err := s.budgetGate(ctx, e, trace, turnSpan)
+	if err != nil {
+		return none, err
+	}
 	simulated := binary.Simulated()
 	agentSnapshot := trace.Agent(p.profile.ID, p.profile.Role, p.profile.Harness)
 	dirs := make([]string, 0, len(p.checkouts))
@@ -805,6 +809,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		LeaseFiles:    e.leases,
 		Traceparent:   trace.Traceparent(turnSpan),
 		OnSession:     func(id string) { trace.BindSession(turnSpan, id) },
+		MaxBudgetUSD:  budgetCap,
 		Binding: coordination.RunBinding{
 			ExecutionUID:      e.uid,
 			Attempt:           e.view.Attempt,

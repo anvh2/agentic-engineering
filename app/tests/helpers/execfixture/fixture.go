@@ -20,6 +20,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/models/team"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
@@ -277,9 +278,17 @@ func (f *Fixture) start(t *testing.T) {
 		Heartbeat:   f.options.Heartbeat,
 		Log:         log,
 		Tracer:      f.options.Tracer,
+		Settings:    f.DB.DesktopSettings,
 	})
 	must(t, "start issue service", err)
 	f.open = true
+}
+
+// SetBudget saves the Director's budget the way the settings screen does.
+func (f *Fixture) SetBudget(t *testing.T, cents int64, enforcement string) {
+	t.Helper()
+	must(t, "save budget", f.DB.SaveDesktopSettings(context.Background(),
+		teammodel.DesktopSettings{BudgetCents: cents, Currency: teammodel.CurrencyUSD, BudgetEnforcement: enforcement}, false))
 }
 
 // SetResolver replaces the harness preflight.

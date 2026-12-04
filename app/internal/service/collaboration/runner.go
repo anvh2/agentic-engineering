@@ -128,6 +128,9 @@ type TurnRequest struct {
 	// before launch for a resumed session or a Claude session the runtime
 	// names, and never for a new Codex thread, whose ID arrives on an event.
 	OnSession func(nativeSessionID string)
+	// MaxBudgetUSD is the most this turn may spend where the harness can cap
+	// it. Zero means no native cap.
+	MaxBudgetUSD float64
 }
 
 // Start initializes the independent runner and starts its managed wake loop.
@@ -273,6 +276,7 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 		Access:       req.Access,
 		AddDirs:      req.AddDirs,
 		Traceparent:  req.Traceparent,
+		MaxBudgetUSD: req.MaxBudgetUSD,
 	}
 	if r.telemetry != nil {
 		targets := r.telemetry()

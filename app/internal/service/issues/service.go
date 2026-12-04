@@ -232,6 +232,7 @@ type execution struct {
 	requestID         string          // the Director action that began this attempt
 	requests          map[string]bool // every accepted action; true for a fresh start
 	history           []string        // objectives abandoned by fresh starts
+	budgetDecisions   map[string]bool // attempt/decision pairs already recorded
 	priorRuns         int             // runs recorded before the current worktrees
 
 	// Tracing state, owned by the single worker of this attempt.

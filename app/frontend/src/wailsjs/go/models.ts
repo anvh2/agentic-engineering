@@ -1235,6 +1235,7 @@ export namespace team {
 	export class DesktopSettings {
 	    budgetCents: number;
 	    currency: string;
+	    budgetEnforcement: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new DesktopSettings(source);
@@ -1244,6 +1245,7 @@ export namespace team {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.budgetCents = source["budgetCents"];
 	        this.currency = source["currency"];
+	        this.budgetEnforcement = source["budgetEnforcement"];
 	    }
 	}
 	export class Profile {

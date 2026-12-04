@@ -151,3 +151,24 @@ func TestPipelineStateIsSurfacedWithoutATrace(t *testing.T) {
 		t.Fatalf("degraded observability must be visible even with no trace: %v %+v", err, view)
 	}
 }
+
+func TestBudgetEnforcementFollowsTheRecordedPolicyNotAGuess(t *testing.T) {
+	event := func(name, mode string) observability.Event {
+		return observability.Event{Name: name, Attributes: map[string]string{"enforcement": mode}}
+	}
+	cases := map[string]struct {
+		events []observability.Event
+		want   string
+	}{
+		"a trace from before enforcement existed could only warn": {nil, "WARN_ONLY"},
+		"warn policy":                   {[]observability.Event{event("budget.policy", "WARN")}, "WARN_ONLY"},
+		"hard policy":                   {[]observability.Event{event("budget.policy", "HARD")}, "HARD_STOP"},
+		"the newest recorded mode wins": {[]observability.Event{event("budget.policy", "WARN"), event("budget.decision", "HARD")}, "HARD_STOP"},
+		"unrelated events are ignored":  {[]observability.Event{event("api_request", "HARD")}, "WARN_ONLY"},
+	}
+	for name, tc := range cases {
+		if got := budgetEnforcement(tc.events); got != tc.want {
+			t.Errorf("%s: %s, want %s", name, got, tc.want)
+		}
+	}
+}

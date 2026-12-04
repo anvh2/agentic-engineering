@@ -1,0 +1,60 @@
+package issues
+
+import (
+	"testing"
+
+	"github.com/anvh2/agentic-engineering/app/internal/models/team"
+)
+
+func TestDecideBudgetPolicy(t *testing.T) {
+	const cent = microUSDPerCent
+	warn := team.DesktopSettings{BudgetCents: 100, BudgetEnforcement: team.BudgetEnforcementWarn} // $1.00
+	hard := team.DesktopSettings{BudgetCents: 100, BudgetEnforcement: team.BudgetEnforcementHard}
+	none := team.DesktopSettings{BudgetEnforcement: team.BudgetEnforcementHard}
+	complete := func(micro int64) budgetSpend { return budgetSpend{micro: micro, reported: 2} }
+	cases := []struct {
+		name     string
+		settings team.DesktopSettings
+		spend    budgetSpend
+		decision string
+		stop     bool
+	}{
+		{"no budget never decides", none, complete(900 * cent), "", false},
+		{"below the soft line is silent", hard, complete(79 * cent), "", false},
+		{"soft line warns in warn mode", warn, complete(80 * cent), budgetDecisionSoft, false},
+		{"soft line warns in hard mode", hard, complete(80 * cent), budgetDecisionSoft, false},
+		{"warn mode never stops", warn, complete(100 * cent), budgetDecisionExceeded, false},
+		{"hard mode stops exactly at the limit", hard, complete(100 * cent), budgetDecisionHardStop, true},
+		{"hard mode stops past the limit", hard, complete(250 * cent), budgetDecisionHardStop, true},
+		{"unset enforcement is warn", team.DesktopSettings{BudgetCents: 100}, complete(150 * cent), budgetDecisionExceeded, false},
+		{"hard mode with no reported cost says so", hard, budgetSpend{unreported: 2}, budgetDecisionUnmeasurable, false},
+		{"hard mode with partial cost says so", hard, budgetSpend{micro: 10 * cent, reported: 1, unreported: 1}, budgetDecisionPartialSpend, false},
+		{"partial cost still stops once the reported part reaches the limit", hard, budgetSpend{micro: 100 * cent, reported: 1, unreported: 3}, budgetDecisionHardStop, true},
+		{"a fresh issue under hard mode is silent", hard, budgetSpend{}, "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := decideBudget(tc.settings, tc.spend)
+			if got.decision != tc.decision || got.stop != tc.stop {
+				t.Fatalf("decideBudget = %+v, want decision %q stop %v", got, tc.decision, tc.stop)
+			}
+		})
+	}
+}
+
+func TestBudgetSpendCoverage(t *testing.T) {
+	cases := map[string]struct {
+		spend budgetSpend
+		want  string
+	}{
+		"nothing ran":   {budgetSpend{}, budgetCoverageComplete},
+		"all reported":  {budgetSpend{reported: 3}, budgetCoverageComplete},
+		"none reported": {budgetSpend{unreported: 3}, budgetCoverageUnavailable},
+		"some reported": {budgetSpend{reported: 1, unreported: 2}, budgetCoveragePartial},
+	}
+	for name, tc := range cases {
+		if got := tc.spend.coverage(); got != tc.want {
+			t.Errorf("%s: coverage = %s, want %s", name, got, tc.want)
+		}
+	}
+}

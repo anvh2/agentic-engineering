@@ -320,6 +320,12 @@ func (r *Registry) DesktopSettings(ctx context.Context, settings model.DesktopSe
 		if settings.Currency == "" {
 			settings.Currency = model.CurrencyUSD
 		}
+		if settings.BudgetEnforcement == "" {
+			settings.BudgetEnforcement = model.BudgetEnforcementWarn
+		}
+		if settings.BudgetEnforcement != model.BudgetEnforcementWarn && settings.BudgetEnforcement != model.BudgetEnforcementHard {
+			return model.DesktopSettings{}, erp.IssueInvalid
+		}
 		if settings.Currency != model.CurrencyUSD || settings.BudgetCents < 0 || settings.BudgetCents > model.MaxBudgetCents {
 			return model.DesktopSettings{}, erp.IssueInvalid
 		}

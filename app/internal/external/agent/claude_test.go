@@ -200,3 +200,28 @@ func TestClaudeIncreasingInvocationCountersAndReplay(t *testing.T) {
 		t.Fatal("partial usage invented an invocation total")
 	}
 }
+
+func TestClaudeNativeBudgetCapIsOptInAndRoundedUp(t *testing.T) {
+	spec := claudeFixture()
+	args, err := ClaudeArgs(spec, "/tmp/mcp.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join(args, " "), "--max-budget-usd") {
+		t.Fatal("no cap may be passed unless the runtime asked for one")
+	}
+	spec.MaxBudgetUSD = 0.0312
+	args, err = ClaudeArgs(spec, "/tmp/mcp.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, arg := range args {
+		if arg == "--max-budget-usd" {
+			if args[i+1] != "0.04" {
+				t.Fatalf("cap = %s, want 0.04", args[i+1])
+			}
+			return
+		}
+	}
+	t.Fatal("cap was not passed")
+}

@@ -424,7 +424,8 @@ func (s *Service) TraceResolver(ctx context.Context) tracing.Resolver {
 
 // traceBudget records the budget in effect when the attempt started. It is a
 // historical view; SQLite settings remain the only budget authority and the
-// budget only warns. The known spend is derived at read time from usage.
+// enforcement decisions are made by budgetGate. The known spend is derived at
+// read time from usage.
 func (s *Service) traceBudget(ctx context.Context, trace *tracing.Attempt) {
 	if trace == nil || s.settings == nil {
 		return
@@ -433,8 +434,13 @@ func (s *Service) traceBudget(ctx context.Context, trace *tracing.Attempt) {
 	if err != nil || settings.BudgetCents <= 0 {
 		return
 	}
-	limit := settings.BudgetCents * 10_000 // one US cent is 10,000 micro-USD
+	limit := settings.BudgetCents * microUSDPerCent
 	trace.Budget("start", &limit, nil, observability.CoverageStatusUnavailable)
+	// The snapshot has no mode column, so the policy in force is its own event:
+	// the Tracer must not guess whether this attempt could have been stopped.
+	trace.Root().Event(budgetPolicyEvent, map[string]string{
+		"enforcement": settings.Enforcement(), "limit_micro_usd": strconv.FormatInt(limit, 10),
+	})
 }
 
 // promptPart is one measured piece of a turn's phase prompt. Only its size and

@@ -33,7 +33,7 @@ func TestDesktopSettingsTypedPersistenceAcrossReopen(t *testing.T) {
 		t.Fatalf("unexpected initial settings: %+v", initial)
 	}
 
-	want := team.DesktopSettings{BudgetCents: 1234, Currency: "USD"}
+	want := team.DesktopSettings{BudgetCents: 1234, Currency: "USD", BudgetEnforcement: team.BudgetEnforcementHard}
 	if err := coord.SaveDesktopSettings(ctx, want, false); err != nil {
 		t.Fatal(err)
 	}

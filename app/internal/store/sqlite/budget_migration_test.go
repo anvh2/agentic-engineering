@@ -64,7 +64,7 @@ func TestBudgetUpgradeKeepsCents(t *testing.T) {
 	db := upgradeFrom021(t,
 		"INSERT INTO desktop_settings(id, approval, budget, budget_cents, currency) VALUES (1, 1, 12.34, 1234, 'USD')")
 	got, err := NewCoordination(db).DesktopSettings(context.Background())
-	if err != nil || got != (team.DesktopSettings{BudgetCents: 1234, Currency: "USD"}) {
+	if err != nil || got != (team.DesktopSettings{BudgetCents: 1234, Currency: "USD", BudgetEnforcement: team.BudgetEnforcementWarn}) {
 		t.Fatalf("upgraded budget = %+v, %v", got, err)
 	}
 	var columns int
@@ -94,5 +94,17 @@ func TestExecutionRequestIDIsUnique(t *testing.T) {
 	}
 	if err := insert(4, "request-1"); err == nil {
 		t.Fatal("a request ID began a second attempt")
+	}
+}
+
+func TestBudgetEnforcementDefaultsToWarnAndRejectsUnknownModes(t *testing.T) {
+	db := upgradeFrom021(t,
+		"INSERT INTO desktop_settings(id, approval, budget, budget_cents, currency) VALUES (1, 1, 5, 500, 'USD')")
+	got, err := NewCoordination(db).DesktopSettings(context.Background())
+	if err != nil || got.BudgetEnforcement != team.BudgetEnforcementWarn || got.BudgetCents != 500 {
+		t.Fatalf("an upgraded database must keep warning-only behaviour: %+v, %v", got, err)
+	}
+	if _, err := db.Exec("UPDATE desktop_settings SET budget_enforcement = 'STRICT'"); err == nil {
+		t.Fatal("an unknown enforcement mode must be refused by the schema")
 	}
 }

@@ -137,7 +137,7 @@ func (s *Knowledge) DesktopSettings(ctx context.Context) (team.DesktopSettings, 
 		return team.DesktopSettings{}, err
 	}
 	if s.settings == nil {
-		return team.DesktopSettings{Currency: "USD"}, nil
+		return team.DesktopSettings{Currency: "USD", BudgetEnforcement: team.BudgetEnforcementWarn}, nil
 	}
 	return *s.settings, nil
 }
@@ -151,6 +151,7 @@ func (s *Knowledge) SaveDesktopSettings(ctx context.Context, settings team.Deskt
 	if settings.Currency == "" {
 		settings.Currency = "USD"
 	}
+	settings.BudgetEnforcement = settings.Enforcement()
 	if settings.Currency != "USD" || settings.BudgetCents < 0 {
 		return fmt.Errorf("invalid desktop settings")
 	}
