@@ -16,6 +16,10 @@ type KnowledgeContextRequest struct {
 	// SkipRoleDocuments omits role definition documents because the caller
 	// already supplies the role instructions from SQLite.
 	SkipRoleDocuments bool `json:"skipRoleDocuments,omitempty"`
+	// ManifestFirst injects only Engineering DNA, the role and approved binding
+	// documents; every other bootstrap document is advertised from the manifest
+	// (identifier, title, description, path) and read on demand.
+	ManifestFirst bool `json:"manifestFirst,omitempty"`
 }
 
 type KnowledgeTraceEvent struct {

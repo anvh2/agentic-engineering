@@ -235,6 +235,7 @@ type execution struct {
 	history           []string              // objectives abandoned by fresh starts
 	budgetDecisions   map[string]bool       // attempt/decision pairs already recorded
 	lastBudget        *team.DesktopSettings // the last budget settings this execution read successfully
+	lastReviewed      []string              // snapshot commits the reviewer last reviewed in this execution
 	priorRuns         int                   // runs recorded before the current worktrees
 
 	// Tracing state, owned by the single worker of this attempt.

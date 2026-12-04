@@ -37,6 +37,23 @@ const (
 	NativeProfileLean   = "LEAN"
 )
 
+// Knowledge loading modes for a new native session.
+const (
+	// KnowledgeManifestFirst injects Engineering DNA, the role and approved
+	// binding rules, and advertises every other document from the manifest to be
+	// read on demand. It is the default.
+	KnowledgeManifestFirst = "MANIFEST_FIRST"
+	// KnowledgeFullBootstrap injects every bootstrap document that fits the 24 KB
+	// budget, the behaviour before manifest-first loading existed.
+	KnowledgeFullBootstrap = "FULL_BOOTSTRAP"
+)
+
+// Persistent session modes.
+const (
+	PersistentSessionsOff = "OFF"
+	PersistentSessionsOn  = "ON"
+)
+
 // DesktopSettings is the Director's budget: the estimated cost one issue may
 // reach, in minor units of Currency. Zero means no budget. It is compared with
 // harness-reported estimates. Under WARN the Director is told and nothing
@@ -49,6 +66,35 @@ type DesktopSettings struct {
 	// NativeProfile selects how much of the harness's own configuration an
 	// unattended turn keeps. Empty means NATIVE.
 	NativeProfile string `json:"nativeProfile"`
+	// KnowledgeLoading selects how much knowledge a new native session is given
+	// up front. Empty means MANIFEST_FIRST.
+	KnowledgeLoading string `json:"knowledgeLoading"`
+	// PersistentSessions lets a Claude process outlive its turn. Empty means OFF.
+	PersistentSessions string `json:"persistentSessions"`
+}
+
+// Loading returns the effective knowledge loading mode.
+func (s DesktopSettings) Loading() string {
+	if s.KnowledgeLoading == KnowledgeFullBootstrap {
+		return KnowledgeFullBootstrap
+	}
+	return KnowledgeManifestFirst
+}
+
+// Persistent returns the effective persistent-session mode.
+func (s DesktopSettings) Persistent() string {
+	if s.PersistentSessions == PersistentSessionsOn {
+		return PersistentSessionsOn
+	}
+	return PersistentSessionsOff
+}
+
+// Defaults returns the settings of an installation that has saved nothing.
+func DefaultDesktopSettings() DesktopSettings {
+	return DesktopSettings{
+		Currency: CurrencyUSD, BudgetEnforcement: BudgetEnforcementWarn, NativeProfile: NativeProfileNative,
+		KnowledgeLoading: KnowledgeManifestFirst, PersistentSessions: PersistentSessionsOff,
+	}
 }
 
 // Profile returns the effective native profile, treating an unset value as NATIVE.

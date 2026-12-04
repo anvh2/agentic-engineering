@@ -64,7 +64,7 @@ func TestBudgetUpgradeKeepsCents(t *testing.T) {
 	db := upgradeFrom021(t,
 		"INSERT INTO desktop_settings(id, approval, budget, budget_cents, currency) VALUES (1, 1, 12.34, 1234, 'USD')")
 	got, err := NewCoordination(db).DesktopSettings(context.Background())
-	if err != nil || got != (team.DesktopSettings{BudgetCents: 1234, Currency: "USD", BudgetEnforcement: team.BudgetEnforcementWarn, NativeProfile: team.NativeProfileNative}) {
+	if err != nil || got != (team.DesktopSettings{BudgetCents: 1234, Currency: "USD", BudgetEnforcement: team.BudgetEnforcementWarn, NativeProfile: team.NativeProfileNative, KnowledgeLoading: team.KnowledgeManifestFirst, PersistentSessions: team.PersistentSessionsOff}) {
 		t.Fatalf("upgraded budget = %+v, %v", got, err)
 	}
 	var columns int

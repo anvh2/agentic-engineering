@@ -244,3 +244,76 @@ func TestBuildKnowledgeContextCancelled(t *testing.T) {
 		t.Fatalf("expected context canceled, got %v", err)
 	}
 }
+
+// Manifest-first loading injects only what binds every turn and lists the rest
+// from the manifest. The captured payload, not a counter, is what is asserted:
+// the bodies of the listed documents must be absent from it and reachable on disk.
+func TestBuildKnowledgeContextManifestFirstInjectsOnlyBindingContent(t *testing.T) {
+	root := writeKnowledgeFixture(t, []KnowledgeEntry{
+		{ID: "dna", Path: "dna.md", Kind: "engineering", Load: "bootstrap", Status: "draft", Title: "DNA"},
+		{ID: "role.developer", Path: "role.md", Kind: "roles", Load: "bootstrap", Status: "draft", Roles: []string{"developer"}},
+		{ID: "std.autonomy", Path: "autonomy.md", Kind: "standards", Load: "bootstrap", Status: "approved"},
+		{ID: "std.go", Path: "go.md", Kind: "standards", Load: "bootstrap", Status: "draft", Description: "Go rules", Languages: []string{"go"}},
+		{ID: "std.database", Path: "db.md", Kind: "standards", Load: "bootstrap", Status: "draft", Description: "Database rules"},
+	}, map[string]string{
+		"dna.md": "DNA-BODY", "role.md": "ROLE-BODY", "autonomy.md": "AUTONOMY-BODY",
+		"go.md": "GO-STANDARD-BODY", "db.md": "DATABASE-STANDARD-BODY",
+	})
+	build := func(manifestFirst bool) KnowledgeContext {
+		got, err := BuildKnowledgeContext(context.Background(), KnowledgeContextRequest{
+			Root: root, Role: "developer", Languages: []string{"go"}, ManifestFirst: manifestFirst,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if got.Directory != "" {
+				if err := os.RemoveAll(got.Directory); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+		return got
+	}
+
+	minimal, full := build(true), build(false)
+	for _, want := range []string{"DNA-BODY", "ROLE-BODY", "AUTONOMY-BODY"} {
+		if !strings.Contains(minimal.Bootstrap, want) {
+			t.Errorf("manifest-first bootstrap lacks %s:\n%s", want, minimal.Bootstrap)
+		}
+	}
+	for _, absent := range []string{"GO-STANDARD-BODY", "DATABASE-STANDARD-BODY"} {
+		if strings.Contains(minimal.Bootstrap, absent) {
+			t.Errorf("manifest-first bootstrap must not carry %s", absent)
+		}
+	}
+	for _, id := range []string{"std.go", "std.database"} {
+		if !strings.Contains(minimal.Index, id) || !slices.Contains(minimal.Available, id) {
+			t.Errorf("%s must be discoverable from the manifest index:\n%s", id, minimal.Index)
+		}
+	}
+	if !strings.Contains(minimal.Index, "Go rules") || !strings.Contains(minimal.Index, "go.md") {
+		t.Errorf("an index entry must carry its description and path:\n%s", minimal.Index)
+	}
+	if _, err := os.Stat(filepath.Join(minimal.Directory, "go.md")); err != nil {
+		t.Fatalf("a listed document must be readable on demand: %v", err)
+	}
+	if !slices.Equal(minimal.Deferred, []string{"std.database", "std.go"}) && !slices.Equal(minimal.Deferred, []string{"std.go", "std.database"}) {
+		t.Errorf("deferred = %v", minimal.Deferred)
+	}
+	reported := false
+	for _, e := range minimal.Events {
+		if e.DocumentID == "std.go" && e.Kind == "knowledge.available" && e.Reason == reasonManifestFirst {
+			reported = true
+		}
+	}
+	if !reported {
+		t.Errorf("manifest-first deferral not reported: %+v", minimal.Events)
+	}
+	if !strings.Contains(full.Bootstrap, "GO-STANDARD-BODY") || !strings.Contains(full.Bootstrap, "DATABASE-STANDARD-BODY") {
+		t.Errorf("the full mode must keep injecting every bootstrap document:\n%s", full.Bootstrap)
+	}
+	if len(minimal.Bootstrap) >= len(full.Bootstrap) {
+		t.Errorf("manifest-first must shrink the injected bootstrap: %d >= %d", len(minimal.Bootstrap), len(full.Bootstrap))
+	}
+}

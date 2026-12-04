@@ -40,6 +40,9 @@ type ExecutionContextSource struct {
 	// KeepDirectory keeps the materialized on-demand knowledge directory on disk
 	// for the caller to release (used during live execution turns, not previews).
 	KeepDirectory bool
+	// ManifestFirst injects only Engineering DNA, the role and approved binding
+	// documents and lists the other bootstrap documents from the manifest.
+	ManifestFirst bool
 }
 
 // ExecutionContextPreview is the read-only result of BuildExecutionContext.
@@ -208,6 +211,7 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src Executio
 			AssignedGroups: src.Profile.AssignedGroups,
 			// SQLite is the canonical role text; do not inject it twice.
 			SkipRoleDocuments: preview.RoleInstructions != "",
+			ManifestFirst:     src.ManifestFirst,
 		}
 		for _, dir := range src.RepositoryDirs {
 			req.Languages = knowledge.RepositoryLanguages(dir, req.Languages)

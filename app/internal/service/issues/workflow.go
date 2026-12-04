@@ -538,6 +538,7 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	}
 	trees := slices.Clone(e.trees)
 	answering := e.verdict == core.VerdictApproved
+	previous := slices.Clone(e.lastReviewed)
 	s.mu.Unlock()
 	for i, checkout := range e.reviewer.checkouts {
 		if err := checkout.Show(ctx, commits[i]); err != nil {
@@ -545,7 +546,7 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 			return fmt.Errorf("%w: %w", erp.IssueWorkspaceChanged, err)
 		}
 	}
-	purpose, phase, prompt := purposeReview, PhaseReviewing, reviewPrompt(e, commits)
+	purpose, phase, prompt := purposeReview, PhaseReviewing, reviewPrompt(e, commits)+reviewDelta(e, previous, commits)
 	if answering {
 		purpose, phase, prompt = purposeRespond, PhaseResponding, respondPrompt()
 	}
@@ -553,6 +554,11 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	verdict, err := s.reviewTurn(ctx, e, phase, purpose, prompt)
 	if err != nil {
 		return err
+	}
+	if !answering {
+		s.mu.Lock()
+		e.lastReviewed = commits
+		s.mu.Unlock()
 	}
 	if verdict == nil && !answering {
 		verdict, err = s.reviewTurn(ctx, e, PhaseReviewing, purposeVerdict, verdictPrompt()+verificationInstructions(e.request.AcceptanceCriteria))
@@ -1228,6 +1234,27 @@ func reviewPrompt(e *execution, commits []string) string {
 %s3. Check it against the acceptance criteria, look for defects, and run the tests yourself. Do not modify the implementation.
 4. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results in verification. Request changes for any blocking defect.`,
 		e.assignee.profile.Username, changes.String())
+}
+
+// reviewDelta tells a reviewer that already reviewed an earlier snapshot of this
+// execution what changed since. The reviewer's native session (resumed or kept
+// alive) remembers the earlier review, so the handoff is the difference, not a
+// second full description; the full diff stays available.
+func reviewDelta(e *execution, previous, commits []string) string {
+	if len(previous) != len(commits) || len(commits) != len(e.reviewer.checkouts) {
+		return ""
+	}
+	var changes strings.Builder
+	for i, c := range e.reviewer.checkouts {
+		if previous[i] != "" && previous[i] != commits[i] {
+			fmt.Fprintf(&changes, "- %s: since your previous review run `git diff %s %s`\n", c.Repository.Name, previous[i], commits[i])
+		}
+	}
+	if changes.Len() == 0 {
+		return ""
+	}
+	return "\n\nYou reviewed an earlier snapshot of this issue. What changed since then:\n" + changes.String() +
+		"Re-check the findings you raised against that difference first, then confirm the rest of the criteria still hold."
 }
 
 // maxVerificationFollowUps bounds how often one review is sent back for

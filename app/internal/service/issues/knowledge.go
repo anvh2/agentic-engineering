@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 
+	model "github.com/anvh2/agentic-engineering/app/internal/models/team"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 )
@@ -72,7 +73,7 @@ func (s *Service) turnKnowledge(ctx context.Context, e *execution, p *participan
 	preview, err := s.contextBuilder.BuildExecutionContext(ctx, ExecutionContextSource{
 		Profile: p.profile, Project: e.projectSnapshot, RepositoryDirs: dirs,
 		Task:  e.request.Title + " " + e.request.Description + " " + e.request.AcceptanceCriteria,
-		Phase: phase, KeepDirectory: true,
+		Phase: phase, KeepDirectory: true, ManifestFirst: s.manifestFirst(ctx),
 	})
 	if err != nil {
 		return Knowledge{}, err
@@ -86,4 +87,15 @@ func (s *Service) turnKnowledge(ctx context.Context, e *execution, p *participan
 	return Knowledge{Version: preview.KnowledgeVersion, Status: preview.KnowledgeStatus,
 		Revision: preview.KnowledgeRevision, Bootstrap: preview.BootstrapContent,
 		Index: preview.KnowledgeIndex, Directory: preview.Directory, Release: preview.Release}, nil
+}
+
+// manifestFirst reports whether a new native session starts with the minimal
+// bootstrap. It is the default; an unreadable setting keeps it, because loading
+// less up front never hides a document from discovery.
+func (s *Service) manifestFirst(ctx context.Context) bool {
+	if s.settings == nil {
+		return true
+	}
+	settings, err := s.settings(ctx)
+	return err != nil || settings.Loading() == model.KnowledgeManifestFirst
 }

@@ -48,7 +48,7 @@ func BuildKnowledgeContext(ctx context.Context, request KnowledgeContextRequest)
 		index     strings.Builder
 	)
 	onDemand := make([]selectedKnowledge, 0, len(docs))
-	inBootstrap, err := fitBootstrap(docs)
+	inBootstrap, err := fitBootstrap(docs, request.ManifestFirst)
 	if err != nil {
 		return KnowledgeContext{}, err
 	}
@@ -71,8 +71,11 @@ func BuildKnowledgeContext(ctx context.Context, request KnowledgeContextRequest)
 			fmt.Fprintf(&index, "- %s | %s | %s | %s | %s | %s\n", entry.ID, entry.Title, entry.Kind, entry.Description, entry.Status, entry.Path)
 			event.Kind = "knowledge.available"
 			if entry.Load == "bootstrap" {
-				// A bootstrap document that did not fit stays reachable and is reported.
+				// A bootstrap document that was not injected stays reachable and is reported.
 				event.Reason = reasonBootstrapBudget
+				if request.ManifestFirst {
+					event.Reason = reasonManifestFirst
+				}
 				result.Deferred = append(result.Deferred, entry.ID)
 			}
 		}
@@ -90,7 +93,10 @@ func BuildKnowledgeContext(ctx context.Context, request KnowledgeContextRequest)
 	return result, nil
 }
 
-const reasonBootstrapBudget = "bootstrap budget: read this document on demand"
+const (
+	reasonBootstrapBudget = "bootstrap budget: read this document on demand"
+	reasonManifestFirst   = "manifest-first: listed from the manifest, read this document on demand"
+)
 
 // bootstrapPriority orders bootstrap documents for the size budget: Engineering
 // DNA first, then the role, then approved rules, then the remaining standards.
@@ -111,12 +117,22 @@ func bootstrapPriority(entry KnowledgeEntry) int {
 // 24 KB body budget. The limit is not raised: a document that does not fit is
 // deferred to the on-demand index, in reverse priority order, and the caller
 // reports it. Only Engineering DNA and the role must fit, or the context fails.
-func fitBootstrap(docs []selectedKnowledge) (map[string]bool, error) {
+//
+// Under manifestFirst only Engineering DNA, the role and approved documents are
+// candidates at all: they are the content that binds every turn. Every other
+// bootstrap document is listed from the manifest and read when relevant, so the
+// manifest's own `load` field still decides what is eligible and nothing is
+// hidden from discovery.
+func fitBootstrap(docs []selectedKnowledge, manifestFirst bool) (map[string]bool, error) {
 	candidates := make([]selectedKnowledge, 0, len(docs))
 	for _, doc := range docs {
-		if doc.entry.Load == "bootstrap" {
-			candidates = append(candidates, doc)
+		if doc.entry.Load != "bootstrap" {
+			continue
 		}
+		if manifestFirst && bootstrapPriority(doc.entry) > 2 {
+			continue
+		}
+		candidates = append(candidates, doc)
 	}
 	sort.SliceStable(candidates, func(i, j int) bool {
 		return bootstrapPriority(candidates[i].entry) < bootstrapPriority(candidates[j].entry)

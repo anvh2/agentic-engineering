@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 )
 
@@ -155,5 +156,20 @@ func TestBlockerOnlyMeansSomethingOnABlockedEntry(t *testing.T) {
 	results, _ := verifyCriteria(Execution{}, "one\ntwo", review)
 	if results[0].Blocker != "" || results[1].Blocker != BlockerEnvironment {
 		t.Fatalf("blockers = %q, %q", results[0].Blocker, results[1].Blocker)
+	}
+}
+
+func TestReviewDeltaNamesOnlyWhatChangedSinceThePreviousReview(t *testing.T) {
+	e := &execution{}
+	e.reviewer.checkouts = []workspace.Checkout{{Repository: workspace.Repository{Name: "api"}}, {Repository: workspace.Repository{Name: "web"}}}
+	if got := reviewDelta(e, nil, []string{"b", "d"}); got != "" {
+		t.Fatalf("the first review has no earlier snapshot: %q", got)
+	}
+	if got := reviewDelta(e, []string{"a", "c"}, []string{"a", "c"}); got != "" {
+		t.Fatalf("an unchanged snapshot needs no delta: %q", got)
+	}
+	got := reviewDelta(e, []string{"a", "c"}, []string{"b", "c"})
+	if !strings.Contains(got, "api: since your previous review run `git diff a b`") || strings.Contains(got, "web") {
+		t.Fatalf("delta = %q", got)
 	}
 }

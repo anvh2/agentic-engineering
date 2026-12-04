@@ -1082,6 +1082,7 @@ export namespace knowledge {
 	    task: string;
 	    phase?: string;
 	    skipRoleDocuments?: boolean;
+	    manifestFirst?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new KnowledgeContextRequest(source);
@@ -1099,6 +1100,7 @@ export namespace knowledge {
 	        this.task = source["task"];
 	        this.phase = source["phase"];
 	        this.skipRoleDocuments = source["skipRoleDocuments"];
+	        this.manifestFirst = source["manifestFirst"];
 	    }
 	}
 	export class KnowledgeEntry {
@@ -1249,6 +1251,8 @@ export namespace team {
 	    currency: string;
 	    budgetEnforcement: string;
 	    nativeProfile: string;
+	    knowledgeLoading: string;
+	    persistentSessions: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new DesktopSettings(source);
@@ -1260,6 +1264,8 @@ export namespace team {
 	        this.currency = source["currency"];
 	        this.budgetEnforcement = source["budgetEnforcement"];
 	        this.nativeProfile = source["nativeProfile"];
+	        this.knowledgeLoading = source["knowledgeLoading"];
+	        this.persistentSessions = source["persistentSessions"];
 	    }
 	}
 	export class Profile {

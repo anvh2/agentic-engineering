@@ -75,8 +75,10 @@ func TestEffectiveModelThatAgreesRaisesNoWarning(t *testing.T) {
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseInReview)
-	if view.Runs[0].ModelCheck != agent.ModelMatch {
-		t.Fatalf("an alias that resolves to the reported model must match: %+v", view.Runs[0])
+	// An alias names a family, never a version, so agreement on the family is
+	// all the runtime can confirm; it must not be reported as an exact match.
+	if view.Runs[0].ModelCheck != agent.ModelFamilyMatch {
+		t.Fatalf("an alias whose family agrees with the reported model must be a family match: %+v", view.Runs[0])
 	}
 	for _, a := range view.Activity {
 		if a.Kind == "model" {

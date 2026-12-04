@@ -203,6 +203,10 @@ func (s *Service) preflightParticipant(ctx context.Context, e *execution, p *par
 			return err
 		}
 		warnings := environmentWarnings(checkout.Dir, searchPath)
+		home, _ := os.UserHomeDir()
+		for _, file := range oversizedInstructionFiles(checkout.Dir, home) {
+			warnings = append(warnings, instructionWarning(file, home))
+		}
 		if len(warnings) == 0 {
 			continue
 		}
