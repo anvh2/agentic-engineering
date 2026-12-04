@@ -801,6 +801,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 
 	var turnID string
 	meter := agent.NewContextMeter(knowledge.Index)
+	ledger := agent.NewRequestLedger()
 	instructionText := instructions(e, p, knowledge, snap)
 	meter.Metrics.BootstrapBytes = len(instructionText)
 	meter.Metrics.PhasePromptBytes = len(prompt)
@@ -880,6 +881,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 				s.recordEffectiveModel(e, p, turnID, turnSpan, model, binary.Version, observed)
 			}
 			meter.Observe(event)
+			ledger.Observe(event)
 			s.mu.Lock()
 			for i := range e.view.Runs {
 				if e.view.Runs[i].TurnID == turnID {
@@ -919,7 +921,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	if err != nil && turnState == "" {
 		turnState = "FAILED"
 	}
-	s.traceTurnOutcome(ctx, e, trace, turnSpan, selectSpan, turnKey, turnID, agentSnapshot, string(phase), simulated, turnStarted, meter, turnState,
+	s.traceTurnOutcome(ctx, e, trace, turnSpan, selectSpan, turnKey, turnID, agentSnapshot, string(phase), simulated, turnStarted, meter, ledger, turnState,
 		turnContext{parts: parts, fingerprint: contextFingerprint(instructionText, prompt)})
 
 	var captureErr error

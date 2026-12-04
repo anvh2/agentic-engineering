@@ -194,7 +194,7 @@ func sanitizeVersion(value string) string {
 // traceTurnOutcome records measured context counters on the turn and, when the
 // harness reported usage, one MODEL span per model with that usage.
 func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tracing.Attempt, turn, knowledge *tracing.Span, turnKey, turnID string,
-	agentSnapshot, phase string, simulated bool, started time.Time, meter *agent.ContextMeter, state string, tc turnContext) {
+	agentSnapshot, phase string, simulated bool, started time.Time, meter *agent.ContextMeter, ledger *agent.RequestLedger, state string, tc turnContext) {
 	if trace == nil {
 		return
 	}
@@ -261,7 +261,72 @@ func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tra
 			}
 		}
 	}
+	for k, v := range traceRequests(turn, ledger, m.Resumed) {
+		attrs[k] = v
+	}
 	turn.End(spanState, attrs)
+}
+
+// Bounds on what one turn may add as request and tool events.
+const maxTracedRequests, maxTracedTools = 300, 300
+
+// traceRequests records each native model request and tool call as an event
+// under the turn, and returns turn-level attributes that summarize them. Token
+// counts and sizes are OBSERVED from the native stream; the cache state and
+// prompt growth are DERIVED from them. The events carry no usage records: the
+// usage ledger is fed only by the turn totals, so nothing is counted twice. A
+// harness whose stream exposes no per-request data (Codex exec) yields
+// granularity UNAVAILABLE instead of an empty-looking zero.
+func traceRequests(turn *tracing.Span, ledger *agent.RequestLedger, resumed bool) map[string]string {
+	requests, tools := ledger.Requests(), ledger.Tools()
+	if len(requests) == 0 {
+		return map[string]string{"request_granularity": "UNAVAILABLE"}
+	}
+	summary := map[string]string{"request_granularity": "REQUEST", "requests_observed": strconv.Itoa(len(requests))}
+	var peak int64
+	breaks, large := 0, 0
+	for i, r := range requests {
+		peak = max(peak, r.Prompt)
+		if r.CacheState == agent.CacheBreakFull || r.CacheState == agent.CacheBreakPart {
+			breaks++
+		}
+		if i >= maxTracedRequests {
+			continue
+		}
+		turn.Event("model.request", map[string]string{
+			"ordinal": strconv.Itoa(r.Ordinal), "message_id": identifierOr(r.MessageID, "unknown"), "model": identifierOr(r.Model, "unknown"),
+			"input_tokens": strconv.FormatInt(r.Input, 10), "cache_read_tokens": strconv.FormatInt(r.CacheRead, 10),
+			"cache_creation_tokens": strconv.FormatInt(r.CacheWrite, 10), "output_tokens": strconv.FormatInt(r.Output, 10),
+			"prompt_tokens": strconv.FormatInt(r.Prompt, 10), "prompt_growth_tokens": strconv.FormatInt(r.Growth, 10),
+			"cache_state": r.CacheState, "tool_calls": strconv.Itoa(r.ToolCalls), "evidence": "OBSERVED", "cache_state_evidence": "DERIVED",
+		})
+	}
+	for i, t := range tools {
+		if t.Large {
+			large++
+		}
+		if i >= maxTracedTools {
+			continue
+		}
+		turn.Event("tool.call", map[string]string{
+			"tool": identifierOr(t.Name, "unknown"), "tool_use_id": identifierOr(t.ID, "unknown"), "request_ordinal": strconv.Itoa(t.RequestOrdinal),
+			"completed": strconv.FormatBool(t.Completed), "is_error": strconv.FormatBool(t.IsError),
+			"result_bytes": strconv.FormatInt(t.ResultBytes, 10), "result_sha256_8": t.ResultSHA256,
+			"large_result": strconv.FormatBool(t.Large), "latency_ms": strconv.FormatInt(t.Latency.Milliseconds(), 10), "evidence": "OBSERVED",
+		})
+	}
+	summary["max_prompt_tokens"] = strconv.FormatInt(peak, 10)
+	summary["cache_breaks"] = strconv.Itoa(breaks)
+	summary["large_tool_results"] = strconv.Itoa(large)
+	summary["first_request_cache_state"] = requests[0].CacheState
+	// The pattern the audit confirmed on every resumed turn: the first request
+	// of a resumed session reads nothing and rewrites its whole prompt. Recorded
+	// as a fact about the turn; its cause is not asserted here.
+	summary["resume_cache_cold"] = strconv.FormatBool(resumed && requests[0].CacheState == agent.CacheColdStart && requests[0].CacheWrite > 0)
+	if len(requests) > maxTracedRequests || len(tools) > maxTracedTools {
+		summary["request_events_truncated"] = "true"
+	}
+	return summary
 }
 
 func providerKey(value string) string {
