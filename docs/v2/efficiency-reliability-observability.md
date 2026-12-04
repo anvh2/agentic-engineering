@@ -23,11 +23,11 @@ Status: branch `feat/v2-runtime-efficiency-observability`. Baseline: the indepen
 | G | Blocker classification that does not consume review rounds | IMPLEMENTED for reviewer-reported blockers | `ff583e7`, `tests/execution/review_blocked_test.go` |
 | H | Provider telemetry correlated by native session | IMPLEMENTED, native behavior UNVERIFIED | `13e93db`, `internal/handler/otlp/ingest_test.go`, mutation checked |
 | H | Per-request and per-tool trace events with derived cache state | IMPLEMENTED for Claude, UNAVAILABLE for Codex | `e186f83`, `tests/execution/request_trace_test.go` |
-| F | Lean native profile | IMPLEMENTED, opt-in, effect UNMEASURED | `7a41a16`, migration 028 |
+| F | Lean native profile | IMPLEMENTED, opt-in, effect UNMEASURED | migration 028; scoped knowledge and filter-first reads preserve native capabilities |
 | D | Manifest-first knowledge states | EXISTING, reviewed, no change | see "Knowledge states" |
 | C | Prompt cache | HYPOTHESIS refuted by repository evidence, no argv change | see "Cache decision" |
 | B | Persistent native sessions | DESIGNED, NOT IMPLEMENTED, blocked on native protocol evidence | see "Persistent sessions" |
-| E | Tool-output limits | MEASUREMENT only, proposals written | `tool.call` events, `proposals/` |
+| E | Tool-output limits | IMPLEMENTED for runtime-owned message pages; native-tool outputs remain outside runtime control | `read_messages` 64 KiB body-page cap, `tool.call` events, `proposals/` |
 | G | Runtime-run verification engine | DESIGNED, NOT IMPLEMENTED, needs an owner decision on sandboxing | see "Verification" |
 | I | Experiment 2 | READY, NOT RUN | `experiment-2-readiness.md` |
 
@@ -40,8 +40,8 @@ What each surface passes to the native process, taken from `internal/external/ag
 | Process lifetime | long-lived (inferred from its cache behavior, not read from the extension) | one process per turn (`claude -p`, `codex exec`) | unchanged |
 | Session continuity | in memory | `--resume <id>` per turn | unchanged |
 | Role bootstrap | the user's own configuration | `--append-system-prompt`, new sessions only | unchanged |
-| MCP servers | all configured, including connectors | `--mcp-config` plus every other configured server | LEAN adds `--strict-mcp-config` |
-| Skills | all installed | all installed | LEAN adds `--disable-slash-commands` |
+| MCP servers | all configured, including connectors | `--mcp-config` plus every other configured server | LEAN preserves them |
+| Skills | all installed | all installed | LEAN preserves them |
 | Tool permissions | interactive prompts | `--allowedTools` for this app's tools, sandbox settings, `acceptEdits` for implementation | unchanged |
 | Spend cap | none | none | `--max-budget-usd` (Claude, HARD only) |
 | Model | selected in the UI | `--model` when the Team profile names one | effective model read from the init event |
@@ -117,7 +117,7 @@ One definition is used everywhere in the new code:
 
 ### Tool output
 
-A runtime cannot intercept what a native harness feeds its model, so output limits cannot be enforced at the runtime level for native tools. What the runtime can do, and now does, is record the result size and a short digest for every tool call, flag results over 16 KiB as large, and keep that beside the request that made the call. Filter-first guidance for the roles is proposed, not applied, in `docs/v2/proposals/`.
+A runtime cannot intercept what a native harness feeds its model, so output limits cannot be enforced at the runtime level for native tools. The runtime records their result size and a short digest, flags results over 16 KiB, and keeps that beside the request. The runtime-owned `read_messages` tool now returns at most 64 KiB of message bodies per page, retaining the rest in SQLite with `has_more` and a cursor. LEAN turn guidance asks for filtered CLI searches and scoped reads without disabling configured native capabilities. Permanent knowledge changes remain proposals in `docs/v2/proposals/`.
 
 ## Schema changes
 

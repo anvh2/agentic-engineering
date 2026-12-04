@@ -67,9 +67,9 @@ func claudeArgs(spec TurnSpec, mcpConfigPath string, persistent bool) ([]string,
 	if spec.Model != "" {
 		args = append(args, "--model", spec.Model)
 	}
-	if spec.Lean {
-		args = append(args, "--strict-mcp-config", "--disable-slash-commands")
-	}
+	// Lean selects scoped runtime context. It does not suppress native skills or
+	// configured MCP servers: this adapter cannot prove which are required for
+	// an assignment, and the owner's harness permissions remain authoritative.
 	if spec.MaxBudgetUSD > 0 && !persistent {
 		// Rounded up to a cent so a sub-cent remainder never becomes "0".
 		args = append(args, "--max-budget-usd", strconv.FormatFloat(math.Ceil(spec.MaxBudgetUSD*100)/100, 'f', 2, 64))

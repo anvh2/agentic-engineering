@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -242,6 +243,26 @@ func TestReadMessagesScopeOrderCursorAndPaging(t *testing.T) {
 	}
 	if _, err := f.svc.ReadMessages(ctx, px, -2, 10); !errors.Is(err, erp.InvalidArgument) {
 		t.Fatalf("want invalid after, got %v", err)
+	}
+}
+
+func TestReadMessagesBoundsOutputWithoutAdvancingPastUnread(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	pc, _ := f.principal(f.claude)
+	px, _ := f.principal(f.codex)
+	for i := range 6 {
+		if _, err := f.svc.SendMessage(ctx, pc, core.SendMessageInput{To: "codex-developer", Body: strings.Repeat("x", core.MaxMessageBytes), IdempotencyKey: fmt.Sprint("large-", i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := f.svc.ReadMessages(ctx, px, core.AfterUnread, 10)
+	if err != nil || len(first.Messages) != 4 || !first.HasMore {
+		t.Fatalf("first=%+v err=%v", first, err)
+	}
+	second, err := f.svc.ReadMessages(ctx, px, core.AfterUnread, 10)
+	if err != nil || len(second.Messages) != 2 || second.HasMore || second.Messages[0].Seq <= first.NextAfter {
+		t.Fatalf("second=%+v err=%v", second, err)
 	}
 }
 

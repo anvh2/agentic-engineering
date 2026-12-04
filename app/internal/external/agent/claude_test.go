@@ -226,7 +226,7 @@ func TestClaudeNativeBudgetCapIsOptInAndRoundedUp(t *testing.T) {
 	t.Fatal("cap was not passed")
 }
 
-func TestClaudeLeanProfileIsOptInAndNarrowsToThisAppsTools(t *testing.T) {
+func TestClaudeLeanProfilePreservesNativeCapabilities(t *testing.T) {
 	spec := claudeFixture()
 	args, err := ClaudeArgs(spec, "/tmp/mcp.json")
 	if err != nil {
@@ -243,12 +243,12 @@ func TestClaudeLeanProfileIsOptInAndNarrowsToThisAppsTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined := strings.Join(args, " ")
-	for _, flag := range []string{"--strict-mcp-config", "--disable-slash-commands", "--mcp-config", "--allowedTools"} {
+	for _, flag := range []string{"--mcp-config", "--allowedTools"} {
 		if !strings.Contains(joined, flag) {
 			t.Errorf("lean profile is missing %s: %s", flag, joined)
 		}
 	}
-	for _, dangerous := range []string{"--dangerously-skip-permissions", "--tools", "--setting-sources", "--bare"} {
+	for _, dangerous := range []string{"--dangerously-skip-permissions", "--tools", "--setting-sources", "--bare", "--strict-mcp-config", "--disable-slash-commands"} {
 		if strings.Contains(joined, dangerous) {
 			t.Errorf("lean profile must not weaken or hide anything else: %s", dangerous)
 		}

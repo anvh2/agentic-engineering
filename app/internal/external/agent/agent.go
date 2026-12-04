@@ -95,10 +95,9 @@ type TurnSpec struct {
 	// (Claude's --max-budget-usd). Zero means no native cap. Codex has no such
 	// flag, so a Codex turn is only ever bounded between turns.
 	MaxBudgetUSD float64
-	// Lean starts the harness with only this app's own tools: for Claude, only
-	// the MCP server in --mcp-config and no skills. It is opt-in, never the
-	// default, and a harness that cannot do it ignores it. Whether it lowers the
-	// native prompt is a measurement to make, not an assumption.
+	// Lean selects scoped runtime guidance and manifest-first knowledge without
+	// suppressing native skills or configured MCP servers. Whether it lowers
+	// provider-reported usage is a measurement, not an assumption.
 	Lean bool
 	// SessionID is the runtime session this turn belongs to. A persistent
 	// transport keys its long-lived process by it; a per-turn adapter ignores it.
