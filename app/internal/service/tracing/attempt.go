@@ -139,6 +139,18 @@ func (a *Attempt) Traceparent(span *Span) string {
 	return fmt.Sprintf("00-%s-%s-01", a.trace.TraceID, spanID)
 }
 
+// BindSession declares that provider telemetry naming sessionID belongs under
+// span. It is the fallback for providers that export a session identifier but
+// no W3C trace context; telemetry that carries a trace ID is still correlated
+// by that ID first. Safe on a nil attempt or span, and ignored for an ID that
+// is not identifier-safe.
+func (a *Attempt) BindSession(span *Span, sessionID string) {
+	if a == nil || span == nil || a.recorder == nil || sessionID == "" || len(sessionID) > 128 || !identifier(sessionID) {
+		return
+	}
+	a.recorder.bindSession(sessionID, a, span)
+}
+
 // TraceID returns the W3C trace ID ("" when disabled).
 func (a *Attempt) TraceID() string {
 	if a == nil {

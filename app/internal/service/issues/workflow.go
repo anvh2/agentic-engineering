@@ -804,6 +804,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		AddDirs:       addDirs,
 		LeaseFiles:    e.leases,
 		Traceparent:   trace.Traceparent(turnSpan),
+		OnSession:     func(id string) { trace.BindSession(turnSpan, id) },
 		Binding: coordination.RunBinding{
 			ExecutionUID:      e.uid,
 			Attempt:           e.view.Attempt,
@@ -848,6 +849,10 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 						meter.Metrics.InjectedDocuments = meter.Metrics.SelectedDocuments
 					}
 				}
+			}
+			if event.NativeID != "" {
+				// A new native thread learns its ID here; binding is idempotent.
+				trace.BindSession(turnSpan, event.NativeID)
 			}
 			meter.Observe(event)
 			s.mu.Lock()

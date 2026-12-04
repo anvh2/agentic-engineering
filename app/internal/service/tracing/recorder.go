@@ -136,6 +136,8 @@ type Recorder struct {
 	attemptsMu sync.Mutex
 	attempts   map[string]*Attempt // W3C trace ID -> attempt, bounded
 	attemptLRU []string
+	sessions   map[string]sessionBinding // native session ID -> turn span, bounded
+	sessionLRU []string
 
 	healthMu  sync.Mutex
 	health    map[string]*traceLoss
@@ -592,4 +594,39 @@ func (r *Recorder) attemptFor(traceID string) *Attempt {
 	r.attemptsMu.Lock()
 	defer r.attemptsMu.Unlock()
 	return r.attempts[traceID]
+}
+
+// sessionBinding ties a native session to the span of the turn that started or
+// resumed it, so provider telemetry that names only the session still lands
+// under the right turn.
+type sessionBinding struct {
+	attempt *Attempt
+	span    *Span
+}
+
+// bindSession records that sessionID is served by span. A later binding for the
+// same session (a resumed turn) replaces the earlier one: telemetry carries no
+// turn marker, so the newest turn is the only attribution that is not stale.
+func (r *Recorder) bindSession(sessionID string, a *Attempt, span *Span) {
+	r.attemptsMu.Lock()
+	defer r.attemptsMu.Unlock()
+	if r.sessions == nil {
+		r.sessions = map[string]sessionBinding{}
+	}
+	if _, ok := r.sessions[sessionID]; !ok {
+		r.sessionLRU = append(r.sessionLRU, sessionID)
+		if len(r.sessionLRU) > maxRegisteredAttempts {
+			delete(r.sessions, r.sessionLRU[0])
+			r.sessionLRU = r.sessionLRU[1:]
+		}
+	}
+	r.sessions[sessionID] = sessionBinding{attempt: a, span: span}
+}
+
+// sessionFor resolves a native session ID to its attempt and turn span.
+func (r *Recorder) sessionFor(sessionID string) (sessionBinding, bool) {
+	r.attemptsMu.Lock()
+	defer r.attemptsMu.Unlock()
+	b, ok := r.sessions[sessionID]
+	return b, ok
 }

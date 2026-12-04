@@ -118,7 +118,7 @@ func (i *Ingestor) IngestTraces(req *tracev1.ExportTraceServiceRequest) error {
 					i.truncated.Add(1)
 					continue
 				}
-				a := i.rec.attemptFor(traceHex(span.GetTraceId()))
+				a, bound := i.resolve(traceHex(span.GetTraceId()), resource.GetResource().GetAttributes(), span.GetAttributes())
 				if a == nil {
 					i.uncorrelated.Add(1)
 					continue
@@ -128,7 +128,7 @@ func (i *Ingestor) IngestTraces(req *tracev1.ExportTraceServiceRequest) error {
 					i.malformed.Add(1)
 					continue
 				}
-				parent, how := a.correlate(hex.EncodeToString(span.GetParentSpanId()))
+				parent, how := a.correlateOr(hex.EncodeToString(span.GetParentSpanId()), bound)
 				attrs := evidenceAttributes(span.GetAttributes(), "traces", how)
 				status := observability.SpanStatusSucceeded
 				if span.GetStatus().GetCode() == otlptrace.Status_STATUS_CODE_ERROR {
@@ -156,7 +156,7 @@ func (i *Ingestor) IngestLogs(req *logsv1.ExportLogsServiceRequest) error {
 					i.truncated.Add(1)
 					continue
 				}
-				a := i.rec.attemptFor(traceHex(record.GetTraceId()))
+				a, bound := i.resolve(traceHex(record.GetTraceId()), resource.GetResource().GetAttributes(), record.GetAttributes())
 				if a == nil {
 					i.uncorrelated.Add(1)
 					continue
@@ -170,7 +170,7 @@ func (i *Ingestor) IngestLogs(req *logsv1.ExportLogsServiceRequest) error {
 					continue
 				}
 				spanID := hex.EncodeToString(record.GetSpanId())
-				parent, how := a.correlate(spanID)
+				parent, how := a.correlateOr(spanID, bound)
 				attrs := evidenceAttributes(record.GetAttributes(), "logs", how)
 				name := safeName(logName(record), "provider.log")
 				i.tally(a.importEvent(parent, name, spanID, at, attrs), &backpressure)
@@ -213,6 +213,47 @@ func metricPoints(m *otlpmetrics.Metric) uint64 {
 		return uint64(len(data.Summary.GetDataPoints()))
 	}
 	return 0
+}
+
+// sessionKeys are the attributes a provider uses to name its own session.
+var sessionKeys = []string{"session.id", "conversation.id"}
+
+// resolve finds the attempt a record belongs to. A known W3C trace ID wins;
+// only when it is absent or unknown does the provider's session identifier
+// decide, and then the returned span is the turn bound to that session.
+func (i *Ingestor) resolve(traceID string, resource, record []*commonv1.KeyValue) (*Attempt, *Span) {
+	if a := i.rec.attemptFor(traceID); a != nil {
+		return a, nil
+	}
+	for _, attrs := range [][]*commonv1.KeyValue{record, resource} {
+		for _, key := range sessionKeys {
+			for _, kv := range attrs {
+				if kv.GetKey() != key {
+					continue
+				}
+				id := kv.GetValue().GetStringValue()
+				if id == "" || len(id) > 128 || !identifier(id) {
+					continue
+				}
+				if b, ok := i.rec.sessionFor(id); ok {
+					return b.attempt, b.span
+				}
+			}
+		}
+	}
+	return nil, nil
+}
+
+// correlateOr is correlate with a session-bound fallback: a span ID this
+// attempt handed out still wins, then the bound turn, then the trace root.
+func (a *Attempt) correlateOr(spanID string, bound *Span) (*Span, string) {
+	if parent, how := a.correlate(spanID); how == "span" {
+		return parent, how
+	}
+	if bound != nil {
+		return bound, "session"
+	}
+	return a.root, "trace"
 }
 
 // correlate resolves a parent span ID to a span this attempt handed out. An

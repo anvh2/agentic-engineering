@@ -124,6 +124,10 @@ type TurnRequest struct {
 	LeaseFiles   []*os.File
 	// Traceparent is the W3C trace context handed to the native process.
 	Traceparent string
+	// OnSession reports the native session ID as soon as the runtime knows it:
+	// before launch for a resumed session or a Claude session the runtime
+	// names, and never for a new Codex thread, whose ID arrives on an event.
+	OnSession func(nativeSessionID string)
 }
 
 // Start initializes the independent runner and starts its managed wake loop.
@@ -283,6 +287,9 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 		spec.NewSessionID = lease.NativeSessionID
 	} else {
 		spec.NativeSessionID = lease.NativeSessionID
+	}
+	if req.OnSession != nil && lease.NativeSessionID != "" {
+		req.OnSession(lease.NativeSessionID)
 	}
 	if err == nil && req.OnEvent != nil {
 		payload, marshalErr := json.Marshal(struct {
