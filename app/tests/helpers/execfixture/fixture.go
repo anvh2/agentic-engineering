@@ -110,6 +110,19 @@ func New(t *testing.T, options Options) *Fixture {
 	return Open(t, seed, options)
 }
 
+// PassthroughLoginShell makes the shell whose PATH the Codex preflight probes
+// print the PATH it receives. Scenarios then do not depend on a developer
+// machine's /etc/paths.d reordering the toolchain; a scenario that tests the
+// reordering sets its own SHELL afterwards.
+func PassthroughLoginShell(t *testing.T) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "shell")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nprintf %s \"$PATH\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHELL", path)
+}
+
 // Create writes repositories, knowledge, Team, project and issue records.
 func Create(t *testing.T, dir string, options Options) Seed {
 	t.Helper()
@@ -188,6 +201,8 @@ func Create(t *testing.T, dir string, options Options) Seed {
 // Open starts an application instance over seeded data, recovering whatever a
 // previous instance left behind.
 func Open(t *testing.T, seed Seed, options Options) *Fixture {
+	t.Helper()
+	PassthroughLoginShell(t)
 	t.Helper()
 	f := &Fixture{
 		Seed:    seed,

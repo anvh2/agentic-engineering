@@ -149,7 +149,7 @@ func checkProjectTools(tools map[string]working.ProjectTool, searchPath string) 
 	return notes, nil
 }
 
-// preflightTools verifies the environment of every assignee worktree. A
+// preflightTools verifies the environment of every assignee and reviewer worktree. A
 // failed requirement returns a *PreflightError naming the repository; what
 // merely may get in the way is recorded as a warning.
 func (s *Service) preflightTools(ctx context.Context, e *execution) error {
@@ -165,10 +165,35 @@ func (s *Service) preflightTools(ctx context.Context, e *execution) error {
 			return err
 		}
 	}
-	for _, checkout := range e.assignee.checkouts {
+	for _, p := range []*participant{&e.assignee, &e.reviewer} {
+		if err := s.preflightParticipant(ctx, e, p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// preflightParticipant checks the worktrees of one agent with the PATH that
+// agent's harness resolves tools from. The assignee and the reviewer can run
+// different toolchains from the same machine, so each is verified on its own.
+func (s *Service) preflightParticipant(ctx context.Context, e *execution, p *participant) error {
+	searchPath, probeErr := agent.HarnessSearchPath(ctx, harnessKind(p.profile.Harness), s.probeTimeout)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	label := fmt.Sprintf("%s (%s, %s)", p.profile.Name, p.profile.Role, p.profile.Harness)
+	if probeErr != nil {
+		s.mu.Lock()
+		s.recordLocked(e, "preflight", "Runtime", label+": the harness PATH could not be probed ("+sanitizeDiagnostic(probeErr.Error())+"); the application PATH was checked instead")
+		s.mu.Unlock()
+	}
+	for _, checkout := range p.checkouts {
 		if err := environmentCheck(ctx, checkout.Dir, searchPath, s.probeTimeout); err != nil {
-			if failure := preflightFailure(err); failure != nil && failure.Repository == "" {
-				failure.Repository = sanitizeDiagnostic(checkout.Repository.Name)
+			if failure := preflightFailure(err); failure != nil {
+				if failure.Repository == "" {
+					failure.Repository = sanitizeDiagnostic(checkout.Repository.Name)
+				}
+				failure.Agent = sanitizeDiagnostic(label)
 			}
 			return err
 		}
@@ -177,10 +202,18 @@ func (s *Service) preflightTools(ctx context.Context, e *execution) error {
 			continue
 		}
 		s.mu.Lock()
-		s.recordLocked(e, "preflight", "Runtime", checkout.Repository.Name+": "+strings.Join(warnings, "; "))
+		s.recordLocked(e, "preflight", "Runtime", label+": "+checkout.Repository.Name+": "+strings.Join(warnings, "; "))
 		s.mu.Unlock()
 	}
 	return nil
+}
+
+// harnessKind maps a Team harness name to the native harness it runs.
+func harnessKind(harness string) agent.Kind {
+	if strings.EqualFold(harness, string(agent.Codex)) {
+		return agent.Codex
+	}
+	return agent.Claude
 }
 
 // recordModelRejection tells the Director which models the account offers.
