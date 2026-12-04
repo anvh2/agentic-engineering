@@ -407,6 +407,12 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 		e = cloneAttempt(previous)
 		e.view.Attempt++
 		e.view.Error = ""
+		if used := e.view.ReviewRounds; used > 0 {
+			// Rounds are budgeted per attempt. Earlier reviews stay in the
+			// execution history; only the counter that ends an attempt restarts.
+			e.view.ReviewRounds = 0
+			s.recordLocked(e, "lifecycle", "Runtime", fmt.Sprintf("Review rounds restarted for attempt %d (%d used before)", e.view.Attempt, used))
+		}
 		if !e.prepared {
 			// No native turn depends on the earlier setup, so a retry applies
 			// the configuration the Director has now.
