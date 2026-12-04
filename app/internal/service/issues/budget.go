@@ -216,7 +216,11 @@ func (s *Service) recordBudgetDecision(e *execution, trace *tracing.Attempt, spa
 	}
 	guarantee := guaranteeNotApplicable
 	if settings.BudgetCents > 0 && settings.Enforcement() == team.BudgetEnforcementHard {
-		guarantee = spend.guarantee()
+		if coverage == observability.CoverageStatusUnavailable {
+			guarantee = guaranteeNone
+		} else {
+			guarantee = spend.guarantee()
+		}
 	}
 	attributes := map[string]string{
 		"decision": v.decision, "enforcement": identifierOr(settings.Enforcement(), "UNKNOWN"), "coverage": string(coverage),
