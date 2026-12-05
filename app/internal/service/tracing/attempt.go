@@ -244,6 +244,30 @@ func (s *Span) Event(name string, attrs map[string]string) {
 	}}})
 }
 
+// EventOnce records a native observation identified by key, a provider
+// message or tool-use ID. Its UID derives from the span, name and key, so the
+// same observation submitted again is one stored row: the trace store's UID
+// uniqueness is the durable dedup boundary, and the span scopes it to one turn.
+// An empty key falls back to an ordinary event.
+func (s *Span) EventOnce(name, key string, attrs map[string]string) {
+	if s == nil {
+		return
+	}
+	if key == "" {
+		s.Event(name, attrs)
+		return
+	}
+	a := s.attempt
+	id := uid("event", s.uid, name, "native", key)
+	if !a.once(id) {
+		return
+	}
+	a.submit(observability.Batch{Events: []observability.Event{{
+		UID: id, SpanUID: s.uid, Name: clean(name, "event"),
+		OccurredAt: time.Now().UTC(), Source: observability.SourceAeRuntime, Attributes: attrs,
+	}}})
+}
+
 // Agent registers the participant snapshot once and returns its trace UID.
 func (a *Attempt) Agent(agentUID, role, harness string) string {
 	if a == nil {
