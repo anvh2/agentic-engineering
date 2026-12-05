@@ -140,3 +140,38 @@ Không sửa artifact; đánh giá trên đúng snapshot `baed07c` (file giống
 - PR: https://github.com/anvh2/agentic-engineering/pull/116 (base `feat/v2-runtime-efficiency-observability`, một commit, một file, `git merge-tree` không xung đột). Chưa merge; chờ owner.
 - Sau benchmark, PR83 có thêm commit `d823953` (UI, `execution.tsx`) của owner; không ảnh hưởng delivery.
 - Worktree gốc, branch và evidence không bị thay đổi: 6 worktree `ae-aep-08-*` giữ nguyên HEAD và trạng thái; không checkout; không đụng database hay native log.
+
+---
+
+## Remediation status (PR83 final remediation)
+
+The findings above are unchanged. This section records what was implemented afterwards.
+
+| Finding | Status | Commit | Regression evidence |
+|---|---|---|---|
+| D1 attempt-scoped totals | FIXED | `27c6e0c` | `issues/metrics_test.go`; `tests/execution/fresh_attempt_scope_test.go` (A1→A2→A3: current 2 turns, earlier kept as history, after restart) |
+| D2 Codex requests and tool calls | FIXED | `ecb8b71` | `external/agent/codex_requests_test.go` against the recorded 28 usage updates / 27 tools; `issues/request_tracer_test.go` |
+| D3 knowledge reads from resolved paths | FIXED | `ecb8b71` | `external/agent/shellread_test.go` against 24 recorded commands (exactly 4 reads, failed read not counted) |
+| D4 objective and session lifecycle | FIXED | `ba5ab58` | `tests/execution/lifecycle_settle_test.go`; `store/memory/store_test.go` |
+| D5 trace and span finalization | FIXED (narrower than reported) | `ba5ab58` | `tracer/service_test.go`; `native_codex_trace_duckdb_test.go` (build tag `duckdbintegration`) |
+| E1 resolved paths in the index | FIXED | Phase 4 | `knowledge/context_test.go` `TestBuildKnowledgeContextIndexNamesResolvedPaths` |
+| E2 task-aware selection | FIXED for assigned groups | Phase 4 | `knowledge/select_test.go` `TestGroupAssignmentSelectsOnlyWhatTheTaskNeeds` |
+
+Out of scope and unchanged: D6 (cost stays UNKNOWN), D7 (provenance recorded as it is), E3 (ToolSearch optimization deferred).
+
+### Corrections to this audit
+
+- **D5.** The claim that spans are never closed was wrong: outcomes are recorded in `span_outcomes`. The defect that existed was narrower: accepting an execution after an application restart did not finalize the trace, so it could stay open. That is fixed and covered by the DuckDB integration test, which fails without the fix.
+- **D4.** ACTIVE session records alone were not treated as a native process leak. Objectives and sessions are now settled on Accept (DONE, sessions CLOSED) and on fresh start (previous objective CANCELLED); resumable sessions are kept for native reuse. Settling is refused while a turn is running.
+
+### Decisions
+
+- Codex `thread/tokenUsage/updated` counts as a request only when the cumulative total advanced; tools are attributed to the next request as a derived `tool_calls` count, not an ordinal.
+- Shell reads count as knowledge access only for plain reads (cat, head, tail, nl, bat, `sed -n`) that exit 0; pipes, redirects and substitutions are ignored rather than guessed.
+- E2 keeps a group without a task fully available; generic area words (for example "data") never match free task text.
+
+### Limitations
+
+- Evidence is from AgentMock and recorded native fixtures; no native harness was run. The app-server usage notification is not confirmed to carry a response id.
+- Existing recorded sessions are not rewritten; D1 attribution of legacy runs is best effort.
+- Pack-level selection for agents without groups is unchanged.
