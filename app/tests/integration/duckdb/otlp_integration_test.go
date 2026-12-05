@@ -5,6 +5,7 @@ package duckdb_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -176,3 +177,77 @@ func TestProviderReplayBeyondRecentUIDWindowUsesDurableDedup(t *testing.T) {
 		t.Fatalf("durable replay dedup: got %d provider events, want 600", count)
 	}
 }
+
+// Provider telemetry redelivered after the application restarted (new store
+// connection, recorder and ingestor) must still be stored once: the durable
+// boundary is the store's UID uniqueness, not any in-memory window.
+func TestProviderReplayAfterRestartIsStoredOnce(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "restart.duckdb")
+	info := tracing.AttemptInfo{ProjectUID: "p", IssueUID: "i", ExecutionUID: "restart-replay", Attempt: 1, Name: "Replay"}
+	base := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
+	// The harness keeps the traceparent it was launched with, so a redelivery
+	// carries the first process's trace and span IDs.
+	var traceID, spanID []byte
+	deliver := func(redelivered uint64, indexes ...int) {
+		store, closeStore := reopen(t, path)
+		defer closeStore()
+		recorder, err := tracing.New(store, tracing.Config{QueueSize: 2048, FlushInterval: time.Millisecond})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ingestor, err := tracing.NewIngestor(recorder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		attempt := recorder.Begin(info)
+		turn := attempt.Start(attempt.Root(), "AGENT", "agent.turn", observability.SourceAeRuntime, "turn:1", nil)
+		parts := strings.Split(attempt.Traceparent(turn), "-")
+		if traceID == nil {
+			traceID, spanID = mustHex(t, parts[1]), mustHex(t, parts[2])
+		} else if parts[2] == hexOf(spanID) {
+			t.Fatal("the restarted process was expected to derive a new span ID for the turn")
+		}
+		for _, i := range indexes {
+			request := &logs.ExportLogsServiceRequest{ResourceLogs: []*logsdata.ResourceLogs{{ScopeLogs: []*logsdata.ScopeLogs{{LogRecords: []*logsdata.LogRecord{{
+				TraceId: traceID, SpanId: spanID, TimeUnixNano: uint64(base.Add(time.Duration(i) * time.Microsecond).UnixNano()),
+				Attributes: []*common.KeyValue{{Key: "event.name", Value: &common.AnyValue{Value: &common.AnyValue_StringValue{StringValue: "api_request"}}}},
+			}}}}}}}
+			if err := ingestor.IngestLogs(request); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := recorder.Flush(t.Context()); err != nil {
+			t.Fatal(err, recorder.Stats().LastError)
+		}
+		if s := recorder.Stats(); s.Failed != 0 || s.Dropped != 0 || s.Redelivered != redelivered {
+			t.Fatalf("a redelivery is counted as such, never as loss: %+v", s)
+		}
+		if err := recorder.Close(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := make([]int, 600)
+	for i := range first {
+		first[i] = i
+	}
+	deliver(0, first...)
+	deliver(3, 0, 299, 599) // redelivered by the harness after a restart
+
+	store, closeStore := reopen(t, path)
+	defer closeStore()
+	detail, err := store.GetTrace(t.Context(), "restart-replay", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, event := range detail.Events {
+		if event.Name == "api_request" {
+			count++
+		}
+	}
+	if count != 600 {
+		t.Fatalf("provider events after restart replay: got %d, want 600", count)
+	}
+}
+
+func hexOf(b []byte) string { return fmt.Sprintf("%x", b) }

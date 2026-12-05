@@ -1,6 +1,13 @@
 package observability
 
-import "time"
+import (
+	"errors"
+	"time"
+)
+
+// ErrConflictingReplay means a record's UID is already stored with different
+// content. The store keeps the first row and refuses the second.
+var ErrConflictingReplay = errors.New("same telemetry UID submitted with different content")
 
 // Trace is one immutable execution-attempt anchor, not the authoritative
 // runtime state. The later integration will record live status changes as

@@ -64,9 +64,13 @@ type Stats struct {
 	Failed    uint64 // fragments abandoned after bounded retries
 	Abandoned uint64 // accepted but never written because shutdown cancelled the writer
 	Retried   uint64
-	Pending   uint64 // accepted and neither persisted, failed nor abandoned yet
-	Queued    int
-	LastError string
+	// Redelivered counts provider records the harness sent again whose UID was
+	// already stored, for example after an application restart. They are not
+	// loss: the first stored row is kept and nothing is counted twice.
+	Redelivered uint64
+	Pending     uint64 // accepted and neither persisted, failed nor abandoned yet
+	Queued      int
+	LastError   string
 }
 
 // ErrIncomplete reports that telemetry was lost, not merely delayed. It is
@@ -126,9 +130,9 @@ type Recorder struct {
 	runCtx context.Context
 	cancel context.CancelFunc
 
-	submitted, persisted, dropped, failed, abandoned, retried atomic.Uint64
-	errMu                                                     sync.Mutex
-	lastError                                                 string
+	submitted, persisted, dropped, failed, abandoned, retried, redelivered atomic.Uint64
+	errMu                                                                  sync.Mutex
+	lastError                                                              string
 
 	flushMu  sync.Mutex
 	reported lossCounters // loss already returned by a Flush
@@ -400,7 +404,7 @@ func (r *Recorder) Stats() Stats {
 	}
 	return Stats{
 		Submitted: submitted, Persisted: persisted, Dropped: r.dropped.Load(), Failed: failed, Abandoned: abandoned,
-		Retried: r.retried.Load(), Pending: pending, Queued: len(r.queue), LastError: last,
+		Retried: r.retried.Load(), Redelivered: r.redelivered.Load(), Pending: pending, Queued: len(r.queue), LastError: last,
 	}
 }
 
@@ -466,6 +470,14 @@ func (r *Recorder) write(pending []observability.Batch) {
 					r.abandon(group.parts[i:])
 					break
 				}
+				if errors.Is(err, observability.ErrConflictingReplay) && providerRecord(part) {
+					// The harness redelivered a record already stored under the
+					// same deterministic UID; only its parent resolution differs
+					// (a restarted process no longer knows the original span).
+					r.markPending(part.Trace.UID, -1)
+					r.redelivered.Add(1)
+					continue
+				}
 				r.settle(part.Trace.UID, lossFailed, false)
 				r.remember(err)
 				continue
@@ -473,6 +485,27 @@ func (r *Recorder) write(pending []observability.Batch) {
 			r.settle(part.Trace.UID, 0, true)
 		}
 	}
+}
+
+// providerRecord reports whether a fragment holds only provider-sourced spans
+// and events (with their outcomes), the records a harness can redeliver.
+// Runtime records never qualify: their conflicts stay failures.
+func providerRecord(b observability.Batch) bool {
+	if len(b.Spans)+len(b.Events) == 0 || len(b.Usage)+len(b.Context)+len(b.Configurations)+len(b.Budgets)+
+		len(b.Agents)+len(b.Turns)+len(b.Knowledge)+len(b.Acceptance)+len(b.Delivery) > 0 {
+		return false
+	}
+	for _, span := range b.Spans {
+		if span.Source != observability.SourceNativeHarness {
+			return false
+		}
+	}
+	for _, event := range b.Events {
+		if event.Source != observability.SourceNativeHarness {
+			return false
+		}
+	}
+	return true
 }
 
 func (r *Recorder) abandon(parts []observability.Batch) {
@@ -494,8 +527,8 @@ func (r *Recorder) withRetry(batch observability.Batch) (err error) {
 				return r.runCtx.Err()
 			}
 		}
-		if err = r.attempt(batch); err == nil {
-			return nil
+		if err = r.attempt(batch); err == nil || errors.Is(err, observability.ErrConflictingReplay) {
+			return err // a conflicting replay is permanent; retrying cannot change it
 		}
 		if r.runCtx.Err() != nil {
 			return err
