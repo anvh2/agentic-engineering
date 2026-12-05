@@ -185,7 +185,7 @@ func (s *Service) readSummaryInputs(ctx context.Context, e *execution) summaryIn
 	in.usage = s.recordedUsage(readCtx, view, objectives)
 	if reviews, err := s.store.ListReviews(readCtx, objectiveID); err != nil {
 		in.findings = "unavailable, the reviews could not be read"
-	} else if review := lastRequestedChanges(reviews); review != nil {
+	} else if review := blockingReview(reviews); review != nil {
 		in.findings = quote(review.Summary, maxQuotedFindings)
 	}
 	if escalated != nil {

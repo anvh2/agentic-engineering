@@ -207,3 +207,17 @@ func TestReReviewSendsTheMinimumDeltaOnlyToAContinuedSession(t *testing.T) {
 		t.Fatalf("continued prompt (%d bytes) is not smaller than the full one (%d)", len(continued), len(full))
 	}
 }
+
+func TestBlockingReviewIsOnlyTheLatestReviewWhenItRequestedChanges(t *testing.T) {
+	changes := core.Review{Verdict: core.VerdictChangesRequested, Summary: "nil map"}
+	approval := core.Review{Verdict: core.VerdictApproved, Summary: "fixed"}
+	if got := blockingReview([]core.Review{changes, approval}); got != nil {
+		t.Fatalf("an approval supersedes the earlier findings: %+v", got)
+	}
+	if got := blockingReview([]core.Review{approval, changes}); got == nil || got.Summary != "nil map" {
+		t.Fatalf("the latest request for changes blocks: %+v", got)
+	}
+	if blockingReview(nil) != nil {
+		t.Fatal("no review blocks nothing")
+	}
+}

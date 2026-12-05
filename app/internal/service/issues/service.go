@@ -217,16 +217,20 @@ type participant struct {
 // participants' checkouts and ids, which the single worker writes during
 // preparation before prepared is set.
 type execution struct {
-	uid          string
-	version      int64
-	persistErr   error
-	commentsSeen map[string]bool
-	leases       []*os.File
-	sessions     []string // runtime session IDs that ran a turn; guarded by Service.mu
-	view         Execution
-	request      StartRequest
-	assignee     participant
-	reviewer     participant
+	uid        string
+	version    int64
+	persistErr error
+	// restartRounds asks the next run to restart the round budget after it
+	// holds its workspace. Guarded by Service.mu; not persisted.
+	restartRounds bool
+	commentsSeen  map[string]bool
+	leases        []*os.File
+	retained      []*os.File // leases kept while idle native processes hold them; guarded by Service.mu
+	sessions      []string   // runtime session IDs that ran a turn; guarded by Service.mu
+	view          Execution
+	request       StartRequest
+	assignee      participant
+	reviewer      participant
 
 	prepared          bool
 	submittedRevision int64
@@ -320,7 +324,13 @@ func (s *Service) Close(ctx context.Context) error {
 	s.mu.Unlock()
 	select {
 	case <-s.done:
-		return nil
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		var err error
+		for _, e := range s.executions {
+			err = errors.Join(err, s.closeRetainedLocked(e))
+		}
+		return err
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -517,6 +527,9 @@ func (s *Service) freshExecution(previous *execution, req StartRequest,
 	}
 	// A surviving native process still holds the lease of its worktree; it
 	// must exit before a second writer starts anywhere.
+	if err := s.closeRetainedLocked(previous); err != nil {
+		return nil, fmt.Errorf("release workspace lease: %w", err)
+	}
 	if err := verifyIdle(previous); err != nil {
 		return nil, err
 	}
@@ -597,6 +610,9 @@ func (s *Service) Stop(issueID string) (Execution, error) {
 		// A stopped result needs a fresh independent verdict. Its idle native
 		// processes stop first, while the execution is still not retryable.
 		s.releaseLocked(e)
+		if err := s.closeRetainedLocked(e); err != nil {
+			return Execution{}, fmt.Errorf("release workspace lease: %w", err)
+		}
 		e.transition(PhaseStopped, "Stopped by the Director")
 		e.view.ApprovedReview = ""
 		e.verdict = ""
@@ -685,7 +701,10 @@ func (s *Service) Comment(ctx context.Context, issueID, requestID, body string) 
 	}
 	if e.view.Phase == PhaseInReview && !s.closing {
 		result.Delivery = "started"
-		e.view.ReviewRounds = 0
+		// The Director's new input restarts the round budget once the
+		// continuation holds its workspace; a continuation that never
+		// starts must not erase the rounds already used.
+		e.restartRounds = true
 		return result, s.launchLocked(e, PhaseResponding)
 	}
 	result.Delivery = "on_retry"
@@ -777,11 +796,17 @@ func (s *Service) Accept(ctx context.Context, issueID, note string) (Execution, 
 }
 
 func (s *Service) accept(ctx context.Context, e *execution, note string) (resultErr error) {
-	leases, err := leaseWorkspaces(ctx, e)
+	leases, err := s.acquireLeases(ctx, e)
 	if err != nil {
 		return err
 	}
-	defer func() { resultErr = errors.Join(resultErr, closeLeases(leases)) }()
+	defer func() {
+		if resultErr == nil {
+			resultErr = closeLeases(leases) // accepted: nothing continues
+			return
+		}
+		s.retainLeases(e, leases) // still in review: a continuation may follow
+	}()
 	s.mu.Lock()
 	objectiveID, approved := e.view.ObjectiveID, e.view.ApprovedReview
 	owner := ownerPending(e.view.Verification)
@@ -1269,6 +1294,11 @@ func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 		// Start fresh never sees a lease they still hold. e.running is still
 		// set, which keeps the execution protected until this returns.
 		s.releaseSessions(e)
+		s.mu.Lock()
+		if closeErr := s.closeRetainedLocked(e); closeErr != nil && err == nil {
+			err = fmt.Errorf("release workspace lease: %w", closeErr)
+		}
+		s.mu.Unlock()
 	}
 	summary := s.readSummaryInputs(ctx, e)
 	s.mu.Lock()

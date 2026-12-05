@@ -302,6 +302,16 @@ func lastRequestedChanges(reviews []core.Review) *core.Review {
 	return nil
 }
 
+// blockingReview is the review that currently blocks the change: the latest
+// review, when it requested changes. A request for changes followed by an
+// approval is superseded history, not an open finding.
+func blockingReview(reviews []core.Review) *core.Review {
+	if n := len(reviews); n > 0 && reviews[n-1].Verdict == core.VerdictChangesRequested {
+		return &reviews[n-1]
+	}
+	return nil
+}
+
 // latestFindings is the latest blocking review: its summary and the criteria it
 // left unresolved, bounded. Empty when no review requested changes. Reviews
 // come from the store: the in-memory view never holds them.

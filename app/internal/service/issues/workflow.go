@@ -63,11 +63,14 @@ func (s *Service) execute(ctx context.Context, e *execution) (resultErr error) {
 			return err
 		}
 	}
-	leases, err := leaseWorkspaces(ctx, e)
+	leases, err := s.acquireLeases(ctx, e)
 	if err != nil {
 		return err
 	}
-	defer func() { resultErr = errors.Join(resultErr, closeLeases(leases)) }()
+	// Idle persistent processes inherit these leases and outlive this run, so
+	// the execution keeps them for its next run; work closes them when the
+	// execution's processes are released.
+	defer s.retainLeases(e, leases)
 	e.leases = leases
 	defer func() { e.leases = nil }()
 	if e.request.WorkspacePolicy == working.Current && len(e.view.Runs) == e.priorRuns {
@@ -80,6 +83,12 @@ func (s *Service) execute(ctx context.Context, e *execution) (resultErr error) {
 	if err := s.deliverQueued(ctx, e); err != nil {
 		return err
 	}
+	s.mu.Lock()
+	if e.restartRounds {
+		e.restartRounds = false
+		e.view.ReviewRounds = 0
+	}
+	s.mu.Unlock()
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
