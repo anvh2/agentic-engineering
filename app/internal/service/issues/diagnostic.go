@@ -24,6 +24,7 @@ const (
 	codeWorkspaceNotWritten = "PREFLIGHT_WORKSPACE_NOT_WRITABLE"
 	codeProbeFailed         = "PREFLIGHT_PROBE_FAILED"
 	codeHarnessPathUnknown  = "PREFLIGHT_HARNESS_PATH_UNVERIFIED"
+	codeUnsupportedEffort   = "PREFLIGHT_EFFORT_UNSUPPORTED"
 )
 
 const maxDiagnosticRunes = 400

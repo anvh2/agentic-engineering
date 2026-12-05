@@ -129,10 +129,14 @@ type Run struct {
 	// delegated to the harness default. EffectiveModel is what the native stream
 	// reported it ran, and ModelCheck how the two agree (see agent.CheckModel).
 	// BinaryVersion is the native CLI version resolved before the turn.
-	RequestedModel string `json:"requestedModel,omitempty"`
-	EffectiveModel string `json:"effectiveModel,omitempty"`
-	ModelCheck     string `json:"modelCheck,omitempty"`
-	BinaryVersion  string `json:"binaryVersion,omitempty"`
+	RequestedModel   string `json:"requestedModel,omitempty"`
+	EffectiveModel   string `json:"effectiveModel,omitempty"`
+	ModelCheck       string `json:"modelCheck,omitempty"`
+	ConfiguredEffort string `json:"configuredEffort,omitempty"`
+	RequestedEffort  string `json:"requestedEffort,omitempty"`
+	EffectiveEffort  string `json:"effectiveEffort,omitempty"`
+	EffortCheck      string `json:"effortCheck,omitempty"`
+	BinaryVersion    string `json:"binaryVersion,omitempty"`
 	// NativeProfile is the profile the turn really ran with (NATIVE or LEAN).
 	NativeProfile string `json:"nativeProfile,omitempty"`
 	// Transport is how the turn reached the harness: PROCESS (one process per

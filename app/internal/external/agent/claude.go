@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	team "github.com/anvh2/agentic-engineering/app/internal/models/team"
 )
 
 // ClaudeAdapter executes headless Claude Code sessions. Native skills, hooks,
@@ -66,6 +68,12 @@ func claudeArgs(spec TurnSpec, mcpConfigPath string, persistent bool) ([]string,
 	}
 	if spec.Model != "" {
 		args = append(args, "--model", spec.Model)
+	}
+	if spec.Effort != "" {
+		if err := team.ValidateEffort(team.HarnessClaude, spec.Effort); err != nil {
+			return nil, err
+		}
+		args = append(args, "--effort", spec.Effort)
 	}
 	// Lean selects scoped runtime context. It does not suppress native skills or
 	// configured MCP servers: this adapter cannot prove which are required for

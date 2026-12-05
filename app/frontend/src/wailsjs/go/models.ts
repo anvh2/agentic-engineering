@@ -712,6 +712,10 @@ export namespace issues {
 	    requestedModel?: string;
 	    effectiveModel?: string;
 	    modelCheck?: string;
+	    configuredEffort?: string;
+	    requestedEffort?: string;
+	    effectiveEffort?: string;
+	    effortCheck?: string;
 	    binaryVersion?: string;
 	    nativeProfile?: string;
 	    transport?: string;
@@ -748,6 +752,10 @@ export namespace issues {
 	        this.requestedModel = source["requestedModel"];
 	        this.effectiveModel = source["effectiveModel"];
 	        this.modelCheck = source["modelCheck"];
+	        this.configuredEffort = source["configuredEffort"];
+	        this.requestedEffort = source["requestedEffort"];
+	        this.effectiveEffort = source["effectiveEffort"];
+	        this.effortCheck = source["effortCheck"];
 	        this.binaryVersion = source["binaryVersion"];
 	        this.nativeProfile = source["nativeProfile"];
 	        this.transport = source["transport"];

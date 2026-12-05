@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -34,5 +35,26 @@ func TestContextMeterDeduplicatesWithoutRetainingPayload(t *testing.T) {
 	codex.Observe(Event{Raw: json.RawMessage(`{"type":"turn.completed","usage":{"input_tokens":100}}`)})
 	if codex.Metrics.NativeRequests != nil {
 		t.Fatal("invented Codex request count")
+	}
+}
+
+// A long turn must not grow the meter with every ID it saw: request, call and
+// result IDs are fixed-size digests, a Read's path lives only until its result,
+// and a replay is still recognized after thousands of later IDs.
+func TestContextMeterBookkeepingStaysBounded(t *testing.T) {
+	meter := NewContextMeter("- standard.go | Go | standards | rules | knowledge/go.md")
+	const n = 3000
+	for i := range n {
+		id := strconv.Itoa(i)
+		meter.Observe(Event{Raw: json.RawMessage(`{"type":"assistant","message":{"id":"m` + id + `","content":[{"type":"tool_use","id":"r` + id + `","name":"Read","input":{"file_path":"/w/knowledge/go.md"}}]}}`)})
+		meter.Observe(Event{Raw: json.RawMessage(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"r` + id + `","content":"x"}]}}`)})
+	}
+	if len(meter.pending) != 0 {
+		t.Fatalf("settled Read paths retained: %d", len(meter.pending))
+	}
+	meter.Observe(Event{Raw: json.RawMessage(`{"type":"assistant","message":{"id":"m0","content":[{"type":"tool_use","id":"r0","name":"Read","input":{"file_path":"/w/knowledge/go.md"}}]}}`)})
+	got := meter.Metrics
+	if *got.NativeRequests != n || got.NativeToolCalls != n || got.KnowledgeReads != n || got.RepeatedKnowledgeReads != n-1 || meter.Dedup() != DedupExact {
+		t.Fatalf("replay after %d IDs was not deduplicated exactly: %+v dedup=%s", n, got, meter.Dedup())
 	}
 }

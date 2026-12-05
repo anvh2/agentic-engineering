@@ -31,7 +31,7 @@ func assistant(id string, cacheRead, cacheWrite int64, tool string) agent.Event 
 // request once its successor starts, a tool at its call and again at its result.
 func TestRequestTracerEmitsWhileTheStreamAdvances(t *testing.T) {
 	var out []emitted
-	tracer := newRequestTracer(func(name string, attributes map[string]string) {
+	tracer := newRequestTracer(func(name, _ string, attributes map[string]string) {
 		out = append(out, emitted{name, attributes})
 	}, agent.NewRequestLedger())
 	names := func() (got []string) {
@@ -73,7 +73,7 @@ func TestRequestTracerEmitsWhileTheStreamAdvances(t *testing.T) {
 
 func TestRequestTracerRecordsACallThatNeverReturnedAndStreamsLongHistory(t *testing.T) {
 	var out []emitted
-	tracer := newRequestTracer(func(name string, attributes map[string]string) {
+	tracer := newRequestTracer(func(name, _ string, attributes map[string]string) {
 		out = append(out, emitted{name, attributes})
 	}, agent.NewRequestLedger())
 	tracer.observe(assistant("m1", 0, 100, "Bash"))
@@ -89,7 +89,7 @@ func TestRequestTracerRecordsACallThatNeverReturnedAndStreamsLongHistory(t *test
 	}
 
 	out = nil
-	stream := newRequestTracer(func(name string, attributes map[string]string) { out = append(out, emitted{name, attributes}) }, agent.NewRequestLedger())
+	stream := newRequestTracer(func(name, _ string, attributes map[string]string) { out = append(out, emitted{name, attributes}) }, agent.NewRequestLedger())
 	const count = 1200
 	for i := 1; i <= count; i++ {
 		stream.observe(assistant("m"+strconv.Itoa(i), 0, 10, ""))
@@ -109,9 +109,9 @@ func TestRequestTracerRecordsACallThatNeverReturnedAndStreamsLongHistory(t *test
 	}
 }
 
-func TestRequestTracerBoundsOutstandingToolsAndKeepsLateResultEvidence(t *testing.T) {
+func TestRequestTracerBoundsOutstandingToolsAndCorrelatesDelayedResults(t *testing.T) {
 	var out []emitted
-	tracer := newRequestTracer(func(name string, attrs map[string]string) { out = append(out, emitted{name, attrs}) }, agent.NewRequestLedger())
+	tracer := newRequestTracer(func(name, _ string, attrs map[string]string) { out = append(out, emitted{name, attrs}) }, agent.NewRequestLedger())
 	for i := 0; i < 600; i++ {
 		tracer.observe(assistant("m"+strconv.Itoa(i), 0, 10, "Bash"+strconv.Itoa(i)))
 	}
@@ -124,11 +124,23 @@ func TestRequestTracerBoundsOutstandingToolsAndKeepsLateResultEvidence(t *testin
 		if event.name == "tool.pending_unresolved" && event.attributes["tool_use_id"] == "tu_Bash0" {
 			unresolved = true
 		}
-		if event.name == "tool.call" && event.attributes["tool_use_id"] == "tu_Bash0" && event.attributes["completed"] == "true" && event.attributes["request_ordinal"] == "0" {
+		// The evicted call kept its request, so the delayed result still
+		// correlates instead of degrading to an uncorrelated record.
+		if event.name == "tool.call" && event.attributes["tool_use_id"] == "tu_Bash0" && event.attributes["completed"] == "true" &&
+			event.attributes["request_ordinal"] == "1" && event.attributes["correlation"] == "REQUEST" {
 			late = true
 		}
 	}
 	if !unresolved || !late {
-		t.Fatalf("evicted start and late uncorrelated result must both remain evidence: unresolved=%v late=%v", unresolved, late)
+		t.Fatalf("evicted start and delayed correlated result must both remain evidence: unresolved=%v late=%v", unresolved, late)
+	}
+	starts := 0
+	for _, event := range out {
+		if event.name == "tool.start" && event.attributes["tool_use_id"] == "tu_Bash0" {
+			starts++
+		}
+	}
+	if starts != 1 {
+		t.Fatalf("delayed result re-emitted its start: %d", starts)
 	}
 }

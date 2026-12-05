@@ -43,6 +43,19 @@ func TestCodexArgsPreserveNativeHarness(t *testing.T) {
 		t.Fatal(joined)
 	}
 }
+func TestCodexEffortIsExplicitAndValidated(t *testing.T) {
+	s := spec()
+	s.Effort = "xhigh"
+	args, err := CodexArgs(s)
+	if err != nil || !strings.Contains(strings.Join(args, " "), `model_reasoning_effort="xhigh"`) {
+		t.Fatalf("effort omitted: %v %v", args, err)
+	}
+	s.Effort = "high;unsafe"
+	if _, err := CodexArgs(s); err == nil {
+		t.Fatal("unsafe Codex effort accepted")
+	}
+}
+
 func TestCodexArgsIncludeAdditionalDirectoriesBeforeResume(t *testing.T) {
 	s := spec()
 	s.NativeSessionID, s.AddDirs = "native-id", []string{"/repo/second"}

@@ -29,18 +29,47 @@ type ContextMetrics struct {
 
 // ContextMeter measures serialized native event payloads; these byte counts are
 // not provider token counts or the harness's model-visible representation.
+//
+// Its native-ID bookkeeping is bounded: IDs are kept as fixed-size digests up to
+// nativeIDLimit per set, and a Read call's path is held only until its result
+// arrives. A turn that exceeds a bound keeps counting, and Dedup reports
+// PARTIAL so the counts are not presented as exact.
 type ContextMeter struct {
 	Metrics   ContextMetrics
-	requests  map[string]bool
-	calls     map[string]bool
-	results   map[string]bool
-	mcp       map[string]bool
+	requests  idSet
+	nRequests int
+	calls     idSet
+	results   idSet
+	mcp       idSet
+	pending   map[nativeKey]string // Read tool_use ID -> file path, until its result
+	partial   bool
 	reads     map[string]int
 	knowledge map[string]string
 }
 
+// seen reports whether id is already in set and remembers it otherwise. A full
+// set cannot answer, so the ID counts as new and the meter becomes PARTIAL.
+func (m *ContextMeter) seen(set *idSet, id string) bool {
+	k := keyOf(id)
+	if set.has(k) {
+		return true
+	}
+	if !set.add(k) {
+		m.partial = true
+	}
+	return false
+}
+
+// Dedup reports whether every native ID of the turn was deduplicated exactly.
+func (m *ContextMeter) Dedup() string {
+	if m.partial {
+		return DedupPartial
+	}
+	return DedupExact
+}
+
 func NewContextMeter(index string) *ContextMeter {
-	m := &ContextMeter{requests: map[string]bool{}, calls: map[string]bool{}, results: map[string]bool{}, mcp: map[string]bool{}, reads: map[string]int{}, knowledge: map[string]string{}}
+	m := &ContextMeter{pending: map[nativeKey]string{}, reads: map[string]int{}, knowledge: map[string]string{}}
 	for _, line := range strings.Split(index, "\n") {
 		parts := strings.Split(line, " | ")
 		if len(parts) >= 5 {
@@ -51,89 +80,66 @@ func NewContextMeter(index string) *ContextMeter {
 }
 
 func (m *ContextMeter) Observe(event Event) {
-	event = DecodeClaudeEvent(event)
-	var e struct {
-		Type    string `json:"type"`
-		Message struct {
-			ID      string          `json:"id"`
-			Content json.RawMessage `json:"content"`
-		} `json:"message"`
-		Item struct {
-			ID        string          `json:"id"`
-			Type      string          `json:"type"`
-			Server    string          `json:"server"`
-			Arguments json.RawMessage `json:"arguments"`
-			Result    json.RawMessage `json:"result"`
-			Command   string          `json:"command"`
-			ExitCode  *int            `json:"exit_code"`
-		} `json:"item"`
-	}
-	if event.Type == "assistant" || event.Type == "user" {
-		message := event.claudeMessage()
-		if message == nil {
-			return
-		}
-		e.Type, e.Message.ID = event.Type, message.ID
-	} else if json.Unmarshal(event.Raw, &e) != nil {
-		return
-	}
-	if e.Type == "assistant" {
-		if e.Message.ID != "" && !m.requests[e.Message.ID] {
-			m.requests[e.Message.ID] = true
-			n := len(m.requests)
+	event = DecodeEvent(event)
+	message := event.claude
+	if event.Type == "assistant" && message != nil {
+		if message.ID != "" && !m.seen(&m.requests, message.ID) {
+			m.nRequests++
+			n := m.nRequests
 			m.Metrics.NativeRequests = &n
 		}
-		for _, b := range event.claudeMessage().Blocks {
-			if b.Type != "tool_use" || b.ID == "" || m.calls[b.ID] {
+		for _, b := range message.Blocks {
+			if b.Type != "tool_use" || b.ID == "" || m.seen(&m.calls, b.ID) {
 				continue
 			}
-			m.calls[b.ID] = true
 			m.Metrics.NativeToolCalls++
 			if strings.HasPrefix(b.Name, "mcp__"+MCPServerName+"__") {
-				m.mcp[b.ID] = true
+				m.seen(&m.mcp, b.ID)
 				m.Metrics.MCPRequestBytes += len(b.Input)
 			}
 			var in struct {
 				FilePath string `json:"file_path"`
 			}
-			if b.Name == "Read" && json.Unmarshal(b.Input, &in) == nil {
-				m.calls["read:"+b.ID+":"+in.FilePath] = true
-			}
-		}
-	}
-	if e.Type == "user" {
-		for _, b := range event.claudeMessage().Blocks {
-			if b.Type != "tool_result" || b.ToolUseID == "" || m.results[b.ToolUseID] {
-				continue
-			}
-			m.results[b.ToolUseID] = true
-			if m.mcp[b.ToolUseID] {
-				m.Metrics.MCPResponseBytes += len(b.Content)
-			}
-			if !b.IsError {
-				for key := range m.calls {
-					if strings.HasPrefix(key, "read:"+b.ToolUseID+":") {
-						m.read(strings.TrimPrefix(key, "read:"+b.ToolUseID+":"))
-					}
+			if b.Name == "Read" && json.Unmarshal(b.Input, &in) == nil && in.FilePath != "" {
+				if len(m.pending) < nativeIDLimit {
+					m.pending[keyOf(b.ID)] = in.FilePath
+				} else {
+					m.partial = true
 				}
 			}
 		}
 	}
-	if e.Type == "item.completed" && e.Item.ID != "" && !m.calls[e.Item.ID] {
-		m.calls[e.Item.ID] = true
-		switch e.Item.Type {
+	if event.Type == "user" && message != nil {
+		for _, b := range message.Blocks {
+			if b.Type != "tool_result" || b.ToolUseID == "" || m.seen(&m.results, b.ToolUseID) {
+				continue
+			}
+			k := keyOf(b.ToolUseID)
+			if m.mcp.has(k) {
+				m.Metrics.MCPResponseBytes += len(b.Content)
+			}
+			if path, ok := m.pending[k]; ok {
+				delete(m.pending, k)
+				if !b.IsError {
+					m.read(path)
+				}
+			}
+		}
+	}
+	if item := event.item; event.Type == "item.completed" && item != nil && item.ID != "" && !m.seen(&m.calls, item.ID) {
+		switch item.Type {
 		case "mcp_tool_call":
 			m.Metrics.NativeToolCalls++
-			if e.Item.Server == MCPServerName {
-				m.Metrics.MCPRequestBytes += len(e.Item.Arguments)
-				m.Metrics.MCPResponseBytes += len(e.Item.Result)
+			if item.Server == MCPServerName {
+				m.Metrics.MCPRequestBytes += len(item.Arguments)
+				m.Metrics.MCPResponseBytes += len(item.Result)
 			}
 		case "command_execution", "file_change":
 			m.Metrics.NativeToolCalls++
 		}
-		if e.Item.Type == "command_execution" && e.Item.ExitCode != nil && *e.Item.ExitCode == 0 {
+		if item.Type == "command_execution" && item.ExitCode != nil && *item.ExitCode == 0 {
 			// Conservative observation: only explicit cat reads, not arbitrary mentions.
-			command := strings.Trim(strings.TrimPrefix(e.Item.Command, "/bin/zsh -lc "), "'\"")
+			command := strings.Trim(strings.TrimPrefix(item.Command, "/bin/zsh -lc "), "'\"")
 			if strings.HasPrefix(command, "cat ") && !strings.ContainsAny(command, ";|&><\n") {
 				for _, path := range strings.Fields(strings.TrimPrefix(command, "cat ")) {
 					m.read(strings.Trim(path, "'\""))

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	team "github.com/anvh2/agentic-engineering/app/internal/models/team"
 )
 
 // CodexArgs preserves user instructions, tools, skills and configuration. Only
@@ -40,6 +42,12 @@ func CodexArgs(spec TurnSpec) ([]string, error) {
 	}
 	if spec.Model != "" {
 		args = append(args, "--model", spec.Model)
+	}
+	if spec.Effort != "" {
+		if err := team.ValidateEffort(team.HarnessCodex, spec.Effort); err != nil {
+			return nil, err
+		}
+		args = append(args, "-c", "model_reasoning_effort="+strconv.Quote(spec.Effort))
 	}
 	if spec.NativeSessionID != "" {
 		// Never implicitly resume --last or accept a command-line switch as an ID.

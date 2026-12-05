@@ -228,10 +228,8 @@ func TestPersistentSessionDeadBetweenTurnsReplaysOnThePerTurnPath(t *testing.T) 
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		h.pool.mu.Lock()
-		s := h.pool.sessions["ses_1"]
-		h.pool.mu.Unlock()
-		if s == nil || !s.alive() {
+		s, ok := h.pool.pools().current("ses_1")
+		if !ok || !s.alive() {
 			break
 		}
 		if time.Now().After(deadline) {

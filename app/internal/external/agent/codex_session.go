@@ -24,31 +24,37 @@ type PersistentCodex struct {
 	Idle       time.Duration
 	Grace      time.Duration
 
-	mu       sync.Mutex
-	sessions map[string]*codexSession
+	once sync.Once
+	pool sessionPool[*codexSession]
 }
 
 func (*PersistentCodex) Kind() Kind { return Codex }
 
+// Run executes one turn through app-server. Only a process that was gone before
+// the turn was sent falls back to per-turn exec; a turn app-server may have
+// started is never replayed.
 func (p *PersistentCodex) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (TurnResult, error) {
 	if spec.SessionID == "" || p.Credential == nil {
 		return p.fallback(ctx, spec, emit, "no_session_identity")
 	}
 	s, err := p.session(ctx, spec)
+	if errors.Is(err, ErrSessionBusy) {
+		return TurnResult{Transport: TransportPersistent}, err
+	}
 	if err != nil {
 		return p.fallback(ctx, spec, emit, "start_failed")
 	}
 	result, err := s.turn(ctx, spec, emit)
 	if errors.Is(err, errBeforeTurn) {
-		p.Evict(spec.SessionID)
+		p.pools().evict(spec.SessionID, s)
 		return p.fallback(ctx, spec, emit, "process_gone_before_turn")
 	}
 	result.Transport = TransportPersistent
 	if err != nil || !s.alive() {
-		p.Evict(spec.SessionID)
+		p.pools().evict(spec.SessionID, s)
 		return result, err
 	}
-	p.touch(spec.SessionID)
+	p.pools().idle(spec.SessionID, s, p.idle())
 	return result, nil
 }
 
@@ -72,81 +78,47 @@ func (p *PersistentCodex) grace() time.Duration {
 	return DefaultGrace
 }
 
+func (p *PersistentCodex) pools() *sessionPool[*codexSession] {
+	p.once.Do(func() {
+		p.pool.stop = func(id string, s *codexSession) {
+			s.close(p.grace())
+			if p.Release != nil {
+				p.Release(id)
+			}
+		}
+	})
+	return &p.pool
+}
+
 func (p *PersistentCodex) session(ctx context.Context, spec TurnSpec) (*codexSession, error) {
 	fingerprint := sessionFingerprint(spec)
-	p.mu.Lock()
-	current := p.sessions[spec.SessionID]
-	p.mu.Unlock()
-	if current != nil && current.alive() && current.fingerprint == fingerprint &&
-		(spec.NativeSessionID == "" || spec.NativeSessionID == current.threadID) {
-		current.stopIdle()
-		return current, nil
+	reusable := func(s *codexSession) bool {
+		return s.fingerprint == fingerprint && (spec.NativeSessionID == "" || spec.NativeSessionID == s.threadID)
 	}
-	if current != nil {
-		p.Evict(spec.SessionID)
-		if spec.NativeSessionID == "" {
-			spec.NativeSessionID = current.threadID
+	return p.pools().acquire(spec.SessionID, reusable, func(previous *codexSession) (*codexSession, error) {
+		if previous != nil && spec.NativeSessionID == "" {
+			spec.NativeSessionID = previous.threadID
 		}
-	}
-	credential, err := p.Credential(spec.SessionID)
-	if err != nil {
-		return nil, err
-	}
-	started, err := startCodexSession(ctx, spec, credential, fingerprint, p.grace())
-	if err != nil {
-		if p.Release != nil {
+		credential, err := p.Credential(spec.SessionID)
+		if err != nil {
+			return nil, err
+		}
+		started, err := startCodexSession(ctx, spec, credential, fingerprint, p.grace())
+		if err != nil && p.Release != nil {
 			p.Release(spec.SessionID)
 		}
-		return nil, err
-	}
-	p.mu.Lock()
-	if p.sessions == nil {
-		p.sessions = map[string]*codexSession{}
-	}
-	p.sessions[spec.SessionID] = started
-	p.mu.Unlock()
-	return started, nil
+		return started, err
+	})
 }
 
-func (p *PersistentCodex) touch(id string) {
-	p.mu.Lock()
-	s := p.sessions[id]
-	p.mu.Unlock()
-	if s != nil {
-		s.armIdle(p.idle(), func() { p.Evict(id) })
-	}
-}
+// Evict stops a session's process and revokes its credential.
+func (p *PersistentCodex) Evict(id string) { p.pools().evictID(id) }
 
-func (p *PersistentCodex) Evict(id string) {
-	p.mu.Lock()
-	s := p.sessions[id]
-	delete(p.sessions, id)
-	p.mu.Unlock()
-	if s != nil {
-		s.close(p.grace())
-		if p.Release != nil {
-			p.Release(id)
-		}
-	}
-}
+// Close stops every process; the runner calls it on shutdown.
+func (p *PersistentCodex) Close() { p.pools().closeAll() }
 
-func (p *PersistentCodex) Close() {
-	p.mu.Lock()
-	ids := make([]string, 0, len(p.sessions))
-	for id := range p.sessions {
-		ids = append(ids, id)
-	}
-	p.mu.Unlock()
-	for _, id := range ids {
-		p.Evict(id)
-	}
-}
-
-func (p *PersistentCodex) Live() int {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return len(p.sessions)
-}
+// Live reports how many processes are kept alive.
+func (p *PersistentCodex) Live() int { return p.pools().live() }
 
 type codexRPC struct {
 	ID     json.RawMessage `json:"id,omitempty"`
@@ -160,6 +132,7 @@ type codexSession struct {
 	fingerprint string
 	threadID    string
 	model       string
+	effort      string
 	credential  string
 	grace       time.Duration
 	cmd         *exec.Cmd
@@ -178,7 +151,6 @@ type codexSession struct {
 	nextID  int64
 	pending map[int64]chan codexRPC
 	handler func(codexRPC)
-	idle    *time.Timer
 }
 
 func startCodexSession(ctx context.Context, spec TurnSpec, credential, fingerprint string, grace time.Duration) (_ *codexSession, err error) {
@@ -237,8 +209,9 @@ func startCodexSession(ctx context.Context, spec TurnSpec, credential, fingerpri
 	startup, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var response struct {
-		Model  string `json:"model"`
-		Thread struct {
+		Model           string `json:"model"`
+		ReasoningEffort string `json:"reasoningEffort"`
+		Thread          struct {
 			ID string `json:"id"`
 		} `json:"thread"`
 	}
@@ -256,6 +229,9 @@ func startCodexSession(ctx context.Context, spec TurnSpec, credential, fingerpri
 	if spec.Model != "" {
 		params["model"] = spec.Model
 	}
+	if spec.Effort != "" {
+		params["config"] = map[string]string{"model_reasoning_effort": spec.Effort}
+	}
 	if spec.Instructions != "" {
 		params["developerInstructions"] = spec.Instructions
 	}
@@ -264,6 +240,9 @@ func startCodexSession(ctx context.Context, spec TurnSpec, credential, fingerpri
 		params = map[string]any{"threadId": spec.NativeSessionID, "cwd": spec.Workdir, "sandbox": "workspace-write", "approvalPolicy": "on-request", "excludeTurns": true}
 		if spec.Model != "" {
 			params["model"] = spec.Model
+		}
+		if spec.Effort != "" {
+			params["config"] = map[string]string{"model_reasoning_effort": spec.Effort}
 		}
 	}
 	if err := s.call(startup, method, params, &response); err != nil {
@@ -276,6 +255,7 @@ func startCodexSession(ctx context.Context, spec TurnSpec, credential, fingerpri
 	}
 	s.threadID = response.Thread.ID
 	s.model = response.Model
+	s.effort = response.ReasoningEffort
 	return s, nil
 }
 
@@ -383,26 +363,7 @@ func (s *codexSession) alive() bool {
 	}
 }
 
-func (s *codexSession) stopIdle() {
-	s.mu.Lock()
-	if s.idle != nil {
-		s.idle.Stop()
-		s.idle = nil
-	}
-	s.mu.Unlock()
-}
-
-func (s *codexSession) armIdle(after time.Duration, expire func()) {
-	s.mu.Lock()
-	if s.idle != nil {
-		s.idle.Stop()
-	}
-	s.idle = time.AfterFunc(after, expire)
-	s.mu.Unlock()
-}
-
 func (s *codexSession) close(grace time.Duration) {
-	s.stopIdle()
 	_ = s.stdin.Close()
 	select {
 	case <-s.done:
@@ -419,7 +380,6 @@ func (s *codexSession) close(grace time.Duration) {
 func (s *codexSession) turn(ctx context.Context, spec TurnSpec, emit func(Event)) (TurnResult, error) {
 	s.turnMu.Lock()
 	defer s.turnMu.Unlock()
-	s.stopIdle()
 	if !s.alive() {
 		return TurnResult{}, errBeforeTurn
 	}
@@ -436,6 +396,9 @@ func (s *codexSession) turn(ctx context.Context, spec TurnSpec, emit func(Event)
 	state.emit("thread.started", map[string]any{"thread_id": s.threadID})
 	if s.model != "" {
 		state.emit("model.observed", map[string]any{"model": s.model})
+	}
+	if s.effort != "" {
+		state.emit("effort.observed", map[string]any{"effort": s.effort})
 	}
 	params := map[string]any{"threadId": s.threadID, "input": []map[string]string{{"type": "text", "text": spec.Prompt}},
 		"cwd": spec.Workdir, "approvalPolicy": "on-request", "sandboxPolicy": map[string]any{
@@ -569,14 +532,18 @@ func (s *codexTurnState) apply(message codexRPC) {
 			Last  codexAppCounters `json:"last"`
 		} `json:"tokenUsage"`
 	}
-	if json.Unmarshal(message.Params, &params) != nil || params.ThreadID != "" && params.ThreadID != s.threadID {
+	// The app-server schema requires threadId and a turn identity on every
+	// turn-scoped notification. One without them, or naming another thread or
+	// turn (a late notification from an earlier turn), is never attributed to
+	// the turn in flight.
+	if json.Unmarshal(message.Params, &params) != nil || params.ThreadID != s.threadID {
 		return
 	}
 	id := params.TurnID
 	if id == "" {
 		id = params.Turn.ID
 	}
-	if id != "" && id != s.turnID {
+	if id != s.turnID {
 		return
 	}
 	switch message.Method {
@@ -611,6 +578,8 @@ func (s *codexTurnState) apply(message codexRPC) {
 		if usage, ok := s.usage.result(); ok {
 			s.result.Usage = []Usage{usage}
 		}
+	case "thread/compacted":
+		s.emit(compactionEvent, map[string]any{"trigger": "native", "evidence": "OBSERVED"})
 	case "turn/completed":
 		if params.Turn.Status != "completed" {
 			s.result.NativeError = "Codex turn " + params.Turn.Status

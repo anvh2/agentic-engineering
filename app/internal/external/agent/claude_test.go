@@ -51,6 +51,19 @@ func TestClaudeArgumentsPreserveNativePermissions(t *testing.T) {
 	}
 }
 
+func TestClaudeEffortIsExplicitAndValidated(t *testing.T) {
+	spec := claudeFixture()
+	spec.Effort = "high"
+	args, err := ClaudeArgs(spec, "/tmp/mcp.json")
+	if err != nil || !strings.Contains(strings.Join(args, " "), "--effort high") {
+		t.Fatalf("effort omitted: %v %v", args, err)
+	}
+	spec.Effort = "xhigh"
+	if _, err := ClaudeArgs(spec, "/tmp/mcp.json"); err == nil {
+		t.Fatal("unsupported Claude effort accepted")
+	}
+}
+
 func TestClaudeConfigUsesEnvironmentPlaceholder(t *testing.T) {
 	spec := claudeFixture()
 	dir := t.TempDir()

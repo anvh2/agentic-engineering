@@ -13,6 +13,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
+	"github.com/anvh2/agentic-engineering/app/internal/models/team"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 )
 
@@ -177,11 +178,19 @@ func (s *Service) preflightTools(ctx context.Context, e *execution) error {
 // agent's harness resolves tools from. The assignee and the reviewer can run
 // different toolchains from the same machine, so each is verified on its own.
 func (s *Service) preflightParticipant(ctx context.Context, e *execution, p *participant) error {
+	label := fmt.Sprintf("%s (%s, %s)", p.profile.Name, p.profile.Role, p.profile.Harness)
+	// An unsupported configuration is refused before any native process starts,
+	// with the values the harness accepts, never left to fail inside a turn.
+	if err := team.ValidateEffort(p.profile.Harness, p.profile.Effort); err != nil {
+		failure := newPreflightError(nil, codeUnsupportedEffort, "agent.effort", "a reasoning effort "+p.profile.Harness+" accepts", "",
+			err.Error(), "Change the agent's reasoning effort in Team, or clear it to use the native default, then retry.")
+		failure.Agent = sanitizeDiagnostic(label)
+		return failure
+	}
 	searchPath, probeErr := agent.HarnessSearchPath(ctx, harnessKind(p.profile.Harness), s.probeTimeout)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	label := fmt.Sprintf("%s (%s, %s)", p.profile.Name, p.profile.Role, p.profile.Harness)
 	if probeErr != nil {
 		// The application PATH says nothing about the environment this harness
 		// resolves tools in (AEP-07), so a failed probe is a failed check, not a

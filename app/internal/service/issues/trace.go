@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/buildinfo"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -52,14 +53,16 @@ func (s *Service) traceAttemptLocked(e *execution) *tracing.Attempt {
 // recorded per turn from usage, never here.
 func configurationMetadata(e *execution) map[string]string {
 	build := buildinfo.Current()
-	// Every value is an identifier the trace store accepts: an empty model is
-	// the harness default, an unstamped build has no revision.
+	// Every value is an identifier the trace store accepts: an empty model or
+	// effort is the harness default, an unstamped build has no revision.
 	return map[string]string{
 		"harness":          identifierOr(strings.ToUpper(e.assignee.profile.Harness), "unknown"),
 		"role":             identifierOr(strings.ReplaceAll(strings.ToUpper(strings.TrimSpace(e.assignee.profile.Role)), " ", "_"), "unknown"),
 		"assignee_model":   identifierOr(e.assignee.model, "default"),
+		"assignee_effort":  identifierOr(e.assignee.profile.Effort, "default"),
 		"reviewer_harness": identifierOr(strings.ToUpper(e.reviewer.profile.Harness), "unknown"),
 		"reviewer_model":   identifierOr(e.reviewer.model, "default"),
+		"reviewer_effort":  identifierOr(e.reviewer.profile.Effort, "default"),
 		"app_revision":     identifierOr(build.Revision, "unknown"),
 		"app_dirty":        strconv.FormatBool(build.Dirty),
 		"app_vcs_known":    strconv.FormatBool(build.Known),
@@ -70,6 +73,7 @@ func configurationFingerprint(e *execution) string {
 	return fmt.Sprintf("%x", tracing.Fingerprint(
 		e.assignee.profile.ID, e.assignee.profile.Harness, e.assignee.model,
 		e.reviewer.profile.ID, e.reviewer.profile.Harness, e.reviewer.model,
+		e.assignee.profile.Effort, e.reviewer.profile.Effort,
 		string(e.request.WorkspacePolicy), string(e.request.CommitPolicy),
 		strconv.Itoa(len(e.request.Repositories))))
 }
@@ -245,6 +249,11 @@ func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tra
 	}
 	s.mu.Lock()
 	objective := e.view.ObjectiveID
+	for _, run := range e.view.Runs {
+		if run.TurnID == turnID {
+			maps.Copy(attrs, runIdentity(run))
+		}
+	}
 	s.mu.Unlock()
 	if turns, err := s.store.ListTurns(ctx, objective, 1000); err == nil {
 		for _, record := range turns {
@@ -276,6 +285,10 @@ func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tra
 	for k, v := range requests.finish(m.Resumed) {
 		attrs[k] = v
 	}
+	if meter.Dedup() == agent.DedupPartial {
+		// The context counters share the bound: past it they may over-count.
+		attrs["native_id_dedup"] = agent.DedupPartial
+	}
 	turn.End(spanState, attrs)
 }
 
@@ -291,8 +304,12 @@ func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tra
 // A request is final only once its successor starts (one message arrives as
 // several events with growing output counts), so a request event is emitted
 // when the next request begins, and the last one when the turn finishes.
+//
+// Every event is keyed by its native message or tool-use ID: the ledger
+// suppresses repeats within the turn, and the trace store's keyed UIDs make a
+// re-submitted observation one row.
 type requestTracer struct {
-	emit           func(name string, attributes map[string]string)
+	emit           func(name, key string, attributes map[string]string)
 	ledger         *agent.RequestLedger
 	requestsSent   int
 	requestsTotal  int
@@ -302,14 +319,25 @@ type requestTracer struct {
 	firstRequest   agent.RequestRecord
 	toolsStarted   map[string]bool
 	toolEventCount int
+	compactions    int
 }
 
-func newRequestTracer(emit func(string, map[string]string), ledger *agent.RequestLedger) *requestTracer {
+func newRequestTracer(emit func(name, key string, attributes map[string]string), ledger *agent.RequestLedger) *requestTracer {
 	return &requestTracer{emit: emit, ledger: ledger, toolsStarted: map[string]bool{}}
 }
 
 // observe feeds one native event to the ledger and emits whatever it settled.
 func (t *requestTracer) observe(event agent.Event) {
+	if c, ok := agent.ObservedCompaction(event); ok {
+		// The harness compacted its own context; the runtime never triggers it.
+		t.compactions++
+		attrs := map[string]string{"trigger": identifierOr(c.Trigger, "unknown"), "evidence": "OBSERVED"}
+		if c.PreTokens != nil {
+			attrs["pre_tokens"] = strconv.FormatInt(*c.PreTokens, 10)
+		}
+		t.emit("context.compacted", "", attrs)
+		return
+	}
 	t.ledger.Observe(event)
 	requests, tools := t.ledger.Requests(), t.ledger.Tools()
 	for t.requestsSent < len(requests)-1 { // the newest request may still be growing
@@ -318,9 +346,9 @@ func (t *requestTracer) observe(event agent.Event) {
 	}
 	var settled []string
 	for _, tool := range tools {
-		if tool.RequestOrdinal > 0 && !t.toolsStarted[tool.ID] {
+		if tool.RequestOrdinal > 0 && !tool.StartedPreviously && !t.toolsStarted[tool.ID] {
 			t.toolsStarted[tool.ID] = true
-			t.emit("tool.start", map[string]string{
+			t.emit("tool.start", tool.ID, map[string]string{
 				"tool": identifierOr(tool.Name, "unknown"), "tool_use_id": identifierOr(tool.ID, "unknown"),
 				"request_ordinal": strconv.Itoa(tool.RequestOrdinal), "evidence": "OBSERVED",
 			})
@@ -335,7 +363,7 @@ func (t *requestTracer) observe(event agent.Event) {
 	t.requestsSent = 0
 	for _, id := range t.ledger.CompactPending(512) {
 		delete(t.toolsStarted, id)
-		t.emit("tool.pending_unresolved", map[string]string{"tool_use_id": identifierOr(id, "unknown"), "evidence": "OBSERVED"})
+		t.emit("tool.pending_unresolved", id, map[string]string{"tool_use_id": identifierOr(id, "unknown"), "evidence": "OBSERVED"})
 	}
 }
 
@@ -352,7 +380,7 @@ func (t *requestTracer) recordRequest(r agent.RequestRecord) {
 }
 
 func (t *requestTracer) emitRequest(r agent.RequestRecord) {
-	t.emit("model.request", map[string]string{
+	t.emit("model.request", r.MessageID, map[string]string{
 		"ordinal": strconv.Itoa(r.Ordinal), "message_id": identifierOr(r.MessageID, "unknown"), "model": identifierOr(r.Model, "unknown"),
 		"input_tokens": strconv.FormatInt(r.Input, 10), "cache_read_tokens": strconv.FormatInt(r.CacheRead, 10),
 		"cache_creation_tokens": strconv.FormatInt(r.CacheWrite, 10), "output_tokens": strconv.FormatInt(r.Output, 10),
@@ -370,7 +398,7 @@ func (t *requestTracer) emitTool(tool agent.ToolRecord) {
 	if tool.RequestOrdinal == 0 {
 		correlation = "UNAVAILABLE"
 	}
-	t.emit("tool.call", map[string]string{
+	t.emit("tool.call", tool.ID, map[string]string{
 		"tool": identifierOr(tool.Name, "unknown"), "tool_use_id": identifierOr(tool.ID, "unknown"), "request_ordinal": strconv.Itoa(tool.RequestOrdinal),
 		"completed": strconv.FormatBool(tool.Completed), "is_error": strconv.FormatBool(tool.IsError),
 		"result_bytes": strconv.FormatInt(tool.ResultBytes, 10), "result_sha256_8": tool.ResultSHA256,
@@ -382,13 +410,15 @@ func (t *requestTracer) emitTool(tool agent.ToolRecord) {
 // summarize the requests and tools.
 func (t *requestTracer) finish(resumed bool) map[string]string {
 	requests, tools := t.ledger.Requests(), t.ledger.Tools()
-	if len(requests) == 0 && t.requestsTotal == 0 {
-		return map[string]string{"request_granularity": "UNAVAILABLE"}
+	compactions := strconv.Itoa(t.compactions)
+	if len(requests) == 0 && t.requestsTotal == 0 && len(tools) == 0 {
+		return map[string]string{"request_granularity": "UNAVAILABLE", "native_compactions": compactions}
 	}
 	for ; t.requestsSent < len(requests); t.requestsSent++ {
 		t.recordRequest(requests[t.requestsSent])
 	}
-	summary := map[string]string{"request_granularity": "REQUEST", "requests_observed": strconv.Itoa(t.requestsTotal)}
+	summary := map[string]string{"request_granularity": "REQUEST", "requests_observed": strconv.Itoa(t.requestsTotal),
+		"native_id_dedup": t.ledger.Dedup(), "native_compactions": compactions}
 	for _, tool := range tools {
 		t.emitTool(tool) // a call that never returned is recorded as such
 	}
@@ -525,6 +555,21 @@ func (s *Service) traceAgentContext(e *execution, build *tracing.Span, p *partic
 		map[string]string{"duty": strings.ToUpper(string(p.duty)), "role": identifierOr(p.profile.Role, "unknown")})
 	traceContext(trace, span, snap, agent.ContextMetrics{BootstrapBytes: len(snap.EffectiveInstructions)}, false)
 	span.End(observability.SpanStatusSucceeded, nil)
+}
+
+// runIdentity is a turn's configured, requested and effective model and
+// reasoning effort with how each pair agrees. An effective value is present
+// only when the native harness reported it; otherwise it reads UNAVAILABLE.
+func runIdentity(run Run) map[string]string {
+	return map[string]string{
+		"requested_model":   identifierOr(run.RequestedModel, "default"),
+		"effective_model":   identifierOr(run.EffectiveModel, "UNAVAILABLE"),
+		"model_check":       identifierOr(run.ModelCheck, agent.ModelUnavailable),
+		"configured_effort": identifierOr(run.ConfiguredEffort, "default"),
+		"requested_effort":  identifierOr(run.RequestedEffort, "default"),
+		"effective_effort":  identifierOr(run.EffectiveEffort, "UNAVAILABLE"),
+		"effort_check":      identifierOr(run.EffortCheck, agent.ModelUnavailable),
+	}
 }
 
 func identifierOr(value, fallback string) string {

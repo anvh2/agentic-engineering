@@ -2,6 +2,8 @@ package execution_test
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
@@ -17,6 +19,39 @@ import (
 func initObserver(model string) func(context.Context, agent.TurnSpec) ([]agent.Event, error) {
 	return func(_ context.Context, spec agent.TurnSpec) ([]agent.Event, error) {
 		return []agent.Event{agentmock.InitEvent(agentmock.SessionID(agent.Claude, spec), model)}, nil
+	}
+}
+
+func TestEffortEvidenceSeparatesRequestedFromObserved(t *testing.T) {
+	f := execfixture.New(t, execfixture.Options{
+		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex,
+		AssigneeEffort: "high", ReviewerEffort: "xhigh", Criteria: testCriteria,
+	})
+	implement := f.Implement(change)
+	implement.Observe = func(_ context.Context, spec agent.TurnSpec) ([]agent.Event, error) {
+		if spec.Effort != "high" {
+			t.Fatalf("Claude effort not requested: %q", spec.Effort)
+		}
+		return []agent.Event{agentmock.InitEvent(agentmock.SessionID(agent.Claude, spec), "claude-haiku-4-5-20251001")}, nil
+	}
+	review := f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex))
+	review.Observe = func(_ context.Context, spec agent.TurnSpec) ([]agent.Event, error) {
+		if spec.Effort != "xhigh" {
+			t.Fatalf("Codex effort not requested: %q", spec.Effort)
+		}
+		return []agent.Event{{Type: "effort.observed", Raw: json.RawMessage(`{"effort":"high"}`)}}, nil
+	}
+	f.AssigneeAdapter().Queue(implement)
+	f.ReviewerAdapter().Queue(review)
+	f.Start(t)
+	view := f.Wait(t, issues.PhaseInReview)
+	if len(view.Runs) < 2 || view.Runs[0].ConfiguredEffort != "high" || view.Runs[0].RequestedEffort != "high" ||
+		view.Runs[0].EffectiveEffort != "" || view.Runs[0].EffortCheck != agent.ModelUnavailable {
+		t.Fatalf("Claude effort evidence: %+v", view.Runs)
+	}
+	if view.Runs[1].ConfiguredEffort != "xhigh" || view.Runs[1].RequestedEffort != "xhigh" ||
+		view.Runs[1].EffectiveEffort != "high" || view.Runs[1].EffortCheck != agent.ModelMismatch {
+		t.Fatalf("Codex effort evidence: %+v", view.Runs[1])
 	}
 }
 
@@ -83,6 +118,27 @@ func TestEffectiveModelThatAgreesRaisesNoWarning(t *testing.T) {
 	for _, a := range view.Activity {
 		if a.Kind == "model" {
 			t.Fatalf("unexpected model warning: %+v", a)
+		}
+	}
+}
+
+// A profile whose effort its harness cannot accept (here a hand-edited record
+// that bypassed Team validation) stops at preflight with an actionable report
+// and dispatches no native turn.
+func TestUnsupportedEffortFailsPreflightBeforeDispatch(t *testing.T) {
+	f := execfixture.New(t, execfixture.Options{
+		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, AssigneeEffort: "xhigh", Criteria: testCriteria,
+	})
+	queueSuccess(f, change)
+	f.Start(t)
+	failed := f.Wait(t, issues.PhaseFailed)
+	if len(failed.Runs) != 0 {
+		t.Fatalf("a native turn was dispatched with an unsupported effort: %d runs", len(failed.Runs))
+	}
+	report := activityText(failed, "preflight")
+	for _, want := range []string{"PREFLIGHT_EFFORT_UNSUPPORTED", "low, medium, high"} {
+		if !strings.Contains(report, want) {
+			t.Errorf("report lacks %q:\n%s", want, report)
 		}
 	}
 }

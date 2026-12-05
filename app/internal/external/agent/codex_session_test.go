@@ -28,7 +28,8 @@ func TestFakeCodexAppServer(t *testing.T) {
 			ID     int    `json:"id"`
 			Method string `json:"method"`
 			Params struct {
-				ThreadID string `json:"threadId"`
+				ThreadID string            `json:"threadId"`
+				Config   map[string]string `json:"config"`
 				Input    []struct {
 					Text string `json:"text"`
 				} `json:"input"`
@@ -41,7 +42,11 @@ func TestFakeCodexAppServer(t *testing.T) {
 		case "initialize":
 			write(map[string]any{"id": request.ID, "result": map[string]any{"userAgent": "fake"}})
 		case "thread/start", "thread/resume":
-			write(map[string]any{"id": request.ID, "result": map[string]any{"thread": map[string]any{"id": thread}, "model": "gpt-test"}})
+			effort := request.Params.Config["model_reasoning_effort"]
+			if effort == "" {
+				effort = "medium"
+			}
+			write(map[string]any{"id": request.ID, "result": map[string]any{"thread": map[string]any{"id": thread}, "model": "gpt-test", "reasoningEffort": effort}})
 		case "turn/start":
 			turn++
 			id := fmt.Sprintf("turn-%d", turn)
@@ -95,10 +100,13 @@ func fakeCodexSession(t *testing.T) (*PersistentCodex, TurnSpec) {
 
 func TestPersistentCodexReusesProcessAndDerivesTurnUsage(t *testing.T) {
 	pool, spec := fakeCodexSession(t)
-	var observed []string
+	var observed, efforts []string
 	first, err := pool.Run(t.Context(), spec, func(event Event) {
 		if model, ok := ObservedModel(event); ok {
 			observed = append(observed, model)
+		}
+		if effort, ok := ObservedEffort(event); ok {
+			efforts = append(efforts, effort)
 		}
 	})
 	if err != nil || first.Transport != TransportPersistent || first.NativeSessionID != "thread-1" || first.NativeError != "" {
@@ -106,6 +114,9 @@ func TestPersistentCodexReusesProcessAndDerivesTurnUsage(t *testing.T) {
 	}
 	if len(observed) != 1 || observed[0] != "gpt-test" {
 		t.Fatalf("app-server model response not observed: %v", observed)
+	}
+	if len(efforts) != 1 || efforts[0] != "medium" {
+		t.Fatalf("app-server effort response not observed: %v", efforts)
 	}
 	spec.NativeSessionID, spec.Prompt = first.NativeSessionID, "second"
 	second, err := pool.Run(t.Context(), spec, nil)
@@ -162,6 +173,20 @@ func TestPersistentCodexFailedTurnIsNotSuccess(t *testing.T) {
 	}
 }
 
+func TestPersistentCodexReportsConfiguredEffort(t *testing.T) {
+	pool, spec := fakeCodexSession(t)
+	spec.Effort = "high"
+	var observed string
+	_, err := pool.Run(t.Context(), spec, func(event Event) {
+		if effort, ok := ObservedEffort(event); ok {
+			observed = effort
+		}
+	})
+	if err != nil || observed != "high" {
+		t.Fatalf("effort response = %q, err = %v", observed, err)
+	}
+}
+
 func TestCodexCacheWriteLeavesUncachedUnknown(t *testing.T) {
 	usage, err := codexUsage(json.RawMessage(`{"input_tokens":100,"cached_input_tokens":60,"cache_write_input_tokens":10}`))
 	if err != nil || usage.UncachedInput != nil {
@@ -174,5 +199,38 @@ func TestCodexCacheWriteLeavesUncachedUnknown(t *testing.T) {
 	usage, ok := app.result()
 	if !ok || usage.UncachedInput != nil {
 		t.Fatalf("app-server usage: %+v", usage)
+	}
+}
+
+// A notification that lacks the identity the app-server schema requires, or
+// that names an earlier turn, is never attributed to the turn in flight.
+func TestCodexTurnStateRequiresNotificationIdentity(t *testing.T) {
+	var events []Event
+	state := newCodexTurnState("thread-1", func(e Event) { events = append(events, e) })
+	state.setTurnID("turn-2")
+	message := func(method string, params map[string]any) codexRPC {
+		raw, _ := json.Marshal(params)
+		return codexRPC{Method: method, Params: raw}
+	}
+	agentItem := map[string]any{"id": "i", "type": "agentMessage", "text": "late"}
+	usage := map[string]any{"total": map[string]any{"inputTokens": 10, "outputTokens": 1}, "last": map[string]any{"inputTokens": 10, "outputTokens": 1}}
+	state.observe(message("item/completed", map[string]any{"threadId": "thread-1", "item": agentItem}))
+	state.observe(message("item/completed", map[string]any{"threadId": "thread-1", "turnId": "turn-1", "item": agentItem}))
+	state.observe(message("item/completed", map[string]any{"turnId": "turn-2", "item": agentItem}))
+	state.observe(message("thread/tokenUsage/updated", map[string]any{"threadId": "thread-1", "tokenUsage": usage}))
+	state.observe(message("turn/completed", map[string]any{"threadId": "thread-1", "turn": map[string]any{"id": "turn-1", "status": "completed"}}))
+	if got := state.snapshot(); got.FinalText != "" || got.Usage != nil || state.completed || len(events) != 0 {
+		t.Fatalf("unattributable notifications accepted: %+v events=%d", got, len(events))
+	}
+	state.observe(message("thread/compacted", map[string]any{"threadId": "thread-1", "turnId": "turn-2"}))
+	state.observe(message("item/completed", map[string]any{"threadId": "thread-1", "turnId": "turn-2", "item": map[string]any{"id": "j", "type": "agentMessage", "text": "current"}}))
+	state.observe(message("thread/tokenUsage/updated", map[string]any{"threadId": "thread-1", "turnId": "turn-2", "tokenUsage": usage}))
+	state.observe(message("turn/completed", map[string]any{"threadId": "thread-1", "turn": map[string]any{"id": "turn-2", "status": "completed"}}))
+	got := state.snapshot()
+	if got.FinalText != "current" || len(got.Usage) != 1 || !state.completed {
+		t.Fatalf("current turn notifications: %+v", got)
+	}
+	if _, ok := ObservedCompaction(events[0]); !ok {
+		t.Fatalf("native compaction not normalized: %+v", events)
 	}
 }

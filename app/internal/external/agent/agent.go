@@ -79,6 +79,7 @@ type TurnSpec struct {
 	MCPURL       string
 	Token        string `json:"-"`
 	Model        string // optional native model selector
+	Effort       string // optional requested reasoning effort; empty preserves native defaults
 	// AddDirs are further directories of this participant's own workspace:
 	// worktrees of the other linked repositories and its knowledge copy.
 	AddDirs []string
@@ -125,7 +126,12 @@ type Event struct {
 	Type     string          `json:"type"`
 	NativeID string          `json:"native_id,omitempty"`
 	Raw      json.RawMessage `json:"raw"`
-	claude   *claudeMessage
+	// Typed views of Raw, filled once by DecodeEvent and shared by every
+	// consumer of the event, so no observer parses the same payload again.
+	decoded bool
+	claude  *claudeMessage
+	system  *claudeSystem
+	item    *codexItem
 }
 
 // Usage is one provider-reported usage record, normalized without inventing

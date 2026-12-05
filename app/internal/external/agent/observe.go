@@ -54,33 +54,18 @@ func NewObserver(kind Kind) *Observer {
 
 // Observe returns the actions this event completes.
 func (o *Observer) Observe(event Event) []Observation {
+	event = DecodeEvent(event)
 	if o.kind == Codex {
-		return o.codex(event.Raw)
+		return o.codex(event)
 	}
-	return o.claude(DecodeClaudeEvent(event))
+	return o.claude(event)
 }
 
-func (o *Observer) codex(raw json.RawMessage) []Observation {
-	var event struct {
-		Type string `json:"type"`
-		Item struct {
-			Type     string `json:"type"`
-			Command  string `json:"command"`
-			ExitCode *int   `json:"exit_code"`
-			Status   string `json:"status"`
-			Text     string `json:"text"`
-			Output   string `json:"aggregated_output"`
-			Server   string `json:"server"`
-			Tool     string `json:"tool"`
-			Changes  []struct {
-				Path string `json:"path"`
-			} `json:"changes"`
-		} `json:"item"`
-	}
-	if err := json.Unmarshal(raw, &event); err != nil || event.Type != "item.completed" {
+func (o *Observer) codex(event Event) []Observation {
+	if event.Type != "item.completed" || event.item == nil {
 		return nil
 	}
-	item := event.Item
+	item := event.item
 	if item.Type == "agent_message" && strings.TrimSpace(item.Text) != "" {
 		return []Observation{{Kind: ObservedText, Output: tail(item.Text)}}
 	}

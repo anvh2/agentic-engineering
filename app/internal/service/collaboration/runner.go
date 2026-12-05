@@ -146,6 +146,7 @@ type TurnRequest struct {
 	// MaxBudgetUSD is the most this turn may spend where the harness can cap
 	// it. Zero means no native cap.
 	MaxBudgetUSD float64
+	Effort       string
 	// Lean asks for the lean native profile where the harness supports it.
 	Lean bool
 	// Persistent asks for a process that outlives the turn where the harness
@@ -304,6 +305,7 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 		Prompt:       req.Prompt,
 		Instructions: lease.Instructions,
 		Model:        model,
+		Effort:       req.Effort,
 		MCPURL:       r.mcpURL,
 		Token:        lease.Token,
 		Access:       req.Access,

@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	team "github.com/anvh2/agentic-engineering/app/internal/models/team"
 )
 
 // Model checks. They describe how well the model a native harness actually
@@ -37,14 +39,11 @@ func ObservedModel(event Event) (string, bool) {
 	if event.Type != "system" {
 		return "", false
 	}
-	var init struct {
-		Subtype string `json:"subtype"`
-		Model   string `json:"model"`
-	}
-	if json.Unmarshal(event.Raw, &init) != nil || init.Subtype != "init" || init.Model == "" {
+	system := DecodeEvent(event).system
+	if system == nil || system.Subtype != "init" || system.Model == "" {
 		return "", false
 	}
-	return init.Model, true
+	return system.Model, true
 }
 
 // ModelFamilyMatch: the request named only a family ("haiku") or a version
@@ -167,4 +166,76 @@ func CheckModel(requested, observed string) string {
 		return ModelFamilyMatch
 	}
 	return ModelMatch
+}
+
+// ObservedEffort accepts only an effort named in a native configuration
+// response. A requested CLI flag is never treated as evidence of execution.
+func ObservedEffort(event Event) (string, bool) {
+	if event.Type != "effort.observed" {
+		return "", false
+	}
+	var observed struct {
+		Effort string `json:"effort"`
+	}
+	if json.Unmarshal(event.Raw, &observed) != nil || !team.EffortIdentifier(observed.Effort) {
+		return "", false
+	}
+	return observed.Effort, true
+}
+
+func CheckEffort(requested, observed string) string {
+	if observed == "" {
+		return ModelUnavailable
+	}
+	if requested == "" {
+		return ModelDefault
+	}
+	if requested == observed {
+		return ModelMatch
+	}
+	return ModelMismatch
+}
+
+// compactionEvent is the normalized event a transport emits when the native
+// harness reports that it compacted the conversation.
+const compactionEvent = "context.compacted"
+
+// Compaction is a native report that the harness compacted its context.
+// PreTokens is what Claude reports the context held before compacting; nil
+// when the harness does not report it (Codex app-server).
+type Compaction struct {
+	Trigger   string
+	PreTokens *int64
+}
+
+// ObservedCompaction recognizes a native compaction report: Claude Code's
+// system "compact_boundary" message (verified in the installed 2.1.59 stream
+// schema: compact_metadata.trigger manual|auto, pre_tokens) or the Codex
+// app-server "thread/compacted" notification. The runtime never triggers
+// compaction itself; it only records what the harness did.
+func ObservedCompaction(event Event) (Compaction, bool) {
+	if event.Type == compactionEvent {
+		var c struct {
+			Trigger string `json:"trigger"`
+		}
+		if json.Unmarshal(event.Raw, &c) != nil || c.Trigger == "" {
+			return Compaction{}, false
+		}
+		return Compaction{Trigger: c.Trigger}, true
+	}
+	if event.Type != "system" {
+		return Compaction{}, false
+	}
+	system := DecodeEvent(event).system
+	if system == nil || system.Subtype != "compact_boundary" {
+		return Compaction{}, false
+	}
+	trigger := system.Metadata.Trigger
+	if trigger != "manual" && trigger != "auto" {
+		trigger = "unknown"
+	}
+	if system.Metadata.PreTokens != nil && *system.Metadata.PreTokens < 0 {
+		system.Metadata.PreTokens = nil
+	}
+	return Compaction{Trigger: trigger, PreTokens: system.Metadata.PreTokens}, true
 }

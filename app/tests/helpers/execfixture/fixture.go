@@ -41,6 +41,8 @@ const waitTimeout = 60 * time.Second
 type Options struct {
 	AssigneeHarness string
 	ReviewerHarness string
+	AssigneeEffort  string
+	ReviewerEffort  string
 	Criteria        string
 	Policy          working.WorkspacePolicy
 	// MCP serves the real loopback MCP endpoint and makes mock agents use it.
@@ -177,6 +179,7 @@ func Create(t *testing.T, dir string, options Options) Seed {
 	}
 	seed.Assignee = profile("Dev Agent", "dev", "Developer", options.AssigneeHarness)
 	seed.Reviewer = profile("Rev Agent", "rev", "Reviewer", options.ReviewerHarness)
+	seed.Assignee.Effort, seed.Reviewer.Effort = options.AssigneeEffort, options.ReviewerEffort
 	must(t, "save Team", db.SaveTeamAgents(ctx, []team.Profile{seed.Assignee, seed.Reviewer}, false))
 	project := working.Project{
 		ID:   seed.Project,

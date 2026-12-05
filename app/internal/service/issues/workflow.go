@@ -823,7 +823,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 
 	var turnID string
 	meter := agent.NewContextMeter(knowledge.Index)
-	requests := newRequestTracer(turnSpan.Event, agent.NewRequestLedger())
+	requests := newRequestTracer(turnSpan.EventOnce, agent.NewRequestLedger())
 	instructionText := instructions(e, p, knowledge, snap)
 	meter.Metrics.BootstrapBytes = len(instructionText)
 	meter.Metrics.PhasePromptBytes = len(prompt)
@@ -835,6 +835,11 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	meter.Metrics.AvailableDocuments = len(snap.AvailableDocuments)
 	traceContext(trace, selectSpan, snap, meter.Metrics, true)
 	observer := agent.NewObserver(agent.Kind(strings.ToUpper(p.profile.Harness)))
+	turnSpan.Event("effort.requested", map[string]string{
+		"configured_effort": identifierOr(p.profile.Effort, "default"),
+		"requested_effort":  identifierOr(p.profile.Effort, "default"),
+		"effective_effort":  "UNAVAILABLE", "evidence": "AE_RUNTIME",
+	})
 	stopHeartbeat := s.startHeartbeat(ctx, e)
 	report, err := s.turns.RunTurn(ctx, collaboration.TurnRequest{
 		ParticipantID: p.id,
@@ -848,6 +853,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		Traceparent:   trace.Traceparent(turnSpan),
 		OnSession:     func(id string) { trace.BindSession(turnSpan, id) },
 		MaxBudgetUSD:  budgetCap,
+		Effort:        p.profile.Effort,
 		Lean:          profile == profileLean,
 		Persistent:    s.persistentTurn(ctx, p.profile.Harness, budgetCap),
 		Binding: coordination.RunBinding{
@@ -857,6 +863,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 			AdditionalDirs:    slices.Clone(dirs[1:]),
 			KnowledgeRevision: knowledge.Revision,
 			Model:             model,
+			Effort:            p.profile.Effort,
 			AssignedGroups:    append([]string{}, p.profile.AssignedGroups...),
 		},
 		OnStart: func(id, _ string) error {
@@ -873,6 +880,9 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 				Harness:            p.profile.Harness,
 				Purpose:            purpose,
 				RequestedModel:     model,
+				ConfiguredEffort:   p.profile.Effort,
+				RequestedEffort:    p.profile.Effort,
+				EffortCheck:        agent.ModelUnavailable,
 				NativeProfile:      profile,
 				BinaryVersion:      binary.Version,
 				State:              "RUNNING",
@@ -885,7 +895,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 			return s.persistLocked(e)
 		},
 		OnEvent: func(event agent.Event) error {
-			event = agent.DecodeClaudeEvent(event)
+			event = agent.DecodeEvent(event)
 			if event.Type == "context.launch" {
 				var launch struct {
 					Resumed  bool `json:"resumed"`
@@ -905,6 +915,9 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 			}
 			if observed, ok := agent.ObservedModel(event); ok {
 				s.recordEffectiveModel(e, p, turnID, turnSpan, model, binary.Version, observed)
+			}
+			if observed, ok := agent.ObservedEffort(event); ok {
+				s.recordEffectiveEffort(e, p, turnID, turnSpan, p.profile.Effort, observed)
 			}
 			meter.Observe(event)
 			requests.observe(event)
@@ -996,6 +1009,24 @@ func (s *Service) recordEffectiveModel(e *execution, p *participant, turnID stri
 	span.Event("model.effective", map[string]string{
 		"requested_model": identifierOr(requested, "default"), "effective_model": identifierOr(observed, "unknown"),
 		"check": check, "binary_version": identifierOr(binaryVersion, "unknown"), "evidence": "OBSERVED",
+	})
+}
+
+func (s *Service) recordEffectiveEffort(e *execution, p *participant, turnID string, span *tracing.Span, requested, observed string) {
+	check := agent.CheckEffort(requested, observed)
+	s.mu.Lock()
+	for i := range e.view.Runs {
+		if e.view.Runs[i].TurnID == turnID {
+			e.view.Runs[i].EffectiveEffort, e.view.Runs[i].EffortCheck = observed, check
+		}
+	}
+	if check == agent.ModelMismatch {
+		s.recordLocked(e, "effort", "Runtime", fmt.Sprintf("%s ran effort %s but %s was requested", p.profile.Name, observed, requested))
+	}
+	s.mu.Unlock()
+	span.Event("effort.effective", map[string]string{
+		"requested_effort": identifierOr(requested, "default"), "effective_effort": observed,
+		"check": check, "evidence": "OBSERVED",
 	})
 }
 

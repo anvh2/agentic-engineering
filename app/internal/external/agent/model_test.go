@@ -53,3 +53,42 @@ func TestCheckModel(t *testing.T) {
 		})
 	}
 }
+
+func TestObservedEffortRequiresProviderResponse(t *testing.T) {
+	observed := Event{Type: "effort.observed", Raw: json.RawMessage(`{"effort":"high"}`)}
+	if got, ok := ObservedEffort(observed); !ok || got != "high" || CheckEffort("high", got) != ModelMatch {
+		t.Fatalf("observed effort: %q %v", got, ok)
+	}
+	for _, event := range []Event{
+		{Type: "effort.requested", Raw: json.RawMessage(`{"effort":"high"}`)},
+		{Type: "effort.observed", Raw: json.RawMessage(`{"effort":"HIGH"}`)},
+		{Type: "effort.observed", Raw: json.RawMessage(`{"effort":""}`)},
+	} {
+		if _, ok := ObservedEffort(event); ok {
+			t.Fatalf("unverified effort accepted: %+v", event)
+		}
+	}
+	if CheckEffort("high", "") != ModelUnavailable || CheckEffort("high", "low") != ModelMismatch {
+		t.Fatal("effort coverage or mismatch incorrectly classified")
+	}
+}
+
+func TestObservedCompactionRecognizesNativeReports(t *testing.T) {
+	claude := Event{Type: "system", Raw: json.RawMessage(`{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto","pre_tokens":151000}}`)}
+	if c, ok := ObservedCompaction(claude); !ok || c.Trigger != "auto" || c.PreTokens == nil || *c.PreTokens != 151000 {
+		t.Fatalf("Claude compact_boundary: %+v %v", c, ok)
+	}
+	codex := Event{Type: compactionEvent, Raw: json.RawMessage(`{"type":"context.compacted","trigger":"native"}`)}
+	if c, ok := ObservedCompaction(codex); !ok || c.Trigger != "native" || c.PreTokens != nil {
+		t.Fatalf("Codex thread/compacted: %+v %v", c, ok)
+	}
+	for _, event := range []Event{
+		{Type: "system", Raw: json.RawMessage(`{"type":"system","subtype":"init"}`)},
+		{Type: compactionEvent, Raw: json.RawMessage(`{}`)},
+		{Type: "assistant", Raw: json.RawMessage(`{"subtype":"compact_boundary"}`)},
+	} {
+		if _, ok := ObservedCompaction(event); ok {
+			t.Fatalf("not a compaction: %+v", event)
+		}
+	}
+}

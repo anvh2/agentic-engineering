@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -50,39 +49,43 @@ type PersistentClaude struct {
 	// before its process group is killed; zero means DefaultGrace.
 	Grace time.Duration
 
-	mu       sync.Mutex
-	sessions map[string]*claudeSession
+	once sync.Once
+	pool sessionPool[*claudeSession]
 }
 
 func (*PersistentClaude) Kind() Kind { return Claude }
 
 // Run executes one turn. It never reports a persistence problem as a turn
 // failure: a process that cannot start, or that died before the turn produced
-// anything, is replaced by a per-turn resume of the same native session.
+// anything, is replaced by a per-turn resume of the same native session. A turn
+// that was handed to a process is never replayed: its side effects are unknown.
 func (p *PersistentClaude) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (TurnResult, error) {
 	if spec.SessionID == "" || p.Credential == nil {
 		return p.fallback(ctx, spec, emit, "no_session_identity")
 	}
 	s, err := p.session(ctx, spec)
+	if errors.Is(err, ErrSessionBusy) {
+		return TurnResult{Transport: TransportPersistent}, err
+	}
 	if err != nil {
 		return p.fallback(ctx, spec, emit, "start_failed")
 	}
 	result, err := s.turn(ctx, spec.Prompt, emit)
 	switch {
 	case errors.Is(err, errBeforeTurn):
-		p.Evict(spec.SessionID)
+		p.pools().evict(spec.SessionID, s)
 		return p.fallback(ctx, spec, emit, "process_gone_before_turn")
 	case err != nil:
-		p.Evict(spec.SessionID) // the next turn resumes the native session in a new process
+		p.pools().evict(spec.SessionID, s) // the next turn resumes the native session in a new process
 		result.Transport = TransportPersistent
 		return result, err
 	}
 	result.Transport = TransportPersistent
 	if !s.alive() {
-		p.Evict(spec.SessionID) // an interrupt the harness did not answer ended its process
+		p.pools().evict(spec.SessionID, s) // an interrupt the harness did not answer ended its process
 		return result, nil
 	}
-	p.touch(spec.SessionID)
+	p.pools().idle(spec.SessionID, s, p.idle())
 	return result, nil
 }
 
@@ -92,40 +95,31 @@ func (p *PersistentClaude) fallback(ctx context.Context, spec TurnSpec, emit fun
 	return result, err
 }
 
+func (p *PersistentClaude) pools() *sessionPool[*claudeSession] {
+	p.once.Do(func() {
+		p.pool.stop = func(id string, s *claudeSession) {
+			s.close(p.grace())
+			if p.Release != nil {
+				p.Release(id)
+			}
+		}
+	})
+	return &p.pool
+}
+
 // Evict stops a session's process and revokes its credential. It is safe to call
 // for a session that has none.
 func (p *PersistentClaude) Evict(sessionID string) {
-	p.mu.Lock()
-	s := p.sessions[sessionID]
-	delete(p.sessions, sessionID)
-	p.mu.Unlock()
-	if s != nil {
-		s.close(p.grace())
-	}
-	if p.Release != nil {
+	if !p.pools().evictID(sessionID) && p.Release != nil {
 		p.Release(sessionID)
 	}
 }
 
 // Close stops every process. The runner calls it on shutdown.
-func (p *PersistentClaude) Close() {
-	p.mu.Lock()
-	ids := make([]string, 0, len(p.sessions))
-	for id := range p.sessions {
-		ids = append(ids, id)
-	}
-	p.mu.Unlock()
-	for _, id := range ids {
-		p.Evict(id)
-	}
-}
+func (p *PersistentClaude) Close() { p.pools().closeAll() }
 
 // Live reports how many processes are currently kept alive.
-func (p *PersistentClaude) Live() int {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return len(p.sessions)
-}
+func (p *PersistentClaude) Live() int { return p.pools().live() }
 
 func (p *PersistentClaude) grace() time.Duration {
 	if p.Grace > 0 {
@@ -141,58 +135,26 @@ func (p *PersistentClaude) idle() time.Duration {
 	return DefaultSessionIdle
 }
 
-// touch (re)arms the idle timer once a turn has finished.
-func (p *PersistentClaude) touch(sessionID string) {
-	p.mu.Lock()
-	s := p.sessions[sessionID]
-	p.mu.Unlock()
-	if s == nil {
-		return
-	}
-	s.armIdle(p.idle(), func() { p.Evict(sessionID) })
-}
-
-// session returns the live process for the turn's session, starting one when
+// session returns a busy process for the turn's session, starting one when
 // there is none or when what the turn needs differs from what the process was
-// launched with (a different model, access mode, directories or binary).
+// launched with (a different model, effort, access mode, directories or binary).
 func (p *PersistentClaude) session(ctx context.Context, spec TurnSpec) (*claudeSession, error) {
 	fingerprint := sessionFingerprint(spec)
-	p.mu.Lock()
-	s := p.sessions[spec.SessionID]
-	p.mu.Unlock()
-	if s != nil && s.alive() && s.fingerprint == fingerprint {
-		s.stopIdle()
-		return s, nil
-	}
-	if s != nil {
-		p.Evict(spec.SessionID)
-		if s.nativeID != "" && spec.NativeSessionID == "" {
-			spec.NativeSessionID, spec.NewSessionID = s.nativeID, ""
-		}
-	}
-	credential, err := p.Credential(spec.SessionID)
-	if err != nil {
-		return nil, err
-	}
-	started, err := startClaudeSession(ctx, spec, credential, fingerprint, p.grace())
-	if err != nil {
-		if p.Release != nil {
-			p.Release(spec.SessionID)
-		}
-		return nil, err
-	}
-	p.mu.Lock()
-	if p.sessions == nil {
-		p.sessions = map[string]*claudeSession{}
-	}
-	p.sessions[spec.SessionID] = started
-	p.mu.Unlock()
-	return started, nil
-}
-
-func sessionFingerprint(spec TurnSpec) string {
-	return strings.Join([]string{spec.Binary.Path, spec.Binary.Version, spec.Workdir, spec.Model, string(spec.Access),
-		strings.Join(spec.AddDirs, "\x00"), strconv.FormatBool(spec.Lean), spec.MCPURL}, "\x1f")
+	return p.pools().acquire(spec.SessionID, func(s *claudeSession) bool { return s.fingerprint == fingerprint },
+		func(previous *claudeSession) (*claudeSession, error) {
+			if previous != nil && previous.nativeID != "" && spec.NativeSessionID == "" {
+				spec.NativeSessionID, spec.NewSessionID = previous.nativeID, ""
+			}
+			credential, err := p.Credential(spec.SessionID)
+			if err != nil {
+				return nil, err
+			}
+			started, err := startClaudeSession(ctx, spec, credential, fingerprint, p.grace())
+			if err != nil && p.Release != nil {
+				p.Release(spec.SessionID)
+			}
+			return started, err
+		})
 }
 
 // claudeSession is one live process.
@@ -210,8 +172,7 @@ type claudeSession struct {
 	turnMu sync.Mutex // one turn at a time
 
 	mu      sync.Mutex
-	handler func([]byte) // the line sink of the turn in flight; nil between turns
-	idle    *time.Timer
+	handler func([]byte)  // the line sink of the turn in flight; nil between turns
 	done    chan struct{} // closed when the process has exited and its stream is drained
 	exit    int
 	exitErr error
@@ -322,24 +283,6 @@ func (s *claudeSession) setHandler(h func([]byte)) {
 	s.mu.Unlock()
 }
 
-func (s *claudeSession) armIdle(after time.Duration, expire func()) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.idle != nil {
-		s.idle.Stop()
-	}
-	s.idle = time.AfterFunc(after, expire)
-}
-
-func (s *claudeSession) stopIdle() {
-	s.mu.Lock()
-	if s.idle != nil {
-		s.idle.Stop()
-		s.idle = nil
-	}
-	s.mu.Unlock()
-}
-
 type userMessage struct {
 	Type            string      `json:"type"`
 	SessionID       string      `json:"session_id"`
@@ -363,7 +306,6 @@ type textBlock struct {
 func (s *claudeSession) turn(ctx context.Context, prompt string, emit func(Event)) (TurnResult, error) {
 	s.turnMu.Lock()
 	defer s.turnMu.Unlock()
-	s.stopIdle()
 	if !s.alive() {
 		return TurnResult{}, errBeforeTurn
 	}
@@ -452,7 +394,6 @@ func (s *claudeSession) exitCode() int {
 // close ends the process: closing input is the harness's own clean exit; the
 // process group is killed if it has not gone within the grace period.
 func (s *claudeSession) close(grace time.Duration) {
-	s.stopIdle()
 	_ = s.stdin.Close()
 	select {
 	case <-s.done:
