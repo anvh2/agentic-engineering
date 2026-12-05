@@ -90,10 +90,19 @@ function DeliveryNote({repository,accepted}:{repository:Execution["repositories"
 }
 
 export function Evidence({run}:{run?:Execution}){
- const repositories=run?.repositories??[],commands=run?.commands??[],reviews=run?.reviews??[];
+ const [selection,setSelection]=useState({issueId:"",turnId:""});
+ const turns=run?.runs??[];
+ const selected=selection.issueId===run?.issueId?turns.find(t=>t.turnId===selection.turnId):undefined;
+ const repositories=run?.repositories??[],reviews=run?.reviews??[];
+ const commands=(run?.commands??[]).filter(c=>!selected||c.turnId===selected.turnId);
  const summary=run?.tasks?.[0]?.summary;
  return <section className="wk-evidence"><h3>Evidence</h3>
   {!run?<p className="wk-unavailable">Git diff and test evidence appear after the first run.</p>:<div className="wk-evidence-body">
+   <select aria-label="Filter evidence by turn" style={{width:"100%",minWidth:0}} value={selected?.turnId??""} onChange={event=>setSelection({issueId:run.issueId,turnId:event.target.value})}>
+    <option value="">All turns</option>
+    {turns.map((turn,index)=><option key={turn.turnId} value={turn.turnId}>#{index+1} · {turn.agentName} · {turn.purpose}</option>)}
+   </select>
+   {selected&&<small>Commands and native evidence are filtered by turn. Other groups show execution-level evidence.</small>}
    <details className="wk-evidence-group"><summary style={{display:"flex",alignItems:"center",gap:10,minHeight:36,cursor:"pointer",listStyle:"none"}}><GitBranch size={15} style={{flexShrink:0,opacity:.65}}/><span style={{flex:1,minWidth:0}}>Git changes</span><small>{repositories.reduce((count,r)=>count+(r.files??[]).length,0)} files</small><ChevronRight className="wk-disclosure" size={14}/></summary>
    {!repositories.length&&<small>No repository evidence yet.</small>}
    {repositories.map(r=><section key={r.path}>
@@ -109,6 +118,8 @@ export function Evidence({run}:{run?:Execution}){
    </details>
    <details className="wk-evidence-group"><summary style={{display:"flex",alignItems:"center",gap:10,minHeight:36,cursor:"pointer",listStyle:"none"}}><Terminal size={15} style={{flexShrink:0,opacity:.65}}/><span style={{flex:1,minWidth:0}}>Observed commands</span><small>{commands.length}</small><ChevronRight className="wk-disclosure" size={14}/></summary>
    <small>From native harness events. Exit status is that of the whole shell command.</small>
+   {!commands.length&&<small>No observed commands for this selection.</small>}
+   {selected&&<section><strong>Native turn evidence</strong><small>Turn {selected.turnId}</small>{selected.nativeSessionId&&<small>Native session {selected.nativeSessionId}</small>}{selected.evidencePath?<small>Events: {selected.evidencePath} · SHA-256 {short(selected.evidenceSha256)}</small>:<small>No native evidence path reported.</small>}</section>}
    {!commands.some(c=>c.test)&&<p className="wk-unavailable">No test command observed.</p>}
    {commands.map((c,i)=><details className="wk-command" key={i}>
     <summary><span>{c.test&&<b>Test </b>}{c.agentName}: <code>{c.command}</code></span><small className="wk-run-state" data-state={c.failed?"failed":c.succeeded?"succeeded":"unknown"}>{c.background?"background":c.exitCode!=null?"exit "+c.exitCode:c.failed?"failed":c.succeeded?"succeeded":"not observed"}</small></summary>
