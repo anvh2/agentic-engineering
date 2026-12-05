@@ -1,6 +1,156 @@
 # PR83 final acceptance audit
 
-## Continuation checkpoint (2026-12-05)
+This is the single authoritative current report for M1 on PR83. The sections under "Historical audit records" further down are kept unchanged as earlier evidence; where they disagree with the current report, the current report describes the code.
+
+- Date: 2026-12-05. Branch `feat/v2-runtime-efficiency-observability`, PR #83.
+- Independent review baseline: `ba1992e3fa7a`. Code head audited: `ed75f1c`. The documentation commit after it changes no code.
+- Knowledge contract: approved entries of `engineering-knowledge/main` only. Draft standards were not applied.
+- No Claude or Codex native inference ran. Experiment 2 did not run. The owner database, owner application, global harness configuration and AEP-07 evidence were not touched. Persistent sessions stay default OFF. Production verification stays disconnected.
+
+Status terms:
+
+- **PASS:** the deterministic criterion has evidence on this head.
+- **PARTIAL:** only part of the criterion has evidence.
+- **FAIL:** the source contradicts the criterion.
+- **BLOCKED:** needs a decision or resource outside this work.
+- **UNVERIFIED:** needs a native observation that was not made.
+
+PASS never implies native acceptance. Evidence levels are kept apart:
+
+- *implemented:* the code exists;
+- *deterministically verified:* unit, protocol-simulator, AgentMock and DuckDB tests;
+- *natively verified:* a real Claude or Codex run, which none of this is.
+
+## Independent review findings F1–F5
+
+Each finding was checked against `ba1992e`. Verdicts:
+
+- **CONFIRMED:** reproduced against `ba1992e`.
+- **ALREADY_FIXED:** confirmed on `ba1992e` but fixed by a commit after it, one that was local and unpushed when the review ran.
+- **NOT_REPRODUCIBLE:** the claimed defect is not in the code.
+
+Only confirmed defects were changed, and nothing was refactored.
+
+| Finding | Verdict | Root cause | Code changes | Test evidence | Remaining limitations |
+| --- | --- | --- | --- | --- | --- |
+| F1 Native session recovery | **CONFIRMED** (transient failure discarded a resumable session). Invalid-ID reuse: **NOT_REPRODUCIBLE** | `core.FinishTurn` failed the runtime session for any FAILED turn that did not confirm a native session ID (`turns.go:279` on `ba1992e`). This included a resumed turn that failed before the harness produced any event (a spawn error, or a cancellation before the first event). The next turn then started a new native session and lost context that was still recoverable. A resumed turn that the harness ran and rejected (unknown or invalid ID, an authentication failure reported by the harness) already retired the session, so an invalid ID was not reused. | `de1be8f`: `TurnOutcome.HarnessNotStarted`, set when a resumed turn fails with zero events, exit code 0 and an existing native ID. Such a failure keeps the session resumable; any turn the harness ran and failed still retires it. The staleness rule is extracted to `sessionStale`, and `ResumesSession` exposes the same decision. Retry stays bounded (the persistent pool falls back once to per-turn; a sent turn is never replayed), so no side effect is duplicated. | `TestSessionSurvivesFailuresBeforeTheHarnessRanButNotRejectedResumes`, `TestResumesSessionFollowsTheTurnRule`, existing persistent recovery tests | Harness-reported not-found and authentication failures are not told apart: both conservatively retire the session and the next turn starts new with the full prompt. Native error shapes are **UNVERIFIED**. |
+| F2 Eviction concurrency | **ALREADY_FIXED** (confirmed on `ba1992e`, fixed in `b34418b`) | `sessionPool`: a concurrent acquire could replace and stop an in-flight process. An idle timer armed before a reacquire could close the running process. Eviction by session ID could close a replacement process and release its credential. | `b34418b`: `ErrSessionBusy` with no replacement, generation-checked idle timers, instance-scoped eviction, per-ID serialization | `TestSessionPoolConcurrentAcquireStartsOneProcess`, `TestSessionPoolStaleIdleTimerCannotCloseReacquiredProcess`, `TestSessionPoolEvictionIsScopedToTheInstance` under `-race` | Native process behavior under load is **UNVERIFIED**; default OFF. |
+| F3 Delta context efficiency | **CONFIRMED** | Every re-review sent `reviewPrompt` plus `reviewDelta`, even to a reviewer resuming the native session that already held the original prompt. `actionableRevision` repeated every earlier round's findings. | `72d5490`: a continued session (decided by `ResumesSession`) gets `reReviewPrompt`: changes since the previous review, findings to re-check and acceptance criteria to confirm. A new session keeps the full prompt with only the latest findings (`latestFindings`), the minimum context it needs. Verification instructions go to both. | `TestReReviewSendsTheMinimumDeltaOnlyToAContinuedSession`, the updated delta test, `TestRound2*` and the `TestRound3*` scenario (asserts a delta-only re-review smaller than the first review) | Prompt bytes shrink deterministically; native token savings are not measured or claimed. If a predicted resume fails natively, that turn fails and retires the session (F1); the retry gets the full prompt. |
+| F4 Durable dedup across restart | Provider telemetry: **CONFIRMED**. Request/tool ledger: **NOT_REPRODUCIBLE** | The OTLP event UID includes the parent span, resolved from the ingesting process's memory. After a restart a redelivered span resolves a different parent, so the same UID arrives with different content. The store's `ErrConflictingReplay` was counted as a failure and retried: no double count, but a healthy redelivery was reported as loss. Ledger request/tool events are emitted only by the process running the turn. A restarted process never reprocesses a finished turn's stream, and identical replays deduplicate by UID. | `ed75f1c`: `ErrConflictingReplay` moves to `models/observability`. The recorder counts a conflict on a provider-only batch (native-harness spans and events, no usage or runtime records) as `Redelivered` and does not retry it. A conflict on a runtime-owned record is still a failure. | `TestConflictingReplayIsLossOnlyForRuntimeRecords`; DuckDB `TestProviderReplayAfterRestartIsStoredOnce` (600 events, restart, three redeliveries: 600 rows, `Redelivered=3`, `Failed=0`); existing `TestNativeRequestAndToolEventsAreDurablyIdempotent` (reopen) | A redelivered provider record keeps its first-seen parent. Native export and redelivery behavior are **UNVERIFIED**. |
+| F5 Settings consistency | Persistent copy: **ALREADY_FIXED** (confirmed on `ba1992e`, fixed in `901b818`). LEAN copy: **NOT_REPRODUCIBLE** | On `ba1992e` Settings said persistent processes "apply to Claude only", while Claude stream-json and Codex app-server were both implemented. LEAN copy, runtime and docs already agreed: no flag suppresses native skills or configured MCP servers, and LEAN scopes knowledge for Claude only. | `901b818` corrects the persistent copy and records why an opt-in is declined. No change was needed for LEAN, defaults (`NATIVE`, `MANIFEST_FIRST`, persistent `OFF`) or persistence. No migration was edited. | `TestPersistentTurnNamesWhyAnOptInIsDeclined`, `TestDesktopSettingsTypedPersistenceAcrossReopen`; frontend typecheck and build; UI E2E stored settings `{"nativeProfile":"NATIVE","knowledgeLoading":"MANIFEST_FIRST","persistentSessions":"OFF"}` | The UI was not exercised under a native run. |
+
+## M1 commits since the review baseline `ba1992e`
+
+| Commit | Change |
+| --- | --- |
+| `3889ade` | Stop losing execution telemetry in DuckDB: allowlist the request, tool, summary, model, effort, review, budget and configuration keys the runtime emits; sanitize configuration metadata; run execution tests against real DuckDB in CI. `ba1992e` lost 52 fragments in a healthy run. |
+| `a735b2b` | `Span.EventOnce`: request and tool events keyed by provider ID; trace-store UID uniqueness is the durable dedup boundary. |
+| `dd88de2` | Reasoning effort on the agent profile: one validation (`models/team.ValidateEffort`), actionable registry error, SQLite read tolerant of older rows, Team UI and bindings. |
+| `b34418b` | Effort to the harness (`--effort`, `model_reasoning_effort`), preflight rejection, configured/requested/effective effort on runs and traces; shared persistent session lifecycle; Codex notification identity; decode-once events; exact bounded request/tool dedup; bounded context meter; native compaction observed. |
+| `901b818` | A declined persistent-session opt-in is a recorded FALLBACK with reason; Settings copy corrected. |
+| `ceeb829` | Restore the AgentMock build broken by `68d4a82`; CI vets the agentmock tag. |
+| `de1be8f` | F1: a resumed turn that failed before the harness ran keeps its native session resumable. |
+| `72d5490` | F3: a continued reviewer session receives only the review delta. |
+| `ed75f1c` | F4: provider telemetry redelivered after a restart counts as a duplicate, not a failure. |
+
+## M1 engineering findings and fixes
+
+| ID | Finding (evidence) | Fix | Test |
+| --- | --- | --- | --- |
+| A1 | DuckDB rejected attributes the runtime emits; a healthy run lost 52 fragments and `TestRound2ContextEvidenceSurvivesRealDuckDBWithoutPromptText` failed on `ba1992e` (reproduced on an archive of that commit). CI never ran execution tests against DuckDB. | `3889ade` | `-tags duckdbintegration -run DuckDB ./tests/execution` in CI and the DuckDB workflow |
+| A2 | Concurrent acquisition of a busy persistent session replaced and stopped the in-flight process (found by the new race test). | `ErrSessionBusy`, no fallback, process untouched | `TestSessionPoolConcurrentAcquireStartsOneProcess` |
+| A3 | An idle timer armed before a reacquisition could close the process now running a turn; eviction by session ID could close a replacement and release its credential. | Generation-checked idle timers; instance-scoped eviction; per-ID serialization (`session_pool.go`) | `TestSessionPoolStaleIdleTimerCannotCloseReacquiredProcess`, `TestSessionPoolEvictionIsScopedToTheInstance` |
+| A4 | A changed reasoning effort reused a process launched with the old effort. | Effort in the launch fingerprint | `TestSessionFingerprintIncludesEffort` |
+| A5 | Codex app-server notifications were applied without checking thread and turn identity. | Both must match the running turn, else ignored | `TestCodexTurnStateRequiresNotificationIdentity` |
+| A6 | Request/tool dedup used 512-entry recent windows: a late replay counted as a new request. Codex's handover added a per-event DuckDB lookup that was never wired. | Exact per-turn digest sets (65,536 IDs, then PARTIAL), dormant tool correlation, keyed `EventOnce`; lookup removed | `TestRequestLedgerRejectsReplayBeyondRecentWindow` (1,500 IDs), `TestRequestLedgerCorrelatesDelayedResultAfterEviction`, `TestRequestLedgerMergesPartialRequestUpdates`, `TestRequestLedgerLargeStreamKeepsMemoryBounded`, `TestEventOnce*`, `TestNativeRequestAndToolEventsAreDurablyIdempotent` (reopen) |
+| A7 | The context meter kept unbounded per-turn ID maps and scanned every call per tool result (quadratic). | Bounded digest sets, Read paths held only until their result | `TestContextMeterBookkeepingStaysBounded` |
+| A8 | System and Codex item events were parsed separately by several consumers (#84). | `agent.DecodeEvent` fills typed views once | `TestDecodedEventIsSharedAcrossConsumers` (Raw corrupted after decode) |
+| A9 | Effort validation was duplicated (registry, adapters, UI) and the registry returned a generic error. | One validator; `AgentEffortUnsupported`; preflight `PREFLIGHT_EFFORT_UNSUPPORTED` before dispatch | `TestValidateEffortFollowsInstalledHarnessContracts`, `TestSaveRefusesUnsupportedEffortWithActionableError`, `TestUnsupportedEffortFailsPreflightBeforeDispatch` |
+| A10 | SQLite effort read decoded every profile row's JSON and failed on unexpected types. | `json_type`/`json_extract` in SQL | `TestTeamEffortSurvivesReopenAndUpdates`, `TestTeamEffortToleratesOlderConfigurations` |
+| A11 | A persistent opt-in declined for a hard budget cap, an unsupported harness or unreadable settings left no record. Settings said "Claude only". | FALLBACK with `budget_cap`, `harness_unsupported`, `settings_unavailable`; Execution Log entry; copy fixed | `TestPersistentTurnNamesWhyAnOptInIsDeclined`, `TestPersistentSessionsAreNotUsedUnderAHardBudget` |
+| A12 | Native compaction was invisible. | Claude `compact_boundary` and Codex `thread/compacted` → `context.compacted` events and `native_compactions` | `TestObservedCompactionRecognizesNativeReports`, `TestRequestToolCompactionAndEffortEvidencePersistInDuckDB` |
+| A13 | The AgentMock desktop build did not compile since `68d4a82` (`persistentCodex` missing in the agentmock seam); CI never vetted that tag. | `ceeb829`: mock seam returns nil; CI vets `-tags agentmock` | `go vet -tags agentmock . ./cmd/...` |
+
+Findings A1–A13 were derived from source and tests during M1 engineering. The independent review findings F1–F5 are above.
+
+## Acceptance matrix by phase
+
+| Phase | Status | Evidence and limit |
+| --- | --- | --- |
+| 1 Effort and model identity | **PASS** (deterministic); native **UNVERIFIED** | Team → SQLite → profile → run binding → adapter flags → Run fields → trace. Empty keeps the native default. Claude CLI 2.1.59 `--effort low\|medium\|high` and Codex 0.161.0 `model_reasoning_effort` are from installed schemas/help, not a native run. Claude reports no effective effort; it stays UNAVAILABLE. |
+| 2 Durable request/tool dedup | **PASS** (deterministic) | Exact up to 65,536 IDs per set per turn, then PARTIAL (counted, never presented as exact). Identical replays (retry, restart re-ingest) add no rows. A re-emission with a different timestamp after the turn is PARTIAL is refused by the store as a conflicting replay: counted loss, never a double count. |
+| 3 Persistent session lifecycle | **PASS** (protocol simulators, AgentMock); native **UNVERIFIED** | Concurrency, idle race, instance eviction, configuration change, crash before turn (fallback with reason), crash during turn (no replay), shutdown, a pre-harness failure keeping the session resumable (F1). Default OFF. |
+| 4 Context and token efficiency | **PARTIAL** | States AVAILABLE/SELECTED/INJECTED/REUSED/READ/SKIPPED audited against `trace.go` and migration 006. A continued reviewer receives only the review delta (F3). Compaction is observed only; capability-based native compaction triggering is not implemented, and bounded recovery is the existing fallback/resume path. Instrumentation list: `experiment-2-readiness.md`. Token effects UNVERIFIED. |
+| 5 #84 parsing and usage | **PASS** (deterministic) | Decode once; Claude persistent usage marked unverified and excluded from totals and HARD accounting; Codex app-server per-turn usage from `last` plus `total` deltas matches its schema, native UNVERIFIED; notifications without turn identity ignored. |
+| 6 Budget and blockers | **PASS** (deterministic) | HARD fail-closed, Codex rejected under HARD; environment and ambiguity blockers use no review round. Experiment 2 resource-limit policy written (operator protocol, needs owner approval). |
+| 7 Verification executor | **BLOCKED** | `internal/verification` has no importer outside its test; production stays disconnected until an isolation backend is approved. |
+| 8 Tracer | **PASS** (deterministic) | Unknown renders as an em dash, never zero; identity, effort, compaction and dedup coverage are turn attributes; attributes pass the store's key allowlist and charset (no prompts, paths or secrets). UI not exercised under a native run. |
+| 9 Cleanup | **PARTIAL** | Duplicated validation and decode paths removed, Codex's unwired lookup removed, golangci-lint v2.15.0 clean. No repository restructuring; a full affected-path LOC audit was not done. |
+| 10 Deterministic acceptance | see the command table | |
+
+## Issues #84–#93
+
+| Issue | Status | Mapping |
+| --- | --- | --- |
+| #84 Native parsing/boundaries | **PASS** (deterministic) | A8; typed views shared by ledger, meter, observer, model/compaction readers. |
+| #85 Session correlation/memory | **PASS** (deterministic); native **UNVERIFIED** | A5, A6, A7, F4; bounded memory with exact replay dedup; provider redelivery after a restart stored once. Native delayed telemetry not observed. |
+| #86 Budget accounting | **PASS** (deterministic) | Unchanged fail-closed HARD; persistent decline under HARD recorded (A11). Provider billing UNVERIFIED. |
+| #87 Preflight/model/blockers | **PASS** (deterministic) | A9; blocker classification unchanged and audited. |
+| #88 Persistent sessions | **PASS** (simulators/AgentMock); native **UNVERIFIED** | A2–A4, A11, F1, F2, F3; default OFF. |
+| #89 Knowledge/tool access | **PARTIAL** | Context states correct; token effects of manifest-first and LEAN unmeasured. |
+| #90 Runtime verification | **BLOCKED** | Isolation backend approval. |
+| #91 Execution tracing | **PASS** (deterministic); native **UNVERIFIED** | A1, A6, A12; DuckDB loss fixed and covered in CI. |
+| #92 Cleanup/settings | **PARTIAL** | Settings persistent copy fixed (F5); scoped cleanup only. |
+| #93 Final gate/Experiment 2 | **PARTIAL** | Deterministic gate below; Experiment 2 prepared, not run; native acceptance pending authorization. |
+
+## Commands and exit codes
+
+Run on code head `ed75f1c` (macOS arm64, Go 1.26.11, `GOCACHE=/private/tmp/ae-pr83-go-cache`), working directory `app` unless noted, with no uncommitted change under `app`. Logs are local scratch files of this session and are not committed.
+
+| Command | Exit | Note |
+| --- | ---: | --- |
+| `gofmt -l` (tracked Go files, vendor excluded) | 0 | no output |
+| `go mod verify` | 0 | |
+| `go build ./...` | 0 | |
+| `go vet ./...` | 0 | |
+| `go vet -tags integration ./tests/...`; `-tags nativeacceptance ./...`; `-tags duckdbintegration ./internal/store/duckdb ./tests/execution ./tests/integration/duckdb`; `-tags agentmock . ./cmd/...` | 0 | |
+| `golangci-lint run --timeout=5m ./...` (v2.15.0 built with Go 1.26.11) | 0 | 0 issues |
+| `npm run typecheck && npm run build` (`app/frontend`) | 0 | Vite 500 kB chunk advisory |
+| `go test -race -count=1 ./...` | 0 | 38 packages ok; AgentMock execution suite (`tests/execution`, all Round scenarios) 261 s |
+| `go test -race -count=1 -tags integration ./tests/... ./internal/handler/... ./internal/service/collaboration/...` | 0 | 14 packages ok |
+| `go test -race -count=1 -tags duckdbintegration ./internal/store/duckdb ./tests/integration/duckdb` | 0 | real DuckDB, includes restart redelivery (F4) and reopen replay |
+| `go test -race -count=1 -tags duckdbintegration -run DuckDB ./tests/execution` | 0 | zero telemetry loss |
+| `wails generate module` then `git diff --exit-code -- frontend/src/wailsjs` | 0 | committed bindings are current |
+| `git diff --check ba1992e..HEAD` | 0 | |
+| `wails build -skipbindings -s` in an export of `ed75f1c` | 0 | never in `app/build`; binary not launched |
+| `AE_KNOWLEDGE_ROOT=<engineering-knowledge main@4a278a7> tests/ui/run.sh <empty dir>` (AgentMock desktop app, `ui-e2e.mjs` + `walk.mjs`) | 143 | The scenario stopped after preflight correctly refused both issues: `PREFLIGHT_GO_VERSION`, because the Codex reviewer's login-shell PATH on this machine selects `/usr/local/go/bin` Go 1.20.2 and the fixture needs Go ≥ 1.22. This is an environment block, not a regression. |
+| Same, with `SHELL` set for that process only to a test wrapper that prefixes `/opt/homebrew/bin` (Go 1.25.10) to the login PATH | 0 | 52 PASS, 0 FAIL: live activity, implement→review, revise→re-review, Director acceptance, budget warning, Tracer, reload from SQLite, every screen. No global configuration changed. |
+
+Native acceptance tests stay behind their authorization gates and were not run. They are not counted as passes.
+
+GitHub CI for the exact HEAD is read with `gh pr checks 83` after the push and reported on the PR; this file is not amended after the push to record it.
+
+## Native metrics that remain UNVERIFIED
+
+Effective Claude effort (not reported by the stream); Codex exec effective model; persistent-session usage scope (Claude) and per-turn deltas (Codex app-server); real compaction frequency and `pre_tokens`; cache reuse after resume; provider telemetry `session.id` export; prompt-size effect of LEAN and manifest-first; provider billing versus API-equivalent estimates.
+
+## Blockers needing a Human decision
+
+1. Native acceptance runs (Claude and Codex) and Experiment 2: paid inference, needs explicit authorization and a quota window.
+2. Verification isolation backend and command policy (#90).
+3. Experiment 2 resource-limit policy for Codex arms (turns, wall-clock, tokens, quota window): needs approval.
+4. Merge of PR83 and closing #84–#93: Human review.
+5. On this machine a login shell selects `/usr/local/go/bin` Go 1.20.2 ahead of Homebrew Go. Preflight correctly blocks a Codex reviewer on a module requiring Go ≥ 1.22 (`PREFLIGHT_GO_VERSION`). Native acceptance with a Codex reviewer needs the Human Operator to fix the login PATH or to install a newer Go there; this work did not change global configuration.
+
+## Readiness
+
+Deterministic engineering scope, including the F1–F5 fixes, is complete on this head with the limits above. Native acceptance can start once the Human Operator authorizes it; the Experiment 2 run on AEP-07 (AE-007) is prepared in `experiment-2-readiness.md` and also needs that authorization and approval of the Codex resource-limit policy. M1 is **not** accepted: native acceptance, Experiment 2 and the verification isolation decision are open, and #89, #90, #92 and #93 are not fully done. PR83 needs Human review; it was not merged.
+
+## Historical audit records (superseded)
+
+The records below audited earlier revisions and are kept unchanged as evidence. Their statuses and limits are superseded by the current report above.
+
+### Continuation checkpoint (2026-12-05)
 
 Code revision `2f5ed9bfaf06457c3c0ba202d35980d39d8cda47` adds opt-in Codex app-server session transport, corrects unknown-scope and cache-write usage, records precise context states with DuckDB migration 006, and bounds the recent provider telemetry UID cache. The acceptance table below audited an earlier revision and is superseded for these paths by this checkpoint. Persistent mode remains default OFF. No native Claude or Codex inference ran.
 
@@ -35,7 +185,7 @@ Date: 2026-12-05. Branch: `feat/v2-runtime-efficiency-observability`. Audited pr
 
 This audit used code, tests, CI and sanitized fixtures. It did not run Claude or Codex inference, modify the owner database or application, change global harness settings, merge PR83 or close issues. `PASS` means the stated deterministic criterion has evidence; it never implies native acceptance. `PARTIAL` means only some required behavior is evidenced. `FAIL` means source contradicts the criterion. `UNVERIFIED` means the required observation was not made.
 
-## Issues #84–#93: each acceptance criterion
+### Issues #84–#93: each acceptance criterion
 
 Each issue has three criteria: AC1 is its behavior-specific criterion; AC2 requires repository and approved-knowledge compliance, reuse, and removal of confirmed obsolete code; AC3 requires exact-head evidence and disclosed blockers. The second and third criteria do not certify an incomplete AC1.
 
@@ -52,14 +202,14 @@ Each issue has three criteria: AC1 is its behavior-specific criterion; AC2 requi
 | #92 Cleanup/settings | **FAIL** | **PARTIAL** | **PASS** | No complete affected-path symbol/LOC/largest-function audit or Settings-section refactor was performed. Diff from `935fbe8` through audited code changes about 2,058 production, 1,496 test, 8 generated and 312 docs lines (adds plus deletes, path-based classification); this is not a full LOC inventory. Existing contracts and migrations were preserved. Broad cleanup was outside this finalization request. |
 | #93 Final gate/Experiment 2 | **PASS** (deterministic) | **PARTIAL** | **PARTIAL** | Local deterministic checks are recorded below; exact-head CI is pending after the report commit. Experiment 2 and native inference are pending owner authorization. #84/#85 and #92 retain disclosed limits. Historical AEP-07 snapshots and evidence were not changed. |
 
-## Correctness review
+### Correctness review
 
 - **Budget:** store aggregation removes the 500-turn truncation. HARD stops when settings, persisted spend or cost coverage cannot support a limit; it also rejects Codex turns before dispatch because that adapter reports no cost and offers no native dollar cap. Cost evidence is `REPORTED_ONLY`, never guaranteed total provider spend (`budget.go`).
 - **Correlation:** a known W3C trace ID takes precedence; an unknown one is not replaced by a session hint. A reused session has ambiguous turn ownership, so session-only records remain uncorrelated and counted. Request records are compacted after trace emission; unmatched tools are capped at 512 with an explicit unresolved marker, and late results keep `UNAVAILABLE` correlation (`recorder.go`, `ingest.go`, `requests.go`, `trace.go`). Recorder queue/persistence loss is observable; old duplicate replay beyond the bounded recent-ID window is a remaining limit.
 - **Model identity:** Claude init model is observed and compared by structured identity; Codex exec does not expose an effective model, so it stays `UNAVAILABLE` (`agent/model.go`, `app/tests/execution/effective_model_test.go`).
 - **Execution boundaries:** production reviewer verification requires observed success; the offline executor verifies HEAD before/after but executes a permitted command without an approved isolation backend. It is not wired into production (`verification/executor.go`, `issues/verification.go`).
 
-## Verification and CI
+### Verification and CI
 
 Checks were executed on macOS arm64 with Go 1.26.11. `GOCACHE=/private/tmp/ae-pr83-go-cache`; localhost tests used the necessary environment permission. The full race suite ran in the clean checkout at `98d5382a14bbb24ababb14b93290fad49027762b`; `git diff --exit-code 98d5382 ee2a3b0 -- 'app/**/*.go'` returned 0, proving the Go source is identical at the audited pre-report HEAD. Vet and DuckDB ran from the `98d5382` archive. Frontend and Wails were rerun from an exact `ee2a3b0` archive at `/private/tmp/pr83-ee2a3b0-f22cCe` after concurrent frontend commits. No native inference was started.
 
@@ -78,7 +228,7 @@ CI for the final report commit: pending push and exact-head `gh pr checks 83`. P
 
 Expected skips in the default suite: native acceptance requires explicit authorization (`app/tests/execution/execution_test.go`); optional real-database copy (`AE_MIGRATE_COPY`), real knowledge checkout audits (`AE_AUDIT_KNOWLEDGE_ROOT`, `AE_KNOWLEDGE_ROOT`), and the stand-in harness helper are skipped when their inputs are absent. The symlink test skips only where symlinks are unavailable. These were not presented as passes.
 
-## Human review blockers
+### Human review blockers
 
 1. Decide an actual isolation backend and owner command policy before connecting production verification. The offline executor cannot be accepted as isolated verification.
 2. Review #85's remaining native delayed-telemetry and replay-beyond-window limits. Session-only records after a reused binding are intentionally unresolved; the recorder remains best effort and reports persistence loss.

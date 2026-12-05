@@ -8,11 +8,15 @@ No native inference was run to prepare this. Running it needs the owner's explic
 | --- | --- |
 | Review rounds restart per attempt (F-01) | done, tested |
 | Reviewer toolchain verified before dispatch (F-03) | done, tested, mutation checked |
-| Effective model recorded and a mismatch flagged (F-04) | done for Claude. Codex names no model on its stream, so its effective model stays UNAVAILABLE and must be read from Codex's own session record if needed |
+| Effective model recorded and a mismatch flagged (F-04) | done for Claude. Codex exec names no model on its stream, so its effective model stays UNAVAILABLE; the opt-in Codex app-server transport reports it in the thread response |
+| Reasoning effort configured, requested and effective (2026-12-05) | done. Validated per harness before dispatch; effective effort only from a provider report (Codex app-server), otherwise UNAVAILABLE. Claude reports no effective effort on its stream |
 | Build identity recorded (F-16) | done. A dirty or unstamped build is visible in the trace configuration |
 | Per-request prompt growth, cache state and tool result sizes recorded | done |
 | Budget enforcement | available, opt-in. HARD is eligible only where native per-turn capping and complete reported cost coverage are available; Codex is rejected before dispatch under HARD. The estimate is reported-only, not a total-spend guarantee |
 | Provider telemetry reaches the trace | correlation by session added, native behavior UNVERIFIED |
+| Request/tool evidence complete and deduplicated (2026-12-05) | done (deterministic). Exact per-turn dedup up to 65,536 native IDs, then PARTIAL; keyed trace events are durably idempotent for identical replays; DuckDB no longer rejects request, tool and summary attributes |
+| Re-review context (2026-12-05) | done (deterministic). A reviewer resuming its native session receives only the delta since its previous review; a new session receives the full prompt with the latest findings. The token effect is a question for the run, not a claim |
+| Native compaction observed (2026-12-05) | done (deterministic). Claude `compact_boundary` and Codex `thread/compacted` are counted per turn as `native_compactions`; the runtime never triggers compaction |
 
 ## Questions the run can answer
 
@@ -21,6 +25,39 @@ No native inference was run to prepare this. Running it needs the owner's explic
 3. **How much of the cost is history growth?** `prompt_growth_tokens` per request and `max_prompt_tokens` per turn.
 4. **Do provider logs carry `session.id`?** Count records with `correlation = session` against uncorrelated ones in the ingest stats.
 5. **Do large tool results explain the growth?** `large_tool_results` and `tool.call` result sizes.
+
+## Instrumentation per turn (what the trace records)
+
+Every figure below is read from the trace store; none is computed by the experiment harness.
+
+| Metric | Source attribute or event | Evidence |
+| --- | --- | --- |
+| Initial context size | `bootstrap` context component (`content_bytes`, `estimated_tokens`), first `model.request.prompt_tokens` | bytes measured, tokens provider-reported |
+| Context growth | `model.request.prompt_growth_tokens`, turn `max_prompt_tokens` | provider-reported |
+| Newly injected context | context components with action `INJECTED` (bootstrap on a new session, each prompt part with size and digest) versus `REUSED` | measured |
+| Native tokens, cache read and write | MODEL span usage and `model.request` cache counters | provider-reported; unknown stays null |
+| Request count | turn `requests_observed`, one `model.request` per native message ID | observed; `native_id_dedup` says EXACT or PARTIAL |
+| Compaction frequency | turn `native_compactions`, `context.compacted` events with `trigger` and `pre_tokens` | observed |
+| Recovery frequency | runs with transport `FALLBACK` and their reason (execution view and Execution Log; not yet a trace attribute) | AE runtime |
+| Reuse rate | turns whose bootstrap is `REUSED` divided by turns | derived from measured actions |
+| Cost | MODEL span `cost_micro_usd` with cost kind | harness API-equivalent estimate; Codex reports none |
+| Latency | span durations (turn, attempt), tool `latency_ms` | measured |
+| Model and effort identity | turn `requested_model`, `effective_model`, `model_check`, `configured_effort`, `requested_effort`, `effective_effort`, `effort_check` | AE runtime plus provider report |
+
+## Resource limits (Codex has no native dollar cap)
+
+HARD budget enforcement stays fail-closed and is never bypassed. Codex reports no cost and offers no per-invocation dollar cap, so a Codex turn is rejected before dispatch under HARD; that rule does not change for the experiment. Arms that include Codex therefore run under WARN with a separate, owner-approved resource-limit policy, recorded in the attempt before dispatch:
+
+1. **Turn count:** a fixed maximum of agent turns per attempt (the configured review rounds bound reviewer turns; the operator stops the attempt at the turn limit).
+2. **Wall-clock:** a fixed maximum duration per attempt and per turn; a turn past it is stopped through the runtime's Stop, never by killing native processes by hand.
+3. **Tokens:** a ceiling on provider-reported input plus output tokens per attempt, read from the trace between turns. Codex reports tokens, so this is the only spend signal for Codex arms; it is a reported-only bound, not a billing cap.
+4. **Quota window:** the provider quota percentage read before and after each arm, as the protocol below requires.
+
+Any limit reached stops the arm, preserves the attempt and records the limit and the observed value. The policy needs owner approval before the first paid arm, and no limit is enforced automatically by the runtime for Codex today: it is an operator protocol, stated as such in the report.
+
+## Targets (hypotheses, not results)
+
+Targets are what the run tests, never claimed outcomes: a resumed compatible turn should reuse its bootstrap (action `REUSED`) and start with a warm cache when the working tree did not change; LEAN should not raise first-request prompt tokens over NATIVE; request and tool evidence should show `native_id_dedup = EXACT` and zero persistence loss. Each is reported as measured, with its evidence label, whether it holds or not.
 
 ## Protocol
 
