@@ -1187,7 +1187,7 @@ func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 		// set, which keeps the execution protected until this returns.
 		s.releaseSessions(e)
 	}
-	usage := s.usageLine(ctx, e)
+	summary := s.readSummaryInputs(ctx, e)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.traceRunEnd(e, err)
@@ -1218,7 +1218,7 @@ func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 			}
 			return
 		}
-		s.summarizeLocked(e, usage)
+		s.summarizeLocked(e, summary)
 		if err := s.persistLocked(e); err != nil {
 			e.view.Error = err.Error()
 		}
@@ -1226,7 +1226,7 @@ func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 		return
 	}
 	if e.persistErr == nil && (e.view.Phase == PhaseFailed || e.view.Phase == PhaseStopped) {
-		s.summarizeLocked(e, usage)
+		s.summarizeLocked(e, summary)
 	}
 	if err := s.persistLocked(e); err != nil {
 		e.view.Error = err.Error()

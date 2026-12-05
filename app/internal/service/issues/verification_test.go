@@ -172,7 +172,7 @@ func TestReviewDeltaNamesOnlyWhatChangedSinceThePreviousReview(t *testing.T) {
 	if !strings.Contains(got, "api: since the previous review run `git diff a b`") || strings.Contains(got, "web") {
 		t.Fatalf("delta = %q", got)
 	}
-	if reviewDelta(e, "") != "" || reReviewPrompt(e, "") != "" {
+	if reviewDelta("", "") != "" || reReviewPrompt(e, "") != "" {
 		t.Fatal("no earlier review means no delta and no continued prompt")
 	}
 }
@@ -185,7 +185,7 @@ func TestReReviewSendsTheMinimumDeltaOnlyToAContinuedSession(t *testing.T) {
 	e := &execution{}
 	e.assignee.profile.Username = "dev"
 	e.reviewer.checkouts = []workspace.Checkout{{Repository: workspace.Repository{Name: "api"}, Dir: "/w/api", Base: "base"}}
-	e.view.Reviews = []core.Review{{Verdict: core.VerdictChangesRequested, Summary: "nil map in handler"}}
+	findings := latestFindings([]core.Review{{Verdict: core.VerdictChangesRequested, Summary: "nil map in handler"}})
 	changes := reviewChanges(e, []string{"a"}, []string{"b"})
 
 	continued := reReviewPrompt(e, changes)
@@ -197,7 +197,7 @@ func TestReReviewSendsTheMinimumDeltaOnlyToAContinuedSession(t *testing.T) {
 	if strings.Contains(continued, "git diff base b") || strings.Contains(continued, "Call get_objective and") {
 		t.Fatalf("continued prompt resends the full review: %q", continued)
 	}
-	full := reviewPrompt(e, []string{"b"}) + reviewDelta(e, changes)
+	full := reviewPrompt(e, []string{"b"}) + reviewDelta(changes, findings)
 	for _, want := range []string{"git diff base b", "Call get_objective", "nil map in handler", "git diff a b"} {
 		if !strings.Contains(full, want) {
 			t.Fatalf("a new session's prompt lacks %q: %q", want, full)

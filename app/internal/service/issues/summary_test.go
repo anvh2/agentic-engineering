@@ -73,11 +73,12 @@ func TestExecutionSummaryExplainsAnEscalatedDispute(t *testing.T) {
 			{ID: "AC-3", Status: "BLOCKED", Blocker: BlockerEnvironment, Evidence: "no network"},
 		},
 	}
-	last := &rejection{
-		Unresolved: []string{"AC-1", "AC-3"}, Findings: "lib.txt must say v2.",
-		Escalated: EscalationDisputed, Dispute: []string{"DISPUTE: AC-1 v2 is already there"},
+	last := &rejection{Unresolved: []string{"AC-1", "AC-3"}, Escalated: EscalationDisputed}
+	in := summaryInputs{
+		usage: usageSummary(view.Runs), findings: "lib.txt must say v2.",
+		dispute: []string{"DISPUTE: AC-1 v2 is already there"},
 	}
-	got := executionSummary(view, last, 3, usageSummary(view.Runs))
+	got := executionSummary(view, last, 3, in)
 	for _, want := range []string{
 		"Outcome: FAILED: the reviewer rejected the same unchanged change again.",
 		"Review rounds: 2 of 3.",
@@ -99,9 +100,28 @@ func TestExecutionSummaryExplainsAnEscalatedDispute(t *testing.T) {
 }
 
 func TestStalledSummaryDoesNotClaimADispute(t *testing.T) {
-	got := positions(rejection{Escalated: EscalationStalled, Evidence: 2, Handoff: "Resubmitted."})
+	got := positions(rejection{Escalated: EscalationStalled, Evidence: 2}, summaryInputs{handoff: "Resubmitted."})
 	if strings.Contains(got, "Disagreement") || !strings.Contains(got, "disputes no finding") ||
 		!strings.Contains(got, "ran 2 passing test commands without changing the code") || !strings.Contains(got, "Assignee's latest handoff: Resubmitted.") {
 		t.Fatalf("stalled positions = %q", got)
+	}
+}
+
+// Findings come from stored reviews: the latest request for changes, bounded,
+// with the criteria it left unresolved. An approval after it is not a finding.
+func TestLatestFindingsReadTheLatestRequestForChanges(t *testing.T) {
+	reviews := []core.Review{
+		{Verdict: core.VerdictChangesRequested, Summary: "old finding"},
+		{Verdict: core.VerdictChangesRequested, Summary: strings.Repeat("x", 5000),
+			Verification: `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt keeps v1"},{"id":"AC-2","status":"PASSED"}]`},
+		{Verdict: core.VerdictApproved, Summary: "looks good"},
+	}
+	got := latestFindings(reviews)
+	if strings.Contains(got, "old finding") || strings.Contains(got, "looks good") || !strings.Contains(got, "- AC-1 FAILED: lib.txt keeps v1") ||
+		strings.Contains(got, "AC-2") || len(got) > maxQuotedFindings+300 {
+		t.Fatalf("findings = %q (%d bytes)", got, len(got))
+	}
+	if latestFindings(nil) != "" || latestFindings(reviews[2:]) != "" {
+		t.Fatal("no request for changes, no findings")
 	}
 }

@@ -23,6 +23,7 @@ const (
 // Bounds of the agent text the runtime quotes back to the Director.
 const (
 	maxQuotedFindings = 1200
+	maxQuotedEvidence = 200
 	maxQuotedLine     = 400
 	maxQuotedLines    = 5
 	maxSummaryFiles   = 10
@@ -33,21 +34,30 @@ const (
 	disputeMarker = "DISPUTE:"
 )
 
-// rejection is the reviewer's latest request for changes in the current
-// attempt: what it rejected and why. A second rejection of the same content is
-// escalated when it shows no progress. It is persisted with the checkpoint.
+// rejection is the runtime's judgement of the reviewer's latest request for
+// changes in the current attempt: which content it rejected and which criteria
+// it left unresolved. A second rejection of the same content is escalated when
+// it shows no progress. It is persisted with the checkpoint; the review and
+// message text stay in the store and are read from there.
 type rejection struct {
 	Trees      []string `json:"trees"`      // the content rejected, per repository
 	Unresolved []string `json:"unresolved"` // criteria the review did not pass
-	Findings   string   `json:"findings"`   // the reviewer's summary, bounded
 	Message    int64    `json:"message"`    // last collaboration message once recorded
 	Runs       int      `json:"runs"`       // runs recorded once the review finished
 
 	// Set only when the rejection was escalated.
-	Escalated string   `json:"escalated,omitempty"` // EscalationDisputed or EscalationStalled
-	Dispute   []string `json:"dispute,omitempty"`   // the assignee's DISPUTE lines
-	Handoff   string   `json:"handoff,omitempty"`   // the assignee's latest handoff, bounded
-	Evidence  int      `json:"evidence,omitempty"`  // passing test commands the assignee ran since the previous rejection
+	Escalated string `json:"escalated,omitempty"` // EscalationDisputed or EscalationStalled
+	Since     int64  `json:"since,omitempty"`     // the assignee's answer follows this message
+	Evidence  int    `json:"evidence,omitempty"`  // passing test commands the assignee ran since the previous rejection
+}
+
+// summaryInputs is what the execution summary reads from the store: the review
+// and message text are not kept in memory.
+type summaryInputs struct {
+	usage    string
+	findings string   // the latest review requesting changes, bounded
+	handoff  string   // the assignee's answer to an escalated rejection, bounded
+	dispute  []string // its DISPUTE lines
 }
 
 // repeatedRejection decides what a second rejection of unchanged content
@@ -142,35 +152,60 @@ func escalationText(r rejection) string {
 // The key ignores the number of runs, so answering the Director without
 // changing the approved result does not repeat it; a retry is a new attempt
 // and a new outcome. The key is persisted, so recovery does not repeat it.
-func (s *Service) summarizeLocked(e *execution, usage string) {
+func (s *Service) summarizeLocked(e *execution, in summaryInputs) {
 	key := fmt.Sprintf("%d|%s|%s|%s", e.view.Attempt, e.view.Phase, e.view.Error, e.view.ApprovedReview)
 	if e.summarized == key {
 		return
 	}
 	e.summarized = key
-	s.recordLocked(e, "summary", "Runtime", executionSummary(e.view, e.rejection, s.maxRounds, usage))
+	s.recordLocked(e, "summary", "Runtime", executionSummary(e.view, e.rejection, s.maxRounds, in))
 }
 
-// usageLine totals the provider usage recorded for the execution's runs. Usage
-// lives in the turn store, not in the in-memory view, so it is read here,
-// outside the Service lock, the way a view is hydrated.
-func (s *Service) usageLine(ctx context.Context, e *execution) string {
+// readSummaryInputs reads what the summary needs from the store, outside the
+// Service lock, the way a view is hydrated: provider usage of the execution's
+// runs, the latest blocking review and, for an escalation, the assignee's
+// answer. A read that fails leaves its part marked unavailable.
+func (s *Service) readSummaryInputs(ctx context.Context, e *execution) summaryInputs {
 	s.mu.Lock()
 	view := Execution{Runs: slices.Clone(e.view.Runs)}
 	objectives := append(slices.Clone(e.history), e.view.ObjectiveID)
-	s.mu.Unlock()
-	if objectives[len(objectives)-1] == "" {
-		return usageSummary(view.Runs)
+	assignee := e.assignee.profile.Username
+	var escalated *rejection
+	if e.rejection != nil && e.rejection.Escalated != "" {
+		escalated = e.rejection
 	}
+	s.mu.Unlock()
+	in := summaryInputs{usage: usageSummary(view.Runs)}
+	objectiveID := objectives[len(objectives)-1]
+	if objectiveID == "" {
+		return in
+	}
+	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), checkpointTimeout)
+	defer cancel()
+	in.usage = s.recordedUsage(readCtx, view, objectives)
+	if reviews, err := s.store.ListReviews(readCtx, objectiveID); err != nil {
+		in.findings = "unavailable, the reviews could not be read"
+	} else if review := lastRequestedChanges(reviews); review != nil {
+		in.findings = quote(review.Summary, maxQuotedFindings)
+	}
+	if escalated != nil {
+		var err error
+		if in.handoff, in.dispute, err = s.assigneeHandoff(readCtx, objectiveID, assignee, escalated.Since); err != nil {
+			in.handoff = "unavailable, the messages could not be read"
+		}
+	}
+	return in
+}
+
+// recordedUsage totals the provider usage the turn store holds for the runs.
+func (s *Service) recordedUsage(ctx context.Context, view Execution, objectives []string) string {
 	known := make(map[string]bool, len(view.Runs))
 	for _, run := range view.Runs {
 		known[run.TurnID] = true
 	}
-	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), checkpointTimeout)
-	defer cancel()
 	var turns []core.TurnSummary
 	for _, objectiveID := range objectives {
-		recorded, err := s.store.ListTurns(readCtx, objectiveID, core.MaxReadLimit)
+		recorded, err := s.store.ListTurns(ctx, objectiveID, core.MaxReadLimit)
 		if err != nil {
 			return "Usage: unavailable, the recorded usage could not be read."
 		}
@@ -187,7 +222,7 @@ func (s *Service) usageLine(ctx context.Context, e *execution) string {
 // executionSummary explains an outcome from persisted execution data only: no
 // model writes it. The Activity view shows it on one line, so its parts are
 // sentences.
-func executionSummary(view Execution, last *rejection, maxRounds int, usage string) string {
+func executionSummary(view Execution, last *rejection, maxRounds int, in summaryInputs) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Execution summary, attempt %d. ", view.Attempt)
 	switch view.Phase {
@@ -201,15 +236,15 @@ func executionSummary(view Execution, last *rejection, maxRounds int, usage stri
 	fmt.Fprintf(&b, "Review rounds: %d of %d. ", view.ReviewRounds, maxRounds)
 	b.WriteString(completedWork(view))
 	b.WriteString(criteriaSummary(view.Verification))
-	if last != nil && view.Phase != PhaseInReview && last.Findings != "" {
-		fmt.Fprintf(&b, "Unresolved findings (latest review requesting changes): %s ", sentence(last.Findings))
+	if view.Phase != PhaseInReview && in.findings != "" {
+		fmt.Fprintf(&b, "Unresolved findings (latest review requesting changes): %s ", sentence(in.findings))
 	}
 	if last != nil {
-		b.WriteString(positions(*last))
+		b.WriteString(positions(*last, in))
 	}
 	b.WriteString(blockers(view.Verification))
 	fmt.Fprintf(&b, "Director: %s. ", nextAction(view))
-	b.WriteString(usage)
+	b.WriteString(in.usage)
 	return quote(b.String(), maxSummaryText)
 }
 
@@ -266,7 +301,7 @@ func criteriaSummary(results []CriterionResult) string {
 		case r.Status == "BLOCKED" && r.Blocker == BlockerOwner:
 			owner = append(owner, r.ID)
 		default:
-			unresolved = append(unresolved, fmt.Sprintf("%s %s (%s)", r.ID, r.Status, quote(r.Evidence, 200)))
+			unresolved = append(unresolved, fmt.Sprintf("%s %s (%s)", r.ID, r.Status, quote(r.Evidence, maxQuotedEvidence)))
 		}
 	}
 	var b strings.Builder
@@ -282,14 +317,14 @@ func criteriaSummary(results []CriterionResult) string {
 	return b.String()
 }
 
-func positions(r rejection) string {
+func positions(r rejection, in summaryInputs) string {
 	switch r.Escalated {
 	case EscalationDisputed:
 		return fmt.Sprintf("Disagreement. Assignee: %s Reviewer, keeping its findings after weighing the dispute: %s ",
-			sentence(strings.Join(r.Dispute, " | ")), sentence(r.Findings)) + evidenceNote(r)
+			sentence(strings.Join(in.dispute, " | ")), sentence(cmp.Or(in.findings, "no findings text was recorded"))) + evidenceNote(r)
 	case EscalationStalled:
 		return "No progress: the content is unchanged since the previous request for changes, the unresolved criteria did not change, and the assignee's handoff disputes no finding (no " +
-			disputeMarker + " line). " + evidenceNote(r) + latestHandoff(r)
+			disputeMarker + " line). " + evidenceNote(r) + latestHandoff(in.handoff)
 	}
 	return ""
 }
@@ -301,18 +336,18 @@ func evidenceNote(r rejection) string {
 	return fmt.Sprintf("The assignee ran %d passing test commands without changing the code; they did not resolve the criteria. ", r.Evidence)
 }
 
-func latestHandoff(r rejection) string {
-	if r.Handoff == "" {
+func latestHandoff(handoff string) string {
+	if handoff == "" {
 		return "The assignee sent no handoff text. "
 	}
-	return fmt.Sprintf("Assignee's latest handoff: %s ", sentence(r.Handoff))
+	return fmt.Sprintf("Assignee's latest handoff: %s ", sentence(handoff))
 }
 
 func blockers(results []CriterionResult) string {
 	var found []string
 	for _, r := range results {
 		if r.Status == "BLOCKED" && r.Blocker != "" && r.Blocker != BlockerOwner && r.Blocker != BlockerDefect && r.Blocker != BlockerMissingEvidence {
-			found = append(found, fmt.Sprintf("%s %s (%s)", r.ID, r.Blocker, quote(r.Evidence, 200)))
+			found = append(found, fmt.Sprintf("%s %s (%s)", r.ID, r.Blocker, quote(r.Evidence, maxQuotedEvidence)))
 		}
 	}
 	if len(found) == 0 {

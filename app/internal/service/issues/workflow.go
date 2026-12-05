@@ -418,7 +418,11 @@ func (s *Service) implement(ctx context.Context, e *execution) error {
 	s.mu.Unlock()
 	purpose, phase, prompt := purposeImplement, PhaseImplementing, implementPrompt(e)
 	if revising {
-		purpose, phase, prompt = purposeRevise, PhaseRevising, revisePrompt(e)
+		findings, err := s.reviewFindings(ctx, e)
+		if err != nil {
+			return err
+		}
+		purpose, phase, prompt = purposeRevise, PhaseRevising, revisePrompt(e, findings)
 	}
 	before, err := s.lastMessage(ctx, e)
 	if err != nil {
@@ -528,10 +532,20 @@ func (s *Service) missingHandoff(ctx context.Context, e *execution, before int64
 	return strings.Join(missing, "; "), revision, nil
 }
 
+// reviewFindings reads the latest blocking review from the store, the record
+// of truth for reviews, formatted for a prompt.
+func (s *Service) reviewFindings(ctx context.Context, e *execution) (string, error) {
+	reviews, err := s.store.ListReviews(ctx, e.view.ObjectiveID)
+	if err != nil {
+		return "", err
+	}
+	return latestFindings(reviews), nil
+}
+
 // assigneeHandoff returns the assignee's latest message after the given one,
 // bounded, and every line of those messages that disputes a finding.
-func (s *Service) assigneeHandoff(ctx context.Context, e *execution, after int64) (string, []string, error) {
-	messages, err := s.store.ListMessages(ctx, e.view.ObjectiveID, after, 0)
+func (s *Service) assigneeHandoff(ctx context.Context, objectiveID, assignee string, after int64) (string, []string, error) {
+	messages, err := s.store.ListMessages(ctx, objectiveID, after, 0)
 	if err != nil {
 		return "", nil, err
 	}
@@ -540,7 +554,7 @@ func (s *Service) assigneeHandoff(ctx context.Context, e *execution, after int64
 		dispute []string
 	)
 	for _, m := range messages {
-		if m.From != e.assignee.profile.Username {
+		if m.From != assignee {
 			continue
 		}
 		latest = m.Body
@@ -566,7 +580,17 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	if e.rejection != nil && slices.Equal(e.rejection.Trees, trees) && !answering {
 		rejected = e.rejection
 	}
+	lastRejection := e.rejection
 	s.mu.Unlock()
+	// The assignee's answer to the last request for changes. A dispute in it is
+	// what the reviewer must weigh; it is read once, before the review turn.
+	var dispute []string
+	if lastRejection != nil && !answering {
+		var err error
+		if _, dispute, err = s.assigneeHandoff(ctx, e.view.ObjectiveID, e.assignee.profile.Username, lastRejection.Message); err != nil {
+			return err
+		}
+	}
 	for i, checkout := range e.reviewer.checkouts {
 		if err := checkout.Show(ctx, commits[i]); err != nil {
 			logger.Error(err, "workspace.Show", "repository", checkout.Repository.Name)
@@ -574,22 +598,28 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 		}
 	}
 	changes := reviewChanges(e, previous, commits)
+	var findings string
+	if changes != "" {
+		var err error
+		if findings, err = s.reviewFindings(ctx, e); err != nil {
+			return err
+		}
+	}
 	purpose, phase := purposeReview, PhaseReviewing
-	prompt, continued := reviewPrompt(e, commits)+reviewDelta(e, changes), reReviewPrompt(e, changes)
+	prompt, continued := reviewPrompt(e, commits)+reviewDelta(changes, findings), reReviewPrompt(e, changes)
 	if answering {
 		purpose, phase, prompt, continued = purposeRespond, PhaseResponding, respondPrompt(), ""
 	}
+	var note string
 	if rejected != nil {
-		// The delta and re-review prompts carry the dispute rule already; a full
-		// prompt for identical commits carries neither, so the note adds it.
-		note := unchangedReviewNote
-		if changes == "" {
-			note += " " + disputeRule
-		}
-		prompt += note
-		if continued != "" {
-			continued += unchangedReviewNote
-		}
+		note += unchangedReviewNote
+	}
+	if len(dispute) > 0 {
+		note += "\n\nThe handoff disputes findings. " + disputeRule
+	}
+	prompt += note
+	if continued != "" {
+		continued += note
 	}
 	prompt += verificationInstructions(e.request.AcceptanceCriteria)
 	if continued != "" {
@@ -662,19 +692,10 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	if verdict.Verdict == core.VerdictApproved {
 		deliveries = s.assessDelivery(ctx, e)
 	}
-	var (
-		lastMessage int64
-		handoff     string
-		dispute     []string
-	)
+	var lastMessage int64
 	if verdict.Verdict == core.VerdictChangesRequested {
 		if lastMessage, err = s.lastMessage(ctx, e); err != nil {
 			return err
-		}
-		if rejected != nil {
-			if handoff, dispute, err = s.assigneeHandoff(ctx, e, rejected.Message); err != nil {
-				return err
-			}
 		}
 	}
 	s.mu.Lock()
@@ -740,15 +761,12 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 		return s.persistLocked(e)
 	}
 	e.submitted, e.view.ApprovedReview = false, ""
-	current := rejection{
-		Trees: trees, Unresolved: unresolvedCriteria(results), Findings: quote(verdict.Summary, maxQuotedFindings),
-		Message: lastMessage, Runs: len(e.view.Runs),
-	}
+	current := rejection{Trees: trees, Unresolved: unresolvedCriteria(results), Message: lastMessage, Runs: len(e.view.Runs)}
 	if rejected != nil {
 		current.Escalated = repeatedRejection(rejected.Unresolved, current.Unresolved, len(dispute) > 0)
 	}
 	if current.Escalated != "" {
-		current.Dispute, current.Handoff, current.Evidence = dispute, handoff, assigneeEvidence(e.view, rejected.Runs)
+		current.Since, current.Evidence = rejected.Message, assigneeEvidence(e.view, rejected.Runs)
 		e.rejection = &current
 		e.trace.Root().Event("review.escalated", map[string]string{
 			"classification": current.Escalated, "criteria": strings.Join(current.Unresolved, ","),
@@ -1386,10 +1404,10 @@ func implementPrompt(e *execution) string {
 6. Call send_message to "%s" with a handoff: what changed, where, and how to verify it.`, e.reviewer.profile.Username)
 }
 
-func revisePrompt(e *execution) string {
-	return actionableRevision(e) + fmt.Sprintf(`The independent reviewer requested changes.
+func revisePrompt(e *execution, findings string) string {
+	return actionableRevision(findings) + fmt.Sprintf(`The independent reviewer requested changes.
 1. Read unread messages (omit after) for actionable review findings; get_objective only if requirements or task revisions are needed. Preserve existing workspace changes.
-2. Address each finding: fix it, or dispute it. You need not change code only to satisfy a preference. To dispute a finding, add a line to your handoff that starts with "DISPUTE:", names the finding, and gives your reasoning and evidence (the commands you ran and their results).
+2. Address each finding: fix it, or dispute it. `+selfCheckRule+` You need not change code only to satisfy a preference. To dispute a finding, add a line to your handoff that starts with "DISPUTE:", names the finding, and gives your reasoning and evidence (the commands you ran and their results).
 3. Rerun the relevant tests.
 4. Set the task to IN_PROGRESS and then "SUBMITTED" with update_task, with new test evidence.
 5. Call send_message to "%s" with a new handoff.`, e.reviewer.profile.Username)
@@ -1433,13 +1451,13 @@ func reviewChanges(e *execution, previous, commits []string) string {
 // reviewDelta extends the full review prompt for a reviewer that starts a new
 // native session after an earlier review: that session remembers nothing, so it
 // gets the latest findings and what changed since, besides the full change.
-func reviewDelta(e *execution, changes string) string {
+func reviewDelta(changes, findings string) string {
 	if changes == "" {
 		return ""
 	}
-	return "\n\nAn earlier snapshot of this change was reviewed. " + latestFindings(e) +
+	return "\n\nAn earlier snapshot of this change was reviewed. " + findings +
 		"What changed since that review:\n" + changes +
-		"Re-check those findings against that difference first, then review the whole change against every acceptance criterion. " + disputeRule
+		"Re-check those findings against that difference first, then review the whole change against every acceptance criterion."
 }
 
 // reReviewPrompt continues the reviewer's own native session after a revision.
@@ -1453,7 +1471,7 @@ func reReviewPrompt(e *execution, changes string) string {
 	return fmt.Sprintf(`"%s" revised the change you reviewed.
 1. Read the new handoff with read_messages (omit after). Call get_objective only if you need the requirements again.
 2. What changed since your previous review:
-%s3. Re-check each finding you raised against that difference first, then confirm every acceptance criterion still holds and run the tests yourself. Do not modify the implementation. `+disputeRule+`
+%s3. Re-check each finding you raised against that difference first, then confirm every acceptance criterion still holds and run the tests yourself. Do not modify the implementation.
 4. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results in verification. `+blockingRule,
 		e.assignee.profile.Username, changes)
 }
@@ -1462,7 +1480,14 @@ func reReviewPrompt(e *execution, changes string) string {
 // against the issue, and weighs a dispute instead of repeating a finding.
 const (
 	blockingRule = "Request changes only for blocking defects against the acceptance criteria or the applicable standards; label anything else as non-blocking and do not request changes for it."
-	disputeRule  = `If the handoff disputes a finding (a line starting with "DISPUTE:"), weigh its reasoning and evidence: withdraw the finding and say so in your summary if the dispute holds, or keep it with your justification and evidence.`
+	// disputeRule is sent to the reviewer only when the handoff disputes a
+	// finding, so a review without a dispute pays nothing for it.
+	disputeRule = `For each line starting with "DISPUTE:", weigh its reasoning and evidence: withdraw the finding and say so in your summary if the dispute holds, or keep it with your justification and evidence. ` + selfCheckRule
+	// selfCheckRule asks either agent to settle a disagreement from evidence
+	// before keeping its position. Knowledge is pulled on demand, never in bulk.
+	selfCheckRule = "Before you keep a disputed technical position, check the relevant acceptance criteria, the engineering knowledge that applies " +
+		"(open only the on-demand documents relevant to the finding; do not reread what is already in your context), the implementation and the available evidence. " +
+		"Correct your own position when the evidence supports it; if the disagreement remains, state the remaining conflict with references to the criteria, standards or evidence."
 )
 
 // unchangedReviewNote tells the reviewer that the content it rejected comes

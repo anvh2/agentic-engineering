@@ -311,3 +311,50 @@ func TestSummaryIsNotRepeatedByAnAnswerOrARecovery(t *testing.T) {
 	f.Restart(t)
 	onlySummary(t, f.Wait(t, issues.PhaseInReview))
 }
+
+// Findings reach the runtime from the stored reviews, the record of truth: the
+// revision prompt carries the latest request for changes with its unresolved
+// criteria, and the termination summary names the same findings. Before this
+// fix the runtime read reviews from its in-memory view, which never holds
+// them, so both were empty.
+func TestRuntimeReadsStoredFindingsForTheRevisionAndTheSummary(t *testing.T) {
+	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	reviewer := kindOf(f.Harnesses.ReviewerHarness)
+	for _, content := range []string{"one\n", "two\n", "three\n"} {
+		f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": content}))
+		f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
+	}
+	f.Start(t)
+	view := f.Wait(t, issues.PhaseFailed)
+
+	for _, spec := range f.AssigneeAdapter().Specs()[1:] {
+		requireContains(t, spec.Prompt, "Latest independent review findings", "Findings for CHANGES_REQUESTED",
+			"- AC-1 FAILED: lib.txt still holds the old version")
+		if strings.Contains(spec.Prompt, "AC-2") {
+			t.Fatalf("a passed criterion is not a finding: %s", spec.Prompt)
+		}
+	}
+	requireContains(t, onlySummary(t, view), "Unresolved findings (latest review requesting changes): Findings for CHANGES_REQUESTED.",
+		"unresolved AC-1 FAILED (lib.txt still holds the old version)")
+}
+
+// Both agents are asked to settle a disagreement from evidence, pulling only
+// the knowledge that applies, before keeping a disputed position.
+func TestBothAgentsAreAskedToCheckTheirOwnPositionFirst(t *testing.T) {
+	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	reviewer := kindOf(f.Harnesses.ReviewerHarness)
+	f.AssigneeAdapter().Queue(f.Implement(change))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
+	f.AssigneeAdapter().Queue(resubmit(f, disputeHandoff, nil))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(reviewer)))
+	f.Start(t)
+	f.Wait(t, issues.PhaseInReview)
+
+	for _, prompt := range []string{f.AssigneeAdapter().Specs()[1].Prompt, f.ReviewerAdapter().Specs()[1].Prompt} {
+		requireContains(t, prompt, "Before you keep a disputed technical position", "open only the on-demand documents relevant to the finding",
+			"do not reread what is already in your context", "Correct your own position when the evidence supports it")
+		if n := strings.Count(prompt, "Before you keep a disputed technical position"); n != 1 {
+			t.Fatalf("the rule must appear once, not %d times: %s", n, prompt)
+		}
+	}
+}
