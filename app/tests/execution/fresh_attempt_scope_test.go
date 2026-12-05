@@ -2,6 +2,7 @@ package execution_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -62,8 +63,33 @@ func TestFreshStartTotalsOnlyTheCurrentAttempt(t *testing.T) {
 		t.Fatalf("summary counts earlier attempts: %s", summary.Text)
 	}
 
+	// Simulate a checkpoint written before Run.Attempt existed. The durable
+	// execution_runs relation must restore each individual A1/A2/A3 label.
+	records, err := f.DB.LoadExecutions(ctx)
+	if err != nil || len(records) != 1 {
+		t.Fatalf("load legacy seed: %v, %d records", err, len(records))
+	}
+	var checkpoint issues.ExecutionCheckpoint
+	if err := json.Unmarshal(records[0].Data, &checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	for i := range checkpoint.View.Runs {
+		checkpoint.View.Runs[i].Attempt = 0
+	}
+	records[0].Data, err = json.Marshal(checkpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.DB.SaveExecution(ctx, records[0]); err != nil {
+		t.Fatal(err)
+	}
 	f.Restart(t)
 	check("after restart", f.View(t))
+	for i, run := range f.View(t).Runs {
+		if run.Attempt != view.Runs[i].Attempt {
+			t.Fatalf("turn %s restored attempt %d, want %d", run.TurnID, run.Attempt, view.Runs[i].Attempt)
+		}
+	}
 	listed, err := f.Service.List(ctx)
 	if err != nil || len(listed) != 1 {
 		t.Fatalf("list: %v %d", err, len(listed))

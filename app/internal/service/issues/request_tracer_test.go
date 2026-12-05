@@ -214,3 +214,12 @@ func TestRequestTracerReportsToolOnlyGranularity(t *testing.T) {
 		t.Fatalf("request-derived attributes without a request: %v", summary)
 	}
 }
+
+func TestRequestTracerMarksCounterResetAsPartial(t *testing.T) {
+	tracer := newRequestTracer(func(string, string, map[string]string) {}, agent.NewRequestLedger())
+	tracer.observe(codexEvent("request.observed", map[string]any{"id": "t#1", "ordinal": 1, "input": 100, "cached": 20, "reconciled": true}))
+	tracer.observe(agent.Event{Type: "request.unverified"})
+	if summary := tracer.finish(false); summary["request_granularity"] != "PARTIAL" || summary["requests_observed"] != "1" {
+		t.Fatalf("reset was reported as complete: %v", summary)
+	}
+}

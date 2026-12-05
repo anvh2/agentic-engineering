@@ -4,6 +4,9 @@ package knowledge
 const knowledgeBootstrapLimit = 24 * 1024
 
 type KnowledgeContextRequest struct {
+	// MaterializeDir is an application-owned directory kept for a logical
+	// session. Empty uses a disposable directory for standalone previews.
+	MaterializeDir string   `json:"-"`
 	RepositoryDir  string   `json:"repositoryDir"`
 	AgentID        string   `json:"agentId"`
 	Root           string   `json:"root"`

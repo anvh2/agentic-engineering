@@ -162,7 +162,11 @@ func (s *Service) restoreExecutions(ctx context.Context) error {
 			rejection:         cp.Rejection,
 			summarized:        cp.Summarized,
 		}
-		attributeLegacyRuns(&e.view, e.priorRuns)
+		attempts, err := s.durable.ExecutionRunAttempts(ctx, e.uid)
+		if err != nil {
+			return fmt.Errorf("load attempt provenance for %s: %w", e.uid, err)
+		}
+		attributeLegacyRuns(&e.view, attempts)
 		if e.requests == nil {
 			e.requests = map[string]bool{}
 		}
@@ -172,17 +176,20 @@ func (s *Service) restoreExecutions(ctx context.Context) error {
 		if e.commentsSeen == nil {
 			e.commentsSeen = map[string]bool{}
 		}
-		// Settle what an earlier app version left open: abandoned objectives of
-		// fresh starts and the objective of an accepted execution.
-		s.settleObjectives(ctx, core.ObjectiveCancelled, e.history...)
-		if e.view.Phase == PhaseAccepted {
-			s.settleObjectives(ctx, core.ObjectiveDone, e.view.ObjectiveID)
-		}
 		if err := s.restoreObservations(ctx, e); err != nil {
 			return err
 		}
 		if err := s.reconcile(ctx, e); err != nil {
 			return err
+		}
+		// Reconcile accepted tasks even when the previous process stopped during
+		// Accept. Keep a visible obligation if the store or cleanup is unavailable.
+		settleErr := s.reconcileSettlement(ctx, e)
+		if settleErr != nil || e.view.SettlementPending {
+			e.view.SettlementPending = settleErr != nil
+			if err := s.persistLocked(e); err != nil {
+				return err
+			}
 		}
 		s.executions[e.view.IssueID] = e
 	}

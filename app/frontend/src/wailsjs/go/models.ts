@@ -955,6 +955,7 @@ export namespace issues {
 	    detail: string;
 	    error: string;
 	    attempt: number;
+	    settlementPending: boolean;
 	    firstAttempt: number;
 	    metrics: Metrics;
 	    reviewRounds: number;
@@ -991,6 +992,7 @@ export namespace issues {
 	        this.detail = source["detail"];
 	        this.error = source["error"];
 	        this.attempt = source["attempt"];
+	        this.settlementPending = source["settlementPending"];
 	        this.firstAttempt = source["firstAttempt"];
 	        this.metrics = this.convertValues(source["metrics"], Metrics);
 	        this.reviewRounds = source["reviewRounds"];

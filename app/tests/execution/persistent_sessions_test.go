@@ -24,7 +24,8 @@ type persistentSpy struct {
 	mu       sync.Mutex
 	sessions []string
 	fallback string
-	seen     map[string]bool // sessions that already have a live process
+	seen     map[string]bool   // sessions that already have a live process
+	configs  map[string]string // access configuration held by that process
 }
 
 func (p *persistentSpy) Kind() agent.Kind {
@@ -43,8 +44,11 @@ func (p *persistentSpy) Run(ctx context.Context, spec agent.TurnSpec, emit func(
 	p.mu.Lock()
 	if p.seen == nil {
 		p.seen = map[string]bool{}
+		p.configs = map[string]string{}
 	}
-	result.ProcessReused, p.seen[spec.SessionID] = p.seen[spec.SessionID], true
+	access := strings.Join(spec.AddDirs, "\x00")
+	result.ProcessReused = p.seen[spec.SessionID] && p.configs[spec.SessionID] == access
+	p.seen[spec.SessionID], p.configs[spec.SessionID] = true, access
 	p.mu.Unlock()
 	if p.fallback != "" {
 		result.Transport, result.FallbackReason = agent.TransportFallback, p.fallback

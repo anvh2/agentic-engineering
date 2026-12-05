@@ -1,6 +1,8 @@
 package knowledge
 
 import (
+	"encoding/json"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -40,6 +42,52 @@ func TestSelectKnowledgeAppliesLoadRoleAndLanguage(t *testing.T) {
 	}
 	if want := []string{"a-assigned", "z-bootstrap"}; !reflect.DeepEqual(ids, want) {
 		t.Fatalf("selected entries = %v, want %v", ids, want)
+	}
+}
+
+// This is the authoritative engineering-knowledge/main manifest at a804093.
+// A normal implementation issue must not hide assigned testing or delivery
+// standards merely because its prose omits their capability names.
+func TestAssignedStandardsRemainDiscoverableWithAuthoritativeManifest(t *testing.T) {
+	raw, err := os.ReadFile("testdata/engineering-knowledge-manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pack KnowledgePack
+	if err := json.Unmarshal(raw, &pack); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		role  string
+		phase string
+	}{
+		{"implementation", "developer", "implement"},
+		{"review", "reviewer", "review"},
+		{"revision", "developer", "revise"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			selected, err := selectKnowledge(pack, KnowledgeContextRequest{
+				Role: tc.role, Languages: []string{"go"},
+				AssignedGroups: []string{"quality", "operations", "data"},
+				Task:           "Update the issue report", Phase: tc.phase,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids := map[string]bool{}
+			for _, entry := range selected {
+				ids[entry.ID] = true
+			}
+			for _, id := range []string{"ENGINEERING.md", "standards.testing.STANDARD.md", "standards.delivery.STANDARD.md", "standards.database.STANDARD.md", "standards.go.STANDARD.md"} {
+				if !ids[id] {
+					t.Errorf("%s missing from selected discovery", id)
+				}
+			}
+			if ids["guides.go-service.05-persistence.md"] || ids["guides.go-service.05b-transactions-migrations.md"] {
+				t.Error("task-specific data guides were selected for an unrelated report")
+			}
+		})
 	}
 }
 

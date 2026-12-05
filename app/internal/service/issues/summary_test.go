@@ -63,8 +63,8 @@ func TestExecutionSummaryExplainsAnEscalatedDispute(t *testing.T) {
 		Attempt: 1, Phase: PhaseFailed, ReviewRounds: 2,
 		Error: "the reviewer rejected the same unchanged change again",
 		Runs: []Run{
-			{Purpose: purposeImplement, Duty: core.DutyAssignee, State: "succeeded", Usage: []Usage{{InputTokens: tokens(100), CacheRead: tokens(60), CacheWrite: tokens(10), Output: tokens(5)}}},
-			{Purpose: purposeReview, Duty: core.DutyReviewer, State: "succeeded"},
+			{Attempt: 1, Purpose: purposeImplement, Duty: core.DutyAssignee, State: "succeeded", Usage: []Usage{{InputTokens: tokens(100), CacheRead: tokens(60), CacheWrite: tokens(10), Output: tokens(5)}}},
+			{Attempt: 1, Purpose: purposeReview, Duty: core.DutyReviewer, State: "succeeded"},
 		},
 		Repositories: []RepositoryState{{Name: "app"}},
 		Verification: []CriterionResult{

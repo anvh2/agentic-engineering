@@ -62,6 +62,8 @@ type Options struct {
 	Knowledge []KnowledgeDoc
 	// Settings wraps the desktop settings reader, to inject read failures.
 	Settings func(next func(context.Context) (teammodel.DesktopSettings, error)) func(context.Context) (teammodel.DesktopSettings, error)
+	// Store wraps the issue-facing collaboration service for error-path tests.
+	Store func(issues.Store) issues.Store
 	// Persistent installs the runner's persistent Claude transport, built around
 	// the mock Claude adapter it should fall back to.
 	Persistent func(inner collaboration.Adapter) collaboration.Adapter
@@ -274,9 +276,13 @@ func (f *Fixture) start(t *testing.T) {
 	must(t, "start turn runner", err)
 	f.Core.SetMessageNotifier(f.runner.NotifyMessage)
 	f.Agents = team.NewRegistry(f.DB, log).WithRoleLoader(knowledge.LoadRoles)
+	issueStore := issues.Store(f.Core)
+	if f.options.Store != nil {
+		issueStore = f.options.Store(issueStore)
+	}
 	f.Service, err = issues.New(ctx, issues.Config{
 		Turns:     f.runner,
-		Store:     f.Core,
+		Store:     issueStore,
 		Board:     f.DB,
 		Durable:   f.DB,
 		Events:    f.events,

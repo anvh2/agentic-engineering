@@ -31,28 +31,20 @@ type Metrics struct {
 	Historical Aggregate `json:"historical"`
 }
 
-// attributeLegacyRuns tags the runs of an execution recorded before runs carried
-// their attempt. Runs before the current worktrees belong to an earlier attempt;
-// the rest are taken to belong to the current one, which is what the totals
-// counted before.
-func attributeLegacyRuns(view *Execution, priorRuns int) {
+// attributeLegacyRuns uses the durable turn-to-attempt relation. A missing
+// relation stays unknown rather than assigning an invented historical label.
+func attributeLegacyRuns(view *Execution, attempts map[string]int) {
 	for i := range view.Runs {
-		if view.Runs[i].Attempt != 0 {
-			continue
-		}
-		if i < priorRuns {
-			view.Runs[i].Attempt = max(view.FirstAttempt-1, 1)
-		} else {
-			view.Runs[i].Attempt = view.Attempt
+		if view.Runs[i].Attempt == 0 {
+			view.Runs[i].Attempt = attempts[view.Runs[i].TurnID]
 		}
 	}
 }
 
 // belongsToAttempt reports whether a run counts toward the view's current
-// attempt. A run with no recorded attempt is current: it predates attribution
-// and attributeLegacyRuns has not placed it earlier.
+// attempt. An un-attributed run cannot be called current.
 func belongsToAttempt(run Run, attempt int) bool {
-	return run.Attempt == 0 || run.Attempt == attempt
+	return run.Attempt == attempt
 }
 
 // currentRuns returns the runs of the view's current attempt.

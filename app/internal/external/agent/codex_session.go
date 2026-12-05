@@ -597,9 +597,13 @@ func (s *codexTurnState) apply(message codexRPC) {
 		}
 		s.emit("item.started", map[string]any{"item": item})
 	case "thread/tokenUsage/updated":
+		if s.result.UsageUnverified {
+			return // later counters cannot repair the missing part of this turn
+		}
 		request, advanced := s.usage.advance(params.TokenUsage.Total, params.TokenUsage.Last)
 		if !s.usage.add(params.TokenUsage.Total, params.TokenUsage.Last) {
 			s.result.UsageUnverified = true
+			s.emit("request.unverified", map[string]any{"reason": "counter_reset_or_invalid"})
 			return
 		}
 		if advanced {

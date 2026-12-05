@@ -28,9 +28,9 @@ func loadCodexUsageFixture(t *testing.T) []recordedCodexUpdate {
 	return fixture.Updates
 }
 
-// replayCodexTurn feeds a recorded sequence through the turn state and a ledger,
-// the way the persistent session does: each tool's start (optional) and
-// completion arrive before the usage update of the response that asked for it.
+// replayCodexTurn feeds recorded usage counters and a constructed tool event
+// sequence through the turn state and ledger. The counter fixture does not
+// establish native notification ordering or per-request tool ownership.
 func replayCodexTurn(t *testing.T, updates []recordedCodexUpdate, started, duplicate bool) (*codexTurnState, *RequestLedger) {
 	t.Helper()
 	ledger := NewRequestLedger()
@@ -64,9 +64,10 @@ func replayCodexTurn(t *testing.T, updates []recordedCodexUpdate, started, dupli
 	return state, ledger
 }
 
-// The recorded AEP-08 Attempt 3 review: 28 model responses, 27 tool calls and
-// 989,090 cumulative input tokens. Requests are the usage updates that advance
-// the total; their sum is the turn's usage exactly, so nothing is counted twice.
+// The recorded AEP-08 Attempt 3 review counters: 28 model responses and
+// 989,090 cumulative input tokens. Tool events are constructed for this test.
+// Requests are the usage updates that advance the total; their sum is the
+// turn's usage exactly, so nothing is counted twice.
 func TestCodexRequestsReconcileWithTheRecordedTurn(t *testing.T) {
 	updates := loadCodexUsageFixture(t)
 	for name, tc := range map[string]struct{ started, duplicate bool }{
@@ -126,5 +127,35 @@ func TestCodexRequestsAreNotAssumedFromUpdateNames(t *testing.T) {
 	next := codexAppCounters{Input: 1000, Cached: 500, Output: 60}
 	if request, ok := a.advance(next, codexAppCounters{Input: 90, Cached: 100, Output: 10}); !ok || request.reconciled || request.counters.Input != 100 {
 		t.Fatalf("a mismatching update: %+v %v", request, ok)
+	}
+}
+
+func TestCodexCounterResetMarksTurnPartialAndNextTurnRecovers(t *testing.T) {
+	var events []Event
+	state := newCodexTurnState("thread-1", func(e Event) { events = append(events, e) })
+	state.setTurnID("turn-1")
+	update := func(s *codexTurnState, total, last codexAppCounters) {
+		raw, err := json.Marshal(map[string]any{
+			"threadId": "thread-1", "turnId": s.turnID,
+			"tokenUsage": map[string]any{"total": total, "last": last},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.observe(codexRPC{Method: "thread/tokenUsage/updated", Params: raw})
+	}
+	first := codexAppCounters{Input: 100, Cached: 20, Output: 5}
+	update(state, first, first)
+	update(state, first, first) // redelivery
+	update(state, codexAppCounters{Input: 10, Cached: 2, Output: 1}, codexAppCounters{Input: 10, Cached: 2, Output: 1})
+	update(state, codexAppCounters{Input: 200, Cached: 50, Output: 10}, first)
+	if !state.snapshot().UsageUnverified || len(events) != 2 || events[0].Type != "request.observed" || events[1].Type != "request.unverified" {
+		t.Fatalf("reset emitted a complete-looking request history: %+v, events=%+v", state.snapshot(), events)
+	}
+	next := newCodexTurnState("thread-1", func(e Event) { events = append(events, e) })
+	next.setTurnID("turn-2")
+	update(next, codexAppCounters{Input: 220, Cached: 60, Output: 15}, codexAppCounters{Input: 20, Cached: 10, Output: 5})
+	if next.snapshot().UsageUnverified || len(next.snapshot().Usage) != 1 || len(events) != 3 || events[2].Type != "request.observed" {
+		t.Fatalf("next turn did not establish a new valid baseline: %+v, events=%+v", next.snapshot(), events)
 	}
 }

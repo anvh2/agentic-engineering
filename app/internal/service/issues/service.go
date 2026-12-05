@@ -128,7 +128,9 @@ type Knowledge struct {
 	Revision  string
 	Bootstrap string
 	Index     string
-	Directory string // on-demand documents; valid until Release
+	Loaded    []string // selected for this turn
+	Available []string // on-demand files materialized for this turn
+	Directory string   // on-demand documents; valid until Release
 	Release   func() error
 }
 
@@ -451,14 +453,20 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 	if req.RequestID != "" {
 		e.requests[req.RequestID] = req.Fresh
 	}
+	if previous != nil && req.Fresh {
+		// Close the abandoned logical sessions before admitting a replacement.
+		// A failed settlement leaves the previous execution retryable.
+		if err := s.settleObjectives(context.WithoutCancel(ctx), core.ObjectiveCancelled, e.history...); err != nil {
+			return Execution{}, fmt.Errorf("settle abandoned objective: %w", err)
+		}
+		if err := s.releaseKnowledgeGeneration(previous, previous.firstAttempt()); err != nil {
+			return Execution{}, fmt.Errorf("release abandoned knowledge: %w", err)
+		}
+	}
 	if err := s.launchLocked(e, PhasePreparing); err != nil {
 		return Execution{}, err
 	}
 	s.executions[req.IssueID] = e
-	if previous != nil && req.Fresh {
-		// The earlier objectives are abandoned, their worktrees and evidence kept.
-		s.settleObjectives(context.WithoutCancel(ctx), core.ObjectiveCancelled, e.history...)
-	}
 	return s.cloneLocked(e), nil
 }
 
@@ -467,15 +475,17 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 // interrupted or waiting for the Director) is never settled: a retry or a
 // Director comment continues its native sessions. A failure is logged and left
 // to the next recovery, which settles again; settling is idempotent.
-func (s *Service) settleObjectives(ctx context.Context, status string, objectiveIDs ...string) {
+func (s *Service) settleObjectives(ctx context.Context, status string, objectiveIDs ...string) error {
 	for _, id := range objectiveIDs {
 		if id == "" {
 			continue
 		}
 		if err := s.store.SettleObjective(ctx, id, status); err != nil {
 			s.log.Error(err, "settle objective", "objective_id", id, "status", status)
+			return err
 		}
 	}
+	return nil
 }
 
 // repeatedStartLocked reports whether req repeats an accepted Director action.
@@ -699,6 +709,18 @@ func (s *Service) Accept(ctx context.Context, issueID, note string) (Execution, 
 	// A repeated Accept of an accepted issue returns the first result and
 	// changes nothing (DB-05): no second delivery check, activity entry or note.
 	if !e.running && e.view.Phase == PhaseAccepted {
+		if e.view.SettlementPending {
+			if err := s.reconcileSettlement(context.WithoutCancel(ctx), e); err != nil {
+				view := s.cloneLocked(e)
+				s.mu.Unlock()
+				return view, erp.IssueSettlementPending
+			}
+			e.view.SettlementPending = false
+			if err := s.persistLocked(e); err != nil {
+				s.mu.Unlock()
+				return Execution{}, err
+			}
+		}
 		view := s.cloneLocked(e)
 		s.mu.Unlock()
 		return view, nil
@@ -745,7 +767,13 @@ func (s *Service) Accept(ctx context.Context, issueID, note string) (Execution, 
 	s.traceAccepted(e)
 	s.recordLocked(e, "lifecycle", "Director", "Accepted the reviewed change")
 	err = s.persistLocked(e)
-	return s.cloneLocked(e), err
+	if err != nil {
+		return s.cloneLocked(e), err
+	}
+	if e.view.SettlementPending {
+		return s.cloneLocked(e), erp.IssueSettlementPending
+	}
+	return s.cloneLocked(e), nil
 }
 
 func (s *Service) accept(ctx context.Context, e *execution, note string) (resultErr error) {
@@ -806,10 +834,37 @@ func (s *Service) accept(ctx context.Context, e *execution, note string) (result
 		return err
 	}
 	// The Director accepted: nothing resumes this objective's sessions again.
-	s.settleObjectives(context.WithoutCancel(ctx), core.ObjectiveDone, objectiveID)
+	if err := s.settleAccepted(context.WithoutCancel(ctx), e); err != nil {
+		s.mu.Lock()
+		e.view.SettlementPending = true
+		s.recordLocked(e, "lifecycle", "Runtime", "Acceptance recorded; objective settlement or knowledge cleanup needs reconciliation")
+		s.mu.Unlock()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e.recordDelivery(deliveries)
+	return nil
+}
+
+// settleAccepted is retry-safe. The accepted task and its evidence are already
+// durable; a failed close is exposed and retried by Accept or recovery.
+func (s *Service) settleAccepted(ctx context.Context, e *execution) error {
+	if err := s.settleObjectives(ctx, core.ObjectiveDone, e.view.ObjectiveID); err != nil {
+		return err
+	}
+	return s.releaseKnowledgeGeneration(e, e.firstAttempt())
+}
+
+func (s *Service) reconcileSettlement(ctx context.Context, e *execution) error {
+	if err := s.settleObjectives(ctx, core.ObjectiveCancelled, e.history...); err != nil {
+		return err
+	}
+	if err := s.releaseHistoricalKnowledge(e); err != nil {
+		return err
+	}
+	if e.view.Phase == PhaseAccepted {
+		return s.settleAccepted(ctx, e)
+	}
 	return nil
 }
 

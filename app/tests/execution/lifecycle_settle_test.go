@@ -3,6 +3,7 @@ package execution_test
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
@@ -11,6 +12,18 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
+
+type settlementFailureStore struct {
+	issues.Store
+	fail *atomic.Bool
+}
+
+func (s settlementFailureStore) SettleObjective(ctx context.Context, id, status string) error {
+	if s.fail.Load() {
+		return errors.New("injected settlement failure")
+	}
+	return s.Store.SettleObjective(ctx, id, status)
+}
 
 func approvedRun(t *testing.T, f *execfixture.Fixture) issues.Execution {
 	t.Helper()
@@ -121,4 +134,89 @@ func TestSettleRefusesARunningTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Wait(t, issues.PhaseStopped)
+}
+
+func TestAcceptExposesSettlementFailureAndRecoveryCompletesIt(t *testing.T) {
+	var fail atomic.Bool
+	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, Store: func(s issues.Store) issues.Store {
+		return settlementFailureStore{Store: s, fail: &fail}
+	}})
+	view := approvedRun(t, f)
+	fail.Store(true)
+	accepted, err := f.Service.Accept(context.Background(), f.IssueID, "")
+	if !errors.Is(err, erp.IssueSettlementPending) || accepted.Phase != issues.PhaseAccepted || !accepted.SettlementPending {
+		t.Fatalf("Accept must expose incomplete settlement: phase=%s pending=%v err=%v", accepted.Phase, accepted.SettlementPending, err)
+	}
+	if got := f.ObjectiveLifecycle(t, view.ObjectiveID); got.Status != "ACTIVE" || got.Sessions["ACTIVE"] != 2 {
+		t.Fatalf("injected failure did not leave an open objective: %+v", got)
+	}
+	if _, err := f.Service.Accept(context.Background(), f.IssueID, ""); !errors.Is(err, erp.IssueSettlementPending) {
+		t.Fatalf("repeat Accept hid pending settlement: %v", err)
+	}
+	fail.Store(false)
+	f.Restart(t)
+	if recovered := f.View(t); recovered.SettlementPending || recovered.Phase != issues.PhaseAccepted {
+		t.Fatalf("recovery did not clear settlement obligation: %+v", recovered)
+	}
+	if got := f.ObjectiveLifecycle(t, view.ObjectiveID); got.Status != "DONE" || got.Sessions["CLOSED"] != 2 {
+		t.Fatalf("recovery did not close sessions: %+v", got)
+	}
+}
+
+func TestFreshStartRefusesUnsettledOldObjective(t *testing.T) {
+	var fail atomic.Bool
+	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, Store: func(s issues.Store) issues.Store {
+		return settlementFailureStore{Store: s, fail: &fail}
+	}})
+	exhaustRetries(t, f)
+	before := f.View(t)
+	fail.Store(true)
+	if _, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: f.IssueID, Fresh: true}); err == nil {
+		t.Fatal("fresh start succeeded without closing the old objective")
+	}
+	if got := f.View(t); got.Attempt != before.Attempt || got.ObjectiveID != before.ObjectiveID {
+		t.Fatalf("fresh start changed execution despite failed settlement: %+v", got)
+	}
+	if got := f.ObjectiveLifecycle(t, before.ObjectiveID); got.Status != "ACTIVE" {
+		t.Fatalf("old objective after refused fresh start: %+v", got)
+	}
+	fail.Store(false)
+	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Claude, 100, 10, ptr(0.02))))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	if _, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
+		t.Fatal(err)
+	}
+	f.Wait(t, issues.PhaseInReview)
+	if got := f.ObjectiveLifecycle(t, before.ObjectiveID); got.Status != "CANCELLED" {
+		t.Fatalf("old objective was not cancelled: %+v", got)
+	}
+}
+
+func TestAcceptedRecoveryKeepsHistoricalSettlementPendingUntilReplayed(t *testing.T) {
+	var fail atomic.Bool
+	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, Store: func(s issues.Store) issues.Store {
+		return settlementFailureStore{Store: s, fail: &fail}
+	}})
+	exhaustRetries(t, f)
+	f.AssigneeAdapter().Queue(f.Implement(change))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	if _, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
+		t.Fatal(err)
+	}
+	f.Wait(t, issues.PhaseInReview)
+	if _, err := f.Service.Accept(context.Background(), f.IssueID, ""); err != nil {
+		t.Fatal(err)
+	}
+	fail.Store(true)
+	f.Restart(t)
+	if view := f.View(t); !view.SettlementPending || view.Phase != issues.PhaseAccepted {
+		t.Fatalf("historical reconciliation failure was hidden: %+v", view)
+	}
+	if _, err := f.Service.Accept(context.Background(), f.IssueID, ""); !errors.Is(err, erp.IssueSettlementPending) {
+		t.Fatalf("repeated Accept cleared an unsettled historical obligation: %v", err)
+	}
+	fail.Store(false)
+	if view, err := f.Service.Accept(context.Background(), f.IssueID, ""); err != nil || view.SettlementPending {
+		t.Fatalf("repeated Accept did not reconcile the full history: pending=%v err=%v", view.SettlementPending, err)
+	}
 }

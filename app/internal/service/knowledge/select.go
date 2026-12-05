@@ -176,6 +176,11 @@ func taskWords(task string) map[string]bool {
 // knowledge and specifically named capabilities are selected. The rest of the
 // group remains in the pack and is retrievable on a later turn or by assignment.
 func relevantGroupEntry(entry KnowledgeEntry, request KnowledgeContextRequest) bool {
+	// Standards assigned through a group are applicable rules, not optional
+	// task guides. Keep them discoverable regardless of wording in the issue.
+	if entry.Kind == "standards" {
+		return true
+	}
 	if strings.TrimSpace(request.Task) == "" {
 		return true
 	}

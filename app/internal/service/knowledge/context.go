@@ -81,8 +81,13 @@ func BuildKnowledgeContext(ctx context.Context, request KnowledgeContextRequest)
 		result.Events = append(result.Events, event)
 	}
 	result.Bootstrap = bootstrap.String()
-	if len(onDemand) > 0 {
-		result.Directory, err = materializeKnowledge(ctx, onDemand)
+	if len(onDemand) > 0 || request.MaterializeDir != "" {
+		if request.MaterializeDir == "" {
+			result.Directory, err = materializeKnowledge(ctx, onDemand)
+		} else {
+			result.Directory = request.MaterializeDir
+			err = materializeKnowledgeAt(ctx, result.Directory, onDemand)
+		}
 		if err != nil {
 			return KnowledgeContext{}, err
 		}
@@ -92,7 +97,10 @@ func BuildKnowledgeContext(ctx context.Context, request KnowledgeContextRequest)
 			entry := doc.entry
 			rel, err := safeKnowledgeRelativePath(entry.Path)
 			if err != nil {
-				return KnowledgeContext{}, errors.Join(fmt.Errorf("document %s: %w", entry.ID, err), os.RemoveAll(result.Directory))
+				if request.MaterializeDir == "" {
+					return KnowledgeContext{}, errors.Join(fmt.Errorf("document %s: %w", entry.ID, err), os.RemoveAll(result.Directory))
+				}
+				return KnowledgeContext{}, fmt.Errorf("document %s: %w", entry.ID, err)
 			}
 			fmt.Fprintf(&index, "- %s | %s | %s | %s | %s | %s\n", entry.ID, entry.Title, entry.Kind, entry.Description, entry.Status, filepath.Join(result.Directory, rel))
 		}

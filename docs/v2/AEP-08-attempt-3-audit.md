@@ -175,3 +175,22 @@ Out of scope and unchanged: D6 (cost stays UNKNOWN), D7 (provenance recorded as 
 - Evidence is from AgentMock and recorded native fixtures; no native harness was run. The app-server usage notification is not confirmed to carry a response id.
 - Existing recorded sessions are not rewritten; D1 attribution of legacy runs is best effort.
 - Pack-level selection for agents without groups is unchanged.
+
+---
+
+## Independent review findings R1–R6 and remediation (PR83)
+
+Evidence class: AgentMock and recorded native fixtures only. No native Claude or Codex harness was run, and no live SQLite or DuckDB database was modified. Nothing below is native acceptance evidence.
+
+| Finding | Remediation | Status | Regression evidence |
+|---|---|---|---|
+| R1 knowledge directory unstable across turns, retry and recovery | One application-owned directory per execution, worktree generation and duty (`evidence/knowledge/<uid>/<generation>/<duty>`). Writes are confined with `os.OpenRoot`. Released on Accept and on Start fresh, not per turn. | FIXED (fixture) | `tests/execution/knowledge_session_test.go` (`TestKnowledgePathsAndAccessStayStableAcrossPersistentTurnsAndRecovery`, `TestKnowledgeDirectorySurvivesRetryAndIsReplacedByFreshStart`); `knowledge/materialize_test.go` (symlink replacement) |
+| R2 applicable standards not always discoverable | Standards of an assigned group are always kept discoverable; task-aware selection narrows guides only. | FIXED | `knowledge/select_test.go` `TestAssignedStandardsRemainDiscoverableWithAuthoritativeManifest` |
+| R3 legacy attempt provenance invented | Legacy runs take their attempt from persisted `execution_runs`; a run with no durable relation stays unattributed and is labelled "Earlier or unattributed attempts". | FIXED | `issues/metrics_test.go` `TestLegacyRunsUseDurableAttemptProvenance`; `tests/execution/fresh_attempt_scope_test.go` (A1→A2→A3) |
+| R4 settlement failure ignored | Accept records `SettlementPending` and returns `IssueSettlementPending`. Repeated Accept and recovery retry idempotently. Start fresh is refused while the old objective cannot be settled. | FIXED | `tests/execution/lifecycle_settle_test.go` (`TestAcceptExposesSettlementFailureAndRecoveryCompletesIt`, `TestFreshStartRefusesUnsettledOldObjective`, `TestAcceptedRecoveryKeepsHistoricalSettlementPendingUntilReplayed`) |
+| R5 trace did not reflect the current turn | Selection is traced from the current turn's knowledge. Injection is traced from the session bootstrap snapshot. | FIXED (fixture) | `tests/execution/knowledge_phase_trace_duckdb_test.go` (build tag `duckdbintegration`) |
+| R6 Codex request counters | Distinct observed responses are counted once. A counter reset or invalid counter marks the turn `PARTIAL` rather than guessing. | FIXED | `external/agent/telemetry_test.go`, `codex_requests_test.go`, `issues/request_tracer_test.go` |
+
+Decisions: unknown provenance is reported as unknown. A turn that hit a counter reset keeps `request_granularity=PARTIAL` and ignores later counters of that turn.
+
+Limitations: live native semantics (resume, `AddDirs` identity, app-server usage notifications) are unverified. Existing recorded sessions are not rewritten. D6, D7 and E3 remain out of scope.

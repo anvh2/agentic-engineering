@@ -190,12 +190,18 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 			}
 		}
 		if s.contextBuilder != nil {
+			knowledgeDir, err := s.knowledgeSessionDir(e, p.duty)
+			if err != nil {
+				s.endStep(e, build, buildParent, err)
+				return err
+			}
 			snap, err := s.contextBuilder.BuildExecutionContext(ctx, ExecutionContextSource{
-				Profile:        p.profile,
-				Project:        e.projectSnapshot,
-				RepositoryDirs: dirs,
-				Task:           e.request.Title + " " + e.request.Description + " " + e.request.AcceptanceCriteria,
-				Phase:          initialPurpose(p),
+				Profile:            p.profile,
+				Project:            e.projectSnapshot,
+				RepositoryDirs:     dirs,
+				Task:               e.request.Title + " " + e.request.Description + " " + e.request.AcceptanceCriteria,
+				Phase:              initialPurpose(p),
+				KnowledgeDirectory: knowledgeDir,
 			})
 			if err != nil {
 				logger.Error(err, "BuildExecutionContext", "agent_id", p.profile.ID)
@@ -947,6 +953,10 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	comments := slices.Clone(e.pending[p.duty])
 	snap := e.contextSnapshots[p.duty]
 	s.mu.Unlock()
+	selected := snap
+	selected.LoadedDocuments = slices.Clone(knowledge.Loaded)
+	selected.AvailableDocuments = slices.Clone(knowledge.Available)
+	selected.KnowledgeIndex = knowledge.Index
 	if knowledge.Index != "" && knowledge.Index != snap.KnowledgeIndex {
 		appendPart("discovery_index_update", "the knowledge index changed since the session bootstrap", "\n\nCurrent on-demand discovery index (read only relevant documents):\n"+knowledge.Index)
 	}
@@ -974,9 +984,9 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	meter.Metrics.KnowledgeBytes = len(snap.BootstrapContent)
 	meter.Metrics.IndexBytes = len(snap.KnowledgeIndex)
 	meter.Metrics.ConfigurationBytes = len(snap.EffectiveInstructions) - meter.Metrics.RoleBytes - meter.Metrics.KnowledgeBytes - meter.Metrics.IndexBytes
-	meter.Metrics.SelectedDocuments = len(snap.LoadedDocuments)
-	meter.Metrics.AvailableDocuments = len(snap.AvailableDocuments)
-	traceContext(trace, selectSpan, snap, meter.Metrics, true)
+	meter.Metrics.SelectedDocuments = len(selected.LoadedDocuments)
+	meter.Metrics.AvailableDocuments = len(selected.AvailableDocuments)
+	traceContext(trace, selectSpan, selected, meter.Metrics, true)
 	observer := agent.NewObserver(agent.Kind(strings.ToUpper(p.profile.Harness)))
 	turnSpan.Event("effort.requested", map[string]string{
 		"configured_effort": identifierOr(p.profile.Effort, "default"),
@@ -1053,7 +1063,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 					meter.Metrics.Resumed = launch.Resumed
 					meter.Metrics.InjectedBootstrapBytes = launch.Injected
 					if !launch.Resumed {
-						meter.Metrics.InjectedDocuments = meter.Metrics.SelectedDocuments
+						meter.Metrics.InjectedDocuments = len(snap.LoadedDocuments)
 					}
 				}
 			}
@@ -1114,7 +1124,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		turnState = "FAILED"
 	}
 	s.traceTurnOutcome(ctx, e, trace, turnSpan, selectSpan, turnKey, turnID, agentSnapshot, string(phase), simulated, turnStarted, meter, requests, turnState,
-		turnContext{parts: parts, fingerprint: contextFingerprint(instructionText, prompt)}, snap)
+		turnContext{parts: parts, fingerprint: contextFingerprint(instructionText, prompt)}, selected, snap)
 
 	var captureErr error
 	if p.duty == core.DutyAssignee {

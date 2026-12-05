@@ -66,21 +66,35 @@ func TestSummaryCountsOnlyTheCurrentAttempt(t *testing.T) {
 	}
 }
 
-// Checkpoints written before runs carried an attempt: the runs before the
-// current worktrees are earlier history, the others stay current.
-func TestLegacyRunsAreAttributedByPriorRuns(t *testing.T) {
+// The persisted execution_runs relation distinguishes attempts even across
+// retries and fresh starts. Missing evidence remains unknown.
+func TestLegacyRunsUseDurableAttemptProvenance(t *testing.T) {
 	view := Execution{Attempt: 3, FirstAttempt: 3}
 	for i := 0; i < 10; i++ {
 		view.Runs = append(view.Runs, Run{TurnID: string(rune('a' + i)), Purpose: purposeReview, Duty: core.DutyReviewer})
 	}
-	attributeLegacyRuns(&view, 8)
+	attempts := map[string]int{}
+	for i := 0; i < 9; i++ {
+		id := string(rune('a' + i))
+		if i == 0 {
+			attempts[id] = 1
+		} else if i < 8 {
+			attempts[id] = 2
+		} else {
+			attempts[id] = 3
+		}
+	}
+	attributeLegacyRuns(&view, attempts)
 	applyScope(&view)
-	if view.Metrics.Current.Turns != 2 || view.Metrics.Historical.Turns != 8 {
+	if view.Metrics.Current.Turns != 1 || view.Metrics.Historical.Turns != 9 || view.Runs[0].Attempt != 1 || view.Runs[1].Attempt != 2 || view.Runs[8].Attempt != 3 || view.Runs[9].Attempt != 0 || view.Runs[9].Current {
 		t.Fatalf("metrics = %+v", view.Metrics)
 	}
-	attributeLegacyRuns(&view, 0) // idempotent: attributed runs are not moved
+	if summary := executionSummary(view, nil, 3, summaryInputs{}); !strings.Contains(summary, "Earlier or unattributed attempts: 9 turns") {
+		t.Fatalf("unknown provenance was presented as a known earlier attempt: %s", summary)
+	}
+	attributeLegacyRuns(&view, nil) // idempotent: attributed runs are not moved
 	applyScope(&view)
-	if view.Metrics.Current.Turns != 2 {
+	if view.Metrics.Current.Turns != 1 {
 		t.Fatalf("attribution is not stable: %+v", view.Metrics)
 	}
 }

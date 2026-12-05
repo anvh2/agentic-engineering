@@ -200,7 +200,7 @@ func sanitizeVersion(value string) string {
 // traceTurnOutcome records measured context counters on the turn and, when the
 // harness reported usage, one MODEL span per model with that usage.
 func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tracing.Attempt, turn, knowledge *tracing.Span, turnKey, turnID string,
-	agentSnapshot, phase string, simulated bool, started time.Time, meter *agent.ContextMeter, requests *requestTracer, state string, tc turnContext, snap ExecutionContextPreview) {
+	agentSnapshot, phase string, simulated bool, started time.Time, meter *agent.ContextMeter, requests *requestTracer, state string, tc turnContext, selected, bootstrap ExecutionContextPreview) {
 	if trace == nil {
 		return
 	}
@@ -214,7 +214,7 @@ func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tra
 		status, spanState = observability.TurnStatusStopped, observability.SpanStatusStopped
 	}
 	turnUID := trace.Turn(turn, agentSnapshot, turnKey, phase, status, started)
-	traceTurnContext(trace, turn, m, tc, snap)
+	traceTurnContext(trace, turn, m, tc, bootstrap)
 	reads := meter.Reads()
 	for id := range reads {
 		trace.KnowledgeAccess(turnUID, trace.Context(knowledge, observability.ContextComponent{
@@ -222,8 +222,8 @@ func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tra
 			SelectionReason: "read by the agent during the turn",
 		}))
 	}
-	for _, id := range snap.AvailableDocuments {
-		if _, read := reads[id]; read || slices.Contains(snap.LoadedDocuments, id) {
+	for _, id := range selected.AvailableDocuments {
+		if _, read := reads[id]; read || slices.Contains(selected.LoadedDocuments, id) {
 			continue
 		}
 		trace.Context(knowledge, observability.ContextComponent{
@@ -320,6 +320,7 @@ type requestTracer struct {
 	toolsStarted   map[string]bool
 	toolEventCount int
 	compactions    int
+	partialUsage   bool
 }
 
 func newRequestTracer(emit func(name, key string, attributes map[string]string), ledger *agent.RequestLedger) *requestTracer {
@@ -328,6 +329,10 @@ func newRequestTracer(emit func(name, key string, attributes map[string]string),
 
 // observe feeds one native event to the ledger and emits whatever it settled.
 func (t *requestTracer) observe(event agent.Event) {
+	if event.Type == "request.unverified" {
+		t.partialUsage = true
+		return
+	}
 	if c, ok := agent.ObservedCompaction(event); ok {
 		// The harness compacted its own context; the runtime never triggers it.
 		t.compactions++
@@ -432,14 +437,16 @@ func (t *requestTracer) emitTool(tool agent.ToolRecord) {
 func (t *requestTracer) finish(resumed bool) map[string]string {
 	requests, tools := t.ledger.Requests(), t.ledger.Tools()
 	compactions := strconv.Itoa(t.compactions)
-	if len(requests) == 0 && t.requestsTotal == 0 && len(tools) == 0 && t.toolEventCount == 0 {
+	if len(requests) == 0 && t.requestsTotal == 0 && len(tools) == 0 && t.toolEventCount == 0 && !t.partialUsage {
 		return map[string]string{"request_granularity": "UNAVAILABLE", "native_compactions": compactions}
 	}
 	for ; t.requestsSent < len(requests); t.requestsSent++ {
 		t.recordRequest(requests[t.requestsSent])
 	}
 	granularity := "REQUEST"
-	if t.requestsTotal == 0 {
+	if t.partialUsage {
+		granularity = "PARTIAL"
+	} else if t.requestsTotal == 0 {
 		granularity = "TOOL" // tool calls were observed, per-request usage was not
 	}
 	summary := map[string]string{"request_granularity": granularity, "requests_observed": strconv.Itoa(t.requestsTotal),

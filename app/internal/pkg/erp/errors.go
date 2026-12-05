@@ -52,6 +52,7 @@ const (
 	AgentEffortUnsupported
 	IssueOwnerVerification
 	IssueReviewUnresolved
+	IssueSettlementPending
 	end
 )
 
@@ -97,6 +98,7 @@ var messages = [end]string{
 	IssueRequirementAmbiguous: "the reviewer could not decide an acceptance criterion as written; clarify the criterion, then retry to review the same change",
 	IssueOwnerVerification:    "the reviewer found nothing the agents can fix; the remaining criteria need evidence only the Director can access: verify them, then retry to review the same change or comment with guidance",
 	IssueReviewUnresolved:     "the reviewer rejected the same unchanged change again and the agents made no further progress; read the execution summary, decide, then comment with guidance and retry",
+	IssueSettlementPending:    "the change was accepted, but closing its sessions is incomplete; retry Accept or restart the application to reconcile it",
 	AgentEffortUnsupported:    "the agent's reasoning effort is not supported by its harness: Claude accepts low, medium or high, Codex a lowercase effort its model advertises; clear it to use the native default",
 	IssueBudgetUnverifiable:   "the budget could not be verified before the next turn, so a hard budget cannot be promised; retry, or switch the budget to warn only",
 	IssueBudgetReached:        "the issue reached the Director's budget before the next turn; raise the budget or switch it to warn only, then retry",

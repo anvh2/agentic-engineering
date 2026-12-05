@@ -218,6 +218,9 @@ type Execution struct {
 	Detail    string `json:"detail"`
 	Error     string `json:"error"`
 	Attempt   int    `json:"attempt"`
+	// SettlementPending means the accepted task is durable but its objective,
+	// sessions or temporary knowledge cleanup still need reconciliation.
+	SettlementPending bool `json:"settlementPending"`
 	// FirstAttempt is the attempt that began the current worktrees; the retry
 	// limit counts from it.
 	FirstAttempt int `json:"firstAttempt"`

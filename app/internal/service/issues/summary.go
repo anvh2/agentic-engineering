@@ -286,7 +286,14 @@ func completedWork(view Execution) string {
 	}
 	b.WriteString(". ")
 	if earlier := len(view.Runs) - len(runs); earlier > 0 {
-		fmt.Fprintf(&b, "Earlier attempts: %d turns, kept as history and not counted here. ", earlier)
+		label := "Earlier attempts"
+		for _, run := range view.Runs {
+			if run.Attempt == 0 {
+				label = "Earlier or unattributed attempts"
+				break
+			}
+		}
+		fmt.Fprintf(&b, "%s: %d turns, kept as history and not counted here. ", label, earlier)
 	}
 	return b.String()
 }

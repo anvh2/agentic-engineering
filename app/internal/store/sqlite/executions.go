@@ -28,6 +28,25 @@ func (s *Coordination) LoadExecutions(ctx context.Context) ([]store.ExecutionChe
 	return result, finishRows(rows, "close execution checkpoints", rows.Err())
 }
 
+func (s *Coordination) ExecutionRunAttempts(ctx context.Context, uid string) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT r.turn_id, a.number FROM execution_runs r
+		JOIN execution_attempts a ON a.id = r.attempt_id
+		JOIN executions e ON e.id = a.execution_id WHERE e.uid = ?`, uid)
+	if err != nil {
+		return nil, err
+	}
+	result := map[string]int{}
+	for rows.Next() {
+		var turnID string
+		var attempt int
+		if err := rows.Scan(&turnID, &attempt); err != nil {
+			return nil, finishRows(rows, "close execution run attempts", err)
+		}
+		result[turnID] = attempt
+	}
+	return result, finishRows(rows, "close execution run attempts", rows.Err())
+}
+
 func (s *Coordination) SaveExecution(ctx context.Context, cp store.ExecutionCheckpoint) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		if cp.Version == 0 {

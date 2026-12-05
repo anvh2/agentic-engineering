@@ -5,8 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strconv"
+
+	"github.com/google/uuid"
 
 	model "github.com/anvh2/agentic-engineering/app/internal/models/team"
+	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 )
@@ -51,6 +56,8 @@ func LoadAgentKnowledge(ctx context.Context, profile team.Profile, repositoryDir
 		Revision:  selected.Revision,
 		Bootstrap: selected.Bootstrap,
 		Index:     selected.Index,
+		Loaded:    selected.Loaded,
+		Available: selected.Available,
 		Directory: selected.Directory,
 		Release:   release,
 	}, nil
@@ -63,6 +70,49 @@ func initialPurpose(p *participant) string {
 	return purposeImplement
 }
 
+// knowledgeSessionDir belongs to the worktree generation, not an individual
+// turn or retry attempt. Fresh starts get a new generation; a retry or app
+// recovery uses the same path while its native sessions remain resumable.
+func (s *Service) knowledgeSessionDir(e *execution, duty core.Duty) (string, error) {
+	if _, err := uuid.Parse(e.uid); err != nil {
+		return "", fmt.Errorf("invalid execution identity: %w", err)
+	}
+	return filepath.Join(s.evidenceDir, "knowledge", e.uid, strconv.Itoa(e.firstAttempt()), string(duty)), nil
+}
+
+func (s *Service) releaseKnowledgeGeneration(e *execution, generation int) error {
+	if generation < 1 {
+		return errors.New("invalid knowledge generation")
+	}
+	if _, err := uuid.Parse(e.uid); err != nil {
+		return fmt.Errorf("invalid execution identity: %w", err)
+	}
+	return os.RemoveAll(filepath.Join(s.evidenceDir, "knowledge", e.uid, strconv.Itoa(generation)))
+}
+
+func (s *Service) releaseHistoricalKnowledge(e *execution) error {
+	if _, err := uuid.Parse(e.uid); err != nil {
+		return fmt.Errorf("invalid execution identity: %w", err)
+	}
+	root := filepath.Join(s.evidenceDir, "knowledge", e.uid)
+	entries, err := os.ReadDir(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		generation, err := strconv.Atoi(entry.Name())
+		if err == nil && generation > 0 && generation < e.firstAttempt() {
+			if err := s.releaseKnowledgeGeneration(e, generation); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // turnKnowledge materializes exactly the task/phase selection advertised for this
 // turn. Native sessions retain the original bootstrap; only the on-demand index
 // and directory can expand between phases.
@@ -70,10 +120,14 @@ func (s *Service) turnKnowledge(ctx context.Context, e *execution, p *participan
 	if s.contextBuilder == nil {
 		return s.knowledge(ctx, p.profile, dirs)
 	}
+	knowledgeDir, err := s.knowledgeSessionDir(e, p.duty)
+	if err != nil {
+		return Knowledge{}, err
+	}
 	preview, err := s.contextBuilder.BuildExecutionContext(ctx, ExecutionContextSource{
 		Profile: p.profile, Project: e.projectSnapshot, RepositoryDirs: dirs,
 		Task:  e.request.Title + " " + e.request.Description + " " + e.request.AcceptanceCriteria,
-		Phase: phase, KeepDirectory: true, ManifestFirst: s.manifestFirst(ctx),
+		Phase: phase, KnowledgeDirectory: knowledgeDir, ManifestFirst: s.manifestFirst(ctx),
 	})
 	if err != nil {
 		return Knowledge{}, err
@@ -86,7 +140,8 @@ func (s *Service) turnKnowledge(ctx context.Context, e *execution, p *participan
 	}
 	return Knowledge{Version: preview.KnowledgeVersion, Status: preview.KnowledgeStatus,
 		Revision: preview.KnowledgeRevision, Bootstrap: preview.BootstrapContent,
-		Index: preview.KnowledgeIndex, Directory: preview.Directory, Release: preview.Release}, nil
+		Index: preview.KnowledgeIndex, Loaded: preview.LoadedDocuments, Available: preview.AvailableDocuments,
+		Directory: preview.Directory, Release: preview.Release}, nil
 }
 
 // manifestFirst reports whether a new native session starts with the minimal

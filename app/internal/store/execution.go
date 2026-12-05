@@ -20,5 +20,7 @@ type ExecutionCheckpoint struct {
 type Executions interface {
 	SaveExecution(context.Context, ExecutionCheckpoint) error
 	LoadExecutions(context.Context) ([]ExecutionCheckpoint, error)
+	// ExecutionRunAttempts returns durable per-turn attempt provenance.
+	ExecutionRunAttempts(context.Context, string) (map[string]int, error)
 	RecentExecutionEvents(context.Context, string, int) ([]ExecutionEvent, error)
 }

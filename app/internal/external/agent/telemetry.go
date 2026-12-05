@@ -81,6 +81,11 @@ func NewContextMeter(index string) *ContextMeter {
 
 func (m *ContextMeter) Observe(event Event) {
 	event = DecodeEvent(event)
+	if event.Type == "request.observed" && event.request != nil && event.request.ID != "" && !m.seen(&m.requests, event.request.ID) {
+		m.nRequests++
+		n := m.nRequests
+		m.Metrics.NativeRequests = &n
+	}
 	message := event.claude
 	if event.Type == "assistant" && message != nil {
 		if message.ID != "" && !m.seen(&m.requests, message.ID) {

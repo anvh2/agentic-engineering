@@ -7,6 +7,20 @@ import (
 	"testing"
 )
 
+func TestCodexNativeRequestsCountDistinctObservedResponses(t *testing.T) {
+	meter := NewContextMeter("")
+	for _, id := range []string{"turn#1", "turn#1", "turn#2", ""} {
+		raw, err := json.Marshal(map[string]any{"id": id, "ordinal": 1, "input": 10, "reconciled": true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		meter.Observe(Event{Type: "request.observed", Raw: raw})
+	}
+	if meter.Metrics.NativeRequests == nil || *meter.Metrics.NativeRequests != 2 || meter.Dedup() != DedupExact {
+		t.Fatalf("Codex request observations = %+v, dedup %s", meter.Metrics, meter.Dedup())
+	}
+}
+
 func TestContextMeterDeduplicatesWithoutRetainingPayload(t *testing.T) {
 	meter := NewContextMeter("- standard.go | Go | standards | rules | knowledge/go.md")
 	events := []string{

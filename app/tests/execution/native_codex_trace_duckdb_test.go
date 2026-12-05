@@ -45,12 +45,22 @@ func TestCodexRequestsPersistAndAcceptanceFinalizesTheTraceInDuckDB(t *testing.T
 			codexNative("item.completed", map[string]any{"item": item}),
 			codexNative("request.observed", map[string]any{"id": "t#1", "ordinal": 1, "model": "gpt-5.6-luna", "input": 1000, "cached": 400, "output": 50, "reasoning": 10, "reconciled": true}),
 			codexNative("request.observed", map[string]any{"id": "t#2", "ordinal": 2, "model": "gpt-5.6-luna", "input": 1300, "cached": 1000, "output": 20, "reasoning": 5, "reconciled": true}),
+			codexNative("request.observed", map[string]any{"id": "t#1", "ordinal": 1, "model": "gpt-5.6-luna", "input": 1000, "cached": 400, "output": 50, "reasoning": 10, "reconciled": true}),
 		}, nil
 	}
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(review)
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseInReview)
+	var observed *int
+	for _, run := range view.Runs {
+		if run.Harness == team.HarnessCodex {
+			observed = run.Context.NativeRequests
+		}
+	}
+	if observed == nil || *observed != 2 {
+		t.Fatalf("agent log observed requests = %v, want 2", observed)
+	}
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatalf("telemetry persistence: %v (%s)", err, recorder.Stats().LastError)
 	}
