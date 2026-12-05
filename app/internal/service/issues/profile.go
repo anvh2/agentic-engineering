@@ -33,7 +33,8 @@ func (s *Service) nativeProfile(ctx context.Context, harness string) (applied st
 // can promise, so a turn under a hard budget cap always runs per-turn. An
 // unreadable setting is OFF, the unchanged default.
 func (s *Service) persistentTurn(ctx context.Context, harness string, budgetCap float64) bool {
-	if s.settings == nil || budgetCap > 0 || !strings.EqualFold(harness, team.HarnessClaude) {
+	if s.settings == nil || budgetCap > 0 ||
+		!strings.EqualFold(harness, team.HarnessClaude) && !strings.EqualFold(harness, team.HarnessCodex) {
 		return false
 	}
 	settings, err := s.settings(ctx)

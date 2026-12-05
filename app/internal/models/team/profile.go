@@ -69,7 +69,7 @@ type DesktopSettings struct {
 	// KnowledgeLoading selects how much knowledge a new native session is given
 	// up front. Empty means MANIFEST_FIRST.
 	KnowledgeLoading string `json:"knowledgeLoading"`
-	// PersistentSessions lets a Claude process outlive its turn. Empty means OFF.
+	// PersistentSessions lets a supported native process outlive its turn. Empty means OFF.
 	PersistentSessions string `json:"persistentSessions"`
 }
 

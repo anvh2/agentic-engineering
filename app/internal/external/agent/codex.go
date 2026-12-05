@@ -186,7 +186,7 @@ func codexUsage(raw json.RawMessage) (Usage, error) {
 			return u, err
 		}
 	}
-	if input != nil && u.CacheRead != nil {
+	if input != nil && u.CacheRead != nil && (u.CacheWrite == nil || *u.CacheWrite == 0) {
 		if *u.CacheRead > *input {
 			return u, errors.New("cached input exceeds total input")
 		}

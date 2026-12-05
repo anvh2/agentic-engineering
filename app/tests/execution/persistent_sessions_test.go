@@ -19,12 +19,18 @@ import (
 // the transport it claims to have used.
 type persistentSpy struct {
 	inner    collaboration.Adapter
+	kind     agent.Kind
 	mu       sync.Mutex
 	sessions []string
 	fallback string
 }
 
-func (p *persistentSpy) Kind() agent.Kind { return agent.Claude }
+func (p *persistentSpy) Kind() agent.Kind {
+	if p.kind != "" {
+		return p.kind
+	}
+	return agent.Claude
+}
 
 func (p *persistentSpy) Run(ctx context.Context, spec agent.TurnSpec, emit func(agent.Event)) (agent.TurnResult, error) {
 	p.mu.Lock()
@@ -88,6 +94,33 @@ func TestPersistentSessionsRouteEachRoleThroughItsOwnSession(t *testing.T) {
 	for _, run := range view.Runs {
 		if run.Transport != agent.TransportPersistent || !run.UsageUnverified {
 			t.Fatalf("the run must say how it ran and that its usage scope is unverified: %+v", run)
+		}
+	}
+	spend, err := f.Core.ObjectiveSpend(t.Context(), view.ObjectiveID)
+	if err != nil || spend.ReportedRecords != 0 || spend.TurnsWithoutUsage == 0 {
+		t.Fatalf("usage of unknown scope must not enter per-turn spend: %+v %v", spend, err)
+	}
+}
+
+func TestPersistentCodexRoutesBothRolesWithoutSharingSessions(t *testing.T) {
+	spy := &persistentSpy{kind: agent.Codex}
+	f := execfixture.New(t, execfixture.Options{AssigneeHarness: team.HarnessCodex, ReviewerHarness: team.HarnessCodex,
+		Criteria: testCriteria, PersistentCodex: func(inner collaboration.Adapter) collaboration.Adapter {
+			spy.inner = inner
+			return spy
+		}})
+	f.SetSettings(t, teammodel.DesktopSettings{Currency: teammodel.CurrencyUSD, PersistentSessions: teammodel.PersistentSessionsOn})
+	f.AssigneeAdapter().Queue(f.Implement(change))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.Start(t)
+	view := f.Wait(t, issues.PhaseInReview)
+	routed := spy.routed()
+	if len(routed) < 2 || routed[0] == routed[len(routed)-1] {
+		t.Fatalf("Codex roles must have independent native sessions: %v", routed)
+	}
+	for _, run := range view.Runs {
+		if run.Transport != agent.TransportPersistent {
+			t.Fatalf("Codex turn did not use the selected transport: %+v", run)
 		}
 	}
 }

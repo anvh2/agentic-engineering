@@ -23,6 +23,10 @@ func persistentClaude(service *core.Service) collaboration.Adapter {
 	return &agent.PersistentClaude{Credential: service.SessionCredential, Release: service.ReleaseSessionCredential}
 }
 
+func persistentCodex(service *core.Service) collaboration.Adapter {
+	return &agent.PersistentCodex{Credential: service.SessionCredential, Release: service.ReleaseSessionCredential}
+}
+
 // harnessResolver finds the real harness executables and verifies their login.
 func harnessResolver(native *nativeTeam) func(context.Context, string, string) (agent.Binary, string, error) {
 	return native.resolve

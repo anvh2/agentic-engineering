@@ -22,9 +22,18 @@ const (
 	ModelUnavailable = "UNAVAILABLE"
 )
 
-// ObservedModel returns the model a native stream states it is running. Only
-// Claude's init event carries one; every other event, and Codex, return false.
+// ObservedModel returns the model a native stream or app-server response
+// states it is running. Codex exec streams do not expose this identity.
 func ObservedModel(event Event) (string, bool) {
+	if event.Type == "model.observed" {
+		var observed struct {
+			Model string `json:"model"`
+		}
+		if json.Unmarshal(event.Raw, &observed) == nil && observed.Model != "" {
+			return observed.Model, true
+		}
+		return "", false
+	}
 	if event.Type != "system" {
 		return "", false
 	}

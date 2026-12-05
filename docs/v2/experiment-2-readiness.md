@@ -11,7 +11,7 @@ No native inference was run to prepare this. Running it needs the owner's explic
 | Effective model recorded and a mismatch flagged (F-04) | done for Claude. Codex names no model on its stream, so its effective model stays UNAVAILABLE and must be read from Codex's own session record if needed |
 | Build identity recorded (F-16) | done. A dirty or unstamped build is visible in the trace configuration |
 | Per-request prompt growth, cache state and tool result sizes recorded | done |
-| Budget enforcement | available, opt-in. Use HARD with a small budget as a guard for the first run |
+| Budget enforcement | available, opt-in. HARD is eligible only where native per-turn capping and complete reported cost coverage are available; Codex is rejected before dispatch under HARD. The estimate is reported-only, not a total-spend guarantee |
 | Provider telemetry reaches the trace | correlation by session added, native behavior UNVERIFIED |
 
 ## Questions the run can answer
@@ -25,11 +25,11 @@ No native inference was run to prepare this. Running it needs the owner's explic
 ## Protocol
 
 - One Claude Developer and one Claude Reviewer on a pinned model, the same issue and the same snapshot for every arm. Arms: NATIVE, LEAN. Repeat each arm at least twice before drawing a conclusion, because one run is an anecdote.
-- Set a HARD budget small enough that a runaway turn stops the attempt. Record the budget and the enforcement mode with the result.
+- Set a HARD budget only for an eligible Claude per-turn arm; inspect preflight eligibility before dispatch. For other arms, record the selected mode and its actual guarantee. A reported-only estimate is not a provider billing cap.
 - Do not run arms in the same quota window as other work. The audit found two quota windows and warned against adding their drops. Read the percentage before and after each arm and report them separately.
 - Stop after the first arm if a turn fails for an environment reason, and classify it from the Execution Log before spending the second arm.
 - Report only measured values. Anything inferred is labeled DERIVED or HYPOTHESIS, and cost is the harness's API-equivalent estimate.
 
 ## Out of scope
 
-Persistent sessions (workstream B) need their own protocol check first. See "Persistent sessions" in the decisions document.
+Persistent Claude and Codex transports are opt-in and default OFF. Protocol simulators exercise lifecycle and per-turn accounting, but their native behavior and token savings remain unverified. Keep persistent mode OFF during the baseline arms; run a separate owner-authorized protocol check before considering it for a measured arm.

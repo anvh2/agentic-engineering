@@ -63,6 +63,8 @@ type Options struct {
 	// Persistent installs the runner's persistent Claude transport, built around
 	// the mock Claude adapter it should fall back to.
 	Persistent func(inner collaboration.Adapter) collaboration.Adapter
+	// PersistentCodex installs a scripted app-server transport for Codex flows.
+	PersistentCodex func(inner collaboration.Adapter) collaboration.Adapter
 }
 
 // KnowledgeDoc is one document of a fixture knowledge pack.
@@ -253,8 +255,13 @@ func (f *Fixture) start(t *testing.T) {
 	if f.options.Persistent != nil {
 		persistent = f.options.Persistent(f.Claude)
 	}
+	var persistentCodex collaboration.Adapter
+	if f.options.PersistentCodex != nil {
+		persistentCodex = f.options.PersistentCodex(f.Codex)
+	}
 	f.runner, err = collaboration.Start(ctx, collaboration.Config{
 		PersistentClaude: persistent,
+		PersistentCodex:  persistentCodex,
 		Service:          f.Core,
 		MCPURL:           url,
 		EvidenceDir:      filepath.Join(f.Dir, "evidence"),

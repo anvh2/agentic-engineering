@@ -68,7 +68,10 @@ type Config struct {
 	// and falls back to the ordinary adapter itself. If it has a Close method the
 	// runner calls it on shutdown.
 	PersistentClaude Adapter
-	Log              logr.Logger
+	// PersistentCodex uses the native app-server protocol when opted in.
+	// It remains disabled when nil and is closed with the runner.
+	PersistentCodex Adapter
+	Log             logr.Logger
 }
 
 type Runner struct {
@@ -80,6 +83,7 @@ type Runner struct {
 	launched        map[agent.Kind]int
 	agents          map[agent.Kind]Adapter
 	persistent      Adapter
+	persistentCodex Adapter
 	log             logr.Logger
 	wakeSignal      chan struct{}
 	wakeCancel      context.CancelFunc
@@ -172,6 +176,7 @@ func Start(ctx context.Context, cfg Config) (*Runner, error) {
 		nativeTurnLimit:     cfg.NativeTurnLimit,
 		launched:            make(map[agent.Kind]int),
 		persistent:          cfg.PersistentClaude,
+		persistentCodex:     cfg.PersistentCodex,
 		log:                 cfg.Log,
 		active:              make(map[string]context.CancelFunc),
 		wakeSignal:          make(chan struct{}, 1),
@@ -217,6 +222,9 @@ func (r *Runner) Close() {
 	if closer, ok := r.persistent.(interface{ Close() }); ok {
 		closer.Close()
 	}
+	if closer, ok := r.persistentCodex.(interface{ Close() }); ok {
+		closer.Close()
+	}
 }
 
 func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, error) {
@@ -253,6 +261,8 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	}
 	if req.Persistent && kind == agent.Claude && r.persistent != nil {
 		adapter = r.persistent
+	} else if req.Persistent && kind == agent.Codex && r.persistentCodex != nil {
+		adapter = r.persistentCodex
 	}
 
 	var binding []coordination.RunBinding
@@ -363,6 +373,11 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 		StartErr:  err,
 		LogPath:   logPath,
 		LogSHA256: logDigest,
+	}
+	if result.UsageUnverified {
+		// The raw native events remain in the turn evidence. Unknown persistent
+		// usage scope must not enter per-turn totals or HARD budget accounting.
+		outcome.Result.Usage = nil
 	}
 	// Finishing must revoke the credential even if the invoking UI operation
 	// was cancelled. A bounded shutdown context is intentionally detached.

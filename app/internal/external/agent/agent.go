@@ -1,6 +1,6 @@
-// Package agent runs native Claude Code and Codex turns. One turn is one
-// process: continuity between turns is the native session id, so no child
-// process outlives its turn and nothing is reattached after a crash.
+// Package agent runs native Claude Code and Codex turns. The default adapter
+// starts one process per turn. Opt-in persistent adapters retain a process and
+// resume by native session ID after a crash.
 //
 // Adapters translate a TurnSpec into native CLI arguments and parse the
 // native structured stream. They never restrict native tools; the only
