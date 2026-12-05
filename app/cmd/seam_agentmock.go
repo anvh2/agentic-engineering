@@ -22,9 +22,12 @@ func UseMockAgents(adapters ...collaboration.Adapter) { mockAdapters = adapters 
 
 func nativeAdapters() []collaboration.Adapter { return mockAdapters }
 
-// persistentClaude is absent in mock builds: the mock adapters stand in for the
-// whole native transport, so there is no process to keep alive.
+// persistentClaude and persistentCodex are absent in mock builds: the mock
+// adapters stand in for the whole native transport, so there is no process to
+// keep alive.
 func persistentClaude(*core.Service) collaboration.Adapter { return nil }
+
+func persistentCodex(*core.Service) collaboration.Adapter { return nil }
 
 func harnessResolver(*nativeTeam) func(context.Context, string, string) (agent.Binary, string, error) {
 	return func(_ context.Context, harness, model string) (agent.Binary, string, error) {
