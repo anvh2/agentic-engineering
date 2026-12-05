@@ -64,13 +64,15 @@ type Stats struct {
 	Failed    uint64 // fragments abandoned after bounded retries
 	Abandoned uint64 // accepted but never written because shutdown cancelled the writer
 	Retried   uint64
-	// Redelivered counts provider records the harness sent again whose UID was
-	// already stored, for example after an application restart. They are not
-	// loss: the first stored row is kept and nothing is counted twice.
-	Redelivered uint64
-	Pending     uint64 // accepted and neither persisted, failed nor abandoned yet
-	Queued      int
-	LastError   string
+	// ConflictingReplays counts provider records whose UID was already stored
+	// with different content. Identical replays are deduplicated silently and
+	// are not counted. A conflict is an anomaly, not proven redelivery: the
+	// first stored row is kept, nothing is counted twice, the record is not
+	// retried, and LastError names it.
+	ConflictingReplays uint64
+	Pending            uint64 // accepted and neither persisted, failed nor abandoned yet
+	Queued             int
+	LastError          string
 }
 
 // ErrIncomplete reports that telemetry was lost, not merely delayed. It is
@@ -130,7 +132,7 @@ type Recorder struct {
 	runCtx context.Context
 	cancel context.CancelFunc
 
-	submitted, persisted, dropped, failed, abandoned, retried, redelivered atomic.Uint64
+	submitted, persisted, dropped, failed, abandoned, retried, conflicting atomic.Uint64
 	errMu                                                                  sync.Mutex
 	lastError                                                              string
 
@@ -404,7 +406,7 @@ func (r *Recorder) Stats() Stats {
 	}
 	return Stats{
 		Submitted: submitted, Persisted: persisted, Dropped: r.dropped.Load(), Failed: failed, Abandoned: abandoned,
-		Retried: r.retried.Load(), Redelivered: r.redelivered.Load(), Pending: pending, Queued: len(r.queue), LastError: last,
+		Retried: r.retried.Load(), ConflictingReplays: r.conflicting.Load(), Pending: pending, Queued: len(r.queue), LastError: last,
 	}
 }
 
@@ -471,11 +473,13 @@ func (r *Recorder) write(pending []observability.Batch) {
 					break
 				}
 				if errors.Is(err, observability.ErrConflictingReplay) && providerRecord(part) {
-					// The harness redelivered a record already stored under the
-					// same deterministic UID; only its parent resolution differs
-					// (a restarted process no longer knows the original span).
+					// Same deterministic UID, different content. A restarted
+					// process resolving another parent looks the same as a
+					// genuinely conflicting payload, so it stays visible as an
+					// anomaly. Retrying cannot change the outcome.
 					r.markPending(part.Trace.UID, -1)
-					r.redelivered.Add(1)
+					r.conflicting.Add(1)
+					r.remember(err)
 					continue
 				}
 				r.settle(part.Trace.UID, lossFailed, false)

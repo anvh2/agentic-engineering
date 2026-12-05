@@ -374,9 +374,9 @@ func TestSubmittedIsNotEvidenceOfPersistence(t *testing.T) {
 	}
 }
 
-// A provider record redelivered under an already stored UID is a redelivery,
-// not loss, and is not retried. A runtime record that conflicts is still a
-// failure: only the harness redelivers, the runtime never writes twice.
+// A provider record conflicting with an already stored UID stays visible as an
+// anomaly (counted, LastError set), is not retried and is not loss. A runtime
+// record that conflicts is still a failure.
 func TestConflictingReplayIsLossOnlyForRuntimeRecords(t *testing.T) {
 	sink := &fakeSink{fail: func(observability.Batch) error { return observability.ErrConflictingReplay }}
 	recorder, err := New(sink, Config{FlushInterval: time.Millisecond, RetryBackoff: time.Millisecond})
@@ -387,14 +387,14 @@ func TestConflictingReplayIsLossOnlyForRuntimeRecords(t *testing.T) {
 	trace := observability.Trace{UID: "t"}
 	recorder.Submit(observability.Batch{Trace: trace, Events: []observability.Event{{UID: "p", Source: observability.SourceNativeHarness}}})
 	_ = recorder.Flush(t.Context())
-	if s := recorder.Stats(); s.Redelivered != 1 || s.Failed != 0 || s.Retried != 0 {
-		t.Fatalf("provider redelivery: %+v", s)
+	if s := recorder.Stats(); s.ConflictingReplays != 1 || s.Failed != 0 || s.Retried != 0 || s.LastError == "" {
+		t.Fatalf("provider conflict is an anomaly, not loss: %+v", s)
 	}
 	recorder.Submit(observability.Batch{Trace: trace, Events: []observability.Event{{UID: "r", Source: observability.SourceAeRuntime}}})
 	if err := recorder.Flush(t.Context()); !errors.Is(err, ErrIncomplete) {
 		t.Fatalf("a conflicting runtime record must be reported as loss: %v", err)
 	}
-	if s := recorder.Stats(); s.Redelivered != 1 || s.Failed != 1 || s.Retried != 0 {
+	if s := recorder.Stats(); s.ConflictingReplays != 1 || s.Failed != 1 || s.Retried != 0 {
 		t.Fatalf("runtime conflict: %+v", s)
 	}
 }

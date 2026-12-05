@@ -219,8 +219,8 @@ func TestProviderReplayAfterRestartIsStoredOnce(t *testing.T) {
 		if err := recorder.Flush(t.Context()); err != nil {
 			t.Fatal(err, recorder.Stats().LastError)
 		}
-		if s := recorder.Stats(); s.Failed != 0 || s.Dropped != 0 || s.Redelivered != redelivered {
-			t.Fatalf("a redelivery is counted as such, never as loss: %+v", s)
+		if s := recorder.Stats(); s.Failed != 0 || s.Dropped != 0 || s.ConflictingReplays != redelivered || (redelivered > 0) != (s.LastError != "") {
+			t.Fatalf("a post-restart redelivery stays a visible anomaly, never loss or a duplicate: %+v", s)
 		}
 		if err := recorder.Close(context.Background()); err != nil {
 			t.Fatal(err)
