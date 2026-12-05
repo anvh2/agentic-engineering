@@ -57,7 +57,7 @@ export function AgentLog({run,duty,children}:{run?:Execution;duty:"assignee"|"re
  const cost=sum.cost==null?"Unavailable":money(sum.cost)+(sum.costRuns<sum.runs?` (${sum.costRuns}/${sum.runs} runs)`:"");
  const latest=runs[runs.length-1];
  return <details className="wk-execution">
-  <summary className="wk-execution-head">{children}{latest&&<small className="wk-run-state" data-state={stateKey(latest.state)}>{stateLabel(latest.state)}</small>}<ChevronRight className="wk-disclosure" size={14}/></summary>
+  <summary className="wk-execution-head">{children}<small className="wk-run-state" data-state={latest?stateKey(latest.state):"unknown"} title={latest?`Latest turn: ${latest.purpose}`:"No native run yet"}>{latest?stateLabel(latest.state):"Not started"}</small><ChevronRight className="wk-disclosure" size={14}/></summary>
   <div className="wk-execution-body">
    <div className="wk-execution-metrics">{([["Input tokens",tokens(sum.input)+partialRuns(sum.inputRuns,sum.runs)],["Output tokens",tokens(sum.output)+partialRuns(sum.outputRuns,sum.runs)],["Est. cost",cost],["Runs",String(runs.length)]] as const).map(([label,value])=><div key={label}><small>{label}</small><div>{runs.length?value:"—"}</div></div>)}</div>
    {!runs.length&&<p className="wk-unavailable">No native run yet.</p>}
