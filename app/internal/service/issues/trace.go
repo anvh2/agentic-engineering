@@ -563,13 +563,17 @@ func (s *Service) traceRunEnd(e *execution, err error) {
 	}
 }
 
-// traceAccepted records delivery and finalizes the attempt. s.mu must be held.
+// traceAccepted records delivery and finalizes the attempt, resuming it when no
+// live trace exists. s.mu must be held.
 func (s *Service) traceAccepted(e *execution) {
-	if e.trace == nil {
+	// After a restart the attempt has no live trace until one is resumed from
+	// the store; an acceptance must still finalize it.
+	trace := s.traceAttemptLocked(e)
+	if trace == nil {
 		return
 	}
 	s.traceDelivery(e)
-	e.trace.Finish(observability.TraceStatusSucceeded)
+	trace.Finish(observability.TraceStatusSucceeded)
 }
 
 // traceAgentContext records one participant's selected context under the

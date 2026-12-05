@@ -462,6 +462,49 @@ func (f *Fixture) RunSnapshot(t *testing.T, turnID string) map[string]any {
 	return snapshot
 }
 
+// Lifecycle is the stored state of an objective and of its sessions.
+type Lifecycle struct {
+	Status   string
+	Sessions map[string]int // session state -> count
+	Turns    int
+}
+
+// ObjectiveLifecycle reads an objective's status, the states of its sessions and
+// how many turns it still holds, through a separate read-only connection.
+func (f *Fixture) ObjectiveLifecycle(t *testing.T, objectiveID string) Lifecycle {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(f.Dir, "runtime.sqlite"))
+	must(t, "open lifecycle reader", err)
+	defer func() { must(t, "close lifecycle reader", db.Close()) }()
+	out := Lifecycle{Sessions: map[string]int{}}
+	must(t, "read objective status", db.QueryRow("SELECT status FROM objectives WHERE id = ?", objectiveID).Scan(&out.Status))
+	rows, err := db.Query(`SELECT s.state, COUNT(*) FROM sessions s JOIN participants p ON p.id = s.participant_id WHERE p.objective_id = ? GROUP BY s.state`, objectiveID)
+	must(t, "read session states", err)
+	defer func() { must(t, "close session rows", rows.Close()) }()
+	for rows.Next() {
+		var state string
+		var n int
+		must(t, "scan session state", rows.Scan(&state, &n))
+		out.Sessions[state] = n
+	}
+	must(t, "iterate session states", rows.Err())
+	must(t, "count turns", db.QueryRow(`SELECT COUNT(*) FROM turns t JOIN sessions s ON s.id = t.session_id JOIN participants p ON p.id = s.participant_id WHERE p.objective_id = ?`, objectiveID).Scan(&out.Turns))
+	return out
+}
+
+// ReopenObjective rewrites an objective and its sessions as an earlier app
+// version left them (ACTIVE), to test that recovery settles them again.
+func (f *Fixture) ReopenObjective(t *testing.T, objectiveID string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(f.Dir, "runtime.sqlite"))
+	must(t, "open lifecycle writer", err)
+	defer func() { must(t, "close lifecycle writer", db.Close()) }()
+	_, err = db.Exec(`UPDATE sessions SET state = 'ACTIVE', closed_at = NULL WHERE participant_id IN (SELECT id FROM participants WHERE objective_id = ?)`, objectiveID)
+	must(t, "reopen sessions", err)
+	_, err = db.Exec(`UPDATE objectives SET status = 'ACTIVE' WHERE id = ?`, objectiveID)
+	must(t, "reopen objective", err)
+}
+
 // InitRepository creates a Git repository with one commit.
 func InitRepository(t *testing.T, dir string, files map[string]string) {
 	t.Helper()

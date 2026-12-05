@@ -251,3 +251,24 @@ func validateDuties(participants []ParticipantInput) error {
 	}
 	return nil
 }
+
+// Objective statuses a finished execution settles an objective to.
+const (
+	ObjectiveDone      = "DONE"
+	ObjectiveCancelled = "CANCELLED"
+)
+
+// SettleObjective ends an objective whose execution is over for good: DONE
+// after the Director accepted it, CANCELLED when a fresh start abandoned it. Its
+// sessions are closed with it, so no turn can resume them; the turns, usage,
+// messages and reviews stay stored. Settling twice is harmless, and an objective
+// with a running turn is refused with ErrConflict.
+func (s *Service) SettleObjective(ctx context.Context, objectiveID, status string) error {
+	if status != ObjectiveDone && status != ObjectiveCancelled {
+		return invalid("an objective settles to %s or %s", ObjectiveDone, ObjectiveCancelled)
+	}
+	err := s.tx(ctx, func(tx store.Coordination) error {
+		return tx.SettleObjective(ctx, objectiveID, status, s.now())
+	})
+	return s.translate(ctx, "settle objective", err)
+}

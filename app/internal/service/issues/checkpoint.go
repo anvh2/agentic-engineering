@@ -172,6 +172,12 @@ func (s *Service) restoreExecutions(ctx context.Context) error {
 		if e.commentsSeen == nil {
 			e.commentsSeen = map[string]bool{}
 		}
+		// Settle what an earlier app version left open: abandoned objectives of
+		// fresh starts and the objective of an accepted execution.
+		s.settleObjectives(ctx, core.ObjectiveCancelled, e.history...)
+		if e.view.Phase == PhaseAccepted {
+			s.settleObjectives(ctx, core.ObjectiveDone, e.view.ObjectiveID)
+		}
 		if err := s.restoreObservations(ctx, e); err != nil {
 			return err
 		}

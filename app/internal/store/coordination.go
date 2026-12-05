@@ -43,6 +43,10 @@ type Objectives interface {
 	ListParticipantRecords(context.Context, string) ([]coordination.ParticipantRecord, error)
 	ListObjectiveParticipants(context.Context, string) ([]coordination.Participant, error)
 	PendingWakeParticipants(context.Context, int) ([]coordination.ParticipantRecord, error)
+	// SettleObjective ends an ACTIVE objective as DONE or CANCELLED and closes
+	// the sessions of its participants. It refuses with ErrStale while a turn of
+	// the objective runs, and does nothing for an objective already settled.
+	SettleObjective(ctx context.Context, objectiveID, status string, at time.Time) error
 }
 
 type Messages interface {

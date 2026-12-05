@@ -356,6 +356,18 @@ func status(t observability.TraceSummary, live issues.Execution) string {
 	return "OPEN"
 }
 
+// spanStatus is what a span reads as. A span with no stored outcome is running
+// only while its attempt is; in an attempt that waits for the Director or is
+// open without a live execution it takes the attempt's state, so nothing reads
+// as running once the autonomous work has ended. A finalized attempt's open
+// spans already read as unavailable from the store.
+func spanStatus(stored observability.SpanStatus, attempt AttemptSummary) string {
+	if stored == observability.SpanStatusRunning && !attempt.Finalized && attempt.Status != "RUNNING" {
+		return attempt.Status
+	}
+	return string(stored)
+}
+
 func summarize(t observability.TraceSummary, live issues.Execution) AttemptSummary {
 	summary := AttemptSummary{
 		Attempt: t.Trace.Attempt, Status: status(t, live), Finalized: t.Finalized,
@@ -395,7 +407,7 @@ func project(d observability.TraceDetail, live issues.Execution) *Attempt {
 	}
 	for _, s := range d.Spans {
 		out.Spans = append(out.Spans, Span{
-			ID: s.UID, ParentID: s.ParentUID, Name: s.Name, Kind: s.Kind, Status: string(s.Status), Source: string(s.Source),
+			ID: s.UID, ParentID: s.ParentUID, Name: s.Name, Kind: s.Kind, Status: spanStatus(s.Status, out.AttemptSummary), Source: string(s.Source),
 			StartMS: rel(s.StartedAt), DurationMS: s.DurationMS, Attributes: nonNil(s.Attributes),
 		})
 	}

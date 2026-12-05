@@ -52,7 +52,38 @@ func (s *Turns) FindTurnParticipant(ctx context.Context, id string) (c.TurnParti
 		return c.TurnParticipant{}, store.ErrMissing
 	}
 	o := s.objectives[p.profile.ObjectiveID]
-	return c.TurnParticipant{ObjectiveID: p.profile.ObjectiveID, Username: p.profile.Username, Provider: p.profile.Agent, Workdir: p.profile.Workdir, Status: "ACTIVE", WakeBudget: o.objective.WakeBudget, WakesUsed: o.wakes}, nil
+	return c.TurnParticipant{ObjectiveID: p.profile.ObjectiveID, Username: p.profile.Username, Provider: p.profile.Agent, Workdir: p.profile.Workdir, Status: o.state(), WakeBudget: o.objective.WakeBudget, WakesUsed: o.wakes}, nil
+}
+func (s *Turns) SettleObjective(ctx context.Context, id, status string, _ time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	o, ok := s.objectives[id]
+	if !ok {
+		return store.ErrMissing
+	}
+	if o.state() != "ACTIVE" {
+		return nil
+	}
+	owned := func(sessionID string) bool {
+		return s.participants[s.sessions[sessionID].session.ParticipantID].profile.ObjectiveID == id
+	}
+	for _, t := range s.turns {
+		if t.state == "RUNNING" && owned(t.start.SessionID) {
+			return store.ErrStale
+		}
+	}
+	for key, r := range s.sessions {
+		if r.state == "ACTIVE" && owned(key) {
+			r.state = "CLOSED"
+			s.sessions[key] = r
+		}
+	}
+	o.status = status
+	s.objectives[id] = o
+	return nil
 }
 func (s *Turns) CountWake(ctx context.Context, id string) error {
 	s.mu.Lock()

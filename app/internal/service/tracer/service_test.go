@@ -202,3 +202,22 @@ func TestTokenCoverageCountsTurnsWithUsage(t *testing.T) {
 		t.Fatalf("all turns reported: %+v", got)
 	}
 }
+
+func TestOpenSpansDoNotReadAsRunningAfterTheAutonomousWorkEnded(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		stored  observability.SpanStatus
+		attempt AttemptSummary
+		want    string
+	}{
+		{"live attempt", observability.SpanStatusRunning, AttemptSummary{Status: "RUNNING"}, "RUNNING"},
+		{"waiting for the Director", observability.SpanStatusRunning, AttemptSummary{Status: "AWAITING_REVIEW"}, "AWAITING_REVIEW"},
+		{"open without a live execution", observability.SpanStatusRunning, AttemptSummary{Status: "OPEN"}, "OPEN"},
+		{"finalized attempt keeps the store's reading", observability.SpanStatusRunning, AttemptSummary{Status: "FAILED", Finalized: true}, "RUNNING"},
+		{"recorded outcome", observability.SpanStatusSucceeded, AttemptSummary{Status: "AWAITING_REVIEW"}, "SUCCEEDED"},
+	} {
+		if got := spanStatus(tc.stored, tc.attempt); got != tc.want {
+			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)
+		}
+	}
+}

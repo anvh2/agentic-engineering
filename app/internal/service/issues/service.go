@@ -115,6 +115,9 @@ type Store interface {
 	ListTurns(ctx context.Context, objectiveID string, limit int) ([]core.TurnSummary, error)
 	ObjectiveSpend(ctx context.Context, objectiveID string) (core.SpendTotals, error)
 	ResumesSession(ctx context.Context, participantID string, bin agent.Binary) (bool, error)
+	// SettleObjective ends an objective for good and closes its sessions; see
+	// core.Service.SettleObjective.
+	SettleObjective(ctx context.Context, objectiveID, status string) error
 	SetTaskVerdict(ctx context.Context, objectiveID, taskID string, expectedRevision int64, accepted bool, summary string, expectedReview ...string) (core.Task, error)
 }
 
@@ -452,7 +455,27 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 		return Execution{}, err
 	}
 	s.executions[req.IssueID] = e
+	if previous != nil && req.Fresh {
+		// The earlier objectives are abandoned, their worktrees and evidence kept.
+		s.settleObjectives(context.WithoutCancel(ctx), core.ObjectiveCancelled, e.history...)
+	}
 	return s.cloneLocked(e), nil
+}
+
+// settleObjectives ends objectives whose execution is over, closing their
+// sessions so no turn resumes them. A resumable execution (stopped, failed,
+// interrupted or waiting for the Director) is never settled: a retry or a
+// Director comment continues its native sessions. A failure is logged and left
+// to the next recovery, which settles again; settling is idempotent.
+func (s *Service) settleObjectives(ctx context.Context, status string, objectiveIDs ...string) {
+	for _, id := range objectiveIDs {
+		if id == "" {
+			continue
+		}
+		if err := s.store.SettleObjective(ctx, id, status); err != nil {
+			s.log.Error(err, "settle objective", "objective_id", id, "status", status)
+		}
+	}
 }
 
 // repeatedStartLocked reports whether req repeats an accepted Director action.
@@ -782,6 +805,8 @@ func (s *Service) accept(ctx context.Context, e *execution, note string) (result
 
 		return err
 	}
+	// The Director accepted: nothing resumes this objective's sessions again.
+	s.settleObjectives(context.WithoutCancel(ctx), core.ObjectiveDone, objectiveID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e.recordDelivery(deliveries)
