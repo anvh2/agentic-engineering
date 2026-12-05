@@ -24,6 +24,7 @@ type persistentSpy struct {
 	mu       sync.Mutex
 	sessions []string
 	fallback string
+	seen     map[string]bool // sessions that already have a live process
 }
 
 func (p *persistentSpy) Kind() agent.Kind {
@@ -39,6 +40,12 @@ func (p *persistentSpy) Run(ctx context.Context, spec agent.TurnSpec, emit func(
 	p.mu.Unlock()
 	result, err := p.inner.Run(ctx, spec, emit)
 	result.Transport, result.UsageUnverified = agent.TransportPersistent, true
+	p.mu.Lock()
+	if p.seen == nil {
+		p.seen = map[string]bool{}
+	}
+	result.ProcessReused, p.seen[spec.SessionID] = p.seen[spec.SessionID], true
+	p.mu.Unlock()
 	if p.fallback != "" {
 		result.Transport, result.FallbackReason = agent.TransportFallback, p.fallback
 	}
@@ -170,5 +177,38 @@ func TestPersistentSessionsAreNotUsedUnderAHardBudget(t *testing.T) {
 	}
 	if !recorded {
 		t.Fatalf("the Execution Log must say why the turn ran per-turn: %+v", view.Activity)
+	}
+}
+
+// Session continuity and process continuity are separate facts. Each persistent
+// run records whether it reused its live process or started one, and the
+// Execution Log says so, so a smoke test can tell REUSE from a new process that
+// resumed the same native session (AEP-08 Attempt 2 could not).
+func TestPersistentRunsRecordTheirProcessRoute(t *testing.T) {
+	spy := &persistentSpy{}
+	f := persistentFixture(t, spy)
+	f.SetSettings(t, teammodel.DesktopSettings{Currency: teammodel.CurrencyUSD, PersistentSessions: teammodel.PersistentSessionsOn})
+	f.AssigneeAdapter().Queue(f.Implement(change))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
+	f.AssigneeAdapter().Queue(f.Implement(change))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Claude)))
+	f.Start(t)
+	view := f.Wait(t, issues.PhaseInReview)
+	var routes []string
+	for _, run := range view.Runs {
+		routes = append(routes, run.Purpose+":"+run.ProcessRoute)
+	}
+	want := []string{"implement:STARTED", "review:STARTED", "revise:REUSED", "review:REUSED"}
+	if strings.Join(routes, ",") != strings.Join(want, ",") {
+		t.Fatalf("routes = %v, want %v", routes, want)
+	}
+	var logged int
+	for _, a := range view.Activity {
+		if a.Kind == "session" && (strings.Contains(a.Text, "turn reused a persistent native process") || strings.Contains(a.Text, "turn started a persistent native process")) {
+			logged++
+		}
+	}
+	if logged != 4 {
+		t.Fatalf("each persistent turn's route must be in the Execution Log: %d", logged)
 	}
 }

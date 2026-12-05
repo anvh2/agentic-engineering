@@ -115,9 +115,12 @@ type TurnReport struct {
 	Transport       string `json:"transport,omitempty"`
 	FallbackReason  string `json:"fallbackReason,omitempty"`
 	UsageUnverified bool   `json:"usageUnverified,omitempty"`
-	EvidencePath    string `json:"evidencePath"`
-	EvidenceSHA256  string `json:"evidenceSha256"`
-	Error           string `json:"error,omitempty"`
+	// ProcessReused: a persistent turn ran in a live process kept from an
+	// earlier turn rather than a process started for it.
+	ProcessReused  bool   `json:"processReused,omitempty"`
+	EvidencePath   string `json:"evidencePath"`
+	EvidenceSHA256 string `json:"evidenceSha256"`
+	Error          string `json:"error,omitempty"`
 }
 
 // TurnRequest describes one turn the trusted desktop runtime wants to run.
@@ -317,16 +320,18 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 		Workdir:      lease.Workdir,
 		Prompt:       req.Prompt,
 		Instructions: lease.Instructions,
-		Model:        model,
-		Effort:       req.Effort,
-		MCPURL:       r.mcpURL,
-		Token:        lease.Token,
-		Access:       req.Access,
-		AddDirs:      req.AddDirs,
-		Traceparent:  req.Traceparent,
-		MaxBudgetUSD: req.MaxBudgetUSD,
-		Lean:         req.Lean,
-		SessionID:    lease.SessionID,
+		// Re-applied only by a harness that does not keep it in its session.
+		SessionInstructions: lease.SessionInstructions,
+		Model:               model,
+		Effort:              req.Effort,
+		MCPURL:              r.mcpURL,
+		Token:               lease.Token,
+		Access:              req.Access,
+		AddDirs:             req.AddDirs,
+		Traceparent:         req.Traceparent,
+		MaxBudgetUSD:        req.MaxBudgetUSD,
+		Lean:                req.Lean,
+		SessionID:           lease.SessionID,
 	}
 	if r.telemetry != nil {
 		targets := r.telemetry()
@@ -424,6 +429,7 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	report.ToolFailures = result.ToolFailures
 	report.ModelRejected = agent.ModelRejected(result.NativeError)
 	report.Transport, report.FallbackReason, report.UsageUnverified = result.Transport, result.FallbackReason, result.UsageUnverified
+	report.ProcessReused = result.ProcessReused
 	report.EvidencePath = logPath
 	report.EvidenceSHA256 = logDigest
 	if result.Interrupted || ctx.Err() != nil {

@@ -40,7 +40,13 @@ type TurnLease struct {
 	NativeSessionID string // empty for a new Codex session; pre-assigned for a new Claude session
 	NewSession      bool
 	Instructions    string // bootstrap context; only meaningful when NewSession
-	Token           string `json:"-"`
+	// SessionInstructions is the bootstrap stored with an existing session.
+	// It is not new context: a harness that keeps the bootstrap in its own
+	// session never sees it again. It exists for a harness that holds it only
+	// in a process (Claude's --append-system-prompt), so a new process
+	// resuming the session gets the same system prompt as the one it replaces.
+	SessionInstructions string
+	Token               string `json:"-"`
 }
 
 // BeginTurn records the intent to run a turn before any process starts,
@@ -95,6 +101,8 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 			l.NewSession, l.Instructions = true, instructions
 		} else if err != nil {
 			return err
+		} else {
+			l.SessionInstructions = session.Instructions
 		}
 		l.SessionID, l.NativeSessionID = session.ID, session.NativeID
 		l.TurnID, err = newID("trn")

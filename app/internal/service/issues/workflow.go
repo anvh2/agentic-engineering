@@ -675,6 +675,22 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	return nil
 }
 
+// Process routes of a persistent turn.
+const (
+	ProcessReused  = "REUSED"
+	ProcessStarted = "STARTED"
+)
+
+func processRoute(report collaboration.TurnReport) string {
+	switch {
+	case report.Transport != agent.TransportPersistent:
+		return ""
+	case report.ProcessReused:
+		return ProcessReused
+	}
+	return ProcessStarted
+}
+
 // reviewTurn runs one reviewer turn and returns the verdict that turn
 // recorded, or nil when it recorded none.
 func (s *Service) reviewTurn(ctx context.Context, e *execution, phase Phase, purpose, prompt, continued string) (*core.Review, error) {
@@ -1117,9 +1133,13 @@ func (s *Service) finishRun(e *execution, p *participant, turnID string, report 
 		run.EvidencePath, run.EvidenceSHA256 = report.EvidencePath, report.EvidenceSHA256
 		run.NativeSessionID = report.NativeSessionID
 		run.Transport, run.TransportReason, run.UsageUnverified = report.Transport, report.FallbackReason, report.UsageUnverified
+		run.ProcessRoute = processRoute(report)
 	}
-	if report.Transport == agent.TransportFallback {
+	switch route := processRoute(report); {
+	case report.Transport == agent.TransportFallback:
 		s.recordLocked(e, "session", "Runtime", fmt.Sprintf("%s ran per-turn instead of in a persistent session (%s)", p.profile.Name, report.FallbackReason))
+	case route != "":
+		s.recordLocked(e, "session", "Runtime", fmt.Sprintf("%s's turn %s a persistent native process for session %s", p.profile.Name, strings.ToLower(route), report.NativeSessionID))
 	}
 	text := "Run " + state
 	if message != "" {

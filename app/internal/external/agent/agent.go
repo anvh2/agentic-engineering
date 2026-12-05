@@ -73,13 +73,20 @@ type TurnSpec struct {
 	NativeSessionID string
 	NewSessionID    string
 	Prompt          string
-	// Instructions is the role bootstrap. Applied only when creating a native
-	// session: both CLIs persist it across resume (evidence E4, E7).
+	// Instructions is the role bootstrap of a session being created. Codex keeps
+	// it in the thread across resume (evidence E7); Claude keeps it only in the
+	// process (see SessionInstructions).
 	Instructions string
-	MCPURL       string
-	Token        string `json:"-"`
-	Model        string // optional native model selector
-	Effort       string // optional requested reasoning effort; empty preserves native defaults
+	// SessionInstructions is the bootstrap an existing session was created
+	// with. Claude re-applies it when a new process resumes the session: Claude
+	// Code 2.1.59 keeps --append-system-prompt in the process, not in the
+	// session transcript, so without it a resume silently drops the bootstrap
+	// and changes the cached prompt prefix (AEP-08 Attempt 2, turn 4).
+	SessionInstructions string
+	MCPURL              string
+	Token               string `json:"-"`
+	Model               string // optional native model selector
+	Effort              string // optional requested reasoning effort; empty preserves native defaults
 	// AddDirs are further directories of this participant's own workspace:
 	// worktrees of the other linked repositories and its knowledge copy.
 	AddDirs []string
@@ -184,11 +191,16 @@ type TurnResult struct {
 	// per-turn adapter that has no persistent mode.
 	Transport      string `json:"transport,omitempty"`
 	FallbackReason string `json:"fallback_reason,omitempty"`
-	// UsageUnverified marks usage read from a process that outlives its turn.
-	// Whether Claude then reports per-turn or process-cumulative counters has not
-	// been established against a real harness, so the numbers are provider
-	// reports of unknown scope and must not be summed as if they were per-turn.
+	// UsageUnverified marks usage read from a process that outlives its turn
+	// whose scope this turn could not establish, so it must not be summed as if
+	// it were per-turn. Claude establishes it per turn: the terminal counters
+	// must equal the sum of the turn's own requests (see turnScoped).
 	UsageUnverified bool `json:"usage_unverified,omitempty"`
+	// ProcessReused reports, for TransportPersistent, that the turn ran in a
+	// live process kept from an earlier turn. False means a process was started
+	// for it (creating or resuming the native session). Session continuity and
+	// process continuity are different facts; this records the second.
+	ProcessReused bool `json:"process_reused,omitempty"`
 }
 
 // Transports a turn may have used.

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -70,7 +71,9 @@ func (p *PersistentClaude) Run(ctx context.Context, spec TurnSpec, emit func(Eve
 	if err != nil {
 		return p.fallback(ctx, spec, emit, "start_failed")
 	}
+	reused := s.served.Add(1) > 1
 	result, err := s.turn(ctx, spec.Prompt, emit)
+	result.ProcessReused = reused
 	switch {
 	case errors.Is(err, errBeforeTurn):
 		p.pools().evict(spec.SessionID, s)
@@ -169,7 +172,8 @@ type claudeSession struct {
 	cleanup     func() error
 	tail        *tailBuffer
 
-	turnMu sync.Mutex // one turn at a time
+	turnMu sync.Mutex   // one turn at a time
+	served atomic.Int64 // turns handed to this process
 
 	mu      sync.Mutex
 	handler func([]byte)  // the line sink of the turn in flight; nil between turns
@@ -352,7 +356,8 @@ func (s *claudeSession) turn(ctx context.Context, prompt string, emit func(Event
 
 func (s *claudeSession) finish(stream *claudeStream) TurnResult {
 	stream.checkCollaboration()
-	stream.result.UsageUnverified = true
+	// Usage counts only when this turn's own requests account for it exactly.
+	stream.result.UsageUnverified = !stream.turnScoped()
 	if s.nativeID == "" {
 		s.nativeID = stream.result.NativeSessionID
 	}

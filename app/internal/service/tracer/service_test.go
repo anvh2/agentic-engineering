@@ -2,6 +2,7 @@ package tracer
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -170,5 +171,34 @@ func TestBudgetEnforcementFollowsTheRecordedPolicyNotAGuess(t *testing.T) {
 		if got := budgetEnforcement(tc.events); got != tc.want {
 			t.Errorf("%s: %s, want %s", name, got, tc.want)
 		}
+	}
+}
+
+// AEP-08 Attempt 2: four Codex turns reported usage, three persistent Claude
+// turns did not, and the headline total read as complete. Coverage counts
+// turns with usage, including usage recorded on a span below the turn, and a
+// turn with several records counts once.
+func TestTokenCoverageCountsTurnsWithUsage(t *testing.T) {
+	var spans []Span
+	var turns []Turn
+	var usage []Usage
+	for i := 1; i <= 7; i++ {
+		turn := fmt.Sprintf("turn-%d", i)
+		spans = append(spans, Span{ID: turn, ParentID: "root"}, Span{ID: turn + "-native", ParentID: turn})
+		turns = append(turns, Turn{ID: turn, SpanID: turn})
+		if i%2 == 0 || i == 7 { // the reviewer's turns 2, 4, 6 and 7
+			usage = append(usage, Usage{SpanID: turn + "-native"}, Usage{SpanID: turn})
+		}
+	}
+	got := tokenCoverage(append(spans, Span{ID: "root"}), turns, usage)
+	if got != (TokenCoverage{Covered: 4, Turns: 7, Status: CompletenessPartial}) {
+		t.Fatalf("coverage = %+v", got)
+	}
+	if got := tokenCoverage(spans, turns, nil); got.Status != CompletenessUnavailable {
+		t.Fatalf("no usage is unavailable, not zero: %+v", got)
+	}
+	all := append(usage, Usage{SpanID: "turn-1"}, Usage{SpanID: "turn-3-native"}, Usage{SpanID: "turn-5"})
+	if got := tokenCoverage(spans, turns, all); got.Status != CompletenessComplete || got.Covered != 7 {
+		t.Fatalf("all turns reported: %+v", got)
 	}
 }

@@ -28,8 +28,8 @@ func (s *Coordination) CountWake(ctx context.Context, objectiveID string) error 
 
 func (s *Coordination) FindActiveSession(ctx context.Context, participantID string) (coordination.TurnSession, error) {
 	var session coordination.TurnSession
-	err := s.queries.QueryRowContext(ctx, `SELECT id, native_session_id, binary_path, binary_version, workdir FROM sessions WHERE participant_id = ? AND state = 'ACTIVE'`, participantID).
-		Scan(&session.ID, &session.NativeID, &session.BinaryPath, &session.BinaryVersion, &session.Workdir)
+	err := s.queries.QueryRowContext(ctx, `SELECT id, native_session_id, binary_path, binary_version, workdir, context_text FROM sessions WHERE participant_id = ? AND state = 'ACTIVE'`, participantID).
+		Scan(&session.ID, &session.NativeID, &session.BinaryPath, &session.BinaryVersion, &session.Workdir, &session.Instructions)
 	return session, missing(err)
 }
 

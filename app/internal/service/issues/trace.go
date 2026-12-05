@@ -689,7 +689,7 @@ func traceTurnContext(trace *tracing.Attempt, span *tracing.Span, m agent.Contex
 	tokens := (bootstrap + 3) / 4
 	action, reason := observability.ContextActionInjected, "new native session: role, standards, project and issue context injected once"
 	if m.Resumed {
-		action, reason = observability.ContextActionReused, "compatible native session resumed: bootstrap reused, not resent"
+		action, reason = observability.ContextActionReused, "compatible native session resumed: bootstrap not resent into the conversation (a new Claude process re-applies it to its system prompt, which adds no history)"
 	}
 	trace.Context(span, observability.ContextComponent{
 		ComponentKey: "bootstrap", Kind: "BOOTSTRAP", Action: action, ContentBytes: &bootstrap, EstimatedTokens: &tokens, SelectionReason: reason,

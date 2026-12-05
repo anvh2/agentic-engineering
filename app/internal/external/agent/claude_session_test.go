@@ -29,12 +29,31 @@ func TestFakeClaudeProcess(t *testing.T) {
 		fmt.Println(string(data))
 	}
 	reply := func(turn int, prompt string) {
-		text := fmt.Sprintf("turn=%d pid=%d persistent=%v budget=%v resume=%v token=%s",
+		text := fmt.Sprintf("turn=%d pid=%d persistent=%v budget=%v resume=%v append=%v token=%s",
 			turn, os.Getpid(), persistent, strings.Contains(args, "--max-budget-usd"),
-			strings.Contains(args, "--resume"), os.Getenv("AE_TOKEN"))
-		out(map[string]any{"type": "assistant", "session_id": "native-1", "message": map[string]any{"id": "m", "content": []any{}}})
-		out(map[string]any{"type": "result", "subtype": "success", "is_error": false, "result": text, "session_id": "native-1",
-			"usage": map[string]any{"input_tokens": 3, "output_tokens": 4}, "total_cost_usd": 0.01})
+			strings.Contains(args, "--resume"), strings.Count(args, "--append-system-prompt"), os.Getenv("AE_TOKEN"))
+		// SCOPED reports this turn's own requests; CUMULATIVE reports a total
+		// over every turn of the process, as a process-scoped harness would.
+		request := map[string]any{"input_tokens": 2, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 10, "output_tokens": 1}
+		result := map[string]any{"input_tokens": 3, "output_tokens": 4}
+		var models map[string]any
+		if scale := map[bool]int{true: turn, false: 1}[strings.HasPrefix(prompt, "CUMULATIVE")]; strings.HasPrefix(prompt, "SCOPED") || strings.HasPrefix(prompt, "CUMULATIVE") {
+			result = map[string]any{"input_tokens": 4 * scale, "cache_read_input_tokens": 200 * scale, "cache_creation_input_tokens": 20 * scale, "output_tokens": 9}
+			models = map[string]any{"claude-sonnet-4-6": map[string]any{"inputTokens": 4 * scale, "outputTokens": 9,
+				"cacheReadInputTokens": 200 * scale, "cacheCreationInputTokens": 20 * scale, "costUSD": 0.01}}
+			for _, id := range []string{"m1", "m1", "m2"} { // one message streams as several events
+				out(map[string]any{"type": "assistant", "session_id": "native-1", "parent_tool_use_id": nil,
+					"message": map[string]any{"id": fmt.Sprintf("%s-%d", id, turn), "content": []any{}, "usage": request}})
+			}
+		} else {
+			out(map[string]any{"type": "assistant", "session_id": "native-1", "message": map[string]any{"id": "m", "content": []any{}}})
+		}
+		event := map[string]any{"type": "result", "subtype": "success", "is_error": false, "result": text, "session_id": "native-1",
+			"usage": result, "total_cost_usd": 0.01}
+		if models != nil {
+			event["modelUsage"] = models
+		}
+		out(event)
 	}
 	if !persistent {
 		prompt, _ := bufio.NewReader(os.Stdin).ReadString(0)

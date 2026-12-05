@@ -43,6 +43,9 @@ export function ExecutionStatus({issue,run,state,notice}:{issue:Issue;run?:Execu
  </div>;
 }
 
+// A sum over some runs only is a lower bound; say which share it covers.
+const partialRuns=(covered:number,runs:number)=>covered>0&&covered<runs?` (${covered}/${runs} runs)`:"";
+
 export function AgentLog({run,duty,children}:{run?:Execution;duty:"assignee"|"reviewer";children:React.ReactNode}){
  const runs=(run?.runs??[]).filter(r=>r.duty===duty);
  const sum=totals(runs);
@@ -51,7 +54,7 @@ export function AgentLog({run,duty,children}:{run?:Execution;duty:"assignee"|"re
  return <details className="wk-execution">
   <summary className="wk-execution-head">{children}{latest&&<small className="wk-run-state" data-state={stateKey(latest.state)}>{stateLabel(latest.state)}</small>}<ChevronRight className="wk-disclosure" size={14}/></summary>
   <div className="wk-execution-body">
-   <div className="wk-execution-metrics">{([["Input tokens",tokens(sum.input)],["Output tokens",tokens(sum.output)],["Est. cost",cost],["Runs",String(runs.length)]] as const).map(([label,value])=><div key={label}><small>{label}</small><div>{runs.length?value:"—"}</div></div>)}</div>
+   <div className="wk-execution-metrics">{([["Input tokens",tokens(sum.input)+partialRuns(sum.inputRuns,sum.runs)],["Output tokens",tokens(sum.output)+partialRuns(sum.outputRuns,sum.runs)],["Est. cost",cost],["Runs",String(runs.length)]] as const).map(([label,value])=><div key={label}><small>{label}</small><div>{runs.length?value:"—"}</div></div>)}</div>
    {!runs.length&&<p className="wk-unavailable">No native run yet.</p>}
    {runs.map((r,i)=><details className="wk-run" key={r.turnId}>
     <summary><span>#{i+1} {r.purpose}</span><small className="wk-run-state" data-state={stateKey(r.state)}>{stateLabel(r.state)}</small></summary>

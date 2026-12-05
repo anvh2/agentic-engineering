@@ -144,9 +144,14 @@ type Run struct {
 	// was requested and the turn ran per-turn; TransportReason says why).
 	Transport       string `json:"transport,omitempty"`
 	TransportReason string `json:"transportReason,omitempty"`
-	// UsageUnverified marks usage from a persistent process, whose reporting
-	// scope has not been established against a real harness.
-	UsageUnverified   bool    `json:"usageUnverified,omitempty"`
+	// UsageUnverified marks usage from a persistent process whose reporting
+	// scope could not be established for this turn.
+	UsageUnverified bool `json:"usageUnverified,omitempty"`
+	// ProcessRoute says, for a PERSISTENT turn, whether it REUSED a live
+	// process or STARTED one (to create or resume the native session). The
+	// native session ID says whether the session continued; this says whether
+	// the process did. Empty for other transports.
+	ProcessRoute      string  `json:"processRoute,omitempty"`
 	Purpose           string  `json:"purpose"`
 	State             string  `json:"state"` // running, succeeded, failed, interrupted
 	StartedAt         string  `json:"startedAt"`

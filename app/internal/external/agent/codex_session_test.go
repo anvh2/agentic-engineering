@@ -126,6 +126,16 @@ func TestPersistentCodexReusesProcessAndDerivesTurnUsage(t *testing.T) {
 	if pidOf(t, first) != pidOf(t, second) || pool.Live() != 1 {
 		t.Fatalf("turns did not share one process: %q / %q", first.FinalText, second.FinalText)
 	}
+	if first.ProcessReused || !second.ProcessReused {
+		t.Fatalf("the route must say STARTED then REUSED: %v %v", first.ProcessReused, second.ProcessReused)
+	}
+	for _, result := range []TurnResult{first, second} {
+		// AEP-08 Attempt 2 stored Codex usage with no model although the
+		// app-server reported one for the thread.
+		if result.Usage[0].Model != "gpt-test" {
+			t.Fatalf("usage must name the model the app-server reported: %q", result.Usage[0].Model)
+		}
+	}
 	for _, result := range []TurnResult{first, second} {
 		if result.UsageUnverified || len(result.Usage) != 1 || result.Usage[0].SessionCumulative ||
 			*result.Usage[0].UncachedInput != 8 || *result.Usage[0].CacheRead != 2 || *result.Usage[0].Output != 3 {

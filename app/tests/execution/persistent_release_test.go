@@ -12,6 +12,7 @@ import (
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/models/team"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -90,5 +91,29 @@ func TestFreshStartAfterRejectedDeliveryReleasesPersistentSessions(t *testing.T)
 	view := f.Wait(t, issues.PhaseInReview)
 	if len(view.Runs) <= len(failed.Runs) || view.Runs[0].TurnID != failed.Runs[0].TurnID {
 		t.Fatalf("earlier runs were not kept: %d then %d", len(failed.Runs), len(view.Runs))
+	}
+}
+
+// AEP-08 Attempt 2 ended on exhausted review rounds with both native processes
+// idle. That terminal failure must release them too, so the worktree leases are
+// free for Start fresh and no idle process outlives its execution.
+func TestReviewRoundsExhaustedReleasesPersistentSessions(t *testing.T) {
+	spy := &survivingSpy{}
+	f := execfixture.New(t, execfixture.Options{
+		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessClaude, Criteria: testCriteria,
+		Persistent: func(inner collaboration.Adapter) collaboration.Adapter { spy.inner = inner; return spy },
+	})
+	f.SetSettings(t, teammodel.DesktopSettings{Currency: teammodel.CurrencyUSD, PersistentSessions: teammodel.PersistentSessionsOn})
+	for _, content := range []string{"one\n", "two\n", "three\n"} {
+		f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": content}))
+		f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, `[]`, nil))
+	}
+	f.Start(t)
+	failed := f.Wait(t, issues.PhaseFailed)
+	if failed.Error != erp.IssueReviewRounds.Error() {
+		t.Fatalf("expected exhausted rounds: %q", failed.Error)
+	}
+	if spy.holding() != 0 || len(spy.evicted) < 2 {
+		t.Fatalf("exhausted rounds left %d processes holding worktrees; evicted %v", spy.holding(), spy.evicted)
 	}
 }

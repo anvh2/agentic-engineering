@@ -46,8 +46,29 @@ func TestClaudeArgumentsPreserveNativePermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined = strings.Join(args, " ")
-	if !strings.Contains(joined, "--resume") || strings.Contains(joined, "--session-id") || strings.Contains(joined, "--append-system-prompt") {
-		t.Fatalf("resume duplicated bootstrap: %s", joined)
+	// Claude Code 2.1.59 keeps --append-system-prompt in the process, not the
+	// transcript (AEP-08 Attempt 2: the bootstrap is absent from the session
+	// file and the resumed prompt shrank by its size). A resume re-applies the
+	// session's bootstrap exactly once, to the system prompt only.
+	if !strings.Contains(joined, "--resume") || strings.Contains(joined, "--session-id") ||
+		strings.Count(joined, "--append-system-prompt") != 1 {
+		t.Fatalf("resume must re-apply the bootstrap once: %s", joined)
+	}
+	spec.Instructions, spec.SessionInstructions = "", "Role: Stored"
+	args, err = ClaudeArgs(spec, "/tmp/mcp.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if joined = strings.Join(args, " "); !strings.Contains(joined, "--append-system-prompt Role: Stored") {
+		t.Fatalf("resume must re-apply the stored session bootstrap: %s", joined)
+	}
+	spec.SessionInstructions = ""
+	args, err = ClaudeArgs(spec, "/tmp/mcp.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if joined = strings.Join(args, " "); strings.Contains(joined, "--append-system-prompt") {
+		t.Fatalf("a session without a bootstrap must not get one: %s", joined)
 	}
 }
 

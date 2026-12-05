@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -87,6 +89,12 @@ func claudeArgs(spec TurnSpec, mcpConfigPath string, persistent bool) ([]string,
 			return nil, errors.New("invalid Claude session id")
 		}
 		args = append(args, "--resume", spec.NativeSessionID)
+		if bootstrap := cmp.Or(spec.SessionInstructions, spec.Instructions); bootstrap != "" {
+			// The same bootstrap the session was created with, so the resumed
+			// process has the creating process's system prompt. It enters the
+			// system prompt only, never the conversation history.
+			args = append(args, "--append-system-prompt", bootstrap)
+		}
 	} else {
 		if spec.NewSessionID == "" || strings.HasPrefix(spec.NewSessionID, "-") ||
 			strings.ContainsAny(spec.NewSessionID, "\x00\r\n") {
@@ -205,6 +213,64 @@ type claudeStream struct {
 	// collaboration holds the ids of in-flight calls to this app's MCP tools.
 	collaboration map[string]bool
 	succeeded     int
+	// requests holds the input counters of each main-thread model request of
+	// this turn, by message id; resultInput holds the terminal event's. They
+	// decide whether the terminal usage is scoped to this turn.
+	requests    map[string]inputCounters
+	resultInput *inputCounters
+	modelInputs []inputCounters // per-model input counters of the terminal event
+}
+
+// inputCounters are the input-side counters a Claude request reports. Output
+// is left out: stream events carry partial output counts.
+type inputCounters struct {
+	Input      int64 `json:"input_tokens"`
+	CacheRead  int64 `json:"cache_read_input_tokens"`
+	CacheWrite int64 `json:"cache_creation_input_tokens"`
+}
+
+type claudeAssistant struct {
+	ParentToolUseID *string `json:"parent_tool_use_id"`
+	Message         struct {
+		ID    string         `json:"id"`
+		Usage *inputCounters `json:"usage"`
+	} `json:"message"`
+}
+
+// trackRequest records a main-thread request's input counters. A message is
+// streamed as several events with the same id and usage; the last one wins.
+func (s *claudeStream) trackRequest(line []byte) {
+	var event claudeAssistant
+	if json.Unmarshal(line, &event) != nil || event.ParentToolUseID != nil || event.Message.ID == "" || event.Message.Usage == nil {
+		return
+	}
+	if s.requests == nil {
+		s.requests = map[string]inputCounters{}
+	}
+	s.requests[event.Message.ID] = *event.Message.Usage
+}
+
+// turnScoped reports whether the terminal usage is exactly the sum of this
+// turn's own requests. When it is, the usage belongs to this turn whatever the
+// process did before; when it is not (a process-cumulative report, or requests
+// the stream did not show), it does not, and must not be summed as if it did.
+// AEP-08 Attempt 2: all three persistent Claude turns matched exactly.
+func (s *claudeStream) turnScoped() bool {
+	if s.resultInput == nil || len(s.requests) == 0 {
+		return false
+	}
+	var sum inputCounters
+	for _, r := range s.requests {
+		sum.Input += r.Input
+		sum.CacheRead += r.CacheRead
+		sum.CacheWrite += r.CacheWrite
+	}
+	if sum != *s.resultInput {
+		return false
+	}
+	// The recorded figures come from modelUsage: its main-model entry must be
+	// the same turn-scoped counters, not a total of its own.
+	return slices.Contains(s.modelInputs, sum)
 }
 
 type claudeEvent struct {
@@ -248,6 +314,9 @@ func (s *claudeStream) line(line []byte) {
 	if event.Type == "assistant" || event.Type == "user" {
 		s.trackCollaboration(line)
 	}
+	if event.Type == "assistant" {
+		s.trackRequest(line)
+	}
 	if event.Type != "result" {
 		return
 	}
@@ -263,6 +332,22 @@ func (s *claudeStream) line(line []byte) {
 	s.result.FinalText = event.Result
 	if event.IsError || event.Subtype != "success" {
 		s.result.NativeError = nativeError("Claude turn failed", event.Result)
+	}
+	if len(event.Usage) > 0 && string(event.Usage) != "null" {
+		var counters inputCounters
+		if json.Unmarshal(event.Usage, &counters) == nil {
+			s.resultInput = &counters
+		}
+	}
+	for _, raw := range event.ModelUsage {
+		var m struct {
+			Input      int64 `json:"inputTokens"`
+			CacheRead  int64 `json:"cacheReadInputTokens"`
+			CacheWrite int64 `json:"cacheCreationInputTokens"`
+		}
+		if json.Unmarshal(raw, &m) == nil {
+			s.modelInputs = append(s.modelInputs, inputCounters{Input: m.Input, CacheRead: m.CacheRead, CacheWrite: m.CacheWrite})
+		}
 	}
 	usage, err := claudeUsage(event, s.resumed)
 	if err != nil {

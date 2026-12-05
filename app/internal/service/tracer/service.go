@@ -146,8 +146,18 @@ type Totals struct {
 	Simulated    bool   `json:"simulated"`    // AgentMock usage, never provider billing
 }
 
+// TokenCoverage says how many agent turns of an attempt have provider usage.
+// Totals over a PARTIAL set are a lower bound, never the attempt's usage
+// (AEP-08 Attempt 2 showed 8,153,346 tokens from the Codex turns alone).
+type TokenCoverage struct {
+	Covered int    `json:"covered"`
+	Turns   int    `json:"turns"`
+	Status  string `json:"status"` // COMPLETE, PARTIAL or UNAVAILABLE
+}
+
 type Attempt struct {
 	AttemptSummary
+	TokenCoverage  TokenCoverage   `json:"tokenCoverage"`
 	TraceID        string          `json:"traceId"`
 	Spans          []Span          `json:"spans"`
 	Events         []Event         `json:"events"`
@@ -429,9 +439,39 @@ func project(d observability.TraceDetail, live issues.Execution) *Attempt {
 	for _, c := range d.Configurations {
 		out.Configurations = append(out.Configurations, Configuration{ID: c.UID, Fingerprint: c.Fingerprint, Metadata: nonNil(c.Metadata)})
 	}
+	out.TokenCoverage = tokenCoverage(out.Spans, out.Turns, out.Usage)
 	if n := len(d.Budgets); n > 0 {
 		b := d.Budgets[n-1]
 		out.Budget = &Budget{Currency: b.Currency, LimitMicroUSD: b.LimitMicroUSD, Coverage: string(b.CoverageStatus), Enforcement: budgetEnforcement(d.Events)}
+	}
+	return out
+}
+
+// tokenCoverage counts the turns whose span, or a span below it, carries usage.
+func tokenCoverage(spans []Span, turns []Turn, usage []Usage) TokenCoverage {
+	parent := make(map[string]string, len(spans))
+	for _, s := range spans {
+		parent[s.ID] = s.ParentID
+	}
+	turnOf := make(map[string]bool, len(turns))
+	for _, t := range turns {
+		turnOf[t.SpanID] = true
+	}
+	reported := map[string]bool{}
+	for _, u := range usage {
+		for id, hops := u.SpanID, 0; id != "" && hops <= len(spans); id, hops = parent[id], hops+1 {
+			if turnOf[id] {
+				reported[id] = true
+				break
+			}
+		}
+	}
+	out := TokenCoverage{Covered: len(reported), Turns: len(turns), Status: CompletenessUnavailable}
+	switch {
+	case out.Covered > 0 && out.Covered == out.Turns:
+		out.Status = CompletenessComplete
+	case out.Covered > 0:
+		out.Status = CompletenessPartial
 	}
 	return out
 }

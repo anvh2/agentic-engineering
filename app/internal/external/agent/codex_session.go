@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -44,7 +45,9 @@ func (p *PersistentCodex) Run(ctx context.Context, spec TurnSpec, emit func(Even
 	if err != nil {
 		return p.fallback(ctx, spec, emit, "start_failed")
 	}
+	reused := s.served.Add(1) > 1
 	result, err := s.turn(ctx, spec, emit)
+	result.ProcessReused = reused
 	if errors.Is(err, errBeforeTurn) {
 		p.pools().evict(spec.SessionID, s)
 		return p.fallback(ctx, spec, emit, "process_gone_before_turn")
@@ -146,6 +149,7 @@ type codexSession struct {
 	degraded    string
 
 	turnMu  sync.Mutex
+	served  atomic.Int64 // turns handed to this process
 	writeMu sync.Mutex
 	mu      sync.Mutex
 	nextID  int64
@@ -385,6 +389,7 @@ func (s *codexSession) turn(ctx context.Context, spec TurnSpec, emit func(Event)
 	}
 	state := newCodexTurnState(s.threadID, emit)
 	state.result.NativeSessionID = s.threadID
+	state.model = s.model
 	s.mu.Lock()
 	s.handler = state.observe
 	s.mu.Unlock()
@@ -447,9 +452,12 @@ func (s *codexSession) turn(ctx context.Context, spec TurnSpec, emit func(Event)
 }
 
 type codexTurnState struct {
-	mu        sync.Mutex
-	threadID  string
-	turnID    string
+	mu       sync.Mutex
+	threadID string
+	turnID   string
+	// model is the effective model the app-server reported for the thread;
+	// the turn's usage is attributed to it, never to the requested model.
+	model     string
 	buffered  []codexRPC
 	emitEvent func(Event)
 	seq       int
@@ -576,6 +584,7 @@ func (s *codexTurnState) apply(message codexRPC) {
 			return
 		}
 		if usage, ok := s.usage.result(); ok {
+			usage.Model = s.model // empty when the app-server reported none
 			s.result.Usage = []Usage{usage}
 		}
 	case "thread/compacted":
