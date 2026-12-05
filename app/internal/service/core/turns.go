@@ -78,8 +78,7 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 		}
 		now := s.now()
 		session, err := tx.FindActiveSession(ctx, participantID)
-		if err == nil && len(binding) > 0 && (session.NativeID == "" ||
-			session.BinaryPath != bin.Path || session.BinaryVersion != bin.Version || session.Workdir != p.Workdir) {
+		if err == nil && len(binding) > 0 && sessionStale(session, p, bin) {
 			if err := tx.RetireIdleSession(ctx, session.ID, now); err != nil {
 				return err
 			}
@@ -146,6 +145,40 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 	return l, nil
 }
 
+// sessionStale reports whether an issue run must start a new native session
+// instead of resuming the participant's active one: it never learned its native
+// identity, or the binary or working directory changed since it was created.
+func sessionStale(session coordination.TurnSession, p coordination.TurnParticipant, bin agent.Binary) bool {
+	return session.NativeID == "" || session.BinaryPath != bin.Path || session.BinaryVersion != bin.Version || session.Workdir != p.Workdir
+}
+
+// ResumesSession reports whether the participant's next issue turn with bin will
+// resume its native session, by the rule BeginTurn applies. A caller uses it to
+// send a delta that relies on the session's memory only when that memory exists.
+func (s *Service) ResumesSession(ctx context.Context, participantID string, bin agent.Binary) (bool, error) {
+	var resumes bool
+	err := s.tx(ctx, func(tx store.Coordination) error {
+		resumes = false // retries of the callback start from the same value
+		p, err := tx.FindTurnParticipant(ctx, participantID)
+		if err != nil {
+			return err
+		}
+		session, err := tx.FindActiveSession(ctx, participantID)
+		if errors.Is(err, store.ErrMissing) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		resumes = !sessionStale(session, p, bin)
+		return nil
+	})
+	if err != nil {
+		return false, s.translate(ctx, "check session resume", err)
+	}
+	return resumes, nil
+}
+
 func newSession(participantID string, lease TurnLease, instructions string, binary agent.Binary, now time.Time) (coordination.TurnSession, error) {
 	id, err := newID("ses")
 	if err != nil {
@@ -205,10 +238,14 @@ func recordNativeSessionID(ctx context.Context, tx store.Coordination, turnID, n
 type TurnOutcome struct {
 	Result agent.TurnResult
 	// Resumed marks a turn that continued an existing native session.
-	Resumed   bool
-	StartErr  error // the process could not be started or its stream failed
-	LogPath   string
-	LogSHA256 string
+	Resumed  bool
+	StartErr error // the process could not be started or its stream failed
+	// HarnessNotStarted marks a resumed turn that failed before the native
+	// harness produced any output. The failure is evidence about the runtime,
+	// not about the native session, so the session is kept for the next turn.
+	HarnessNotStarted bool
+	LogPath           string
+	LogSHA256         string
 }
 
 // FinishTurn records a turn's terminal state and usage and revokes its
@@ -275,8 +312,10 @@ func (s *Service) FinishTurn(ctx context.Context, turnID string, o TurnOutcome) 
 			return err
 		}
 		// A failed turn without a confirmed session may never have created one, or
-		// the native session expired. A stopped resumed turn keeps its session.
-		unconfirmed := r.NativeSessionID == "" && (state == "FAILED" || state == "INTERRUPTED" && !o.Resumed)
+		// the native session expired. A stopped resumed turn keeps its session, and
+		// so does a resumed turn whose harness never started.
+		unconfirmed := r.NativeSessionID == "" && !o.HarnessNotStarted &&
+			(state == "FAILED" || state == "INTERRUPTED" && !o.Resumed)
 		if identityChanged || unconfirmed {
 			return tx.FailTurnSession(ctx, turnID, now)
 		}

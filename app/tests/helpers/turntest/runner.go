@@ -11,7 +11,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 )
 
-func New(t *testing.T, service *core.Service, mcpURL string, adapter *Adapter) (*collaboration.Runner, string) {
+func New(t *testing.T, service *core.Service, mcpURL string, adapter collaboration.Adapter) (*collaboration.Runner, string) {
 	t.Helper()
 	ctx := context.Background()
 	cfg := collaboration.Config{

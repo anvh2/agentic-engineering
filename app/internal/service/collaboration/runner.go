@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -360,8 +361,9 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	if err == nil {
 		err = r.reserveNativeTurn(kind)
 	}
+	var events int64
 	if err == nil {
-		result, logPath, logDigest, err = r.execute(ctx, adapter, spec, lease.TurnID, req.OnEvent)
+		result, logPath, logDigest, events, err = r.execute(ctx, adapter, spec, lease.TurnID, req.OnEvent)
 	}
 	if ctx.Err() != nil {
 		result.Interrupted = true
@@ -370,11 +372,15 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 		r.onTelemetryDegraded(kind, result.TelemetryDegraded)
 	}
 	outcome := core.TurnOutcome{
-		Result:    result,
-		Resumed:   !lease.NewSession,
-		StartErr:  err,
-		LogPath:   logPath,
-		LogSHA256: logDigest,
+		Result:   result,
+		Resumed:  !lease.NewSession,
+		StartErr: err,
+		// A resumed turn that failed before the harness produced anything (setup,
+		// spawn, or a persistent session busy with another turn) says nothing
+		// about its native session, which stays resumable.
+		HarnessNotStarted: err != nil && events == 0 && result.ExitCode == 0 && !lease.NewSession && lease.NativeSessionID != "",
+		LogPath:           logPath,
+		LogSHA256:         logDigest,
 	}
 	if result.UsageUnverified {
 		// The raw native events remain in the turn evidence. Unknown persistent
@@ -435,13 +441,16 @@ func (r *Runner) reserveNativeTurn(kind agent.Kind) error {
 	return nil
 }
 
+// execute runs the adapter and records its events as evidence. It also returns
+// how many native events the harness produced.
 func (r *Runner) execute(ctx context.Context, adapter Adapter, spec agent.TurnSpec,
-	turnID string, onEvent func(agent.Event) error) (agent.TurnResult, string, string, error) {
+	turnID string, onEvent func(agent.Event) error) (agent.TurnResult, string, string, int64, error) {
 	path := filepath.Join(r.evidenceDir, turnID+".jsonl")
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
-		return agent.TurnResult{}, "", "", fmt.Errorf("create turn evidence: %w", err)
+		return agent.TurnResult{}, "", "", 0, fmt.Errorf("create turn evidence: %w", err)
 	}
+	var events atomic.Int64
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	digest := sha256.New()
@@ -450,6 +459,7 @@ func (r *Runner) execute(ctx context.Context, adapter Adapter, spec agent.TurnSp
 	lastNativeID := ""
 	identityChanged := false
 	emit := func(ev agent.Event) {
+		events.Add(1)
 		// Adapters redact their own lines; redact again so the guarantee does
 		// not depend on which adapter ran.
 		ev = agent.RedactEvent(ev, spec.Token)
@@ -501,9 +511,9 @@ func (r *Runner) execute(ctx context.Context, adapter Adapter, spec agent.TurnSp
 	}
 	writeErr = errors.Join(writeErr, file.Sync(), file.Close())
 	if writeErr != nil {
-		return result, path, "", fmt.Errorf("write evidence: %w", errors.Join(writeErr, runErr))
+		return result, path, "", events.Load(), fmt.Errorf("write evidence: %w", errors.Join(writeErr, runErr))
 	}
-	return result, path, hex.EncodeToString(digest.Sum(nil)), runErr
+	return result, path, hex.EncodeToString(digest.Sum(nil)), events.Load(), runErr
 }
 
 func (r *Runner) wakeLoop(ctx context.Context) {
