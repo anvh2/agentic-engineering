@@ -98,7 +98,8 @@ func verificationInstructions(text string) string {
 	if len(notes) > 0 {
 		criteria.WriteString("\nDirector notes (context, not criteria):")
 		for _, note := range notes {
-			criteria.WriteString("\n" + note)
+			criteria.WriteString("\n")
+			criteria.WriteString(note)
 		}
 	}
 	return "\n\nSubmit verification as a JSON array of {id,status,evidence,command} entries. " +
