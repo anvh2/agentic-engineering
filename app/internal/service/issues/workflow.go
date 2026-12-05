@@ -940,7 +940,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	}
 	if knowledge.Directory != "" {
 		addDirs = append(addDirs, knowledge.Directory)
-		appendPart("knowledge_directory", "run-scoped on-demand knowledge location", "\n\nOn-demand knowledge is available for this turn in: "+knowledge.Directory)
+		appendPart("knowledge_directory", "run-scoped on-demand knowledge location", "\n\nOn-demand knowledge is available for this turn in: "+knowledge.Directory+". The index lists the resolved file path of each document; open that path directly instead of listing or searching the directory.")
 	}
 
 	s.mu.Lock()

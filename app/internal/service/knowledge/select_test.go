@@ -95,3 +95,49 @@ func TestTaskPhaseDiscoveryPreservesMandatoryAndLanguageStandards(t *testing.T) 
 		}
 	}
 }
+
+func TestGroupAssignmentSelectsOnlyWhatTheTaskNeeds(t *testing.T) {
+	pack := KnowledgePack{Groups: []KnowledgeGroup{{ID: "data"}}, Entries: []KnowledgeEntry{
+		{ID: "dna", Load: "bootstrap", Kind: "engineering"},
+		{ID: "go", Load: "on-demand", Kind: "standards", Languages: []string{"go"}},
+		{ID: "schema", Load: "on-demand", Kind: "guides", Group: "data", Capabilities: []string{"data", "schema-documentation"}},
+		{ID: "recon", Load: "on-demand", Kind: "guides", Group: "data", Capabilities: []string{"reconciliation"}},
+		{ID: "verify", Load: "on-demand", Kind: "skills", Group: "data", Capabilities: []string{"quality"}},
+	}}
+	ids := func(request KnowledgeContextRequest) map[string]bool {
+		got, err := selectKnowledge(pack, request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]bool{}
+		for _, e := range got {
+			out[e.ID] = true
+		}
+		return out
+	}
+	base := KnowledgeContextRequest{Role: "developer", Languages: []string{"go"}, AssignedGroups: []string{"data"}}
+
+	simple := base
+	simple.Task, simple.Phase = "Write a docs report with repository data", "implement"
+	got := ids(simple)
+	if !got["dna"] || !got["go"] || got["schema"] || got["recon"] || got["verify"] {
+		t.Fatalf("simple task selected %v", got)
+	}
+
+	specific := base
+	specific.Task, specific.Phase = "Add reconciliation for ledger entries", "implement"
+	if got := ids(specific); !got["recon"] || got["schema"] || got["verify"] {
+		t.Fatalf("specific task selected %v", got)
+	}
+
+	review := base
+	review.Task, review.Phase = "Write a docs report", "review"
+	if got := ids(review); !got["verify"] || got["schema"] {
+		t.Fatalf("review selected %v", got)
+	}
+
+	open := base
+	if got := ids(open); !got["schema"] || !got["recon"] || !got["verify"] {
+		t.Fatalf("a group without a task must stay fully available: %v", got)
+	}
+}

@@ -68,7 +68,6 @@ func BuildKnowledgeContext(ctx context.Context, request KnowledgeContextRequest)
 		} else {
 			onDemand = append(onDemand, doc)
 			result.Available = append(result.Available, entry.ID)
-			fmt.Fprintf(&index, "- %s | %s | %s | %s | %s | %s\n", entry.ID, entry.Title, entry.Kind, entry.Description, entry.Status, entry.Path)
 			event.Kind = "knowledge.available"
 			if entry.Load == "bootstrap" {
 				// A bootstrap document that was not injected stays reachable and is reported.
@@ -82,14 +81,24 @@ func BuildKnowledgeContext(ctx context.Context, request KnowledgeContextRequest)
 		result.Events = append(result.Events, event)
 	}
 	result.Bootstrap = bootstrap.String()
-	result.Index = index.String()
-	result.EstimatedTokens = int64((len(result.Bootstrap) + len(result.Index) + 3) / 4)
 	if len(onDemand) > 0 {
 		result.Directory, err = materializeKnowledge(ctx, onDemand)
 		if err != nil {
 			return KnowledgeContext{}, err
 		}
+		// The index names the resolved file of each document so an agent opens it
+		// directly instead of listing and searching the directory.
+		for _, doc := range onDemand {
+			entry := doc.entry
+			rel, err := safeKnowledgeRelativePath(entry.Path)
+			if err != nil {
+				return KnowledgeContext{}, errors.Join(fmt.Errorf("document %s: %w", entry.ID, err), os.RemoveAll(result.Directory))
+			}
+			fmt.Fprintf(&index, "- %s | %s | %s | %s | %s | %s\n", entry.ID, entry.Title, entry.Kind, entry.Description, entry.Status, filepath.Join(result.Directory, rel))
+		}
 	}
+	result.Index = index.String()
+	result.EstimatedTokens = int64((len(result.Bootstrap) + len(result.Index) + 3) / 4)
 	return result, nil
 }
 

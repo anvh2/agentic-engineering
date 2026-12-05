@@ -317,3 +317,25 @@ func TestBuildKnowledgeContextManifestFirstInjectsOnlyBindingContent(t *testing.
 		t.Errorf("manifest-first must shrink the injected bootstrap: %d >= %d", len(minimal.Bootstrap), len(full.Bootstrap))
 	}
 }
+
+func TestBuildKnowledgeContextIndexNamesResolvedPaths(t *testing.T) {
+	root := writeKnowledgeFixture(t, []KnowledgeEntry{
+		{ID: "dna", Path: "dna.md", Kind: "engineering", Load: "bootstrap", Status: "draft"},
+		{ID: "go", Title: "Go rules", Path: "standards/go/STANDARD.md", Kind: "standards", Load: "on-demand", Status: "approved", Languages: []string{"go"}},
+	}, map[string]string{"dna.md": "Verify everything.", "standards/go/STANDARD.md": "Go rules body"})
+	got, err := BuildKnowledgeContext(context.Background(), KnowledgeContextRequest{Root: root, Languages: []string{"go"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(got.Directory)
+	want := filepath.Join(got.Directory, "standards", "go", "STANDARD.md")
+	if !strings.Contains(got.Index, " | "+want+"\n") {
+		t.Fatalf("index must carry the resolved path %q:\n%s", want, got.Index)
+	}
+	if body, err := os.ReadFile(want); err != nil || string(body) != "Go rules body" {
+		t.Fatalf("resolved path unreadable: %v %q", err, body)
+	}
+	if strings.Contains(got.Bootstrap, "Go rules body") {
+		t.Fatal("on-demand content must not be injected")
+	}
+}

@@ -130,36 +130,54 @@ func readSelectedKnowledge(ctx context.Context, root string, entries []Knowledge
 	return result, nil
 }
 
+// genericCapabilities name a whole area rather than a task. They never match
+// free task prose, so a word such as "data" in a description does not pull in
+// every data guide. Such documents stay reachable by assignment or group phase.
+var genericCapabilities = map[string]bool{
+	"data": true, "architecture": true, "backend": true, "api": true, "fundamentals": true,
+	"integration": true, "learning": true, "delivery": true, "security": true, "frontend": true,
+}
+
+func verificationPhase(phase string) bool {
+	return phase == "review" || phase == "revise" || phase == "complete verification"
+}
+
 // discoverForTask uses manifest metadata, never paths or provider identities.
 // Applicable language standards remain discoverable even without a group assignment.
+// Other documents are discovered by the phase (quality skills while verifying) or by a
+// specific, non-generic capability named in the task.
 func discoverForTask(entry KnowledgeEntry, request KnowledgeContextRequest) bool {
 	if entry.Kind == "standards" && len(entry.Languages) > 0 {
 		return true
 	}
+	words := taskWords(request.Task)
 	for _, capability := range entry.Capabilities {
-		if (request.Phase == "review" || request.Phase == "revise" || request.Phase == "complete verification") && capability == "quality" {
+		capability = strings.ToLower(capability)
+		if verificationPhase(request.Phase) && capability == "quality" {
 			return true
 		}
-		for _, word := range strings.FieldsFunc(strings.ToLower(request.Task), func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') }) {
-			if word == strings.ToLower(capability) {
-				return true
-			}
+		if !genericCapabilities[capability] && words[capability] {
+			return true
 		}
 	}
 	return false
 }
 
+func taskWords(task string) map[string]bool {
+	words := map[string]bool{}
+	for _, word := range strings.FieldsFunc(strings.ToLower(task), func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') }) {
+		words[word] = true
+	}
+	return words
+}
+
+// relevantGroupEntry narrows an assigned group to what the task needs. Without a
+// task the whole group stays available; with one, only language standards, phase
+// knowledge and specifically named capabilities are selected. The rest of the
+// group remains in the pack and is retrievable on a later turn or by assignment.
 func relevantGroupEntry(entry KnowledgeEntry, request KnowledgeContextRequest) bool {
-	if request.Task == "" || entry.Kind == "standards" {
+	if strings.TrimSpace(request.Task) == "" {
 		return true
 	}
-	if discoverForTask(entry, request) {
-		return true
-	}
-	for _, capability := range entry.Capabilities {
-		if capability == "quality" {
-			return true
-		}
-	}
-	return false
+	return discoverForTask(entry, request)
 }
