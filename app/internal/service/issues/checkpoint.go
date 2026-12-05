@@ -52,6 +52,8 @@ type ExecutionCheckpoint struct {
 	Requests          map[string]bool                       `json:"requests,omitempty"`
 	History           []string                              `json:"history,omitempty"`
 	PriorRuns         int                                   `json:"priorRuns,omitempty"`
+	Rejection         *rejection                            `json:"rejection,omitempty"`
+	Summarized        string                                `json:"summarized,omitempty"`
 }
 
 func (s *Service) persistLocked(e *execution) error {
@@ -82,6 +84,8 @@ func (s *Service) persistLocked(e *execution) error {
 		Requests:          e.requests,
 		History:           e.history,
 		PriorRuns:         e.priorRuns,
+		Rejection:         e.rejection,
+		Summarized:        e.summarized,
 	}
 	data, err := json.Marshal(checkpoint)
 	if err == nil {
@@ -155,6 +159,8 @@ func (s *Service) restoreExecutions(ctx context.Context) error {
 			requests:          cp.Requests,
 			history:           cp.History,
 			priorRuns:         cp.PriorRuns,
+			rejection:         cp.Rejection,
+			summarized:        cp.Summarized,
 		}
 		if e.requests == nil {
 			e.requests = map[string]bool{}

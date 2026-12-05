@@ -238,6 +238,8 @@ type execution struct {
 	budgetDecisions   map[string]bool       // attempt/decision pairs already recorded
 	lastBudget        *team.DesktopSettings // the last budget settings this execution read successfully
 	lastReviewed      []string              // snapshot commits the reviewer last reviewed in this execution
+	rejection         *rejection            // the reviewer's latest request for changes in this attempt
+	summarized        string                // the outcome whose execution summary is recorded
 	priorRuns         int                   // runs recorded before the current worktrees
 
 	// Tracing state, owned by the single worker of this attempt.
@@ -413,6 +415,9 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 		e = cloneAttempt(previous)
 		e.view.Attempt++
 		e.view.Error = ""
+		// A repeated rejection is judged within one attempt: the Director's
+		// decision between attempts is new input, not a stale rejection.
+		e.rejection = nil
 		if used := e.view.ReviewRounds; used > 0 {
 			// Rounds are budgeted per attempt. Earlier reviews stay in the
 			// execution history; only the counter that ends an attempt restarts.
@@ -1182,6 +1187,7 @@ func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 		// set, which keeps the execution protected until this returns.
 		s.releaseSessions(e)
 	}
+	usage := s.usageLine(ctx, e)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.traceRunEnd(e, err)
@@ -1210,10 +1216,17 @@ func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 			if err := s.launchLocked(e, PhaseResponding); err != nil {
 				e.view.Error = err.Error()
 			}
-		} else {
-			s.notify(e.view.IssueID)
+			return
 		}
+		s.summarizeLocked(e, usage)
+		if err := s.persistLocked(e); err != nil {
+			e.view.Error = err.Error()
+		}
+		s.notify(e.view.IssueID)
 		return
+	}
+	if e.persistErr == nil && (e.view.Phase == PhaseFailed || e.view.Phase == PhaseStopped) {
+		s.summarizeLocked(e, usage)
 	}
 	if err := s.persistLocked(e); err != nil {
 		e.view.Error = err.Error()

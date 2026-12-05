@@ -528,6 +528,27 @@ func (s *Service) missingHandoff(ctx context.Context, e *execution, before int64
 	return strings.Join(missing, "; "), revision, nil
 }
 
+// assigneeHandoff returns the assignee's latest message after the given one,
+// bounded, and every line of those messages that disputes a finding.
+func (s *Service) assigneeHandoff(ctx context.Context, e *execution, after int64) (string, []string, error) {
+	messages, err := s.store.ListMessages(ctx, e.view.ObjectiveID, after, 0)
+	if err != nil {
+		return "", nil, err
+	}
+	var (
+		latest  string
+		dispute []string
+	)
+	for _, m := range messages {
+		if m.From != e.assignee.profile.Username {
+			continue
+		}
+		latest = m.Body
+		dispute = append(dispute, disputeLines(m.Body)...)
+	}
+	return quote(latest, maxQuotedFindings), dispute[:min(len(dispute), maxQuotedLines)], nil
+}
+
 // review runs the independent reviewer on the captured snapshot.
 func (s *Service) review(ctx context.Context, e *execution) error {
 	logger := s.log.WithName("Service.review").WithValues("issue_id", e.request.IssueID)
@@ -539,6 +560,12 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	trees := slices.Clone(e.trees)
 	answering := e.verdict == core.VerdictApproved
 	previous := slices.Clone(e.lastReviewed)
+	// The content the reviewer rejected last, resubmitted unchanged: the
+	// assignee disputed the findings, added evidence, or did nothing.
+	var rejected *rejection
+	if e.rejection != nil && slices.Equal(e.rejection.Trees, trees) && !answering {
+		rejected = e.rejection
+	}
 	s.mu.Unlock()
 	for i, checkout := range e.reviewer.checkouts {
 		if err := checkout.Show(ctx, commits[i]); err != nil {
@@ -551,6 +578,18 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	prompt, continued := reviewPrompt(e, commits)+reviewDelta(e, changes), reReviewPrompt(e, changes)
 	if answering {
 		purpose, phase, prompt, continued = purposeRespond, PhaseResponding, respondPrompt(), ""
+	}
+	if rejected != nil {
+		// The delta and re-review prompts carry the dispute rule already; a full
+		// prompt for identical commits carries neither, so the note adds it.
+		note := unchangedReviewNote
+		if changes == "" {
+			note += " " + disputeRule
+		}
+		prompt += note
+		if continued != "" {
+			continued += unchangedReviewNote
+		}
 	}
 	prompt += verificationInstructions(e.request.AcceptanceCriteria)
 	if continued != "" {
@@ -623,13 +662,29 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	if verdict.Verdict == core.VerdictApproved {
 		deliveries = s.assessDelivery(ctx, e)
 	}
+	var (
+		lastMessage int64
+		handoff     string
+		dispute     []string
+	)
+	if verdict.Verdict == core.VerdictChangesRequested {
+		if lastMessage, err = s.lastMessage(ctx, e); err != nil {
+			return err
+		}
+		if rejected != nil {
+			if handoff, dispute, err = s.assigneeHandoff(ctx, e, rejected.Message); err != nil {
+				return err
+			}
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	results, passed := verifyCriteria(e.view, e.request.AcceptanceCriteria, *verdict)
 	if class := classifyRejection(results); class.pauses() && verdict.Verdict == core.VerdictChangesRequested {
 		// An obstacle, not a defect: no round is used, no revision is requested,
 		// and the submitted change stays awaiting review, so a retry re-reviews it.
-		e.verdict = ""
+		// An earlier rejection no longer describes what blocks the execution.
+		e.verdict, e.rejection = "", nil
 		e.view.Verification = results
 		s.traceVerification(e, results, false)
 		e.trace.Root().Event("review.blocked", map[string]string{
@@ -667,6 +722,7 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 			return errors.Join(erp.IssueUnverified, s.persistLocked(e))
 		}
 		e.view.ApprovedReview = verdict.ID
+		e.rejection = nil
 		e.recordDelivery(deliveries)
 		if len(owner) > 0 {
 			// The approval covers what the reviewer could verify. The rest stays
@@ -684,6 +740,24 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 		return s.persistLocked(e)
 	}
 	e.submitted, e.view.ApprovedReview = false, ""
+	current := rejection{
+		Trees: trees, Unresolved: unresolvedCriteria(results), Findings: quote(verdict.Summary, maxQuotedFindings),
+		Message: lastMessage, Runs: len(e.view.Runs),
+	}
+	if rejected != nil {
+		current.Escalated = repeatedRejection(rejected.Unresolved, current.Unresolved, len(dispute) > 0)
+	}
+	if current.Escalated != "" {
+		current.Dispute, current.Handoff, current.Evidence = dispute, handoff, assigneeEvidence(e.view, rejected.Runs)
+		e.rejection = &current
+		e.trace.Root().Event("review.escalated", map[string]string{
+			"classification": current.Escalated, "criteria": strings.Join(current.Unresolved, ","),
+			"rounds_used": strconv.Itoa(e.view.ReviewRounds), "evidence": "REVIEWER_REPORTED",
+		})
+		s.recordLocked(e, "review", e.reviewer.profile.Name, escalationText(current))
+		return errors.Join(erp.IssueReviewUnresolved, s.persistLocked(e))
+	}
+	e.rejection = &current
 	s.recordLocked(e, "review", e.reviewer.profile.Name, "Requested changes")
 	if err := s.persistLocked(e); err != nil {
 		return err
@@ -1315,7 +1389,7 @@ func implementPrompt(e *execution) string {
 func revisePrompt(e *execution) string {
 	return actionableRevision(e) + fmt.Sprintf(`The independent reviewer requested changes.
 1. Read unread messages (omit after) for actionable review findings; get_objective only if requirements or task revisions are needed. Preserve existing workspace changes.
-2. Address each finding, or explain why you will not.
+2. Address each finding: fix it, or dispute it. You need not change code only to satisfy a preference. To dispute a finding, add a line to your handoff that starts with "DISPUTE:", names the finding, and gives your reasoning and evidence (the commands you ran and their results).
 3. Rerun the relevant tests.
 4. Set the task to IN_PROGRESS and then "SUBMITTED" with update_task, with new test evidence.
 5. Call send_message to "%s" with a new handoff.`, e.reviewer.profile.Username)
@@ -1336,7 +1410,7 @@ func reviewPrompt(e *execution, commits []string) string {
 1. Call get_objective and read_messages (omit after to fetch only unread messages) to read the handoff.
 2. The exact submitted change is checked out in your worktrees:
 %s3. Check it against the acceptance criteria, look for defects, and run the tests yourself. Do not modify the implementation.
-4. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results in verification. Request changes for any blocking defect.`,
+4. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results in verification. `+blockingRule,
 		e.assignee.profile.Username, changes.String())
 }
 
@@ -1365,7 +1439,7 @@ func reviewDelta(e *execution, changes string) string {
 	}
 	return "\n\nAn earlier snapshot of this change was reviewed. " + latestFindings(e) +
 		"What changed since that review:\n" + changes +
-		"Re-check those findings against that difference first, then review the whole change against every acceptance criterion."
+		"Re-check those findings against that difference first, then review the whole change against every acceptance criterion. " + disputeRule
 }
 
 // reReviewPrompt continues the reviewer's own native session after a revision.
@@ -1379,10 +1453,22 @@ func reReviewPrompt(e *execution, changes string) string {
 	return fmt.Sprintf(`"%s" revised the change you reviewed.
 1. Read the new handoff with read_messages (omit after). Call get_objective only if you need the requirements again.
 2. What changed since your previous review:
-%s3. Re-check each finding you raised against that difference first, then confirm every acceptance criterion still holds and run the tests yourself. Do not modify the implementation.
-4. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results in verification. Request changes for any blocking defect.`,
+%s3. Re-check each finding you raised against that difference first, then confirm every acceptance criterion still holds and run the tests yourself. Do not modify the implementation. `+disputeRule+`
+4. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results in verification. `+blockingRule,
 		e.assignee.profile.Username, changes)
 }
+
+// Review rules shared by the review prompts. The reviewer judges the change
+// against the issue, and weighs a dispute instead of repeating a finding.
+const (
+	blockingRule = "Request changes only for blocking defects against the acceptance criteria or the applicable standards; label anything else as non-blocking and do not request changes for it."
+	disputeRule  = `If the handoff disputes a finding (a line starting with "DISPUTE:"), weigh its reasoning and evidence: withdraw the finding and say so in your summary if the dispute holds, or keep it with your justification and evidence.`
+)
+
+// unchangedReviewNote tells the reviewer that the content it rejected comes
+// back unchanged, so the handoff is what to judge.
+const unchangedReviewNote = "\n\nThe content is unchanged since your last request for changes: judge the assignee's new handoff first, " +
+	"including any dispute and any new verification evidence it cites. Raise no requirement beyond the acceptance criteria and the applicable standards."
 
 // maxVerificationFollowUps bounds how often one review is sent back for
 // incomplete verification.
