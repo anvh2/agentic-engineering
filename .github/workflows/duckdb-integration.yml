@@ -9,6 +9,9 @@ on:
       - 'app/internal/store/duckdb/**'
       - 'app/internal/models/observability/**'
       - 'app/tests/integration/duckdb/**'
+      - 'app/tests/execution/**'
+      - 'app/internal/service/issues/**'
+      - 'app/internal/service/tracing/**'
       - 'app/tests/fixtures/observability/**'
       - 'app/db/**'
       - 'app/go.mod'
@@ -44,3 +47,7 @@ jobs:
         env:
           CGO_ENABLED: '1'
         run: go test -mod=readonly -race -tags duckdbintegration -count=1 -v ./internal/store/duckdb ./tests/integration/duckdb
+      - name: Test executions against actual DuckDB
+        env:
+          CGO_ENABLED: '1'
+        run: go test -mod=readonly -race -tags duckdbintegration -count=1 -run 'DuckDB' ./tests/execution

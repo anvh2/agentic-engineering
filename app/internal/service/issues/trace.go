@@ -52,13 +52,15 @@ func (s *Service) traceAttemptLocked(e *execution) *tracing.Attempt {
 // recorded per turn from usage, never here.
 func configurationMetadata(e *execution) map[string]string {
 	build := buildinfo.Current()
+	// Every value is an identifier the trace store accepts: an empty model is
+	// the harness default, an unstamped build has no revision.
 	return map[string]string{
-		"harness":          strings.ToUpper(e.assignee.profile.Harness),
-		"role":             strings.ToUpper(e.assignee.profile.Role),
-		"assignee_model":   e.assignee.model,
-		"reviewer_harness": strings.ToUpper(e.reviewer.profile.Harness),
-		"reviewer_model":   e.reviewer.model,
-		"app_revision":     build.Revision,
+		"harness":          identifierOr(strings.ToUpper(e.assignee.profile.Harness), "unknown"),
+		"role":             identifierOr(strings.ReplaceAll(strings.ToUpper(strings.TrimSpace(e.assignee.profile.Role)), " ", "_"), "unknown"),
+		"assignee_model":   identifierOr(e.assignee.model, "default"),
+		"reviewer_harness": identifierOr(strings.ToUpper(e.reviewer.profile.Harness), "unknown"),
+		"reviewer_model":   identifierOr(e.reviewer.model, "default"),
+		"app_revision":     identifierOr(build.Revision, "unknown"),
 		"app_dirty":        strconv.FormatBool(build.Dirty),
 		"app_vcs_known":    strconv.FormatBool(build.Known),
 	}

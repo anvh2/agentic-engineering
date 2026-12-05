@@ -69,7 +69,7 @@ func TestRound2ContextEvidenceSurvivesRealDuckDBWithoutPromptText(t *testing.T) 
 		switch {
 		case item.Kind == "BOOTSTRAP" && item.Action == "INJECTED":
 			injected++
-		case item.Kind == "BOOTSTRAP" && item.Action == "SELECTED" && strings.Contains(item.Reason, "reused"):
+		case item.Kind == "BOOTSTRAP" && item.Action == "REUSED": // reused, never counted as injected
 			reused++
 		case item.Kind == "PROMPT":
 			if item.Bytes == nil || *item.Bytes <= 0 {
