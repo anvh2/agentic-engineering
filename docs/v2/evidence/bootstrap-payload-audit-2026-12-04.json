@@ -1,0 +1,214 @@
+[
+  {
+    "Mode": "FULL_BOOTSTRAP",
+    "Role": "Developer",
+    "Languages": "go",
+    "RoleBytes": 760,
+    "BootstrapBytes": 23002,
+    "IndexBytes": 0,
+    "EffectiveBytes": 23953,
+    "Loaded": [
+      "ENGINEERING.md",
+      "standards.architecture.STANDARD.md",
+      "standards.autonomy.STANDARD.md",
+      "standards.database.STANDARD.md",
+      "standards.delivery.STANDARD.md",
+      "standards.general.STANDARD.md",
+      "standards.go.STANDARD.md",
+      "standards.messaging.STANDARD.md",
+      "standards.observability.STANDARD.md",
+      "standards.security.STANDARD.md",
+      "standards.testing.STANDARD.md"
+    ],
+    "Available": null,
+    "EffectiveTokensEstimate": 5989,
+    "EffectiveSHA256": "449a914b07ade8ccc4b8cc5618a26931148a7a2d116aa30893836199bc3c08e2"
+  },
+  {
+    "Mode": "FULL_BOOTSTRAP",
+    "Role": "Developer",
+    "Languages": "go+typescript",
+    "RoleBytes": 760,
+    "BootstrapBytes": 23444,
+    "IndexBytes": 0,
+    "EffectiveBytes": 24395,
+    "Loaded": [
+      "ENGINEERING.md",
+      "standards.architecture.STANDARD.md",
+      "standards.autonomy.STANDARD.md",
+      "standards.database.STANDARD.md",
+      "standards.delivery.STANDARD.md",
+      "standards.general.STANDARD.md",
+      "standards.go.STANDARD.md",
+      "standards.messaging.STANDARD.md",
+      "standards.observability.STANDARD.md",
+      "standards.security.STANDARD.md",
+      "standards.testing.STANDARD.md",
+      "standards.typescript.STANDARD.md"
+    ],
+    "Available": null,
+    "EffectiveTokensEstimate": 6099,
+    "EffectiveSHA256": "a8ed299b253278da587a1e6d3c4d36b8d2360132b297fc4f2aa4220eb06d95f1"
+  },
+  {
+    "Mode": "FULL_BOOTSTRAP",
+    "Role": "Reviewer",
+    "Languages": "go",
+    "RoleBytes": 495,
+    "BootstrapBytes": 23778,
+    "IndexBytes": 0,
+    "EffectiveBytes": 24463,
+    "Loaded": [
+      "ENGINEERING.md",
+      "standards.architecture.STANDARD.md",
+      "standards.autonomy.STANDARD.md",
+      "standards.code-review.STANDARD.md",
+      "standards.database.STANDARD.md",
+      "standards.delivery.STANDARD.md",
+      "standards.general.STANDARD.md",
+      "standards.go.STANDARD.md",
+      "standards.messaging.STANDARD.md",
+      "standards.observability.STANDARD.md",
+      "standards.security.STANDARD.md",
+      "standards.testing.STANDARD.md"
+    ],
+    "Available": null,
+    "EffectiveTokensEstimate": 6116,
+    "EffectiveSHA256": "59de68efed4157ad41927be1d87400a68449eb7394fd8593e0cb5ad19b0fd249"
+  },
+  {
+    "Mode": "FULL_BOOTSTRAP",
+    "Role": "Reviewer",
+    "Languages": "go+typescript",
+    "RoleBytes": 495,
+    "BootstrapBytes": 24220,
+    "IndexBytes": 0,
+    "EffectiveBytes": 24905,
+    "Loaded": [
+      "ENGINEERING.md",
+      "standards.architecture.STANDARD.md",
+      "standards.autonomy.STANDARD.md",
+      "standards.code-review.STANDARD.md",
+      "standards.database.STANDARD.md",
+      "standards.delivery.STANDARD.md",
+      "standards.general.STANDARD.md",
+      "standards.go.STANDARD.md",
+      "standards.messaging.STANDARD.md",
+      "standards.observability.STANDARD.md",
+      "standards.security.STANDARD.md",
+      "standards.testing.STANDARD.md",
+      "standards.typescript.STANDARD.md"
+    ],
+    "Available": null,
+    "EffectiveTokensEstimate": 6227,
+    "EffectiveSHA256": "b6f76a49235c905d0660fa1dbdf35d3f43e4fe27999add12975e78393a66e691"
+  },
+  {
+    "Mode": "MANIFEST_FIRST",
+    "Role": "Developer",
+    "Languages": "go",
+    "RoleBytes": 760,
+    "BootstrapBytes": 3548,
+    "IndexBytes": 2185,
+    "EffectiveBytes": 6750,
+    "Loaded": [
+      "ENGINEERING.md",
+      "standards.autonomy.STANDARD.md"
+    ],
+    "Available": [
+      "standards.architecture.STANDARD.md",
+      "standards.database.STANDARD.md",
+      "standards.delivery.STANDARD.md",
+      "standards.general.STANDARD.md",
+      "standards.go.STANDARD.md",
+      "standards.messaging.STANDARD.md",
+      "standards.observability.STANDARD.md",
+      "standards.security.STANDARD.md",
+      "standards.testing.STANDARD.md"
+    ],
+    "EffectiveTokensEstimate": 1688,
+    "EffectiveSHA256": "30ec7c4b850c9a8afe169bf7cbed573d9ab4051b73352005fb532b0f376c9ef6"
+  },
+  {
+    "Mode": "MANIFEST_FIRST",
+    "Role": "Developer",
+    "Languages": "go+typescript",
+    "RoleBytes": 760,
+    "BootstrapBytes": 3548,
+    "IndexBytes": 2403,
+    "EffectiveBytes": 6968,
+    "Loaded": [
+      "ENGINEERING.md",
+      "standards.autonomy.STANDARD.md"
+    ],
+    "Available": [
+      "standards.architecture.STANDARD.md",
+      "standards.database.STANDARD.md",
+      "standards.delivery.STANDARD.md",
+      "standards.general.STANDARD.md",
+      "standards.go.STANDARD.md",
+      "standards.messaging.STANDARD.md",
+      "standards.observability.STANDARD.md",
+      "standards.security.STANDARD.md",
+      "standards.testing.STANDARD.md",
+      "standards.typescript.STANDARD.md"
+    ],
+    "EffectiveTokensEstimate": 1742,
+    "EffectiveSHA256": "e8a30c4ebca2a0de919ebafc916715a56c18cbff2c16ce0a01fd5af91b8319ec"
+  },
+  {
+    "Mode": "MANIFEST_FIRST",
+    "Role": "Reviewer",
+    "Languages": "go",
+    "RoleBytes": 495,
+    "BootstrapBytes": 3548,
+    "IndexBytes": 2424,
+    "EffectiveBytes": 6723,
+    "Loaded": [
+      "ENGINEERING.md",
+      "standards.autonomy.STANDARD.md"
+    ],
+    "Available": [
+      "standards.architecture.STANDARD.md",
+      "standards.code-review.STANDARD.md",
+      "standards.database.STANDARD.md",
+      "standards.delivery.STANDARD.md",
+      "standards.general.STANDARD.md",
+      "standards.go.STANDARD.md",
+      "standards.messaging.STANDARD.md",
+      "standards.observability.STANDARD.md",
+      "standards.security.STANDARD.md",
+      "standards.testing.STANDARD.md"
+    ],
+    "EffectiveTokensEstimate": 1681,
+    "EffectiveSHA256": "858cd52510232ee2fd3ff2a5fe3b15f172f1b2cb34fe8016f4e416f56ea04df6"
+  },
+  {
+    "Mode": "MANIFEST_FIRST",
+    "Role": "Reviewer",
+    "Languages": "go+typescript",
+    "RoleBytes": 495,
+    "BootstrapBytes": 3548,
+    "IndexBytes": 2642,
+    "EffectiveBytes": 6941,
+    "Loaded": [
+      "ENGINEERING.md",
+      "standards.autonomy.STANDARD.md"
+    ],
+    "Available": [
+      "standards.architecture.STANDARD.md",
+      "standards.code-review.STANDARD.md",
+      "standards.database.STANDARD.md",
+      "standards.delivery.STANDARD.md",
+      "standards.general.STANDARD.md",
+      "standards.go.STANDARD.md",
+      "standards.messaging.STANDARD.md",
+      "standards.observability.STANDARD.md",
+      "standards.security.STANDARD.md",
+      "standards.testing.STANDARD.md",
+      "standards.typescript.STANDARD.md"
+    ],
+    "EffectiveTokensEstimate": 1736,
+    "EffectiveSHA256": "82dd9c50f91004efb39d63e15cdaa84ff9704d80a01c1becbb45646750088e19"
+  }
+]

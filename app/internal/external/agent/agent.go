@@ -1,6 +1,6 @@
-// Package agent runs native Claude Code and Codex turns. One turn is one
-// process: continuity between turns is the native session id, so no child
-// process outlives its turn and nothing is reattached after a crash.
+// Package agent runs native Claude Code and Codex turns. The default adapter
+// starts one process per turn. Opt-in persistent adapters retain a process and
+// resume by native session ID after a crash.
 //
 // Adapters translate a TurnSpec into native CLI arguments and parse the
 // native structured stream. They never restrict native tools; the only
@@ -73,12 +73,20 @@ type TurnSpec struct {
 	NativeSessionID string
 	NewSessionID    string
 	Prompt          string
-	// Instructions is the role bootstrap. Applied only when creating a native
-	// session: both CLIs persist it across resume (evidence E4, E7).
+	// Instructions is the role bootstrap of a session being created. Codex keeps
+	// it in the thread across resume (evidence E7); Claude keeps it only in the
+	// process (see SessionInstructions).
 	Instructions string
-	MCPURL       string
-	Token        string `json:"-"`
-	Model        string // optional native model selector
+	// SessionInstructions is the bootstrap an existing session was created
+	// with. Claude re-applies it when a new process resumes the session: Claude
+	// Code 2.1.59 keeps --append-system-prompt in the process, not in the
+	// session transcript, so without it a resume silently drops the bootstrap
+	// and changes the cached prompt prefix (AEP-08 Attempt 2, turn 4).
+	SessionInstructions string
+	MCPURL              string
+	Token               string `json:"-"`
+	Model               string // optional native model selector
+	Effort              string // optional requested reasoning effort; empty preserves native defaults
 	// AddDirs are further directories of this participant's own workspace:
 	// worktrees of the other linked repositories and its knowledge copy.
 	AddDirs []string
@@ -91,6 +99,17 @@ type TurnSpec struct {
 	// Traceparent is the W3C trace context of the AGENT span for this turn. It is
 	// exported to the child as TRACEPARENT so tools it starts can correlate.
 	Traceparent string
+	// MaxBudgetUSD caps this one invocation where the harness supports it
+	// (Claude's --max-budget-usd). Zero means no native cap. Codex has no such
+	// flag, so a Codex turn is only ever bounded between turns.
+	MaxBudgetUSD float64
+	// Lean selects scoped runtime guidance and manifest-first knowledge without
+	// suppressing native skills or configured MCP servers. Whether it lowers
+	// provider-reported usage is a measurement, not an assumption.
+	Lean bool
+	// SessionID is the runtime session this turn belongs to. A persistent
+	// transport keys its long-lived process by it; a per-turn adapter ignores it.
+	SessionID string
 }
 
 // Access is the native permission posture of one turn. Every value keeps the
@@ -114,6 +133,13 @@ type Event struct {
 	Type     string          `json:"type"`
 	NativeID string          `json:"native_id,omitempty"`
 	Raw      json.RawMessage `json:"raw"`
+	// Typed views of Raw, filled once by DecodeEvent and shared by every
+	// consumer of the event, so no observer parses the same payload again.
+	decoded bool
+	claude  *claudeMessage
+	system  *claudeSystem
+	item    *codexItem
+	request *requestObserved
 }
 
 // Usage is one provider-reported usage record, normalized without inventing
@@ -159,7 +185,31 @@ type TurnResult struct {
 	// not be cleaned up for this turn. It never fails or changes the turn: a
 	// turn that ran without telemetry is still a successful turn.
 	TelemetryDegraded string `json:"telemetry_degraded,omitempty"`
+	// Transport says how the turn reached the harness: TransportProcess (one
+	// process per turn, resumed by session id), TransportPersistent (a process
+	// that outlives its turn), or TransportFallback (persistent was asked for and
+	// the turn ran per-turn instead; FallbackReason says why). Empty means a
+	// per-turn adapter that has no persistent mode.
+	Transport      string `json:"transport,omitempty"`
+	FallbackReason string `json:"fallback_reason,omitempty"`
+	// UsageUnverified marks usage read from a process that outlives its turn
+	// whose scope this turn could not establish, so it must not be summed as if
+	// it were per-turn. Claude establishes it per turn: the terminal counters
+	// must equal the sum of the turn's own requests (see turnScoped).
+	UsageUnverified bool `json:"usage_unverified,omitempty"`
+	// ProcessReused reports, for TransportPersistent, that the turn ran in a
+	// live process kept from an earlier turn. False means a process was started
+	// for it (creating or resuming the native session). Session continuity and
+	// process continuity are different facts; this records the second.
+	ProcessReused bool `json:"process_reused,omitempty"`
 }
+
+// Transports a turn may have used.
+const (
+	TransportProcess    = "PROCESS"
+	TransportPersistent = "PERSISTENT"
+	TransportFallback   = "FALLBACK"
+)
 
 // Reasons optional telemetry is skipped. They are stable identifiers, not
 // error text, so no credential or path can leak through them.

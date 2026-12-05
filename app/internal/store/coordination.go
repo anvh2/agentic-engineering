@@ -43,6 +43,10 @@ type Objectives interface {
 	ListParticipantRecords(context.Context, string) ([]coordination.ParticipantRecord, error)
 	ListObjectiveParticipants(context.Context, string) ([]coordination.Participant, error)
 	PendingWakeParticipants(context.Context, int) ([]coordination.ParticipantRecord, error)
+	// SettleObjective ends an ACTIVE objective as DONE or CANCELLED and closes
+	// the sessions of its participants. It refuses with ErrStale while a turn of
+	// the objective runs, and does nothing for an objective already settled.
+	SettleObjective(ctx context.Context, objectiveID, status string, at time.Time) error
 }
 
 type Messages interface {
@@ -82,9 +86,14 @@ type Turns interface {
 	RevokeInterruptedTokens(context.Context, time.Time) error
 	InterruptRunningTurns(context.Context, time.Time) (int64, error)
 	FindTurnToken(context.Context, string) (coordination.Principal, time.Time, error)
+	// FindSessionTurn resolves a session to the principal of its currently
+	// running turn, and to nothing between turns.
+	FindSessionTurn(context.Context, string) (coordination.Principal, time.Time, error)
 	FindPreviousUsage(ctx context.Context, turnID, provider, model string) (string, error)
 	InsertUsage(context.Context, coordination.UsageRecord) error
 	ListTurns(context.Context, string, int) ([]coordination.TurnSummary, error)
+	// ObjectiveSpend aggregates every recorded usage row of an objective.
+	ObjectiveSpend(context.Context, string) (coordination.SpendTotals, error)
 }
 
 type Reviews interface {

@@ -64,9 +64,15 @@ type Stats struct {
 	Failed    uint64 // fragments abandoned after bounded retries
 	Abandoned uint64 // accepted but never written because shutdown cancelled the writer
 	Retried   uint64
-	Pending   uint64 // accepted and neither persisted, failed nor abandoned yet
-	Queued    int
-	LastError string
+	// ConflictingReplays counts provider records whose UID was already stored
+	// with different content. Identical replays are deduplicated silently and
+	// are not counted. A conflict is an anomaly, not proven redelivery: the
+	// first stored row is kept, nothing is counted twice, the record is not
+	// retried, and LastError names it.
+	ConflictingReplays uint64
+	Pending            uint64 // accepted and neither persisted, failed nor abandoned yet
+	Queued             int
+	LastError          string
 }
 
 // ErrIncomplete reports that telemetry was lost, not merely delayed. It is
@@ -126,9 +132,9 @@ type Recorder struct {
 	runCtx context.Context
 	cancel context.CancelFunc
 
-	submitted, persisted, dropped, failed, abandoned, retried atomic.Uint64
-	errMu                                                     sync.Mutex
-	lastError                                                 string
+	submitted, persisted, dropped, failed, abandoned, retried, conflicting atomic.Uint64
+	errMu                                                                  sync.Mutex
+	lastError                                                              string
 
 	flushMu  sync.Mutex
 	reported lossCounters // loss already returned by a Flush
@@ -136,6 +142,8 @@ type Recorder struct {
 	attemptsMu sync.Mutex
 	attempts   map[string]*Attempt // W3C trace ID -> attempt, bounded
 	attemptLRU []string
+	sessions   map[string]sessionBinding // native session ID -> turn span, bounded
+	sessionLRU []string
 
 	healthMu  sync.Mutex
 	health    map[string]*traceLoss
@@ -398,7 +406,7 @@ func (r *Recorder) Stats() Stats {
 	}
 	return Stats{
 		Submitted: submitted, Persisted: persisted, Dropped: r.dropped.Load(), Failed: failed, Abandoned: abandoned,
-		Retried: r.retried.Load(), Pending: pending, Queued: len(r.queue), LastError: last,
+		Retried: r.retried.Load(), ConflictingReplays: r.conflicting.Load(), Pending: pending, Queued: len(r.queue), LastError: last,
 	}
 }
 
@@ -464,6 +472,16 @@ func (r *Recorder) write(pending []observability.Batch) {
 					r.abandon(group.parts[i:])
 					break
 				}
+				if errors.Is(err, observability.ErrConflictingReplay) && providerRecord(part) {
+					// Same deterministic UID, different content. A restarted
+					// process resolving another parent looks the same as a
+					// genuinely conflicting payload, so it stays visible as an
+					// anomaly. Retrying cannot change the outcome.
+					r.markPending(part.Trace.UID, -1)
+					r.conflicting.Add(1)
+					r.remember(err)
+					continue
+				}
 				r.settle(part.Trace.UID, lossFailed, false)
 				r.remember(err)
 				continue
@@ -471,6 +489,27 @@ func (r *Recorder) write(pending []observability.Batch) {
 			r.settle(part.Trace.UID, 0, true)
 		}
 	}
+}
+
+// providerRecord reports whether a fragment holds only provider-sourced spans
+// and events (with their outcomes), the records a harness can redeliver.
+// Runtime records never qualify: their conflicts stay failures.
+func providerRecord(b observability.Batch) bool {
+	if len(b.Spans)+len(b.Events) == 0 || len(b.Usage)+len(b.Context)+len(b.Configurations)+len(b.Budgets)+
+		len(b.Agents)+len(b.Turns)+len(b.Knowledge)+len(b.Acceptance)+len(b.Delivery) > 0 {
+		return false
+	}
+	for _, span := range b.Spans {
+		if span.Source != observability.SourceNativeHarness {
+			return false
+		}
+	}
+	for _, event := range b.Events {
+		if event.Source != observability.SourceNativeHarness {
+			return false
+		}
+	}
+	return true
 }
 
 func (r *Recorder) abandon(parts []observability.Batch) {
@@ -492,8 +531,8 @@ func (r *Recorder) withRetry(batch observability.Batch) (err error) {
 				return r.runCtx.Err()
 			}
 		}
-		if err = r.attempt(batch); err == nil {
-			return nil
+		if err = r.attempt(batch); err == nil || errors.Is(err, observability.ErrConflictingReplay) {
+			return err // a conflicting replay is permanent; retrying cannot change it
 		}
 		if r.runCtx.Err() != nil {
 			return err
@@ -592,4 +631,46 @@ func (r *Recorder) attemptFor(traceID string) *Attempt {
 	r.attemptsMu.Lock()
 	defer r.attemptsMu.Unlock()
 	return r.attempts[traceID]
+}
+
+// sessionBinding ties a native session to the span of the turn that started or
+// resumed it, so provider telemetry that names only the session still lands
+// under the right turn.
+type sessionBinding struct {
+	attempt   *Attempt
+	span      *Span
+	ambiguous bool
+}
+
+// bindSession only permits session fallback while it identifies one turn.
+// A reused session has no turn marker, and delayed records may name either turn.
+func (r *Recorder) bindSession(sessionID string, a *Attempt, span *Span) {
+	r.attemptsMu.Lock()
+	defer r.attemptsMu.Unlock()
+	if r.sessions == nil {
+		r.sessions = map[string]sessionBinding{}
+	}
+	if _, ok := r.sessions[sessionID]; !ok {
+		r.sessionLRU = append(r.sessionLRU, sessionID)
+		if len(r.sessionLRU) > maxRegisteredAttempts {
+			delete(r.sessions, r.sessionLRU[0])
+			r.sessionLRU = r.sessionLRU[1:]
+		}
+	}
+	if prior, ok := r.sessions[sessionID]; ok {
+		if prior.span != span || prior.attempt != a {
+			prior.ambiguous = true
+			r.sessions[sessionID] = prior
+		}
+		return
+	}
+	r.sessions[sessionID] = sessionBinding{attempt: a, span: span}
+}
+
+// sessionFor resolves a native session ID to its attempt and turn span.
+func (r *Recorder) sessionFor(sessionID string) (sessionBinding, bool) {
+	r.attemptsMu.Lock()
+	defer r.attemptsMu.Unlock()
+	b, ok := r.sessions[sessionID]
+	return b, ok && !b.ambiguous
 }

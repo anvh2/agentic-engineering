@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 )
 
@@ -111,5 +112,98 @@ func TestAReviewerMayEnterAWorktreeAndMergeStderrWithoutChangingTheCheck(t *test
 		if ok != c.want {
 			t.Errorf("%s: want established=%v, got %v", name, c.want, ok)
 		}
+	}
+}
+
+func TestClassifyRejection(t *testing.T) {
+	r := func(id, status, blocker string) CriterionResult {
+		return CriterionResult{ID: id, Status: status, Blocker: blocker}
+	}
+	cases := []struct {
+		name     string
+		results  []CriterionResult
+		kind     string
+		criteria string
+	}{
+		{"nothing blocked", []CriterionResult{r("AC-1", "PASSED", "")}, "", ""},
+		{"environment only", []CriterionResult{r("AC-1", "PASSED", ""), r("AC-2", "BLOCKED", BlockerEnvironment)}, BlockerEnvironment, "AC-2"},
+		{"several environment", []CriterionResult{r("AC-1", "BLOCKED", BlockerEnvironment), r("AC-2", "BLOCKED", BlockerEnvironment)}, BlockerEnvironment, "AC-1,AC-2"},
+		{"ambiguity needs the director", []CriterionResult{r("AC-1", "BLOCKED", BlockerAmbiguity)}, BlockerAmbiguity, "AC-1"},
+		{"ambiguity outranks environment", []CriterionResult{r("AC-1", "BLOCKED", BlockerEnvironment), r("AC-2", "BLOCKED", BlockerAmbiguity)}, BlockerAmbiguity, "AC-2,AC-1"},
+		{"missing evidence is the assignee's to supply", []CriterionResult{r("AC-1", "BLOCKED", BlockerMissingEvidence)}, "", ""},
+		{"a declared defect is a defect", []CriterionResult{r("AC-1", "BLOCKED", BlockerDefect)}, "", ""},
+		{"an unclassified block is never assumed to be the environment", []CriterionResult{r("AC-1", "BLOCKED", "")}, "", ""},
+		{"an unknown class is unclassified", []CriterionResult{r("AC-1", "BLOCKED", "NETWORK")}, "", ""},
+		{"anything actionable wins over an environment block", []CriterionResult{r("AC-1", "BLOCKED", BlockerEnvironment), r("AC-2", "BLOCKED", BlockerMissingEvidence)}, "", ""},
+		{"a failure makes it a defect", []CriterionResult{r("AC-1", "FAILED", ""), r("AC-2", "BLOCKED", BlockerEnvironment)}, "", ""},
+		{"unverified alone is not a blocker", []CriterionResult{r("AC-1", "UNVERIFIED", "")}, "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := classifyRejection(tc.results)
+			if got.Kind != tc.kind || strings.Join(got.Criteria, ",") != tc.criteria {
+				t.Fatalf("classifyRejection = %+v, want %s [%s]", got, tc.kind, tc.criteria)
+			}
+			if got.pauses() != (tc.kind != "") {
+				t.Fatalf("pauses = %v for %q", got.pauses(), tc.kind)
+			}
+		})
+	}
+}
+
+func TestBlockerOnlyMeansSomethingOnABlockedEntry(t *testing.T) {
+	review := reviewWith(t, `[{"id":"AC-1","status":"PASSED","evidence":"x","blocker":"environment_blocker"},{"id":"AC-2","status":"BLOCKED","evidence":"y","blocker":" environment_blocker "}]`)
+	results, _ := verifyCriteria(Execution{}, "one\ntwo", review)
+	if results[0].Blocker != "" || results[1].Blocker != BlockerEnvironment {
+		t.Fatalf("blockers = %q, %q", results[0].Blocker, results[1].Blocker)
+	}
+}
+
+func TestReviewDeltaNamesOnlyWhatChangedSinceThePreviousReview(t *testing.T) {
+	e := &execution{}
+	e.reviewer.checkouts = []workspace.Checkout{{Repository: workspace.Repository{Name: "api"}}, {Repository: workspace.Repository{Name: "web"}}}
+	if got := reviewChanges(e, nil, []string{"b", "d"}); got != "" {
+		t.Fatalf("the first review has no earlier snapshot: %q", got)
+	}
+	if got := reviewChanges(e, []string{"a", "c"}, []string{"a", "c"}); got != "" {
+		t.Fatalf("an unchanged snapshot needs no delta: %q", got)
+	}
+	got := reviewChanges(e, []string{"a", "c"}, []string{"b", "c"})
+	if !strings.Contains(got, "api: since the previous review run `git diff a b`") || strings.Contains(got, "web") {
+		t.Fatalf("delta = %q", got)
+	}
+	if reviewDelta("", "") != "" || reReviewPrompt(e, "") != "" {
+		t.Fatal("no earlier review means no delta and no continued prompt")
+	}
+}
+
+// A resumed reviewer gets only what changed: no request to re-read the whole
+// objective or the full diff, but the re-check of its findings, every criterion,
+// its own test run and the verdict contract stay. A reviewer in a new session
+// gets the full review plus the latest findings it cannot remember.
+func TestReReviewSendsTheMinimumDeltaOnlyToAContinuedSession(t *testing.T) {
+	e := &execution{}
+	e.assignee.profile.Username = "dev"
+	e.reviewer.checkouts = []workspace.Checkout{{Repository: workspace.Repository{Name: "api"}, Dir: "/w/api", Base: "base"}}
+	findings := latestFindings([]core.Review{{Verdict: core.VerdictChangesRequested, Summary: "nil map in handler"}})
+	changes := reviewChanges(e, []string{"a"}, []string{"b"})
+
+	continued := reReviewPrompt(e, changes)
+	for _, want := range []string{"git diff a b", "Re-check each finding you raised", "every acceptance criterion", "run the tests yourself", "submit_review", "read_messages"} {
+		if !strings.Contains(continued, want) {
+			t.Fatalf("continued prompt lost %q: %q", want, continued)
+		}
+	}
+	if strings.Contains(continued, "git diff base b") || strings.Contains(continued, "Call get_objective and") {
+		t.Fatalf("continued prompt resends the full review: %q", continued)
+	}
+	full := reviewPrompt(e, []string{"b"}) + reviewDelta(changes, findings)
+	for _, want := range []string{"git diff base b", "Call get_objective", "nil map in handler", "git diff a b"} {
+		if !strings.Contains(full, want) {
+			t.Fatalf("a new session's prompt lacks %q: %q", want, full)
+		}
+	}
+	if len(continued) >= len(full) {
+		t.Fatalf("continued prompt (%d bytes) is not smaller than the full one (%d)", len(continued), len(full))
 	}
 }

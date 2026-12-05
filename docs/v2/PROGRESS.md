@@ -1,3 +1,49 @@
+> **Developer–Reviewer loop termination — 2026-12-05.** The owner approved M1–M3 from the termination audit.
+>
+> - **M1 (disagreement):** the revise prompt lets the assignee dispute a finding with a `DISPUTE:` line in the handoff, giving reasoning and evidence. The review prompts tell the reviewer to withdraw a disputed finding or keep it with evidence, and to block only on defects against the criteria or the applicable standards.
+> - **M2 (termination):** a review that rejects the same content (the same Git tree) again ends in `IssueReviewUnresolved`, with no further round, unless the structured verification moved:
+>   - a new unresolved criterion means a new finding, so the loop continues;
+>   - fewer unresolved criteria means progress, so the loop continues.
+>
+>   The summary calls the escalation DISPUTED only when the assignee wrote a dispute. Otherwise it is STALLED, reported with any test evidence the assignee added. A retry starts without the earlier rejection.
+> - **M3 (summary):** each outcome (IN_REVIEW, FAILED, STOPPED) records one deterministic `summary` Activity entry, keyed and persisted so that neither a retry nor a recovery repeats it. The entry gives the outcome and reason, the rounds, the completed work, passed and unresolved criteria, the findings, both positions, blockers, the Director's next action, and usage with its coverage. No model writes it.
+> - **Follow-up:** the runtime read reviews from its in-memory view, which never holds them. As a result, the revise prompt and a new-session re-review never carried the latest findings. They are now read from the stored reviews, and so is the summary; no review or message text is copied into the checkpoint.
+> - Both agents are now asked to check the criteria, the applicable on-demand knowledge, the implementation and the evidence before keeping a disputed position. The reviewer gets this rule only when the handoff disputes a finding.
+> - The Attempt 3 checklist gains O11: the Activity summary must match the execution.
+> - **Evidence:** AgentMock and unit tests only. No native inference was run.
+>
+---
+
+> **AEP-08 Attempt 2 audit and remediation — 2026-12-05.** Report (Vietnamese): [aep-08-attempt-2-remediation.md](aep-08-attempt-2-remediation.md); the owner's run report: [AEP-08-attempt-2-report.md](AEP-08-attempt-2-report.md).
+>
+> - All 15 findings were independently verified against raw turn logs, the Claude transcript and read-only SQLite/DuckDB.
+> - The 7-turn loop came from two sources:
+>   - No blocker class existed for evidence only the Director can reach. A Director note was parsed as criterion AC-11, and the follow-up turn asked the reviewer to rerun what it could not reach.
+>   - The benchmark mixed runtime criteria with artifact criteria and included a self-referential "verdict is APPROVED" criterion.
+> - Fixed in `18b202d`. `OWNER_VERIFICATION` is never established and never actionable. In a criteria list, only list items count.
+> - Claude Code 2.1.59 keeps `--append-system-prompt` only for the life of its process. After the 5-minute idle eviction, a resumed turn lost the bootstrap, and its cache missed entirely. Persistent Claude usage was dropped as unverified even though the raw streams prove it is turn-scoped. The real execution total is about 9.52M tokens, not 8.15M.
+>   - Fixed in `622ff67`: the stored bootstrap is re-applied on resume, turn-scoped usage is recorded after an exact per-request check, the process route (REUSED or STARTED) is recorded, the Codex usage model is recorded, and token coverage is shown.
+> - The `~/AGENTS.md` warning was a false positive. Neither harness loads that file. Discovery now follows each harness's loading rules (`4dd3169`).
+> - **Evidence:** AgentMock, unit and protocol-fixture tests only. No native inference was run.
+> - **Next:** AEP-08 Attempt 3, under the revised protocol in that report, needs green CI on the exact HEAD, an owner restart of the app (found stopped during this session) and owner authorization. AEP-07 Experiment 2 stays blocked until Attempt 3 passes. M1 is **not** accepted.
+>
+---
+
+> **M1 engineering and acceptance — 2026-12-05.** Authoritative current report: [pr83-final-audit.md](pr83-final-audit.md), including the independent review findings F1–F5 (a pre-harness failure keeps a resumable session; eviction concurrency; delta-only re-review for a continued reviewer; provider telemetry redelivered after a restart stored once; Settings copy). Reasoning effort is configured, validated, sent to the harness and recorded as configured/requested/effective; request and tool dedup is exact per turn and bounded (no 512-ID window); native events are decoded once; persistent sessions share one race-tested lifecycle and a declined opt-in is recorded; DuckDB no longer drops request/tool/summary telemetry; native compaction is observed; the AgentMock build compiles again. Experiment 2 instrumentation and a Codex resource-limit policy are prepared in [experiment-2-readiness.md](experiment-2-readiness.md). No native inference or Experiment 2 was run; persistent modes stay default OFF; production verification stays disconnected. M1 is **not** accepted.
+
+> **PR83 continuation checkpoint — 2026-12-05.** The current code through `2f5ed9b` adds opt-in Codex app-server sessions, precise context states (DuckDB migration 006), and bounded provider UID memory with durable replay dedup. [pr83-final-audit.md](pr83-final-audit.md) records deterministic evidence and remaining implementation gaps. Persistent modes stay default OFF; production verification stays disconnected. No native inference or Experiment 2 was run. M1 is not accepted.
+
+> **PR83 implementation checkpoint — 2026-12-04.** Acceptance evidence and open boundaries are in [pr83-acceptance.md](pr83-acceptance.md). The four local Claude commits through `1de64e2` were pushed. An offline verification executor prototype lives in `app/internal/verification`: exact argv approval, pinned worktree HEAD checks, bounded output with SHA-256, toolchain binary digest, timeout/process-group cleanup and durable JSON evidence. It remains disconnected from production pending an owner-approved isolation backend; AgentMock scenarios do not exercise that disconnected executor. The Tracer has a request/tool/cache view with cache efficiency, replay and live refresh for open attempts; missing evidence is UNAVAILABLE. LEAN preserves native skills and configured MCP servers, uses scoped reading guidance, and `read_messages` pages are bounded without dropping evidence. Native behavior and Experiment 2 remain unverified. No native inference was run.
+>
+> **Current addendum — 2026-12-04, execution efficiency, reliability and observability.** Decisions, status per workstream, capability matrix and what is not done: [efficiency-reliability-observability.md](efficiency-reliability-observability.md). Experiment 2 is prepared in [experiment-2-readiness.md](experiment-2-readiness.md) and was **not run**.
+>
+> - Fixed from the AEP-07 audit: review rounds restart per attempt, the reviewer's own PATH is verified before dispatch, build identity and configured and effective models are recorded.
+> - New and opt-in: hard budget enforcement (migration 027) and a lean native profile (migration 028). Both default to the previous behavior.
+> - The trace now records each native model request and tool call with derived cache state, and correlates provider telemetry by native session. Whether Claude Code exports `session.id` is unverified.
+> - **No native inference was run.** Persistent sessions and a runtime verification engine are designed, not built. Native behavior of everything above stays unverified, and M1 is **not** accepted.
+>
+---
+
 > **Current addendum — 2026-12-04, project switching and execution preflight (PR #82).**
 >
 > - AEP-07 failed at `environment.preflight` (34 ms, zero agent turns) in all eight attempts. The persisted evidence kept only the generic catalog message and the span code `FAILED`, so the cause was reproduced against the AEP-07 worktree: the check required `node_modules` inside a fresh worktree, which never has one (the install lives in the source checkout). The earlier `GOTOOLCHAIN=local` probe was a second, independent defect that fails a module needing a newer, already cached toolchain.

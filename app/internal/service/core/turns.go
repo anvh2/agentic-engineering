@@ -40,7 +40,13 @@ type TurnLease struct {
 	NativeSessionID string // empty for a new Codex session; pre-assigned for a new Claude session
 	NewSession      bool
 	Instructions    string // bootstrap context; only meaningful when NewSession
-	Token           string `json:"-"`
+	// SessionInstructions is the bootstrap stored with an existing session.
+	// It is not new context: a harness that keeps the bootstrap in its own
+	// session never sees it again. It exists for a harness that holds it only
+	// in a process (Claude's --append-system-prompt), so a new process
+	// resuming the session gets the same system prompt as the one it replaces.
+	SessionInstructions string
+	Token               string `json:"-"`
 }
 
 // BeginTurn records the intent to run a turn before any process starts,
@@ -78,8 +84,7 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 		}
 		now := s.now()
 		session, err := tx.FindActiveSession(ctx, participantID)
-		if err == nil && len(binding) > 0 && (session.NativeID == "" ||
-			session.BinaryPath != bin.Path || session.BinaryVersion != bin.Version || session.Workdir != p.Workdir) {
+		if err == nil && len(binding) > 0 && sessionStale(session, p, bin) {
 			if err := tx.RetireIdleSession(ctx, session.ID, now); err != nil {
 				return err
 			}
@@ -96,6 +101,8 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 			l.NewSession, l.Instructions = true, instructions
 		} else if err != nil {
 			return err
+		} else {
+			l.SessionInstructions = session.Instructions
 		}
 		l.SessionID, l.NativeSessionID = session.ID, session.NativeID
 		l.TurnID, err = newID("trn")
@@ -144,6 +151,40 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 	}
 	l.Token = token
 	return l, nil
+}
+
+// sessionStale reports whether an issue run must start a new native session
+// instead of resuming the participant's active one: it never learned its native
+// identity, or the binary or working directory changed since it was created.
+func sessionStale(session coordination.TurnSession, p coordination.TurnParticipant, bin agent.Binary) bool {
+	return session.NativeID == "" || session.BinaryPath != bin.Path || session.BinaryVersion != bin.Version || session.Workdir != p.Workdir
+}
+
+// ResumesSession reports whether the participant's next issue turn with bin will
+// resume its native session, by the rule BeginTurn applies. A caller uses it to
+// send a delta that relies on the session's memory only when that memory exists.
+func (s *Service) ResumesSession(ctx context.Context, participantID string, bin agent.Binary) (bool, error) {
+	var resumes bool
+	err := s.tx(ctx, func(tx store.Coordination) error {
+		resumes = false // retries of the callback start from the same value
+		p, err := tx.FindTurnParticipant(ctx, participantID)
+		if err != nil {
+			return err
+		}
+		session, err := tx.FindActiveSession(ctx, participantID)
+		if errors.Is(err, store.ErrMissing) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		resumes = !sessionStale(session, p, bin)
+		return nil
+	})
+	if err != nil {
+		return false, s.translate(ctx, "check session resume", err)
+	}
+	return resumes, nil
 }
 
 func newSession(participantID string, lease TurnLease, instructions string, binary agent.Binary, now time.Time) (coordination.TurnSession, error) {
@@ -205,10 +246,14 @@ func recordNativeSessionID(ctx context.Context, tx store.Coordination, turnID, n
 type TurnOutcome struct {
 	Result agent.TurnResult
 	// Resumed marks a turn that continued an existing native session.
-	Resumed   bool
-	StartErr  error // the process could not be started or its stream failed
-	LogPath   string
-	LogSHA256 string
+	Resumed  bool
+	StartErr error // the process could not be started or its stream failed
+	// HarnessNotStarted marks a resumed turn that failed before the native
+	// harness produced any output. The failure is evidence about the runtime,
+	// not about the native session, so the session is kept for the next turn.
+	HarnessNotStarted bool
+	LogPath           string
+	LogSHA256         string
 }
 
 // FinishTurn records a turn's terminal state and usage and revokes its
@@ -275,8 +320,10 @@ func (s *Service) FinishTurn(ctx context.Context, turnID string, o TurnOutcome) 
 			return err
 		}
 		// A failed turn without a confirmed session may never have created one, or
-		// the native session expired. A stopped resumed turn keeps its session.
-		unconfirmed := r.NativeSessionID == "" && (state == "FAILED" || state == "INTERRUPTED" && !o.Resumed)
+		// the native session expired. A stopped resumed turn keeps its session, and
+		// so does a resumed turn whose harness never started.
+		unconfirmed := r.NativeSessionID == "" && !o.HarnessNotStarted &&
+			(state == "FAILED" || state == "INTERRUPTED" && !o.Resumed)
 		if identityChanged || unconfirmed {
 			return tx.FailTurnSession(ctx, turnID, now)
 		}
@@ -303,6 +350,9 @@ func (s *Service) RecoverInterrupted(ctx context.Context) (int, error) {
 
 // Authenticate resolves a live per-turn token to a scoped principal.
 func (s *Service) Authenticate(ctx context.Context, token string) (Principal, error) {
+	if strings.HasPrefix(token, sessionTokenPrefix) && len(token) <= 128 {
+		return s.authenticateSession(ctx, token)
+	}
 	if !strings.HasPrefix(token, tokenPrefix) || len(token) > 128 {
 		return Principal{}, erp.Unauthenticated
 	}
@@ -319,7 +369,12 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 	return p, nil
 }
 
-const tokenPrefix = "aet_"
+const (
+	tokenPrefix = "aet_"
+	// sessionTokenPrefix marks a process credential. It is held in memory only
+	// and means "whichever turn of this session is running now".
+	sessionTokenPrefix = "aes_"
+)
 
 func newToken() (string, error) {
 	b := make([]byte, 32)
@@ -337,4 +392,65 @@ func newUUID() (string, error) {
 	b[6] = b[6]&0x0f | 0x40
 	b[8] = b[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
+}
+
+// SessionCredential returns the process credential of a session, creating it on
+// first use. A native process that outlives its turn is launched with it once.
+// It authenticates only while the session has a running turn, and then as that
+// turn: between turns every call is refused, so a kept-alive process holds no
+// standing authority. It exists in memory only, so it dies with the application,
+// and a restarted application starts a new process with a new credential.
+func (s *Service) SessionCredential(sessionID string) (string, error) {
+	s.credentialsMu.Lock()
+	defer s.credentialsMu.Unlock()
+	for digest, id := range s.credentials {
+		if id == sessionID {
+			if token, ok := s.credentialTokens[digest]; ok {
+				return token, nil
+			}
+		}
+	}
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("generate session credential: %w", err)
+	}
+	token := sessionTokenPrefix + base64.RawURLEncoding.EncodeToString(b)
+	if s.credentials == nil {
+		s.credentials, s.credentialTokens = map[string]string{}, map[string]string{}
+	}
+	digest := sha256Hex(token)
+	s.credentials[digest], s.credentialTokens[digest] = sessionID, token
+	return token, nil
+}
+
+// ReleaseSessionCredential revokes a session's process credential.
+func (s *Service) ReleaseSessionCredential(sessionID string) {
+	s.credentialsMu.Lock()
+	defer s.credentialsMu.Unlock()
+	for digest, id := range s.credentials {
+		if id == sessionID {
+			delete(s.credentials, digest)
+			delete(s.credentialTokens, digest)
+		}
+	}
+}
+
+func (s *Service) authenticateSession(ctx context.Context, token string) (Principal, error) {
+	s.credentialsMu.Lock()
+	sessionID, ok := s.credentials[sha256Hex(token)]
+	s.credentialsMu.Unlock()
+	if !ok {
+		return Principal{}, erp.Unauthenticated
+	}
+	p, expires, err := s.store.FindSessionTurn(ctx, sessionID)
+	if errors.Is(err, store.ErrMissing) {
+		return Principal{}, erp.Unauthenticated
+	}
+	if err != nil {
+		return Principal{}, s.translate(ctx, "authenticate session", err)
+	}
+	if !s.now().Before(expires) {
+		return Principal{}, erp.Unauthenticated
+	}
+	return p, nil
 }

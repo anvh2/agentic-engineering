@@ -46,8 +46,42 @@ func TestClaudeArgumentsPreserveNativePermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined = strings.Join(args, " ")
-	if !strings.Contains(joined, "--resume") || strings.Contains(joined, "--session-id") || strings.Contains(joined, "--append-system-prompt") {
-		t.Fatalf("resume duplicated bootstrap: %s", joined)
+	// Claude Code 2.1.59 keeps --append-system-prompt in the process, not the
+	// transcript (AEP-08 Attempt 2: the bootstrap is absent from the session
+	// file and the resumed prompt shrank by its size). A resume re-applies the
+	// session's bootstrap exactly once, to the system prompt only.
+	if !strings.Contains(joined, "--resume") || strings.Contains(joined, "--session-id") ||
+		strings.Count(joined, "--append-system-prompt") != 1 {
+		t.Fatalf("resume must re-apply the bootstrap once: %s", joined)
+	}
+	spec.Instructions, spec.SessionInstructions = "", "Role: Stored"
+	args, err = ClaudeArgs(spec, "/tmp/mcp.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if joined = strings.Join(args, " "); !strings.Contains(joined, "--append-system-prompt Role: Stored") {
+		t.Fatalf("resume must re-apply the stored session bootstrap: %s", joined)
+	}
+	spec.SessionInstructions = ""
+	args, err = ClaudeArgs(spec, "/tmp/mcp.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if joined = strings.Join(args, " "); strings.Contains(joined, "--append-system-prompt") {
+		t.Fatalf("a session without a bootstrap must not get one: %s", joined)
+	}
+}
+
+func TestClaudeEffortIsExplicitAndValidated(t *testing.T) {
+	spec := claudeFixture()
+	spec.Effort = "high"
+	args, err := ClaudeArgs(spec, "/tmp/mcp.json")
+	if err != nil || !strings.Contains(strings.Join(args, " "), "--effort high") {
+		t.Fatalf("effort omitted: %v %v", args, err)
+	}
+	spec.Effort = "xhigh"
+	if _, err := ClaudeArgs(spec, "/tmp/mcp.json"); err == nil {
+		t.Fatal("unsupported Claude effort accepted")
 	}
 }
 
@@ -198,5 +232,59 @@ func TestClaudeIncreasingInvocationCountersAndReplay(t *testing.T) {
 	interrupted.line([]byte(`{"type":"assistant","message":{"usage":{"input_tokens":99}}}`))
 	if len(interrupted.result.Usage) != 0 {
 		t.Fatal("partial usage invented an invocation total")
+	}
+}
+
+func TestClaudeNativeBudgetCapIsOptInAndRoundedUp(t *testing.T) {
+	spec := claudeFixture()
+	args, err := ClaudeArgs(spec, "/tmp/mcp.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join(args, " "), "--max-budget-usd") {
+		t.Fatal("no cap may be passed unless the runtime asked for one")
+	}
+	spec.MaxBudgetUSD = 0.0312
+	args, err = ClaudeArgs(spec, "/tmp/mcp.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, arg := range args {
+		if arg == "--max-budget-usd" {
+			if args[i+1] != "0.04" {
+				t.Fatalf("cap = %s, want 0.04", args[i+1])
+			}
+			return
+		}
+	}
+	t.Fatal("cap was not passed")
+}
+
+func TestClaudeLeanProfilePreservesNativeCapabilities(t *testing.T) {
+	spec := claudeFixture()
+	args, err := ClaudeArgs(spec, "/tmp/mcp.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, flag := range []string{"--strict-mcp-config", "--disable-slash-commands"} {
+		if strings.Contains(strings.Join(args, " "), flag) {
+			t.Fatalf("the default profile must leave the harness unchanged, found %s", flag)
+		}
+	}
+	spec.Lean = true
+	args, err = ClaudeArgs(spec, "/tmp/mcp.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(args, " ")
+	for _, flag := range []string{"--mcp-config", "--allowedTools"} {
+		if !strings.Contains(joined, flag) {
+			t.Errorf("lean profile is missing %s: %s", flag, joined)
+		}
+	}
+	for _, dangerous := range []string{"--dangerously-skip-permissions", "--tools", "--setting-sources", "--bare", "--strict-mcp-config", "--disable-slash-commands"} {
+		if strings.Contains(joined, dangerous) {
+			t.Errorf("lean profile must not weaken or hide anything else: %s", dangerous)
+		}
 	}
 }

@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"math"
 	"sort"
 	"time"
 
@@ -51,7 +52,38 @@ func (s *Turns) FindTurnParticipant(ctx context.Context, id string) (c.TurnParti
 		return c.TurnParticipant{}, store.ErrMissing
 	}
 	o := s.objectives[p.profile.ObjectiveID]
-	return c.TurnParticipant{ObjectiveID: p.profile.ObjectiveID, Username: p.profile.Username, Provider: p.profile.Agent, Workdir: p.profile.Workdir, Status: "ACTIVE", WakeBudget: o.objective.WakeBudget, WakesUsed: o.wakes}, nil
+	return c.TurnParticipant{ObjectiveID: p.profile.ObjectiveID, Username: p.profile.Username, Provider: p.profile.Agent, Workdir: p.profile.Workdir, Status: o.state(), WakeBudget: o.objective.WakeBudget, WakesUsed: o.wakes}, nil
+}
+func (s *Turns) SettleObjective(ctx context.Context, id, status string, _ time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	o, ok := s.objectives[id]
+	if !ok {
+		return store.ErrMissing
+	}
+	if o.state() != "ACTIVE" {
+		return nil
+	}
+	owned := func(sessionID string) bool {
+		return s.participants[s.sessions[sessionID].session.ParticipantID].profile.ObjectiveID == id
+	}
+	for _, t := range s.turns {
+		if t.state == "RUNNING" && owned(t.start.SessionID) {
+			return store.ErrStale
+		}
+	}
+	for key, r := range s.sessions {
+		if r.state == "ACTIVE" && owned(key) {
+			r.state = "CLOSED"
+			s.sessions[key] = r
+		}
+	}
+	o.status = status
+	s.objectives[id] = o
+	return nil
 }
 func (s *Turns) CountWake(ctx context.Context, id string) error {
 	s.mu.Lock()
@@ -188,6 +220,22 @@ func (s *Turns) FindTurnToken(ctx context.Context, digest string) (c.Principal, 
 		return c.Principal{}, time.Time{}, err
 	}
 	return s.principal(s.tokens[digest])
+}
+func (s *Turns) FindSessionTurn(ctx context.Context, sessionID string) (c.Principal, time.Time, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if err := ctx.Err(); err != nil {
+		return c.Principal{}, time.Time{}, err
+	}
+	for _, k := range s.tokens {
+		if s.turns[k.turn].start.SessionID != sessionID {
+			continue
+		}
+		if p, at, err := s.principal(k); err == nil {
+			return p, at, nil
+		}
+	}
+	return c.Principal{}, time.Time{}, store.ErrMissing
 }
 func (s *Turns) LiveTurnExpiration(ctx context.Context, p c.Principal) (time.Time, error) {
 	s.mu.RLock()
@@ -448,4 +496,45 @@ func (s *Turns) ListTurns(ctx context.Context, id string, limit int) ([]c.TurnSu
 		out = out[:limit]
 	}
 	return out, nil
+}
+
+// ObjectiveSpend aggregates every usage row of the objective.
+func (s *Turns) ObjectiveSpend(ctx context.Context, id string) (c.SpendTotals, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var totals c.SpendTotals
+	if err := ctx.Err(); err != nil {
+		return totals, err
+	}
+	counted := map[string]bool{}
+	for key, t := range s.turns {
+		se := s.sessions[t.start.SessionID].session
+		if s.participants[se.ParticipantID].profile.ObjectiveID != id {
+			continue
+		}
+		totals.TurnsCounted++
+		counted[key] = true
+		if t.state != "RUNNING" {
+			totals.TurnsWithoutUsage++
+		}
+	}
+	withUsage := map[string]bool{}
+	for _, u := range s.usage {
+		if !counted[u.TurnID] {
+			continue
+		}
+		if !withUsage[u.TurnID] && counted[u.TurnID] {
+			withUsage[u.TurnID] = true
+			if s.turns[u.TurnID].state != "RUNNING" {
+				totals.TurnsWithoutUsage--
+			}
+		}
+		if u.CostUSD == nil {
+			totals.UnreportedRecords++
+			continue
+		}
+		totals.ReportedRecords++
+		totals.CostMicroUSD += int64(math.Round(*u.CostUSD * 1e6))
+	}
+	return totals, nil
 }

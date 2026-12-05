@@ -30,18 +30,20 @@ type Attempt struct {
 	recorder *Recorder
 	trace    observability.Trace
 
-	mu       sync.Mutex
-	counters map[string]int
-	agents   map[string]string // agent UID -> snapshot UID
-	turns    map[string]int    // snapshot UID -> last ordinal
-	ordinals map[string]int    // turn key -> assigned ordinal, so a replay keeps it
-	root     *Span
-	finished bool
-	parents  map[string]*Span // W3C span ID -> span, for every traceparent handed out
-	sent     map[string]bool  // record UIDs already submitted: replays are ignored
-	spans    map[string]*Span // by UID: starting a key twice returns the first span
-	epoch    string           // separates keys written by a resumed process from earlier ones
-	resumed  bool
+	mu        sync.Mutex
+	counters  map[string]int
+	agents    map[string]string // agent UID -> snapshot UID
+	turns     map[string]int    // snapshot UID -> last ordinal
+	ordinals  map[string]int    // turn key -> assigned ordinal, so a replay keeps it
+	root      *Span
+	finished  bool
+	parents   map[string]*Span  // W3C span ID -> span, for every traceparent handed out
+	sent      map[string]uint64 // recent UIDs; DuckDB is the durable dedup boundary
+	sentOrder []sentEntry
+	sentSeq   uint64
+	spans     map[string]*Span // by UID: starting a key twice returns the first span
+	epoch     string           // separates keys written by a resumed process from earlier ones
+	resumed   bool
 }
 
 // Span is one operation. End is idempotent.
@@ -95,7 +97,7 @@ func (r *Recorder) Begin(info AttemptInfo) *Attempt {
 			// DuckDB keeps microseconds; the anchor must round-trip for replay.
 			StartedAt: info.StartedAt.UTC().Truncate(time.Microsecond),
 		},
-		counters: map[string]int{}, agents: map[string]string{}, turns: map[string]int{}, ordinals: map[string]int{}, spans: map[string]*Span{}, parents: map[string]*Span{}, sent: map[string]bool{},
+		counters: map[string]int{}, agents: map[string]string{}, turns: map[string]int{}, ordinals: map[string]int{}, spans: map[string]*Span{}, parents: map[string]*Span{}, sent: map[string]uint64{},
 	}
 	if existing != nil {
 		a.trace, a.resumed, a.epoch = existing.Trace, true, strconv.FormatInt(time.Now().UnixNano(), 36)
@@ -137,6 +139,18 @@ func (a *Attempt) Traceparent(span *Span) string {
 	a.parents[spanID] = span
 	a.mu.Unlock()
 	return fmt.Sprintf("00-%s-%s-01", a.trace.TraceID, spanID)
+}
+
+// BindSession declares that provider telemetry naming sessionID belongs under
+// span. It is the fallback for providers that export a session identifier but
+// no W3C trace context; telemetry that carries a trace ID is still correlated
+// by that ID first. Safe on a nil attempt or span, and ignored for an ID that
+// is not identifier-safe.
+func (a *Attempt) BindSession(span *Span, sessionID string) {
+	if a == nil || span == nil || a.recorder == nil || sessionID == "" || len(sessionID) > 128 || !identifier(sessionID) {
+		return
+	}
+	a.recorder.bindSession(sessionID, a, span)
 }
 
 // TraceID returns the W3C trace ID ("" when disabled).
@@ -226,6 +240,30 @@ func (s *Span) Event(name string, attrs map[string]string) {
 	a.mu.Unlock()
 	a.submit(observability.Batch{Events: []observability.Event{{
 		UID: uid("event", s.uid, name, strconv.Itoa(n)), SpanUID: s.uid, Name: clean(name, "event"),
+		OccurredAt: time.Now().UTC(), Source: observability.SourceAeRuntime, Attributes: attrs,
+	}}})
+}
+
+// EventOnce records a native observation identified by key, a provider
+// message or tool-use ID. Its UID derives from the span, name and key, so the
+// same observation submitted again is one stored row: the trace store's UID
+// uniqueness is the durable dedup boundary, and the span scopes it to one turn.
+// An empty key falls back to an ordinary event.
+func (s *Span) EventOnce(name, key string, attrs map[string]string) {
+	if s == nil {
+		return
+	}
+	if key == "" {
+		s.Event(name, attrs)
+		return
+	}
+	a := s.attempt
+	id := uid("event", s.uid, name, "native", key)
+	if !a.once(id) {
+		return
+	}
+	a.submit(observability.Batch{Events: []observability.Event{{
+		UID: id, SpanUID: s.uid, Name: clean(name, "event"),
 		OccurredAt: time.Now().UTC(), Source: observability.SourceAeRuntime, Attributes: attrs,
 	}}})
 }
@@ -459,9 +497,24 @@ func nowUTC() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
 func (a *Attempt) once(uid string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.sent[uid] {
+	if a.sent[uid] != 0 {
 		return false
 	}
-	a.sent[uid] = true
+	a.sentSeq++
+	a.sent[uid] = a.sentSeq
+	a.sentOrder = append(a.sentOrder, sentEntry{uid, a.sentSeq})
+	const recentUIDs = 512
+	for len(a.sentOrder) > recentUIDs {
+		old := a.sentOrder[0]
+		a.sentOrder = a.sentOrder[1:]
+		if a.sent[old.uid] == old.seq {
+			delete(a.sent, old.uid)
+		}
+	}
 	return true
+}
+
+type sentEntry struct {
+	uid string
+	seq uint64
 }

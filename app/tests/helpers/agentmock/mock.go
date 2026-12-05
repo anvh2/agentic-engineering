@@ -304,3 +304,10 @@ func syntheticEvent(seq int) agent.Event {
 	raw, _ := json.Marshal(map[string]any{"type": "synthetic", "ok": true})
 	return agent.Event{Seq: seq, Type: "synthetic", Raw: raw}
 }
+
+// InitEvent is Claude's first stream event, which names the model the CLI
+// actually resolved. It is what an effective-model check observes.
+func InitEvent(session, model string) agent.Event {
+	raw, _ := json.Marshal(map[string]any{"type": "system", "subtype": "init", "session_id": session, "model": model})
+	return agent.Event{Seq: 1, Type: "system", NativeID: session, Raw: raw}
+}

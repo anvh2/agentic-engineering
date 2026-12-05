@@ -19,6 +19,7 @@ import (
 	common "go.opentelemetry.io/proto/otlp/common/v1"
 	logsdata "go.opentelemetry.io/proto/otlp/logs/v1"
 	metricsdata "go.opentelemetry.io/proto/otlp/metrics/v1"
+	resourcev1 "go.opentelemetry.io/proto/otlp/resource/v1"
 	tracedata "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/protobuf/proto"
 )
@@ -325,5 +326,82 @@ func TestIngestionStopsAfterShutdown(t *testing.T) {
 	}
 	if s := r.ingestor.Stats(); s.Rejected != 1 {
 		t.Fatalf("%+v", s)
+	}
+}
+
+func TestProviderLogsWithoutTraceContextCorrelateThroughTheBoundSession(t *testing.T) {
+	r := newRig(t, tracing.Config{}, nil)
+	r.attempt.BindSession(r.agent, "sess-1")
+	at := time.Now().UTC()
+	// The provider names only its session: no trace ID, no span ID.
+	bound := logRequest(nil, nil, at, str("event.name", "api_request"), str("session.id", "sess-1"), str("request_id", "req-9"), num("input_tokens", 7))
+	stranger := logRequest(nil, nil, at.Add(time.Second), str("event.name", "api_request"), str("session.id", "someone-else"))
+	hostile := logRequest(nil, nil, at.Add(2*time.Second), str("event.name", "api_request"), str("session.id", "sess-1 \n injected"))
+	unknownTrace := logRequest(make([]byte, 16), nil, at.Add(3*time.Second), str("event.name", "api_request"), str("session.id", "sess-1"))
+	unknownTrace.ResourceLogs[0].ScopeLogs[0].LogRecords[0].TraceId[0] = 1
+	for _, req := range []*logs.ExportLogsServiceRequest{bound, bound, stranger, hostile, unknownTrace} { // bound is a sender retry
+		if resp := r.post(t, "/v1/logs", req, r.receiver.Token()); resp.StatusCode != http.StatusOK {
+			t.Fatalf("status %d", resp.StatusCode)
+		}
+	}
+	if err := r.recorder.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	_, events, usage := r.sink.all()
+	var got []observability.Event
+	for _, e := range events {
+		if e.Name == "api_request" {
+			got = append(got, e)
+		}
+	}
+	if len(got) != 1 {
+		t.Fatalf("only the bound session may be stored, once: %d events", len(got))
+	}
+	if got[0].SpanUID != r.agent.UID() || got[0].Attributes["correlation"] != "session" || got[0].Attributes["request_id"] != "req-9" {
+		t.Fatalf("event must attach to the bound turn span and say how: %+v", got[0])
+	}
+	if _, leaked := got[0].Attributes["session.id"]; leaked || usage != 0 {
+		t.Fatalf("the session id is a lookup key, not stored evidence, and the usage ledger stays untouched: %v usage=%d", got[0].Attributes, usage)
+	}
+	if s := r.ingestor.Stats(); s.Records != 1 || s.Duplicates != 1 || s.Uncorrelated != 3 {
+		t.Fatalf("stats: %+v", s)
+	}
+}
+
+func TestTraceContextOutranksAmbiguousResumedSession(t *testing.T) {
+	r := newRig(t, tracing.Config{}, nil)
+	other := r.attempt.Start(r.attempt.Root(), "AGENT", "agent two", observability.SourceAeRuntime, "agent-two", nil)
+	r.attempt.BindSession(r.agent, "sess-2")
+	r.attempt.BindSession(other, "sess-2") // the session was resumed by a later turn
+	trace, span := r.ids()
+	at := time.Now().UTC()
+	// Same session, but this record carries a real trace context: it wins.
+	withTrace := logRequest(trace, span, at, str("event.name", "with_trace"), str("session.id", "sess-2"))
+	// The resource, not the record, names the session.
+	viaResource := &logs.ExportLogsServiceRequest{ResourceLogs: []*logsdata.ResourceLogs{{
+		Resource: &resourcev1.Resource{Attributes: []*common.KeyValue{str("session.id", "sess-2")}},
+		ScopeLogs: []*logsdata.ScopeLogs{{LogRecords: []*logsdata.LogRecord{{
+			TimeUnixNano: uint64(at.Add(time.Second).UnixNano()), Attributes: []*common.KeyValue{str("event.name", "via_resource")}}}}}}}}
+	for _, req := range []*logs.ExportLogsServiceRequest{withTrace, viaResource} {
+		if resp := r.post(t, "/v1/logs", req, r.receiver.Token()); resp.StatusCode != http.StatusOK {
+			t.Fatalf("status %d", resp.StatusCode)
+		}
+	}
+	if err := r.recorder.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	_, events, _ := r.sink.all()
+	byName := map[string]observability.Event{}
+	for _, e := range events {
+		byName[e.Name] = e
+	}
+	if e := byName["with_trace"]; e.SpanUID != r.agent.UID() || e.Attributes["correlation"] != "span" {
+		t.Fatalf("a trace context must win over the session: %+v", e)
+	}
+	if _, ok := byName["via_resource"]; ok {
+		t.Fatal("session-only telemetry after resume must remain unresolved")
+	}
+	if stats := r.ingestor.Stats(); stats.Uncorrelated != 1 {
+		t.Fatalf("ambiguous session must be counted as uncorrelated: %+v", stats)
 	}
 }

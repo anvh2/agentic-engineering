@@ -118,27 +118,58 @@ type Usage struct {
 
 // Run is one native turn.
 type Run struct {
-	TurnID             string               `json:"turnId"`
+	TurnID string `json:"turnId"`
+	// Attempt is the execution attempt the turn ran in; Current says it is the
+	// view's current one. Earlier attempts' runs stay as history.
+	Attempt            int                  `json:"attempt"`
+	Current            bool                 `json:"current"`
 	Context            agent.ContextMetrics `json:"context"`
 	VerificationParent string               `json:"verificationParent,omitempty"`
 	Duty               core.Duty            `json:"duty"`
 	AgentID            string               `json:"agentId"`
 	AgentName          string               `json:"agentName"`
 	Harness            string               `json:"harness"`
-	Purpose            string               `json:"purpose"`
-	State              string               `json:"state"` // running, succeeded, failed, interrupted
-	StartedAt          string               `json:"startedAt"`
-	EndedAt            string               `json:"endedAt"`
-	Error              string               `json:"error"`
-	FinalText          string               `json:"finalText"`
-	Events             int                  `json:"events"`
-	ToolFailures       int                  `json:"toolFailures"`
-	Usage              []Usage              `json:"usage"`
-	KnowledgeVersion   string               `json:"knowledgeVersion"`
-	KnowledgeRevision  string               `json:"knowledgeRevision"`
-	EvidencePath       string               `json:"evidencePath"`
-	EvidenceSHA256     string               `json:"evidenceSha256"`
-	NativeSessionID    string               `json:"nativeSessionId"`
+	// RequestedModel is what the runtime asked the harness for; empty means it
+	// delegated to the harness default. EffectiveModel is what the native stream
+	// reported it ran, and ModelCheck how the two agree (see agent.CheckModel).
+	// BinaryVersion is the native CLI version resolved before the turn.
+	RequestedModel   string `json:"requestedModel,omitempty"`
+	EffectiveModel   string `json:"effectiveModel,omitempty"`
+	ModelCheck       string `json:"modelCheck,omitempty"`
+	ConfiguredEffort string `json:"configuredEffort,omitempty"`
+	RequestedEffort  string `json:"requestedEffort,omitempty"`
+	EffectiveEffort  string `json:"effectiveEffort,omitempty"`
+	EffortCheck      string `json:"effortCheck,omitempty"`
+	BinaryVersion    string `json:"binaryVersion,omitempty"`
+	// NativeProfile is the profile the turn really ran with (NATIVE or LEAN).
+	NativeProfile string `json:"nativeProfile,omitempty"`
+	// Transport is how the turn reached the harness: PROCESS (one process per
+	// turn), PERSISTENT (a process that outlives the turn) or FALLBACK (persistent
+	// was requested and the turn ran per-turn; TransportReason says why).
+	Transport       string `json:"transport,omitempty"`
+	TransportReason string `json:"transportReason,omitempty"`
+	// UsageUnverified marks usage from a persistent process whose reporting
+	// scope could not be established for this turn.
+	UsageUnverified bool `json:"usageUnverified,omitempty"`
+	// ProcessRoute says, for a PERSISTENT turn, whether it REUSED a live
+	// process or STARTED one (to create or resume the native session). The
+	// native session ID says whether the session continued; this says whether
+	// the process did. Empty for other transports.
+	ProcessRoute      string  `json:"processRoute,omitempty"`
+	Purpose           string  `json:"purpose"`
+	State             string  `json:"state"` // running, succeeded, failed, interrupted
+	StartedAt         string  `json:"startedAt"`
+	EndedAt           string  `json:"endedAt"`
+	Error             string  `json:"error"`
+	FinalText         string  `json:"finalText"`
+	Events            int     `json:"events"`
+	ToolFailures      int     `json:"toolFailures"`
+	Usage             []Usage `json:"usage"`
+	KnowledgeVersion  string  `json:"knowledgeVersion"`
+	KnowledgeRevision string  `json:"knowledgeRevision"`
+	EvidencePath      string  `json:"evidencePath"`
+	EvidenceSHA256    string  `json:"evidenceSha256"`
+	NativeSessionID   string  `json:"nativeSessionId"`
 }
 
 // Command is a shell command observed in a native event stream.
@@ -187,9 +218,14 @@ type Execution struct {
 	Detail    string `json:"detail"`
 	Error     string `json:"error"`
 	Attempt   int    `json:"attempt"`
+	// SettlementPending means the accepted task is durable but its objective,
+	// sessions or temporary knowledge cleanup still need reconciliation.
+	SettlementPending bool `json:"settlementPending"`
 	// FirstAttempt is the attempt that began the current worktrees; the retry
 	// limit counts from it.
-	FirstAttempt    int               `json:"firstAttempt"`
+	FirstAttempt int `json:"firstAttempt"`
+	// Metrics totals the runs of the current attempt apart from earlier ones.
+	Metrics         Metrics           `json:"metrics"`
 	ReviewRounds    int               `json:"reviewRounds"`
 	MaxReviewRounds int               `json:"maxReviewRounds"`
 	PendingComments int               `json:"pendingComments"`

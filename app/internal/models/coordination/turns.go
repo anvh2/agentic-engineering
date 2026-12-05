@@ -67,5 +67,6 @@ type RunBinding struct {
 	// Model is the resolved override passed to this run; empty means the
 	// harness default.
 	Model          string   `json:"model"`
+	Effort         string   `json:"effort,omitempty"`
 	AssignedGroups []string `json:"assignedGroups"`
 }

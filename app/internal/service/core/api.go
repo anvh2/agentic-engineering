@@ -19,6 +19,7 @@ const (
 	MaxIdempotencyKeyBytes = 128
 	DefaultReadLimit       = 50
 	MaxReadLimit           = 200
+	MaxReadPageBytes       = 64 << 10
 )
 
 // SendMessageInput is what an agent may choose. Author, scope and time are

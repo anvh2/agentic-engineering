@@ -15,15 +15,22 @@ func insertContext(ctx context.Context, transaction *sql.Tx, traceID int64, item
 		}
 		spanID = id
 	}
+	legacyAction := item.Action
+	switch item.Action {
+	case "REUSED", "SKIPPED":
+		legacyAction = "SELECTED"
+	case "READ":
+		legacyAction = "RETRIEVED"
+	}
 	const insertSQL = `INSERT INTO context_components (
-		uid, payload_sha256, trace_id, span_id, component_key, kind, action,
+		uid, payload_sha256, trace_id, span_id, component_key, kind, action, action_v2,
 		load_policy, version, content_sha256, content_bytes, estimated_tokens,
 		selection_reason, occurred_at, source
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(uid) DO NOTHING`
 	const selectSQL = `SELECT id, payload_sha256 FROM context_components WHERE uid = ?`
 	_, err := insertImmutable(ctx, transaction, item.UID, item, insertSQL, selectSQL,
-		traceID, spanID, item.ComponentKey, item.Kind, item.Action,
+		traceID, spanID, item.ComponentKey, item.Kind, legacyAction, item.Action,
 		optionalString(item.LoadPolicy), optionalString(item.Version),
 		optionalString(item.ContentSHA256), item.ContentBytes, item.EstimatedTokens,
 		optionalString(item.SelectionReason), utc(item.OccurredAt), item.Source)

@@ -110,3 +110,38 @@ func TestReaderUsageTotalsAndSimulation(t *testing.T) {
 		t.Fatalf("unknown measurements must stay nil and mock must be flagged: %+v", u)
 	}
 }
+
+func TestContextStatesPersistAndReplay(t *testing.T) {
+	store := openStore(t)
+	batch := fixtures.Batch()
+	states := []observability.ContextAction{
+		observability.ContextActionAvailable, observability.ContextActionSelected,
+		observability.ContextActionInjected, observability.ContextActionReused,
+		observability.ContextActionRead, observability.ContextActionSkipped,
+	}
+	for i, state := range states {
+		batch.Context = append(batch.Context, observability.ContextComponent{
+			UID: "state-" + string(state), SpanUID: "span-1", ComponentKey: "doc-" + string(state),
+			Kind: "KNOWLEDGE", Action: state, Source: observability.SourceAeRuntime,
+			OccurredAt: batch.Trace.StartedAt.Add(time.Duration(i) * time.Second),
+		})
+	}
+	for i := 0; i < 2; i++ {
+		if err := store.Ingest(t.Context(), batch); err != nil {
+			t.Fatalf("ingest %d: %v", i, err)
+		}
+	}
+	got, err := store.GetTrace(t.Context(), "execution-1", 1)
+	if err != nil || len(got.Context) != len(states) {
+		t.Fatalf("context replay: %v %+v", err, got.Context)
+	}
+	for i, item := range got.Context {
+		if item.Action != states[i] {
+			t.Fatalf("state %d: got %s, want %s", i, item.Action, states[i])
+		}
+	}
+	batch.Context[0].Action = "UNKNOWN"
+	if err := store.Ingest(t.Context(), batch); err == nil {
+		t.Fatal("invalid context state accepted")
+	}
+}

@@ -32,9 +32,9 @@ func openTraceStore(t *testing.T, path string) (*duckdb.Store, func()) {
 	return store, func() { _ = db.Close() }
 }
 
-// TestExecutionTraceThroughTheRealOrchestration runs the rework flow with
+// TestExecutionTraceThroughTheRealOrchestrationInDuckDB runs the rework flow with
 // AgentMock and reads the trace back from DuckDB through the query contract.
-func TestExecutionTraceThroughTheRealOrchestration(t *testing.T) {
+func TestExecutionTraceThroughTheRealOrchestrationInDuckDB(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "observability.duckdb")
 	store, closeStore := openTraceStore(t, path)
 	recorder, err := tracing.New(store, tracing.Config{})

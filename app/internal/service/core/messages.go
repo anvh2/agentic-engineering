@@ -153,6 +153,18 @@ func (s *Service) ReadMessages(ctx context.Context, p Principal, after int64, li
 			messages = messages[:limit]
 			page.HasMore = true
 		}
+		// Bound the text returned to a native model. Remaining messages stay in
+		// SQLite and are fetched with NextAfter; the cursor advances only through
+		// the returned prefix. A single message is already capped at 16 KiB.
+		bytes := 0
+		for i, message := range messages {
+			if bytes+len(message.Body) > MaxReadPageBytes {
+				messages = messages[:i]
+				page.HasMore = true
+				break
+			}
+			bytes += len(message.Body)
+		}
 		page.Messages = append(page.Messages, messages...)
 		page.NextAfter = after
 		if n := len(messages); n > 0 {

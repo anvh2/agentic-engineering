@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
 func (s *Coordination) InsertProject(ctx context.Context, project coordination.Project, createdAt time.Time) error {
@@ -66,4 +67,26 @@ func (s *Coordination) ListObjectiveParticipants(ctx context.Context, objectiveI
 		participants = append(participants, p)
 	}
 	return participants, rows.Err()
+}
+
+func (s *Coordination) SettleObjective(ctx context.Context, objectiveID, status string, at time.Time) error {
+	var active, running int
+	err := s.queries.QueryRowContext(ctx, `SELECT o.status = 'ACTIVE',
+		(SELECT COUNT(*) FROM turns t JOIN sessions se ON se.id = t.session_id JOIN participants p ON p.id = se.participant_id
+		 WHERE p.objective_id = o.id AND t.state = 'RUNNING') FROM objectives o WHERE o.id = ?`, objectiveID).Scan(&active, &running)
+	if err != nil {
+		return missing(err)
+	}
+	if active == 0 {
+		return nil // already settled; its sessions were closed with it
+	}
+	if running > 0 {
+		return store.ErrStale
+	}
+	stamp := at.Format(time.RFC3339Nano)
+	if _, err := s.queries.ExecContext(ctx, `UPDATE sessions SET state = 'CLOSED', closed_at = ? WHERE state = 'ACTIVE'
+		AND participant_id IN (SELECT id FROM participants WHERE objective_id = ?)`, stamp, objectiveID); err != nil {
+		return err
+	}
+	return singleWrite(s.queries.ExecContext(ctx, `UPDATE objectives SET status = ?, updated_at = ? WHERE id = ? AND status = 'ACTIVE'`, status, stamp, objectiveID))
 }

@@ -65,6 +65,21 @@ func (s *Executions) LoadExecutions(ctx context.Context) ([]store.ExecutionCheck
 	return result, nil
 }
 
+func (s *Executions) ExecutionRunAttempts(ctx context.Context, uid string) (map[string]int, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	result := map[string]int{}
+	for turnID, run := range s.runs {
+		if run.uid == uid {
+			result[turnID] = run.attempt
+		}
+	}
+	return result, nil
+}
+
 func (s *Executions) SaveExecution(ctx context.Context, cp store.ExecutionCheckpoint) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

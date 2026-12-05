@@ -20,6 +20,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -189,12 +190,18 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 			}
 		}
 		if s.contextBuilder != nil {
+			knowledgeDir, err := s.knowledgeSessionDir(e, p.duty)
+			if err != nil {
+				s.endStep(e, build, buildParent, err)
+				return err
+			}
 			snap, err := s.contextBuilder.BuildExecutionContext(ctx, ExecutionContextSource{
-				Profile:        p.profile,
-				Project:        e.projectSnapshot,
-				RepositoryDirs: dirs,
-				Task:           e.request.Title + " " + e.request.Description + " " + e.request.AcceptanceCriteria,
-				Phase:          initialPurpose(p),
+				Profile:            p.profile,
+				Project:            e.projectSnapshot,
+				RepositoryDirs:     dirs,
+				Task:               e.request.Title + " " + e.request.Description + " " + e.request.AcceptanceCriteria,
+				Phase:              initialPurpose(p),
+				KnowledgeDirectory: knowledgeDir,
 			})
 			if err != nil {
 				logger.Error(err, "BuildExecutionContext", "agent_id", p.profile.ID)
@@ -417,13 +424,17 @@ func (s *Service) implement(ctx context.Context, e *execution) error {
 	s.mu.Unlock()
 	purpose, phase, prompt := purposeImplement, PhaseImplementing, implementPrompt(e)
 	if revising {
-		purpose, phase, prompt = purposeRevise, PhaseRevising, revisePrompt(e)
+		findings, err := s.reviewFindings(ctx, e)
+		if err != nil {
+			return err
+		}
+		purpose, phase, prompt = purposeRevise, PhaseRevising, revisePrompt(e, findings)
 	}
 	before, err := s.lastMessage(ctx, e)
 	if err != nil {
 		return err
 	}
-	if _, err := s.turn(ctx, e, &e.assignee, phase, purpose, prompt); err != nil {
+	if _, err := s.turn(ctx, e, &e.assignee, phase, purpose, prompt, ""); err != nil {
 		return err
 	}
 	return s.requireHandoff(ctx, e, before)
@@ -439,7 +450,7 @@ func (s *Service) answer(ctx context.Context, e *execution) error {
 	s.mu.Lock()
 	reviewed := slices.Clone(e.trees)
 	s.mu.Unlock()
-	if _, err := s.turn(ctx, e, &e.assignee, PhaseResponding, purposeRespond, respondPrompt()); err != nil {
+	if _, err := s.turn(ctx, e, &e.assignee, PhaseResponding, purposeRespond, respondPrompt(), ""); err != nil {
 		s.withdrawIfChanged(e, reviewed)
 		return err
 	}
@@ -473,7 +484,7 @@ func (s *Service) requireHandoff(ctx context.Context, e *execution, before int64
 		return err
 	}
 	if missing != "" {
-		if _, err := s.turn(ctx, e, &e.assignee, PhaseImplementing, purposeHandoff, handoffPrompt(e, missing)); err != nil {
+		if _, err := s.turn(ctx, e, &e.assignee, PhaseImplementing, purposeHandoff, handoffPrompt(e, missing), ""); err != nil {
 			return err
 		}
 		if missing, submittedRevision, err = s.missingHandoff(ctx, e, before); err != nil {
@@ -527,6 +538,37 @@ func (s *Service) missingHandoff(ctx context.Context, e *execution, before int64
 	return strings.Join(missing, "; "), revision, nil
 }
 
+// reviewFindings reads the latest blocking review from the store, the record
+// of truth for reviews, formatted for a prompt.
+func (s *Service) reviewFindings(ctx context.Context, e *execution) (string, error) {
+	reviews, err := s.store.ListReviews(ctx, e.view.ObjectiveID)
+	if err != nil {
+		return "", err
+	}
+	return latestFindings(reviews), nil
+}
+
+// assigneeHandoff returns the assignee's latest message after the given one,
+// bounded, and every line of those messages that disputes a finding.
+func (s *Service) assigneeHandoff(ctx context.Context, objectiveID, assignee string, after int64) (string, []string, error) {
+	messages, err := s.store.ListMessages(ctx, objectiveID, after, 0)
+	if err != nil {
+		return "", nil, err
+	}
+	var (
+		latest  string
+		dispute []string
+	)
+	for _, m := range messages {
+		if m.From != assignee {
+			continue
+		}
+		latest = m.Body
+		dispute = append(dispute, disputeLines(m.Body)...)
+	}
+	return quote(latest, maxQuotedFindings), dispute[:min(len(dispute), maxQuotedLines)], nil
+}
+
 // review runs the independent reviewer on the captured snapshot.
 func (s *Service) review(ctx context.Context, e *execution) error {
 	logger := s.log.WithName("Service.review").WithValues("issue_id", e.request.IssueID)
@@ -537,24 +579,69 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	}
 	trees := slices.Clone(e.trees)
 	answering := e.verdict == core.VerdictApproved
+	previous := slices.Clone(e.lastReviewed)
+	// The content the reviewer rejected last, resubmitted unchanged: the
+	// assignee disputed the findings, added evidence, or did nothing.
+	var rejected *rejection
+	if e.rejection != nil && slices.Equal(e.rejection.Trees, trees) && !answering {
+		rejected = e.rejection
+	}
+	lastRejection := e.rejection
 	s.mu.Unlock()
+	// The assignee's answer to the last request for changes. A dispute in it is
+	// what the reviewer must weigh; it is read once, before the review turn.
+	var dispute []string
+	if lastRejection != nil && !answering {
+		var err error
+		if _, dispute, err = s.assigneeHandoff(ctx, e.view.ObjectiveID, e.assignee.profile.Username, lastRejection.Message); err != nil {
+			return err
+		}
+	}
 	for i, checkout := range e.reviewer.checkouts {
 		if err := checkout.Show(ctx, commits[i]); err != nil {
 			logger.Error(err, "workspace.Show", "repository", checkout.Repository.Name)
 			return fmt.Errorf("%w: %w", erp.IssueWorkspaceChanged, err)
 		}
 	}
-	purpose, phase, prompt := purposeReview, PhaseReviewing, reviewPrompt(e, commits)
+	changes := reviewChanges(e, previous, commits)
+	var findings string
+	if changes != "" {
+		var err error
+		if findings, err = s.reviewFindings(ctx, e); err != nil {
+			return err
+		}
+	}
+	purpose, phase := purposeReview, PhaseReviewing
+	prompt, continued := reviewPrompt(e, commits)+reviewDelta(changes, findings), reReviewPrompt(e, changes)
 	if answering {
-		purpose, phase, prompt = purposeRespond, PhaseResponding, respondPrompt()
+		purpose, phase, prompt, continued = purposeRespond, PhaseResponding, respondPrompt(), ""
+	}
+	var note string
+	if rejected != nil {
+		note += unchangedReviewNote
+	}
+	if len(dispute) > 0 {
+		note += "\n\nThe handoff disputes findings. " + disputeRule
+	}
+	prompt += note
+	if continued != "" {
+		continued += note
 	}
 	prompt += verificationInstructions(e.request.AcceptanceCriteria)
-	verdict, err := s.reviewTurn(ctx, e, phase, purpose, prompt)
+	if continued != "" {
+		continued += verificationInstructions(e.request.AcceptanceCriteria)
+	}
+	verdict, err := s.reviewTurn(ctx, e, phase, purpose, prompt, continued)
 	if err != nil {
 		return err
 	}
+	if !answering {
+		s.mu.Lock()
+		e.lastReviewed = commits
+		s.mu.Unlock()
+	}
 	if verdict == nil && !answering {
-		verdict, err = s.reviewTurn(ctx, e, PhaseReviewing, purposeVerdict, verdictPrompt()+verificationInstructions(e.request.AcceptanceCriteria))
+		verdict, err = s.reviewTurn(ctx, e, PhaseReviewing, purposeVerdict, verdictPrompt()+verificationInstructions(e.request.AcceptanceCriteria), "")
 		if err != nil {
 			return err
 		}
@@ -567,17 +654,20 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	// run the checks it skipped and record them (product finding from the first
 	// native run, where a Reviewer approved but cited several commands in one
 	// field). A second incomplete approval still fails the issue as before.
+	// Criteria left to the Director are not sent back: the reviewer cannot
+	// reach their evidence, so another turn could not establish them (AEP-08
+	// Attempt 2 spent a turn on exactly that).
 	for attempt := 0; verdict != nil && verdict.Verdict == core.VerdictApproved && attempt < maxVerificationFollowUps; attempt++ {
 		s.mu.Lock()
 		results, established := verifyCriteria(e.view, e.request.AcceptanceCriteria, *verdict)
 		s.mu.Unlock()
-		if established {
+		if established || onlyOwnerPending(results) {
 			break
 		}
 		s.mu.Lock()
 		s.recordLocked(e, "review", e.reviewer.profile.Name, "Approval left criteria unestablished; asking the reviewer to complete the verification")
 		s.mu.Unlock()
-		next, err := s.reviewTurn(ctx, e, PhaseReviewing, purposeVerify, verificationFollowUpPrompt(results))
+		next, err := s.reviewTurn(ctx, e, PhaseReviewing, purposeVerify, verificationFollowUpPrompt(results), "")
 		if err != nil {
 			return err
 		}
@@ -608,25 +698,90 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	if verdict.Verdict == core.VerdictApproved {
 		deliveries = s.assessDelivery(ctx, e)
 	}
+	var lastMessage int64
+	if verdict.Verdict == core.VerdictChangesRequested {
+		if lastMessage, err = s.lastMessage(ctx, e); err != nil {
+			return err
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	results, passed := verifyCriteria(e.view, e.request.AcceptanceCriteria, *verdict)
+	if class := classifyRejection(results); class.pauses() && verdict.Verdict == core.VerdictChangesRequested {
+		// An obstacle, not a defect: no round is used, no revision is requested,
+		// and the submitted change stays awaiting review, so a retry re-reviews it.
+		// An earlier rejection no longer describes what blocks the execution.
+		e.verdict, e.rejection = "", nil
+		e.view.Verification = results
+		s.traceVerification(e, results, false)
+		e.trace.Root().Event("review.blocked", map[string]string{
+			"classification": class.Kind, "criteria": strings.Join(class.Criteria, ","), "rounds_used": strconv.Itoa(e.view.ReviewRounds),
+			"evidence": "REVIEWER_REPORTED",
+		})
+		code, action := erp.IssueReviewBlocked, "fix the environment, then retry to review the same change"
+		switch class.Kind {
+		case BlockerAmbiguity:
+			code, action = erp.IssueRequirementAmbiguous, "clarify the acceptance criterion, then retry to review the same change"
+		case BlockerOwner:
+			code, action = erp.IssueOwnerVerification, "verify those criteria yourself, then retry to review the same change or comment with guidance"
+		}
+		s.recordLocked(e, "review", e.reviewer.profile.Name, fmt.Sprintf(
+			"Review blocked, not a defect (%s): %s could not be verified. No review round used and no revision requested; %s",
+			class.Kind, strings.Join(class.Criteria, ", "), action))
+		return errors.Join(code, s.persistLocked(e))
+	}
+	if classes := blockedClasses(results); classes != "" {
+		// The assignee can act on these, so the rejection is ordinary; the
+		// classes stay on the trace so the Director can see why.
+		e.trace.Root().Event("review.blocked", map[string]string{
+			"classification": "ACTIONABLE", "blocker_classes": classes, "evidence": "REVIEWER_REPORTED",
+		})
+	}
 	e.view.ReviewRounds++
 	e.verdict = verdict.Verdict
-	results, passed := verifyCriteria(e.view, e.request.AcceptanceCriteria, *verdict)
 	e.view.Verification = results
 	s.traceVerification(e, results, verdict.Verdict == core.VerdictApproved && passed)
 	if verdict.Verdict == core.VerdictApproved {
-		if !passed {
+		owner := ownerPending(results)
+		if !passed && !onlyOwnerPending(results) {
 			e.verdict, e.view.ApprovedReview = "", ""
 			s.recordLocked(e, "review", e.reviewer.profile.Name, "Review did not establish all acceptance criteria")
 			return errors.Join(erp.IssueUnverified, s.persistLocked(e))
 		}
 		e.view.ApprovedReview = verdict.ID
+		e.rejection = nil
 		e.recordDelivery(deliveries)
+		if len(owner) > 0 {
+			// The approval covers what the reviewer could verify. The rest stays
+			// BLOCKED in the verification and is never counted as passed: only
+			// the Director's own acceptance can stand for it.
+			e.trace.Root().Event("review.owner_verification", map[string]string{
+				"criteria": strings.Join(owner, ","), "evidence": "REVIEWER_REPORTED",
+			})
+			s.recordLocked(e, "review", e.reviewer.profile.Name, fmt.Sprintf(
+				"Approved the submitted change. %s need the Director's own verification before acceptance; the reviewer could not access their evidence",
+				strings.Join(owner, ", ")))
+			return s.persistLocked(e)
+		}
 		s.recordLocked(e, "review", e.reviewer.profile.Name, "Approved the submitted change")
 		return s.persistLocked(e)
 	}
 	e.submitted, e.view.ApprovedReview = false, ""
+	current := rejection{Trees: trees, Unresolved: unresolvedCriteria(results), Message: lastMessage, Runs: len(e.view.Runs)}
+	if rejected != nil {
+		current.Escalated = repeatedRejection(rejected.Unresolved, current.Unresolved, len(dispute) > 0)
+	}
+	if current.Escalated != "" {
+		current.Since, current.Evidence = rejected.Message, assigneeEvidence(e.view, rejected.Runs)
+		e.rejection = &current
+		e.trace.Root().Event("review.escalated", map[string]string{
+			"classification": current.Escalated, "criteria": strings.Join(current.Unresolved, ","),
+			"rounds_used": strconv.Itoa(e.view.ReviewRounds), "evidence": "REVIEWER_REPORTED",
+		})
+		s.recordLocked(e, "review", e.reviewer.profile.Name, escalationText(current))
+		return errors.Join(erp.IssueReviewUnresolved, s.persistLocked(e))
+	}
+	e.rejection = &current
 	s.recordLocked(e, "review", e.reviewer.profile.Name, "Requested changes")
 	if err := s.persistLocked(e); err != nil {
 		return err
@@ -637,10 +792,26 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	return nil
 }
 
+// Process routes of a persistent turn.
+const (
+	ProcessReused  = "REUSED"
+	ProcessStarted = "STARTED"
+)
+
+func processRoute(report collaboration.TurnReport) string {
+	switch {
+	case report.Transport != agent.TransportPersistent:
+		return ""
+	case report.ProcessReused:
+		return ProcessReused
+	}
+	return ProcessStarted
+}
+
 // reviewTurn runs one reviewer turn and returns the verdict that turn
 // recorded, or nil when it recorded none.
-func (s *Service) reviewTurn(ctx context.Context, e *execution, phase Phase, purpose, prompt string) (*core.Review, error) {
-	report, err := s.turn(ctx, e, &e.reviewer, phase, purpose, prompt)
+func (s *Service) reviewTurn(ctx context.Context, e *execution, phase Phase, purpose, prompt, continued string) (*core.Review, error) {
+	report, err := s.turn(ctx, e, &e.reviewer, phase, purpose, prompt, continued)
 	if err != nil {
 		return nil, err
 	}
@@ -695,7 +866,10 @@ func (s *Service) lastMessage(ctx context.Context, e *execution) (int64, error) 
 // turn runs one native turn of a participant. Pending Director comments for the
 // participant travel in the prompt and are restored when the turn fails. After
 // every assignee turn the actual worktree change is captured.
-func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase Phase, purpose, prompt string) (result collaboration.TurnReport, resultErr error) {
+// turn runs one native turn with prompt. continued, when not empty, is a shorter
+// prompt that relies on the participant's native session; it replaces prompt only
+// when that session will be resumed.
+func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase Phase, purpose, prompt, continued string) (result collaboration.TurnReport, resultErr error) {
 	logger := s.log.WithName("Service.turn").WithValues("issue_id", e.request.IssueID, "agent_id", p.profile.ID, "purpose", purpose)
 	var none collaboration.TurnReport
 	if err := s.progress(e, phase, fmt.Sprintf("%s: %s", p.profile.Name, purpose)); err != nil {
@@ -709,9 +883,10 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	if turnParent == nil {
 		turnParent = e.runSpan
 	}
+	profile := s.nativeProfile(ctx, p.profile.Harness)
 	turnSpan := trace.Start(turnParent, "AGENT", "agent.turn", observability.SourceAeRuntime, turnKey, map[string]string{
 		"phase": string(phase), "purpose": strings.ReplaceAll(purpose, " ", "_"), "duty": strings.ToUpper(string(p.duty)),
-		"harness": identifierOr(p.profile.Harness, "unknown"),
+		"harness": identifierOr(p.profile.Harness, "unknown"), "native_profile": profile,
 	})
 	defer turnSpan.End(observability.SpanStatusFailed, map[string]string{"error_code": "FAILED"}) // no-op once the turn is recorded
 	binary, model, err := s.harness(ctx, p.profile.Harness, p.profile.Model)
@@ -719,6 +894,18 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		logger.Error(err, "Harness")
 		s.recordModelRejection(e, p, err)
 		return none, fmt.Errorf("%s: %w", p.profile.Name, err)
+	}
+	if continued != "" {
+		// A failed check keeps the full prompt: it is correct for any session.
+		if resumes, err := s.store.ResumesSession(ctx, p.id, binary); err != nil {
+			logger.Error(err, "ResumesSession")
+		} else if resumes {
+			prompt = continued
+		}
+	}
+	budgetCap, err := s.budgetGate(ctx, e, trace, turnSpan, p.profile.Harness)
+	if err != nil {
+		return none, err
 	}
 	simulated := binary.Simulated()
 	agentSnapshot := trace.Agent(p.profile.ID, p.profile.Role, p.profile.Harness)
@@ -759,15 +946,22 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	}
 	if knowledge.Directory != "" {
 		addDirs = append(addDirs, knowledge.Directory)
-		appendPart("knowledge_directory", "run-scoped on-demand knowledge location", "\n\nOn-demand knowledge is available for this turn in: "+knowledge.Directory)
+		appendPart("knowledge_directory", "run-scoped on-demand knowledge location", "\n\nOn-demand knowledge is available for this turn in: "+knowledge.Directory+". The index lists the resolved file path of each document; open that path directly instead of listing or searching the directory.")
 	}
 
 	s.mu.Lock()
 	comments := slices.Clone(e.pending[p.duty])
 	snap := e.contextSnapshots[p.duty]
 	s.mu.Unlock()
+	selected := snap
+	selected.LoadedDocuments = slices.Clone(knowledge.Loaded)
+	selected.AvailableDocuments = slices.Clone(knowledge.Available)
+	selected.KnowledgeIndex = knowledge.Index
 	if knowledge.Index != "" && knowledge.Index != snap.KnowledgeIndex {
 		appendPart("discovery_index_update", "the knowledge index changed since the session bootstrap", "\n\nCurrent on-demand discovery index (read only relevant documents):\n"+knowledge.Index)
+	}
+	if profile == profileLean {
+		appendPart("lean_read_guidance", "scoped reads", "\n\nUse filtered CLI searches and scoped file ranges. Open only relevant on-demand knowledge. Run all required checks.")
 	}
 	if e.view.Attempt > e.firstAttempt() {
 		appendPart("recovery_checkpoint", "retry in existing worktrees: changed files and verified criteria only", recoveryPrompt(e))
@@ -782,6 +976,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 
 	var turnID string
 	meter := agent.NewContextMeter(knowledge.Index)
+	requests := newRequestTracer(turnSpan.EventOnce, agent.NewRequestLedger())
 	instructionText := instructions(e, p, knowledge, snap)
 	meter.Metrics.BootstrapBytes = len(instructionText)
 	meter.Metrics.PhasePromptBytes = len(prompt)
@@ -789,10 +984,16 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	meter.Metrics.KnowledgeBytes = len(snap.BootstrapContent)
 	meter.Metrics.IndexBytes = len(snap.KnowledgeIndex)
 	meter.Metrics.ConfigurationBytes = len(snap.EffectiveInstructions) - meter.Metrics.RoleBytes - meter.Metrics.KnowledgeBytes - meter.Metrics.IndexBytes
-	meter.Metrics.SelectedDocuments = len(snap.LoadedDocuments)
-	meter.Metrics.AvailableDocuments = len(snap.AvailableDocuments)
-	traceContext(trace, selectSpan, snap, meter.Metrics, true)
+	meter.Metrics.SelectedDocuments = len(selected.LoadedDocuments)
+	meter.Metrics.AvailableDocuments = len(selected.AvailableDocuments)
+	traceContext(trace, selectSpan, selected, meter.Metrics, true)
 	observer := agent.NewObserver(agent.Kind(strings.ToUpper(p.profile.Harness)))
+	turnSpan.Event("effort.requested", map[string]string{
+		"configured_effort": identifierOr(p.profile.Effort, "default"),
+		"requested_effort":  identifierOr(p.profile.Effort, "default"),
+		"effective_effort":  "UNAVAILABLE", "evidence": "AE_RUNTIME",
+	})
+	persistent, declined := s.persistentTurn(ctx, p.profile.Harness, budgetCap)
 	stopHeartbeat := s.startHeartbeat(ctx, e)
 	report, err := s.turns.RunTurn(ctx, collaboration.TurnRequest{
 		ParticipantID: p.id,
@@ -804,6 +1005,11 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		AddDirs:       addDirs,
 		LeaseFiles:    e.leases,
 		Traceparent:   trace.Traceparent(turnSpan),
+		OnSession:     func(id string) { trace.BindSession(turnSpan, id) },
+		MaxBudgetUSD:  budgetCap,
+		Effort:        p.profile.Effort,
+		Lean:          profile == profileLean,
+		Persistent:    persistent,
 		Binding: coordination.RunBinding{
 			ExecutionUID:      e.uid,
 			Attempt:           e.view.Attempt,
@@ -811,14 +1017,19 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 			AdditionalDirs:    slices.Clone(dirs[1:]),
 			KnowledgeRevision: knowledge.Revision,
 			Model:             model,
+			Effort:            p.profile.Effort,
 			AssignedGroups:    append([]string{}, p.profile.AssignedGroups...),
 		},
-		OnStart: func(id, _ string) error {
+		OnStart: func(id, sessionID string) error {
 			turnID = id
 			s.mu.Lock()
 			defer s.mu.Unlock()
+			if sessionID != "" && !slices.Contains(e.sessions, sessionID) {
+				e.sessions = append(e.sessions, sessionID)
+			}
 			e.view.Runs = append(e.view.Runs, Run{
 				TurnID:             id,
+				Attempt:            e.view.Attempt,
 				Context:            meter.Metrics,
 				VerificationParent: verificationParent(e.view.Runs, purpose),
 				Duty:               p.duty,
@@ -826,6 +1037,12 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 				AgentName:          p.profile.Name,
 				Harness:            p.profile.Harness,
 				Purpose:            purpose,
+				RequestedModel:     model,
+				ConfiguredEffort:   p.profile.Effort,
+				RequestedEffort:    p.profile.Effort,
+				EffortCheck:        agent.ModelUnavailable,
+				NativeProfile:      profile,
+				BinaryVersion:      binary.Version,
 				State:              "RUNNING",
 				StartedAt:          now(),
 				Usage:              []Usage{},
@@ -836,6 +1053,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 			return s.persistLocked(e)
 		},
 		OnEvent: func(event agent.Event) error {
+			event = agent.DecodeEvent(event)
 			if event.Type == "context.launch" {
 				var launch struct {
 					Resumed  bool `json:"resumed"`
@@ -845,11 +1063,22 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 					meter.Metrics.Resumed = launch.Resumed
 					meter.Metrics.InjectedBootstrapBytes = launch.Injected
 					if !launch.Resumed {
-						meter.Metrics.InjectedDocuments = meter.Metrics.SelectedDocuments
+						meter.Metrics.InjectedDocuments = len(snap.LoadedDocuments)
 					}
 				}
 			}
+			if event.NativeID != "" {
+				// A new native thread learns its ID here; binding is idempotent.
+				trace.BindSession(turnSpan, event.NativeID)
+			}
+			if observed, ok := agent.ObservedModel(event); ok {
+				s.recordEffectiveModel(e, p, turnID, turnSpan, model, binary.Version, observed)
+			}
+			if observed, ok := agent.ObservedEffort(event); ok {
+				s.recordEffectiveEffort(e, p, turnID, turnSpan, p.profile.Effort, observed)
+			}
 			meter.Observe(event)
+			requests.observe(event)
 			s.mu.Lock()
 			for i := range e.view.Runs {
 				if e.view.Runs[i].TurnID == turnID {
@@ -884,13 +1113,18 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	if err != nil {
 		logger.Error(err, "Turns.RunTurn")
 	}
+	if declined != "" && report.Transport == "" {
+		// The Director asked for a persistent session and the runtime declined
+		// it before dispatch: the turn is a fallback with a recorded reason.
+		report.Transport, report.FallbackReason = agent.TransportFallback, declined
+	}
 	err = errors.Join(err, s.finishRun(e, p, turnID, report, err))
 	turnState := report.State
 	if err != nil && turnState == "" {
 		turnState = "FAILED"
 	}
-	s.traceTurnOutcome(ctx, e, trace, turnSpan, selectSpan, turnKey, turnID, agentSnapshot, string(phase), simulated, turnStarted, meter, turnState,
-		turnContext{parts: parts, fingerprint: contextFingerprint(instructionText, prompt)})
+	s.traceTurnOutcome(ctx, e, trace, turnSpan, selectSpan, turnKey, turnID, agentSnapshot, string(phase), simulated, turnStarted, meter, requests, turnState,
+		turnContext{parts: parts, fingerprint: contextFingerprint(instructionText, prompt)}, selected, snap)
 
 	var captureErr error
 	if p.duty == core.DutyAssignee {
@@ -919,6 +1153,46 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 }
 
 // observed adds native actions to the execution while the turn runs.
+// recordEffectiveModel keeps what the native stream says it ran next to what
+// was requested. A mismatch is a warning, never a failure: the harness chose
+// the model, and the Director needs to know that the Team profile was not
+// honoured (audit finding F-04). Evidence is OBSERVED from the init event.
+func (s *Service) recordEffectiveModel(e *execution, p *participant, turnID string, span *tracing.Span, requested, binaryVersion, observed string) {
+	check := agent.CheckModel(requested, observed)
+	s.mu.Lock()
+	for i := range e.view.Runs {
+		if e.view.Runs[i].TurnID == turnID {
+			e.view.Runs[i].EffectiveModel, e.view.Runs[i].ModelCheck = observed, check
+		}
+	}
+	if check == agent.ModelMismatch {
+		s.recordLocked(e, "model", "Runtime", fmt.Sprintf("%s ran %s but %s was requested", p.profile.Name, observed, requested))
+	}
+	s.mu.Unlock()
+	span.Event("model.effective", map[string]string{
+		"requested_model": identifierOr(requested, "default"), "effective_model": identifierOr(observed, "unknown"),
+		"check": check, "binary_version": identifierOr(binaryVersion, "unknown"), "evidence": "OBSERVED",
+	})
+}
+
+func (s *Service) recordEffectiveEffort(e *execution, p *participant, turnID string, span *tracing.Span, requested, observed string) {
+	check := agent.CheckEffort(requested, observed)
+	s.mu.Lock()
+	for i := range e.view.Runs {
+		if e.view.Runs[i].TurnID == turnID {
+			e.view.Runs[i].EffectiveEffort, e.view.Runs[i].EffortCheck = observed, check
+		}
+	}
+	if check == agent.ModelMismatch {
+		s.recordLocked(e, "effort", "Runtime", fmt.Sprintf("%s ran effort %s but %s was requested", p.profile.Name, observed, requested))
+	}
+	s.mu.Unlock()
+	span.Event("effort.effective", map[string]string{
+		"requested_effort": identifierOr(requested, "default"), "effective_effort": observed,
+		"check": check, "evidence": "OBSERVED",
+	})
+}
+
 func (s *Service) observed(e *execution, p *participant, turnID string, sequence int, observations []agent.Observation) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -974,9 +1248,20 @@ func (s *Service) finishRun(e *execution, p *participant, turnID string, report 
 			continue
 		}
 		run.State, run.Error, run.EndedAt = state, message, now()
+		if run.ModelCheck == "" {
+			run.ModelCheck = agent.ModelUnavailable // the stream never named a model
+		}
 		run.FinalText, run.ToolFailures = report.FinalText, report.ToolFailures
 		run.EvidencePath, run.EvidenceSHA256 = report.EvidencePath, report.EvidenceSHA256
 		run.NativeSessionID = report.NativeSessionID
+		run.Transport, run.TransportReason, run.UsageUnverified = report.Transport, report.FallbackReason, report.UsageUnverified
+		run.ProcessRoute = processRoute(report)
+	}
+	switch route := processRoute(report); {
+	case report.Transport == agent.TransportFallback:
+		s.recordLocked(e, "session", "Runtime", fmt.Sprintf("%s ran per-turn instead of in a persistent session (%s)", p.profile.Name, report.FallbackReason))
+	case route != "":
+		s.recordLocked(e, "session", "Runtime", fmt.Sprintf("%s's turn %s a persistent native process for session %s", p.profile.Name, strings.ToLower(route), report.NativeSessionID))
 	}
 	text := "Run " + state
 	if message != "" {
@@ -1130,10 +1415,10 @@ func implementPrompt(e *execution) string {
 6. Call send_message to "%s" with a handoff: what changed, where, and how to verify it.`, e.reviewer.profile.Username)
 }
 
-func revisePrompt(e *execution) string {
-	return actionableRevision(e) + fmt.Sprintf(`The independent reviewer requested changes.
+func revisePrompt(e *execution, findings string) string {
+	return actionableRevision(findings) + fmt.Sprintf(`The independent reviewer requested changes.
 1. Read unread messages (omit after) for actionable review findings; get_objective only if requirements or task revisions are needed. Preserve existing workspace changes.
-2. Address each finding, or explain why you will not.
+2. Address each finding: fix it, or dispute it. `+selfCheckRule+` You need not change code only to satisfy a preference. To dispute a finding, add a line to your handoff that starts with "DISPUTE:", names the finding, and gives your reasoning and evidence (the commands you ran and their results).
 3. Rerun the relevant tests.
 4. Set the task to IN_PROGRESS and then "SUBMITTED" with update_task, with new test evidence.
 5. Call send_message to "%s" with a new handoff.`, e.reviewer.profile.Username)
@@ -1154,9 +1439,72 @@ func reviewPrompt(e *execution, commits []string) string {
 1. Call get_objective and read_messages (omit after to fetch only unread messages) to read the handoff.
 2. The exact submitted change is checked out in your worktrees:
 %s3. Check it against the acceptance criteria, look for defects, and run the tests yourself. Do not modify the implementation.
-4. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results in verification. Request changes for any blocking defect.`,
+4. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results in verification. `+blockingRule,
 		e.assignee.profile.Username, changes.String())
 }
+
+// reviewChanges lists, per repository, the diff since the reviewer's previous
+// review of this execution. Empty when there was no earlier review or nothing
+// changed.
+func reviewChanges(e *execution, previous, commits []string) string {
+	if len(previous) != len(commits) || len(commits) != len(e.reviewer.checkouts) {
+		return ""
+	}
+	var changes strings.Builder
+	for i, c := range e.reviewer.checkouts {
+		if previous[i] != "" && previous[i] != commits[i] {
+			fmt.Fprintf(&changes, "- %s: since the previous review run `git diff %s %s`\n", c.Repository.Name, previous[i], commits[i])
+		}
+	}
+	return changes.String()
+}
+
+// reviewDelta extends the full review prompt for a reviewer that starts a new
+// native session after an earlier review: that session remembers nothing, so it
+// gets the latest findings and what changed since, besides the full change.
+func reviewDelta(changes, findings string) string {
+	if changes == "" {
+		return ""
+	}
+	return "\n\nAn earlier snapshot of this change was reviewed. " + findings +
+		"What changed since that review:\n" + changes +
+		"Re-check those findings against that difference first, then review the whole change against every acceptance criterion."
+}
+
+// reReviewPrompt continues the reviewer's own native session after a revision.
+// The session already holds the requirements, the earlier diff and the findings
+// it raised, so only what changed is sent, as a person continuing the
+// conversation would. Used only when the session will be resumed.
+func reReviewPrompt(e *execution, changes string) string {
+	if changes == "" {
+		return ""
+	}
+	return fmt.Sprintf(`"%s" revised the change you reviewed.
+1. Read the new handoff with read_messages (omit after). Call get_objective only if you need the requirements again.
+2. What changed since your previous review:
+%s3. Re-check each finding you raised against that difference first, then confirm every acceptance criterion still holds and run the tests yourself. Do not modify the implementation.
+4. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results in verification. `+blockingRule,
+		e.assignee.profile.Username, changes)
+}
+
+// Review rules shared by the review prompts. The reviewer judges the change
+// against the issue, and weighs a dispute instead of repeating a finding.
+const (
+	blockingRule = "Request changes only for blocking defects against the acceptance criteria or the applicable standards; label anything else as non-blocking and do not request changes for it."
+	// disputeRule is sent to the reviewer only when the handoff disputes a
+	// finding, so a review without a dispute pays nothing for it.
+	disputeRule = `For each line starting with "DISPUTE:", weigh its reasoning and evidence: withdraw the finding and say so in your summary if the dispute holds, or keep it with your justification and evidence. ` + selfCheckRule
+	// selfCheckRule asks either agent to settle a disagreement from evidence
+	// before keeping its position. Knowledge is pulled on demand, never in bulk.
+	selfCheckRule = "Before you keep a disputed technical position, check the relevant acceptance criteria, the engineering knowledge that applies " +
+		"(open only the on-demand documents relevant to the finding; do not reread what is already in your context), the implementation and the available evidence. " +
+		"Correct your own position when the evidence supports it; if the disagreement remains, state the remaining conflict with references to the criteria, standards or evidence."
+)
+
+// unchangedReviewNote tells the reviewer that the content it rejected comes
+// back unchanged, so the handoff is what to judge.
+const unchangedReviewNote = "\n\nThe content is unchanged since your last request for changes: judge the assignee's new handoff first, " +
+	"including any dispute and any new verification evidence it cites. Raise no requirement beyond the acceptance criteria and the applicable standards."
 
 // maxVerificationFollowUps bounds how often one review is sent back for
 // incomplete verification.
@@ -1169,8 +1517,8 @@ func verificationFollowUpPrompt(results []CriterionResult) string {
 	b.WriteString("Your approval did not establish every acceptance criterion, so it cannot be accepted yet. ")
 	b.WriteString("Criteria that are not established:\n")
 	for _, r := range results {
-		if r.Status == "PASSED" {
-			continue
+		if r.Status == "PASSED" || r.Status == "BLOCKED" && r.Blocker == BlockerOwner {
+			continue // the Director's own criteria are never sent back
 		}
 		reason := "no usable evidence was recorded"
 		switch {
@@ -1183,7 +1531,7 @@ func verificationFollowUpPrompt(results []CriterionResult) string {
 		}
 		fmt.Fprintf(&b, "- %s (%s): %s\n", r.ID, r.Status, reason)
 	}
-	b.WriteString("Run each of those checks yourself in this turn, one command per tool call. Return a JSON array of criterion id, status, evidence and one exact command in submit_review.verification. Retain evidence for previously passed criteria; submit the complete verification. If a criterion truly fails, use CHANGES_REQUESTED instead.")
+	b.WriteString("Run each of those checks yourself in this turn, one command per tool call. Return a JSON array of criterion id, status, evidence and one exact command in submit_review.verification. Retain evidence for previously passed criteria; submit the complete verification. If a criterion truly fails, use CHANGES_REQUESTED instead. If its evidence is outside your access, mark it BLOCKED with OWNER_VERIFICATION and keep your verdict; do not search for it.")
 	return b.String()
 }
 

@@ -39,6 +39,26 @@ var allowedAttributeKeys = map[string]struct{}{
 	"injected_bootstrap_bytes": {}, "prompt_bytes": {}, "context_fingerprint": {},
 	// Failure location: identifiers only.
 	"failed_phase": {}, "requirement": {}, "repository": {},
+	// Per-request and per-tool native evidence: provider IDs, counts, sizes,
+	// digests and derived states. Never prompts, tool input or tool output.
+	"message_id": {}, "ordinal": {}, "prompt_tokens": {}, "prompt_growth_tokens": {}, "cache_state": {},
+	"cache_state_evidence": {}, "tool": {}, "tool_use_id": {}, "request_ordinal": {}, "completed": {},
+	"is_error": {}, "result_bytes": {}, "result_sha256_8": {}, "large_result": {}, "latency_ms": {},
+	"request_granularity": {}, "requests_observed": {}, "max_prompt_tokens": {}, "cache_breaks": {},
+	"large_tool_results": {}, "first_request_cache_state": {}, "resume_cache_cold": {}, "native_id_dedup": {}, "reconciled": {},
+	// Configured, requested and effective model and reasoning effort.
+	"requested_model": {}, "effective_model": {}, "check": {}, "binary_version": {},
+	"configured_effort": {}, "requested_effort": {}, "effective_effort": {}, "model_check": {}, "effort_check": {},
+	// Native context compaction reports.
+	"trigger": {}, "pre_tokens": {}, "native_compactions": {},
+	// Review blocker classification: kinds and criterion IDs.
+	"classification": {}, "criteria": {}, "rounds_used": {}, "blocker_classes": {},
+	// Budget decisions: modes, coverage and integer micro-USD amounts.
+	"decision": {}, "enforcement": {}, "coverage": {}, "enforcement_guarantee": {}, "limit_micro_usd": {},
+	"spend_micro_usd": {}, "reported_records": {}, "unreported_records": {}, "turns_without_usage": {},
+	// Execution configuration snapshot.
+	"assignee_model": {}, "assignee_effort": {}, "reviewer_harness": {}, "reviewer_model": {}, "reviewer_effort": {},
+	"app_revision": {}, "app_dirty": {}, "app_vcs_known": {}, "native_profile": {},
 }
 
 func safeAttributes(attributes map[string]string) (string, error) {
@@ -54,7 +74,9 @@ func safeAttributes(attributes map[string]string) (string, error) {
 				return "", errors.New("invalid telemetry metadata length")
 			}
 			for _, char := range value {
-				if !strings.ContainsRune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:/-", char) {
+				// ',' joins identifier lists such as criterion IDs; there is
+				// still no whitespace, so prose cannot be stored.
+				if !strings.ContainsRune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:/,-", char) {
 					return "", errors.New("telemetry metadata requires an identifier")
 				}
 			}
@@ -225,7 +247,12 @@ func validateBatch(batch Batch) error {
 		if item.LoadPolicy != "" && !validEnumKey(item.LoadPolicy) {
 			return errors.New("invalid context load policy")
 		}
-		if item.UID == "" || item.ComponentKey == "" || !validEnumKey(item.Kind) || item.Action == "" ||
+		validAction := false
+		switch item.Action {
+		case "AVAILABLE", "SELECTED", "INJECTED", "REUSED", "READ", "SKIPPED", "RETRIEVED":
+			validAction = true
+		}
+		if item.UID == "" || item.ComponentKey == "" || !validEnumKey(item.Kind) || !validAction ||
 			item.Source == "" || item.OccurredAt.IsZero() {
 			return fmt.Errorf("invalid context component %q", item.UID)
 		}

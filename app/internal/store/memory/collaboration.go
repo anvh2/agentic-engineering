@@ -14,6 +14,14 @@ import (
 type objectiveRecord struct {
 	objective c.Objective
 	wakes     int
+	status    string // empty while ACTIVE
+}
+
+func (r objectiveRecord) state() string {
+	if r.status == "" {
+		return "ACTIVE"
+	}
+	return r.status
 }
 
 type participantRecord struct {
@@ -111,7 +119,7 @@ func (s *Collaboration) FindObjective(ctx context.Context, id string) (c.Objecti
 		return c.ObjectiveView{}, store.ErrMissing
 	}
 	o := r.objective
-	return c.ObjectiveView{ID: o.ID, Title: o.Title, Description: o.Description, AcceptanceCriteria: o.AcceptanceCriteria, Status: "ACTIVE"}, nil
+	return c.ObjectiveView{ID: o.ID, Title: o.Title, Description: o.Description, AcceptanceCriteria: o.AcceptanceCriteria, Status: r.state()}, nil
 }
 
 func copyParticipant(p c.ParticipantRecord) c.ParticipantRecord {
