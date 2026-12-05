@@ -92,9 +92,10 @@ function DeliveryNote({repository,accepted}:{repository:Execution["repositories"
 export function Evidence({run}:{run?:Execution}){
  const repositories=run?.repositories??[],commands=run?.commands??[],reviews=run?.reviews??[];
  const summary=run?.tasks?.[0]?.summary;
- return <details className="wk-evidence"><summary>Changes &amp; evidence<ChevronRight className="wk-disclosure" size={14}/></summary>
+ return <details className="wk-evidence"><summary>Evidence<ChevronRight className="wk-disclosure" size={14}/></summary>
   {!run?<p className="wk-unavailable">Git diff and test evidence appear after the first run.</p>:<div className="wk-evidence-body">
-   <h4>Git changes</h4>
+   <details className="wk-evidence-group"><summary>Git changes · {repositories.reduce((count,r)=>count+(r.files??[]).length,0)} files</summary>
+   {!repositories.length&&<small>No repository evidence yet.</small>}
    {repositories.map(r=><section key={r.path}>
     <strong>{r.name}</strong>
     {(r.files??[]).length?<>
@@ -105,18 +106,24 @@ export function Evidence({run}:{run?:Execution}){
     </>:<small>No change captured.</small>}
     <small>Assignee worktree: {r.assigneeDir||"not created"}</small>
    </section>)}
-   <h4>Observed commands</h4>
+   </details>
+   <details className="wk-evidence-group"><summary>Observed commands · {commands.length}</summary>
    <small>From native harness events. Exit status is that of the whole shell command.</small>
    {!commands.some(c=>c.test)&&<p className="wk-unavailable">No test command observed.</p>}
    {commands.map((c,i)=><details className="wk-command" key={i}>
     <summary><span>{c.test&&<b>Test </b>}{c.agentName}: <code>{c.command}</code></span><small className="wk-run-state" data-state={c.failed?"failed":c.succeeded?"succeeded":"unknown"}>{c.background?"background":c.exitCode!=null?"exit "+c.exitCode:c.failed?"failed":c.succeeded?"succeeded":"not observed"}</small></summary>
     <pre>{c.output||"No output reported."}</pre>
    </details>)}
-   <h4>Reported by assignee</h4>
+   </details>
+   <details className="wk-evidence-group"><summary>Assignee submission</summary>
    {summary?<pre>{summary}</pre>:<small>No submission yet.</small>}
-   {(run.verification??[]).length>0&&<section><h4>Acceptance criteria</h4><ul>{run.verification.map(item=><li key={item.id}><strong>{item.id} · {item.status}</strong><p>{item.evidence}</p>{item.command&&<code>{item.command}</code>}</li>)}</ul></section>}
-   <h4>Independent review</h4>
+   </details>
+   <details className="wk-evidence-group"><summary>Acceptance criteria · {(run.verification??[]).length}</summary>
+   {(run.verification??[]).length>0?<ul>{run.verification.map(item=><li key={item.id}><strong>{item.id} · {item.status}</strong><p>{item.evidence}</p>{item.command&&<code>{item.command}</code>}</li>)}</ul>:<small>No criterion evidence yet.</small>}
+   </details>
+   <details className="wk-evidence-group"><summary>Independent review · {reviews.length}</summary>
    {reviews.length?reviews.map(r=><section key={r.id}><strong>{r.verdict.toUpperCase()==="APPROVED"?"Approved":"Changes requested"} · @{r.reviewer}</strong><small>{time(r.created_at)}</small><pre>{r.summary}</pre><small>Reviewer verification</small><pre>{r.verification}</pre></section>):<small>No verdict yet.</small>}
+   </details>
   </div>}
  </details>;
 }
