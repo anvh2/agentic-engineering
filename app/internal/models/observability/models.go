@@ -78,8 +78,8 @@ type Usage struct {
 	CostKind            CostKind
 }
 
-// ContextComponent distinguishes availability, selection, injection and
-// observed retrieval; counts marked estimated are never native usage records.
+// ContextComponent distinguishes discovery, injection, reuse, observed reads
+// and skipped candidates; estimated counts are never native usage records.
 type ContextComponent struct {
 	UID             string
 	SpanUID         string

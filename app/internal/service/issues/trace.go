@@ -144,8 +144,8 @@ func errorAttributes(err error) map[string]string {
 	return map[string]string{"error_code": "FAILED"}
 }
 
-// traceContext records the selection, injection and availability evidence of
-// one agent's context for the span that consumed it.
+// traceContext records planned selection and availability. Actual injection
+// versus reuse is recorded on the turn after native session identity is known.
 func traceContext(trace *tracing.Attempt, span *tracing.Span, snap ExecutionContextPreview, m agent.ContextMetrics, bootstrapKnown bool) []string {
 	if trace == nil {
 		return nil
@@ -153,7 +153,7 @@ func traceContext(trace *tracing.Attempt, span *tracing.Span, snap ExecutionCont
 	var components []string
 	for _, id := range snap.LoadedDocuments {
 		components = append(components, trace.Context(span, observability.ContextComponent{
-			ComponentKey: id, Kind: "KNOWLEDGE", Action: observability.ContextActionInjected, LoadPolicy: "BOOTSTRAP",
+			ComponentKey: id, Kind: "KNOWLEDGE", Action: observability.ContextActionSelected, LoadPolicy: "BOOTSTRAP",
 			Version: sanitizeVersion(snap.KnowledgeVersion), SelectionReason: "bootstrap document selected for the role and task",
 		}))
 	}
@@ -194,7 +194,7 @@ func sanitizeVersion(value string) string {
 // traceTurnOutcome records measured context counters on the turn and, when the
 // harness reported usage, one MODEL span per model with that usage.
 func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tracing.Attempt, turn, knowledge *tracing.Span, turnKey, turnID string,
-	agentSnapshot, phase string, simulated bool, started time.Time, meter *agent.ContextMeter, requests *requestTracer, state string, tc turnContext) {
+	agentSnapshot, phase string, simulated bool, started time.Time, meter *agent.ContextMeter, requests *requestTracer, state string, tc turnContext, snap ExecutionContextPreview) {
 	if trace == nil {
 		return
 	}
@@ -208,12 +208,22 @@ func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tra
 		status, spanState = observability.TurnStatusStopped, observability.SpanStatusStopped
 	}
 	turnUID := trace.Turn(turn, agentSnapshot, turnKey, phase, status, started)
-	traceTurnContext(trace, turn, m, tc)
-	for id := range meter.Reads() {
+	traceTurnContext(trace, turn, m, tc, snap)
+	reads := meter.Reads()
+	for id := range reads {
 		trace.KnowledgeAccess(turnUID, trace.Context(knowledge, observability.ContextComponent{
-			ComponentKey: id, Kind: "KNOWLEDGE", Action: observability.ContextActionRetrieved, LoadPolicy: "ON_DEMAND",
+			ComponentKey: id, Kind: "KNOWLEDGE", Action: observability.ContextActionRead, LoadPolicy: "ON_DEMAND",
 			SelectionReason: "read by the agent during the turn",
 		}))
+	}
+	for _, id := range snap.AvailableDocuments {
+		if _, read := reads[id]; read || slices.Contains(snap.LoadedDocuments, id) {
+			continue
+		}
+		trace.Context(knowledge, observability.ContextComponent{
+			ComponentKey: id, Kind: "KNOWLEDGE", Action: observability.ContextActionSkipped, LoadPolicy: "ON_DEMAND",
+			SelectionReason: "available but no read was observed during this turn",
+		})
 	}
 	attrs := map[string]string{
 		"bootstrap_bytes": strconv.Itoa(m.BootstrapBytes), "phase_prompt_bytes": strconv.Itoa(m.PhasePromptBytes),
@@ -624,7 +634,7 @@ func contextFingerprint(instructions, prompt string) string {
 // each part of the phase prompt with its size, digest and token estimate.
 // Application-controlled context only: what the native harness adds around
 // this is not observable and is never claimed.
-func traceTurnContext(trace *tracing.Attempt, span *tracing.Span, m agent.ContextMetrics, tc turnContext) {
+func traceTurnContext(trace *tracing.Attempt, span *tracing.Span, m agent.ContextMetrics, tc turnContext, snap ExecutionContextPreview) {
 	if trace == nil {
 		return
 	}
@@ -632,11 +642,17 @@ func traceTurnContext(trace *tracing.Attempt, span *tracing.Span, m agent.Contex
 	tokens := (bootstrap + 3) / 4
 	action, reason := observability.ContextActionInjected, "new native session: role, standards, project and issue context injected once"
 	if m.Resumed {
-		action, reason = observability.ContextActionSelected, "compatible native session resumed: bootstrap reused, not resent"
+		action, reason = observability.ContextActionReused, "compatible native session resumed: bootstrap reused, not resent"
 	}
 	trace.Context(span, observability.ContextComponent{
 		ComponentKey: "bootstrap", Kind: "BOOTSTRAP", Action: action, ContentBytes: &bootstrap, EstimatedTokens: &tokens, SelectionReason: reason,
 	})
+	for _, id := range snap.LoadedDocuments {
+		trace.Context(span, observability.ContextComponent{
+			ComponentKey: id, Kind: "KNOWLEDGE", Action: action, LoadPolicy: "BOOTSTRAP",
+			SelectionReason: reason,
+		})
+	}
 	for _, part := range tc.parts {
 		size, estimate := part.bytes, (part.bytes+3)/4
 		trace.Context(span, observability.ContextComponent{

@@ -2,6 +2,8 @@
 
 Status: branch `feat/v2-runtime-efficiency-observability`. Baseline: the independent audit of AEP-07 attempts 11 and 12 (finding IDs F-01 to F-18 below refer to that audit; the report is kept outside the repository by the owner).
 
+Update at `68d4a829f7374981f33dae56eb3992997ac139d9`: this document records the original design decisions. The current acceptance and remaining defects are tracked in [pr83-final-audit.md](pr83-final-audit.md). Claude and Codex now have opt-in persistent transports; both default OFF. Codex app-server lifecycle, interruption, crash recovery, model response and token deltas are exercised by a protocol simulator, not native inference. The original status table and design discussion below are historical where they say persistent sessions are unimplemented.
+
 ## Evidence rules used in this document
 
 - **OBSERVED**: read from a native stream, a native log or a durable record.
@@ -18,7 +20,7 @@ Status: branch `feat/v2-runtime-efficiency-observability`. Baseline: the indepen
 | G | Review rounds restart on retry (F-01) | IMPLEMENTED | `6c8632d`, `tests/execution/retry_rounds_test.go` |
 | G | Preflight checks the reviewer and each harness's own PATH (F-03) | IMPLEMENTED | `c0bd4b3`, `TestReviewerToolchainShadowedByLoginShellFailsBeforeDispatch`, mutation checked |
 | G | Build identity and configured models in the trace (F-16, part of F-04) | IMPLEMENTED | `8f70b88`, `internal/pkg/buildinfo` |
-| G/H | Effective model per run, mismatch warning (F-04) | IMPLEMENTED for Claude, UNAVAILABLE for Codex | `802551e`, `tests/execution/effective_model_test.go` |
+| G/H | Effective model per run, mismatch warning (F-04) | IMPLEMENTED for Claude and Codex app-server responses; UNAVAILABLE for Codex exec | `agent/model.go`, `agent/codex_session_test.go`, `tests/execution/effective_model_test.go` |
 | G | Budget enforcement with hard and soft limits and persisted decisions | IMPLEMENTED, opt-in | `e11ee78`, migration 027, `tests/execution/hard_budget_test.go`, mutation checked |
 | G | Blocker classification that does not consume review rounds | IMPLEMENTED for reviewer-reported blockers | `ff583e7`, `tests/execution/review_blocked_test.go` |
 | H | Provider telemetry correlated by native session | IMPLEMENTED, native behavior UNVERIFIED | `13e93db`, `internal/handler/otlp/ingest_test.go`, mutation checked |
@@ -26,7 +28,7 @@ Status: branch `feat/v2-runtime-efficiency-observability`. Baseline: the indepen
 | F | Lean native profile | IMPLEMENTED, opt-in, effect UNMEASURED | migration 028; scoped knowledge and filter-first reads preserve native capabilities |
 | D | Manifest-first knowledge states | EXISTING, reviewed, no change | see "Knowledge states" |
 | C | Prompt cache | HYPOTHESIS refuted by repository evidence, no argv change | see "Cache decision" |
-| B | Persistent native sessions | DESIGNED, NOT IMPLEMENTED, blocked on native protocol evidence | see "Persistent sessions" |
+| B | Persistent native sessions | IMPLEMENTED, opt-in OFF; native compatibility UNVERIFIED | `agent/{claude,codex}_session.go`, protocol simulator tests; see current acceptance audit |
 | E | Tool-output limits | IMPLEMENTED for runtime-owned message pages; native-tool outputs remain outside runtime control | `read_messages` 64 KiB body-page cap, `tool.call` events, `proposals/` |
 | G | Runtime-run verification engine | OFFLINE PROTOTYPE only, production disabled pending an owner decision on isolation | `internal/verification`, see "Verification" |
 | I | Experiment 2 | READY, NOT RUN | `experiment-2-readiness.md` |
@@ -37,8 +39,8 @@ What each surface passes to the native process, taken from `internal/external/ag
 
 | Capability | Interactive (VS Code) | Headless, runtime today | Headless, new in this work |
 | --- | --- | --- | --- |
-| Process lifetime | long-lived (inferred from its cache behavior, not read from the extension) | one process per turn (`claude -p`, `codex exec`) | unchanged |
-| Session continuity | in memory | `--resume <id>` per turn | unchanged |
+| Process lifetime | long-lived (inferred from its cache behavior, not read from the extension) | one process per turn (`claude -p`, `codex exec`) | opt-in persistent Claude stream and Codex app-server, default OFF |
+| Session continuity | in memory | `--resume <id>` per turn | compatible live process reuse, then native resume after crash |
 | Role bootstrap | the user's own configuration | `--append-system-prompt`, new sessions only | unchanged |
 | MCP servers | all configured, including connectors | `--mcp-config` plus every other configured server | LEAN preserves them |
 | Skills | all installed | all installed | LEAN preserves them |
@@ -63,9 +65,9 @@ Candidate causes that remain, none of them confirmed:
 
 Changing argv on an unconfirmed cause could double the bootstrap tokens. The runtime therefore does not change it. It now records, per turn, `first_request_cache_state`, `cache_breaks`, `prompt_growth_tokens` and `resume_cache_cold`, so the cause can be separated from evidence when native runs are authorized (see `experiment-2-readiness.md`).
 
-### Persistent sessions: designed, not implemented
+### Persistent sessions: original design, implemented behind opt-in
 
-The interactive measurement above is the strongest argument for keeping one process alive across the Developer and Reviewer turns of an issue. Claude advertises `--input-format stream-json` for realtime input. The decision is to build it behind a feature flag, default off, once the following is confirmed on a native run, because none of it can be verified from AgentMock:
+The interactive measurement above motivated independent live Developer and Reviewer processes. Claude uses stream-json input/output; Codex uses the app-server stdio protocol. Both are wired behind a setting that defaults OFF, with per-turn fallback before a persistent turn is accepted. Deterministic tests cover process reuse, interruption and crash recovery. The following native questions remain unanswered because no inference was authorized:
 
 - the stream protocol for a second user message, including how a turn boundary and a result event are delimited;
 - how cancellation, a crashed process and a stuck turn surface;
@@ -86,15 +88,16 @@ A rejection whose structured verdict contains `BLOCKED` and no `FAILED` criterio
 
 ### Knowledge states
 
-The context meter already separates the states the brief asks for, and this work leaves them as they are:
+The context trace now records the requested states separately. The earlier table below described the initial implementation; migration 006 adds the precise state while retaining the legacy action for older readers.
 
 | State | Where it is recorded |
 | --- | --- |
 | AVAILABLE | `available_documents` on the turn, `ContextMetrics.AvailableDocuments` |
 | SELECTED | `selected_documents`, `ContextMetrics.SelectedDocuments`, context components with action SELECTED |
 | INJECTED | `injected_bootstrap_bytes`, `InjectedDocuments`, components with action INJECTED |
+| REUSED | compatible resumed bootstrap, recorded on the turn instead of another injection |
 | READ | `KnowledgeAccess` rows from `ContextMeter.Reads()`, observed `Read` and explicit `cat` calls only |
-| SKIPPED | not recorded as such today; a selected document with no READ is the closest signal |
+| SKIPPED | an available on-demand document with no observed read during the turn |
 
 Selected, injected and read stay distinct, and an available document is never presented as read. SQLite remains the source of truth for knowledge assignment. DuckDB holds only the trace of what happened.
 
@@ -125,6 +128,8 @@ A runtime cannot intercept what a native harness feeds its model, so output limi
 | --- | --- | --- | --- |
 | 027 | SQLite | `desktop_settings.budget_enforcement` (`WARN`, `HARD`) | additive, default `WARN`, covered by an upgrade-from-021 test |
 | 028 | SQLite | `desktop_settings.native_profile` (`NATIVE`, `LEAN`) | additive, default `NATIVE`, covered by the same tests |
+| 029 | SQLite | manifest-first knowledge setting | additive, covered by migration compatibility tests |
+| 006 | DuckDB | precise context action alongside the legacy action | additive; old rows retain their original action |
 
 DuckDB has no migration. New evidence is events with attributes on existing tables, and run fields are added to the checkpoint JSON, so an older checkpoint loads with empty values.
 

@@ -948,7 +948,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		turnState = "FAILED"
 	}
 	s.traceTurnOutcome(ctx, e, trace, turnSpan, selectSpan, turnKey, turnID, agentSnapshot, string(phase), simulated, turnStarted, meter, requests, turnState,
-		turnContext{parts: parts, fingerprint: contextFingerprint(instructionText, prompt)})
+		turnContext{parts: parts, fingerprint: contextFingerprint(instructionText, prompt)}, snap)
 
 	var captureErr error
 	if p.duty == core.DutyAssignee {

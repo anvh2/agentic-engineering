@@ -225,7 +225,12 @@ func validateBatch(batch Batch) error {
 		if item.LoadPolicy != "" && !validEnumKey(item.LoadPolicy) {
 			return errors.New("invalid context load policy")
 		}
-		if item.UID == "" || item.ComponentKey == "" || !validEnumKey(item.Kind) || item.Action == "" ||
+		validAction := false
+		switch item.Action {
+		case "AVAILABLE", "SELECTED", "INJECTED", "REUSED", "READ", "SKIPPED", "RETRIEVED":
+			validAction = true
+		}
+		if item.UID == "" || item.ComponentKey == "" || !validEnumKey(item.Kind) || !validAction ||
 			item.Source == "" || item.OccurredAt.IsZero() {
 			return fmt.Errorf("invalid context component %q", item.UID)
 		}
