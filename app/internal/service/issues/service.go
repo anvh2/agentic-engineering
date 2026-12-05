@@ -859,6 +859,7 @@ func (s *Service) hydrate(ctx context.Context, view Execution, history []string)
 	}
 	if view.ObjectiveID == "" {
 		applyTurns(&view, earlier)
+		applyScope(&view)
 		return view, nil
 	}
 	messages, err := s.store.ListMessages(ctx, view.ObjectiveID, 0, 0)
@@ -888,6 +889,7 @@ func (s *Service) hydrate(ctx context.Context, view Execution, history []string)
 		return view, err
 	}
 	applyTurns(&view, append(earlier, turns...))
+	applyScope(&view)
 	return view, nil
 }
 
@@ -915,6 +917,7 @@ func applyTurns(view *Execution, turns []core.TurnSummary) {
 		}
 		run := Run{
 			TurnID:       turn.TurnID,
+			Attempt:      view.Attempt,
 			Duty:         assigned.Duty,
 			AgentID:      turn.AgentID,
 			AgentName:    turn.Name,

@@ -167,7 +167,7 @@ func (s *Service) summarizeLocked(e *execution, in summaryInputs) {
 // answer. A read that fails leaves its part marked unavailable.
 func (s *Service) readSummaryInputs(ctx context.Context, e *execution) summaryInputs {
 	s.mu.Lock()
-	view := Execution{Runs: slices.Clone(e.view.Runs)}
+	view := Execution{Attempt: e.view.Attempt, Runs: slices.Clone(e.view.Runs)}
 	objectives := append(slices.Clone(e.history), e.view.ObjectiveID)
 	assignee := e.assignee.profile.Username
 	var escalated *rejection
@@ -175,7 +175,7 @@ func (s *Service) readSummaryInputs(ctx context.Context, e *execution) summaryIn
 		escalated = e.rejection
 	}
 	s.mu.Unlock()
-	in := summaryInputs{usage: usageSummary(view.Runs)}
+	in := summaryInputs{usage: usageSummary(currentRuns(view))}
 	objectiveID := objectives[len(objectives)-1]
 	if objectiveID == "" {
 		return in
@@ -216,7 +216,7 @@ func (s *Service) recordedUsage(ctx context.Context, view Execution, objectives 
 		}
 	}
 	applyTurns(&view, turns)
-	return usageSummary(view.Runs)
+	return usageSummary(currentRuns(view))
 }
 
 // executionSummary explains an outcome from persisted execution data only: no
@@ -252,7 +252,8 @@ func completedWork(view Execution) string {
 	var b strings.Builder
 	var purposes []string
 	counts := map[string]int{}
-	for _, run := range view.Runs {
+	runs := currentRuns(view)
+	for _, run := range runs {
 		if counts[run.Purpose] == 0 {
 			purposes = append(purposes, run.Purpose)
 		}
@@ -262,7 +263,7 @@ func completedWork(view Execution) string {
 	for _, p := range purposes {
 		parts = append(parts, fmt.Sprintf("%s %d", p, counts[p]))
 	}
-	fmt.Fprintf(&b, "Completed: %d turns", len(view.Runs))
+	fmt.Fprintf(&b, "Completed: %d turns", len(runs))
 	if len(parts) > 0 {
 		fmt.Fprintf(&b, " (%s)", strings.Join(parts, ", "))
 	}
@@ -284,6 +285,9 @@ func completedWork(view Execution) string {
 		fmt.Fprintf(&b, "; approved review %s", view.ApprovedReview)
 	}
 	b.WriteString(". ")
+	if earlier := len(view.Runs) - len(runs); earlier > 0 {
+		fmt.Fprintf(&b, "Earlier attempts: %d turns, kept as history and not counted here. ", earlier)
+	}
 	return b.String()
 }
 
@@ -372,30 +376,13 @@ func nextAction(view Execution) string {
 // usageSummary totals the provider-reported usage of the runs. Runs without a
 // report are not estimated: the totals are then a lower bound and say so.
 func usageSummary(runs []Run) string {
-	var input, cacheRead, cacheWrite, output int64
-	finished, covered := 0, 0
-	for _, run := range runs {
-		if run.State == "running" {
-			continue
-		}
-		finished++
-		if len(run.Usage) == 0 {
-			continue
-		}
-		covered++
-		for _, u := range run.Usage {
-			input += value(u.InputTokens)
-			cacheRead += value(u.CacheRead)
-			cacheWrite += value(u.CacheWrite)
-			output += value(u.Output)
-		}
-	}
-	if covered == 0 {
-		return fmt.Sprintf("Usage: no turn reported usage (0 of %d).", finished)
+	a := aggregate(runs)
+	if a.Reported == 0 {
+		return fmt.Sprintf("Usage: no turn reported usage (0 of %d).", a.Finished)
 	}
 	text := fmt.Sprintf("Usage: input %d tokens (cache read %d, cache write %d), output %d tokens, reported by %d of %d turns",
-		input, cacheRead, cacheWrite, output, covered, finished)
-	if covered < finished {
+		a.Input, a.CacheRead, a.CacheWrite, a.Output, a.Reported, a.Finished)
+	if a.Reported < a.Finished {
 		return text + "; partial, so the totals are a lower bound."
 	}
 	return text + "."

@@ -118,7 +118,11 @@ type Usage struct {
 
 // Run is one native turn.
 type Run struct {
-	TurnID             string               `json:"turnId"`
+	TurnID string `json:"turnId"`
+	// Attempt is the execution attempt the turn ran in; Current says it is the
+	// view's current one. Earlier attempts' runs stay as history.
+	Attempt            int                  `json:"attempt"`
+	Current            bool                 `json:"current"`
 	Context            agent.ContextMetrics `json:"context"`
 	VerificationParent string               `json:"verificationParent,omitempty"`
 	Duty               core.Duty            `json:"duty"`
@@ -216,7 +220,9 @@ type Execution struct {
 	Attempt   int    `json:"attempt"`
 	// FirstAttempt is the attempt that began the current worktrees; the retry
 	// limit counts from it.
-	FirstAttempt    int               `json:"firstAttempt"`
+	FirstAttempt int `json:"firstAttempt"`
+	// Metrics totals the runs of the current attempt apart from earlier ones.
+	Metrics         Metrics           `json:"metrics"`
 	ReviewRounds    int               `json:"reviewRounds"`
 	MaxReviewRounds int               `json:"maxReviewRounds"`
 	PendingComments int               `json:"pendingComments"`

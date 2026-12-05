@@ -587,6 +587,64 @@ export namespace issues {
 	        this.duty = source["duty"];
 	    }
 	}
+	export class PurposeCount {
+	    purpose: string;
+	    turns: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new PurposeCount(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.purpose = source["purpose"];
+	        this.turns = source["turns"];
+	    }
+	}
+	export class Aggregate {
+	    turns: number;
+	    purposes: PurposeCount[];
+	    finished: number;
+	    reported: number;
+	    inputTokens: number;
+	    cacheRead: number;
+	    cacheWrite: number;
+	    outputTokens: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Aggregate(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.turns = source["turns"];
+	        this.purposes = this.convertValues(source["purposes"], PurposeCount);
+	        this.finished = source["finished"];
+	        this.reported = source["reported"];
+	        this.inputTokens = source["inputTokens"];
+	        this.cacheRead = source["cacheRead"];
+	        this.cacheWrite = source["cacheWrite"];
+	        this.outputTokens = source["outputTokens"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class Command {
 	    turnId: string;
 	    duty: string;
@@ -703,6 +761,8 @@ export namespace issues {
 	}
 	export class Run {
 	    turnId: string;
+	    attempt: number;
+	    current: boolean;
 	    context: agent.ContextMetrics;
 	    verificationParent?: string;
 	    duty: string;
@@ -744,6 +804,8 @@ export namespace issues {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.turnId = source["turnId"];
+	        this.attempt = source["attempt"];
+	        this.current = source["current"];
 	        this.context = this.convertValues(source["context"], agent.ContextMetrics);
 	        this.verificationParent = source["verificationParent"];
 	        this.duty = source["duty"];
@@ -851,6 +913,38 @@ export namespace issues {
 		    return a;
 		}
 	}
+	export class Metrics {
+	    current: Aggregate;
+	    historical: Aggregate;
+	
+	    static createFrom(source: any = {}) {
+	        return new Metrics(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.current = this.convertValues(source["current"], Aggregate);
+	        this.historical = this.convertValues(source["historical"], Aggregate);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class Execution {
 	    issueId: string;
 	    issueKey: string;
@@ -862,6 +956,7 @@ export namespace issues {
 	    error: string;
 	    attempt: number;
 	    firstAttempt: number;
+	    metrics: Metrics;
 	    reviewRounds: number;
 	    maxReviewRounds: number;
 	    pendingComments: number;
@@ -897,6 +992,7 @@ export namespace issues {
 	        this.error = source["error"];
 	        this.attempt = source["attempt"];
 	        this.firstAttempt = source["firstAttempt"];
+	        this.metrics = this.convertValues(source["metrics"], Metrics);
 	        this.reviewRounds = source["reviewRounds"];
 	        this.maxReviewRounds = source["maxReviewRounds"];
 	        this.pendingComments = source["pendingComments"];
@@ -1021,6 +1117,8 @@ export namespace issues {
 		    return a;
 		}
 	}
+	
+	
 	
 	
 	

@@ -41,7 +41,7 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport}:{issue:Iss
  const fieldStyle:React.CSSProperties={width:"100%",boxSizing:"border-box",resize:"vertical",minHeight:58,padding:9,border:"1px solid #ffffff20",borderRadius:6,background:"var(--surface, #19191c)"};
  return <div className="wk-run-status" data-phase={phase||"none"}>
   <div style={{display:"flex",alignItems:"center",gap:8,minHeight:26}}><h3 style={{margin:0}}>Execution</h3>{run&&<small>#{run.attempt}</small>}<span style={{marginLeft:"auto",color:tone,border:"1px solid "+tone,borderRadius:20,padding:"2px 8px",display:"inline-flex",alignItems:"center",gap:5,fontSize:11,whiteSpace:"nowrap"}}><Icon size={12} style={{flexShrink:0}}/>{running?"Running":phase==="ACCEPTED"?"Accepted":phase==="IN_REVIEW"?"Ready for review":phaseLabel(phase)||"Not started"}</span></div>
-  {run?<><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:6}}><small style={{display:"flex",alignItems:"center",gap:5}}><ArrowLeftRight size={14}/>{(run.runs??[]).length} turns</small><small style={{color:exhausted?"#d9b95f":"var(--text-secondary, #a0a0a6)"}}>{run.reviewRounds}/{run.maxReviewRounds} review rounds</small></div>
+  {run?<><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:6}}><small style={{display:"flex",alignItems:"center",gap:5}}><ArrowLeftRight size={14}/>{run.metrics?.current.turns??0} turns{(run.metrics?.historical.turns??0)>0&&<span title="Turns of earlier attempts are kept as history and not counted in this attempt"> (+{run.metrics.historical.turns} earlier)</span>}</small><small style={{color:exhausted?"#d9b95f":"var(--text-secondary, #a0a0a6)"}}>{run.reviewRounds}/{run.maxReviewRounds} review rounds</small></div>
   <div style={{border:"1px solid "+tone+"55",background:tone.startsWith("#")?tone+"0d":"transparent",borderRadius:7,padding:11,minHeight:67,display:"grid",gap:8}}>
    <div style={{display:"flex",alignItems:"flex-start",gap:8}}><Icon size={15} style={{color:tone,flexShrink:0}}/><div style={{minWidth:0}}><strong>{exhausted?"Review rounds exhausted ("+run.reviewRounds+"/"+run.maxReviewRounds+")":failed?"Execution failed":phase==="IN_REVIEW"?"Independent review complete":phase==="ACCEPTED"?"Execution accepted":phaseLabel(phase)}</strong>{(run.error||run.detail)&&<p style={{margin:"6px 0 0",overflowWrap:"anywhere",lineHeight:1.5}}>{run.error||run.detail}</p>}</div></div>
   </div></>:<p className="wk-unavailable">Move the issue to In Progress to run the assignee and reviewer.</p>}
@@ -74,7 +74,9 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport}:{issue:Iss
 const partialRuns=(covered:number,runs:number)=>covered>0&&covered<runs?` (${covered}/${runs} runs)`:"";
 
 export function AgentLog({run,duty,children}:{run?:Execution;duty:"assignee"|"reviewer";children:React.ReactNode}){
- const runs=(run?.runs??[]).filter(r=>r.duty?.toLowerCase()===duty);
+ const history=(run?.runs??[]).filter(r=>r.duty?.toLowerCase()===duty);
+ // The totals cover the current attempt; earlier attempts stay listed as history.
+ const runs=history.filter(r=>r.current);
  const sum=totals(runs);
  const cost=sum.cost==null?"Unavailable":money(sum.cost)+(sum.costRuns<sum.runs?` (${sum.costRuns}/${sum.runs} runs)`:"");
  const latest=runs[runs.length-1];
@@ -83,8 +85,8 @@ export function AgentLog({run,duty,children}:{run?:Execution;duty:"assignee"|"re
   <div className="wk-execution-body">
    <div className="wk-execution-metrics">{([["Input tokens",tokens(sum.input)+partialRuns(sum.inputRuns,sum.runs)],["Output tokens",tokens(sum.output)+partialRuns(sum.outputRuns,sum.runs)],["Est. cost",cost],["Runs",String(runs.length)]] as const).map(([label,value])=><div key={label}><small>{label}</small><div>{runs.length?value:"—"}</div></div>)}</div>
    {!runs.length&&<p className="wk-unavailable">{(run?.runs??[]).length?"No matching turns for this member.":"No native run yet."}</p>}
-   {runs.map((r,i)=><details className="wk-run" key={r.turnId}>
-    <summary><span>#{i+1} {r.purpose}</span><small className="wk-run-state" data-state={stateKey(r.state)}>{stateLabel(r.state)}</small></summary>
+   {history.map((r,i)=><details className="wk-run" key={r.turnId}>
+    <summary><span>#{i+1} {r.purpose}{!r.current&&<small> · attempt {r.attempt}</small>}</span><small className="wk-run-state" data-state={stateKey(r.state)}>{stateLabel(r.state)}</small></summary>
     <small>{r.harness} · started {time(r.startedAt)}{r.endedAt?` · ${Math.max(0,Math.round((+new Date(r.endedAt)-+new Date(r.startedAt))/1000))}s`:""} · {r.events} events</small>
     <small>Context: {r.context?.injectedBootstrapBytes ?? "Unknown"} bootstrap bytes injected · {r.context?.phasePromptBytes ?? "Unknown"} prompt bytes · {r.context?.nativeRequests ?? "Unknown"} observed requests · {r.context?.nativeToolCalls ?? "Unknown"} tool calls · {r.context?.mcpResponseBytes ?? "Unknown"} MCP response bytes · {r.context?.knowledgeReads ?? "Unknown"} observed knowledge reads</small>
     {(r.usage??[]).length?r.usage.map((u,k)=><small key={k}>{u.model||"Model unavailable"}: {tokens(u.uncachedInput)} uncached · {tokens(u.cacheRead)} cache read · {tokens(u.cacheWrite)} cache creation · {tokens(u.outputTokens)} out · {tokens(u.reasoning)} reasoning · {money(u.costUsd)} API estimate</small>):<small>Token usage and cost: Unavailable</small>}

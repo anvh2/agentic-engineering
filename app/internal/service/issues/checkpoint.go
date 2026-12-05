@@ -162,6 +162,7 @@ func (s *Service) restoreExecutions(ctx context.Context) error {
 			rejection:         cp.Rejection,
 			summarized:        cp.Summarized,
 		}
+		attributeLegacyRuns(&e.view, e.priorRuns)
 		if e.requests == nil {
 			e.requests = map[string]bool{}
 		}

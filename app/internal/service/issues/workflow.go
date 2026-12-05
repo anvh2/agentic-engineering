@@ -1019,6 +1019,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 			}
 			e.view.Runs = append(e.view.Runs, Run{
 				TurnID:             id,
+				Attempt:            e.view.Attempt,
 				Context:            meter.Metrics,
 				VerificationParent: verificationParent(e.view.Runs, purpose),
 				Duty:               p.duty,

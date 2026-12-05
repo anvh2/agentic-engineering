@@ -58,14 +58,14 @@ export function Work({ctx}:{ctx:ViewContext}){
 
 function ExecutionReport({issue,run}:{issue:Issue;run?:Execution}){
  const summary=run?.activity?.filter(item=>item.kind.toLowerCase()==="summary").slice(-1)[0];
- const usage=totals(run?.runs??[]);
+ const usage=totals((run?.runs??[]).filter(r=>r.current));
  const criteria=run?.verification??[];
  const latest=run?.reviews?.slice(-1)[0];
  const counts=criteria.reduce<Record<string,number>>((acc,item)=>{const key=item.status.toUpperCase();acc[key]=(acc[key]??0)+1;return acc},{});
  return <section aria-label="Execution report" style={{overflowWrap:"anywhere",display:"grid",gap:16}}>
   <header><h2>Execution report</h2><small>{issue.issueKey||issue.id} · {issue.title}</small></header>
   {!run?<p className="wk-unavailable">No execution report available yet.</p>:<>
-   <section><h3>Outcome</h3><strong className="wk-run-state" data-state={run.phase==="FAILED"?"failed":run.phase==="ACCEPTED"?"succeeded":"unknown"}>{phaseLabel(run.phase)}</strong><p>Attempt {run.attempt} · {run.runs?.length??0} turns · {run.reviewRounds}/{run.maxReviewRounds} review rounds</p>{run.error&&<p className="wk-error">{run.error}</p>}</section>
+   <section><h3>Outcome</h3><strong className="wk-run-state" data-state={run.phase==="FAILED"?"failed":run.phase==="ACCEPTED"?"succeeded":"unknown"}>{phaseLabel(run.phase)}</strong><p>Attempt {run.attempt} · {run.metrics?.current.turns??0} turns{(run.metrics?.historical.turns??0)>0?` (+${run.metrics.historical.turns} in earlier attempts)`:""} · {run.reviewRounds}/{run.maxReviewRounds} review rounds</p>{run.error&&<p className="wk-error">{run.error}</p>}</section>
    <section><h3>Acceptance criteria</h3>{criteria.length?<><p>{counts.PASSED??0}/{criteria.length} passed · {Object.entries(counts).filter(([key])=>key!=="PASSED").map(([key,count])=>count+" "+key.toLowerCase().replaceAll("_"," ")).join(" · ")}</p><details><summary>View unresolved criteria</summary><ul>{criteria.filter(item=>item.status.toUpperCase()!=="PASSED").map(item=><li key={item.id}><strong>{item.id} · {item.status}</strong><p>{item.evidence}</p></li>)}</ul></details></>:<p>No criterion evidence available.</p>}</section>
    <section><h3>Latest review</h3>{latest?<><strong>{latest.verdict} · @{latest.reviewer}</strong><details><summary>View reviewer findings</summary><p style={{whiteSpace:"pre-wrap"}}>{latest.summary}</p></details></>:<p>No review available.</p>}</section>
    <section><h3>Execution summary</h3>{summary?<details><summary>View persisted summary</summary><p style={{whiteSpace:"pre-wrap"}}>{summary.text}</p></details>:<small>No persisted summary for this attempt.</small>}</section>
