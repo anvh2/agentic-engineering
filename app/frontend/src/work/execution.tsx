@@ -1,8 +1,8 @@
 // Live execution sections of the issue detail. Everything shown comes from the
 // native runtime; values a harness did not report are shown as unavailable.
 import React,{useState} from "react";
-import {ChevronRight, Activity, RotateCw, Play, Check, Square, MoreHorizontal, GitBranch, Terminal, FileText, ShieldCheck} from "lucide-react";
-import {acceptIssue,budgetStatus,money,startIssue,stopIssue,tokens,totals,type Execution} from "../services/issue-runtime";
+import {ChevronRight, Activity, RotateCw, Play, Check, Square, MoreHorizontal, GitBranch, Terminal, FileText, ShieldCheck, AlertTriangle, LoaderCircle, CircleCheck, ArrowLeftRight} from "lucide-react";
+import {commentIssue,acceptIssue,budgetStatus,money,startIssue,stopIssue,tokens,totals,type Execution} from "../services/issue-runtime";
 import type {Issue} from "../services/work-board";
 import type {AppState} from "../types";
 
@@ -15,6 +15,8 @@ const executionButton:React.CSSProperties={display:"inline-flex",flexDirection:"
 
 export function ExecutionStatus({issue,run,state,notice,onViewReport}:{issue:Issue;run?:Execution;state:AppState;notice:string;onViewReport?:()=>void}){
  const [note,setNote]=useState("");
+ const [guidance,setGuidance]=useState("");
+ const [submitting,setSubmitting]=useState(false);
  const [showMore,setShowMore]=useState(false);
  // The webview has no reliable confirm dialog, so the choice is confirmed here.
  const [confirmFresh,setConfirmFresh]=useState("");
@@ -22,11 +24,18 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport}:{issue:Iss
  const phase=run?.phase??"";
  const retry=phase==="FAILED"||phase==="STOPPED"||phase==="INTERRUPTED";
  const idle=!run&&!retry&&issue.status==="IN_PROGRESS";
+ const failed=phase==="FAILED",running=!!run?.active,success=phase==="ACCEPTED"||phase==="IN_REVIEW";
+ const exhausted=failed&&!!run&&run.maxReviewRounds>0&&run.reviewRounds>=run.maxReviewRounds;
+ const tone=failed?"#ef8589":running?"#78b8de":success?"#72c5a1":"var(--text-secondary, #999)";
+ const Icon=failed?AlertTriangle:running?LoaderCircle:success?CircleCheck:Activity;
+ const retryExecution=async()=>{if(submitting)return;setSubmitting(true);try{if(retry&&guidance.trim()){if(!await commentIssue(issue.id,guidance.trim()))return;setGuidance("")}await startIssue(issue.id,state)}finally{setSubmitting(false)}};
  return <div className="wk-run-status" data-phase={phase||"none"}>
-  {phase?<div className="wk-status-line"><strong className="wk-run-state" data-state={phase==="FAILED"?"failed":phase==="ACCEPTED"?"succeeded":"unknown"}>{phaseLabel(phase)}</strong>{run&&<small>Attempt {run.attempt}</small>}</div>:<p className="wk-unavailable">Move the issue to In Progress to run the assignee and reviewer.</p>}
-  {run&&<small>{(run.runs??[]).length} turns · {run.reviewRounds}/{run.maxReviewRounds} review rounds</small>}
-  {run?.active&&<small>{run.detail}</small>}
-  {run?.error&&<p className="wk-error">{run.error}</p>}
+  <div style={{display:"flex",alignItems:"center",gap:8}}><h3 style={{margin:0}}>Execution</h3>{run&&<small>#{run.attempt}</small>}<span style={{marginLeft:"auto",color:tone,border:"1px solid "+tone,borderRadius:20,padding:"2px 8px",display:"inline-flex",alignItems:"center",gap:5,fontSize:12}}><span aria-hidden="true">●</span>{running?"Running":phase==="ACCEPTED"?"Succeeded":phase==="IN_REVIEW"?"Ready for review":phaseLabel(phase)||"Not started"}</span></div>
+  {run?<><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",borderTop:"1px solid #ffffff14",paddingTop:10,gap:6}}><small style={{display:"flex",alignItems:"center",gap:5}}><ArrowLeftRight size={14}/>{(run.runs??[]).length} turns</small><small style={{color:exhausted?"#d9b95f":tone}}>{run.reviewRounds}/{run.maxReviewRounds} review rounds</small></div>
+  <div style={{border:"1px solid "+tone+"55",background:tone.startsWith("#")?tone+"0d":"transparent",borderRadius:8,padding:10,display:"grid",gap:8}}>
+   <div style={{display:"flex",alignItems:"flex-start",gap:8}}><Icon size={16} style={{color:tone,flexShrink:0}}/><div style={{minWidth:0}}><strong>{exhausted?"Review rounds exhausted ("+run.reviewRounds+"/"+run.maxReviewRounds+")":failed?"Execution failed":running?phaseLabel(phase):success?phaseLabel(phase):phaseLabel(phase)}</strong>{(run.error||run.detail)&&<p style={{margin:"4px 0 0",overflowWrap:"anywhere"}}>{run.error||run.detail}</p>}</div></div>
+   {retry&&<textarea aria-label="Retry guidance" placeholder={"Guidance for attempt #"+(run.attempt+1)+"…"} rows={2} value={guidance} onChange={event=>setGuidance(event.target.value)} style={{width:"100%",boxSizing:"border-box",resize:"vertical"}}/>}
+  </div></>:<p className="wk-unavailable">Move the issue to In Progress to run the assignee and reviewer.</p>}
   {phase==="INTERRUPTED"&&<p className="wk-unavailable">The previous app session ended while this execution was active.</p>}
   {Boolean(run?.pendingComments)&&<small>{run!.pendingComments} comment(s) waiting for delivery</small>}
   {budget&&<small className={budget.exceeded?"wk-error":undefined}>{budget.exceeded?"Over budget: ":"Budget: "}{money(budget.spent)} of {money(budget.limit)} estimated{budget.costRuns<budget.runs?` (cost reported by ${budget.costRuns} of ${budget.runs} runs)`:""}</small>}
@@ -34,11 +43,11 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport}:{issue:Iss
   <div className="wk-run-actions" style={{display:"flex",gap:6,alignItems:"center"}}>
    {phase==="IN_REVIEW"&&<button type="button" className="wk-primary" style={executionButton} onClick={()=>void acceptIssue(issue.id,note)}><Check size={14}/>Accept</button>}
    {(run?.active||phase==="IN_REVIEW")&&<button type="button" style={executionButton} disabled={phase==="STOPPING"||phase==="ACCEPTING"} onClick={()=>void stopIssue(issue.id)}><Square size={14}/>Stop</button>}
-   {(retry||idle)&&<button type="button" className="wk-primary" style={{...executionButton,flex:1}} onClick={()=>void startIssue(issue.id,state)}>{retry?<RotateCw size={14}/>:<Play size={14}/>} {retry?"Retry":"Run"}</button>}
+   {(retry||idle)&&<button type="button" style={{...executionButton,flex:1}} disabled={submitting} onClick={()=>void retryExecution()}>{retry?<RotateCw size={14}/>:<Play size={14}/>} {retry?(guidance.trim()?"Retry with guidance":exhausted?"Retry without guidance":"Retry execution"):"Run"}</button>}
    {retry&&confirmFresh!==issue.id&&<button type="button" aria-label="More execution actions" aria-expanded={showMore} style={{...executionButton,width:32,flex:"0 0 32px",padding:0}} onClick={()=>setShowMore(v=>!v)}><MoreHorizontal size={16}/></button>}
   </div>
   {retry&&showMore&&confirmFresh!==issue.id&&<div className="wk-run-actions"><button type="button" style={executionButton} onClick={()=>{setShowMore(false);setConfirmFresh(issue.id)}}>Start fresh…</button></div>}
-  <div className="wk-run-actions" style={{display:"flex",gap:6}}>{onViewReport&&<button type="button" style={{...executionButton,flex:"1 1 0",minWidth:0,padding:"0 4px"}} onClick={onViewReport}><FileText size={14}/>View report</button>}<button type="button" style={{...executionButton,flex:"1 1 0",minWidth:0,padding:"0 4px"}} data-view-trace={issue.id}><Activity size={14}/>View trace</button></div>
+  <div className="wk-run-actions" style={{display:"flex",gap:6,borderTop:"1px solid #ffffff14",paddingTop:8}}><button type="button" style={{...executionButton,flex:"1 1 0",minWidth:0,padding:"0 4px",background:"transparent",border:"none"}} data-view-trace={issue.id}><Activity size={14}/>View trace</button>{onViewReport&&<button type="button" style={{...executionButton,flex:"1 1 0",minWidth:0,padding:"0 4px",background:"transparent",border:"none"}} onClick={onViewReport}><FileText size={14}/>View report</button>}</div>
   {retry&&confirmFresh===issue.id&&<div className="wk-run-actions">
    <small>New worktrees and native sessions. Earlier worktrees, runs and evidence are kept; earlier messages and reviews leave this view.</small>
    <button type="button" onClick={()=>{setConfirmFresh("");void startIssue(issue.id,state,true)}}>Start fresh</button>
