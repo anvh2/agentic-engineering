@@ -840,6 +840,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		"requested_effort":  identifierOr(p.profile.Effort, "default"),
 		"effective_effort":  "UNAVAILABLE", "evidence": "AE_RUNTIME",
 	})
+	persistent, declined := s.persistentTurn(ctx, p.profile.Harness, budgetCap)
 	stopHeartbeat := s.startHeartbeat(ctx, e)
 	report, err := s.turns.RunTurn(ctx, collaboration.TurnRequest{
 		ParticipantID: p.id,
@@ -855,7 +856,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		MaxBudgetUSD:  budgetCap,
 		Effort:        p.profile.Effort,
 		Lean:          profile == profileLean,
-		Persistent:    s.persistentTurn(ctx, p.profile.Harness, budgetCap),
+		Persistent:    persistent,
 		Binding: coordination.RunBinding{
 			ExecutionUID:      e.uid,
 			Attempt:           e.view.Attempt,
@@ -954,6 +955,11 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	stopHeartbeat()
 	if err != nil {
 		logger.Error(err, "Turns.RunTurn")
+	}
+	if declined != "" && report.Transport == "" {
+		// The Director asked for a persistent session and the runtime declined
+		// it before dispatch: the turn is a fallback with a recorded reason.
+		report.Transport, report.FallbackReason = agent.TransportFallback, declined
 	}
 	err = errors.Join(err, s.finishRun(e, p, turnID, report, err))
 	turnState := report.State
@@ -1094,7 +1100,7 @@ func (s *Service) finishRun(e *execution, p *participant, turnID string, report 
 		run.Transport, run.TransportReason, run.UsageUnverified = report.Transport, report.FallbackReason, report.UsageUnverified
 	}
 	if report.Transport == agent.TransportFallback {
-		s.recordLocked(e, "session", "Runtime", fmt.Sprintf("%s ran per-turn: the persistent session was unavailable (%s)", p.profile.Name, report.FallbackReason))
+		s.recordLocked(e, "session", "Runtime", fmt.Sprintf("%s ran per-turn instead of in a persistent session (%s)", p.profile.Name, report.FallbackReason))
 	}
 	text := "Run " + state
 	if message != "" {

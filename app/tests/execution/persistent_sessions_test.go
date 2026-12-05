@@ -2,6 +2,7 @@ package execution_test
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 
@@ -145,7 +146,7 @@ func TestPersistentFallbackIsRecordedAndDoesNotFailTheTurn(t *testing.T) {
 
 // A hard budget bounds each native invocation and measures spend from per-turn
 // usage; a process that outlives its turn can promise neither, so such a turn
-// runs per-turn.
+// runs per-turn, and the run records why instead of silently ignoring the opt-in.
 func TestPersistentSessionsAreNotUsedUnderAHardBudget(t *testing.T) {
 	spy := &persistentSpy{}
 	f := persistentFixture(t, spy)
@@ -154,8 +155,20 @@ func TestPersistentSessionsAreNotUsedUnderAHardBudget(t *testing.T) {
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Claude, 100, 10, ptr(0.001))))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Claude)))
 	f.Start(t)
-	f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, issues.PhaseInReview)
 	if got := spy.routed(); len(got) != 0 {
 		t.Fatalf("a turn under a hard budget cap must not use a persistent process: %v", got)
+	}
+	for _, run := range view.Runs {
+		if run.Transport != agent.TransportFallback || run.TransportReason != "budget_cap" || run.UsageUnverified {
+			t.Fatalf("a declined opt-in must be a recorded fallback with verified per-turn usage: %+v", run)
+		}
+	}
+	recorded := false
+	for _, a := range view.Activity {
+		recorded = recorded || a.Kind == "session" && strings.Contains(a.Text, "budget_cap")
+	}
+	if !recorded {
+		t.Fatalf("the Execution Log must say why the turn ran per-turn: %+v", view.Activity)
 	}
 }
