@@ -228,6 +228,19 @@ func (r *Runner) Close() {
 	}
 }
 
+// ReleaseSessions stops the persistent native processes of the given runtime
+// sessions and revokes their credentials. Sessions without a process are left
+// alone, and the native sessions stay resumable.
+func (r *Runner) ReleaseSessions(ids ...string) {
+	for _, adapter := range []Adapter{r.persistent, r.persistentCodex} {
+		if evictor, ok := adapter.(interface{ Evict(string) }); ok {
+			for _, id := range ids {
+				evictor.Evict(id)
+			}
+		}
+	}
+}
+
 func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, error) {
 	participantID, binary := req.ParticipantID, req.Binary
 	ctx, cancel := context.WithTimeout(ctx, turnDeadline)

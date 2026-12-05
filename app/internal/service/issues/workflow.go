@@ -883,10 +883,13 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 			Effort:            p.profile.Effort,
 			AssignedGroups:    append([]string{}, p.profile.AssignedGroups...),
 		},
-		OnStart: func(id, _ string) error {
+		OnStart: func(id, sessionID string) error {
 			turnID = id
 			s.mu.Lock()
 			defer s.mu.Unlock()
+			if sessionID != "" && !slices.Contains(e.sessions, sessionID) {
+				e.sessions = append(e.sessions, sessionID)
+			}
 			e.view.Runs = append(e.view.Runs, Run{
 				TurnID:             id,
 				Context:            meter.Metrics,
