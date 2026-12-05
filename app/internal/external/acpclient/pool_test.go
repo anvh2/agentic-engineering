@@ -2,7 +2,6 @@ package acpclient
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,14 +14,20 @@ import (
 )
 
 func TestACPPoolKeyIsolation(t *testing.T) {
-	a := acpPoolKey("Claude", "/usr/local/bin/claude", "/repo", "project-a/agent-a")
-	b := acpPoolKey("Claude", "/usr/local/bin/claude", "/repo", "project-b/agent-a")
-	c := acpPoolKey("Codex", "/usr/local/bin/codex", "/repo", "project-a/agent-a")
+	a := acpPoolKey("Claude", "/usr/local/bin/claude", "/repo", "project-a/agent-a", "")
+	b := acpPoolKey("Claude", "/usr/local/bin/claude", "/repo", "project-b/agent-a", "")
+	c := acpPoolKey("Codex", "/usr/local/bin/codex", "/repo", "project-a/agent-a", "")
 	if a == b || a == c || strings.Contains(a, "/repo-other") {
 		t.Fatalf("ACP conversation key not scoped correctly")
 	}
-	if acpPoolKey("Claude", "/bin/claude", "/repo", "") != "" {
+	if acpPoolKey("Claude", "/bin/claude", "/repo", "", "") != "" {
 		t.Fatal("one-shot execution must not be pooled")
+	}
+	// Verify that different models produce different keys
+	modelA := acpPoolKey("Claude", "/usr/local/bin/claude", "/repo", "project-a/agent-a", "sonnet")
+	modelB := acpPoolKey("Claude", "/usr/local/bin/claude", "/repo", "project-a/agent-a", "opus")
+	if modelA == modelB || modelA == a {
+		t.Fatal("ACP conversation key must be scoped by model")
 	}
 }
 
@@ -140,6 +145,7 @@ type fakeAdapter struct {
 	acp.Agent // unused operations
 	conn      *acp.AgentSideConnection
 	mode      string
+	model     string // the model selected on the session, empty when untouched
 }
 
 func (a *fakeAdapter) Initialize(context.Context, acp.InitializeRequest) (acp.InitializeResponse, error) {
@@ -150,20 +156,12 @@ func (a *fakeAdapter) Initialize(context.Context, acp.InitializeRequest) (acp.In
 	return response, nil
 }
 
-func (a *fakeAdapter) NewSession(context.Context, acp.NewSessionRequest) (acp.NewSessionResponse, error) {
-	return acp.NewSessionResponse{SessionId: "fresh"}, nil
-}
-
-func (a *fakeAdapter) ResumeSession(context.Context, acp.ResumeSessionRequest) (acp.ResumeSessionResponse, error) {
-	if a.mode == "failing" {
-		return acp.ResumeSessionResponse{}, errors.New("no such session")
-	}
-	return acp.ResumeSessionResponse{}, nil
-}
-
 // Prompt echoes which session received which text.
 func (a *fakeAdapter) Prompt(ctx context.Context, request acp.PromptRequest) (acp.PromptResponse, error) {
 	echo := string(request.SessionId) + "|" + request.Prompt[0].Text.Text
+	if a.model != "" {
+		echo += "|model=" + a.model
+	}
 	notification := acp.SessionNotification{
 		SessionId: request.SessionId,
 		Update:    acp.UpdateAgentMessageText(echo),

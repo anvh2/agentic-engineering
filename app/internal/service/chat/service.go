@@ -219,9 +219,6 @@ func (h *Service) runPrompt(ctx context.Context, req runParams, emit func(string
 		stream.emit = func(kind, body string) { emit(name, kind, body) }
 	}
 	if !h.cfg.Legacy {
-		if model != "" && model != "Default" {
-			return Result{Error: "ACP model selection is not implemented; select Default"}
-		}
 		acpPrompt := acpclient.Prompt{
 			Harness:         name,
 			NativePath:      path,
@@ -230,6 +227,7 @@ func (h *Service) runPrompt(ctx context.Context, req runParams, emit func(string
 			Conversation:    req.conversation,
 			FollowUp:        req.followUp,
 			ResumeSessionID: req.resume,
+			Model:           model,
 		}
 		return h.runACP(ctx, acpPrompt, stream, req.onStart)
 	}
@@ -305,6 +303,11 @@ func (h *Service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 		result.Error = "ACP prompt cancelled or timed out"
 	} else if errors.Is(err, acpclient.ErrCommandUnavailable) {
 		result.Error = "Command unavailable in current ACP session"
+	} else if modelErr := (*acpclient.ModelError)(nil); errors.As(err, &modelErr) {
+		// Model failures name the model and the choices on offer, never
+		// provider text, and are never answered by another model.
+		h.log.Error(errors.New("ACP model selection failed"), "select ACP model", "harness", req.Harness, "reason", modelErr.Err.Error())
+		result.Error = "Model selection failed: " + modelErr.Error() + ". Choose another model or Default in the agent settings."
 	} else if err != nil {
 		// The adapter may return provider messages containing private data.
 		h.log.Error(errors.New("ACP request failed"), "run ACP prompt", "harness", req.Harness, "error_type", fmt.Sprintf("%T", err))
@@ -466,13 +469,13 @@ func (h *Service) runAgentPrompt(ctx context.Context, req AgentPrompt, conversat
 		followUp.WriteString(strings.TrimSpace(prompt))
 	}
 	// Rotate the ACP session when the pack, bootstrap rules, role or assigned
-	// documents change. Task text and temporary file paths are excluded.
+	// documents or the configured model change. Task text and temporary file paths are excluded.
 	if conversationKey != "" {
 		languages := append([]string(nil), request.Languages...)
 		assigned := append([]string(nil), request.Assigned...)
 		sort.Strings(languages)
 		sort.Strings(assigned)
-		identity := strings.Join([]string{request.Root, request.AgentID, request.Role, selected.PackID, selected.Version, selected.Revision, selected.Bootstrap, strings.Join(languages, ","), strings.Join(assigned, ",")}, "\x00")
+		identity := strings.Join([]string{request.Root, request.AgentID, request.Role, selected.PackID, selected.Version, selected.Revision, selected.Bootstrap, strings.Join(languages, ","), strings.Join(assigned, ","), "model:" + normalizedModel(modelName)}, "\x00")
 		fingerprint := sha256.Sum256([]byte(identity))
 		conversationKey += fmt.Sprintf(":%x", fingerprint[:])
 	}
@@ -537,4 +540,13 @@ func (h *Service) runAgentPrompt(ctx context.Context, req AgentPrompt, conversat
 	record(knowledge.KnowledgeTraceEvent{Kind: outcome})
 	result.KnowledgeEvents = selected.Events
 	return result
+}
+
+// normalizedModel makes an empty model and Default the same configuration.
+func normalizedModel(model string) string {
+	model = strings.TrimSpace(model)
+	if strings.EqualFold(model, acpclient.DefaultModel) {
+		return ""
+	}
+	return model
 }

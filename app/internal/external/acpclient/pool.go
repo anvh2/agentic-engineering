@@ -64,11 +64,14 @@ func New(idleTimeout time.Duration, logger logr.Logger) *Pool {
 	return &Pool{idleTimeout: idleTimeout, log: logger}
 }
 
-func acpPoolKey(name, adapterPath, directory, conversationKey string) string {
+func acpPoolKey(name, adapterPath, directory, conversationKey, model string) string {
 	if conversationKey == "" {
 		return ""
 	}
-	return strings.Join([]string{name, adapterPath, filepath.Clean(directory), conversationKey}, "\x00")
+	if !explicitModel(model) {
+		model = ""
+	}
+	return strings.Join([]string{name, adapterPath, filepath.Clean(directory), conversationKey, strings.ToLower(strings.TrimSpace(model))}, "\x00")
 }
 
 func findACPAdapter(name, nativePath string) (string, string, error) {
@@ -86,7 +89,7 @@ func findACPAdapter(name, nativePath string) (string, string, error) {
 	return "", "", fmt.Errorf("ACP adapter not installed: %s", binary)
 }
 
-func startConfiguredACPSession(ctx context.Context, name, nativePath, directory, resumeID string, codex *agent.CodexTelemetryTarget, telemetry ...*agent.ClaudeTelemetry) (_ *acpChatSession, err error) {
+func startConfiguredACPSession(ctx context.Context, name, nativePath, directory, resumeID, model string, codex *agent.CodexTelemetryTarget, telemetry ...*agent.ClaudeTelemetry) (_ *acpChatSession, err error) {
 	executable, searchPath, err := findACPAdapter(name, nativePath)
 	if err != nil {
 		return nil, err
@@ -165,12 +168,21 @@ func startConfiguredACPSession(ctx context.Context, name, nativePath, directory,
 			Cwd:        directory,
 			McpServers: []acp.McpServer{},
 		}
-		if _, err := session.conn.ResumeSession(ctx, request); err != nil {
+		if resumed, err := session.conn.ResumeSession(ctx, request); err == nil {
+			selectErr := selectSessionModel(ctx, session.conn, name, request.SessionId, model, resumed.ConfigOptions)
+			if selectErr == nil {
+				session.id, session.resumed = request.SessionId, true
+				return session, nil
+			}
+			if !errors.Is(selectErr, ErrModelSelectionUnavailable) {
+				return nil, selectErr
+			}
+			// The resume reply carries no options, so the model cannot be
+			// confirmed on this session. Start a new one, where it is verified.
+			session.resumeErr = fmt.Errorf("ACP resume session: %w", selectErr)
+		} else {
 			// An expired or unknown session is not fatal: start a fresh one.
 			session.resumeErr = fmt.Errorf("ACP resume session: %w", err)
-		} else {
-			session.id, session.resumed = request.SessionId, true
-			return session, nil
 		}
 	}
 	created, err := session.conn.NewSession(ctx, acp.NewSessionRequest{Cwd: directory, McpServers: []acp.McpServer{}})
@@ -178,10 +190,13 @@ func startConfiguredACPSession(ctx context.Context, name, nativePath, directory,
 		return nil, fmt.Errorf("ACP new session: %w", err)
 	}
 	session.id = created.SessionId
+	if err := selectSessionModel(ctx, session.conn, name, session.id, model, created.ConfigOptions); err != nil {
+		return nil, err
+	}
 	return session, nil
 }
 
-func (p *Pool) acquireConfigured(ctx context.Context, key, name, nativePath, directory, resumeID string, codex *agent.CodexTelemetryTarget, telemetry ...*agent.ClaudeTelemetry) (*acpChatSession, bool, error) {
+func (p *Pool) acquireConfigured(ctx context.Context, key, name, nativePath, directory, resumeID, model string, codex *agent.CodexTelemetryTarget, telemetry ...*agent.ClaudeTelemetry) (*acpChatSession, bool, error) {
 	var stale *acpChatSession
 	p.mu.Lock()
 	if p.closed {
@@ -221,7 +236,7 @@ func (p *Pool) acquireConfigured(ctx context.Context, key, name, nativePath, dir
 	if stale != nil {
 		p.closeIdleSession(stale, "close stale ACP session")
 	}
-	session, err := startConfiguredACPSession(ctx, name, nativePath, directory, resumeID, codex, telemetry...)
+	session, err := startConfiguredACPSession(ctx, name, nativePath, directory, resumeID, model, codex, telemetry...)
 	p.mu.Lock()
 	defer p.pending.Done()
 	delete(p.starting, key)
@@ -362,6 +377,7 @@ type Prompt struct {
 	// ResumeSessionID asks a new adapter to continue this native session, which
 	// then receives FollowUp instead of Text. Empty always starts fresh.
 	ResumeSessionID string
+	Model           string
 	Telemetry       *agent.ClaudeTelemetry      `json:"-"`
 	CodexTelemetry  *agent.CodexTelemetryTarget `json:"-"`
 }
@@ -385,7 +401,7 @@ type Result struct {
 var ErrCommandUnavailable = errors.New("command unavailable in current ACP session")
 
 func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart func(Start)) (Result, error) {
-	key := acpPoolKey(req.Harness, req.NativePath, req.Directory, req.Conversation)
+	key := acpPoolKey(req.Harness, req.NativePath, req.Directory, req.Conversation, req.Model)
 	if req.Telemetry != nil {
 		if _, err := claudeProcessEnvironment(req.Harness, "", req.Telemetry); err != nil {
 			return Result{}, err
@@ -406,7 +422,7 @@ func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart f
 			key = fmt.Sprintf("%s\x00codex-otel:%x", key, digest)
 		}
 	}
-	session, reused, err := p.acquireConfigured(ctx, key, req.Harness, req.NativePath, req.Directory, req.ResumeSessionID, req.CodexTelemetry, req.Telemetry)
+	session, reused, err := p.acquireConfigured(ctx, key, req.Harness, req.NativePath, req.Directory, req.ResumeSessionID, req.Model, req.CodexTelemetry, req.Telemetry)
 	if err != nil {
 		return Result{}, err
 	}
