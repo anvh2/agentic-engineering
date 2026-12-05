@@ -13,7 +13,7 @@ const short=(commit?:string)=>commit?commit.slice(0,10):"";
 
 const executionButton:React.CSSProperties={display:"inline-flex",flexDirection:"row",alignItems:"center",justifyContent:"center",gap:6,height:32,minHeight:32,padding:"0 10px",whiteSpace:"nowrap"};
 
-export function ExecutionStatus({issue,run,state,notice}:{issue:Issue;run?:Execution;state:AppState;notice:string}){
+export function ExecutionStatus({issue,run,state,notice,onViewReport}:{issue:Issue;run?:Execution;state:AppState;notice:string;onViewReport?:()=>void}){
  const [note,setNote]=useState("");
  const [showMore,setShowMore]=useState(false);
  // The webview has no reliable confirm dialog, so the choice is confirmed here.
@@ -23,7 +23,7 @@ export function ExecutionStatus({issue,run,state,notice}:{issue:Issue;run?:Execu
  const retry=phase==="FAILED"||phase==="STOPPED"||phase==="INTERRUPTED";
  const idle=!run&&!retry&&issue.status==="IN_PROGRESS";
  return <div className="wk-run-status" data-phase={phase||"none"}>
-  {phase?<div className="wk-status-line"><strong>{phaseLabel(phase)}</strong>{run&&<small>Attempt {run.attempt}</small>}</div>:<p className="wk-unavailable">Move the issue to In Progress to run the assignee and reviewer.</p>}
+  {phase?<div className="wk-status-line"><strong className="wk-run-state" data-state={phase==="FAILED"?"failed":phase==="ACCEPTED"?"succeeded":"unknown"}>{phaseLabel(phase)}</strong>{run&&<small>Attempt {run.attempt}</small>}</div>:<p className="wk-unavailable">Move the issue to In Progress to run the assignee and reviewer.</p>}
   {run&&<small>{(run.runs??[]).length} turns · {run.reviewRounds}/{run.maxReviewRounds} review rounds</small>}
   {run?.active&&<small>{run.detail}</small>}
   {run?.error&&<p className="wk-error">{run.error}</p>}
@@ -38,7 +38,7 @@ export function ExecutionStatus({issue,run,state,notice}:{issue:Issue;run?:Execu
    {retry&&confirmFresh!==issue.id&&<button type="button" aria-label="More execution actions" aria-expanded={showMore} style={{...executionButton,width:32,flex:"0 0 32px",padding:0}} onClick={()=>setShowMore(v=>!v)}><MoreHorizontal size={16}/></button>}
   </div>
   {retry&&showMore&&confirmFresh!==issue.id&&<div className="wk-run-actions"><button type="button" style={executionButton} onClick={()=>{setShowMore(false);setConfirmFresh(issue.id)}}>Start fresh…</button></div>}
-  <div className="wk-run-actions"><button type="button" style={{...executionButton,flex:1}} data-view-trace={issue.id}><Activity size={14}/>View trace</button></div>
+  <div className="wk-run-actions" style={{display:"flex",gap:6}}>{onViewReport&&<button type="button" style={{...executionButton,flex:"1 1 0",minWidth:0,padding:"0 4px"}} onClick={onViewReport}><FileText size={14}/>View report</button>}<button type="button" style={{...executionButton,flex:"1 1 0",minWidth:0,padding:"0 4px"}} data-view-trace={issue.id}><Activity size={14}/>View trace</button></div>
   {retry&&confirmFresh===issue.id&&<div className="wk-run-actions">
    <small>New worktrees and native sessions. Earlier worktrees, runs and evidence are kept; earlier messages and reviews leave this view.</small>
    <button type="button" onClick={()=>{setConfirmFresh("");void startIssue(issue.id,state,true)}}>Start fresh</button>
