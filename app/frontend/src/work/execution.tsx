@@ -1,6 +1,6 @@
 // Live execution sections of the issue detail. Everything shown comes from the
 // native runtime; values a harness did not report are shown as unavailable.
-import React,{useState} from "react";
+import React,{useEffect,useRef,useState} from "react";
 import {ChevronRight, Activity, RotateCw, Play, Check, Square, MoreHorizontal, GitBranch, Terminal, FileText, ShieldCheck, AlertTriangle, LoaderCircle, CircleCheck, ArrowLeftRight} from "lucide-react";
 import {commentIssue,acceptIssue,budgetStatus,money,startIssue,stopIssue,tokens,totals,type Execution} from "../services/issue-runtime";
 import type {Issue} from "../services/work-board";
@@ -18,6 +18,15 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport}:{issue:Iss
  const [guidance,setGuidance]=useState("");
  const [submitting,setSubmitting]=useState(false);
  const [showMore,setShowMore]=useState(false);
+ const overflowRef=useRef<HTMLDivElement>(null);
+ useEffect(()=>{
+  if(!showMore)return;
+  const dismiss=(event:PointerEvent)=>{
+   if(event.target instanceof Node&&!overflowRef.current?.contains(event.target))setShowMore(false);
+  };
+  document.addEventListener("pointerdown",dismiss,true);
+  return ()=>document.removeEventListener("pointerdown",dismiss,true);
+ },[showMore]);
  // The webview has no reliable confirm dialog, so the choice is confirmed here.
  const [confirmFresh,setConfirmFresh]=useState("");
  const budget=budgetStatus(run?.runs??[],state.settings.budgetCents);
@@ -44,7 +53,7 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport}:{issue:Iss
    {phase==="IN_REVIEW"&&<button type="button" className="wk-primary" style={executionButton} onClick={()=>void acceptIssue(issue.id,note)}><Check size={14}/>Accept</button>}
    {(run?.active||phase==="IN_REVIEW")&&<button type="button" style={executionButton} disabled={phase==="STOPPING"||phase==="ACCEPTING"} onClick={()=>void stopIssue(issue.id)}><Square size={14}/>Stop</button>}
    {(retry||idle)&&<button type="button" style={{...executionButton,flex:1}} disabled={submitting} onClick={()=>void retryExecution()}>{retry?<RotateCw size={14}/>:<Play size={14}/>} {retry?(guidance.trim()?"Retry with guidance":exhausted?"Retry without guidance":"Retry execution"):"Run"}</button>}
-   {retry&&confirmFresh!==issue.id&&<div style={{position:"relative",flex:"0 0 32px"}} onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setShowMore(false)}} onKeyDown={event=>{if(event.key==="Escape")setShowMore(false)}}><button type="button" aria-label="More execution actions" aria-expanded={showMore} style={{...executionButton,width:32,flex:"0 0 32px",padding:0}} onClick={()=>setShowMore(v=>!v)}><MoreHorizontal size={16}/></button>{showMore&&<div style={{position:"absolute",right:0,top:"calc(100% + 4px)",zIndex:20,minWidth:144,padding:4,border:"1px solid #ffffff20",borderRadius:6,background:"var(--surface, #252529)",boxShadow:"0 6px 18px #0006"}}><button type="button" style={{...executionButton,width:"100%",justifyContent:"flex-start"}} onClick={()=>{setShowMore(false);setConfirmFresh(issue.id)}}>Start fresh…</button></div>}</div>}
+   {retry&&confirmFresh!==issue.id&&<div ref={overflowRef} style={{position:"relative",flex:"0 0 32px"}} onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setShowMore(false)}} onKeyDown={event=>{if(event.key==="Escape")setShowMore(false)}}><button type="button" aria-label="More execution actions" aria-expanded={showMore} style={{...executionButton,width:32,flex:"0 0 32px",padding:0}} onClick={()=>setShowMore(v=>!v)}><MoreHorizontal size={16}/></button>{showMore&&<div style={{position:"absolute",right:0,top:"calc(100% + 4px)",zIndex:20,minWidth:144,padding:4,border:"1px solid #ffffff20",borderRadius:6,background:"var(--surface, #252529)",boxShadow:"0 6px 18px #0006"}}><button type="button" style={{...executionButton,width:"100%",justifyContent:"flex-start"}} onClick={()=>{setShowMore(false);setConfirmFresh(issue.id)}}>Start fresh…</button></div>}</div>}
   </div>
 
   <div className="wk-run-actions" style={{display:"flex",gap:6}}><button type="button" style={{...executionButton,flex:"1 1 0",minWidth:0,padding:"0 4px",background:"transparent",border:"none"}} data-view-trace={issue.id}><Activity size={14}/>View trace</button>{onViewReport&&<button type="button" style={{...executionButton,flex:"1 1 0",minWidth:0,padding:"0 4px",background:"transparent",border:"none"}} onClick={onViewReport}><FileText size={14}/>View report</button>}</div>
