@@ -139,6 +139,7 @@ type Event struct {
 	claude  *claudeMessage
 	system  *claudeSystem
 	item    *codexItem
+	request *requestObserved
 }
 
 // Usage is one provider-reported usage record, normalized without inventing

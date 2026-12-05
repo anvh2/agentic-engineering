@@ -144,3 +144,73 @@ func TestRequestTracerBoundsOutstandingToolsAndCorrelatesDelayedResults(t *testi
 		t.Fatalf("delayed result re-emitted its start: %d", starts)
 	}
 }
+
+func codexEvent(kind string, body map[string]any) agent.Event {
+	body["type"] = kind
+	raw, _ := json.Marshal(body)
+	return agent.Event{Type: kind, Raw: raw}
+}
+
+// A Codex turn reports each tool when it finishes and the response's usage
+// after it. The requests carry the tool count; a tool without an observed start
+// has no latency and no tool.start; a repeated update is not a second request.
+func TestRequestTracerRecordsCodexRequestsAndTools(t *testing.T) {
+	var out []emitted
+	tracer := newRequestTracer(func(name, _ string, attributes map[string]string) {
+		out = append(out, emitted{name, attributes})
+	}, agent.NewRequestLedger())
+	item := func(kind, id string) agent.Event {
+		return codexEvent(kind, map[string]any{"item": map[string]any{"id": id, "type": "command_execution", "command": "git status --short", "aggregated_output": "ok", "exit_code": 0}})
+	}
+	request := func(n int, input, cached, output int64) agent.Event {
+		return codexEvent("request.observed", map[string]any{"id": "turn-1#" + strconv.Itoa(n), "ordinal": n, "model": "gpt-5.6-luna",
+			"input": input, "cached": cached, "output": output, "reasoning": 3, "reconciled": true})
+	}
+	tracer.observe(item("item.started", "c1"))
+	tracer.observe(item("item.completed", "c1"))
+	tracer.observe(item("item.completed", "c2")) // no start was reported
+	tracer.observe(request(1, 1000, 400, 50))
+	tracer.observe(request(1, 1000, 400, 50)) // a repeated update
+	tracer.observe(request(2, 1200, 1000, 20))
+	summary := tracer.finish(false)
+
+	count := map[string][]emitted{}
+	for _, e := range out {
+		count[e.name] = append(count[e.name], e)
+	}
+	if len(count["model.request"]) != 2 || len(count["tool.call"]) != 2 || len(count["tool.start"]) != 1 {
+		t.Fatalf("events = %d requests, %d tool calls, %d tool starts", len(count["model.request"]), len(count["tool.call"]), len(count["tool.start"]))
+	}
+	first := count["model.request"][0].attributes
+	if first["tool_calls"] != "2" || first["input_tokens"] != "600" || first["cache_read_tokens"] != "400" || first["prompt_tokens"] != "1000" ||
+		first["reasoning_tokens"] != "3" || first["reconciled"] != "true" || first["cache_state"] != agent.CacheWarmStart {
+		t.Fatalf("request 1 = %v", first)
+	}
+	if second := count["model.request"][1].attributes; second["tool_calls"] != "0" || second["cache_state"] != agent.CacheHit {
+		t.Fatalf("request 2 = %v", second)
+	}
+	for _, e := range count["tool.call"] {
+		_, hasLatency := e.attributes["latency_ms"]
+		started := e.attributes["tool_use_id"] == "c1"
+		if hasLatency != started || e.attributes["correlation"] != "UNAVAILABLE" || e.attributes["tool"] != "command:git" {
+			t.Fatalf("tool call = %v", e.attributes)
+		}
+	}
+	if summary["request_granularity"] != "REQUEST" || summary["requests_observed"] != "2" {
+		t.Fatalf("summary = %v", summary)
+	}
+}
+
+// Tool calls without any per-request usage (a Codex exec stream) are recorded,
+// and the turn says its requests are unavailable.
+func TestRequestTracerReportsToolOnlyGranularity(t *testing.T) {
+	tracer := newRequestTracer(func(string, string, map[string]string) {}, agent.NewRequestLedger())
+	tracer.observe(codexEvent("item.completed", map[string]any{"item": map[string]any{"id": "c1", "type": "command_execution", "command": "go test ./...", "exit_code": 0}}))
+	summary := tracer.finish(false)
+	if summary["request_granularity"] != "TOOL" || summary["requests_observed"] != "0" {
+		t.Fatalf("summary = %v", summary)
+	}
+	if _, ok := summary["first_request_cache_state"]; ok {
+		t.Fatalf("request-derived attributes without a request: %v", summary)
+	}
+}

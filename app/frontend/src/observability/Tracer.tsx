@@ -165,7 +165,7 @@ function RequestToolTab({attempt}:{attempt:Attempt}){
  const totalRead=known?reads.reduce<number>((sum,n)=>sum+(n??0),0):null;
  const efficiency=totalPrompt!==null&&totalPrompt>0&&totalRead!==null?100*totalRead/totalPrompt:null;
  const agent=(spanId:string)=>{const turn=attempt.turns.find(t=>t.spanId===spanId);return attempt.agents.find(a=>a.id===turn?.agentId)};
- const unavailable=attempt.turns.filter(t=>attempt.spans.find(s=>s.id===t.spanId)?.attributes.request_granularity==="UNAVAILABLE");
+ const unavailable=attempt.turns.filter(t=>attempt.spans.find(s=>s.id===t.spanId)?.attributes.request_granularity!=="REQUEST"&&attempt.spans.find(s=>s.id===t.spanId)?.attributes.request_granularity!==undefined);
  return <div className="tracer-detail tracer-request-detail"><h3>Native requests and tools</h3>
   <p><small>Recorded request events are observed from native streams; cache states and efficiency are derived. Turn usage totals are separate and are not added here. This view replays stored events and refreshes while the attempt runs.</small></p>
   <div className="tracer-budget"><div className="tracer-stat"><small>Cache efficiency · read / prompt</small><strong>{efficiency===null?"UNAVAILABLE":efficiency.toFixed(1)+"%"}</strong></div><div className="tracer-stat"><small>Observed requests</small><strong>{requests.length}</strong></div><div className="tracer-stat"><small>Observed tool calls</small><strong>{tools.length}</strong></div></div>

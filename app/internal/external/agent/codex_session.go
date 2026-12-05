@@ -467,6 +467,9 @@ type codexTurnState struct {
 	once      sync.Once
 	completed bool
 	usage     codexAppUsage
+	// requests counts the usage updates that advanced the thread's total: one
+	// per model response the app-server reported. See codexAppUsage.advance.
+	requests int
 }
 
 func newCodexTurnState(threadID string, emit func(Event)) *codexTurnState {
@@ -578,10 +581,34 @@ func (s *codexTurnState) apply(message codexRPC) {
 			return
 		}
 		s.emit("item.completed", map[string]any{"item": item})
+	case "item/started":
+		// A start is only evidence of when a tool began; the completion remains
+		// the record of the call.
+		item := map[string]any{"id": params.Item.ID}
+		switch params.Item.Type {
+		case "commandExecution":
+			item["type"], item["command"] = "command_execution", params.Item.Command
+		case "fileChange":
+			item["type"] = "file_change"
+		case "mcpToolCall":
+			item["type"], item["server"], item["tool"] = "mcp_tool_call", params.Item.Server, params.Item.Tool
+		default:
+			return
+		}
+		s.emit("item.started", map[string]any{"item": item})
 	case "thread/tokenUsage/updated":
+		request, advanced := s.usage.advance(params.TokenUsage.Total, params.TokenUsage.Last)
 		if !s.usage.add(params.TokenUsage.Total, params.TokenUsage.Last) {
 			s.result.UsageUnverified = true
 			return
+		}
+		if advanced {
+			s.requests++
+			s.emit("request.observed", map[string]any{
+				"id": fmt.Sprintf("%s#%d", s.turnID, s.requests), "ordinal": s.requests, "model": s.model,
+				"input": request.counters.Input, "cached": request.counters.Cached, "cache_write": request.counters.CacheWrite,
+				"output": request.counters.Output, "reasoning": request.counters.Reasoning, "reconciled": request.reconciled,
+			})
 		}
 		if usage, ok := s.usage.result(); ok {
 			usage.Model = s.model // empty when the app-server reported none
@@ -644,6 +671,36 @@ func (a *codexAppUsage) add(total, last codexAppCounters) bool {
 	a.turn.Reasoning += total.Reasoning - a.previous.Reasoning
 	a.previous = total
 	return true
+}
+
+// codexRequest is one model response of a turn as the usage updates show it.
+type codexRequest struct {
+	counters codexAppCounters
+	// reconciled is true when the update's own last counters equal what the
+	// total advanced by, so the figures are one response and nothing else.
+	reconciled bool
+}
+
+// advance reports what a usage update adds to the turn before add applies it.
+// Codex sends a thread/tokenUsage/updated notification after each model
+// response (recorded AEP-08 Attempt 3: 28 updates, 28 responses, each total
+// advancing by exactly its last counters). An update is a request only if it
+// advances the total: a repeat is not. The first update of a turn counts its
+// last counters, because its total includes earlier turns of the thread. A
+// notification is never assumed to be a request by its name alone.
+func (a *codexAppUsage) advance(total, last codexAppCounters) (codexRequest, bool) {
+	if !a.seen {
+		return codexRequest{counters: last, reconciled: true}, true
+	}
+	if total == a.previous {
+		return codexRequest{}, false
+	}
+	delta := codexAppCounters{
+		Input: total.Input - a.previous.Input, Cached: total.Cached - a.previous.Cached,
+		CacheWrite: total.CacheWrite - a.previous.CacheWrite, Output: total.Output - a.previous.Output,
+		Reasoning: total.Reasoning - a.previous.Reasoning,
+	}
+	return codexRequest{counters: delta, reconciled: delta == last}, true
 }
 
 func (a *codexAppUsage) result() (Usage, bool) {

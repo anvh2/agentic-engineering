@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"hash/fnv"
+	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -39,6 +41,10 @@ type RequestRecord struct {
 	Growth     int64 // Prompt minus the previous request's prompt; zero for the first
 	CacheState string
 	ToolCalls  int
+	Reasoning  int64 // reasoning output tokens, when the provider reports them separately
+	// Reconciled is false when a Codex update's own last counters differ from
+	// what its total advanced by. Claude requests are always reconciled.
+	Reconciled bool
 	SeenAt     time.Time
 }
 
@@ -55,6 +61,7 @@ type ToolRecord struct {
 	Large             bool
 	Latency           time.Duration // runtime clock between seeing the call and its result
 	StartedPreviously bool          // its start was emitted before the live record was evicted
+	StartObserved     bool          // the stream reported the start itself (Codex)
 	calledAt          time.Time
 }
 
@@ -80,6 +87,7 @@ type RequestLedger struct {
 	settledTools   idSet
 	dormant        map[nativeKey]dormantTool
 	partial        bool
+	unassigned     int // Codex tools finished since the last request update
 }
 
 // nativeIDLimit bounds exact deduplication memory per turn and per kind. A turn
@@ -197,6 +205,20 @@ type codexItem struct {
 	} `json:"changes"`
 }
 
+// requestObserved is a Codex request.observed event: the usage one model
+// response added, as the app-server's usage updates report it.
+type requestObserved struct {
+	ID         string `json:"id"`
+	Ordinal    int    `json:"ordinal"`
+	Model      string `json:"model"`
+	Input      int64  `json:"input"` // includes cached tokens
+	Cached     int64  `json:"cached"`
+	CacheWrite int64  `json:"cache_write"`
+	Output     int64  `json:"output"`
+	Reasoning  int64  `json:"reasoning"`
+	Reconciled bool   `json:"reconciled"`
+}
+
 // DecodeEvent parses an event's payload once into the typed view its type
 // needs and returns the event carrying it. Decoding an event again is free, so
 // every consumer may call it; the stream callback calls it first so all of them
@@ -228,12 +250,17 @@ func DecodeEvent(event Event) Event {
 		if json.Unmarshal(event.Raw, &system) == nil {
 			event.system = &system
 		}
-	case "item.completed":
+	case "item.completed", "item.started":
 		var envelope struct {
 			Item codexItem `json:"item"`
 		}
 		if json.Unmarshal(event.Raw, &envelope) == nil {
 			event.item = &envelope.Item
+		}
+	case "request.observed":
+		var request requestObserved
+		if json.Unmarshal(event.Raw, &request) == nil {
+			event.request = &request
 		}
 	}
 	return event
@@ -245,6 +272,14 @@ func (event Event) claudeMessage() *claudeMessage { return DecodeEvent(event).cl
 // tool-result messages are ignored.
 func (l *RequestLedger) Observe(event Event) {
 	event = DecodeEvent(event)
+	switch event.Type {
+	case "item.started", "item.completed":
+		l.codexTool(event)
+		return
+	case "request.observed":
+		l.codexRequest(event.request)
+		return
+	}
 	if event.Type != "assistant" && event.Type != "user" {
 		return
 	}
@@ -323,7 +358,7 @@ func (l *RequestLedger) assistant(id, model string, usage streamUsage, blocks []
 	r := l.requests[id]
 	if r == nil {
 		l.ordinal++
-		r = &RequestRecord{Ordinal: l.ordinal, MessageID: id, SeenAt: l.now()}
+		r = &RequestRecord{Ordinal: l.ordinal, MessageID: id, SeenAt: l.now(), Reconciled: true}
 		l.requests[id], l.order = r, append(l.order, id)
 	}
 	// One message arrives as several events with growing output counts; the
@@ -343,6 +378,78 @@ func (l *RequestLedger) assistant(id, model string, usage streamUsage, blocks []
 		l.tools = append(l.tools, l.byTool[b.ID])
 		r.ToolCalls++
 	}
+}
+
+// codexToolName names a Codex tool item without its arguments: the MCP server
+// and tool, or the command's program. Command arguments may carry paths or
+// secrets and are never kept.
+func codexToolName(item *codexItem) string {
+	switch item.Type {
+	case "mcp_tool_call":
+		return "mcp:" + item.Server + "." + item.Tool
+	case "command_execution":
+		if fields := strings.Fields(item.Command); len(fields) > 0 {
+			return "command:" + filepath.Base(fields[0])
+		}
+		return "command"
+	case "file_change":
+		return "file_change"
+	}
+	return ""
+}
+
+// codexTool records a Codex tool item. Codex reports a tool when it finishes
+// and, when the app-server sends it, when it starts. The call belongs to the
+// model response whose usage update arrives after it, which the ledger learns
+// only then, so a tool carries no request ordinal (DERIVED later as a count on
+// the request).
+func (l *RequestLedger) codexTool(event Event) {
+	item := event.item
+	if item == nil || item.ID == "" || codexToolName(item) == "" {
+		return
+	}
+	key := keyOf(item.ID)
+	if l.settledTools.has(key) {
+		return
+	}
+	tool := l.byTool[item.ID]
+	if tool == nil {
+		tool = &ToolRecord{ID: item.ID, Name: codexToolName(item)}
+		l.byTool[item.ID], l.tools = tool, append(l.tools, tool)
+	}
+	if event.Type == "item.started" {
+		if tool.calledAt.IsZero() {
+			tool.calledAt, tool.StartObserved = l.now(), true
+		}
+		return
+	}
+	if tool.Completed {
+		return
+	}
+	tool.Completed = true
+	tool.IsError = item.Status == "failed" || item.ExitCode != nil && *item.ExitCode != 0
+	tool.ResultBytes = int64(len(item.Output) + len(item.Result))
+	sum := sha256.Sum256([]byte(item.Output + string(item.Result)))
+	tool.ResultSHA256 = hex.EncodeToString(sum[:8])
+	tool.Large = tool.ResultBytes > LargeToolResultBytes
+	if !tool.calledAt.IsZero() {
+		tool.Latency = l.now().Sub(tool.calledAt)
+	}
+	l.unassigned++
+}
+
+// codexRequest records one model response from its usage update. The tools
+// that finished since the previous update are the ones that response asked for.
+func (l *RequestLedger) codexRequest(r *requestObserved) {
+	if r == nil || r.ID == "" || l.seenRequests.has(keyOf(r.ID)) || l.requests[r.ID] != nil {
+		return
+	}
+	l.ordinal++
+	record := &RequestRecord{Ordinal: l.ordinal, MessageID: r.ID, Model: r.Model, SeenAt: l.now(), CacheRead: r.Cached,
+		CacheWrite: r.CacheWrite, Output: r.Output, ToolCalls: l.unassigned, Reasoning: r.Reasoning, Reconciled: r.Reconciled}
+	record.Input = max(r.Input-r.Cached-r.CacheWrite, 0)
+	l.unassigned = 0
+	l.requests[r.ID], l.order = record, append(l.order, r.ID)
 }
 
 func firstNonEmpty(values ...string) string {

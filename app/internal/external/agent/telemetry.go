@@ -41,7 +41,7 @@ type ContextMeter struct {
 	calls     idSet
 	results   idSet
 	mcp       idSet
-	pending   map[nativeKey]string // Read tool_use ID -> file path, until its result
+	pending   map[nativeKey][]string // Read or Bash tool_use ID -> files it reads, until its result
 	partial   bool
 	reads     map[string]int
 	knowledge map[string]string
@@ -69,7 +69,7 @@ func (m *ContextMeter) Dedup() string {
 }
 
 func NewContextMeter(index string) *ContextMeter {
-	m := &ContextMeter{pending: map[nativeKey]string{}, reads: map[string]int{}, knowledge: map[string]string{}}
+	m := &ContextMeter{pending: map[nativeKey][]string{}, reads: map[string]int{}, knowledge: map[string]string{}}
 	for _, line := range strings.Split(index, "\n") {
 		parts := strings.Split(line, " | ")
 		if len(parts) >= 5 {
@@ -99,13 +99,27 @@ func (m *ContextMeter) Observe(event Event) {
 			}
 			var in struct {
 				FilePath string `json:"file_path"`
+				Command  string `json:"command"`
 			}
-			if b.Name == "Read" && json.Unmarshal(b.Input, &in) == nil && in.FilePath != "" {
-				if len(m.pending) < nativeIDLimit {
-					m.pending[keyOf(b.ID)] = in.FilePath
-				} else {
-					m.partial = true
+			if json.Unmarshal(b.Input, &in) != nil {
+				continue
+			}
+			var paths []string
+			switch b.Name {
+			case "Read":
+				if in.FilePath != "" {
+					paths = []string{in.FilePath}
 				}
+			case "Bash":
+				paths = shellReadPaths(in.Command)
+			}
+			if len(paths) == 0 {
+				continue
+			}
+			if len(m.pending) < nativeIDLimit {
+				m.pending[keyOf(b.ID)] = paths
+			} else {
+				m.partial = true
 			}
 		}
 	}
@@ -118,10 +132,12 @@ func (m *ContextMeter) Observe(event Event) {
 			if m.mcp.has(k) {
 				m.Metrics.MCPResponseBytes += len(b.Content)
 			}
-			if path, ok := m.pending[k]; ok {
+			if paths, ok := m.pending[k]; ok {
 				delete(m.pending, k)
 				if !b.IsError {
-					m.read(path)
+					for _, path := range paths {
+						m.read(path)
+					}
 				}
 			}
 		}
@@ -138,12 +154,8 @@ func (m *ContextMeter) Observe(event Event) {
 			m.Metrics.NativeToolCalls++
 		}
 		if item.Type == "command_execution" && item.ExitCode != nil && *item.ExitCode == 0 {
-			// Conservative observation: only explicit cat reads, not arbitrary mentions.
-			command := strings.Trim(strings.TrimPrefix(item.Command, "/bin/zsh -lc "), "'\"")
-			if strings.HasPrefix(command, "cat ") && !strings.ContainsAny(command, ";|&><\n") {
-				for _, path := range strings.Fields(strings.TrimPrefix(command, "cat ")) {
-					m.read(strings.Trim(path, "'\""))
-				}
+			for _, path := range shellReadPaths(item.Command) {
+				m.read(path)
 			}
 		}
 	}

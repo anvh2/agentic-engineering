@@ -346,11 +346,12 @@ func (t *requestTracer) observe(event agent.Event) {
 	}
 	var settled []string
 	for _, tool := range tools {
-		if tool.RequestOrdinal > 0 && !tool.StartedPreviously && !t.toolsStarted[tool.ID] {
+		if (tool.RequestOrdinal > 0 || tool.StartObserved) && !tool.StartedPreviously && !t.toolsStarted[tool.ID] {
 			t.toolsStarted[tool.ID] = true
 			t.emit("tool.start", tool.ID, map[string]string{
 				"tool": identifierOr(tool.Name, "unknown"), "tool_use_id": identifierOr(tool.ID, "unknown"),
 				"request_ordinal": strconv.Itoa(tool.RequestOrdinal), "evidence": "OBSERVED",
+				"correlation": toolCorrelation(tool),
 			})
 		}
 		if tool.Completed {
@@ -380,13 +381,29 @@ func (t *requestTracer) recordRequest(r agent.RequestRecord) {
 }
 
 func (t *requestTracer) emitRequest(r agent.RequestRecord) {
-	t.emit("model.request", r.MessageID, map[string]string{
+	attrs := map[string]string{
 		"ordinal": strconv.Itoa(r.Ordinal), "message_id": identifierOr(r.MessageID, "unknown"), "model": identifierOr(r.Model, "unknown"),
 		"input_tokens": strconv.FormatInt(r.Input, 10), "cache_read_tokens": strconv.FormatInt(r.CacheRead, 10),
 		"cache_creation_tokens": strconv.FormatInt(r.CacheWrite, 10), "output_tokens": strconv.FormatInt(r.Output, 10),
 		"prompt_tokens": strconv.FormatInt(r.Prompt, 10), "prompt_growth_tokens": strconv.FormatInt(r.Growth, 10),
 		"cache_state": r.CacheState, "tool_calls": strconv.Itoa(r.ToolCalls), "evidence": "OBSERVED", "cache_state_evidence": "DERIVED",
-	})
+		"reconciled": strconv.FormatBool(r.Reconciled),
+	}
+	if r.Reasoning > 0 {
+		attrs["reasoning_tokens"] = strconv.FormatInt(r.Reasoning, 10)
+	}
+	t.emit("model.request", r.MessageID, attrs)
+}
+
+// toolCorrelation says how a tool call relates to a model request. Claude
+// names the request that asked for the tool (REQUEST). Codex reports the tool
+// before the usage update of the response that asked for it, so the call has
+// no ordinal; the request's tool_calls count carries the relation (DERIVED).
+func toolCorrelation(tool agent.ToolRecord) string {
+	if tool.RequestOrdinal == 0 {
+		return "UNAVAILABLE"
+	}
+	return "REQUEST"
 }
 
 func (t *requestTracer) emitTool(tool agent.ToolRecord) {
@@ -394,16 +411,20 @@ func (t *requestTracer) emitTool(tool agent.ToolRecord) {
 	if tool.Large {
 		t.largeResults++
 	}
-	correlation := "REQUEST"
-	if tool.RequestOrdinal == 0 {
-		correlation = "UNAVAILABLE"
-	}
-	t.emit("tool.call", tool.ID, map[string]string{
+	attrs := map[string]string{
 		"tool": identifierOr(tool.Name, "unknown"), "tool_use_id": identifierOr(tool.ID, "unknown"), "request_ordinal": strconv.Itoa(tool.RequestOrdinal),
 		"completed": strconv.FormatBool(tool.Completed), "is_error": strconv.FormatBool(tool.IsError),
-		"result_bytes": strconv.FormatInt(tool.ResultBytes, 10), "result_sha256_8": tool.ResultSHA256,
-		"large_result": strconv.FormatBool(tool.Large), "latency_ms": strconv.FormatInt(tool.Latency.Milliseconds(), 10), "evidence": "OBSERVED", "correlation": correlation,
-	})
+		"result_bytes": strconv.FormatInt(tool.ResultBytes, 10), "large_result": strconv.FormatBool(tool.Large),
+		"evidence": "OBSERVED", "correlation": toolCorrelation(tool),
+	}
+	if tool.ResultSHA256 != "" {
+		attrs["result_sha256_8"] = tool.ResultSHA256
+	}
+	// A latency needs both ends; a Codex tool reported only on completion has none.
+	if tool.RequestOrdinal > 0 || tool.StartObserved {
+		attrs["latency_ms"] = strconv.FormatInt(tool.Latency.Milliseconds(), 10)
+	}
+	t.emit("tool.call", tool.ID, attrs)
 }
 
 // finish emits what is still pending and returns turn-level attributes that
@@ -411,16 +432,23 @@ func (t *requestTracer) emitTool(tool agent.ToolRecord) {
 func (t *requestTracer) finish(resumed bool) map[string]string {
 	requests, tools := t.ledger.Requests(), t.ledger.Tools()
 	compactions := strconv.Itoa(t.compactions)
-	if len(requests) == 0 && t.requestsTotal == 0 && len(tools) == 0 {
+	if len(requests) == 0 && t.requestsTotal == 0 && len(tools) == 0 && t.toolEventCount == 0 {
 		return map[string]string{"request_granularity": "UNAVAILABLE", "native_compactions": compactions}
 	}
 	for ; t.requestsSent < len(requests); t.requestsSent++ {
 		t.recordRequest(requests[t.requestsSent])
 	}
-	summary := map[string]string{"request_granularity": "REQUEST", "requests_observed": strconv.Itoa(t.requestsTotal),
+	granularity := "REQUEST"
+	if t.requestsTotal == 0 {
+		granularity = "TOOL" // tool calls were observed, per-request usage was not
+	}
+	summary := map[string]string{"request_granularity": granularity, "requests_observed": strconv.Itoa(t.requestsTotal),
 		"native_id_dedup": t.ledger.Dedup(), "native_compactions": compactions}
 	for _, tool := range tools {
 		t.emitTool(tool) // a call that never returned is recorded as such
+	}
+	if t.requestsTotal == 0 {
+		return summary
 	}
 	summary["max_prompt_tokens"] = strconv.FormatInt(t.peakPrompt, 10)
 	summary["cache_breaks"] = strconv.Itoa(t.cacheBreaks)
