@@ -721,6 +721,7 @@ export namespace issues {
 	    transport?: string;
 	    transportReason?: string;
 	    usageUnverified?: boolean;
+	    processRoute?: string;
 	    purpose: string;
 	    state: string;
 	    startedAt: string;
@@ -761,6 +762,7 @@ export namespace issues {
 	        this.transport = source["transport"];
 	        this.transportReason = source["transportReason"];
 	        this.usageUnverified = source["usageUnverified"];
+	        this.processRoute = source["processRoute"];
 	        this.purpose = source["purpose"];
 	        this.state = source["state"];
 	        this.startedAt = source["startedAt"];
@@ -1601,6 +1603,22 @@ export namespace tracer {
 	        this.attributes = source["attributes"];
 	    }
 	}
+	export class TokenCoverage {
+	    covered: number;
+	    turns: number;
+	    status: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TokenCoverage(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.covered = source["covered"];
+	        this.turns = source["turns"];
+	        this.status = source["status"];
+	    }
+	}
 	export class Totals {
 	    records: number;
 	    costedRecords: number;
@@ -1640,6 +1658,7 @@ export namespace tracer {
 	    durationMs?: number;
 	    spanCount: number;
 	    totals: Totals;
+	    tokenCoverage: TokenCoverage;
 	    traceId: string;
 	    spans: Span[];
 	    events: Event[];
@@ -1669,6 +1688,7 @@ export namespace tracer {
 	        this.durationMs = source["durationMs"];
 	        this.spanCount = source["spanCount"];
 	        this.totals = this.convertValues(source["totals"], Totals);
+	        this.tokenCoverage = this.convertValues(source["tokenCoverage"], TokenCoverage);
 	        this.traceId = source["traceId"];
 	        this.spans = this.convertValues(source["spans"], Span);
 	        this.events = this.convertValues(source["events"], Event);
@@ -1815,6 +1835,7 @@ export namespace tracer {
 	        this.abandoned = source["abandoned"];
 	    }
 	}
+	
 	
 	
 	
