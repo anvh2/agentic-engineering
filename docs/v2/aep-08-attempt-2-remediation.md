@@ -266,8 +266,9 @@ Bảng trên không chứng minh native behavior. Hiệu quả thực của vi�
 | O8 | Chỉ 1 file Markdown; global config không đổi | delivery diff; `git status` | đúng |
 | O9 | Quota trước/sau | owner | ghi nhận |
 | O10 | Duration | trace | ghi nhận (mục tiêu tham khảo ≤ 5 phút) |
+| O11 | Activity có đúng một entry `summary` cho outcome, khớp với execution thực tế: outcome và termination reason; review rounds; unresolved findings (nếu có review CHANGES_REQUESTED); criteria passed/unresolved; next action đúng với phase (IN_REVIEW: review rồi accept; FAILED: hành động của error code) | Execution Log (Activity), so với `reviews`, `runs[]`, phase/error | đúng |
 
-Pass của Attempt 3: O1–O5 và O8 đạt, reviewer APPROVED, Director Accept. O6 trở xuống là observation. Nếu reviewer dùng `OWNER_VERIFICATION` cho một artifact criterion, đó là finding cần review lại, không tự động pass.
+Pass của Attempt 3: O1–O5, O8 và O11 đạt, reviewer APPROVED, Director Accept. O6 trở xuống là observation. Nếu reviewer dùng `OWNER_VERIFICATION` cho một artifact criterion, đó là finding cần review lại, không tự động pass.
 
 **AEP-07 Experiment 2** chỉ chạy sau khi Attempt 3 native acceptance pass **và** independent telemetry verification (O2–O5 được đối chiếu bởi người thứ hai) pass.
 

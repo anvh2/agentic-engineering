@@ -7,6 +7,9 @@
 >
 >   The summary calls the escalation DISPUTED only when the assignee wrote a dispute. Otherwise it is STALLED, reported with any test evidence the assignee added. A retry starts without the earlier rejection.
 > - **M3 (summary):** each outcome (IN_REVIEW, FAILED, STOPPED) records one deterministic `summary` Activity entry, keyed and persisted so that neither a retry nor a recovery repeats it. The entry gives the outcome and reason, the rounds, the completed work, passed and unresolved criteria, the findings, both positions, blockers, the Director's next action, and usage with its coverage. No model writes it.
+> - **Follow-up:** the runtime read reviews from its in-memory view, which never holds them. As a result, the revise prompt and a new-session re-review never carried the latest findings. They are now read from the stored reviews, and so is the summary; no review or message text is copied into the checkpoint.
+> - Both agents are now asked to check the criteria, the applicable on-demand knowledge, the implementation and the evidence before keeping a disputed position. The reviewer gets this rule only when the handoff disputes a finding.
+> - The Attempt 3 checklist gains O11: the Activity summary must match the execution.
 > - **Evidence:** AgentMock and unit tests only. No native inference was run.
 >
 ---
