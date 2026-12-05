@@ -1,3 +1,16 @@
+> **Developer–Reviewer loop termination — 2026-12-05.** The owner approved M1–M3 from the termination audit.
+>
+> - **M1 (disagreement):** the revise prompt lets the assignee dispute a finding with a `DISPUTE:` line in the handoff, giving reasoning and evidence. The review prompts tell the reviewer to withdraw a disputed finding or keep it with evidence, and to block only on defects against the criteria or the applicable standards.
+> - **M2 (termination):** a review that rejects the same content (the same Git tree) again ends in `IssueReviewUnresolved`, with no further round, unless the structured verification moved:
+>   - a new unresolved criterion means a new finding, so the loop continues;
+>   - fewer unresolved criteria means progress, so the loop continues.
+>
+>   The summary calls the escalation DISPUTED only when the assignee wrote a dispute. Otherwise it is STALLED, reported with any test evidence the assignee added. A retry starts without the earlier rejection.
+> - **M3 (summary):** each outcome (IN_REVIEW, FAILED, STOPPED) records one deterministic `summary` Activity entry, keyed and persisted so that neither a retry nor a recovery repeats it. The entry gives the outcome and reason, the rounds, the completed work, passed and unresolved criteria, the findings, both positions, blockers, the Director's next action, and usage with its coverage. No model writes it.
+> - **Evidence:** AgentMock and unit tests only. No native inference was run.
+>
+---
+
 > **AEP-08 Attempt 2 audit and remediation — 2026-12-05.** Report (Vietnamese): [aep-08-attempt-2-remediation.md](aep-08-attempt-2-remediation.md); the owner's run report: [AEP-08-attempt-2-report.md](AEP-08-attempt-2-report.md).
 >
 > - All 15 findings were independently verified against raw turn logs, the Claude transcript and read-only SQLite/DuckDB.
