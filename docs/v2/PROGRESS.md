@@ -1,3 +1,18 @@
+> **AEP-08 Attempt 2 audit and remediation — 2026-12-05.** Report (Vietnamese): [aep-08-attempt-2-remediation.md](aep-08-attempt-2-remediation.md); the owner's run report: [AEP-08-attempt-2-report.md](AEP-08-attempt-2-report.md).
+>
+> - All 15 findings were independently verified against raw turn logs, the Claude transcript and read-only SQLite/DuckDB.
+> - The 7-turn loop came from two sources:
+>   - No blocker class existed for evidence only the Director can reach. A Director note was parsed as criterion AC-11, and the follow-up turn asked the reviewer to rerun what it could not reach.
+>   - The benchmark mixed runtime criteria with artifact criteria and included a self-referential "verdict is APPROVED" criterion.
+> - Fixed in `18b202d`. `OWNER_VERIFICATION` is never established and never actionable. In a criteria list, only list items count.
+> - Claude Code 2.1.59 keeps `--append-system-prompt` only for the life of its process. After the 5-minute idle eviction, a resumed turn lost the bootstrap, and its cache missed entirely. Persistent Claude usage was dropped as unverified even though the raw streams prove it is turn-scoped. The real execution total is about 9.52M tokens, not 8.15M.
+>   - Fixed in `622ff67`: the stored bootstrap is re-applied on resume, turn-scoped usage is recorded after an exact per-request check, the process route (REUSED or STARTED) is recorded, the Codex usage model is recorded, and token coverage is shown.
+> - The `~/AGENTS.md` warning was a false positive. Neither harness loads that file. Discovery now follows each harness's loading rules (`4dd3169`).
+> - **Evidence:** AgentMock, unit and protocol-fixture tests only. No native inference was run.
+> - **Next:** AEP-08 Attempt 3, under the revised protocol in that report, needs green CI on the exact HEAD, an owner restart of the app (found stopped during this session) and owner authorization. AEP-07 Experiment 2 stays blocked until Attempt 3 passes. M1 is **not** accepted.
+>
+---
+
 > **M1 engineering and acceptance — 2026-12-05.** Authoritative current report: [pr83-final-audit.md](pr83-final-audit.md), including the independent review findings F1–F5 (a pre-harness failure keeps a resumable session; eviction concurrency; delta-only re-review for a continued reviewer; provider telemetry redelivered after a restart stored once; Settings copy). Reasoning effort is configured, validated, sent to the harness and recorded as configured/requested/effective; request and tool dedup is exact per turn and bounded (no 512-ID window); native events are decoded once; persistent sessions share one race-tested lifecycle and a declined opt-in is recorded; DuckDB no longer drops request/tool/summary telemetry; native compaction is observed; the AgentMock build compiles again. Experiment 2 instrumentation and a Codex resource-limit policy are prepared in [experiment-2-readiness.md](experiment-2-readiness.md). No native inference or Experiment 2 was run; persistent modes stay default OFF; production verification stays disconnected. M1 is **not** accepted.
 
 > **PR83 continuation checkpoint — 2026-12-05.** The current code through `2f5ed9b` adds opt-in Codex app-server sessions, precise context states (DuckDB migration 006), and bounded provider UID memory with durable replay dedup. [pr83-final-audit.md](pr83-final-audit.md) records deterministic evidence and remaining implementation gaps. Persistent modes stay default OFF; production verification stays disconnected. No native inference or Experiment 2 was run. M1 is not accepted.
