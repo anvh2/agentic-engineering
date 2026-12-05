@@ -579,11 +579,14 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	// run the checks it skipped and record them (product finding from the first
 	// native run, where a Reviewer approved but cited several commands in one
 	// field). A second incomplete approval still fails the issue as before.
+	// Criteria left to the Director are not sent back: the reviewer cannot
+	// reach their evidence, so another turn could not establish them (AEP-08
+	// Attempt 2 spent a turn on exactly that).
 	for attempt := 0; verdict != nil && verdict.Verdict == core.VerdictApproved && attempt < maxVerificationFollowUps; attempt++ {
 		s.mu.Lock()
 		results, established := verifyCriteria(e.view, e.request.AcceptanceCriteria, *verdict)
 		s.mu.Unlock()
-		if established {
+		if established || onlyOwnerPending(results) {
 			break
 		}
 		s.mu.Lock()
@@ -634,8 +637,11 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 			"evidence": "REVIEWER_REPORTED",
 		})
 		code, action := erp.IssueReviewBlocked, "fix the environment, then retry to review the same change"
-		if class.Kind == BlockerAmbiguity {
+		switch class.Kind {
+		case BlockerAmbiguity:
 			code, action = erp.IssueRequirementAmbiguous, "clarify the acceptance criterion, then retry to review the same change"
+		case BlockerOwner:
+			code, action = erp.IssueOwnerVerification, "verify those criteria yourself, then retry to review the same change or comment with guidance"
 		}
 		s.recordLocked(e, "review", e.reviewer.profile.Name, fmt.Sprintf(
 			"Review blocked, not a defect (%s): %s could not be verified. No review round used and no revision requested; %s",
@@ -654,13 +660,26 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	e.view.Verification = results
 	s.traceVerification(e, results, verdict.Verdict == core.VerdictApproved && passed)
 	if verdict.Verdict == core.VerdictApproved {
-		if !passed {
+		owner := ownerPending(results)
+		if !passed && !onlyOwnerPending(results) {
 			e.verdict, e.view.ApprovedReview = "", ""
 			s.recordLocked(e, "review", e.reviewer.profile.Name, "Review did not establish all acceptance criteria")
 			return errors.Join(erp.IssueUnverified, s.persistLocked(e))
 		}
 		e.view.ApprovedReview = verdict.ID
 		e.recordDelivery(deliveries)
+		if len(owner) > 0 {
+			// The approval covers what the reviewer could verify. The rest stays
+			// BLOCKED in the verification and is never counted as passed: only
+			// the Director's own acceptance can stand for it.
+			e.trace.Root().Event("review.owner_verification", map[string]string{
+				"criteria": strings.Join(owner, ","), "evidence": "REVIEWER_REPORTED",
+			})
+			s.recordLocked(e, "review", e.reviewer.profile.Name, fmt.Sprintf(
+				"Approved the submitted change. %s need the Director's own verification before acceptance; the reviewer could not access their evidence",
+				strings.Join(owner, ", ")))
+			return s.persistLocked(e)
+		}
 		s.recordLocked(e, "review", e.reviewer.profile.Name, "Approved the submitted change")
 		return s.persistLocked(e)
 	}
@@ -1376,8 +1395,8 @@ func verificationFollowUpPrompt(results []CriterionResult) string {
 	b.WriteString("Your approval did not establish every acceptance criterion, so it cannot be accepted yet. ")
 	b.WriteString("Criteria that are not established:\n")
 	for _, r := range results {
-		if r.Status == "PASSED" {
-			continue
+		if r.Status == "PASSED" || r.Status == "BLOCKED" && r.Blocker == BlockerOwner {
+			continue // the Director's own criteria are never sent back
 		}
 		reason := "no usable evidence was recorded"
 		switch {
@@ -1390,7 +1409,7 @@ func verificationFollowUpPrompt(results []CriterionResult) string {
 		}
 		fmt.Fprintf(&b, "- %s (%s): %s\n", r.ID, r.Status, reason)
 	}
-	b.WriteString("Run each of those checks yourself in this turn, one command per tool call. Return a JSON array of criterion id, status, evidence and one exact command in submit_review.verification. Retain evidence for previously passed criteria; submit the complete verification. If a criterion truly fails, use CHANGES_REQUESTED instead.")
+	b.WriteString("Run each of those checks yourself in this turn, one command per tool call. Return a JSON array of criterion id, status, evidence and one exact command in submit_review.verification. Retain evidence for previously passed criteria; submit the complete verification. If a criterion truly fails, use CHANGES_REQUESTED instead. If its evidence is outside your access, mark it BLOCKED with OWNER_VERIFICATION and keep your verdict; do not search for it.")
 	return b.String()
 }
 

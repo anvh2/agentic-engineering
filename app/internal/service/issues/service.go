@@ -728,6 +728,7 @@ func (s *Service) accept(ctx context.Context, e *execution, note string) (result
 	defer func() { resultErr = errors.Join(resultErr, closeLeases(leases)) }()
 	s.mu.Lock()
 	objectiveID, approved := e.view.ObjectiveID, e.view.ApprovedReview
+	owner := ownerPending(e.view.Verification)
 	trees := slices.Clone(e.trees)
 	commits := make([]string, 0, len(e.view.Repositories))
 	for _, r := range e.view.Repositories {
@@ -760,6 +761,11 @@ func (s *Service) accept(ctx context.Context, e *execution, note string) (result
 		return fmt.Errorf("%w: submitted task revision changed", ErrNotInReview)
 	}
 	summary := fmt.Sprintf("Director accepted. Approved review %s of %s.", approved, strings.Join(commits, ", "))
+	if len(owner) > 0 {
+		// The review could not establish these; the Director's acceptance is
+		// the only verification they have, and the record says so.
+		summary += " Verified by the Director, not the reviewer: " + strings.Join(owner, ", ") + "."
+	}
 	if note != "" {
 		summary += " Note: " + note
 	}

@@ -34,6 +34,11 @@ const (
 	BlockerAmbiguity = "REQUIREMENT_AMBIGUITY"
 	// BlockerDefect: what stops the check is a defect in the change.
 	BlockerDefect = "IMPLEMENTATION_DEFECT"
+	// BlockerOwner: the evidence lies outside the reviewer's access (the
+	// Director's database, live native runs, provider accounts). Neither agent
+	// can produce it, so it is never sent back for revision; the criterion stays
+	// unestablished until the Director verifies it and accepts.
+	BlockerOwner = "OWNER_VERIFICATION"
 	// blockerUnclassified is a BLOCKED entry that named no valid class. It is
 	// never assumed to be an environment problem.
 	blockerUnclassified = "UNCLASSIFIED"
@@ -47,29 +52,91 @@ var commandCriterion = regexp.MustCompile(`\b(test|tests|build|typecheck|lint|ve
 // an approval still has to record what was verified.
 const implicitCriterion = "The change implements the issue as described."
 
+// listItem matches a Markdown list item, with an optional task checkbox.
+var listItem = regexp.MustCompile(`^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*\S)`)
+
+// criteriaOf splits acceptance criteria into numbered criteria. When the text
+// is a Markdown list, only its items are criteria: a prose line beside the list
+// is a note from the Director, never a criterion a reviewer must pass (AEP-08
+// Attempt 2 turned such a note into an unsatisfiable AC-11). Text without a
+// list keeps one criterion per non-empty line.
 func criteriaOf(text string) []string {
-	var out []string
+	criteria, _ := splitCriteria(text)
+	return criteria
+}
+
+// splitCriteria returns the criteria and the prose notes beside them.
+func splitCriteria(text string) (criteria, notes []string) {
+	var lines, items []string
 	for _, line := range strings.Split(text, "\n") {
-		if trimmed := strings.TrimSpace(line); trimmed != "" {
-			out = append(out, trimmed)
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		lines = append(lines, trimmed)
+		if m := listItem.FindStringSubmatch(trimmed); m != nil {
+			items = append(items, m[1])
+		} else {
+			notes = append(notes, trimmed)
 		}
 	}
-	if len(out) == 0 {
-		return []string{implicitCriterion}
+	switch {
+	case len(items) > 0:
+		return items, notes
+	case len(lines) > 0:
+		return lines, nil
 	}
-	return out
+	return []string{implicitCriterion}, nil
 }
 
 func verificationInstructions(text string) string {
 	var criteria strings.Builder
-	for i, line := range criteriaOf(text) {
+	list, notes := splitCriteria(text)
+	for i, line := range list {
 		fmt.Fprintf(&criteria, "\nAC-%d %s", i+1, line)
+	}
+	if len(notes) > 0 {
+		criteria.WriteString("\nDirector notes (context, not criteria):")
+		for _, note := range notes {
+			criteria.WriteString("\n" + note)
+		}
 	}
 	return "\n\nSubmit verification as a JSON array of {id,status,evidence,command} entries. " +
 		"Use PASSED, FAILED, BLOCKED or UNVERIFIED. For BLOCKED add blocker: " +
-		"ENVIRONMENT_BLOCKER, MISSING_EVIDENCE, REQUIREMENT_AMBIGUITY or IMPLEMENTATION_DEFECT. " +
+		"ENVIRONMENT_BLOCKER, MISSING_EVIDENCE, REQUIREMENT_AMBIGUITY, IMPLEMENTATION_DEFECT or OWNER_VERIFICATION. " +
+		"Use OWNER_VERIFICATION only when the evidence is outside your access (the Director's database, live native runs, provider accounts); " +
+		"the Director verifies it before accepting, so never request changes for it. " +
 		"Run each build/test command yourself; cite one exact command per entry. Repeat an id for multiple commands, never chain them. " +
-		"Approve only if every criterion passed. Criteria:" + criteria.String()
+		"Approve only if every other criterion passed. Criteria:" + criteria.String()
+}
+
+// ownerPending lists the criteria left to the Director: BLOCKED with
+// OWNER_VERIFICATION. They are never established by a review.
+func ownerPending(results []CriterionResult) []string {
+	var ids []string
+	for _, r := range results {
+		if r.Status == "BLOCKED" && r.Blocker == BlockerOwner {
+			ids = append(ids, r.ID)
+		}
+	}
+	return ids
+}
+
+// onlyOwnerPending reports whether every criterion the review did not pass is
+// left to the Director, and at least one is. Such a review has nothing an agent
+// can act on.
+func onlyOwnerPending(results []CriterionResult) bool {
+	pending := false
+	for _, r := range results {
+		switch {
+		case r.Status == "PASSED":
+		case r.Status == "BLOCKED" && r.Blocker == BlockerOwner:
+			pending = true
+		default:
+			return false
+		}
+	}
+	return pending
 }
 
 func verifyCriteria(view Execution, text string, review core.Review) ([]CriterionResult, bool) {
@@ -262,7 +329,7 @@ type reviewClass struct {
 // pauses reports whether the rejection is an obstacle the assignee cannot fix
 // by editing code: it uses no round and requests no revision.
 func (c reviewClass) pauses() bool {
-	return c.Kind == BlockerEnvironment || c.Kind == BlockerAmbiguity
+	return c.Kind == BlockerEnvironment || c.Kind == BlockerAmbiguity || c.Kind == BlockerOwner
 }
 
 // classifyRejection reads the structured verdict a reviewer recorded; it never
@@ -274,11 +341,12 @@ func (c reviewClass) pauses() bool {
 //     class is actionable by the assignee, so it is ordinary too. An
 //     unclassified block is never assumed to be an environment problem.
 //  3. Otherwise a REQUIREMENT_AMBIGUITY needs the Director.
-//  4. Otherwise every blocked criterion is an ENVIRONMENT_BLOCKER.
+//  4. Otherwise an OWNER_VERIFICATION needs the Director's own evidence.
+//  5. Otherwise every blocked criterion is an ENVIRONMENT_BLOCKER.
 //
 // A rejection with no BLOCKED criterion at all is ordinary.
 func classifyRejection(results []CriterionResult) reviewClass {
-	var environment, ambiguous []string
+	var environment, ambiguous, owner []string
 	actionable := false
 	for _, r := range results {
 		switch r.Status {
@@ -290,6 +358,8 @@ func classifyRejection(results []CriterionResult) reviewClass {
 				environment = append(environment, r.ID)
 			case BlockerAmbiguity:
 				ambiguous = append(ambiguous, r.ID)
+			case BlockerOwner:
+				owner = append(owner, r.ID)
 			default: // defect, missing evidence, or unclassified
 				actionable = true
 			}
@@ -299,7 +369,9 @@ func classifyRejection(results []CriterionResult) reviewClass {
 	case actionable:
 		return reviewClass{}
 	case len(ambiguous) > 0:
-		return reviewClass{Kind: BlockerAmbiguity, Criteria: append(ambiguous, environment...)}
+		return reviewClass{Kind: BlockerAmbiguity, Criteria: append(append(ambiguous, owner...), environment...)}
+	case len(owner) > 0:
+		return reviewClass{Kind: BlockerOwner, Criteria: append(owner, environment...)}
 	case len(environment) > 0:
 		return reviewClass{Kind: BlockerEnvironment, Criteria: environment}
 	}
@@ -316,7 +388,7 @@ func blockedClasses(results []CriterionResult) string {
 		}
 		class := r.Blocker
 		switch class {
-		case BlockerEnvironment, BlockerMissingEvidence, BlockerAmbiguity, BlockerDefect:
+		case BlockerEnvironment, BlockerMissingEvidence, BlockerAmbiguity, BlockerDefect, BlockerOwner:
 		default:
 			class = blockerUnclassified
 		}
