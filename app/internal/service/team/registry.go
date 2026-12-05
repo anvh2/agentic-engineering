@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	HarnessClaude = "Claude"
-	HarnessCodex  = "Codex"
+	HarnessClaude = model.HarnessClaude
+	HarnessCodex  = model.HarnessCodex
 
 	maxExecutablePath = 4096
 )
@@ -142,6 +142,9 @@ func (r *Registry) save(ctx context.Context, profiles []Profile, importing bool)
 	for _, p := range profiles {
 		if !valid(p) {
 			return erp.IssueInvalid
+		}
+		if model.ValidateEffort(p.Harness, p.Effort) != nil {
+			return erp.AgentEffortUnsupported
 		}
 	}
 	err := r.repository.SaveTeamAgents(ctx, profiles, importing)

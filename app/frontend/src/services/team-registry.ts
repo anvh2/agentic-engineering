@@ -50,6 +50,7 @@ export async function loadTeam(state: AppState, migrate = false): Promise<void> 
     role: agent.role,
     harness: agent.harness === "Claude" ? "Claude" : "Codex",
     model: agent.model,
+    effort: agent.effort,
     knowledgeRoot: agent.knowledgeRoot,
   }]));
   state.agentLanguages = Object.fromEntries((registered ?? []).map(agent => [agent.id, agent.languages ?? []]));

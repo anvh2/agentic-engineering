@@ -9,6 +9,7 @@ type Profile struct {
 	Role           string   `json:"role"`
 	Harness        string   `json:"harness"`
 	Model          string   `json:"model"`
+	Effort         string   `json:"effort,omitempty"`
 	KnowledgeRoot  string   `json:"knowledgeRoot"`
 	Languages      []string `json:"languages"`
 	Assigned       []string `json:"assigned"`

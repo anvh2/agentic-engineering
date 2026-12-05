@@ -29,3 +29,13 @@ export function loadModels(harness: Agent, force = false): Promise<void> {
 
 /** Forgets the cached list so the next request reads the CLI again. */
 export function forgetModels(harness: Agent): void { delete catalogs[harness]; }
+
+// Reasoning effort mirrors the runtime rules (models/team/effort.go): empty is
+// the native default; Claude Code 2.1.59 documents low, medium and high; Codex
+// accepts an effort its model advertises, so only its identifier shape is checked.
+export const claudeEfforts = ["low", "medium", "high"] as const;
+export function effortError(harness: Agent, effort: string): string {
+  if (!effort) return "";
+  if (harness === "Claude") return (claudeEfforts as readonly string[]).includes(effort) ? "" : "Claude accepts low, medium or high reasoning effort; leave it empty for the native default.";
+  return /^[a-z][a-z0-9_-]{0,31}$/.test(effort) ? "" : "Codex reasoning effort must be a lowercase value its model advertises, such as low, medium, high or xhigh; leave it empty for the native default.";
+}

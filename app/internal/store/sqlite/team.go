@@ -24,8 +24,13 @@ func (s *Coordination) InactiveTeamAgents(ctx context.Context) ([]team.Profile, 
 }
 
 func (s *Coordination) teamAgents(ctx context.Context, status string) ([]team.Profile, error) {
+	// The reasoning effort lives in the canonical profile JSON. Only a text
+	// value is read, so an older or hand-written configuration without it keeps
+	// the native default instead of failing the whole Team.
 	rows, err := s.db.QueryContext(ctx, `SELECT uid, name, username, role, harness, model, knowledge_root,
-		languages, assigned, assigned_groups FROM agents WHERE status = ? ORDER BY id`, status)
+		languages, assigned, assigned_groups,
+		CASE WHEN json_type(configuration, '$.effort') = 'text' THEN json_extract(configuration, '$.effort') ELSE '' END
+		FROM agents WHERE status = ? ORDER BY id`, status)
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +41,7 @@ func (s *Coordination) teamAgents(ctx context.Context, status string) ([]team.Pr
 			languages, assigned, assignedGroups string
 		)
 		if err := rows.Scan(&profile.ID, &profile.Name, &profile.Username, &profile.Role, &profile.Harness,
-			&profile.Model, &profile.KnowledgeRoot, &languages, &assigned, &assignedGroups); err != nil {
+			&profile.Model, &profile.KnowledgeRoot, &languages, &assigned, &assignedGroups, &profile.Effort); err != nil {
 			return nil, finishRows(rows, "close Team rows", err)
 		}
 		if err := json.Unmarshal([]byte(languages), &profile.Languages); err != nil {

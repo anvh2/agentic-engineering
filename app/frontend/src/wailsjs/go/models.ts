@@ -1281,6 +1281,7 @@ export namespace team {
 	    role: string;
 	    harness: string;
 	    model: string;
+	    effort?: string;
 	    knowledgeRoot: string;
 	    languages: string[];
 	    assigned: string[];
@@ -1298,6 +1299,7 @@ export namespace team {
 	        this.role = source["role"];
 	        this.harness = source["harness"];
 	        this.model = source["model"];
+	        this.effort = source["effort"];
 	        this.knowledgeRoot = source["knowledgeRoot"];
 	        this.languages = source["languages"];
 	        this.assigned = source["assigned"];

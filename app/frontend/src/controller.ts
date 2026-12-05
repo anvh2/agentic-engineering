@@ -16,7 +16,7 @@ import { renderSessionMonitor } from "./pages/chat";
 import type { ViewContext } from "./view-context";
 import { syncWorkingProjects } from "./services/working-projects";
 import { loadTeam, saveTeam, setAgentActive, deleteAgent, inactiveAgents } from "./services/team-registry";
-import { loadModels, forgetModels } from "./services/agent-models";
+import { loadModels, forgetModels, effortError } from "./services/agent-models";
 import { renderLayout } from "./components/layout";
 import { syncKnowledge,listKnowledgeRefs,importKnowledgeJSON,readKnowledgeEntry,knowledgeApplicable } from "./services/knowledge-source";
 import { agentKey, consoleKey, saveRepository, saveSelectedProject } from "./services/chat-history";
@@ -121,7 +121,8 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       const name=value("new-agent-name"),username=value("new-agent-username").replace(/^@/,"").toLowerCase(),role=value("new-agent-role"),harness=value("new-agent-harness");
       const status=root.querySelector<HTMLElement>("[data-profile-status]");
       if(!name||name.length>80||!role||!/^[a-z][a-z0-9_-]{0,39}$/.test(username)||profiles(state).some(a=>a.username===username)||inactiveAgents().some(a=>a.username===username)|| (harness!=="Claude"&&harness!=="Codex")){if(status)status.textContent="Enter a name, unique valid username, role and harness.";return;}
-      const id=crypto.randomUUID();state.agentProfiles??={};state.agentProfiles[id]={name,username,role,harness,model:value("new-agent-model")||"Default"};
+      const effort=value("new-agent-effort");const effortProblem=effortError(harness,effort);if(effortProblem){if(status)status.textContent=effortProblem;return;}
+      const id=crypto.randomUUID();state.agentProfiles??={};state.agentProfiles[id]={name,username,role,harness,model:value("new-agent-model")||"Default",effort};
       if(!await persistTeam([id]))return;
       detail=id;tab="Knowledge Graph";render();return;
     }
@@ -131,9 +132,10 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       const duplicate=profiles(state).some(other=>other.id!==id&&other.username===username);
       if(!/^[a-z][a-z0-9_-]{0,39}$/.test(username)||duplicate){if(status)status.textContent="Invalid or duplicate username";return;}
       const harness=value("profile-harness");if(harness!=="Claude"&&harness!=="Codex")return;
+      const effort=value("profile-effort");const effortProblem=effortError(harness,effort);if(effortProblem){if(status)status.textContent=effortProblem;return;}
       state.agentProfiles??={};
       const selectedRole=value("profile-role");
-      state.agentProfiles[id]={...state.agentProfiles[id],username,role:selectedRole,harness,model:value("profile-model").trim()||"Default"};
+      state.agentProfiles[id]={...state.agentProfiles[id],username,role:selectedRole,harness,model:value("profile-model").trim()||"Default",effort};
       const pack=state.knowledgePack;
       if(pack){
         state.agentKnowledge??={};
