@@ -1,5 +1,36 @@
 # PR83 final acceptance audit
 
+## Continuation checkpoint (2026-12-05)
+
+Code revision `2f5ed9bfaf06457c3c0ba202d35980d39d8cda47` adds opt-in Codex app-server session transport, corrects unknown-scope and cache-write usage, records precise context states with DuckDB migration 006, and bounds the recent provider telemetry UID cache. The acceptance table below audited an earlier revision and is superseded for these paths by this checkpoint. Persistent mode remains default OFF. No native Claude or Codex inference ran.
+
+| Area | Deterministic status | Evidence and remaining boundary |
+| --- | --- | --- |
+| Efficiency: Claude persistent sessions | UNVERIFIED | Existing AgentMock reuse/recovery tests pass; native CLI 2.1.59 protocol and usage scope require owner-authorized acceptance. |
+| Efficiency: Codex persistent sessions | UNVERIFIED | `codex_session_test.go` protocol simulator covers process reuse, resume after crash, interrupt, failed turn, per-turn token deltas and model response. Native app-server turn behavior remains untested. |
+| Efficiency: knowledge, LEAN, handoff and output limits | COMPLETED (deterministic) | Existing manifest-first, delta handoff and bounded runtime-owned output tests passed in the full suite on `68d4a82`; native token effect is unmeasured. |
+| Reliability: model and usage | UNVERIFIED | Claude init and Codex app-server response are recorded only when reported; Codex exec remains UNAVAILABLE. Cache writes leave uncached input unknown. Native identity, effort and billing remain open. |
+| Reliability: budget | COMPLETED (deterministic) | Existing HARD and coverage tests passed on `68d4a82`; reported-only estimates are not total-spend guarantees. |
+| Reliability: production verification | BLOCKED | Offline executor exists; no owner-approved isolation backend and command policy. It remains disconnected. |
+| Observability: context states | COMPLETED (deterministic) | Migration 006 preserves old rows and records AVAILABLE, SELECTED, INJECTED, REUSED, READ and SKIPPED. DuckDB integration tests cover upgrade, replay and invalid states. |
+| Observability: provider telemetry UID replay | COMPLETED (deterministic) | `TestProviderReplayBeyondRecentUIDWindowUsesDurableDedup` persists 600 events, replays the first, and reads exactly 600. Recent UID memory stays at or below 512. |
+| Observability: request ledger replay and other telemetry | INCOMPLETE | Claude request/tool tombstones still expire after 512 IDs; a very late replay may be counted as a new request. Delayed session-only attribution remains unresolved without exact correlation. Do not treat #85 as accepted. |
+
+The remaining actionable implementation gaps include native compaction capability handling, full requested/effective reasoning-effort evidence, runtime-observed blocker classification, durable request/tool replay beyond 512 IDs, and the rest of #84 parsing consolidation. This checkpoint does not claim M1 acceptance or Experiment 2 readiness for execution. The historical table below remains useful for the earlier criteria and tests, but its #88/#89 descriptions are stale after this continuation.
+
+Checks on code revision `2f5ed9b` (macOS arm64, Go 1.26.11; `GOCACHE=/private/tmp/ae-pr83-go-cache`):
+
+| Command and directory | Exit | Evidence |
+| --- | ---: | --- |
+| `go vet ./...` (`app`) | 0 | Current source tree; no diagnostics |
+| `go test -race -count=1 ./...` (`app`) | 0 | `/private/tmp/pr83-2f5ed9b-race.log`; includes AgentMock full flow (254.069s), SQLite migration and recovery, and protocol simulator tests |
+| `npm run typecheck` (`app/frontend`) | 0 | TypeScript compiler |
+| `npm run build` (`app/frontend`) | 0 | `/private/tmp/pr83-2f5ed9b-frontend.log`; Vite 500 KB advisory |
+| `go test -race -count=1 -tags duckdbintegration ./internal/store/duckdb ./tests/integration/duckdb` (`app`) | 0 | `/private/tmp/pr83-2f5ed9b-duckdb.log`; includes v5-to-v6 migration and >512 UID replay |
+| `wails build -skipbindings -s -m -nosyncgomod -nopackage` (`app`) | 0 | `/private/tmp/pr83-2f5ed9b-wails.log`; build artifact `app/build/bin/AgenticEngineering`, not launched |
+
+The full race suite passed on this code revision. Native acceptance tests requiring explicit authorization and optional real database/knowledge inputs were skipped by their existing gates; they are not presented as passes. Exact-head CI must be checked after pushing the report commit.
+
 Date: 2026-12-05. Branch: `feat/v2-runtime-efficiency-observability`. Audited pre-report HEAD: `ee2a3b0f49c851182cfed6c73a8545a5da81cd87` (scoped fix commits `5209dedb`, `1312ece3`; concurrent UI/structure commits are preserved). Approved knowledge contract: `engineering-knowledge/main@4a278a7f1ee2d0ec195b18419e8b12e7e23eda75` (`manifest.json` and applicable Go, testing, delivery, security and autonomy standards). The local knowledge checkout was not changed.
 
 This audit used code, tests, CI and sanitized fixtures. It did not run Claude or Codex inference, modify the owner database or application, change global harness settings, merge PR83 or close issues. `PASS` means the stated deterministic criterion has evidence; it never implies native acceptance. `PARTIAL` means only some required behavior is evidenced. `FAIL` means source contradicts the criterion. `UNVERIFIED` means the required observation was not made.
