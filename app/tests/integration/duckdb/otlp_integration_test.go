@@ -124,3 +124,55 @@ func mustHex(t *testing.T, s string) []byte {
 	}
 	return out
 }
+
+func TestProviderReplayBeyondRecentUIDWindowUsesDurableDedup(t *testing.T) {
+	store, closeStore := reopen(t, filepath.Join(t.TempDir(), "replay.duckdb"))
+	defer closeStore()
+	recorder, err := tracing.New(store, tracing.Config{QueueSize: 2048, FlushInterval: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = recorder.Close(context.Background()) }()
+	ingestor, err := tracing.NewIngestor(recorder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempt := recorder.Begin(tracing.AttemptInfo{ProjectUID: "p", IssueUID: "i", ExecutionUID: "long-replay", Attempt: 1, Name: "Replay"})
+	turn := attempt.Start(attempt.Root(), "AGENT", "agent.turn", observability.SourceAeRuntime, "turn:1", nil)
+	parts := strings.Split(attempt.Traceparent(turn), "-")
+	traceID, spanID := mustHex(t, parts[1]), mustHex(t, parts[2])
+	base := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
+	record := func(i int) *logs.ExportLogsServiceRequest {
+		return &logs.ExportLogsServiceRequest{ResourceLogs: []*logsdata.ResourceLogs{{ScopeLogs: []*logsdata.ScopeLogs{{LogRecords: []*logsdata.LogRecord{{
+			TraceId: traceID, SpanId: spanID, TimeUnixNano: uint64(base.Add(time.Duration(i) * time.Microsecond).UnixNano()),
+			Attributes: []*common.KeyValue{{Key: "event.name", Value: &common.AnyValue{Value: &common.AnyValue_StringValue{StringValue: "api_request"}}}},
+		}}}}}}}
+	}
+	for i := 0; i < 600; i++ {
+		if err := ingestor.IngestLogs(record(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := recorder.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := ingestor.IngestLogs(record(0)); err != nil {
+		t.Fatal(err)
+	}
+	if err := recorder.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := store.GetTrace(t.Context(), "long-replay", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, event := range detail.Events {
+		if event.Name == "api_request" {
+			count++
+		}
+	}
+	if count != 600 {
+		t.Fatalf("durable replay dedup: got %d provider events, want 600", count)
+	}
+}

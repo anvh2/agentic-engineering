@@ -30,18 +30,20 @@ type Attempt struct {
 	recorder *Recorder
 	trace    observability.Trace
 
-	mu       sync.Mutex
-	counters map[string]int
-	agents   map[string]string // agent UID -> snapshot UID
-	turns    map[string]int    // snapshot UID -> last ordinal
-	ordinals map[string]int    // turn key -> assigned ordinal, so a replay keeps it
-	root     *Span
-	finished bool
-	parents  map[string]*Span // W3C span ID -> span, for every traceparent handed out
-	sent     map[string]bool  // record UIDs already submitted: replays are ignored
-	spans    map[string]*Span // by UID: starting a key twice returns the first span
-	epoch    string           // separates keys written by a resumed process from earlier ones
-	resumed  bool
+	mu        sync.Mutex
+	counters  map[string]int
+	agents    map[string]string // agent UID -> snapshot UID
+	turns     map[string]int    // snapshot UID -> last ordinal
+	ordinals  map[string]int    // turn key -> assigned ordinal, so a replay keeps it
+	root      *Span
+	finished  bool
+	parents   map[string]*Span  // W3C span ID -> span, for every traceparent handed out
+	sent      map[string]uint64 // recent UIDs; DuckDB is the durable dedup boundary
+	sentOrder []sentEntry
+	sentSeq   uint64
+	spans     map[string]*Span // by UID: starting a key twice returns the first span
+	epoch     string           // separates keys written by a resumed process from earlier ones
+	resumed   bool
 }
 
 // Span is one operation. End is idempotent.
@@ -95,7 +97,7 @@ func (r *Recorder) Begin(info AttemptInfo) *Attempt {
 			// DuckDB keeps microseconds; the anchor must round-trip for replay.
 			StartedAt: info.StartedAt.UTC().Truncate(time.Microsecond),
 		},
-		counters: map[string]int{}, agents: map[string]string{}, turns: map[string]int{}, ordinals: map[string]int{}, spans: map[string]*Span{}, parents: map[string]*Span{}, sent: map[string]bool{},
+		counters: map[string]int{}, agents: map[string]string{}, turns: map[string]int{}, ordinals: map[string]int{}, spans: map[string]*Span{}, parents: map[string]*Span{}, sent: map[string]uint64{},
 	}
 	if existing != nil {
 		a.trace, a.resumed, a.epoch = existing.Trace, true, strconv.FormatInt(time.Now().UnixNano(), 36)
@@ -471,9 +473,24 @@ func nowUTC() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
 func (a *Attempt) once(uid string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.sent[uid] {
+	if a.sent[uid] != 0 {
 		return false
 	}
-	a.sent[uid] = true
+	a.sentSeq++
+	a.sent[uid] = a.sentSeq
+	a.sentOrder = append(a.sentOrder, sentEntry{uid, a.sentSeq})
+	const recentUIDs = 512
+	for len(a.sentOrder) > recentUIDs {
+		old := a.sentOrder[0]
+		a.sentOrder = a.sentOrder[1:]
+		if a.sent[old.uid] == old.seq {
+			delete(a.sent, old.uid)
+		}
+	}
 	return true
+}
+
+type sentEntry struct {
+	uid string
+	seq uint64
 }
