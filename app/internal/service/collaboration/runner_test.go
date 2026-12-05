@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -114,12 +115,18 @@ func TestSessionSurvivesFailuresBeforeTheHarnessRanButNotRejectedResumes(t *test
 	adapter := &scripted{steps: []func(agent.TurnSpec, func(agent.Event)) (agent.TurnResult, error){
 		confirmed,
 		func(agent.TurnSpec, func(agent.Event)) (agent.TurnResult, error) {
-			return agent.TurnResult{}, errors.New("fork/exec: resource temporarily unavailable")
+			return agent.TurnResult{}, fmt.Errorf("run claude: %w", fmt.Errorf("%w: fork/exec: resource temporarily unavailable", agent.ErrNotStarted))
 		},
 		confirmed,
 		func(_ agent.TurnSpec, emit func(agent.Event)) (agent.TurnResult, error) {
 			emit(agent.Event{Seq: 1, Type: "stderr", Raw: []byte(`{"type":"stderr"}`)})
 			return agent.TurnResult{ExitCode: 1}, nil // the harness refused the resume
+		},
+		confirmed,
+		func(agent.TurnSpec, func(agent.Event)) (agent.TurnResult, error) {
+			// Started, then lost before writing anything: zero events does not
+			// prove the turn never reached the native session.
+			return agent.TurnResult{}, errors.New("run claude: stream closed")
 		},
 		confirmed,
 	}}
@@ -144,6 +151,13 @@ func TestSessionSurvivesFailuresBeforeTheHarnessRanButNotRejectedResumes(t *test
 	spec := adapter.specs[4]
 	if fresh.SessionID == first.SessionID || spec.NativeSessionID != "" || spec.NewSessionID == "" || spec.Instructions != "bootstrap" {
 		t.Fatalf("a rejected resume must start a new native session with the bootstrap: %+v %+v", fresh, spec)
+	}
+	if lost := run("lost without output"); lost.State != "FAILED" {
+		t.Fatalf("silent failure: %+v", lost)
+	}
+	after := run("after silent failure")
+	if spec := adapter.specs[6]; after.SessionID == fresh.SessionID || spec.NativeSessionID != "" || spec.Instructions != "bootstrap" {
+		t.Fatalf("zero events without start evidence must not keep the session: %+v %+v", after, spec)
 	}
 }
 
