@@ -1,7 +1,7 @@
 // Live execution sections of the issue detail. Everything shown comes from the
 // native runtime; values a harness did not report are shown as unavailable.
 import React,{useState} from "react";
-import {ChevronRight, Activity, RotateCw, Play, Check, Square, MoreHorizontal} from "lucide-react";
+import {ChevronRight, Activity, RotateCw, Play, Check, Square, MoreHorizontal, GitBranch, Terminal, FileText, ShieldCheck} from "lucide-react";
 import {acceptIssue,budgetStatus,money,startIssue,stopIssue,tokens,totals,type Execution} from "../services/issue-runtime";
 import type {Issue} from "../services/work-board";
 import type {AppState} from "../types";
@@ -92,9 +92,9 @@ function DeliveryNote({repository,accepted}:{repository:Execution["repositories"
 export function Evidence({run}:{run?:Execution}){
  const repositories=run?.repositories??[],commands=run?.commands??[],reviews=run?.reviews??[];
  const summary=run?.tasks?.[0]?.summary;
- return <details className="wk-evidence"><summary>Evidence<ChevronRight className="wk-disclosure" size={14}/></summary>
+ return <section className="wk-evidence"><h3>Evidence</h3>
   {!run?<p className="wk-unavailable">Git diff and test evidence appear after the first run.</p>:<div className="wk-evidence-body">
-   <details className="wk-evidence-group"><summary>Git changes · {repositories.reduce((count,r)=>count+(r.files??[]).length,0)} files</summary>
+   <details className="wk-evidence-group"><summary style={{display:"flex",alignItems:"center",gap:10,minHeight:36,cursor:"pointer",listStyle:"none"}}><GitBranch size={15} style={{flexShrink:0,opacity:.65}}/><span style={{flex:1,minWidth:0}}>Git changes</span><small>{repositories.reduce((count,r)=>count+(r.files??[]).length,0)} files</small><ChevronRight className="wk-disclosure" size={14}/></summary>
    {!repositories.length&&<small>No repository evidence yet.</small>}
    {repositories.map(r=><section key={r.path}>
     <strong>{r.name}</strong>
@@ -107,7 +107,7 @@ export function Evidence({run}:{run?:Execution}){
     <small>Assignee worktree: {r.assigneeDir||"not created"}</small>
    </section>)}
    </details>
-   <details className="wk-evidence-group"><summary>Observed commands · {commands.length}</summary>
+   <details className="wk-evidence-group"><summary style={{display:"flex",alignItems:"center",gap:10,minHeight:36,cursor:"pointer",listStyle:"none"}}><Terminal size={15} style={{flexShrink:0,opacity:.65}}/><span style={{flex:1,minWidth:0}}>Observed commands</span><small>{commands.length}</small><ChevronRight className="wk-disclosure" size={14}/></summary>
    <small>From native harness events. Exit status is that of the whole shell command.</small>
    {!commands.some(c=>c.test)&&<p className="wk-unavailable">No test command observed.</p>}
    {commands.map((c,i)=><details className="wk-command" key={i}>
@@ -115,17 +115,17 @@ export function Evidence({run}:{run?:Execution}){
     <pre>{c.output||"No output reported."}</pre>
    </details>)}
    </details>
-   <details className="wk-evidence-group"><summary>Assignee submission</summary>
+   <details className="wk-evidence-group"><summary style={{display:"flex",alignItems:"center",gap:10,minHeight:36,cursor:"pointer",listStyle:"none"}}><FileText size={15} style={{flexShrink:0,opacity:.65}}/><span style={{flex:1,minWidth:0}}>Assignee submission</span><ChevronRight className="wk-disclosure" size={14}/></summary>
    {summary?<pre>{summary}</pre>:<small>No submission yet.</small>}
    </details>
-   <details className="wk-evidence-group"><summary>Acceptance criteria · {(run.verification??[]).length}</summary>
+   <details className="wk-evidence-group"><summary style={{display:"flex",alignItems:"center",gap:10,minHeight:36,cursor:"pointer",listStyle:"none"}}><ShieldCheck size={15} style={{flexShrink:0,opacity:.65}}/><span style={{flex:1,minWidth:0}}>Acceptance criteria</span><small>{(run.verification??[]).filter(item=>item.status.toUpperCase()==="PASSED").length}/{(run.verification??[]).length}</small><ChevronRight className="wk-disclosure" size={14}/></summary>
    {(run.verification??[]).length>0?<ul>{run.verification.map(item=><li key={item.id}><strong>{item.id} · {item.status}</strong><p>{item.evidence}</p>{item.command&&<code>{item.command}</code>}</li>)}</ul>:<small>No criterion evidence yet.</small>}
    </details>
-   <details className="wk-evidence-group"><summary>Independent review · {reviews.length}</summary>
+   <details className="wk-evidence-group"><summary style={{display:"flex",alignItems:"center",gap:10,minHeight:36,cursor:"pointer",listStyle:"none"}}><FileText size={15} style={{flexShrink:0,opacity:.65}}/><span style={{flex:1,minWidth:0}}>Independent review</span><small>{reviews.length}</small><ChevronRight className="wk-disclosure" size={14}/></summary>
    {reviews.length?reviews.map(r=><section key={r.id}><strong>{r.verdict.toUpperCase()==="APPROVED"?"Approved":"Changes requested"} · @{r.reviewer}</strong><small>{time(r.created_at)}</small><pre>{r.summary}</pre><small>Reviewer verification</small><pre>{r.verification}</pre></section>):<small>No verdict yet.</small>}
    </details>
   </div>}
- </details>;
+ </section>;
 }
 
 import {parseReviewMessage,verdictLabel,stateLabel,stateKey,type ParsedReview} from "./reviewMessage";
