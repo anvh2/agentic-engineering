@@ -424,7 +424,7 @@ func (s *Service) implement(ctx context.Context, e *execution) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.turn(ctx, e, &e.assignee, phase, purpose, prompt); err != nil {
+	if _, err := s.turn(ctx, e, &e.assignee, phase, purpose, prompt, ""); err != nil {
 		return err
 	}
 	return s.requireHandoff(ctx, e, before)
@@ -440,7 +440,7 @@ func (s *Service) answer(ctx context.Context, e *execution) error {
 	s.mu.Lock()
 	reviewed := slices.Clone(e.trees)
 	s.mu.Unlock()
-	if _, err := s.turn(ctx, e, &e.assignee, PhaseResponding, purposeRespond, respondPrompt()); err != nil {
+	if _, err := s.turn(ctx, e, &e.assignee, PhaseResponding, purposeRespond, respondPrompt(), ""); err != nil {
 		s.withdrawIfChanged(e, reviewed)
 		return err
 	}
@@ -474,7 +474,7 @@ func (s *Service) requireHandoff(ctx context.Context, e *execution, before int64
 		return err
 	}
 	if missing != "" {
-		if _, err := s.turn(ctx, e, &e.assignee, PhaseImplementing, purposeHandoff, handoffPrompt(e, missing)); err != nil {
+		if _, err := s.turn(ctx, e, &e.assignee, PhaseImplementing, purposeHandoff, handoffPrompt(e, missing), ""); err != nil {
 			return err
 		}
 		if missing, submittedRevision, err = s.missingHandoff(ctx, e, before); err != nil {
@@ -546,12 +546,17 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 			return fmt.Errorf("%w: %w", erp.IssueWorkspaceChanged, err)
 		}
 	}
-	purpose, phase, prompt := purposeReview, PhaseReviewing, reviewPrompt(e, commits)+reviewDelta(e, previous, commits)
+	changes := reviewChanges(e, previous, commits)
+	purpose, phase := purposeReview, PhaseReviewing
+	prompt, continued := reviewPrompt(e, commits)+reviewDelta(e, changes), reReviewPrompt(e, changes)
 	if answering {
-		purpose, phase, prompt = purposeRespond, PhaseResponding, respondPrompt()
+		purpose, phase, prompt, continued = purposeRespond, PhaseResponding, respondPrompt(), ""
 	}
 	prompt += verificationInstructions(e.request.AcceptanceCriteria)
-	verdict, err := s.reviewTurn(ctx, e, phase, purpose, prompt)
+	if continued != "" {
+		continued += verificationInstructions(e.request.AcceptanceCriteria)
+	}
+	verdict, err := s.reviewTurn(ctx, e, phase, purpose, prompt, continued)
 	if err != nil {
 		return err
 	}
@@ -561,7 +566,7 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 		s.mu.Unlock()
 	}
 	if verdict == nil && !answering {
-		verdict, err = s.reviewTurn(ctx, e, PhaseReviewing, purposeVerdict, verdictPrompt()+verificationInstructions(e.request.AcceptanceCriteria))
+		verdict, err = s.reviewTurn(ctx, e, PhaseReviewing, purposeVerdict, verdictPrompt()+verificationInstructions(e.request.AcceptanceCriteria), "")
 		if err != nil {
 			return err
 		}
@@ -584,7 +589,7 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 		s.mu.Lock()
 		s.recordLocked(e, "review", e.reviewer.profile.Name, "Approval left criteria unestablished; asking the reviewer to complete the verification")
 		s.mu.Unlock()
-		next, err := s.reviewTurn(ctx, e, PhaseReviewing, purposeVerify, verificationFollowUpPrompt(results))
+		next, err := s.reviewTurn(ctx, e, PhaseReviewing, purposeVerify, verificationFollowUpPrompt(results), "")
 		if err != nil {
 			return err
 		}
@@ -672,8 +677,8 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 
 // reviewTurn runs one reviewer turn and returns the verdict that turn
 // recorded, or nil when it recorded none.
-func (s *Service) reviewTurn(ctx context.Context, e *execution, phase Phase, purpose, prompt string) (*core.Review, error) {
-	report, err := s.turn(ctx, e, &e.reviewer, phase, purpose, prompt)
+func (s *Service) reviewTurn(ctx context.Context, e *execution, phase Phase, purpose, prompt, continued string) (*core.Review, error) {
+	report, err := s.turn(ctx, e, &e.reviewer, phase, purpose, prompt, continued)
 	if err != nil {
 		return nil, err
 	}
@@ -728,7 +733,10 @@ func (s *Service) lastMessage(ctx context.Context, e *execution) (int64, error) 
 // turn runs one native turn of a participant. Pending Director comments for the
 // participant travel in the prompt and are restored when the turn fails. After
 // every assignee turn the actual worktree change is captured.
-func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase Phase, purpose, prompt string) (result collaboration.TurnReport, resultErr error) {
+// turn runs one native turn with prompt. continued, when not empty, is a shorter
+// prompt that relies on the participant's native session; it replaces prompt only
+// when that session will be resumed.
+func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase Phase, purpose, prompt, continued string) (result collaboration.TurnReport, resultErr error) {
 	logger := s.log.WithName("Service.turn").WithValues("issue_id", e.request.IssueID, "agent_id", p.profile.ID, "purpose", purpose)
 	var none collaboration.TurnReport
 	if err := s.progress(e, phase, fmt.Sprintf("%s: %s", p.profile.Name, purpose)); err != nil {
@@ -753,6 +761,14 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		logger.Error(err, "Harness")
 		s.recordModelRejection(e, p, err)
 		return none, fmt.Errorf("%s: %w", p.profile.Name, err)
+	}
+	if continued != "" {
+		// A failed check keeps the full prompt: it is correct for any session.
+		if resumes, err := s.store.ResumesSession(ctx, p.id, binary); err != nil {
+			logger.Error(err, "ResumesSession")
+		} else if resumes {
+			prompt = continued
+		}
 	}
 	budgetCap, err := s.budgetGate(ctx, e, trace, turnSpan, p.profile.Harness)
 	if err != nil {
@@ -1282,25 +1298,48 @@ func reviewPrompt(e *execution, commits []string) string {
 		e.assignee.profile.Username, changes.String())
 }
 
-// reviewDelta tells a reviewer that already reviewed an earlier snapshot of this
-// execution what changed since. The reviewer's native session (resumed or kept
-// alive) remembers the earlier review, so the handoff is the difference, not a
-// second full description; the full diff stays available.
-func reviewDelta(e *execution, previous, commits []string) string {
+// reviewChanges lists, per repository, the diff since the reviewer's previous
+// review of this execution. Empty when there was no earlier review or nothing
+// changed.
+func reviewChanges(e *execution, previous, commits []string) string {
 	if len(previous) != len(commits) || len(commits) != len(e.reviewer.checkouts) {
 		return ""
 	}
 	var changes strings.Builder
 	for i, c := range e.reviewer.checkouts {
 		if previous[i] != "" && previous[i] != commits[i] {
-			fmt.Fprintf(&changes, "- %s: since your previous review run `git diff %s %s`\n", c.Repository.Name, previous[i], commits[i])
+			fmt.Fprintf(&changes, "- %s: since the previous review run `git diff %s %s`\n", c.Repository.Name, previous[i], commits[i])
 		}
 	}
-	if changes.Len() == 0 {
+	return changes.String()
+}
+
+// reviewDelta extends the full review prompt for a reviewer that starts a new
+// native session after an earlier review: that session remembers nothing, so it
+// gets the latest findings and what changed since, besides the full change.
+func reviewDelta(e *execution, changes string) string {
+	if changes == "" {
 		return ""
 	}
-	return "\n\nYou reviewed an earlier snapshot of this issue. What changed since then:\n" + changes.String() +
-		"Re-check the findings you raised against that difference first, then confirm the rest of the criteria still hold."
+	return "\n\nAn earlier snapshot of this change was reviewed. " + latestFindings(e) +
+		"What changed since that review:\n" + changes +
+		"Re-check those findings against that difference first, then review the whole change against every acceptance criterion."
+}
+
+// reReviewPrompt continues the reviewer's own native session after a revision.
+// The session already holds the requirements, the earlier diff and the findings
+// it raised, so only what changed is sent, as a person continuing the
+// conversation would. Used only when the session will be resumed.
+func reReviewPrompt(e *execution, changes string) string {
+	if changes == "" {
+		return ""
+	}
+	return fmt.Sprintf(`"%s" revised the change you reviewed.
+1. Read the new handoff with read_messages (omit after). Call get_objective only if you need the requirements again.
+2. What changed since your previous review:
+%s3. Re-check each finding you raised against that difference first, then confirm every acceptance criterion still holds and run the tests yourself. Do not modify the implementation.
+4. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results in verification. Request changes for any blocking defect.`,
+		e.assignee.profile.Username, changes)
 }
 
 // maxVerificationFollowUps bounds how often one review is sent back for

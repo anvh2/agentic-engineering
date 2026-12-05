@@ -114,6 +114,7 @@ type Store interface {
 	ListReviews(ctx context.Context, objectiveID string) ([]core.Review, error)
 	ListTurns(ctx context.Context, objectiveID string, limit int) ([]core.TurnSummary, error)
 	ObjectiveSpend(ctx context.Context, objectiveID string) (core.SpendTotals, error)
+	ResumesSession(ctx context.Context, participantID string, bin agent.Binary) (bool, error)
 	SetTaskVerdict(ctx context.Context, objectiveID, taskID string, expectedRevision int64, accepted bool, summary string, expectedReview ...string) (core.Task, error)
 }
 

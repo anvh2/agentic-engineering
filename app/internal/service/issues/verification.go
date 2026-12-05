@@ -218,6 +218,16 @@ func reviewCommandPassedForRun(view Execution, turnID, command string) bool {
 // actionableRevision includes only the latest blocking review, never a transcript.
 // Full messages remain available through the existing unread cursor.
 func actionableRevision(e *execution) string {
+	findings := latestFindings(e)
+	if findings == "" {
+		return ""
+	}
+	return findings + "Use current workspace files as the implementation state; do not discard partial edits.\n\n"
+}
+
+// latestFindings is the latest blocking review: its summary and the criteria it
+// left unresolved. Empty when no review requested changes.
+func latestFindings(e *execution) string {
 	for i := len(e.view.Reviews) - 1; i >= 0; i-- {
 		review := e.view.Reviews[i]
 		if review.Verdict != core.VerdictChangesRequested {
@@ -235,7 +245,6 @@ func actionableRevision(e *execution) string {
 				}
 			}
 		}
-		b.WriteString("Use current workspace files as the implementation state; do not discard partial edits.\n\n")
 		return b.String()
 	}
 	return ""

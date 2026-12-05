@@ -162,14 +162,48 @@ func TestBlockerOnlyMeansSomethingOnABlockedEntry(t *testing.T) {
 func TestReviewDeltaNamesOnlyWhatChangedSinceThePreviousReview(t *testing.T) {
 	e := &execution{}
 	e.reviewer.checkouts = []workspace.Checkout{{Repository: workspace.Repository{Name: "api"}}, {Repository: workspace.Repository{Name: "web"}}}
-	if got := reviewDelta(e, nil, []string{"b", "d"}); got != "" {
+	if got := reviewChanges(e, nil, []string{"b", "d"}); got != "" {
 		t.Fatalf("the first review has no earlier snapshot: %q", got)
 	}
-	if got := reviewDelta(e, []string{"a", "c"}, []string{"a", "c"}); got != "" {
+	if got := reviewChanges(e, []string{"a", "c"}, []string{"a", "c"}); got != "" {
 		t.Fatalf("an unchanged snapshot needs no delta: %q", got)
 	}
-	got := reviewDelta(e, []string{"a", "c"}, []string{"b", "c"})
-	if !strings.Contains(got, "api: since your previous review run `git diff a b`") || strings.Contains(got, "web") {
+	got := reviewChanges(e, []string{"a", "c"}, []string{"b", "c"})
+	if !strings.Contains(got, "api: since the previous review run `git diff a b`") || strings.Contains(got, "web") {
 		t.Fatalf("delta = %q", got)
+	}
+	if reviewDelta(e, "") != "" || reReviewPrompt(e, "") != "" {
+		t.Fatal("no earlier review means no delta and no continued prompt")
+	}
+}
+
+// A resumed reviewer gets only what changed: no request to re-read the whole
+// objective or the full diff, but the re-check of its findings, every criterion,
+// its own test run and the verdict contract stay. A reviewer in a new session
+// gets the full review plus the latest findings it cannot remember.
+func TestReReviewSendsTheMinimumDeltaOnlyToAContinuedSession(t *testing.T) {
+	e := &execution{}
+	e.assignee.profile.Username = "dev"
+	e.reviewer.checkouts = []workspace.Checkout{{Repository: workspace.Repository{Name: "api"}, Dir: "/w/api", Base: "base"}}
+	e.view.Reviews = []core.Review{{Verdict: core.VerdictChangesRequested, Summary: "nil map in handler"}}
+	changes := reviewChanges(e, []string{"a"}, []string{"b"})
+
+	continued := reReviewPrompt(e, changes)
+	for _, want := range []string{"git diff a b", "Re-check each finding you raised", "every acceptance criterion", "run the tests yourself", "submit_review", "read_messages"} {
+		if !strings.Contains(continued, want) {
+			t.Fatalf("continued prompt lost %q: %q", want, continued)
+		}
+	}
+	if strings.Contains(continued, "git diff base b") || strings.Contains(continued, "Call get_objective and") {
+		t.Fatalf("continued prompt resends the full review: %q", continued)
+	}
+	full := reviewPrompt(e, []string{"b"}) + reviewDelta(e, changes)
+	for _, want := range []string{"git diff base b", "Call get_objective", "nil map in handler", "git diff a b"} {
+		if !strings.Contains(full, want) {
+			t.Fatalf("a new session's prompt lacks %q: %q", want, full)
+		}
+	}
+	if len(continued) >= len(full) {
+		t.Fatalf("continued prompt (%d bytes) is not smaller than the full one (%d)", len(continued), len(full))
 	}
 }

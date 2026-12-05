@@ -147,6 +147,12 @@ func TestRound3MultiSessionHandoffCarriesFindingsNotTranscripts(t *testing.T) {
 	if revision.Instructions != "" || rereview.Instructions != "" {
 		t.Fatal("a resumed session must not be sent its bootstrap again")
 	}
+	// The resumed reviewer continues its conversation: only what changed, not
+	// a second full review request on top of the delta.
+	if !strings.Contains(rereview.Prompt, "revised the change you reviewed") || strings.Contains(rereview.Prompt, "Independently review the change") ||
+		len(rereview.Prompt) >= len(reviewer.Prompt) {
+		t.Fatalf("the re-review of a resumed session must be the delta only (%d bytes vs %d): %s", len(rereview.Prompt), len(reviewer.Prompt), rereview.Prompt)
+	}
 	for _, rec := range []scenario.PromptRecord{revision, rereview} {
 		for _, foreign := range []string{developer.Prompt, reviewer.Prompt, developer.Instructions, reviewer.Instructions} {
 			if foreign != "" && strings.Contains(rec.Prompt, foreign) {
