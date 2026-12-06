@@ -132,16 +132,19 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       if(!await persistTeam([id]))return;
       detail=id;tab="Knowledge Graph";render();return;
     }
+    if(page==="Team"&&"teamResourceBack" in data){detail="";render();return;}
+    if(page==="Team"&&tab==="Roles"&&data.teamRole&&Object.hasOwn(state.roles,data.teamRole)){roleSelected=data.teamRole;detail="role-detail";render();return;}
     if(data.profileSave){
-      const id=data.profileSave,username=value("profile-username").trim().replace(/^@/,"").toLowerCase();
+      const id=data.profileSave,name=value("profile-name").trim(),username=value("profile-username").trim().replace(/^@/,"").toLowerCase();
       const status=root.querySelector<HTMLElement>("[data-profile-status]");
+      if(!name||new TextEncoder().encode(name).length>80){if(status)status.textContent="Name is required and must be at most 80 bytes";return;}
       const duplicate=profiles(state).some(other=>other.id!==id&&other.username===username);
       if(!/^[a-z][a-z0-9_-]{0,39}$/.test(username)||duplicate){if(status)status.textContent="Invalid or duplicate username";return;}
       const harness=value("profile-harness");if(harness!=="Claude"&&harness!=="Codex")return;
       const effort=value("profile-effort");const effortProblem=effortError(harness,effort);if(effortProblem){if(status)status.textContent=effortProblem;return;}
       state.agentProfiles??={};
       const selectedRole=value("profile-role");
-      state.agentProfiles[id]={...state.agentProfiles[id],username,role:selectedRole,harness,model:value("profile-model").trim()||"Default",effort};
+      state.agentProfiles[id]={...state.agentProfiles[id],name,username,role:selectedRole,harness,model:value("profile-model").trim()||"Default",effort};
       const pack=state.knowledgePack;
       if(pack){
         state.agentKnowledge??={};
@@ -310,7 +313,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       if(modal==="project"){state.projects.push({id,name,description:value("new-description"),repos:[],knowledge:{}});page="Projects";projectFilter=id;detail=id;}
       else if(modal==="repo"&&project){let repoID=value("new-repo");if(!repoID&&name){let repo=state.repos.find((r)=>r.path===name);if(!repo){repo={id,name:name.split("/").filter(Boolean).pop()||name,path:name};state.repos.push(repo)}repoID=repo.id;}if(repoID&&!project.repos.includes(repoID))project.repos.push(repoID);}
       else if(modal==="role"){if(Object.hasOwn(state.roles,name)){window.alert("Role already exists.");return;}
-      if(["__proto__","constructor","prototype"].includes(name)){window.alert("Invalid role name.");return;}try { const instructions=value("new-description"); await syncRoles(state,false,{[name]:instructions}); state.roles[name]=instructions; roleSelected=name; } catch(error) { window.alert(String(error)); return; }}
+      if(["__proto__","constructor","prototype"].includes(name)){window.alert("Invalid role name.");return;}try { const instructions=value("new-description"); await syncRoles(state,false,{[name]:instructions}); state.roles[name]=instructions; roleSelected=name; detail="role-detail"; } catch(error) { window.alert(String(error)); return; }}
       if((modal==="project"||modal==="repo")&&!await persistProjects()){
         if(modal==="project") state.projects = state.projects.filter(project => project.id !== id);
         return;
