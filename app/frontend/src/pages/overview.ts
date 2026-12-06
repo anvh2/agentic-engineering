@@ -2,6 +2,8 @@ import type { ViewContext } from "../view-context";
 import { escapeHTML as e, emptyState } from "../components/primitives";
 import { issues, enumLabel, type Issue } from "../services/work-board";
 import { allExecutions } from "../services/issue-runtime";
+import { messageTime, messageTimeTitle } from "../services/message-time";
+import { activityStatus } from "../services/activity-status";
 
 const button = (label: string, attrs: string, primary = false) =>
   `<button ${primary ? 'class="primary"' : ""} ${attrs}>${e(label)}</button>`;
@@ -49,7 +51,7 @@ export function renderOverview(ctx: ViewContext): string {
   ).join("")}</div>` : empty("No agents yet", "Set up your engineering team.", teamAction);
   const recent = runs.filter(({ run }) => run.startedAt).sort((a, b) => String(b.run.startedAt).localeCompare(String(a.run.startedAt))).slice(0, 5);
   const activity = recent.length ? `<div class="home-list">${recent.map(({ execution, run }) =>
-    `<button class="home-row home-click" data-home-issue="${e(execution.issueId)}"><span class="home-grow">${e(run.agentName)} · ${e(execution.issueKey || execution.issueId)}<small>${e(String(run.startedAt))}</small></span><small>${e(enumLabel(run.state.toUpperCase()))}</small></button>`
+    `<button class="home-row home-click" data-home-issue="${e(execution.issueId)}"><span class="home-grow">${e(run.agentName)} · ${e(execution.issueKey || execution.issueId)}<small title="${e(messageTimeTitle(run.startedAt))}">${e(messageTime(run.startedAt))}</small></span><small>${e(activityStatus(execution, run))}</small></button>`
   ).join("")}</div>` : empty("No activity yet", "Execution activity will appear here.");
   return `<div class="home-overview"><div class="heading"><div><h1>Overview</h1><small>Work, team and recent activity.</small></div>${newIssue}</div>${setup}
     <div class="metrics home-metrics">${[["In progress", count("IN_PROGRESS")], ["In review", count("IN_REVIEW")], ["Done", count("DONE")], ["Working agents", activeNames.size]].map(([label, value]) => `<div class="metric"><small>${label}</small><strong>${value}</strong></div>`).join("")}</div>
