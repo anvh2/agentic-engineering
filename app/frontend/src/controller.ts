@@ -11,6 +11,7 @@ import {updateChatStream} from "./components/chat-view";
 import { saveIssue,statuses,priorities,issues,projectPrefix,setProjectPrefix } from "./services/work-board";
 import { consoles, runPrompt, stopPrompt, openTerminal, currentRepository, browseRepository, subscribeChat, loadConsole } from "./services/harness-console";
 import { installAdapter, scanAgent, scanAgents } from "./services/agent-connection";
+import { adapterConsentModal } from "./components/dialog";
 import type { Agent } from "./types";
 import { renderSessionMonitor } from "./pages/chat";
 import type { ViewContext } from "./view-context";
@@ -73,6 +74,11 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       render();
       return false;
     }
+  };
+  const startAdapterInstall=(name:Agent,consent:boolean)=>{
+    const refresh=()=>{if(page==="Team"&&!modal)render();};
+    void installAdapter(name,consent,refresh).then(refresh);
+    refresh();
   };
   const value=(id: string)=>document.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("#"+id)?.value?.trim()||"";
   root.addEventListener("click",async (event)=>{
@@ -277,9 +283,15 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       render();void pending.catch(e=>{c.error=String(e)}).finally(()=>{if(page==="Chat"&&(detail||"Codex")===name&&!modal)render()});return;
     }
     if(data.installAdapter){
+      // The desktop webview has no native confirm(): it answers false without
+      // showing anything, so consent is asked in the application's own dialog.
       const name=data.installAdapter as Agent;
-      if(data.consent&&!window.confirm("The Claude ACP adapter is a third-party binary whose licence review is still open. Download it from its upstream release into the application data directory?"))return;
-      void installAdapter(name,Boolean(data.consent),()=>{if(page==="Team"&&!modal)render();}).then(()=>{if(!modal)render();});return;
+      if(data.consent){modal=adapterConsentModal+name;render();return;}
+      startAdapterInstall(name,false);return;
+    }
+    if(data.adapterConfirm){
+      const name=data.adapterConfirm as Agent;
+      modal="";startAdapterInstall(name,true);return;
     }
     if("rescan" in data || data.checkAgent){
       const pending=data.checkAgent ? scanAgent(data.checkAgent as Agent,value("agent-path-"+data.checkAgent)) : scanAgents();

@@ -19,14 +19,18 @@ export function harnessLabel(name:Agent):string{
  return a.state==="Not installed"?"Adapter not installed":a.state==="Confirmation needed"?"Confirmation needed":"Adapter "+a.state.toLowerCase();
 }
 export const harnessReady=(name:Agent)=>harnessLabel(name)==="Connected";
+/** Why the last install request could not even start (the backend refused it); empty otherwise. */
+export const installErrors:Record<string,string>={};
 export const adapterBusy=(name:Agent)=>statuses[name].runtime?.adapter.state==="Installing";
 /** Starts the managed adapter installation, then follows it until it settles. */
 export async function installAdapter(name:Agent,consent:boolean,onChange:()=>void):Promise<void>{
  const native=bridge();
  if(!native)return;
- try{await native.InstallAdapter(name,consent);}catch{/* the next scan reports the state */}
+ installErrors[name]="";
+ try{await native.InstallAdapter(name,consent);}
+ catch(error){installErrors[name]=String(error).replace(/^Error:\s*/,"")||"The installation could not be started.";}
  for(let i=0;i<600;i++){
-  await scanAgent(name);onChange();
+  await scanAgent(name,configuredPath(name),true);onChange();
   if(!adapterBusy(name))return;
   await new Promise(r=>setTimeout(r,1000));
  }
@@ -46,9 +50,9 @@ export async function loadHarnessPaths():Promise<void>{
   paths=await native.ConfigureHarnessPaths({},false);
  }
 }
-export async function scanAgent(name:Agent,path=configuredPath(name)):Promise<void>{
+export async function scanAgent(name:Agent,path=configuredPath(name),quiet=false):Promise<void>{
  if(statuses[name].state==="Checking")return;
- statuses[name]={...statuses[name],state:"Checking"};
+ if(!quiet)statuses[name]={...statuses[name],state:"Checking"};
  try{
   const native=bridge();
   if(!native){statuses[name]={name,path:"",version:"",authentication:"Unknown",state:"Unavailable",diagnostic:"Open the native desktop app to discover CLIs."};return;}

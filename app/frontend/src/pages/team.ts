@@ -1,7 +1,7 @@
 import { profiles } from "../services/agent-chat";
 import type { ViewContext } from "../view-context";
 import { escapeHTML, pill, action, heading, panel, line, emptyState } from "../components/primitives";
-import { agentNames, agentStatus, configuredPath, harnessLabel, harnessReady } from "../services/agent-connection";
+import { agentNames, agentStatus, configuredPath, harnessLabel, harnessReady, installErrors } from "../services/agent-connection";
 import { modelCatalog } from "../services/agent-models";
 import { inactiveAgents } from "../services/team-registry";
 import type { Agent } from "../types";
@@ -17,8 +17,9 @@ function runtimeLines(name:Agent):string {
  const pct=a.state==="Installing"&&a.total>0?` <progress max="${a.total}" value="${a.done}"></progress>`:"";
  const action=a.action==="install"?"Install adapter":a.action==="retry"?"Retry install":a.action==="confirm"?"Review and install":"";
  const notice=a.notice?`<p class="note">${escapeHTML(a.notice)}</p>`:"";
+ const refused=installErrors[name]?`<p class="note" role="alert">${escapeHTML("Installation did not start: "+installErrors[name])}</p>`:"";
  const button=action?`<div class="right"><button data-install-adapter="${name}" ${a.action==="confirm"?'data-consent="1"':""}>${action}</button></div>`:"";
- return line("Adapter",escapeHTML(label)+pct)+`<p class="note">${escapeHTML(a.diagnostic)}</p>`+notice+button+line("Protocol",escapeHTML(rt.protocol.state))+(rt.protocol.state==="Failed"||rt.protocol.state==="Incompatible"?`<p class="note">${escapeHTML(rt.protocol.diagnostic)}</p>`:"")+line("Execution",escapeHTML(rt.execution.state));
+ return line("Adapter",escapeHTML(label)+pct)+`<p class="note">${escapeHTML(a.diagnostic)}</p>`+notice+refused+button+line("Protocol",escapeHTML(rt.protocol.state))+(rt.protocol.state==="Failed"||rt.protocol.state==="Incompatible"?`<p class="note">${escapeHTML(rt.protocol.diagnostic)}</p>`:"")+line("Execution",escapeHTML(rt.execution.state));
 }
 function renderHarnesses(ctx:ViewContext):string {
  const {state,nav,tabs,options}=ctx;
