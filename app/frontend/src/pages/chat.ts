@@ -33,6 +33,15 @@ export function renderIssueMentions(id:string,body:string,cursor:number){
  const needle=query[1].toLowerCase();
  return [run.assignee,run.reviewer].filter(p=>p?.username&&(p.username.toLowerCase().startsWith(needle)||p.name.toLowerCase().includes(needle))).map(p=>'<button type="button" data-issue-mention="'+escapeHTML(p.username)+'" title="'+escapeHTML(p.name)+'">'+escapeHTML(p.name)+' · @'+escapeHTML(p.username)+'</button>').join("");
 }
+// Local inspection commands and last advertised provider capabilities.
+// The ACP pool revalidates provider commands against the live session.
+export function renderDirectCommands(id:string,project:string,body:string):string {
+ const query=body.trim();
+ if(!/^\/[^\s]*$/.test(query))return "";
+ const result=conversation(id,project).lastResult;
+ const commands=[{name:"help",description:"Available commands"},{name:"status",description:"Last recorded session"},{name:"usage",description:"Last reported usage"},...(result?.commands??[]).filter(x=>x.name==="context"||x.name==="compact"||x.name==="cost")];
+ return commands.filter(x=>("/"+x.name).startsWith(query)).map(x=>'<button type="button" data-direct-command="'+escapeHTML(x.name)+'" title="'+escapeHTML(x.description)+'">/'+escapeHTML(x.name)+' · '+escapeHTML(x.description)+'</button>').join("");
+}
 export function renderChat(ctx:ViewContext):string {
  if(ctx.nav.detail.startsWith("issue:")){
  const id=ctx.nav.detail.slice(6),issue=issues().find(i=>i.id===id&&(ctx.nav.projectFilter==="all"||i.project===ctx.nav.projectFilter)),run=execution(id);
@@ -58,7 +67,7 @@ export function renderChat(ctx:ViewContext):string {
  if(ctx.nav.detail.startsWith("agent:")){
  const id=ctx.nav.detail.slice(6),c=conversation(id,ctx.nav.projectFilter),a=profiles(ctx.state).find(a=>a.id===id);
  const title=id==="group"?"Group":a?.name||"Agent";
- return renderChatView({title,subtitle:id==="group"?profiles(ctx.state).map(a=>a.name).join(" · "):a?.role+" · "+a?.harness,messages:c.messages,live:c.active?[{agent:c.active.harness,author:c.active.name,body:consoles[c.active.harness].output,blocks:consoles[c.active.harness].blocks,activity:consoles[c.active.harness].activity||"Waiting for native CLI…"}]:[],error:c.error,composer:renderChatComposer({id:"agent-chat-prompt",placeholder:"Message "+title+"…",running:c.running,disabled:c.running,send:"data-agent-send",stop:"data-agent-stop",hint:"Enter to send · Shift+Enter for a new line"}).replace('<div class="chat-bottom">','<div class="chat-bottom">'+renderSessionMonitor(ctx))});
+ return renderChatView({title,subtitle:id==="group"?profiles(ctx.state).map(a=>a.name).join(" · "):a?.role+" · "+a?.harness,messages:c.messages,live:c.active?[{agent:c.active.harness,author:c.active.name,body:consoles[c.active.harness].output,blocks:consoles[c.active.harness].blocks,activity:consoles[c.active.harness].activity||"Waiting for native CLI…"}]:[],error:c.error,composer:renderChatComposer({id:"agent-chat-prompt",placeholder:"Message "+title+"…",running:c.running,disabled:c.running,send:"data-agent-send",stop:"data-agent-stop",toolbar:'<div id="direct-command-options" aria-label="Available commands" style="display:flex;gap:6px;flex-wrap:wrap"></div>',hint:"Enter to send · Shift+Enter for a new line"}).replace('<div class="chat-bottom">','<div class="chat-bottom">'+renderSessionMonitor(ctx))});
  }
  if(!profiles(ctx.state).length&&ctx.nav.detail!=="Claude"&&ctx.nav.detail!=="Codex")return emptyState("No agents to chat with", "Create an agent in Team to start a conversation.", emptyAction("Go to Team", 'data-page="Team"', true), "chat");
  return renderConsole(ctx.nav.detail==="Claude"?"Claude":"Codex");
