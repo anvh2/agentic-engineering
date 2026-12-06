@@ -6,6 +6,7 @@ import { detectProjectTools, scanProjectFolder } from "./services/harness-consol
 import { setMachineTools } from "./pages/projects";
 import { toggleKnowledgeGroup, invalidateExecutionContextPreview, refreshExecutionContextPreview, syncModelFields, missingModelHarnesses } from "./pages/team";
 import {profiles,conversation,loadConversation,sendAgentChat,stopAgentChat} from "./services/agent-chat";
+import {inspectIssueCommand} from "./services/issue-commands";
 import {ensureIssueConversation,retryIssueConversation,loadEarlierMessages} from "./services/issue-conversation";
 import {execution,initIssueRuntime,moveIssue,reopenIssue,commentIssue,startIssue} from "./services/issue-runtime";
 import {updateChatStream} from "./components/chat-view";
@@ -14,7 +15,7 @@ import { consoles, runPrompt, stopPrompt, openTerminal, currentRepository, brows
 import { installAdapter, scanAgent, scanAgents } from "./services/agent-connection";
 import { adapterConsentModal } from "./components/dialog";
 import type { Agent } from "./types";
-import {issueChatDrafts,issueChatSending,issueChatRequests,issueMentionQuery,renderIssueMentions, inspectIssueCommand, issueCommandResults, renderDirectCommands, renderSessionMonitor } from "./pages/chat";
+import {issueChatDrafts,issueChatSending,issueChatRequests,issueMentionQuery,renderIssueMentions, issueCommandResults, renderDirectCommands, renderSessionMonitor } from "./pages/chat";
 import type { ViewContext } from "./view-context";
 import { syncWorkingProjects } from "./services/working-projects";
 import { loadTeam, saveTeam, setAgentActive, deleteAgent, inactiveAgents } from "./services/team-registry";
@@ -307,7 +308,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       if(!issue||issue.status==="DONE"||!run||run.phase==="ACCEPTED"||run.phase==="ACCEPTING"||!body||issueChatSending.has(id))return;
       if(tab&&tab!=="all"&&tab!==String(run.attempt)){window.alert("Select the current attempt before sending.");return;}
       if(body.startsWith("/")){
-        issueCommandResults.set(id,inspectIssueCommand(id,body));issueChatDrafts.delete(id);render();return;
+        issueCommandResults.set(id,inspectIssueCommand(run,body));issueChatDrafts.delete(id);render();return;
       }
       issueCommandResults.delete(id);
       const handles=new Set(Array.from(body.toLowerCase().matchAll(/(?:^|[^\w@])@([a-z][a-z0-9_-]*)/g),m=>m[1]));
@@ -317,6 +318,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       issueChatRequests.set(id,request);
       try{if(await commentIssue(id,body,request.id,{attempt:run.attempt,agentIds})){issueChatRequests.delete(id);if(issueChatDrafts.get(id)===body)issueChatDrafts.delete(id);}}finally{issueChatSending.delete(id);render();}return;
     }
+    if(data.issueCommandDismiss!==undefined&&page==="Chat"&&detail.startsWith("issue:")){issueCommandResults.delete(detail.slice(6));render();return;}
     if(data.issueDeliveryRetry!==undefined&&page==="Chat"&&detail.startsWith("issue:")){
       // Retrying the execution is the safe retry: queued messages are carried once, never sent again.
       const id=detail.slice(6),run=execution(id);

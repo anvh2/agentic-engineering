@@ -3,6 +3,7 @@ import {issues,enumLabel} from "../services/work-board";
 import {execution,totals,tokens,money,notice} from "../services/issue-runtime";
 import {profiles,conversation} from "../services/agent-chat";
 import {conversationState} from "../services/issue-conversation";
+import {monitoringCommands,type CommandResult} from "../services/issue-commands";
 import {renderChatView,renderMessage} from "../components/chat-view";
 import {renderChatComposer} from "../components/chat-composer";
 import {escapeHTML} from "../components/primitives";
@@ -45,26 +46,17 @@ export const issueChatRequests=new Map<string,{body:string;id:string}>();
 export function issueMentionQuery(body:string,cursor:number){
  return /(?:^|[^\w@])@([a-z0-9_-]*)$/i.exec(body.slice(0,cursor));
 }
-export const issueCommandResults=new Map<string,string>();
-const issueInspectionCommands=[{name:"status",description:"Recorded participant session status"},{name:"usage",description:"Reported participant token usage and cost"},{name:"context",description:"Recorded participant context metrics"}];
-export function inspectIssueCommand(id:string,body:string):string {
- const run=execution(id);
- const match=/^\/(status|usage|context)\s+@([a-z][a-z0-9_-]*)\s*$/i.exec(body);
- if(!run||!match)return "Command unavailable. Use /status, /usage or /context followed by @participant. Native session commands are not enabled for Working.";
- const participant=[run.assignee,run.reviewer].find(p=>p?.username.toLowerCase()===match[2].toLowerCase());
- if(!participant)return "Participant unavailable.";
- const runs=(run.runs??[]).filter(r=>r.agentId===participant.id&&r.attempt===run.attempt).sort((a,b)=>Date.parse(a.startedAt)-Date.parse(b.startedAt));
- const last=runs[runs.length-1],sum=totals(runs);
- const prefix=participant.name+" · Attempt "+run.attempt+" · ";
- switch(match[1].toLowerCase()){
- case "status":return prefix+(last?.state??"Not initialized")+" · Session: "+(last?.nativeSessionId||"Unavailable")+" (last recorded)";
- case "usage":return prefix+"Input: "+tokens(sum.input)+" · Output: "+tokens(sum.output)+" · Reported cost: "+money(sum.cost)+" · "+sum.runs+" recorded turns";
- default:return prefix+"Context window: Unavailable · Knowledge bytes: "+(last?.context?.knowledgeBytes??"Unavailable")+" · Phase prompt bytes: "+(last?.context?.phasePromptBytes??"Unavailable");
- }
+export const issueCommandResults=new Map<string,CommandResult>();
+/** A command's result is local to the Director: it is never sent to an agent or stored as a message. */
+export function renderCommandResult(result:CommandResult):string {
+ const dismiss='<button type="button" data-issue-command-dismiss aria-label="Dismiss command result">×</button>';
+ if(result.problem)return '<article class="command-result problem" role="status"><header><strong>'+escapeHTML(result.title)+'</strong>'+dismiss+'</header><p>'+escapeHTML(result.problem)+'</p></article>';
+ const rows=result.rows.map(r=>'<div class="command-row '+r.source+'"><dt>'+escapeHTML(r.label)+'</dt><dd>'+escapeHTML(r.value)+'</dd><dd class="command-source">'+(r.source==="recorded"?"Recorded":"Unavailable")+'</dd></div>').join("");
+ return '<article class="command-result" role="status"><header><strong>'+escapeHTML(result.title)+'</strong><span class="command-scope">Only visible to you · not sent to agents</span>'+dismiss+'</header><dl>'+rows+'</dl>'+result.notes.map(n=>'<p class="command-note">'+escapeHTML(n)+'</p>').join("")+'</article>';
 }
 export function renderIssueMentions(id:string,body:string,cursor:number){
  const command=body.slice(0,cursor).trim();
- if(/^\/[^\s]*$/.test(command))return issueInspectionCommands.filter(x=>("/"+x.name).startsWith(command)).map(x=>'<button type="button" data-issue-command="'+x.name+'">/'+x.name+' · '+x.description+'</button>').join("");
+ if(/^\/[^\s]*$/.test(command))return monitoringCommands.filter(x=>("/"+x.name).startsWith(command)).map(x=>'<button type="button" data-issue-command="'+x.name+'">/'+x.name+' · '+x.description+'</button>').join("");
  const run=execution(id),query=issueMentionQuery(body,cursor);
  if(!run||!query)return "";
  const needle=query[1].toLowerCase();
@@ -93,7 +85,8 @@ export function renderChat(ctx:ViewContext):string {
  const earlier=conv?.hasMore?'<button type="button" class="chat-load-earlier" data-issue-load-earlier '+(conv.loadingEarlier?"disabled":"")+'>'+(conv.loadingEarlier?"Loading earlier messages…":"Load earlier messages")+'</button>':"";
  const failure=conv?.status==="error"?'<div class="chat-error" role="alert">'+escapeHTML(conv.error)+(history.length?"":' <button type="button" data-issue-conversation-retry>Retry</button>')+'</div>':conv?.error?'<div class="chat-error" role="alert">'+escapeHTML(conv.error)+'</div>':"";
  const placeholder=!conv||(conv.status==="loading"&&!history.length)?'<p class="wk-unavailable" role="status">Loading conversation…</p>':conv.status==="error"&&!history.length?"":'<p class="wk-unavailable">No messages for this attempt.</p>';
- const transcript=earlier+(messages||placeholder)+failure;
+ const command=issueCommandResults.get(id);
+ const transcript=earlier+(messages||placeholder)+failure+(command?renderCommandResult(command):"");
  const known=(conversationState(id,0)??conv)?.attempts??[];
  const options=[["all","All attempts"],...Array.from({length:run.attempt},(_,i)=>[String(i+1),label(i+1)]),...(known.some(a=>!a.attempt&&a.messages>0)?[["0","Unattributed messages"]]:[])];
  const filter='<div class="issue-history-filter"><label aria-label="History"><select id="issue-chat-attempt">'+options.map(([value,name])=>'<option value="'+value+'" '+(selected===value?"selected":"")+'>'+name+'</option>').join("")+'</select></label></div>';
@@ -105,7 +98,7 @@ export function renderChat(ctx:ViewContext):string {
  const draft=issueChatDrafts.get(id)??"";
  const mentions='<div id="issue-mention-options" aria-label="Participant suggestions" style="display:flex;gap:6px;flex-wrap:wrap">'+renderIssueMentions(id,draft,draft.length)+'</div>';
  const historical=selected!=="all"&&selected!==String(run.attempt);
- const composer=archived||blocked||historical?'<div class="chat-bottom">'+controls+'<small>'+(archived?"Archived · Read-only":historical?"Historical attempt · Read-only":"Start a new execution before messaging.")+'</small></div>':renderChatComposer({id:"issue-chat-prompt",placeholder:"Message the issue participants…",draft:issueChatDrafts.get(id),running:false,disabled:issueChatSending.has(id),send:"data-issue-send",stop:"",toolbar:mentions,hint:"@mention a participant to request a response · Enter to send"}).replace('<div class="chat-bottom">','<div class="chat-bottom">'+controls+'<small class="issue-command-result" role="status">'+escapeHTML(issueChatSending.has(id)?"Sending…":issueCommandResults.get(id)??notice(id))+'</small>');
+ const composer=archived||blocked||historical?'<div class="chat-bottom">'+controls+'<small>'+(archived?"Archived · Read-only":historical?"Historical attempt · Read-only":"Start a new execution before messaging.")+'</small></div>':renderChatComposer({id:"issue-chat-prompt",placeholder:"Message the issue participants…",draft:issueChatDrafts.get(id),running:false,disabled:issueChatSending.has(id),send:"data-issue-send",stop:"",toolbar:mentions,hint:"@mention a participant to request a response · Enter to send"}).replace('<div class="chat-bottom">','<div class="chat-bottom">'+controls+'<small class="issue-command-result" role="status">'+escapeHTML(issueChatSending.has(id)?"Sending…":notice(id))+'</small>');
  return renderChatView({title:issue.issueKey+" · "+issue.title,subtitle:enumLabel(issue.status)+" · Attempt "+run.attempt,messages:[],headerActions,transcript,composer});
 
  }

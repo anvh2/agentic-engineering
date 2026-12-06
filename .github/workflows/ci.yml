@@ -27,6 +27,7 @@ jobs:
         run: |
           npm ci
           npm run typecheck
+          node tests/issue-commands.test.mjs
           npm run build
       - name: Deterministic efficiency tools
         run: python3 -m unittest discover -s app/tests/efficiency -v
