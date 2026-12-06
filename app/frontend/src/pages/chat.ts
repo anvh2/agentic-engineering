@@ -6,6 +6,7 @@ import {renderChatView,renderMessage} from "../components/chat-view";
 import {renderChatComposer} from "../components/chat-composer";
 import {escapeHTML} from "../components/primitives";
 import {consoles} from "../services/harness-console";
+import type { issues as IssueModels } from "../wailsjs/go/models";
 import type { ViewContext } from "../view-context";
 import { renderConsole } from "../components/harness-console";
 export function renderSessionMonitor(ctx:ViewContext):string {
@@ -32,9 +33,7 @@ export function renderChat(ctx:ViewContext):string {
  const transcript=filtered.map(m=>{const attempt=m.attempt||0;const separator=previous!==attempt?'<div role="separator" style="text-align:center;padding:12px;color:var(--subtle)">'+label(attempt)+'</div>':"";previous=attempt;return separator+renderMessage({author:m.from==="human"?"You":m.from,body:m.body});}).join("")||'<p class="wk-unavailable">No messages for this attempt.</p>';
  const options=[["all","All attempts"],...Array.from({length:run.attempt},(_,i)=>[String(i+1),label(i+1)]),...(history.some(m=>!m.attempt)?[["0","Unattributed messages"]]:[])];
  const filter='<div style="padding:8px 20px"><label>History <select id="issue-chat-attempt">'+options.map(([value,name])=>'<option value="'+value+'" '+(selected===value?"selected":"")+'>'+name+'</option>').join("")+'</select></label></div>';
- const groups=new Map<string,typeof run.runs>();
- for(const r of run.runs??[]){const key=r.agentId||r.agentName;groups.set(key,[...(groups.get(key)??[]),r]);}
- const monitor=[...groups.values()].map(rs=>{const last=rs[rs.length-1],sum=totals(rs);return '<details style="margin:8px 0"><summary>'+escapeHTML(last.agentName)+' · '+escapeHTML(last.harness)+'</summary><small>Input '+tokens(sum.input)+' · Output '+tokens(sum.output)+' · Cost '+money(sum.cost)+'</small></details>';}).join("");
+ const monitor=renderIssueSessionMonitor(run,selected);
  return renderChatView({title:issue.issueKey+" · "+issue.title,subtitle:enumLabel(issue.status)+" · Attempt "+run.attempt,messages:[],transcript:filter+transcript,welcome:'<p class="wk-unavailable">No collaboration messages yet.</p>',composer:'<div class="chat-bottom"><button data-home-issue="'+escapeHTML(id)+'">Open issue ↗</button>'+(issue.status==="DONE"?'<button data-reopen-issue="'+escapeHTML(id)+'">Reopen issue</button>':"")+monitor+'<small>'+ (issue.status==="DONE"?"Archived · Read-only":"Read-only · Message routing is not enabled yet")+'</small><small>Conversation history across execution attempts.</small></div>'});
  }
  if(ctx.nav.detail.startsWith("agent:")){
@@ -44,4 +43,48 @@ export function renderChat(ctx:ViewContext):string {
  }
  if(!profiles(ctx.state).length&&ctx.nav.detail!=="Claude"&&ctx.nav.detail!=="Codex")return emptyState("No agents to chat with", "Create an agent in Team to start a conversation.", emptyAction("Go to Team", 'data-page="Team"', true), "chat");
  return renderConsole(ctx.nav.detail==="Claude"?"Claude":"Codex");
+}
+
+/** Monitor recorded turns, not inferred provider session state. */
+export function renderIssueSessionMonitor(run:IssueModels.Execution,selected:string):string {
+ const groups=new Map<string,{name:string;harness:string;duty:string;runs:IssueModels.Run[]}>();
+ if(selected==="all"||selected===String(run.attempt)){
+  for(const p of [run.assignee,run.reviewer]){
+   if(p?.id)groups.set(p.id,{name:p.name,harness:p.harness,duty:p.duty,runs:[]});
+  }
+ }
+ for(const r of run.runs??[]){
+  if(selected!=="all"&&String(r.attempt||0)!==selected)continue;
+  const key=r.agentId||r.turnId;
+  const group=groups.get(key)??{name:r.agentName,harness:r.harness,duty:r.duty,runs:[]};
+  group.runs.push(r);
+  groups.set(key,group);
+ }
+ const line=(label:string,value:string)=>'<div style="display:flex;justify-content:space-between;gap:12px"><span>'+escapeHTML(label)+'</span><span style="overflow-wrap:anywhere;text-align:right">'+escapeHTML(value)+'</span></div>';
+ const cards=[...groups.values()].map(group=>{
+  const rs=group.runs.slice().sort((a,b)=>Date.parse(a.startedAt)-Date.parse(b.startedAt));
+  const last=rs[rs.length-1],sum=totals(rs);
+  const sessions=[...new Set(rs.map(r=>r.nativeSessionId).filter(Boolean))];
+  const coverage=(n:number)=>n+" / "+sum.runs+" turns";
+  const context=last?.context;
+  const details=line("Duty",last?.duty||group.duty||"Unavailable")+
+   line("Provider",last?.harness||group.harness||"Unavailable")+
+   line("Latest recorded turn",last?.state||"Not initialized")+
+   line("Requested model",last?.requestedModel||"Harness default / unavailable")+
+   line("Effective model",last?.effectiveModel||"Unavailable")+
+   line("Effective effort",last?.effectiveEffort||"Unavailable")+
+   line("Transport",last?.transport||"Unavailable")+
+   line("Process route",last?.processRoute||"Unavailable")+
+   line("Latest native session",last?.nativeSessionId||"Unavailable")+
+   line("Recorded session IDs",sessions.join(", ")||"Unavailable")+
+   line("Input tokens",tokens(sum.input)+" ("+coverage(sum.inputRuns)+")")+
+   line("Output tokens",tokens(sum.output)+" ("+coverage(sum.outputRuns)+")")+
+   line("Reported cost",money(sum.cost)+" ("+coverage(sum.costRuns)+")")+
+   line("Context window","Unavailable")+
+   line("Latest knowledge bytes",context?.knowledgeBytes==null?"Unavailable":context.knowledgeBytes.toLocaleString())+
+   line("Latest phase prompt bytes",context?.phasePromptBytes==null?"Unavailable":context.phasePromptBytes.toLocaleString())+
+   (rs.some(r=>r.usageUnverified)?'<small role="status">Some usage records have unverified reporting scope.</small>':"");
+  return '<details style="border:1px solid #80808044;border-radius:8px;padding:8px 12px;margin:6px 0;font-size:12px"><summary style="cursor:pointer">'+escapeHTML(group.name||"Unknown participant")+' · '+escapeHTML(last?.harness||group.harness)+' · '+rs.length+' turns</summary><div style="display:grid;gap:6px;padding-top:8px">'+details+'</div></details>';
+ }).join("");
+ return '<details style="margin:8px 0"><summary style="cursor:pointer">Session monitor · '+groups.size+' participants</summary><div style="max-height:300px;overflow:auto">'+(cards||'<small>No recorded participants for this attempt.</small>')+'</div></details>';
 }
