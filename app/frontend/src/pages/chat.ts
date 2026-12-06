@@ -59,13 +59,19 @@ export function renderCommandResult(result:CommandResult):string {
  const rows=result.rows.map(r=>'<div class="command-row '+r.source+'"><dt>'+escapeHTML(r.label)+'</dt><dd>'+escapeHTML(r.value)+'</dd><dd class="command-source">'+(r.source==="recorded"?"Recorded":"Unavailable")+'</dd></div>').join("");
  return '<article class="command-result" role="status"><header><strong>'+escapeHTML(result.title)+'</strong><span class="command-scope">Only visible to you · not sent to agents</span>'+dismiss+'</header><dl>'+rows+'</dl>'+result.notes.map(n=>'<p class="command-note">'+escapeHTML(n)+'</p>').join("")+'</article>';
 }
+export function issueSlashQuery(body:string,cursor:number){
+ return /^\s*(?:@([a-z][a-z0-9_-]*)\s+)?\/([a-z0-9_-]*)$/i.exec(body.slice(0,cursor));
+}
 export function renderIssueMentions(id:string,body:string,cursor:number){
- const command=body.slice(0,cursor).trim();
- if(/^\/[^\s]*$/.test(command))return monitoringCommands.filter(x=>("/"+x.name).startsWith(command)).map(x=>'<button type="button" data-issue-command="'+x.name+'">/'+x.name+' · '+x.description+'</button>').join("");
- const run=execution(id),query=issueMentionQuery(body,cursor);
- if(!run||!query)return "";
+ const command=issueSlashQuery(body,cursor);
+ const run=execution(id);
+ const participants=[run?.assignee,run?.reviewer].filter(p=>p?.username);
+ const option=(attrs:string,label:string,description:string,i:number)=>'<button type="button" role="option" id="issue-suggestion-'+i+'" aria-selected="'+(i===0)+'" '+attrs+'><strong>'+escapeHTML(label)+'</strong><small>'+escapeHTML(description)+'</small></button>';
+ if(command)return monitoringCommands.filter(x=>x.name.startsWith(command[2].toLowerCase())).map((x,i)=>option('data-issue-command="'+x.name+'"','/'+x.name,x.description,i)).join("");
+ const query=issueMentionQuery(body,cursor);
+ if(!query)return "";
  const needle=query[1].toLowerCase();
- return [run.assignee,run.reviewer].filter(p=>p?.username&&(p.username.toLowerCase().startsWith(needle)||p.name.toLowerCase().includes(needle))).map(p=>'<button type="button" data-issue-mention="'+escapeHTML(p.username)+'" title="'+escapeHTML(p.name)+'">'+escapeHTML(p.name)+' · @'+escapeHTML(p.username)+'</button>').join("");
+ return participants.filter(p=>p.username.toLowerCase().startsWith(needle)||p.name.toLowerCase().includes(needle)).map((p,i)=>option('data-issue-mention="'+escapeHTML(p.username)+'"',p.name,'@'+p.username,i)).join("");
 }
 // Local inspection commands and last advertised provider capabilities.
 // The ACP pool revalidates provider commands against the live session.
@@ -112,7 +118,7 @@ export function renderChat(ctx:ViewContext):string {
  const headerActions=filter+'<button data-home-issue="'+escapeHTML(id)+'">Open issue ↗</button>'+membersToggle;
  const controls=(archived?'<button data-reopen-issue="'+escapeHTML(id)+'">Reopen issue</button>':"");
  const draft=issueChatDrafts.get(id)??"";
- const mentions='<div id="issue-mention-options" aria-label="Participant suggestions" style="display:flex;gap:6px;flex-wrap:wrap">'+renderIssueMentions(id,draft,draft.length)+'</div>';
+ const mentions='<div id="issue-mention-options" role="listbox" aria-label="Mention and command suggestions">'+renderIssueMentions(id,draft,draft.length)+'</div>';
  const historical=selected!=="all"&&selected!==String(run.attempt);
  const composer=archived||blocked||historical?'<div class="chat-bottom">'+controls+'<small>'+(archived?"Archived · Read-only":historical?"Historical attempt · Read-only":"Start a new execution before messaging.")+'</small></div>':renderChatComposer({id:"issue-chat-prompt",placeholder:"Message the issue participants…",draft:issueChatDrafts.get(id),running:false,disabled:issueChatSending.has(id),send:"data-issue-send",stop:"",toolbar:mentions,hint:"@mention a participant to request a response · Enter to send"}).replace('<div class="chat-bottom">','<div class="chat-bottom">'+controls+'<small class="issue-command-result" role="status">'+escapeHTML(issueChatSending.has(id)?"Sending…":notice(id))+'</small>');
  return withMembers(renderChatView({title:issue.issueKey+" · "+issue.title,subtitle:enumLabel(issue.status)+" · Attempt "+run.attempt,messages:[],headerActions,transcript,composer}),"issue:"+id,renderIssueSessionMonitor(run,selected));
