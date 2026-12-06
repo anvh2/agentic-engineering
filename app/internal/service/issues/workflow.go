@@ -768,7 +768,8 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 		owner := ownerPending(results)
 		if !passed && !onlyOwnerPending(results) {
 			e.verdict, e.view.ApprovedReview = "", ""
-			s.recordLocked(e, "review", e.reviewer.profile.Name, "Review did not establish all acceptance criteria")
+			s.recordLocked(e, "review", e.reviewer.profile.Name, "Approval not accepted: the review did not establish "+
+				strings.Join(unresolvedCriteria(results), ", ")+". See the verification for each reason")
 			return errors.Join(erp.IssueUnverified, s.persistLocked(e))
 		}
 		e.view.ApprovedReview = verdict.ID
@@ -1582,6 +1583,10 @@ func verificationFollowUpPrompt(results []CriterionResult) string {
 		}
 		reason := "no usable evidence was recorded"
 		switch {
+		case strings.HasPrefix(r.Evidence, r.ID+" is not an acceptance criterion"):
+			reason = "this id is not an acceptance criterion of this issue; report only the issue's criteria, numbered as given"
+		case !criterionID.MatchString(r.ID):
+			reason = "an additional check you reported did not pass; fix your verification or request changes"
 		case strings.ContainsAny(r.Command, ";|&\n"):
 			reason = "its command field holds several commands; give one entry per command, repeating the id, each with exactly one command"
 		case strings.TrimSpace(r.Command) == "":

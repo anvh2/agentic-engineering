@@ -157,11 +157,13 @@ func verifyCriteria(view Execution, text string, review core.Review) ([]Criterio
 		byID[item.ID] = append(byID[item.ID], item)
 	}
 	passed := true
+	var extra []string
 	for id := range byID {
 		if !slices.ContainsFunc(out, func(r CriterionResult) bool { return r.ID == id }) {
-			passed = false // a result for a criterion that does not exist
+			extra = append(extra, id)
 		}
 	}
+	slices.Sort(extra)
 	for i, expected := range out {
 		entries, exists := byID[expected.ID]
 		if !exists {
@@ -174,8 +176,32 @@ func verifyCriteria(view Execution, text string, review core.Review) ([]Criterio
 		out[i] = combineEntries(entries)
 		passed = passed && out[i].Status == "PASSED"
 	}
+	// Entries for ids that are not criteria of this issue. Every blocking one
+	// is shown, so an approval never sits next to a failure without a reason
+	// (D-04: a reviewer added a passed standards check, TST-12, which failed
+	// the settlement invisibly while every criterion had passed).
+	for _, id := range extra {
+		entries := byID[id]
+		for j := range entries {
+			entries[j] = establishedEntry(view, review.TurnID, "", entries[j])
+		}
+		result := combineEntries(entries)
+		if criterionID.MatchString(id) {
+			// An AC id beyond the issue's criteria: the reviewer and the
+			// issue disagree on what is being verified.
+			result.Status, result.Blocker = "UNVERIFIED", ""
+			result.Evidence = strings.TrimSpace(id + " is not an acceptance criterion of this issue. " + result.Evidence)
+		} else if result.Status == "PASSED" {
+			continue // a supplementary check the reviewer passed; it decides nothing
+		}
+		out = append(out, result)
+		passed = false
+	}
 	return out, passed
 }
+
+// criterionID is the form of the ids verifyCriteria assigns to criteria.
+var criterionID = regexp.MustCompile(`(?i)^AC-\d+$`)
 
 // establishedEntry downgrades a PASSED entry that carries no evidence or, for a
 // command criterion, cites a command the reviewer was not observed to pass.

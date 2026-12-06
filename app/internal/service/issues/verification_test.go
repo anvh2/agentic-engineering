@@ -85,6 +85,53 @@ func TestVerificationStillRejectsMissingUnknownAndChainedEntries(t *testing.T) {
 	}
 }
 
+// D-04, replayed from native execution NT1-01: the Codex reviewer approved,
+// passed both criteria with observed commands, and added a passed standards
+// check (TST-12). The runtime failed the execution as unverified while the
+// verification showed every criterion PASSED. A passed supplementary check
+// decides nothing; a non-passing one blocks and is shown.
+func TestASupplementaryCheckNeitherHidesNorFailsTheSettlement(t *testing.T) {
+	criteria := "Sum returns a+b\n`go test ./...` passes"
+	view := Execution{
+		Runs: []Run{{TurnID: "trn_bi5hannqssxlajeo", Duty: core.DutyReviewer, Purpose: purposeReview}},
+		Commands: []Command{
+			{TurnID: "trn_bi5hannqssxlajeo", Command: "/bin/zsh -lc 'git diff d77ab2b ecadeb0'", Succeeded: true},
+			{TurnID: "trn_bi5hannqssxlajeo", Command: "/bin/zsh -lc 'go test ./...'", Succeeded: true},
+			{TurnID: "trn_bi5hannqssxlajeo", Command: "/bin/zsh -lc 'go test -race ./...'", Succeeded: true},
+		},
+	}
+	recorded := `[{"id":"AC-1","status":"PASSED","evidence":"Diff implements Sum(a, b int) by returning a + b.","command":"git diff d77ab2b ecadeb0"},
+		{"id":"AC-2","status":"PASSED","evidence":"Go test suite passed: ok example.com/nat1 0.355s.","command":"go test ./..."},
+		{"id":"TST-12","status":"%s","evidence":"Race-enabled Go test suite: ok example.com/nat1 1.358s.","command":"go test -race ./..."}]`
+	review := core.Review{TurnID: "trn_bi5hannqssxlajeo", Verdict: core.VerdictApproved}
+
+	review.Verification = strings.Replace(recorded, "%s", "PASSED", 1)
+	results, ok := verifyCriteria(view, criteria, review)
+	if !ok || len(results) != 2 || results[0].Status != "PASSED" || results[1].Status != "PASSED" {
+		t.Fatalf("all criteria passed with a passed supplementary check: %+v ok=%v", results, ok)
+	}
+
+	review.Verification = strings.Replace(recorded, "%s", "FAILED", 1)
+	results, ok = verifyCriteria(view, criteria, review)
+	if ok || len(results) != 3 || results[2].ID != "TST-12" || results[2].Status != "FAILED" {
+		t.Fatalf("a failed supplementary check must block and be shown: %+v ok=%v", results, ok)
+	}
+	if got := unresolvedCriteria(results); len(got) != 1 || got[0] != "TST-12" {
+		t.Fatalf("unresolved = %v", got)
+	}
+	if prompt := verificationFollowUpPrompt(results); !strings.Contains(prompt, "TST-12 (FAILED): an additional check") {
+		t.Fatalf("follow-up does not name the blocking check:\n%s", prompt)
+	}
+
+	// An AC id the issue does not have is shown as unverified, with the reason.
+	review.Verification = strings.Replace(recorded, `"TST-12","status":"%s"`, `"AC-3","status":"PASSED"`, 1)
+	results, ok = verifyCriteria(view, criteria, review)
+	if ok || len(results) != 3 || results[2].ID != "AC-3" || results[2].Status != "UNVERIFIED" ||
+		!strings.HasPrefix(results[2].Evidence, "AC-3 is not an acceptance criterion") {
+		t.Fatalf("an unknown criterion id must be shown and block: %+v ok=%v", results, ok)
+	}
+}
+
 func TestAReviewerMayEnterAWorktreeAndMergeStderrWithoutChangingTheCheck(t *testing.T) {
 	cite := func(command string) string {
 		raw, err := json.Marshal([]CriterionResult{{ID: "AC-1", Status: "PASSED", Evidence: "e", Command: command}})
