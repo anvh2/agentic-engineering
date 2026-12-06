@@ -237,6 +237,7 @@ type Execution struct {
 	Commands        []Command         `json:"commands"`
 	Activity        []Activity        `json:"activity"`
 	Messages        []Message         `json:"messages"`
+	ConversationMessages []Message `json:"conversationMessages"`
 	Reviews         []core.Review     `json:"reviews"`
 	Tasks           []core.Task       `json:"tasks"`
 	Verification    []CriterionResult `json:"verification"`

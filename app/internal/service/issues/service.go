@@ -951,10 +951,38 @@ func (s *Service) ObjectiveChanged(objectiveID string) {
 }
 
 // hydrate adds the durable collaboration records to a view. Runs and usage of
-// objectives abandoned by fresh starts are included; their messages, tasks and
-// reviews stay stored but are not part of the current view.
+// objectives abandoned by fresh starts are included in conversation history.
+// The Working view retains only current objective messages, tasks and reviews.
 func (s *Service) hydrate(ctx context.Context, view Execution, history []string) (Execution, error) {
 	var earlier []core.TurnSummary
+	view.ConversationMessages = []Message{}
+	seen := make(map[string]bool)
+	for _, objectiveID := range append(slices.Clone(history), view.ObjectiveID) {
+		if objectiveID == "" || seen[objectiveID] {
+			continue
+		}
+		seen[objectiveID] = true
+		const pageSize = 100
+		var after int64
+		for {
+			messages, err := s.store.ListMessages(ctx, objectiveID, after, pageSize)
+			if err != nil {
+				return view, err
+			}
+			for _, m := range messages {
+				view.ConversationMessages = append(view.ConversationMessages, Message{
+					Seq: m.Seq, From: m.From, To: m.To, Body: m.Body,
+					At: m.CreatedAt.Format(time.RFC3339Nano),
+				})
+				if m.Seq > after {
+					after = m.Seq
+				}
+			}
+			if len(messages) < pageSize {
+				break
+			}
+		}
+	}
 	for _, objectiveID := range history {
 		turns, err := s.store.ListTurns(ctx, objectiveID, core.MaxReadLimit)
 		if err != nil {

@@ -1053,6 +1053,7 @@ export namespace issues {
 	    commands: Command[];
 	    activity: Activity[];
 	    messages: Message[];
+	    conversationMessages: Message[];
 	    reviews: coordination.Review[];
 	    tasks: coordination.Task[];
 	    verification: CriterionResult[];
@@ -1090,6 +1091,7 @@ export namespace issues {
 	        this.commands = this.convertValues(source["commands"], Command);
 	        this.activity = this.convertValues(source["activity"], Activity);
 	        this.messages = this.convertValues(source["messages"], Message);
+	        this.conversationMessages = this.convertValues(source["conversationMessages"], Message);
 	        this.reviews = this.convertValues(source["reviews"], coordination.Review);
 	        this.tasks = this.convertValues(source["tasks"], coordination.Task);
 	        this.verification = this.convertValues(source["verification"], CriterionResult);
