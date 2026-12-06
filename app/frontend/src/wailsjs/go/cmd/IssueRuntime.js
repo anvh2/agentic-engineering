@@ -34,6 +34,10 @@ export function ImportWorkingIssues(arg1) {
   return window['go']['cmd']['IssueRuntime']['ImportWorkingIssues'](arg1);
 }
 
+export function IssueConversation(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['cmd']['IssueRuntime']['IssueConversation'](arg1, arg2, arg3, arg4, arg5);
+}
+
 export function ListInactiveTeamAgents() {
   return window['go']['cmd']['IssueRuntime']['ListInactiveTeamAgents']();
 }

@@ -20,6 +20,8 @@ export function ImportTeam(arg1:Array<team.Profile>):Promise<Array<team.Profile>
 
 export function ImportWorkingIssues(arg1:Array<working.Issue>):Promise<Array<working.Issue>>;
 
+export function IssueConversation(arg1:string,arg2:string,arg3:number,arg4:number,arg5:number):Promise<issues.ConversationPage>;
+
 export function ListInactiveTeamAgents():Promise<Array<team.Profile>>;
 
 export function ListIssueExecutions():Promise<Array<issues.Execution>>;

@@ -6,6 +6,7 @@ import { detectProjectTools, scanProjectFolder } from "./services/harness-consol
 import { setMachineTools } from "./pages/projects";
 import { toggleKnowledgeGroup, invalidateExecutionContextPreview, refreshExecutionContextPreview, syncModelFields, missingModelHarnesses } from "./pages/team";
 import {profiles,conversation,loadConversation,sendAgentChat,stopAgentChat} from "./services/agent-chat";
+import {ensureIssueConversation,retryIssueConversation,loadEarlierMessages} from "./services/issue-conversation";
 import {execution,initIssueRuntime,moveIssue,reopenIssue,commentIssue} from "./services/issue-runtime";
 import {updateChatStream} from "./components/chat-view";
 import { saveIssue,statuses,priorities,issues,projectPrefix,setProjectPrefix } from "./services/work-board";
@@ -31,6 +32,10 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   const loadHistory=()=>{
     if(page!=="Chat")return;
     if(detail.startsWith("agent:"))void loadConversation(detail.slice(6),projectFilter,()=>{if(page==="Chat"&&!modal)render()});
+    else if(detail.startsWith("issue:")){
+      const id=detail.slice(6),issue=issues().find(i=>i.id===id);
+      if(issue&&execution(id))ensureIssueConversation(issue.project,id,tab===""||tab==="all"?0:Number(tab),()=>{if(page==="Chat"&&!modal)render()});
+    }
     else if(!detail.startsWith("issue:"))void loadConsole(detail==="Claude"?"Claude":"Codex",()=>{if(page==="Chat"&&!modal)render()});
   };
   const render=()=>{
@@ -311,6 +316,16 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       const prior=issueChatRequests.get(id),request=prior?.body===body?prior:{body,id:crypto.randomUUID()};
       issueChatRequests.set(id,request);
       try{if(await commentIssue(id,body,request.id,{attempt:run.attempt,agentIds})){issueChatRequests.delete(id);if(issueChatDrafts.get(id)===body)issueChatDrafts.delete(id);}}finally{issueChatSending.delete(id);render();}return;
+    }
+    if((data.issueLoadEarlier!==undefined||data.issueConversationRetry!==undefined)&&page==="Chat"&&detail.startsWith("issue:")){
+      const id=detail.slice(6),attempt=tab===""||tab==="all"?0:Number(tab),changed=()=>{if(page==="Chat"&&!modal)render()};
+      if(data.issueConversationRetry!==undefined){retryIssueConversation(id,attempt,changed);return;}
+      // Prepending older messages must not move what the Director is reading.
+      const transcript=root.querySelector<HTMLElement>(".chat-transcript"),height=transcript?.scrollHeight??0,top=transcript?.scrollTop??0;
+      await loadEarlierMessages(id,attempt,changed);
+      const after=root.querySelector<HTMLElement>(".chat-transcript");
+      if(after&&transcript)after.scrollTop=top+(after.scrollHeight-height);
+      return;
     }
     if(data.issueChat){const issue=issues().find(i=>i.id===data.issueChat&&(projectFilter==="all"||i.project===projectFilter));if(!issue||!execution(issue.id))return;page="Chat";detail="issue:"+issue.id;tab="";render();return;}
     if(data.agentChat){if(!profiles(state).some(a=>a.id===data.agentChat))return;page="Chat";detail="agent:"+data.agentChat;tab="";render();return;}

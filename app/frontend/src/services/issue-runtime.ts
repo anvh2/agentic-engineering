@@ -6,6 +6,7 @@ import {issues as model} from "../wailsjs/go/models";
 import {EventsOn} from "../wailsjs/runtime/runtime";
 import type {AppState} from "../types";
 import {issues,loadBoard,saveIssue,type Issue} from "./work-board";
+import {refreshIssueConversation} from "./issue-conversation";
 
 export type Execution=model.Execution;
 export const nativeRuntime=()=>Boolean((window as unknown as {go?:{cmd?:{IssueRuntime?:unknown}}}).go?.cmd?.IssueRuntime);
@@ -40,6 +41,7 @@ export async function refresh(issueId:string){
    if(next.phase)store(next);else executions.delete(issueId);
    if(before!==next.phase)await loadBoard();
    publish();
+   refreshIssueConversation(issueId,publish);
   }while(stale.has(issueId));
  }catch(e){tell(issueId,String(e));}
  finally{loading.delete(issueId);}

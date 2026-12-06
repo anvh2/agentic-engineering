@@ -956,7 +956,7 @@ func (s *Service) Get(ctx context.Context, issueID string) (Execution, error) {
 	for i := range view.Repositories {
 		s.restorePatchPreview(&view.Repositories[i])
 	}
-	return s.hydrate(ctx, view, history)
+	return s.hydrate(ctx, view, history, true)
 }
 
 // List returns every execution with runs and usage but without patches,
@@ -977,7 +977,7 @@ func (s *Service) List(ctx context.Context) ([]Execution, error) {
 	s.mu.Unlock()
 	sort.Slice(views, func(i, j int) bool { return views[i].IssueKey < views[j].IssueKey })
 	for i := range views {
-		full, err := s.hydrate(ctx, views[i], histories[views[i].IssueID])
+		full, err := s.hydrate(ctx, views[i], histories[views[i].IssueID], false)
 		if err != nil {
 			return nil, err
 		}
@@ -999,29 +999,12 @@ func (s *Service) ObjectiveChanged(objectiveID string) {
 }
 
 // hydrate adds the durable collaboration records to a view. Runs and usage of
-// objectives abandoned by fresh starts are included in conversation history.
-// The Working view retains only current objective messages, tasks and reviews.
-func (s *Service) hydrate(ctx context.Context, view Execution, history []string) (Execution, error) {
+// objectives abandoned by fresh starts are included. The Working view retains
+// only current objective messages, tasks and reviews; the conversation across
+// objectives is read on demand with Conversation, never embedded here. A
+// listing skips messages: it does not show them.
+func (s *Service) hydrate(ctx context.Context, view Execution, history []string, withMessages bool) (Execution, error) {
 	var earlier []core.TurnSummary
-	view.ConversationMessages = []Message{}
-	// Read the whole conversation newest page first; the paged query service
-	// replaces this once Get stops embedding history.
-	var before int64
-	for {
-		page, err := s.durable.ConversationMessages(ctx, store.ConversationQuery{IssueUID: view.IssueID, BeforeSeq: before, Limit: 200})
-		if err != nil {
-			return view, err
-		}
-		older := make([]Message, 0, len(page.Messages)+len(view.ConversationMessages))
-		for _, m := range page.Messages {
-			older = append(older, conversationMessage(m))
-		}
-		view.ConversationMessages = append(older, view.ConversationMessages...)
-		if !page.HasMore {
-			break
-		}
-		before = page.Messages[0].Seq
-	}
 	for _, objectiveID := range history {
 		turns, err := s.store.ListTurns(ctx, objectiveID, core.MaxReadLimit)
 		if err != nil {
@@ -1034,19 +1017,21 @@ func (s *Service) hydrate(ctx context.Context, view Execution, history []string)
 		applyScope(&view)
 		return view, nil
 	}
-	messages, err := s.store.ListMessages(ctx, view.ObjectiveID, 0, 0)
-	if err != nil {
-
-		return view, err
-	}
-	for _, m := range messages {
-		view.Messages = append(view.Messages, Message{
-			Seq:  m.Seq,
-			From: m.From,
-			To:   m.To,
-			Body: m.Body,
-			At:   m.CreatedAt.Format(time.RFC3339Nano),
-		})
+	var err error
+	if withMessages {
+		messages, err := s.store.ListMessages(ctx, view.ObjectiveID, 0, 0)
+		if err != nil {
+			return view, err
+		}
+		for _, m := range messages {
+			view.Messages = append(view.Messages, Message{
+				Seq:  m.Seq,
+				From: m.From,
+				To:   m.To,
+				Body: m.Body,
+				At:   m.CreatedAt.Format(time.RFC3339Nano),
+			})
+		}
 	}
 	if view.Reviews, err = s.store.ListReviews(ctx, view.ObjectiveID); err != nil {
 

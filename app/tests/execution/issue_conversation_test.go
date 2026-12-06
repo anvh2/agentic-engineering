@@ -2,6 +2,8 @@ package execution_test
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -116,6 +118,75 @@ func TestConversationAttributesMessagesToAttemptsAndSurvivesRestart(t *testing.T
 	attempts, err := f.DB.ConversationAttempts(ctx, f.IssueID)
 	if err != nil || len(attempts) < 2 || attempts[0].Attempt != 1 || attempts[len(attempts)-1].Attempt != 2 {
 		t.Fatalf("attempt summary: %+v %v", attempts, err)
+	}
+}
+
+func TestConversationQueryIsBoundedPagedAndProjectScoped(t *testing.T) {
+	ctx := context.Background()
+	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f.AssigneeAdapter().QueueNativeError("provider unavailable")
+	f.Start(t)
+	f.Wait(t, issues.PhaseFailed)
+	for i := range 5 {
+		if _, err := f.Service.Comment(ctx, f.IssueID, uuid.NewString(), "note "+strings.Repeat("x", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Attempt 2 fails too, and the Director writes once more.
+	f.AssigneeAdapter().QueueNativeError("provider unavailable")
+	f.Start(t)
+	f.Wait(t, issues.PhaseFailed)
+	if _, err := f.Service.Comment(ctx, f.IssueID, uuid.NewString(), "note in attempt two"); err != nil {
+		t.Fatal(err)
+	}
+
+	// The newest page is bounded, and older pages continue without overlap.
+	page, err := f.Service.Conversation(ctx, f.Project, f.IssueID, 0, 0, 2)
+	if err != nil || len(page.Messages) != 2 || !page.HasMore || page.Messages[1].Body != "note in attempt two" {
+		t.Fatalf("newest page: %+v %v", page, err)
+	}
+	collected := slices.Clone(page.Messages)
+	for page.HasMore {
+		if page, err = f.Service.Conversation(ctx, f.Project, f.IssueID, 0, page.Messages[0].Seq, 2); err != nil || len(page.Messages) > 2 {
+			t.Fatalf("older page: %+v %v", page, err)
+		}
+		collected = append(slices.Clone(page.Messages), collected...)
+	}
+	if len(collected) != 6 {
+		t.Fatalf("paged %d messages, want 6", len(collected))
+	}
+	for i := 1; i < len(collected); i++ {
+		if collected[i-1].Seq >= collected[i].Seq {
+			t.Fatal("pages overlap or are out of order")
+		}
+	}
+	// A page reports every attempt, whichever one it is limited to.
+	only, err := f.Service.Conversation(ctx, f.Project, f.IssueID, 1, 0, 100)
+	if err != nil || len(only.Messages) != 5 || only.HasMore || only.Attempt != 1 {
+		t.Fatalf("attempt 1: %+v %v", only, err)
+	}
+	counts := map[int]int{}
+	for _, a := range only.Attempts {
+		counts[a.Attempt] = a.Messages
+	}
+	if counts[1] != 5 || counts[2] != 1 {
+		t.Fatalf("attempt counts = %+v", only.Attempts)
+	}
+
+	// The conversation belongs to its project, and bad input is refused.
+	if _, err := f.Service.Conversation(ctx, "another-project", f.IssueID, 0, 0, 10); !errors.Is(err, issues.ErrNotFound) {
+		t.Fatalf("another project's read: %v", err)
+	}
+	if _, err := f.Service.Conversation(ctx, f.Project, f.IssueID, -1, 0, 10); !errors.Is(err, issues.ErrInvalidRequest) {
+		t.Fatalf("negative attempt: %v", err)
+	}
+	if _, err := f.Service.Conversation(ctx, f.Project, "missing-issue", 0, 0, 10); err == nil {
+		t.Fatal("an unknown issue has a conversation")
+	}
+	// An issue that never ran has no conversation yet, not an error.
+	idle := f.AddIssue(t, f.Project, "IDLE")
+	if empty, err := f.Service.Conversation(ctx, f.Project, idle, 0, 0, 10); err != nil || len(empty.Messages) != 0 || len(empty.Attempts) != 0 {
+		t.Fatalf("issue without execution: %+v %v", empty, err)
 	}
 }
 

@@ -21,6 +21,7 @@ type IssueService interface {
 	SendConversationMessage(context.Context, string, string, string, int, []string) (issues.CommentResult, error)
 	Accept(context.Context, string, string) (issues.Execution, error)
 	Get(context.Context, string) (issues.Execution, error)
+	Conversation(ctx context.Context, projectID, issueID string, attempt int, beforeSeq int64, limit int) (issues.ConversationPage, error)
 	List(context.Context) ([]issues.Execution, error)
 	PreviewExecutionContext(context.Context, string, string) (issues.ExecutionContextPreview, error)
 }
@@ -244,6 +245,18 @@ func (r *IssueRuntime) GetIssueExecution(issueID string) (issues.Execution, erro
 		return issues.Execution{}, err
 	}
 	result, err := service.Get(ctx, issueID)
+	return result, issues.PublicError(err)
+}
+
+// IssueConversation returns one bounded page of an issue's conversation, newest
+// page first. attempt zero reads every attempt; beforeSeq pages toward older
+// messages; limit zero selects the default page size.
+func (r *IssueRuntime) IssueConversation(projectID, issueID string, attempt int, beforeSeq int64, limit int) (issues.ConversationPage, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return issues.ConversationPage{}, err
+	}
+	result, err := service.Conversation(ctx, projectID, issueID, attempt, beforeSeq, limit)
 	return result, issues.PublicError(err)
 }
 

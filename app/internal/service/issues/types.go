@@ -233,26 +233,25 @@ type Execution struct {
 	// limit counts from it.
 	FirstAttempt int `json:"firstAttempt"`
 	// Metrics totals the runs of the current attempt apart from earlier ones.
-	Metrics              Metrics           `json:"metrics"`
-	ReviewRounds         int               `json:"reviewRounds"`
-	MaxReviewRounds      int               `json:"maxReviewRounds"`
-	PendingComments      int               `json:"pendingComments"`
-	ObjectiveID          string            `json:"objectiveId"`
-	Assignee             AgentRef          `json:"assignee"`
-	Reviewer             AgentRef          `json:"reviewer"`
-	Repositories         []RepositoryState `json:"repositories"`
-	Runs                 []Run             `json:"runs"`
-	Commands             []Command         `json:"commands"`
-	Activity             []Activity        `json:"activity"`
-	Messages             []Message         `json:"messages"`
-	ConversationMessages []Message         `json:"conversationMessages"`
-	Reviews              []core.Review     `json:"reviews"`
-	Tasks                []core.Task       `json:"tasks"`
-	Verification         []CriterionResult `json:"verification"`
-	ApprovedReview       string            `json:"approvedReview"`
-	AcceptedAt           string            `json:"acceptedAt"`
-	AcceptNote           string            `json:"acceptNote"`
-	UpdatedAt            string            `json:"updatedAt"`
+	Metrics         Metrics           `json:"metrics"`
+	ReviewRounds    int               `json:"reviewRounds"`
+	MaxReviewRounds int               `json:"maxReviewRounds"`
+	PendingComments int               `json:"pendingComments"`
+	ObjectiveID     string            `json:"objectiveId"`
+	Assignee        AgentRef          `json:"assignee"`
+	Reviewer        AgentRef          `json:"reviewer"`
+	Repositories    []RepositoryState `json:"repositories"`
+	Runs            []Run             `json:"runs"`
+	Commands        []Command         `json:"commands"`
+	Activity        []Activity        `json:"activity"`
+	Messages        []Message         `json:"messages"`
+	Reviews         []core.Review     `json:"reviews"`
+	Tasks           []core.Task       `json:"tasks"`
+	Verification    []CriterionResult `json:"verification"`
+	ApprovedReview  string            `json:"approvedReview"`
+	AcceptedAt      string            `json:"acceptedAt"`
+	AcceptNote      string            `json:"acceptNote"`
+	UpdatedAt       string            `json:"updatedAt"`
 }
 
 // CommentResult tells the Director what happens to a comment.
