@@ -32,17 +32,30 @@ Fix it by selecting a listed model or `Default` on the agent in **Team**, then *
 
 The app launches the first `claude` and `codex` found on its search path. Set an executable override under **Team > Harnesses** if another installation should be used. The override is stored in SQLite.
 
+## Harness compatibility
+
+The pinned manifest ([manifest.go](../../app/internal/external/acpadapter/manifest.go)) is the source of truth. **Team > Harnesses** shows a harness older than the minimum as "Incompatible".
+
+| Harness | Minimum CLI | Tested CLI | Chat adapter (installed by the app) |
+| --- | --- | --- | --- |
+| Claude Code | 2.1.328 | 2.1.332 | `claude-agent-acp` 0.115.0, pointed at the user's own `claude` |
+| Codex | 0.172.0 | 0.174.0 | `codex-acp` 2.13.0 with Node 22.23.5 |
+
+The app downloads the pinned adapters into its own data directory (`<data dir>/adapters`) after you consent under **Team > Harnesses**; a separate `AE_DATA_DIR` needs its own install. Global npm installs are not used. Desktop development needs Node 22 or later (CI uses Node 22).
+
 ## Automated verification
 
 ```bash
 cd app/frontend && npm ci && npm run typecheck && npm run build
 cd .. && gofmt -l cmd config db internal tests tools frontend/assets.go main.go
 go vet ./... && go vet -tags nativeacceptance ./tests/...
-go test -race ./...
-go test -race -tags integration ./tests/...
+go test -race -timeout 45m ./...
+go test -race -timeout 60m -tags integration ./tests/...
 go build ./...
-wails build
+wails build -ldflags "$(tools/ldflags.sh)"
 ```
+
+`tools/ldflags.sh` stamps the commit into the build (Wails disables Go's own VCS stamping), so the start-up log shows `revision=<commit> vcsStamped=true`. In browser mode the dev server logs `Unknown message from front end: runtime:ready`; it is the Wails runtime's own start-up message, harmless, and needs no action.
 
 If a local `vendor/` directory is out of date, prefix the Go commands with `GOFLAGS=-mod=readonly`.
 
@@ -79,6 +92,8 @@ It needs `wails`, Node 22, Google Chrome, Git and Go. It copies the app into the
 
 ## Native acceptance prerequisites (checked on 2026-12-02)
 
+Historical record of the M1 setup on that date. The versions it names are below today's minimums, and the adapters are now installed by the app; use [Harness compatibility](#harness-compatibility) instead.
+
 - Claude Code 2.1.59 and Codex 0.161.0 were installed and signed in. The Codex model catalog listed `gpt-5.6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-6-astra`, `gpt-6-luna`, `gpt-6-sol`, `gpt-6.1-sol` and `gpt-6.1-terra`. Claude models cannot be listed without inference; use `Default`.
 - The zero-inference preflight passed: `AE_M1_CODEX_MODEL=ae-nonexistent-model` failed in preflight with the model list and **zero native turns**.
 - `go vet -tags nativeacceptance ./...` compiles both scenarios.
@@ -90,7 +105,7 @@ It needs `wails`, Node 22, Google Chrome, Git and Go. It copies the app into the
 Use a separate data directory so acceptance does not touch daily data:
 
 ```bash
-cd app && AE_DATA_DIR=/absolute/empty/directory wails dev
+cd app && AE_DATA_DIR=/absolute/empty/directory wails dev -ldflags "$(tools/ldflags.sh)"
 ```
 
 Prepare two disposable repositories with one commit each and `.worktrees/` in `.gitignore`.
