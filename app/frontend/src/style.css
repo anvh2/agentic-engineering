@@ -275,4 +275,4 @@ button.primary,.desktop-shell .ae-empty button{min-height:var(--control-height);
 
 .chat-archive[open]>
 
-.chat-section-heading{display:flex;align-items:center;justify-content:flex-start;gap:6px;margin:18px 10px 6px;color:var(--subtle);font-size:var(--type-meta);font-weight:400;cursor:pointer;list-style:none}.chat-section[data-chat-section=direct]>.chat-section-heading{margin-top:12px}.chat-section-heading::-webkit-details-marker{display:none}.chat-section-heading:before{content:"";width:6px;height:6px;flex:none;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(-45deg);margin-right:3px}.chat-section[open]>.chat-section-heading:before{transform:rotate(45deg)}.chat-section-heading:focus-visible{outline:1px solid currentColor;outline-offset:3px}
+
