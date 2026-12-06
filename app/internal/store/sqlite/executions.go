@@ -81,6 +81,18 @@ func (s *Coordination) SaveExecution(ctx context.Context, cp store.ExecutionChec
 			updated_at = excluded.updated_at`, executionID, cp.Attempt, attemptStatus, cp.RequestID, utcNow(), utcNow()); err != nil {
 			return err
 		}
+		// A conversation belongs to the issue, not the replaceable objective.
+		// Persist it in the same transaction as the first execution checkpoint.
+		if _, err := tx.ExecContext(ctx, `INSERT INTO issue_conversations(issue_id, uid, created_at)
+			VALUES (?, ?, ?) ON CONFLICT(issue_id) DO NOTHING`, issueID, cp.IssueUID, utcNow()); err != nil {
+			return err
+		}
+		if cp.ObjectiveID != "" {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO issue_conversation_objectives(issue_id, objective_id)
+				VALUES (?, ?) ON CONFLICT(issue_id, objective_id) DO NOTHING`, issueID, cp.ObjectiveID); err != nil {
+				return err
+			}
+		}
 		if issueNext == issueStatus {
 			return nil
 		}
