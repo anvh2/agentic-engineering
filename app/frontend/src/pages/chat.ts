@@ -52,7 +52,7 @@ export function renderChat(ctx:ViewContext):string {
  const draft=issueChatDrafts.get(id)??"";
  const mentions='<div id="issue-mention-options" aria-label="Participant suggestions" style="display:flex;gap:6px;flex-wrap:wrap">'+renderIssueMentions(id,draft,draft.length)+'</div>';
  const composer=archived||blocked?'<div class="chat-bottom">'+controls+'<small>'+(archived?"Archived · Read-only":"Start a new execution before messaging.")+'</small></div>':renderChatComposer({id:"issue-chat-prompt",placeholder:"Message the issue participants…",draft:issueChatDrafts.get(id),running:false,disabled:issueChatSending.has(id),send:"data-issue-send",stop:"",toolbar:mentions,hint:"@mention a participant to request a response · Enter to send"}).replace('<div class="chat-bottom">','<div class="chat-bottom">'+controls+'<small role="status">'+escapeHTML(issueChatSending.has(id)?"Sending…":notice(id))+'</small>');
- return renderChatView({title:issue.issueKey+" · "+issue.title,subtitle:enumLabel(issue.status)+" · Attempt "+run.attempt,messages:[],transcript:filter+transcript+renderIssueActivity(run,selected),composer});
+ return renderChatView({title:issue.issueKey+" · "+issue.title,subtitle:enumLabel(issue.status)+" · Attempt "+run.attempt,messages:[],transcript:filter+transcript,composer});
 
  }
  if(ctx.nav.detail.startsWith("agent:")){
@@ -108,9 +108,3 @@ export function renderIssueSessionMonitor(run:IssueModels.Execution,selected:str
  return '<details style="margin:8px 0"><summary style="cursor:pointer">Session monitor · '+groups.size+' participants</summary><div style="max-height:300px;overflow:auto">'+(cards||'<small>No recorded participants for this attempt.</small>')+'</div></details>';
 }
 
-function renderIssueActivity(run:IssueModels.Execution,selected:string):string {
- if(!run.active||(selected!=="all"&&selected!==String(run.attempt)))return "";
- const running=(run.runs??[]).filter(r=>r.attempt===run.attempt&&r.state==="running");
- const rows=running.map(r=>'<div role="status" style="padding:8px 20px"><strong>'+escapeHTML(r.agentName)+'</strong> · '+escapeHTML(r.purpose||"Working")+'<small> · '+escapeHTML(r.harness)+'</small></div>').join("");
- return '<div class="issue-live-activity">'+rows+'<div role="status" style="padding:8px 20px">'+escapeHTML(run.detail||run.phase)+(run.pendingComments?' · '+run.pendingComments+' queued comments':'')+'</div></div>';
-}
