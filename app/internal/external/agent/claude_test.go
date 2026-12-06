@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -241,6 +242,50 @@ func TestClaudeModelUsageIsInvocationScoped(t *testing.T) {
 	fallback.line([]byte(`{"type":"result","subtype":"success","session_id":"s","total_cost_usd":0.5,"usage":{"input_tokens":1}}`))
 	if usage := fallback.result.Usage; len(usage) != 1 || usage[0].CostUSDEstimate == nil || usage[0].SessionCumulative {
 		t.Fatalf("a session cost must not be attributed to a resumed turn: %+v", usage)
+	}
+}
+
+// D-18, replayed from native execution NT1-01 (Claude Code 2.1.329): turn k23h
+// created the session; turn q4o7 resumed it with --resume. q4o7's terminal
+// usage equals its own four requests, but its modelUsage and total cost also
+// contain k23h's, which the app recorded twice.
+func TestClaudeResumedSessionTotalsAreRecognised(t *testing.T) {
+	request := func(id string, input, read, write int) string {
+		return fmt.Sprintf(`{"type":"assistant","parent_tool_use_id":null,"session_id":"s","message":{"id":%q,"usage":{"input_tokens":%d,"cache_read_input_tokens":%d,"cache_creation_input_tokens":%d,"output_tokens":1}}}`, id, input, read, write)
+	}
+	// k23h: nine requests summing to 18 / 438,345 / 46,351, condensed to two.
+	created := &claudeStream{}
+	created.line([]byte(request("m1", 10, 200000, 40000)))
+	created.line([]byte(request("m2", 8, 238345, 6351)))
+	created.line([]byte(`{"type":"result","subtype":"success","session_id":"s","total_cost_usd":0.01553545,` +
+		`"usage":{"input_tokens":18,"cache_read_input_tokens":438345,"cache_creation_input_tokens":46351,"output_tokens":3760},` +
+		`"modelUsage":{"claude-haiku-5-5":{"inputTokens":18,"cacheReadInputTokens":438345,"cacheCreationInputTokens":46351,"outputTokens":3760,"costUSD":0.01553545}}}`))
+	first := created.result.Usage
+	if len(first) != 1 || !first[0].SessionCumulative || !first[0].SessionStart || first[0].Turn != nil ||
+		first[0].PeakContext == nil || *first[0].PeakContext != 8+238345+6351 {
+		t.Fatalf("session-creating turn: %+v", first)
+	}
+
+	// q4o7: four requests summing to 8 / 241,414 / 9,320; output 2,612.
+	resumed := &claudeStream{resumed: true}
+	resumed.line([]byte(request("m3", 5, 120000, 9320)))
+	resumed.line([]byte(request("m4", 3, 121414, 0)))
+	resumed.line([]byte(`{"type":"result","subtype":"success","session_id":"s","total_cost_usd":0.02112039,` +
+		`"usage":{"input_tokens":8,"cache_read_input_tokens":241414,"cache_creation_input_tokens":9320,"output_tokens":2612},` +
+		`"modelUsage":{"claude-haiku-5-5":{"inputTokens":26,"cacheReadInputTokens":679759,"cacheCreationInputTokens":55671,"outputTokens":6372,"costUSD":0.02112039}}}`))
+	second := resumed.result.Usage
+	want := TurnTokens{UncachedInput: 8, CacheRead: 241414, CacheWrite: 9320, Output: 2612}
+	if len(second) != 1 || !second[0].SessionCumulative || second[0].SessionStart || second[0].Turn == nil || *second[0].Turn != want {
+		t.Fatalf("resumed turn: %+v turn=%+v", second, second[0].Turn)
+	}
+
+	// A resumed turn whose modelUsage is its own stays as it was.
+	own := &claudeStream{resumed: true}
+	own.line([]byte(request("m5", 2, 100, 0)))
+	own.line([]byte(`{"type":"result","subtype":"success","session_id":"s","usage":{"input_tokens":2,"cache_read_input_tokens":100,"cache_creation_input_tokens":0,"output_tokens":5},` +
+		`"modelUsage":{"m":{"inputTokens":2,"cacheReadInputTokens":100,"cacheCreationInputTokens":0,"outputTokens":5,"costUSD":0.001}}}`))
+	if u := own.result.Usage; len(u) != 1 || u[0].SessionCumulative || u[0].Turn != nil {
+		t.Fatalf("turn-scoped resumed report: %+v", u)
 	}
 }
 

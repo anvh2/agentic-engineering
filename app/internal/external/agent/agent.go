@@ -158,9 +158,30 @@ type Usage struct {
 	NormalizationVersion int             `json:"normalization_version"`
 	Raw                  json.RawMessage `json:"raw"`
 	// SessionCumulative marks counters that total the whole native session, not
-	// this turn. Codex reports this way; Claude reports invocation totals. Core stores the
-	// difference from the session's previous report.
+	// this turn. Codex always reports this way. Claude does when its stream
+	// proves it: the invocation that created the session, and a resumed
+	// invocation whose modelUsage exceeds the turn's own requests (CLI 2.1.329,
+	// D-18). Core stores the difference from the session's previous report.
 	SessionCumulative bool `json:"session_cumulative"`
+	// SessionStart marks a report from the invocation that created the native
+	// session, so a cumulative report has no earlier share to subtract.
+	SessionStart bool `json:"session_start,omitempty"`
+	// Turn holds this turn's own token counters when the stream proves them
+	// while the report itself is session-cumulative. Core records these tokens
+	// and derives only the cost from the cumulative report.
+	Turn *TurnTokens `json:"turn,omitempty"`
+	// PeakContext is the largest input context one model request of this turn
+	// carried (uncached input + cache read + cache write); nil when the stream
+	// does not show the turn's requests.
+	PeakContext *int64 `json:"peak_context,omitempty"`
+}
+
+// TurnTokens are token counters scoped to one turn.
+type TurnTokens struct {
+	UncachedInput int64 `json:"uncached_input"`
+	CacheRead     int64 `json:"cache_read"`
+	CacheWrite    int64 `json:"cache_write"`
+	Output        int64 `json:"output"`
 }
 
 // NormalizationVersion is bumped whenever Usage mapping rules change.

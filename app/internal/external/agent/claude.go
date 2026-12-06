@@ -391,7 +391,77 @@ func (s *claudeStream) line(line []byte) {
 		s.result.NativeError = "invalid Claude usage evidence"
 		return
 	}
-	s.result.Usage = usage
+	s.result.Usage = s.scope(usage, event)
+}
+
+// scope decides, from the turn's own requests, what the terminal report
+// covers (D-18). The terminal usage is checked against the sum of the turn's
+// main-thread requests; when they agree it is this turn's, and modelUsage is
+// compared with it:
+//   - equal: modelUsage is this turn's. An invocation that created the
+//     session also starts the session's cumulative record.
+//   - larger: modelUsage totals the session (a resumed per-turn invocation of
+//     Claude Code 2.1.329 reports it so, with total_cost_usd). It is marked
+//     cumulative, and the main model carries the verified per-turn tokens.
+//
+// Without request evidence nothing is changed: the report keeps its
+// invocation meaning, as before.
+func (s *claudeStream) scope(usage []Usage, event claudeEvent) []Usage {
+	if len(s.requests) == 0 {
+		return usage
+	}
+	var sum inputCounters
+	var peak int64
+	for _, r := range s.requests {
+		sum.Input += r.Input
+		sum.CacheRead += r.CacheRead
+		sum.CacheWrite += r.CacheWrite
+		peak = max(peak, r.Input+r.CacheRead+r.CacheWrite)
+	}
+	// The main model is the one that read the most context; auxiliary models
+	// (summaries, titles) read little.
+	main := -1
+	for i, u := range usage {
+		if main < 0 || value(u.CacheRead)+value(u.UncachedInput) > value(usage[main].CacheRead)+value(usage[main].UncachedInput) {
+			main = i
+		}
+	}
+	if main < 0 {
+		return usage
+	}
+	usage[main].PeakContext = &peak
+	if s.resultInput == nil || *s.resultInput != sum {
+		return usage // the terminal usage is not this turn's either: unproven
+	}
+	reported := inputCounters{Input: value(usage[main].UncachedInput), CacheRead: value(usage[main].CacheRead), CacheWrite: value(usage[main].CacheWrite)}
+	switch {
+	case reported == sum:
+		if !s.resumed {
+			for i := range usage {
+				usage[i].SessionCumulative, usage[i].SessionStart = true, true
+			}
+		}
+	case reported.Input >= sum.Input && reported.CacheRead >= sum.CacheRead && reported.CacheWrite >= sum.CacheWrite:
+		var output int64
+		var counters struct {
+			Output int64 `json:"output_tokens"`
+		}
+		if json.Unmarshal(event.Usage, &counters) == nil {
+			output = counters.Output
+		}
+		for i := range usage {
+			usage[i].SessionCumulative = true
+		}
+		usage[main].Turn = &TurnTokens{UncachedInput: sum.Input, CacheRead: sum.CacheRead, CacheWrite: sum.CacheWrite, Output: output}
+	}
+	return usage
+}
+
+func value(n *int64) int64 {
+	if n == nil {
+		return 0
+	}
+	return *n
 }
 
 func (s *claudeStream) trackCollaboration(line []byte) {
