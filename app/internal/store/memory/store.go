@@ -45,6 +45,7 @@ func (s *Store) Transaction(ctx context.Context, fn func(store.Coordination) err
 	tx.checkpoints = maps.Clone(s.checkpoints)
 	tx.runs = maps.Clone(s.runs)
 	tx.origins = maps.Clone(s.origins)
+	tx.deliveries = maps.Clone(s.deliveries)
 	if err := fn(tx); err != nil {
 		return err
 	}
@@ -55,7 +56,7 @@ func (s *Store) Transaction(ctx context.Context, fn func(store.Coordination) err
 	s.messages, s.tasks, s.taskCreated, s.reviews = tx.messages, tx.tasks, tx.taskCreated, tx.reviews
 	s.sessions, s.turns, s.turnOrder, s.tokens = tx.sessions, tx.turns, tx.turnOrder, tx.tokens
 	s.usage, s.snapshots, s.runs = tx.usage, tx.snapshots, tx.runs
-	s.origins = tx.origins
+	s.origins, s.deliveries = tx.origins, tx.deliveries
 	return nil
 }
 

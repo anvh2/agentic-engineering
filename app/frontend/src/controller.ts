@@ -7,7 +7,7 @@ import { setMachineTools } from "./pages/projects";
 import { toggleKnowledgeGroup, invalidateExecutionContextPreview, refreshExecutionContextPreview, syncModelFields, missingModelHarnesses } from "./pages/team";
 import {profiles,conversation,loadConversation,sendAgentChat,stopAgentChat} from "./services/agent-chat";
 import {ensureIssueConversation,retryIssueConversation,loadEarlierMessages} from "./services/issue-conversation";
-import {execution,initIssueRuntime,moveIssue,reopenIssue,commentIssue} from "./services/issue-runtime";
+import {execution,initIssueRuntime,moveIssue,reopenIssue,commentIssue,startIssue} from "./services/issue-runtime";
 import {updateChatStream} from "./components/chat-view";
 import { saveIssue,statuses,priorities,issues,projectPrefix,setProjectPrefix } from "./services/work-board";
 import { consoles, runPrompt, stopPrompt, openTerminal, currentRepository, browseRepository, subscribeChat, loadConsole } from "./services/harness-console";
@@ -316,6 +316,12 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       const prior=issueChatRequests.get(id),request=prior?.body===body?prior:{body,id:crypto.randomUUID()};
       issueChatRequests.set(id,request);
       try{if(await commentIssue(id,body,request.id,{attempt:run.attempt,agentIds})){issueChatRequests.delete(id);if(issueChatDrafts.get(id)===body)issueChatDrafts.delete(id);}}finally{issueChatSending.delete(id);render();}return;
+    }
+    if(data.issueDeliveryRetry!==undefined&&page==="Chat"&&detail.startsWith("issue:")){
+      // Retrying the execution is the safe retry: queued messages are carried once, never sent again.
+      const id=detail.slice(6),run=execution(id);
+      if(run&&!run.active)await startIssue(id,state);
+      render();return;
     }
     if((data.issueLoadEarlier!==undefined||data.issueConversationRetry!==undefined)&&page==="Chat"&&detail.startsWith("issue:")){
       const id=detail.slice(6),attempt=tab===""||tab==="all"?0:Number(tab),changed=()=>{if(page==="Chat"&&!modal)render()};

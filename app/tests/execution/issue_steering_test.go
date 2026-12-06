@@ -12,6 +12,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -208,5 +209,85 @@ func TestSteeringRefusesStaleTargetsClosedConversationsAndChangedRequests(t *tes
 	}
 	if after := len(conversation(t, f)); after != archived {
 		t.Fatalf("an archived conversation changed: %d -> %d messages", archived, after)
+	}
+}
+
+// deliveriesOf returns the delivery states the conversation shows for a request.
+func deliveriesOf(t *testing.T, f *execfixture.Fixture, requestID string) []store.MessageDelivery {
+	t.Helper()
+	found := fromDirector(conversation(t, f), requestID)
+	if len(found) != 1 {
+		t.Fatalf("request %s has %d messages", requestID, len(found))
+	}
+	return found[0].Deliveries
+}
+
+func TestMessageDeliveryStatusFollowsTheCarryingTurn(t *testing.T) {
+	ctx := context.Background()
+	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	hung := make(chan agent.TurnSpec, 1)
+	f.AssigneeAdapter().Queue(f.Hang(map[string]string{"0/hello.txt": "partial\n"}, hung))
+	running := f.Start(t)
+	<-hung
+
+	// Written during a turn, the message is queued for the Developer only.
+	first := uuid.NewString()
+	if _, err := f.Service.SendConversationMessage(ctx, f.IssueID, first, "developer: keep the greeting", 1, []string{running.Assignee.ID}); err != nil {
+		t.Fatal(err)
+	}
+	want := func(label string, got []store.MessageDelivery, status string) {
+		t.Helper()
+		if len(got) != 1 || got[0].Recipient != running.Assignee.Username || got[0].Status != status {
+			t.Fatalf("%s: deliveries = %+v, want %s for %s", label, got, status, running.Assignee.Username)
+		}
+	}
+	want("queued", deliveriesOf(t, f, first), store.MessageDeliveryQueued)
+
+	// The queue is durable: the message is still queued after the application restarts.
+	f.Restart(t)
+	want("after restart", deliveriesOf(t, f, first), store.MessageDeliveryQueued)
+
+	// The turn that carries it fails, so the delivery fails with the reason and
+	// the message stays queued in the checkpoint.
+	f.AssigneeAdapter().QueueNativeError("provider unavailable")
+	f.Start(t)
+	failed := f.Wait(t, issues.PhaseFailed)
+	got := deliveriesOf(t, f, first)
+	want("failed turn", got, store.MessageDeliveryFailed)
+	if got[0].Error == "" || failed.PendingComments != 1 {
+		t.Fatalf("failure reason %q, pending %d", got[0].Error, failed.PendingComments)
+	}
+
+	// Retrying the execution is the safe retry: the same message is carried once more.
+	f.AssigneeAdapter().Queue(f.Implement(change))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.Start(t)
+	reviewed := f.Wait(t, issues.PhaseInReview)
+	got = deliveriesOf(t, f, first)
+	want("retried", got, store.MessageDeliveryDelivered)
+	if got[0].Error != "" || len(fromDirector(conversation(t, f), first)) != 1 {
+		t.Fatalf("a delivered message keeps a failure reason or was duplicated: %+v", got)
+	}
+
+	// Recipients are tracked independently: a message for the Reviewer does not
+	// change the Developer's, and it waits for the Reviewer's own turn.
+	second := uuid.NewString()
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	if _, err := f.Service.SendConversationMessage(ctx, f.IssueID, second, "reviewer: recheck", reviewed.Attempt, []string{reviewed.Reviewer.ID}); err != nil {
+		t.Fatal(err)
+	}
+	f.Wait(t, issues.PhaseInReview)
+	if d := deliveriesOf(t, f, second); len(d) != 1 || d[0].Recipient != reviewed.Reviewer.Username || d[0].Status != store.MessageDeliveryDelivered {
+		t.Fatalf("reviewer delivery = %+v", d)
+	}
+	want("developer unchanged", deliveriesOf(t, f, first), store.MessageDeliveryDelivered)
+
+	// A message nobody is addressed in has no delivery to track.
+	note := uuid.NewString()
+	if _, err := f.Service.SendConversationMessage(ctx, f.IssueID, note, "a note for the log", reviewed.Attempt, nil); err != nil {
+		t.Fatal(err)
+	}
+	if d := deliveriesOf(t, f, note); len(d) != 0 {
+		t.Fatalf("a note with no recipient has deliveries %+v", d)
 	}
 }

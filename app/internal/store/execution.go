@@ -29,8 +29,31 @@ type Executions interface {
 	// ConversationMessages returns one bounded page of an issue conversation,
 	// oldest first within the page.
 	ConversationMessages(context.Context, ConversationQuery) (ConversationPage, error)
+	// SaveMessageDeliveries records, in one transaction, the delivery state of
+	// Director messages to their recipients. A recipient has one state per
+	// message; a later call replaces it.
+	SaveMessageDeliveries(context.Context, []MessageDelivery) error
 	// ConversationAttempts counts the conversation's messages per attempt.
 	ConversationAttempts(ctx context.Context, issueUID string) ([]ConversationAttempt, error)
+}
+
+// Delivery states of a Director message to one participant.
+const (
+	MessageDeliveryQueued    = "QUEUED"
+	MessageDeliveryDelivered = "DELIVERED"
+	MessageDeliveryFailed    = "FAILED"
+)
+
+// MessageDelivery is the state of one Director message for one recipient.
+type MessageDelivery struct {
+	MessageSeq int64
+	// Recipient is the participant's username in the message's objective.
+	Recipient string
+	Status    string
+	// TurnID is the native turn that carried the message; empty until one did.
+	TurnID string
+	// Error says why the carrying turn failed; empty unless Status is failed.
+	Error string
 }
 
 // ConversationQuery selects a page of an issue conversation.
@@ -58,6 +81,9 @@ type ConversationMessage struct {
 	FromName    string
 	FromHarness string
 	FromDuty    string
+	// Deliveries are the Director message's delivery states; empty for agent
+	// messages and for messages written before deliveries were recorded.
+	Deliveries []MessageDelivery
 }
 
 // ConversationPage is a bounded page, oldest message first.

@@ -39,6 +39,8 @@ type Executions struct {
 	// origins records, once per message, the issue conversation and attempt it
 	// was written in; a message outside issue conversations has none.
 	origins map[int64]messageOrigin
+	// deliveries holds each message's delivery state per recipient.
+	deliveries map[int64]map[string]store.MessageDelivery
 }
 
 type messageOrigin struct {
@@ -54,6 +56,7 @@ func NewExecutions() *Executions {
 		requests:    make(map[string]string),
 		eventIndex:  make(map[eventKey]store.ExecutionEvent),
 		origins:     make(map[int64]messageOrigin),
+		deliveries:  make(map[int64]map[string]store.MessageDelivery),
 	}
 }
 

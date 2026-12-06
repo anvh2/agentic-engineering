@@ -22,6 +22,23 @@ export function renderSessionMonitor(ctx:ViewContext):string {
  const line=(label:string,value:string)=>'<div style="display:flex;justify-content:space-between;gap:12px"><span>'+escapeHTML(label)+'</span><span>'+escapeHTML(value)+'</span></div>';
  return '<details id="agent-session-monitor" style="border:1px solid #80808044;border-radius:8px;padding:8px 12px;margin-bottom:8px;font-size:12px"><summary style="cursor:pointer">Session monitor · '+status+' · '+(pct===undefined?"Context unavailable":pct+"% context used")+'</summary><div style="display:grid;gap:6px;padding-top:8px">'+(pct===undefined?"":'<progress style="width:100%" max="100" value="'+pct+'"></progress>')+line("Provider",a.harness)+line("Model preference",a.model)+line("Context",w?w.used.toLocaleString()+" / "+w.size.toLocaleString():"Unavailable")+line("Input / output",u?u.inputTokens.toLocaleString()+" / "+u.outputTokens.toLocaleString():"Unavailable")+line("Reported cost",w?.cost?String(w.cost.amount)+" "+w.cost.currency:"Unavailable")+line("Last session ID",c.lastResult?.sessionId??"Unavailable")+'</div></details>';
 }
+/**
+ * Shows what became of a Director message for each recipient, from the durable
+ * delivery record. A failed delivery is carried again when the execution is
+ * retried, so the retry never duplicates the message.
+ */
+export function renderDeliveries(run:IssueModels.Execution,m:IssueModels.Message,archived:boolean):string {
+ const name=(username:string)=>escapeHTML([run.assignee,run.reviewer].find(p=>p?.username===username)?.name||username);
+ const deliveries=m.deliveries??[];
+ const chips=deliveries.map(d=>{
+  if(d.status==="DELIVERED")return '<span class="delivery delivered">✓ Delivered to '+name(d.recipient)+'</span>';
+  if(d.status==="FAILED")return '<span class="delivery failed" role="alert">× Not delivered to '+name(d.recipient)+(d.error?' — '+escapeHTML(d.error):"")+(run.active?" · retrying":"")+'</span>';
+  return '<span class="delivery queued">◌ Queued for '+name(d.recipient)+' · delivered on its next turn</span>';
+ });
+ const retryable=!archived&&!run.active&&["FAILED","STOPPED","INTERRUPTED"].includes(run.phase);
+ const retry=retryable&&deliveries.some(d=>d.status==="FAILED"||d.status==="QUEUED")?'<button type="button" data-issue-delivery-retry>'+(deliveries.some(d=>d.status==="FAILED")?"Retry delivery":"Resume to deliver")+'</button>':"";
+ return chips.join("")+retry;
+}
 export const issueChatDrafts=new Map<string,string>();
 export const issueChatSending=new Set<string>();
 export const issueChatRequests=new Map<string,{body:string;id:string}>();
@@ -72,7 +89,7 @@ export function renderChat(ctx:ViewContext):string {
  const label=(attempt:number)=>attempt?"Attempt "+attempt:"Unattributed messages";
  const author=(m:IssueModels.Message)=>m.from==="human"?"You":m.fromName||[run.assignee,run.reviewer].find(p=>p?.username===m.from)?.name||m.from;
  let previous=-1;
- const messages=history.map(m=>{const attempt=m.attempt||0;const separator=previous!==attempt?'<div role="separator" class="issue-attempt-divider">'+label(attempt)+'</div>':"";previous=attempt;return separator+renderMessage({author:author(m),body:m.body});}).join("");
+ const messages=history.map(m=>{const attempt=m.attempt||0;const separator=previous!==attempt?'<div role="separator" class="issue-attempt-divider">'+label(attempt)+'</div>':"";previous=attempt;return separator+renderMessage({author:author(m),body:m.body,footer:m.from==="human"?renderDeliveries(run,m,issue.status==="DONE"):undefined});}).join("");
  const earlier=conv?.hasMore?'<button type="button" class="chat-load-earlier" data-issue-load-earlier '+(conv.loadingEarlier?"disabled":"")+'>'+(conv.loadingEarlier?"Loading earlier messages…":"Load earlier messages")+'</button>':"";
  const failure=conv?.status==="error"?'<div class="chat-error" role="alert">'+escapeHTML(conv.error)+(history.length?"":' <button type="button" data-issue-conversation-retry>Retry</button>')+'</div>':conv?.error?'<div class="chat-error" role="alert">'+escapeHTML(conv.error)+'</div>':"";
  const placeholder=!conv||(conv.status==="loading"&&!history.length)?'<p class="wk-unavailable" role="status">Loading conversation…</p>':conv.status==="error"&&!history.length?"":'<p class="wk-unavailable">No messages for this attempt.</p>';

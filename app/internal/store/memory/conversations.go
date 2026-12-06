@@ -20,6 +20,10 @@ func (s *Collaboration) visibleConversation(issueUID string) []store.Conversatio
 		out := store.ConversationMessage{Seq: m.Seq, Attempt: origin.attempt, From: m.From, To: m.To, Body: m.Body, At: m.CreatedAt}
 		if m.From == directorUsername {
 			out.RequestID = record.Key
+			for _, d := range s.deliveries[m.Seq] {
+				out.Deliveries = append(out.Deliveries, d)
+			}
+			sort.Slice(out.Deliveries, func(i, j int) bool { return out.Deliveries[i].Recipient < out.Deliveries[j].Recipient })
 		}
 		for _, p := range s.participants {
 			if p.profile.ObjectiveID == m.ObjectiveID && p.profile.Username == m.From {
@@ -74,4 +78,19 @@ func (s *Collaboration) ConversationAttempts(ctx context.Context, issueUID strin
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].Attempt < result[j].Attempt })
 	return result, nil
+}
+
+func (s *Collaboration) SaveMessageDeliveries(ctx context.Context, deliveries []store.MessageDelivery) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for _, d := range deliveries {
+		if s.deliveries[d.MessageSeq] == nil {
+			s.deliveries[d.MessageSeq] = map[string]store.MessageDelivery{}
+		}
+		s.deliveries[d.MessageSeq][d.Recipient] = d
+	}
+	return nil
 }

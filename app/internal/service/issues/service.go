@@ -244,7 +244,7 @@ type execution struct {
 	submitted         bool         // the assignee handed off the captured snapshot
 	verdict           core.Verdict // reviewer's verdict on that snapshot
 	trees             []string     // captured tree per repository
-	pending           map[core.Duty][]string
+	pending           map[core.Duty][]pendingMessage
 	queued            []queuedComment // Director comments written before the objective existed
 	projectSnapshot   *working.Project
 	contextSnapshots  map[core.Duty]ExecutionContextPreview
@@ -747,11 +747,15 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 	}
 	// The message is created once and attributed at creation: a repeated
 	// request finds the original, whichever objective holds it.
-	_, err = s.store.PostIssueMessage(ctx, objectiveID, to, body, requestID,
+	message, err := s.store.PostIssueMessage(ctx, objectiveID, to, body, requestID,
 		coordination.MessageBinding{IssueUID: issueID, Attempt: e.view.Attempt})
 	if err != nil {
 		logger.Error(err, "Store.PostIssueMessage")
 		return CommentResult{}, fmt.Errorf("record comment: %w", err)
+	}
+	if err := s.queueDeliveries(ctx, message.Seq, targets); err != nil {
+		logger.Error(err, "Durable.SaveMessageDeliveries")
+		return CommentResult{}, fmt.Errorf("record delivery: %w", err)
 	}
 
 	e.commentsSeen[requestID] = true
@@ -765,7 +769,7 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 		return result, s.persistLocked(e)
 	}
 	for _, p := range targets {
-		e.pending[p.duty] = append(e.pending[p.duty], body)
+		e.pending[p.duty] = append(e.pending[p.duty], pendingMessage{Seq: message.Seq, Body: body})
 	}
 	e.view.PendingComments = e.pendingCount()
 	if e.running {
@@ -1089,10 +1093,14 @@ func (s *Service) hydrate(ctx context.Context, view Execution, history []string,
 
 // conversationMessage converts a durable conversation message to its view.
 func conversationMessage(m store.ConversationMessage) Message {
-	return Message{
+	out := Message{
 		Attempt: m.Attempt, Seq: m.Seq, From: m.From, To: m.To, Body: m.Body, At: m.At.Format(time.RFC3339Nano),
 		RequestID: m.RequestID, FromName: m.FromName, FromHarness: m.FromHarness, FromDuty: m.FromDuty,
 	}
+	for _, d := range m.Deliveries {
+		out.Deliveries = append(out.Deliveries, MessageDelivery{Recipient: d.Recipient, Status: d.Status, Error: d.Error})
+	}
+	return out
 }
 
 // applyTurns completes the view's runs from their durable turn records.
@@ -1252,7 +1260,7 @@ func (s *Service) newExecution(req StartRequest, assignee, reviewer team.Profile
 		request:      req,
 		assignee:     participant{profile: assignee, duty: core.DutyAssignee},
 		reviewer:     participant{profile: reviewer, duty: core.DutyReviewer},
-		pending:      map[core.Duty][]string{},
+		pending:      map[core.Duty][]pendingMessage{},
 		commentsSeen: map[string]bool{},
 		receipts:     map[string]commentReceipt{},
 		requests:     map[string]bool{},

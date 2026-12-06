@@ -36,6 +36,26 @@ type queuedComment struct {
 	Typed   bool `json:"typed,omitempty"`
 }
 
+// pendingMessage is a Director message waiting for a participant's next turn.
+// Seq names its durable message so the turn that carries it can record the
+// delivery; it is zero for a message checkpointed before deliveries existed.
+type pendingMessage struct {
+	Seq  int64  `json:"seq,omitempty"`
+	Body string `json:"body"`
+}
+
+// UnmarshalJSON reads both the current form and the bare string older
+// checkpoints stored.
+func (m *pendingMessage) UnmarshalJSON(data []byte) error {
+	var body string
+	if json.Unmarshal(data, &body) == nil {
+		*m = pendingMessage{Body: body}
+		return nil
+	}
+	type plain pendingMessage
+	return json.Unmarshal(data, (*plain)(m))
+}
+
 // commentReceipt is what a Director request produced. A repeat of the request
 // returns it; the same request ID for a different message is rejected.
 type commentReceipt struct {
@@ -56,7 +76,7 @@ type ExecutionCheckpoint struct {
 	Submitted         bool                                  `json:"submitted"`
 	Verdict           core.Verdict                          `json:"verdict"`
 	Trees             []string                              `json:"trees"`
-	Pending           map[core.Duty][]string                `json:"pending"`
+	Pending           map[core.Duty][]pendingMessage        `json:"pending"`
 	Queued            []queuedComment                       `json:"queued"`
 	CommentsSeen      map[string]bool                       `json:"commentsSeen"`
 	Receipts          map[string]commentReceipt             `json:"receipts,omitempty"`
@@ -187,7 +207,7 @@ func (s *Service) restoreExecutions(ctx context.Context) error {
 			e.requests = map[string]bool{}
 		}
 		if e.pending == nil {
-			e.pending = map[core.Duty][]string{}
+			e.pending = map[core.Duty][]pendingMessage{}
 		}
 		if e.commentsSeen == nil {
 			e.commentsSeen = map[string]bool{}

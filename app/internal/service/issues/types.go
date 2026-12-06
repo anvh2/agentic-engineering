@@ -213,6 +213,21 @@ type Message struct {
 	FromName    string `json:"fromName,omitempty"`
 	FromHarness string `json:"fromHarness,omitempty"`
 	FromDuty    string `json:"fromDuty,omitempty"`
+	// Deliveries say, for a Director message, what became of it for each
+	// recipient. They are empty for agent messages and for messages written
+	// before deliveries were recorded.
+	Deliveries []MessageDelivery `json:"deliveries,omitempty"`
+}
+
+// MessageDelivery is a Director message's state for one recipient: queued for
+// the participant's next turn, delivered by a turn that succeeded, or failed
+// because that turn failed. A failed message is delivered again when the
+// execution is retried.
+type MessageDelivery struct {
+	// Recipient is the participant's username.
+	Recipient string `json:"recipient"`
+	Status    string `json:"status"`
+	Error     string `json:"error,omitempty"`
 }
 
 // Execution is the full view of one issue's execution.

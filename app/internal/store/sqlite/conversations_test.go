@@ -183,6 +183,47 @@ func TestConversationPagesBoundedAttributedAndIdempotentAcrossObjectives(t *test
 	}
 }
 
+func TestConversationPageCarriesDeliveryStatePerRecipient(t *testing.T) {
+	f := newConversationFixture(t)
+	first := f.mustWrite(t, "obj_1", "first", "first", 1)
+	second := f.mustWrite(t, "obj_1", "second", "second", 1)
+	f.mustWrite(t, "obj_1", "third", "no recipient", 1)
+	save := func(d ...store.MessageDelivery) {
+		t.Helper()
+		if err := f.db.SaveMessageDeliveries(f.ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(store.MessageDelivery{MessageSeq: first, Recipient: "dev", Status: store.MessageDeliveryQueued},
+		store.MessageDelivery{MessageSeq: first, Recipient: "rev", Status: store.MessageDeliveryQueued},
+		store.MessageDelivery{MessageSeq: second, Recipient: "dev", Status: store.MessageDeliveryQueued})
+	// A later state replaces the earlier one for that recipient only.
+	save(store.MessageDelivery{MessageSeq: first, Recipient: "dev", Status: store.MessageDeliveryFailed, Error: "provider unavailable"})
+	save(store.MessageDelivery{MessageSeq: first, Recipient: "dev", Status: store.MessageDeliveryDelivered})
+
+	page, err := f.db.ConversationMessages(f.ctx, store.ConversationQuery{IssueUID: conversationIssue, Limit: 10})
+	if err != nil || len(page.Messages) != 3 {
+		t.Fatalf("page: %+v %v", page, err)
+	}
+	got := page.Messages[0].Deliveries
+	if len(got) != 2 || got[0].Recipient != "dev" || got[0].Status != store.MessageDeliveryDelivered || got[0].Error != "" ||
+		got[1].Recipient != "rev" || got[1].Status != store.MessageDeliveryQueued {
+		t.Fatalf("first message deliveries = %+v", got)
+	}
+	if got := page.Messages[1].Deliveries; len(got) != 1 || got[0].Status != store.MessageDeliveryQueued {
+		t.Fatalf("second message deliveries = %+v", got)
+	}
+	if got := page.Messages[2].Deliveries; len(got) != 0 {
+		t.Fatalf("a message with no recipient has deliveries %+v", got)
+	}
+	if err := f.db.SaveMessageDeliveries(f.ctx, []store.MessageDelivery{{MessageSeq: first + 1000, Recipient: "dev", Status: store.MessageDeliveryQueued}}); err == nil {
+		t.Fatal("a delivery for a message that does not exist was stored")
+	}
+	if err := f.db.SaveMessageDeliveries(f.ctx, []store.MessageDelivery{{MessageSeq: first, Recipient: "dev", Status: "SENT"}}); err == nil {
+		t.Fatal("an unknown delivery status was stored")
+	}
+}
+
 func TestConversationKeepsUnknownAttemptUnattributed(t *testing.T) {
 	f := newConversationFixture(t)
 	f.mustWrite(t, "obj_1", "known", "known", 1)

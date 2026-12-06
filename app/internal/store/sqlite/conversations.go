@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -50,7 +51,61 @@ func (s *Coordination) ConversationMessages(ctx context.Context, q store.Convers
 	for i, m := range newestFirst {
 		page.Messages[len(newestFirst)-1-i] = m
 	}
+	if err := s.attachDeliveries(ctx, page.Messages); err != nil {
+		return store.ConversationPage{}, err
+	}
 	return page, nil
+}
+
+// attachDeliveries reads the delivery states of the page's messages in one
+// query, so a page costs two reads however many messages it holds.
+func (s *Coordination) attachDeliveries(ctx context.Context, messages []store.ConversationMessage) error {
+	if len(messages) == 0 {
+		return nil
+	}
+	index := make(map[int64]int, len(messages))
+	args := make([]any, len(messages))
+	marks := make([]byte, 0, 2*len(messages))
+	for i, m := range messages {
+		index[m.Seq], args[i] = i, m.Seq
+		if i > 0 {
+			marks = append(marks, ',')
+		}
+		marks = append(marks, '?')
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT message_seq, recipient_username, status, coalesce(turn_id, ''), error
+		FROM message_deliveries WHERE message_seq IN (`+string(marks)+`) ORDER BY message_seq, id`, args...)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var d store.MessageDelivery
+		if err := rows.Scan(&d.MessageSeq, &d.Recipient, &d.Status, &d.TurnID, &d.Error); err != nil {
+			return finishRows(rows, "close message deliveries", err)
+		}
+		m := &messages[index[d.MessageSeq]]
+		m.Deliveries = append(m.Deliveries, d)
+	}
+	return finishRows(rows, "close message deliveries", rows.Err())
+}
+
+// SaveMessageDeliveries implements store.Executions.
+func (s *Coordination) SaveMessageDeliveries(ctx context.Context, deliveries []store.MessageDelivery) error {
+	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		for _, d := range deliveries {
+			at := utcNow()
+			// Only a delivery that carried a turn names one; a replay that queues
+			// the message again keeps the turn that last carried it out of view.
+			if _, err := tx.ExecContext(ctx, `INSERT INTO message_deliveries(message_seq, recipient_username, status, turn_id, error, created_at, updated_at)
+				VALUES (?, ?, ?, nullif(?, ''), ?, ?, ?)
+				ON CONFLICT(message_seq, recipient_username) DO UPDATE SET status = excluded.status,
+					turn_id = excluded.turn_id, error = excluded.error, updated_at = excluded.updated_at`,
+				d.MessageSeq, d.Recipient, d.Status, d.TurnID, d.Error, at, at); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // ConversationAttempts implements store.Executions.

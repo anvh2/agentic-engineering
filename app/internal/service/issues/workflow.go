@@ -416,16 +416,20 @@ func (s *Service) deliverQueued(ctx context.Context, e *execution) error {
 		// A comment belongs to the attempt in which the Director wrote it. When
 		// an earlier objective already holds the request, this returns that
 		// message and the new sessions still receive the comment below.
-		_, err := s.store.PostIssueMessage(ctx, objectiveID, to, comment.Body, comment.ID,
+		message, err := s.store.PostIssueMessage(ctx, objectiveID, to, comment.Body, comment.ID,
 			coordination.MessageBinding{IssueUID: e.request.IssueID, Attempt: cmp.Or(comment.Attempt, attempt)})
 		if err != nil {
 			logger.Error(err, "Store.PostIssueMessage")
 			return fmt.Errorf("deliver Director comment: %w", err)
 		}
+		if err := s.queueDeliveries(ctx, message.Seq, targets); err != nil {
+			logger.Error(err, "Durable.SaveMessageDeliveries")
+			return fmt.Errorf("record delivery: %w", err)
+		}
 		s.mu.Lock()
 		e.queued = e.queued[1:]
 		for _, p := range targets {
-			e.pending[p.duty] = append(e.pending[p.duty], comment.Body)
+			e.pending[p.duty] = append(e.pending[p.duty], pendingMessage{Seq: message.Seq, Body: comment.Body})
 		}
 		err = s.persistLocked(e)
 		s.mu.Unlock()
@@ -986,7 +990,11 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		appendPart("recovery_checkpoint", "retry in existing worktrees: changed files and verified criteria only", recoveryPrompt(e))
 	}
 	if len(comments) > 0 {
-		appendPart("director_messages", "Director messages pending for this duty", "\n\nDirector message(s) for you. Address them and reply with send_message to \"human\":\n- "+strings.Join(comments, "\n- "))
+		bodies := make([]string, len(comments))
+		for i, m := range comments {
+			bodies[i] = m.Body
+		}
+		appendPart("director_messages", "Director messages pending for this duty", "\n\nDirector message(s) for you. Address them and reply with send_message to \"human\":\n- "+strings.Join(bodies, "\n- "))
 	}
 	access := agent.AccessImplement
 	if p.duty == core.DutyReviewer {
@@ -1160,9 +1168,15 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		err = fmt.Errorf("%w: %s", failure, report.Error)
 	}
 	if err != nil {
+		// A turn the Director or a shutdown interrupted never failed the
+		// delivery: the messages stay queued for the next turn.
+		if ctx.Err() == nil && report.State != "INTERRUPTED" {
+			s.settleDeliveries(ctx, p, comments, store.MessageDeliveryFailed, turnID, PublicError(err).Error())
+		}
 		return report, fmt.Errorf("%s %s run did not succeed: %w", p.profile.Name, purpose, err)
 	}
 	if len(comments) > 0 {
+		s.settleDeliveries(ctx, p, comments, store.MessageDeliveryDelivered, turnID, "")
 		s.mu.Lock()
 		e.pending[p.duty] = e.pending[p.duty][len(comments):]
 		err = s.persistLocked(e)
