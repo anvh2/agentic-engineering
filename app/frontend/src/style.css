@@ -256,3 +256,13 @@ button.primary,.desktop-shell .ae-empty button{min-height:var(--control-height);
 .ae-empty-icon svg{width:var(--icon-empty);height:var(--icon-empty)}
 .desktop-shell .ae-empty h2{font-size:var(--type-section);font-weight:var(--weight-medium)}
 .desktop-shell .ae-empty p{font-size:var(--type-body);line-height:var(--line-ui)}
+/* Chat fits the desktop viewport: only the transcript scrolls. The generic
+   `.desktop-shell>main>.page-content{flex:1 0 auto}` must not let the page grow
+   with its messages, which pushed the composer out of view. */
+.desktop-shell>main.chat-page>.page-content{display:flex;flex:1 1 0;min-height:0;flex-direction:column;padding:0;overflow:hidden}
+.direct-chat>.group-header,.direct-chat>.chat-bottom{flex-shrink:0}
+.direct-chat>.chat-transcript{flex:1 1 0;min-height:0}
+/* An open session monitor scrolls inside itself instead of crowding out the composer. */
+.chat-bottom #agent-session-monitor[open]{max-height:min(30vh,260px);overflow:auto}
+/* Message rhythm: the 7px padding above and below already separates messages. */
+.group-chat .group-message,.group-chat .group-message.human,.group-chat .group-message.claude,.group-chat .group-message.codex{margin-bottom:0}
