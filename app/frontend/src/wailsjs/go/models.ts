@@ -1218,6 +1218,7 @@ export namespace issues {
 	    cacheWrite?: number;
 	    outputTokens?: number;
 	    costUsd?: number;
+	    peakContext?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Usage(source);
@@ -1234,6 +1235,7 @@ export namespace issues {
 	        this.cacheWrite = source["cacheWrite"];
 	        this.outputTokens = source["outputTokens"];
 	        this.costUsd = source["costUsd"];
+	        this.peakContext = source["peakContext"];
 	    }
 	}
 	export class Run {

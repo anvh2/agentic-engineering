@@ -114,6 +114,7 @@ func (s *Service) recordUsage(ctx context.Context, tx store.Coordination, turnID
 			Reasoning:     share.Reasoning,
 			CostUSD:       share.Cost,
 			CostKind:      kind,
+			PeakContext:   u.PeakContext,
 		},
 		NormalizationVersion: u.NormalizationVersion,
 		Raw:                  raw,

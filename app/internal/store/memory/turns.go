@@ -416,6 +416,7 @@ func copyUsage(u c.TurnUsageSummary) c.TurnUsageSummary {
 	u.Output = clonePointer(u.Output)
 	u.Reasoning = clonePointer(u.Reasoning)
 	u.CostUSD = clonePointer(u.CostUSD)
+	u.PeakContext = clonePointer(u.PeakContext)
 	return u
 }
 func (s *Turns) InsertUsage(ctx context.Context, u c.UsageRecord) error {

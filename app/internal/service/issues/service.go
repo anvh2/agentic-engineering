@@ -1213,6 +1213,7 @@ func usageView(u core.TurnUsageSummary) Usage {
 		CacheWrite:    u.CacheWrite,
 		Output:        u.Output,
 		CostUSD:       u.CostUSD,
+		PeakContext:   u.PeakContext,
 	}
 	if u.UncachedInput == nil || u.CacheRead == nil || (u.Provider != string(agent.Codex) && u.CacheWrite == nil) {
 		return out
@@ -1593,6 +1594,7 @@ func (s *Service) cloneLocked(e *execution) Execution {
 			usage.Reasoning = cloneInt64(usage.Reasoning)
 			usage.Output = cloneInt64(usage.Output)
 			usage.CostUSD = cloneFloat64(usage.CostUSD)
+			usage.PeakContext = cloneInt64(usage.PeakContext)
 		}
 	}
 	view.Commands = slices.Clone(view.Commands)

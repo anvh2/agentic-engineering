@@ -8,6 +8,7 @@ import type {AppState} from "../types";
 import {issues,loadBoard,saveIssue,type Issue} from "./work-board";
 import {initDelivery,loadDelivery} from "./delivery";
 import {refreshIssueConversation} from "./issue-conversation";
+import {totals} from "./usage-totals";
 
 export type Execution=model.Execution;
 export const nativeRuntime=()=>Boolean((window as unknown as {go?:{cmd?:{IssueRuntime?:unknown}}}).go?.cmd?.IssueRuntime);
@@ -156,25 +157,7 @@ export async function commentIssue(issueId:string,body:string,requestId:string=c
  }
 }
 
-export interface Totals {input:number|null;output:number|null;cost:number|null;inputRuns:number;outputRuns:number;costRuns:number;runs:number}
-/** Sums only provider-reported values; null means none was reported. */
-export function totals(runs:model.Run[]):Totals{
- const result:Totals={input:null,output:null,cost:null,inputRuns:0,outputRuns:0,costRuns:0,runs:runs.length};
- for(const run of runs){
-  let costed=false,input=false,output=false;
-  for(const usage of run.usage??[]){
-   if(usage.inputTokens!=null){result.input=(result.input??0)+usage.inputTokens;input=true;}
-   if(usage.outputTokens!=null){result.output=(result.output??0)+usage.outputTokens;output=true;}
-   if(usage.costUsd!=null){result.cost=(result.cost??0)+usage.costUsd;costed=true;}
-  }
-  if(input)result.inputRuns++;
-  if(output)result.outputRuns++;
-  if(costed)result.costRuns++;
- }
- return result;
-}
-export const tokens=(n:number|null|undefined)=>n==null?"Unavailable":n.toLocaleString();
-export const money=(n:number|null|undefined)=>n==null?"Unavailable":"$"+n.toFixed(4);
+export {cacheShare,money,tokens,totals,type Totals} from "./usage-totals";
 
 export interface Budget {limit:number;spent:number;costRuns:number;runs:number;exceeded:boolean}
 /**

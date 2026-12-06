@@ -114,6 +114,9 @@ type Usage struct {
 	Output        *int64 `json:"outputTokens"`
 	// CostUSD is the harness's own API-equivalent estimate.
 	CostUSD *float64 `json:"costUsd"`
+	// PeakContext is the largest input context one request carried. Unlike
+	// InputTokens, which sums every request, it is what the model held at once.
+	PeakContext *int64 `json:"peakContext"`
 }
 
 // Run is one native turn.

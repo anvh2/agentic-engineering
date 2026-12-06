@@ -506,14 +506,33 @@ func TestResumedClaudeSessionTotalsAreStoredPerTurn(t *testing.T) {
 	if err := f.svc.FinishTurn(ctx, second.TurnID, core.TurnOutcome{Result: agent.TurnResult{Usage: []agent.Usage{resumed}, NativeSessionID: second.NativeSessionID}}); err != nil {
 		t.Fatal(err)
 	}
-	var input, read, write, output int64
+	var input, read, write, output, peak int64
 	var cost float64
-	if err := f.db.QueryRow(`SELECT uncached_input, cache_read, cache_write, output, cost_usd_estimate FROM usage_records WHERE turn_id = ?`, second.TurnID).
-		Scan(&input, &read, &write, &output, &cost); err != nil {
+	if err := f.db.QueryRow(`SELECT uncached_input, cache_read, cache_write, output, cost_usd_estimate, peak_context FROM usage_records WHERE turn_id = ?`, second.TurnID).
+		Scan(&input, &read, &write, &output, &cost, &peak); err != nil {
 		t.Fatal(err)
 	}
 	if input != 8 || read != 241414 || write != 9320 || output != 2612 || math.Abs(cost-(0.02112039-0.01553545)) > 1e-9 {
 		t.Fatalf("resumed turn stored %d/%d/%d/%d $%f, want 8/241414/9320/2612 $0.00558494", input, read, write, output, cost)
+	}
+	// The peak is one request's context, stored as reported and never summed.
+	if peak != 65410 {
+		t.Fatalf("resumed turn peak context = %d, want 65410", peak)
+	}
+	turns, err := f.svc.ListTurns(ctx, f.obj.ID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peaks := map[string]int64{}
+	for _, turn := range turns {
+		for _, u := range turn.Usage {
+			if u.PeakContext != nil {
+				peaks[turn.TurnID] = *u.PeakContext
+			}
+		}
+	}
+	if peaks[first.TurnID] != 56090 || peaks[second.TurnID] != 65410 {
+		t.Fatalf("listed peak contexts = %v, want 56090 and 65410", peaks)
 	}
 	var total int64
 	if err := f.db.QueryRow(`SELECT SUM(uncached_input + cache_read + cache_write) FROM usage_records`).Scan(&total); err != nil {

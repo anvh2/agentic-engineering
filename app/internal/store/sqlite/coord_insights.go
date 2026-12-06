@@ -75,7 +75,7 @@ func (s *Coordination) turnUsage(ctx context.Context, turns []coordination.TurnS
 		placeholders = append(placeholders, "?")
 	}
 	query := `SELECT turn_id, provider, model, uncached_input, cache_read,
-		cache_write, output, reasoning, cost_usd_estimate, cost_kind
+		cache_write, output, reasoning, cost_usd_estimate, cost_kind, peak_context
 		FROM usage_records WHERE turn_id IN (` + strings.Join(placeholders, ",") + `) ORDER BY turn_id, provider, model`
 	rows, err := s.queries.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -86,10 +86,11 @@ func (s *Coordination) turnUsage(ctx context.Context, turns []coordination.TurnS
 			turnID                                    string
 			u                                         coordination.TurnUsageSummary
 			input, cached, written, output, reasoning sql.NullInt64
+			peak                                      sql.NullInt64
 			cost                                      sql.NullFloat64
 		)
 		if err := rows.Scan(&turnID, &u.Provider, &u.Model, &input, &cached, &written,
-			&output, &reasoning, &cost, &u.CostKind); err != nil {
+			&output, &reasoning, &cost, &u.CostKind, &peak); err != nil {
 			return nil, finishRows(rows, "close usage rows", err)
 		}
 		if input.Valid {
@@ -115,6 +116,10 @@ func (s *Coordination) turnUsage(ctx context.Context, turns []coordination.TurnS
 		if cost.Valid {
 			n := cost.Float64
 			u.CostUSD = &n
+		}
+		if peak.Valid {
+			n := peak.Int64
+			u.PeakContext = &n
 		}
 		usage[turnID] = append(usage[turnID], u)
 	}

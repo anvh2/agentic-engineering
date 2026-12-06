@@ -14,6 +14,10 @@ type TurnUsageSummary struct {
 	Reasoning     *int64   `json:"reasoning"`
 	CostUSD       *float64 `json:"costUsd"`
 	CostKind      string   `json:"costKind"`
+	// PeakContext is the largest input context one request of the turn carried
+	// (uncached + cache read + cache write). Totals sum every request; the peak
+	// is what the model held at once. Nil when unknown.
+	PeakContext *int64 `json:"peakContext"`
 }
 
 type TurnSummary struct {
