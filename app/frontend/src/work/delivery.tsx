@@ -1,4 +1,6 @@
 import {useState} from "react";
+import {BrowserOpenURL} from "../wailsjs/runtime/runtime";
+import {ExternalLink} from "lucide-react";
 import type {Execution} from "../services/issue-runtime";
 
 export const policies = [
@@ -18,6 +20,19 @@ export type DeliveryRepositoryView = {
 };
 export type DeliveryGroupView = {stages?:string[][];status:string;policy:string;repositories:DeliveryRepositoryView[];events?:DeliveryEvent[]};
 
+export function DeliveryStatus({status}:{status?:string}){
+ const label=status?status.toLowerCase().replace(/_/g," ").replace(/^./,s=>s.toUpperCase()):"Unavailable";
+ const tone=["COMPLETED","PASSED","SATISFIED","MERGED"].includes(status??"")?"success":["FAILED","ERROR"].includes(status??"")?"danger":["BLOCKED","PARTIAL_SUCCESS","PENDING"].includes(status??"")?"warning":["PREPARING","COMMITTING","PUSHING","PR_OPEN","VERIFYING","READY_TO_MERGE","MERGING","RUNNING"].includes(status??"")?"active":"neutral";
+ return <span className="wk-delivery-status" data-tone={tone}><span aria-hidden="true"/>{label}</span>;
+}
+
+export function PullRequestLink({url}:{url?:string}){
+ const [error,setError]=useState("");
+ let safe:URL|undefined;
+ try{if(url){const parsed=new URL(url);if(parsed.protocol==="https:"&&!parsed.username&&!parsed.password)safe=parsed}}catch{/* Invalid backend URL remains unavailable. */}
+ return <div className="wk-delivery-pr"><small>Pull request: {safe?<button type="button" className="wk-delivery-pr-link" title={safe.href} onClick={()=>{try{BrowserOpenURL(safe!.href);setError("")}catch{setError("Unable to open browser.")}}}>Open PR <ExternalLink size={12}/></button>:url?"Invalid PR URL":"Unavailable"}</small>{error&&<small role="alert">{error}</small>}</div>;
+}
+
 export type DeliveryEvent = {id:string;text:string;at?:string;repository?:string;kind?:string;status?:string};
 
 export function DeliveryTimeline({events,loading=false,error,onReload}:{events?:DeliveryEvent[];loading?:boolean;error?:string;onReload?:()=>void}){
@@ -28,7 +43,7 @@ export function DeliveryTimeline({events,loading=false,error,onReload}:{events?:
   <h3>Delivery activity</h3>
   {loading?<p role="status">Loading activity…</p>:error?<div role="alert"><p>{error}</p>{onReload&&<button type="button" onClick={onReload}>Retry loading</button>}</div>:events===undefined?<small>Delivery activity unavailable.</small>:<>
    {repositories.length>0&&<label>Repository <select value={repository} onChange={e=>setRepository(e.target.value)}><option value="">All repositories</option>{repositories.map(path=><option key={path} value={path}>{path}</option>)}</select></label>}
-   {visible.length?<ol>{visible.map(event=><li key={event.id}><span className="wk-delivery-event-dot" data-status={event.status} aria-hidden="true"/><div><div className="wk-delivery-event-header"><strong>{event.kind?.replace(/_/g," ")||"Delivery event"}</strong>{event.status&&<small data-status={event.status}>{event.status.replace(/_/g," ")}</small>}</div><small>{event.at||"Time unavailable"}{event.repository?" · "+event.repository:""}</small><p>{event.text}</p></div></li>)}</ol>:<small>No delivery events{repository?" for this repository":""}.</small>}
+   {visible.length?<ol>{visible.map(event=><li key={event.id}><span className="wk-delivery-event-dot" data-status={event.status} aria-hidden="true"/><div><div className="wk-delivery-event-header"><strong>{event.kind?.replace(/_/g," ")||"Delivery event"}</strong>{event.status&&<DeliveryStatus status={event.status}/>}</div><small>{event.at||"Time unavailable"}{event.repository?" · "+event.repository:""}</small><p>{event.text}</p></div></li>)}</ol>:<small>No delivery events{repository?" for this repository":""}.</small>}
   </>}
  </section>;
 }
@@ -41,17 +56,17 @@ export function DeliveryHistory({history,loading=false,error,onReload}:{history?
   {loading?<p role="status">Loading delivery history…</p>:error?<div role="alert"><p>{error}</p>{onReload&&<button type="button" onClick={onReload}>Retry loading</button>}</div>:history===undefined?<small>Delivery history unavailable.</small>:history.length===0?<small>No previous deliveries.</small>:<>
    <small>Previous deliveries are read-only.</small>
    {history.map(group=><details className="wk-delivery-history-group" key={group.id}>
-    <summary><strong>Attempt {group.attempt}</strong><span data-status={group.status}>{group.status.replace(/_/g," ")}</span></summary>
+    <summary><strong>Attempt {group.attempt}</strong><DeliveryStatus status={group.status}/></summary>
     <div className="wk-delivery-history-body">
      {group.acceptedAt&&<small>Accepted: {group.acceptedAt}</small>}
      <small>Policy: {group.policy.replace(/_/g," ")}</small>
      <DeliveryIndicator group={group} accepted={true}/>
      {group.repositories.map(repo=><details key={repo.path} className="wk-delivery-history-repo">
-      <summary><span>{repo.path}</span><small data-status={repo.status}>{repo.status.replace(/_/g," ")}</small></summary>
+      <summary><span>{repo.path}</span><DeliveryStatus status={repo.status}/></summary>
       <div className="wk-delivery-history-body">
        <small>Branch: {repo.branch??"Unavailable"}</small>
        <small>Commit: {repo.commit??"Unavailable"}</small>
-       <small>Pull request: {repo.prUrl??"Unavailable"}</small>
+       <PullRequestLink url={repo.prUrl}/>
        <small>PR head: {repo.prHead??"Unavailable"}</small>
        <small>CI: {repo.ci??"Unavailable"}</small>
        {repo.blocker&&<small>{repo.blocker}</small>}
@@ -74,7 +89,7 @@ export function DependencyGraph({repositories,stages}:{repositories:{path:string
   <h3>Dependency gates</h3>
   {edges.length?edges.map(({target,gate,key})=><div className="wk-delivery-edge" key={key}>
    <span title={gate.upstreamPath}>{gate.upstreamPath?name(gate.upstreamPath):"Upstream unavailable"}</span>
-   <div className="wk-delivery-edge-gate"><small>{gate.kind?.replace(/_/g," ")||gate.label}</small>{gate.kind&&<small>{gate.label}</small>}<strong data-status={gate.status}>{gate.status.replace(/_/g," ")}</strong><span aria-hidden="true">→</span></div>
+   <div className="wk-delivery-edge-gate"><small>{gate.kind?.replace(/_/g," ")||gate.label}</small>{gate.kind&&<small>{gate.label}</small>}<DeliveryStatus status={gate.status}/><span aria-hidden="true">→</span></div>
    <span title={target}>{name(target)}</span>
   </div>):<small>{repositories.length>0&&repositories.every(r=>Array.isArray(r.dependencies))?"No dependency gates":"Dependency plan unavailable"}</small>}
  </section>;
@@ -88,7 +103,7 @@ export function DeliveryIndicator({group,accepted}:{group?:DeliveryGroupView;acc
  const failed=group?.repositories.filter(r=>r.status==="FAILED").length??0;
  return <div className="wk-delivery-indicator">
   {accepted&&<small className="wk-delivery-accepted">Execution accepted</small>}
-  <div className="wk-delivery-card-line"><span>Delivery</span><small data-status={group?.status}>{group?group.status.replace(/_/g," ").toLowerCase():"Unavailable"}</small></div>
+  <div className="wk-delivery-card-line"><span>Delivery</span><DeliveryStatus status={group?.status}/></div>
   {group&&total>0&&<><progress aria-label="Repository delivery progress" max={total} value={completed}/><small>{completed}/{total} repositories completed</small></>}
   {group&&total===0&&<small>No repository deliveries</small>}
   {(blocked>0||failed>0)&&<small className="wk-delivery-blockers">{[blocked?blocked+" blocked":"",failed?failed+" failed":""].filter(Boolean).join(" · ")}</small>}
@@ -130,9 +145,9 @@ export function DeliveryDetail({run,group,onMerge,onRetry,history,historyLoading
  const action=async(fn:()=>Promise<void>)=>{setBusy(true);setError("");try{await fn();setSelected(undefined);setRetryTarget(undefined)}catch(e){setError(e instanceof Error?e.message:"Delivery operation failed.")}finally{setBusy(false)}};
  if(loading)return <section aria-busy="true" className="wk-delivery-detail"><h2>Delivery</h2><p role="status">Loading delivery…</p></section>;
  if(loadError)return <section className="wk-delivery-detail"><h2>Delivery</h2><p role="alert" className="wk-error">{loadError}</p>{onReload&&<button type="button" onClick={onReload}>Retry loading</button>}</section>;
- return <section className="wk-evidence wk-delivery-detail" aria-label="Delivery detail"><h2>Delivery</h2><div className="wk-execution-body"><strong>{group?.status??"Delivery status unavailable"}</strong><small>Execution: {run?.phase??"Not started"}{run?" · Attempt "+run.attempt:""}</small><small>Policy: {group?.policy??"Unavailable"}</small>{group?<><progress max={Math.max(1,group.repositories.length)} value={completed??0}/><small>{completed}/{group.repositories.length} repositories completed</small>{(blocked>0||failed>0)&&<p className="wk-notice">{blocked} blocked · {failed} failed. Completed deliveries are preserved.</p>}</>:<p className="wk-unavailable">No delivery backend connected. Repository evidence below is from the existing execution.</p>}</div>
+ return <section className="wk-evidence wk-delivery-detail" aria-label="Delivery detail"><h2>Delivery</h2><div className="wk-execution-body"><DeliveryStatus status={group?.status}/><small>Execution: {run?.phase??"Not started"}{run?" · Attempt "+run.attempt:""}</small><small>Policy: {group?.policy??"Unavailable"}</small>{group?<><progress max={Math.max(1,group.repositories.length)} value={completed??0}/><small>{completed}/{group.repositories.length} repositories completed</small>{(blocked>0||failed>0)&&<p className="wk-notice">{blocked} blocked · {failed} failed. Completed deliveries are preserved.</p>}</>:<p className="wk-unavailable">No delivery backend connected. Repository evidence below is from the existing execution.</p>}</div>
  {group&&<DependencyGraph repositories={group.repositories} stages={group.stages}/>}
- {repositories.map(r=>{const item=group?.repositories.find(x=>x.path===r.path);return <details className="wk-evidence-group" key={r.path}><summary>{r.name} · {item?.status??"Unavailable"}</summary><div className="wk-execution-body"><small>Reviewed snapshot: {r.snapshotCommit||"Unavailable"}</small><small>Base: {r.baseCommit||"Unavailable"}</small><small>Target branch: {item?.targetBranch??"Unavailable"}</small><small>Delivery branch: {item?.branch??"Unavailable"}</small><small>Commit: {item?.commit??"Unavailable"}</small><small>Pull request: {item?.prUrl??"Unavailable"}</small><small>PR head: {item?.prHead??"Unavailable"}</small><small>CI: {item?.ci??"Unavailable"}</small><small>Approvals: {item?.approvals??"Unavailable"}</small><small>Branch protection: {item?.protection??"Unavailable"}</small><strong>Dependency gates</strong>{item?.dependencies?.length?item.dependencies.map((g,i)=><small key={i}>{g.label}: {g.status}</small>):<small>{item?.dependencies?"No dependencies":"Dependency plan unavailable"}</small>}<ul className="wk-files">{r.files.map(f=><li key={f.path}>{f.status} {f.path}</li>)}</ul>{item?.status==="READY_TO_MERGE"&&<button type="button" disabled={!onMerge||busy} onClick={()=>{setSelected(item);setAuthorized(false)}}>Review merge</button>}{item&&<RepositoryRecovery repository={item} busy={busy} onRetry={onRetry?()=>{if(item.recovery?.retryAllowed&&item.recovery.revision){setError("");setRetryTarget({path:item.path,revision:item.recovery.revision})}}:undefined}/>}</div></details>})}
+ {repositories.map(r=>{const item=group?.repositories.find(x=>x.path===r.path);return <details className="wk-evidence-group" key={r.path}><summary><span>{r.name}</span><DeliveryStatus status={item?.status}/></summary><div className="wk-execution-body"><small>Reviewed snapshot: {r.snapshotCommit||"Unavailable"}</small><small>Base: {r.baseCommit||"Unavailable"}</small><small>Target branch: {item?.targetBranch??"Unavailable"}</small><small>Delivery branch: {item?.branch??"Unavailable"}</small><small>Commit: {item?.commit??"Unavailable"}</small><PullRequestLink url={item?.prUrl}/><small>PR head: {item?.prHead??"Unavailable"}</small><small>CI: {item?.ci??"Unavailable"}</small><small>Approvals: {item?.approvals??"Unavailable"}</small><small>Branch protection: {item?.protection??"Unavailable"}</small><strong>Dependency gates</strong>{item?.dependencies?.length?item.dependencies.map((g,i)=><small key={i}>{g.label}: {g.status}</small>):<small>{item?.dependencies?"No dependencies":"Dependency plan unavailable"}</small>}<ul className="wk-files">{r.files.map(f=><li key={f.path}>{f.status} {f.path}</li>)}</ul>{item?.status==="READY_TO_MERGE"&&<button type="button" disabled={!onMerge||busy} onClick={()=>{setSelected(item);setAuthorized(false)}}>Review merge</button>}{item&&<RepositoryRecovery repository={item} busy={busy} onRetry={onRetry?()=>{if(item.recovery?.retryAllowed&&item.recovery.revision){setError("");setRetryTarget({path:item.path,revision:item.recovery.revision})}}:undefined}/>}</div></details>})}
  {!repositories.length&&<p className="wk-unavailable">No changed repository evidence.</p>}<DeliveryTimeline events={group?.events}/><DeliveryHistory history={history} loading={historyLoading} error={historyError} onReload={onReloadHistory}/>{error&&<p className="wk-error" role="alert">{error}</p>}
  {retryTarget&&<div className="wk-overlay"><section className="wk-modal wk-delivery-modal" role="dialog" aria-modal="true" aria-label="Confirm repository retry"><header><strong>Retry repository delivery</strong></header><div className="wk-modal-body"><p>{retryTarget.path}</p><small>Retry the existing reviewed delivery. No agent execution will be restarted.</small>{!canRetry&&<p role="alert">Recovery eligibility changed. Close and review the latest delivery state.</p>}{error&&<p role="alert" className="wk-error">{error}</p>}</div><footer><button type="button" disabled={busy} onClick={()=>setRetryTarget(undefined)}>Cancel</button><button type="button" className="wk-primary" disabled={busy||!canRetry||!onRetry} onClick={()=>{if(onRetry&&canRetry)void action(()=>onRetry(retryTarget.path,retryTarget.revision))}}>{busy?"Retrying…":"Retry delivery"}</button></footer></section></div>}
  {selected&&<div className="wk-overlay"><section className="wk-modal wk-delivery-modal" role="dialog" aria-modal="true" aria-label="Authorize merge"><header><strong>Authorize merge</strong></header><div className="wk-modal-body"><p>{selected.path}</p><small>Exact PR head: {selected.prHead??"Unavailable"}</small><small>{canMerge?"Required gates satisfied":"Merge gates not satisfied"}</small><label><input type="checkbox" checked={authorized} onChange={e=>setAuthorized(e.target.checked)}/> Authorize merge of this exact PR head.</label></div><footer><button type="button" disabled={busy} onClick={()=>setSelected(undefined)}>Cancel</button><button type="button" className="wk-primary" disabled={busy||!authorized||!canMerge||!onMerge} onClick={()=>{if(onMerge&&current?.prHead&&canMerge&&authorized)void action(()=>onMerge(current.path,current.prHead!))}}>Merge repository</button></footer></section></div>}</section>;
