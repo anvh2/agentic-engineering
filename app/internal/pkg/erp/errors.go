@@ -53,6 +53,14 @@ const (
 	IssueOwnerVerification
 	IssueReviewUnresolved
 	IssueSettlementPending
+	DeliveryInvalid
+	DeliveryPlanChanged
+	DeliveryNotAuthorized
+	DeliveryNotFound
+	DeliveryNotMergeable
+	DeliveryRetryRefused
+	DeliverySnapshotChanged
+	DeliveryFailed
 	end
 )
 
@@ -102,6 +110,14 @@ var messages = [end]string{
 	AgentEffortUnsupported:    "the agent's reasoning effort is not supported by its harness: Claude accepts low, medium or high, Codex a lowercase effort its model advertises; clear it to use the native default",
 	IssueBudgetUnverifiable:   "the budget could not be verified before the next turn, so a hard budget cannot be promised; retry, or switch the budget to warn only",
 	IssueBudgetReached:        "the issue reached the Director's budget before the next turn; raise the budget or switch it to warn only, then retry",
+	DeliveryInvalid:           "the delivery request is invalid; review the delivery plan and try again",
+	DeliveryPlanChanged:       "the delivery plan changed after you reviewed it; review it again before accepting",
+	DeliveryNotAuthorized:     "this delivery needs your explicit authorization for remote operations",
+	DeliveryNotFound:          "the issue has no delivery for this repository",
+	DeliveryNotMergeable:      "the pull request does not meet every merge requirement for its exact reviewed head",
+	DeliveryRetryRefused:      "this repository delivery cannot be retried in its current state; read its recovery details",
+	DeliverySnapshotChanged:   "the reviewed snapshot changed; the change needs a new review before it can be delivered",
+	DeliveryFailed:            "delivery failed; see the repository's delivery activity",
 }
 
 func (code Code) Error() string {

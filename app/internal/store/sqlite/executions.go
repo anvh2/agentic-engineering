@@ -81,6 +81,22 @@ func (s *Coordination) SaveExecution(ctx context.Context, cp store.ExecutionChec
 			updated_at = excluded.updated_at`, executionID, cp.Attempt, attemptStatus, cp.RequestID, utcNow(), utcNow()); err != nil {
 			return err
 		}
+		if cp.Phase == "ACCEPTED" {
+			// Acceptance activates the attempt's delivery group. With a group, the
+			// issue is Done only once the group's policy is satisfied.
+			var attemptID int64
+			if err := tx.QueryRowContext(ctx, `SELECT id FROM execution_attempts WHERE execution_id = ? AND number = ?`,
+				executionID, cp.Attempt).Scan(&attemptID); err != nil {
+				return err
+			}
+			found, completed, err := activateDelivery(ctx, tx, attemptID)
+			if err != nil {
+				return err
+			}
+			if found && !completed {
+				issueNext = issueStatus
+			}
+		}
 		// A conversation belongs to the issue, not the replaceable objective.
 		// Persist it in the same transaction as the first execution checkpoint.
 		if _, err := tx.ExecContext(ctx, `INSERT INTO issue_conversations(issue_id, uid, created_at)

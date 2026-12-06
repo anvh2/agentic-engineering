@@ -1,5 +1,7 @@
 package working
 
+import "github.com/anvh2/agentic-engineering/app/internal/models/delivery"
+
 type Repository struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -41,4 +43,9 @@ type Project struct {
 	Repositories      []Repository           `json:"repositories"`
 	DefaultRepository string                 `json:"defaultRepository"`
 	Knowledge         map[string]string      `json:"knowledge"`
+	// DeliveryPolicy is the policy the acceptance dialog preselects. It never
+	// authorizes a remote operation; the Director does that per acceptance.
+	DeliveryPolicy delivery.Policy `json:"deliveryPolicy"`
+	// DeliveryDependencies declares which linked repositories build on others.
+	DeliveryDependencies []delivery.Dependency `json:"deliveryDependencies"`
 }
