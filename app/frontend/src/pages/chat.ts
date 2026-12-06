@@ -58,7 +58,7 @@ export function renderDirectCommands(id:string,project:string,body:string):strin
  const query=body.trim();
  if(!/^\/[^\s]*$/.test(query))return "";
  const result=conversation(id,project).lastResult;
- const commands=[{name:"help",description:"Available commands"},{name:"status",description:"Last recorded session"},{name:"usage",description:"Last reported usage"},...(result?.commands??[]).filter(x=>x.name==="context"||x.name==="compact"||x.name==="cost")];
+ const commands=[{name:"help",description:"Available commands"},{name:"status",description:"Last recorded session"},{name:"usage",description:"Last reported usage"},...(result?.commands??[]).filter(x=>x.name==="context"||x.name==="cost")];
  return commands.filter(x=>("/"+x.name).startsWith(query)).map(x=>'<button type="button" data-direct-command="'+escapeHTML(x.name)+'" title="'+escapeHTML(x.description)+'">/'+escapeHTML(x.name)+' · '+escapeHTML(x.description)+'</button>').join("");
 }
 export function renderChat(ctx:ViewContext):string {
@@ -70,17 +70,19 @@ export function renderChat(ctx:ViewContext):string {
  const filtered=history.filter(m=>selected==="all"||String(m.attempt||0)===selected);
  const label=(attempt:number)=>attempt?"Attempt "+attempt:"Unattributed messages";
  let previous=-1;
- const transcript=filtered.map(m=>{const attempt=m.attempt||0;const separator=previous!==attempt?'<div role="separator" style="text-align:center;padding:12px;color:var(--subtle)">'+label(attempt)+'</div>':"";previous=attempt;return separator+renderMessage({author:m.from==="human"?"You":m.from,body:m.body});}).join("")||'<p class="wk-unavailable">No messages for this attempt.</p>';
+ const transcript=filtered.map(m=>{const attempt=m.attempt||0;const separator=previous!==attempt?'<div role="separator" class="issue-attempt-divider">'+label(attempt)+'</div>':"";previous=attempt;return separator+renderMessage({author:m.from==="human"?"You":[run.assignee,run.reviewer].find(p=>p?.username===m.from)?.name??m.from,body:m.body});}).join("")||'<p class="wk-unavailable">No messages for this attempt.</p>';
  const options=[["all","All attempts"],...Array.from({length:run.attempt},(_,i)=>[String(i+1),label(i+1)]),...(history.some(m=>!m.attempt)?[["0","Unattributed messages"]]:[])];
- const filter='<div style="padding:8px 20px"><label>History <select id="issue-chat-attempt">'+options.map(([value,name])=>'<option value="'+value+'" '+(selected===value?"selected":"")+'>'+name+'</option>').join("")+'</select></label></div>';
+ const filter='<div class="issue-history-filter"><label aria-label="History"><select id="issue-chat-attempt">'+options.map(([value,name])=>'<option value="'+value+'" '+(selected===value?"selected":"")+'>'+name+'</option>').join("")+'</select></label></div>';
  const monitor=renderIssueSessionMonitor(run,selected);
  const archived=issue.status==="DONE";
  const blocked=run.phase==="ACCEPTED"||run.phase==="ACCEPTING";
- const controls='<button data-home-issue="'+escapeHTML(id)+'">Open issue ↗</button>'+(archived?'<button data-reopen-issue="'+escapeHTML(id)+'">Reopen issue</button>':"")+monitor;
+ const headerActions=filter+'<button data-home-issue="'+escapeHTML(id)+'">Open issue ↗</button>';
+ const controls=(archived?'<button data-reopen-issue="'+escapeHTML(id)+'">Reopen issue</button>':"")+monitor;
  const draft=issueChatDrafts.get(id)??"";
  const mentions='<div id="issue-mention-options" aria-label="Participant suggestions" style="display:flex;gap:6px;flex-wrap:wrap">'+renderIssueMentions(id,draft,draft.length)+'</div>';
- const composer=archived||blocked?'<div class="chat-bottom">'+controls+'<small>'+(archived?"Archived · Read-only":"Start a new execution before messaging.")+'</small></div>':renderChatComposer({id:"issue-chat-prompt",placeholder:"Message the issue participants…",draft:issueChatDrafts.get(id),running:false,disabled:issueChatSending.has(id),send:"data-issue-send",stop:"",toolbar:mentions,hint:"@mention a participant to request a response · Enter to send"}).replace('<div class="chat-bottom">','<div class="chat-bottom">'+controls+'<small role="status">'+escapeHTML(issueChatSending.has(id)?"Sending…":issueCommandResults.get(id)??notice(id))+'</small>');
- return renderChatView({title:issue.issueKey+" · "+issue.title,subtitle:enumLabel(issue.status)+" · Attempt "+run.attempt,messages:[],transcript:filter+transcript,composer});
+ const historical=selected!=="all"&&selected!==String(run.attempt);
+ const composer=archived||blocked||historical?'<div class="chat-bottom">'+controls+'<small>'+(archived?"Archived · Read-only":historical?"Historical attempt · Read-only":"Start a new execution before messaging.")+'</small></div>':renderChatComposer({id:"issue-chat-prompt",placeholder:"Message the issue participants…",draft:issueChatDrafts.get(id),running:false,disabled:issueChatSending.has(id),send:"data-issue-send",stop:"",toolbar:mentions,hint:"@mention a participant to request a response · Enter to send"}).replace('<div class="chat-bottom">','<div class="chat-bottom">'+controls+'<small class="issue-command-result" role="status">'+escapeHTML(issueChatSending.has(id)?"Sending…":issueCommandResults.get(id)??notice(id))+'</small>');
+ return renderChatView({title:issue.issueKey+" · "+issue.title,subtitle:enumLabel(issue.status)+" · Attempt "+run.attempt,messages:[],headerActions,transcript,composer});
 
  }
  if(ctx.nav.detail.startsWith("agent:")){
@@ -133,6 +135,6 @@ export function renderIssueSessionMonitor(run:IssueModels.Execution,selected:str
    (rs.some(r=>r.usageUnverified)?'<small role="status">Some usage records have unverified reporting scope.</small>':"");
   return '<details style="border:1px solid #80808044;border-radius:8px;padding:8px 12px;margin:6px 0;font-size:12px"><summary style="cursor:pointer">'+escapeHTML(group.name||"Unknown participant")+' · '+escapeHTML(last?.harness||group.harness)+' · '+rs.length+' turns</summary><div style="display:grid;gap:6px;padding-top:8px">'+details+'</div></details>';
  }).join("");
- return '<details style="margin:8px 0"><summary style="cursor:pointer">Session monitor · '+groups.size+' participants</summary><div style="max-height:300px;overflow:auto">'+(cards||'<small>No recorded participants for this attempt.</small>')+'</div></details>';
+ return '<details class="issue-session-monitor"><summary style="cursor:pointer">Session monitor · '+groups.size+' participants</summary><div style="max-height:300px;overflow:auto">'+(cards||'<small>No recorded participants for this attempt.</small>')+'</div></details>';
 }
 

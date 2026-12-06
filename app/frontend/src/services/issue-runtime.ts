@@ -88,7 +88,8 @@ export async function moveIssue(issueId:string,next:Issue["status"],state:AppSta
  if(current?.phase==="IN_REVIEW")return tell(issueId,"This result waits for you: Accept it, @mention an agent to request changes, or Stop it.");
  notices.delete(issueId);
  if(next==="IN_PROGRESS"&&agentWork){void startIssue(issueId,state);return;}
- try{await saveIssue({...issue,status:next});publish();}catch(error){tell(issueId,String(error));}
+ try{await saveIssue({...issue,status:next});publish();}catch(error){console.error("Send issue message",error);
+  tell(issueId,error instanceof TypeError?"Unable to send message. Restart the app and retry.":String(error));}
 }
 
 export async function reopenIssue(issueId:string):Promise<boolean>{
@@ -117,7 +118,7 @@ const deliveries:Record<string,string>={
  recorded:"Saved to the collaboration log. @mention an agent to ask for a response."
 };
 
-export async function commentIssue(issueId:string,body:string,requestId=crypto.randomUUID(),target?:{attempt:number;agentIds:string[]}): Promise<boolean> {
+export async function commentIssue(issueId:string,body:string,requestId:string=crypto.randomUUID(),target?:{attempt:number;agentIds:string[]}): Promise<boolean> {
  if(!issues().some(issue=>issue.id===issueId)||!body.trim())return false;
  notices.delete(issueId);
  try {
