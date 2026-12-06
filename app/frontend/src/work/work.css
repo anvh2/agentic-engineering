@@ -158,3 +158,14 @@ details[open]>summary>.wk-disclosure{transform:rotate(90deg)}
 .wk-detail-dot::after,.wk-delivery-status[data-tone=success]>span::after,.wk-delivery-status[data-tone=danger]>span::after,.wk-delivery-status[data-tone=warning]>span::after,.wk-delivery-status[data-tone=active]>span::after{content:"";position:absolute;inset:0;border-radius:inherit;background:inherit;pointer-events:none;animation:wk-notification-pulse 2.4s ease-out infinite}
 @keyframes wk-notification-pulse{0%{transform:scale(1);opacity:.55}75%,100%{transform:scale(2.4);opacity:0}}
 @media(prefers-reduced-motion:reduce){.wk-detail-dot::after,.wk-delivery-status>span::after{animation:none;opacity:0}}
+
+/* Delivery detail shares the issue sidebar rather than replacing the document. */
+.wk-delivery-sidebar{min-width:0;overflow-wrap:anywhere}
+.wk-delivery-sidebar .wk-delivery-detail{min-width:0;gap:10px}
+.wk-delivery-sidebar .wk-delivery-detail h2{font-size:var(--type-section)}
+.wk-delivery-sidebar .wk-delivery-detail h3{font-size:var(--type-control);margin:0}
+.wk-delivery-sidebar .wk-delivery-detail select{width:100%;min-width:0;max-width:100%}
+.wk-delivery-sidebar .wk-delivery-edge{grid-template-columns:minmax(0,1fr)}
+.wk-delivery-sidebar .wk-delivery-edge-gate>span[aria-hidden=true]{transform:rotate(90deg)}
+.wk-delivery-sidebar .wk-evidence-group>summary,.wk-delivery-sidebar .wk-delivery-history-group>summary,.wk-delivery-sidebar .wk-delivery-history-repo>summary{flex-wrap:wrap;min-width:0;overflow-wrap:anywhere}
+.wk-delivery-sidebar .wk-delivery-history-body,.wk-delivery-sidebar .wk-execution-body{min-width:0}
