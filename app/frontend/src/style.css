@@ -99,7 +99,10 @@ input,textarea,select{background:#161619;border-color:#343439}textarea{resize:ve
 .rail-logo{display:grid;place-items:center;width:32px;height:32px;border-radius:var(--radius-panel);background:#e1e1e6;color:#25252a;font-weight:750;margin-bottom:12px}
 .rail-item{border:0;background:transparent;color:#8e8e99;display:grid;justify-items:center;gap:var(--space-4);width:49px;padding:9px 2px;font-size:var(--type-xs)}.rail-item svg{width:19px;height:19px}.rail-item.active{background:#2d2d32;color:#f0f0f3}.rail-item:last-child{margin-top:auto}
 .desktop-shell>.section-sidebar{width:201px;position:static;height:100%;background:#1a1a1d;padding:16px 10px;border-color:#29292d}.section-sidebar .nav{padding:7px 8px;font-size:var(--type-control)}
-.harness-indicator{display:flex;align-items:center;gap:var(--space-6);margin-top:8px;font-size:var(--type-meta)}.harness-indicator i{width:6px;height:6px;background:#74747e;border-radius:50%}.harness-indicator i.online{background:#73b98f}.harness-indicator span{margin-left:auto;color:#9999a3;font-size:var(--type-xs)}
+.harness-indicator{display:flex;align-items:center;gap:var(--space-6);margin-top:8px;font-size:var(--type-meta)}.harness-indicator i{width:6px;height:6px;background:#74747e;border-radius:50%}.harness-indicator i.online{background:#73b98f}
+.harness-indicator i.unavailable{background:#d18b8b}
+.harness-indicator i.checking{background:#c5ac72}
+.sidebar-foot .harness-indicator{display:inline-flex;margin-right:12px;white-space:nowrap}.harness-indicator span{margin-left:auto;color:#9999a3;font-size:var(--type-xs)}
 .desktop-shell>main{padding:0;overflow:auto;background:#151517;min-height:0}.app-breadcrumb{display:flex;align-items:center;gap:9px;padding:13px 22px;border-bottom:var(--border-default);color:#b9b9c2;font-size:var(--type-control);position:sticky;top:0;background:#171719;z-index:2}.app-breadcrumb>span{color:#777781}.app-breadcrumb .preview-label{margin-left:auto;font-size:var(--type-xs)}.page-content{padding:22px}.desktop-shell footer{margin:12px 22px}@media(max-width:850px){.desktop-shell>.section-sidebar{width:150px}.page-content{padding:12px}.app-rail{width:54px;flex-basis:54px}}
 
 /* Seven product domains: compact rail, independent scroll and persistent status. */
