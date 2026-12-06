@@ -296,10 +296,13 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if("issueSend" in data&&page==="Chat"&&detail.startsWith("issue:")){
       const id=detail.slice(6),issue=issues().find(i=>i.id===id&&(projectFilter==="all"||i.project===projectFilter)),run=execution(id),body=value("issue-chat-prompt").trim();
       if(!issue||issue.status==="DONE"||!run||run.phase==="ACCEPTED"||run.phase==="ACCEPTING"||!body||issueChatSending.has(id))return;
+      if(tab&&tab!=="all"&&tab!==String(run.attempt)){window.alert("Select the current attempt before sending.");return;}
+      const handles=new Set(Array.from(body.toLowerCase().matchAll(/(?:^|[^\w@])@([a-z][a-z0-9_-]*)/g),m=>m[1]));
+      const agentIds=[...new Set([run.assignee,run.reviewer].filter(p=>p?.id&&handles.has(p.username.toLowerCase())).map(p=>p.id))];
       issueChatDrafts.set(id,body);issueChatSending.add(id);render();
       const prior=issueChatRequests.get(id),request=prior?.body===body?prior:{body,id:crypto.randomUUID()};
       issueChatRequests.set(id,request);
-      try{if(await commentIssue(id,body,request.id)){issueChatRequests.delete(id);if(issueChatDrafts.get(id)===body)issueChatDrafts.delete(id);}}finally{issueChatSending.delete(id);render();}return;
+      try{if(await commentIssue(id,body,request.id,{attempt:run.attempt,agentIds})){issueChatRequests.delete(id);if(issueChatDrafts.get(id)===body)issueChatDrafts.delete(id);}}finally{issueChatSending.delete(id);render();}return;
     }
     if(data.issueChat){const issue=issues().find(i=>i.id===data.issueChat&&(projectFilter==="all"||i.project===projectFilter));if(!issue||!execution(issue.id))return;page="Chat";detail="issue:"+issue.id;tab="";render();return;}
     if(data.agentChat){if(!profiles(state).some(a=>a.id===data.agentChat))return;page="Chat";detail="agent:"+data.agentChat;tab="";render();return;}

@@ -1,7 +1,7 @@
 // Native issue execution for the Working board. The Go runtime owns execution
 // state; this module mirrors it, applies board status rules and sends the
 // Director's actions.
-import {AcceptIssue,CommentOnIssue,GetIssueExecution,ListIssueExecutions,StartIssue,StopIssue} from "../wailsjs/go/cmd/IssueRuntime";
+import {AcceptIssue,CommentOnIssue,SendConversationMessage,GetIssueExecution,ListIssueExecutions,StartIssue,StopIssue} from "../wailsjs/go/cmd/IssueRuntime";
 import {issues as model} from "../wailsjs/go/models";
 import {EventsOn} from "../wailsjs/runtime/runtime";
 import type {AppState} from "../types";
@@ -117,11 +117,11 @@ const deliveries:Record<string,string>={
  recorded:"Saved to the collaboration log. @mention an agent to ask for a response."
 };
 
-export async function commentIssue(issueId:string,body:string,requestId=crypto.randomUUID()): Promise<boolean> {
+export async function commentIssue(issueId:string,body:string,requestId=crypto.randomUUID(),target?:{attempt:number;agentIds:string[]}): Promise<boolean> {
  if(!issues().some(issue=>issue.id===issueId)||!body.trim())return false;
  notices.delete(issueId);
  try {
-  const result=await CommentOnIssue(issueId,requestId,body.trim());
+  const result=target?await SendConversationMessage(issueId,requestId,body.trim(),target.attempt,target.agentIds):await CommentOnIssue(issueId,requestId,body.trim());
   await loadBoard();
   await refresh(issueId);
   tell(issueId,deliveries[result.delivery]??result.delivery);

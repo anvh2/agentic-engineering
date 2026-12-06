@@ -403,6 +403,9 @@ func (s *Service) deliverQueued(ctx context.Context, e *execution) error {
 		}
 		comment, objectiveID := e.queued[0], e.view.ObjectiveID
 		targets := e.mentioned(comment.Body)
+		if comment.Typed {
+			targets = e.participantsByID(comment.AgentIDs)
+		}
 		s.mu.Unlock()
 		to := ""
 		if len(targets) == 1 {

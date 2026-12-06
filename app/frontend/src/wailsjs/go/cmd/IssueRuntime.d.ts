@@ -53,3 +53,5 @@ export function WorkingProjects(arg1:Array<working.Project>,arg2:boolean):Promis
 export function WorkingRoleRecords():Promise<Array<team.RoleRecord>>;
 
 export function WorkingRoles(arg1:Record<string, string>,arg2:boolean):Promise<Record<string, string>>;
+
+export function SendConversationMessage(arg1:string,arg2:string,arg3:string,arg4:number,arg5:Array<string>):Promise<issues.CommentResult>;

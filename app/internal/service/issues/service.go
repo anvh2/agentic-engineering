@@ -632,6 +632,18 @@ func (s *Service) Stop(issueID string) (Execution, error) {
 // Comment delivers a Director comment. Mentioned agents receive it in their
 // next turn; on a result in review, a mention starts that turn immediately.
 func (s *Service) Comment(ctx context.Context, issueID, requestID, body string) (CommentResult, error) {
+	return s.comment(ctx, issueID, requestID, body, 0, nil)
+}
+
+// SendConversationMessage targets participants in the current execution attempt.
+func (s *Service) SendConversationMessage(ctx context.Context, issueID, requestID, body string, attempt int, agentIDs []string) (CommentResult, error) {
+	if attempt < 1 {
+		return CommentResult{}, ErrInvalidRequest
+	}
+	return s.comment(ctx, issueID, requestID, body, attempt, agentIDs)
+}
+
+func (s *Service) comment(ctx context.Context, issueID, requestID, body string, attempt int, agentIDs []string) (CommentResult, error) {
 	body = strings.TrimSpace(body)
 	if body == "" || len(body) > core.MaxMessageBytes {
 		return CommentResult{}, fmt.Errorf("%w: a comment needs 1 to %d bytes", ErrInvalidRequest, core.MaxMessageBytes)
@@ -650,6 +662,20 @@ func (s *Service) Comment(ctx context.Context, issueID, requestID, body string) 
 		return CommentResult{}, fmt.Errorf("%w: reopen the issue before commenting", ErrInvalidRequest)
 	}
 	e := s.executions[issueID]
+	var targets []participant
+	if attempt > 0 {
+		if e == nil || e.view.Attempt != attempt {
+			s.mu.Unlock()
+			return CommentResult{}, ErrInvalidRequest
+		}
+		targets = e.participantsByID(agentIDs)
+		if len(targets) != len(agentIDs) {
+			s.mu.Unlock()
+			return CommentResult{}, ErrInvalidRequest
+		}
+	} else if e != nil {
+		targets = e.mentioned(body)
+	}
 	if e != nil && (e.view.Phase == PhaseAccepting || e.view.Phase == PhaseAccepted) {
 		s.mu.Unlock()
 		return CommentResult{}, fmt.Errorf("%w: execution is not accepting messages", ErrInvalidRequest)
@@ -666,13 +692,12 @@ func (s *Service) Comment(ctx context.Context, issueID, requestID, body string) 
 		s.mu.Unlock()
 		return CommentResult{Delivery: "recorded", Recipients: []string{}}, nil
 	}
-	targets := e.mentioned(body)
 	result := CommentResult{Delivery: "recorded", Recipients: []string{}}
 	for _, p := range targets {
 		result.Recipients = append(result.Recipients, p.profile.Username)
 	}
 	if e.view.ObjectiveID == "" {
-		e.queued = append(e.queued, queuedComment{ID: requestID, Body: body})
+		e.queued = append(e.queued, queuedComment{ID: requestID, Body: body, AgentIDs: agentIDs, Typed: attempt > 0})
 		result.Delivery = "on_retry"
 		if e.running {
 			result.Delivery = "queued"
@@ -1296,6 +1321,19 @@ func repositoryStates(repositories []workspace.Repository) []RepositoryState {
 }
 
 var mentionPattern = regexp.MustCompile(`(?:^|[^\w@])@([a-z][a-z0-9_-]*)`)
+
+func (e *execution) participantsByID(ids []string) []participant {
+	var out []participant
+	for _, p := range []participant{e.assignee, e.reviewer} {
+		for _, id := range ids {
+			if id != "" && p.profile.ID == id {
+				out = append(out, p)
+				break
+			}
+		}
+	}
+	return out
+}
 
 func (e *execution) mentioned(body string) []participant {
 	handles := map[string]bool{}

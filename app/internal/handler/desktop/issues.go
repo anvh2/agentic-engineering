@@ -215,6 +215,16 @@ func (r *IssueRuntime) CommentOnIssue(issueID, requestID, body string) (issues.C
 	return result, issues.PublicError(err)
 }
 
+// SendConversationMessage routes to explicit participant identities.
+func (r *IssueRuntime) SendConversationMessage(issueID, requestID, body string, attempt int, agentIDs []string) (issues.CommentResult, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return issues.CommentResult{}, err
+	}
+	result, err := service.SendConversationMessage(ctx, issueID, requestID, body, attempt, agentIDs)
+	return result, issues.PublicError(err)
+}
+
 // AcceptIssue records the Director's acceptance of a reviewed result.
 func (r *IssueRuntime) AcceptIssue(issueID, note string) (issues.Execution, error) {
 	service, ctx, err := r.current()

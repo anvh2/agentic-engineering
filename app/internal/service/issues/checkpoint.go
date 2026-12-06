@@ -29,6 +29,8 @@ type participantCheckpoint struct {
 type queuedComment struct {
 	ID   string `json:"id"`
 	Body string `json:"body"`
+	AgentIDs []string `json:"agentIds,omitempty"`
+	Typed bool `json:"typed,omitempty"`
 }
 
 // ExecutionCheckpoint is the JSON stored in store.ExecutionCheckpoint.Data and
