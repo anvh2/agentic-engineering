@@ -1295,10 +1295,33 @@ func (s *Service) capture(ctx context.Context, e *execution) error {
 	logger := s.log.WithName("Service.capture").WithValues("issue_id", e.request.IssueID)
 	snapshots := make([]workspace.Snapshot, len(e.assignee.checkouts))
 	paths := make([]string, len(e.assignee.checkouts))
+	// A snapshot commit records a tree at one moment, so capturing the same tree
+	// again would name a different commit that no reviewer has seen. A turn that
+	// changed nothing, such as an answer to the Director, keeps the snapshot the
+	// reviewer approved.
+	unchanged := make([]bool, len(e.assignee.checkouts))
+	s.mu.Lock()
+	recorded := slices.Clone(e.trees)
+	hasSnapshot := make([]bool, len(e.assignee.checkouts))
+	for i := range hasSnapshot {
+		hasSnapshot[i] = i < len(e.view.Repositories) && e.view.Repositories[i].SnapshotCommit != ""
+	}
+	s.mu.Unlock()
 	for i, checkout := range e.assignee.checkouts {
 		if e.request.CommitPolicy == working.NoCommits {
 			if err := checkout.VerifyNoCommits(ctx); err != nil {
 				return fmt.Errorf("%w: %w", erp.IssueCommitPolicy, err)
+			}
+		}
+		if i < len(recorded) && recorded[i] != "" && hasSnapshot[i] {
+			tree, err := checkout.Tree(ctx)
+			if err != nil {
+				logger.Error(err, "workspace.Tree", "repository", checkout.Repository.Name)
+				return fmt.Errorf("inspect %s: %w", checkout.Repository.Name, err)
+			}
+			if tree == recorded[i] {
+				unchanged[i] = true
+				continue
 			}
 		}
 		snapshot, err := checkout.Capture(ctx, "Agentic Engineering snapshot: "+e.request.IssueKey+" "+e.request.Title)
@@ -1320,6 +1343,10 @@ func (s *Service) capture(ctx context.Context, e *execution) error {
 	defer s.mu.Unlock()
 	e.trees = make([]string, len(snapshots))
 	for i, snapshot := range snapshots {
+		if unchanged[i] {
+			e.trees[i] = recorded[i]
+			continue
+		}
 		e.trees[i] = snapshot.Tree
 		state := &e.view.Repositories[i]
 		state.SnapshotCommit, state.Files, state.PatchPath = snapshot.Commit, snapshot.Files, paths[i]

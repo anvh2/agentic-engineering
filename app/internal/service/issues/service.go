@@ -2,6 +2,8 @@ package issues
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
@@ -10,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -227,6 +230,7 @@ type execution struct {
 	// holds its workspace. Guarded by Service.mu; not persisted.
 	restartRounds bool
 	commentsSeen  map[string]bool
+	receipts      map[string]commentReceipt // result of each Director request, by request ID
 	leases        []*os.File
 	retained      []*os.File // leases kept while idle native processes hold them; guarded by Service.mu
 	sessions      []string   // runtime session IDs that ran a turn; guarded by Service.mu
@@ -552,6 +556,10 @@ func (s *Service) freshExecution(previous *execution, req StartRequest,
 	if previous.view.ObjectiveID != "" {
 		e.history = append(e.history, previous.view.ObjectiveID)
 	}
+	e.receipts = maps.Clone(previous.receipts)
+	if e.receipts == nil {
+		e.receipts = map[string]commentReceipt{}
+	}
 	e.requests = maps.Clone(previous.requests)
 	if e.requests == nil {
 		e.requests = map[string]bool{}
@@ -666,6 +674,20 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 		return CommentResult{}, fmt.Errorf("%w: reopen the issue before commenting", ErrInvalidRequest)
 	}
 	e := s.executions[issueID]
+	digest := commentDigest(body, attempt, agentIDs)
+	if e != nil && e.commentsSeen[requestID] {
+		// A repeated request answers as the first one did, whatever the
+		// execution has done since. The same ID for another message is refused.
+		receipt, known := e.receipts[requestID]
+		s.mu.Unlock()
+		if !known {
+			return CommentResult{Delivery: "recorded", Recipients: []string{}}, nil
+		}
+		if receipt.Digest != digest {
+			return CommentResult{}, erp.Conflict
+		}
+		return CommentResult{Delivery: receipt.Delivery, Recipients: slices.Clone(receipt.Recipients)}, nil
+	}
 	var targets []participant
 	if attempt > 0 {
 		if e == nil || e.view.Attempt != attempt {
@@ -692,10 +714,6 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 		s.mu.Unlock()
 		return CommentResult{Delivery: "recorded", Recipients: []string{}}, nil
 	}
-	if e.commentsSeen[requestID] {
-		s.mu.Unlock()
-		return CommentResult{Delivery: "recorded", Recipients: []string{}}, nil
-	}
 	result := CommentResult{Delivery: "recorded", Recipients: []string{}}
 	for _, p := range targets {
 		result.Recipients = append(result.Recipients, p.profile.Username)
@@ -707,11 +725,13 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 			result.Delivery = "queued"
 		}
 		e.commentsSeen[requestID] = true
+		e.receipts[requestID] = commentReceipt{Digest: digest, Delivery: result.Delivery, Recipients: slices.Clone(result.Recipients)}
 		s.recordLocked(e, "comment", "Director", body)
 		err := s.persistLocked(e)
 		if err != nil {
 			e.queued = e.queued[:len(e.queued)-1]
 			delete(e.commentsSeen, requestID)
+			delete(e.receipts, requestID)
 		}
 		s.mu.Unlock()
 		return result, err
@@ -736,7 +756,12 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 
 	e.commentsSeen[requestID] = true
 	s.recordLocked(e, "comment", "Director", body)
+	// The receipt is stored with the same checkpoint that records the outcome.
+	remember := func() {
+		e.receipts[requestID] = commentReceipt{Digest: digest, Delivery: result.Delivery, Recipients: slices.Clone(result.Recipients)}
+	}
 	if s.executions[issueID] != e || e.view.Phase == PhaseAccepting || e.view.Phase == PhaseAccepted || len(targets) == 0 {
+		remember()
 		return result, s.persistLocked(e)
 	}
 	for _, p := range targets {
@@ -745,10 +770,12 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 	e.view.PendingComments = e.pendingCount()
 	if e.running {
 		result.Delivery = "queued"
+		remember()
 		return result, s.persistLocked(e)
 	}
 	if e.view.Phase == PhaseInReview && !s.closing {
 		result.Delivery = "started"
+		remember()
 		// The Director's new input restarts the round budget once the
 		// continuation holds its workspace; a continuation that never
 		// starts must not erase the rounds already used.
@@ -756,7 +783,17 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 		return result, s.launchLocked(e, PhaseResponding)
 	}
 	result.Delivery = "on_retry"
+	remember()
 	return result, s.persistLocked(e)
+}
+
+// commentDigest identifies what a Director request asks for, so that a repeat
+// is recognised and a different message under the same ID is not.
+func commentDigest(body string, attempt int, agentIDs []string) string {
+	ids := slices.Clone(agentIDs)
+	slices.Sort(ids)
+	sum := sha256.Sum256([]byte(body + "\x00" + strconv.Itoa(attempt) + "\x00" + strings.Join(slices.Compact(ids), "\x00")))
+	return hex.EncodeToString(sum[:])
 }
 
 // Accept records the Director's acceptance of an independently approved
@@ -1217,6 +1254,7 @@ func (s *Service) newExecution(req StartRequest, assignee, reviewer team.Profile
 		reviewer:     participant{profile: reviewer, duty: core.DutyReviewer},
 		pending:      map[core.Duty][]string{},
 		commentsSeen: map[string]bool{},
+		receipts:     map[string]commentReceipt{},
 		requests:     map[string]bool{},
 
 		view: Execution{

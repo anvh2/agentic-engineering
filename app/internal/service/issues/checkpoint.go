@@ -36,6 +36,14 @@ type queuedComment struct {
 	Typed   bool `json:"typed,omitempty"`
 }
 
+// commentReceipt is what a Director request produced. A repeat of the request
+// returns it; the same request ID for a different message is rejected.
+type commentReceipt struct {
+	Digest     string   `json:"digest"`
+	Delivery   string   `json:"delivery"`
+	Recipients []string `json:"recipients"`
+}
+
 // ExecutionCheckpoint is the JSON stored in store.ExecutionCheckpoint.Data and
 // restored by New. It is exported so recovery tests can seed a stored execution.
 type ExecutionCheckpoint struct {
@@ -51,6 +59,7 @@ type ExecutionCheckpoint struct {
 	Pending           map[core.Duty][]string                `json:"pending"`
 	Queued            []queuedComment                       `json:"queued"`
 	CommentsSeen      map[string]bool                       `json:"commentsSeen"`
+	Receipts          map[string]commentReceipt             `json:"receipts,omitempty"`
 	ProjectSnapshot   *working.Project                      `json:"projectSnapshot,omitempty"`
 	ContextSnapshots  map[core.Duty]ExecutionContextPreview `json:"contextSnapshots,omitempty"`
 	RequestID         string                                `json:"requestId,omitempty"`
@@ -83,6 +92,7 @@ func (s *Service) persistLocked(e *execution) error {
 		Pending:           e.pending,
 		Queued:            e.queued,
 		CommentsSeen:      e.commentsSeen,
+		Receipts:          e.receipts,
 		ProjectSnapshot:   e.projectSnapshot,
 		ContextSnapshots:  e.contextSnapshots,
 		RequestID:         e.requestID,
@@ -158,6 +168,7 @@ func (s *Service) restoreExecutions(ctx context.Context) error {
 			pending:           cp.Pending,
 			queued:            cp.Queued,
 			commentsSeen:      cp.CommentsSeen,
+			receipts:          cp.Receipts,
 			projectSnapshot:   cp.ProjectSnapshot,
 			contextSnapshots:  cp.ContextSnapshots,
 			requestID:         cp.RequestID,
@@ -180,6 +191,9 @@ func (s *Service) restoreExecutions(ctx context.Context) error {
 		}
 		if e.commentsSeen == nil {
 			e.commentsSeen = map[string]bool{}
+		}
+		if e.receipts == nil {
+			e.receipts = map[string]commentReceipt{}
 		}
 		if err := s.restoreObservations(ctx, e); err != nil {
 			return err
@@ -268,6 +282,7 @@ func cloneAttempt(e *execution) *execution {
 	out.view.Activity = slices.Clone(e.view.Activity)
 	out.pending = maps.Clone(e.pending)
 	out.commentsSeen = maps.Clone(e.commentsSeen)
+	out.receipts = maps.Clone(e.receipts)
 	out.requests = maps.Clone(e.requests)
 	return &out
 }
