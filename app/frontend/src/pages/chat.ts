@@ -2,7 +2,7 @@ import { emptyState, action as emptyAction } from "../components/primitives";
 import {issues,enumLabel} from "../services/work-board";
 import {execution,totals,tokens,money} from "../services/issue-runtime";
 import {profiles,conversation} from "../services/agent-chat";
-import {renderChatView} from "../components/chat-view";
+import {renderChatView,renderMessage} from "../components/chat-view";
 import {renderChatComposer} from "../components/chat-composer";
 import {escapeHTML} from "../components/primitives";
 import {consoles} from "../services/harness-console";
@@ -24,11 +24,18 @@ export function renderChat(ctx:ViewContext):string {
  if(ctx.nav.detail.startsWith("issue:")){
  const id=ctx.nav.detail.slice(6),issue=issues().find(i=>i.id===id&&(ctx.nav.projectFilter==="all"||i.project===ctx.nav.projectFilter)),run=execution(id);
  if(!issue||!run)return emptyState("Conversation unavailable","Start the issue in Working to create its conversation.");
- const messages=(run.conversationMessages??[]).map(m=>({author:m.from==="human"?"You":m.from,body:m.body}));
+ const history=run.conversationMessages??[];
+ const selected=ctx.nav.tab||"all";
+ const filtered=history.filter(m=>selected==="all"||String(m.attempt||0)===selected);
+ const label=(attempt:number)=>attempt?"Attempt "+attempt:"Unattributed messages";
+ let previous=-1;
+ const transcript=filtered.map(m=>{const attempt=m.attempt||0;const separator=previous!==attempt?'<div role="separator" style="text-align:center;padding:12px;color:var(--subtle)">'+label(attempt)+'</div>':"";previous=attempt;return separator+renderMessage({author:m.from==="human"?"You":m.from,body:m.body});}).join("")||'<p class="wk-unavailable">No messages for this attempt.</p>';
+ const options=[["all","All attempts"],...Array.from({length:run.attempt},(_,i)=>[String(i+1),label(i+1)]),...(history.some(m=>!m.attempt)?[["0","Unattributed messages"]]:[])];
+ const filter='<div style="padding:8px 20px"><label>History <select id="issue-chat-attempt">'+options.map(([value,name])=>'<option value="'+value+'" '+(selected===value?"selected":"")+'>'+name+'</option>').join("")+'</select></label></div>';
  const groups=new Map<string,typeof run.runs>();
  for(const r of run.runs??[]){const key=r.agentId||r.agentName;groups.set(key,[...(groups.get(key)??[]),r]);}
  const monitor=[...groups.values()].map(rs=>{const last=rs[rs.length-1],sum=totals(rs);return '<details style="margin:8px 0"><summary>'+escapeHTML(last.agentName)+' · '+escapeHTML(last.harness)+'</summary><small>Input '+tokens(sum.input)+' · Output '+tokens(sum.output)+' · Cost '+money(sum.cost)+'</small></details>';}).join("");
- return renderChatView({title:issue.issueKey+" · "+issue.title,subtitle:enumLabel(issue.status)+" · Attempt "+run.attempt,messages,welcome:'<p class="wk-unavailable">No collaboration messages yet.</p>',composer:'<div class="chat-bottom"><button data-home-issue="'+escapeHTML(id)+'">Open issue ↗</button>'+monitor+'<small>'+ (issue.status==="DONE"?"Archived · Read-only":"Read-only · Message routing is not enabled yet")+'</small><small>Conversation history across execution attempts.</small></div>'});
+ return renderChatView({title:issue.issueKey+" · "+issue.title,subtitle:enumLabel(issue.status)+" · Attempt "+run.attempt,messages:[],transcript:filter+transcript,welcome:'<p class="wk-unavailable">No collaboration messages yet.</p>',composer:'<div class="chat-bottom"><button data-home-issue="'+escapeHTML(id)+'">Open issue ↗</button>'+monitor+'<small>'+ (issue.status==="DONE"?"Archived · Read-only":"Read-only · Message routing is not enabled yet")+'</small><small>Conversation history across execution attempts.</small></div>'});
  }
  if(ctx.nav.detail.startsWith("agent:")){
  const id=ctx.nav.detail.slice(6),c=conversation(id,ctx.nav.projectFilter),a=profiles(ctx.state).find(a=>a.id===id);

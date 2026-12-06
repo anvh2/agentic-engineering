@@ -144,3 +144,25 @@ func (s *Coordination) LinkExecutionRun(ctx context.Context, uid string, attempt
 	}
 	return err
 }
+
+// IssueMessageAttempts resolves agent messages using durable turn bindings.
+func (s *Coordination) IssueMessageAttempts(ctx context.Context, issueUID string) (map[int64]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT m.seq, a.number FROM messages m
+		JOIN execution_runs r ON r.turn_id = m.from_turn_id
+		JOIN execution_attempts a ON a.id = r.attempt_id
+		JOIN executions e ON e.id = a.execution_id
+		JOIN issues i ON i.id = e.issue_id WHERE i.uid = ?`, issueUID)
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[int64]int)
+	for rows.Next() {
+		var seq int64
+		var attempt int
+		if err := rows.Scan(&seq, &attempt); err != nil {
+			return nil, finishRows(rows, "close message attempts", err)
+		}
+		result[seq] = attempt
+	}
+	return result, finishRows(rows, "close message attempts", rows.Err())
+}

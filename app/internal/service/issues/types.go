@@ -200,6 +200,7 @@ type Activity struct {
 
 // Message is a durable collaboration message.
 type Message struct {
+	Attempt int `json:"attempt"` // Zero means no durable attempt attribution.
 	Seq  int64  `json:"seq"`
 	From string `json:"from"`
 	To   string `json:"to"`

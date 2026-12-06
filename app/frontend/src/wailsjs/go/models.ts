@@ -796,6 +796,7 @@ export namespace issues {
 	    }
 	}
 	export class Message {
+	    attempt: number;
 	    seq: number;
 	    from: string;
 	    to: string;
@@ -808,6 +809,7 @@ export namespace issues {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.attempt = source["attempt"];
 	        this.seq = source["seq"];
 	        this.from = source["from"];
 	        this.to = source["to"];

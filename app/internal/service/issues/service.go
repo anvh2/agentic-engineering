@@ -956,6 +956,16 @@ func (s *Service) ObjectiveChanged(objectiveID string) {
 func (s *Service) hydrate(ctx context.Context, view Execution, history []string) (Execution, error) {
 	var earlier []core.TurnSummary
 	view.ConversationMessages = []Message{}
+	attempts := map[int64]int{}
+	if reader, ok := s.durable.(interface {
+		IssueMessageAttempts(context.Context, string) (map[int64]int, error)
+	}); ok {
+		var err error
+		attempts, err = reader.IssueMessageAttempts(ctx, view.IssueID)
+		if err != nil {
+			return view, err
+		}
+	}
 	seen := make(map[string]bool)
 	for _, objectiveID := range append(slices.Clone(history), view.ObjectiveID) {
 		if objectiveID == "" || seen[objectiveID] {
@@ -971,7 +981,7 @@ func (s *Service) hydrate(ctx context.Context, view Execution, history []string)
 			}
 			for _, m := range messages {
 				view.ConversationMessages = append(view.ConversationMessages, Message{
-					Seq: m.Seq, From: m.From, To: m.To, Body: m.Body,
+					Attempt: attempts[m.Seq], Seq: m.Seq, From: m.From, To: m.To, Body: m.Body,
 					At: m.CreatedAt.Format(time.RFC3339Nano),
 				})
 				if m.Seq > after {
