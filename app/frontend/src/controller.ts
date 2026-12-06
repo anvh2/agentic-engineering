@@ -31,7 +31,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   const loadHistory=()=>{
     if(page!=="Chat")return;
     if(detail.startsWith("agent:"))void loadConversation(detail.slice(6),projectFilter,()=>{if(page==="Chat"&&!modal)render()});
-    else void loadConsole(detail==="Claude"?"Claude":"Codex",()=>{if(page==="Chat"&&!modal)render()});
+    else if(!detail.startsWith("issue:"))void loadConsole(detail==="Claude"?"Claude":"Codex",()=>{if(page==="Chat"&&!modal)render()});
   };
   const render=()=>{
     const sameProfile=page==="Team"&&nav.page===page&&nav.detail===detail&&nav.projectFilter===projectFilter&&!!root.querySelector(".team-split");
@@ -272,6 +272,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if("browseRepo" in data){const name=detail==="Claude"?"Claude":"Codex";void browseRepository().then(dir=>{if(dir){consoles[name].dir=dir;keepRepository(consoleKey(name),dir);if(page==="Chat")render();}}).catch(e=>{consoles[name].error=String(e);render()});return;}
     if("currentRepo" in data){const name=detail==="Claude"?"Claude":"Codex";void currentRepository().then(dir=>{if(!dir){window.alert("No Git repository found in the app working directory. Enter the local path.");return;}consoles[name].dir=dir;keepRepository(consoleKey(name),dir);if(page==="Chat")render();}).catch(e=>window.alert(String(e)));return;}
     if("reviewPrompt" in data){const c=consoles[detail==="Claude"?"Claude":"Codex"];if(!c.dir.trim()){window.alert("Select a real repository directory before reviewing code.");return;}c.prompt="Review this repository without modifying files. Inspect the current branch, architecture, correctness, security, maintainability and tests. Report prioritized findings with file references and distinguish verified evidence from assumptions.";render();return;}
+    if(data.issueChat){const issue=issues().find(i=>i.id===data.issueChat&&(projectFilter==="all"||i.project===projectFilter));if(!issue||!execution(issue.id))return;page="Chat";detail="issue:"+issue.id;tab="";render();return;}
     if(data.agentChat){if(!profiles(state).some(a=>a.id===data.agentChat))return;page="Chat";detail="agent:"+data.agentChat;tab="";render();return;}
     if("agentBrowseRepo" in data){const id=detail.slice(6),c=conversation(id,projectFilter),key=agentKey(id,projectFilter);if(c.running)return;void browseRepository().then(dir=>{if(dir){c.repositoryDir=dir;keepRepository(key,dir);render()}}).catch(e=>{c.error=String(e);render()});return;}
     if("agentClearRepo" in data){const id=detail.slice(6),c=conversation(id,projectFilter);if(!c.running){c.repositoryDir=undefined;keepRepository(agentKey(id,projectFilter),"");render()}return;}
@@ -401,6 +402,6 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   });
 
   render();
-  initIssueRuntime(()=>{if((page==="Sessions"||page==="Usage & Cost"||page==="Overview")&&!modal)render();});
+  initIssueRuntime(()=>{if((page==="Sessions"||page==="Usage & Cost"||page==="Overview"||page==="Chat")&&!modal)render();});
   void scanAgents().then(()=>{if((page==="Overview"||page==="Chat"||page==="Team"&&tab!=="Roles")&&!modal)render();});
 }
