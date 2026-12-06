@@ -8,10 +8,31 @@ const policies = [
  {value:"PULL_REQUESTS",label:"Pull requests",description:"Push and create draft pull requests."},
 ] as const;
 
-export function DeliveryEvidence({run}:{run?:Execution}){
+export type DeliveryRepositoryView = {
+ path:string; status:string; branch?:string; commit?:string; prUrl?:string; prHead?:string;
+ ci?:string; approvals?:string; protection?:string; dependencies?:{label:string;status:string}[];
+};
+export type DeliveryGroupView = {status:string;policy:string;repositories:DeliveryRepositoryView[];events?:{id:string;text:string}[]};
+
+export function DeliveryEvidence({run,group,onOpen}:{run?:Execution;group?:DeliveryGroupView;onOpen?:()=>void}){
  const repositories=(run?.repositories??[]).filter(r=>(r.files??[]).length>0);
- return <section className="wk-evidence"><h3>Delivery</h3><p className="wk-unavailable">Delivery management is not connected yet. Existing execution acceptance is unchanged.</p>
- {repositories.length?repositories.map(r=><details className="wk-evidence-group" key={r.path}><summary>{r.name} · {r.files.length} changed files</summary><small>Reviewed snapshot: {r.snapshotCommit||"Unavailable"}</small><small>Base: {r.baseCommit||"Unavailable"}</small><ul className="wk-files">{r.files.map(f=><li key={f.path}>{f.status} {f.path}</li>)}</ul><small>Delivery, PR, CI and dependency status unavailable.</small></details>):<small>No changed repository evidence.</small>}</section>;
+ return <section className="wk-evidence"><h3>Delivery</h3><small>{group?.status??"Not available"} · {repositories.length} changed repositories</small>{onOpen&&<button type="button" onClick={onOpen}>View delivery</button>}</section>;
+}
+
+export function DeliveryDetail({run,group,onMerge,onRetry}:{run?:Execution;group?:DeliveryGroupView;onMerge?:(path:string,head:string)=>Promise<void>;onRetry?:(path:string)=>Promise<void>}){
+ const [selected,setSelected]=useState<DeliveryRepositoryView>();
+ const [authorized,setAuthorized]=useState(false);
+ const [busy,setBusy]=useState(false);
+ const [error,setError]=useState("");
+ const repositories=(run?.repositories??[]).filter(r=>(r.files??[]).length>0);
+ const completed=group?.repositories.filter(r=>r.status==="COMPLETED").length;
+ const current=group?.repositories.find(r=>r.path===selected?.path);
+ const canMerge=!!current&&current.status==="READY_TO_MERGE"&&!!current.prHead&&current.prHead===selected?.prHead&&current.ci==="PASSED"&&current.approvals==="SATISFIED"&&current.protection==="SATISFIED"&&(current.dependencies??[]).every(g=>g.status==="PASSED");
+ const action=async(fn:()=>Promise<void>)=>{setBusy(true);setError("");try{await fn();setSelected(undefined)}catch(e){setError(e instanceof Error?e.message:"Delivery operation failed.")}finally{setBusy(false)}};
+ return <section className="wk-evidence" aria-label="Delivery detail"><h2>Delivery</h2><div className="wk-execution-body"><strong>{group?.status??"Delivery status unavailable"}</strong><small>Execution: {run?.phase??"Not started"}{run?" · Attempt "+run.attempt:""}</small><small>Policy: {group?.policy??"Unavailable"}</small>{group?<><progress max={Math.max(1,group.repositories.length)} value={completed??0}/><small>{completed}/{group.repositories.length} repositories completed</small></>:<p className="wk-unavailable">No delivery backend connected. Repository evidence below is from the existing execution.</p>}</div>
+ {repositories.map(r=>{const item=group?.repositories.find(x=>x.path===r.path);return <details className="wk-evidence-group" key={r.path}><summary>{r.name} · {item?.status??"Unavailable"}</summary><div className="wk-execution-body"><small>Reviewed snapshot: {r.snapshotCommit||"Unavailable"}</small><small>Base: {r.baseCommit||"Unavailable"}</small><small>Delivery branch: {item?.branch??"Unavailable"}</small><small>Commit: {item?.commit??"Unavailable"}</small><small>Pull request: {item?.prUrl??"Unavailable"}</small><small>PR head: {item?.prHead??"Unavailable"}</small><small>CI: {item?.ci??"Unavailable"}</small><small>Approvals: {item?.approvals??"Unavailable"}</small><small>Branch protection: {item?.protection??"Unavailable"}</small><strong>Dependency gates</strong>{item?.dependencies?.length?item.dependencies.map((g,i)=><small key={i}>{g.label}: {g.status}</small>):<small>{item?.dependencies?"No dependencies":"Dependency plan unavailable"}</small>}<ul className="wk-files">{r.files.map(f=><li key={f.path}>{f.status} {f.path}</li>)}</ul>{item?.status==="READY_TO_MERGE"&&<button type="button" disabled={!onMerge||busy} onClick={()=>{setSelected(item);setAuthorized(false)}}>Review merge</button>}{item?.status==="FAILED"&&<button type="button" disabled={!onRetry||busy} onClick={()=>{if(onRetry)void action(()=>onRetry(r.path))}}>Retry delivery</button>}</div></details>})}
+ {!repositories.length&&<p className="wk-unavailable">No changed repository evidence.</p>}<h3>Delivery activity</h3>{group?.events?.length?group.events.map(e=><p key={e.id}>{e.text}</p>):<small>No delivery events available.</small>}{error&&<p className="wk-error" role="alert">{error}</p>}
+ {selected&&<div className="wk-overlay"><section className="wk-modal" role="dialog" aria-modal="true" aria-label="Authorize merge"><header><strong>Authorize merge</strong></header><div className="wk-modal-body"><p>{selected.path}</p><small>Exact PR head: {selected.prHead??"Unavailable"}</small><small>{canMerge?"Required gates satisfied":"Merge gates not satisfied"}</small><label><input type="checkbox" checked={authorized} onChange={e=>setAuthorized(e.target.checked)}/> Authorize merge of this exact PR head.</label></div><footer><button type="button" disabled={busy} onClick={()=>setSelected(undefined)}>Cancel</button><button type="button" className="wk-primary" disabled={busy||!authorized||!canMerge||!onMerge} onClick={()=>{if(onMerge&&current?.prHead&&canMerge&&authorized)void action(()=>onMerge(current.path,current.prHead!))}}>Merge repository</button></footer></section></div>}</section>;
 }
 
 export function DeliveryAccept({run,note,onClose,onAccept}:{run:Execution;note:string;onClose:()=>void;onAccept:()=>Promise<unknown>}){
