@@ -3,6 +3,7 @@ package delivery
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -21,6 +22,33 @@ func repositories(ids ...string) []Repository {
 		})
 	}
 	return result
+}
+
+// D-05: a project declaration is checked at save time by the rules delivery
+// applies later.
+func TestValidateDependencies(t *testing.T) {
+	linked := []string{"lib", "api", "web"}
+	edge := func(up, down string) Dependency { return Dependency{Upstream: up, Downstream: down} }
+	if err := ValidateDependencies([]Dependency{edge("lib", "api"), edge("api", "web")}, linked); err != nil {
+		t.Fatalf("a valid chain was refused: %v", err)
+	}
+	if err := ValidateDependencies(nil, linked); err != nil {
+		t.Fatalf("no dependencies was refused: %v", err)
+	}
+	for name, c := range map[string]struct {
+		declared []Dependency
+		want     string
+	}{
+		"cycle":   {[]Dependency{edge("lib", "api"), edge("api", "lib")}, "cycle through api, lib"},
+		"unknown": {[]Dependency{edge("lib", "ghost")}, "repository ghost, which is not linked"},
+		"self":    {[]Dependency{edge("lib", "lib")}, "cannot depend on itself"},
+		"twice":   {[]Dependency{edge("lib", "api"), edge("lib", "api")}, "more than once"},
+	} {
+		err := ValidateDependencies(c.declared, linked)
+		if !errors.Is(err, ErrInvalidPlan) || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got %v, want %q", name, err, c.want)
+		}
+	}
 }
 
 func TestBuildPlanStages(t *testing.T) {

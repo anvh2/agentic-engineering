@@ -3,11 +3,13 @@ package issues
 import (
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
 
+	"github.com/anvh2/agentic-engineering/app/internal/models/delivery"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -98,10 +100,20 @@ func (s *Service) Projects(ctx context.Context, projects []working.Project, impo
 		if p.ID == "" || strings.TrimSpace(p.Name) == "" || len(p.Repositories) > maxRepositories {
 			return nil, ErrInvalidRequest
 		}
+		linked := make([]string, 0, len(p.Repositories))
 		for _, r := range p.Repositories {
 			if r.ID == "" || strings.TrimSpace(r.Path) == "" {
 				return nil, ErrInvalidRequest
 			}
+			linked = append(linked, r.ID)
+		}
+		// A one-time import keeps what the desktop held; delivery refuses an
+		// invalid declaration later with the same reason.
+		if importing {
+			continue
+		}
+		if err := delivery.ValidateDependencies(p.DeliveryDependencies, linked); err != nil {
+			return nil, fmt.Errorf("%w: project %q: %s", erp.DeliveryInvalid, p.Name, strings.TrimPrefix(err.Error(), delivery.ErrInvalidPlan.Error()+": "))
 		}
 	}
 	if len(projects) > 0 {

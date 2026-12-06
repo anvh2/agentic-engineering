@@ -189,6 +189,19 @@ func BuildPlan(policy Policy, subject string, changed []Repository, linked []str
 	return plan, err
 }
 
+// ValidateDependencies checks a project's declaration as BuildPlan will at
+// delivery time: every repository is linked, no repository depends on itself
+// or on the same upstream twice, and there is no cycle. A project whose
+// declaration fails here could never deliver, so it is refused when saved.
+func ValidateDependencies(declared []Dependency, linked []string) error {
+	dependencies, err := normalizeAll(declared, linked)
+	if err != nil {
+		return err
+	}
+	_, err = levels(linked, dependencies)
+	return err
+}
+
 func normalizeAll(declared []Dependency, linked []string) ([]Dependency, error) {
 	result := make([]Dependency, 0, len(declared))
 	seen := make(map[[2]string]bool, len(declared))

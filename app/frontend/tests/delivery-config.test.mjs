@@ -42,6 +42,11 @@ try{
   ["lib -> api | PACKAGE_PUBLISHED",/need module@version/],
   ["lib -> api | PACKAGE_PUBLISHED | nover@",/need module@version/],
   ["lib -> api\napi -> nope",/Line 2: no linked repository/],
+  // D-05: a declaration that could never deliver is refused before saving.
+  ["lib -> api\napi -> lib",/cycle through api, lib/],
+  ["lib -> api\napi -> web\nweb -> lib",/cycle through api, lib, web/],
+  ["lib -> lib",/Line 1: a repository cannot depend on itself/],
+  ["lib -> api\nlib -> api",/Line 2: lib -> api is declared twice/],
  ]){
   const refused=parseDependencies(input,repos);
   assert.match(refused.error,pattern,input);

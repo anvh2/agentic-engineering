@@ -39,6 +39,8 @@ export function parseDependencies(text:string,linked:Repository[]):{dependencies
    const sides=edge.split("->");
    if(sides.length!==2)throw new Error("Line "+(index+1)+": write upstream -> downstream.");
    const upstream=find(sides[0],index+1),downstream=find(sides[1],index+1);
+   if(upstream===downstream)throw new Error("Line "+(index+1)+": a repository cannot depend on itself.");
+   if(dependencies.some(d=>d.upstream===upstream&&d.downstream===downstream))throw new Error("Line "+(index+1)+": "+sides[0].trim()+" -> "+sides[1].trim()+" is declared twice.");
    const chosen=(kindText?kindText.split(",").map(k=>k.trim().toUpperCase()).filter(Boolean):[]);
    for(const kind of chosen)if(!kinds.includes(kind))throw new Error("Line "+(index+1)+": unknown gate "+kind+".");
    let module="",version="";
@@ -49,6 +51,21 @@ export function parseDependencies(text:string,linked:Repository[]):{dependencies
    }
    dependencies.push({upstream,downstream,kinds:["UPSTREAM_MERGE",...chosen.filter(k=>k!=="UPSTREAM_MERGE")],module,version});
   });
+  const cycle=cycleOf(dependencies);
+  if(cycle.length)throw new Error("These dependencies form a cycle through "+cycle.map(id=>linked.find(r=>r.id===id)?.name??id).join(", ")+"; delivery could never start. Remove one of them.");
  }catch(e){return {dependencies:[],error:e instanceof Error?e.message:String(e)};}
  return {dependencies,error:""};
+}
+
+/** The repositories that can never be ordered, sorted; empty when there is no
+ * cycle. The same layered order the delivery plan uses. */
+function cycleOf(dependencies:DeliveryDependency[]):string[]{
+ let remaining=[...new Set(dependencies.flatMap(d=>[d.upstream,d.downstream]))];
+ const done=new Set<string>();
+ for(;;){
+  const ready=remaining.filter(id=>dependencies.every(d=>d.downstream!==id||done.has(d.upstream)));
+  if(!ready.length)return remaining.sort();
+  ready.forEach(id=>done.add(id));
+  remaining=remaining.filter(id=>!done.has(id));
+ }
 }

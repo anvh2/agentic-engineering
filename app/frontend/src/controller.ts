@@ -3,7 +3,7 @@ import { persistKnowledgeSource } from "./services/knowledge-source";
 import { deleteGlobalDocument, syncGlobalKnowledge } from "./services/global-knowledge";
 import { syncRoles, roleReadOnly } from "./services/roles";
 import { detectProjectTools, scanProjectFolder } from "./services/harness-console";
-import { setMachineTools } from "./pages/projects";
+import { setMachineTools, setProjectSaveError } from "./pages/projects";
 import { toggleKnowledgeGroup, invalidateExecutionContextPreview, refreshExecutionContextPreview, syncModelFields, missingModelHarnesses } from "./pages/team";
 import {profiles,conversation,loadConversation,sendAgentChat,stopAgentChat} from "./services/agent-chat";
 import {BrowserOpenURL} from "./wailsjs/runtime/runtime";
@@ -77,10 +77,11 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   const keepRepository=(key:Parameters<typeof saveRepository>[0],directory:string)=>void saveRepository(key,directory).catch(error=>window.alert("Could not save the repository choice. "+String(error)));
   subscribeChat(name=>{if(page==="Chat")updateChatStream(root,name,consoles[name].output,consoles[name].activity,consoles[name].blocks);if(page==="Chat"&&detail.startsWith("agent:")&&conversation(detail.slice(6),projectFilter).active?.harness===name){const panel=root.querySelector<HTMLDetailsElement>("#agent-session-monitor");if(panel){const template=document.createElement("template");template.innerHTML=renderSessionMonitor({...ctx,nav:{...ctx.nav,detail,projectFilter}});const next=template.content.firstElementChild as HTMLDetailsElement|null;if(next){next.open=panel.open;panel.replaceWith(next);}}}});
   window.addEventListener("ae:context-preview-updated",()=>{if(page==="Team"&&detail)render();});
-  const persistProjects=async()=>{
+  const persistProjects=async(rejected?:(reason:string)=>void)=>{
     try{await syncWorkingProjects(state,{save:true});invalidateExecutionContextPreview();return true;}
     catch(error){
-      window.alert("Could not save project settings. "+String(error));
+      if(rejected)rejected(String(error).replace(/^Error:\s*/,""));
+      else window.alert("Could not save project settings. "+String(error));
       try{await syncWorkingProjects(state,{})}catch(refreshError){console.error("Reload projects",refreshError)}
       render();return false;
     }
@@ -132,7 +133,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if(project&&data.projectToolConfig){const name=data.projectToolConfig;const notes=window.prompt("Tool usage instructions (no secrets)",project.tools?.[name]?.notes||"");if(notes!==null){project.tools??={};project.tools[name]={enabled:project.tools[name]?.enabled||false,notes};if(await persistProjects())render();}return;}
     if(project&&("projectEnvAdd" in data||data.projectEnv!==undefined)){const index=data.projectEnv===undefined?-1:Number(data.projectEnv);const old=project.environments?.[index];const name=window.prompt("Environment name",old?.name||"");if(!name?.trim())return;const access=window.prompt("Access: Disabled, Read-only, or Read / Write",old?.access||"Disabled");if(!access||!["Disabled","Read-only","Read / Write"].includes(access))return;const target=window.prompt("Target references (no credentials)",old?.target||"");if(target===null)return;const tools=window.prompt("Tool names, comma separated",old?.tools||"");if(tools===null)return;project.environments??=[];const env={name:name.trim(),access,target,tools};if(index<0)project.environments.push(env);else project.environments[index]=env;if(await persistProjects())render();return;}
     if("projectDiscard" in data&&project){render();return;}
-    if("projectSave" in data&&project){if(tab==="Profile"){project.profile={application:value("project-application"),architecture:value("project-architecture"),languages:value("project-languages"),frameworks:value("project-frameworks"),storage:value("project-storage"),capabilities:value("project-capabilities"),exclude:value("project-exclude"),instructions:value("project-instructions")};}else{const name=value("project-name");if(!name)return;const parsed=parseDependencies(value("project-delivery-dependencies"),state.repos.filter(r=>project.repos.includes(r.id)));if(parsed.error){window.alert(parsed.error);return;}project.name=name;project.description=value("project-description");project.deliveryPolicy=value("project-delivery-policy") as DeliveryPolicyValue;project.deliveryDependencies=parsed.dependencies;}if(await persistProjects())render();return;}
+    if("projectSave" in data&&project){if(tab==="Profile"){project.profile={application:value("project-application"),architecture:value("project-architecture"),languages:value("project-languages"),frameworks:value("project-frameworks"),storage:value("project-storage"),capabilities:value("project-capabilities"),exclude:value("project-exclude"),instructions:value("project-instructions")};}else{const name=value("project-name");if(!name)return;const draft=value("project-delivery-dependencies");const parsed=parseDependencies(draft,state.repos.filter(r=>project.repos.includes(r.id)));if(parsed.error){setProjectSaveError({project:project.id,text:parsed.error,draft});render();return;}project.name=name;project.description=value("project-description");project.deliveryPolicy=value("project-delivery-policy") as DeliveryPolicyValue;project.deliveryDependencies=parsed.dependencies;setProjectSaveError(null);if(!await persistProjects(reason=>setProjectSaveError({project:project.id,text:reason,draft})))return;render();return;}if(await persistProjects())render();return;}
     if("projectBrowseRepo" in data){const dir=await browseRepository();const input=root.querySelector<HTMLInputElement>("#new-name");if(dir&&input)input.value=dir;return;}
     if("agentNew" in data){detail="new-agent";render();return;}
     if(data.modelRefresh==="Claude"||data.modelRefresh==="Codex"){forgetModels(data.modelRefresh);syncModelFields(root,false);loadVisibleModels();return;}
