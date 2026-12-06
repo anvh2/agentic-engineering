@@ -77,7 +77,7 @@ Package `internal/service/deliveries`. Boundaries are interfaces so tests fake o
 | `queries.go`, `view.go` | Project-scoped reads shaped for the UI. |
 
 `internal/external/workspace/publish.go` holds the Git operations, `internal/external/remote` the GitHub adapter and
-`internal/external/registry` the Go module checks.
+`internal/external/registry` the downstream version check. Whether an upstream release is published is read by the service from the release tag on the upstream remote.
 
 ### Safety properties and where they are tested
 
