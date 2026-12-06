@@ -123,6 +123,7 @@ export async function commentIssue(issueId:string,body:string,requestId=crypto.r
  try {
   const result=await CommentOnIssue(issueId,requestId,body.trim());
   await loadBoard();
+  await refresh(issueId);
   tell(issueId,deliveries[result.delivery]??result.delivery);
   return true;
  }catch(error){

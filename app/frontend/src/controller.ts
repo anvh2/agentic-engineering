@@ -37,9 +37,23 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     const sameProfile=page==="Team"&&nav.page===page&&nav.detail===detail&&nav.projectFilter===projectFilter&&!!root.querySelector(".team-split");
     const selectors=["main",".page-content",".team-view",".team-profile",".team-properties"];
     const positions=sameProfile?selectors.map(selector=>{const el=root.querySelector<HTMLElement>(selector);return {selector,top:el?.scrollTop??0,left:el?.scrollLeft??0};}):[];
+    const sameIssueChat=page==="Chat"&&detail.startsWith("issue:")&&nav.page===page&&nav.detail===detail&&nav.projectFilter===projectFilter&&nav.tab===tab;
+    const oldTranscript=sameIssueChat?root.querySelector<HTMLElement>(".chat-transcript"):null;
+    const scroll=oldTranscript?.scrollTop??0;
+    const follow=!oldTranscript||oldTranscript.scrollHeight-scroll-oldTranscript.clientHeight<80;
+    const oldPrompt=sameIssueChat?root.querySelector<HTMLTextAreaElement>("#issue-chat-prompt"):null;
+    const selection=oldPrompt&&document.activeElement===oldPrompt?[oldPrompt.selectionStart,oldPrompt.selectionEnd]:null;
+    const openPanels=sameIssueChat?Array.from(root.querySelectorAll<HTMLDetailsElement>(".chat-bottom details")).map(p=>p.open):[];
     Object.assign(nav,{page,projectFilter,detail,tab,modal,roleSelected});
     renderLayout(root,ctx);
     for(const position of positions){const el=root.querySelector<HTMLElement>(position.selector);if(el){el.scrollTop=position.top;el.scrollLeft=position.left;}}
+    if(page==="Chat"&&detail.startsWith("issue:")){
+      const transcript=root.querySelector<HTMLElement>(".chat-transcript");
+      if(transcript)transcript.scrollTop=follow?transcript.scrollHeight:scroll;
+      root.querySelectorAll<HTMLDetailsElement>(".chat-bottom details").forEach((p,i)=>{if(openPanels[i]!==undefined)p.open=openPanels[i];});
+      const prompt=root.querySelector<HTMLTextAreaElement>("#issue-chat-prompt");
+      if(prompt&&selection){prompt.focus({preventScroll:true});prompt.setSelectionRange(selection[0],selection[1]);const options=root.querySelector("#issue-mention-options");if(options)options.innerHTML=renderIssueMentions(detail.slice(6),prompt.value,prompt.selectionStart);}
+    }
     keepSelection();loadHistory();loadVisibleModels();
   };
   // Model pickers list what the harness CLI offers; read it once per harness and fill them in.
@@ -418,6 +432,6 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   });
 
   render();
-  initIssueRuntime(()=>{if((page==="Sessions"||page==="Usage & Cost"||page==="Overview"||page==="Chat")&&!modal)render();});
+  initIssueRuntime(()=>{if((page==="Sessions"||page==="Usage & Cost"||page==="Overview"||(page==="Chat"&&detail.startsWith("issue:")))&&!modal)render();});
   void scanAgents().then(()=>{if((page==="Overview"||page==="Chat"||page==="Team"&&tab!=="Roles")&&!modal)render();});
 }
