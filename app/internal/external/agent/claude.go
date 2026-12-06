@@ -25,7 +25,39 @@ import (
 // TurnSpec.Access, always inside Claude's own permission system.
 type ClaudeAdapter struct{}
 
-const claudeSandboxSettings = `{"sandbox":{"enabled":true,"autoAllowBashIfSandboxed":true,"allowUnsandboxedCommands":false}}`
+// claudeSandbox is the --settings value for implement and review turns. The
+// sandbox lets Bash write to the working directory, --add-dir directories and
+// its own temporary directory. The runtime's per-session Go build cache
+// (TurnSpec.CacheDirectory, exported as GOCACHE) lives outside all three, so
+// it is granted by name and nothing else is: without it `go test` cannot
+// initialize its cache, and the turn cannot verify Go work (D-03).
+type claudeSandbox struct {
+	Sandbox struct {
+		Enabled                  bool                     `json:"enabled"`
+		AutoAllowBashIfSandboxed bool                     `json:"autoAllowBashIfSandboxed"`
+		AllowUnsandboxedCommands bool                     `json:"allowUnsandboxedCommands"`
+		Filesystem               *claudeSandboxFilesystem `json:"filesystem,omitempty"`
+	} `json:"sandbox"`
+}
+
+type claudeSandboxFilesystem struct {
+	AllowWrite []string `json:"allowWrite"`
+}
+
+func claudeSandboxSettings(cacheDirectory string) (string, error) {
+	var settings claudeSandbox
+	settings.Sandbox.Enabled = true
+	settings.Sandbox.AutoAllowBashIfSandboxed = true
+	settings.Sandbox.AllowUnsandboxedCommands = false
+	if cacheDirectory != "" {
+		if !filepath.IsAbs(cacheDirectory) || filepath.Clean(cacheDirectory) != cacheDirectory || filepath.Dir(cacheDirectory) == cacheDirectory {
+			return "", errors.New("the build cache directory must be a clean absolute path below the root")
+		}
+		settings.Sandbox.Filesystem = &claudeSandboxFilesystem{AllowWrite: []string{cacheDirectory}}
+	}
+	b, err := json.Marshal(settings)
+	return string(b), err
+}
 
 func (ClaudeAdapter) Kind() Kind { return Claude }
 
@@ -55,9 +87,14 @@ func claudeArgs(spec TurnSpec, mcpConfigPath string, persistent bool) ([]string,
 		args = append(args, "mcp__"+MCPServerName+"__"+tool)
 	}
 	if spec.Access == AccessImplement || spec.Access == AccessReview {
-		// Claude's own sandbox confines writes to the workspace and keeps the
-		// network closed; the unsandboxed escape hatch stays disabled.
-		args = append(args, "--settings", claudeSandboxSettings)
+		// Claude's own sandbox confines writes to the workspace and the
+		// runtime's build cache and keeps the network closed; the unsandboxed
+		// escape hatch stays disabled.
+		settings, err := claudeSandboxSettings(spec.CacheDirectory)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, "--settings", settings)
 	}
 	if spec.Access == AccessImplement {
 		args = append(args, "--permission-mode", "acceptEdits")

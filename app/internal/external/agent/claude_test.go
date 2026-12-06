@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -181,6 +182,45 @@ func TestClaudeAccessStaysInsideNativeSandbox(t *testing.T) {
 		if !strings.Contains(joined, "--add-dir /repo/second") ||
 			!strings.Contains(joined, "mcp__agentic_engineering__submit_review") {
 			t.Fatalf("missing workspace or tool grant: %s", joined)
+		}
+	}
+}
+
+// D-03: the sandbox grants Bash write access to the runtime's build cache, and
+// to nothing else beyond its defaults; the escape hatch stays closed.
+func TestClaudeSandboxGrantsOnlyTheBuildCache(t *testing.T) {
+	cache := "/private/var/folders/x/T/ae-native-cache/ses_1"
+	for _, access := range []Access{AccessImplement, AccessReview} {
+		spec := claudeFixture()
+		spec.Access, spec.CacheDirectory = access, cache
+		args, err := ClaudeArgs(spec, "/tmp/mcp.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.Index(args, "--settings")
+		if i < 0 || i+1 >= len(args) {
+			t.Fatalf("access %q: no sandbox settings: %v", access, args)
+		}
+		var settings claudeSandbox
+		if err := json.Unmarshal([]byte(args[i+1]), &settings); err != nil {
+			t.Fatal(err)
+		}
+		s := settings.Sandbox
+		if !s.Enabled || s.AllowUnsandboxedCommands || s.Filesystem == nil || !slices.Equal(s.Filesystem.AllowWrite, []string{cache}) {
+			t.Fatalf("access %q: sandbox settings %s", access, args[i+1])
+		}
+	}
+	spec := claudeFixture()
+	spec.Access, spec.CacheDirectory = AccessNative, cache
+	args, err := ClaudeArgs(spec, "/tmp/mcp.json")
+	if err != nil || slices.Contains(args, "--settings") {
+		t.Fatalf("native access must keep the owner's own settings: %v %v", args, err)
+	}
+	for _, bad := range []string{"relative/cache", "/", "/tmp/../etc"} {
+		spec := claudeFixture()
+		spec.Access, spec.CacheDirectory = AccessImplement, bad
+		if _, err := ClaudeArgs(spec, "/tmp/mcp.json"); err == nil {
+			t.Fatalf("cache directory %q accepted", bad)
 		}
 	}
 }
