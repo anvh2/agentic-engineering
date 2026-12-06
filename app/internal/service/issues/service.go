@@ -649,11 +649,15 @@ func (s *Service) Comment(ctx context.Context, issueID, requestID, body string) 
 		s.mu.Unlock()
 		return CommentResult{}, fmt.Errorf("%w: reopen the issue before commenting", ErrInvalidRequest)
 	}
+	e := s.executions[issueID]
+	if e != nil && (e.view.Phase == PhaseAccepting || e.view.Phase == PhaseAccepted) {
+		s.mu.Unlock()
+		return CommentResult{}, fmt.Errorf("%w: execution is not accepting messages", ErrInvalidRequest)
+	}
 	if _, err := s.board.AppendIssueComment(ctx, issueID, working.Comment{ID: requestID, Body: body}); err != nil {
 		s.mu.Unlock()
 		return CommentResult{}, s.boardError(err)
 	}
-	e := s.executions[issueID]
 	if e == nil {
 		s.mu.Unlock()
 		return CommentResult{Delivery: "recorded", Recipients: []string{}}, nil
@@ -683,8 +687,10 @@ func (s *Service) Comment(ctx context.Context, issueID, requestID, body string) 
 		s.mu.Unlock()
 		return result, err
 	}
+	// Keep execution identity stable through durable message insertion and
+	// queue registration. Acceptance and fresh starts use the same lock.
 	objectiveID := e.view.ObjectiveID
-	s.mu.Unlock()
+	defer s.mu.Unlock()
 
 	to := ""
 	if len(targets) == 1 {
@@ -695,11 +701,6 @@ func (s *Service) Comment(ctx context.Context, issueID, requestID, body string) 
 		return CommentResult{}, fmt.Errorf("record comment: %w", err)
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if e.commentsSeen[requestID] {
-		return result, nil
-	}
 	e.commentsSeen[requestID] = true
 	s.recordLocked(e, "comment", "Director", body)
 	if s.executions[issueID] != e || e.view.Phase == PhaseAccepting || e.view.Phase == PhaseAccepted || len(targets) == 0 {

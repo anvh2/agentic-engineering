@@ -23,6 +23,7 @@ export function renderSessionMonitor(ctx:ViewContext):string {
 }
 export const issueChatDrafts=new Map<string,string>();
 export const issueChatSending=new Set<string>();
+export const issueChatRequests=new Map<string,{body:string;id:string}>();
 export function renderChat(ctx:ViewContext):string {
  if(ctx.nav.detail.startsWith("issue:")){
  const id=ctx.nav.detail.slice(6),issue=issues().find(i=>i.id===id&&(ctx.nav.projectFilter==="all"||i.project===ctx.nav.projectFilter)),run=execution(id);

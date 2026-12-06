@@ -13,7 +13,7 @@ import { consoles, runPrompt, stopPrompt, openTerminal, currentRepository, brows
 import { installAdapter, scanAgent, scanAgents } from "./services/agent-connection";
 import { adapterConsentModal } from "./components/dialog";
 import type { Agent } from "./types";
-import {issueChatDrafts,issueChatSending, renderSessionMonitor } from "./pages/chat";
+import {issueChatDrafts,issueChatSending,issueChatRequests, renderSessionMonitor } from "./pages/chat";
 import type { ViewContext } from "./view-context";
 import { syncWorkingProjects } from "./services/working-projects";
 import { loadTeam, saveTeam, setAgentActive, deleteAgent, inactiveAgents } from "./services/team-registry";
@@ -281,7 +281,9 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       const id=detail.slice(6),issue=issues().find(i=>i.id===id&&(projectFilter==="all"||i.project===projectFilter)),run=execution(id),body=value("issue-chat-prompt").trim();
       if(!issue||issue.status==="DONE"||!run||run.phase==="ACCEPTED"||run.phase==="ACCEPTING"||!body||issueChatSending.has(id))return;
       issueChatDrafts.set(id,body);issueChatSending.add(id);render();
-      try{if(await commentIssue(id,body))issueChatDrafts.delete(id);}finally{issueChatSending.delete(id);render();}return;
+      const prior=issueChatRequests.get(id),request=prior?.body===body?prior:{body,id:crypto.randomUUID()};
+      issueChatRequests.set(id,request);
+      try{if(await commentIssue(id,body,request.id)){issueChatRequests.delete(id);if(issueChatDrafts.get(id)===body)issueChatDrafts.delete(id);}}finally{issueChatSending.delete(id);render();}return;
     }
     if(data.issueChat){const issue=issues().find(i=>i.id===data.issueChat&&(projectFilter==="all"||i.project===projectFilter));if(!issue||!execution(issue.id))return;page="Chat";detail="issue:"+issue.id;tab="";render();return;}
     if(data.agentChat){if(!profiles(state).some(a=>a.id===data.agentChat))return;page="Chat";detail="agent:"+data.agentChat;tab="";render();return;}
