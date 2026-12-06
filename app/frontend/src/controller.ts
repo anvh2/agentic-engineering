@@ -6,14 +6,14 @@ import { detectProjectTools, scanProjectFolder } from "./services/harness-consol
 import { setMachineTools } from "./pages/projects";
 import { toggleKnowledgeGroup, invalidateExecutionContextPreview, refreshExecutionContextPreview, syncModelFields, missingModelHarnesses } from "./pages/team";
 import {profiles,conversation,loadConversation,sendAgentChat,stopAgentChat} from "./services/agent-chat";
-import {execution,initIssueRuntime,moveIssue,reopenIssue} from "./services/issue-runtime";
+import {execution,initIssueRuntime,moveIssue,reopenIssue,commentIssue} from "./services/issue-runtime";
 import {updateChatStream} from "./components/chat-view";
 import { saveIssue,statuses,priorities,issues,projectPrefix,setProjectPrefix } from "./services/work-board";
 import { consoles, runPrompt, stopPrompt, openTerminal, currentRepository, browseRepository, subscribeChat, loadConsole } from "./services/harness-console";
 import { installAdapter, scanAgent, scanAgents } from "./services/agent-connection";
 import { adapterConsentModal } from "./components/dialog";
 import type { Agent } from "./types";
-import { renderSessionMonitor } from "./pages/chat";
+import {issueChatDrafts,issueChatSending, renderSessionMonitor } from "./pages/chat";
 import type { ViewContext } from "./view-context";
 import { syncWorkingProjects } from "./services/working-projects";
 import { loadTeam, saveTeam, setAgentActive, deleteAgent, inactiveAgents } from "./services/team-registry";
@@ -273,6 +273,16 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if("currentRepo" in data){const name=detail==="Claude"?"Claude":"Codex";void currentRepository().then(dir=>{if(!dir){window.alert("No Git repository found in the app working directory. Enter the local path.");return;}consoles[name].dir=dir;keepRepository(consoleKey(name),dir);if(page==="Chat")render();}).catch(e=>window.alert(String(e)));return;}
     if("reviewPrompt" in data){const c=consoles[detail==="Claude"?"Claude":"Codex"];if(!c.dir.trim()){window.alert("Select a real repository directory before reviewing code.");return;}c.prompt="Review this repository without modifying files. Inspect the current branch, architecture, correctness, security, maintainability and tests. Report prioritized findings with file references and distinguish verified evidence from assumptions.";render();return;}
     if(data.reopenIssue){const issue=issues().find(i=>i.id===data.reopenIssue&&i.project===projectFilter);if(!issue)return;if(!await reopenIssue(issue.id))window.alert("Unable to reopen issue. Refresh and try again.");render();return;}
+    if(data.issueMention&&page==="Chat"&&detail.startsWith("issue:")){
+      const field=root.querySelector<HTMLTextAreaElement>("#issue-chat-prompt");if(!field)return;
+      field.setRangeText("@"+data.issueMention+" ",field.selectionStart,field.selectionEnd,"end");issueChatDrafts.set(detail.slice(6),field.value);field.focus();return;
+    }
+    if("issueSend" in data&&page==="Chat"&&detail.startsWith("issue:")){
+      const id=detail.slice(6),issue=issues().find(i=>i.id===id&&(projectFilter==="all"||i.project===projectFilter)),run=execution(id),body=value("issue-chat-prompt").trim();
+      if(!issue||issue.status==="DONE"||!run||run.phase==="ACCEPTED"||run.phase==="ACCEPTING"||!body||issueChatSending.has(id))return;
+      issueChatDrafts.set(id,body);issueChatSending.add(id);render();
+      try{if(await commentIssue(id,body))issueChatDrafts.delete(id);}finally{issueChatSending.delete(id);render();}return;
+    }
     if(data.issueChat){const issue=issues().find(i=>i.id===data.issueChat&&(projectFilter==="all"||i.project===projectFilter));if(!issue||!execution(issue.id))return;page="Chat";detail="issue:"+issue.id;tab="";render();return;}
     if(data.agentChat){if(!profiles(state).some(a=>a.id===data.agentChat))return;page="Chat";detail="agent:"+data.agentChat;tab="";render();return;}
     if("agentBrowseRepo" in data){const id=detail.slice(6),c=conversation(id,projectFilter),key=agentKey(id,projectFilter);if(c.running)return;void browseRepository().then(dir=>{if(dir){c.repositoryDir=dir;keepRepository(key,dir);render()}}).catch(e=>{c.error=String(e);render()});return;}
@@ -332,7 +342,8 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   });
   document.addEventListener("pointerdown",event=>{const menu=root.querySelector<HTMLDetailsElement>(".project-switcher[open]");if(menu&&event.target instanceof Node&&!menu.contains(event.target))menu.open=false;});
   root.addEventListener("keydown",event=>{if((event.key==="Enter"||event.key===" ")&&event.target instanceof Element&&toggleKnowledgeGroup(event.target,ctx)){event.preventDefault();return;}if(event.key==="Escape"){const menu=root.querySelector<HTMLDetailsElement>(".project-switcher[open]");if(menu){menu.open=false;menu.querySelector("summary")?.focus();}}});
-  root.addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.isComposing&&event.target instanceof HTMLTextAreaElement&&["console-prompt","agent-chat-prompt"].includes(event.target.id)){event.preventDefault();root.querySelector<HTMLButtonElement>(event.target.id==="agent-chat-prompt"?"[data-agent-send]":"[data-run-prompt]")?.click();}});
+  root.addEventListener("input",event=>{if(page==="Chat"&&detail.startsWith("issue:")&&event.target instanceof HTMLTextAreaElement&&event.target.id==="issue-chat-prompt")issueChatDrafts.set(detail.slice(6),event.target.value);});
+  root.addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.isComposing&&event.target instanceof HTMLTextAreaElement&&["console-prompt","agent-chat-prompt","issue-chat-prompt"].includes(event.target.id)){event.preventDefault();root.querySelector<HTMLButtonElement>(event.target.id==="issue-chat-prompt"?"[data-issue-send]":event.target.id==="agent-chat-prompt"?"[data-agent-send]":"[data-run-prompt]")?.click();}});
 
   root.addEventListener("keydown",(event)=>{if(event.key==="Enter"&&event.target instanceof HTMLInputElement&&event.target.hasAttribute("data-project-tag-entry")){event.preventDefault();event.target.closest("[data-project-tags]")?.querySelector<HTMLButtonElement>("[data-project-tag-add]")?.click();}});
   root.addEventListener("input",(event)=>{

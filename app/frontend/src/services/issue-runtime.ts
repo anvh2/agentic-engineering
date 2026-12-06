@@ -117,11 +117,11 @@ const deliveries:Record<string,string>={
  recorded:"Saved to the collaboration log. @mention an agent to ask for a response."
 };
 
-export async function commentIssue(issueId:string,body:string): Promise<boolean> {
+export async function commentIssue(issueId:string,body:string,requestId=crypto.randomUUID()): Promise<boolean> {
  if(!issues().some(issue=>issue.id===issueId)||!body.trim())return false;
  notices.delete(issueId);
  try {
-  const result=await CommentOnIssue(issueId,crypto.randomUUID(),body.trim());
+  const result=await CommentOnIssue(issueId,requestId,body.trim());
   await loadBoard();
   tell(issueId,deliveries[result.delivery]??result.delivery);
   return true;

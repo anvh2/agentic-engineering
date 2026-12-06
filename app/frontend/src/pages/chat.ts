@@ -1,6 +1,6 @@
 import { emptyState, action as emptyAction } from "../components/primitives";
 import {issues,enumLabel} from "../services/work-board";
-import {execution,totals,tokens,money} from "../services/issue-runtime";
+import {execution,totals,tokens,money,notice} from "../services/issue-runtime";
 import {profiles,conversation} from "../services/agent-chat";
 import {renderChatView,renderMessage} from "../components/chat-view";
 import {renderChatComposer} from "../components/chat-composer";
@@ -21,6 +21,8 @@ export function renderSessionMonitor(ctx:ViewContext):string {
  const line=(label:string,value:string)=>'<div style="display:flex;justify-content:space-between;gap:12px"><span>'+escapeHTML(label)+'</span><span>'+escapeHTML(value)+'</span></div>';
  return '<details id="agent-session-monitor" style="border:1px solid #80808044;border-radius:8px;padding:8px 12px;margin-bottom:8px;font-size:12px"><summary style="cursor:pointer">Session monitor · '+status+' · '+(pct===undefined?"Context unavailable":pct+"% context used")+'</summary><div style="display:grid;gap:6px;padding-top:8px">'+(pct===undefined?"":'<progress style="width:100%" max="100" value="'+pct+'"></progress>')+line("Provider",a.harness)+line("Model preference",a.model)+line("Context",w?w.used.toLocaleString()+" / "+w.size.toLocaleString():"Unavailable")+line("Input / output",u?u.inputTokens.toLocaleString()+" / "+u.outputTokens.toLocaleString():"Unavailable")+line("Reported cost",w?.cost?String(w.cost.amount)+" "+w.cost.currency:"Unavailable")+line("Last session ID",c.lastResult?.sessionId??"Unavailable")+'</div></details>';
 }
+export const issueChatDrafts=new Map<string,string>();
+export const issueChatSending=new Set<string>();
 export function renderChat(ctx:ViewContext):string {
  if(ctx.nav.detail.startsWith("issue:")){
  const id=ctx.nav.detail.slice(6),issue=issues().find(i=>i.id===id&&(ctx.nav.projectFilter==="all"||i.project===ctx.nav.projectFilter)),run=execution(id);
@@ -34,7 +36,14 @@ export function renderChat(ctx:ViewContext):string {
  const options=[["all","All attempts"],...Array.from({length:run.attempt},(_,i)=>[String(i+1),label(i+1)]),...(history.some(m=>!m.attempt)?[["0","Unattributed messages"]]:[])];
  const filter='<div style="padding:8px 20px"><label>History <select id="issue-chat-attempt">'+options.map(([value,name])=>'<option value="'+value+'" '+(selected===value?"selected":"")+'>'+name+'</option>').join("")+'</select></label></div>';
  const monitor=renderIssueSessionMonitor(run,selected);
- return renderChatView({title:issue.issueKey+" · "+issue.title,subtitle:enumLabel(issue.status)+" · Attempt "+run.attempt,messages:[],transcript:filter+transcript,welcome:'<p class="wk-unavailable">No collaboration messages yet.</p>',composer:'<div class="chat-bottom"><button data-home-issue="'+escapeHTML(id)+'">Open issue ↗</button>'+(issue.status==="DONE"?'<button data-reopen-issue="'+escapeHTML(id)+'">Reopen issue</button>':"")+monitor+'<small>'+ (issue.status==="DONE"?"Archived · Read-only":"Read-only · Message routing is not enabled yet")+'</small><small>Conversation history across execution attempts.</small></div>'});
+ const archived=issue.status==="DONE";
+ const blocked=run.phase==="ACCEPTED"||run.phase==="ACCEPTING";
+ const controls='<button data-home-issue="'+escapeHTML(id)+'">Open issue ↗</button>'+(archived?'<button data-reopen-issue="'+escapeHTML(id)+'">Reopen issue</button>':"")+monitor;
+ const participants=[run.assignee,run.reviewer].filter(p=>p?.username);
+ const mentions=participants.map(p=>'<button type="button" data-issue-mention="'+escapeHTML(p.username)+'" title="'+escapeHTML(p.name)+'">@'+escapeHTML(p.username)+'</button>').join("");
+ const composer=archived||blocked?'<div class="chat-bottom">'+controls+'<small>'+(archived?"Archived · Read-only":"Start a new execution before messaging.")+'</small></div>':renderChatComposer({id:"issue-chat-prompt",placeholder:"Message the issue participants…",draft:issueChatDrafts.get(id),running:false,disabled:issueChatSending.has(id),send:"data-issue-send",stop:"",toolbar:mentions,hint:"@mention a participant to request a response · Enter to send"}).replace('<div class="chat-bottom">','<div class="chat-bottom">'+controls+'<small role="status">'+escapeHTML(notice(id))+'</small>');
+ return renderChatView({title:issue.issueKey+" · "+issue.title,subtitle:enumLabel(issue.status)+" · Attempt "+run.attempt,messages:[],transcript:filter+transcript,composer});
+
  }
  if(ctx.nav.detail.startsWith("agent:")){
  const id=ctx.nav.detail.slice(6),c=conversation(id,ctx.nav.projectFilter),a=profiles(ctx.state).find(a=>a.id===id);

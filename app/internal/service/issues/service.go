@@ -640,6 +640,15 @@ func (s *Service) Comment(ctx context.Context, issueID, requestID, body string) 
 		return CommentResult{}, ErrInvalidRequest
 	}
 	s.mu.Lock()
+	issue, err := s.board.WorkingIssue(ctx, issueID)
+	if err != nil {
+		s.mu.Unlock()
+		return CommentResult{}, s.boardError(err)
+	}
+	if issue.Status == working.Done {
+		s.mu.Unlock()
+		return CommentResult{}, fmt.Errorf("%w: reopen the issue before commenting", ErrInvalidRequest)
+	}
 	if _, err := s.board.AppendIssueComment(ctx, issueID, working.Comment{ID: requestID, Body: body}); err != nil {
 		s.mu.Unlock()
 		return CommentResult{}, s.boardError(err)
