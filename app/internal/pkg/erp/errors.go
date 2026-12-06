@@ -61,6 +61,11 @@ const (
 	DeliveryRetryRefused
 	DeliverySnapshotChanged
 	DeliveryFailed
+	KnowledgeInvalidURL
+	KnowledgeInvalidRef
+	KnowledgeInvalidJSON
+	KnowledgeInvalidManifest
+	KnowledgeTooLarge
 	end
 )
 
@@ -118,6 +123,11 @@ var messages = [end]string{
 	DeliveryRetryRefused:      "this repository delivery cannot be retried in its current state; read its recovery details",
 	DeliverySnapshotChanged:   "the reviewed snapshot changed; the change needs a new review before it can be delivered",
 	DeliveryFailed:            "delivery failed; see the repository's delivery activity",
+	KnowledgeInvalidURL:       "enter an HTTPS github.com repository URL, such as https://github.com/owner/repository, optionally ending in /tree/<branch> or /releases/tag/<tag>",
+	KnowledgeInvalidRef:       "the branch or tag name is not valid; choose one from the list or check its spelling",
+	KnowledgeInvalidJSON:      "the pasted text is not valid JSON; paste the complete knowledge pack JSON (at most 8 MiB)",
+	KnowledgeInvalidManifest:  "the knowledge pack manifest is unsupported or incomplete: it needs schema version 1, an ID, and 1 to 500 entries with unique IDs, safe relative paths and their content",
+	KnowledgeTooLarge:         "the knowledge source exceeds the download size limit; use a smaller repository or raise AE_KNOWLEDGE_MAX_BYTES",
 }
 
 func (code Code) Error() string {

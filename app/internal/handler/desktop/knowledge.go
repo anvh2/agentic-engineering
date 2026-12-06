@@ -1,10 +1,12 @@
 package desktop
 
 import (
-	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	"errors"
 
 	"github.com/go-logr/logr"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/github"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 )
 
@@ -25,22 +27,29 @@ func NewKnowledgeSource(session *Session, source *knowledge.Source, log logr.Log
 }
 
 func (s *KnowledgeSource) SyncRepository(rawURL, selectedRef, manifest string) (knowledge.KnowledgePack, error) {
+	logger := s.log.WithName("KnowledgeSource.SyncRepository")
 	ctx, err := s.session.get()
 	if err != nil {
 		return knowledge.KnowledgePack{}, err
 	}
 	pack, err := s.source.SyncRepository(ctx, rawURL, selectedRef, manifest)
-	return pack, s.failure("sync the GitHub knowledge pack", err)
+	if err != nil {
+		logger.Error(err, "Source.SyncRepository")
+		return pack, knowledgeError(err)
+	}
+	return pack, nil
 }
 
 func (s *KnowledgeSource) ListGitRefs(rawURL string) ([]GitRef, error) {
+	logger := s.log.WithName("KnowledgeSource.ListGitRefs")
 	ctx, err := s.session.get()
 	if err != nil {
 		return nil, err
 	}
 	refs, err := s.source.ListGitRefs(ctx, rawURL)
 	if err != nil {
-		return nil, s.failure("list GitHub branches and tags", err)
+		logger.Error(err, "Source.ListGitRefs")
+		return nil, knowledgeError(err)
 	}
 	result := make([]GitRef, 0, len(refs))
 	for _, ref := range refs {
@@ -50,36 +59,64 @@ func (s *KnowledgeSource) ListGitRefs(rawURL string) ([]GitRef, error) {
 }
 
 func (s *KnowledgeSource) ImportJSON(raw string) (knowledge.KnowledgePack, error) {
+	logger := s.log.WithName("KnowledgeSource.ImportJSON")
 	ctx, err := s.session.get()
 	if err != nil {
 		return knowledge.KnowledgePack{}, err
 	}
 	pack, err := s.source.ImportJSON(ctx, raw)
-	return pack, s.failure("import the knowledge pack", err)
+	if err != nil {
+		logger.Error(err, "Source.ImportJSON")
+		return pack, knowledgeError(err)
+	}
+	return pack, nil
 }
 
 func (s *KnowledgeSource) LoadLocal(root string) (knowledge.KnowledgePack, error) {
+	logger := s.log.WithName("KnowledgeSource.LoadLocal")
 	ctx, err := s.session.get()
 	if err != nil {
 		return knowledge.KnowledgePack{}, err
 	}
 	pack, err := knowledge.LoadLocal(ctx, root)
-	return pack, s.failure("load the local knowledge pack", err)
+	if err != nil {
+		logger.Error(err, "knowledge.LoadLocal")
+		return pack, knowledgeError(err)
+	}
+	return pack, nil
 }
 
 func (s *KnowledgeSource) ReadEntry(root, id string) (string, error) {
+	logger := s.log.WithName("KnowledgeSource.ReadEntry")
 	ctx, err := s.session.get()
 	if err != nil {
 		return "", err
 	}
 	text, err := knowledge.ReadEntry(ctx, root, id)
-	return text, s.failure("read the knowledge document", err)
+	if err != nil {
+		logger.Error(err, "knowledge.ReadEntry")
+		return text, knowledgeError(err)
+	}
+	return text, nil
 }
 
-func (s *KnowledgeSource) failure(operation string, err error) error {
-	if err == nil {
-		return nil
+// knowledgeError translates a knowledge failure into the catalog error that
+// tells the Director what to correct. Other causes stay private.
+func knowledgeError(err error) error {
+	if errors.Is(err, github.ErrInvalidURL) {
+		return erp.KnowledgeInvalidURL
 	}
-	s.log.Error(err, "knowledge operation failed", "operation", operation)
+	if errors.Is(err, github.ErrInvalidRef) {
+		return erp.KnowledgeInvalidRef
+	}
+	if errors.Is(err, github.ErrTooLarge) {
+		return erp.KnowledgeTooLarge
+	}
+	if errors.Is(err, knowledge.ErrInvalidJSON) {
+		return erp.KnowledgeInvalidJSON
+	}
+	if errors.Is(err, knowledge.ErrInvalidManifest) {
+		return erp.KnowledgeInvalidManifest
+	}
 	return erp.KnowledgeFailed
 }

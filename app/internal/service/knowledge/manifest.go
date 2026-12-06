@@ -38,10 +38,10 @@ func LoadLocal(ctx context.Context, path string) (_ KnowledgePack, err error) {
 		return p, err
 	}
 	if err = json.Unmarshal(raw, &p); err != nil {
-		return p, fmt.Errorf("invalid manifest: %w", err)
+		return p, fmt.Errorf("%w: %w", ErrInvalidManifest, err)
 	}
 	if p.SchemaVersion != 1 || strings.TrimSpace(p.ID) == "" || len(p.Entries) == 0 || len(p.Entries) > 500 {
-		return KnowledgePack{}, errors.New("unsupported engineering-knowledge manifest")
+		return KnowledgePack{}, fmt.Errorf("%w: unsupported engineering-knowledge manifest", ErrInvalidManifest)
 	}
 	seen := make(map[string]bool, len(p.Entries))
 	seenPaths := make(map[string]bool, len(p.Entries))
@@ -51,15 +51,15 @@ func LoadLocal(ctx context.Context, path string) (_ KnowledgePack, err error) {
 		}
 		e := &p.Entries[i]
 		if strings.TrimSpace(e.ID) == "" || seen[e.ID] {
-			return KnowledgePack{}, errors.New("duplicate or empty knowledge ID")
+			return KnowledgePack{}, fmt.Errorf("%w: duplicate or empty knowledge ID", ErrInvalidManifest)
 		}
 		seen[e.ID] = true
 		if _, err := safeKnowledgeRelativePath(e.Path); err != nil || seenPaths[e.Path] {
-			return KnowledgePack{}, fmt.Errorf("knowledge entry %s has an invalid or duplicate path", e.ID)
+			return KnowledgePack{}, fmt.Errorf("%w: knowledge entry %s has an invalid or duplicate path", ErrInvalidManifest, e.ID)
 		}
 		seenPaths[e.Path] = true
 		if e.Kind == "" || (e.Load != "bootstrap" && e.Load != "on-demand") || strings.TrimSpace(e.Status) == "" {
-			return KnowledgePack{}, fmt.Errorf("knowledge entry %s is missing kind, load, or document status", e.ID)
+			return KnowledgePack{}, fmt.Errorf("%w: knowledge entry %s is missing kind, load, or document status", ErrInvalidManifest, e.ID)
 		}
 		stat, err := directory.Stat(e.Path)
 		if err != nil {
