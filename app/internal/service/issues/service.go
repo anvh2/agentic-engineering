@@ -19,6 +19,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
+	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
 	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
@@ -108,7 +109,9 @@ type Turns interface {
 type Store interface {
 	CreateProject(ctx context.Context, name, description string) (core.Project, error)
 	CreateObjective(ctx context.Context, in core.ObjectiveInput) (core.ObjectiveRecord, error)
-	PostHumanMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string) (core.Message, error)
+	// PostIssueMessage writes a Director message of the issue conversation, once
+	// per client request, attributed to the attempt it names.
+	PostIssueMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string, binding coordination.MessageBinding) (core.Message, error)
 	ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]core.Message, error)
 	ListTasks(ctx context.Context, objectiveID string) ([]core.Task, error)
 	ListReviews(ctx context.Context, objectiveID string) ([]core.Review, error)
@@ -570,7 +573,7 @@ func (e *execution) queueBoardComments(issue working.Issue) {
 		if id == "" {
 			id = uuid.NewSHA1(uuid.NameSpaceOID, []byte(fmt.Sprintf("%s:legacy:%d", issue.ID, i))).String()
 		}
-		e.queued = append(e.queued, queuedComment{ID: id, Body: comment.Body})
+		e.queued = append(e.queued, queuedComment{ID: id, Body: comment.Body, Attempt: e.view.Attempt})
 		e.commentsSeen[id] = true
 	}
 }
@@ -644,6 +647,7 @@ func (s *Service) SendConversationMessage(ctx context.Context, issueID, requestI
 }
 
 func (s *Service) comment(ctx context.Context, issueID, requestID, body string, attempt int, agentIDs []string) (CommentResult, error) {
+	logger := s.log.WithName("Service.comment").WithValues("issue_id", issueID)
 	body = strings.TrimSpace(body)
 	if body == "" || len(body) > core.MaxMessageBytes {
 		return CommentResult{}, fmt.Errorf("%w: a comment needs 1 to %d bytes", ErrInvalidRequest, core.MaxMessageBytes)
@@ -697,7 +701,7 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 		result.Recipients = append(result.Recipients, p.profile.Username)
 	}
 	if e.view.ObjectiveID == "" {
-		e.queued = append(e.queued, queuedComment{ID: requestID, Body: body, AgentIDs: agentIDs, Typed: attempt > 0})
+		e.queued = append(e.queued, queuedComment{ID: requestID, Body: body, AgentIDs: agentIDs, Typed: attempt > 0, Attempt: e.view.Attempt})
 		result.Delivery = "on_retry"
 		if e.running {
 			result.Delivery = "queued"
@@ -721,8 +725,12 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 	if len(targets) == 1 {
 		to = targets[0].profile.Username
 	}
-	if _, err := s.store.PostHumanMessage(ctx, objectiveID, to, body, requestID); err != nil {
-
+	// The message is created once and attributed at creation: a repeated
+	// request finds the original, whichever objective holds it.
+	_, err = s.store.PostIssueMessage(ctx, objectiveID, to, body, requestID,
+		coordination.MessageBinding{IssueUID: issueID, Attempt: e.view.Attempt})
+	if err != nil {
+		logger.Error(err, "Store.PostIssueMessage")
 		return CommentResult{}, fmt.Errorf("record comment: %w", err)
 	}
 
@@ -996,42 +1004,23 @@ func (s *Service) ObjectiveChanged(objectiveID string) {
 func (s *Service) hydrate(ctx context.Context, view Execution, history []string) (Execution, error) {
 	var earlier []core.TurnSummary
 	view.ConversationMessages = []Message{}
-	attempts := map[int64]int{}
-	if reader, ok := s.durable.(interface {
-		IssueMessageAttempts(context.Context, string) (map[int64]int, error)
-	}); ok {
-		var err error
-		attempts, err = reader.IssueMessageAttempts(ctx, view.IssueID)
+	// Read the whole conversation newest page first; the paged query service
+	// replaces this once Get stops embedding history.
+	var before int64
+	for {
+		page, err := s.durable.ConversationMessages(ctx, store.ConversationQuery{IssueUID: view.IssueID, BeforeSeq: before, Limit: 200})
 		if err != nil {
 			return view, err
 		}
-	}
-	seen := make(map[string]bool)
-	for _, objectiveID := range append(slices.Clone(history), view.ObjectiveID) {
-		if objectiveID == "" || seen[objectiveID] {
-			continue
+		older := make([]Message, 0, len(page.Messages)+len(view.ConversationMessages))
+		for _, m := range page.Messages {
+			older = append(older, conversationMessage(m))
 		}
-		seen[objectiveID] = true
-		const pageSize = 100
-		var after int64
-		for {
-			messages, err := s.store.ListMessages(ctx, objectiveID, after, pageSize)
-			if err != nil {
-				return view, err
-			}
-			for _, m := range messages {
-				view.ConversationMessages = append(view.ConversationMessages, Message{
-					Attempt: attempts[m.Seq], Seq: m.Seq, From: m.From, To: m.To, Body: m.Body,
-					At: m.CreatedAt.Format(time.RFC3339Nano),
-				})
-				if m.Seq > after {
-					after = m.Seq
-				}
-			}
-			if len(messages) < pageSize {
-				break
-			}
+		view.ConversationMessages = append(older, view.ConversationMessages...)
+		if !page.HasMore {
+			break
 		}
+		before = page.Messages[0].Seq
 	}
 	for _, objectiveID := range history {
 		turns, err := s.store.ListTurns(ctx, objectiveID, core.MaxReadLimit)
@@ -1074,6 +1063,14 @@ func (s *Service) hydrate(ctx context.Context, view Execution, history []string)
 	applyTurns(&view, append(earlier, turns...))
 	applyScope(&view)
 	return view, nil
+}
+
+// conversationMessage converts a durable conversation message to its view.
+func conversationMessage(m store.ConversationMessage) Message {
+	return Message{
+		Attempt: m.Attempt, Seq: m.Seq, From: m.From, To: m.To, Body: m.Body, At: m.At.Format(time.RFC3339Nano),
+		RequestID: m.RequestID, FromName: m.FromName, FromHarness: m.FromHarness, FromDuty: m.FromDuty,
+	}
 }
 
 // applyTurns completes the view's runs from their durable turn records.

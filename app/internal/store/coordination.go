@@ -52,6 +52,9 @@ type Objectives interface {
 type Messages interface {
 	RequireRecipient(context.Context, string, string) error
 	FindMessageReplay(ctx context.Context, objectiveID, from, key string) (coordination.Message, string, error)
+	// FindIssueMessageReplay finds the Director message a client request already
+	// created anywhere in an issue conversation.
+	FindIssueMessageReplay(ctx context.Context, issueUID, key string) (coordination.Message, error)
 	InsertMessage(context.Context, coordination.MessageInsert) (int64, error)
 	ReadCursor(context.Context, string) (int64, error)
 	AdvanceReadCursor(context.Context, string, int64) error

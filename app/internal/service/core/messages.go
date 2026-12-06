@@ -27,7 +27,7 @@ func (s *Service) SendMessage(ctx context.Context, p Principal, in SendMessageIn
 	if in.To == p.Username {
 		return Message{}, invalid("cannot send a message to yourself")
 	}
-	m, created, err := s.insertMessage(ctx, p.ObjectiveID, p.Username, &p, in)
+	m, created, err := s.insertMessage(ctx, p.ObjectiveID, p.Username, &p, nil, in)
 	if err == nil && created {
 		s.notifyMessage(p.ObjectiveID)
 	}
@@ -37,6 +37,19 @@ func (s *Service) SendMessage(ctx context.Context, p Principal, in SendMessageIn
 // PostHumanMessage is a trusted (desktop) operation: the Director writes into
 // an objective's collaboration.
 func (s *Service) PostHumanMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string) (Message, error) {
+	return s.postHumanMessage(ctx, objectiveID, to, body, idempotencyKey, nil)
+}
+
+// PostIssueMessage is PostHumanMessage for a message that belongs to an issue
+// conversation. The binding attributes it to the attempt it was written in, and
+// the client request creates one message across every objective of the issue:
+// a repeat, including one a fresh start replays into a new objective, returns
+// the original message.
+func (s *Service) PostIssueMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string, binding coordination.MessageBinding) (Message, error) {
+	return s.postHumanMessage(ctx, objectiveID, to, body, idempotencyKey, &binding)
+}
+
+func (s *Service) postHumanMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string, binding *coordination.MessageBinding) (Message, error) {
 	if err := validateBody(body, MaxMessageBytes, "message body"); err != nil {
 		return Message{}, err
 	}
@@ -47,7 +60,7 @@ func (s *Service) PostHumanMessage(ctx context.Context, objectiveID, to, body, i
 			return Message{}, err
 		}
 	}
-	m, created, err := s.insertMessage(ctx, objectiveID, UsernameHuman, nil, SendMessageInput{To: to, Body: body, IdempotencyKey: idempotencyKey})
+	m, created, err := s.insertMessage(ctx, objectiveID, UsernameHuman, nil, binding, SendMessageInput{To: to, Body: body, IdempotencyKey: idempotencyKey})
 	if err == nil && created {
 		s.notifyMessage(objectiveID)
 	}
@@ -67,7 +80,7 @@ func validateBody(v string, max int, what string) error {
 	return nil
 }
 
-func (s *Service) insertMessage(ctx context.Context, objectiveID, from string, author *Principal, in SendMessageInput) (Message, bool, error) {
+func (s *Service) insertMessage(ctx context.Context, objectiveID, from string, author *Principal, binding *coordination.MessageBinding, in SendMessageInput) (Message, bool, error) {
 	digest := sha256Hex(in.To + "\x00" + in.Body)
 	var out Message
 	var created bool
@@ -79,6 +92,21 @@ func (s *Service) insertMessage(ctx context.Context, objectiveID, from string, a
 		}
 		if in.To != "" && in.To != UsernameHuman {
 			if err := tx.RequireRecipient(ctx, objectiveID, in.To); err != nil {
+				return err
+			}
+		}
+		if binding != nil {
+			// The request is idempotent across the whole conversation. Only the
+			// body must match: the recipients are resolved again for each objective.
+			original, err := tx.FindIssueMessageReplay(ctx, binding.IssueUID, in.IdempotencyKey)
+			if err == nil {
+				if original.Body != in.Body {
+					return conflict("idempotency_key was already used with different content")
+				}
+				out = original
+				return nil
+			}
+			if !errors.Is(err, store.ErrMissing) {
 				return err
 			}
 		}
@@ -109,6 +137,7 @@ func (s *Service) insertMessage(ctx context.Context, objectiveID, from string, a
 			Message: out,
 			Digest:  digest,
 			Key:     in.IdempotencyKey,
+			Binding: binding,
 		}
 		if author != nil {
 			input.TurnID = &author.TurnID

@@ -53,9 +53,10 @@ func NewCollaboration() *Collaboration {
 }
 
 var (
-	_ store.Messages = (*Collaboration)(nil)
-	_ store.Tasks    = (*Collaboration)(nil)
-	_ store.Reviews  = (*Collaboration)(nil)
+	_ store.Executions = (*Collaboration)(nil)
+	_ store.Messages   = (*Collaboration)(nil)
+	_ store.Tasks      = (*Collaboration)(nil)
+	_ store.Reviews    = (*Collaboration)(nil)
 )
 
 func (s *Collaboration) InsertProject(ctx context.Context, p c.Project, _ time.Time) error {
@@ -204,6 +205,9 @@ func (s *Collaboration) RequireRecipient(ctx context.Context, id, handle string)
 	return store.ErrMissing
 }
 
+// directorUsername is the sender of the Director's messages.
+const directorUsername = "human"
+
 func (s *Collaboration) FindMessageReplay(ctx context.Context, id, from, key string) (c.Message, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -216,6 +220,34 @@ func (s *Collaboration) FindMessageReplay(ctx context.Context, id, from, key str
 		}
 	}
 	return c.Message{}, "", store.ErrMissing
+}
+
+func (s *Collaboration) FindIssueMessageReplay(ctx context.Context, issueUID, key string) (c.Message, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if err := ctx.Err(); err != nil {
+		return c.Message{}, err
+	}
+	for _, m := range s.messages {
+		if m.Message.From == directorUsername && m.Key == key && s.origins[m.Message.Seq].issueUID == issueUID {
+			return m.Message, nil
+		}
+	}
+	return c.Message{}, store.ErrMissing
+}
+
+// originOf names the issue conversation and attempt a new message belongs to:
+// the one it was bound to, or that of the run that wrote it.
+func (s *Collaboration) originOf(in c.MessageInsert) messageOrigin {
+	if in.Binding != nil {
+		return messageOrigin{issueUID: in.Binding.IssueUID, attempt: in.Binding.Attempt}
+	}
+	if in.TurnID != nil {
+		if run, ok := s.runs[*in.TurnID]; ok {
+			return messageOrigin{issueUID: s.checkpoints[run.uid].checkpoint.IssueUID, attempt: run.attempt}
+		}
+	}
+	return messageOrigin{}
 }
 
 func (s *Collaboration) InsertMessage(ctx context.Context, in c.MessageInsert) (int64, error) {
@@ -233,7 +265,18 @@ func (s *Collaboration) InsertMessage(ctx context.Context, in c.MessageInsert) (
 			return 0, store.ErrStale
 		}
 	}
+	origin := s.originOf(in)
+	if origin.issueUID != "" && m.From == directorUsername {
+		for _, r := range s.messages {
+			if r.Message.From == m.From && r.Key == in.Key && s.origins[r.Message.Seq].issueUID == origin.issueUID {
+				return 0, store.ErrStale
+			}
+		}
+	}
 	in.Message.Seq = int64(len(s.messages)) + 1
+	if origin.issueUID != "" {
+		s.origins[in.Message.Seq] = origin
+	}
 	if in.TurnID != nil {
 		id := *in.TurnID
 		in.TurnID = &id

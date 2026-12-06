@@ -36,9 +36,15 @@ type Executions struct {
 	requests       map[string]string // request ID to the execution that used it
 	events         []store.ExecutionEvent
 	eventIndex     map[eventKey]store.ExecutionEvent
+	// origins records, once per message, the issue conversation and attempt it
+	// was written in; a message outside issue conversations has none.
+	origins map[int64]messageOrigin
 }
 
-var _ store.Executions = (*Executions)(nil)
+type messageOrigin struct {
+	issueUID string
+	attempt  int
+}
 
 func NewExecutions() *Executions {
 	return &Executions{
@@ -47,6 +53,7 @@ func NewExecutions() *Executions {
 		runs:        make(map[string]executionRun),
 		requests:    make(map[string]string),
 		eventIndex:  make(map[eventKey]store.ExecutionEvent),
+		origins:     make(map[int64]messageOrigin),
 	}
 }
 

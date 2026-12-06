@@ -200,12 +200,19 @@ type Activity struct {
 
 // Message is a durable collaboration message.
 type Message struct {
-	Attempt int `json:"attempt"` // Zero means no durable attempt attribution.
-	Seq  int64  `json:"seq"`
-	From string `json:"from"`
-	To   string `json:"to"`
-	Body string `json:"body"`
-	At   string `json:"at"`
+	Attempt int    `json:"attempt"` // Zero means no durable attempt attribution.
+	Seq     int64  `json:"seq"`
+	From    string `json:"from"`
+	To      string `json:"to"`
+	Body    string `json:"body"`
+	At      string `json:"at"`
+	// RequestID is the Director action that wrote the message; empty for agents.
+	RequestID string `json:"requestId,omitempty"`
+	// FromName, FromHarness and FromDuty identify the sending participant as it
+	// was in the message's objective, even after the Team changes.
+	FromName    string `json:"fromName,omitempty"`
+	FromHarness string `json:"fromHarness,omitempty"`
+	FromDuty    string `json:"fromDuty,omitempty"`
 }
 
 // Execution is the full view of one issue's execution.
@@ -226,26 +233,26 @@ type Execution struct {
 	// limit counts from it.
 	FirstAttempt int `json:"firstAttempt"`
 	// Metrics totals the runs of the current attempt apart from earlier ones.
-	Metrics         Metrics           `json:"metrics"`
-	ReviewRounds    int               `json:"reviewRounds"`
-	MaxReviewRounds int               `json:"maxReviewRounds"`
-	PendingComments int               `json:"pendingComments"`
-	ObjectiveID     string            `json:"objectiveId"`
-	Assignee        AgentRef          `json:"assignee"`
-	Reviewer        AgentRef          `json:"reviewer"`
-	Repositories    []RepositoryState `json:"repositories"`
-	Runs            []Run             `json:"runs"`
-	Commands        []Command         `json:"commands"`
-	Activity        []Activity        `json:"activity"`
-	Messages        []Message         `json:"messages"`
-	ConversationMessages []Message `json:"conversationMessages"`
-	Reviews         []core.Review     `json:"reviews"`
-	Tasks           []core.Task       `json:"tasks"`
-	Verification    []CriterionResult `json:"verification"`
-	ApprovedReview  string            `json:"approvedReview"`
-	AcceptedAt      string            `json:"acceptedAt"`
-	AcceptNote      string            `json:"acceptNote"`
-	UpdatedAt       string            `json:"updatedAt"`
+	Metrics              Metrics           `json:"metrics"`
+	ReviewRounds         int               `json:"reviewRounds"`
+	MaxReviewRounds      int               `json:"maxReviewRounds"`
+	PendingComments      int               `json:"pendingComments"`
+	ObjectiveID          string            `json:"objectiveId"`
+	Assignee             AgentRef          `json:"assignee"`
+	Reviewer             AgentRef          `json:"reviewer"`
+	Repositories         []RepositoryState `json:"repositories"`
+	Runs                 []Run             `json:"runs"`
+	Commands             []Command         `json:"commands"`
+	Activity             []Activity        `json:"activity"`
+	Messages             []Message         `json:"messages"`
+	ConversationMessages []Message         `json:"conversationMessages"`
+	Reviews              []core.Review     `json:"reviews"`
+	Tasks                []core.Task       `json:"tasks"`
+	Verification         []CriterionResult `json:"verification"`
+	ApprovedReview       string            `json:"approvedReview"`
+	AcceptedAt           string            `json:"acceptedAt"`
+	AcceptNote           string            `json:"acceptNote"`
+	UpdatedAt            string            `json:"updatedAt"`
 }
 
 // CommentResult tells the Director what happens to a comment.

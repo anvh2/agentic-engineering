@@ -802,6 +802,10 @@ export namespace issues {
 	    to: string;
 	    body: string;
 	    at: string;
+	    requestId?: string;
+	    fromName?: string;
+	    fromHarness?: string;
+	    fromDuty?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Message(source);
@@ -815,6 +819,10 @@ export namespace issues {
 	        this.to = source["to"];
 	        this.body = source["body"];
 	        this.at = source["at"];
+	        this.requestId = source["requestId"];
+	        this.fromName = source["fromName"];
+	        this.fromHarness = source["fromHarness"];
+	        this.fromDuty = source["fromDuty"];
 	    }
 	}
 	export class Usage {

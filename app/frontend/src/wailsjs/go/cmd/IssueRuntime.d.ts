@@ -36,6 +36,8 @@ export function SaveWorkingIssue(arg1:working.Issue):Promise<working.Issue>;
 
 export function SelectedProject(arg1:string,arg2:boolean):Promise<string>;
 
+export function SendConversationMessage(arg1:string,arg2:string,arg3:string,arg4:number,arg5:Array<string>):Promise<issues.CommentResult>;
+
 export function SetTeamAgentActive(arg1:string,arg2:boolean):Promise<void>;
 
 export function StartIssue(arg1:issues.StartRequest):Promise<issues.Execution>;
@@ -53,5 +55,3 @@ export function WorkingProjects(arg1:Array<working.Project>,arg2:boolean):Promis
 export function WorkingRoleRecords():Promise<Array<team.RoleRecord>>;
 
 export function WorkingRoles(arg1:Record<string, string>,arg2:boolean):Promise<Record<string, string>>;
-
-export function SendConversationMessage(arg1:string,arg2:string,arg3:string,arg4:number,arg5:Array<string>):Promise<issues.CommentResult>;

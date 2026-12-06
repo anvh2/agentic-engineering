@@ -1,0 +1,314 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
+	"github.com/anvh2/agentic-engineering/app/internal/models/working"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
+)
+
+const conversationIssue = "00000000-0000-4000-8000-000000000001"
+
+type conversationFixture struct {
+	db  *Coordination
+	ctx context.Context
+	at  time.Time
+}
+
+// newConversationFixture opens a store with one issue, an execution and its
+// first objective.
+func newConversationFixture(t *testing.T) *conversationFixture {
+	t.Helper()
+	ctx := context.Background()
+	db, err := OpenCoordination(ctx, filepath.Join(t.TempDir(), "conversation.sqlite"), DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	issue := working.Issue{
+		ID: conversationIssue, IssueKey: "TEST", Project: "test", Title: "Fixture", Status: working.Todo,
+		Priority: working.NoPriority, WorkspacePolicy: working.Isolated, CommitPolicy: working.NoCommits,
+	}
+	if err := db.SaveWorkingProjects(ctx, []working.Project{{ID: "test", Name: "Fixture"}}, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveWorkingIssue(ctx, issue); err != nil {
+		t.Fatal(err)
+	}
+	f := &conversationFixture{db: db, ctx: ctx, at: time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC)}
+	f.objective(t, "obj_1")
+	cp := store.ExecutionCheckpoint{UID: "00000000-0000-4000-8000-000000000002", IssueUID: issue.ID,
+		ObjectiveID: "obj_1", Attempt: 1, Phase: "PREPARING", Data: []byte("{}")}
+	if err := db.SaveExecution(ctx, cp); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func (f *conversationFixture) objective(t *testing.T, id string) {
+	t.Helper()
+	if err := f.db.InsertObjective(f.ctx, coordination.Objective{ID: id, ProjectID: "test", Title: id}, f.at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// linkObjective checkpoints a fresh start that moves the execution to a new
+// objective and attempt.
+func (f *conversationFixture) linkObjective(t *testing.T, id string, attempt int) {
+	t.Helper()
+	executions, err := f.db.LoadExecutions(f.ctx)
+	if err != nil || len(executions) != 1 {
+		t.Fatalf("executions: %v %v", executions, err)
+	}
+	cp := executions[0]
+	cp.ObjectiveID, cp.Attempt = id, attempt
+	if err := f.db.SaveExecution(f.ctx, cp); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// write stores a Director message of the issue conversation, written during
+// the given attempt, and returns its error.
+func (f *conversationFixture) write(objective, key, body string, attempt int) (int64, error) {
+	f.at = f.at.Add(time.Second)
+	return f.db.InsertMessage(f.ctx, coordination.MessageInsert{
+		Message: coordination.Message{ID: "msg_" + objective + key, ObjectiveID: objective, From: "human", Body: body, CreatedAt: f.at},
+		Digest:  body, Key: key,
+		Binding: &coordination.MessageBinding{IssueUID: conversationIssue, Attempt: attempt},
+	})
+}
+
+func (f *conversationFixture) mustWrite(t *testing.T, objective, key, body string, attempt int) int64 {
+	t.Helper()
+	seq, err := f.write(objective, key, body, attempt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return seq
+}
+
+func bodies(messages []store.ConversationMessage) []string {
+	out := make([]string, len(messages))
+	for i, m := range messages {
+		out[i] = m.Body
+	}
+	return out
+}
+
+func TestConversationPagesBoundedAttributedAndIdempotentAcrossObjectives(t *testing.T) {
+	f := newConversationFixture(t)
+	for _, body := range []string{"one", "two", "three"} {
+		f.mustWrite(t, "obj_1", body, body, 1)
+	}
+	// A fresh start moves the execution to a second objective and attempt.
+	f.objective(t, "obj_2")
+	f.linkObjective(t, "obj_2", 2)
+
+	// The request "one" already created its message in the first objective, so
+	// the issue-wide index rejects a second one in the new objective, and the
+	// replay lookup finds the original.
+	if _, err := f.write("obj_2", "one", "one", 2); err == nil {
+		t.Fatal("a replayed Director request created a second message")
+	}
+	original, err := f.db.FindIssueMessageReplay(f.ctx, conversationIssue, "one")
+	if err != nil || original.ObjectiveID != "obj_1" || original.Body != "one" {
+		t.Fatalf("replay lookup = %+v %v", original, err)
+	}
+	if _, err := f.db.FindIssueMessageReplay(f.ctx, conversationIssue, "never-sent"); !errors.Is(err, store.ErrMissing) {
+		t.Fatalf("unknown request: %v", err)
+	}
+	for _, body := range []string{"four", "five"} {
+		f.mustWrite(t, "obj_2", body, body, 2)
+	}
+	// A message written outside any issue conversation is not part of it.
+	if _, err := f.db.InsertMessage(f.ctx, coordination.MessageInsert{
+		Message: coordination.Message{ID: "msg_standalone", ObjectiveID: "obj_2", From: "human", Body: "standalone", CreatedAt: f.at},
+		Digest:  "standalone", Key: "standalone",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	all, err := f.db.ConversationMessages(f.ctx, store.ConversationQuery{IssueUID: conversationIssue, Limit: 100})
+	if err != nil || all.HasMore {
+		t.Fatalf("all messages: %+v %v", all, err)
+	}
+	want := []string{"one", "two", "three", "four", "five"}
+	if got := bodies(all.Messages); !slices.Equal(got, want) {
+		t.Fatalf("conversation = %v, want %v", got, want)
+	}
+	if all.Messages[0].Attempt != 1 || all.Messages[0].RequestID != "one" || all.Messages[4].Attempt != 2 {
+		t.Fatalf("attribution: %+v", all.Messages)
+	}
+
+	// Pages are bounded, ordered and walk the history without overlap.
+	var walked []string
+	var before int64
+	for pages := 0; ; pages++ {
+		page, err := f.db.ConversationMessages(f.ctx, store.ConversationQuery{IssueUID: conversationIssue, BeforeSeq: before, Limit: 2})
+		if err != nil || len(page.Messages) > 2 || pages > 3 {
+			t.Fatalf("page %d: %+v %v", pages, page, err)
+		}
+		walked = append(bodies(page.Messages), walked...)
+		if !page.HasMore {
+			break
+		}
+		before = page.Messages[0].Seq
+	}
+	if !slices.Equal(walked, want) {
+		t.Fatalf("paged conversation = %v, want %v", walked, want)
+	}
+
+	second, err := f.db.ConversationMessages(f.ctx, store.ConversationQuery{IssueUID: conversationIssue, Attempt: 2, Limit: 100})
+	if err != nil || !slices.Equal(bodies(second.Messages), []string{"four", "five"}) {
+		t.Fatalf("attempt 2: %+v %v", second, err)
+	}
+	attempts, err := f.db.ConversationAttempts(f.ctx, conversationIssue)
+	if err != nil || len(attempts) != 2 || attempts[0].Messages != 3 || attempts[1].Messages != 2 || attempts[1].Attempt != 2 {
+		t.Fatalf("attempts: %+v %v", attempts, err)
+	}
+	other, err := f.db.ConversationMessages(f.ctx, store.ConversationQuery{IssueUID: "00000000-0000-4000-8000-0000000000ff", Limit: 100})
+	if err != nil || len(other.Messages) != 0 || other.HasMore {
+		t.Fatalf("unrelated conversation: %+v %v", other, err)
+	}
+}
+
+func TestConversationKeepsUnknownAttemptUnattributed(t *testing.T) {
+	f := newConversationFixture(t)
+	f.mustWrite(t, "obj_1", "known", "known", 1)
+	// Attempt 7 has no record, so the message belongs to the issue but not to an attempt.
+	f.mustWrite(t, "obj_1", "unknown", "unknown", 7)
+	attempts, err := f.db.ConversationAttempts(f.ctx, conversationIssue)
+	if err != nil || len(attempts) != 2 || attempts[0].Attempt != 0 || attempts[0].Messages != 1 || attempts[1].Attempt != 1 {
+		t.Fatalf("attempts: %+v %v", attempts, err)
+	}
+}
+
+// TestConversationMessagesMigrationBackfillsOnlyReliableEvidence upgrades a
+// database that predates conversation attribution.
+func TestConversationMessagesMigrationBackfillsOnlyReliableEvidence(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "upgrade030.sqlite")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		"PRAGMA foreign_keys = 1",
+		`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)`,
+	} {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	migrations, err := loadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range migrations {
+		if m.version > 30 {
+			continue
+		}
+		if m.version != 5 {
+			if _, err := db.ExecContext(ctx, m.sql); err != nil {
+				t.Fatalf("apply migration %d: %v", m.version, err)
+			}
+		}
+		if _, err := db.ExecContext(ctx, "INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, '2026-11-28T00:00:00Z')", m.version, m.name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const at = "'2026-12-06T08:00:00Z'"
+	seed := []string{
+		`INSERT INTO projects(id, name, created_at) VALUES ('p1', 'Project', ` + at + `)`,
+		`INSERT INTO issues(uid, issue_key, project_id, title, status, record, created_at, updated_at)
+			VALUES ('issue-1', 'P-1', 'p1', 'Fixture', 'IN_PROGRESS', '{}', ` + at + `, ` + at + `)`,
+		`INSERT INTO objectives(id, project_id, title, status, wake_budget, created_at, updated_at) VALUES ('obj_1', 'p1', 'one', 'ACTIVE', 0, ` + at + `, ` + at + `)`,
+		`INSERT INTO objectives(id, project_id, title, status, wake_budget, created_at, updated_at) VALUES ('obj_2', 'p1', 'two', 'ACTIVE', 0, ` + at + `, ` + at + `)`,
+		`INSERT INTO objectives(id, project_id, title, status, wake_budget, created_at, updated_at) VALUES ('obj_solo', 'p1', 'solo', 'ACTIVE', 0, ` + at + `, ` + at + `)`,
+		`INSERT INTO executions(uid, issue_id, objective_id, phase, version, checkpoint, created_at, updated_at) VALUES ('exec-1', 1, 'obj_2', 'FAILED', 1, '{}', ` + at + `, ` + at + `)`,
+		`INSERT INTO execution_attempts(execution_id, number, status, started_at, updated_at) VALUES (1, 1, 'FAILED', ` + at + `, ` + at + `)`,
+		`INSERT INTO execution_attempts(execution_id, number, status, started_at, updated_at) VALUES (1, 2, 'FAILED', ` + at + `, ` + at + `)`,
+		`INSERT INTO issue_conversations(issue_id, uid, created_at) VALUES (1, 'issue-1', ` + at + `)`,
+		`INSERT INTO issue_conversation_objectives(issue_id, objective_id) VALUES (1, 'obj_1')`,
+		`INSERT INTO issue_conversation_objectives(issue_id, objective_id) VALUES (1, 'obj_2')`,
+		`INSERT INTO participants(id, objective_id, username, agent, role, workdir, created_at) VALUES ('par_1', 'obj_2', 'dev', 'CLAUDE', 'Developer', '/tmp', ` + at + `)`,
+		`INSERT INTO sessions(id, participant_id, workdir, state, created_at) VALUES ('ses_1', 'par_1', '/tmp', 'ACTIVE', ` + at + `)`,
+		`INSERT INTO turns(id, session_id, seq, trigger, prompt, state, started_at) VALUES ('trn_1', 'ses_1', 1, 'START', 'p', 'SUCCEEDED', ` + at + `)`,
+		`INSERT INTO execution_runs(attempt_id, turn_id, launch) VALUES (2, 'trn_1', '{}')`,
+	}
+	messages := []struct{ id, objective, from, turn, key string }{
+		{"m1", "obj_1", "human", "", "note-1"},       // Director note, written before the fresh start
+		{"m2", "obj_2", "human", "", "note-1"},       // the same request replayed into the second objective
+		{"m3", "obj_2", "human", "", "note-2"},       // Director note without attempt evidence
+		{"m4", "obj_2", "dev", "trn_1", "reply-1"},   // agent message with run evidence for attempt 2
+		{"m5", "obj_1", "dev", "", "reply-0"},        // agent message without any attempt evidence
+		{"m6", "obj_solo", "human", "", "note-solo"}, // standalone coordination message
+	}
+	for _, m := range messages {
+		turn := "NULL"
+		if m.turn != "" {
+			turn = "'" + m.turn + "'"
+		}
+		seed = append(seed, `INSERT INTO messages(id, objective_id, from_username, from_turn_id, to_username, body, body_sha256, idempotency_key, created_at)
+			VALUES ('`+m.id+`', '`+m.objective+`', '`+m.from+`', `+turn+`, '', 'body', 'digest', '`+m.key+`', `+at+`)`)
+	}
+	for _, statement := range seed {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			t.Fatalf("seed %q: %v", statement, err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	upgraded, err := Open(ctx, path)
+	if err != nil {
+		t.Fatalf("upgrade: %v", err)
+	}
+	defer func() {
+		if err := upgraded.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	rows, err := upgraded.QueryContext(ctx, `SELECT id, coalesce(issue_id, 0), coalesce(execution_attempt_id, 0) FROM messages ORDER BY seq`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type owned struct {
+		id             string
+		issue, attempt int
+	}
+	var got []owned
+	for rows.Next() {
+		var o owned
+		if err := rows.Scan(&o.id, &o.issue, &o.attempt); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, o)
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	want := []owned{
+		{"m1", 1, 0}, // owned, attempt unknown: never inferred from timestamps
+		{"m2", 0, 0}, // a replayed copy stays coordination history
+		{"m3", 1, 0},
+		{"m4", 1, 2}, // the run that wrote it is reliable evidence
+		{"m5", 1, 0},
+		{"m6", 0, 0}, // outside every issue conversation
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("backfilled messages = %+v, want %+v", got, want)
+	}
+}

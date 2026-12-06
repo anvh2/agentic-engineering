@@ -1,6 +1,7 @@
 package issues
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -395,13 +396,14 @@ func (s *Service) createWorktrees(ctx context.Context, e *execution) error {
 
 // deliverQueued posts Director comments written before the objective existed.
 func (s *Service) deliverQueued(ctx context.Context, e *execution) error {
+	logger := s.log.WithName("Service.deliverQueued").WithValues("issue_id", e.request.IssueID)
 	for {
 		s.mu.Lock()
 		if len(e.queued) == 0 {
 			s.mu.Unlock()
 			return nil
 		}
-		comment, objectiveID := e.queued[0], e.view.ObjectiveID
+		comment, objectiveID, attempt := e.queued[0], e.view.ObjectiveID, e.view.Attempt
 		targets := e.mentioned(comment.Body)
 		if comment.Typed {
 			targets = e.participantsByID(comment.AgentIDs)
@@ -411,8 +413,13 @@ func (s *Service) deliverQueued(ctx context.Context, e *execution) error {
 		if len(targets) == 1 {
 			to = targets[0].profile.Username
 		}
-		if _, err := s.store.PostHumanMessage(ctx, objectiveID, to, comment.Body, comment.ID); err != nil {
-
+		// A comment belongs to the attempt in which the Director wrote it. When
+		// an earlier objective already holds the request, this returns that
+		// message and the new sessions still receive the comment below.
+		_, err := s.store.PostIssueMessage(ctx, objectiveID, to, comment.Body, comment.ID,
+			coordination.MessageBinding{IssueUID: e.request.IssueID, Attempt: cmp.Or(comment.Attempt, attempt)})
+		if err != nil {
+			logger.Error(err, "Store.PostIssueMessage")
 			return fmt.Errorf("deliver Director comment: %w", err)
 		}
 		s.mu.Lock()
@@ -420,7 +427,7 @@ func (s *Service) deliverQueued(ctx context.Context, e *execution) error {
 		for _, p := range targets {
 			e.pending[p.duty] = append(e.pending[p.duty], comment.Body)
 		}
-		err := s.persistLocked(e)
+		err = s.persistLocked(e)
 		s.mu.Unlock()
 		if err != nil {
 			return err

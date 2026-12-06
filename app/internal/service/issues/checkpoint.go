@@ -27,10 +27,13 @@ type participantCheckpoint struct {
 }
 
 type queuedComment struct {
-	ID   string `json:"id"`
-	Body string `json:"body"`
+	ID       string   `json:"id"`
+	Body     string   `json:"body"`
 	AgentIDs []string `json:"agentIds,omitempty"`
-	Typed bool `json:"typed,omitempty"`
+	// Attempt is the attempt that was current when the Director wrote the
+	// comment; zero for a comment checkpointed before attempts were recorded.
+	Attempt int  `json:"attempt,omitempty"`
+	Typed   bool `json:"typed,omitempty"`
 }
 
 // ExecutionCheckpoint is the JSON stored in store.ExecutionCheckpoint.Data and

@@ -66,6 +66,10 @@ export function SelectedProject(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['SelectedProject'](arg1, arg2);
 }
 
+export function SendConversationMessage(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['cmd']['IssueRuntime']['SendConversationMessage'](arg1, arg2, arg3, arg4, arg5);
+}
+
 export function SetTeamAgentActive(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['SetTeamAgentActive'](arg1, arg2);
 }
@@ -100,8 +104,4 @@ export function WorkingRoleRecords() {
 
 export function WorkingRoles(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['WorkingRoles'](arg1, arg2);
-}
-
-export function SendConversationMessage(arg1, arg2, arg3, arg4, arg5) {
-  return window['go']['cmd']['IssueRuntime']['SendConversationMessage'](arg1, arg2, arg3, arg4, arg5);
 }
