@@ -18,6 +18,7 @@ type IssueService interface {
 	Start(context.Context, issues.StartRequest) (issues.Execution, error)
 	Stop(string) (issues.Execution, error)
 	Comment(context.Context, string, string, string) (issues.CommentResult, error)
+	SendConversationMessage(context.Context, string, string, string, int, []string) (issues.CommentResult, error)
 	Accept(context.Context, string, string) (issues.Execution, error)
 	Get(context.Context, string) (issues.Execution, error)
 	List(context.Context) ([]issues.Execution, error)
