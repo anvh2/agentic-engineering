@@ -24,6 +24,15 @@ export function renderSessionMonitor(ctx:ViewContext):string {
 export const issueChatDrafts=new Map<string,string>();
 export const issueChatSending=new Set<string>();
 export const issueChatRequests=new Map<string,{body:string;id:string}>();
+export function issueMentionQuery(body:string,cursor:number){
+ return /(?:^|[^\w@])@([a-z0-9_-]*)$/i.exec(body.slice(0,cursor));
+}
+export function renderIssueMentions(id:string,body:string,cursor:number){
+ const run=execution(id),query=issueMentionQuery(body,cursor);
+ if(!run||!query)return "";
+ const needle=query[1].toLowerCase();
+ return [run.assignee,run.reviewer].filter(p=>p?.username&&(p.username.toLowerCase().startsWith(needle)||p.name.toLowerCase().includes(needle))).map(p=>'<button type="button" data-issue-mention="'+escapeHTML(p.username)+'" title="'+escapeHTML(p.name)+'">'+escapeHTML(p.name)+' · @'+escapeHTML(p.username)+'</button>').join("");
+}
 export function renderChat(ctx:ViewContext):string {
  if(ctx.nav.detail.startsWith("issue:")){
  const id=ctx.nav.detail.slice(6),issue=issues().find(i=>i.id===id&&(ctx.nav.projectFilter==="all"||i.project===ctx.nav.projectFilter)),run=execution(id);
@@ -40,9 +49,9 @@ export function renderChat(ctx:ViewContext):string {
  const archived=issue.status==="DONE";
  const blocked=run.phase==="ACCEPTED"||run.phase==="ACCEPTING";
  const controls='<button data-home-issue="'+escapeHTML(id)+'">Open issue ↗</button>'+(archived?'<button data-reopen-issue="'+escapeHTML(id)+'">Reopen issue</button>':"")+monitor;
- const participants=[run.assignee,run.reviewer].filter(p=>p?.username);
- const mentions=participants.map(p=>'<button type="button" data-issue-mention="'+escapeHTML(p.username)+'" title="'+escapeHTML(p.name)+'">@'+escapeHTML(p.username)+'</button>').join("");
- const composer=archived||blocked?'<div class="chat-bottom">'+controls+'<small>'+(archived?"Archived · Read-only":"Start a new execution before messaging.")+'</small></div>':renderChatComposer({id:"issue-chat-prompt",placeholder:"Message the issue participants…",draft:issueChatDrafts.get(id),running:false,disabled:issueChatSending.has(id),send:"data-issue-send",stop:"",toolbar:mentions,hint:"@mention a participant to request a response · Enter to send"}).replace('<div class="chat-bottom">','<div class="chat-bottom">'+controls+'<small role="status">'+escapeHTML(notice(id))+'</small>');
+ const draft=issueChatDrafts.get(id)??"";
+ const mentions='<div id="issue-mention-options" aria-label="Participant suggestions" style="display:flex;gap:6px;flex-wrap:wrap">'+renderIssueMentions(id,draft,draft.length)+'</div>';
+ const composer=archived||blocked?'<div class="chat-bottom">'+controls+'<small>'+(archived?"Archived · Read-only":"Start a new execution before messaging.")+'</small></div>':renderChatComposer({id:"issue-chat-prompt",placeholder:"Message the issue participants…",draft:issueChatDrafts.get(id),running:false,disabled:issueChatSending.has(id),send:"data-issue-send",stop:"",toolbar:mentions,hint:"@mention a participant to request a response · Enter to send"}).replace('<div class="chat-bottom">','<div class="chat-bottom">'+controls+'<small role="status">'+escapeHTML(issueChatSending.has(id)?"Sending…":notice(id))+'</small>');
  return renderChatView({title:issue.issueKey+" · "+issue.title,subtitle:enumLabel(issue.status)+" · Attempt "+run.attempt,messages:[],transcript:filter+transcript,composer});
 
  }

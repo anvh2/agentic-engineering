@@ -13,7 +13,7 @@ import { consoles, runPrompt, stopPrompt, openTerminal, currentRepository, brows
 import { installAdapter, scanAgent, scanAgents } from "./services/agent-connection";
 import { adapterConsentModal } from "./components/dialog";
 import type { Agent } from "./types";
-import {issueChatDrafts,issueChatSending,issueChatRequests, renderSessionMonitor } from "./pages/chat";
+import {issueChatDrafts,issueChatSending,issueChatRequests,issueMentionQuery,renderIssueMentions, renderSessionMonitor } from "./pages/chat";
 import type { ViewContext } from "./view-context";
 import { syncWorkingProjects } from "./services/working-projects";
 import { loadTeam, saveTeam, setAgentActive, deleteAgent, inactiveAgents } from "./services/team-registry";
@@ -275,7 +275,9 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if(data.reopenIssue){const issue=issues().find(i=>i.id===data.reopenIssue&&i.project===projectFilter);if(!issue)return;if(!await reopenIssue(issue.id))window.alert("Unable to reopen issue. Refresh and try again.");render();return;}
     if(data.issueMention&&page==="Chat"&&detail.startsWith("issue:")){
       const field=root.querySelector<HTMLTextAreaElement>("#issue-chat-prompt");if(!field)return;
-      field.setRangeText("@"+data.issueMention+" ",field.selectionStart,field.selectionEnd,"end");issueChatDrafts.set(detail.slice(6),field.value);field.focus();return;
+      const run=execution(detail.slice(6));if(![run?.assignee,run?.reviewer].some(p=>p?.username===data.issueMention))return;
+      const query=issueMentionQuery(field.value,field.selectionStart);
+      field.setRangeText("@"+data.issueMention+" ",query?field.selectionStart-query[1].length-1:field.selectionStart,field.selectionEnd,"end");issueChatDrafts.set(detail.slice(6),field.value);field.dispatchEvent(new Event("input",{bubbles:true}));field.focus();return;
     }
     if("issueSend" in data&&page==="Chat"&&detail.startsWith("issue:")){
       const id=detail.slice(6),issue=issues().find(i=>i.id===id&&(projectFilter==="all"||i.project===projectFilter)),run=execution(id),body=value("issue-chat-prompt").trim();
@@ -344,8 +346,8 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   });
   document.addEventListener("pointerdown",event=>{const menu=root.querySelector<HTMLDetailsElement>(".project-switcher[open]");if(menu&&event.target instanceof Node&&!menu.contains(event.target))menu.open=false;});
   root.addEventListener("keydown",event=>{if((event.key==="Enter"||event.key===" ")&&event.target instanceof Element&&toggleKnowledgeGroup(event.target,ctx)){event.preventDefault();return;}if(event.key==="Escape"){const menu=root.querySelector<HTMLDetailsElement>(".project-switcher[open]");if(menu){menu.open=false;menu.querySelector("summary")?.focus();}}});
-  root.addEventListener("input",event=>{if(page==="Chat"&&detail.startsWith("issue:")&&event.target instanceof HTMLTextAreaElement&&event.target.id==="issue-chat-prompt")issueChatDrafts.set(detail.slice(6),event.target.value);});
-  root.addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.isComposing&&event.target instanceof HTMLTextAreaElement&&["console-prompt","agent-chat-prompt","issue-chat-prompt"].includes(event.target.id)){event.preventDefault();root.querySelector<HTMLButtonElement>(event.target.id==="issue-chat-prompt"?"[data-issue-send]":event.target.id==="agent-chat-prompt"?"[data-agent-send]":"[data-run-prompt]")?.click();}});
+  root.addEventListener("input",event=>{if(page==="Chat"&&detail.startsWith("issue:")&&event.target instanceof HTMLTextAreaElement&&event.target.id==="issue-chat-prompt"){const field=event.target;issueChatDrafts.set(detail.slice(6),field.value);const options=root.querySelector("#issue-mention-options");if(options)options.innerHTML=renderIssueMentions(detail.slice(6),field.value,field.selectionStart);}});
+  root.addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.isComposing&&event.target instanceof HTMLTextAreaElement&&["console-prompt","agent-chat-prompt","issue-chat-prompt"].includes(event.target.id)){event.preventDefault();if(event.target.id==="issue-chat-prompt"){const suggestion=root.querySelector<HTMLButtonElement>("#issue-mention-options button");if(suggestion){suggestion.click();return;}}root.querySelector<HTMLButtonElement>(event.target.id==="issue-chat-prompt"?"[data-issue-send]":event.target.id==="agent-chat-prompt"?"[data-agent-send]":"[data-run-prompt]")?.click();}});
 
   root.addEventListener("keydown",(event)=>{if(event.key==="Enter"&&event.target instanceof HTMLInputElement&&event.target.hasAttribute("data-project-tag-entry")){event.preventDefault();event.target.closest("[data-project-tags]")?.querySelector<HTMLButtonElement>("[data-project-tag-add]")?.click();}});
   root.addEventListener("input",(event)=>{
