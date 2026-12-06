@@ -27,7 +27,26 @@ export const issueChatRequests=new Map<string,{body:string;id:string}>();
 export function issueMentionQuery(body:string,cursor:number){
  return /(?:^|[^\w@])@([a-z0-9_-]*)$/i.exec(body.slice(0,cursor));
 }
+export const issueCommandResults=new Map<string,string>();
+const issueInspectionCommands=[{name:"status",description:"Recorded participant session status"},{name:"usage",description:"Reported participant token usage and cost"},{name:"context",description:"Recorded participant context metrics"}];
+export function inspectIssueCommand(id:string,body:string):string {
+ const run=execution(id);
+ const match=/^\/(status|usage|context)\s+@([a-z][a-z0-9_-]*)\s*$/i.exec(body);
+ if(!run||!match)return "Command unavailable. Use /status, /usage or /context followed by @participant. Native session commands are not enabled for Working.";
+ const participant=[run.assignee,run.reviewer].find(p=>p?.username.toLowerCase()===match[2].toLowerCase());
+ if(!participant)return "Participant unavailable.";
+ const runs=(run.runs??[]).filter(r=>r.agentId===participant.id&&r.attempt===run.attempt).sort((a,b)=>Date.parse(a.startedAt)-Date.parse(b.startedAt));
+ const last=runs[runs.length-1],sum=totals(runs);
+ const prefix=participant.name+" · Attempt "+run.attempt+" · ";
+ switch(match[1].toLowerCase()){
+ case "status":return prefix+(last?.state??"Not initialized")+" · Session: "+(last?.nativeSessionId||"Unavailable")+" (last recorded)";
+ case "usage":return prefix+"Input: "+tokens(sum.input)+" · Output: "+tokens(sum.output)+" · Reported cost: "+money(sum.cost)+" · "+sum.runs+" recorded turns";
+ default:return prefix+"Context window: Unavailable · Knowledge bytes: "+(last?.context?.knowledgeBytes??"Unavailable")+" · Phase prompt bytes: "+(last?.context?.phasePromptBytes??"Unavailable");
+ }
+}
 export function renderIssueMentions(id:string,body:string,cursor:number){
+ const command=body.slice(0,cursor).trim();
+ if(/^\/[^\s]*$/.test(command))return issueInspectionCommands.filter(x=>("/"+x.name).startsWith(command)).map(x=>'<button type="button" data-issue-command="'+x.name+'">/'+x.name+' · '+x.description+'</button>').join("");
  const run=execution(id),query=issueMentionQuery(body,cursor);
  if(!run||!query)return "";
  const needle=query[1].toLowerCase();
@@ -60,7 +79,7 @@ export function renderChat(ctx:ViewContext):string {
  const controls='<button data-home-issue="'+escapeHTML(id)+'">Open issue ↗</button>'+(archived?'<button data-reopen-issue="'+escapeHTML(id)+'">Reopen issue</button>':"")+monitor;
  const draft=issueChatDrafts.get(id)??"";
  const mentions='<div id="issue-mention-options" aria-label="Participant suggestions" style="display:flex;gap:6px;flex-wrap:wrap">'+renderIssueMentions(id,draft,draft.length)+'</div>';
- const composer=archived||blocked?'<div class="chat-bottom">'+controls+'<small>'+(archived?"Archived · Read-only":"Start a new execution before messaging.")+'</small></div>':renderChatComposer({id:"issue-chat-prompt",placeholder:"Message the issue participants…",draft:issueChatDrafts.get(id),running:false,disabled:issueChatSending.has(id),send:"data-issue-send",stop:"",toolbar:mentions,hint:"@mention a participant to request a response · Enter to send"}).replace('<div class="chat-bottom">','<div class="chat-bottom">'+controls+'<small role="status">'+escapeHTML(issueChatSending.has(id)?"Sending…":notice(id))+'</small>');
+ const composer=archived||blocked?'<div class="chat-bottom">'+controls+'<small>'+(archived?"Archived · Read-only":"Start a new execution before messaging.")+'</small></div>':renderChatComposer({id:"issue-chat-prompt",placeholder:"Message the issue participants…",draft:issueChatDrafts.get(id),running:false,disabled:issueChatSending.has(id),send:"data-issue-send",stop:"",toolbar:mentions,hint:"@mention a participant to request a response · Enter to send"}).replace('<div class="chat-bottom">','<div class="chat-bottom">'+controls+'<small role="status">'+escapeHTML(issueChatSending.has(id)?"Sending…":issueCommandResults.get(id)??notice(id))+'</small>');
  return renderChatView({title:issue.issueKey+" · "+issue.title,subtitle:enumLabel(issue.status)+" · Attempt "+run.attempt,messages:[],transcript:filter+transcript,composer});
 
  }

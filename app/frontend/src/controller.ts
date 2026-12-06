@@ -13,7 +13,7 @@ import { consoles, runPrompt, stopPrompt, openTerminal, currentRepository, brows
 import { installAdapter, scanAgent, scanAgents } from "./services/agent-connection";
 import { adapterConsentModal } from "./components/dialog";
 import type { Agent } from "./types";
-import {issueChatDrafts,issueChatSending,issueChatRequests,issueMentionQuery,renderIssueMentions, renderDirectCommands, renderSessionMonitor } from "./pages/chat";
+import {issueChatDrafts,issueChatSending,issueChatRequests,issueMentionQuery,renderIssueMentions, inspectIssueCommand, issueCommandResults, renderDirectCommands, renderSessionMonitor } from "./pages/chat";
 import type { ViewContext } from "./view-context";
 import { syncWorkingProjects } from "./services/working-projects";
 import { loadTeam, saveTeam, setAgentActive, deleteAgent, inactiveAgents } from "./services/team-registry";
@@ -287,6 +287,10 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if("currentRepo" in data){const name=detail==="Claude"?"Claude":"Codex";void currentRepository().then(dir=>{if(!dir){window.alert("No Git repository found in the app working directory. Enter the local path.");return;}consoles[name].dir=dir;keepRepository(consoleKey(name),dir);if(page==="Chat")render();}).catch(e=>window.alert(String(e)));return;}
     if("reviewPrompt" in data){const c=consoles[detail==="Claude"?"Claude":"Codex"];if(!c.dir.trim()){window.alert("Select a real repository directory before reviewing code.");return;}c.prompt="Review this repository without modifying files. Inspect the current branch, architecture, correctness, security, maintainability and tests. Report prioritized findings with file references and distinguish verified evidence from assumptions.";render();return;}
     if(data.reopenIssue){const issue=issues().find(i=>i.id===data.reopenIssue&&i.project===projectFilter);if(!issue)return;if(!await reopenIssue(issue.id))window.alert("Unable to reopen issue. Refresh and try again.");render();return;}
+    if(data.issueCommand&&page==="Chat"&&detail.startsWith("issue:")){
+      const field=root.querySelector<HTMLTextAreaElement>("#issue-chat-prompt");
+      if(field){field.value="/"+data.issueCommand+" @";field.focus();field.dispatchEvent(new Event("input",{bubbles:true}));}return;
+    }
     if(data.issueMention&&page==="Chat"&&detail.startsWith("issue:")){
       const field=root.querySelector<HTMLTextAreaElement>("#issue-chat-prompt");if(!field)return;
       const run=execution(detail.slice(6));if(![run?.assignee,run?.reviewer].some(p=>p?.username===data.issueMention))return;
@@ -297,6 +301,10 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       const id=detail.slice(6),issue=issues().find(i=>i.id===id&&(projectFilter==="all"||i.project===projectFilter)),run=execution(id),body=value("issue-chat-prompt").trim();
       if(!issue||issue.status==="DONE"||!run||run.phase==="ACCEPTED"||run.phase==="ACCEPTING"||!body||issueChatSending.has(id))return;
       if(tab&&tab!=="all"&&tab!==String(run.attempt)){window.alert("Select the current attempt before sending.");return;}
+      if(body.startsWith("/")){
+        issueCommandResults.set(id,inspectIssueCommand(id,body));issueChatDrafts.delete(id);render();return;
+      }
+      issueCommandResults.delete(id);
       const handles=new Set(Array.from(body.toLowerCase().matchAll(/(?:^|[^\w@])@([a-z][a-z0-9_-]*)/g),m=>m[1]));
       const agentIds=[...new Set([run.assignee,run.reviewer].filter(p=>p?.id&&handles.has(p.username.toLowerCase())).map(p=>p.id))];
       issueChatDrafts.set(id,body);issueChatSending.add(id);render();
