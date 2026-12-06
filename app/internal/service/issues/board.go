@@ -68,6 +68,11 @@ func (s *Service) SaveIssue(ctx context.Context, issue working.Issue) (working.I
 	if len(issue.Title)+len(issue.Description)+len(issue.Criteria) > 4*1024*32 {
 		return working.Issue{}, ErrInvalidRequest
 	}
+	// Review must be independent (D-06). Start refuses the same agent too, for
+	// records saved before this check or imported.
+	if issue.Assignee != "" && issue.Assignee == issue.Reviewer {
+		return working.Issue{}, erp.IssueAssignmentRequired
+	}
 	issue.Comments = nil
 	s.mu.Lock()
 	defer s.mu.Unlock()
