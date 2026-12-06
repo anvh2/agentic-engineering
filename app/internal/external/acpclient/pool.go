@@ -438,6 +438,32 @@ type Result struct {
 
 var ErrCommandUnavailable = errors.New("command unavailable in current ACP session")
 
+// acquireCommandSession never starts or resumes an adapter to execute a command.
+// Only an idle, live session advertising the command may be acquired.
+func (p *Pool) acquireCommandSession(key, command string) (*acpChatSession, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed || key == "" || p.starting[key] {
+		return nil, ErrCommandUnavailable
+	}
+	session := p.sessions[key]
+	if session == nil || session.busy {
+		return nil, ErrCommandUnavailable
+	}
+	select {
+	case <-session.conn.Done():
+		return nil, ErrCommandUnavailable
+	default:
+	}
+	if !session.client.supports(command) {
+		return nil, ErrCommandUnavailable
+	}
+	p.stopIdleTimerLocked(session)
+	session.busy = true
+	p.runs.Add(1)
+	return session, nil
+}
+
 func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart func(Start)) (Result, error) {
 	key := acpPoolKey(req.Harness, req.NativePath, req.Directory, req.Conversation, req.Model)
 	if req.Telemetry != nil {
@@ -460,7 +486,15 @@ func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart f
 			key = fmt.Sprintf("%s\x00codex-otel:%x", key, digest)
 		}
 	}
-	session, reused, err := p.acquireConfigured(ctx, key, req.Harness, req.NativePath, req.Directory, req.ResumeSessionID, req.Model, req.CodexTelemetry, req.Telemetry)
+	var session *acpChatSession
+	var reused bool
+	var err error
+	if strings.HasPrefix(req.FollowUp, "/") {
+		session, err = p.acquireCommandSession(key, strings.TrimPrefix(strings.Fields(req.FollowUp)[0], "/"))
+		reused = err == nil
+	} else {
+		session, reused, err = p.acquireConfigured(ctx, key, req.Harness, req.NativePath, req.Directory, req.ResumeSessionID, req.Model, req.CodexTelemetry, req.Telemetry)
+	}
 	if err != nil {
 		return Result{}, err
 	}
