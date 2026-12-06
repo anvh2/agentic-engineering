@@ -5,7 +5,6 @@ import (
 
 	"github.com/go-logr/logr"
 
-	"github.com/anvh2/agentic-engineering/app/internal/external/github"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 )
@@ -103,13 +102,13 @@ func (s *KnowledgeSource) ReadEntry(root, id string) (string, error) {
 // knowledgeError translates a knowledge failure into the catalog error that
 // tells the Director what to correct. Other causes stay private.
 func knowledgeError(err error) error {
-	if errors.Is(err, github.ErrInvalidURL) {
+	if errors.Is(err, knowledge.ErrInvalidURL) {
 		return erp.KnowledgeInvalidURL
 	}
-	if errors.Is(err, github.ErrInvalidRef) {
+	if errors.Is(err, knowledge.ErrInvalidRef) {
 		return erp.KnowledgeInvalidRef
 	}
-	if errors.Is(err, github.ErrTooLarge) {
+	if errors.Is(err, knowledge.ErrTooLarge) {
 		return erp.KnowledgeTooLarge
 	}
 	if errors.Is(err, knowledge.ErrInvalidJSON) {

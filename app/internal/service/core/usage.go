@@ -79,12 +79,13 @@ func (s *Service) recordUsage(ctx context.Context, tx store.Coordination, turnID
 				return err
 			}
 			share = share.since(before)
-		} else if u.Provider == agent.Claude && !u.SessionStart {
-			// A resumed Claude session total with no earlier total to subtract
-			// (the session's earlier turns predate D-18 or ran in a persistent
-			// process). Its earlier turns are already recorded, so the total is
-			// not this turn's share: tokens come only from the verified per-turn
-			// counters, and the cost is unknown rather than counted twice.
+		} else if u.Provider == agent.Claude && u.Turn != nil {
+			// The stream proved a resumed Claude session total, but there is no
+			// earlier total to subtract (the session's earlier turns predate
+			// D-18 or ran in a persistent process). Those turns are already
+			// recorded, so the total is not this turn's share: tokens come only
+			// from the verified per-turn counters below, and the cost is
+			// unknown rather than counted twice.
 			share = usageCounters{}
 		}
 		if t := u.Turn; t != nil {
