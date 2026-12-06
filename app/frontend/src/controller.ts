@@ -18,7 +18,7 @@ import { installAdapter, scanAgent, scanAgents } from "./services/agent-connecti
 import { adapterConsentModal } from "./components/dialog";
 import type { Agent, DeliveryPolicyValue } from "./types";
 import { parseDependencies } from "./services/delivery-config";
-import {issueChatDrafts,issueChatSending,issueChatRequests,issueMentionQuery,renderIssueMentions, issueCommandResults, renderDirectCommands, renderSessionMonitor } from "./pages/chat";
+import {issueChatDrafts,issueChatSending,issueChatRequests,issueMentionQuery,issueSlashQuery,renderIssueMentions, issueCommandResults, renderDirectCommands, renderSessionMonitor } from "./pages/chat";
 import type { ViewContext } from "./view-context";
 import { syncWorkingProjects } from "./services/working-projects";
 import { loadTeam, saveTeam, setAgentActive, deleteAgent, inactiveAgents } from "./services/team-registry";
@@ -304,7 +304,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if(data.reopenIssue){const issue=issues().find(i=>i.id===data.reopenIssue&&i.project===projectFilter);if(!issue)return;if(!await reopenIssue(issue.id))window.alert("Unable to reopen issue. Refresh and try again.");render();return;}
     if(data.issueCommand&&page==="Chat"&&detail.startsWith("issue:")){
       const field=root.querySelector<HTMLTextAreaElement>("#issue-chat-prompt");
-      if(field){field.value="/"+data.issueCommand+" @";field.focus();field.dispatchEvent(new Event("input",{bubbles:true}));}return;
+      if(field){const query=issueSlashQuery(field.value,field.selectionStart);if(!query)return;const replacement=query[1]?"@"+query[1]+" /"+data.issueCommand:"/"+data.issueCommand+" @";field.setRangeText(replacement,0,field.selectionEnd,"end");field.focus();field.dispatchEvent(new Event("input",{bubbles:true}));}return;
     }
     if(data.issueMention&&page==="Chat"&&detail.startsWith("issue:")){
       const field=root.querySelector<HTMLTextAreaElement>("#issue-chat-prompt");if(!field)return;
@@ -316,8 +316,9 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       const id=detail.slice(6),issue=issues().find(i=>i.id===id&&(projectFilter==="all"||i.project===projectFilter)),run=execution(id),body=value("issue-chat-prompt").trim();
       if(!issue||issue.status==="DONE"||!run||run.phase==="ACCEPTED"||run.phase==="ACCEPTING"||!body||issueChatSending.has(id))return;
       if(tab&&tab!=="all"&&tab!==String(run.attempt)){window.alert("Select the current attempt before sending.");return;}
-      if(body.startsWith("/")){
-        issueCommandResults.set(id,inspectIssueCommand(run,body));issueChatDrafts.delete(id);render();return;
+      const addressedCommand=/^@([a-z][a-z0-9_-]*)\s+(\/.*)$/i.exec(body);
+      if(body.startsWith("/")||addressedCommand){
+        issueCommandResults.set(id,inspectIssueCommand(run,addressedCommand?addressedCommand[2]+" @"+addressedCommand[1]:body));issueChatDrafts.delete(id);render();return;
       }
       issueCommandResults.delete(id);
       const handles=new Set(Array.from(body.toLowerCase().matchAll(/(?:^|[^\w@])@([a-z][a-z0-9_-]*)/g),m=>m[1]));
@@ -410,7 +411,21 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   root.addEventListener("input",event=>{if(event.target instanceof HTMLTextAreaElement&&event.target.closest(".chat-input-row"))resizeChatPrompt(event.target);});
   root.addEventListener("input",event=>{if(page==="Chat"&&detail.startsWith("agent:")&&event.target instanceof HTMLTextAreaElement&&event.target.id==="agent-chat-prompt"){const options=root.querySelector("#direct-command-options");if(options)options.innerHTML=renderDirectCommands(detail.slice(6),projectFilter,event.target.value);}});
   root.addEventListener("input",event=>{if(page==="Chat"&&detail.startsWith("issue:")&&event.target instanceof HTMLTextAreaElement&&event.target.id==="issue-chat-prompt"){const field=event.target;issueChatDrafts.set(detail.slice(6),field.value);const options=root.querySelector("#issue-mention-options");if(options)options.innerHTML=renderIssueMentions(detail.slice(6),field.value,field.selectionStart);}});
-  root.addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.isComposing&&event.target instanceof HTMLTextAreaElement&&["console-prompt","agent-chat-prompt","issue-chat-prompt"].includes(event.target.id)){event.preventDefault();if(event.target.id==="issue-chat-prompt"){const suggestion=root.querySelector<HTMLButtonElement>("#issue-mention-options button");if(suggestion){suggestion.click();return;}}root.querySelector<HTMLButtonElement>(event.target.id==="issue-chat-prompt"?"[data-issue-send]":event.target.id==="agent-chat-prompt"?"[data-agent-send]":"[data-run-prompt]")?.click();}});
+  root.addEventListener("keydown",event=>{
+    if(event.isComposing||event.shiftKey||!(event.target instanceof HTMLTextAreaElement))return;
+    const field=event.target;
+    if(field.id==="issue-chat-prompt"){
+      const options=root.querySelector<HTMLElement>("#issue-mention-options");
+      const buttons=Array.from(options?.querySelectorAll<HTMLButtonElement>("button")??[]);
+      if(buttons.length){
+        const selected=Math.max(0,buttons.findIndex(b=>b.getAttribute("aria-selected")==="true"));
+        if(event.key==="ArrowDown"||event.key==="ArrowUp"){event.preventDefault();const next=(selected+(event.key==="ArrowDown"?1:-1)+buttons.length)%buttons.length;buttons.forEach((b,i)=>b.setAttribute("aria-selected",String(i===next)));buttons[next].scrollIntoView({block:"nearest"});return;}
+        if(event.key==="Escape"){event.preventDefault();if(options)options.innerHTML="";return;}
+        if(event.key==="Enter"){event.preventDefault();buttons[selected].click();return;}
+      }
+    }
+    if(event.key==="Enter"&&["console-prompt","agent-chat-prompt","issue-chat-prompt"].includes(field.id)){event.preventDefault();root.querySelector<HTMLButtonElement>(field.id==="issue-chat-prompt"?"[data-issue-send]":field.id==="agent-chat-prompt"?"[data-agent-send]":"[data-run-prompt]")?.click();}
+  });
 
   root.addEventListener("keydown",(event)=>{if(event.key==="Enter"&&event.target instanceof HTMLInputElement&&event.target.hasAttribute("data-project-tag-entry")){event.preventDefault();event.target.closest("[data-project-tags]")?.querySelector<HTMLButtonElement>("[data-project-tag-add]")?.click();}});
   root.addEventListener("input",(event)=>{
