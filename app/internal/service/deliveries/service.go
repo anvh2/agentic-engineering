@@ -51,9 +51,8 @@ type Provider interface {
 	Merge(ctx context.Context, repository remote.Repository, number int, expectedHead string) (string, error)
 }
 
-// Registry answers the package questions of dependency gates.
+// Registry answers whether a downstream repository can resolve a module version.
 type Registry interface {
-	Published(ctx context.Context, upstreamDir, module, version string) (bool, error)
 	Available(ctx context.Context, downstreamDir, module, version string) (bool, error)
 }
 

@@ -103,7 +103,7 @@ func (s *Service) gateState(ctx context.Context, g delivery.Group, downstream de
 	var available bool
 	var err error
 	if gate.Kind == delivery.PackagePublished {
-		available, err = s.registry.Published(ctx, upstream.Path, gate.Module, gate.Version)
+		available, err = s.published(ctx, upstream.Path, gate.Version)
 	} else {
 		available, err = s.registry.Available(ctx, downstream.Path, gate.Module, gate.Version)
 	}
@@ -156,4 +156,22 @@ func (s *Service) resumeWaiting(ctx context.Context, g delivery.Group) (bool, er
 		resumed = true
 	}
 	return resumed, nil
+}
+
+// published reports whether the upstream release exists at its origin: the
+// version is a tag on the upstream repository's remote.
+func (s *Service) published(ctx context.Context, upstreamDir, version string) (bool, error) {
+	target, err := s.git.TargetBranch(ctx, upstreamDir)
+	if err != nil {
+		return false, fmt.Errorf("find the upstream target branch: %w", err)
+	}
+	origin, err := s.git.ResolveRemote(ctx, upstreamDir, target)
+	if err != nil {
+		return false, fmt.Errorf("find the upstream remote: %w", err)
+	}
+	commit, err := s.git.RemoteRef(ctx, upstreamDir, origin, "refs/tags/"+version)
+	if err != nil {
+		return false, fmt.Errorf("read the release tag: %w", err)
+	}
+	return commit != "", nil
 }

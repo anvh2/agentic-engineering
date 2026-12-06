@@ -48,7 +48,6 @@ func (p noRemote) Merge(context.Context, remote.Repository, int, string) (string
 
 type noRegistry struct{}
 
-func (noRegistry) Published(context.Context, string, string, string) (bool, error) { return false, nil }
 func (noRegistry) Available(context.Context, string, string, string) (bool, error) { return false, nil }
 
 func deliveryFixture(t *testing.T) *execfixture.Fixture {

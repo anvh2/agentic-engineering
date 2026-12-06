@@ -3,51 +3,10 @@ package registry
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
-
-func git(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=Fixture", "-c", "user.email=test@localhost", "-c", "core.hooksPath=/dev/null"}, args...)...)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v: %s", args, err, output)
-	}
-	return strings.TrimSpace(string(output))
-}
-
-func TestPublishedIsTheReleaseTagOnTheUpstreamRemote(t *testing.T) {
-	remote := filepath.Join(t.TempDir(), "remote.git")
-	if output, err := exec.Command("git", "init", "--quiet", "--bare", remote).CombinedOutput(); err != nil {
-		t.Fatalf("init remote: %v: %s", err, output)
-	}
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	git(t, dir, "init", "--quiet", "-b", "main")
-	git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "release")
-	git(t, dir, "remote", "add", "origin", remote)
-	git(t, dir, "tag", "v1.2.3")
-	registry := GoModules{}
-	ctx := context.Background()
-	if published, err := registry.Published(ctx, dir, "example.com/lib", "v1.2.3"); err != nil || published {
-		t.Fatalf("a tag that was not pushed is not published: %v, %v", published, err)
-	}
-	git(t, dir, "push", "--quiet", "origin", "main", "v1.2.3")
-	if published, err := registry.Published(ctx, dir, "example.com/lib", "v1.2.3"); err != nil || !published {
-		t.Fatalf("Published() = %v, %v; want true once the tag is on the remote", published, err)
-	}
-	if published, err := registry.Published(ctx, dir, "example.com/lib", "v9.9.9"); err != nil || published {
-		t.Fatalf("Published(v9.9.9) = %v, %v", published, err)
-	}
-	if _, err := registry.Published(ctx, t.TempDir(), "example.com/lib", "v1.2.3"); err == nil {
-		t.Fatal("a directory that is not a repository answered a publication question")
-	}
-}
 
 // fakeGo puts a `go` executable that behaves as a script first on PATH.
 func fakeGo(t *testing.T, script string) {

@@ -297,20 +297,12 @@ func (p *fakeProvider) Merge(_ context.Context, _ remote.Repository, number int,
 // fakeRegistry is the mocked package registry boundary.
 type fakeRegistry struct {
 	mu        sync.Mutex
-	published map[string]bool
 	available map[string]bool
 	calls     int
 }
 
 func newFakeRegistry() *fakeRegistry {
-	return &fakeRegistry{published: map[string]bool{}, available: map[string]bool{}}
-}
-
-func (r *fakeRegistry) Published(_ context.Context, _ string, module, version string) (bool, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.calls++
-	return r.published[module+"@"+version], nil
+	return &fakeRegistry{available: map[string]bool{}}
 }
 
 func (r *fakeRegistry) Available(_ context.Context, _ string, module, version string) (bool, error) {
@@ -320,10 +312,10 @@ func (r *fakeRegistry) Available(_ context.Context, _ string, module, version st
 	return r.available[module+"@"+version], nil
 }
 
-func (r *fakeRegistry) set(published, available map[string]bool) {
+func (r *fakeRegistry) set(available map[string]bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.published, r.available = published, available
+	r.available = available
 }
 
 type checkout struct {

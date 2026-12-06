@@ -1,3 +1,12 @@
+> **Delivery Management and Human–Agent Collaboration handoff — 2026-12-06.** Reports: [delivery-management-handoff.md](delivery-management-handoff.md) and [human-agent-collaboration-handoff.md](human-agent-collaboration-handoff.md).
+>
+> - Delivery Management (issues #102–#105) is implemented end to end: migration 032, four policies, deterministic patch, local commit, push and draft PR, a merge that needs a separate authorization naming the exact reviewed head, separate dependency gates, repository-scoped retry that never starts an agent, restart reconciliation, and the Working UI wired to real data.
+> - An issue becomes Done only when its delivery group satisfies the chosen policy. Acceptance without a delivery plan behaves as before.
+> - **Evidence:** deterministic Git fixtures with bare remotes, a mocked provider and registry, AgentMock execution tests, lint, typecheck and build. **Not run:** a real GitHub repository, the desktop window, `wails build` and CI on the final head. No native inference was run.
+> - Owner acceptance steps are in section 8 of each handoff. M1 is **not** accepted.
+>
+---
+
 > **Developer–Reviewer loop termination — 2026-12-05.** The owner approved M1–M3 from the termination audit.
 >
 > - **M1 (disagreement):** the revise prompt lets the assignee dispute a finding with a `DISPUTE:` line in the handoff, giving reasoning and evidence. The review prompts tell the reviewer to withdraw a disputed finding or keep it with evidence, and to block only on defects against the criteria or the applicable standards.

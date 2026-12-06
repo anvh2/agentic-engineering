@@ -31,6 +31,22 @@ func (b *bed) gate(kind delivery.GateKind) delivery.Gate {
 	return delivery.Gate{}
 }
 
+const released = "example.com/lib@v1.2.3"
+
+// publish tags the upstream release on its remote, as a release does.
+func (b *bed) publish(id string) {
+	b.t.Helper()
+	dir := b.repos[id].dir
+	git(b.t, dir, "tag", "v1.2.3", b.repos[id].reviewed.Base)
+	git(b.t, dir, "push", "--quiet", "origin", "v1.2.3")
+}
+
+// unpublish deletes the release tag from the remote.
+func (b *bed) unpublish(id string) {
+	b.t.Helper()
+	git(b.t, b.repos[id].dir, "push", "--quiet", "origin", ":refs/tags/v1.2.3")
+}
+
 func (b *bed) mergeRepository(id string) {
 	b.t.Helper()
 	b.ready(id)
@@ -76,7 +92,7 @@ func TestUpstreamMergePackagePublicationAndVersionAvailabilityAreSeparateGates(t
 	}
 
 	// 2. The release is published. The version is still not resolvable downstream.
-	b.registry.set(map[string]bool{"example.com/lib@v1.2.3": true}, nil)
+	b.publish("lib")
 	b.clock.Advance(2 * time.Minute)
 	b.drive()
 	if b.gate(delivery.PackagePublished).Status != delivery.GatePassed || b.gate(delivery.VersionAvailable).Status != delivery.GatePending {
@@ -87,7 +103,7 @@ func TestUpstreamMergePackagePublicationAndVersionAvailabilityAreSeparateGates(t
 	}
 
 	// 3. The version becomes available to api. Now it can be authorized.
-	b.registry.set(map[string]bool{"example.com/lib@v1.2.3": true}, map[string]bool{"example.com/lib@v1.2.3": true})
+	b.registry.set(map[string]bool{released: true})
 	b.ready("api")
 	if got := b.repo("api").Status; got != delivery.ReadyToMerge {
 		t.Fatalf("api = %s after every gate passed", got)
@@ -107,7 +123,8 @@ func TestGatesNeverRewriteReviewedSourceOrVersions(t *testing.T) {
 	before := b.checkoutState("api")
 	reviewed := b.repos["api"].reviewed
 	b.mergeRepository("lib")
-	b.registry.set(map[string]bool{"example.com/lib@v1.2.3": true}, map[string]bool{"example.com/lib@v1.2.3": true})
+	b.publish("lib")
+	b.registry.set(map[string]bool{released: true})
 	b.ready("api")
 	api := b.repo("api")
 	if api.SnapshotCommit != reviewed.Snapshot || api.PatchSHA256 != reviewed.PatchSHA256 || api.BaseCommit != reviewed.Base {
@@ -126,10 +143,10 @@ func TestAPassedGateNeverRegresses(t *testing.T) {
 	b := newBed(t, "lib", "api")
 	b.open(libDependency)
 	b.mergeRepository("lib")
-	b.registry.set(map[string]bool{"example.com/lib@v1.2.3": true}, nil)
+	b.publish("lib")
 	b.clock.Advance(2 * time.Minute)
 	b.drive()
-	b.registry.set(nil, nil) // the registry later forgets it
+	b.unpublish("lib") // the tag later disappears
 	b.clock.Advance(2 * time.Minute)
 	b.drive()
 	if got := b.gate(delivery.PackagePublished).Status; got != delivery.GatePassed {
