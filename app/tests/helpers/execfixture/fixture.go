@@ -336,6 +336,9 @@ func (f *Fixture) start(t *testing.T) {
 		Settings:    f.settingsReader(),
 	})
 	must(t, "start issue service", err)
+	// The application wires the runner's message observer to the issue service
+	// (cmd/issues.go); tests must run the same wiring.
+	f.runner.OnMessage(f.Service.ObjectiveChanged)
 	if f.Deliveries != nil {
 		must(t, "start delivery service", f.Deliveries.Start())
 	}

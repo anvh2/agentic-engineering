@@ -211,6 +211,13 @@ type Service struct {
 	mu         sync.Mutex
 	executions map[string]*execution
 	closing    bool
+
+	// changedMu guards changedObjectives. ObjectiveChanged runs on the
+	// goroutine that committed a message, which may already hold s.mu, so it
+	// only records the objective and wakes refreshObjectives.
+	changedMu         sync.Mutex
+	changedObjectives map[string]struct{}
+	objectiveSignal   chan struct{}
 }
 
 type participant struct {
@@ -318,12 +325,19 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 		probeTimeout:   cfg.ProbeTimeout,
 		executions:     map[string]*execution{},
 		done:           make(chan struct{}),
+
+		changedObjectives: map[string]struct{}{},
+		objectiveSignal:   make(chan struct{}, 1),
 	}
 	s.ctx, s.cancel = context.WithCancel(ctx)
 	if err := s.restoreExecutions(ctx); err != nil {
 		s.cancel()
 		return nil, err
 	}
+	s.mu.Lock()
+	s.workers++
+	s.mu.Unlock()
+	go s.refreshObjectives()
 	return s, nil
 }
 
@@ -1033,14 +1047,44 @@ func (s *Service) List(ctx context.Context) ([]Execution, error) {
 	return views, nil
 }
 
-// ObjectiveChanged notifies the view of the issue that owns an objective.
+// ObjectiveChanged notifies the view of the issue that owns an objective. It is
+// the collaboration runtime's message observer, which runs after a message
+// commits and may run on a goroutine that holds s.mu (a Director comment
+// inserts its message under s.mu). It therefore never takes s.mu and never
+// blocks: the view is refreshed by refreshObjectives. Durable state is
+// unaffected; only the "changed" signal to the desktop is deferred.
 func (s *Service) ObjectiveChanged(objectiveID string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, e := range s.executions {
-		if e.view.ObjectiveID == objectiveID {
-			s.changedLocked(e)
+	s.changedMu.Lock()
+	s.changedObjectives[objectiveID] = struct{}{}
+	s.changedMu.Unlock()
+	select {
+	case s.objectiveSignal <- struct{}{}:
+	default:
+	}
+}
+
+// refreshObjectives stamps and announces the views whose objectives received
+// messages. Signals are coalesced: every objective recorded before a wake is
+// refreshed by it. It runs until the service closes.
+func (s *Service) refreshObjectives() {
+	defer s.finishWorker()
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-s.objectiveSignal:
 		}
+		s.changedMu.Lock()
+		changed := s.changedObjectives
+		s.changedObjectives = map[string]struct{}{}
+		s.changedMu.Unlock()
+		s.mu.Lock()
+		for _, e := range s.executions {
+			if _, ok := changed[e.view.ObjectiveID]; ok && e.view.ObjectiveID != "" {
+				s.changedLocked(e)
+			}
+		}
+		s.mu.Unlock()
 	}
 }
 
