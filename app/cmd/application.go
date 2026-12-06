@@ -90,7 +90,7 @@ func Run() error {
 		}, discovery.ListModels, managed.Install),
 		Knowledge:  desktop.NewKnowledgeSource(app.session, source, log),
 		Console:    desktop.NewHarnessConsole(app.session, app.chat, workspace.Current, workspace.Resolve),
-		Issues:     desktop.NewIssueRuntime(app.session, app.readyIssues, app.readyTeam, app.team.configure),
+		Issues:     desktop.NewIssueRuntime(app.session, app.readyIssues, app.readyTeam, app.team.configure, cfg.BrowserImport),
 		Deliveries: desktop.NewDeliveryRuntime(app.session, app.readyDeliveries),
 		Tracer:     desktop.NewExecutionTracer(app.session, app.readyTracer),
 	}

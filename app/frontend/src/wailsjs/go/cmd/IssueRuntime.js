@@ -10,6 +10,10 @@ export function AcceptIssueWithDelivery(arg1, arg2, arg3) {
   return window['go']['cmd']['IssueRuntime']['AcceptIssueWithDelivery'](arg1, arg2, arg3);
 }
 
+export function AcceptsBrowserImport() {
+  return window['go']['cmd']['IssueRuntime']['AcceptsBrowserImport']();
+}
+
 export function CommentOnIssue(arg1, arg2, arg3) {
   return window['go']['cmd']['IssueRuntime']['CommentOnIssue'](arg1, arg2, arg3);
 }

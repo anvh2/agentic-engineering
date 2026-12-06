@@ -9,6 +9,8 @@ export function AcceptIssue(arg1:string,arg2:string):Promise<issues.Execution>;
 
 export function AcceptIssueWithDelivery(arg1:string,arg2:string,arg3:issues.DeliveryChoice):Promise<issues.Execution>;
 
+export function AcceptsBrowserImport():Promise<boolean>;
+
 export function CommentOnIssue(arg1:string,arg2:string,arg3:string):Promise<issues.CommentResult>;
 
 export function ConfigureHarnessPaths(arg1:Record<string, string>,arg2:boolean):Promise<Record<string, string>>;

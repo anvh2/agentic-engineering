@@ -35,10 +35,19 @@ type IssueRuntime struct {
 	ready          func() (IssueService, error)
 	readyTeam      func() (*team.Registry, error)
 	configurePaths func(map[string]string)
+	// browserImport allows the one-time import of earlier builds' browser
+	// records; false for an explicit data directory, which starts empty.
+	browserImport bool
 }
 
-func NewIssueRuntime(session *Session, ready func() (IssueService, error), readyTeam func() (*team.Registry, error), configurePaths func(map[string]string)) *IssueRuntime {
-	return &IssueRuntime{session: session, ready: ready, readyTeam: readyTeam, configurePaths: configurePaths}
+func NewIssueRuntime(session *Session, ready func() (IssueService, error), readyTeam func() (*team.Registry, error), configurePaths func(map[string]string), browserImport bool) *IssueRuntime {
+	return &IssueRuntime{session: session, ready: ready, readyTeam: readyTeam, configurePaths: configurePaths, browserImport: browserImport}
+}
+
+// AcceptsBrowserImport reports whether this data directory takes the records
+// earlier builds kept in browser storage. The storage itself is never cleared.
+func (r *IssueRuntime) AcceptsBrowserImport() bool {
+	return r.browserImport
 }
 
 func (r *IssueRuntime) current() (IssueService, context.Context, error) {
@@ -59,6 +68,9 @@ func (r *IssueRuntime) ImportTeam(profiles []team.Profile) ([]team.Profile, erro
 	registry, err := r.readyTeam()
 	if err != nil {
 		return nil, err
+	}
+	if !r.browserImport {
+		profiles = nil
 	}
 	return registry.Import(ctx, profiles)
 }
@@ -151,6 +163,9 @@ func (r *IssueRuntime) ConfigureHarnessPaths(paths map[string]string, importing 
 	if err != nil {
 		return nil, err
 	}
+	if importing && !r.browserImport {
+		paths = nil
+	}
 	saved, err := registry.HarnessPaths(ctx, paths, importing)
 	if err != nil {
 		return nil, err
@@ -179,6 +194,9 @@ func (r *IssueRuntime) ImportWorkingIssues(records []working.Issue) ([]working.I
 	service, ctx, err := r.current()
 	if err != nil {
 		return nil, err
+	}
+	if !r.browserImport {
+		records = nil
 	}
 	return service.ImportBoard(ctx, records)
 }

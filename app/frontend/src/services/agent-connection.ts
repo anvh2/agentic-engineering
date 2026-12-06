@@ -40,10 +40,10 @@ type SettingsBridge = { go?: { cmd?: { IssueRuntime?: { ConfigureHarnessPaths(pa
 const settings=()=> (window as unknown as SettingsBridge).go?.cmd?.IssueRuntime;
 export function configuredPath(name:Agent):string { return paths[name]??"" }
 /** Reads the saved executable overrides, importing any kept by an earlier build. */
-export async function loadHarnessPaths():Promise<void>{
+export async function loadHarnessPaths(importing:boolean):Promise<void>{
  const native=settings();
  if(!native)return;
- try{paths=await native.ConfigureHarnessPaths(readLegacyHarnessPaths() as Record<string,string>,true);}
+ try{paths=await native.ConfigureHarnessPaths(importing?readLegacyHarnessPaths() as Record<string,string>:{},importing);}
  catch(error){
   if(String(error).includes("desktop is not ready"))throw error;
   console.error("Import saved executable paths",error);

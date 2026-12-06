@@ -32,6 +32,20 @@ func TestACPIdleTimeoutConfiguration(t *testing.T) {
 	}
 }
 
+// D-19: only the default data directory takes earlier builds' browser records.
+func TestBrowserImportOnlyForTheDefaultDataDirectory(t *testing.T) {
+	t.Setenv("AE_DATA_DIR", "")
+	cfg, err := Load()
+	if err != nil || !cfg.BrowserImport {
+		t.Fatalf("default data directory: import = %v, error = %v", cfg.BrowserImport, err)
+	}
+	t.Setenv("AE_DATA_DIR", t.TempDir())
+	cfg, err = Load()
+	if err != nil || cfg.BrowserImport {
+		t.Fatalf("explicit data directory: import = %v, error = %v", cfg.BrowserImport, err)
+	}
+}
+
 func TestDeadlinesAndQuotaAreConfigurable(t *testing.T) {
 	t.Setenv("AE_DATA_DIR", t.TempDir())
 	t.Setenv("AE_PROBE_TIMEOUT", "9s")
