@@ -6,6 +6,7 @@ import { detectProjectTools, scanProjectFolder } from "./services/harness-consol
 import { setMachineTools } from "./pages/projects";
 import { toggleKnowledgeGroup, invalidateExecutionContextPreview, refreshExecutionContextPreview, syncModelFields, missingModelHarnesses } from "./pages/team";
 import {profiles,conversation,loadConversation,sendAgentChat,stopAgentChat} from "./services/agent-chat";
+import {BrowserOpenURL} from "./wailsjs/runtime/runtime";
 import {inspectIssueCommand} from "./services/issue-commands";
 import {ensureIssueConversation,retryIssueConversation,loadEarlierMessages} from "./services/issue-conversation";
 import {execution,initIssueRuntime,moveIssue,reopenIssue,commentIssue,startIssue} from "./services/issue-runtime";
@@ -104,6 +105,9 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   root.addEventListener("click",async (event)=>{
     if (!(event.target instanceof Element)) return;
     if(toggleKnowledgeGroup(event.target,ctx))return;
+    // Message links open in the system browser; following one in place would replace the app.
+    const link=event.target.closest<HTMLAnchorElement>("a[data-external-link]");
+    if(link){event.preventDefault();if(/^https?:\/\//.test(link.href))BrowserOpenURL(link.href);return;}
     const el=event.target.closest<HTMLElement>("button,[data-project]");
     if(!el)return;
     const data=el.dataset, project=getProject(detail);

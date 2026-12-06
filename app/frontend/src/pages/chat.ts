@@ -5,6 +5,7 @@ import {profiles,conversation} from "../services/agent-chat";
 import {conversationState} from "../services/issue-conversation";
 import {monitoringCommands,type CommandResult} from "../services/issue-commands";
 import {renderChatView,renderMessage} from "../components/chat-view";
+import type {ChatAvatar} from "../services/chat-conversation";
 import {renderChatComposer} from "../components/chat-composer";
 import {escapeHTML} from "../components/primitives";
 import {consoles} from "../services/harness-console";
@@ -39,6 +40,10 @@ export function renderDeliveries(run:IssueModels.Execution,m:IssueModels.Message
  const retryable=!archived&&!run.active&&["FAILED","STOPPED","INTERRUPTED"].includes(run.phase);
  const retry=retryable&&deliveries.some(d=>d.status==="FAILED"||d.status==="QUEUED")?'<button type="button" data-issue-delivery-retry>'+(deliveries.some(d=>d.status==="FAILED")?"Retry delivery":"Resume to deliver")+'</button>':"";
  return chips.join("")+retry;
+}
+/** One shape for the loading, empty and error states of a conversation. */
+export function conversationNotice(kind:"loading"|"empty"|"error",text:string,action=""):string {
+ return '<div class="conversation-state" data-state="'+kind+'" role="'+(kind==="error"?"alert":"status")+'">'+escapeHTML(text)+(action?" "+action:"")+'</div>';
 }
 export const issueChatDrafts=new Map<string,string>();
 export const issueChatSending=new Set<string>();
@@ -80,13 +85,21 @@ export function renderChat(ctx:ViewContext):string {
  const history=conv?.messages??[];
  const label=(attempt:number)=>attempt?"Attempt "+attempt:"Unattributed messages";
  const author=(m:IssueModels.Message)=>m.from==="human"?"You":m.fromName||[run.assignee,run.reviewer].find(p=>p?.username===m.from)?.name||m.from;
+ // The avatar follows the participant's identity at the time of the message: its colour is its harness.
+ const avatar=(m:IssueModels.Message):ChatAvatar=>{
+  if(m.from==="human")return {initial:"Y",tone:"human",title:"You · Director"};
+  const known=[run.assignee,run.reviewer].find(p=>p?.username===m.from),name=author(m),harness=m.fromHarness||known?.harness||"";
+  const tone=harness.toLowerCase()==="claude"?"claude":harness.toLowerCase()==="codex"?"codex":"agent";
+  return {initial:(name[0]||"?").toUpperCase(),tone,title:[name,m.fromDuty||known?.duty,harness].filter(Boolean).join(" · ")};
+ };
  let previous=-1;
- const messages=history.map(m=>{const attempt=m.attempt||0;const separator=previous!==attempt?'<div role="separator" class="issue-attempt-divider">'+label(attempt)+'</div>':"";previous=attempt;return separator+renderMessage({author:author(m),body:m.body,footer:m.from==="human"?renderDeliveries(run,m,issue.status==="DONE"):undefined});}).join("");
+ const messages=history.map(m=>{const attempt=m.attempt||0;const separator=previous!==attempt?'<div role="separator" class="issue-attempt-divider">'+label(attempt)+'</div>':"";previous=attempt;return separator+renderMessage({author:author(m),body:m.body,markdown:true,at:m.at,avatar:avatar(m),footer:m.from==="human"?renderDeliveries(run,m,issue.status==="DONE"):undefined});}).join("");
  const earlier=conv?.hasMore?'<button type="button" class="chat-load-earlier" data-issue-load-earlier '+(conv.loadingEarlier?"disabled":"")+'>'+(conv.loadingEarlier?"Loading earlier messages…":"Load earlier messages")+'</button>':"";
- const failure=conv?.status==="error"?'<div class="chat-error" role="alert">'+escapeHTML(conv.error)+(history.length?"":' <button type="button" data-issue-conversation-retry>Retry</button>')+'</div>':conv?.error?'<div class="chat-error" role="alert">'+escapeHTML(conv.error)+'</div>':"";
- const placeholder=!conv||(conv.status==="loading"&&!history.length)?'<p class="wk-unavailable" role="status">Loading conversation…</p>':conv.status==="error"&&!history.length?"":'<p class="wk-unavailable">No messages for this attempt.</p>';
- const command=issueCommandResults.get(id);
- const transcript=earlier+(messages||placeholder)+failure+(command?renderCommandResult(command):"");
+ // Loading, empty and error share one shape so the page reads the same whichever applies.
+ const retry='<button type="button" data-issue-conversation-retry>Retry</button>';
+ const failure=conv?.status==="error"?conversationNotice("error","Could not load the conversation. "+conv.error,history.length?"":retry):conv?.error?conversationNotice("error","Could not load earlier messages. "+conv.error):"";
+ const placeholder=!conv||(conv.status==="loading"&&!history.length)?conversationNotice("loading","Loading conversation…"):conv.status==="error"&&!history.length?"":conversationNotice("empty",selected==="all"?"No messages yet. What you send to a participant, and its replies, appear here.":"No messages for this attempt.");
+ const transcript=earlier+(messages||placeholder)+failure+(issueCommandResults.get(id)?renderCommandResult(issueCommandResults.get(id)!):"");
  const known=(conversationState(id,0)??conv)?.attempts??[];
  const options=[["all","All attempts"],...Array.from({length:run.attempt},(_,i)=>[String(i+1),label(i+1)]),...(known.some(a=>!a.attempt&&a.messages>0)?[["0","Unattributed messages"]]:[])];
  const filter='<div class="issue-history-filter"><label aria-label="History"><select id="issue-chat-attempt">'+options.map(([value,name])=>'<option value="'+value+'" '+(selected===value?"selected":"")+'>'+name+'</option>').join("")+'</select></label></div>';
