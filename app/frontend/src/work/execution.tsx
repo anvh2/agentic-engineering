@@ -1,11 +1,12 @@
 // Live execution sections of the issue detail. Everything shown comes from the
 // native runtime; values a harness did not report are shown as unavailable.
-import React,{useEffect,useRef,useState} from "react";
+import React,{useCallback,useEffect,useRef,useState} from "react";
 import {ChevronRight, Activity, RotateCw, Play, Check, Square, MoreHorizontal, GitBranch, Terminal, FileText, ShieldCheck, AlertTriangle, LoaderCircle, CircleCheck, ArrowLeftRight} from "lucide-react";
-import {commentIssue,acceptIssue,budgetStatus,money,startIssue,stopIssue,tokens,totals,type Execution} from "../services/issue-runtime";
+import {commentIssue,acceptIssue,acceptIssueWithDelivery,nativeRuntime,budgetStatus,money,startIssue,stopIssue,tokens,totals,type Execution} from "../services/issue-runtime";
 import type {Issue} from "../services/work-board";
 import type {AppState} from "../types";
-import {DeliveryAccept} from "./delivery";
+import {DeliveryAccept,type DeliveryPolicy} from "./delivery";
+import {previewDelivery} from "../services/delivery";
 
 const phaseLabels:Record<string,string>={PREPARING:"Preparing",IMPLEMENTING:"Implementing",REVIEWING:"Reviewing",REVISING:"Revising",RESPONDING:"Responding",STOPPING:"Stopping",ACCEPTING:"Accepting",IN_REVIEW:"Ready for your review",ACCEPTED:"Accepted",STOPPED:"Stopped",FAILED:"Failed",INTERRUPTED:"Interrupted by restart"};
 export const phaseLabel=(phase?:string)=>phase?phaseLabels[phase]??phase:"";
@@ -17,6 +18,7 @@ const executionButton:React.CSSProperties={display:"inline-flex",flexDirection:"
 export function ExecutionStatus({issue,run,state,notice,onViewReport,onInspectEvidence}:{issue:Issue;run?:Execution;state:AppState;notice:string;onViewReport?:()=>void;onInspectEvidence?:()=>void}){
  const [note,setNote]=useState("");
  const [showDeliveryAccept,setShowDeliveryAccept]=useState(false);
+ const loadPlan=useCallback((policy:DeliveryPolicy)=>previewDelivery(issue.id,policy),[issue.id]);
  const [guidance,setGuidance]=useState("");
  const [submitting,setSubmitting]=useState(false);
  const [showMore,setShowMore]=useState(false);
@@ -72,7 +74,7 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport,onInspectEv
    </div>
   </div>}
   <div className="wk-run-actions" style={{display:"flex",gap:6}}><button type="button" style={{...executionButton,flex:"1 1 0",minWidth:0,padding:"0 4px",background:"transparent",border:"none"}} data-view-trace={issue.id}><Activity size={14}/>View trace</button>{onViewReport&&<button type="button" style={{...executionButton,flex:"1 1 0",minWidth:0,padding:"0 4px",background:"transparent",border:"none"}} onClick={onViewReport}><FileText size={14}/>View report</button>}</div>
-  {showDeliveryAccept&&run&&phase==="IN_REVIEW"&&<DeliveryAccept run={run} note={note} onClose={()=>setShowDeliveryAccept(false)} onAccept={()=>acceptIssue(issue.id,note)}/>}
+  {showDeliveryAccept&&run&&phase==="IN_REVIEW"&&<DeliveryAccept run={run} note={note} onClose={()=>setShowDeliveryAccept(false)} onAccept={()=>acceptIssue(issue.id,note)} defaultPolicy={state.projects.find(p=>p.id===issue.project)?.deliveryPolicy??"KEEP_ISOLATED"} loadPlan={nativeRuntime()?loadPlan:undefined} onDeliveryAccept={nativeRuntime()?d=>acceptIssueWithDelivery(issue.id,note,d):undefined}/>}
   {notice&&<p className="wk-notice" role="status">{notice}</p>}
  </div>;
 }

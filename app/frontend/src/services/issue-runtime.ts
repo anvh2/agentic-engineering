@@ -1,11 +1,12 @@
 // Native issue execution for the Working board. The Go runtime owns execution
 // state; this module mirrors it, applies board status rules and sends the
 // Director's actions.
-import {AcceptIssue,CommentOnIssue,SendConversationMessage,GetIssueExecution,ListIssueExecutions,StartIssue,StopIssue} from "../wailsjs/go/cmd/IssueRuntime";
+import {AcceptIssue,AcceptIssueWithDelivery,CommentOnIssue,SendConversationMessage,GetIssueExecution,ListIssueExecutions,StartIssue,StopIssue} from "../wailsjs/go/cmd/IssueRuntime";
 import {issues as model} from "../wailsjs/go/models";
 import {EventsOn} from "../wailsjs/runtime/runtime";
 import type {AppState} from "../types";
 import {issues,loadBoard,saveIssue,type Issue} from "./work-board";
+import {initDelivery,loadDelivery} from "./delivery";
 import {refreshIssueConversation} from "./issue-conversation";
 
 export type Execution=model.Execution;
@@ -51,6 +52,7 @@ let initialized=false;
 export function initIssueRuntime(changed:()=>void){
  if(initialized||!nativeRuntime())return;
  initialized=true;
+ initDelivery();
  subscribe(changed);
  EventsOn("issue-execution",(issueId:string)=>{void refresh(issueId)});
  void ListIssueExecutions().then(list=>{
@@ -111,6 +113,24 @@ export async function acceptIssue(issueId:string,note:string){
  notices.delete(issueId);
  try{store(await AcceptIssue(issueId,note));await loadBoard();publish();}
  catch(e){tell(issueId,String(e));await refresh(issueId);}
+}
+
+export interface DeliveryDecision {policy:string;planRevision:string;remoteAuthorized:boolean;dependencyConfirmed:boolean}
+/**
+ * Accepts the reviewed result and delivers it under the chosen policy. The
+ * decision names the plan revision the Director reviewed; the backend refuses a
+ * plan that changed since. Resolves false when the acceptance did not happen.
+ */
+export async function acceptIssueWithDelivery(issueId:string,note:string,decision:DeliveryDecision):Promise<boolean>{
+ notices.delete(issueId);
+ try{
+  store(await AcceptIssueWithDelivery(issueId,note,model.DeliveryChoice.createFrom(decision)));
+  await loadBoard();
+  publish();
+  const project=issues().find(x=>x.id===issueId)?.project;
+  if(project)void loadDelivery(project,issueId);
+  return true;
+ }catch(e){tell(issueId,String(e));await refresh(issueId);return false;}
 }
 
 const deliveries:Record<string,string>={
