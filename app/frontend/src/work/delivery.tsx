@@ -17,6 +17,21 @@ export type DeliveryRepositoryView = {
 };
 export type DeliveryGroupView = {status:string;policy:string;repositories:DeliveryRepositoryView[];events?:{id:string;text:string}[]};
 
+export function DeliveryIndicator({group,accepted}:{group?:DeliveryGroupView;accepted:boolean}){
+ if(!group&&!accepted)return null;
+ const total=group?.repositories.length??0;
+ const completed=group?.repositories.filter(r=>r.status==="COMPLETED").length??0;
+ const blocked=group?.repositories.filter(r=>r.status==="BLOCKED").length??0;
+ const failed=group?.repositories.filter(r=>r.status==="FAILED").length??0;
+ return <div className="wk-delivery-indicator">
+  {accepted&&<small className="wk-delivery-accepted">Execution accepted</small>}
+  <div className="wk-delivery-card-line"><span>Delivery</span><small data-status={group?.status}>{group?group.status.replace(/_/g," ").toLowerCase():"Unavailable"}</small></div>
+  {group&&total>0&&<><progress aria-label="Repository delivery progress" max={total} value={completed}/><small>{completed}/{total} repositories completed</small></>}
+  {group&&total===0&&<small>No repository deliveries</small>}
+  {(blocked>0||failed>0)&&<small className="wk-delivery-blockers">{[blocked?blocked+" blocked":"",failed?failed+" failed":""].filter(Boolean).join(" · ")}</small>}
+ </div>;
+}
+
 export function DeliveryEvidence({run,group,onOpen}:{run?:Execution;group?:DeliveryGroupView;onOpen?:()=>void}){
  const repositories=(run?.repositories??[]).filter(r=>(r.files??[]).length>0);
  return <section className="wk-evidence"><h3>Delivery</h3><small>{group?.status??"Not available"} · {repositories.length} changed repositories</small>{onOpen&&<button type="button" onClick={onOpen}>View delivery</button>}</section>;
