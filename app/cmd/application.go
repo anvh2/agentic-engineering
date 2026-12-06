@@ -16,11 +16,13 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/config"
 	"github.com/anvh2/agentic-engineering/app/frontend"
+	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
 	"github.com/anvh2/agentic-engineering/app/internal/external/github"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/desktop"
+	discoveryModel "github.com/anvh2/agentic-engineering/app/internal/models/discovery"
 	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/chat"
@@ -44,6 +46,7 @@ type application struct {
 	chat    *chat.Service
 	team    *nativeTeam
 
+	adapters    *acpadapter.Manager
 	mu          sync.RWMutex
 	issues      *issueRuntime
 	startFailed bool
@@ -57,13 +60,21 @@ func Run() error {
 	if err != nil {
 		return err
 	}
+	adapters, err := acpadapter.New(acpadapter.Options{Root: filepath.Join(cfg.DataDir, "adapters"), Manifest: acpadapter.Pinned()})
+	if err != nil {
+		return err
+	}
+	managed := acpclient.NewManaged(adapters)
+	pool := acpclient.New(cfg.ACPIdle, log)
+	pool.SetResolver(managed)
 	chatConfig := chat.Config{Timeout: cfg.ChatTimeout, CacheDir: cfg.CacheDir, Legacy: cfg.LegacyChat}
 	app := &application{
-		cfg:     cfg,
-		log:     log,
-		session: &desktop.Session{},
-		chat:    chat.New(chatConfig, log, acpclient.New(cfg.ACPIdle, log)),
-		team:    &nativeTeam{},
+		cfg:      cfg,
+		log:      log,
+		session:  &desktop.Session{},
+		chat:     chat.New(chatConfig, log, pool),
+		adapters: adapters,
+		team:     &nativeTeam{},
 	}
 	cache := filepath.Join(cfg.CacheDir, "knowledge")
 	discovery.SetTimeouts(discovery.Deadlines{Probe: cfg.ProbeTimeout, ModelCatalog: cfg.ModelCatalogTimeout})
@@ -71,11 +82,15 @@ func Run() error {
 	git := github.New(cache, cfg.GitTimeout, cfg.GitRefsTimeout).WithMaxBytes(cfg.KnowledgeMaxBytes)
 	source := knowledge.NewSource(cache, git)
 	handlers := desktopHandlers{
-		Connection: desktop.NewAgentConnection(app.session, discovery.Scan, discovery.ListModels),
-		Knowledge:  desktop.NewKnowledgeSource(app.session, source, log),
-		Console:    desktop.NewHarnessConsole(app.session, app.chat, workspace.Current, workspace.Resolve),
-		Issues:     desktop.NewIssueRuntime(app.session, app.readyIssues, app.readyTeam, app.team.configure),
-		Tracer:     desktop.NewExecutionTracer(app.session, app.readyTracer),
+		Connection: desktop.NewAgentConnection(app.session, func(ctx context.Context, name, path string) discoveryModel.Status {
+			status := discovery.Scan(ctx, name, path)
+			managed.Decorate(ctx, &status)
+			return status
+		}, discovery.ListModels, managed.Install),
+		Knowledge: desktop.NewKnowledgeSource(app.session, source, log),
+		Console:   desktop.NewHarnessConsole(app.session, app.chat, workspace.Current, workspace.Resolve),
+		Issues:    desktop.NewIssueRuntime(app.session, app.readyIssues, app.readyTeam, app.team.configure),
+		Tracer:    desktop.NewExecutionTracer(app.session, app.readyTracer),
 	}
 	settings := &options.App{
 		Title:            "Agentic Engineering",
@@ -151,6 +166,7 @@ func (a *application) readyTeam() (*team.Registry, error) {
 
 func (a *application) stop(ctx context.Context) {
 	a.session.Clear()
+	a.adapters.Close()
 	if err := a.chat.Close(); err != nil {
 		a.log.Error(err, "close native chat")
 	}

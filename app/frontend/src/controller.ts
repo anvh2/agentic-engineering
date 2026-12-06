@@ -10,7 +10,7 @@ import {execution,initIssueRuntime,moveIssue} from "./services/issue-runtime";
 import {updateChatStream} from "./components/chat-view";
 import { saveIssue,statuses,priorities,issues,projectPrefix,setProjectPrefix } from "./services/work-board";
 import { consoles, runPrompt, stopPrompt, openTerminal, currentRepository, browseRepository, subscribeChat, loadConsole } from "./services/harness-console";
-import { scanAgent, scanAgents } from "./services/agent-connection";
+import { installAdapter, scanAgent, scanAgents } from "./services/agent-connection";
 import type { Agent } from "./types";
 import { renderSessionMonitor } from "./pages/chat";
 import type { ViewContext } from "./view-context";
@@ -275,6 +275,11 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       if(data.terminal&&!c.dir){window.alert("Choose a working directory first.");return;}
       const pending=data.runPrompt?runPrompt(name):data.stopPrompt?stopPrompt(name):openTerminal(name);
       render();void pending.catch(e=>{c.error=String(e)}).finally(()=>{if(page==="Chat"&&(detail||"Codex")===name&&!modal)render()});return;
+    }
+    if(data.installAdapter){
+      const name=data.installAdapter as Agent;
+      if(data.consent&&!window.confirm("The Claude ACP adapter is a third-party binary whose licence review is still open. Download it from its upstream release into the application data directory?"))return;
+      void installAdapter(name,Boolean(data.consent),()=>{if(page==="Team"&&!modal)render();}).then(()=>{if(!modal)render();});return;
     }
     if("rescan" in data || data.checkAgent){
       const pending=data.checkAgent ? scanAgent(data.checkAgent as Agent,value("agent-path-"+data.checkAgent)) : scanAgents();

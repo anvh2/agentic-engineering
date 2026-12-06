@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-logr/logr"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 )
 
@@ -55,6 +56,25 @@ func TestRunACPKeepsAdapterFailuresGeneric(t *testing.T) {
 	result := service.runACP(context.Background(), acpclient.Prompt{Harness: "Claude", Model: "opus"}, &chatStream{name: "Claude"}, nil)
 	if !strings.Contains(result.Error, "ACP request failed") || strings.Contains(result.Error, "sk-secret") {
 		t.Fatalf("error %q", result.Error)
+	}
+}
+
+func TestRunACPClassifiesAdapterInstallationFailures(t *testing.T) {
+	for kind, want := range map[acpadapter.Kind]string{
+		acpadapter.KindNotInstalled: "Team › Harnesses",
+		acpadapter.KindOffline:      "Check the connection",
+		acpadapter.KindIncompatible: "Update the CLI",
+		acpadapter.KindProtocol:     "ACP handshake",
+	} {
+		cause := acpadapter.NewError("Claude", kind, errors.New("token sk-secret rejected"))
+		service := New(Config{}, logr.Discard(), &scriptedACP{err: fmt.Errorf("start: %w", cause)})
+		// Only process failures carry text from the adapter; the others are
+		// written by the installer and name versions and hosts, not secrets.
+		foreign := kind == acpadapter.KindProtocol || kind == acpadapter.KindStart
+		result := service.runACP(context.Background(), acpclient.Prompt{Harness: "Claude"}, &chatStream{name: "Claude"}, nil)
+		if !strings.Contains(result.Error, want) || (foreign && strings.Contains(result.Error, "sk-secret")) || strings.Contains(result.Error, "verify the native login") {
+			t.Errorf("%s: error %q", kind, result.Error)
+		}
 	}
 }
 

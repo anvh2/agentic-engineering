@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-logr/logr"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
@@ -308,6 +309,10 @@ func (h *Service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 		// provider text, and are never answered by another model.
 		h.log.Error(errors.New("ACP model selection failed"), "select ACP model", "harness", req.Harness, "reason", modelErr.Err.Error())
 		result.Error = "Model selection failed: " + modelErr.Error() + ". Choose another model or Default in the agent settings."
+	} else if adapterErr, ok := acpadapter.As(err); ok {
+		// Adapter failures are classified, so the message says what to do.
+		h.log.Error(errors.New("ACP adapter unavailable"), "run ACP prompt", "harness", req.Harness, "kind", adapterErr.Kind)
+		result.Error = adapterErr.Public() + ". " + adapterErr.Advice()
 	} else if err != nil {
 		// The adapter may return provider messages containing private data.
 		h.log.Error(errors.New("ACP request failed"), "run ACP prompt", "harness", req.Harness, "error_type", fmt.Sprintf("%T", err))

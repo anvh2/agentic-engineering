@@ -16,6 +16,7 @@ import (
 	"github.com/coder/acp-go-sdk"
 	"github.com/go-logr/logr"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 )
 
@@ -34,6 +35,38 @@ type Pool struct {
 	runs        sync.WaitGroup // every acquired session call is joined on shutdown
 	timers      sync.WaitGroup // every started or stopped idle callback is joined
 	log         logr.Logger
+	resolver    Resolver
+}
+
+// Resolver finds the adapter command for a harness and its native CLI. The
+// application installs a managed one; without it the pool looks for the
+// adapter on PATH, which is for development only.
+type Resolver interface {
+	Resolve(ctx context.Context, harness, cliPath string) (acpadapter.Launch, error)
+}
+
+// SetResolver replaces how adapters are located. Call it before the first Run.
+func (p *Pool) SetResolver(r Resolver) { p.resolver = r }
+
+// adapterLaunch is a resolved adapter command.
+type adapterLaunch struct {
+	Executable string
+	Args       []string
+	Env        map[string]string
+	SearchPath string
+}
+
+func (p *Pool) resolveAdapter(ctx context.Context, name, nativePath string) (adapterLaunch, error) {
+	if p.resolver == nil {
+		executable, searchPath, err := findACPAdapter(name, nativePath)
+		return adapterLaunch{Executable: executable, SearchPath: searchPath}, err
+	}
+	launch, err := p.resolver.Resolve(ctx, name, nativePath)
+	if err != nil {
+		return adapterLaunch{}, err
+	}
+	return adapterLaunch{Executable: launch.Executable, Args: launch.Args, Env: launch.Env,
+		SearchPath: filepath.Dir(nativePath) + string(os.PathListSeparator) + agent.ResolvedPATH()}, nil
 }
 
 type acpChatSession struct {
@@ -86,19 +119,20 @@ func findACPAdapter(name, nativePath string) (string, string, error) {
 			return candidate, searchPath, nil
 		}
 	}
-	return "", "", fmt.Errorf("ACP adapter not installed: %s", binary)
+	return "", "", acpadapter.NewError(name, acpadapter.KindNotInstalled, fmt.Errorf("%s was not found on PATH", binary))
 }
 
-func startConfiguredACPSession(ctx context.Context, name, nativePath, directory, resumeID, model string, codex *agent.CodexTelemetryTarget, telemetry ...*agent.ClaudeTelemetry) (_ *acpChatSession, err error) {
-	executable, searchPath, err := findACPAdapter(name, nativePath)
+func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, nativePath, directory, resumeID, model string, codex *agent.CodexTelemetryTarget, telemetry ...*agent.ClaudeTelemetry) (_ *acpChatSession, err error) {
+	cmd := exec.Command(launch.Executable, launch.Args...)
+	cmd.Dir = directory
+	env, err := claudeProcessEnvironment(name, launch.SearchPath, telemetry...)
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(executable)
-	cmd.Dir = directory
-	env, err := claudeProcessEnvironment(name, searchPath, telemetry...)
-	if err != nil {
-		return nil, err
+	// The adapter reuses the user's own CLI. Codex telemetry may replace
+	// CODEX_PATH with its launcher below.
+	for key, value := range launch.Env {
+		env[key] = value
 	}
 	lease, cleanup, err := configureLeasedCodexProcess(name, nativePath, env, codex)
 	if err != nil {
@@ -123,7 +157,7 @@ func startConfiguredACPSession(ctx context.Context, name, nativePath, directory,
 		return nil, errors.Join(err, closeACPStream(stdin, "stdin"))
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, errors.Join(err, closeACPStream(stdin, "stdin"), closeACPStream(stdout, "stdout"))
+		return nil, errors.Join(acpadapter.NewError(name, acpadapter.KindStart, err), closeACPStream(stdin, "stdin"), closeACPStream(stdout, "stdout"))
 	}
 	session := &acpChatSession{client: &desktopACPClient{}}
 	session.shutdown = func() error {
@@ -157,10 +191,10 @@ func startConfiguredACPSession(ctx context.Context, name, nativePath, directory,
 	session.conn = acp.NewClientSideConnection(session.client, stdin, stdout)
 	init, err := session.conn.Initialize(ctx, acp.InitializeRequest{ProtocolVersion: acp.ProtocolVersionNumber})
 	if err != nil {
-		return nil, fmt.Errorf("ACP initialize: %w", err)
+		return nil, acpadapter.NewError(name, acpadapter.KindProtocol, fmt.Errorf("ACP initialize: %w", err))
 	}
 	if init.ProtocolVersion != acp.ProtocolVersionNumber {
-		return nil, errors.New("unsupported ACP protocol")
+		return nil, acpadapter.NewError(name, acpadapter.KindProtocol, errors.New("unsupported ACP protocol"))
 	}
 	if resumeID != "" && init.AgentCapabilities.SessionCapabilities.Resume != nil {
 		request := acp.ResumeSessionRequest{
@@ -236,7 +270,11 @@ func (p *Pool) acquireConfigured(ctx context.Context, key, name, nativePath, dir
 	if stale != nil {
 		p.closeIdleSession(stale, "close stale ACP session")
 	}
-	session, err := startConfiguredACPSession(ctx, name, nativePath, directory, resumeID, model, codex, telemetry...)
+	var session *acpChatSession
+	launch, err := p.resolveAdapter(ctx, name, nativePath)
+	if err == nil {
+		session, err = startConfiguredACPSession(ctx, launch, name, nativePath, directory, resumeID, model, codex, telemetry...)
+	}
 	p.mu.Lock()
 	defer p.pending.Done()
 	delete(p.starting, key)

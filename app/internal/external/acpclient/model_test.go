@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
 	"os"
 	"path/filepath"
 	"strings"
@@ -232,5 +233,52 @@ func TestACPModelChangeStartsADifferentSession(t *testing.T) {
 	back, err := runModel(t, pool, dir, "Claude", "Default", "")
 	if err != nil || strings.Contains(back, "model=") || !strings.HasPrefix(back, "fresh|go") {
 		t.Fatalf("Default must start a session without the earlier model: %q, %v", back, err)
+	}
+}
+
+// scriptResolver launches the fake adapter the way the managed installation
+// does: by absolute path, with no help from PATH.
+type scriptResolver struct {
+	dir string
+	err error
+}
+
+func (r scriptResolver) Resolve(_ context.Context, harness, _ string) (acpadapter.Launch, error) {
+	if r.err != nil {
+		return acpadapter.Launch{}, r.err
+	}
+	name := "claude-agent-acp"
+	if harness == "Codex" {
+		name = "codex-acp"
+	}
+	return acpadapter.Launch{Executable: filepath.Join(r.dir, name)}, nil
+}
+
+func TestManagedLaunchHonoursDefaultAndExplicitModels(t *testing.T) {
+	cases := []struct{ harness, layout, model, want, absent string }{
+		{"Claude", "", "opus", "|model=opus", ""},
+		{"Claude", "", "Default", "fresh|go", "model="},
+		{"Codex", "codex", "gpt-5-codex", "|model=gpt-5-codex", ""},
+		{"Codex", "codex", "", "fresh|go", "model="},
+	}
+	for _, tc := range cases {
+		dir := fakeAdapterDir(t, tc.harness, tc.layout)
+		pool := newTestPool(t)
+		pool.SetResolver(scriptResolver{dir: dir})
+		t.Setenv("PATH", "/nonexistent") // the managed path must not need a global adapter
+		text, err := runModel(t, pool, t.TempDir(), tc.harness, tc.model, "")
+		if err != nil || !strings.Contains(text, tc.want) || (tc.absent != "" && strings.Contains(text, tc.absent)) {
+			t.Errorf("%s %q: text %q, error %v", tc.harness, tc.model, text, err)
+		}
+	}
+}
+
+func TestManagedResolutionFailureIsReturnedClassified(t *testing.T) {
+	want := acpadapter.NewError("Claude", acpadapter.KindOffline, errors.New("dial tcp"))
+	pool := newTestPool(t)
+	pool.SetResolver(scriptResolver{err: want})
+	text, err := runModel(t, pool, t.TempDir(), "Claude", "opus", "")
+	if ae, ok := acpadapter.As(err); !ok || ae.Kind != acpadapter.KindOffline || text != "" {
+		t.Fatalf("text %q, error %v", text, err)
 	}
 }

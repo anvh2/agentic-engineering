@@ -500,6 +500,34 @@ export namespace desktop {
 
 export namespace discovery {
 	
+	export class Layer {
+	    state: string;
+	    diagnostic: string;
+	    kind: string;
+	    retryable: boolean;
+	    version: string;
+	    done: number;
+	    total: number;
+	    action: string;
+	    notice: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Layer(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.state = source["state"];
+	        this.diagnostic = source["diagnostic"];
+	        this.kind = source["kind"];
+	        this.retryable = source["retryable"];
+	        this.version = source["version"];
+	        this.done = source["done"];
+	        this.total = source["total"];
+	        this.action = source["action"];
+	        this.notice = source["notice"];
+	    }
+	}
 	export class ModelOption {
 	    value: string;
 	    label: string;
@@ -516,6 +544,42 @@ export namespace discovery {
 	        this.description = source["description"];
 	    }
 	}
+	export class Runtime {
+	    ready: boolean;
+	    adapter: Layer;
+	    protocol: Layer;
+	    execution: Layer;
+	
+	    static createFrom(source: any = {}) {
+	        return new Runtime(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ready = source["ready"];
+	        this.adapter = this.convertValues(source["adapter"], Layer);
+	        this.protocol = this.convertValues(source["protocol"], Layer);
+	        this.execution = this.convertValues(source["execution"], Layer);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class Status {
 	    name: string;
 	    path: string;
@@ -523,6 +587,7 @@ export namespace discovery {
 	    authentication: string;
 	    state: string;
 	    diagnostic: string;
+	    runtime: Runtime;
 	
 	    static createFrom(source: any = {}) {
 	        return new Status(source);
@@ -536,7 +601,26 @@ export namespace discovery {
 	        this.authentication = source["authentication"];
 	        this.state = source["state"];
 	        this.diagnostic = source["diagnostic"];
+	        this.runtime = this.convertValues(source["runtime"], Runtime);
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 }

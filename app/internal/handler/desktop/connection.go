@@ -12,11 +12,27 @@ type AgentConnection struct {
 	session *Session
 	scan    func(context.Context, string, string) discovery.Status
 	models  func(context.Context, string, string) ([]discovery.ModelOption, error)
+	install func(name string, consent bool) discovery.Layer
 }
 
 func NewAgentConnection(session *Session, scan func(context.Context, string, string) discovery.Status,
-	models func(context.Context, string, string) ([]discovery.ModelOption, error)) *AgentConnection {
-	return &AgentConnection{session: session, scan: scan, models: models}
+	models func(context.Context, string, string) ([]discovery.ModelOption, error),
+	install func(name string, consent bool) discovery.Layer) *AgentConnection {
+	return &AgentConnection{session: session, scan: scan, models: models, install: install}
+}
+
+// InstallAdapter starts the application-managed ACP adapter installation for a
+// harness and returns at once with its progress; ScanAgent reports the rest.
+// consent confirms a component whose licence review is still open. Calling it
+// again retries a failed installation.
+func (a *AgentConnection) InstallAdapter(name string, consent bool) (discovery.Layer, error) {
+	if _, err := a.session.get(); err != nil {
+		return discovery.Layer{}, err
+	}
+	if a.install == nil {
+		return discovery.Layer{}, erp.IssueHarnessUnavailable
+	}
+	return a.install(name, consent), nil
 }
 
 // ListAgentModels returns the models the harness's own CLI offers the signed-in
