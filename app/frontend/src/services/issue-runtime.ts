@@ -82,12 +82,21 @@ export async function moveIssue(issueId:string,next:Issue["status"],state:AppSta
  const current=executions.get(issueId);
  const agentWork=assigned(issue.assignee)||assigned(issue.reviewer);
  if(current?.active)return tell(issueId,"Stop the execution before moving this issue.");
+ if(issue.status==="DONE"&&next==="TODO"){await reopenIssue(issueId);return;}
  if(next==="IN_REVIEW")return tell(issueId,"In Review is set by the runtime after implementation and independent review.");
  if(next==="DONE")return tell(issueId,current?.phase==="IN_REVIEW"?"Use Accept in the issue to move it to Done.":"Done requires an independent review and your acceptance.");
  if(current?.phase==="IN_REVIEW")return tell(issueId,"This result waits for you: Accept it, @mention an agent to request changes, or Stop it.");
  notices.delete(issueId);
  if(next==="IN_PROGRESS"&&agentWork){void startIssue(issueId,state);return;}
  try{await saveIssue({...issue,status:next});publish();}catch(error){tell(issueId,String(error));}
+}
+
+export async function reopenIssue(issueId:string):Promise<boolean>{
+ const issue=issues().find(x=>x.id===issueId);
+ if(!issue||issue.status!=="DONE"||executions.get(issueId)?.active)return false;
+ notices.delete(issueId);
+ try{await saveIssue({...issue,status:"TODO"});await loadBoard();publish();return true;}
+ catch(error){tell(issueId,String(error));return false;}
 }
 
 export async function stopIssue(issueId:string){

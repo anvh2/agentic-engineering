@@ -418,7 +418,12 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 	if previous != nil && previous.view.Phase == PhaseInReview {
 		return Execution{}, ErrAwaitingDirector
 	}
+	requestedFresh := req.Fresh
 	var e *execution
+	if previous != nil && previous.view.Phase == PhaseAccepted {
+		// A reopened issue starts a new objective, never resumes accepted sessions.
+		req.Fresh = true
+	}
 	if previous != nil && req.Fresh {
 		if e, err = s.freshExecution(previous, req, assignee, reviewer, project, latest); err != nil {
 			return Execution{}, err
@@ -461,7 +466,7 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 	}
 	e.requestID = req.RequestID
 	if req.RequestID != "" {
-		e.requests[req.RequestID] = req.Fresh
+		e.requests[req.RequestID] = requestedFresh
 	}
 	if previous != nil && req.Fresh {
 		// Close the abandoned logical sessions before admitting a replacement.
@@ -522,7 +527,7 @@ func (s *Service) repeatedStartLocked(req StartRequest) (Execution, bool, error)
 // runs, usage and evidence stay. s.mu must be held.
 func (s *Service) freshExecution(previous *execution, req StartRequest,
 	assignee, reviewer team.Profile, project working.Project, issue working.Issue) (*execution, error) {
-	if !previous.retryable() {
+	if !previous.retryable() && !(previous.view.Phase == PhaseAccepted && issue.Status == working.Todo && !previous.view.SettlementPending) {
 		return nil, ErrAlreadyRunning
 	}
 	// A surviving native process still holds the lease of its worktree; it
