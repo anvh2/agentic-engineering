@@ -2,7 +2,7 @@
 
 This is the single authoritative current report for M1 on PR83. The sections under "Historical audit records" further down are kept unchanged as earlier evidence; where they disagree with the current report, the current report describes the code.
 
-- Date: 2026-12-05. Branch `feat/v2-runtime-efficiency-observability`, PR #83.
+- Date: 2026-12-05 (final merge-readiness audit 2026-12-06 at `d3aef3b`, first section below). Branch `feat/v2-runtime-efficiency-observability`, PR #83.
 - Independent review baseline: `ba1992e3fa7a`. Code head audited: `ed75f1c`. The documentation commit after it changes no code.
 - Knowledge contract: approved entries of `engineering-knowledge/main` only. Draft standards were not applied.
 - No Claude or Codex native inference ran. Experiment 2 did not run. The owner database, owner application, global harness configuration and AEP-07 evidence were not touched. Persistent sessions stay default OFF. Production verification stays disconnected.
@@ -20,6 +20,114 @@ PASS never implies native acceptance. Evidence levels are kept apart:
 - *implemented:* the code exists;
 - *deterministically verified:* unit, protocol-simulator, AgentMock and DuckDB tests;
 - *natively verified:* a real Claude or Codex run, which none of this is.
+
+## Final merge-readiness audit (2026-12-06, HEAD `d3aef3b`)
+
+This section is the current state. It supersedes the "Readiness" and "Blockers needing a Human decision" sections further down, which describe `ed75f1c` and earlier. Scope was frozen: no feature, no refactor, no native inference, no AEP-07 or AEP-08 rerun, no merge, and no Director acceptance on anyone's behalf.
+
+### Head, tree and CI
+
+| Item | Evidence |
+| --- | --- |
+| Head | `d3aef3b5ca64`, equal to `origin/feat/v2-runtime-efficiency-observability`; 87 commits ahead of `master`, 0 behind (no merge needed) |
+| Working tree | Tracked files clean. Untracked and left untracked (not mine to publish, not part of this PR): `docs/v2/AEP-07-experiment-2-attempt-14-audit.md` (the evidence cited by #125) and `scripts/` |
+| Local, this head | `gofmt -l` (excluding `vendor`) empty; `go vet ./...` exit 0; `go test -race -count=1 ./...` exit 0, 39 packages `ok`; `npm run typecheck` exit 0 |
+| Not run locally | `npm run build` (it rewrites `frontend/dist`, which the owner's running `wails dev` serves), `wails build`, golangci-lint, tagged integration suites. CI covers the first and the last two |
+| CI, exact head | See "CI on the exact head" below |
+
+### Runtime fixes #128, #129, #130 (`f33ae40`)
+
+Source and test review of the diff. Tests are in `app/tests/execution/persistent_continuation_test.go` and `app/internal/service/issues/verification_test.go`; the full race suite passes on this head.
+
+| Issue | Behaviour now | Regression evidence | Verdict |
+| --- | --- | --- | --- |
+| #128 workspace ownership | The execution keeps the leases its idle persistent processes inherited (`execution.retained`) and reuses them after re-verifying the workspace binding. A lease nobody holds is still acquired with `LOCK_EX\|LOCK_NB`, so a foreign owner is refused; nothing is evicted or killed. Retained leases are closed on failure/cancel, Stop, fresh start, Close and successful Accept | `TestRepeatedDirectorContinuationsReuseRetainedPersistentProcesses`, `TestRetainedLeasesStillRefuseAForeignOwnerAndEndWithTheExecution` | Satisfied deterministically. Native Codex lease behaviour is UNVERIFIED (see backlog B1) |
+| #129 round accounting | The reset is deferred to `restartRounds`, applied only after the continuation holds its workspace | `TestContinuationFailureBeforeAnyTurnKeepsReviewRounds` (2 of 3 stays 2 of 3) | Satisfied |
+| #130 superseded findings | `blockingReview` returns the latest review only if it requested changes; history is untouched | `TestFailureSummaryDoesNotPresentSupersededFindingsAsCurrent`, `TestBlockingReviewIsOnlyTheLatestReviewWhenItRequestedChanges` | Satisfied |
+
+The attempt 15-16 audit records that these tests failed against the unmodified runtime before the fix. This audit did not repeat that red run.
+
+### #125 usage gap: telemetry only, safe to defer
+
+- `claudeStream.turnScoped()` has one caller, `claude_session.go:360`, the persistent Claude path. Per-turn Claude runs and Codex do not pass through it.
+- A rejected turn gets `UsageUnverified`, and the runner drops its usage (`collaboration/runner.go`). Persistent sessions are default OFF.
+- Under a HARD budget the issue never runs persistent: `persistentTurn` declines with `budget_cap` (`service/issues/profile.go`; tests `profile_test.go`, `persistent_sessions_test.go`).
+- If a turn does lose usage, the HARD gate fails closed. `decideBudget` stops with `partial_spend` or `unmeasurable` when a finished turn recorded no usage.
+- Effect under WARN (the default): reported spend is a lower bound, and the soft and exceeded notices can come late. Attempt 14 T3 held $4.41 of $11.96 (36.9%) outside both ledgers. This is advisory only and the Director is told the totals are partial.
+- Recommendation: defer. #125 stays open with its acceptance criteria unmet. It should not be started before Experiment 2 reuses persistent Claude, because Experiment 2 cost and token figures would be understated. This conclusion comes from reading the code and the existing budget tests; no HARD plus persistent scenario was run for this audit.
+
+### #132 managed ACP adapters (`f81e16d`, `d3aef3b`)
+
+Implemented and verified with fixtures and fake adapters only (the package tests passed in the race suite). Reviewed: HTTPS-only pinned URLs, digest verified while streaming with a size limit, extraction rejects `..`, links and non-regular files, staged atomic install with rollback, `flock` across processes, consent enforced in the manager and not only in the UI, and `Ready` only after install and an ACP `initialize` handshake. Nothing in the diff touches `~/.claude` or `~/.codex`. No critical defect found.
+
+Not verified: a real upstream download in tests, the Linux Claude archive layout, content-hash re-verification of an installed binary (size and mtime identity today), and any native turn.
+
+### Native desktop acceptance (AEP-07 AC-1 and AC-2)
+
+**No owner-confirmed native acceptance evidence exists in the repository or in this audit.** Nothing is recorded as passed. Observations that are not acceptance evidence:
+
+- The managed adapter directories exist under the owner's data directory (Codex `2026-12-06 07:58`, Claude `08:05`) and a `claude-agent-acp` process was running at audit time. This shows an install and a launch, not a successful turn.
+- A read-only, `immutable=1` view of the owner's `chat_messages` shows no agent reply after `2026-12-05T05:22Z`. `immutable=1` ignores the WAL, so replies written since then are not visible and this is not evidence of failure either.
+
+The owner must supply, for each of Claude and Codex: the model selected, the Default and the explicit-model result, the adapter version shown by the app, and whether the Chat reply completed. Until then AC-1 and AC-2 stay OWNER_VERIFICATION. This audit ran no native inference.
+
+### AEP-07 delivery and outstanding Director acceptance
+
+| Criterion | Status | Source |
+| --- | --- | --- |
+| AC-3 Default respects native configuration | PASSED | final review, attempt 14 audit |
+| AC-4 Configured model reaches Chat and Working | PASSED | same |
+| AC-5 Model change invalidates incompatible ACP sessions | PASSED | same |
+| AC-6 Unsupported model gives an actionable error, no silent fallback | PASSED | same; the no-fallback rule is also covered by the #132 chat tests |
+| AC-7 No change to global CLI configuration | PASSED | same; #132 writes only under the app data directory |
+| AC-8 Automated regression tests | PASSED | attempt 16 review `rev_dc84…`/`rev_0f80…` (approved) and the race suite on this head |
+| AC-1 Claude explicit model | OWNER_VERIFICATION | needs the native evidence above |
+| AC-2 Codex explicit model | OWNER_VERIFICATION | needs the native evidence above |
+
+AC-1 through AC-8 are copied from the recorded reviews. This audit re-ran the deterministic suite, not the native criteria. The AEP-07 execution is `IN_REVIEW` with approved review `rev_f0fbaab1…` on snapshot `447a8b0`. **The Director has not accepted it and this audit does not accept it.**
+
+### Claude adapter licence: separate from functional acceptance
+
+The functional state (installs, handshakes, selects models) and the licence state are independent.
+
+- The Claude adapter binary stays `LicensePending` in `acpadapter/manifest.go`. The compiled binary embeds the Claude Agent SDK, licensed "SEE LICENSE IN README.md" (Anthropic terms), and the archive ships no notice file.
+- The application does not bundle or mirror it. The user's machine downloads it from the upstream release after an explicit "Review and install" confirmation.
+- That confirmation is not evidence of redistribution rights, and a consented install does not change the status (`TestConsentDoesNotChangeTheLicenceStatus`). **Redistribution rights have not been established**, and nothing here claims they have.
+- Needed from the owner or legal: confirm that fetching the binary from upstream is permitted and where the notice text lives, or switch the Claude adapter to the npm package on the managed Node runtime, as Codex does. Details: [acp-adapter-licenses.md](acp-adapter-licenses.md).
+- `codex-acp` (Apache-2.0) and Node.js (MIT) are approved.
+
+### Regression review
+
+| Area | Result |
+| --- | --- |
+| Data loss | None found. Installs are staged and atomic; history is not rewritten by #130; the owner database was only opened read-only |
+| Concurrency | Lease reuse takes `e.retained` under `Service.mu`; foreign owners are still refused. See B1 and B3 |
+| Workspace ownership | Binding is re-verified before a retained lease is reused |
+| Session lifecycle | Leases are closed with the processes on every terminal path found. See B3 |
+| Persistence and migrations | This branch adds only additive migrations 027-029 and DuckDB 006 (defaults set; `NOT NULL DEFAULT` plus `CHECK`). The owner database reports version 29; no migration was added after the owner's last upgrade. Upgrade tests cover 021 to 029 |
+| Security | #132 reviewed above. No credential in the diff of the audited commits |
+| Wails bindings and contracts | `cmd` bindings test passes on this head; `AgentConnection` and `models.ts` were regenerated in `f81e16d` and the frontend typechecks |
+
+### Non-blocking findings (backlog)
+
+| ID | Finding | Why not blocking |
+| --- | --- | --- |
+| B1 | `execute` retains leases after every run, including with persistent sessions OFF (default), so an `IN_REVIEW` execution holds its checkout lease until Accept, Stop, fresh start or close. With the Current workspace policy a second execution on the same checkout is refused (`IssueWorkspaceBusy`) while the first awaits review. Release them when no native process is retained | Conservative: one writer, never a lost update. The Director can Stop or Accept |
+| B2 | `Service.Close` closes retained leases only when the workers finish before its context ends; on timeout they are released by process exit | Process exit releases `flock` |
+| B3 | An idle pooled process times out after 5 minutes, but its execution keeps the lease until the next transition | Same as B1; worktrees are per execution |
+| B4 | #125: persistent Claude usage dropped by `turnScoped` (cumulative `modelUsage`, compaction). Stays open | Telemetry and WARN advisory only; HARD fails closed |
+| B5 | Content-hash re-verification of an installed adapter, Linux Claude archive layout, a real upstream download test | Hardening, not a defect |
+| B6 | Other tests in `internal/verification/executor_test.go` (lines 34 and 52) also use a 1 s timeout for fast local commands. They passed on both CI attempts; raise them if they ever time out | They did not fail; `TestChangedSnapshotStillPersistsEvidence` was fixed as a merge blocker (see CI) |
+
+### CI on the exact head
+
+| Run | Head | Result |
+| --- | --- | --- |
+| CI run `47591174869`, attempt 1 | `d3aef3b` | **Failed** in "Go checks": `TestChangedSnapshotStillPersistsEvidence` (`TimedOut:true` after the fixed 1 s timeout). Every other package passed, including `tests/execution` |
+| Same run, attempt 2 (rerun of the failed job) | `d3aef3b` | **Failed** on the same test, so it is not a one-off flake. The macOS runner needs more than 1 s to start the `/usr/bin/git` shim |
+| DuckDB integration (macOS, Ubuntu) | `d3aef3b` | Passed |
+
+Fix (B6, owner-approved edit during this audit): the test's timeout is raised from 1 s to 30 s in the commit that carries this report. The timeout only bounds a hung child, and the production executor is unchanged. Because the head moves with that commit, the CI result for the final head is recorded in the PR checks and in a PR comment, not in this file.
 
 ## Independent review findings F1–F5
 

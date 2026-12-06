@@ -72,7 +72,9 @@ func TestTimeoutKillsProcessGroup(t *testing.T) {
 func TestChangedSnapshotStillPersistsEvidence(t *testing.T) {
 	dir, sha := testRepo(t)
 	command := Command{Path: "/usr/bin/git", Args: []string{"-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "changed"}}
-	e, err := (Local{}).Run(t.Context(), Request{Worktree: dir, Snapshot: sha, Command: command, Approved: []Command{command}, EvidenceDir: t.TempDir(), Timeout: time.Second, OutputLimit: 100})
+	// The timeout only bounds a hung child. A cold /usr/bin/git shim on a loaded
+	// macOS runner needs more than a second to start, which timed the commit out.
+	e, err := (Local{}).Run(t.Context(), Request{Worktree: dir, Snapshot: sha, Command: command, Approved: []Command{command}, EvidenceDir: t.TempDir(), Timeout: 30 * time.Second, OutputLimit: 100})
 	if err == nil || !strings.Contains(err.Error(), "snapshot changed during") || e.SnapshotAfter == sha || e.EvidenceRef == "" {
 		t.Fatalf("e=%+v err=%v", e, err)
 	}
