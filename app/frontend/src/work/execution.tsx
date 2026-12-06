@@ -5,6 +5,7 @@ import {ChevronRight, Activity, RotateCw, Play, Check, Square, MoreHorizontal, G
 import {commentIssue,acceptIssue,budgetStatus,money,startIssue,stopIssue,tokens,totals,type Execution} from "../services/issue-runtime";
 import type {Issue} from "../services/work-board";
 import type {AppState} from "../types";
+import {DeliveryAccept} from "./delivery";
 
 const phaseLabels:Record<string,string>={PREPARING:"Preparing",IMPLEMENTING:"Implementing",REVIEWING:"Reviewing",REVISING:"Revising",RESPONDING:"Responding",STOPPING:"Stopping",ACCEPTING:"Accepting",IN_REVIEW:"Ready for your review",ACCEPTED:"Accepted",STOPPED:"Stopped",FAILED:"Failed",INTERRUPTED:"Interrupted by restart"};
 export const phaseLabel=(phase?:string)=>phase?phaseLabels[phase]??phase:"";
@@ -15,6 +16,7 @@ const executionButton:React.CSSProperties={display:"inline-flex",flexDirection:"
 
 export function ExecutionStatus({issue,run,state,notice,onViewReport}:{issue:Issue;run?:Execution;state:AppState;notice:string;onViewReport?:()=>void}){
  const [note,setNote]=useState("");
+ const [showDeliveryAccept,setShowDeliveryAccept]=useState(false);
  const [guidance,setGuidance]=useState("");
  const [submitting,setSubmitting]=useState(false);
  const [showMore,setShowMore]=useState(false);
@@ -53,7 +55,7 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport}:{issue:Iss
   {retry&&<label style={{display:"grid",gap:6}}><small>Retry guidance (optional)</small><textarea aria-label="Retry guidance" placeholder="Add guidance for the next attempt…" rows={2} value={guidance} onChange={event=>setGuidance(event.target.value)} style={fieldStyle}/></label>}
   {phase==="IN_REVIEW"&&<label style={{display:"grid",gap:6}}><small>Acceptance note (optional)</small><textarea aria-label="Acceptance note" placeholder="Add an acceptance note…" rows={2} value={note} onChange={e=>setNote(e.target.value)} style={fieldStyle}/></label>}
   <div className="wk-run-actions" style={{display:"flex",gap:6,alignItems:"center"}}>
-   {phase==="IN_REVIEW"&&<button type="button" className="wk-primary" style={{...executionButton,flex:1}} onClick={()=>void acceptIssue(issue.id,note)}><Check size={14}/>Accept</button>}
+   {phase==="IN_REVIEW"&&<button type="button" className="wk-primary" style={{...executionButton,flex:1}} onClick={()=>setShowDeliveryAccept(true)}><Check size={14}/>Accept</button>}
    {(run?.active||phase==="IN_REVIEW")&&<button type="button" style={{...executionButton,flex:phase==="IN_REVIEW"?undefined:1}} disabled={phase==="STOPPING"||phase==="ACCEPTING"} onClick={()=>void stopIssue(issue.id)}><Square size={14}/>{phase==="IN_REVIEW"?"Stop":"Stop execution"}</button>}
    {issue.status==="DONE"&&<button type="button" data-reopen-issue={issue.id}>Reopen issue</button>}
    {(retry||idle)&&<button type="button" style={{...executionButton,flex:1}} disabled={submitting} onClick={()=>void retryExecution()}>{retry?<RotateCw size={14}/>:<Play size={14}/>} {retry?(guidance.trim()?"Retry with guidance":"Retry execution"):"Run"}</button>}
@@ -69,6 +71,7 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport}:{issue:Iss
    </div>
   </div>}
   <div className="wk-run-actions" style={{display:"flex",gap:6}}><button type="button" style={{...executionButton,flex:"1 1 0",minWidth:0,padding:"0 4px",background:"transparent",border:"none"}} data-view-trace={issue.id}><Activity size={14}/>View trace</button>{onViewReport&&<button type="button" style={{...executionButton,flex:"1 1 0",minWidth:0,padding:"0 4px",background:"transparent",border:"none"}} onClick={onViewReport}><FileText size={14}/>View report</button>}</div>
+  {showDeliveryAccept&&run&&phase==="IN_REVIEW"&&<DeliveryAccept run={run} note={note} onClose={()=>setShowDeliveryAccept(false)} onAccept={()=>acceptIssue(issue.id,note)}/>}
   {notice&&<p className="wk-notice" role="status">{notice}</p>}
  </div>;
 }
