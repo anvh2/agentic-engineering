@@ -103,11 +103,10 @@ export function renderChat(ctx:ViewContext):string {
  const known=(conversationState(id,0)??conv)?.attempts??[];
  const options=[["all","All attempts"],...Array.from({length:run.attempt},(_,i)=>[String(i+1),label(i+1)]),...(known.some(a=>!a.attempt&&a.messages>0)?[["0","Unattributed messages"]]:[])];
  const filter='<div class="issue-history-filter"><label aria-label="History"><select id="issue-chat-attempt">'+options.map(([value,name])=>'<option value="'+value+'" '+(selected===value?"selected":"")+'>'+name+'</option>').join("")+'</select></label></div>';
- const monitor=renderIssueSessionMonitor(run,selected);
  const archived=issue.status==="DONE";
  const blocked=run.phase==="ACCEPTED"||run.phase==="ACCEPTING";
  const headerActions=filter+'<button data-home-issue="'+escapeHTML(id)+'">Open issue ↗</button>';
- const controls=(archived?'<button data-reopen-issue="'+escapeHTML(id)+'">Reopen issue</button>':"")+monitor;
+ const controls=(archived?'<button data-reopen-issue="'+escapeHTML(id)+'">Reopen issue</button>':"");
  const draft=issueChatDrafts.get(id)??"";
  const mentions='<div id="issue-mention-options" aria-label="Participant suggestions" style="display:flex;gap:6px;flex-wrap:wrap">'+renderIssueMentions(id,draft,draft.length)+'</div>';
  const historical=selected!=="all"&&selected!==String(run.attempt);
@@ -140,7 +139,7 @@ export function renderIssueSessionMonitor(run:IssueModels.Execution,selected:str
   groups.set(key,group);
  }
  const line=(label:string,value:string)=>'<div style="display:flex;justify-content:space-between;gap:12px"><span>'+escapeHTML(label)+'</span><span style="overflow-wrap:anywhere;text-align:right">'+escapeHTML(value)+'</span></div>';
- const cards=[...groups.values()].map(group=>{
+ const cards=[...groups.entries()].map(([key,group])=>{
   const rs=group.runs.slice().sort((a,b)=>Date.parse(a.startedAt)-Date.parse(b.startedAt));
   const last=rs[rs.length-1],sum=totals(rs);
   const sessions=[...new Set(rs.map(r=>r.nativeSessionId).filter(Boolean))];
@@ -163,8 +162,9 @@ export function renderIssueSessionMonitor(run:IssueModels.Execution,selected:str
    line("Latest knowledge bytes",context?.knowledgeBytes==null?"Unavailable":context.knowledgeBytes.toLocaleString())+
    line("Latest phase prompt bytes",context?.phasePromptBytes==null?"Unavailable":context.phasePromptBytes.toLocaleString())+
    (rs.some(r=>r.usageUnverified)?'<small role="status">Some usage records have unverified reporting scope.</small>':"");
-  return '<details style="border:1px solid #80808044;border-radius:8px;padding:8px 12px;margin:6px 0;font-size:12px"><summary style="cursor:pointer">'+escapeHTML(group.name||"Unknown participant")+' · '+escapeHTML(last?.harness||group.harness)+' · '+rs.length+' turns</summary><div style="display:grid;gap:6px;padding-top:8px">'+details+'</div></details>';
+  const history=rs.map(r=>'<details data-member-turn="'+escapeHTML(r.turnId)+'"><summary>'+escapeHTML(r.purpose||"Turn")+' · '+escapeHTML(r.state)+' · Attempt '+(r.attempt||0)+'</summary>'+line("Started",r.startedAt||"Unavailable")+line("Ended",r.endedAt||"Unavailable")+line("Events",String(r.events??"Unavailable"))+line("Bootstrap bytes",String(r.context?.injectedBootstrapBytes??"Unavailable"))+line("Prompt bytes",String(r.context?.phasePromptBytes??"Unavailable"))+line("Native requests",String(r.context?.nativeRequests??"Unavailable"))+line("Tool calls",String(r.context?.nativeToolCalls??"Unavailable"))+line("MCP response bytes",String(r.context?.mcpResponseBytes??"Unavailable"))+line("Knowledge reads",String(r.context?.knowledgeReads??"Unavailable"))+line("Knowledge version",r.knowledgeVersion||"Unavailable")+line("Turn ID",r.turnId)+line("Native session",r.nativeSessionId||"Unavailable")+line("Evidence",r.evidencePath||"Unavailable")+line("Evidence SHA-256",r.evidenceSha256||"Unavailable")+(r.usage??[]).map(u=>line(u.model||"Model unavailable",tokens(u.uncachedInput)+" uncached · "+tokens(u.cacheRead)+" cache read · "+tokens(u.cacheWrite)+" cache creation · "+tokens(u.outputTokens)+" out · "+tokens(u.reasoning)+" reasoning · "+money(u.costUsd)+" API estimate")).join("")+(r.error?'<p>'+escapeHTML(r.error)+'</p>':"")+(r.finalText?'<pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+escapeHTML(r.finalText)+'</pre>':"")+'</details>').join("");
+  return '<details data-member-key="'+escapeHTML(key)+'" style="border:1px solid #80808044;border-radius:8px;padding:8px 12px;margin:6px 0;font-size:12px"><summary style="cursor:pointer">'+escapeHTML(group.name||"Unknown participant")+' · '+escapeHTML(last?.harness||group.harness)+' · '+rs.length+' turns</summary><div style="display:grid;gap:6px;padding-top:8px">'+details+history+'</div></details>';
  }).join("");
- return '<details class="issue-session-monitor"><summary style="cursor:pointer">Session monitor · '+groups.size+' participants</summary><div style="max-height:300px;overflow:auto">'+(cards||'<small>No recorded participants for this attempt.</small>')+'</div></details>';
+ return '<details class="issue-session-monitor" style="margin:12px 8px;min-width:0;overflow-wrap:anywhere"><summary style="cursor:pointer">Members · '+groups.size+' participants</summary><div style="min-width:0;overflow-wrap:anywhere">'+(cards||'<small>No recorded participants for this attempt.</small>')+'</div></details>';
 }
 
