@@ -304,7 +304,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if(data.reopenIssue){const issue=issues().find(i=>i.id===data.reopenIssue&&i.project===projectFilter);if(!issue)return;if(!await reopenIssue(issue.id))window.alert("Unable to reopen issue. Refresh and try again.");render();return;}
     if(data.issueCommand&&page==="Chat"&&detail.startsWith("issue:")){
       const field=root.querySelector<HTMLTextAreaElement>("#issue-chat-prompt");
-      if(field){const query=issueSlashQuery(field.value,field.selectionStart);if(!query)return;const replacement=query[1]?"@"+query[1]+" /"+data.issueCommand:"/"+data.issueCommand+" @";field.setRangeText(replacement,0,field.selectionEnd,"end");field.focus();field.dispatchEvent(new Event("input",{bubbles:true}));}return;
+      if(field){const query=issueSlashQuery(field.value,field.selectionStart);if(!query)return;const replacement=query[1]?"@"+query[1]+" /"+data.issueCommand+" ":"/"+data.issueCommand+" @";field.setRangeText(replacement,0,field.selectionEnd,"end");field.focus();field.dispatchEvent(new Event("input",{bubbles:true}));}return;
     }
     if(data.issueMention&&page==="Chat"&&detail.startsWith("issue:")){
       const field=root.querySelector<HTMLTextAreaElement>("#issue-chat-prompt");if(!field)return;
