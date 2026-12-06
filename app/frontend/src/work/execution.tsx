@@ -14,7 +14,7 @@ const short=(commit?:string)=>commit?commit.slice(0,10):"";
 
 const executionButton:React.CSSProperties={display:"inline-flex",flexDirection:"row",alignItems:"center",justifyContent:"center",gap:6,height:32,minHeight:32,padding:"0 10px",whiteSpace:"nowrap"};
 
-export function ExecutionStatus({issue,run,state,notice,onViewReport}:{issue:Issue;run?:Execution;state:AppState;notice:string;onViewReport?:()=>void}){
+export function ExecutionStatus({issue,run,state,notice,onViewReport,onInspectEvidence}:{issue:Issue;run?:Execution;state:AppState;notice:string;onViewReport?:()=>void;onInspectEvidence?:()=>void}){
  const [note,setNote]=useState("");
  const [showDeliveryAccept,setShowDeliveryAccept]=useState(false);
  const [guidance,setGuidance]=useState("");
@@ -35,7 +35,7 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport}:{issue:Iss
  const phase=run?.phase??"";
  const retry=phase==="FAILED"||phase==="STOPPED"||phase==="INTERRUPTED";
  const reopened=phase==="ACCEPTED"&&issue.status==="TODO";
- const idle=(!run&&!retry&&issue.status==="IN_PROGRESS")||reopened;
+ const idle=(!run&&!retry&&(issue.status==="IN_PROGRESS"||issue.status==="TODO"))||reopened;
  const failed=phase==="FAILED",running=!!run?.active,success=phase==="ACCEPTED"||phase==="IN_REVIEW";
  const exhausted=failed&&!!run&&run.maxReviewRounds>0&&run.reviewRounds>=run.maxReviewRounds;
  const tone=failed?"#ef8589":running?"#78b8de":success?"#72c5a1":"#9999a3";
@@ -47,7 +47,7 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport}:{issue:Iss
   {run?<><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:6}}><small style={{display:"flex",alignItems:"center",gap:5}}><ArrowLeftRight size={14}/>{run.metrics?.current.turns??0} turns{(run.metrics?.historical.turns??0)>0&&<span title="Historical turns are kept and not counted in this attempt"> (+{run.metrics.historical.turns} {run.runs?.some(r=>r.attempt===0)?"historical or unattributed":"earlier"})</span>}</small><small style={{color:exhausted?"#d9b95f":"var(--text-secondary, #a0a0a6)"}}>{run.reviewRounds}/{run.maxReviewRounds} review rounds</small></div>
   <div style={{border:"1px solid "+tone+"55",background:tone.startsWith("#")?tone+"0d":"transparent",borderRadius:7,padding:11,minHeight:67,display:"grid",gap:8}}>
    <div style={{display:"flex",alignItems:"flex-start",gap:8}}><Icon size={15} style={{color:tone,flexShrink:0}}/><div style={{minWidth:0}}><strong>{exhausted?"Review rounds exhausted ("+run.reviewRounds+"/"+run.maxReviewRounds+")":failed?"Execution failed":phase==="IN_REVIEW"?"Independent review complete":phase==="ACCEPTED"?"Execution accepted":phaseLabel(phase)}</strong>{(run.error||run.detail)&&<p style={{margin:"6px 0 0",overflowWrap:"anywhere",lineHeight:1.5}}>{run.error||run.detail}</p>}</div></div>
-  </div></>:<p className="wk-unavailable">Move the issue to In Progress to run the assignee and reviewer.</p>}
+  </div></>:<p className="wk-unavailable">Start execution to run the assigned agents.</p>}
   {phase==="INTERRUPTED"&&<p className="wk-unavailable">The previous app session ended while this execution was active.</p>}
   {run?.settlementPending&&<p className="wk-error">Objective settlement is incomplete. {run.phase==="ACCEPTED"?"Retry Accept or restart the application":"Restart the application"} to reconcile its sessions.</p>}
   {Boolean(run?.pendingComments)&&<small>{run!.pendingComments} comment(s) waiting for delivery</small>}
@@ -55,13 +55,14 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport}:{issue:Iss
   {retry&&<label style={{display:"grid",gap:6}}><small>Retry guidance (optional)</small><textarea aria-label="Retry guidance" placeholder="Add guidance for the next attempt…" rows={2} value={guidance} onChange={event=>setGuidance(event.target.value)} style={fieldStyle}/></label>}
   {phase==="IN_REVIEW"&&<label style={{display:"grid",gap:6}}><small>Acceptance note (optional)</small><textarea aria-label="Acceptance note" placeholder="Add an acceptance note…" rows={2} value={note} onChange={e=>setNote(e.target.value)} style={fieldStyle}/></label>}
   <div className="wk-run-actions" style={{display:"flex",gap:6,alignItems:"center"}}>
-   {phase==="IN_REVIEW"&&<button type="button" className="wk-primary" style={{...executionButton,flex:1}} onClick={()=>setShowDeliveryAccept(true)}><Check size={14}/>Accept</button>}
+   {phase==="IN_REVIEW"&&<button type="button" className="wk-primary" style={{...executionButton,flex:1}} onClick={()=>setShowDeliveryAccept(true)}><Check size={14}/>Accept &amp; Deliver</button>}
    {(run?.active||phase==="IN_REVIEW")&&<button type="button" style={{...executionButton,flex:phase==="IN_REVIEW"?undefined:1}} disabled={phase==="STOPPING"||phase==="ACCEPTING"} onClick={()=>void stopIssue(issue.id)}><Square size={14}/>{phase==="IN_REVIEW"?"Stop":"Stop execution"}</button>}
    {issue.status==="DONE"&&<button type="button" data-reopen-issue={issue.id}>Reopen issue</button>}
-   {(retry||idle)&&<button type="button" style={{...executionButton,flex:1}} disabled={submitting} onClick={()=>void retryExecution()}>{retry?<RotateCw size={14}/>:<Play size={14}/>} {retry?(guidance.trim()?"Retry with guidance":"Retry execution"):"Run"}</button>}
+   {(retry||idle)&&<button type="button" style={{...executionButton,flex:1}} disabled={submitting} onClick={()=>void retryExecution()}>{retry?<RotateCw size={14}/>:<Play size={14}/>} {retry?(guidance.trim()?"Retry with guidance":"Retry execution"):"Start execution"}</button>}
    {retry&&confirmFresh!==issue.id&&<div ref={overflowRef} style={{position:"relative",flex:"0 0 32px"}} onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setShowMore(false)}} onKeyDown={event=>{if(event.key==="Escape")setShowMore(false)}}><button type="button" aria-label="More execution actions" aria-expanded={showMore} style={{...executionButton,width:32,flex:"0 0 32px",padding:0}} onClick={()=>setShowMore(v=>!v)}><MoreHorizontal size={16}/></button>{showMore&&<div style={{position:"absolute",right:0,top:"calc(100% + 4px)",zIndex:20,minWidth:144,padding:4,border:"1px solid #ffffff20",borderRadius:6,background:"var(--surface, #252529)",boxShadow:"0 6px 18px #0006"}}><button type="button" style={{...executionButton,width:"100%",justifyContent:"flex-start"}} onClick={()=>{setShowMore(false);setConfirmFresh(issue.id)}}><RotateCw size={14}/>Start fresh…</button></div>}</div>}
   </div>
 
+  {phase==="IN_REVIEW"&&onInspectEvidence&&<button type="button" onClick={onInspectEvidence}>Inspect Evidence first</button>}
   {retry&&confirmFresh===issue.id&&<div style={{display:"grid",gap:8,padding:11,border:"1px solid #ffffff20",borderRadius:7,background:"var(--surface, #1c1c20)"}}>
    <strong>Start a fresh execution?</strong>
    <small style={{lineHeight:1.6}}>New worktrees and native sessions. Earlier worktrees, runs and evidence are kept; earlier messages and reviews leave this view.</small>
