@@ -17,6 +17,7 @@ type (
 	Review            = coordination.Review
 	TurnUsageSummary  = coordination.TurnUsageSummary
 	TurnSummary       = coordination.TurnSummary
+	SpendTotals       = coordination.SpendTotals
 )
 
 const (

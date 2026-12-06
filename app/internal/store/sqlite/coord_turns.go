@@ -28,8 +28,8 @@ func (s *Coordination) CountWake(ctx context.Context, objectiveID string) error 
 
 func (s *Coordination) FindActiveSession(ctx context.Context, participantID string) (coordination.TurnSession, error) {
 	var session coordination.TurnSession
-	err := s.queries.QueryRowContext(ctx, `SELECT id, native_session_id, binary_path, binary_version, workdir FROM sessions WHERE participant_id = ? AND state = 'ACTIVE'`, participantID).
-		Scan(&session.ID, &session.NativeID, &session.BinaryPath, &session.BinaryVersion, &session.Workdir)
+	err := s.queries.QueryRowContext(ctx, `SELECT id, native_session_id, binary_path, binary_version, workdir, context_text FROM sessions WHERE participant_id = ? AND state = 'ACTIVE'`, participantID).
+		Scan(&session.ID, &session.NativeID, &session.BinaryPath, &session.BinaryVersion, &session.Workdir, &session.Instructions)
 	return session, missing(err)
 }
 
@@ -156,6 +156,23 @@ func (s *Coordination) FindTurnToken(ctx context.Context, digest string) (coordi
 	return p, expires, missing(err)
 }
 
+// FindSessionTurn is FindTurnToken for a process that outlives its turn: the
+// session's one running turn, with its live credential row, or nothing.
+func (s *Coordination) FindSessionTurn(ctx context.Context, sessionID string) (coordination.Principal, time.Time, error) {
+	var p coordination.Principal
+	var expires time.Time
+	err := s.queries.QueryRowContext(ctx, `SELECT t.id, se.id, pa.id, pa.username, pa.agent, pa.agent_id, pa.agent_name, pa.role, pa.duty, o.id, o.project_id, k.expires_at
+        FROM turns t
+        JOIN turn_tokens k ON k.turn_id = t.id
+        JOIN sessions se ON se.id = t.session_id
+        JOIN participants pa ON pa.id = se.participant_id
+        JOIN objectives o ON o.id = pa.objective_id
+        WHERE se.id = ? AND k.revoked_at IS NULL AND t.state = 'RUNNING' AND se.state = 'ACTIVE' AND o.status = 'ACTIVE'`,
+		sessionID).Scan(&p.TurnID, &p.SessionID, &p.ParticipantID, &p.Username, &p.Agent, &p.AgentID, &p.AgentName, &p.Role,
+		&p.Duty, &p.ObjectiveID, &p.ProjectID, scanTime(&expires))
+	return p, expires, missing(err)
+}
+
 func (s *Coordination) FindPreviousUsage(ctx context.Context, turnID, provider, model string) (string, error) {
 	var previous string
 	err := s.queries.QueryRowContext(ctx, `SELECT r.cumulative FROM usage_records r JOIN turns t ON t.id = r.turn_id
@@ -166,10 +183,10 @@ func (s *Coordination) FindPreviousUsage(ctx context.Context, turnID, provider, 
 }
 
 func (s *Coordination) InsertUsage(ctx context.Context, usage coordination.UsageRecord) error {
-	_, err := s.queries.ExecContext(ctx, `INSERT INTO usage_records(turn_id, provider, model, uncached_input, cache_read, cache_write, output, reasoning, cost_usd_estimate, cost_kind, normalization_version, raw, cumulative, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(turn_id, provider, model) DO NOTHING`,
+	_, err := s.queries.ExecContext(ctx, `INSERT INTO usage_records(turn_id, provider, model, uncached_input, cache_read, cache_write, output, reasoning, cost_usd_estimate, cost_kind, normalization_version, raw, cumulative, created_at, peak_context)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(turn_id, provider, model) DO NOTHING`,
 		usage.TurnID, usage.Provider, usage.Model, usage.UncachedInput, usage.CacheRead, usage.CacheWrite, usage.Output,
 		usage.Reasoning, usage.CostUSD, usage.CostKind, usage.NormalizationVersion, usage.Raw, usage.Cumulative,
-		usage.CreatedAt.Format(time.RFC3339Nano))
+		usage.CreatedAt.Format(time.RFC3339Nano), usage.PeakContext)
 	return err
 }

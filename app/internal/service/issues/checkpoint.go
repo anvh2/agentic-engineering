@@ -27,8 +27,41 @@ type participantCheckpoint struct {
 }
 
 type queuedComment struct {
-	ID   string `json:"id"`
+	ID       string   `json:"id"`
+	Body     string   `json:"body"`
+	AgentIDs []string `json:"agentIds,omitempty"`
+	// Attempt is the attempt that was current when the Director wrote the
+	// comment; zero for a comment checkpointed before attempts were recorded.
+	Attempt int  `json:"attempt,omitempty"`
+	Typed   bool `json:"typed,omitempty"`
+}
+
+// pendingMessage is a Director message waiting for a participant's next turn.
+// Seq names its durable message so the turn that carries it can record the
+// delivery; it is zero for a message checkpointed before deliveries existed.
+type pendingMessage struct {
+	Seq  int64  `json:"seq,omitempty"`
 	Body string `json:"body"`
+}
+
+// UnmarshalJSON reads both the current form and the bare string older
+// checkpoints stored.
+func (m *pendingMessage) UnmarshalJSON(data []byte) error {
+	var body string
+	if json.Unmarshal(data, &body) == nil {
+		*m = pendingMessage{Body: body}
+		return nil
+	}
+	type plain pendingMessage
+	return json.Unmarshal(data, (*plain)(m))
+}
+
+// commentReceipt is what a Director request produced. A repeat of the request
+// returns it; the same request ID for a different message is rejected.
+type commentReceipt struct {
+	Digest     string   `json:"digest"`
+	Delivery   string   `json:"delivery"`
+	Recipients []string `json:"recipients"`
 }
 
 // ExecutionCheckpoint is the JSON stored in store.ExecutionCheckpoint.Data and
@@ -43,15 +76,18 @@ type ExecutionCheckpoint struct {
 	Submitted         bool                                  `json:"submitted"`
 	Verdict           core.Verdict                          `json:"verdict"`
 	Trees             []string                              `json:"trees"`
-	Pending           map[core.Duty][]string                `json:"pending"`
+	Pending           map[core.Duty][]pendingMessage        `json:"pending"`
 	Queued            []queuedComment                       `json:"queued"`
 	CommentsSeen      map[string]bool                       `json:"commentsSeen"`
+	Receipts          map[string]commentReceipt             `json:"receipts,omitempty"`
 	ProjectSnapshot   *working.Project                      `json:"projectSnapshot,omitempty"`
 	ContextSnapshots  map[core.Duty]ExecutionContextPreview `json:"contextSnapshots,omitempty"`
 	RequestID         string                                `json:"requestId,omitempty"`
 	Requests          map[string]bool                       `json:"requests,omitempty"`
 	History           []string                              `json:"history,omitempty"`
 	PriorRuns         int                                   `json:"priorRuns,omitempty"`
+	Rejection         *rejection                            `json:"rejection,omitempty"`
+	Summarized        string                                `json:"summarized,omitempty"`
 }
 
 func (s *Service) persistLocked(e *execution) error {
@@ -76,12 +112,15 @@ func (s *Service) persistLocked(e *execution) error {
 		Pending:           e.pending,
 		Queued:            e.queued,
 		CommentsSeen:      e.commentsSeen,
+		Receipts:          e.receipts,
 		ProjectSnapshot:   e.projectSnapshot,
 		ContextSnapshots:  e.contextSnapshots,
 		RequestID:         e.requestID,
 		Requests:          e.requests,
 		History:           e.history,
 		PriorRuns:         e.priorRuns,
+		Rejection:         e.rejection,
+		Summarized:        e.summarized,
 	}
 	data, err := json.Marshal(checkpoint)
 	if err == nil {
@@ -149,27 +188,47 @@ func (s *Service) restoreExecutions(ctx context.Context) error {
 			pending:           cp.Pending,
 			queued:            cp.Queued,
 			commentsSeen:      cp.CommentsSeen,
+			receipts:          cp.Receipts,
 			projectSnapshot:   cp.ProjectSnapshot,
 			contextSnapshots:  cp.ContextSnapshots,
 			requestID:         cp.RequestID,
 			requests:          cp.Requests,
 			history:           cp.History,
 			priorRuns:         cp.PriorRuns,
+			rejection:         cp.Rejection,
+			summarized:        cp.Summarized,
 		}
+		attempts, err := s.durable.ExecutionRunAttempts(ctx, e.uid)
+		if err != nil {
+			return fmt.Errorf("load attempt provenance for %s: %w", e.uid, err)
+		}
+		attributeLegacyRuns(&e.view, attempts)
 		if e.requests == nil {
 			e.requests = map[string]bool{}
 		}
 		if e.pending == nil {
-			e.pending = map[core.Duty][]string{}
+			e.pending = map[core.Duty][]pendingMessage{}
 		}
 		if e.commentsSeen == nil {
 			e.commentsSeen = map[string]bool{}
+		}
+		if e.receipts == nil {
+			e.receipts = map[string]commentReceipt{}
 		}
 		if err := s.restoreObservations(ctx, e); err != nil {
 			return err
 		}
 		if err := s.reconcile(ctx, e); err != nil {
 			return err
+		}
+		// Reconcile accepted tasks even when the previous process stopped during
+		// Accept. Keep a visible obligation if the store or cleanup is unavailable.
+		settleErr := s.reconcileSettlement(ctx, e)
+		if settleErr != nil || e.view.SettlementPending {
+			e.view.SettlementPending = settleErr != nil
+			if err := s.persistLocked(e); err != nil {
+				return err
+			}
 		}
 		s.executions[e.view.IssueID] = e
 	}
@@ -243,6 +302,7 @@ func cloneAttempt(e *execution) *execution {
 	out.view.Activity = slices.Clone(e.view.Activity)
 	out.pending = maps.Clone(e.pending)
 	out.commentsSeen = maps.Clone(e.commentsSeen)
+	out.receipts = maps.Clone(e.receipts)
 	out.requests = maps.Clone(e.requests)
 	return &out
 }

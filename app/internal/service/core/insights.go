@@ -10,3 +10,10 @@ func (s *Service) ListTurns(ctx context.Context, objectiveID string, limit int) 
 	out, err := s.store.ListTurns(ctx, objectiveID, limit)
 	return out, s.translate(ctx, "list turns", err)
 }
+
+// ObjectiveSpend is the whole recorded spend of an objective: a trusted desktop
+// query with no page limit, so budget enforcement never sees a truncated history.
+func (s *Service) ObjectiveSpend(ctx context.Context, objectiveID string) (SpendTotals, error) {
+	out, err := s.store.ObjectiveSpend(ctx, objectiveID)
+	return out, s.translate(ctx, "objective spend", err)
+}

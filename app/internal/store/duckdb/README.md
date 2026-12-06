@@ -36,7 +36,7 @@ The constructor receives an already opened `*sql.DB`. `Open` registers the pinne
 - Cost is integer micro-USD, never a floating point sum. Missing provider
   pricing is NULL with `cost_kind='UNAVAILABLE'`; zero is a real measurement.
   Budget snapshots are **historical only**, not budget authority.
-- Context events distinguish AVAILABLE, SELECTED, INJECTED and RETRIEVED.
+- Context events distinguish AVAILABLE, SELECTED, INJECTED, REUSED, READ and SKIPPED. Older RETRIEVED rows remain readable after migration 006.
   Estimated context tokens are not model usage. Callers must exclude raw prompts, transcripts, tool output, repository source code and credentials; key-based validation alone is not a redaction guarantee.
 - No automatic schema updates on startup; take a safe backup and obtain
   exclusive DuckDB access before applying migrations to an existing file.

@@ -1,13 +1,13 @@
 import {useEffect,useMemo,useState} from "react";
 import {Activity,ChevronDown,ChevronRight,PanelRight,Search,RefreshCw,ArrowUpRight} from "lucide-react";
-import {listTraceSummaries,productionSource,usageFor,type Attempt,type ExplorerRow,type AttemptSummary,type Count,type Span,type Totals,type TraceView} from "./source";
+import {listTraceSummaries,productionSource,tokenCoverageLabel,usageFor,type Attempt,type ExplorerRow,type AttemptSummary,type Count,type Span,type Totals,type TraceView} from "./source";
 import "./tracer.css";
 
 // Unknown stays unknown: null renders as an em dash, never as zero.
 const number=(n:Count)=>n===null?"—":n.toLocaleString();
 const money=(micro:Count)=>micro===null?"—":"$"+(micro/1e6).toFixed(4);
 const duration=(ms:Count)=>ms===null?"running":ms<1000?ms+"ms":(ms/1000).toFixed(ms%1000?1:0)+"s";
-const tabs=["Trace","Context","Usage","Compare"];
+const tabs=["Trace","Requests & tools","Context","Usage","Compare"];
 const inspectorTabs=["Overview","Context","Events","Raw"];
 const reasons:Record<string,string>={
  STORAGE_UNAVAILABLE:"Observability storage is unavailable, so no telemetry can be shown.",
@@ -23,6 +23,11 @@ export function Tracer({issueId:routed,initialAttempt=0,projectId="all"}:{issueI
  const [loading,setLoading]=useState(true);
  const [error,setError]=useState("");
  const [reload,setReload]=useState(0);
+ useEffect(()=>{
+  if(!issueId||!view?.attempt||view.attempt.finalized)return;
+  const timer=window.setInterval(()=>setReload(n=>n+1),3000);
+  return()=>window.clearInterval(timer);
+ },[issueId,view?.attempt?.finalized,view?.attempt?.traceId]);
  useEffect(()=>{
   if(!issueId){setLoading(false);setView(null);return;}
   let active=true;setLoading(true);setError("");
@@ -96,7 +101,7 @@ function TraceBody({view,attempt,select,loading}:{view:TraceView;attempt:Attempt
  const [tab,setTab]=useState("Trace"),[inspect,setInspect]=useState("Overview");
  const roots=useMemo(()=>attempt.spans.filter(s=>!s.parentId||!attempt.spans.some(p=>p.id===s.parentId)),[attempt]);
  const [selected,setSelected]=useState(roots[0]?.id??"");
- const [expanded,setExpanded]=useState(()=>new Set(attempt.spans.filter(s=>s.kind==="EXECUTION"||s.kind==="RUN").map(s=>s.id)));
+ const [collapsed,setCollapsed]=useState<Set<string>>(()=>new Set());
  const [query,setQuery]=useState(""),[panel,setPanel]=useState(true);
  const byId=useMemo(()=>new Map(attempt.spans.map(s=>[s.id,s])),[attempt]);
  const ordered=useMemo(()=>{
@@ -109,10 +114,11 @@ function TraceBody({view,attempt,select,loading}:{view:TraceView;attempt:Attempt
  },[attempt,byId]);
  const hasChildren=(id:string)=>attempt.spans.some(s=>s.parentId===id);
  const depth=(s:Span):number=>byId.has(s.parentId)?1+depth(byId.get(s.parentId)!):0;
- const visible=(s:Span):boolean=>!byId.has(s.parentId)||(expanded.has(s.parentId)&&visible(byId.get(s.parentId)!));
+ const visible=(s:Span):boolean=>!byId.has(s.parentId)||(!collapsed.has(s.parentId)&&visible(byId.get(s.parentId)!));
  const current=byId.get(selected)??ordered[0];
  const span=Math.max(1,attempt.durationMs??0,...attempt.spans.map(s=>s.startMs+(s.durationMs??0)));
- const toggle=(id:string)=>setExpanded(old=>{const n=new Set(old);if(n.has(id))n.delete(id);else n.add(id);return n});
+ const allExpanded=attempt.spans.every(s=>!hasChildren(s.id)||!collapsed.has(s.id));
+ const toggle=(id:string)=>setCollapsed(old=>{const n=new Set(old);if(n.has(id))n.delete(id);else n.add(id);return n});
  const pick=(id:string)=>{setSelected(id);setPanel(true);setInspect("Overview")};
  const move=(delta:number)=>{const i=ordered.findIndex(s=>s.id===current?.id);const next=ordered[Math.max(0,Math.min(ordered.length-1,i+delta))];if(next)pick(next.id)};
  const t=attempt.totals,limit=attempt.budget?.limitMicroUsd??null;
@@ -125,26 +131,49 @@ function TraceBody({view,attempt,select,loading}:{view:TraceView;attempt:Attempt
  {view.pipeline&&view.pipeline.state!=="ACTIVE"&&<div className="tracer-notice" role="status">Telemetry pipeline {view.pipeline.state.toLowerCase()}: {view.pipeline.reasons.join(", ")||"no reason reported"}. Executions are not affected; some telemetry may be missing.</div>}
  {attempt.completeness&&attempt.completeness.status!=="COMPLETE"&&<div className="tracer-notice" role="status">Trace {attempt.completeness.status.toLowerCase()}: {attempt.completeness.reasons.join(", ")||"no reason reported"}. Absent figures are unknown, not zero.</div>}
  {attempt.truncated.length>0&&<div className="tracer-notice">Partial view: {attempt.truncated.join(", ")} exceeded the display bound.</div>}
- <div className="tracer-budget"><div className="tracer-budget-main"><small>Known estimated cost{limit!==null?" / budget":""}</small><strong>{money(t.costMicroUsd)}{limit!==null&&<small> / {money(limit)}</small>}</strong>{share!==null&&<div className="tracer-meter"><i style={{width:Math.min(100,share)+"%"}}/></div>}<small>{limit===null?"No budget snapshot recorded · ":share!==null?share.toFixed(1)+"% of snapshot budget · "+(attempt.budget?.enforcement??"")+" · ":""}{coverageLabel(t)}</small></div><div className="tracer-stat"><small>Cache read</small><strong>{number(t.cacheReadTokens)}</strong></div><div className="tracer-stat"><small>{attempt.finalized?"Elapsed":"Elapsed so far"}</small><strong>{duration(attempt.durationMs??span)}</strong></div><div className="tracer-stat"><small>Agent turns</small><strong>{turnsCount}</strong></div></div>
+ <div className="tracer-budget"><div className="tracer-budget-main"><small>Known estimated cost{limit!==null?" / budget":""}</small><strong>{money(t.costMicroUsd)}{limit!==null&&<small> / {money(limit)}</small>}</strong>{share!==null&&<div className="tracer-meter"><i style={{width:Math.min(100,share)+"%"}}/></div>}<small>{limit===null?"No budget snapshot recorded · ":share!==null?share.toFixed(1)+"% of snapshot budget · "+(attempt.budget?.enforcement??"")+" · ":""}{coverageLabel(t)}</small></div><div className="tracer-stat"><small>Cache read</small><strong>{number(t.cacheReadTokens)}</strong><small>{tokenCoverageLabel(attempt)}</small></div><div className="tracer-stat"><small>{attempt.finalized?"Elapsed":"Elapsed so far"}</small><strong>{duration(attempt.durationMs??span)}</strong></div><div className="tracer-stat"><small>Agent turns</small><strong>{turnsCount}</strong></div></div>
  <div className="tracer-tabs">{tabs.map(n=><button key={n} className={tab===n?"active":""} onClick={()=>setTab(n)}>{n}</button>)}</div>
  {tab==="Trace"?<>
- <div className="tracer-toolbar"><div className="tracer-search"><Search size={15} aria-hidden="true"/><input aria-label="Filter steps" placeholder="Filter steps…" value={query} onChange={e=>setQuery(e.target.value)}/></div><button onClick={()=>setExpanded(expanded.size>=attempt.spans.filter(s=>hasChildren(s.id)).length?new Set():new Set(attempt.spans.map(s=>s.id)))}>{expanded.size>=attempt.spans.filter(s=>hasChildren(s.id)).length?"Collapse":"Expand"}</button><button aria-label="Toggle inspector" onClick={()=>setPanel(v=>!v)}><PanelRight size={16}/></button></div>
+ <div className="tracer-toolbar"><div className="tracer-search"><Search size={15} aria-hidden="true"/><input aria-label="Filter steps" placeholder="Filter steps…" value={query} onChange={e=>setQuery(e.target.value)}/></div><button onClick={()=>setCollapsed(allExpanded?new Set(attempt.spans.filter(s=>hasChildren(s.id)).map(s=>s.id)):new Set())}>{allExpanded?"Collapse":"Expand"}</button><button aria-label="Toggle inspector" onClick={()=>setPanel(v=>!v)}><PanelRight size={16}/></button></div>
  <div className={"tracer-split"+(panel?"":" no-inspector")}>
  <div className="tracer-tree"><div className="tracer-row tracer-columns"><span>Step</span><span>Waterfall</span><span>Time</span><span>Cache</span><span>Cost</span></div>
  {visibleSpans.length===0&&<p style={{padding:10}}>No steps match.</p>}
  {visibleSpans.map(s=>{
   const u=usageFor(attempt,s.id);
-  return <div key={s.id} data-status={s.status} className={"tracer-row"+(current?.id===s.id?" selected":"")}><div className="tracer-step" style={{paddingLeft:(query?0:depth(s))*13}}>{hasChildren(s.id)&&!query?<button aria-label={(expanded.has(s.id)?"Collapse ":"Expand ")+s.name} onClick={()=>toggle(s.id)}>{expanded.has(s.id)?<ChevronDown size={13}/>:<ChevronRight size={13}/>}</button>:<span className="tracer-indent"/>}<button className="tracer-name" title={s.name} onClick={()=>pick(s.id)}><span className="tracer-dot" data-kind={s.kind}/>{s.name}</button></div><div className="tracer-waterfall"><i data-kind={s.kind} style={{left:Math.min(99,s.startMs/span*100)+"%",width:Math.max(0.5,(s.durationMs??0)/span*100)+"%"}}/></div><span>{duration(s.durationMs)}</span><span>{u.records?number(u.cacheReadTokens):"—"}</span><span>{money(u.costMicroUsd)}</span></div>})}</div>
+  return <div key={s.id} data-status={s.status} className={"tracer-row"+(current?.id===s.id?" selected":"")}><div className="tracer-step" style={{paddingLeft:(query?0:depth(s))*13}}>{hasChildren(s.id)&&!query?<button aria-label={(!collapsed.has(s.id)?"Collapse ":"Expand ")+s.name} onClick={()=>toggle(s.id)}>{!collapsed.has(s.id)?<ChevronDown size={13}/>:<ChevronRight size={13}/>}</button>:<span className="tracer-indent"/>}<button className="tracer-name" title={s.name} onClick={()=>pick(s.id)}><span className="tracer-dot" data-kind={s.kind}/>{s.name}</button></div><div className="tracer-waterfall"><i data-kind={s.kind} style={{left:Math.min(99,s.startMs/span*100)+"%",width:Math.max(0.5,(s.durationMs??0)/span*100)+"%"}}/></div><span>{duration(s.durationMs)}</span><span>{u.records?number(u.cacheReadTokens):"—"}</span><span>{money(u.costMicroUsd)}</span></div>})}</div>
  {panel&&current&&details&&<aside className="tracer-inspector"><div className="tracer-between"><small>{current.kind} · {current.id.slice(0,8)}</small><div className="tracer-inspector-actions"><button aria-label="Previous span" onClick={()=>move(-1)}>‹</button><button aria-label="Next span" onClick={()=>move(1)}>›</button><button aria-label="Close inspector" onClick={()=>setPanel(false)}>×</button></div></div><h3>{current.name}</h3><div className="tracer-tabs">{inspectorTabs.map(n=><button key={n} className={inspect===n?"active":""} onClick={()=>setInspect(n)}>{n}</button>)}</div>
  {inspect==="Overview"?<dl><dt>Duration</dt><dd>{duration(current.durationMs)}</dd><dt>Source</dt><dd>{current.source}</dd><dt>Status</dt><dd>{current.status}</dd><dt>Cache read</dt><dd>{details.records?number(details.cacheReadTokens):"Unavailable"}</dd><dt>Known cost</dt><dd>{money(details.costMicroUsd)}</dd>{Object.entries(current.attributes).map(([k,v])=><div className="tracer-attribute" key={k}><dt>{k.replaceAll("_"," ")}</dt><dd>{v}</dd></div>)}</dl>
  :inspect==="Context"?<ContextList items={attempt.context.filter(c=>c.spanId===current.id)} empty="No context items recorded for this step."/>
  :inspect==="Events"?<dl>{attempt.events.filter(e=>e.spanId===current.id).map(e=><div className="tracer-attribute" key={e.id}><dt>+{duration(e.atMs-current.startMs)}</dt><dd>{e.name}</dd></div>)}{!attempt.events.some(e=>e.spanId===current.id)&&<dd>No events recorded.</dd>}</dl>
  :<pre>{JSON.stringify(current,null,2)}</pre>}
  </aside>}</div></>
+ :tab==="Requests & tools"?<RequestToolTab attempt={attempt}/>
  :tab==="Context"?<div className="tracer-detail"><h3>Context composition</h3><p><small>Bytes are measured by the runtime; token figures marked ≈ are estimates. Available, selected and injected are distinct states.</small></p><ContextList items={attempt.context} empty="No context telemetry was recorded for this attempt."/></div>
  :tab==="Usage"?<UsageTab attempt={attempt}/>
  :<CompareTab attempts={view.attempts} current={attempt.attempt} select={select}/>}
  </>;
+}
+
+function RequestToolTab({attempt}:{attempt:Attempt}){
+ const requests=attempt.events.filter(e=>e.name==="model.request").sort((a,b)=>a.atMs-b.atMs);
+ const tools=attempt.events.filter(e=>e.name==="tool.call").sort((a,b)=>a.atMs-b.atMs);
+ const parsed=(value:string|undefined):number|null=>value!==undefined&&/^\d+$/.test(value)?Number(value):null;
+ const prompt=requests.map(e=>parsed(e.attributes.prompt_tokens));
+ const reads=requests.map(e=>parsed(e.attributes.cache_read_tokens));
+ const known=requests.length>0&&!attempt.truncated.some(v=>v.toLowerCase().includes("event"))&&requests.every((_,i)=>prompt[i]!==null&&reads[i]!==null);
+ const totalPrompt=known?prompt.reduce<number>((sum,n)=>sum+(n??0),0):null;
+ const totalRead=known?reads.reduce<number>((sum,n)=>sum+(n??0),0):null;
+ const efficiency=totalPrompt!==null&&totalPrompt>0&&totalRead!==null?100*totalRead/totalPrompt:null;
+ const agent=(spanId:string)=>{const turn=attempt.turns.find(t=>t.spanId===spanId);return attempt.agents.find(a=>a.id===turn?.agentId)};
+ const unavailable=attempt.turns.filter(t=>attempt.spans.find(s=>s.id===t.spanId)?.attributes.request_granularity!=="REQUEST"&&attempt.spans.find(s=>s.id===t.spanId)?.attributes.request_granularity!==undefined);
+ return <div className="tracer-detail tracer-request-detail"><h3>Native requests and tools</h3>
+  <p><small>Recorded request events are observed from native streams; cache states and efficiency are derived. Turn usage totals are separate and are not added here. This view replays stored events and refreshes while the attempt runs.</small></p>
+  <div className="tracer-budget"><div className="tracer-stat"><small>Cache efficiency · read / prompt</small><strong>{efficiency===null?"UNAVAILABLE":efficiency.toFixed(1)+"%"}</strong></div><div className="tracer-stat"><small>Observed requests</small><strong>{requests.length}</strong></div><div className="tracer-stat"><small>Observed tool calls</small><strong>{tools.length}</strong></div></div>
+  {unavailable.length>0&&<div className="tracer-notice">Per-request evidence UNAVAILABLE for {unavailable.map(t=>{const a=agent(t.spanId);return `turn #${t.ordinal} (${a?.harness||"unknown harness"})`}).join(", ")}. Native stream capability or evidence was unavailable.</div>}
+  {attempt.truncated.some(v=>v.toLowerCase().includes("event"))&&<div className="tracer-notice">Event history is truncated. Cache efficiency is UNAVAILABLE for this view.</div>}
+  <h3>Requests</h3>{requests.length===0?<p>Per-request evidence UNAVAILABLE.</p>:<div className="tracer-data-table"><table><thead><tr><th>Turn</th><th>Request</th><th>Model</th><th>Prompt</th><th>Cache read</th><th>Cache creation</th><th>Output</th><th>Cache state</th></tr></thead><tbody>{requests.map(e=>{const a=agent(e.spanId);const turn=attempt.turns.find(t=>t.spanId===e.spanId);return <tr key={e.id}><td>#{turn?.ordinal??"?"} {a?.harness??""}</td><td>{e.attributes.ordinal??"UNAVAILABLE"}</td><td>{e.attributes.model??"UNAVAILABLE"}</td><td>{number(parsed(e.attributes.prompt_tokens))}</td><td>{number(parsed(e.attributes.cache_read_tokens))}</td><td>{number(parsed(e.attributes.cache_creation_tokens))}</td><td>{number(parsed(e.attributes.output_tokens))}</td><td>{e.attributes.cache_state??"UNAVAILABLE"}</td></tr>})}</tbody></table></div>}
+  <h3>Tools</h3>{tools.length===0?<p>Tool call evidence UNAVAILABLE.</p>:<div className="tracer-data-table"><table><thead><tr><th>Turn</th><th>Tool</th><th>Request</th><th>Result bytes</th><th>Latency</th><th>Result</th></tr></thead><tbody>{tools.map(e=>{const turn=attempt.turns.find(t=>t.spanId===e.spanId);return <tr key={e.id}><td>#{turn?.ordinal??"?"}</td><td>{e.attributes.tool??"UNAVAILABLE"}</td><td>{e.attributes.request_ordinal??"UNAVAILABLE"}</td><td>{number(parsed(e.attributes.result_bytes))}</td><td>{e.attributes.latency_ms===undefined?"UNAVAILABLE":e.attributes.latency_ms+" ms"}</td><td>{e.attributes.completed==="false"?"Incomplete":e.attributes.completed!=="true"?"UNAVAILABLE":e.attributes.is_error==="true"?"Error":e.attributes.is_error==="false"?"Completed":"UNAVAILABLE"}{e.attributes.large_result==="true"?" · Large":""}</td></tr>})}</tbody></table></div>}
+ </div>;
 }
 
 function ContextList({items,empty}:{items:Attempt["context"];empty:string}){
@@ -162,7 +191,7 @@ function UsageTab({attempt}:{attempt:Attempt}){
   const u=usageFor(attempt,turn.spanId);
   if(u.records)byAgent.set(turn.agentId,mergeTotals(byAgent.get(turn.agentId),u));
  }
- return <div className="tracer-detail"><h3>Usage breakdown</h3><p><small>Aggregate provider usage across turns, not a context-window size. {coverageLabel(t)}</small></p>
+ return <div className="tracer-detail"><h3>Usage breakdown</h3><p><small>Aggregate provider usage across turns, not a context-window size. {tokenCoverageLabel(attempt)} · {coverageLabel(t)}</small></p>
  <dl>{rows.map(([k,v])=><div className="tracer-attribute" key={k}><dt>{k}</dt><dd>{number(v)}</dd></div>)}<div className="tracer-attribute"><dt>Known cost</dt><dd>{money(t.costMicroUsd)}</dd></div></dl>
  <h3>Per agent</h3>{byAgent.size===0?<p>No per-agent usage recorded.</p>:[...byAgent].map(([id,u])=><div className="tracer-between" key={id}><span>{agent(id)?.role||agent(id)?.agentId||id} <small>{agent(id)?.harness}</small></span><span>{number(u.cacheReadTokens)} cached · {number(u.outputTokens)} out · {money(u.costMicroUsd)}</span></div>)}
  <h3>Per turn</h3>{attempt.turns.length===0?<p>No agent turns recorded.</p>:attempt.turns.map(turn=>{const u=usageFor(attempt,turn.spanId);return <div className="tracer-between" key={turn.id}><span>#{turn.ordinal} {turn.phase} <small>{turn.status}</small></span><span>{u.records?number(u.cacheReadTokens)+" cached · "+number(u.outputTokens)+" out · "+money(u.costMicroUsd):"usage unavailable"}</span></div>})}
@@ -177,9 +206,9 @@ function mergeTotals(a:Totals|undefined,b:Totals):Totals{
 
 function CompareTab({attempts,current,select}:{attempts:AttemptSummary[];current:number;select:(n:number)=>void}){
  if(attempts.length<2)return <div className="tracer-empty"><h3>Compare execution attempts</h3><p>A second recorded attempt is required. Attempts appear here after a revision or retry.</p></div>;
- return <div className="tracer-detail"><h3>Compare execution attempts</h3><p><small>Select an attempt to open its trace. Unknown values stay blank rather than zero.</small></p>
+ return <div className="tracer-detail tracer-compare"><h3>Compare execution attempts</h3><p><small>Select an attempt to open its trace. Unknown values stay blank rather than zero.</small></p>
  <div className="tracer-tree"><div className="tracer-row tracer-columns" style={{gridTemplateColumns:"72px minmax(130px,1.6fr) repeat(6,minmax(64px,1fr))"}}><span>Attempt</span><span>Status</span><span>Time</span><span>Steps</span><span>Uncached</span><span>Cache read</span><span>Output</span><span>Cost</span></div>
- {attempts.map(a=><div key={a.attempt} className={"tracer-row"+(a.attempt===current?" selected":"")} style={{gridTemplateColumns:"72px minmax(130px,1.6fr) repeat(6,minmax(64px,1fr))"}}><button onClick={()=>select(a.attempt)}>#{a.attempt}</button><span>{a.status}</span><span>{a.durationMs===null?"open":duration(a.durationMs)}</span><span>{a.spanCount}</span><span>{number(a.totals.uncachedInputTokens)}</span><span>{number(a.totals.cacheReadTokens)}</span><span>{number(a.totals.outputTokens)}</span><span>{money(a.totals.costMicroUsd)}{a.totals.costCoverage==="PARTIAL"?" (partial)":""}{a.totals.simulated?" (sim.)":""}</span></div>)}</div></div>;
+ {attempts.map(a=><div key={a.attempt} className={"tracer-row"+(a.attempt===current?" selected":"")} style={{gridTemplateColumns:"72px minmax(130px,1.6fr) repeat(6,minmax(64px,1fr))"}}><button className="tracer-attempt-link" aria-label={`Open attempt ${a.attempt}`} aria-current={a.attempt===current?"true":undefined} onClick={()=>select(a.attempt)}>#{a.attempt}</button><span>{a.status}</span><span>{a.durationMs===null?"open":duration(a.durationMs)}</span><span>{a.spanCount}</span><span>{number(a.totals.uncachedInputTokens)}</span><span>{number(a.totals.cacheReadTokens)}</span><span>{number(a.totals.outputTokens)}</span><span>{money(a.totals.costMicroUsd)}{a.totals.costCoverage==="PARTIAL"?" (partial)":""}{a.totals.simulated?" (sim.)":""}</span></div>)}</div></div>;
 }
 
 export function Executions({projectId}:{projectId:string}){

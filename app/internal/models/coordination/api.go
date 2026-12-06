@@ -101,4 +101,15 @@ type MessageInsert struct {
 	TurnID  *string
 	Digest  string
 	Key     string
+	// Binding attributes a Director message to an issue conversation attempt.
+	// Standalone messages omit it; an agent message is attributed through the
+	// run of its turn.
+	Binding *MessageBinding
+}
+
+// MessageBinding places a message in an issue conversation. Like RunBinding it
+// is optional, so standalone coordination is unaffected.
+type MessageBinding struct {
+	IssueUID string
+	Attempt  int
 }

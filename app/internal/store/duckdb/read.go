@@ -251,7 +251,7 @@ func (s *Store) readUsage(ctx context.Context, id int64, d *observability.TraceD
 }
 
 func (s *Store) readContext(ctx context.Context, id int64, d *observability.TraceDetail) (bool, error) {
-	rows, err := s.database.QueryContext(ctx, `SELECT c.uid, COALESCE(s.uid, ''), c.component_key, c.kind, c.action,
+	rows, err := s.database.QueryContext(ctx, `SELECT c.uid, COALESCE(s.uid, ''), c.component_key, c.kind, COALESCE(c.action_v2, c.action),
 		COALESCE(c.load_policy, ''), COALESCE(c.version, ''), COALESCE(c.content_sha256, ''), c.content_bytes, c.estimated_tokens,
 		COALESCE(c.selection_reason, ''), c.occurred_at, c.source
 		FROM context_components c LEFT JOIN spans s ON s.id = c.span_id

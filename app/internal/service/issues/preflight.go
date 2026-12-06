@@ -13,6 +13,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
+	"github.com/anvh2/agentic-engineering/app/internal/models/team"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 )
 
@@ -149,7 +150,7 @@ func checkProjectTools(tools map[string]working.ProjectTool, searchPath string) 
 	return notes, nil
 }
 
-// preflightTools verifies the environment of every assignee worktree. A
+// preflightTools verifies the environment of every assignee and reviewer worktree. A
 // failed requirement returns a *PreflightError naming the repository; what
 // merely may get in the way is recorded as a warning.
 func (s *Service) preflightTools(ctx context.Context, e *execution) error {
@@ -165,22 +166,72 @@ func (s *Service) preflightTools(ctx context.Context, e *execution) error {
 			return err
 		}
 	}
-	for _, checkout := range e.assignee.checkouts {
+	for _, p := range []*participant{&e.assignee, &e.reviewer} {
+		if err := s.preflightParticipant(ctx, e, p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// preflightParticipant checks the worktrees of one agent with the PATH that
+// agent's harness resolves tools from. The assignee and the reviewer can run
+// different toolchains from the same machine, so each is verified on its own.
+func (s *Service) preflightParticipant(ctx context.Context, e *execution, p *participant) error {
+	label := fmt.Sprintf("%s (%s, %s)", p.profile.Name, p.profile.Role, p.profile.Harness)
+	// An unsupported configuration is refused before any native process starts,
+	// with the values the harness accepts, never left to fail inside a turn.
+	if err := team.ValidateEffort(p.profile.Harness, p.profile.Effort); err != nil {
+		failure := newPreflightError(nil, codeUnsupportedEffort, "agent.effort", "a reasoning effort "+p.profile.Harness+" accepts", "",
+			err.Error(), "Change the agent's reasoning effort in Team, or clear it to use the native default, then retry.")
+		failure.Agent = sanitizeDiagnostic(label)
+		return failure
+	}
+	searchPath, probeErr := agent.HarnessSearchPath(ctx, harnessKind(p.profile.Harness), s.probeTimeout)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if probeErr != nil {
+		// The application PATH says nothing about the environment this harness
+		// resolves tools in (AEP-07), so a failed probe is a failed check, not a
+		// reason to approve the worktree against a different PATH.
+		failure := newPreflightError(nil, codeHarnessPathUnknown, "harness.path", "a verified tool search path for "+p.profile.Harness, "",
+			"the "+p.profile.Harness+" harness PATH could not be probed: "+probeErr.Error(),
+			"Fix the login shell so it starts cleanly, or retry; the application PATH is not accepted as evidence for this harness.")
+		failure.Agent = sanitizeDiagnostic(label)
+		return failure
+	}
+	for _, checkout := range p.checkouts {
 		if err := environmentCheck(ctx, checkout.Dir, searchPath, s.probeTimeout); err != nil {
-			if failure := preflightFailure(err); failure != nil && failure.Repository == "" {
-				failure.Repository = sanitizeDiagnostic(checkout.Repository.Name)
+			if failure := preflightFailure(err); failure != nil {
+				if failure.Repository == "" {
+					failure.Repository = sanitizeDiagnostic(checkout.Repository.Name)
+				}
+				failure.Agent = sanitizeDiagnostic(label)
 			}
 			return err
 		}
 		warnings := environmentWarnings(checkout.Dir, searchPath)
+		home, _ := os.UserHomeDir()
+		for _, file := range oversizedInstructionFiles(checkout.Dir, home) {
+			warnings = append(warnings, instructionWarning(file, home))
+		}
 		if len(warnings) == 0 {
 			continue
 		}
 		s.mu.Lock()
-		s.recordLocked(e, "preflight", "Runtime", checkout.Repository.Name+": "+strings.Join(warnings, "; "))
+		s.recordLocked(e, "preflight", "Runtime", label+": "+checkout.Repository.Name+": "+strings.Join(warnings, "; "))
 		s.mu.Unlock()
 	}
 	return nil
+}
+
+// harnessKind maps a Team harness name to the native harness it runs.
+func harnessKind(harness string) agent.Kind {
+	if strings.EqualFold(harness, string(agent.Codex)) {
+		return agent.Codex
+	}
+	return agent.Claude
 }
 
 // recordModelRejection tells the Director which models the account offers.

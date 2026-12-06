@@ -111,7 +111,27 @@ func principal(req *sdk.CallToolRequest) (core.Principal, error) {
 }
 
 // Never reflect wrapped database, path, token or provider errors to a model.
+// limitError is an agent-safe rejection of an oversized field. It carries only
+// the field name and sizes, never the content, so the agent can shorten its
+// input instead of retrying blindly (AEP-08 Attempt 2 lost a submission to a
+// bare "invalid argument").
+type limitError struct {
+	field       string
+	size, limit int
+}
+
+func (e limitError) Error() string {
+	return fmt.Sprintf("%s: %s is %d bytes; the limit is %d bytes. Shorten the evidence text and resubmit; keep one entry per command",
+		erp.InvalidArgument, e.field, e.size, e.limit)
+}
+
+func (limitError) Unwrap() error { return erp.InvalidArgument }
+
 func publicError(err error) error {
+	var limit limitError
+	if errors.As(err, &limit) {
+		return limit
+	}
 	for _, safe := range []error{erp.Unauthenticated, erp.NotFound, erp.Conflict, erp.InvalidArgument, erp.Forbidden} {
 		if errors.Is(err, safe) {
 			return safe
@@ -213,8 +233,14 @@ func registerTools(s *sdk.Server, c Core, log logr.Logger) {
 		})
 	})
 	tool(s, log, "submit_review", "Reviewer only: record your independent verdict on the submitted work and send it to the assignee.", func(ctx context.Context, p core.Principal, in reviewInput) (core.Review, error) {
-		if in.Summary == "" || in.Verification == "" || len(in.Summary) > core.MaxSummaryBytes || len(in.Verification) > core.MaxSummaryBytes {
+		if in.Summary == "" || in.Verification == "" {
 			return core.Review{}, erp.InvalidArgument
+		}
+		if len(in.Summary) > core.MaxSummaryBytes {
+			return core.Review{}, limitError{field: "summary", size: len(in.Summary), limit: core.MaxSummaryBytes}
+		}
+		if len(in.Verification) > core.MaxSummaryBytes {
+			return core.Review{}, limitError{field: "verification", size: len(in.Verification), limit: core.MaxSummaryBytes}
 		}
 		if in.Verdict != core.VerdictApproved && in.Verdict != core.VerdictChangesRequested {
 			return core.Review{}, erp.InvalidArgument

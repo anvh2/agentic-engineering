@@ -12,8 +12,11 @@ import (
 const DefaultACPIdle = 10 * time.Minute
 
 type Config struct {
-	DataDir            string
-	CacheDir           string
+	DataDir  string
+	CacheDir string
+	// BrowserImport allows the one-time import of earlier builds' browser
+	// records. It is true only for the default data directory.
+	BrowserImport      bool
 	ACPIdle            time.Duration
 	ChatTimeout        time.Duration
 	GitTimeout         time.Duration
@@ -108,6 +111,10 @@ func Load() (Config, error) {
 		cfg.KnowledgeMaxBytes = n
 	}
 	cfg.DataDir = os.Getenv("AE_DATA_DIR")
+	// Earlier builds kept records in the desktop's browser storage, which
+	// belongs to the default data directory. An explicit directory starts
+	// empty and never imports them.
+	cfg.BrowserImport = cfg.DataDir == ""
 	if cfg.DataDir == "" {
 		directory, err := os.UserConfigDir()
 		if err != nil {

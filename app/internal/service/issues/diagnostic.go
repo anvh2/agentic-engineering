@@ -23,6 +23,8 @@ const (
 	codeManifestUnreadable  = "PREFLIGHT_MANIFEST_UNREADABLE"
 	codeWorkspaceNotWritten = "PREFLIGHT_WORKSPACE_NOT_WRITABLE"
 	codeProbeFailed         = "PREFLIGHT_PROBE_FAILED"
+	codeHarnessPathUnknown  = "PREFLIGHT_HARNESS_PATH_UNVERIFIED"
+	codeUnsupportedEffort   = "PREFLIGHT_EFFORT_UNSUPPORTED"
 )
 
 const maxDiagnosticRunes = 400
@@ -36,6 +38,7 @@ type PreflightError struct {
 	Key         string // telemetry-safe requirement identifier, e.g. node.version
 	Requirement string // what the repository needs, e.g. "Go >= 1.26.11"
 	Repository  string // repository name, when known
+	Agent       string // agent whose environment failed, e.g. "Matthew (Reviewer, Codex)"
 	Path        string // manifest directory relative to the worktree
 	Detail      string // what was actually found
 	Remediation string // what the Director can do about it
@@ -53,6 +56,9 @@ func (e *PreflightError) Report() string {
 	parts := []string{"Failed at " + preflightPhase + " [" + e.Code + "]: " + e.Detail}
 	if e.Requirement != "" {
 		parts = append(parts, "Requirement: "+e.Requirement)
+	}
+	if e.Agent != "" {
+		parts = append(parts, "Agent: "+e.Agent)
 	}
 	if e.Repository != "" {
 		where := e.Repository

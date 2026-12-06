@@ -319,3 +319,24 @@ func TestConcurrentPrincipals(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// AEP-08 Attempt 2: a reviewer's verification over the limit was refused with a
+// bare "invalid argument", and it had to guess why. The refusal now names the
+// field and both sizes, and never echoes the submitted content.
+func TestOversizedReviewNamesTheLimitWithoutEchoingContent(t *testing.T) {
+	for _, field := range []string{"summary", "verification"} {
+		t.Run(field, func(t *testing.T) {
+			args := map[string]any{"verdict": "APPROVED", "summary": "ok", "verification": "[]"}
+			args[field] = strings.Repeat("Z", core.MaxSummaryBytes+1)
+			f := &fakeCore{}
+			body := call(t, handler(t, f), "alpha", "submit_review", args).Body.String()
+			if f.calls != 0 || !strings.Contains(body, "isError") {
+				t.Fatalf("an oversized review must be refused before core: %s", body)
+			}
+			want := fmt.Sprintf("%s is %d bytes; the limit is %d bytes", field, core.MaxSummaryBytes+1, core.MaxSummaryBytes)
+			if !strings.Contains(body, want) || strings.Contains(body, "ZZZZ") {
+				t.Fatalf("the refusal must name the limit and never echo content: %s", body)
+			}
+		})
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/models/delivery"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 )
 
@@ -55,5 +56,53 @@ func TestWorkingProjectsPersistSharedRepositoriesAndPrimarySelection(t *testing.
 	}
 	if len(other.Repositories) != 1 || other.Repositories[0] != shared {
 		t.Fatalf("unlink affected another project: %+v", other)
+	}
+}
+
+func TestWorkingProjectsPersistTheDeliveryDefaultAndDependencies(t *testing.T) {
+	ctx := context.Background()
+	db, err := OpenCoordination(ctx, filepath.Join(t.TempDir(), "projects.sqlite"), DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	lib := working.Repository{ID: "lib", Name: "lib", Path: "/work/lib"}
+	api := working.Repository{ID: "api", Name: "api", Path: "/work/api"}
+	project := working.Project{
+		ID:             "project-1",
+		Name:           "First",
+		Repositories:   []working.Repository{lib, api},
+		DeliveryPolicy: delivery.PullRequests,
+		DeliveryDependencies: []delivery.Dependency{{
+			Upstream: "lib", Downstream: "api", Kinds: []delivery.GateKind{delivery.UpstreamMerge, delivery.PackagePublished},
+			Module: "example.com/lib", Version: "v1.2.3",
+		}},
+	}
+	plain := working.Project{ID: "project-2", Name: "Second"}
+	if err := db.SaveWorkingProjects(ctx, []working.Project{project, plain}, false); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := db.WorkingProject(ctx, project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.DeliveryPolicy != delivery.PullRequests || len(saved.DeliveryDependencies) != 1 ||
+		saved.DeliveryDependencies[0].Upstream != "lib" || saved.DeliveryDependencies[0].Version != "v1.2.3" {
+		t.Fatalf("delivery configuration = %q %+v", saved.DeliveryPolicy, saved.DeliveryDependencies)
+	}
+	defaulted, err := db.WorkingProject(ctx, plain.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if defaulted.DeliveryPolicy != delivery.KeepIsolated || defaulted.DeliveryDependencies == nil || len(defaulted.DeliveryDependencies) != 0 {
+		t.Fatalf("a project without a choice must default to the policy that publishes nothing: %q %+v", defaulted.DeliveryPolicy, defaulted.DeliveryDependencies)
+	}
+	project.DeliveryPolicy = "FORCE_PUSH"
+	if err := db.SaveWorkingProjects(ctx, []working.Project{project}, false); err == nil {
+		t.Fatal("an undeclared delivery policy was stored")
 	}
 }

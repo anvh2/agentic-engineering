@@ -497,7 +497,8 @@ func TestDirectorCommentsAndStaleApproval(t *testing.T) {
 		t.Fatalf("approval changed: runs=%d", len(view.Runs))
 	}
 	replay, err := f.Service.Comment(ctx, f.IssueID, id, "@dev what does this change?")
-	if err != nil || replay.Delivery != "recorded" {
+	// A repeated request answers as the first one did and starts no second turn.
+	if err != nil || replay.Delivery != "started" || !slices.Equal(replay.Recipients, []string{"dev"}) {
 		t.Fatalf("replay: %+v %v", replay, err)
 	}
 	issue, err := f.DB.WorkingIssue(ctx, f.IssueID)

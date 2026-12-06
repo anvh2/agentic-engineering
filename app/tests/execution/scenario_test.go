@@ -2,9 +2,12 @@ package execution_test
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/scenario"
@@ -147,6 +150,12 @@ func TestRound3MultiSessionHandoffCarriesFindingsNotTranscripts(t *testing.T) {
 	if revision.Instructions != "" || rereview.Instructions != "" {
 		t.Fatal("a resumed session must not be sent its bootstrap again")
 	}
+	// The resumed reviewer continues its conversation: only what changed, not
+	// a second full review request on top of the delta.
+	if !strings.Contains(rereview.Prompt, "revised the change you reviewed") || strings.Contains(rereview.Prompt, "Independently review the change") ||
+		len(rereview.Prompt) >= len(reviewer.Prompt) {
+		t.Fatalf("the re-review of a resumed session must be the delta only (%d bytes vs %d): %s", len(rereview.Prompt), len(reviewer.Prompt), rereview.Prompt)
+	}
 	for _, rec := range []scenario.PromptRecord{revision, rereview} {
 		for _, foreign := range []string{developer.Prompt, reviewer.Prompt, developer.Instructions, reviewer.Instructions} {
 			if foreign != "" && strings.Contains(rec.Prompt, foreign) {
@@ -159,5 +168,64 @@ func TestRound3MultiSessionHandoffCarriesFindingsNotTranscripts(t *testing.T) {
 	}
 	if len(revision.Observed.Messages) == 0 {
 		t.Fatal("the revision turn must read the reviewer's findings through collaboration, not its prompt")
+	}
+}
+
+// TestCurrentCheckoutHappyPath verifies the persisted policy at the harness
+// boundary and checks that acceptance leaves the Director's branch intact.
+func TestCurrentCheckoutHappyPath(t *testing.T) {
+	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, Policy: working.Current})
+	heads := make([]string, len(f.Repos))
+	for i, dir := range f.Repos {
+		execfixture.Git(t, dir, "checkout", "-b", "feature/current-checkout")
+		heads[i] = execfixture.Git(t, dir, "rev-parse", "HEAD")
+	}
+	sc, err := scenario.Load("round1-simple")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := scenario.Queue(f, sc)
+	f.Start(t)
+	view := f.Wait(t, issues.PhaseInReview)
+	requireNoViolations(t, run)
+	dev := f.AssigneeAdapter().Specs()
+	rev := f.ReviewerAdapter().Specs()
+	if len(dev) != 1 || len(rev) != 1 {
+		t.Fatalf("expected one developer and one reviewer turn, got %d and %d", len(dev), len(rev))
+	}
+	if dev[0].Workdir != f.Repos[0] || len(dev[0].AddDirs) == 0 || dev[0].AddDirs[0] != f.Repos[1] {
+		t.Fatalf("developer did not receive current checkouts: %q, %v", dev[0].Workdir, dev[0].AddDirs)
+	}
+	if rev[0].Workdir == f.Repos[0] {
+		t.Fatal("reviewer must inspect an independent snapshot")
+	}
+	if len(view.Repositories) != len(f.Repos) {
+		t.Fatalf("unexpected repository count: %d", len(view.Repositories))
+	}
+	for i, dir := range f.Repos {
+		if view.Repositories[i].AssigneeDir != dir || view.Repositories[i].ReviewerDir == dir {
+			t.Fatalf("incorrect recorded workspace binding for %s", dir)
+		}
+	}
+	if _, err := f.Service.Accept(context.Background(), f.IssueID, "verified current checkout"); err != nil {
+		t.Fatal(err)
+	}
+	f.Wait(t, issues.PhaseAccepted)
+	files := []string{"hello.txt", "lib.txt"}
+	want := []string{"after\n", "v2\n"}
+	for i, dir := range f.Repos {
+		if got := execfixture.Git(t, dir, "rev-parse", "HEAD"); got != heads[i] {
+			t.Fatalf("HEAD changed in %s: %s", dir, got)
+		}
+		if got := strings.TrimSpace(execfixture.Git(t, dir, "branch", "--show-current")); got != "feature/current-checkout" {
+			t.Fatalf("branch changed in %s: %s", dir, got)
+		}
+		body, err := os.ReadFile(filepath.Join(dir, files[i]))
+		if err != nil || string(body) != want[i] {
+			t.Fatalf("current checkout delivery %s: %q, %v", dir, body, err)
+		}
+		if got := execfixture.Git(t, dir, "worktree", "list", "--porcelain"); strings.Contains(got, "-assignee-") {
+			t.Fatalf("unexpected assignee worktree: %s", got)
+		}
 	}
 }

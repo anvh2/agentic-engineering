@@ -1,0 +1,1063 @@
+{
+  "schemaVersion": 1,
+  "id": "engineering-knowledge",
+  "version": "1.1.0",
+  "status": "approved",
+  "language": "en",
+  "groups": [
+    {
+      "id": "fundamentals",
+      "title": "Engineering Fundamentals"
+    },
+    {
+      "id": "architecture",
+      "title": "Architecture & Design"
+    },
+    {
+      "id": "development",
+      "title": "Software Development"
+    },
+    {
+      "id": "data",
+      "title": "Data Engineering"
+    },
+    {
+      "id": "integration",
+      "title": "Integration & Communication"
+    },
+    {
+      "id": "quality",
+      "title": "Quality Engineering"
+    },
+    {
+      "id": "security",
+      "title": "Security & Compliance"
+    },
+    {
+      "id": "operations",
+      "title": "Platform & Operations"
+    },
+    {
+      "id": "learning",
+      "title": "Continuous Learning"
+    }
+  ],
+  "entries": [
+    {
+      "id": "ENGINEERING.md",
+      "title": "Engineering DNA",
+      "description": "Core engineering principles, knowledge layers, loading rules and the meaning of rule keywords and tags.",
+      "path": "knowledge/ENGINEERING.md",
+      "kind": "engineering",
+      "load": "bootstrap",
+      "status": "approved",
+      "group": "fundamentals",
+      "capabilities": [
+        "fundamentals"
+      ]
+    },
+    {
+      "id": "roles.architect.ROLE.md",
+      "title": "Architect role",
+      "description": "Responsibilities of the architect role, covering boundaries, alternatives, tradeoffs and the design of important state.",
+      "path": "knowledge/roles/architect/ROLE.md",
+      "kind": "roles",
+      "load": "bootstrap",
+      "status": "approved",
+      "roles": [
+        "architect"
+      ],
+      "group": "fundamentals",
+      "capabilities": [
+        "fundamentals"
+      ]
+    },
+    {
+      "id": "roles.developer.ROLE.md",
+      "title": "Developer role",
+      "description": "Responsibilities of the developer role, covering scoped changes, backend fundamentals and verification evidence.",
+      "path": "knowledge/roles/developer/ROLE.md",
+      "kind": "roles",
+      "load": "bootstrap",
+      "status": "approved",
+      "roles": [
+        "developer"
+      ],
+      "group": "fundamentals",
+      "capabilities": [
+        "fundamentals"
+      ]
+    },
+    {
+      "id": "roles.lead.ROLE.md",
+      "title": "Lead role",
+      "description": "Responsibilities of the lead role, coordinating objectives and ownership without replacing human governance.",
+      "path": "knowledge/roles/lead/ROLE.md",
+      "kind": "roles",
+      "load": "bootstrap",
+      "status": "approved",
+      "roles": [
+        "lead"
+      ],
+      "group": "fundamentals",
+      "capabilities": [
+        "fundamentals"
+      ]
+    },
+    {
+      "id": "roles.reviewer.ROLE.md",
+      "title": "Reviewer role",
+      "description": "Responsibilities of the reviewer role, covering independent review, the backend risk pass and blocking defects.",
+      "path": "knowledge/roles/reviewer/ROLE.md",
+      "kind": "roles",
+      "load": "bootstrap",
+      "status": "approved",
+      "roles": [
+        "reviewer"
+      ],
+      "group": "fundamentals",
+      "capabilities": [
+        "fundamentals"
+      ]
+    },
+    {
+      "id": "standards.general.STANDARD.md",
+      "title": "General engineering standard",
+      "description": "Baseline rules for direct designs, verified completion, conventions, code generation and changes to legacy code.",
+      "path": "knowledge/standards/general/STANDARD.md",
+      "kind": "standards",
+      "load": "bootstrap",
+      "status": "approved",
+      "group": "fundamentals",
+      "capabilities": [
+        "fundamentals"
+      ]
+    },
+    {
+      "id": "standards.autonomy.STANDARD.md",
+      "title": "Autonomous engineering permissions standard",
+      "description": "What agents inspect and do without asking, what needs approval, and how access controls and sensitive data are respected.",
+      "path": "knowledge/standards/autonomy/STANDARD.md",
+      "kind": "standards",
+      "load": "bootstrap",
+      "status": "approved",
+      "group": "fundamentals",
+      "capabilities": [
+        "fundamentals"
+      ]
+    },
+    {
+      "id": "standards.security.STANDARD.md",
+      "title": "Security standard",
+      "description": "Rules for authorization, secrets, TLS verification, callbacks, redirects, untrusted input, configuration dumps and security lint.",
+      "path": "knowledge/standards/security/STANDARD.md",
+      "kind": "standards",
+      "load": "bootstrap",
+      "status": "approved",
+      "group": "security",
+      "capabilities": [
+        "security"
+      ]
+    },
+    {
+      "id": "standards.delivery.STANDARD.md",
+      "title": "Delivery standard",
+      "description": "Rules for focused changes, verification evidence, CI configuration, commit messages and vulnerability and secret scans.",
+      "path": "knowledge/standards/delivery/STANDARD.md",
+      "kind": "standards",
+      "load": "on-demand",
+      "status": "approved",
+      "group": "operations",
+      "capabilities": [
+        "ci-cd",
+        "delivery"
+      ]
+    },
+    {
+      "id": "standards.architecture.STANDARD.md",
+      "title": "Architecture standard",
+      "description": "Rules for system boundaries, checked dependency rules, accurate documentation, single writers, thin handlers, error contracts and repository checks.",
+      "path": "knowledge/standards/architecture/STANDARD.md",
+      "kind": "standards",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "group": "architecture",
+      "capabilities": [
+        "architecture"
+      ]
+    },
+    {
+      "id": "standards.database.STANDARD.md",
+      "title": "Database standard",
+      "description": "Rules for parameterized SQL, transactions, row locks, idempotent writes, migrations, connection pools and remote calls. Includes schema naming and design conventions.",
+      "path": "knowledge/standards/database/STANDARD.md",
+      "kind": "standards",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "group": "data",
+      "capabilities": [
+        "data"
+      ]
+    },
+    {
+      "id": "standards.messaging.STANDARD.md",
+      "title": "Messaging and callbacks standard",
+      "description": "Rules for durable acknowledgement, outbox publishing, idempotent consumers, retries, consumer lifecycle and reconciliation.",
+      "path": "knowledge/standards/messaging/STANDARD.md",
+      "kind": "standards",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "group": "integration",
+      "capabilities": [
+        "integration"
+      ]
+    },
+    {
+      "id": "standards.observability.STANDARD.md",
+      "title": "Observability standard",
+      "description": "Rules for monitoring, actionable alerts, safe log content, logging each error once and trace propagation.",
+      "path": "knowledge/standards/observability/STANDARD.md",
+      "kind": "standards",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "group": "operations",
+      "capabilities": [
+        "observability"
+      ]
+    },
+    {
+      "id": "standards.testing.STANDARD.md",
+      "title": "Testing standard",
+      "description": "Rules for coverage, verification evidence, test placement, skipped tests, integration build tags, mocks, race detection and error codes.",
+      "path": "knowledge/standards/testing/STANDARD.md",
+      "kind": "standards",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "developer",
+        "reviewer"
+      ],
+      "group": "quality",
+      "capabilities": [
+        "quality"
+      ]
+    },
+    {
+      "id": "standards.code-review.STANDARD.md",
+      "title": "Code review standard",
+      "description": "Rules for review priorities, concurrency scrutiny, actionable findings with evidence and the backend risk pass.",
+      "path": "knowledge/standards/code-review/STANDARD.md",
+      "kind": "standards",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "reviewer"
+      ],
+      "group": "quality",
+      "capabilities": [
+        "quality"
+      ]
+    },
+    {
+      "id": "standards.go.STANDARD.md",
+      "title": "Go engineering standard",
+      "description": "Go rules for formatting, errors, context, goroutines, logging, error translation, globals and outbound calls.",
+      "path": "knowledge/standards/go/STANDARD.md",
+      "kind": "standards",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "development",
+      "capabilities": [
+        "backend",
+        "coding-standards"
+      ]
+    },
+    {
+      "id": "standards.typescript.STANDARD.md",
+      "title": "TypeScript standard",
+      "description": "Uncalibrated TypeScript standard that favours explicit domain types and validated external data.",
+      "path": "knowledge/standards/typescript/STANDARD.md",
+      "kind": "standards",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "typescript"
+      ],
+      "group": "development",
+      "capabilities": [
+        "frontend",
+        "coding-standards"
+      ]
+    },
+    {
+      "id": "skills.code-review.SKILL.md",
+      "title": "Code review skill",
+      "description": "Review a diff for correctness, security, tests and maintainability, with a backend risk pass for Go services.",
+      "path": "knowledge/skills/code-review/SKILL.md",
+      "kind": "skills",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "developer",
+        "reviewer"
+      ],
+      "group": "quality",
+      "capabilities": [
+        "quality"
+      ]
+    },
+    {
+      "id": "skills.debugging.SKILL.md",
+      "title": "Debugging skill",
+      "description": "Find and fix the root cause of a defect or incident with evidence, a regression test and a verified fix, using read-only inspection by default.",
+      "path": "knowledge/skills/debugging/SKILL.md",
+      "kind": "skills",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "developer",
+        "reviewer"
+      ],
+      "group": "quality",
+      "capabilities": [
+        "quality"
+      ]
+    },
+    {
+      "id": "skills.technical-design.SKILL.md",
+      "title": "Technical design skill",
+      "description": "Produce a reviewable technical design that states constraints, compares alternatives, decides, and names data ownership, failure behaviour, rollout and verification.",
+      "path": "knowledge/skills/technical-design/SKILL.md",
+      "kind": "skills",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "lead"
+      ],
+      "group": "architecture",
+      "capabilities": [
+        "architecture"
+      ]
+    },
+    {
+      "id": "skills.knowledge-contribution.SKILL.md",
+      "title": "Knowledge contribution skill",
+      "description": "Turn reusable owner feedback and verified experience into small reviewed knowledge contributions without growing bootstrap context unnecessarily.",
+      "path": "knowledge/skills/knowledge-contribution/SKILL.md",
+      "kind": "skills",
+      "load": "on-demand",
+      "status": "approved",
+      "group": "learning",
+      "capabilities": [
+        "learning"
+      ]
+    },
+    {
+      "id": "lessons.README.md",
+      "title": "Engineering lessons",
+      "description": "Owner-approved lessons from reviews and incidents, each with its evidence, corrective rule and approval.",
+      "path": "knowledge/lessons/README.md",
+      "kind": "lesson",
+      "load": "on-demand",
+      "status": "approved",
+      "group": "learning",
+      "capabilities": [
+        "learning"
+      ]
+    },
+    {
+      "id": "references.go.REFERENCE.md",
+      "title": "Go reference",
+      "description": "Examples, exceptions and checks for the Go standard, covering interfaces, errors, context, goroutines and globals.",
+      "path": "knowledge/references/go/REFERENCE.md",
+      "kind": "references",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "development",
+      "capabilities": [
+        "backend",
+        "go-service"
+      ]
+    },
+    {
+      "id": "references.backend-data.REFERENCE.md",
+      "title": "Backend data and messaging reference",
+      "description": "Examples for locked state transitions, queue claims, idempotency, consumer failures, callbacks and distributed locks.",
+      "path": "knowledge/references/backend-data/REFERENCE.md",
+      "kind": "references",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "group": "data",
+      "capabilities": [
+        "data"
+      ]
+    },
+    {
+      "id": "profiles.team-go-service.PROFILE.md",
+      "title": "Team Go service profile",
+      "description": "Stack, recommended and legacy tools, layout, logging, error contracts and delivery conventions of the team's Go services.",
+      "path": "knowledge/profiles/team-go-service/PROFILE.md",
+      "kind": "profiles",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "development",
+      "capabilities": [
+        "backend",
+        "go-service"
+      ]
+    },
+    {
+      "id": "guides.go-service.README.md",
+      "title": "Go service guide",
+      "description": "Index of the Go service guide with its chapters, the rules it applies most and the code style.",
+      "path": "knowledge/guides/go-service/README.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "development",
+      "capabilities": [
+        "backend",
+        "go-service"
+      ]
+    },
+    {
+      "id": "guides.go-service.01-layout.md",
+      "title": "Layout and dependencies",
+      "description": "Repository layout, dependency direction, recommended database tools, naming and verification commands for Go services.",
+      "path": "knowledge/guides/go-service/01-layout.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "architecture",
+      "capabilities": [
+        "architecture"
+      ]
+    },
+    {
+      "id": "guides.go-service.02-entrypoints-config.md",
+      "title": "Entry points and configuration",
+      "description": "Process entry points, CLI commands, configuration validation, secret handling and dependency lifecycle.",
+      "path": "knowledge/guides/go-service/02-entrypoints-config.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "development",
+      "capabilities": [
+        "backend",
+        "configuration"
+      ]
+    },
+    {
+      "id": "guides.go-service.03-handlers.md",
+      "title": "Handlers",
+      "description": "Handler structure and pattern, the business error contract, caller identity and authorization, validation and logging.",
+      "path": "knowledge/guides/go-service/03-handlers.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "integration",
+      "capabilities": [
+        "api",
+        "handlers"
+      ]
+    },
+    {
+      "id": "guides.go-service.04-services.md",
+      "title": "Services",
+      "description": "Service structure, inputs, data access, error translation, idempotent creates, caching, strategies and method naming.",
+      "path": "knowledge/guides/go-service/04-services.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "development",
+      "capabilities": [
+        "backend",
+        "service-design"
+      ]
+    },
+    {
+      "id": "guides.go-service.05-persistence.md",
+      "title": "Persistence: models, stores and state machines",
+      "description": "Persisted models, store interfaces, transition tables and database uniqueness constraints.",
+      "path": "knowledge/guides/go-service/05-persistence.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "data",
+      "capabilities": [
+        "data"
+      ]
+    },
+    {
+      "id": "guides.go-service.05b-transactions-migrations.md",
+      "title": "Go persistence: transaction implementation",
+      "description": "Go transaction-scoped stores, error handling and transaction implementation.",
+      "path": "knowledge/guides/go-service/05b-transactions-migrations.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "data",
+      "capabilities": [
+        "data"
+      ]
+    },
+    {
+      "id": "guides.database.transactions-migrations.md",
+      "title": "Database transactions and migrations",
+      "description": "Engine-independent transaction boundaries, lock ordering, processing leases and safe schema migrations.",
+      "path": "knowledge/guides/database/transactions-migrations.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "group": "data",
+      "capabilities": [
+        "data"
+      ]
+    },
+    {
+      "id": "guides.go-service.05c-schema-design.md",
+      "title": "Persistence schema design and naming",
+      "description": "Relational schema naming, constraints, identifiers, indexes and database-specific adaptations.",
+      "path": "knowledge/guides/database/schema-design.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "group": "data",
+      "capabilities": [
+        "data"
+      ]
+    },
+    {
+      "id": "guides.go-service.05d-schema-documentation.md",
+      "title": "Schema comments and example data",
+      "description": "Engine-specific SQL examples for documenting tables, columns, indexes and JSON fields.",
+      "path": "knowledge/guides/database/schema-documentation.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "group": "data",
+      "capabilities": [
+        "data",
+        "schema-documentation"
+      ]
+    },
+    {
+      "id": "guides.go-service.06-errors-logging.md",
+      "title": "Errors and logging",
+      "description": "The error catalog, where errors are translated and logged, external call outcomes, the error boundary and logging practice.",
+      "path": "knowledge/guides/go-service/06-errors-logging.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "development",
+      "capabilities": [
+        "error-handling",
+        "logging"
+      ]
+    },
+    {
+      "id": "guides.go-service.07-async-jobs.md",
+      "title": "Messaging and callbacks",
+      "description": "Transactional outbox publishing, idempotent consumers with retries and dead letters, and third-party callbacks.",
+      "path": "knowledge/guides/go-service/07-async-jobs.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "integration",
+      "capabilities": [
+        "async-jobs",
+        "messaging"
+      ]
+    },
+    {
+      "id": "guides.go-service.07b-reconciliation-jobs.md",
+      "title": "Reconciliation and batch jobs",
+      "description": "Scheduled reconciliation of external outcomes and resumable, bounded batch jobs and backfills.",
+      "path": "knowledge/guides/go-service/07b-reconciliation-jobs.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "data",
+      "capabilities": [
+        "reconciliation",
+        "data-integrity"
+      ]
+    },
+    {
+      "id": "guides.go-service.08-concurrency.md",
+      "title": "Concurrency",
+      "description": "Context propagation, goroutine ownership, background workers, locks, business state in Redis and shared state.",
+      "path": "knowledge/guides/go-service/08-concurrency.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "development",
+      "capabilities": [
+        "concurrency"
+      ]
+    },
+    {
+      "id": "guides.go-service.09-testing.md",
+      "title": "Testing: coverage, unit tests and verification",
+      "description": "Required test coverage, testable design, table-driven unit tests, skipped tests and verification commands.",
+      "path": "knowledge/guides/go-service/09-testing.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "quality",
+      "capabilities": [
+        "quality"
+      ]
+    },
+    {
+      "id": "guides.go-service.09b-test-doubles-integration.md",
+      "title": "Testing: test doubles, integration and E2E",
+      "description": "Generated mocks and how to use them, SQL shape tests, build-tagged integration tests, and E2E and golden tests.",
+      "path": "knowledge/guides/go-service/09b-test-doubles-integration.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "quality",
+      "capabilities": [
+        "quality"
+      ]
+    },
+    {
+      "id": "guides.go-service.10-delivery.md",
+      "title": "Delivery",
+      "description": "Commits, pull requests, CI and local verification, documentation upkeep, rollout order and code review.",
+      "path": "knowledge/guides/go-service/10-delivery.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "operations",
+      "capabilities": [
+        "ci-cd",
+        "delivery"
+      ]
+    },
+    {
+      "id": "guides.go-service.11-external-calls.md",
+      "title": "External services and side effects",
+      "description": "gRPC client policies, idempotent remote writes, side effects kept outside transactions and transaction propagation.",
+      "path": "knowledge/guides/go-service/11-external-calls.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "integration",
+      "capabilities": [
+        "api",
+        "external-integration"
+      ]
+    },
+    {
+      "id": "guides.go-service.11b-http-files.md",
+      "title": "HTTP clients and file handling",
+      "description": "Outbound HTTP client rules, bounded downloads, safe archive extraction and the temporary file lifecycle.",
+      "path": "knowledge/guides/go-service/11b-http-files.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "integration",
+      "capabilities": [
+        "api",
+        "external-integration"
+      ]
+    },
+    {
+      "id": "guides.go-monolith.README.md",
+      "title": "Go modular monolith guide",
+      "description": "Architecture guidance for cohesive modules in a single Go deployment.",
+      "path": "knowledge/guides/go-monolith/README.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "architecture",
+      "capabilities": [
+        "architecture",
+        "go-monolith"
+      ]
+    },
+    {
+      "id": "guides.go-monolith.01-layout.md",
+      "title": "Modular monolith layout",
+      "description": "Capability-oriented packages and composition root for a single deployable Go application.",
+      "path": "knowledge/guides/go-monolith/01-layout.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "architecture",
+      "capabilities": [
+        "architecture",
+        "go-monolith"
+      ]
+    },
+    {
+      "id": "guides.go-monolith.02-module-boundaries.md",
+      "title": "Modular monolith boundaries",
+      "description": "Ownership of business capabilities and canonical entities and technical components.",
+      "path": "knowledge/guides/go-monolith/02-module-boundaries.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "architecture",
+      "capabilities": [
+        "architecture",
+        "go-monolith"
+      ]
+    },
+    {
+      "id": "guides.go-monolith.03-dependencies.md",
+      "title": "Modular monolith dependencies",
+      "description": "Acyclic imports and explicit constructor wiring with mechanical boundary checks.",
+      "path": "knowledge/guides/go-monolith/03-dependencies.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "architecture",
+      "capabilities": [
+        "architecture",
+        "go-monolith"
+      ]
+    },
+    {
+      "id": "guides.go-monolith.04-persistence.md",
+      "title": "Modular monolith persistence",
+      "description": "Shared database usage and explicit transaction and aggregate ownership.",
+      "path": "knowledge/guides/go-monolith/04-persistence.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "architecture",
+      "capabilities": [
+        "architecture",
+        "go-monolith"
+      ]
+    },
+    {
+      "id": "guides.go-monolith.05-module-communication.md",
+      "title": "Modular monolith communication",
+      "description": "Direct calls and shared models with justified asynchronous communication.",
+      "path": "knowledge/guides/go-monolith/05-module-communication.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "architecture",
+      "capabilities": [
+        "architecture",
+        "go-monolith"
+      ]
+    },
+    {
+      "id": "guides.go-monolith.06-testing.md",
+      "title": "Modular monolith testing",
+      "description": "Unit test pairing and cross-module acceptance tests with release isolation.",
+      "path": "knowledge/guides/go-monolith/06-testing.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "architecture",
+      "capabilities": [
+        "architecture",
+        "go-monolith"
+      ]
+    },
+    {
+      "id": "guides.go-monolith.07-evolution.md",
+      "title": "Modular monolith evolution",
+      "description": "Scoped refactoring and compatibility preservation with evidence-based module extraction.",
+      "path": "knowledge/guides/go-monolith/07-evolution.md",
+      "kind": "guides",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer"
+      ],
+      "languages": [
+        "go"
+      ],
+      "group": "architecture",
+      "capabilities": [
+        "architecture",
+        "go-monolith"
+      ]
+    },
+    {
+      "id": "skills.context-efficiency.SKILL.md",
+      "title": "Context efficient engineering",
+      "description": "Progressive discovery and scoped tool output with delta handoffs and reproducible verification.",
+      "path": "knowledge/skills/context-efficiency/SKILL.md",
+      "kind": "skills",
+      "load": "on-demand",
+      "status": "approved",
+      "roles": [
+        "architect",
+        "developer",
+        "reviewer",
+        "lead"
+      ],
+      "group": "development",
+      "capabilities": [
+        "backend",
+        "context-efficiency"
+      ]
+    }
+  ]
+}

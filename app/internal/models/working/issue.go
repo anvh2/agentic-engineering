@@ -32,7 +32,7 @@ var transitions = map[Status][]Status{
 	Todo:       {Backlog, InProgress},
 	InProgress: {Todo, InReview},
 	InReview:   {InProgress, Done},
-	Done:       {},
+	Done:       {Todo},
 }
 
 func (s Status) Valid() bool {

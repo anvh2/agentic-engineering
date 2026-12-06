@@ -14,6 +14,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -39,11 +40,29 @@ echo "go version go1.26.11 darwin/arm64"`,
 		}
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	loginShell(t, "")
 	return func() {
 		if err := os.WriteFile(marker, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
+}
+
+// loginShell replaces the shell whose PATH the Codex harness is checked with,
+// so these scenarios do not depend on the developer machine's /etc/paths.d. A
+// non-empty shadow directory is put in front the way path_helper puts
+// /usr/local/go/bin in front.
+func loginShell(t *testing.T, shadow string) {
+	t.Helper()
+	body := "#!/bin/sh\nprintf %s \"$PATH\"\n"
+	if shadow != "" {
+		body = "#!/bin/sh\nprintf '%s:%s' " + shadow + " \"$PATH\"\n"
+	}
+	path := filepath.Join(t.TempDir(), "shell")
+	if err := os.WriteFile(path, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHELL", path)
 }
 
 func queueSuccess(f *execfixture.Fixture, files map[string]string) {
@@ -235,4 +254,30 @@ func TestFailedPreflightDoesNotBlockAnotherProject(t *testing.T) {
 	queueSuccess(f, change)
 	f.Start(t)
 	f.Wait(t, issues.PhaseInReview)
+}
+
+// The reviewer's harness resolves a different Go than the application and the
+// assignee do (audit F-03: a login shell put Go 1.20.2 first). The execution
+// must fail before any agent is dispatched, naming the reviewer.
+func TestReviewerToolchainShadowedByLoginShellFailsBeforeDispatch(t *testing.T) {
+	fakeToolchain(t)()
+	old := t.TempDir()
+	if err := os.WriteFile(filepath.Join(old, "go"), []byte("#!/bin/sh\necho 'go version go1.20.2 darwin/arm64'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f := execfixture.New(t, execfixture.Options{AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex})
+	p := f.AddProject(t, "SHADOW", nil, map[string]string{"go.mod": "module example.com/x\n\ngo 1.26.11\n"})
+	loginShell(t, old) // after AddProject: only the Codex harness sees it
+	queueSuccess(f, map[string]string{"0/hello.txt": "after\n"})
+	f.StartIssue(t, p.IssueID, false)
+	failed := f.WaitIssue(t, p.IssueID, issues.PhaseFailed)
+	if len(failed.Runs) != 0 {
+		t.Fatalf("an agent was dispatched despite the failed preflight: %d runs", len(failed.Runs))
+	}
+	report := activityText(failed, "preflight")
+	for _, want := range []string{"PREFLIGHT_GO_VERSION", "Go 1.20.2", "Reviewer, Codex"} {
+		if !strings.Contains(report, want) {
+			t.Errorf("report lacks %q:\n%s", want, report)
+		}
+	}
 }

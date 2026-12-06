@@ -37,9 +37,15 @@ type ExecutionContextSource struct {
 	// RepositoryDirs are the resolved local paths for the project's repositories,
 	// used to auto-detect languages.
 	RepositoryDirs []string
+	// KnowledgeDirectory is the stable, application-owned on-demand directory
+	// for an execution's logical session. Previews leave it empty.
+	KnowledgeDirectory string
 	// KeepDirectory keeps the materialized on-demand knowledge directory on disk
 	// for the caller to release (used during live execution turns, not previews).
 	KeepDirectory bool
+	// ManifestFirst injects only Engineering DNA, the role and approved binding
+	// documents and lists the other bootstrap documents from the manifest.
+	ManifestFirst bool
 }
 
 // ExecutionContextPreview is the read-only result of BuildExecutionContext.
@@ -198,6 +204,7 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src Executio
 	// 4. Engineering knowledge — build context if root is available.
 	if root != "" {
 		req := knowledge.KnowledgeContextRequest{
+			MaterializeDir: src.KnowledgeDirectory,
 			AgentID:        src.Profile.ID,
 			Task:           src.Task,
 			Phase:          src.Phase,
@@ -208,6 +215,7 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src Executio
 			AssignedGroups: src.Profile.AssignedGroups,
 			// SQLite is the canonical role text; do not inject it twice.
 			SkipRoleDocuments: preview.RoleInstructions != "",
+			ManifestFirst:     src.ManifestFirst,
 		}
 		for _, dir := range src.RepositoryDirs {
 			req.Languages = knowledge.RepositoryLanguages(dir, req.Languages)
@@ -226,7 +234,9 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src Executio
 			preview.LoadedDocuments = kctx.Loaded
 			preview.AvailableDocuments = kctx.Available
 			if kctx.Directory != "" {
-				if src.KeepDirectory {
+				if src.KnowledgeDirectory != "" {
+					preview.Directory = kctx.Directory // released only when the logical session settles
+				} else if src.KeepDirectory {
 					dir := kctx.Directory
 					preview.Directory = dir
 					preview.Release = func() error {

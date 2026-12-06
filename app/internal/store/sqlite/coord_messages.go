@@ -7,6 +7,10 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
 )
 
+// directorUsername is the sender of the Director's messages; the issue-wide
+// idempotency index applies to it only.
+const directorUsername = "human"
+
 func (s *Coordination) RequireRecipient(ctx context.Context, objectiveID, username string) error {
 	var one int
 	return missing(s.queries.QueryRowContext(ctx, `SELECT 1 FROM participants WHERE objective_id = ? AND username = ?`,
@@ -22,11 +26,38 @@ func (s *Coordination) FindMessageReplay(ctx context.Context, objectiveID, from,
 	return message, digest, missing(err)
 }
 
+// FindIssueMessageReplay implements store.Messages.
+func (s *Coordination) FindIssueMessageReplay(ctx context.Context, issueUID, key string) (coordination.Message, error) {
+	message := coordination.Message{From: directorUsername}
+	err := s.queries.QueryRowContext(ctx, `SELECT m.seq, m.id, m.objective_id, m.to_username, m.body, m.created_at
+		FROM messages m JOIN issue_conversations c ON c.issue_id = m.issue_id
+		WHERE c.uid = ? AND m.from_username = ? AND m.idempotency_key = ?`, issueUID, directorUsername, key).
+		Scan(&message.Seq, &message.ID, &message.ObjectiveID, &message.To, &message.Body, scanTime(&message.CreatedAt))
+	return message, missing(err)
+}
+
+// InsertMessage records the conversation and attempt a message belongs to in
+// the same statement that creates it, so the attribution is never revised. A
+// Director message takes the attempt it names. An agent message takes the
+// attempt of the run that wrote it; outside issue executions both stay NULL.
 func (s *Coordination) InsertMessage(ctx context.Context, input coordination.MessageInsert) (int64, error) {
 	m := input.Message
-	res, err := s.queries.ExecContext(ctx, `INSERT INTO messages(id, objective_id, from_username, from_turn_id, to_username, body, body_sha256, idempotency_key, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, m.ID, m.ObjectiveID, m.From, input.TurnID, m.To, m.Body, input.Digest,
-		input.Key, m.CreatedAt.Format(time.RFC3339Nano))
+	var issueUID string
+	var attempt int
+	if input.Binding != nil {
+		issueUID, attempt = input.Binding.IssueUID, input.Binding.Attempt
+	}
+	res, err := s.queries.ExecContext(ctx, `INSERT INTO messages(id, objective_id, from_username, from_turn_id, to_username, body, body_sha256,
+		idempotency_key, created_at, issue_id, execution_attempt_id)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?,
+			coalesce((SELECT c.issue_id FROM issue_conversations c WHERE c.uid = ?),
+				(SELECT e.issue_id FROM execution_runs r JOIN execution_attempts ea ON ea.id = r.attempt_id
+					JOIN executions e ON e.id = ea.execution_id WHERE r.turn_id = ?)),
+			coalesce((SELECT ea.id FROM execution_attempts ea JOIN executions e ON e.id = ea.execution_id
+					JOIN issue_conversations c ON c.issue_id = e.issue_id WHERE c.uid = ? AND ea.number = ?),
+				(SELECT r.attempt_id FROM execution_runs r WHERE r.turn_id = ?))`,
+		m.ID, m.ObjectiveID, m.From, input.TurnID, m.To, m.Body, input.Digest, input.Key, m.CreatedAt.Format(time.RFC3339Nano),
+		issueUID, input.TurnID, issueUID, attempt, input.TurnID)
 	if err != nil {
 		return 0, err
 	}

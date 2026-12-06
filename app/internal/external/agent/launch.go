@@ -110,6 +110,10 @@ const (
 // unusable from that point.
 var ErrLineTooLong = errors.New("native event exceeds maximum line size")
 
+// ErrNotStarted means the native process was never started, so it cannot have
+// received the turn or touched its native session.
+var ErrNotStarted = errors.New("native process did not start")
+
 // RunProcess runs a native CLI in its own process group and streams stdout
 // lines. Cancelling ctx sends SIGINT to the group (the CLIs' own graceful
 // interrupt), then SIGKILL after the grace period. Only the group this call
@@ -143,7 +147,7 @@ func RunProcess(ctx context.Context, spec ProcessSpec) (ProcessResult, error) {
 	tail := &tailBuffer{max: StderrTailBytes}
 	cmd.Stderr = tail
 	if err := cmd.Start(); err != nil {
-		return ProcessResult{}, err
+		return ProcessResult{}, fmt.Errorf("%w: %w", ErrNotStarted, err)
 	}
 	pgid := cmd.Process.Pid
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/anvh2/agentic-engineering/app/internal/models/delivery"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -179,14 +180,40 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project working.Project
 	if err != nil {
 		return err
 	}
+	policy := project.DeliveryPolicy
+	if policy == "" {
+		policy = delivery.KeepIsolated
+	}
+	dependencies, err := marshalProjectField(canonicalDependencies(project.DeliveryDependencies, repositoryIDs), []delivery.Dependency{})
+	if err != nil {
+		return err
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO working_projects(
-		project_id,default_repository_id,knowledge,issue_prefix,profile,sources,tools,environments)
-		VALUES (?,nullif(?,''),?,?,?,?,?,?) ON CONFLICT(project_id) DO UPDATE SET
+		project_id,default_repository_id,knowledge,issue_prefix,profile,sources,tools,environments,delivery_policy,delivery_dependencies)
+		VALUES (?,nullif(?,''),?,?,?,?,?,?,?,?) ON CONFLICT(project_id) DO UPDATE SET
 		default_repository_id = excluded.default_repository_id, knowledge = excluded.knowledge,
 		issue_prefix = excluded.issue_prefix, profile = excluded.profile, sources = excluded.sources,
-		tools = excluded.tools, environments = excluded.environments`, project.ID, primary, knowledge,
-		project.IssuePrefix, profile, sources, tools, environments)
+		tools = excluded.tools, environments = excluded.environments,
+		delivery_policy = excluded.delivery_policy, delivery_dependencies = excluded.delivery_dependencies`, project.ID, primary, knowledge,
+		project.IssuePrefix, profile, sources, tools, environments, policy, dependencies)
 	return err
+}
+
+// canonicalDependencies maps the submitted repository keys to the stored ones,
+// as the sources of the same project are, so a repository linked by another
+// project keeps one key.
+func canonicalDependencies(dependencies []delivery.Dependency, repositoryIDs map[string]string) []delivery.Dependency {
+	result := make([]delivery.Dependency, 0, len(dependencies))
+	for _, dependency := range dependencies {
+		if canonical, ok := repositoryIDs[dependency.Upstream]; ok {
+			dependency.Upstream = canonical
+		}
+		if canonical, ok := repositoryIDs[dependency.Downstream]; ok {
+			dependency.Downstream = canonical
+		}
+		result = append(result, dependency)
+	}
+	return result
 }
 
 // pruneProjectRepositoryLinks preserves unchanged links and their original
@@ -235,7 +262,7 @@ func (s *Coordination) WorkingProject(ctx context.Context, id string) (working.P
 
 func (s *Coordination) readWorkingProjects(ctx context.Context, id string) ([]working.Project, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT p.id,p.name,p.description,coalesce(w.default_repository_id,''),w.knowledge,
-		w.issue_prefix,w.profile,w.sources,w.tools,w.environments,
+		w.issue_prefix,w.profile,w.sources,w.tools,w.environments,w.delivery_policy,w.delivery_dependencies,
 		(SELECT json_group_array(json_object('id',id,'name',name,'path',local_path))
 		 FROM (SELECT r.id,r.name,r.local_path FROM project_repositories l
 		 JOIN repositories r ON r.id=l.repository_id WHERE l.project_id=p.id ORDER BY r.id))
@@ -246,11 +273,11 @@ func (s *Coordination) readWorkingProjects(ctx context.Context, id string) ([]wo
 	projects := []working.Project{}
 	for rows.Next() {
 		var (
-			project                                                        working.Project
-			knowledge, profile, sources, tools, environments, repositories string
+			project                                                                      working.Project
+			knowledge, profile, sources, tools, environments, dependencies, repositories string
 		)
 		if err := rows.Scan(&project.ID, &project.Name, &project.Description, &project.DefaultRepository, &knowledge,
-			&project.IssuePrefix, &profile, &sources, &tools, &environments, &repositories); err != nil {
+			&project.IssuePrefix, &profile, &sources, &tools, &environments, &project.DeliveryPolicy, &dependencies, &repositories); err != nil {
 			return nil, finishRows(rows, "read projects", err)
 		}
 		if err := json.Unmarshal([]byte(knowledge), &project.Knowledge); err != nil {
@@ -268,6 +295,7 @@ func (s *Coordination) readWorkingProjects(ctx context.Context, id string) ([]wo
 			{name: "sources", data: sources, dest: &project.Sources},
 			{name: "tools", data: tools, dest: &project.Tools},
 			{name: "environments", data: environments, dest: &project.Environments},
+			{name: "delivery dependencies", data: dependencies, dest: &project.DeliveryDependencies},
 		} {
 			if err := json.Unmarshal([]byte(field.data), field.dest); err != nil {
 				return nil, finishRows(rows, "decode project "+field.name, err)

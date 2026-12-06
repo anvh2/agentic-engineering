@@ -3,8 +3,13 @@
 import {issues} from '../models';
 import {team} from '../models';
 import {working} from '../models';
+import {deliveries} from '../models';
 
 export function AcceptIssue(arg1:string,arg2:string):Promise<issues.Execution>;
+
+export function AcceptIssueWithDelivery(arg1:string,arg2:string,arg3:issues.DeliveryChoice):Promise<issues.Execution>;
+
+export function AcceptsBrowserImport():Promise<boolean>;
 
 export function CommentOnIssue(arg1:string,arg2:string,arg3:string):Promise<issues.CommentResult>;
 
@@ -20,6 +25,8 @@ export function ImportTeam(arg1:Array<team.Profile>):Promise<Array<team.Profile>
 
 export function ImportWorkingIssues(arg1:Array<working.Issue>):Promise<Array<working.Issue>>;
 
+export function IssueConversation(arg1:string,arg2:string,arg3:number,arg4:number,arg5:number):Promise<issues.ConversationPage>;
+
 export function ListInactiveTeamAgents():Promise<Array<team.Profile>>;
 
 export function ListIssueExecutions():Promise<Array<issues.Execution>>;
@@ -28,6 +35,8 @@ export function ListTeamAgents():Promise<Array<team.Profile>>;
 
 export function ListWorkingIssues():Promise<Array<working.Issue>>;
 
+export function PreviewDelivery(arg1:string,arg2:string):Promise<deliveries.PlanView>;
+
 export function PreviewExecutionContext(arg1:string,arg2:string):Promise<issues.ExecutionContextPreview>;
 
 export function SaveTeamAgents(arg1:Array<team.Profile>):Promise<void>;
@@ -35,6 +44,8 @@ export function SaveTeamAgents(arg1:Array<team.Profile>):Promise<void>;
 export function SaveWorkingIssue(arg1:working.Issue):Promise<working.Issue>;
 
 export function SelectedProject(arg1:string,arg2:boolean):Promise<string>;
+
+export function SendConversationMessage(arg1:string,arg2:string,arg3:string,arg4:number,arg5:Array<string>):Promise<issues.CommentResult>;
 
 export function SetTeamAgentActive(arg1:string,arg2:boolean):Promise<void>;
 

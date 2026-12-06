@@ -146,8 +146,18 @@ type Totals struct {
 	Simulated    bool   `json:"simulated"`    // AgentMock usage, never provider billing
 }
 
+// TokenCoverage says how many agent turns of an attempt have provider usage.
+// Totals over a PARTIAL set are a lower bound, never the attempt's usage
+// (AEP-08 Attempt 2 showed 8,153,346 tokens from the Codex turns alone).
+type TokenCoverage struct {
+	Covered int    `json:"covered"`
+	Turns   int    `json:"turns"`
+	Status  string `json:"status"` // COMPLETE, PARTIAL or UNAVAILABLE
+}
+
 type Attempt struct {
 	AttemptSummary
+	TokenCoverage  TokenCoverage   `json:"tokenCoverage"`
 	TraceID        string          `json:"traceId"`
 	Spans          []Span          `json:"spans"`
 	Events         []Event         `json:"events"`
@@ -346,6 +356,18 @@ func status(t observability.TraceSummary, live issues.Execution) string {
 	return "OPEN"
 }
 
+// spanStatus is what a span reads as. A span with no stored outcome is running
+// only while its attempt is; in an attempt that waits for the Director or is
+// open without a live execution it takes the attempt's state, so nothing reads
+// as running once the autonomous work has ended. A finalized attempt's open
+// spans already read as unavailable from the store.
+func spanStatus(stored observability.SpanStatus, attempt AttemptSummary) string {
+	if stored == observability.SpanStatusRunning && !attempt.Finalized && attempt.Status != "RUNNING" {
+		return attempt.Status
+	}
+	return string(stored)
+}
+
 func summarize(t observability.TraceSummary, live issues.Execution) AttemptSummary {
 	summary := AttemptSummary{
 		Attempt: t.Trace.Attempt, Status: status(t, live), Finalized: t.Finalized,
@@ -385,7 +407,7 @@ func project(d observability.TraceDetail, live issues.Execution) *Attempt {
 	}
 	for _, s := range d.Spans {
 		out.Spans = append(out.Spans, Span{
-			ID: s.UID, ParentID: s.ParentUID, Name: s.Name, Kind: s.Kind, Status: string(s.Status), Source: string(s.Source),
+			ID: s.UID, ParentID: s.ParentUID, Name: s.Name, Kind: s.Kind, Status: spanStatus(s.Status, out.AttemptSummary), Source: string(s.Source),
 			StartMS: rel(s.StartedAt), DurationMS: s.DurationMS, Attributes: nonNil(s.Attributes),
 		})
 	}
@@ -429,9 +451,39 @@ func project(d observability.TraceDetail, live issues.Execution) *Attempt {
 	for _, c := range d.Configurations {
 		out.Configurations = append(out.Configurations, Configuration{ID: c.UID, Fingerprint: c.Fingerprint, Metadata: nonNil(c.Metadata)})
 	}
+	out.TokenCoverage = tokenCoverage(out.Spans, out.Turns, out.Usage)
 	if n := len(d.Budgets); n > 0 {
 		b := d.Budgets[n-1]
-		out.Budget = &Budget{Currency: b.Currency, LimitMicroUSD: b.LimitMicroUSD, Coverage: string(b.CoverageStatus), Enforcement: "WARN_ONLY"}
+		out.Budget = &Budget{Currency: b.Currency, LimitMicroUSD: b.LimitMicroUSD, Coverage: string(b.CoverageStatus), Enforcement: budgetEnforcement(d.Events)}
+	}
+	return out
+}
+
+// tokenCoverage counts the turns whose span, or a span below it, carries usage.
+func tokenCoverage(spans []Span, turns []Turn, usage []Usage) TokenCoverage {
+	parent := make(map[string]string, len(spans))
+	for _, s := range spans {
+		parent[s.ID] = s.ParentID
+	}
+	turnOf := make(map[string]bool, len(turns))
+	for _, t := range turns {
+		turnOf[t.SpanID] = true
+	}
+	reported := map[string]bool{}
+	for _, u := range usage {
+		for id, hops := u.SpanID, 0; id != "" && hops <= len(spans); id, hops = parent[id], hops+1 {
+			if turnOf[id] {
+				reported[id] = true
+				break
+			}
+		}
+	}
+	out := TokenCoverage{Covered: len(reported), Turns: len(turns), Status: CompletenessUnavailable}
+	switch {
+	case out.Covered > 0 && out.Covered == out.Turns:
+		out.Status = CompletenessComplete
+	case out.Covered > 0:
+		out.Status = CompletenessPartial
 	}
 	return out
 }
@@ -510,4 +562,25 @@ func (s *Service) ListAttemptSummaries(ctx context.Context, issueID string) ([]A
 		out = append(out, summarize(row, live))
 	}
 	return out, nil
+}
+
+// budgetEnforcement reports the policy the runtime recorded for the attempt.
+// Traces from before enforcement existed carry no policy event and could only
+// ever warn, so that is the one case where WARN_ONLY is a fact and not a guess.
+func budgetEnforcement(events []observability.Event) string {
+	mode := ""
+	for _, e := range events {
+		if e.Name == "budget.policy" || e.Name == "budget.decision" {
+			if v := e.Attributes["enforcement"]; v != "" {
+				mode = v
+			}
+		}
+	}
+	switch mode {
+	case "HARD":
+		return "HARD_STOP"
+	case "WARN":
+		return "WARN_ONLY"
+	}
+	return "WARN_ONLY"
 }

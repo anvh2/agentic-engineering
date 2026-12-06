@@ -1,9 +1,15 @@
 import { emptyState, action as emptyAction } from "../components/primitives";
+import {issues,enumLabel} from "../services/work-board";
+import {execution,totals,tokens,money,notice} from "../services/issue-runtime";
 import {profiles,conversation} from "../services/agent-chat";
-import {renderChatView} from "../components/chat-view";
+import {conversationState} from "../services/issue-conversation";
+import {monitoringCommands,type CommandResult} from "../services/issue-commands";
+import {renderChatView,renderMessage} from "../components/chat-view";
+import type {ChatAvatar} from "../services/chat-conversation";
 import {renderChatComposer} from "../components/chat-composer";
 import {escapeHTML} from "../components/primitives";
 import {consoles} from "../services/harness-console";
+import type { issues as IssueModels } from "../wailsjs/go/models";
 import type { ViewContext } from "../view-context";
 import { renderConsole } from "../components/harness-console";
 export function renderSessionMonitor(ctx:ViewContext):string {
@@ -18,12 +24,157 @@ export function renderSessionMonitor(ctx:ViewContext):string {
  const line=(label:string,value:string)=>'<div style="display:flex;justify-content:space-between;gap:12px"><span>'+escapeHTML(label)+'</span><span>'+escapeHTML(value)+'</span></div>';
  return '<details id="agent-session-monitor" style="border:1px solid #80808044;border-radius:8px;padding:8px 12px;margin-bottom:8px;font-size:12px"><summary style="cursor:pointer">Session monitor · '+status+' · '+(pct===undefined?"Context unavailable":pct+"% context used")+'</summary><div style="display:grid;gap:6px;padding-top:8px">'+(pct===undefined?"":'<progress style="width:100%" max="100" value="'+pct+'"></progress>')+line("Provider",a.harness)+line("Model preference",a.model)+line("Context",w?w.used.toLocaleString()+" / "+w.size.toLocaleString():"Unavailable")+line("Input / output",u?u.inputTokens.toLocaleString()+" / "+u.outputTokens.toLocaleString():"Unavailable")+line("Reported cost",w?.cost?String(w.cost.amount)+" "+w.cost.currency:"Unavailable")+line("Last session ID",c.lastResult?.sessionId??"Unavailable")+'</div></details>';
 }
+/**
+ * Shows what became of a Director message for each recipient, from the durable
+ * delivery record. A failed delivery is carried again when the execution is
+ * retried, so the retry never duplicates the message.
+ */
+export function renderDeliveries(run:IssueModels.Execution,m:IssueModels.Message,archived:boolean):string {
+ const name=(username:string)=>escapeHTML([run.assignee,run.reviewer].find(p=>p?.username===username)?.name||username);
+ const deliveries=m.deliveries??[];
+ const chips=deliveries.map(d=>{
+  if(d.status==="DELIVERED")return '<span class="delivery delivered">✓ Delivered to '+name(d.recipient)+'</span>';
+  if(d.status==="FAILED")return '<span class="delivery failed" role="alert">× Not delivered to '+name(d.recipient)+(d.error?' — '+escapeHTML(d.error):"")+(run.active?" · retrying":"")+'</span>';
+  return '<span class="delivery queued">◌ Queued for '+name(d.recipient)+' · delivered on its next turn</span>';
+ });
+ const retryable=!archived&&!run.active&&["FAILED","STOPPED","INTERRUPTED"].includes(run.phase);
+ const retry=retryable&&deliveries.some(d=>d.status==="FAILED"||d.status==="QUEUED")?'<button type="button" data-issue-delivery-retry>'+(deliveries.some(d=>d.status==="FAILED")?"Retry delivery":"Resume to deliver")+'</button>':"";
+ return chips.join("")+retry;
+}
+/** One shape for the loading, empty and error states of a conversation. */
+export function conversationNotice(kind:"loading"|"empty"|"error",text:string,action=""):string {
+ return '<div class="conversation-state" data-state="'+kind+'" role="'+(kind==="error"?"alert":"status")+'">'+escapeHTML(text)+(action?" "+action:"")+'</div>';
+}
+export const issueChatDrafts=new Map<string,string>();
+export const issueChatSending=new Set<string>();
+export const issueChatRequests=new Map<string,{body:string;id:string}>();
+export function issueMentionQuery(body:string,cursor:number){
+ return /(?:^|[^\w@])@([a-z0-9_-]*)$/i.exec(body.slice(0,cursor));
+}
+export const issueCommandResults=new Map<string,CommandResult>();
+/** A command's result is local to the Director: it is never sent to an agent or stored as a message. */
+export function renderCommandResult(result:CommandResult):string {
+ const dismiss='<button type="button" data-issue-command-dismiss aria-label="Dismiss command result">×</button>';
+ if(result.problem)return '<article class="command-result problem" role="status"><header><strong>'+escapeHTML(result.title)+'</strong>'+dismiss+'</header><p>'+escapeHTML(result.problem)+'</p></article>';
+ const rows=result.rows.map(r=>'<div class="command-row '+r.source+'"><dt>'+escapeHTML(r.label)+'</dt><dd>'+escapeHTML(r.value)+'</dd><dd class="command-source">'+(r.source==="recorded"?"Recorded":"Unavailable")+'</dd></div>').join("");
+ return '<article class="command-result" role="status"><header><strong>'+escapeHTML(result.title)+'</strong><span class="command-scope">Only visible to you · not sent to agents</span>'+dismiss+'</header><dl>'+rows+'</dl>'+result.notes.map(n=>'<p class="command-note">'+escapeHTML(n)+'</p>').join("")+'</article>';
+}
+export function issueSlashQuery(body:string,cursor:number){
+ return /^\s*(?:@([a-z][a-z0-9_-]*)\s+)?\/([a-z0-9_-]*)$/i.exec(body.slice(0,cursor));
+}
+export function renderIssueMentions(id:string,body:string,cursor:number){
+ const command=issueSlashQuery(body,cursor);
+ const run=execution(id);
+ const participants=[run?.assignee,run?.reviewer].filter(p=>p?.username);
+ const option=(attrs:string,label:string,description:string,i:number)=>'<button type="button" role="option" id="issue-suggestion-'+i+'" aria-selected="'+(i===0)+'" '+attrs+'><strong>'+escapeHTML(label)+'</strong><small>'+escapeHTML(description)+'</small></button>';
+ if(command)return monitoringCommands.filter(x=>x.name.startsWith(command[2].toLowerCase())).map((x,i)=>option('data-issue-command="'+x.name+'"','/'+x.name,x.description,i)).join("");
+ const query=issueMentionQuery(body,cursor);
+ if(!query)return "";
+ const needle=query[1].toLowerCase();
+ return participants.filter(p=>p.username.toLowerCase().startsWith(needle)||p.name.toLowerCase().includes(needle)).map((p,i)=>option('data-issue-mention="'+escapeHTML(p.username)+'"',p.name,'@'+p.username,i)).join("");
+}
+// Local inspection commands and last advertised provider capabilities.
+// The ACP pool revalidates provider commands against the live session.
+export function renderDirectCommands(id:string,project:string,body:string):string {
+ const query=body.trim();
+ if(!/^\/[^\s]*$/.test(query))return "";
+ const result=conversation(id,project).lastResult;
+ const commands=[{name:"help",description:"Available commands"},{name:"status",description:"Last recorded session"},{name:"usage",description:"Last reported usage"},...(result?.commands??[]).filter(x=>x.name==="context"||x.name==="cost")];
+ return commands.filter(x=>("/"+x.name).startsWith(query)).map(x=>'<button type="button" data-direct-command="'+escapeHTML(x.name)+'" title="'+escapeHTML(x.description)+'">/'+escapeHTML(x.name)+' · '+escapeHTML(x.description)+'</button>').join("");
+}
+const membersToggle='<button type="button" data-toggle-chat-members aria-controls="chat-members-panel" aria-expanded="false" aria-label="Toggle members" title="Toggle members"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>';
+function withMembers(chat:string,scope:string,content:string):string {
+ return '<div class="chat-members-layout">'+chat+'<aside id="chat-members-panel" class="chat-members-panel" data-member-scope="'+escapeHTML(scope)+'" aria-label="Conversation members" hidden>'+content+'</aside></div>';
+}
 export function renderChat(ctx:ViewContext):string {
+ if(ctx.nav.detail.startsWith("issue:")){
+ const id=ctx.nav.detail.slice(6),issue=issues().find(i=>i.id===id&&(ctx.nav.projectFilter==="all"||i.project===ctx.nav.projectFilter)),run=execution(id);
+ if(!issue||!run)return emptyState("Conversation unavailable","Start the issue in Working to create its conversation.");
+ const selected=ctx.nav.tab||"all";
+ const conv=conversationState(id,selected==="all"?0:Number(selected));
+ const history=conv?.messages??[];
+ const label=(attempt:number)=>attempt?"Attempt "+attempt:"Unattributed messages";
+ const author=(m:IssueModels.Message)=>m.from==="human"?"You":m.fromName||[run.assignee,run.reviewer].find(p=>p?.username===m.from)?.name||m.from;
+ // The avatar follows the participant's identity at the time of the message: its colour is its harness.
+ const avatar=(m:IssueModels.Message):ChatAvatar=>{
+  if(m.from==="human")return {initial:"Y",tone:"human",title:"You · Director"};
+  const known=[run.assignee,run.reviewer].find(p=>p?.username===m.from),name=author(m),harness=m.fromHarness||known?.harness||"";
+  const tone=harness.toLowerCase()==="claude"?"claude":harness.toLowerCase()==="codex"?"codex":"agent";
+  return {initial:(name[0]||"?").toUpperCase(),tone,title:[name,m.fromDuty||known?.duty,harness].filter(Boolean).join(" · ")};
+ };
+ let previous=-1;
+ const messages=history.map(m=>{const attempt=m.attempt||0;const separator=previous!==attempt?'<div role="separator" class="issue-attempt-divider">'+label(attempt)+'</div>':"";previous=attempt;return separator+renderMessage({author:author(m),body:m.body,markdown:true,at:m.at,avatar:avatar(m),footer:m.from==="human"?renderDeliveries(run,m,issue.status==="DONE"):undefined});}).join("");
+ const earlier=conv?.hasMore?'<button type="button" class="chat-load-earlier" data-issue-load-earlier '+(conv.loadingEarlier?"disabled":"")+'>'+(conv.loadingEarlier?"Loading earlier messages…":"Load earlier messages")+'</button>':"";
+ // Loading, empty and error share one shape so the page reads the same whichever applies.
+ const retry='<button type="button" data-issue-conversation-retry>Retry</button>';
+ const failure=conv?.status==="error"?conversationNotice("error","Could not load the conversation. "+conv.error,history.length?"":retry):conv?.error?conversationNotice("error","Could not load earlier messages. "+conv.error):"";
+ const placeholder=!conv||(conv.status==="loading"&&!history.length)?conversationNotice("loading","Loading conversation…"):conv.status==="error"&&!history.length?"":conversationNotice("empty",selected==="all"?"No messages yet. What you send to a participant, and its replies, appear here.":"No messages for this attempt.");
+ const transcript=earlier+(messages||placeholder)+failure+(issueCommandResults.get(id)?renderCommandResult(issueCommandResults.get(id)!):"");
+ const known=(conversationState(id,0)??conv)?.attempts??[];
+ const options=[["all","All attempts"],...Array.from({length:run.attempt},(_,i)=>[String(i+1),label(i+1)]),...(known.some(a=>!a.attempt&&a.messages>0)?[["0","Unattributed messages"]]:[])];
+ const filter='<div class="issue-history-filter"><label aria-label="History"><select id="issue-chat-attempt">'+options.map(([value,name])=>'<option value="'+value+'" '+(selected===value?"selected":"")+'>'+name+'</option>').join("")+'</select></label></div>';
+ const archived=issue.status==="DONE";
+ const blocked=run.phase==="ACCEPTED"||run.phase==="ACCEPTING";
+ const headerActions=filter+'<button data-home-issue="'+escapeHTML(id)+'">Open issue ↗</button>'+membersToggle;
+ const controls=(archived?'<button data-reopen-issue="'+escapeHTML(id)+'">Reopen issue</button>':"");
+ const draft=issueChatDrafts.get(id)??"";
+ const mentions='<div id="issue-mention-options" role="listbox" aria-label="Mention and command suggestions">'+renderIssueMentions(id,draft,draft.length)+'</div>';
+ const historical=selected!=="all"&&selected!==String(run.attempt);
+ const composer=archived||blocked||historical?'<div class="chat-bottom">'+controls+'<small>'+(archived?"Archived · Read-only":historical?"Historical attempt · Read-only":"Start a new execution before messaging.")+'</small></div>':renderChatComposer({id:"issue-chat-prompt",placeholder:"Message the issue participants…",draft:issueChatDrafts.get(id),running:false,disabled:issueChatSending.has(id),send:"data-issue-send",stop:"",toolbar:mentions,hint:"@mention a participant to request a response · Enter to send"}).replace('<div class="chat-bottom">','<div class="chat-bottom">'+controls+'<small class="issue-command-result" role="status">'+escapeHTML(issueChatSending.has(id)?"Sending…":notice(id))+'</small>');
+ return withMembers(renderChatView({title:issue.issueKey+" · "+issue.title,subtitle:enumLabel(issue.status)+" · Attempt "+run.attempt,messages:[],headerActions,transcript,composer}),"issue:"+id,renderIssueSessionMonitor(run,selected));
+
+ }
  if(ctx.nav.detail.startsWith("agent:")){
  const id=ctx.nav.detail.slice(6),c=conversation(id,ctx.nav.projectFilter),a=profiles(ctx.state).find(a=>a.id===id);
  const title=id==="group"?"Group":a?.name||"Agent";
- return renderChatView({title,subtitle:id==="group"?profiles(ctx.state).map(a=>a.name).join(" · "):a?.role+" · "+a?.harness,messages:c.messages,live:c.active?[{agent:c.active.harness,author:c.active.name,body:consoles[c.active.harness].output,blocks:consoles[c.active.harness].blocks,activity:consoles[c.active.harness].activity||"Waiting for native CLI…"}]:[],error:c.error,composer:renderChatComposer({id:"agent-chat-prompt",placeholder:"Message "+title+"…",running:c.running,disabled:c.running,send:"data-agent-send",stop:"data-agent-stop",hint:"Enter to send · Shift+Enter for a new line"}).replace('<div class="chat-bottom">','<div class="chat-bottom">'+renderSessionMonitor(ctx))});
+ return withMembers(renderChatView({title,headerActions:membersToggle,subtitle:id==="group"?profiles(ctx.state).map(a=>a.name).join(" · "):a?.role+" · "+a?.harness,messages:c.messages,live:c.active?[{agent:c.active.harness,author:c.active.name,body:consoles[c.active.harness].output,blocks:consoles[c.active.harness].blocks,activity:consoles[c.active.harness].activity||"Waiting for native CLI…"}]:[],error:c.error,composer:renderChatComposer({id:"agent-chat-prompt",placeholder:"Message "+title+"…",running:c.running,disabled:c.running,send:"data-agent-send",stop:"data-agent-stop",toolbar:'<div id="direct-command-options" aria-label="Available commands" style="display:flex;gap:6px;flex-wrap:wrap"></div>',hint:"Enter to send · Shift+Enter for a new line"})}),"agent:"+id, '<h3>Members</h3>'+ (a?'<strong>'+escapeHTML(a.name)+'</strong>'+renderSessionMonitor(ctx):profiles(ctx.state).map(p=>'<p>'+escapeHTML(p.name)+'</p>').join("")));
  }
  if(!profiles(ctx.state).length&&ctx.nav.detail!=="Claude"&&ctx.nav.detail!=="Codex")return emptyState("No agents to chat with", "Create an agent in Team to start a conversation.", emptyAction("Go to Team", 'data-page="Team"', true), "chat");
  return renderConsole(ctx.nav.detail==="Claude"?"Claude":"Codex");
 }
+
+/** Monitor recorded turns, not inferred provider session state. */
+export function renderIssueSessionMonitor(run:IssueModels.Execution,selected:string):string {
+ const groups=new Map<string,{name:string;harness:string;duty:string;runs:IssueModels.Run[]}>();
+ if(selected==="all"||selected===String(run.attempt)){
+  for(const p of [run.assignee,run.reviewer]){
+   if(p?.id)groups.set(p.id,{name:p.name,harness:p.harness,duty:p.duty,runs:[]});
+  }
+ }
+ for(const r of run.runs??[]){
+  if(selected!=="all"&&String(r.attempt||0)!==selected)continue;
+  const key=r.agentId||r.turnId;
+  const group=groups.get(key)??{name:r.agentName,harness:r.harness,duty:r.duty,runs:[]};
+  group.runs.push(r);
+  groups.set(key,group);
+ }
+ const line=(label:string,value:string)=>'<div style="display:flex;justify-content:space-between;gap:12px"><span>'+escapeHTML(label)+'</span><span style="overflow-wrap:anywhere;text-align:right">'+escapeHTML(value)+'</span></div>';
+ const cards=[...groups.entries()].map(([key,group])=>{
+  const rs=group.runs.slice().sort((a,b)=>Date.parse(a.startedAt)-Date.parse(b.startedAt));
+  const last=rs[rs.length-1],sum=totals(rs);
+  const sessions=[...new Set(rs.map(r=>r.nativeSessionId).filter(Boolean))];
+  const coverage=(n:number)=>n+" / "+sum.runs+" turns";
+  const context=last?.context;
+  const details=line("Duty",last?.duty||group.duty||"Unavailable")+
+   line("Provider",last?.harness||group.harness||"Unavailable")+
+   line("Latest recorded turn",last?.state||"Not initialized")+
+   line("Requested model",last?.requestedModel||"Harness default / unavailable")+
+   line("Effective model",last?.effectiveModel||"Unavailable")+
+   line("Effective effort",last?.effectiveEffort||"Unavailable")+
+   line("Transport",last?.transport||"Unavailable")+
+   line("Process route",last?.processRoute||"Unavailable")+
+   line("Latest native session",last?.nativeSessionId||"Unavailable")+
+   line("Recorded session IDs",sessions.join(", ")||"Unavailable")+
+   line("Input tokens",tokens(sum.input)+" ("+coverage(sum.inputRuns)+")")+
+   line("Output tokens",tokens(sum.output)+" ("+coverage(sum.outputRuns)+")")+
+   line("Reported cost",money(sum.cost)+" ("+coverage(sum.costRuns)+")")+
+   line("Context window","Unavailable")+
+   line("Latest knowledge bytes",context?.knowledgeBytes==null?"Unavailable":context.knowledgeBytes.toLocaleString())+
+   line("Latest phase prompt bytes",context?.phasePromptBytes==null?"Unavailable":context.phasePromptBytes.toLocaleString())+
+   (rs.some(r=>r.usageUnverified)?'<small role="status">Some usage records have unverified reporting scope.</small>':"");
+  const history=rs.map(r=>'<details data-member-turn="'+escapeHTML(r.turnId)+'"><summary>'+escapeHTML(r.purpose||"Turn")+' · '+escapeHTML(r.state)+' · Attempt '+(r.attempt||0)+'</summary>'+line("Started",r.startedAt||"Unavailable")+line("Ended",r.endedAt||"Unavailable")+line("Events",String(r.events??"Unavailable"))+line("Bootstrap bytes",String(r.context?.injectedBootstrapBytes??"Unavailable"))+line("Prompt bytes",String(r.context?.phasePromptBytes??"Unavailable"))+line("Native requests",String(r.context?.nativeRequests??"Unavailable"))+line("Tool calls",String(r.context?.nativeToolCalls??"Unavailable"))+line("MCP response bytes",String(r.context?.mcpResponseBytes??"Unavailable"))+line("Knowledge reads",String(r.context?.knowledgeReads??"Unavailable"))+line("Knowledge version",r.knowledgeVersion||"Unavailable")+line("Turn ID",r.turnId)+line("Native session",r.nativeSessionId||"Unavailable")+line("Evidence",r.evidencePath||"Unavailable")+line("Evidence SHA-256",r.evidenceSha256||"Unavailable")+(r.usage??[]).map(u=>line(u.model||"Model unavailable",tokens(u.uncachedInput)+" uncached · "+tokens(u.cacheRead)+" cache read · "+tokens(u.cacheWrite)+" cache creation · "+tokens(u.outputTokens)+" out · "+tokens(u.reasoning)+" reasoning · "+money(u.costUsd)+" API estimate")).join("")+(r.error?'<p>'+escapeHTML(r.error)+'</p>':"")+(r.finalText?'<pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+escapeHTML(r.finalText)+'</pre>':"")+'</details>').join("");
+  return '<details data-member-key="'+escapeHTML(key)+'" style="border:1px solid #80808044;border-radius:8px;padding:8px 12px;margin:6px 0;font-size:12px"><summary style="cursor:pointer">'+escapeHTML(group.name||"Unknown participant")+' · '+escapeHTML(last?.harness||group.harness)+' · '+rs.length+' turns</summary><div style="display:grid;gap:6px;padding-top:8px">'+details+history+'</div></details>';
+ }).join("");
+ return '<section class="issue-session-monitor"><h3>Members · '+groups.size+'</h3><div style="min-width:0;overflow-wrap:anywhere">'+(cards||'<small>No recorded participants for this attempt.</small>')+'</div></section>';
+}
+

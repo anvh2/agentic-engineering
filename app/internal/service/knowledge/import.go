@@ -11,20 +11,28 @@ import (
 	"strings"
 )
 
+var (
+	// ErrInvalidJSON reports pasted text that is not a JSON knowledge pack.
+	ErrInvalidJSON = errors.New("not a JSON knowledge pack")
+	// ErrInvalidManifest reports a knowledge manifest that is unsupported or
+	// inconsistent with its documents.
+	ErrInvalidManifest = errors.New("unsupported or invalid knowledge manifest")
+)
+
 // ImportJSON stores a self-contained manifest and its embedded document contents.
 func (s *Source) ImportJSON(ctx context.Context, raw string) (_ KnowledgePack, err error) {
 	if err := ctx.Err(); err != nil {
 		return KnowledgePack{}, err
 	}
 	if len(raw) == 0 || len(raw) > 8<<20 {
-		return KnowledgePack{}, errors.New("JSON is empty or too large")
+		return KnowledgePack{}, fmt.Errorf("%w: JSON is empty or too large", ErrInvalidJSON)
 	}
 	var p KnowledgePack
 	if err := json.Unmarshal([]byte(raw), &p); err != nil {
-		return p, fmt.Errorf("invalid JSON: %w", err)
+		return p, fmt.Errorf("%w: %w", ErrInvalidJSON, err)
 	}
 	if p.SchemaVersion != 1 || strings.TrimSpace(p.ID) == "" || len(p.Entries) == 0 || len(p.Entries) > 500 {
-		return KnowledgePack{}, errors.New("unsupported manifest")
+		return KnowledgePack{}, fmt.Errorf("%w: it needs schema version 1, an ID and 1 to 500 entries", ErrInvalidManifest)
 	}
 	var payload struct {
 		Entries []struct {
@@ -34,10 +42,10 @@ func (s *Source) ImportJSON(ctx context.Context, raw string) (_ KnowledgePack, e
 		} `json:"entries"`
 	}
 	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
-		return KnowledgePack{}, err
+		return KnowledgePack{}, fmt.Errorf("%w: %w", ErrInvalidJSON, err)
 	}
 	if len(payload.Entries) != len(p.Entries) {
-		return KnowledgePack{}, errors.New("invalid manifest entries")
+		return KnowledgePack{}, fmt.Errorf("%w: invalid entries", ErrInvalidManifest)
 	}
 	parent := filepath.Join(s.cacheDir, "inline-json")
 	if err := os.MkdirAll(parent, 0700); err != nil {
@@ -68,22 +76,22 @@ func (s *Source) ImportJSON(ctx context.Context, raw string) (_ KnowledgePack, e
 			return KnowledgePack{}, err
 		}
 		if e.ID == "" || e.ID != p.Entries[i].ID || e.Path != p.Entries[i].Path || seenID[e.ID] || seenPath[e.Path] {
-			return KnowledgePack{}, errors.New("duplicate or invalid document ID/path")
+			return KnowledgePack{}, fmt.Errorf("%w: duplicate or invalid document ID/path", ErrInvalidManifest)
 		}
 		seenID[e.ID] = true
 		seenPath[e.Path] = true
 		if e.Content == nil {
-			return KnowledgePack{}, fmt.Errorf("document %s has no content; use GitHub URL for path-only manifests", e.ID)
+			return KnowledgePack{}, fmt.Errorf("%w: document %s has no content; use GitHub URL for path-only manifests", ErrInvalidManifest, e.ID)
 		}
 		if len(*e.Content) > 2<<20 {
-			return KnowledgePack{}, fmt.Errorf("document %s is too large", e.ID)
+			return KnowledgePack{}, fmt.Errorf("%w: document %s is too large", ErrInvalidManifest, e.ID)
 		}
 		if filepath.IsAbs(e.Path) || e.Path == "" || strings.Contains(e.Path, "\\") {
-			return KnowledgePack{}, errors.New("invalid document path")
+			return KnowledgePack{}, fmt.Errorf("%w: invalid document path", ErrInvalidManifest)
 		}
 		clean := filepath.Clean(e.Path)
 		if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(os.PathSeparator)) || clean == "manifest.json" || clean == ".git" || strings.HasPrefix(clean, ".git"+string(os.PathSeparator)) {
-			return KnowledgePack{}, errors.New("unsafe document path")
+			return KnowledgePack{}, fmt.Errorf("%w: unsafe document path", ErrInvalidManifest)
 		}
 		path := filepath.Join(temp, clean)
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {

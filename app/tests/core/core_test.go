@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -245,6 +247,26 @@ func TestReadMessagesScopeOrderCursorAndPaging(t *testing.T) {
 	}
 }
 
+func TestReadMessagesBoundsOutputWithoutAdvancingPastUnread(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	pc, _ := f.principal(f.claude)
+	px, _ := f.principal(f.codex)
+	for i := range 6 {
+		if _, err := f.svc.SendMessage(ctx, pc, core.SendMessageInput{To: "codex-developer", Body: strings.Repeat("x", core.MaxMessageBytes), IdempotencyKey: fmt.Sprint("large-", i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := f.svc.ReadMessages(ctx, px, core.AfterUnread, 10)
+	if err != nil || len(first.Messages) != 4 || !first.HasMore {
+		t.Fatalf("first=%+v err=%v", first, err)
+	}
+	second, err := f.svc.ReadMessages(ctx, px, core.AfterUnread, 10)
+	if err != nil || len(second.Messages) != 2 || second.HasMore || second.Messages[0].Seq <= first.NextAfter {
+		t.Fatalf("second=%+v err=%v", second, err)
+	}
+}
+
 func TestConcurrentClaimsHaveExactlyOneWinner(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -454,6 +476,70 @@ func TestUsageRecordedOnceWithUnknownsPreserved(t *testing.T) {
 	}
 	if n != 1 || reasoning != nil || cost != nil || kind != "UNKNOWN" {
 		t.Fatalf("usage rows=%d reasoning=%v cost=%v kind=%s", n, reasoning, cost, kind)
+	}
+}
+
+// D-18: a resumed Claude turn that reports session totals is stored as its
+// own share. Values replay NT1-01: the stored rows must sum to what the
+// requests of both turns used, and the cost of the earlier turn is not counted
+// twice.
+func TestResumedClaudeSessionTotalsAreStoredPerTurn(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	_, first := f.principal(f.claude)
+	i := func(v int64) *int64 { return &v }
+	c := func(v float64) *float64 { return &v }
+	created := agent.Usage{Provider: agent.Claude, Model: "claude-haiku-5-5", NormalizationVersion: 3,
+		UncachedInput: i(18), CacheRead: i(438345), CacheWrite: i(46351), Output: i(3760), CostUSDEstimate: c(0.01553545),
+		SessionCumulative: true, SessionStart: true, PeakContext: i(56090), Raw: json.RawMessage(`{}`)}
+	if err := f.svc.FinishTurn(ctx, first.TurnID, core.TurnOutcome{Result: agent.TurnResult{Usage: []agent.Usage{created}, NativeSessionID: first.NativeSessionID}}); err != nil {
+		t.Fatal(err)
+	}
+	second, err := f.svc.BeginTurn(ctx, f.claude, core.TriggerHuman, "complete verification", "", agent.Binary{})
+	if err != nil || second.SessionID != first.SessionID {
+		t.Fatalf("resume: %v", err)
+	}
+	resumed := agent.Usage{Provider: agent.Claude, Model: "claude-haiku-5-5", NormalizationVersion: 3,
+		UncachedInput: i(26), CacheRead: i(679759), CacheWrite: i(55671), Output: i(6372), CostUSDEstimate: c(0.02112039),
+		SessionCumulative: true, PeakContext: i(65410), Raw: json.RawMessage(`{}`),
+		Turn: &agent.TurnTokens{UncachedInput: 8, CacheRead: 241414, CacheWrite: 9320, Output: 2612}}
+	if err := f.svc.FinishTurn(ctx, second.TurnID, core.TurnOutcome{Result: agent.TurnResult{Usage: []agent.Usage{resumed}, NativeSessionID: second.NativeSessionID}}); err != nil {
+		t.Fatal(err)
+	}
+	var input, read, write, output, peak int64
+	var cost float64
+	if err := f.db.QueryRow(`SELECT uncached_input, cache_read, cache_write, output, cost_usd_estimate, peak_context FROM usage_records WHERE turn_id = ?`, second.TurnID).
+		Scan(&input, &read, &write, &output, &cost, &peak); err != nil {
+		t.Fatal(err)
+	}
+	if input != 8 || read != 241414 || write != 9320 || output != 2612 || math.Abs(cost-(0.02112039-0.01553545)) > 1e-9 {
+		t.Fatalf("resumed turn stored %d/%d/%d/%d $%f, want 8/241414/9320/2612 $0.00558494", input, read, write, output, cost)
+	}
+	// The peak is one request's context, stored as reported and never summed.
+	if peak != 65410 {
+		t.Fatalf("resumed turn peak context = %d, want 65410", peak)
+	}
+	turns, err := f.svc.ListTurns(ctx, f.obj.ID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peaks := map[string]int64{}
+	for _, turn := range turns {
+		for _, u := range turn.Usage {
+			if u.PeakContext != nil {
+				peaks[turn.TurnID] = *u.PeakContext
+			}
+		}
+	}
+	if peaks[first.TurnID] != 56090 || peaks[second.TurnID] != 65410 {
+		t.Fatalf("listed peak contexts = %v, want 56090 and 65410", peaks)
+	}
+	var total int64
+	if err := f.db.QueryRow(`SELECT SUM(uncached_input + cache_read + cache_write) FROM usage_records`).Scan(&total); err != nil {
+		t.Fatal(err)
+	}
+	if total != 484714+250742 {
+		t.Fatalf("stored input across both turns = %d, want the requests' 735,456", total)
 	}
 }
 

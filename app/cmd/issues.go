@@ -10,7 +10,10 @@ import (
 	"github.com/go-logr/logr"
 
 	"github.com/anvh2/agentic-engineering/app/config"
+	"github.com/anvh2/agentic-engineering/app/internal/external/registry"
+	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/desktop"
+	"github.com/anvh2/agentic-engineering/app/internal/service/deliveries"
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
@@ -18,6 +21,7 @@ import (
 
 type issueRuntime struct {
 	service       *issues.Service
+	deliveries    *deliveries.Service
 	agents        *team.Registry
 	collaboration *collaborationRuntime
 	stopEvents    func()
@@ -45,7 +49,24 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		return nil, errors.Join(fmt.Errorf("load harness settings: %w", err), collaboration.close(cleanup))
 	}
 	native.configure(paths)
+	evidenceDir := filepath.Join(cfg.DataDir, "evidence")
+	delivering, err := deliveries.New(ctx, deliveries.Config{
+		Store:    collaboration.store,
+		Git:      workspace.Git{},
+		Provider: deliveryProvider(),
+		Registry: registry.GoModules{},
+		PatchDir: evidenceDir,
+		Notify:   notify,
+		Log:      log,
+	})
+	if err != nil {
+		stopEvents()
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
+		defer cancel()
+		return nil, errors.Join(fmt.Errorf("create delivery service: %w", err), collaboration.close(cleanup))
+	}
 	serviceConfig := issues.Config{
+		Deliveries:   delivering,
 		Turns:        collaboration.runner,
 		ProbeTimeout: cfg.ProbeTimeout,
 		Store:        collaboration.service,
@@ -56,7 +77,7 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		Context:      issues.NewContextBuilder(collaboration.store),
 		Knowledge:    issues.LoadAgentKnowledge,
 		Harness:      harnessResolver(native),
-		EvidenceDir:  filepath.Join(cfg.DataDir, "evidence"),
+		EvidenceDir:  evidenceDir,
 		Notify:       notify,
 		Log:          log,
 		Tracer:       collaboration.observability.tracer(),
@@ -65,12 +86,18 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 	service, err := issues.New(ctx, serviceConfig)
 	if err != nil {
 		stopEvents()
+		closeDeliveries(ctx, delivering, cfg.ShutdownTimeout, log)
 		// Startup can fail after Wails has cancelled its context.
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
 		defer cancel()
 		return nil, errors.Join(fmt.Errorf("create issue service: %w", err), collaboration.close(cleanup))
 	}
 	collaboration.runner.OnMessage(service.ObjectiveChanged)
+	// Recovery resumes deliveries an earlier run left open, after the issue
+	// service has restored its executions.
+	if err := delivering.Start(); err != nil {
+		log.Error(err, "start delivery service")
+	}
 	if recorder := collaboration.observability.tracer(); recorder != nil {
 		reconcileCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
 		if n, err := recorder.Reconcile(reconcileCtx, collaboration.observability.store, service.TraceResolver(reconcileCtx)); err != nil {
@@ -80,7 +107,7 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		}
 		cancel()
 	}
-	return &issueRuntime{service: service, agents: agents, collaboration: collaboration, stopEvents: stopEvents}, nil
+	return &issueRuntime{service: service, deliveries: delivering, agents: agents, collaboration: collaboration, stopEvents: stopEvents}, nil
 }
 
 func (r *issueRuntime) close(ctx context.Context, timeout time.Duration, log logr.Logger) {
@@ -94,11 +121,22 @@ func (r *issueRuntime) close(ctx context.Context, timeout time.Duration, log log
 			log.Error(err, "join issue workers")
 		}
 	}
+	closeDeliveries(ctx, r.deliveries, timeout, log)
 	r.stopEvents()
 	// Give the transport a full cleanup budget after draining issue workers.
 	transportCtx, stopTransport := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer stopTransport()
 	if err := r.collaboration.close(transportCtx); err != nil {
 		log.Error(err, "close collaboration runtime")
+	}
+}
+
+// closeDeliveries stops delivery drivers and joins them. Delivery records are
+// durable, so an interrupted operation is reconciled at the next start.
+func closeDeliveries(ctx context.Context, service *deliveries.Service, timeout time.Duration, log logr.Logger) {
+	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	defer cancel()
+	if err := service.Close(shutdown); err != nil {
+		log.Error(err, "wait for delivery shutdown")
 	}
 }

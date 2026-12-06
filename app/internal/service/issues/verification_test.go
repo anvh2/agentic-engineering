@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 )
 
@@ -84,6 +85,53 @@ func TestVerificationStillRejectsMissingUnknownAndChainedEntries(t *testing.T) {
 	}
 }
 
+// D-04, replayed from native execution NT1-01: the Codex reviewer approved,
+// passed both criteria with observed commands, and added a passed standards
+// check (TST-12). The runtime failed the execution as unverified while the
+// verification showed every criterion PASSED. A passed supplementary check
+// decides nothing; a non-passing one blocks and is shown.
+func TestASupplementaryCheckNeitherHidesNorFailsTheSettlement(t *testing.T) {
+	criteria := "Sum returns a+b\n`go test ./...` passes"
+	view := Execution{
+		Runs: []Run{{TurnID: "trn_bi5hannqssxlajeo", Duty: core.DutyReviewer, Purpose: purposeReview}},
+		Commands: []Command{
+			{TurnID: "trn_bi5hannqssxlajeo", Command: "/bin/zsh -lc 'git diff d77ab2b ecadeb0'", Succeeded: true},
+			{TurnID: "trn_bi5hannqssxlajeo", Command: "/bin/zsh -lc 'go test ./...'", Succeeded: true},
+			{TurnID: "trn_bi5hannqssxlajeo", Command: "/bin/zsh -lc 'go test -race ./...'", Succeeded: true},
+		},
+	}
+	recorded := `[{"id":"AC-1","status":"PASSED","evidence":"Diff implements Sum(a, b int) by returning a + b.","command":"git diff d77ab2b ecadeb0"},
+		{"id":"AC-2","status":"PASSED","evidence":"Go test suite passed: ok example.com/nat1 0.355s.","command":"go test ./..."},
+		{"id":"TST-12","status":"%s","evidence":"Race-enabled Go test suite: ok example.com/nat1 1.358s.","command":"go test -race ./..."}]`
+	review := core.Review{TurnID: "trn_bi5hannqssxlajeo", Verdict: core.VerdictApproved}
+
+	review.Verification = strings.Replace(recorded, "%s", "PASSED", 1)
+	results, ok := verifyCriteria(view, criteria, review)
+	if !ok || len(results) != 2 || results[0].Status != "PASSED" || results[1].Status != "PASSED" {
+		t.Fatalf("all criteria passed with a passed supplementary check: %+v ok=%v", results, ok)
+	}
+
+	review.Verification = strings.Replace(recorded, "%s", "FAILED", 1)
+	results, ok = verifyCriteria(view, criteria, review)
+	if ok || len(results) != 3 || results[2].ID != "TST-12" || results[2].Status != "FAILED" {
+		t.Fatalf("a failed supplementary check must block and be shown: %+v ok=%v", results, ok)
+	}
+	if got := unresolvedCriteria(results); len(got) != 1 || got[0] != "TST-12" {
+		t.Fatalf("unresolved = %v", got)
+	}
+	if prompt := verificationFollowUpPrompt(results); !strings.Contains(prompt, "TST-12 (FAILED): an additional check") {
+		t.Fatalf("follow-up does not name the blocking check:\n%s", prompt)
+	}
+
+	// An AC id the issue does not have is shown as unverified, with the reason.
+	review.Verification = strings.Replace(recorded, `"TST-12","status":"%s"`, `"AC-3","status":"PASSED"`, 1)
+	results, ok = verifyCriteria(view, criteria, review)
+	if ok || len(results) != 3 || results[2].ID != "AC-3" || results[2].Status != "UNVERIFIED" ||
+		!strings.HasPrefix(results[2].Evidence, "AC-3 is not an acceptance criterion") {
+		t.Fatalf("an unknown criterion id must be shown and block: %+v ok=%v", results, ok)
+	}
+}
+
 func TestAReviewerMayEnterAWorktreeAndMergeStderrWithoutChangingTheCheck(t *testing.T) {
 	cite := func(command string) string {
 		raw, err := json.Marshal([]CriterionResult{{ID: "AC-1", Status: "PASSED", Evidence: "e", Command: command}})
@@ -111,5 +159,112 @@ func TestAReviewerMayEnterAWorktreeAndMergeStderrWithoutChangingTheCheck(t *test
 		if ok != c.want {
 			t.Errorf("%s: want established=%v, got %v", name, c.want, ok)
 		}
+	}
+}
+
+func TestClassifyRejection(t *testing.T) {
+	r := func(id, status, blocker string) CriterionResult {
+		return CriterionResult{ID: id, Status: status, Blocker: blocker}
+	}
+	cases := []struct {
+		name     string
+		results  []CriterionResult
+		kind     string
+		criteria string
+	}{
+		{"nothing blocked", []CriterionResult{r("AC-1", "PASSED", "")}, "", ""},
+		{"environment only", []CriterionResult{r("AC-1", "PASSED", ""), r("AC-2", "BLOCKED", BlockerEnvironment)}, BlockerEnvironment, "AC-2"},
+		{"several environment", []CriterionResult{r("AC-1", "BLOCKED", BlockerEnvironment), r("AC-2", "BLOCKED", BlockerEnvironment)}, BlockerEnvironment, "AC-1,AC-2"},
+		{"ambiguity needs the director", []CriterionResult{r("AC-1", "BLOCKED", BlockerAmbiguity)}, BlockerAmbiguity, "AC-1"},
+		{"ambiguity outranks environment", []CriterionResult{r("AC-1", "BLOCKED", BlockerEnvironment), r("AC-2", "BLOCKED", BlockerAmbiguity)}, BlockerAmbiguity, "AC-2,AC-1"},
+		{"missing evidence is the assignee's to supply", []CriterionResult{r("AC-1", "BLOCKED", BlockerMissingEvidence)}, "", ""},
+		{"a declared defect is a defect", []CriterionResult{r("AC-1", "BLOCKED", BlockerDefect)}, "", ""},
+		{"an unclassified block is never assumed to be the environment", []CriterionResult{r("AC-1", "BLOCKED", "")}, "", ""},
+		{"an unknown class is unclassified", []CriterionResult{r("AC-1", "BLOCKED", "NETWORK")}, "", ""},
+		{"anything actionable wins over an environment block", []CriterionResult{r("AC-1", "BLOCKED", BlockerEnvironment), r("AC-2", "BLOCKED", BlockerMissingEvidence)}, "", ""},
+		{"a failure makes it a defect", []CriterionResult{r("AC-1", "FAILED", ""), r("AC-2", "BLOCKED", BlockerEnvironment)}, "", ""},
+		{"unverified alone is not a blocker", []CriterionResult{r("AC-1", "UNVERIFIED", "")}, "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := classifyRejection(tc.results)
+			if got.Kind != tc.kind || strings.Join(got.Criteria, ",") != tc.criteria {
+				t.Fatalf("classifyRejection = %+v, want %s [%s]", got, tc.kind, tc.criteria)
+			}
+			if got.pauses() != (tc.kind != "") {
+				t.Fatalf("pauses = %v for %q", got.pauses(), tc.kind)
+			}
+		})
+	}
+}
+
+func TestBlockerOnlyMeansSomethingOnABlockedEntry(t *testing.T) {
+	review := reviewWith(t, `[{"id":"AC-1","status":"PASSED","evidence":"x","blocker":"environment_blocker"},{"id":"AC-2","status":"BLOCKED","evidence":"y","blocker":" environment_blocker "}]`)
+	results, _ := verifyCriteria(Execution{}, "one\ntwo", review)
+	if results[0].Blocker != "" || results[1].Blocker != BlockerEnvironment {
+		t.Fatalf("blockers = %q, %q", results[0].Blocker, results[1].Blocker)
+	}
+}
+
+func TestReviewDeltaNamesOnlyWhatChangedSinceThePreviousReview(t *testing.T) {
+	e := &execution{}
+	e.reviewer.checkouts = []workspace.Checkout{{Repository: workspace.Repository{Name: "api"}}, {Repository: workspace.Repository{Name: "web"}}}
+	if got := reviewChanges(e, nil, []string{"b", "d"}); got != "" {
+		t.Fatalf("the first review has no earlier snapshot: %q", got)
+	}
+	if got := reviewChanges(e, []string{"a", "c"}, []string{"a", "c"}); got != "" {
+		t.Fatalf("an unchanged snapshot needs no delta: %q", got)
+	}
+	got := reviewChanges(e, []string{"a", "c"}, []string{"b", "c"})
+	if !strings.Contains(got, "api: since the previous review run `git diff a b`") || strings.Contains(got, "web") {
+		t.Fatalf("delta = %q", got)
+	}
+	if reviewDelta("", "") != "" || reReviewPrompt(e, "") != "" {
+		t.Fatal("no earlier review means no delta and no continued prompt")
+	}
+}
+
+// A resumed reviewer gets only what changed: no request to re-read the whole
+// objective or the full diff, but the re-check of its findings, every criterion,
+// its own test run and the verdict contract stay. A reviewer in a new session
+// gets the full review plus the latest findings it cannot remember.
+func TestReReviewSendsTheMinimumDeltaOnlyToAContinuedSession(t *testing.T) {
+	e := &execution{}
+	e.assignee.profile.Username = "dev"
+	e.reviewer.checkouts = []workspace.Checkout{{Repository: workspace.Repository{Name: "api"}, Dir: "/w/api", Base: "base"}}
+	findings := latestFindings([]core.Review{{Verdict: core.VerdictChangesRequested, Summary: "nil map in handler"}})
+	changes := reviewChanges(e, []string{"a"}, []string{"b"})
+
+	continued := reReviewPrompt(e, changes)
+	for _, want := range []string{"git diff a b", "Re-check each finding you raised", "every acceptance criterion", "run the tests yourself", "submit_review", "read_messages"} {
+		if !strings.Contains(continued, want) {
+			t.Fatalf("continued prompt lost %q: %q", want, continued)
+		}
+	}
+	if strings.Contains(continued, "git diff base b") || strings.Contains(continued, "Call get_objective and") {
+		t.Fatalf("continued prompt resends the full review: %q", continued)
+	}
+	full := reviewPrompt(e, []string{"b"}) + reviewDelta(changes, findings)
+	for _, want := range []string{"git diff base b", "Call get_objective", "nil map in handler", "git diff a b"} {
+		if !strings.Contains(full, want) {
+			t.Fatalf("a new session's prompt lacks %q: %q", want, full)
+		}
+	}
+	if len(continued) >= len(full) {
+		t.Fatalf("continued prompt (%d bytes) is not smaller than the full one (%d)", len(continued), len(full))
+	}
+}
+
+func TestBlockingReviewIsOnlyTheLatestReviewWhenItRequestedChanges(t *testing.T) {
+	changes := core.Review{Verdict: core.VerdictChangesRequested, Summary: "nil map"}
+	approval := core.Review{Verdict: core.VerdictApproved, Summary: "fixed"}
+	if got := blockingReview([]core.Review{changes, approval}); got != nil {
+		t.Fatalf("an approval supersedes the earlier findings: %+v", got)
+	}
+	if got := blockingReview([]core.Review{approval, changes}); got == nil || got.Summary != "nil map" {
+		t.Fatalf("the latest request for changes blocks: %+v", got)
+	}
+	if blockingReview(nil) != nil {
+		t.Fatal("no review blocks nothing")
 	}
 }

@@ -150,6 +150,17 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue, imp
 	if !status.Allows(issue.Status) {
 		return store.ErrStale
 	}
+	if status == working.Done && issue.Status == working.Todo {
+		// Reopening changes only lifecycle; preserve the accepted execution and history.
+		var pending bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM executions WHERE issue_id = ? AND phase <> 'ACCEPTED')`, id).Scan(&pending); err != nil {
+			return err
+		}
+		if pending {
+			return store.ErrStale
+		}
+		return updateIssueLifecycle(ctx, tx, id, status, working.Todo)
+	}
 	if status == working.InReview || status == working.Done ||
 		issue.Status == working.InReview || issue.Status == working.Done {
 		return store.ErrStale
