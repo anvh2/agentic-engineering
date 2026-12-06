@@ -6,6 +6,10 @@ export function AcceptIssue(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['AcceptIssue'](arg1, arg2);
 }
 
+export function AcceptIssueWithDelivery(arg1, arg2, arg3) {
+  return window['go']['cmd']['IssueRuntime']['AcceptIssueWithDelivery'](arg1, arg2, arg3);
+}
+
 export function CommentOnIssue(arg1, arg2, arg3) {
   return window['go']['cmd']['IssueRuntime']['CommentOnIssue'](arg1, arg2, arg3);
 }
@@ -52,6 +56,10 @@ export function ListTeamAgents() {
 
 export function ListWorkingIssues() {
   return window['go']['cmd']['IssueRuntime']['ListWorkingIssues']();
+}
+
+export function PreviewDelivery(arg1, arg2) {
+  return window['go']['cmd']['IssueRuntime']['PreviewDelivery'](arg1, arg2);
 }
 
 export function PreviewExecutionContext(arg1, arg2) {

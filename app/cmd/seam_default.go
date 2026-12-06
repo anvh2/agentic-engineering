@@ -6,8 +6,10 @@ import (
 	"context"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	"github.com/anvh2/agentic-engineering/app/internal/service/deliveries"
 )
 
 // nativeAdapters are the production native adapters.
@@ -31,3 +33,6 @@ func persistentCodex(service *core.Service) collaboration.Adapter {
 func harnessResolver(native *nativeTeam) func(context.Context, string, string) (agent.Binary, string, error) {
 	return native.resolve
 }
+
+// deliveryProvider drives the Director's own GitHub login through the gh CLI.
+func deliveryProvider() deliveries.Provider { return remote.NewGitHub(0) }

@@ -9,9 +9,10 @@ import (
 
 const maxHistory = 20
 
-// Current returns the issue's latest delivery, or false when it has none. A
-// delivery keeps its own events, newest last, bounded.
-func (s *Service) Current(ctx context.Context, issueUID string) (GroupView, bool, error) {
+// Current returns the issue's latest delivery, or false when it has none or
+// the issue belongs to another project. A delivery keeps its own events,
+// newest last, bounded.
+func (s *Service) Current(ctx context.Context, projectID, issueUID string) (GroupView, bool, error) {
 	logger := s.log.WithName("Service.Current").WithValues("issue", issueUID)
 	group, err := s.store.IssueDelivery(ctx, issueUID, 0)
 	if errors.Is(err, store.ErrMissing) {
@@ -20,6 +21,9 @@ func (s *Service) Current(ctx context.Context, issueUID string) (GroupView, bool
 	if err != nil {
 		logger.Error(err, "Store.IssueDelivery")
 		return GroupView{}, false, err
+	}
+	if group.ProjectID != projectID {
+		return GroupView{}, false, nil
 	}
 	events, err := s.store.DeliveryEvents(ctx, group.UID, eventWindow)
 	if err != nil {
@@ -32,7 +36,7 @@ func (s *Service) Current(ctx context.Context, issueUID string) (GroupView, bool
 // History returns the deliveries of earlier attempts, newest first and read
 // only. Passing the lowest attempt already shown continues the listing; zero
 // starts below the current attempt. The page is bounded.
-func (s *Service) History(ctx context.Context, issueUID string, beforeAttempt, limit int) ([]GroupView, error) {
+func (s *Service) History(ctx context.Context, projectID, issueUID string, beforeAttempt, limit int) ([]GroupView, error) {
 	logger := s.log.WithName("Service.History").WithValues("issue", issueUID)
 	if limit <= 0 || limit > maxHistory {
 		limit = maxHistory
@@ -46,6 +50,9 @@ func (s *Service) History(ctx context.Context, issueUID string, beforeAttempt, l
 			logger.Error(err, "Store.IssueDelivery")
 			return nil, err
 		}
+		if latest.ProjectID != projectID {
+			return []GroupView{}, nil
+		}
 		beforeAttempt = latest.Attempt
 	}
 	groups, err := s.store.IssueDeliveries(ctx, issueUID, beforeAttempt, limit)
@@ -55,6 +62,9 @@ func (s *Service) History(ctx context.Context, issueUID string, beforeAttempt, l
 	}
 	views := make([]GroupView, 0, len(groups))
 	for _, group := range groups {
+		if group.ProjectID != projectID {
+			continue
+		}
 		events, err := s.store.DeliveryEvents(ctx, group.UID, historyEvent)
 		if err != nil {
 			logger.Error(err, "Store.DeliveryEvents", "group", group.UID)

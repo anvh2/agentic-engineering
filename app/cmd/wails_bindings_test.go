@@ -14,10 +14,13 @@ func TestWailsBindingsExposeOnlyDesktopOperations(t *testing.T) {
 			"BrowseRepository", "ChatHistory", "CurrentRepository", "DetectProjectTools", "OpenTerminal", "RecordChatNote",
 			"RunAgentContextChat", "RunPrompt", "SaveChatRepository", "ScanProjectFolder", "StopPrompt",
 		},
+		"*cmd.DeliveryRuntime": {
+			"IssueDelivery", "IssueDeliveryHistory", "MergeDelivery", "ProjectDeliveries", "RefreshDelivery", "RetryDelivery",
+		},
 		"*cmd.ExecutionTracer": {"GetExecutionTrace", "ListAttemptSummaries"},
 		"*cmd.IssueRuntime": {
-			"AcceptIssue", "CommentOnIssue", "ConfigureHarnessPaths", "DeleteTeamAgent", "DeleteWorkingGlobalKnowledge", "GetIssueExecution", "ImportTeam", "ImportWorkingIssues", "IssueConversation",
-			"ListInactiveTeamAgents", "ListIssueExecutions", "ListTeamAgents", "ListWorkingIssues", "PreviewExecutionContext", "SaveTeamAgents", "SaveWorkingIssue", "SelectedProject", "SendConversationMessage", "SetTeamAgentActive", "StartIssue", "StopIssue",
+			"AcceptIssue", "AcceptIssueWithDelivery", "CommentOnIssue", "ConfigureHarnessPaths", "DeleteTeamAgent", "DeleteWorkingGlobalKnowledge", "GetIssueExecution", "ImportTeam", "ImportWorkingIssues", "IssueConversation",
+			"ListInactiveTeamAgents", "ListIssueExecutions", "ListTeamAgents", "ListWorkingIssues", "PreviewDelivery", "PreviewExecutionContext", "SaveTeamAgents", "SaveWorkingIssue", "SelectedProject", "SendConversationMessage", "SetTeamAgentActive", "StartIssue", "StopIssue",
 			"WorkingDesktopSettings", "WorkingGlobalKnowledge", "WorkingKnowledgeSource", "WorkingProjects", "WorkingRoleRecords", "WorkingRoles",
 		},
 	}

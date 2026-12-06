@@ -36,6 +36,7 @@ type desktopHandlers struct {
 	Knowledge  *desktop.KnowledgeSource
 	Console    *desktop.HarnessConsole
 	Issues     *desktop.IssueRuntime
+	Deliveries *desktop.DeliveryRuntime
 	Tracer     *desktop.ExecutionTracer
 }
 
@@ -87,10 +88,11 @@ func Run() error {
 			managed.Decorate(ctx, &status)
 			return status
 		}, discovery.ListModels, managed.Install),
-		Knowledge: desktop.NewKnowledgeSource(app.session, source, log),
-		Console:   desktop.NewHarnessConsole(app.session, app.chat, workspace.Current, workspace.Resolve),
-		Issues:    desktop.NewIssueRuntime(app.session, app.readyIssues, app.readyTeam, app.team.configure),
-		Tracer:    desktop.NewExecutionTracer(app.session, app.readyTracer),
+		Knowledge:  desktop.NewKnowledgeSource(app.session, source, log),
+		Console:    desktop.NewHarnessConsole(app.session, app.chat, workspace.Current, workspace.Resolve),
+		Issues:     desktop.NewIssueRuntime(app.session, app.readyIssues, app.readyTeam, app.team.configure),
+		Deliveries: desktop.NewDeliveryRuntime(app.session, app.readyDeliveries),
+		Tracer:     desktop.NewExecutionTracer(app.session, app.readyTracer),
 	}
 	settings := &options.App{
 		Title:            "Agentic Engineering",
@@ -129,6 +131,18 @@ func (a *application) readyIssues() (desktop.IssueService, error) {
 	defer a.mu.RUnlock()
 	if a.issues != nil {
 		return a.issues.service, nil
+	}
+	if a.startFailed {
+		return nil, erp.IssueExecutionFailed
+	}
+	return nil, erp.NotReady
+}
+
+func (a *application) readyDeliveries() (desktop.DeliveryService, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.issues != nil {
+		return a.issues.deliveries, nil
 	}
 	if a.startFailed {
 		return nil, erp.IssueExecutionFailed

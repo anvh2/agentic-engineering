@@ -3,8 +3,11 @@
 import {issues} from '../models';
 import {team} from '../models';
 import {working} from '../models';
+import {deliveries} from '../models';
 
 export function AcceptIssue(arg1:string,arg2:string):Promise<issues.Execution>;
+
+export function AcceptIssueWithDelivery(arg1:string,arg2:string,arg3:issues.DeliveryChoice):Promise<issues.Execution>;
 
 export function CommentOnIssue(arg1:string,arg2:string,arg3:string):Promise<issues.CommentResult>;
 
@@ -29,6 +32,8 @@ export function ListIssueExecutions():Promise<Array<issues.Execution>>;
 export function ListTeamAgents():Promise<Array<team.Profile>>;
 
 export function ListWorkingIssues():Promise<Array<working.Issue>>;
+
+export function PreviewDelivery(arg1:string,arg2:string):Promise<deliveries.PlanView>;
 
 export function PreviewExecutionContext(arg1:string,arg2:string):Promise<issues.ExecutionContextPreview>;
 

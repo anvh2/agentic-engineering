@@ -171,6 +171,9 @@ type Config struct {
 	Tracer *tracing.Recorder
 	// Settings reads the Director's budget for the trace's historical snapshot.
 	Settings func(context.Context) (team.DesktopSettings, error)
+	// Deliveries plans and runs the delivery of an accepted attempt. Nil keeps
+	// acceptance without delivery: the issue is Done as soon as it is accepted.
+	Deliveries Deliveries
 }
 
 // Service owns every issue execution. It is safe for concurrent use; each
@@ -193,6 +196,7 @@ type Service struct {
 	probeTimeout   time.Duration
 	tracer         *tracing.Recorder
 	settings       func(context.Context) (team.DesktopSettings, error)
+	deliveries     Deliveries
 
 	ctx        context.Context
 	cancel     context.CancelFunc
@@ -296,6 +300,7 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 	s := &Service{
 		tracer:         cfg.Tracer,
 		settings:       cfg.Settings,
+		deliveries:     cfg.Deliveries,
 		turns:          cfg.Turns,
 		store:          cfg.Store,
 		board:          cfg.Board,

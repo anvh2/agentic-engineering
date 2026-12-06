@@ -156,3 +156,20 @@ func (s *Service) Refresh(ctx context.Context, issueUID string) error {
 	}
 	return s.pass(ctx, group.UID, true)
 }
+
+// Resume starts the delivery of an issue's latest group in the background. It
+// is what acceptance calls once the attempt is recorded as accepted.
+func (s *Service) Resume(ctx context.Context, issueUID string) error {
+	logger := s.log.WithName("Service.Resume").WithValues("issue", issueUID)
+	group, err := s.store.IssueDelivery(ctx, issueUID, 0)
+	if errors.Is(err, store.ErrMissing) {
+		return erp.DeliveryNotFound
+	}
+	if err != nil {
+		logger.Error(err, "Store.IssueDelivery")
+		return err
+	}
+	s.notify(issueUID)
+	s.Kick(group.UID)
+	return nil
+}

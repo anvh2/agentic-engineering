@@ -3,8 +3,10 @@ package desktop
 import (
 	"context"
 
+	"github.com/anvh2/agentic-engineering/app/internal/models/delivery"
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/models/team"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
+	"github.com/anvh2/agentic-engineering/app/internal/service/deliveries"
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 )
@@ -20,6 +22,8 @@ type IssueService interface {
 	Comment(context.Context, string, string, string) (issues.CommentResult, error)
 	SendConversationMessage(context.Context, string, string, string, int, []string) (issues.CommentResult, error)
 	Accept(context.Context, string, string) (issues.Execution, error)
+	PreviewDelivery(context.Context, string, delivery.Policy) (deliveries.PlanView, error)
+	AcceptWithDelivery(context.Context, string, string, issues.DeliveryChoice) (issues.Execution, error)
 	Get(context.Context, string) (issues.Execution, error)
 	Conversation(ctx context.Context, projectID, issueID string, attempt int, beforeSeq int64, limit int) (issues.ConversationPage, error)
 	List(context.Context) ([]issues.Execution, error)
@@ -234,6 +238,28 @@ func (r *IssueRuntime) AcceptIssue(issueID, note string) (issues.Execution, erro
 		return issues.Execution{}, err
 	}
 	result, err := service.Accept(ctx, issueID, note)
+	return result, issues.PublicError(err)
+}
+
+// PreviewDelivery returns the delivery plan the Director reviews before
+// accepting under a policy, with every blocker. It only reads.
+func (r *IssueRuntime) PreviewDelivery(issueID, policy string) (deliveries.PlanView, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return deliveries.PlanView{}, err
+	}
+	result, err := service.PreviewDelivery(ctx, issueID, delivery.Policy(policy))
+	return result, issues.PublicError(err)
+}
+
+// AcceptIssueWithDelivery accepts the reviewed result and delivers it under the
+// chosen policy. The choice names the plan revision the Director reviewed.
+func (r *IssueRuntime) AcceptIssueWithDelivery(issueID, note string, choice issues.DeliveryChoice) (issues.Execution, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return issues.Execution{}, err
+	}
+	result, err := service.AcceptWithDelivery(ctx, issueID, note, choice)
 	return result, issues.PublicError(err)
 }
 

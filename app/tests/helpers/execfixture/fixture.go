@@ -19,11 +19,13 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/models/team"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	"github.com/anvh2/agentic-engineering/app/internal/service/deliveries"
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
@@ -69,6 +71,17 @@ type Options struct {
 	Persistent func(inner collaboration.Adapter) collaboration.Adapter
 	// PersistentCodex installs a scripted app-server transport for Codex flows.
 	PersistentCodex func(inner collaboration.Adapter) collaboration.Adapter
+	// Delivery turns on Delivery Management with these boundaries. Nil leaves
+	// acceptance without delivery.
+	Delivery *Delivery
+}
+
+// Delivery names the boundaries of Delivery Management. A nil Git is the real
+// Git; the provider and registry are always supplied, never a real remote.
+type Delivery struct {
+	Git      deliveries.Git
+	Provider deliveries.Provider
+	Registry deliveries.Registry
 }
 
 // KnowledgeDoc is one document of a fixture knowledge pack.
@@ -101,9 +114,11 @@ type Fixture struct {
 	DB      *sqlite.Coordination
 	Core    *core.Service
 	Service *issues.Service
-	Agents  *team.Registry
-	Claude  *agentmock.Adapter
-	Codex   *agentmock.Adapter
+	// Deliveries is nil unless Options.Delivery is set.
+	Deliveries *deliveries.Service
+	Agents     *team.Registry
+	Claude     *agentmock.Adapter
+	Codex      *agentmock.Adapter
 
 	options  Options
 	runner   *collaboration.Runner
@@ -280,15 +295,29 @@ func (f *Fixture) start(t *testing.T) {
 	if f.options.Store != nil {
 		issueStore = f.options.Store(issueStore)
 	}
+	var delivering issues.Deliveries
+	if d := f.options.Delivery; d != nil {
+		var git deliveries.Git = workspace.Git{}
+		if d.Git != nil {
+			git = d.Git
+		}
+		f.Deliveries, err = deliveries.New(ctx, deliveries.Config{
+			Store: f.DB, Git: git, Provider: d.Provider, Registry: d.Registry,
+			PatchDir: filepath.Join(f.Dir, "evidence"), Log: log,
+		})
+		must(t, "create delivery service", err)
+		delivering = f.Deliveries
+	}
 	f.Service, err = issues.New(ctx, issues.Config{
-		Turns:     f.runner,
-		Store:     issueStore,
-		Board:     f.DB,
-		Durable:   f.DB,
-		Events:    f.events,
-		Agents:    f.Agents,
-		Context:   issues.NewContextBuilder(f.DB),
-		Knowledge: issues.LoadAgentKnowledge,
+		Deliveries: delivering,
+		Turns:      f.runner,
+		Store:      issueStore,
+		Board:      f.DB,
+		Durable:    f.DB,
+		Events:     f.events,
+		Agents:     f.Agents,
+		Context:    issues.NewContextBuilder(f.DB),
+		Knowledge:  issues.LoadAgentKnowledge,
 		Harness: func(_ context.Context, harness, model string) (agent.Binary, string, error) {
 			f.mu.Lock()
 			resolve := f.resolve
@@ -307,6 +336,9 @@ func (f *Fixture) start(t *testing.T) {
 		Settings:    f.settingsReader(),
 	})
 	must(t, "start issue service", err)
+	if f.Deliveries != nil {
+		must(t, "start delivery service", f.Deliveries.Start())
+	}
 	f.open = true
 }
 
@@ -355,6 +387,12 @@ func (f *Fixture) Close(t *testing.T) {
 	defer cancel()
 	if err := f.Service.Close(ctx); err != nil {
 		t.Errorf("close issue service: %v", err)
+	}
+	if f.Deliveries != nil {
+		if err := f.Deliveries.Close(ctx); err != nil {
+			t.Errorf("close delivery service: %v", err)
+		}
+		f.Deliveries = nil
 	}
 	f.runner.Close()
 	if f.endpoint != nil {
