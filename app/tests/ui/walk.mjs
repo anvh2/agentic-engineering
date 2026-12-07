@@ -32,7 +32,9 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   rows.push({ name: "Execution Context Preview", ok: preview, issues: [] });
   console.log(`${preview ? "PASS" : "FAIL"} Execution Context Preview renders in the agent profile`);
   await visit("Team / Roles", ["Team", "Roles"]);
-  const roles = await evaluate(`({options:[...document.querySelectorAll("#role-select option")].map(o=>o.textContent),readonly:document.querySelector("#role-knowledge")?.readOnly})`);
+  const names = await evaluate(`[...document.querySelectorAll(".team-view tbody [data-team-role]")].map(b=>b.dataset.teamRole)`);
+  await evaluate(`document.querySelector('[data-team-role="Developer"]')?.click()`); await sleep(900);
+  const roles = { options: names, readonly: await evaluate(`document.querySelector("#role-knowledge")?.readOnly`) };
   const rolesOk = ["Architect", "Developer", "Lead", "Reviewer"].every((r) => roles.options.includes(r)) && roles.readonly === true;
   rows.push({ name: "Roles synchronization", ok: rolesOk, issues: [JSON.stringify(roles)] });
   console.log(`${rolesOk ? "PASS" : "FAIL"} Roles synchronization: imported roles listed and read-only ${JSON.stringify(roles)}`);
