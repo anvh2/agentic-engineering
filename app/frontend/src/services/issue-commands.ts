@@ -83,7 +83,8 @@ export function inspectIssueCommand(run:Model.Execution|undefined,body:string):C
    last?recorded("Latest turn",last.state+" · "+last.purpose+" · "+last.startedAt):unavailable("Latest turn",none),
    optional("Native session",last?.nativeSessionId,last?"the provider reported no session ID for the latest turn":none),
    sessions.length?recorded("Recorded sessions",sessions.length+" ("+(last?.context?.resumed?"latest turn resumed one":"latest turn started a new one")+")"):unavailable("Recorded sessions",none),
-   optional("Transport",last?.transport,none),
+   // A recorded turn without a transport is not the same as no turn at all.
+   optional("Transport",last?.transport,!last?none:last.state.toUpperCase()==="RUNNING"?"it is recorded when the running turn ends":"the harness adapter reported none for the latest turn"),
    optional("Process route",last?.processRoute,"only recorded for persistent sessions"),
    optional("Model",last?[last.requestedModel?"requested "+last.requestedModel:"",last.effectiveModel?"effective "+last.effectiveModel:""].filter(Boolean).join(" · "):"",last?"the harness default was used and no model was reported":none)]};
  }
