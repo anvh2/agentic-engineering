@@ -78,7 +78,7 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   const ev = await text();
   check("E2E-12", "Changes & evidence lists both repositories' commands with results", /go test \.\/\.\.\./.test(ev) && /node --test/.test(ev), "");
   await shot("06-diff");
-  const diff = await evaluate(`[...document.querySelectorAll(".wk-properties pre")].map(p=>p.innerText).join("\\n")`);
+  const diff = await evaluate(`[...document.querySelectorAll(".wk-properties details")].filter(d=>d.querySelector("summary")?.textContent.trim()==="Diff").map(d=>d.querySelector("pre")?.innerText).join("\\n")`);
   check("E2E-12", "the diff shows server.go and status.mjs", /server\.go/.test(diff) && /status\.mjs/.test(diff));
 
   // E2E-07: issue 2 is sent back by the reviewer and revised without the Director.

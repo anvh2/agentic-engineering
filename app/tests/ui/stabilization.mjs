@@ -72,11 +72,11 @@ export default async ({ evaluate, screenshot, sleep, send: cdp, errors, click, t
   const before = js(await exec(FAILS));
 
   // F08: Done -> Cancel changes nothing.
-  await board();
+  await board(); await shot("f08-1-failed-in-progress");
   await drag(evaluate, FAILS, "Done"); await sleep(600);
   check("F08", "dragging the failed issue to Done asks for confirmation", await evaluate(`!!document.querySelector("[data-completion-dialog]")`));
   check("F08", "Move to Done stays disabled without a reason", await evaluate(`[...document.querySelectorAll("[data-completion-dialog] button")].find(b=>b.textContent==="Move to Done").disabled`));
-  await shot("f08-dialog");
+  await shot("f08-2-dialog");
   await click("Cancel"); await sleep(600);
   check("F08", "Cancel closes the dialog and keeps the issue In Progress", !(await evaluate(`!!document.querySelector("[data-completion-dialog]")`)) && (await record(FAILS)).status === "IN_PROGRESS");
 
@@ -89,8 +89,10 @@ export default async ({ evaluate, screenshot, sleep, send: cdp, errors, click, t
   // F08: Done -> Confirm with a reason.
   await drag(evaluate, FAILS, "Done"); await sleep(600);
   await type('[data-completion-dialog] textarea', REASON); await sleep(300);
+  await shot("f08-3-reason");
   await click("Move to Done"); await sleep(1500);
   const done = await record(FAILS);
+  await shot("f08-4-done");
   check("F08", "confirming moves the issue to Done and keeps the reason", done.status === "DONE" && done.completions?.[0]?.reason === REASON, done.status);
   check("F08", "the card says it was completed manually and the execution failed", await evaluate(`(()=>{const c=document.querySelector('[data-board-id="${FAILS}"]');return !!c&&/Completed manually/.test(c.textContent)&&/Failed/.test(c.textContent)})()`));
   check("F08", "the failed execution, runs, usage and messages are unchanged", js(await exec(FAILS)) === before);
@@ -99,6 +101,9 @@ export default async ({ evaluate, screenshot, sleep, send: cdp, errors, click, t
   await openIssue(FAILS);
   const detail = await text(); await shot("f08-detail");
   check("F08", "the issue shows the reason and offers no retry while Done", detail.includes(REASON) && !/Retry execution/.test(detail) && /Reopen issue/.test(detail));
+  await click("Execution"); await sleep(600);
+  await shot("f08-5-execution-failed");
+  check("F08", "the Execution view of the Done issue still reports the failure", /The execution stays Failed|Failed/.test(await text()) && (await exec(FAILS)).phase === "FAILED");
 
   // F08: every eligible state, through both drag-and-drop and the Status dropdown.
   await board(); await drag(evaluate, FAILS_TOO, "In Progress");
