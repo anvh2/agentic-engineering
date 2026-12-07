@@ -411,7 +411,7 @@ body { -webkit-font-smoothing: antialiased; letter-spacing: -.01em; }
 .home-overview .home-section:not(.columns .home-section) > .home-empty { min-height: 88px; padding: 10px; gap: 5px; }
 .home-overview > .columns > .home-section { grid-template-rows: 26px 180px; }
 .home-overview > .columns .home-row { min-height: 44px; padding: 6px 10px; }
-.desktop-shell .home-empty { border-color: transparent; background: var(--surface); }
+.desktop-shell .home-empty { border-color: transparent; background: transparent; }
 .desktop-shell .home-empty-icon { font-size: 18px; }
 .desktop-shell .kn-row { padding-block: 10px; }
 .desktop-shell .kn-group { padding-block: 14px; }
@@ -424,8 +424,8 @@ body { -webkit-font-smoothing: antialiased; letter-spacing: -.01em; }
 
 
 /* Compact shell and Home rhythm: reduce space, not reading text. */
-.desktop-shell .app-rail { width: 44px; flex-basis: 44px; gap: 3px; padding: 8px 3px; }
-.desktop-shell .rail-item { min-height: 34px; gap: 2px; padding: 4px 0; }
+.desktop-shell .app-rail { width: 52px; flex-basis: 52px; gap: 4px; padding: 8px 3px; }
+.desktop-shell .rail-item { min-height: 38px; gap: 4px; padding: 4px 0; }
 .desktop-shell > .section-sidebar { padding: 10px 8px; }
 .desktop-shell .section-sidebar .nav { min-height: 26px; padding: 3px 7px; }
 .desktop-shell .app-breadcrumb { padding-block: 6px; }
@@ -443,3 +443,19 @@ body { -webkit-font-smoothing: antialiased; letter-spacing: -.01em; }
 .home-overview .home-empty button { margin-top: 2px; }
 .home-overview > .columns > .home-section { grid-template-rows: 24px 150px; gap: 5px; }
 .home-overview > .columns .home-row { min-height: 36px; padding: 4px 8px; }
+
+
+/* Visual refinement: distinct shell surfaces without adding nested cards. */
+.desktop-shell .app-rail { background: #121214; }
+.desktop-shell > .section-sidebar { background: #19191c; }
+.desktop-shell > main { background: #151517; }
+.desktop-shell .section-sidebar .nav.active { background: #2b2b30; }
+.desktop-shell .rail-item.active { background: #29292e; }
+.desktop-shell .rail-item > span { letter-spacing: -.25px; }
+.desktop-shell .home-section h2 { font-weight: 600; color: var(--ink); }
+.desktop-shell .home-empty { border: 0; background: transparent; }
+.desktop-shell .home-empty-icon { color: var(--subtle); }
+.desktop-shell .home-row:hover { border-radius: var(--radius-control); background: #1e1e22; }
+.desktop-shell .home-metrics .metric:last-child { border-right: 0; }
+.desktop-shell .app-breadcrumb { border-bottom-color: #26262a; }
+.desktop-shell .section-sidebar .sidebar-foot { border-color: #29292d; }
