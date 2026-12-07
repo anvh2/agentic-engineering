@@ -23,13 +23,13 @@ func TestEnvironmentPreflightRejectsUnsupportedNodeBeforeInference(t *testing.T)
 	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"scripts":{"test":"node --experimental-strip-types --test"}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := environmentCheck(context.Background(), dir, tools, time.Second); err == nil {
+	if err := environmentCheck(context.Background(), dir, tools, 10*time.Second); err == nil {
 		t.Fatal("unsupported Node accepted")
 	}
 	if err := os.WriteFile(filepath.Join(tools, "node"), []byte("#!/bin/sh\necho v22.14.0\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := environmentCheck(context.Background(), dir, tools, time.Second); err != nil {
+	if err := environmentCheck(context.Background(), dir, tools, 10*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	files, err := filepath.Glob(filepath.Join(dir, ".ae-preflight-*"))

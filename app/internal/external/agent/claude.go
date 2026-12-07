@@ -2,15 +2,21 @@ package agent
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
+
+	team "github.com/anvh2/agentic-engineering/app/internal/models/team"
 )
 
 // ClaudeAdapter executes headless Claude Code sessions. Native skills, hooks,
@@ -19,28 +25,76 @@ import (
 // TurnSpec.Access, always inside Claude's own permission system.
 type ClaudeAdapter struct{}
 
-const claudeSandboxSettings = `{"sandbox":{"enabled":true,"autoAllowBashIfSandboxed":true,"allowUnsandboxedCommands":false}}`
+// claudeSandbox is the --settings value for implement and review turns. The
+// sandbox lets Bash write to the working directory, --add-dir directories and
+// its own temporary directory. The runtime's per-session Go build cache
+// (TurnSpec.CacheDirectory, exported as GOCACHE) lives outside all three, so
+// it is granted by name and nothing else is: without it `go test` cannot
+// initialize its cache, and the turn cannot verify Go work (D-03).
+type claudeSandbox struct {
+	Sandbox struct {
+		Enabled                  bool                     `json:"enabled"`
+		AutoAllowBashIfSandboxed bool                     `json:"autoAllowBashIfSandboxed"`
+		AllowUnsandboxedCommands bool                     `json:"allowUnsandboxedCommands"`
+		Filesystem               *claudeSandboxFilesystem `json:"filesystem,omitempty"`
+	} `json:"sandbox"`
+}
+
+type claudeSandboxFilesystem struct {
+	AllowWrite []string `json:"allowWrite"`
+}
+
+func claudeSandboxSettings(cacheDirectory string) (string, error) {
+	var settings claudeSandbox
+	settings.Sandbox.Enabled = true
+	settings.Sandbox.AutoAllowBashIfSandboxed = true
+	settings.Sandbox.AllowUnsandboxedCommands = false
+	if cacheDirectory != "" {
+		if !filepath.IsAbs(cacheDirectory) || filepath.Clean(cacheDirectory) != cacheDirectory || filepath.Dir(cacheDirectory) == cacheDirectory {
+			return "", errors.New("the build cache directory must be a clean absolute path below the root")
+		}
+		settings.Sandbox.Filesystem = &claudeSandboxFilesystem{AllowWrite: []string{cacheDirectory}}
+	}
+	b, err := json.Marshal(settings)
+	return string(b), err
+}
 
 func (ClaudeAdapter) Kind() Kind { return Claude }
 
 func ClaudeArgs(spec TurnSpec, mcpConfigPath string) ([]string, error) {
+	return claudeArgs(spec, mcpConfigPath, false)
+}
+
+// claudeArgs builds the argument list. A persistent process reads its prompts
+// from standard input as they arrive, so it needs no first prompt and no
+// per-invocation budget cap: --max-budget-usd bounds one invocation, and a
+// persistent process is one invocation for its whole life.
+func claudeArgs(spec TurnSpec, mcpConfigPath string, persistent bool) ([]string, error) {
 	if spec.Binary.Kind != Claude || !filepath.IsAbs(spec.Binary.Path) ||
-		!filepath.IsAbs(spec.Workdir) || spec.Prompt == "" || spec.Token == "" ||
+		!filepath.IsAbs(spec.Workdir) || (spec.Prompt == "" && !persistent) || spec.Token == "" ||
 		!filepath.IsAbs(mcpConfigPath) {
 		return nil, errors.New("invalid Claude turn specification")
 	}
 	if err := validateMCPURL(spec.MCPURL); err != nil {
 		return nil, err
 	}
-	args := []string{"-p", "--output-format", "stream-json", "--verbose",
-		"--mcp-config", mcpConfigPath, "--allowedTools"}
+	args := []string{"-p", "--output-format", "stream-json"}
+	if persistent {
+		args = append(args, "--input-format", "stream-json")
+	}
+	args = append(args, "--verbose", "--mcp-config", mcpConfigPath, "--allowedTools")
 	for _, tool := range CollaborationTools {
 		args = append(args, "mcp__"+MCPServerName+"__"+tool)
 	}
 	if spec.Access == AccessImplement || spec.Access == AccessReview {
-		// Claude's own sandbox confines writes to the workspace and keeps the
-		// network closed; the unsandboxed escape hatch stays disabled.
-		args = append(args, "--settings", claudeSandboxSettings)
+		// Claude's own sandbox confines writes to the workspace and the
+		// runtime's build cache and keeps the network closed; the unsandboxed
+		// escape hatch stays disabled.
+		settings, err := claudeSandboxSettings(spec.CacheDirectory)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, "--settings", settings)
 	}
 	if spec.Access == AccessImplement {
 		args = append(args, "--permission-mode", "acceptEdits")
@@ -54,11 +108,30 @@ func ClaudeArgs(spec TurnSpec, mcpConfigPath string) ([]string, error) {
 	if spec.Model != "" {
 		args = append(args, "--model", spec.Model)
 	}
+	if spec.Effort != "" {
+		if err := team.ValidateEffort(team.HarnessClaude, spec.Effort); err != nil {
+			return nil, err
+		}
+		args = append(args, "--effort", spec.Effort)
+	}
+	// Lean selects scoped runtime context. It does not suppress native skills or
+	// configured MCP servers: this adapter cannot prove which are required for
+	// an assignment, and the owner's harness permissions remain authoritative.
+	if spec.MaxBudgetUSD > 0 && !persistent {
+		// Rounded up to a cent so a sub-cent remainder never becomes "0".
+		args = append(args, "--max-budget-usd", strconv.FormatFloat(math.Ceil(spec.MaxBudgetUSD*100)/100, 'f', 2, 64))
+	}
 	if spec.NativeSessionID != "" {
 		if strings.HasPrefix(spec.NativeSessionID, "-") || strings.ContainsAny(spec.NativeSessionID, "\x00\r\n") {
 			return nil, errors.New("invalid Claude session id")
 		}
 		args = append(args, "--resume", spec.NativeSessionID)
+		if bootstrap := cmp.Or(spec.SessionInstructions, spec.Instructions); bootstrap != "" {
+			// The same bootstrap the session was created with, so the resumed
+			// process has the creating process's system prompt. It enters the
+			// system prompt only, never the conversation history.
+			args = append(args, "--append-system-prompt", bootstrap)
+		}
 	} else {
 		if spec.NewSessionID == "" || strings.HasPrefix(spec.NewSessionID, "-") ||
 			strings.ContainsAny(spec.NewSessionID, "\x00\r\n") {
@@ -177,6 +250,64 @@ type claudeStream struct {
 	// collaboration holds the ids of in-flight calls to this app's MCP tools.
 	collaboration map[string]bool
 	succeeded     int
+	// requests holds the input counters of each main-thread model request of
+	// this turn, by message id; resultInput holds the terminal event's. They
+	// decide whether the terminal usage is scoped to this turn.
+	requests    map[string]inputCounters
+	resultInput *inputCounters
+	modelInputs []inputCounters // per-model input counters of the terminal event
+}
+
+// inputCounters are the input-side counters a Claude request reports. Output
+// is left out: stream events carry partial output counts.
+type inputCounters struct {
+	Input      int64 `json:"input_tokens"`
+	CacheRead  int64 `json:"cache_read_input_tokens"`
+	CacheWrite int64 `json:"cache_creation_input_tokens"`
+}
+
+type claudeAssistant struct {
+	ParentToolUseID *string `json:"parent_tool_use_id"`
+	Message         struct {
+		ID    string         `json:"id"`
+		Usage *inputCounters `json:"usage"`
+	} `json:"message"`
+}
+
+// trackRequest records a main-thread request's input counters. A message is
+// streamed as several events with the same id and usage; the last one wins.
+func (s *claudeStream) trackRequest(line []byte) {
+	var event claudeAssistant
+	if json.Unmarshal(line, &event) != nil || event.ParentToolUseID != nil || event.Message.ID == "" || event.Message.Usage == nil {
+		return
+	}
+	if s.requests == nil {
+		s.requests = map[string]inputCounters{}
+	}
+	s.requests[event.Message.ID] = *event.Message.Usage
+}
+
+// turnScoped reports whether the terminal usage is exactly the sum of this
+// turn's own requests. When it is, the usage belongs to this turn whatever the
+// process did before; when it is not (a process-cumulative report, or requests
+// the stream did not show), it does not, and must not be summed as if it did.
+// AEP-08 Attempt 2: all three persistent Claude turns matched exactly.
+func (s *claudeStream) turnScoped() bool {
+	if s.resultInput == nil || len(s.requests) == 0 {
+		return false
+	}
+	var sum inputCounters
+	for _, r := range s.requests {
+		sum.Input += r.Input
+		sum.CacheRead += r.CacheRead
+		sum.CacheWrite += r.CacheWrite
+	}
+	if sum != *s.resultInput {
+		return false
+	}
+	// The recorded figures come from modelUsage: its main-model entry must be
+	// the same turn-scoped counters, not a total of its own.
+	return slices.Contains(s.modelInputs, sum)
 }
 
 type claudeEvent struct {
@@ -220,6 +351,9 @@ func (s *claudeStream) line(line []byte) {
 	if event.Type == "assistant" || event.Type == "user" {
 		s.trackCollaboration(line)
 	}
+	if event.Type == "assistant" {
+		s.trackRequest(line)
+	}
 	if event.Type != "result" {
 		return
 	}
@@ -236,12 +370,98 @@ func (s *claudeStream) line(line []byte) {
 	if event.IsError || event.Subtype != "success" {
 		s.result.NativeError = nativeError("Claude turn failed", event.Result)
 	}
+	if len(event.Usage) > 0 && string(event.Usage) != "null" {
+		var counters inputCounters
+		if json.Unmarshal(event.Usage, &counters) == nil {
+			s.resultInput = &counters
+		}
+	}
+	for _, raw := range event.ModelUsage {
+		var m struct {
+			Input      int64 `json:"inputTokens"`
+			CacheRead  int64 `json:"cacheReadInputTokens"`
+			CacheWrite int64 `json:"cacheCreationInputTokens"`
+		}
+		if json.Unmarshal(raw, &m) == nil {
+			s.modelInputs = append(s.modelInputs, inputCounters{Input: m.Input, CacheRead: m.CacheRead, CacheWrite: m.CacheWrite})
+		}
+	}
 	usage, err := claudeUsage(event, s.resumed)
 	if err != nil {
 		s.result.NativeError = "invalid Claude usage evidence"
 		return
 	}
-	s.result.Usage = usage
+	s.result.Usage = s.scope(usage, event)
+}
+
+// scope decides, from the turn's own requests, what the terminal report
+// covers (D-18). The terminal usage is checked against the sum of the turn's
+// main-thread requests; when they agree it is this turn's, and modelUsage is
+// compared with it:
+//   - equal: modelUsage is this turn's. An invocation that created the
+//     session also starts the session's cumulative record.
+//   - larger: modelUsage totals the session (a resumed per-turn invocation of
+//     Claude Code 2.1.329 reports it so, with total_cost_usd). It is marked
+//     cumulative, and the main model carries the verified per-turn tokens.
+//
+// Without request evidence nothing is changed: the report keeps its
+// invocation meaning, as before.
+func (s *claudeStream) scope(usage []Usage, event claudeEvent) []Usage {
+	if len(s.requests) == 0 {
+		return usage
+	}
+	var sum inputCounters
+	var peak int64
+	for _, r := range s.requests {
+		sum.Input += r.Input
+		sum.CacheRead += r.CacheRead
+		sum.CacheWrite += r.CacheWrite
+		peak = max(peak, r.Input+r.CacheRead+r.CacheWrite)
+	}
+	// The main model is the one that read the most context; auxiliary models
+	// (summaries, titles) read little.
+	main := -1
+	for i, u := range usage {
+		if main < 0 || value(u.CacheRead)+value(u.UncachedInput) > value(usage[main].CacheRead)+value(usage[main].UncachedInput) {
+			main = i
+		}
+	}
+	if main < 0 {
+		return usage
+	}
+	usage[main].PeakContext = &peak
+	if s.resultInput == nil || *s.resultInput != sum {
+		return usage // the terminal usage is not this turn's either: unproven
+	}
+	reported := inputCounters{Input: value(usage[main].UncachedInput), CacheRead: value(usage[main].CacheRead), CacheWrite: value(usage[main].CacheWrite)}
+	switch {
+	case reported == sum:
+		if !s.resumed {
+			for i := range usage {
+				usage[i].SessionCumulative, usage[i].SessionStart = true, true
+			}
+		}
+	case reported.Input >= sum.Input && reported.CacheRead >= sum.CacheRead && reported.CacheWrite >= sum.CacheWrite:
+		var output int64
+		var counters struct {
+			Output int64 `json:"output_tokens"`
+		}
+		if json.Unmarshal(event.Usage, &counters) == nil {
+			output = counters.Output
+		}
+		for i := range usage {
+			usage[i].SessionCumulative = true
+		}
+		usage[main].Turn = &TurnTokens{UncachedInput: sum.Input, CacheRead: sum.CacheRead, CacheWrite: sum.CacheWrite, Output: output}
+	}
+	return usage
+}
+
+func value(n *int64) int64 {
+	if n == nil {
+		return 0
+	}
+	return *n
 }
 
 func (s *claudeStream) trackCollaboration(line []byte) {

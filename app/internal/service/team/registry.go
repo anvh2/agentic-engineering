@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	HarnessClaude = "Claude"
-	HarnessCodex  = "Codex"
+	HarnessClaude = model.HarnessClaude
+	HarnessCodex  = model.HarnessCodex
 
 	maxExecutablePath = 4096
 )
@@ -142,6 +142,9 @@ func (r *Registry) save(ctx context.Context, profiles []Profile, importing bool)
 	for _, p := range profiles {
 		if !valid(p) {
 			return erp.IssueInvalid
+		}
+		if model.ValidateEffort(p.Harness, p.Effort) != nil {
+			return erp.AgentEffortUnsupported
 		}
 	}
 	err := r.repository.SaveTeamAgents(ctx, profiles, importing)
@@ -319,6 +322,30 @@ func (r *Registry) DesktopSettings(ctx context.Context, settings model.DesktopSe
 	if save {
 		if settings.Currency == "" {
 			settings.Currency = model.CurrencyUSD
+		}
+		if settings.BudgetEnforcement == "" {
+			settings.BudgetEnforcement = model.BudgetEnforcementWarn
+		}
+		if settings.NativeProfile == "" {
+			settings.NativeProfile = model.NativeProfileNative
+		}
+		if settings.KnowledgeLoading == "" {
+			settings.KnowledgeLoading = model.KnowledgeManifestFirst
+		}
+		if settings.PersistentSessions == "" {
+			settings.PersistentSessions = model.PersistentSessionsOff
+		}
+		if settings.KnowledgeLoading != model.KnowledgeManifestFirst && settings.KnowledgeLoading != model.KnowledgeFullBootstrap {
+			return model.DesktopSettings{}, erp.IssueInvalid
+		}
+		if settings.PersistentSessions != model.PersistentSessionsOff && settings.PersistentSessions != model.PersistentSessionsOn {
+			return model.DesktopSettings{}, erp.IssueInvalid
+		}
+		if settings.NativeProfile != model.NativeProfileNative && settings.NativeProfile != model.NativeProfileLean {
+			return model.DesktopSettings{}, erp.IssueInvalid
+		}
+		if settings.BudgetEnforcement != model.BudgetEnforcementWarn && settings.BudgetEnforcement != model.BudgetEnforcementHard {
+			return model.DesktopSettings{}, erp.IssueInvalid
 		}
 		if settings.Currency != model.CurrencyUSD || settings.BudgetCents < 0 || settings.BudgetCents > model.MaxBudgetCents {
 			return model.DesktopSettings{}, erp.IssueInvalid

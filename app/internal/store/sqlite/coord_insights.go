@@ -75,7 +75,7 @@ func (s *Coordination) turnUsage(ctx context.Context, turns []coordination.TurnS
 		placeholders = append(placeholders, "?")
 	}
 	query := `SELECT turn_id, provider, model, uncached_input, cache_read,
-		cache_write, output, reasoning, cost_usd_estimate, cost_kind
+		cache_write, output, reasoning, cost_usd_estimate, cost_kind, peak_context
 		FROM usage_records WHERE turn_id IN (` + strings.Join(placeholders, ",") + `) ORDER BY turn_id, provider, model`
 	rows, err := s.queries.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -86,10 +86,11 @@ func (s *Coordination) turnUsage(ctx context.Context, turns []coordination.TurnS
 			turnID                                    string
 			u                                         coordination.TurnUsageSummary
 			input, cached, written, output, reasoning sql.NullInt64
+			peak                                      sql.NullInt64
 			cost                                      sql.NullFloat64
 		)
 		if err := rows.Scan(&turnID, &u.Provider, &u.Model, &input, &cached, &written,
-			&output, &reasoning, &cost, &u.CostKind); err != nil {
+			&output, &reasoning, &cost, &u.CostKind, &peak); err != nil {
 			return nil, finishRows(rows, "close usage rows", err)
 		}
 		if input.Valid {
@@ -116,6 +117,10 @@ func (s *Coordination) turnUsage(ctx context.Context, turns []coordination.TurnS
 			n := cost.Float64
 			u.CostUSD = &n
 		}
+		if peak.Valid {
+			n := peak.Int64
+			u.PeakContext = &n
+		}
 		usage[turnID] = append(usage[turnID], u)
 	}
 	if err := rows.Err(); err != nil {
@@ -125,4 +130,27 @@ func (s *Coordination) turnUsage(ctx context.Context, turns []coordination.TurnS
 		return nil, err
 	}
 	return usage, nil
+}
+
+// ObjectiveSpend aggregates the whole objective in the database. Costs are
+// rounded per usage row to micro-dollars, exactly as the budget compares them.
+func (s *Coordination) ObjectiveSpend(ctx context.Context, objectiveID string) (coordination.SpendTotals, error) {
+	var totals coordination.SpendTotals
+	err := s.queries.QueryRowContext(ctx, `SELECT
+		COALESCE(SUM(CASE WHEN u.cost_usd_estimate IS NOT NULL THEN CAST(ROUND(u.cost_usd_estimate * 1000000) AS INTEGER) END), 0),
+		COUNT(CASE WHEN u.cost_usd_estimate IS NOT NULL THEN 1 END),
+		COUNT(CASE WHEN u.cost_usd_estimate IS NULL THEN 1 END)
+		FROM usage_records u JOIN turns t ON t.id = u.turn_id
+		JOIN sessions se ON se.id = t.session_id
+		JOIN participants p ON p.id = se.participant_id
+		WHERE p.objective_id = ?`, objectiveID).Scan(&totals.CostMicroUSD, &totals.ReportedRecords, &totals.UnreportedRecords)
+	if err != nil {
+		return totals, err
+	}
+	err = s.queries.QueryRowContext(ctx, `SELECT COUNT(*),
+		COUNT(CASE WHEN t.state <> 'RUNNING' AND NOT EXISTS (SELECT 1 FROM usage_records r WHERE r.turn_id = t.id) THEN 1 END)
+		FROM turns t JOIN sessions se ON se.id = t.session_id
+		JOIN participants p ON p.id = se.participant_id
+		WHERE p.objective_id = ?`, objectiveID).Scan(&totals.TurnsCounted, &totals.TurnsWithoutUsage)
+	return totals, err
 }

@@ -377,7 +377,11 @@ func (r *Run) readEvents(kind agent.Kind, spec agent.TurnSpec, turn Turn, rec *P
 			rec.Violations = append(rec.Violations, Violation{MissingContext, "cannot read knowledge " + id + ": not in the index"})
 			continue
 		}
-		path := filepath.Join(strings.TrimSpace(directory), relative)
+		// The index names the resolved path; a relative one is still joined for older prompts.
+		path := relative
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(strings.TrimSpace(directory), relative)
+		}
 		events = append(events, readEvent(kind, 200+i*2, "read-"+id, path)...)
 		rec.Read = append(rec.Read, id)
 	}

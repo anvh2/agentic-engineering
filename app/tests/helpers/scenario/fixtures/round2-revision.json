@@ -61,7 +61,7 @@
       "decision": "The finding is resolved and nothing else changed, so the criteria hold.",
       "expect": {
         "bootstrap": "reused",
-        "prompt": {"must": ["Independently review the change"]},
+        "prompt": {"must": ["revised the change you reviewed", "since your previous review", "acceptance criterion"], "mustNot": ["Independently review the change"]},
         "messages": {"must": ["Handoff:", "lower case greeting"], "mustNot": ["[simulated decision summary]"]},
         "evidence": ["0/hello.txt"]
       },

@@ -79,6 +79,19 @@ func (s *Service) recordUsage(ctx context.Context, tx store.Coordination, turnID
 				return err
 			}
 			share = share.since(before)
+		} else if u.Provider == agent.Claude && u.Turn != nil {
+			// The stream proved a resumed Claude session total, but there is no
+			// earlier total to subtract (the session's earlier turns predate
+			// D-18 or ran in a persistent process). Those turns are already
+			// recorded, so the total is not this turn's share: tokens come only
+			// from the verified per-turn counters below, and the cost is
+			// unknown rather than counted twice.
+			share = usageCounters{}
+		}
+		if t := u.Turn; t != nil {
+			// The stream proved this turn's own tokens; they win over a
+			// difference of totals.
+			share.UncachedInput, share.CacheRead, share.CacheWrite, share.Output = &t.UncachedInput, &t.CacheRead, &t.CacheWrite, &t.Output
 		}
 	}
 	kind := "UNKNOWN"
@@ -102,6 +115,7 @@ func (s *Service) recordUsage(ctx context.Context, tx store.Coordination, turnID
 			Reasoning:     share.Reasoning,
 			CostUSD:       share.Cost,
 			CostKind:      kind,
+			PeakContext:   u.PeakContext,
 		},
 		NormalizationVersion: u.NormalizationVersion,
 		Raw:                  raw,

@@ -23,6 +23,14 @@ type GitSource interface {
 	ListRefs(context.Context, string) ([]github.GitRef, error)
 }
 
+// The GitHub source's refusals, re-exported so the desktop boundary can tell
+// the Director what to correct without depending on the GitHub client.
+var (
+	ErrInvalidURL = github.ErrInvalidURL
+	ErrInvalidRef = github.ErrInvalidRef
+	ErrTooLarge   = github.ErrTooLarge
+)
+
 // Source manages the cached and imported knowledge sources.
 type Source struct {
 	cacheDir string

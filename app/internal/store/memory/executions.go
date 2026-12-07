@@ -36,9 +36,17 @@ type Executions struct {
 	requests       map[string]string // request ID to the execution that used it
 	events         []store.ExecutionEvent
 	eventIndex     map[eventKey]store.ExecutionEvent
+	// origins records, once per message, the issue conversation and attempt it
+	// was written in; a message outside issue conversations has none.
+	origins map[int64]messageOrigin
+	// deliveries holds each message's delivery state per recipient.
+	deliveries map[int64]map[string]store.MessageDelivery
 }
 
-var _ store.Executions = (*Executions)(nil)
+type messageOrigin struct {
+	issueUID string
+	attempt  int
+}
 
 func NewExecutions() *Executions {
 	return &Executions{
@@ -47,6 +55,8 @@ func NewExecutions() *Executions {
 		runs:        make(map[string]executionRun),
 		requests:    make(map[string]string),
 		eventIndex:  make(map[eventKey]store.ExecutionEvent),
+		origins:     make(map[int64]messageOrigin),
+		deliveries:  make(map[int64]map[string]store.MessageDelivery),
 	}
 }
 
@@ -61,6 +71,21 @@ func (s *Executions) LoadExecutions(ctx context.Context) ([]store.ExecutionCheck
 		cp := s.checkpoints[id].checkpoint
 		cp.Data = slices.Clone(cp.Data)
 		result = append(result, cp)
+	}
+	return result, nil
+}
+
+func (s *Executions) ExecutionRunAttempts(ctx context.Context, uid string) (map[string]int, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	result := map[string]int{}
+	for turnID, run := range s.runs {
+		if run.uid == uid {
+			result[turnID] = run.attempt
+		}
 	}
 	return result, nil
 }

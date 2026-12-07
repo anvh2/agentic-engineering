@@ -15,7 +15,8 @@ export interface Turn{id:string;agentId:string;spanId:string;ordinal:number;phas
 export interface Budget{currency:string;limitMicroUsd:Count;coverage:string;enforcement:string}
 export interface Completeness{status:"COMPLETE"|"PARTIAL"|"UNAVAILABLE";reasons:string[]}
 export interface Pipeline{state:"ACTIVE"|"DEGRADED"|"UNAVAILABLE";reasons:string[];providers:Record<string,string>;admitted:number;rejected:number;duplicates:number;uncorrelated:number;persisted:number;pending:number;failed:number;dropped:number;abandoned:number}
-export interface Attempt extends AttemptSummary{
+export interface TokenCoverage{covered:number;turns:number;status:"COMPLETE"|"PARTIAL"|"UNAVAILABLE"}
+export interface Attempt extends AttemptSummary{tokenCoverage?:TokenCoverage;
  traceId:string;spans:Span[];events:TraceEvent[];usage:Usage[];context:ContextItem[];agents:Agent[];turns:Turn[];
  budget:Budget|null;truncated:string[];completeness?:Completeness;
 }
@@ -78,6 +79,17 @@ export function descendants(spans:Span[],id:string):Set<string>{
  let changed=true;
  while(changed){changed=false;for(const s of spans)if(s.parentId&&ids.has(s.parentId)&&!ids.has(s.id)){ids.add(s.id);changed=true;}}
  return ids;
+}
+/** Token coverage of an attempt: how many agent turns have provider usage.
+ * Totals over a partial set are a lower bound, never the execution's usage. */
+export function tokenCoverage(attempt:Attempt):TokenCoverage{
+ if(attempt.tokenCoverage)return attempt.tokenCoverage; // computed by the Tracer service
+ const turns=attempt.turns.length,covered=attempt.turns.filter(t=>usageFor(attempt,t.spanId).records>0).length;
+ return {covered,turns,status:covered===0?"UNAVAILABLE":covered===turns?"COMPLETE":"PARTIAL"};
+}
+export function tokenCoverageLabel(attempt:Attempt):string{
+ const c=tokenCoverage(attempt);
+ return c.status==="COMPLETE"?"Token usage from all "+c.turns+" turns":c.status==="PARTIAL"?"Partial token usage: "+c.covered+"/"+c.turns+" turns reported; totals are a lower bound":"Token usage unavailable";
 }
 export function usageFor(attempt:Attempt,id:string):Totals{
  const ids=descendants(attempt.spans,id);

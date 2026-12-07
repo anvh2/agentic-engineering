@@ -14,6 +14,10 @@ type TurnUsageSummary struct {
 	Reasoning     *int64   `json:"reasoning"`
 	CostUSD       *float64 `json:"costUsd"`
 	CostKind      string   `json:"costKind"`
+	// PeakContext is the largest input context one request of the turn carried
+	// (uncached + cache read + cache write). Totals sum every request; the peak
+	// is what the model held at once. Nil when unknown.
+	PeakContext *int64 `json:"peakContext"`
 }
 
 type TurnSummary struct {
@@ -36,4 +40,18 @@ type TurnSummary struct {
 	LogPath         string             `json:"logPath"`
 	LogSHA256       string             `json:"logSha256"`
 	Usage           []TurnUsageSummary `json:"usage"`
+}
+
+// SpendTotals is the whole recorded spend of one objective. It is aggregated by
+// the store, never by reading a bounded page of turns, so a long issue cannot
+// silently lose its history. Costs are provider-reported API-equivalent
+// estimates in micro-dollars; usage rows that reported no cost, and finished
+// turns that recorded no usage row at all, are counted instead of treated as
+// zero.
+type SpendTotals struct {
+	CostMicroUSD      int64 `json:"costMicroUsd"`
+	ReportedRecords   int   `json:"reportedRecords"`
+	UnreportedRecords int   `json:"unreportedRecords"`
+	TurnsWithoutUsage int   `json:"turnsWithoutUsage"`
+	TurnsCounted      int   `json:"turnsCounted"`
 }

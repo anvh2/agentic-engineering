@@ -28,6 +28,25 @@ func (s *Coordination) LoadExecutions(ctx context.Context) ([]store.ExecutionChe
 	return result, finishRows(rows, "close execution checkpoints", rows.Err())
 }
 
+func (s *Coordination) ExecutionRunAttempts(ctx context.Context, uid string) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT r.turn_id, a.number FROM execution_runs r
+		JOIN execution_attempts a ON a.id = r.attempt_id
+		JOIN executions e ON e.id = a.execution_id WHERE e.uid = ?`, uid)
+	if err != nil {
+		return nil, err
+	}
+	result := map[string]int{}
+	for rows.Next() {
+		var turnID string
+		var attempt int
+		if err := rows.Scan(&turnID, &attempt); err != nil {
+			return nil, finishRows(rows, "close execution run attempts", err)
+		}
+		result[turnID] = attempt
+	}
+	return result, finishRows(rows, "close execution run attempts", rows.Err())
+}
+
 func (s *Coordination) SaveExecution(ctx context.Context, cp store.ExecutionCheckpoint) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		if cp.Version == 0 {
@@ -61,6 +80,34 @@ func (s *Coordination) SaveExecution(ctx context.Context, cp store.ExecutionChec
 			VALUES (?, ?, ?, nullif(?, ''), ?, ?) ON CONFLICT(execution_id, number) DO UPDATE SET status = excluded.status,
 			updated_at = excluded.updated_at`, executionID, cp.Attempt, attemptStatus, cp.RequestID, utcNow(), utcNow()); err != nil {
 			return err
+		}
+		if cp.Phase == "ACCEPTED" {
+			// Acceptance activates the attempt's delivery group. With a group, the
+			// issue is Done only once the group's policy is satisfied.
+			var attemptID int64
+			if err := tx.QueryRowContext(ctx, `SELECT id FROM execution_attempts WHERE execution_id = ? AND number = ?`,
+				executionID, cp.Attempt).Scan(&attemptID); err != nil {
+				return err
+			}
+			found, completed, err := activateDelivery(ctx, tx, attemptID)
+			if err != nil {
+				return err
+			}
+			if found && !completed {
+				issueNext = issueStatus
+			}
+		}
+		// A conversation belongs to the issue, not the replaceable objective.
+		// Persist it in the same transaction as the first execution checkpoint.
+		if _, err := tx.ExecContext(ctx, `INSERT INTO issue_conversations(issue_id, uid, created_at)
+			VALUES (?, ?, ?) ON CONFLICT(issue_id) DO NOTHING`, issueID, cp.IssueUID, utcNow()); err != nil {
+			return err
+		}
+		if cp.ObjectiveID != "" {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO issue_conversation_objectives(issue_id, objective_id)
+				VALUES (?, ?) ON CONFLICT(issue_id, objective_id) DO NOTHING`, issueID, cp.ObjectiveID); err != nil {
+				return err
+			}
 		}
 		if issueNext == issueStatus {
 			return nil

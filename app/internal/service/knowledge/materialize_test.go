@@ -41,6 +41,35 @@ func TestMaterializeKnowledgeKeepsScope(t *testing.T) {
 	}
 }
 
+func TestStableKnowledgeRefreshDoesNotFollowReplacedDocumentSymlink(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "knowledge")
+	outside := filepath.Join(t.TempDir(), "outside.md")
+	if err := os.WriteFile(outside, []byte("outside"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	doc := selectedKnowledge{entry: KnowledgeEntry{ID: "standard", Path: "standards/GO.md"}, body: []byte("first")}
+	if err := materializeKnowledgeAt(t.Context(), dir, []selectedKnowledge{doc}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, doc.entry.Path)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, path); err != nil {
+		t.Fatal(err)
+	}
+	doc.body = []byte("second")
+	if err := materializeKnowledgeAt(t.Context(), dir, []selectedKnowledge{doc}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(outside); err != nil || string(got) != "outside" {
+		t.Fatalf("outside document changed: %q, %v", got, err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "second" {
+		t.Fatalf("stable document was not refreshed: %q, %v", got, err)
+	}
+}
+
 func TestSafeRelativePathRejectsEscapesAndGitMetadata(t *testing.T) {
 	for _, path := range []string{"", "/tmp/secret", "../secret", "docs/../../secret", ".git/config", ".git/objects/item", `docs\\policy.md`} {
 		if _, err := safeKnowledgeRelativePath(path); err == nil {

@@ -3,20 +3,26 @@ import { persistKnowledgeSource } from "./services/knowledge-source";
 import { deleteGlobalDocument, syncGlobalKnowledge } from "./services/global-knowledge";
 import { syncRoles, roleReadOnly } from "./services/roles";
 import { detectProjectTools, scanProjectFolder } from "./services/harness-console";
-import { setMachineTools } from "./pages/projects";
+import { setMachineTools, setProjectSaveError } from "./pages/projects";
 import { toggleKnowledgeGroup, invalidateExecutionContextPreview, refreshExecutionContextPreview, syncModelFields, missingModelHarnesses } from "./pages/team";
 import {profiles,conversation,loadConversation,sendAgentChat,stopAgentChat} from "./services/agent-chat";
-import {execution,initIssueRuntime,moveIssue} from "./services/issue-runtime";
+import {BrowserOpenURL} from "./wailsjs/runtime/runtime";
+import {inspectIssueCommand} from "./services/issue-commands";
+import {ensureIssueConversation,retryIssueConversation,loadEarlierMessages} from "./services/issue-conversation";
+import {execution,initIssueRuntime,moveIssue,reopenIssue,commentIssue,startIssue} from "./services/issue-runtime";
 import {updateChatStream} from "./components/chat-view";
+import {resizeChatPrompt} from "./components/chat-composer";
 import { saveIssue,statuses,priorities,issues,projectPrefix,setProjectPrefix } from "./services/work-board";
 import { consoles, runPrompt, stopPrompt, openTerminal, currentRepository, browseRepository, subscribeChat, loadConsole } from "./services/harness-console";
-import { scanAgent, scanAgents } from "./services/agent-connection";
-import type { Agent } from "./types";
-import { renderSessionMonitor } from "./pages/chat";
+import { installAdapter, scanAgent, scanAgents } from "./services/agent-connection";
+import { adapterConsentModal } from "./components/dialog";
+import type { Agent, DeliveryPolicyValue } from "./types";
+import { parseDependencies } from "./services/delivery-config";
+import {issueChatDrafts,issueChatSending,issueChatRequests,issueMentionQuery,issueSlashQuery,renderIssueMentions, issueCommandResults, renderDirectCommands, renderSessionMonitor } from "./pages/chat";
 import type { ViewContext } from "./view-context";
 import { syncWorkingProjects } from "./services/working-projects";
 import { loadTeam, saveTeam, setAgentActive, deleteAgent, inactiveAgents } from "./services/team-registry";
-import { loadModels, forgetModels } from "./services/agent-models";
+import { loadModels, forgetModels, effortError } from "./services/agent-models";
 import { renderLayout } from "./components/layout";
 import { syncKnowledge,listKnowledgeRefs,importKnowledgeJSON,readKnowledgeEntry,knowledgeApplicable } from "./services/knowledge-source";
 import { agentKey, consoleKey, saveRepository, saveSelectedProject } from "./services/chat-history";
@@ -30,15 +36,34 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   const loadHistory=()=>{
     if(page!=="Chat")return;
     if(detail.startsWith("agent:"))void loadConversation(detail.slice(6),projectFilter,()=>{if(page==="Chat"&&!modal)render()});
-    else void loadConsole(detail==="Claude"?"Claude":"Codex",()=>{if(page==="Chat"&&!modal)render()});
+    else if(detail.startsWith("issue:")){
+      const id=detail.slice(6),issue=issues().find(i=>i.id===id);
+      if(issue&&execution(id))ensureIssueConversation(issue.project,id,tab===""||tab==="all"?0:Number(tab),()=>{if(page==="Chat"&&!modal)render()});
+    }
+    else if(!detail.startsWith("issue:"))void loadConsole(detail==="Claude"?"Claude":"Codex",()=>{if(page==="Chat"&&!modal)render()});
   };
   const render=()=>{
     const sameProfile=page==="Team"&&nav.page===page&&nav.detail===detail&&nav.projectFilter===projectFilter&&!!root.querySelector(".team-split");
     const selectors=["main",".page-content",".team-view",".team-profile",".team-properties"];
     const positions=sameProfile?selectors.map(selector=>{const el=root.querySelector<HTMLElement>(selector);return {selector,top:el?.scrollTop??0,left:el?.scrollLeft??0};}):[];
+    const sameIssueChat=page==="Chat"&&detail.startsWith("issue:")&&nav.page===page&&nav.detail===detail&&nav.projectFilter===projectFilter&&nav.tab===tab;
+    const oldTranscript=sameIssueChat?root.querySelector<HTMLElement>(".chat-transcript"):null;
+    const scroll=oldTranscript?.scrollTop??0;
+    const follow=!oldTranscript||oldTranscript.scrollHeight-scroll-oldTranscript.clientHeight<80;
+    const oldPrompt=sameIssueChat?root.querySelector<HTMLTextAreaElement>("#issue-chat-prompt"):null;
+    const selection=oldPrompt&&document.activeElement===oldPrompt?[oldPrompt.selectionStart,oldPrompt.selectionEnd]:null;
+    const openPanels=sameIssueChat?Array.from(root.querySelectorAll<HTMLDetailsElement>(".chat-bottom details")).map(p=>p.open):[];
     Object.assign(nav,{page,projectFilter,detail,tab,modal,roleSelected});
     renderLayout(root,ctx);
+    root.querySelectorAll<HTMLTextAreaElement>(".chat-input-row textarea").forEach(resizeChatPrompt);
     for(const position of positions){const el=root.querySelector<HTMLElement>(position.selector);if(el){el.scrollTop=position.top;el.scrollLeft=position.left;}}
+    if(page==="Chat"&&detail.startsWith("issue:")){
+      const transcript=root.querySelector<HTMLElement>(".chat-transcript");
+      if(transcript)transcript.scrollTop=follow?transcript.scrollHeight:scroll;
+      root.querySelectorAll<HTMLDetailsElement>(".chat-bottom details").forEach((p,i)=>{if(openPanels[i]!==undefined)p.open=openPanels[i];});
+      const prompt=root.querySelector<HTMLTextAreaElement>("#issue-chat-prompt");
+      if(prompt&&selection){prompt.focus({preventScroll:true});prompt.setSelectionRange(selection[0],selection[1]);const options=root.querySelector("#issue-mention-options");if(options)options.innerHTML=renderIssueMentions(detail.slice(6),prompt.value,prompt.selectionStart);}
+    }
     keepSelection();loadHistory();loadVisibleModels();
   };
   // Model pickers list what the harness CLI offers; read it once per harness and fill them in.
@@ -54,10 +79,11 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   const keepRepository=(key:Parameters<typeof saveRepository>[0],directory:string)=>void saveRepository(key,directory).catch(error=>window.alert("Could not save the repository choice. "+String(error)));
   subscribeChat(name=>{if(page==="Chat")updateChatStream(root,name,consoles[name].output,consoles[name].activity,consoles[name].blocks);if(page==="Chat"&&detail.startsWith("agent:")&&conversation(detail.slice(6),projectFilter).active?.harness===name){const panel=root.querySelector<HTMLDetailsElement>("#agent-session-monitor");if(panel){const template=document.createElement("template");template.innerHTML=renderSessionMonitor({...ctx,nav:{...ctx.nav,detail,projectFilter}});const next=template.content.firstElementChild as HTMLDetailsElement|null;if(next){next.open=panel.open;panel.replaceWith(next);}}}});
   window.addEventListener("ae:context-preview-updated",()=>{if(page==="Team"&&detail)render();});
-  const persistProjects=async()=>{
+  const persistProjects=async(rejected?:(reason:string)=>void)=>{
     try{await syncWorkingProjects(state,{save:true});invalidateExecutionContextPreview();return true;}
     catch(error){
-      window.alert("Could not save project settings. "+String(error));
+      if(rejected)rejected(String(error).replace(/^Error:\s*/,""));
+      else window.alert("Could not save project settings. "+String(error));
       try{await syncWorkingProjects(state,{})}catch(refreshError){console.error("Reload projects",refreshError)}
       render();return false;
     }
@@ -74,10 +100,18 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       return false;
     }
   };
+  const startAdapterInstall=(name:Agent,consent:boolean)=>{
+    const refresh=()=>{if(page==="Team"&&!modal)render();};
+    void installAdapter(name,consent,refresh).then(refresh);
+    refresh();
+  };
   const value=(id: string)=>document.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("#"+id)?.value?.trim()||"";
   root.addEventListener("click",async (event)=>{
     if (!(event.target instanceof Element)) return;
     if(toggleKnowledgeGroup(event.target,ctx))return;
+    // Message links open in the system browser; following one in place would replace the app.
+    const link=event.target.closest<HTMLAnchorElement>("a[data-external-link]");
+    if(link){event.preventDefault();if(/^https?:\/\//.test(link.href))BrowserOpenURL(link.href);return;}
     const el=event.target.closest<HTMLElement>("button,[data-project]");
     if(!el)return;
     const data=el.dataset, project=getProject(detail);
@@ -101,7 +135,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if(project&&data.projectToolConfig){const name=data.projectToolConfig;const notes=window.prompt("Tool usage instructions (no secrets)",project.tools?.[name]?.notes||"");if(notes!==null){project.tools??={};project.tools[name]={enabled:project.tools[name]?.enabled||false,notes};if(await persistProjects())render();}return;}
     if(project&&("projectEnvAdd" in data||data.projectEnv!==undefined)){const index=data.projectEnv===undefined?-1:Number(data.projectEnv);const old=project.environments?.[index];const name=window.prompt("Environment name",old?.name||"");if(!name?.trim())return;const access=window.prompt("Access: Disabled, Read-only, or Read / Write",old?.access||"Disabled");if(!access||!["Disabled","Read-only","Read / Write"].includes(access))return;const target=window.prompt("Target references (no credentials)",old?.target||"");if(target===null)return;const tools=window.prompt("Tool names, comma separated",old?.tools||"");if(tools===null)return;project.environments??=[];const env={name:name.trim(),access,target,tools};if(index<0)project.environments.push(env);else project.environments[index]=env;if(await persistProjects())render();return;}
     if("projectDiscard" in data&&project){render();return;}
-    if("projectSave" in data&&project){if(tab==="Profile"){project.profile={application:value("project-application"),architecture:value("project-architecture"),languages:value("project-languages"),frameworks:value("project-frameworks"),storage:value("project-storage"),capabilities:value("project-capabilities"),exclude:value("project-exclude"),instructions:value("project-instructions")};}else{const name=value("project-name");if(!name)return;project.name=name;project.description=value("project-description");}if(await persistProjects())render();return;}
+    if("projectSave" in data&&project){if(tab==="Profile"){project.profile={application:value("project-application"),architecture:value("project-architecture"),languages:value("project-languages"),frameworks:value("project-frameworks"),storage:value("project-storage"),capabilities:value("project-capabilities"),exclude:value("project-exclude"),instructions:value("project-instructions")};}else{const name=value("project-name");if(!name)return;const draft=value("project-delivery-dependencies");const parsed=parseDependencies(draft,state.repos.filter(r=>project.repos.includes(r.id)));if(parsed.error){setProjectSaveError({project:project.id,text:parsed.error,draft});render();return;}project.name=name;project.description=value("project-description");project.deliveryPolicy=value("project-delivery-policy") as DeliveryPolicyValue;project.deliveryDependencies=parsed.dependencies;setProjectSaveError(null);if(!await persistProjects(reason=>setProjectSaveError({project:project.id,text:reason,draft})))return;render();return;}if(await persistProjects())render();return;}
     if("projectBrowseRepo" in data){const dir=await browseRepository();const input=root.querySelector<HTMLInputElement>("#new-name");if(dir&&input)input.value=dir;return;}
     if("agentNew" in data){detail="new-agent";render();return;}
     if(data.modelRefresh==="Claude"||data.modelRefresh==="Codex"){forgetModels(data.modelRefresh);syncModelFields(root,false);loadVisibleModels();return;}
@@ -121,19 +155,24 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       const name=value("new-agent-name"),username=value("new-agent-username").replace(/^@/,"").toLowerCase(),role=value("new-agent-role"),harness=value("new-agent-harness");
       const status=root.querySelector<HTMLElement>("[data-profile-status]");
       if(!name||name.length>80||!role||!/^[a-z][a-z0-9_-]{0,39}$/.test(username)||profiles(state).some(a=>a.username===username)||inactiveAgents().some(a=>a.username===username)|| (harness!=="Claude"&&harness!=="Codex")){if(status)status.textContent="Enter a name, unique valid username, role and harness.";return;}
-      const id=crypto.randomUUID();state.agentProfiles??={};state.agentProfiles[id]={name,username,role,harness,model:value("new-agent-model")||"Default"};
+      const effort=value("new-agent-effort");const effortProblem=effortError(harness,effort);if(effortProblem){if(status)status.textContent=effortProblem;return;}
+      const id=crypto.randomUUID();state.agentProfiles??={};state.agentProfiles[id]={name,username,role,harness,model:value("new-agent-model")||"Default",effort};
       if(!await persistTeam([id]))return;
       detail=id;tab="Knowledge Graph";render();return;
     }
+    if(page==="Team"&&"teamResourceBack" in data){detail="";render();return;}
+    if(page==="Team"&&tab==="Roles"&&data.teamRole&&Object.hasOwn(state.roles,data.teamRole)){roleSelected=data.teamRole;detail="role-detail";render();return;}
     if(data.profileSave){
-      const id=data.profileSave,username=value("profile-username").trim().replace(/^@/,"").toLowerCase();
+      const id=data.profileSave,name=value("profile-name").trim(),username=value("profile-username").trim().replace(/^@/,"").toLowerCase();
       const status=root.querySelector<HTMLElement>("[data-profile-status]");
+      if(!name||new TextEncoder().encode(name).length>80){if(status)status.textContent="Name is required and must be at most 80 bytes";return;}
       const duplicate=profiles(state).some(other=>other.id!==id&&other.username===username);
       if(!/^[a-z][a-z0-9_-]{0,39}$/.test(username)||duplicate){if(status)status.textContent="Invalid or duplicate username";return;}
       const harness=value("profile-harness");if(harness!=="Claude"&&harness!=="Codex")return;
+      const effort=value("profile-effort");const effortProblem=effortError(harness,effort);if(effortProblem){if(status)status.textContent=effortProblem;return;}
       state.agentProfiles??={};
       const selectedRole=value("profile-role");
-      state.agentProfiles[id]={...state.agentProfiles[id],username,role:selectedRole,harness,model:value("profile-model").trim()||"Default"};
+      state.agentProfiles[id]={...state.agentProfiles[id],name,username,role:selectedRole,harness,model:value("profile-model").trim()||"Default",effort};
       const pack=state.knowledgePack;
       if(pack){
         state.agentKnowledge??={};
@@ -255,15 +294,65 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       // A new issue is created idle; the runtime rules then apply its requested status.
       const idle=status==="IN_PROGRESS"||status==="IN_REVIEW"||status==="DONE"?"TODO":status;
       const selectedProject=getProject(projectFilter)!;
+      if(value("issue-assignee")&&value("issue-assignee")===value("issue-reviewer")){window.alert("Choose a reviewer other than the assignee: review must be independent.");return;}
       try{await saveIssue({id,revision:existing?.revision??0,issueKey:existing?.issueKey||projectPrefix(projectFilter,selectedProject.name,selectedProject.issuePrefix),project:projectFilter,createdAt:existing?.createdAt||new Date().toISOString(),comments:existing?.comments||[],title,description:value("issue-description"),criteria:value("issue-criteria"),status:idle,assignee:value("issue-assignee"),reviewer:value("issue-reviewer"),repository:existing?.repository||"",priority:priorities.find(p=>p===value("issue-priority"))||"NO_PRIORITY",workspacePolicy:value("issue-workspace-policy")==="CURRENT"?"CURRENT":"ISOLATED",commitPolicy:"NO_COMMITS"});detail="";render();if(idle!==status)moveIssue(id,status,state);}catch(e){window.alert(String(e))}return;}
     if(data.switchProject){projectFilter=data.switchProject;detail="";tab="";render();return;}
     if("clearRepo" in data){const name=detail==="Claude"?"Claude":"Codex";consoles[name].dir="";keepRepository(consoleKey(name),"");render();return;}
     if("browseRepo" in data){const name=detail==="Claude"?"Claude":"Codex";void browseRepository().then(dir=>{if(dir){consoles[name].dir=dir;keepRepository(consoleKey(name),dir);if(page==="Chat")render();}}).catch(e=>{consoles[name].error=String(e);render()});return;}
     if("currentRepo" in data){const name=detail==="Claude"?"Claude":"Codex";void currentRepository().then(dir=>{if(!dir){window.alert("No Git repository found in the app working directory. Enter the local path.");return;}consoles[name].dir=dir;keepRepository(consoleKey(name),dir);if(page==="Chat")render();}).catch(e=>window.alert(String(e)));return;}
     if("reviewPrompt" in data){const c=consoles[detail==="Claude"?"Claude":"Codex"];if(!c.dir.trim()){window.alert("Select a real repository directory before reviewing code.");return;}c.prompt="Review this repository without modifying files. Inspect the current branch, architecture, correctness, security, maintainability and tests. Report prioritized findings with file references and distinguish verified evidence from assumptions.";render();return;}
+    if(data.reopenIssue){const issue=issues().find(i=>i.id===data.reopenIssue&&i.project===projectFilter);if(!issue)return;if(!await reopenIssue(issue.id))window.alert("Unable to reopen issue. Refresh and try again.");render();return;}
+    if(data.issueCommand&&page==="Chat"&&detail.startsWith("issue:")){
+      const field=root.querySelector<HTMLTextAreaElement>("#issue-chat-prompt");
+      if(field){const query=issueSlashQuery(field.value,field.selectionStart);if(!query)return;const replacement=query[1]?"@"+query[1]+" /"+data.issueCommand+" ":"/"+data.issueCommand+" @";field.setRangeText(replacement,0,field.selectionEnd,"end");field.focus();field.dispatchEvent(new Event("input",{bubbles:true}));}return;
+    }
+    if(data.issueMention&&page==="Chat"&&detail.startsWith("issue:")){
+      const field=root.querySelector<HTMLTextAreaElement>("#issue-chat-prompt");if(!field)return;
+      const run=execution(detail.slice(6));if(![run?.assignee,run?.reviewer].some(p=>p?.username===data.issueMention))return;
+      const query=issueMentionQuery(field.value,field.selectionStart);
+      field.setRangeText("@"+data.issueMention+" ",query?field.selectionStart-query[1].length-1:field.selectionStart,field.selectionEnd,"end");issueChatDrafts.set(detail.slice(6),field.value);field.dispatchEvent(new Event("input",{bubbles:true}));field.focus();return;
+    }
+    if("issueSend" in data&&page==="Chat"&&detail.startsWith("issue:")){
+      const id=detail.slice(6),issue=issues().find(i=>i.id===id&&(projectFilter==="all"||i.project===projectFilter)),run=execution(id),body=value("issue-chat-prompt").trim();
+      if(!issue||issue.status==="DONE"||!run||run.phase==="ACCEPTED"||run.phase==="ACCEPTING"||!body||issueChatSending.has(id))return;
+      if(tab&&tab!=="all"&&tab!==String(run.attempt)){window.alert("Select the current attempt before sending.");return;}
+      const addressedCommand=/^@([a-z][a-z0-9_-]*)\s+(\/.*)$/i.exec(body);
+      if(body.startsWith("/")||addressedCommand){
+        issueCommandResults.set(id,inspectIssueCommand(run,addressedCommand?addressedCommand[2]+" @"+addressedCommand[1]:body));issueChatDrafts.delete(id);render();return;
+      }
+      issueCommandResults.delete(id);
+      const handles=new Set(Array.from(body.toLowerCase().matchAll(/(?:^|[^\w@])@([a-z][a-z0-9_-]*)/g),m=>m[1]));
+      const agentIds=[...new Set([run.assignee,run.reviewer].filter(p=>p?.id&&handles.has(p.username.toLowerCase())).map(p=>p.id))];
+      issueChatDrafts.set(id,body);issueChatSending.add(id);render();
+      const prior=issueChatRequests.get(id),request=prior?.body===body?prior:{body,id:crypto.randomUUID()};
+      issueChatRequests.set(id,request);
+      try{if(await commentIssue(id,body,request.id,{attempt:run.attempt,agentIds})){issueChatRequests.delete(id);if(issueChatDrafts.get(id)===body)issueChatDrafts.delete(id);}}finally{issueChatSending.delete(id);render();}return;
+    }
+    if(data.issueCommandDismiss!==undefined&&page==="Chat"&&detail.startsWith("issue:")){issueCommandResults.delete(detail.slice(6));render();return;}
+    if(data.issueDeliveryRetry!==undefined&&page==="Chat"&&detail.startsWith("issue:")){
+      // Retrying the execution is the safe retry: queued messages are carried once, never sent again.
+      const id=detail.slice(6),run=execution(id);
+      if(run&&!run.active)await startIssue(id,state);
+      render();return;
+    }
+    if((data.issueLoadEarlier!==undefined||data.issueConversationRetry!==undefined)&&page==="Chat"&&detail.startsWith("issue:")){
+      const id=detail.slice(6),attempt=tab===""||tab==="all"?0:Number(tab),changed=()=>{if(page==="Chat"&&!modal)render()};
+      if(data.issueConversationRetry!==undefined){retryIssueConversation(id,attempt,changed);return;}
+      // Prepending older messages must not move what the Director is reading.
+      const transcript=root.querySelector<HTMLElement>(".chat-transcript"),height=transcript?.scrollHeight??0,top=transcript?.scrollTop??0;
+      await loadEarlierMessages(id,attempt,changed);
+      const after=root.querySelector<HTMLElement>(".chat-transcript");
+      if(after&&transcript)after.scrollTop=top+(after.scrollHeight-height);
+      return;
+    }
+    if(data.issueChat){const issue=issues().find(i=>i.id===data.issueChat&&(projectFilter==="all"||i.project===projectFilter));if(!issue||!execution(issue.id))return;page="Chat";detail="issue:"+issue.id;tab="";render();return;}
     if(data.agentChat){if(!profiles(state).some(a=>a.id===data.agentChat))return;page="Chat";detail="agent:"+data.agentChat;tab="";render();return;}
     if("agentBrowseRepo" in data){const id=detail.slice(6),c=conversation(id,projectFilter),key=agentKey(id,projectFilter);if(c.running)return;void browseRepository().then(dir=>{if(dir){c.repositoryDir=dir;keepRepository(key,dir);render()}}).catch(e=>{c.error=String(e);render()});return;}
     if("agentClearRepo" in data){const id=detail.slice(6),c=conversation(id,projectFilter);if(!c.running){c.repositoryDir=undefined;keepRepository(agentKey(id,projectFilter),"");render()}return;}
+    if(data.directCommand&&page==="Chat"&&detail.startsWith("agent:")){
+      const field=root.querySelector<HTMLTextAreaElement>("#agent-chat-prompt");
+      if(field){field.value="/"+data.directCommand+" ";field.focus();field.dispatchEvent(new Event("input",{bubbles:true}));}return;
+    }
     if("agentSend" in data){const id=detail.slice(6);void sendAgentChat(state,id,value("agent-chat-prompt"),()=>{if(page==="Chat"&&detail==="agent:"+id)render()},projectFilter);return;}
     if("agentStop" in data){void stopAgentChat(detail.slice(6),projectFilter);return;}
     if(data.harness){detail=detail===data.harness?"":data.harness;if(page==="Team"&&profiles(state).some(a=>a.id===data.harness)){tab="Knowledge Graph";}render();return;}
@@ -273,6 +362,17 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       if(data.terminal&&!c.dir){window.alert("Choose a working directory first.");return;}
       const pending=data.runPrompt?runPrompt(name):data.stopPrompt?stopPrompt(name):openTerminal(name);
       render();void pending.catch(e=>{c.error=String(e)}).finally(()=>{if(page==="Chat"&&(detail||"Codex")===name&&!modal)render()});return;
+    }
+    if(data.installAdapter){
+      // The desktop webview has no native confirm(): it answers false without
+      // showing anything, so consent is asked in the application's own dialog.
+      const name=data.installAdapter as Agent;
+      if(data.consent){modal=adapterConsentModal+name;render();return;}
+      startAdapterInstall(name,false);return;
+    }
+    if(data.adapterConfirm){
+      const name=data.adapterConfirm as Agent;
+      modal="";startAdapterInstall(name,true);return;
     }
     if("rescan" in data || data.checkAgent){
       const pending=data.checkAgent ? scanAgent(data.checkAgent as Agent,value("agent-path-"+data.checkAgent)) : scanAgents();
@@ -291,7 +391,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       if(modal==="project"){state.projects.push({id,name,description:value("new-description"),repos:[],knowledge:{}});page="Projects";projectFilter=id;detail=id;}
       else if(modal==="repo"&&project){let repoID=value("new-repo");if(!repoID&&name){let repo=state.repos.find((r)=>r.path===name);if(!repo){repo={id,name:name.split("/").filter(Boolean).pop()||name,path:name};state.repos.push(repo)}repoID=repo.id;}if(repoID&&!project.repos.includes(repoID))project.repos.push(repoID);}
       else if(modal==="role"){if(Object.hasOwn(state.roles,name)){window.alert("Role already exists.");return;}
-      if(["__proto__","constructor","prototype"].includes(name)){window.alert("Invalid role name.");return;}try { const instructions=value("new-description"); await syncRoles(state,false,{[name]:instructions}); state.roles[name]=instructions; roleSelected=name; } catch(error) { window.alert(String(error)); return; }}
+      if(["__proto__","constructor","prototype"].includes(name)){window.alert("Invalid role name.");return;}try { const instructions=value("new-description"); await syncRoles(state,false,{[name]:instructions}); state.roles[name]=instructions; roleSelected=name; detail="role-detail"; } catch(error) { window.alert(String(error)); return; }}
       if((modal==="project"||modal==="repo")&&!await persistProjects()){
         if(modal==="project") state.projects = state.projects.filter(project => project.id !== id);
         return;
@@ -300,13 +400,32 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     }
     else if(data.unlink&&project){project.repos=project.repos.filter((id)=>id!==data.unlink);for(const path of Object.keys(project.sources??{})){project.sources![path]=project.sources![path].filter(id=>id!==data.unlink);}if(project.defaultRepo===data.unlink)project.defaultRepo=project.repos[0];if(!await persistProjects())return;}
     else if("saveRole" in data){if(roleReadOnly(state,roleSelected))return;try{const instructions=value("role-knowledge");await syncRoles(state,false,{[roleSelected]:instructions});state.roles[roleSelected]=instructions;}catch(error){window.alert(String(error));return;}}
-    else if("saveBudget" in data){try{await syncDesktopSettings(state,false,{budgetCents:budgetCentsFrom(value("budget"))},true);}catch(error){window.alert(String(error));return;}}
+    else if("saveBudget" in data){try{await syncDesktopSettings(state,false,{budgetCents:budgetCentsFrom(value("budget")),budgetEnforcement:value("budget-enforcement")==="HARD"?"HARD":"WARN",nativeProfile:state.settings.nativeProfile??"NATIVE",knowledgeLoading:state.settings.knowledgeLoading??"MANIFEST_FIRST",persistentSessions:state.settings.persistentSessions??"OFF"},true);}catch(error){const field=document.getElementById("budget"),note=document.getElementById("budget-error");if(!field||!note){window.alert(String(error));return;}field.setAttribute("aria-invalid","true");note.textContent="Not saved. "+String(error).replace(/^Error:\s*/,"");note.hidden=false;field.focus();return;}}
+    else if("saveRuntime" in data){try{await syncDesktopSettings(state,false,{...state.settings,knowledgeLoading:value("knowledge-loading")==="FULL_BOOTSTRAP"?"FULL_BOOTSTRAP":"MANIFEST_FIRST",persistentSessions:value("persistent-sessions")==="ON"?"ON":"OFF"},true);}catch(error){window.alert(String(error));return;}}
+    else if("saveProfile" in data){try{await syncDesktopSettings(state,false,{...state.settings,nativeProfile:value("native-profile")==="LEAN"?"LEAN":"NATIVE"},true);}catch(error){window.alert(String(error));return;}}
     else return;
     render();
   });
   document.addEventListener("pointerdown",event=>{const menu=root.querySelector<HTMLDetailsElement>(".project-switcher[open]");if(menu&&event.target instanceof Node&&!menu.contains(event.target))menu.open=false;});
-  root.addEventListener("keydown",event=>{if((event.key==="Enter"||event.key===" ")&&event.target instanceof Element&&toggleKnowledgeGroup(event.target,ctx)){event.preventDefault();return;}if(event.key==="Escape"){const menu=root.querySelector<HTMLDetailsElement>(".project-switcher[open]");if(menu){menu.open=false;menu.querySelector("summary")?.focus();}}});
-  root.addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.isComposing&&event.target instanceof HTMLTextAreaElement&&["console-prompt","agent-chat-prompt"].includes(event.target.id)){event.preventDefault();root.querySelector<HTMLButtonElement>(event.target.id==="agent-chat-prompt"?"[data-agent-send]":"[data-run-prompt]")?.click();}});
+  root.addEventListener("keydown",event=>{if((event.key==="Enter"||event.key===" ")&&event.target instanceof Element&&toggleKnowledgeGroup(event.target,ctx)){event.preventDefault();return;}if(event.key==="Escape"&&!event.defaultPrevented){const dialogClose=root.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"] [data-board-close]');if(dialogClose){event.preventDefault();dialogClose.click();return;}const menu=root.querySelector<HTMLDetailsElement>(".project-switcher[open]");if(menu){menu.open=false;menu.querySelector("summary")?.focus();}}});
+  root.addEventListener("input",event=>{if(event.target instanceof HTMLTextAreaElement&&event.target.closest(".chat-input-row"))resizeChatPrompt(event.target);});
+  root.addEventListener("input",event=>{if(page==="Chat"&&detail.startsWith("agent:")&&event.target instanceof HTMLTextAreaElement&&event.target.id==="agent-chat-prompt"){const options=root.querySelector("#direct-command-options");if(options)options.innerHTML=renderDirectCommands(detail.slice(6),projectFilter,event.target.value);}});
+  root.addEventListener("input",event=>{if(page==="Chat"&&detail.startsWith("issue:")&&event.target instanceof HTMLTextAreaElement&&event.target.id==="issue-chat-prompt"){const field=event.target;issueChatDrafts.set(detail.slice(6),field.value);const options=root.querySelector("#issue-mention-options");if(options)options.innerHTML=renderIssueMentions(detail.slice(6),field.value,field.selectionStart);}});
+  root.addEventListener("keydown",event=>{
+    if(event.isComposing||event.shiftKey||!(event.target instanceof HTMLTextAreaElement))return;
+    const field=event.target;
+    if(field.id==="issue-chat-prompt"){
+      const options=root.querySelector<HTMLElement>("#issue-mention-options");
+      const buttons=Array.from(options?.querySelectorAll<HTMLButtonElement>("button")??[]);
+      if(buttons.length){
+        const selected=Math.max(0,buttons.findIndex(b=>b.getAttribute("aria-selected")==="true"));
+        if(event.key==="ArrowDown"||event.key==="ArrowUp"){event.preventDefault();const next=(selected+(event.key==="ArrowDown"?1:-1)+buttons.length)%buttons.length;buttons.forEach((b,i)=>b.setAttribute("aria-selected",String(i===next)));buttons[next].scrollIntoView({block:"nearest"});return;}
+        if(event.key==="Escape"){event.preventDefault();if(options)options.innerHTML="";return;}
+        if(event.key==="Enter"){event.preventDefault();buttons[selected].click();return;}
+      }
+    }
+    if(event.key==="Enter"&&["console-prompt","agent-chat-prompt","issue-chat-prompt"].includes(field.id)){event.preventDefault();root.querySelector<HTMLButtonElement>(field.id==="issue-chat-prompt"?"[data-issue-send]":field.id==="agent-chat-prompt"?"[data-agent-send]":"[data-run-prompt]")?.click();}
+  });
 
   root.addEventListener("keydown",(event)=>{if(event.key==="Enter"&&event.target instanceof HTMLInputElement&&event.target.hasAttribute("data-project-tag-entry")){event.preventDefault();event.target.closest("[data-project-tags]")?.querySelector<HTMLButtonElement>("[data-project-tag-add]")?.click();}});
   root.addEventListener("input",(event)=>{
@@ -330,9 +449,10 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       workspace.query=event.target.value.toLowerCase();filterRows(root);return;
     }
     if(page!=="Chat"||!(event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement))return;const c=consoles[detail==="Claude"?"Claude":"Codex"];if(c.running)return;if(event.target.id==="console-dir")c.dir=event.target.value;if(event.target.id==="console-prompt")c.prompt=event.target.value;});
-  root.addEventListener("change",async (event)=>{const field=event.target;if(page==="Team"&&field instanceof HTMLSelectElement&&(field.id==="new-agent-harness"||field.id==="profile-harness")){syncModelFields(root,true);loadVisibleModels();return;}if(page==="Chat"&&field instanceof HTMLInputElement&&field.id==="console-dir"){keepRepository(consoleKey(detail==="Claude"?"Claude":"Codex"),field.value.trim());return;}if(page==="Projects"&&field instanceof HTMLInputElement&&field.dataset.projectTool){const p=getProject(detail);if(p){p.tools??={};const name=field.dataset.projectTool;p.tools[name]={enabled:field.checked,notes:p.tools[name]?.notes||""};await persistProjects();}return;}if(page==="Objectives"&&(field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement||field instanceof HTMLSelectElement)){const issue=issues().find(x=>x.id===detail&&x.project===projectFilter);const keys={"issue-title":"title","issue-description":"description","issue-criteria":"criteria","issue-status":"status","issue-assignee":"assignee","issue-reviewer":"reviewer","issue-repo":"repository","issue-priority":"priority","issue-workspace-policy":"workspacePolicy"} as const;const key=keys[field.id as keyof typeof keys];if(issue&&key){const status=root.querySelector<HTMLElement>(".mc-save-status");try{if(key==="title"&&!field.value.trim())throw new Error("Title is required");
+  root.addEventListener("change",async (event)=>{const field=event.target;if(page==="Chat"&&detail.startsWith("issue:")&&field instanceof HTMLSelectElement&&field.id==="issue-chat-attempt"){tab=field.value;render();return;}if(page==="Team"&&field instanceof HTMLSelectElement&&(field.id==="new-agent-harness"||field.id==="profile-harness")){syncModelFields(root,true);loadVisibleModels();return;}if(page==="Chat"&&field instanceof HTMLInputElement&&field.id==="console-dir"){keepRepository(consoleKey(detail==="Claude"?"Claude":"Codex"),field.value.trim());return;}if(page==="Projects"&&field instanceof HTMLInputElement&&field.dataset.projectTool){const p=getProject(detail);if(p){p.tools??={};const name=field.dataset.projectTool;p.tools[name]={enabled:field.checked,notes:p.tools[name]?.notes||""};await persistProjects();}return;}if(page==="Objectives"&&(field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement||field instanceof HTMLSelectElement)){const issue=issues().find(x=>x.id===detail&&x.project===projectFilter);const keys={"issue-title":"title","issue-description":"description","issue-criteria":"criteria","issue-status":"status","issue-assignee":"assignee","issue-reviewer":"reviewer","issue-repo":"repository","issue-priority":"priority","issue-workspace-policy":"workspacePolicy"} as const;const key=keys[field.id as keyof typeof keys];if(issue&&key){const status=root.querySelector<HTMLElement>(".mc-save-status");try{if(key==="title"&&!field.value.trim())throw new Error("Title is required");
       if(key==="status"){const next=statuses.find(s=>s===field.value);if(!next)throw new Error("Invalid status");queueMicrotask(()=>moveIssue(issue.id,next,state));if(status)status.textContent="";return;}
       if((key==="assignee"||key==="reviewer")&&execution(issue.id)?.active)throw new Error("Stop the execution before changing agents.");
+      if(field.value&&((key==="assignee"&&field.value===issue.reviewer)||(key==="reviewer"&&field.value===issue.assignee)))throw new Error("Choose a reviewer other than the assignee: review must be independent.");
       await saveIssue({...issue,[key]:field.value,...(key==="workspacePolicy"?{commitPolicy:"NO_COMMITS"}:{})});if(status)status.textContent="";if(key==="title"){const heading=root.querySelector(".mc-detail-toolbar strong");if(heading)heading.textContent=field.value}}catch(e){if(status)status.textContent=String(e);field.value=issue[key]||""}return;}}
 
 
@@ -377,6 +497,6 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   });
 
   render();
-  initIssueRuntime(()=>{if((page==="Sessions"||page==="Usage & Cost"||page==="Overview")&&!modal)render();});
+  initIssueRuntime(()=>{if((page==="Sessions"||page==="Usage & Cost"||page==="Overview"||(page==="Chat"&&detail.startsWith("issue:")))&&!modal)render();});
   void scanAgents().then(()=>{if((page==="Overview"||page==="Chat"||page==="Team"&&tab!=="Roles")&&!modal)render();});
 }

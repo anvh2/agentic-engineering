@@ -44,6 +44,9 @@ const (
 	ContextActionAvailable ContextAction = "AVAILABLE"
 	ContextActionSelected  ContextAction = "SELECTED"
 	ContextActionInjected  ContextAction = "INJECTED"
+	ContextActionReused    ContextAction = "REUSED"
+	ContextActionRead      ContextAction = "READ"
+	ContextActionSkipped   ContextAction = "SKIPPED"
 	ContextActionRetrieved ContextAction = "RETRIEVED"
 )
 

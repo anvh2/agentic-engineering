@@ -1,6 +1,8 @@
 package knowledge
 
 import (
+	"encoding/json"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -40,6 +42,52 @@ func TestSelectKnowledgeAppliesLoadRoleAndLanguage(t *testing.T) {
 	}
 	if want := []string{"a-assigned", "z-bootstrap"}; !reflect.DeepEqual(ids, want) {
 		t.Fatalf("selected entries = %v, want %v", ids, want)
+	}
+}
+
+// This is the authoritative engineering-knowledge/main manifest at a804093.
+// A normal implementation issue must not hide assigned testing or delivery
+// standards merely because its prose omits their capability names.
+func TestAssignedStandardsRemainDiscoverableWithAuthoritativeManifest(t *testing.T) {
+	raw, err := os.ReadFile("testdata/engineering-knowledge-manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pack KnowledgePack
+	if err := json.Unmarshal(raw, &pack); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		role  string
+		phase string
+	}{
+		{"implementation", "developer", "implement"},
+		{"review", "reviewer", "review"},
+		{"revision", "developer", "revise"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			selected, err := selectKnowledge(pack, KnowledgeContextRequest{
+				Role: tc.role, Languages: []string{"go"},
+				AssignedGroups: []string{"quality", "operations", "data"},
+				Task:           "Update the issue report", Phase: tc.phase,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids := map[string]bool{}
+			for _, entry := range selected {
+				ids[entry.ID] = true
+			}
+			for _, id := range []string{"ENGINEERING.md", "standards.testing.STANDARD.md", "standards.delivery.STANDARD.md", "standards.database.STANDARD.md", "standards.go.STANDARD.md"} {
+				if !ids[id] {
+					t.Errorf("%s missing from selected discovery", id)
+				}
+			}
+			if ids["guides.go-service.05-persistence.md"] || ids["guides.go-service.05b-transactions-migrations.md"] {
+				t.Error("task-specific data guides were selected for an unrelated report")
+			}
+		})
 	}
 }
 
@@ -93,5 +141,51 @@ func TestTaskPhaseDiscoveryPreservesMandatoryAndLanguageStandards(t *testing.T) 
 		if phase != "implement" && !ids["review"] {
 			t.Fatalf("missing phase knowledge: %s", phase)
 		}
+	}
+}
+
+func TestGroupAssignmentSelectsOnlyWhatTheTaskNeeds(t *testing.T) {
+	pack := KnowledgePack{Groups: []KnowledgeGroup{{ID: "data"}}, Entries: []KnowledgeEntry{
+		{ID: "dna", Load: "bootstrap", Kind: "engineering"},
+		{ID: "go", Load: "on-demand", Kind: "standards", Languages: []string{"go"}},
+		{ID: "schema", Load: "on-demand", Kind: "guides", Group: "data", Capabilities: []string{"data", "schema-documentation"}},
+		{ID: "recon", Load: "on-demand", Kind: "guides", Group: "data", Capabilities: []string{"reconciliation"}},
+		{ID: "verify", Load: "on-demand", Kind: "skills", Group: "data", Capabilities: []string{"quality"}},
+	}}
+	ids := func(request KnowledgeContextRequest) map[string]bool {
+		got, err := selectKnowledge(pack, request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]bool{}
+		for _, e := range got {
+			out[e.ID] = true
+		}
+		return out
+	}
+	base := KnowledgeContextRequest{Role: "developer", Languages: []string{"go"}, AssignedGroups: []string{"data"}}
+
+	simple := base
+	simple.Task, simple.Phase = "Write a docs report with repository data", "implement"
+	got := ids(simple)
+	if !got["dna"] || !got["go"] || got["schema"] || got["recon"] || got["verify"] {
+		t.Fatalf("simple task selected %v", got)
+	}
+
+	specific := base
+	specific.Task, specific.Phase = "Add reconciliation for ledger entries", "implement"
+	if got := ids(specific); !got["recon"] || got["schema"] || got["verify"] {
+		t.Fatalf("specific task selected %v", got)
+	}
+
+	review := base
+	review.Task, review.Phase = "Write a docs report", "review"
+	if got := ids(review); !got["verify"] || got["schema"] {
+		t.Fatalf("review selected %v", got)
+	}
+
+	open := base
+	if got := ids(open); !got["schema"] || !got["recon"] || !got["verify"] {
+		t.Fatalf("a group without a task must stay fully available: %v", got)
 	}
 }

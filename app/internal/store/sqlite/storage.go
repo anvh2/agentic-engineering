@@ -114,6 +114,7 @@ type migration struct {
 	name         string
 	sql          string
 	legacyImport bool
+	repair       bool
 }
 
 func loadMigrations() ([]migration, error) {
@@ -140,6 +141,7 @@ func loadMigrations() ([]migration, error) {
 			name:         n,
 			sql:          string(b),
 			legacyImport: n == "005_import_legacy_desktop_records.sql",
+			repair:       n == repairMigration,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].version < out[j].version })
@@ -160,13 +162,16 @@ func LatestVersion() int {
 	return len(ms)
 }
 
+// migrate brings the database to the latest version and verifies it. A newer
+// schema, a changed applied migration or a schema missing part of its history
+// is refused. Checksums of migrations applied before they were recorded are
+// stored only once the schema has been verified.
 func migrate(ctx context.Context, db *sql.DB, path string) error {
 	ms, err := loadMigrations()
 	if err != nil {
 		return err
 	}
-	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
-		version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)`); err != nil {
+	if err := ensureMigrationTable(ctx, db); err != nil {
 		return err
 	}
 	var current int
@@ -176,15 +181,28 @@ func migrate(ctx context.Context, db *sql.DB, path string) error {
 	if current > len(ms) {
 		return fmt.Errorf("%w: database at version %d, application knows %d", ErrNewerSchema, current, len(ms))
 	}
-	if current == len(ms) {
-		return nil
+	if err := verifyChecksums(ctx, db, ms); err != nil {
+		return err
 	}
-	if current > 0 {
-		if err := backupSchema(ctx, db, path, current); err != nil {
+	if current < len(ms) {
+		if current > 0 {
+			if err := backupSchema(ctx, db, path, current); err != nil {
+				return err
+			}
+		}
+		if err := applyMigrations(ctx, db, ms, current); err != nil {
 			return err
 		}
 	}
-	for _, m := range ms[current:] {
+	if err := verifySchema(ctx, db, path); err != nil {
+		return err
+	}
+	return recordChecksums(ctx, db, ms)
+}
+
+// applyMigrations applies ms[from:] in order, each in its own transaction.
+func applyMigrations(ctx context.Context, db *sql.DB, ms []migration, from int) error {
+	for _, m := range ms[from:] {
 		if strings.HasPrefix(m.sql, foreignKeysOffDirective) {
 			if err := applyWithForeignKeysOff(ctx, db, m); err != nil {
 				return fmt.Errorf("apply %s: %w", m.name, err)
@@ -212,11 +230,15 @@ func migrate(ctx context.Context, db *sql.DB, path string) error {
 						return err
 					}
 				}
+			} else if m.repair {
+				if err := repairIssueConversationMessages(ctx, tx, ms, m.sql); err != nil {
+					return err
+				}
 			} else if _, err := tx.ExecContext(ctx, m.sql); err != nil {
 				return err
 			}
-			_, err = tx.ExecContext(ctx, `INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)`,
-				m.version, m.name, time.Now().UTC().Format(time.RFC3339Nano))
+			_, err = tx.ExecContext(ctx, `INSERT INTO schema_migrations(version, name, applied_at, checksum) VALUES (?, ?, ?, ?)`,
+				m.version, m.name, time.Now().UTC().Format(time.RFC3339Nano), checksum(m))
 			return err
 		})
 		if err != nil {
@@ -308,8 +330,8 @@ func applyWithForeignKeysOff(ctx context.Context, db *sql.DB, m migration) (err 
 	if violations > 0 {
 		return fmt.Errorf("%d foreign key violations after the rebuild; the migration was rolled back", violations)
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)`,
-		m.version, m.name, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations(version, name, applied_at, checksum) VALUES (?, ?, ?, ?)`,
+		m.version, m.name, time.Now().UTC().Format(time.RFC3339Nano), checksum(m)); err != nil {
 		return err
 	}
 	return tx.Commit()

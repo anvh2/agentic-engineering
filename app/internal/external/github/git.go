@@ -43,8 +43,14 @@ func (c *Client) WithMaxBytes(n int64) *Client {
 	return c
 }
 
-// ErrTooLarge reports a checkout that exceeds the download quota.
-var ErrTooLarge = errors.New("knowledge source exceeds the download size limit")
+var (
+	// ErrTooLarge reports a checkout that exceeds the download quota.
+	ErrTooLarge = errors.New("knowledge source exceeds the download size limit")
+	// ErrInvalidURL reports a knowledge source that is not a github.com repository URL.
+	ErrInvalidURL = errors.New("not an HTTPS github.com repository URL")
+	// ErrInvalidRef reports a branch or tag name Git cannot use.
+	ErrInvalidRef = errors.New("invalid Git branch or tag")
+)
 
 // checkoutSize adds up the regular files under dir, stopping once limit is passed.
 func checkoutSize(ctx context.Context, dir string, limit int64) (int64, error) {
@@ -85,12 +91,12 @@ func New(directory string, syncTimeout, refsTimeout time.Duration) *Client {
 func ParseURL(raw string) (string, string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Scheme != "https" || !strings.EqualFold(u.Host, "github.com") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return "", "", errors.New("enter an HTTPS github.com repository URL")
+		return "", "", fmt.Errorf("%w: enter an HTTPS github.com repository URL", ErrInvalidURL)
 	}
 	parts := strings.Split(strings.Trim(u.EscapedPath(), "/"), "/")
 	valid := regexp.MustCompile("^[A-Za-z0-9_.-]+$")
 	if len(parts) < 2 || !valid.MatchString(parts[0]) || !valid.MatchString(strings.TrimSuffix(parts[1], ".git")) {
-		return "", "", errors.New("invalid GitHub owner/repository")
+		return "", "", fmt.Errorf("%w: invalid GitHub owner/repository", ErrInvalidURL)
 	}
 	repo := "https://github.com/" + parts[0] + "/" + strings.TrimSuffix(parts[1], ".git")
 	ref := "main"
@@ -100,7 +106,7 @@ func ParseURL(raw string) (string, string, error) {
 		} else if len(parts) > 4 && parts[2] == "releases" && parts[3] == "tag" {
 			ref = strings.Join(parts[4:], "/")
 		} else {
-			return "", "", errors.New("use a repository URL, /tree/<branch>, or /releases/tag/<tag>")
+			return "", "", fmt.Errorf("%w: use a repository URL, /tree/<branch>, or /releases/tag/<tag>", ErrInvalidURL)
 		}
 	}
 	if err := validateKnowledgeRef(ref); err != nil {
@@ -111,16 +117,16 @@ func ParseURL(raw string) (string, string, error) {
 
 func validateKnowledgeRef(ref string) error {
 	if len(ref) == 0 || len(ref) > 255 || strings.HasPrefix(ref, "-") || strings.HasPrefix(ref, "/") || strings.HasSuffix(ref, "/") || strings.Contains(ref, "..") || strings.Contains(ref, "//") || strings.Contains(ref, "@{") || strings.HasSuffix(ref, ".lock") {
-		return errors.New("invalid Git branch or tag")
+		return ErrInvalidRef
 	}
 	for _, part := range strings.Split(ref, "/") {
 		if part == "." || strings.HasPrefix(part, ".") || strings.HasSuffix(part, ".") {
-			return errors.New("invalid Git branch or tag")
+			return ErrInvalidRef
 		}
 	}
 	for _, ch := range ref {
 		if !((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || strings.ContainsRune("_./-", ch)) {
-			return errors.New("invalid Git branch or tag")
+			return ErrInvalidRef
 		}
 	}
 	return nil

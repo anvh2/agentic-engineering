@@ -27,6 +27,11 @@ jobs:
         run: |
           npm ci
           npm run typecheck
+          node tests/issue-commands.test.mjs
+          node tests/issue-message-format.test.mjs
+          node tests/delivery-config.test.mjs
+          node tests/usage-totals.test.mjs
+          node tests/activity-status.test.mjs
           npm run build
       - name: Deterministic efficiency tools
         run: python3 -m unittest discover -s app/tests/efficiency -v
@@ -44,17 +49,21 @@ jobs:
           GOTOOLCHAIN: local
         run: |
           go vet ./...
-          go test -race ./...
-          go test -race -tags integration ./tests/...
+          # The execution suite alone runs for more than Go's default 10
+          # minutes under -race (D-14); a timeout still fails the step.
+          go test -race -timeout 45m ./...
+          go test -race -timeout 60m -tags integration ./tests/...
           go vet -tags nativeacceptance ./tests/...
-          go vet -tags duckdbintegration ./tests/integration/duckdb
+          go vet -tags agentmock . ./cmd/...
+          go vet -tags duckdbintegration ./tests/integration/duckdb ./tests/execution
           go test -race -count=1 -tags duckdbintegration ./internal/store/duckdb ./tests/integration/duckdb
+          go test -race -count=1 -tags duckdbintegration -run 'DuckDB' ./tests/execution
           go build ./...
       - name: Production desktop build
         working-directory: app
         run: |
           go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.2
-          "$(go env GOPATH)/bin/wails" build -skipbindings
+          "$(go env GOPATH)/bin/wails" build -skipbindings -ldflags "$(tools/ldflags.sh)"
           rm -rf build/bin
       - name: Go vulnerability scan
         working-directory: app

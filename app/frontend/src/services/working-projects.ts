@@ -1,8 +1,11 @@
 import { WorkingProjects } from "../wailsjs/go/cmd/IssueRuntime";
 import { working } from "../wailsjs/go/models";
-import type { AppState } from "../types";
+import type { AppState, DeliveryPolicyValue } from "../types";
 import { nativeRuntime } from "./issue-runtime";
 import { setProjectPrefixes } from "./work-board";
+
+const policies:DeliveryPolicyValue[]=["KEEP_ISOLATED","EXPORT_PATCHES","LOCAL_COMMITS","PULL_REQUESTS"];
+const policyOf=(value:string):DeliveryPolicyValue=>policies.find(p=>p===value)??"KEEP_ISOLATED";
 
 export async function syncWorkingProjects(state: AppState, options: {migrate?: boolean; save?: boolean}): Promise<void> {
   if (!nativeRuntime()) return;
@@ -18,6 +21,8 @@ export async function syncWorkingProjects(state: AppState, options: {migrate?: b
     repositories: state.repos.filter(repo => project.repos.includes(repo.id)),
     defaultRepository: project.defaultRepo ?? "",
     knowledge: project.knowledge ?? {},
+    deliveryPolicy: project.deliveryPolicy ?? "KEEP_ISOLATED",
+    deliveryDependencies: project.deliveryDependencies ?? [],
   })) : [];
   let rows: working.Project[];
   try {
@@ -39,6 +44,8 @@ export async function syncWorkingProjects(state: AppState, options: {migrate?: b
     repos: (project.repositories ?? []).map(repo => repo.id),
     defaultRepo: project.defaultRepository,
     knowledge: project.knowledge ?? {},
+    deliveryPolicy: policyOf(project.deliveryPolicy),
+    deliveryDependencies: project.deliveryDependencies ?? [],
   }));
   setProjectPrefixes(state.projects.map(project => [project.id, project.issuePrefix ?? ""] as const));
   const linked = (rows ?? []).flatMap(project => project.repositories ?? []);

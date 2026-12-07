@@ -276,19 +276,23 @@ func probeVersion(ctx context.Context, directory, searchPath string, timeout tim
 }
 
 // boundedProbeOutput drains excess output without retaining it.
+// It does not embed bytes.Buffer: the promoted ReadFrom would let io.Copy
+// bypass Write and ignore the limit.
 type boundedProbeOutput struct {
-	bytes.Buffer
+	buf      bytes.Buffer
 	overflow bool
 }
 
+func (b *boundedProbeOutput) String() string { return b.buf.String() }
+
 func (b *boundedProbeOutput) Write(p []byte) (int, error) {
 	n := len(p)
-	remaining := 4096 - b.Len()
+	remaining := 4096 - b.buf.Len()
 	if n > remaining {
 		b.overflow = true
-		p = p[:remaining]
+		p = p[:max(remaining, 0)]
 	}
-	_, err := b.Buffer.Write(p)
+	_, err := b.buf.Write(p)
 	return n, err
 }
 

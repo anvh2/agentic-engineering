@@ -34,7 +34,7 @@ type (
 	Batch                 = observability.Batch
 )
 
-var ErrConflictingReplay = errors.New("same telemetry UID submitted with different content")
+var ErrConflictingReplay = observability.ErrConflictingReplay
 
 // Ingest writes a bounded batch in one transaction. No external calls or
 // publishing occur while the transaction is open. Replayed identical records

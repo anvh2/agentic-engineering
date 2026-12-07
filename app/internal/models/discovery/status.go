@@ -8,6 +8,34 @@ type Status struct {
 	Authentication string `json:"authentication"`
 	State          string `json:"state"`
 	Diagnostic     string `json:"diagnostic"`
+	// Runtime says whether chat can actually run, layer by layer. State and
+	// Authentication describe only the native CLI.
+	Runtime Runtime `json:"runtime"`
+}
+
+// Runtime is the readiness of the ACP runtime a harness needs for chat. Ready
+// is true only when the adapter is installed and has completed the ACP
+// handshake with a compatible native CLI; execution is proven by the first turn.
+type Runtime struct {
+	Ready     bool  `json:"ready"`
+	Adapter   Layer `json:"adapter"`
+	Protocol  Layer `json:"protocol"`
+	Execution Layer `json:"execution"`
+}
+
+// Layer is one step of readiness. State is a short label; Kind is a stable
+// failure classification, empty when there is none.
+type Layer struct {
+	State      string `json:"state"`
+	Diagnostic string `json:"diagnostic"`
+	Kind       string `json:"kind"`
+	Retryable  bool   `json:"retryable"`
+	Version    string `json:"version"`
+	Done       int64  `json:"done"`
+	Total      int64  `json:"total"`
+	// Action is what the UI can offer: "install", "retry", "confirm" or empty.
+	Action string `json:"action"`
+	Notice string `json:"notice"`
 }
 
 // ModelOption is one model a native CLI offers the signed-in account. Value is

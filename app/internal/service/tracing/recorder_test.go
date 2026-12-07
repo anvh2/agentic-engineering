@@ -59,6 +59,28 @@ func info() AttemptInfo {
 	return AttemptInfo{ProjectUID: "p", IssueUID: "i", ExecutionUID: "e", Attempt: 1, Name: "Run"}
 }
 
+func TestSessionFallbackRejectsReusedSession(t *testing.T) {
+	r := newRecorder(t, &fakeSink{}, Config{})
+	a := r.Begin(info())
+	first := a.Start(a.Root(), "AGENT", "first", observability.SourceAeRuntime, "first", nil)
+	a.BindSession(first, "session-1")
+	if got, ok := r.sessionFor("session-1"); !ok || got.span != first {
+		t.Fatal("one session binding must resolve")
+	}
+	a.BindSession(first, "session-1") // duplicate notification is not ambiguous
+	if _, ok := r.sessionFor("session-1"); !ok {
+		t.Fatal("duplicate binding must retain exact correlation")
+	}
+	second := a.Start(a.Root(), "AGENT", "second", observability.SourceAeRuntime, "second", nil)
+	a.BindSession(second, "session-1")
+	if _, ok := r.sessionFor("session-1"); ok {
+		t.Fatal("delayed session-only telemetry could name either turn")
+	}
+	if got := r.attemptFor(a.TraceID()); got != a {
+		t.Fatal("W3C trace correlation must remain available")
+	}
+}
+
 func TestBatchesCoalesceInOrderAndFlushOnClose(t *testing.T) {
 	sink := &fakeSink{}
 	r := newRecorder(t, sink, Config{FlushInterval: time.Hour})
@@ -349,5 +371,30 @@ func TestSubmittedIsNotEvidenceOfPersistence(t *testing.T) {
 	}
 	if s := r.Stats(); s.Persisted != 1 || s.Pending != 0 {
 		t.Fatalf("persisted only after commit: %+v", s)
+	}
+}
+
+// A provider record conflicting with an already stored UID stays visible as an
+// anomaly (counted, LastError set), is not retried and is not loss. A runtime
+// record that conflicts is still a failure.
+func TestConflictingReplayIsLossOnlyForRuntimeRecords(t *testing.T) {
+	sink := &fakeSink{fail: func(observability.Batch) error { return observability.ErrConflictingReplay }}
+	recorder, err := New(sink, Config{FlushInterval: time.Millisecond, RetryBackoff: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = recorder.Close(context.Background()) }()
+	trace := observability.Trace{UID: "t"}
+	recorder.Submit(observability.Batch{Trace: trace, Events: []observability.Event{{UID: "p", Source: observability.SourceNativeHarness}}})
+	_ = recorder.Flush(t.Context())
+	if s := recorder.Stats(); s.ConflictingReplays != 1 || s.Failed != 0 || s.Retried != 0 || s.LastError == "" {
+		t.Fatalf("provider conflict is an anomaly, not loss: %+v", s)
+	}
+	recorder.Submit(observability.Batch{Trace: trace, Events: []observability.Event{{UID: "r", Source: observability.SourceAeRuntime}}})
+	if err := recorder.Flush(t.Context()); !errors.Is(err, ErrIncomplete) {
+		t.Fatalf("a conflicting runtime record must be reported as loss: %v", err)
+	}
+	if s := recorder.Stats(); s.ConflictingReplays != 1 || s.Failed != 1 || s.Retried != 0 {
+		t.Fatalf("runtime conflict: %+v", s)
 	}
 }

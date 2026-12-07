@@ -3,8 +3,10 @@ package desktop
 import (
 	"context"
 
+	"github.com/anvh2/agentic-engineering/app/internal/models/delivery"
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/models/team"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
+	"github.com/anvh2/agentic-engineering/app/internal/service/deliveries"
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 )
@@ -18,8 +20,12 @@ type IssueService interface {
 	Start(context.Context, issues.StartRequest) (issues.Execution, error)
 	Stop(string) (issues.Execution, error)
 	Comment(context.Context, string, string, string) (issues.CommentResult, error)
+	SendConversationMessage(context.Context, string, string, string, int, []string) (issues.CommentResult, error)
 	Accept(context.Context, string, string) (issues.Execution, error)
+	PreviewDelivery(context.Context, string, delivery.Policy) (deliveries.PlanView, error)
+	AcceptWithDelivery(context.Context, string, string, issues.DeliveryChoice) (issues.Execution, error)
 	Get(context.Context, string) (issues.Execution, error)
+	Conversation(ctx context.Context, projectID, issueID string, attempt int, beforeSeq int64, limit int) (issues.ConversationPage, error)
 	List(context.Context) ([]issues.Execution, error)
 	PreviewExecutionContext(context.Context, string, string) (issues.ExecutionContextPreview, error)
 }
@@ -29,10 +35,19 @@ type IssueRuntime struct {
 	ready          func() (IssueService, error)
 	readyTeam      func() (*team.Registry, error)
 	configurePaths func(map[string]string)
+	// browserImport allows the one-time import of earlier builds' browser
+	// records; false for an explicit data directory, which starts empty.
+	browserImport bool
 }
 
-func NewIssueRuntime(session *Session, ready func() (IssueService, error), readyTeam func() (*team.Registry, error), configurePaths func(map[string]string)) *IssueRuntime {
-	return &IssueRuntime{session: session, ready: ready, readyTeam: readyTeam, configurePaths: configurePaths}
+func NewIssueRuntime(session *Session, ready func() (IssueService, error), readyTeam func() (*team.Registry, error), configurePaths func(map[string]string), browserImport bool) *IssueRuntime {
+	return &IssueRuntime{session: session, ready: ready, readyTeam: readyTeam, configurePaths: configurePaths, browserImport: browserImport}
+}
+
+// AcceptsBrowserImport reports whether this data directory takes the records
+// earlier builds kept in browser storage. The storage itself is never cleared.
+func (r *IssueRuntime) AcceptsBrowserImport() bool {
+	return r.browserImport
 }
 
 func (r *IssueRuntime) current() (IssueService, context.Context, error) {
@@ -53,6 +68,9 @@ func (r *IssueRuntime) ImportTeam(profiles []team.Profile) ([]team.Profile, erro
 	registry, err := r.readyTeam()
 	if err != nil {
 		return nil, err
+	}
+	if !r.browserImport {
+		profiles = nil
 	}
 	return registry.Import(ctx, profiles)
 }
@@ -145,6 +163,9 @@ func (r *IssueRuntime) ConfigureHarnessPaths(paths map[string]string, importing 
 	if err != nil {
 		return nil, err
 	}
+	if importing && !r.browserImport {
+		paths = nil
+	}
 	saved, err := registry.HarnessPaths(ctx, paths, importing)
 	if err != nil {
 		return nil, err
@@ -173,6 +194,9 @@ func (r *IssueRuntime) ImportWorkingIssues(records []working.Issue) ([]working.I
 	service, ctx, err := r.current()
 	if err != nil {
 		return nil, err
+	}
+	if !r.browserImport {
+		records = nil
 	}
 	return service.ImportBoard(ctx, records)
 }
@@ -215,6 +239,16 @@ func (r *IssueRuntime) CommentOnIssue(issueID, requestID, body string) (issues.C
 	return result, issues.PublicError(err)
 }
 
+// SendConversationMessage routes to explicit participant identities.
+func (r *IssueRuntime) SendConversationMessage(issueID, requestID, body string, attempt int, agentIDs []string) (issues.CommentResult, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return issues.CommentResult{}, err
+	}
+	result, err := service.SendConversationMessage(ctx, issueID, requestID, body, attempt, agentIDs)
+	return result, issues.PublicError(err)
+}
+
 // AcceptIssue records the Director's acceptance of a reviewed result.
 func (r *IssueRuntime) AcceptIssue(issueID, note string) (issues.Execution, error) {
 	service, ctx, err := r.current()
@@ -222,6 +256,28 @@ func (r *IssueRuntime) AcceptIssue(issueID, note string) (issues.Execution, erro
 		return issues.Execution{}, err
 	}
 	result, err := service.Accept(ctx, issueID, note)
+	return result, issues.PublicError(err)
+}
+
+// PreviewDelivery returns the delivery plan the Director reviews before
+// accepting under a policy, with every blocker. It only reads.
+func (r *IssueRuntime) PreviewDelivery(issueID, policy string) (deliveries.PlanView, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return deliveries.PlanView{}, err
+	}
+	result, err := service.PreviewDelivery(ctx, issueID, delivery.Policy(policy))
+	return result, issues.PublicError(err)
+}
+
+// AcceptIssueWithDelivery accepts the reviewed result and delivers it under the
+// chosen policy. The choice names the plan revision the Director reviewed.
+func (r *IssueRuntime) AcceptIssueWithDelivery(issueID, note string, choice issues.DeliveryChoice) (issues.Execution, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return issues.Execution{}, err
+	}
+	result, err := service.AcceptWithDelivery(ctx, issueID, note, choice)
 	return result, issues.PublicError(err)
 }
 
@@ -233,6 +289,18 @@ func (r *IssueRuntime) GetIssueExecution(issueID string) (issues.Execution, erro
 		return issues.Execution{}, err
 	}
 	result, err := service.Get(ctx, issueID)
+	return result, issues.PublicError(err)
+}
+
+// IssueConversation returns one bounded page of an issue's conversation, newest
+// page first. attempt zero reads every attempt; beforeSeq pages toward older
+// messages; limit zero selects the default page size.
+func (r *IssueRuntime) IssueConversation(projectID, issueID string, attempt int, beforeSeq int64, limit int) (issues.ConversationPage, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return issues.ConversationPage{}, err
+	}
+	result, err := service.Conversation(ctx, projectID, issueID, attempt, beforeSeq, limit)
 	return result, issues.PublicError(err)
 }
 

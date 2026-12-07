@@ -19,10 +19,13 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/models/team"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	"github.com/anvh2/agentic-engineering/app/internal/service/deliveries"
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
@@ -40,6 +43,8 @@ const waitTimeout = 60 * time.Second
 type Options struct {
 	AssigneeHarness string
 	ReviewerHarness string
+	AssigneeEffort  string
+	ReviewerEffort  string
 	Criteria        string
 	Policy          working.WorkspacePolicy
 	// MCP serves the real loopback MCP endpoint and makes mock agents use it.
@@ -57,6 +62,26 @@ type Options struct {
 	Languages []string
 	// Knowledge replaces the default one-document pack.
 	Knowledge []KnowledgeDoc
+	// Settings wraps the desktop settings reader, to inject read failures.
+	Settings func(next func(context.Context) (teammodel.DesktopSettings, error)) func(context.Context) (teammodel.DesktopSettings, error)
+	// Store wraps the issue-facing collaboration service for error-path tests.
+	Store func(issues.Store) issues.Store
+	// Persistent installs the runner's persistent Claude transport, built around
+	// the mock Claude adapter it should fall back to.
+	Persistent func(inner collaboration.Adapter) collaboration.Adapter
+	// PersistentCodex installs a scripted app-server transport for Codex flows.
+	PersistentCodex func(inner collaboration.Adapter) collaboration.Adapter
+	// Delivery turns on Delivery Management with these boundaries. Nil leaves
+	// acceptance without delivery.
+	Delivery *Delivery
+}
+
+// Delivery names the boundaries of Delivery Management. A nil Git is the real
+// Git; the provider and registry are always supplied, never a real remote.
+type Delivery struct {
+	Git      deliveries.Git
+	Provider deliveries.Provider
+	Registry deliveries.Registry
 }
 
 // KnowledgeDoc is one document of a fixture knowledge pack.
@@ -89,9 +114,11 @@ type Fixture struct {
 	DB      *sqlite.Coordination
 	Core    *core.Service
 	Service *issues.Service
-	Agents  *team.Registry
-	Claude  *agentmock.Adapter
-	Codex   *agentmock.Adapter
+	// Deliveries is nil unless Options.Delivery is set.
+	Deliveries *deliveries.Service
+	Agents     *team.Registry
+	Claude     *agentmock.Adapter
+	Codex      *agentmock.Adapter
 
 	options  Options
 	runner   *collaboration.Runner
@@ -108,6 +135,19 @@ func New(t *testing.T, options Options) *Fixture {
 	t.Helper()
 	seed := Create(t, t.TempDir(), options)
 	return Open(t, seed, options)
+}
+
+// PassthroughLoginShell makes the shell whose PATH the Codex preflight probes
+// print the PATH it receives. Scenarios then do not depend on a developer
+// machine's /etc/paths.d reordering the toolchain; a scenario that tests the
+// reordering sets its own SHELL afterwards.
+func PassthroughLoginShell(t *testing.T) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "shell")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nprintf %s \"$PATH\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHELL", path)
 }
 
 // Create writes repositories, knowledge, Team, project and issue records.
@@ -156,6 +196,7 @@ func Create(t *testing.T, dir string, options Options) Seed {
 	}
 	seed.Assignee = profile("Dev Agent", "dev", "Developer", options.AssigneeHarness)
 	seed.Reviewer = profile("Rev Agent", "rev", "Reviewer", options.ReviewerHarness)
+	seed.Assignee.Effort, seed.Reviewer.Effort = options.AssigneeEffort, options.ReviewerEffort
 	must(t, "save Team", db.SaveTeamAgents(ctx, []team.Profile{seed.Assignee, seed.Reviewer}, false))
 	project := working.Project{
 		ID:   seed.Project,
@@ -188,6 +229,8 @@ func Create(t *testing.T, dir string, options Options) Seed {
 // Open starts an application instance over seeded data, recovering whatever a
 // previous instance left behind.
 func Open(t *testing.T, seed Seed, options Options) *Fixture {
+	t.Helper()
+	PassthroughLoginShell(t)
 	t.Helper()
 	f := &Fixture{
 		Seed:    seed,
@@ -228,25 +271,53 @@ func (f *Fixture) start(t *testing.T) {
 	}
 	f.events, err = store.StartEventWriter(ctx, store.DefaultEventConfig(), write)
 	must(t, "start event writer", err)
+	var persistent collaboration.Adapter
+	if f.options.Persistent != nil {
+		persistent = f.options.Persistent(f.Claude)
+	}
+	var persistentCodex collaboration.Adapter
+	if f.options.PersistentCodex != nil {
+		persistentCodex = f.options.PersistentCodex(f.Codex)
+	}
 	f.runner, err = collaboration.Start(ctx, collaboration.Config{
-		Service:     f.Core,
-		MCPURL:      url,
-		EvidenceDir: filepath.Join(f.Dir, "evidence"),
-		Adapters:    []collaboration.Adapter{f.Claude, f.Codex},
-		Log:         log,
+		PersistentClaude: persistent,
+		PersistentCodex:  persistentCodex,
+		Service:          f.Core,
+		MCPURL:           url,
+		EvidenceDir:      filepath.Join(f.Dir, "evidence"),
+		Adapters:         []collaboration.Adapter{f.Claude, f.Codex},
+		Log:              log,
 	})
 	must(t, "start turn runner", err)
 	f.Core.SetMessageNotifier(f.runner.NotifyMessage)
 	f.Agents = team.NewRegistry(f.DB, log).WithRoleLoader(knowledge.LoadRoles)
+	issueStore := issues.Store(f.Core)
+	if f.options.Store != nil {
+		issueStore = f.options.Store(issueStore)
+	}
+	var delivering issues.Deliveries
+	if d := f.options.Delivery; d != nil {
+		var git deliveries.Git = workspace.Git{}
+		if d.Git != nil {
+			git = d.Git
+		}
+		f.Deliveries, err = deliveries.New(ctx, deliveries.Config{
+			Store: f.DB, Git: git, Provider: d.Provider, Registry: d.Registry,
+			PatchDir: filepath.Join(f.Dir, "evidence"), Log: log,
+		})
+		must(t, "create delivery service", err)
+		delivering = f.Deliveries
+	}
 	f.Service, err = issues.New(ctx, issues.Config{
-		Turns:     f.runner,
-		Store:     f.Core,
-		Board:     f.DB,
-		Durable:   f.DB,
-		Events:    f.events,
-		Agents:    f.Agents,
-		Context:   issues.NewContextBuilder(f.DB),
-		Knowledge: issues.LoadAgentKnowledge,
+		Deliveries: delivering,
+		Turns:      f.runner,
+		Store:      issueStore,
+		Board:      f.DB,
+		Durable:    f.DB,
+		Events:     f.events,
+		Agents:     f.Agents,
+		Context:    issues.NewContextBuilder(f.DB),
+		Knowledge:  issues.LoadAgentKnowledge,
 		Harness: func(_ context.Context, harness, model string) (agent.Binary, string, error) {
 			f.mu.Lock()
 			resolve := f.resolve
@@ -262,9 +333,43 @@ func (f *Fixture) start(t *testing.T) {
 		Heartbeat:   f.options.Heartbeat,
 		Log:         log,
 		Tracer:      f.options.Tracer,
+		Settings:    f.settingsReader(),
 	})
 	must(t, "start issue service", err)
+	// The application wires the runner's message observer to the issue service
+	// (cmd/issues.go); tests must run the same wiring.
+	f.runner.OnMessage(f.Service.ObjectiveChanged)
+	if f.Deliveries != nil {
+		must(t, "start delivery service", f.Deliveries.Start())
+	}
 	f.open = true
+}
+
+func (f *Fixture) settingsReader() func(context.Context) (teammodel.DesktopSettings, error) {
+	if f.options.Settings == nil {
+		return f.DB.DesktopSettings
+	}
+	return f.options.Settings(f.DB.DesktopSettings)
+}
+
+// SetBudget saves the Director's budget the way the settings screen does.
+func (f *Fixture) SetBudget(t *testing.T, cents int64, enforcement string) {
+	t.Helper()
+	must(t, "save budget", f.DB.SaveDesktopSettings(context.Background(),
+		teammodel.DesktopSettings{BudgetCents: cents, Currency: teammodel.CurrencyUSD, BudgetEnforcement: enforcement}, false))
+}
+
+// SetSettings saves the whole desktop settings record.
+func (f *Fixture) SetSettings(t *testing.T, settings teammodel.DesktopSettings) {
+	t.Helper()
+	must(t, "save settings", f.DB.SaveDesktopSettings(context.Background(), settings, false))
+}
+
+// SetNativeProfile saves the native harness profile the way the settings screen does.
+func (f *Fixture) SetNativeProfile(t *testing.T, profile string) {
+	t.Helper()
+	must(t, "save native profile", f.DB.SaveDesktopSettings(context.Background(),
+		teammodel.DesktopSettings{Currency: teammodel.CurrencyUSD, NativeProfile: profile}, false))
 }
 
 // SetResolver replaces the harness preflight.
@@ -285,6 +390,12 @@ func (f *Fixture) Close(t *testing.T) {
 	defer cancel()
 	if err := f.Service.Close(ctx); err != nil {
 		t.Errorf("close issue service: %v", err)
+	}
+	if f.Deliveries != nil {
+		if err := f.Deliveries.Close(ctx); err != nil {
+			t.Errorf("close delivery service: %v", err)
+		}
+		f.Deliveries = nil
 	}
 	f.runner.Close()
 	if f.endpoint != nil {
@@ -396,6 +507,49 @@ func (f *Fixture) RunSnapshot(t *testing.T, turnID string) map[string]any {
 	var snapshot map[string]any
 	must(t, "decode run snapshot", json.Unmarshal([]byte(raw), &snapshot))
 	return snapshot
+}
+
+// Lifecycle is the stored state of an objective and of its sessions.
+type Lifecycle struct {
+	Status   string
+	Sessions map[string]int // session state -> count
+	Turns    int
+}
+
+// ObjectiveLifecycle reads an objective's status, the states of its sessions and
+// how many turns it still holds, through a separate read-only connection.
+func (f *Fixture) ObjectiveLifecycle(t *testing.T, objectiveID string) Lifecycle {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(f.Dir, "runtime.sqlite"))
+	must(t, "open lifecycle reader", err)
+	defer func() { must(t, "close lifecycle reader", db.Close()) }()
+	out := Lifecycle{Sessions: map[string]int{}}
+	must(t, "read objective status", db.QueryRow("SELECT status FROM objectives WHERE id = ?", objectiveID).Scan(&out.Status))
+	rows, err := db.Query(`SELECT s.state, COUNT(*) FROM sessions s JOIN participants p ON p.id = s.participant_id WHERE p.objective_id = ? GROUP BY s.state`, objectiveID)
+	must(t, "read session states", err)
+	defer func() { must(t, "close session rows", rows.Close()) }()
+	for rows.Next() {
+		var state string
+		var n int
+		must(t, "scan session state", rows.Scan(&state, &n))
+		out.Sessions[state] = n
+	}
+	must(t, "iterate session states", rows.Err())
+	must(t, "count turns", db.QueryRow(`SELECT COUNT(*) FROM turns t JOIN sessions s ON s.id = t.session_id JOIN participants p ON p.id = s.participant_id WHERE p.objective_id = ?`, objectiveID).Scan(&out.Turns))
+	return out
+}
+
+// ReopenObjective rewrites an objective and its sessions as an earlier app
+// version left them (ACTIVE), to test that recovery settles them again.
+func (f *Fixture) ReopenObjective(t *testing.T, objectiveID string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(f.Dir, "runtime.sqlite"))
+	must(t, "open lifecycle writer", err)
+	defer func() { must(t, "close lifecycle writer", db.Close()) }()
+	_, err = db.Exec(`UPDATE sessions SET state = 'ACTIVE', closed_at = NULL WHERE participant_id IN (SELECT id FROM participants WHERE objective_id = ?)`, objectiveID)
+	must(t, "reopen sessions", err)
+	_, err = db.Exec(`UPDATE objectives SET status = 'ACTIVE' WHERE id = ?`, objectiveID)
+	must(t, "reopen objective", err)
 }
 
 // InitRepository creates a Git repository with one commit.

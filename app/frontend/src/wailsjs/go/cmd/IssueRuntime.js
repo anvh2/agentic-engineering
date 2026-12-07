@@ -6,6 +6,14 @@ export function AcceptIssue(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['AcceptIssue'](arg1, arg2);
 }
 
+export function AcceptIssueWithDelivery(arg1, arg2, arg3) {
+  return window['go']['cmd']['IssueRuntime']['AcceptIssueWithDelivery'](arg1, arg2, arg3);
+}
+
+export function AcceptsBrowserImport() {
+  return window['go']['cmd']['IssueRuntime']['AcceptsBrowserImport']();
+}
+
 export function CommentOnIssue(arg1, arg2, arg3) {
   return window['go']['cmd']['IssueRuntime']['CommentOnIssue'](arg1, arg2, arg3);
 }
@@ -34,6 +42,10 @@ export function ImportWorkingIssues(arg1) {
   return window['go']['cmd']['IssueRuntime']['ImportWorkingIssues'](arg1);
 }
 
+export function IssueConversation(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['cmd']['IssueRuntime']['IssueConversation'](arg1, arg2, arg3, arg4, arg5);
+}
+
 export function ListInactiveTeamAgents() {
   return window['go']['cmd']['IssueRuntime']['ListInactiveTeamAgents']();
 }
@@ -50,6 +62,10 @@ export function ListWorkingIssues() {
   return window['go']['cmd']['IssueRuntime']['ListWorkingIssues']();
 }
 
+export function PreviewDelivery(arg1, arg2) {
+  return window['go']['cmd']['IssueRuntime']['PreviewDelivery'](arg1, arg2);
+}
+
 export function PreviewExecutionContext(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['PreviewExecutionContext'](arg1, arg2);
 }
@@ -64,6 +80,10 @@ export function SaveWorkingIssue(arg1) {
 
 export function SelectedProject(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['SelectedProject'](arg1, arg2);
+}
+
+export function SendConversationMessage(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['cmd']['IssueRuntime']['SendConversationMessage'](arg1, arg2, arg3, arg4, arg5);
 }
 
 export function SetTeamAgentActive(arg1, arg2) {

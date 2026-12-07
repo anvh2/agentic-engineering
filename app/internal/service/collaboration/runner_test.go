@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -79,4 +80,114 @@ func TestCancellationRevokesTurn(t *testing.T) {
 	if _, err := service.Authenticate(ctx, spec.Token); !errors.Is(err, erp.Unauthenticated) {
 		t.Fatalf("cancelled credential remains valid: %v", err)
 	}
+}
+
+// scripted answers each turn with the next step and records the specs it got.
+type scripted struct {
+	steps []func(agent.TurnSpec, func(agent.Event)) (agent.TurnResult, error)
+	specs []agent.TurnSpec
+}
+
+func (s *scripted) Kind() agent.Kind { return agent.Claude }
+
+func (s *scripted) Run(_ context.Context, spec agent.TurnSpec, emit func(agent.Event)) (agent.TurnResult, error) {
+	s.specs = append(s.specs, spec)
+	return s.steps[len(s.specs)-1](spec, emit)
+}
+
+func confirmed(spec agent.TurnSpec, emit func(agent.Event)) (agent.TurnResult, error) {
+	native := spec.NativeSessionID
+	if native == "" {
+		native = spec.NewSessionID
+	}
+	emit(agent.Event{Seq: 1, Type: "system", NativeID: native, Raw: []byte(`{"type":"system","subtype":"init"}`)})
+	return agent.TurnResult{NativeSessionID: native, FinalText: "done"}, nil
+}
+
+// A resumed turn that failed before the harness ran (here a spawn failure)
+// says nothing about the native session: the next turn resumes it instead of
+// starting over. A harness that ran and exited without confirming the session
+// (an expired or unknown session) retires it, and the next turn starts a new
+// native session with the bootstrap.
+func TestSessionSurvivesFailuresBeforeTheHarnessRanButNotRejectedResumes(t *testing.T) {
+	ctx := context.Background()
+	service := coretest.New(t).Service
+	adapter := &scripted{steps: []func(agent.TurnSpec, func(agent.Event)) (agent.TurnResult, error){
+		confirmed,
+		func(agent.TurnSpec, func(agent.Event)) (agent.TurnResult, error) {
+			return agent.TurnResult{}, fmt.Errorf("run claude: %w", fmt.Errorf("%w: fork/exec: resource temporarily unavailable", agent.ErrNotStarted))
+		},
+		confirmed,
+		func(_ agent.TurnSpec, emit func(agent.Event)) (agent.TurnResult, error) {
+			emit(agent.Event{Seq: 1, Type: "stderr", Raw: []byte(`{"type":"stderr"}`)})
+			return agent.TurnResult{ExitCode: 1}, nil // the harness refused the resume
+		},
+		confirmed,
+		func(agent.TurnSpec, func(agent.Event)) (agent.TurnResult, error) {
+			// Started, then lost before writing anything: zero events does not
+			// prove the turn never reached the native session.
+			return agent.TurnResult{}, errors.New("run claude: stream closed")
+		},
+		confirmed,
+	}}
+	r, participant := turntest.New(t, service, "http://127.0.0.1:1/mcp", adapter)
+	binary := agent.Binary{Kind: agent.Claude, Path: "/bin/true", Version: "fixture"}
+	run := func(prompt string) collaboration.TurnReport {
+		report, _ := r.RunTurn(ctx, turntest.Request(participant, prompt, "bootstrap", binary))
+		return report
+	}
+	first := run("first")
+	if failed := run("spawn fails"); failed.State != "FAILED" {
+		t.Fatalf("spawn failure: %+v", failed)
+	}
+	resumed := run("after spawn failure")
+	if resumed.SessionID != first.SessionID || adapter.specs[2].NativeSessionID != first.NativeSessionID || adapter.specs[2].Instructions != "" {
+		t.Fatalf("a failure before the harness ran discarded a resumable session: first=%+v spec=%+v", first, adapter.specs[2])
+	}
+	if rejected := run("resume rejected"); rejected.State != "FAILED" {
+		t.Fatalf("rejected resume: %+v", rejected)
+	}
+	fresh := run("after rejected resume")
+	spec := adapter.specs[4]
+	if fresh.SessionID == first.SessionID || spec.NativeSessionID != "" || spec.NewSessionID == "" || spec.Instructions != "bootstrap" {
+		t.Fatalf("a rejected resume must start a new native session with the bootstrap: %+v %+v", fresh, spec)
+	}
+	if lost := run("lost without output"); lost.State != "FAILED" {
+		t.Fatalf("silent failure: %+v", lost)
+	}
+	after := run("after silent failure")
+	if spec := adapter.specs[6]; after.SessionID == fresh.SessionID || spec.NativeSessionID != "" || spec.Instructions != "bootstrap" {
+		t.Fatalf("zero events without start evidence must not keep the session: %+v %+v", after, spec)
+	}
+}
+
+// ResumesSession answers by BeginTurn's own rule, so a caller sends a delta
+// that relies on the session's memory only when the session will be resumed.
+func TestResumesSessionFollowsTheTurnRule(t *testing.T) {
+	ctx := context.Background()
+	service := coretest.New(t).Service
+	adapter := &scripted{steps: []func(agent.TurnSpec, func(agent.Event)) (agent.TurnResult, error){
+		confirmed,
+		func(_ agent.TurnSpec, emit func(agent.Event)) (agent.TurnResult, error) {
+			emit(agent.Event{Seq: 1, Type: "stderr", Raw: []byte(`{"type":"stderr"}`)})
+			return agent.TurnResult{ExitCode: 1}, nil
+		},
+	}}
+	r, participant := turntest.New(t, service, "http://127.0.0.1:1/mcp", adapter)
+	binary := agent.Binary{Kind: agent.Claude, Path: "/bin/true", Version: "fixture"}
+	check := func(bin agent.Binary, want bool, when string) {
+		t.Helper()
+		got, err := service.ResumesSession(ctx, participant, bin)
+		if err != nil || got != want {
+			t.Fatalf("%s: resumes = %v, %v; want %v", when, got, err, want)
+		}
+	}
+	check(binary, false, "before any turn")
+	if _, err := r.RunTurn(ctx, turntest.Request(participant, "first", "bootstrap", binary)); err != nil {
+		t.Fatal(err)
+	}
+	check(binary, true, "after a confirmed turn")
+	check(agent.Binary{Kind: agent.Claude, Path: "/bin/true", Version: "upgraded"}, false, "after a binary upgrade")
+	_, _ = r.RunTurn(ctx, turntest.Request(participant, "rejected", "bootstrap", binary))
+	check(binary, false, "after the harness rejected the resume")
 }
