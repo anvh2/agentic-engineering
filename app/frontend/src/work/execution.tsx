@@ -175,7 +175,7 @@ export function Evidence({run}:{run?:Execution}){
  </section>;
 }
 
-import {parseReviewMessage,verdictLabel,stateKey,type ParsedReview} from "./reviewMessage";
+import {parseReviewMessage,verdictLabel,stateKey,type ParsedReview,outcomeTone} from "./reviewMessage";
 import {turnLabel} from "../services/activity-status";
 type Item={at:string;key:string;actor:string;text:string;block:boolean;review?:ParsedReview};
 
@@ -203,12 +203,11 @@ export function Timeline({issue,run,tab}:{issue:Issue;run?:Execution;tab:string}
 }
 
 function ReviewEvidence({review}:{review:ParsedReview}){
- const outcome=(status:string)=>status.toUpperCase()==="PASSED"?"Accepted":status.toUpperCase()==="FAILED"?"Failed":"Running";
  return <div className="wk-review" data-review-evidence>
   <p><span className="pill" data-status={review.verdict.toUpperCase()==="APPROVED"?"Accepted":"Failed"}>{verdictLabel(review.verdict)}</span></p>
   {review.findings&&<p>{review.findings}</p>}
   <table className="wk-review-table"><thead><tr><th>Criterion</th><th>Result</th><th>Evidence</th></tr></thead><tbody>
-   {review.criteria.map(c=><tr key={c.id}><td>{c.id}</td><td><span className="pill" data-status={outcome(c.status)}>{c.status}</span></td><td>{c.evidence}{c.command&&<> <code>{c.command}</code></>}</td></tr>)}
+   {review.criteria.map(c=><tr key={c.id}><td>{c.id}</td><td><span className="pill" data-status={outcomeTone(c.status)}>{c.status}</span></td><td>{c.evidence}{c.command&&<> <code>{c.command}</code></>}</td></tr>)}
   </tbody></table>
  </div>;
 }

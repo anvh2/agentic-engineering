@@ -22,6 +22,19 @@ try{
  const {messageTime,messageTimeTitle}=await load("message-time");
  const {renderMessage}=await load("chat-view","components");
 
+ // A review verdict is rendered as evidence, never as its raw JSON, and stays escaped.
+ const verdict='Review verdict: APPROVED\n\nFindings:\nAll criteria hold.\n\nVerification:\n'+JSON.stringify([{id:"AC-1",status:"PASSED",evidence:"<img src=x onerror=alert(1)>",command:"go test ./..."}]);
+ const reviewed=renderMessage({author:"Rev",body:verdict,markdown:true});
+ assert.match(reviewed,/data-review-evidence/);
+ assert.match(reviewed,/<td>AC-1<\/td>/);
+ assert.match(reviewed,/<code>go test \.\/\.\.\.<\/code>/);
+ assert.match(reviewed,/>Approved</);
+ assert.doesNotMatch(reviewed,/\[\{|&quot;id&quot;|"id":/);
+ assert.doesNotMatch(reviewed,/<img/);
+ // Text that only resembles a verdict, and direct chat text, stay as written.
+ assert.doesNotMatch(renderMessage({author:"Rev",body:"Review verdict: APPROVED\n\nFindings:\nx\n\nVerification:\nnot json",markdown:true}),/data-review-evidence/);
+ assert.doesNotMatch(renderMessage({author:"Claude",body:verdict}),/data-review-evidence/);
+
  // Formatting that a message may use.
  assert.equal(renderMarkdown("plain text"),"<p>plain text</p>");
  assert.equal(renderMarkdown("one\ntwo"),"<p>one<br>two</p>");

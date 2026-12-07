@@ -2,8 +2,17 @@ import {escapeHTML} from "./primitives";
 import type {ChatMessage,ChatBlock} from "../services/chat-conversation";
 import {renderMarkdown} from "../services/markdown";
 import {messageTime,messageTimeTitle} from "../services/message-time";
+import {outcomeTone,parseReviewMessage,verdictLabel,type ParsedReview} from "../work/reviewMessage";
 import type {Agent} from "../types";
+// A reviewer's verdict is shown as the same evidence table as in the issue's activity.
+function renderReview(review:ParsedReview){
+ const rows=review.criteria.map(c=>'<tr><td>'+escapeHTML(c.id)+'</td><td><span class="pill" data-status="'+outcomeTone(c.status)+'">'+escapeHTML(c.status)+'</span></td><td>'+escapeHTML(c.evidence)+(c.command?' <code>'+escapeHTML(c.command)+'</code>':'')+'</td></tr>').join("");
+ return '<div class="group-body wk-review" data-review-evidence><p><span class="pill" data-status="'+(review.verdict.toUpperCase()==="APPROVED"?"Accepted":"Failed")+'">'+escapeHTML(verdictLabel(review.verdict))+'</span></p>'+(review.findings?'<div class="markdown">'+renderMarkdown(review.findings)+'</div>':'')+'<table class="wk-review-table"><thead><tr><th>Criterion</th><th>Result</th><th>Evidence</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+}
 function renderBlocks(body:string,blocks:ChatBlock[]=[],markdown=false){
+ // Only stored issue messages use Markdown; direct chat text stays as written.
+ const review=markdown&&!blocks.length?parseReviewMessage(body):undefined;
+ if(review)return renderReview(review);
  return blocks.length?blocks.map(b=>b.kind==="text"?'<div class="group-body">'+escapeHTML(b.text)+'</div>':'<details data-tool-id="'+escapeHTML(b.id)+'" style="margin:6px 0;color:var(--subtle)"><summary style="cursor:pointer;font-size:12px;overflow-wrap:anywhere">'+(b.status==="completed"?"✓":b.status==="failed"?"×":"◌")+' '+escapeHTML(b.label||"Tool call")+' · '+escapeHTML(b.status)+'</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto;font-size:11px">'+escapeHTML(b.output||"No output reported")+'</pre></details>').join(""):'<div class="group-body'+(markdown?' markdown':'')+'">'+(markdown?renderMarkdown(body):escapeHTML(body))+'</div>';
 }
 export function renderMessage(m:ChatMessage,live?:{agent:Agent;activity:string;blocks?:ChatBlock[]}){
