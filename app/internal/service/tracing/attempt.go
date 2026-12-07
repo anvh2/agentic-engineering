@@ -41,9 +41,9 @@ type Attempt struct {
 	sent      map[string]uint64 // recent UIDs; DuckDB is the durable dedup boundary
 	sentOrder []sentEntry
 	sentSeq   uint64
-	budgets   map[string]bool  // budget snapshot keys already submitted
-	spans     map[string]*Span // by UID: starting a key twice returns the first span
-	epoch     string           // separates keys written by a resumed process from earlier ones
+	budgets   map[string]*budgetRecord // by budget key
+	spans     map[string]*Span         // by UID: starting a key twice returns the first span
+	epoch     string                   // separates keys written by a resumed process from earlier ones
 	resumed   bool
 }
 
@@ -98,7 +98,7 @@ func (r *Recorder) Begin(info AttemptInfo) *Attempt {
 			// DuckDB keeps microseconds; the anchor must round-trip for replay.
 			StartedAt: info.StartedAt.UTC().Truncate(time.Microsecond),
 		},
-		counters: map[string]int{}, agents: map[string]string{}, turns: map[string]int{}, ordinals: map[string]int{}, spans: map[string]*Span{}, parents: map[string]*Span{}, sent: map[string]uint64{}, budgets: map[string]bool{},
+		counters: map[string]int{}, agents: map[string]string{}, turns: map[string]int{}, ordinals: map[string]int{}, spans: map[string]*Span{}, parents: map[string]*Span{}, sent: map[string]uint64{}, budgets: map[string]*budgetRecord{},
 	}
 	if existing != nil {
 		a.trace, a.resumed, a.epoch = existing.Trace, true, strconv.FormatInt(time.Now().UnixNano(), 36)
@@ -404,25 +404,62 @@ func (a *Attempt) Configuration(fingerprint string, metadata map[string]string) 
 	}}})
 }
 
+// budgetRecord is the one snapshot of a budget key. It is kept so that a refused
+// submission can be repeated with the same UID, timestamp and values.
+type budgetRecord struct {
+	snapshot observability.BudgetSnapshot
+	accepted bool // the recorder queued it; persistence retries are its job
+}
+
 // Budget records the historical budget view; it never enforces anything. The
 // first snapshot of a key is the record: a later run of the same attempt must
-// not resubmit it, because the same UID with another timestamp or limit is a
-// conflicting write that the store rejects.
+// not take another, because the same UID with another timestamp or limit is a
+// conflicting write that the store rejects. A later call submits that first
+// snapshot again only if the recorder refused it.
 func (a *Attempt) Budget(key string, limitMicroUSD, knownSpendMicroUSD *int64, coverage observability.CoverageStatus) {
 	if a == nil || a.resumed {
 		return
 	}
 	a.mu.Lock()
-	recorded := a.budgets[key]
-	a.budgets[key] = true
-	a.mu.Unlock()
-	if recorded {
+	defer a.mu.Unlock()
+	record := a.budgets[key]
+	if record == nil {
+		record = &budgetRecord{snapshot: observability.BudgetSnapshot{
+			UID: uid("budget", a.trace.UID, key), Currency: "USD", LimitMicroUSD: copyAmount(limitMicroUSD),
+			KnownSpendMicroUSD: copyAmount(knownSpendMicroUSD), CoverageStatus: coverage, RecordedAt: time.Now().UTC(),
+		}}
+		a.budgets[key] = record
+	}
+	a.submitBudgetLocked(record)
+}
+
+// RetryBudget submits the snapshot of key again if the recorder refused it. It
+// never takes a new snapshot.
+func (a *Attempt) RetryBudget(key string) {
+	if a == nil {
 		return
 	}
-	a.submit(observability.Batch{Budgets: []observability.BudgetSnapshot{{
-		UID: uid("budget", a.trace.UID, key), Currency: "USD", LimitMicroUSD: limitMicroUSD,
-		KnownSpendMicroUSD: knownSpendMicroUSD, CoverageStatus: coverage, RecordedAt: time.Now().UTC(),
-	}}})
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if record := a.budgets[key]; record != nil {
+		a.submitBudgetLocked(record)
+	}
+}
+
+// submitBudgetLocked holds a.mu across Submit, which never blocks, so that
+// concurrent callers cannot queue the same snapshot twice.
+func (a *Attempt) submitBudgetLocked(record *budgetRecord) {
+	if !record.accepted {
+		record.accepted = a.recorder.Submit(observability.Batch{Trace: a.trace, Budgets: []observability.BudgetSnapshot{record.snapshot}})
+	}
+}
+
+func copyAmount(value *int64) *int64 {
+	if value == nil {
+		return nil
+	}
+	amount := *value
+	return &amount
 }
 
 // Finish ends the root span and finalizes the trace once.
