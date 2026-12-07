@@ -169,3 +169,32 @@ details[open]>summary>.wk-disclosure{transform:rotate(90deg)}
 .wk-delivery-sidebar .wk-delivery-edge-gate>span[aria-hidden=true]{transform:rotate(90deg)}
 .wk-delivery-sidebar .wk-evidence-group>summary,.wk-delivery-sidebar .wk-delivery-history-group>summary,.wk-delivery-sidebar .wk-delivery-history-repo>summary{flex-wrap:wrap;min-width:0;overflow-wrap:anywhere}
 .wk-delivery-sidebar .wk-delivery-history-body,.wk-delivery-sidebar .wk-execution-body{min-width:0}
+
+
+/* Antra V2 — Working, issue details and delivery evidence. */
+.wk-shell,.wk-menu { color: var(--ink); line-height: var(--line-ui); }
+.wk-shell .wk-toolbar { padding-inline: 20px; gap: 12px; }
+.wk-shell .wk-toolbar strong { font-weight: 600; }
+.wk-shell .wk-board { gap: 12px; padding: 14px; }
+.wk-shell .wk-column { background: var(--surface); border-radius: var(--radius-panel); }
+.wk-shell .wk-column header { gap: 8px; margin-bottom: 12px; }
+.wk-shell .wk-card { background: var(--raised); border-color: var(--edge); padding: 12px; gap: 8px; }
+.wk-shell .wk-card:hover { background: var(--selection); }
+.wk-shell .wk-row { min-height: 40px; padding: 9px 16px; }
+.wk-shell .wk-document { padding: clamp(20px, 3vw, 40px); }
+.wk-shell .wk-title { font-size: 22px; font-weight: 600; line-height: 1.4; }
+.wk-shell .wk-properties { background: var(--surface); }
+.wk-shell .wk-property { min-height: 34px; }
+.wk-shell .wk-detail-tabs button { min-height: 34px; }
+.wk-menu,.wk-modal { background: var(--raised); border-color: var(--edge); }
+.wk-shell .wk-composer { background: var(--surface); border-radius: 12px; }
+.wk-shell .wk-delivery-graph,.wk-shell .wk-delivery-history,.wk-shell .wk-delivery-timeline,.wk-shell .wk-delivery-recovery { border: 0; border-top: 1px solid var(--edge); border-radius: 0; padding: 14px 0; }
+.wk-shell .wk-report-card { border-color: var(--edge); }
+.wk-shell .wk-report-failure { border-color: #68434a; }
+.wk-shell .wk-report-metric { background: var(--surface); }
+.wk-shell .wk-report-metric strong { font-weight: 500; }
+.wk-shell .wk-delivery-history-group,.wk-shell .wk-delivery-history-repo { border-color: var(--edge); }
+@media(max-width:850px) {
+  .wk-shell .wk-document { padding: 20px; }
+  .wk-shell .wk-board { padding: 10px; gap: 10px; }
+}
