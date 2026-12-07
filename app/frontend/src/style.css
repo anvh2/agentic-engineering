@@ -1,5 +1,5 @@
 /* Shared desktop design tokens. All dimensions are CSS pixels, not global zoom. */
-:root{--font-ui:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;--type-xs:10px;--type-meta:10.5px;--type-control:11px;--type-body:12px;--type-section:13px;--type-heading:14.5px;--type-title:18px;--type-metric:22px;--weight-regular:400;--weight-medium:500;--weight-strong:500;--line-ui:1.45;--radius-small:4px;--radius-control:6px;--radius-panel:8px;--space-4:4px;--space-6:6px;--space-8:8px;--space-10:10px;--space-12:12px;--space-14:14px;--space-16:16px;--space-18:18px;--space-20:20px;--space-24:24px;--border-default:1px solid var(--edge);--icon-control:16px;--icon-nav:17px;--icon-empty:22px;--empty-icon-box:44px;--control-height:30px;--control-padding:6px 10px}
+:root{--font-ui:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;--type-xs:10px;--type-meta:10.5px;--type-control:11px;--type-body:12px;--type-section:13px;--type-heading:14.5px;--type-title:18px;--type-metric:22px;--weight-regular:400;--weight-medium:400;--weight-strong:500;--line-ui:1.45;--radius-small:4px;--radius-control:6px;--radius-panel:8px;--space-4:4px;--space-6:6px;--space-8:8px;--space-10:10px;--space-12:12px;--space-14:14px;--space-16:16px;--space-18:18px;--space-20:20px;--space-24:24px;--border-default:1px solid var(--edge);--icon-control:16px;--icon-nav:17px;--icon-empty:22px;--empty-icon-box:44px;--control-height:30px;--control-padding:6px 10px}
 *{box-sizing:border-box}
 body{margin:0;background:#17181a;color:#e1e2e5;font:var(--type-body)/var(--line-ui) var(--font-ui);color-scheme:dark}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -324,3 +324,22 @@ button.primary,.desktop-shell .ae-empty button{min-height:var(--control-height);
 /* Compact native typography; keep control geometry and icon sizes unchanged. */
 body{-webkit-font-smoothing:antialiased;font-weight:var(--weight-regular)}
 h1,h2,h3,h4,h5,h6,strong,b{font-weight:var(--weight-strong)}
+
+/* Quiet desktop chrome: retain boundaries for inputs, dialogs and status controls. */
+.desktop-shell .section-sidebar .nav,.desktop-shell button{font-weight:400}
+.desktop-shell .section-heading,.desktop-shell h1,.desktop-shell h2,.desktop-shell h3{font-weight:400;letter-spacing:0}
+.desktop-shell .home-overview strong,.desktop-shell .home-overview b{font-weight:500}
+.desktop-shell .home-overview .metric strong{font-weight:400}
+.desktop-shell .home-overview .home-list,.desktop-shell .home-overview .home-metrics,.desktop-shell .home-overview .home-empty{border:0;border-radius:0;background:transparent}
+.desktop-shell .home-overview .home-row{padding:8px 6px;border-bottom-color:#252529}
+.desktop-shell .home-overview .home-metrics{border-bottom:1px solid #252529}
+.desktop-shell .home-overview .home-metrics .metric{padding:10px 12px;border-right-color:#252529}
+.desktop-shell .home-overview .home-empty{background:#18181a;border-radius:6px}
+.desktop-shell .home-overview .home-section{margin-bottom:18px}
+.desktop-shell .home-overview .home-row button:not(.primary),.desktop-shell .home-overview .home-empty button:not(.primary),.desktop-shell .home-overview .heading-actions button:not(.primary){background:transparent;border-color:transparent;color:var(--subtle)}
+.desktop-shell .home-overview .home-row button:not(.primary):hover,.desktop-shell .home-overview .home-empty button:not(.primary):hover,.desktop-shell .home-overview .heading-actions button:not(.primary):hover{background:var(--raised);color:var(--ink)}
+.desktop-shell .primary{background:#d5d5da;color:#171719;border-color:transparent;box-shadow:none;font-weight:400}
+.desktop-shell .primary:hover{background:#e6e6e9}
+.desktop-shell .home-overview .primary{padding:5px 9px}
+.desktop-shell>.section-sidebar,.desktop-shell>main{border-color:#252529}
+.desktop-shell .app-breadcrumb{border-bottom-color:#252529}
