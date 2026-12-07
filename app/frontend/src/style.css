@@ -1,5 +1,5 @@
 /* Shared desktop design tokens. All dimensions are CSS pixels, not global zoom. */
-:root{--font-ui:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;--type-xs:10px;--type-meta:11px;--type-control:12px;--type-body:13px;--type-section:14px;--type-heading:16px;--type-title:20px;--type-metric:24px;--weight-regular:400;--weight-medium:500;--weight-strong:600;--line-ui:1.45;--radius-small:4px;--radius-control:6px;--radius-panel:8px;--space-4:4px;--space-6:6px;--space-8:8px;--space-10:10px;--space-12:12px;--space-14:14px;--space-16:16px;--space-18:18px;--space-20:20px;--space-24:24px;--border-default:1px solid var(--edge);--icon-control:16px;--icon-nav:17px;--icon-empty:22px;--empty-icon-box:44px;--control-height:30px;--control-padding:6px 10px}
+:root{--font-ui:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;--type-xs:10px;--type-meta:10.5px;--type-control:11px;--type-body:12px;--type-section:13px;--type-heading:14.5px;--type-title:18px;--type-metric:22px;--weight-regular:400;--weight-medium:400;--weight-strong:500;--line-ui:1.45;--radius-small:4px;--radius-control:6px;--radius-panel:8px;--space-4:4px;--space-6:6px;--space-8:8px;--space-10:10px;--space-12:12px;--space-14:14px;--space-16:16px;--space-18:18px;--space-20:20px;--space-24:24px;--border-default:1px solid var(--edge);--icon-control:16px;--icon-nav:17px;--icon-empty:22px;--empty-icon-box:44px;--control-height:30px;--control-padding:6px 10px}
 *{box-sizing:border-box}
 body{margin:0;background:#17181a;color:#e1e2e5;font:var(--type-body)/var(--line-ui) var(--font-ui);color-scheme:dark}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -96,7 +96,7 @@ input,textarea,select{background:#161619;border-color:#343439}textarea{resize:ve
 /* Work-centric desktop shell. Independently implemented; no third-party UI code. */
 .desktop-shell{height:100vh;min-height:0;overflow:hidden;background:#151517}
 .app-rail{width:62px;flex:0 0 62px;display:flex;flex-direction:column;align-items:center;gap:var(--space-8);padding:13px 5px;background:#151517;border-right:var(--border-default)}
-.rail-logo{display:grid;place-items:center;width:32px;height:32px;border-radius:var(--radius-panel);background:#e1e1e6;color:#25252a;font-weight:750;margin-bottom:12px}
+.rail-logo{display:grid;place-items:center;width:32px;height:32px;border-radius:var(--radius-panel);background:#e1e1e6;color:#25252a;font-weight:var(--weight-strong);margin-bottom:12px}
 .rail-item{border:0;background:transparent;color:#8e8e99;display:grid;justify-items:center;gap:var(--space-4);width:49px;padding:9px 2px;font-size:var(--type-xs)}.rail-item svg{width:19px;height:19px}.rail-item.active{background:#2d2d32;color:#f0f0f3}.rail-item:last-child{margin-top:auto}
 .desktop-shell>.section-sidebar{width:201px;position:static;height:100%;background:#1a1a1d;padding:16px 10px;border-color:#29292d}.section-sidebar .nav{padding:7px 8px;font-size:var(--type-control)}
 .harness-indicator{display:flex;align-items:center;gap:var(--space-6);margin-top:8px;font-size:var(--type-meta)}.harness-indicator i{width:6px;height:6px;background:#74747e;border-radius:50%}.harness-indicator i.online{background:#73b98f}
@@ -173,7 +173,7 @@ input,textarea,select{background:#161619;border-color:#343439}textarea{resize:ve
 .kn-editor-body{display:flex;flex:1;min-height:0;min-width:0}
 .kn-raw{flex:1;min-width:0;height:100%;resize:none;border:0;border-right:1px solid var(--edge);border-radius:0;outline:0;background:#141416;padding:22px;color:#d4d4d8;font:12px/1.8 ui-monospace,monospace}
 .kn-preview{flex:1;min-width:0;overflow:auto;padding:26px 32px;color:#d4d4d8;line-height:1.75;font-size:var(--type-body);overflow-wrap:anywhere}
-.kn-preview h1{font-size:23px;margin:0 0 18px}.kn-preview h2{font-size:var(--type-heading);margin:24px 0 12px;border-bottom:1px solid var(--edge);padding-bottom:7px}
+.kn-preview h1{font-size:var(--type-metric);margin:0 0 18px}.kn-preview h2{font-size:var(--type-heading);margin:24px 0 12px;border-bottom:1px solid var(--edge);padding-bottom:7px}
 .kn-preview h3{font-size:var(--type-section);margin:20px 0 9px}.kn-preview p{margin:10px 0;color:#d4d4d8}
 .kn-preview pre{white-space:pre;overflow:auto;background:#101012;border:1px solid #303035;color:#e4e4e7;font:12px/1.7 ui-monospace,monospace}
 .kn-preview blockquote{margin-left:0;padding-left:12px;border-left:2px solid #777;color:#b8b8c2}
@@ -250,7 +250,7 @@ input,textarea,select{background:#161619;border-color:#343439}textarea{resize:ve
 body{font-family:var(--font-ui);line-height:var(--line-ui);font-weight:var(--weight-regular)}
 .desktop-shell h1{font-size:var(--type-heading);font-weight:var(--weight-medium);letter-spacing:-.25px}
 .desktop-shell h2,.desktop-shell h3{font-weight:var(--weight-medium)}
-.section-heading{font-size:15px;font-weight:var(--weight-medium);letter-spacing:-.2px}
+.section-heading{font-size:var(--type-section);font-weight:var(--weight-medium);letter-spacing:-.2px}
 .desktop-shell button,.primary{font-weight:var(--weight-medium)}
 button.primary,.desktop-shell .ae-empty button{min-height:var(--control-height);padding:var(--control-padding);border-radius:var(--radius-control)}
 .desktop-shell .rail-item svg,.desktop-shell .section-sidebar .nav-icon svg{width:var(--icon-nav);height:var(--icon-nav)}
@@ -307,3 +307,39 @@ button.primary,.desktop-shell .ae-empty button{min-height:var(--control-height);
 #issue-mention-options button{display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100%;min-width:0;text-align:left;padding:7px 10px;border:1px solid transparent;background:transparent;white-space:normal;overflow-wrap:anywhere}
 #issue-mention-options button[aria-selected=true],#issue-mention-options button:hover{background:#303035;border-color:#45454b}
 #issue-mention-options button small{color:var(--subtle);font-size:var(--type-meta)}
+
+/* Icon-only primary navigation and optional contextual sidebar. */
+.desktop-shell .app-rail{width:46px;flex:0 0 46px;gap:5px}
+.desktop-shell .rail-item{width:34px;min-height:34px;height:34px;padding:0;place-items:center}
+.desktop-shell>.section-sidebar[hidden]{display:none!important}
+.desktop-shell.sidebar-collapsed>main{border-left:var(--border-default);border-radius:12px}
+
+/* Window layout control, outside primary navigation and native traffic lights. */
+.native-dragbar{display:flex;align-items:center;padding-left:88px;box-sizing:border-box}
+.native-dragbar>.sidebar-toggle{--wails-draggable:no-drag;display:grid;place-items:center;width:30px;height:28px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--subtle);cursor:pointer}
+.native-dragbar>.sidebar-toggle svg{width:17px;height:17px;pointer-events:none}
+.native-dragbar>.sidebar-toggle:hover{background:var(--selection);color:var(--ink)}
+.native-dragbar>.sidebar-toggle:focus-visible{outline:1px solid currentColor;outline-offset:-2px}
+
+/* Compact native typography; keep control geometry and icon sizes unchanged. */
+body{-webkit-font-smoothing:antialiased;font-weight:var(--weight-regular)}
+h1,h2,h3,h4,h5,h6,strong,b{font-weight:var(--weight-strong)}
+
+/* Quiet desktop chrome: retain boundaries for inputs, dialogs and status controls. */
+.desktop-shell .section-sidebar .nav,.desktop-shell button{font-weight:400}
+.desktop-shell .section-heading,.desktop-shell h1,.desktop-shell h2,.desktop-shell h3{font-weight:400;letter-spacing:0}
+.desktop-shell .home-overview strong,.desktop-shell .home-overview b{font-weight:500}
+.desktop-shell .home-overview .metric strong{font-weight:400}
+.desktop-shell .home-overview .home-list,.desktop-shell .home-overview .home-metrics,.desktop-shell .home-overview .home-empty{border:0;border-radius:0;background:transparent}
+.desktop-shell .home-overview .home-row{padding:8px 6px;border-bottom-color:#252529}
+.desktop-shell .home-overview .home-metrics{border-bottom:1px solid #252529}
+.desktop-shell .home-overview .home-metrics .metric{padding:10px 12px;border-right-color:#252529}
+.desktop-shell .home-overview .home-empty{background:#18181a;border-radius:6px}
+.desktop-shell .home-overview .home-section{margin-bottom:18px}
+.desktop-shell .home-overview .home-row button:not(.primary),.desktop-shell .home-overview .home-empty button:not(.primary),.desktop-shell .home-overview .heading-actions button:not(.primary){background:transparent;border-color:transparent;color:var(--subtle)}
+.desktop-shell .home-overview .home-row button:not(.primary):hover,.desktop-shell .home-overview .home-empty button:not(.primary):hover,.desktop-shell .home-overview .heading-actions button:not(.primary):hover{background:var(--raised);color:var(--ink)}
+.desktop-shell .primary{background:#d5d5da;color:#171719;border-color:transparent;box-shadow:none;font-weight:400}
+.desktop-shell .primary:hover{background:#e6e6e9}
+.desktop-shell .home-overview .primary{padding:5px 9px}
+.desktop-shell>.section-sidebar,.desktop-shell>main{border-color:#252529}
+.desktop-shell .app-breadcrumb{border-bottom-color:#252529}
