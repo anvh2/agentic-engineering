@@ -217,10 +217,10 @@ input,textarea,select{background:#161619;border-color:#343439}textarea{resize:ve
 .home-overview .home-metrics .metric{padding:14px 16px}
 .home-overview .home-section:not(.columns .home-section)>.home-empty{min-height:120px;padding:12px}
 .home-overview .home-section:not(.columns .home-section)>.home-list{max-height:240px;overflow-y:auto}
-.home-overview>.columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-16);align-items:start}
-.home-overview>.columns>.home-section{display:grid;grid-template-rows:32px 240px;gap:var(--space-8)}
+.home-overview>.columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-16);align-items:stretch}
+.home-overview>.columns>.home-section{display:grid;grid-template-rows:32px minmax(240px,auto);gap:var(--space-8)}
 .home-overview>.columns>.home-section>.between{margin:0;min-width:0;align-items:center}
-.home-overview>.columns .home-list,.home-overview>.columns .home-empty{height:100%;min-height:0;box-sizing:border-box;overflow-y:auto;scrollbar-width:thin}
+.home-overview>.columns .home-list,.home-overview>.columns .home-empty{height:100%;min-height:0;max-height:360px;box-sizing:border-box;overflow-y:auto;scrollbar-width:thin}
 .home-overview>.columns .home-row{min-height:56px;padding:8px 12px}
 .home-overview .home-grow>small{display:block;margin-top:3px}
 @media(max-width:900px){.home-overview>.columns{grid-template-columns:minmax(0,1fr)}}
