@@ -421,3 +421,25 @@ body { -webkit-font-smoothing: antialiased; letter-spacing: -.01em; }
 .desktop-shell .chat-transcript { line-height: 1.5; }
 .desktop-shell .ae-empty-icon { width: 40px; height: 40px; }
 .desktop-shell .ae-empty-icon svg { width: 20px; height: 20px; }
+
+
+/* Compact shell and Home rhythm: reduce space, not reading text. */
+.desktop-shell .app-rail { width: 44px; flex-basis: 44px; gap: 3px; padding: 8px 3px; }
+.desktop-shell .rail-item { min-height: 34px; gap: 2px; padding: 4px 0; }
+.desktop-shell > .section-sidebar { padding: 10px 8px; }
+.desktop-shell .section-sidebar .nav { min-height: 26px; padding: 3px 7px; }
+.desktop-shell .app-breadcrumb { padding-block: 6px; }
+.desktop-shell .page-content { padding: 14px 18px; }
+.desktop-shell .home-overview .heading { margin-bottom: 12px; }
+.home-overview .home-section { margin-bottom: 14px; }
+.home-overview .home-section > .between { margin-bottom: 6px; }
+.home-overview .home-row { min-height: 30px; padding: 4px 8px; gap: 8px; }
+.home-overview .home-grow > small { margin-top: 1px; }
+.home-overview .home-row button { min-height: 24px; padding: 3px 8px; }
+.home-overview .home-metrics { margin-bottom: 14px; padding-bottom: 5px; }
+.home-overview .home-metrics .metric { padding: 5px 10px; }
+.home-overview .home-metrics .metric strong { font-size: 22px; margin-top: 3px; }
+.home-overview .home-section:not(.columns .home-section) > .home-empty { min-height: 64px; padding: 8px; gap: 3px; }
+.home-overview .home-empty button { margin-top: 2px; }
+.home-overview > .columns > .home-section { grid-template-rows: 24px 150px; gap: 5px; }
+.home-overview > .columns .home-row { min-height: 36px; padding: 4px 8px; }
