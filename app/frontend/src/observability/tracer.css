@@ -111,18 +111,18 @@
 .tracer-heading { min-height: 36px; }
 .tracer-issue-title, .tracer-explorer h2, .tracer-executions h2 { font-size: var(--type-heading); font-weight: 600; letter-spacing: -.02em; }
 .tracer-budget { border: 0; border-bottom: 1px solid var(--edge); border-radius: 0; padding: 12px 0 16px; gap: 12px; }
-.tracer-budget-main strong { font-size: 26px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.tracer-budget-main strong { font-size: 24px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .tracer-stat { padding: 8px 12px; }
-.tracer-stat strong { font-size: 20px; font-weight: 500; }
+.tracer-stat strong { font-size: 18px; font-weight: 500; }
 .tracer-tabs { gap: 6px; padding-bottom: 6px; overflow-x: auto; }
 .tracer-tabs button { flex-shrink: 0; color: var(--subtle); }
 .tracer-tabs button.active { background: var(--selection); color: var(--ink); }
 .tracer-tree, .tracer-inspector, .tracer-chart, .tracer-execution-table, .tracer-data-table { border-color: var(--edge); border-radius: var(--radius-control); }
 .tracer-inspector { background: var(--surface); padding: 12px; gap: 12px; }
-.tracer-row { min-height: 32px; }
-.tracer-columns { min-height: 34px; color: var(--subtle); }
+.tracer-row { min-height: 28px; }
+.tracer-columns { min-height: 30px; color: var(--subtle); }
 .tracer-execution-table table { font-size: var(--type-control); }
-.tracer-execution-table th, .tracer-execution-table td { padding: 11px 12px; }
+.tracer-execution-table th, .tracer-execution-table td { padding: 8px 10px; }
 .tracer-execution-table tbody tr:hover { background: var(--raised); }
 .tracer-chart { padding: 14px; }
 .tracer-toolbar { flex-wrap: wrap; }
