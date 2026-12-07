@@ -24,7 +24,8 @@ done
 (cd "$W/repos/frontend" && printf 'export function render() { return ""; }\n' > status.mjs && git add -A && git -c user.name=T -c user.email=t@l commit -qm baseline)
 
 start_app() {
-  (cd "$W/app" && AE_DATA_DIR="$W/data" AE_MOCK_STEPS="${AE_MOCK_STEPS:-8}" AE_MOCK_PACE_MS="${AE_MOCK_PACE_MS:-400}" \
+  # The cd is a separate command so that $! is wails itself, which stop_app signals.
+  (cd "$W/app" || exit 1; AE_DATA_DIR="$W/data" AE_MOCK_STEPS="${AE_MOCK_STEPS:-8}" AE_MOCK_PACE_MS="${AE_MOCK_PACE_MS:-400}" \
   wails dev -nosyncgomod -tags agentmock -devserver "localhost:$PORT" -loglevel Info >> "$W/wails.log" 2>&1 & echo $! > "$W/wails.pid")
   n=0; until curl -fs "http://localhost:$PORT" >/dev/null 2>&1; do n=$((n+1)); [ $n -lt 240 ] || { echo "app did not start; see $W/wails.log" >&2; exit 1; }; sleep 2; done
 }
