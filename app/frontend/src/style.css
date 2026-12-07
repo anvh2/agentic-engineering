@@ -346,3 +346,51 @@ body { -webkit-font-smoothing: antialiased; letter-spacing: -.01em; }
 @media (prefers-reduced-motion: reduce) {
   .desktop-shell .nav, .desktop-shell .rail-item { transition: none; }
 }
+
+
+/* Shared controls and reading surfaces */
+:root { --radius-control: 7px; --radius-panel: 10px; --control-height: 32px; --control-padding: 6px 12px; }
+.desktop-shell button:not(.primary):not(.nav):not(.rail-item) { transition: background-color 120ms ease, border-color 120ms ease; }
+.desktop-shell button:focus-visible, .desktop-shell input:focus-visible, .desktop-shell select:focus-visible, .desktop-shell textarea:focus-visible { outline-color: #a4b4d0; }
+.desktop-shell .primary { background: #e8e8eb; color: #19191c; border-color: transparent; }
+.desktop-shell .primary:hover { background: #fff; }
+.desktop-shell .rail-item { color: var(--subtle); }
+.desktop-shell .rail-item.active { color: var(--ink); background: var(--selection); }
+.desktop-shell .rail-item > span { letter-spacing: -.025em; }
+.desktop-shell .heading { margin-bottom: 22px; }
+.desktop-shell .panel:not(.harness-panel) { padding: 18px; background: var(--surface); }
+.desktop-shell .line { gap: 12px; padding-block: 12px; }
+.desktop-shell th { font-weight: 500; color: var(--subtle); }
+.desktop-shell td { font-size: var(--type-control); }
+.desktop-shell .tabs { gap: 16px; }
+.desktop-shell .tabs button { padding: 9px 4px; color: var(--subtle); }
+.desktop-shell .tabs button.active { color: var(--ink); border-bottom-color: var(--ink); }
+.desktop-shell .note { line-height: 1.6; }
+.desktop-shell .project-menu { background: var(--raised); }
+.desktop-shell .team-toolbar { gap: 10px; }
+.desktop-shell .team-section { margin-bottom: 24px; }
+.desktop-shell .team-identity { gap: 12px; }
+.desktop-shell .team-properties { background: var(--surface); }
+.desktop-shell .team-assignment-row, .desktop-shell .team-library-row { border-color: var(--edge); }
+.desktop-shell .team-action-menu { background: var(--raised); }
+.desktop-shell .kn-library { background: var(--canvas); }
+.desktop-shell .kn-group { padding-block: 20px; }
+.desktop-shell .kn-group:hover { background: var(--surface); }
+.desktop-shell .kn-row { gap: 12px; padding-block: 14px; }
+.desktop-shell .kn-editor-tabs { background: var(--surface); }
+.desktop-shell .kn-editor-tab.active { background: var(--canvas); }
+.desktop-shell .kn-preview { line-height: 1.7; }
+.desktop-shell .group-header { background: var(--canvas); }
+.desktop-shell .chat-members-panel { background: var(--surface); }
+.desktop-shell .chat-transcript { line-height: 1.65; }
+.desktop-shell .group-body.markdown { line-height: 1.65; }
+.desktop-shell .group-body.markdown p { margin-bottom: 10px; }
+.desktop-shell .chat-composer { border-radius: 12px; }
+.desktop-shell .chat-composer:focus-within { border-color: #71717b; }
+@media (max-width: 850px) {
+  .desktop-shell .panel:not(.harness-panel) { padding: 12px; }
+  .desktop-shell .heading { margin-bottom: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .desktop-shell button:not(.primary):not(.nav):not(.rail-item) { transition: none; }
+}
