@@ -307,3 +307,42 @@ button.primary,.desktop-shell .ae-empty button{min-height:var(--control-height);
 #issue-mention-options button{display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100%;min-width:0;text-align:left;padding:7px 10px;border:1px solid transparent;background:transparent;white-space:normal;overflow-wrap:anywhere}
 #issue-mention-options button[aria-selected=true],#issue-mention-options button:hover{background:#303035;border-color:#45454b}
 #issue-mention-options button small{color:var(--subtle);font-size:var(--type-meta)}
+
+
+/* Design System V2 — first visual pass; preserve existing layout and interaction contracts. */
+:root {
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --type-xs: 11px; --type-meta: 12px; --type-control: 13px;
+  --type-body: 13px; --type-section: 15px; --type-heading: 17px;
+  --line-ui: 1.55; --canvas: #141416; --surface: #19191c;
+  --raised: #222226; --edge: #2c2c30; --ink: #ededf0;
+  --subtle: #a0a0a9; --selection: #303036;
+}
+body { -webkit-font-smoothing: antialiased; letter-spacing: -.01em; }
+.native-dragbar, .desktop-shell .app-rail { background: #171719; }
+.desktop-shell > .section-sidebar { background: #19191c; }
+.desktop-shell > main { background: var(--canvas); }
+.desktop-shell .section-sidebar .nav { min-height: 32px; padding: 7px 9px; }
+.desktop-shell .section-sidebar .nav.active { color: var(--ink); background: var(--selection); }
+.desktop-shell .app-breadcrumb { color: var(--subtle); }
+.desktop-shell h1 { font-weight: 600; letter-spacing: -.025em; }
+.desktop-shell h2, .desktop-shell h3 { font-weight: 600; }
+.desktop-shell .home-overview { max-width: 1180px; margin-inline: auto; }
+.home-overview .home-metrics { border: 0; border-bottom: 1px solid var(--edge); border-radius: 0; padding-bottom: 12px; }
+.home-overview .home-metrics .metric { padding: 12px 16px; border-right-color: var(--edge); }
+.home-overview .home-metrics .metric strong { font-size: 28px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.home-overview .home-list { border: 0; border-radius: 0; }
+.home-overview .home-row { border-bottom-color: var(--edge); min-height: 42px; }
+.home-overview .home-row:hover { background: var(--raised); }
+.home-overview .home-section { margin-bottom: 28px; }
+.home-overview .home-section > .between { margin-bottom: 12px; }
+.desktop-shell .wk-shell { background: var(--canvas); }
+.desktop-shell .wk-column { background: var(--surface); }
+.desktop-shell .wk-shell .wk-card { background: var(--raised); border-color: var(--edge); }
+.desktop-shell .wk-document { line-height: 1.65; }
+.desktop-shell .wk-shell .wk-title { font-weight: 600; letter-spacing: -.02em; }
+.desktop-shell .chat-composer { background: var(--surface); border-color: var(--edge); }
+.desktop-shell .ae-empty-icon { background: var(--raised); border-color: transparent; }
+@media (prefers-reduced-motion: reduce) {
+  .desktop-shell .nav, .desktop-shell .rail-item { transition: none; }
+}
