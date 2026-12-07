@@ -50,7 +50,7 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 			err = errors.Join(err, database.Close())
 		}
 	}()
-	telemetry, telemetryErr := startObservability(ctx, cfg.DataDir)
+	telemetry, telemetryErr := startObservability(ctx, cfg.DataDir, log)
 	if telemetryErr != nil {
 		log.Error(telemetryErr, "observability unavailable; executions continue without traces")
 	}

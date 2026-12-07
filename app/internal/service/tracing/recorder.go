@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/go-logr/logr"
+
 	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
 )
 
@@ -28,6 +30,7 @@ type Config struct {
 	WriteTimeout  time.Duration // one persistence attempt
 	Retries       int           // additional attempts per fragment after a failure
 	RetryBackoff  time.Duration
+	Log           logr.Logger // reports lost fragments; the zero value discards
 }
 
 func (c Config) withDefaults() Config {
@@ -482,6 +485,7 @@ func (r *Recorder) write(pending []observability.Batch) {
 					r.remember(err)
 					continue
 				}
+				r.cfg.Log.Error(err, "telemetry fragment not persisted", "trace", part.Trace.UID)
 				r.settle(part.Trace.UID, lossFailed, false)
 				r.remember(err)
 				continue

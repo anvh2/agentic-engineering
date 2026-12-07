@@ -41,6 +41,7 @@ type Attempt struct {
 	sent      map[string]uint64 // recent UIDs; DuckDB is the durable dedup boundary
 	sentOrder []sentEntry
 	sentSeq   uint64
+	budgets   map[string]bool  // budget snapshot keys already submitted
 	spans     map[string]*Span // by UID: starting a key twice returns the first span
 	epoch     string           // separates keys written by a resumed process from earlier ones
 	resumed   bool
@@ -97,7 +98,7 @@ func (r *Recorder) Begin(info AttemptInfo) *Attempt {
 			// DuckDB keeps microseconds; the anchor must round-trip for replay.
 			StartedAt: info.StartedAt.UTC().Truncate(time.Microsecond),
 		},
-		counters: map[string]int{}, agents: map[string]string{}, turns: map[string]int{}, ordinals: map[string]int{}, spans: map[string]*Span{}, parents: map[string]*Span{}, sent: map[string]uint64{},
+		counters: map[string]int{}, agents: map[string]string{}, turns: map[string]int{}, ordinals: map[string]int{}, spans: map[string]*Span{}, parents: map[string]*Span{}, sent: map[string]uint64{}, budgets: map[string]bool{},
 	}
 	if existing != nil {
 		a.trace, a.resumed, a.epoch = existing.Trace, true, strconv.FormatInt(time.Now().UnixNano(), 36)
@@ -403,12 +404,19 @@ func (a *Attempt) Configuration(fingerprint string, metadata map[string]string) 
 	}}})
 }
 
-// Budget records the historical budget view; it never enforces anything.
+// Budget records the historical budget view; it never enforces anything. The
+// first snapshot of a key is the record: a later run of the same attempt must
+// not resubmit it, because the same UID with another timestamp or limit is a
+// conflicting write that the store rejects.
 func (a *Attempt) Budget(key string, limitMicroUSD, knownSpendMicroUSD *int64, coverage observability.CoverageStatus) {
-	if a == nil {
+	if a == nil || a.resumed {
 		return
 	}
-	if a.resumed {
+	a.mu.Lock()
+	recorded := a.budgets[key]
+	a.budgets[key] = true
+	a.mu.Unlock()
+	if recorded {
 		return
 	}
 	a.submit(observability.Batch{Budgets: []observability.BudgetSnapshot{{
