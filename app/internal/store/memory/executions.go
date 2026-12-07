@@ -76,8 +76,8 @@ func (s *Executions) LoadExecutions(ctx context.Context) ([]store.ExecutionCheck
 	return result, nil
 }
 
-// CompleteIssueManually moves a Todo or In Progress issue whose execution
-// failed to Done and records the reason, leaving the execution unchanged.
+// CompleteIssueManually moves an issue that never ran, or whose execution
+// failed, stopped or was interrupted, to Done and records the reason.
 func (s *Executions) CompleteIssueManually(ctx context.Context, uid string, revision int64, reason string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -88,11 +88,12 @@ func (s *Executions) CompleteIssueManually(ctx context.Context, uid string, revi
 	if !ok {
 		return store.ErrMissing
 	}
-	failed := false
 	for _, record := range s.checkpoints {
-		failed = failed || record.checkpoint.IssueUID == uid && record.checkpoint.Phase == "FAILED"
+		if record.checkpoint.IssueUID == uid && !slices.Contains([]string{"FAILED", "STOPPED", "INTERRUPTED"}, record.checkpoint.Phase) {
+			return store.ErrStale
+		}
 	}
-	if issue.Revision != revision || !failed || (issue.Status != working.Todo && issue.Status != working.InProgress) {
+	if issue.Revision != revision || issue.Status == working.Done {
 		return store.ErrStale
 	}
 	issue.Status = working.Done

@@ -157,10 +157,10 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue, imp
 	}
 	if status == working.Done && issue.Status == working.Todo {
 		// Reopening changes only lifecycle; preserve the accepted execution and history.
-		// A failed execution is Done only through a recorded manual completion.
+		// An execution that was not accepted is Done only through a recorded manual completion.
 		var pending bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM executions e WHERE e.issue_id = ? AND e.phase <> 'ACCEPTED'
-			AND NOT (e.phase = 'FAILED' AND EXISTS(SELECT 1 FROM issue_activities a WHERE a.issue_id = e.issue_id AND a.kind = ?)))`,
+			AND NOT (e.phase IN ('FAILED', 'STOPPED', 'INTERRUPTED') AND EXISTS(SELECT 1 FROM issue_activities a WHERE a.issue_id = e.issue_id AND a.kind = ?)))`,
 			id, completedManually).Scan(&pending); err != nil {
 			return err
 		}
@@ -195,22 +195,23 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue, imp
 // summary is the Director's reason.
 const completedManually = "COMPLETED_MANUALLY"
 
-// CompleteIssueManually moves a Todo or In Progress issue whose execution
-// failed to Done and records the reason. It writes only the issue and its
-// activity history: the execution, reviews, delivery and usage stay as they are.
+// CompleteIssueManually moves an issue that never ran, or whose execution
+// failed, stopped or was interrupted, to Done and records the reason. It writes
+// only the issue and its activity history: the execution, reviews, delivery and
+// usage stay as they are.
 func (s *Coordination) CompleteIssueManually(ctx context.Context, uid string, revision int64, reason string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		var (
 			id, current int64
 			status      working.Status
-			failed      bool
+			blocked     bool
 		)
 		if err := tx.QueryRowContext(ctx, `SELECT i.id, i.revision, i.status,
-			EXISTS(SELECT 1 FROM executions e WHERE e.issue_id = i.id AND e.phase = 'FAILED')
-			FROM issues i WHERE i.uid = ?`, uid).Scan(&id, &current, &status, &failed); err != nil {
+			EXISTS(SELECT 1 FROM executions e WHERE e.issue_id = i.id AND e.phase NOT IN ('FAILED', 'STOPPED', 'INTERRUPTED'))
+			FROM issues i WHERE i.uid = ?`, uid).Scan(&id, &current, &status, &blocked); err != nil {
 			return missing(err)
 		}
-		if current != revision || !failed || (status != working.Todo && status != working.InProgress) {
+		if current != revision || blocked || status == working.Done {
 			return store.ErrStale
 		}
 		if err := insertActivity(ctx, tx, id, completedManually, reason); err != nil {

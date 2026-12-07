@@ -81,8 +81,8 @@ type Issue struct {
 	Completions []ManualCompletion `json:"completions,omitempty"`
 }
 
-// ManualCompletion is the Director moving a failed issue to Done without an
-// accepted execution. It records the decision, not a successful result.
+// ManualCompletion is the Director moving an issue to Done without an accepted
+// execution. It records the decision, not a successful result.
 type ManualCompletion struct {
 	Reason string `json:"reason"`
 	At     string `json:"at"`

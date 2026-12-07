@@ -5,7 +5,7 @@ import {AcceptIssue,AcceptIssueWithDelivery,CommentOnIssue,CompleteIssueManually
 import {issues as model} from "../wailsjs/go/models";
 import {EventsOn} from "../wailsjs/runtime/runtime";
 import type {AppState} from "../types";
-import {issues,loadBoard,saveIssue,type Issue} from "./work-board";
+import {completablePhases,issues,loadBoard,saveIssue,type Issue} from "./work-board";
 import {initDelivery,loadDelivery} from "./delivery";
 import {refreshIssueConversation} from "./issue-conversation";
 import {totals} from "./usage-totals";
@@ -89,9 +89,9 @@ export async function moveIssue(issueId:string,next:Issue["status"],state:AppSta
  if(current?.active)return tell(issueId,"Stop the execution before moving this issue.");
  if(issue.status==="DONE"&&next==="TODO"){await reopenIssue(issueId);return;}
  if(next==="IN_REVIEW")return tell(issueId,"In Review is set by the runtime after implementation and independent review.");
- // A failed issue reaches Done only through the Director's confirmed override;
- // every other route to Done keeps the review and acceptance gate.
- if(next==="DONE"&&current?.phase==="FAILED"&&(issue.status==="TODO"||issue.status==="IN_PROGRESS")){
+ // Without an accepted execution an issue reaches Done only through the
+ // Director's confirmed override; a reviewed result keeps its acceptance gate.
+ if(next==="DONE"&&completablePhases.includes(current?.phase??"")){
   notices.delete(issueId);completion=issueId;publish();return;
  }
  if(next==="DONE")return tell(issueId,current?.phase==="IN_REVIEW"?"Use Accept in the issue to move it to Done.":"Done requires an independent review and your acceptance.");

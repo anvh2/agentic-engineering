@@ -94,10 +94,11 @@ func (s *Service) SaveIssue(ctx context.Context, issue working.Issue) (working.I
 // maxCompletionReasonBytes bounds the reason kept in the activity history.
 const maxCompletionReasonBytes = 2000
 
-// CompleteManually is the Director's explicit override that moves a failed
-// issue to Done. It is not an acceptance: the failed execution, its reviews,
-// telemetry and usage are left as recorded, and nothing is delivered. Only the
-// desktop calls it; agents have no tool for it.
+// CompleteManually is the Director's explicit override that moves to Done an
+// issue that never ran, or whose execution failed, stopped or was interrupted.
+// It is not an acceptance: the execution, its reviews, telemetry and usage are
+// left as recorded, and nothing is delivered. A running or reviewed result keeps
+// its own gates. Only the desktop calls it; agents have no tool for it.
 func (s *Service) CompleteManually(ctx context.Context, issueID, reason string, revision int64) (working.Issue, error) {
 	reason = strings.TrimSpace(reason)
 	if reason == "" || len(reason) > maxCompletionReasonBytes {
@@ -105,19 +106,28 @@ func (s *Service) CompleteManually(ctx context.Context, issueID, reason string, 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	e := s.executions[issueID]
-	if e != nil && e.running {
+	if s.closing {
 		return working.Issue{}, ErrAlreadyRunning
 	}
-	if e == nil || e.view.Phase != PhaseFailed {
-		return working.Issue{}, erp.IssueCompletionNotFailed
-	}
-	// Idle native processes and workspace leases of the failed run are closed
-	// first: nothing continues on a Done issue.
-	s.releaseLocked(e)
-	if err := s.closeRetainedLocked(e); err != nil {
-		s.log.Error(err, "release workspace lease before manual completion", "issue_id", issueID)
-		return working.Issue{}, erp.IssueWorkspaceBusy
+	if e := s.executions[issueID]; e != nil {
+		if e.running {
+			return working.Issue{}, ErrAlreadyRunning
+		}
+		if !e.retryable() {
+			return working.Issue{}, erp.IssueCompletionNotAllowed
+		}
+		// Nothing may still be working on a Done issue. The execution's own idle
+		// processes and leases are closed first; a lease still held afterwards
+		// belongs to a process that survived, as after an interrupted run.
+		s.releaseLocked(e)
+		if err := s.closeRetainedLocked(e); err != nil {
+			s.log.Error(err, "release workspace lease before manual completion", "issue_id", issueID)
+			return working.Issue{}, erp.IssueWorkspaceBusy
+		}
+		if err := verifyIdle(e); err != nil {
+			s.log.Error(err, "manual completion refused", "issue_id", issueID)
+			return working.Issue{}, err
+		}
 	}
 	if err := s.board.CompleteIssueManually(ctx, issueID, revision, reason); err != nil {
 		return working.Issue{}, s.boardError(err)

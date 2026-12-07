@@ -68,7 +68,7 @@ const (
 	KnowledgeInvalidManifest
 	KnowledgeTooLarge
 	IssueCompletionReason
-	IssueCompletionNotFailed
+	IssueCompletionNotAllowed
 	RepositoryPathInvalid
 	AgentNameInvalid
 	AgentUsernameInvalid
@@ -149,7 +149,7 @@ var messages = [end]string{
 	KnowledgeInvalidManifest:  "the knowledge pack manifest is unsupported or incomplete: it needs schema version 1, an ID, and 1 to 500 entries with unique IDs, safe relative paths and their content",
 	KnowledgeTooLarge:         "the knowledge source exceeds the download size limit; use a smaller repository or raise AE_KNOWLEDGE_MAX_BYTES",
 	IssueCompletionReason:     "manual completion needs a reason of at most 2000 bytes",
-	IssueCompletionNotFailed:  "only an issue whose execution failed can be completed manually",
+	IssueCompletionNotAllowed: "only an issue that never ran, or whose execution failed, stopped or was interrupted, can be completed manually",
 	RepositoryPathInvalid:     "the repository path is not an existing Git repository root; use the absolute path of the folder that contains .git",
 	AgentNameInvalid:          "enter an agent name of at most 80 bytes",
 	AgentUsernameInvalid:      "use a username of up to 40 lowercase letters, digits, - or _ that starts with a letter; human and system are reserved",

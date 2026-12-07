@@ -116,6 +116,10 @@ func (a *Agent) Run(ctx context.Context, spec agent.TurnSpec, emit func(agent.Ev
 		emit(a.text(seq, text))
 	}
 	say("Reading the objective: " + view.Title)
+	if strings.Contains(view.Title, "[slow]") {
+		<-ctx.Done() // stays running until stopped or the application ends
+		return agent.TurnResult{NativeSessionID: session, Interrupted: true}, nil
+	}
 	for i := 1; i <= a.Steps; i++ {
 		select {
 		case <-ctx.Done():

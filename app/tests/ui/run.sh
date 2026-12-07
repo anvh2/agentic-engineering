@@ -47,5 +47,13 @@ scenarios=("$@"); [ ${#scenarios[@]} -gt 0 ] || scenarios=(ui-e2e.mjs walk.mjs)
 for scenario in "${scenarios[@]}"; do
   # --restart closes the application and starts it again over the same data.
   if [ "$scenario" = --restart ]; then echo "== restart"; stop_app; start_app; continue; fi
+  # --crash kills the application without letting it settle, then starts it again.
+  if [ "$scenario" = --crash ]; then
+    echo "== crash"
+    for p in $(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null); do
+      case "$(ps -o command= -p "$p")" in "$W"/app/build/bin/*) kill -9 "$p";; esac
+    done
+    stop_app; start_app; continue
+  fi
   echo "== $scenario"; DIR="$W/shots" W="$W" node cdp.mjs "http://localhost:$PORT" "$scenario"
 done

@@ -223,8 +223,9 @@ func (r *IssueRuntime) SaveWorkingIssue(record working.Issue) (working.Issue, er
 	return service.SaveIssue(ctx, record)
 }
 
-// CompleteIssueManually is the Director's confirmed override that moves a
-// failed issue to Done, with the reason kept in its activity history.
+// CompleteIssueManually is the Director's confirmed override that moves an
+// issue without an accepted execution to Done, with the reason kept in its
+// activity history.
 func (r *IssueRuntime) CompleteIssueManually(issueID, reason string, revision int64) (working.Issue, error) {
 	service, ctx, err := r.current()
 	if err != nil {

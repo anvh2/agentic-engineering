@@ -3,7 +3,7 @@
 import React,{useCallback,useEffect,useRef,useState} from "react";
 import {ChevronRight, Activity, RotateCw, Play, Check, Square, MoreHorizontal, GitBranch, Terminal, FileText, ShieldCheck, AlertTriangle, LoaderCircle, CircleCheck, ArrowLeftRight} from "lucide-react";
 import {commentIssue,acceptIssue,acceptIssueWithDelivery,nativeRuntime,budgetStatus,money,startIssue,stopIssue,tokens,totals,type Execution} from "../services/issue-runtime";
-import type {Issue} from "../services/work-board";
+import {manualCompletion,type Issue} from "../services/work-board";
 import type {AppState} from "../types";
 import {DeliveryAccept,type DeliveryPolicy} from "./delivery";
 import {previewDelivery} from "../services/delivery";
@@ -35,8 +35,8 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport,onInspectEv
  const [confirmFresh,setConfirmFresh]=useState("");
  const budget=budgetStatus(run?.runs??[],state.settings.budgetCents);
  const phase=run?.phase??"";
- // Done with a failed execution is the Director's manual completion; nothing retries until it is reopened.
- const manual=issue.status==="DONE"&&phase==="FAILED"?issue.completions?.at(-1):undefined;
+ // Done without an accepted execution is the Director's manual completion; nothing retries until it is reopened.
+ const manual=manualCompletion(issue,phase);
  const retry=issue.status!=="DONE"&&(phase==="FAILED"||phase==="STOPPED"||phase==="INTERRUPTED");
  const reopened=phase==="ACCEPTED"&&issue.status==="TODO";
  const idle=(!run&&!retry&&(issue.status==="IN_PROGRESS"||issue.status==="TODO"))||reopened;
@@ -51,8 +51,8 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport,onInspectEv
   {run?<><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:6}}><small style={{display:"flex",alignItems:"center",gap:5}}><ArrowLeftRight size={14}/>{run.metrics?.current.turns??0} turns{(run.metrics?.historical.turns??0)>0&&<span title="Historical turns are kept and not counted in this attempt"> (+{run.metrics.historical.turns} {run.runs?.some(r=>r.attempt===0)?"historical or unattributed":"earlier"})</span>}</small><small style={{color:exhausted?"#d9b95f":"var(--text-secondary, #a0a0a6)"}}>{run.reviewRounds}/{run.maxReviewRounds} review rounds</small></div>
   <div style={{border:"1px solid "+tone+"55",background:tone.startsWith("#")?tone+"0d":"transparent",borderRadius:7,padding:11,minHeight:67,display:"grid",gap:8}}>
    <div style={{display:"flex",alignItems:"flex-start",gap:8}}><Icon size={15} style={{color:tone,flexShrink:0}}/><div style={{minWidth:0}}><strong>{exhausted?"Review rounds exhausted ("+run.reviewRounds+"/"+run.maxReviewRounds+")":failed?"Execution failed":phase==="IN_REVIEW"?"Independent review complete":phase==="ACCEPTED"?"Execution accepted":phaseLabel(phase)}</strong>{(run.error||run.detail)&&<p style={{margin:"6px 0 0",overflowWrap:"anywhere",lineHeight:1.5}}>{run.error||run.detail}</p>}</div></div>
-  </div></>:<p className="wk-unavailable">Start execution to run the assigned agents.</p>}
-  {manual&&<div role="note" data-manual-completion><strong>Completed manually by you</strong><p style={{margin:"4px 0",overflowWrap:"anywhere"}}>{manual.reason}</p><small>{time(manual.at)} · The execution stays failed; nothing was accepted or delivered.</small></div>}
+  </div></>:<p className="wk-unavailable">{issue.status==="DONE"?"No execution is recorded for this issue.":"Start execution to run the assigned agents."}</p>}
+  {manual&&<div role="note" data-manual-completion><strong>Completed manually by you</strong><p style={{margin:"4px 0",overflowWrap:"anywhere"}}>{manual.reason}</p><small>{time(manual.at)} · {phase?"The execution stays "+phaseLabel(phase).toLowerCase():"No execution ran"}; nothing was accepted or delivered.</small></div>}
   {phase==="INTERRUPTED"&&<p className="wk-unavailable">The previous app session ended while this execution was active.</p>}
   {run?.settlementPending&&<p className="wk-error">Objective settlement is incomplete. {run.phase==="ACCEPTED"?"Retry Accept or restart the application":"Restart the application"} to reconcile its sessions.</p>}
   {Boolean(run?.pendingComments)&&<small>{run!.pendingComments} comment(s) waiting for delivery</small>}
