@@ -20,7 +20,7 @@ func TestWailsBindingsExposeOnlyDesktopOperations(t *testing.T) {
 		"*cmd.ExecutionTracer": {"GetExecutionTrace", "ListAttemptSummaries"},
 		"*cmd.IssueRuntime": {
 			"AcceptIssue", "AcceptIssueWithDelivery", "AcceptsBrowserImport", "CommentOnIssue", "CompleteIssueManually", "ConfigureHarnessPaths", "DeleteTeamAgent", "DeleteWorkingGlobalKnowledge", "GetIssueExecution", "ImportTeam", "ImportWorkingIssues", "IssueConversation",
-			"ListInactiveTeamAgents", "ListIssueExecutions", "ListTeamAgents", "ListWorkingIssues", "PreviewDelivery", "PreviewExecutionContext", "SaveTeamAgents", "SaveWorkingIssue", "SelectedProject", "SendConversationMessage", "SetTeamAgentActive", "StartIssue", "StopIssue",
+			"ListInactiveTeamAgents", "ListIssueExecutions", "ListTeamAgents", "ListWorkingIssues", "PreviewDelivery", "PreviewExecutionContext", "SaveTeamAgents", "SaveWorkingIssue", "SelectedProject", "SendConversationMessage", "SetTeamAgentActive", "StartIssue", "StopIssue", "TeamAgentActivity",
 			"WorkingDesktopSettings", "WorkingGlobalKnowledge", "WorkingKnowledgeSource", "WorkingProjects", "WorkingRoleRecords", "WorkingRoles",
 		},
 	}

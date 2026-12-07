@@ -1842,6 +1842,22 @@ export namespace knowledge {
 
 export namespace team {
 	
+	export class AgentActivity {
+	    agentId: string;
+	    runs: number;
+	    lastActive: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AgentActivity(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.agentId = source["agentId"];
+	        this.runs = source["runs"];
+	        this.lastActive = source["lastActive"];
+	    }
+	}
 	export class DesktopSettings {
 	    budgetCents: number;
 	    currency: string;

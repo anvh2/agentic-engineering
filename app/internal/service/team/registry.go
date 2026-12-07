@@ -87,6 +87,24 @@ func (r *Registry) lifecycle() (lifecycleRepository, error) {
 	return repository, nil
 }
 
+type activityRepository interface {
+	TeamAgentActivity(context.Context) ([]model.AgentActivity, error)
+}
+
+// Activity reports the recorded native runs of each agent that has any.
+func (r *Registry) Activity(ctx context.Context) ([]model.AgentActivity, error) {
+	repository, ok := r.repository.(activityRepository)
+	if !ok {
+		return nil, erp.IssueExecutionFailed
+	}
+	activity, err := repository.TeamAgentActivity(ctx)
+	if err != nil {
+		r.log.Error(err, "read Team agent activity")
+		return nil, erp.IssueExecutionFailed
+	}
+	return activity, nil
+}
+
 // Inactive lists the deactivated agents, which can be activated again.
 func (r *Registry) Inactive(ctx context.Context) ([]Profile, error) {
 	repository, err := r.lifecycle()

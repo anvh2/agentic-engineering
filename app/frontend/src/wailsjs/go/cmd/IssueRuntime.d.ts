@@ -55,6 +55,8 @@ export function StartIssue(arg1:issues.StartRequest):Promise<issues.Execution>;
 
 export function StopIssue(arg1:string):Promise<issues.Execution>;
 
+export function TeamAgentActivity():Promise<Array<team.AgentActivity>>;
+
 export function WorkingDesktopSettings(arg1:team.DesktopSettings,arg2:boolean,arg3:boolean):Promise<team.DesktopSettings>;
 
 export function WorkingGlobalKnowledge(arg1:string,arg2:Record<string, string>,arg3:boolean):Promise<Record<string, string>>;

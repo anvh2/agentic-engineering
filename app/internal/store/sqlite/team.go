@@ -209,3 +209,23 @@ func requireIdle(ctx context.Context, tx *sql.Tx, id int64) error {
 	}
 	return nil
 }
+
+// TeamAgentActivity counts each agent's recorded native runs. An agent that
+// never ran has no entry.
+func (s *Coordination) TeamAgentActivity(ctx context.Context) ([]team.AgentActivity, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT a.uid, count(*), max(coalesce(t.ended_at, t.started_at))
+		FROM agent_run_snapshots r JOIN agents a ON a.id = r.agent_id JOIN turns t ON t.id = r.run_id
+		GROUP BY a.uid ORDER BY a.uid`)
+	if err != nil {
+		return nil, err
+	}
+	result := []team.AgentActivity{}
+	for rows.Next() {
+		var activity team.AgentActivity
+		if err := rows.Scan(&activity.AgentID, &activity.Runs, &activity.LastActive); err != nil {
+			return nil, finishRows(rows, "close Team activity rows", err)
+		}
+		result = append(result, activity)
+	}
+	return result, finishRows(rows, "close Team activity rows", rows.Err())
+}

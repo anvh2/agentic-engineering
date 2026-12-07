@@ -21,7 +21,7 @@ import { parseDependencies } from "./services/delivery-config";
 import {issueChatDrafts,issueChatSending,issueChatRequests,issueMentionQuery,issueSlashQuery,renderIssueMentions, issueCommandResults, renderDirectCommands, renderSessionMonitor } from "./pages/chat";
 import type { ViewContext } from "./view-context";
 import { syncWorkingProjects } from "./services/working-projects";
-import { loadTeam, saveTeam, setAgentActive, deleteAgent, inactiveAgents } from "./services/team-registry";
+import { loadTeam, saveTeam, setAgentActive, deleteAgent, inactiveAgents, loadAgentActivity } from "./services/team-registry";
 import { loadModels, forgetModels, effortError } from "./services/agent-models";
 import { renderLayout } from "./components/layout";
 import { syncKnowledge,listKnowledgeRefs,importKnowledgeJSON,readKnowledgeEntry,knowledgeApplicable } from "./services/knowledge-source";
@@ -64,7 +64,12 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       const prompt=root.querySelector<HTMLTextAreaElement>("#issue-chat-prompt");
       if(prompt&&selection){prompt.focus({preventScroll:true});prompt.setSelectionRange(selection[0],selection[1]);const options=root.querySelector("#issue-mention-options");if(options)options.innerHTML=renderIssueMentions(detail.slice(6),prompt.value,prompt.selectionStart);}
     }
-    keepSelection();loadHistory();loadVisibleModels();
+    keepSelection();loadHistory();loadVisibleModels();loadVisibleActivity();
+  };
+  // The agent list shows recorded runs; unchanged data does not render again.
+  const loadVisibleActivity=()=>{
+    if(page!=="Team"||tab||detail)return;
+    void loadAgentActivity().then(changed=>{if(changed&&page==="Team"&&!tab&&!detail&&!modal)render();});
   };
   // Model pickers list what the harness CLI offers; read it once per harness and fill them in.
   const loadVisibleModels=()=>{

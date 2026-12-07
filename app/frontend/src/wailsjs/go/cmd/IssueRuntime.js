@@ -102,6 +102,10 @@ export function StopIssue(arg1) {
   return window['go']['cmd']['IssueRuntime']['StopIssue'](arg1);
 }
 
+export function TeamAgentActivity() {
+  return window['go']['cmd']['IssueRuntime']['TeamAgentActivity']();
+}
+
 export function WorkingDesktopSettings(arg1, arg2, arg3) {
   return window['go']['cmd']['IssueRuntime']['WorkingDesktopSettings'](arg1, arg2, arg3);
 }

@@ -88,6 +88,19 @@ func (r *IssueRuntime) ListTeamAgents() ([]team.Profile, error) {
 	return registry.List(ctx)
 }
 
+// TeamAgentActivity reports each agent's recorded runs for the Team list.
+func (r *IssueRuntime) TeamAgentActivity() ([]teammodel.AgentActivity, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return nil, err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return nil, err
+	}
+	return registry.Activity(ctx)
+}
+
 // ListInactiveTeamAgents lists the deactivated agents.
 func (r *IssueRuntime) ListInactiveTeamAgents() ([]team.Profile, error) {
 	ctx, err := r.session.get()

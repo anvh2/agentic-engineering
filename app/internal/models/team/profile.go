@@ -113,3 +113,11 @@ func (s DesktopSettings) Enforcement() string {
 	}
 	return BudgetEnforcementWarn
 }
+
+// AgentActivity summarizes the native runs recorded for one Team agent.
+type AgentActivity struct {
+	AgentID string `json:"agentId"`
+	Runs    int    `json:"runs"`
+	// LastActive is when the latest run ended, or started while it still runs.
+	LastActive string `json:"lastActive"`
+}
