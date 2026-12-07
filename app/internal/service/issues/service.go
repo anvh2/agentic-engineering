@@ -642,6 +642,14 @@ func (s *Service) Stop(issueID string) (Execution, error) {
 		return s.cloneLocked(e), nil
 	}
 	if e.view.Phase == PhaseInReview || e.view.Phase == PhaseFailed || e.view.Phase == PhaseInterrupted {
+		// A manually completed issue keeps its failed execution as it was.
+		issue, err := s.board.WorkingIssue(s.ctx, issueID)
+		if err != nil && !errors.Is(err, store.ErrMissing) {
+			return Execution{}, s.boardError(err)
+		}
+		if err == nil && issue.Status == working.Done {
+			return Execution{}, fmt.Errorf("%w: reopen the issue before stopping its execution", ErrInvalidRequest)
+		}
 		// A stopped result needs a fresh independent verdict. Its idle native
 		// processes stop first, while the execution is still not retryable.
 		s.releaseLocked(e)

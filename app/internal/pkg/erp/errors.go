@@ -66,6 +66,8 @@ const (
 	KnowledgeInvalidJSON
 	KnowledgeInvalidManifest
 	KnowledgeTooLarge
+	IssueCompletionReason
+	IssueCompletionNotFailed
 	end
 )
 
@@ -128,6 +130,8 @@ var messages = [end]string{
 	KnowledgeInvalidJSON:      "the pasted text is not valid JSON; paste the complete knowledge pack JSON (at most 8 MiB)",
 	KnowledgeInvalidManifest:  "the knowledge pack manifest is unsupported or incomplete: it needs schema version 1, an ID, and 1 to 500 entries with unique IDs, safe relative paths and their content",
 	KnowledgeTooLarge:         "the knowledge source exceeds the download size limit; use a smaller repository or raise AE_KNOWLEDGE_MAX_BYTES",
+	IssueCompletionReason:     "manual completion needs a reason of at most 2000 bytes",
+	IssueCompletionNotFailed:  "only an issue whose execution failed can be completed manually",
 }
 
 func (code Code) Error() string {

@@ -17,6 +17,7 @@ type IssueService interface {
 	Board(context.Context) ([]working.Issue, error)
 	ImportBoard(context.Context, []working.Issue) ([]working.Issue, error)
 	SaveIssue(context.Context, working.Issue) (working.Issue, error)
+	CompleteManually(ctx context.Context, issueID, reason string, revision int64) (working.Issue, error)
 	Start(context.Context, issues.StartRequest) (issues.Execution, error)
 	Stop(string) (issues.Execution, error)
 	Comment(context.Context, string, string, string) (issues.CommentResult, error)
@@ -207,6 +208,17 @@ func (r *IssueRuntime) SaveWorkingIssue(record working.Issue) (working.Issue, er
 		return working.Issue{}, err
 	}
 	return service.SaveIssue(ctx, record)
+}
+
+// CompleteIssueManually is the Director's confirmed override that moves a
+// failed issue to Done, with the reason kept in its activity history.
+func (r *IssueRuntime) CompleteIssueManually(issueID, reason string, revision int64) (working.Issue, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return working.Issue{}, err
+	}
+	result, err := service.CompleteManually(ctx, issueID, reason, revision)
+	return result, issues.PublicError(err)
 }
 
 // StartIssue executes an issue, or resumes a failed or stopped execution.

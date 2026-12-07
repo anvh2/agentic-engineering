@@ -2483,6 +2483,20 @@ export namespace working {
 	        this.at = source["at"];
 	    }
 	}
+	export class ManualCompletion {
+	    reason: string;
+	    at: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ManualCompletion(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.reason = source["reason"];
+	        this.at = source["at"];
+	    }
+	}
 	export class Issue {
 	    id: string;
 	    issueKey: string;
@@ -2500,6 +2514,7 @@ export namespace working {
 	    workspacePolicy: string;
 	    commitPolicy: string;
 	    comments: Comment[];
+	    completions?: ManualCompletion[];
 	
 	    static createFrom(source: any = {}) {
 	        return new Issue(source);
@@ -2523,6 +2538,7 @@ export namespace working {
 	        this.workspacePolicy = source["workspacePolicy"];
 	        this.commitPolicy = source["commitPolicy"];
 	        this.comments = this.convertValues(source["comments"], Comment);
+	        this.completions = this.convertValues(source["completions"], ManualCompletion);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -2543,6 +2559,7 @@ export namespace working {
 		    return a;
 		}
 	}
+	
 	export class Repository {
 	    id: string;
 	    name: string;

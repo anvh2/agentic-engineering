@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -73,6 +74,35 @@ func (s *Executions) LoadExecutions(ctx context.Context) ([]store.ExecutionCheck
 		result = append(result, cp)
 	}
 	return result, nil
+}
+
+// CompleteIssueManually moves a Todo or In Progress issue whose execution
+// failed to Done and records the reason, leaving the execution unchanged.
+func (s *Executions) CompleteIssueManually(ctx context.Context, uid string, revision int64, reason string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	issue, ok := s.records[uid]
+	if !ok {
+		return store.ErrMissing
+	}
+	failed := false
+	for _, record := range s.checkpoints {
+		failed = failed || record.checkpoint.IssueUID == uid && record.checkpoint.Phase == "FAILED"
+	}
+	if issue.Revision != revision || !failed || (issue.Status != working.Todo && issue.Status != working.InProgress) {
+		return store.ErrStale
+	}
+	issue.Status = working.Done
+	issue.Revision++
+	issue.Completions = append(slices.Clone(issue.Completions), working.ManualCompletion{
+		Reason: reason,
+		At:     time.Now().UTC().Format(time.RFC3339Nano),
+	})
+	s.records[uid] = issue
+	return nil
 }
 
 func (s *Executions) ExecutionRunAttempts(ctx context.Context, uid string) (map[string]int, error) {

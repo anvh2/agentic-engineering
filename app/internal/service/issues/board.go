@@ -25,6 +25,7 @@ type BoardStore interface {
 	WorkingIssue(context.Context, string) (working.Issue, error)
 	ImportWorkingIssues(context.Context, []working.Issue) error
 	SaveWorkingIssue(context.Context, working.Issue) error
+	CompleteIssueManually(ctx context.Context, issueID string, revision int64, reason string) error
 	AppendIssueComment(context.Context, string, working.Comment) (working.Comment, error)
 }
 
@@ -73,7 +74,7 @@ func (s *Service) SaveIssue(ctx context.Context, issue working.Issue) (working.I
 	if issue.Assignee != "" && issue.Assignee == issue.Reviewer {
 		return working.Issue{}, erp.IssueAssignmentRequired
 	}
-	issue.Comments = nil
+	issue.Comments, issue.Completions = nil, nil
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e := s.executions[issue.ID]; e != nil && (e.running || e.view.Phase == PhaseInReview) {
@@ -83,6 +84,42 @@ func (s *Service) SaveIssue(ctx context.Context, issue working.Issue) (working.I
 		return working.Issue{}, s.boardError(err)
 	}
 	rec, err := s.board.WorkingIssue(ctx, issue.ID)
+	return rec, s.boardError(err)
+}
+
+// maxCompletionReasonBytes bounds the reason kept in the activity history.
+const maxCompletionReasonBytes = 2000
+
+// CompleteManually is the Director's explicit override that moves a failed
+// issue to Done. It is not an acceptance: the failed execution, its reviews,
+// telemetry and usage are left as recorded, and nothing is delivered. Only the
+// desktop calls it; agents have no tool for it.
+func (s *Service) CompleteManually(ctx context.Context, issueID, reason string, revision int64) (working.Issue, error) {
+	reason = strings.TrimSpace(reason)
+	if reason == "" || len(reason) > maxCompletionReasonBytes {
+		return working.Issue{}, erp.IssueCompletionReason
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.executions[issueID]
+	if e != nil && e.running {
+		return working.Issue{}, ErrAlreadyRunning
+	}
+	if e == nil || e.view.Phase != PhaseFailed {
+		return working.Issue{}, erp.IssueCompletionNotFailed
+	}
+	// Idle native processes and workspace leases of the failed run are closed
+	// first: nothing continues on a Done issue.
+	s.releaseLocked(e)
+	if err := s.closeRetainedLocked(e); err != nil {
+		s.log.Error(err, "release workspace lease before manual completion", "issue_id", issueID)
+		return working.Issue{}, erp.IssueWorkspaceBusy
+	}
+	if err := s.board.CompleteIssueManually(ctx, issueID, revision, reason); err != nil {
+		return working.Issue{}, s.boardError(err)
+	}
+	s.notify(issueID)
+	rec, err := s.board.WorkingIssue(ctx, issueID)
 	return rec, s.boardError(err)
 }
 

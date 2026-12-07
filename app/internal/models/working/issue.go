@@ -77,6 +77,15 @@ type Issue struct {
 	WorkspacePolicy WorkspacePolicy `json:"workspacePolicy"`
 	CommitPolicy    CommitPolicy    `json:"commitPolicy"`
 	Comments        []Comment       `json:"comments"`
+	// Completions is read from the activity history and never written with the record.
+	Completions []ManualCompletion `json:"completions,omitempty"`
+}
+
+// ManualCompletion is the Director moving a failed issue to Done without an
+// accepted execution. It records the decision, not a successful result.
+type ManualCompletion struct {
+	Reason string `json:"reason"`
+	At     string `json:"at"`
 }
 
 type Comment struct {

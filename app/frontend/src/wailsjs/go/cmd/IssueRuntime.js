@@ -18,6 +18,10 @@ export function CommentOnIssue(arg1, arg2, arg3) {
   return window['go']['cmd']['IssueRuntime']['CommentOnIssue'](arg1, arg2, arg3);
 }
 
+export function CompleteIssueManually(arg1, arg2, arg3) {
+  return window['go']['cmd']['IssueRuntime']['CompleteIssueManually'](arg1, arg2, arg3);
+}
+
 export function ConfigureHarnessPaths(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['ConfigureHarnessPaths'](arg1, arg2);
 }

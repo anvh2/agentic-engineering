@@ -1,7 +1,7 @@
 // Native issue execution for the Working board. The Go runtime owns execution
 // state; this module mirrors it, applies board status rules and sends the
 // Director's actions.
-import {AcceptIssue,AcceptIssueWithDelivery,CommentOnIssue,SendConversationMessage,GetIssueExecution,ListIssueExecutions,StartIssue,StopIssue} from "../wailsjs/go/cmd/IssueRuntime";
+import {AcceptIssue,AcceptIssueWithDelivery,CommentOnIssue,CompleteIssueManually,SendConversationMessage,GetIssueExecution,ListIssueExecutions,StartIssue,StopIssue} from "../wailsjs/go/cmd/IssueRuntime";
 import {issues as model} from "../wailsjs/go/models";
 import {EventsOn} from "../wailsjs/runtime/runtime";
 import type {AppState} from "../types";
@@ -89,12 +89,43 @@ export async function moveIssue(issueId:string,next:Issue["status"],state:AppSta
  if(current?.active)return tell(issueId,"Stop the execution before moving this issue.");
  if(issue.status==="DONE"&&next==="TODO"){await reopenIssue(issueId);return;}
  if(next==="IN_REVIEW")return tell(issueId,"In Review is set by the runtime after implementation and independent review.");
+ // A failed issue reaches Done only through the Director's confirmed override;
+ // every other route to Done keeps the review and acceptance gate.
+ if(next==="DONE"&&current?.phase==="FAILED"&&(issue.status==="TODO"||issue.status==="IN_PROGRESS")){
+  notices.delete(issueId);completion=issueId;publish();return;
+ }
  if(next==="DONE")return tell(issueId,current?.phase==="IN_REVIEW"?"Use Accept in the issue to move it to Done.":"Done requires an independent review and your acceptance.");
  if(current?.phase==="IN_REVIEW")return tell(issueId,"This result waits for you: Accept it, @mention an agent to request changes, or Stop it.");
  notices.delete(issueId);
  if(next==="IN_PROGRESS"&&agentWork){void startIssue(issueId,state);return;}
  try{await saveIssue({...issue,status:next});publish();}catch(error){console.error("Send issue message",error);
   tell(issueId,error instanceof TypeError?"Unable to send message. Restart the app and retry.":String(error));}
+}
+
+let completion="";
+let cancelled=0;
+/** The issue whose manual completion waits for the Director's confirmation. */
+export const completionRequest=()=>completion;
+/** Counts abandoned confirmations, so a status control can show the stored status again. */
+export const completionCancellations=()=>cancelled;
+export function cancelCompletion(){completion="";cancelled++;publish();}
+
+/** Records the confirmed override. Returns the reason it was refused, if it was. */
+export async function completeManually(issueId:string,reason:string):Promise<string>{
+ const issue=issues().find(x=>x.id===issueId);
+ if(!issue)return "The issue no longer exists.";
+ try{
+  await CompleteIssueManually(issueId,reason,issue.revision);
+  completion="";
+  notices.delete(issueId);
+  await loadBoard();
+  publish();
+  return "";
+ }catch(error){
+  await loadBoard().catch(refreshError=>console.error("Reload Working board",refreshError));
+  publish();
+  return String(error);
+ }
 }
 
 export async function reopenIssue(issueId:string):Promise<boolean>{
