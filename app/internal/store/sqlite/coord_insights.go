@@ -75,7 +75,7 @@ func (s *Coordination) turnUsage(ctx context.Context, turns []coordination.TurnS
 		placeholders = append(placeholders, "?")
 	}
 	query := `SELECT turn_id, provider, model, uncached_input, cache_read,
-		cache_write, output, reasoning, cost_usd_estimate, cost_kind, peak_context
+		cache_write, output, reasoning, cost_usd_estimate, cost_kind, peak_context, coverage
 		FROM usage_records WHERE turn_id IN (` + strings.Join(placeholders, ",") + `) ORDER BY turn_id, provider, model`
 	rows, err := s.queries.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -90,7 +90,7 @@ func (s *Coordination) turnUsage(ctx context.Context, turns []coordination.TurnS
 			cost                                      sql.NullFloat64
 		)
 		if err := rows.Scan(&turnID, &u.Provider, &u.Model, &input, &cached, &written,
-			&output, &reasoning, &cost, &u.CostKind, &peak); err != nil {
+			&output, &reasoning, &cost, &u.CostKind, &peak, &u.Coverage); err != nil {
 			return nil, finishRows(rows, "close usage rows", err)
 		}
 		if input.Valid {
@@ -148,7 +148,8 @@ func (s *Coordination) ObjectiveSpend(ctx context.Context, objectiveID string) (
 		return totals, err
 	}
 	err = s.queries.QueryRowContext(ctx, `SELECT COUNT(*),
-		COUNT(CASE WHEN t.state <> 'RUNNING' AND NOT EXISTS (SELECT 1 FROM usage_records r WHERE r.turn_id = t.id) THEN 1 END)
+		COUNT(CASE WHEN t.state <> 'RUNNING' AND (NOT EXISTS (SELECT 1 FROM usage_records r WHERE r.turn_id = t.id)
+			OR EXISTS (SELECT 1 FROM usage_records r WHERE r.turn_id = t.id AND r.coverage = 'PARTIAL')) THEN 1 END)
 		FROM turns t JOIN sessions se ON se.id = t.session_id
 		JOIN participants p ON p.id = se.participant_id
 		WHERE p.objective_id = ?`, objectiveID).Scan(&totals.TurnsCounted, &totals.TurnsWithoutUsage)

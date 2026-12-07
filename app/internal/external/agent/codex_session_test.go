@@ -61,6 +61,12 @@ func TestFakeCodexAppServer(t *testing.T) {
 			if prompt == "SILENT" {
 				continue
 			}
+			if prompt == "PARTIAL_SILENT" { // some requests, then no terminal report
+				write(map[string]any{"method": "thread/tokenUsage/updated", "params": map[string]any{"threadId": thread, "turnId": id,
+					"tokenUsage": map[string]any{"total": map[string]any{"inputTokens": 100, "cachedInputTokens": 40, "outputTokens": 7, "reasoningOutputTokens": 2},
+						"last": map[string]any{"inputTokens": 100, "cachedInputTokens": 40, "outputTokens": 7, "reasoningOutputTokens": 2}}}})
+				continue
+			}
 			if prompt == "FAILED" {
 				write(map[string]any{"method": "turn/completed", "params": map[string]any{"threadId": thread, "turn": map[string]any{"id": id, "status": "failed"}}})
 				continue
@@ -242,5 +248,28 @@ func TestCodexTurnStateRequiresNotificationIdentity(t *testing.T) {
 	}
 	if _, ok := ObservedCompaction(events[0]); !ok {
 		t.Fatalf("native compaction not normalized: %+v", events)
+	}
+}
+
+// #125: an interrupted app-server turn keeps the turn usage derived from the
+// requests it observed. Requests after the last update are missing, so the
+// usage is marked partial: a lower bound of the turn.
+func TestPersistentCodexInterruptedTurnKeepsPartialUsage(t *testing.T) {
+	pool, spec := fakeCodexSession(t)
+	spec.Prompt = "PARTIAL_SILENT"
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	stopped, err := pool.Run(ctx, spec, nil)
+	if err != nil || !stopped.Interrupted || len(stopped.Usage) != 1 {
+		t.Fatalf("interrupted turn: %+v %v", stopped, err)
+	}
+	if u := stopped.Usage[0]; !u.Partial || u.SessionCumulative || u.CacheRead == nil || *u.CacheRead != 40 {
+		t.Fatalf("observed usage must be kept as partial turn usage: %+v", u)
+	}
+
+	pool, spec = fakeCodexSession(t)
+	completed, err := pool.Run(t.Context(), spec, nil)
+	if err != nil || len(completed.Usage) != 1 || completed.Usage[0].Partial {
+		t.Fatalf("a completed turn's usage is not partial: %+v %v", completed, err)
 	}
 }

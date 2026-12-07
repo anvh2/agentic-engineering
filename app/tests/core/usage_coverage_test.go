@@ -1,0 +1,165 @@
+package core_test
+
+import (
+	"context"
+	"encoding/json"
+	"math"
+	"testing"
+
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+)
+
+// #125 regression tests. The usage values are what the Claude stream produces
+// for the reduced AEP-07 fixtures in internal/external/agent/testdata (verified
+// there by the TestAEP07* replays); core decides what each turn is charged.
+
+type storedUsage struct {
+	input, read, write, output *int64
+	cost                       *float64
+	coverage                   string
+}
+
+func (f *fixture) stored(turnID, model string) storedUsage {
+	f.t.Helper()
+	var u storedUsage
+	if err := f.db.QueryRow(`SELECT uncached_input, cache_read, cache_write, output, cost_usd_estimate, coverage
+		FROM usage_records WHERE turn_id = ? AND model = ?`, turnID, model).
+		Scan(&u.input, &u.read, &u.write, &u.output, &u.cost, &u.coverage); err != nil {
+		f.t.Fatalf("usage of %s/%s: %v", turnID, model, err)
+	}
+	return u
+}
+
+// finish ends the participant's current turn with the given usage and begins
+// the next turn of the same session.
+func (f *fixture) finish(lease core.TurnLease, result agent.TurnResult, next bool) core.TurnLease {
+	f.t.Helper()
+	ctx := context.Background()
+	result.NativeSessionID = lease.NativeSessionID
+	if err := f.svc.FinishTurn(ctx, lease.TurnID, core.TurnOutcome{Result: result}); err != nil {
+		f.t.Fatal(err)
+	}
+	if !next {
+		return core.TurnLease{}
+	}
+	following, err := f.svc.BeginTurn(ctx, f.claude, core.TriggerHuman, "continue", "", agent.Binary{})
+	if err != nil || following.SessionID != lease.SessionID {
+		f.t.Fatalf("the session must continue: %v", err)
+	}
+	return following
+}
+
+func i64(v int64) *int64         { return &v }
+func f64(v float64) *float64     { return &v }
+func eqI(p *int64, v int64) bool { return p != nil && *p == v }
+
+func sessionTotal(model string, in, read, write, out int64, cost float64, turn *agent.TurnTokens) agent.Usage {
+	return agent.Usage{Provider: agent.Claude, Model: model, NormalizationVersion: agent.NormalizationVersion,
+		UncachedInput: i64(in), CacheRead: i64(read), CacheWrite: i64(write), Output: i64(out), CostUSDEstimate: f64(cost),
+		SessionCumulative: true, Turn: turn, Raw: json.RawMessage(`{}`)}
+}
+
+// AEP-07 attempts 15–17 (Claude Code 2.1.332, persistent): the first turn of
+// the session reports its own counters; every later turn reports the session
+// total beside its own proven tokens. The earlier rows of the session are the
+// baseline, so each turn is charged exactly its own tokens and the cost
+// difference, and the session's costs add up to the last reported total.
+func TestPersistentClaudeSessionTotalsAreChargedPerTurn(t *testing.T) {
+	f := newFixture(t)
+	_, lease := f.principal(f.claude)
+	const model = "claude-sonnet-5-5"
+	first := agent.Usage{Provider: agent.Claude, Model: model, NormalizationVersion: agent.NormalizationVersion,
+		UncachedInput: i64(116), CacheRead: i64(3_834_032), CacheWrite: i64(100_739), Output: i64(29_269),
+		CostUSDEstimate: f64(1.0792812), Raw: json.RawMessage(`{}`)}
+	turns := []string{lease.TurnID}
+	lease = f.finish(lease, agent.TurnResult{Usage: []agent.Usage{first}}, true)
+	reports := []agent.Usage{
+		sessionTotal(model, 130, 4_602_490, 115_206, 33_759, 1.258923, &agent.TurnTokens{UncachedInput: 14, CacheRead: 768_458, CacheWrite: 14_467, Output: 4_490}),
+		sessionTotal(model, 138, 4_952_458, 120_947, 35_684, 1.3361498, &agent.TurnTokens{UncachedInput: 8, CacheRead: 349_968, CacheWrite: 5_741, Output: 1_925}),
+		sessionTotal(model, 168, 6_778_409, 255_037, 39_381, 2.0921349, &agent.TurnTokens{UncachedInput: 30, CacheRead: 1_825_951, CacheWrite: 134_090, Output: 3_697}),
+	}
+	for n, report := range reports {
+		turns = append(turns, lease.TurnID)
+		lease = f.finish(lease, agent.TurnResult{Usage: []agent.Usage{report}}, n < len(reports)-1)
+	}
+	wantCost := []float64{1.0792812, 1.258923 - 1.0792812, 1.3361498 - 1.258923, 2.0921349 - 1.3361498}
+	var total float64
+	for n, turn := range turns {
+		u := f.stored(turn, model)
+		if u.coverage != "COMPLETE" || u.cost == nil || math.Abs(*u.cost-wantCost[n]) > 1e-9 {
+			t.Fatalf("turn %d: coverage %s cost %v, want COMPLETE $%f", n+1, u.coverage, u.cost, wantCost[n])
+		}
+		total += *u.cost
+		if n == 0 {
+			continue
+		}
+		want := reports[n-1].Turn
+		if !eqI(u.input, want.UncachedInput) || !eqI(u.read, want.CacheRead) || !eqI(u.write, want.CacheWrite) || !eqI(u.output, want.Output) {
+			t.Fatalf("turn %d stored its share wrong: %+v, want %+v", n+1, u, want)
+		}
+	}
+	if math.Abs(total-2.0921349) > 1e-9 {
+		t.Fatalf("session cost %f, want the last reported total 2.0921349", total)
+	}
+	spend, err := f.svc.ObjectiveSpend(context.Background(), f.obj.ID)
+	if err != nil || spend.TurnsWithoutUsage != 0 || spend.UnreportedRecords != 0 {
+		t.Fatalf("every turn is fully measured: %+v %v", spend, err)
+	}
+}
+
+// AEP-07 attempt 14 (Claude Code 2.1.59): the revise turn compacted. Its
+// modelUsage is larger than its proven requests, yet it is not the session
+// total either (it is smaller than the earlier turn's report). The proven tokens
+// are stored, the rest is unattributed: the row is PARTIAL with unknown cost,
+// the auxiliary model's ambiguous counters stay unknown, and the turn counts
+// as incompletely measured.
+func TestCompactedClaudeTurnStoresProvenTokensAsPartial(t *testing.T) {
+	f := newFixture(t)
+	_, lease := f.principal(f.claude)
+	const main, aux = "claude-sonnet-4-6", "claude-haiku-4-5-20251001"
+	implement := []agent.Usage{
+		{Provider: agent.Claude, Model: aux, NormalizationVersion: agent.NormalizationVersion, UncachedInput: i64(20_871), CacheRead: i64(0),
+			CacheWrite: i64(12_832), Output: i64(1_880), CostUSDEstimate: f64(0.046311), Raw: json.RawMessage(`{}`)},
+		{Provider: agent.Claude, Model: main, NormalizationVersion: agent.NormalizationVersion, UncachedInput: i64(86), CacheRead: i64(7_462_419),
+			CacheWrite: i64(143_025), Output: i64(38_729), CostUSDEstimate: f64(5.59377075), Raw: json.RawMessage(`{}`)},
+	}
+	lease = f.finish(lease, agent.TurnResult{Usage: implement}, true)
+	revise := lease.TurnID
+	proven := &agent.TurnTokens{UncachedInput: 42, CacheRead: 3_140_846, CacheWrite: 211_093, Output: 18_056}
+	f.finish(lease, agent.TurnResult{Usage: []agent.Usage{
+		sessionTotal(aux, 1_463, 0, 0, 128, 0.002103, nil),
+		sessionTotal(main, 45, 3_140_846, 360_493, 23_492, 4.41102925, proven),
+	}}, false)
+
+	u := f.stored(revise, main)
+	if u.coverage != "PARTIAL" || u.cost != nil || !eqI(u.input, 42) || !eqI(u.read, 3_140_846) || !eqI(u.write, 211_093) || !eqI(u.output, 18_056) {
+		t.Fatalf("main model: %+v cost=%v, want proven tokens, unknown cost, PARTIAL", u, u.cost)
+	}
+	a := f.stored(revise, aux)
+	if a.coverage != "PARTIAL" || a.cost != nil || a.input != nil || a.output != nil {
+		t.Fatalf("auxiliary model: %+v, want unknown counters, PARTIAL", a)
+	}
+	spend, err := f.svc.ObjectiveSpend(context.Background(), f.obj.ID)
+	if err != nil || spend.TurnsWithoutUsage != 1 {
+		t.Fatalf("the compacted turn is not fully measured: %+v %v", spend, err)
+	}
+}
+
+// An interrupted turn keeps the usage its stream proved, marked PARTIAL, with
+// unknown output and cost, and is reported as incompletely measured.
+func TestInterruptedTurnKeepsPartialUsage(t *testing.T) {
+	f := newFixture(t)
+	_, lease := f.principal(f.claude)
+	partial := agent.Usage{Provider: agent.Claude, Model: "claude-sonnet-4-6", NormalizationVersion: agent.NormalizationVersion,
+		UncachedInput: i64(62), CacheRead: i64(4_709_885), CacheWrite: i64(175_885), Partial: true, Raw: json.RawMessage(`null`)}
+	f.finish(lease, agent.TurnResult{Usage: []agent.Usage{partial}, Interrupted: true}, false)
+	u := f.stored(lease.TurnID, "claude-sonnet-4-6")
+	if u.coverage != "PARTIAL" || !eqI(u.read, 4_709_885) || u.output != nil || u.cost != nil {
+		t.Fatalf("interrupted turn: %+v cost=%v", u, u.cost)
+	}
+	spend, err := f.svc.ObjectiveSpend(context.Background(), f.obj.ID)
+	if err != nil || spend.TurnsWithoutUsage != 1 || spend.UnreportedRecords != 1 {
+		t.Fatalf("partial usage must not count as a measured turn: %+v %v", spend, err)
+	}
+}

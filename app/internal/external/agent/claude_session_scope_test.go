@@ -136,3 +136,101 @@ func TestAEP08Attempt2ClaudeUsageIsTurnScoped(t *testing.T) {
 		}
 	}
 }
+
+// replayClaude feeds a reduced native stream (testdata) to a persistent turn's
+// stream and finishes it as the persistent session does.
+func replayClaude(t *testing.T, name string, interrupted bool) TurnResult {
+	t.Helper()
+	data, err := os.ReadFile("testdata/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &claudeStream{resumed: true} // every persistent turn is streamed as resumed
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		s.line([]byte(line))
+	}
+	s.result.Interrupted = interrupted
+	return (&claudeSession{}).finish(s)
+}
+
+func usageOf(t *testing.T, r TurnResult, model string) Usage {
+	t.Helper()
+	for _, u := range r.Usage {
+		if u.Model == model {
+			return u
+		}
+	}
+	t.Fatalf("no usage for %s in %+v", model, r.Usage)
+	return Usage{}
+}
+
+// #125, AEP-07 attempts 16 and 17 (Claude Code 2.1.332, persistent). Each
+// terminal usage equals the sum of the turn's own requests, while modelUsage is
+// the session total (it includes the turns before, across process restarts).
+// The turn's tokens are proven, so the usage must not be dropped as unverified.
+func TestAEP07PersistentSessionTotalsKeepTheTurnsProvenTokens(t *testing.T) {
+	for _, c := range []struct {
+		file string
+		want TurnTokens
+	}{
+		{"aep07-a16-claude-respond.jsonl", TurnTokens{UncachedInput: 14, CacheRead: 768_458, CacheWrite: 14_467, Output: 4_490}},
+		{"aep07-a16-claude-handoff.jsonl", TurnTokens{UncachedInput: 8, CacheRead: 349_968, CacheWrite: 5_741, Output: 1_925}},
+		{"aep07-a17-claude-respond.jsonl", TurnTokens{UncachedInput: 30, CacheRead: 1_825_951, CacheWrite: 134_090, Output: 3_697}},
+	} {
+		t.Run(c.file, func(t *testing.T) {
+			r := replayClaude(t, c.file, false)
+			if r.NativeError != "" || r.UsageUnverified {
+				t.Fatalf("proven turn usage was rejected: unverified=%v error=%q", r.UsageUnverified, r.NativeError)
+			}
+			u := usageOf(t, r, "claude-sonnet-5-5")
+			if !u.SessionCumulative || u.Turn == nil || *u.Turn != c.want || u.Partial {
+				t.Fatalf("usage must carry the session total and the turn's own tokens: %+v turn=%+v", u, u.Turn)
+			}
+		})
+	}
+	// A fresh persistent session's first turn reports its own counters.
+	r := replayClaude(t, "aep07-a15-claude-implement.jsonl", false)
+	if u := usageOf(t, r, "claude-sonnet-5-5"); r.UsageUnverified || u.SessionCumulative || u.Turn != nil || *u.CacheRead != 3_834_032 {
+		t.Fatalf("first turn: unverified=%v %+v", r.UsageUnverified, u)
+	}
+}
+
+// #125, AEP-07 attempt 14 revise (Claude Code 2.1.59): an auto-compaction ran
+// in the turn. Its request is in modelUsage but neither in the stream nor in the
+// terminal usage, so only the main-thread tokens are proven. They are kept; the
+// session-total question is left to core, which can compare earlier reports.
+func TestAEP07CompactedTurnKeepsItsProvenTokens(t *testing.T) {
+	r := replayClaude(t, "aep07-a14-claude-revise-compacted.jsonl", false)
+	if r.NativeError != "" || r.UsageUnverified {
+		t.Fatalf("proven turn usage was rejected: unverified=%v error=%q", r.UsageUnverified, r.NativeError)
+	}
+	u := usageOf(t, r, "claude-sonnet-4-6")
+	want := TurnTokens{UncachedInput: 42, CacheRead: 3_140_846, CacheWrite: 211_093, Output: 18_056}
+	if u.Turn == nil || *u.Turn != want || !u.SessionCumulative {
+		t.Fatalf("main model must carry the proven turn tokens: %+v turn=%+v", u, u.Turn)
+	}
+}
+
+// An interrupted turn has no terminal report. The input counters of each
+// main-thread request it streamed are exact, so they are kept as partial usage;
+// output (streamed counts are incomplete) and cost stay unknown. AEP-07
+// attempt 13 (Claude Code 2.1.59): 60 requests before the interruption.
+func TestInterruptedClaudeTurnKeepsObservedRequestsAsPartialUsage(t *testing.T) {
+	r := replayClaude(t, "aep07-a13-claude-interrupted.jsonl", true)
+	if len(r.Usage) != 1 {
+		t.Fatalf("one main-thread model was observed: %+v", r.Usage)
+	}
+	u := r.Usage[0]
+	if u.Model != "claude-sonnet-4-6" || !u.Partial || u.SessionCumulative || u.Turn != nil {
+		t.Fatalf("usage must be marked partial and turn-scoped: %+v", u)
+	}
+	if *u.UncachedInput != 62 || *u.CacheRead != 4_709_885 || *u.CacheWrite != 175_885 {
+		t.Fatalf("input counters: %d %d %d", *u.UncachedInput, *u.CacheRead, *u.CacheWrite)
+	}
+	if u.Output != nil || u.Reasoning != nil || u.CostUSDEstimate != nil {
+		t.Fatalf("unobserved counters must stay unknown, never zero: %+v", u)
+	}
+	if r.UsageUnverified {
+		t.Fatalf("partial usage is marked as such, not dropped as unverified")
+	}
+}

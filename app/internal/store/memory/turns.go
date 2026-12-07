@@ -434,8 +434,35 @@ func (s *Turns) InsertUsage(ctx context.Context, u c.UsageRecord) error {
 		}
 	}
 	u.TurnUsageSummary = copyUsage(u.TurnUsageSummary)
+	if u.Coverage == "" {
+		u.Coverage = c.UsageCoverageComplete
+	}
 	s.usage = append(s.usage, u)
 	return nil
+}
+
+func (s *Turns) ListSessionUsage(ctx context.Context, id, provider, model string) ([]c.UsageRecord, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	var out []c.UsageRecord
+	for _, other := range s.turnOrder {
+		if other == id {
+			break // turns are ordered by start, so the rest of the session is later
+		}
+		if s.turns[other].start.SessionID != s.turns[id].start.SessionID {
+			continue
+		}
+		for _, u := range s.usage {
+			if u.TurnID == other && u.Provider == provider && u.Model == model {
+				u.TurnUsageSummary = copyUsage(u.TurnUsageSummary)
+				out = append(out, u)
+			}
+		}
+	}
+	return out, nil
 }
 func (s *Turns) FindPreviousUsage(ctx context.Context, id, provider, model string) (string, error) {
 	s.mu.RLock()
@@ -519,6 +546,12 @@ func (s *Turns) ObjectiveSpend(ctx context.Context, id string) (c.SpendTotals, e
 			totals.TurnsWithoutUsage++
 		}
 	}
+	partial := map[string]bool{}
+	for _, u := range s.usage {
+		if counted[u.TurnID] && u.Coverage == c.UsageCoveragePartial {
+			partial[u.TurnID] = true
+		}
+	}
 	withUsage := map[string]bool{}
 	for _, u := range s.usage {
 		if !counted[u.TurnID] {
@@ -526,7 +559,8 @@ func (s *Turns) ObjectiveSpend(ctx context.Context, id string) (c.SpendTotals, e
 		}
 		if !withUsage[u.TurnID] && counted[u.TurnID] {
 			withUsage[u.TurnID] = true
-			if s.turns[u.TurnID].state != "RUNNING" {
+			// A turn with only part of its usage is still not fully measured.
+			if s.turns[u.TurnID].state != "RUNNING" && !partial[u.TurnID] {
 				totals.TurnsWithoutUsage--
 			}
 		}

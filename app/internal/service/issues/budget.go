@@ -46,7 +46,7 @@ const (
 // budgetSpend is what the harnesses reported for one issue so far. Costs are
 // provider-reported API-equivalent estimates, never a bill, and a turn whose
 // harness reports no cost (Codex) is counted as unreported rather than as zero.
-// A finished turn with no usage row at all is also unmeasured, not free.
+// A finished turn with no usage row, or only a PARTIAL one, is also unmeasured, not free.
 type budgetSpend struct {
 	micro      int64
 	reported   int
@@ -248,7 +248,7 @@ func budgetText(decision string, settings team.DesktopSettings, spend budgetSpen
 	case budgetDecisionSoft:
 		return fmt.Sprintf("Budget %d%% used: %s", softBudgetPercent, figures)
 	case budgetDecisionPartialSpend:
-		return fmt.Sprintf("Hard budget stopped before the next turn: %d record(s) reported no cost and %d finished turn(s) recorded no usage (%s). Reported cost does not establish total spend.", spend.unreported, spend.unmeasured, figures)
+		return fmt.Sprintf("Hard budget stopped before the next turn: %d record(s) reported no cost and %d finished turn(s) recorded no complete usage (%s). Reported cost does not establish total spend.", spend.unreported, spend.unmeasured, figures)
 	case budgetDecisionHarnessUnmeasurable:
 		return "Hard budget stopped before a Codex turn: this harness reports no cost and provides no native dollar cap. Use a cost-reporting harness or switch to warn only."
 	case budgetDecisionSettingsUnreadable:

@@ -9,7 +9,8 @@ type Aggregate struct {
 	Turns      int            `json:"turns"`
 	Purposes   []PurposeCount `json:"purposes"`
 	Finished   int            `json:"finished"`
-	Reported   int            `json:"reported"`
+	Reported   int            `json:"reported"`    // finished turns with complete usage
+	Partial    int            `json:"partial"`     // finished turns with only part of their usage
 	Input      int64          `json:"inputTokens"` // includes cache reads and writes
 	CacheRead  int64          `json:"cacheRead"`
 	CacheWrite int64          `json:"cacheWrite"`
@@ -85,7 +86,15 @@ func aggregate(runs []Run) Aggregate {
 		if len(run.Usage) == 0 {
 			continue
 		}
-		a.Reported++
+		partial := false
+		for _, u := range run.Usage {
+			partial = partial || u.Partial
+		}
+		if partial {
+			a.Partial++
+		} else {
+			a.Reported++
+		}
 		for _, u := range run.Usage {
 			a.Input += value(u.InputTokens)
 			a.CacheRead += value(u.CacheRead)

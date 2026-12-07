@@ -446,6 +446,17 @@ func (s *codexSession) turn(ctx context.Context, spec TurnSpec, emit func(Event)
 		state.mu.Unlock()
 	}
 	result := state.snapshot()
+	if result.Interrupted {
+		// The usage derived from the requests observed before the interruption
+		// is real, but requests after the last update are missing: it is a
+		// lower bound of the turn.
+		usage := make([]Usage, len(result.Usage))
+		for i, u := range result.Usage {
+			u.Partial = true
+			usage[i] = u
+		}
+		result.Usage = usage
+	}
 	result.NativeSessionID = s.threadID
 	result.TelemetryDegraded = s.degraded
 	if result.NativeError == "" && result.ToolFailures > 0 && state.succeeded == 0 {

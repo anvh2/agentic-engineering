@@ -965,6 +965,7 @@ export namespace issues {
 	    purposes: PurposeCount[];
 	    finished: number;
 	    reported: number;
+	    partial: number;
 	    inputTokens: number;
 	    cacheRead: number;
 	    cacheWrite: number;
@@ -980,6 +981,7 @@ export namespace issues {
 	        this.purposes = this.convertValues(source["purposes"], PurposeCount);
 	        this.finished = source["finished"];
 	        this.reported = source["reported"];
+	        this.partial = source["partial"];
 	        this.inputTokens = source["inputTokens"];
 	        this.cacheRead = source["cacheRead"];
 	        this.cacheWrite = source["cacheWrite"];
@@ -1219,6 +1221,7 @@ export namespace issues {
 	    outputTokens?: number;
 	    costUsd?: number;
 	    peakContext?: number;
+	    partial?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Usage(source);
@@ -1236,6 +1239,7 @@ export namespace issues {
 	        this.outputTokens = source["outputTokens"];
 	        this.costUsd = source["costUsd"];
 	        this.peakContext = source["peakContext"];
+	        this.partial = source["partial"];
 	    }
 	}
 	export class Run {

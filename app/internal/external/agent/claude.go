@@ -223,12 +223,16 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 	if err != nil {
 		if ctx.Err() != nil {
 			stream.result.Interrupted = true
+			stream.keepObservedRequests()
 			return stream.result, nil
 		}
 		return stream.result, fmt.Errorf("run claude: %w", err)
 	}
 	stream.result.ExitCode = result.ExitCode
 	stream.result.Interrupted = result.Interrupted
+	if result.Interrupted {
+		stream.keepObservedRequests()
+	}
 	stream.checkCollaboration()
 	if result.Interrupted || result.ExitCode != 0 || stream.result.NativeError != "" {
 		return stream.result, nil
@@ -254,6 +258,7 @@ type claudeStream struct {
 	// this turn, by message id; resultInput holds the terminal event's. They
 	// decide whether the terminal usage is scoped to this turn.
 	requests    map[string]inputCounters
+	models      map[string]string // model of each main-thread request, by message id
 	resultInput *inputCounters
 	modelInputs []inputCounters // per-model input counters of the terminal event
 }
@@ -270,6 +275,7 @@ type claudeAssistant struct {
 	ParentToolUseID *string `json:"parent_tool_use_id"`
 	Message         struct {
 		ID    string         `json:"id"`
+		Model string         `json:"model"`
 		Usage *inputCounters `json:"usage"`
 	} `json:"message"`
 }
@@ -282,9 +288,69 @@ func (s *claudeStream) trackRequest(line []byte) {
 		return
 	}
 	if s.requests == nil {
-		s.requests = map[string]inputCounters{}
+		s.requests, s.models = map[string]inputCounters{}, map[string]string{}
 	}
 	s.requests[event.Message.ID] = *event.Message.Usage
+	s.models[event.Message.ID] = event.Message.Model
+}
+
+// turnProven reports whether the turn's own requests prove its usage: the
+// terminal report is exactly theirs (turnScoped), the main model carries their
+// proven counters beside a session total (scope), or the usage is the partial
+// sum of the requests of a turn that ended without a terminal report.
+func (s *claudeStream) turnProven() bool {
+	if s.turnScoped() {
+		return true
+	}
+	if len(s.result.Usage) == 0 {
+		return false
+	}
+	partial := true
+	for _, u := range s.result.Usage {
+		if u.Turn != nil {
+			return true
+		}
+		partial = partial && u.Partial
+	}
+	return partial
+}
+
+// keepObservedRequests records, for a turn interrupted before its terminal
+// report, the input counters of the main-thread requests it streamed. They are
+// exact per request (the last event of a message wins), so their sum is a lower
+// bound of the turn's usage and is marked partial. Streamed output counts are
+// incomplete and the cost is not reported, so both stay unknown.
+func (s *claudeStream) keepObservedRequests() {
+	if s.completed || len(s.result.Usage) > 0 || len(s.requests) == 0 {
+		return
+	}
+	byModel := map[string]*inputCounters{}
+	var peak int64
+	for id, r := range s.requests {
+		sum := byModel[s.models[id]]
+		if sum == nil {
+			sum = &inputCounters{}
+			byModel[s.models[id]] = sum
+		}
+		sum.Input += r.Input
+		sum.CacheRead += r.CacheRead
+		sum.CacheWrite += r.CacheWrite
+		peak = max(peak, r.Input+r.CacheRead+r.CacheWrite)
+	}
+	models := make([]string, 0, len(byModel))
+	for model := range byModel {
+		models = append(models, model)
+	}
+	sort.Strings(models)
+	for _, model := range models {
+		sum := byModel[model]
+		input, read, write, top := sum.Input, sum.CacheRead, sum.CacheWrite, peak
+		s.result.Usage = append(s.result.Usage, Usage{
+			Provider: Claude, Model: model, NormalizationVersion: NormalizationVersion,
+			UncachedInput: &input, CacheRead: &read, CacheWrite: &write,
+			PeakContext: &top, Partial: true, Raw: json.RawMessage(`null`),
+		})
+	}
 }
 
 // turnScoped reports whether the terminal usage is exactly the sum of this

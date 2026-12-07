@@ -1222,6 +1222,7 @@ func usageView(u core.TurnUsageSummary) Usage {
 		Output:        u.Output,
 		CostUSD:       u.CostUSD,
 		PeakContext:   u.PeakContext,
+		Partial:       u.Coverage == coordination.UsageCoveragePartial,
 	}
 	if u.UncachedInput == nil || u.CacheRead == nil || (u.Provider != string(agent.Codex) && u.CacheWrite == nil) {
 		return out

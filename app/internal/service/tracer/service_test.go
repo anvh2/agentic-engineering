@@ -203,6 +203,25 @@ func TestTokenCoverageCountsTurnsWithUsage(t *testing.T) {
 	}
 }
 
+// #125: a turn whose usage is partial (an interrupted turn, or a report with
+// unattributed usage) is not covered, even beside complete usage of the turn;
+// usage that is only partial still makes the coverage PARTIAL, not UNAVAILABLE.
+func TestTokenCoverageDoesNotCountPartialUsage(t *testing.T) {
+	spans := []Span{
+		{ID: "turn-1"}, {ID: "turn-1-model", ParentID: "turn-1"},
+		{ID: "turn-2"}, {ID: "turn-2-model", ParentID: "turn-2", Attributes: map[string]string{"granularity": "partial_turn"}},
+		{ID: "turn-2-aux", ParentID: "turn-2", Attributes: map[string]string{"granularity": "turn_total"}},
+	}
+	turns := []Turn{{ID: "turn-1", SpanID: "turn-1"}, {ID: "turn-2", SpanID: "turn-2"}}
+	usage := []Usage{{SpanID: "turn-1-model"}, {SpanID: "turn-2-model"}, {SpanID: "turn-2-aux"}}
+	if got := tokenCoverage(spans, turns, usage); got != (TokenCoverage{Covered: 1, Turns: 2, Status: CompletenessPartial}) {
+		t.Fatalf("coverage = %+v", got)
+	}
+	if got := tokenCoverage(spans, turns[1:], usage[1:2]); got != (TokenCoverage{Covered: 0, Turns: 1, Status: CompletenessPartial}) {
+		t.Fatalf("partial-only usage is PARTIAL, not UNAVAILABLE: %+v", got)
+	}
+}
+
 func TestOpenSpansDoNotReadAsRunningAfterTheAutonomousWorkEnded(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

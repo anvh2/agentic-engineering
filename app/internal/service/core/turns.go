@@ -311,10 +311,8 @@ func (s *Service) FinishTurn(ctx context.Context, turnID string, o TurnOutcome) 
 		if err != nil {
 			return err
 		}
-		for _, u := range r.Usage {
-			if err := s.recordUsage(ctx, tx, turnID, u); err != nil {
-				return err
-			}
+		if err := s.recordReport(ctx, tx, turnID, r.Usage); err != nil {
+			return err
 		}
 		if err := tx.RevokeTurnToken(ctx, turnID, now); err != nil {
 			return err

@@ -117,6 +117,9 @@ type Usage struct {
 	// PeakContext is the largest input context one request carried. Unlike
 	// InputTokens, which sums every request, it is what the model held at once.
 	PeakContext *int64 `json:"peakContext"`
+	// Partial marks usage that covers only part of the turn (#125): the
+	// counters are a lower bound and the turn is not fully measured.
+	Partial bool `json:"partial,omitempty"`
 }
 
 // Run is one native turn.

@@ -18,7 +18,16 @@ type TurnUsageSummary struct {
 	// (uncached + cache read + cache write). Totals sum every request; the peak
 	// is what the model held at once. Nil when unknown.
 	PeakContext *int64 `json:"peakContext"`
+	// Coverage says whether the row covers the whole turn: UsageCoverageComplete,
+	// or UsageCoveragePartial for a lower bound (#125). Empty is read as complete.
+	Coverage string `json:"coverage"`
 }
+
+// Usage coverage of one row.
+const (
+	UsageCoverageComplete = "COMPLETE"
+	UsageCoveragePartial  = "PARTIAL"
+)
 
 type TurnSummary struct {
 	TurnID          string             `json:"turnId"`
@@ -46,12 +55,12 @@ type TurnSummary struct {
 // the store, never by reading a bounded page of turns, so a long issue cannot
 // silently lose its history. Costs are provider-reported API-equivalent
 // estimates in micro-dollars; usage rows that reported no cost, and finished
-// turns that recorded no usage row at all, are counted instead of treated as
-// zero.
+// turns that recorded no usage row or only part of their usage (a PARTIAL row),
+// are counted instead of treated as zero.
 type SpendTotals struct {
 	CostMicroUSD      int64 `json:"costMicroUsd"`
 	ReportedRecords   int   `json:"reportedRecords"`
 	UnreportedRecords int   `json:"unreportedRecords"`
-	TurnsWithoutUsage int   `json:"turnsWithoutUsage"`
+	TurnsWithoutUsage int   `json:"turnsWithoutUsage"` // finished turns without complete usage
 	TurnsCounted      int   `json:"turnsCounted"`
 }

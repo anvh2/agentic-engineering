@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -183,10 +184,53 @@ func (s *Coordination) FindPreviousUsage(ctx context.Context, turnID, provider, 
 }
 
 func (s *Coordination) InsertUsage(ctx context.Context, usage coordination.UsageRecord) error {
-	_, err := s.queries.ExecContext(ctx, `INSERT INTO usage_records(turn_id, provider, model, uncached_input, cache_read, cache_write, output, reasoning, cost_usd_estimate, cost_kind, normalization_version, raw, cumulative, created_at, peak_context)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(turn_id, provider, model) DO NOTHING`,
+	coverage := usage.Coverage
+	if coverage == "" {
+		coverage = coordination.UsageCoverageComplete
+	}
+	_, err := s.queries.ExecContext(ctx, `INSERT INTO usage_records(turn_id, provider, model, uncached_input, cache_read, cache_write, output, reasoning, cost_usd_estimate, cost_kind, normalization_version, raw, cumulative, created_at, peak_context, coverage)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(turn_id, provider, model) DO NOTHING`,
 		usage.TurnID, usage.Provider, usage.Model, usage.UncachedInput, usage.CacheRead, usage.CacheWrite, usage.Output,
 		usage.Reasoning, usage.CostUSD, usage.CostKind, usage.NormalizationVersion, usage.Raw, usage.Cumulative,
-		usage.CreatedAt.Format(time.RFC3339Nano), usage.PeakContext)
+		usage.CreatedAt.Format(time.RFC3339Nano), usage.PeakContext, coverage)
 	return err
+}
+
+func (s *Coordination) ListSessionUsage(ctx context.Context, turnID, provider, model string) ([]coordination.UsageRecord, error) {
+	rows, err := s.queries.QueryContext(ctx, `SELECT r.turn_id, r.uncached_input, r.cache_read, r.cache_write, r.output,
+        r.reasoning, r.cost_usd_estimate, r.cumulative, r.coverage FROM usage_records r JOIN turns t ON t.id = r.turn_id
+        WHERE t.session_id = (SELECT session_id FROM turns WHERE id = ?) AND t.id <> ?
+        AND t.seq < (SELECT seq FROM turns WHERE id = ?) AND r.provider = ? AND r.model = ? ORDER BY t.seq`,
+		turnID, turnID, turnID, provider, model)
+	if err != nil {
+		return nil, err
+	}
+	var out []coordination.UsageRecord
+	for rows.Next() {
+		var (
+			r                                         coordination.UsageRecord
+			input, cached, written, output, reasoning sql.NullInt64
+			cost                                      sql.NullFloat64
+		)
+		if err := rows.Scan(&r.TurnID, &input, &cached, &written, &output, &reasoning, &cost, &r.Cumulative, &r.Coverage); err != nil {
+			return nil, finishRows(rows, "close session usage rows", err)
+		}
+		r.Provider, r.Model = provider, model
+		r.UncachedInput, r.CacheRead, r.CacheWrite = nullInt(input), nullInt(cached), nullInt(written)
+		r.Output, r.Reasoning = nullInt(output), nullInt(reasoning)
+		if cost.Valid {
+			v := cost.Float64
+			r.CostUSD = &v
+		}
+		out = append(out, r)
+	}
+	return out, finishRows(rows, "close session usage rows", rows.Err())
+}
+
+func nullInt(v sql.NullInt64) *int64 {
+	if !v.Valid {
+		return nil
+	}
+	n := v.Int64
+	return &n
 }

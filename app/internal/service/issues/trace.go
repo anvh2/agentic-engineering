@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/buildinfo"
 	"maps"
 	"math"
@@ -17,6 +18,13 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
+)
+
+// Granularity of a model.usage span: the turn's whole usage, or a lower bound.
+// The Tracer reads the same values (tracer.usageGranularityPartial).
+const (
+	usageGranularityTurn    = "turn_total"
+	usageGranularityPartial = "partial_turn"
 )
 
 // Tracing is observation only. SQLite remains authoritative for lifecycle and
@@ -261,9 +269,15 @@ func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tra
 				continue
 			}
 			for _, u := range record.Usage {
+				// A PARTIAL row is a lower bound of the turn (#125); the Tracer
+				// must not count the turn as covered by it.
+				granularity := usageGranularityTurn
+				if u.Coverage == coordination.UsageCoveragePartial {
+					granularity = usageGranularityPartial
+				}
 				model := trace.Start(turn, "MODEL", "model.usage", observability.SourceNativeHarness,
 					"model:"+turnKey+":"+u.Model, map[string]string{
-						"provider": providerKey(u.Provider), "model": modelKey(u.Model), "granularity": "turn_total",
+						"provider": providerKey(u.Provider), "model": modelKey(u.Model), "granularity": granularity,
 						"simulated": strconv.FormatBool(simulated),
 					})
 				usage := observability.Usage{
