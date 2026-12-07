@@ -119,6 +119,9 @@ var ErrNotStarted = errors.New("native process did not start")
 // interrupt), then SIGKILL after the grace period. Only the group this call
 // created is ever signalled.
 func RunProcess(ctx context.Context, spec ProcessSpec) (ProcessResult, error) {
+	if err := NativeLaunchAllowed(); err != nil {
+		return ProcessResult{}, errors.Join(ErrNotStarted, err)
+	}
 	if err := ctx.Err(); err != nil {
 		return ProcessResult{Interrupted: true}, err
 	}

@@ -349,6 +349,10 @@ func (h *Service) Close() error {
 }
 
 func (h *Service) OpenTerminal(ctx context.Context, name, path, dir string) error {
+	// The terminal runs the harness itself, outside every adapter.
+	if err := agent.NativeLaunchAllowed(); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(ctx, h.cfg.Timeout)
 	defer cancel()
 	path, dir, err := consoleTarget(ctx, name, path, dir)

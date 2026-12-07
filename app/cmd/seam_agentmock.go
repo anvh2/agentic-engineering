@@ -6,8 +6,10 @@ import (
 	"context"
 	"errors"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
+	"github.com/anvh2/agentic-engineering/app/internal/service/chat"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	"github.com/anvh2/agentic-engineering/app/internal/service/deliveries"
@@ -24,6 +26,29 @@ var mockAdapters []collaboration.Adapter
 func UseMockAgents(adapters ...collaboration.Adapter) { mockAdapters = adapters }
 
 func nativeAdapters() []collaboration.Adapter { return mockAdapters }
+
+var mockChat chat.ACP
+
+// UseMockChat installs the transport that stands in for the ACP adapters.
+func UseMockChat(transport chat.ACP) { mockChat = transport }
+
+// chatRuntime never returns the production pool: without an installed stand-in,
+// direct Chat fails. The legacy CLI route is switched off for the same reason.
+func chatRuntime(cfg chat.Config, _ *acpclient.Pool) (chat.Config, chat.ACP) {
+	cfg.Legacy = false
+	if mockChat != nil {
+		return cfg, mockChat
+	}
+	return cfg, refusedChat{}
+}
+
+type refusedChat struct{}
+
+func (refusedChat) Run(context.Context, acpclient.Prompt, func(acpclient.Update), func(acpclient.Start)) (acpclient.Result, error) {
+	return acpclient.Result{}, agent.ErrMockBuild
+}
+
+func (refusedChat) Close() error { return nil }
 
 // persistentClaude and persistentCodex are absent in mock builds: the mock
 // adapters stand in for the whole native transport, so there is no process to

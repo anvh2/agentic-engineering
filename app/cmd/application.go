@@ -69,11 +69,12 @@ func Run() error {
 	pool := acpclient.New(cfg.ACPIdle, log)
 	pool.SetResolver(managed)
 	chatConfig := chat.Config{Timeout: cfg.ChatTimeout, CacheDir: cfg.CacheDir, Legacy: cfg.LegacyChat}
+	chatConfig, transport := chatRuntime(chatConfig, pool)
 	app := &application{
 		cfg:      cfg,
 		log:      log,
 		session:  &desktop.Session{},
-		chat:     chat.New(chatConfig, log, pool),
+		chat:     chat.New(chatConfig, log, transport),
 		adapters: adapters,
 		team:     &nativeTeam{},
 	}

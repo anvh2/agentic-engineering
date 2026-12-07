@@ -123,6 +123,9 @@ func findACPAdapter(name, nativePath string) (string, string, error) {
 }
 
 func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, nativePath, directory, resumeID, model string, codex *agent.CodexTelemetryTarget, telemetry ...*agent.ClaudeTelemetry) (_ *acpChatSession, err error) {
+	if err := agent.NativeLaunchAllowed(); err != nil {
+		return nil, err
+	}
 	cmd := exec.Command(launch.Executable, launch.Args...)
 	cmd.Dir = directory
 	env, err := claudeProcessEnvironment(name, launch.SearchPath, telemetry...)

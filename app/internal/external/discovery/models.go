@@ -22,6 +22,9 @@ const claudeInitializeRequest = "models"
 // account, the same list its /model command shows. It starts no inference turn.
 // Default comes first and lets the CLI choose.
 func ListModels(ctx context.Context, harness, override string) ([]ModelOption, error) {
+	if options, ok := mockModels(harness); ok {
+		return options, nil
+	}
 	status := Scan(ctx, harness, override)
 	if status.State != "Connected" {
 		return nil, fmt.Errorf("%s is not connected: %s", harness, status.Diagnostic)

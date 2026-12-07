@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	model "github.com/anvh2/agentic-engineering/app/internal/models/discovery"
 )
 
@@ -44,6 +45,9 @@ func probe(ctx context.Context, path string, args ...string) (string, error) {
 }
 
 func probeStreams(parent context.Context, path string, args ...string) (string, string, error) {
+	if err := agent.NativeLaunchAllowed(); err != nil {
+		return "", "", err
+	}
 	ctx, cancel := context.WithTimeout(parent, Timeouts().Probe)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
@@ -63,6 +67,9 @@ func probeStreams(parent context.Context, path string, args ...string) (string, 
 }
 
 func Scan(ctx context.Context, name, override string) Status {
+	if status, ok := mockStatus(name); ok {
+		return status
+	}
 	s := Status{Name: name, State: "Not installed", Authentication: "Unknown"}
 	if err := ctx.Err(); err != nil {
 		s.State = "Error"

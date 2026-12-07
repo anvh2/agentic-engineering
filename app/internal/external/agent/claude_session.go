@@ -216,6 +216,9 @@ func startClaudeSession(ctx context.Context, spec TurnSpec, credential, fingerpr
 			}
 		}
 	}
+	if err := NativeLaunchAllowed(); err != nil {
+		return nil, err
+	}
 	cmd := exec.Command(spec.Binary.Path, args...)
 	cmd.Env = TurnEnv(launch, env)
 	cmd.Dir = spec.Workdir

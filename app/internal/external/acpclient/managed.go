@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	model "github.com/anvh2/agentic-engineering/app/internal/models/discovery"
 )
 
@@ -43,6 +44,9 @@ func NewManaged(manager *acpadapter.Manager) *Managed {
 }
 
 func cliVersion(ctx context.Context, cliPath string) (string, error) {
+	if err := agent.NativeLaunchAllowed(); err != nil {
+		return "", err
+	}
 	ctx, cancel := context.WithTimeout(ctx, cliVersionDeadline)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, cliPath, "--version").Output()
