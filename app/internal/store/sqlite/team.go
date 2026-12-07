@@ -124,7 +124,8 @@ func saveTeamAgent(ctx context.Context, tx *sql.Tx, profile team.Profile, import
 		string(assignedGroups), string(config), utcNow())
 	var constraint *sqlite.Error
 	if errors.As(err, &constraint) && constraint.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE {
-		return store.ErrStale
+		// The identity conflict is handled by the statement, so only the username is left.
+		return store.ErrUsernameTaken
 	}
 	return err
 }

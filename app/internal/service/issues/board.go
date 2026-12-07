@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/models/delivery"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
@@ -58,7 +59,10 @@ func (s *Service) ImportBoard(ctx context.Context, records []working.Issue) ([]w
 
 func (s *Service) SaveIssue(ctx context.Context, issue working.Issue) (working.Issue, error) {
 	issue.Title = strings.TrimSpace(issue.Title)
-	if issue.ID == "" || issue.Project == "" || issue.Title == "" || !issue.Status.Valid() || !issue.Priority.Valid() || !issue.WorkspacePolicy.Allows(issue.CommitPolicy) {
+	if issue.Title == "" {
+		return working.Issue{}, erp.Invalid(erp.IssueTitleRequired)
+	}
+	if issue.ID == "" || issue.Project == "" || !issue.Status.Valid() || !issue.Priority.Valid() || !issue.WorkspacePolicy.Allows(issue.CommitPolicy) {
 		return working.Issue{}, ErrInvalidRequest
 	}
 	if issue.Revision == 0 {
@@ -67,7 +71,7 @@ func (s *Service) SaveIssue(ctx context.Context, issue working.Issue) (working.I
 		}
 	}
 	if len(issue.Title)+len(issue.Description)+len(issue.Criteria) > 4*1024*32 {
-		return working.Issue{}, ErrInvalidRequest
+		return working.Issue{}, erp.Invalid(erp.IssueTextTooLong)
 	}
 	// Review must be independent (D-06). Start refuses the same agent too, for
 	// records saved before this check or imported.
@@ -137,6 +141,36 @@ func (s *Service) boardError(err error) error {
 	return ErrExecutionFailed
 }
 
+// checkNewRepositories applies Start's repository rule to the links a save
+// adds. Links already stored are left alone: a checkout that has since moved
+// must not block saving the Director's projects.
+func (s *Service) checkNewRepositories(ctx context.Context, projects []working.Project) error {
+	if len(projects) == 0 {
+		return nil
+	}
+	stored, err := s.board.WorkingProjects(ctx)
+	if err != nil {
+		return s.boardError(err)
+	}
+	linked := map[[2]string]bool{}
+	for _, p := range stored {
+		for _, r := range p.Repositories {
+			linked[[2]string{p.ID, r.Path}] = true
+		}
+	}
+	for _, p := range projects {
+		for _, r := range p.Repositories {
+			if linked[[2]string{p.ID, r.Path}] {
+				continue
+			}
+			if _, err := workspace.Resolve(ctx, r.Path); err != nil {
+				return fmt.Errorf("%w: project %q: %w", erp.RepositoryPathInvalid, p.Name, err)
+			}
+		}
+	}
+	return nil
+}
+
 func (s *Service) Projects(ctx context.Context, projects []working.Project, importing bool) ([]working.Project, error) {
 	for _, p := range projects {
 		if p.ID == "" || strings.TrimSpace(p.Name) == "" || len(p.Repositories) > maxRepositories {
@@ -156,6 +190,11 @@ func (s *Service) Projects(ctx context.Context, projects []working.Project, impo
 		}
 		if err := delivery.ValidateDependencies(p.DeliveryDependencies, linked); err != nil {
 			return nil, fmt.Errorf("%w: project %q: %s", erp.DeliveryInvalid, p.Name, strings.TrimPrefix(err.Error(), delivery.ErrInvalidPlan.Error()+": "))
+		}
+	}
+	if !importing {
+		if err := s.checkNewRepositories(ctx, projects); err != nil {
+			return nil, err
 		}
 	}
 	if len(projects) > 0 {

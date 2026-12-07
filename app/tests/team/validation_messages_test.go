@@ -1,0 +1,79 @@
+package team_test
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"testing"
+
+	"github.com/go-logr/logr"
+	"github.com/google/uuid"
+
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/models/team"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	storage "github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
+)
+
+// Each rejected field answers with its own public message (F07).
+func TestEachInvalidAgentAndBudgetValueHasItsOwnMessage(t *testing.T) {
+	ctx := context.Background()
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "team.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	registry := team.NewRegistry(storage.NewCoordination(db), logr.Discard())
+	valid := func() teammodel.Profile {
+		return teammodel.Profile{ID: uuid.NewString(), Name: "Dev", Username: "dev", Role: "Developer", Harness: team.HarnessClaude}
+	}
+	if err := registry.Save(ctx, []teammodel.Profile{valid()}); err != nil {
+		t.Fatal(err)
+	}
+	messages := map[string]string{}
+	check := func(name string, err error, want erp.Code) {
+		t.Helper()
+		if !errors.Is(err, want) || erp.Public(err) != want {
+			t.Fatalf("%s: got %v (public %q), want %q", name, err, erp.Public(err).Error(), want.Error())
+		}
+		if other, seen := messages[erp.Public(err).Error()]; seen {
+			t.Fatalf("%s and %s share a message", name, other)
+		}
+		messages[erp.Public(err).Error()] = name
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*teammodel.Profile)
+		want   erp.Code
+	}{
+		{"empty name", func(p *teammodel.Profile) { p.Name = " " }, erp.AgentNameInvalid},
+		{"bad username", func(p *teammodel.Profile) { p.Username = "Bad Name" }, erp.AgentUsernameInvalid},
+		{"no role", func(p *teammodel.Profile) { p.Role = "" }, erp.AgentRoleRequired},
+		{"bad harness", func(p *teammodel.Profile) { p.Harness = "Other" }, erp.AgentHarnessInvalid},
+		{"taken username", func(*teammodel.Profile) {}, erp.AgentUsernameTaken},
+	} {
+		profile := valid()
+		tc.change(&profile)
+		check(tc.name, registry.Save(ctx, []teammodel.Profile{profile}), tc.want)
+	}
+
+	settings, err := registry.DesktopSettings(ctx, teammodel.DesktopSettings{}, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	save := func(change func(*teammodel.DesktopSettings)) error {
+		next := settings
+		next.Currency = teammodel.CurrencyUSD
+		change(&next)
+		_, err := registry.DesktopSettings(ctx, next, false, true)
+		return err
+	}
+	check("negative budget", save(func(s *teammodel.DesktopSettings) { s.BudgetCents = -1 }), erp.BudgetInvalid)
+	check("unknown enforcement", save(func(s *teammodel.DesktopSettings) { s.BudgetEnforcement = "OTHER" }), erp.SettingInvalid)
+	_, err = registry.HarnessPaths(ctx, map[string]string{team.HarnessClaude: "relative"}, false)
+	check("relative harness path", err, erp.HarnessPathInvalid)
+}
