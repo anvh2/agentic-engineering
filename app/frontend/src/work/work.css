@@ -178,13 +178,13 @@ details[open]>summary>.wk-disclosure{transform:rotate(90deg)}
 .wk-shell .wk-board { gap: 12px; padding: 14px; }
 .wk-shell .wk-column { background: var(--surface); border-radius: var(--radius-panel); }
 .wk-shell .wk-column header { gap: 8px; margin-bottom: 12px; }
-.wk-shell .wk-card { background: var(--raised); border-color: var(--edge); padding: 12px; gap: 8px; }
+.wk-shell .wk-card { background: var(--raised); border-color: var(--edge); padding: 9px; gap: 6px; }
 .wk-shell .wk-card:hover { background: var(--selection); }
-.wk-shell .wk-row { min-height: 40px; padding: 9px 16px; }
-.wk-shell .wk-document { padding: clamp(20px, 3vw, 40px); }
-.wk-shell .wk-title { font-size: 22px; font-weight: 600; line-height: 1.4; }
+.wk-shell .wk-row { min-height: 34px; padding: 6px 12px; }
+.wk-shell .wk-document { padding: clamp(18px, 2.5vw, 32px); }
+.wk-shell .wk-title { font-size: 20px; font-weight: 600; line-height: 1.4; }
 .wk-shell .wk-properties { background: var(--surface); }
-.wk-shell .wk-property { min-height: 34px; }
+.wk-shell .wk-property { min-height: 28px; }
 .wk-shell .wk-detail-tabs button { min-height: 34px; }
 .wk-menu,.wk-modal { background: var(--raised); border-color: var(--edge); }
 .wk-shell .wk-composer { background: var(--surface); border-radius: 12px; }
