@@ -26,6 +26,10 @@ const pageLabels:Record<string,string> = {
 };
 function pageLabel(name:string){return pageLabels[name]||name;}
 const paths:Record<string,string> = {
+ Harnesses:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/>',
+ Roles:'<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11zM9 12l2 2 4-4"/>',
+ Agents:'<path d="M12 8V4H8M2 14h2m16 0h2M9 13v2m6-2v2"/><rect x="4" y="8" width="16" height="12" rx="2"/>',
+ Backlog:'<path d="M4 4h16l2 10v6H2v-6zM2 14h6l2 3h4l2-3h6"/>',
  Home:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
  Knowledge:'<path d="M12 5v16M3 4h5a4 4 0 0 1 4 3 4 4 0 0 1 4-3h5v15h-5a4 4 0 0 0-4 2 4 4 0 0 0-4-2H3Z"/>',
  Insights:'<path d="M3 12h4l3-8 4 16 3-8h4"/>',
@@ -34,17 +38,28 @@ const paths:Record<string,string> = {
  Chat:'<path d="M21 11a8 8 0 0 1-8 8H8l-5 3 1-6a8 8 0 0 1 7-13h2a8 8 0 0 1 8 8Z"/>',
  Settings:'<circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4M5 5l3 3m8 8 3 3M5 19l3-3m8-8 3-3"/>',
  Overview:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
- Objectives:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+ Objectives:'<path d="m3 6 2 2 4-4M11 6h10M3 13l2 2 4-4M11 13h10M3 20l2 2 4-4M11 20h10"/>',
  Projects:'<path d="M3 5h7l2 3h9v12H3Z"/>',
- Sessions:'<path d="m4 6 6 6-6 6m10 0h6"/>',
+ Sessions:'<rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M12 8v4H5v4m7-4h7v4"/>',
  "Engineering DNA":'<path d="M5 3c0 9 14 9 14 18M19 3c0 9-14 9-14 18M7 6h10M7 18h10"/>',
  "Execution Tracer":'<path d="M3 12h4l3-8 4 16 3-8h4"/>',
- "Usage & Cost":'<path d="M4 20V4m0 16h16M8 16v-4m5 4V7m5 9V4"/>'
+ "Usage & Cost":'<path d="M3 3v18h18M7 14l4-4 4 4 6-7M17 7h4v4"/>'
 };
-function icon(name:string){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(paths[name]||paths.Chat)+'</svg>'}
+function icon(name:string){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(paths[name]||paths.Chat)+'</svg>'}
+const railPaths:Record<string,string> = {
+ Home:'<path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-8h6v8"/>',
+ Work:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="m9 12 2 2 4-4"/>',
+ Team:'<path d="M12 8V4H8M2 14h2m16 0h2M9 13v2m6-2v2"/><rect x="4" y="8" width="16" height="12" rx="2"/>',
+ Chat:'<path d="M14 9a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10l4-4h6a2 2 0 0 0 2-2z"/><path d="M8 7V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10l-4-4h-4"/>',
+ Knowledge:'<rect x="3" y="4" width="4" height="16" rx="1"/><rect x="7" y="4" width="4" height="16" rx="1"/><path d="m14 5 4-1 4 15-4 1zM3 8h8"/>',
+ Insights:'<path d="M3 3v18h18M7 14l4-4 4 4 6-7M17 7h4v4"/>',
+ Settings:'<path d="M12 2h1l1 3 2 1 3-1 2 3-2 2v3l2 2-2 3-3-1-2 1-1 3h-3l-1-3-2-1-3 1-2-3 2-2v-3L2 8l2-3 3 1 2-1 1-3z"/><circle cx="12" cy="12" r="3"/>'
+};
+function railIcon(name:string){if(name==="Home")return icon("Home");return '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+railPaths[name]+'</svg>'}
 function sidebarHeading(title:string,first=false){
  return '<small style="display:block;opacity:.65;margin:'+(first?14:20)+'px 10px 6px">'+escapeHTML(title)+'</small>';
 }
+let sidebarCollapsed = false;
 export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const {nav,state,getProject}=ctx;
  const project=nav.projectFilter==="all"?undefined:getProject(nav.projectFilter);
@@ -72,7 +87,7 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  const openMembers=new Set(Array.from(previousMembers?.querySelectorAll<HTMLDetailsElement>("details[open][data-member-key]")??[]).map(d=>d.dataset.memberKey));
  const openTurns=new Set(Array.from(previousMembers?.querySelectorAll<HTMLDetailsElement>("details[open][data-member-turn]")??[]).map(d=>d.dataset.memberTurn));
  const teamTab=nav.tab==="Roles"||nav.tab==="Harnesses"?nav.tab:"Agents";
- const teamLink=(name:string)=>'<button class="nav '+(teamTab===name?'active':'')+'" data-tab="'+name+'"><span class="nav-icon">'+icon(name==="Agents"?"Team":name==="Roles"?"Knowledge":"Settings")+'</span>'+name+'</button>';
+ const teamLink=(name:string)=>'<button class="nav '+(teamTab===name?'active':'')+'" data-tab="'+name+'"><span class="nav-icon">'+icon(name)+'</span>'+name+'</button>';
  const teamSidebar=sidebarHeading("Agents",true)+teamLink("Agents")+sidebarHeading("Resources")+teamLink("Roles")+teamLink("Harnesses");
  const knowledgeSidebar='<small style="display:block;opacity:.65;margin:14px 10px 6px">Library</small>'+
  knowledgeLink("Overview")+knowledgeLink("All documents","All documents",String(pack?.entries.length||""))+knowledgeLink("Global documents","Global documents",String(Object.keys(ctx.state.knowledge).length||""))+
@@ -83,7 +98,21 @@ export function renderLayout(root:HTMLElement,ctx:ViewContext){
  unmountWork();
  unmountTracer();
  const nativeDesktop = Boolean((window as unknown as {go?: {cmd?: {IssueRuntime?: unknown}}}).go?.cmd?.IssueRuntime);
- root.innerHTML='<div class="native-dragbar" aria-hidden="true"></div><div class="layout desktop-shell"><nav class="app-rail" aria-label="Primary navigation">'+projectAvatar+''+groups.map(g=>'<button class="rail-item '+(g===group?'active':'')+'" data-page="'+g.pages[0]+'" aria-label="'+g.name+'" aria-current="'+(g===group?"page":"false")+'">'+icon(g.name)+'<span>'+g.name+'</span></button>').join('')+'</nav><aside class="section-sidebar"><div class="section-heading">'+escapeHTML(selectedProject?"Project settings":group.name)+'</div>'+(selectedProject?projectSidebar:group.name==='Chat'?sidebarHeading("Direct messages",true)+profiles(state).map(a=>'<button class="nav chat-person '+(nav.page==="Chat"&&nav.detail==="agent:"+a.id?"active":"")+'" data-agent-chat="'+a.id+'"><span class="chat-avatar">'+escapeHTML(a.name[0])+'</span>'+escapeHTML(a.name)+'</button>').join('')+issueSidebar:group.name==='Team'?teamSidebar:group.name==='Knowledge'?knowledgeSidebar:group.name==='Work'?'<button class="nav '+(nav.page==='Objectives'&&nav.tab!=='Backlog'?'active':'')+'" data-page="Objectives"><span class="nav-icon">'+icon('Objectives')+'</span> Working</button><button class="nav '+(nav.page==='Objectives'&&nav.tab==='Backlog'?'active':'')+'" data-board-view="Backlog"><span class="nav-icon">'+icon('Work')+'</span> Backlog</button>'+'':group.pages.map(link).join(''))+'<div class="sidebar-foot"><small>Native harnesses</small>'+(["Claude","Codex"] as const).map(n=>{const label=harnessLabel(n);return '<div class="harness-indicator" title="'+escapeHTML(label)+'" aria-label="'+n+': '+escapeHTML(label)+'"><i aria-hidden="true" class="'+(harnessReady(n)?"online":label==="Checking"?"checking":"unavailable")+'"></i>'+n+'</div>';}).join('')+'</div></aside><main class="'+(nav.page==='Chat'?'chat-page':nav.page==='Objectives'?'issues-page':(nav.page==='Execution Tracer'||nav.page==='Sessions')?'tracer-page':'')+'"><div class="app-breadcrumb"'+(nav.page==='Chat'?' hidden style="display:none"':'')+'>'+escapeHTML(group.name)+'<span>/</span>'+escapeHTML(nav.page==='Chat'?(nav.detail==='agent:group'?'Group':profiles(state).find(a=>'agent:'+a.id===nav.detail)?.name||'Chat'):group.name==='Team'?teamTab:group.name==='Knowledge'?knowledgeBreadcrumb:pageLabel(nav.page))+(selectedProject?'<span>/</span>'+escapeHTML(selectedProject.name)+'<span>/</span>'+escapeHTML(settingsTab):"")+(nav.page==="Projects"&&!selectedProject?'<button class="primary" style="margin-left:auto" data-open="project">+ New project</button>':"")+(nativeDesktop?'':'<span class="preview-label">Browser preview · no data</span>')+'</div><div class="page-content">'+(nav.page==="Objectives"?'<div id="work-root"></div>':(nav.page==="Execution Tracer"||nav.page==="Sessions")?'<div id="trace-root"></div>':renderPage(ctx))+'</div>'+'</main></div>'+(nav.modal?renderDialog(ctx):'');
+ root.innerHTML='<div class="native-dragbar" aria-hidden="true"></div><div class="layout desktop-shell"><nav class="app-rail" aria-label="Primary navigation">'+projectAvatar+''+groups.map(g=>'<button class="rail-item '+(g===group?'active':'')+'" data-page="'+g.pages[0]+'" aria-label="'+g.name+'" title="'+g.name+'" aria-current="'+(g===group?"page":"false")+'">'+railIcon(g.name)+'</button>').join('')+'</nav><aside id="context-sidebar" class="section-sidebar"><div class="section-heading">'+escapeHTML(selectedProject?"Project settings":group.name)+'</div>'+(selectedProject?projectSidebar:group.name==='Chat'?sidebarHeading("Direct messages",true)+profiles(state).map(a=>'<button class="nav chat-person '+(nav.page==="Chat"&&nav.detail==="agent:"+a.id?"active":"")+'" data-agent-chat="'+a.id+'"><span class="chat-avatar">'+escapeHTML(a.name[0])+'</span>'+escapeHTML(a.name)+'</button>').join('')+issueSidebar:group.name==='Team'?teamSidebar:group.name==='Knowledge'?knowledgeSidebar:group.name==='Work'?'<button class="nav '+(nav.page==='Objectives'&&nav.tab!=='Backlog'?'active':'')+'" data-page="Objectives"><span class="nav-icon">'+icon('Objectives')+'</span> Working</button><button class="nav '+(nav.page==='Objectives'&&nav.tab==='Backlog'?'active':'')+'" data-board-view="Backlog"><span class="nav-icon">'+icon('Backlog')+'</span> Backlog</button>'+'':group.pages.map(link).join(''))+'<div class="sidebar-foot"><small>Native harnesses</small>'+(["Claude","Codex"] as const).map(n=>{const label=harnessLabel(n);return '<div class="harness-indicator" title="'+escapeHTML(label)+'" aria-label="'+n+': '+escapeHTML(label)+'"><i aria-hidden="true" class="'+(harnessReady(n)?"online":label==="Checking"?"checking":"unavailable")+'"></i>'+n+'</div>';}).join('')+'</div></aside><main class="'+(nav.page==='Chat'?'chat-page':nav.page==='Objectives'?'issues-page':(nav.page==='Execution Tracer'||nav.page==='Sessions')?'tracer-page':'')+'"><div class="app-breadcrumb"'+(nav.page==='Chat'?' hidden style="display:none"':'')+'>'+escapeHTML(group.name)+'<span>/</span>'+escapeHTML(nav.page==='Chat'?(nav.detail==='agent:group'?'Group':profiles(state).find(a=>'agent:'+a.id===nav.detail)?.name||'Chat'):group.name==='Team'?teamTab:group.name==='Knowledge'?knowledgeBreadcrumb:pageLabel(nav.page))+(selectedProject?'<span>/</span>'+escapeHTML(selectedProject.name)+'<span>/</span>'+escapeHTML(settingsTab):"")+(nav.page==="Projects"&&!selectedProject?'<button class="primary" style="margin-left:auto" data-open="project">+ New project</button>':"")+(nativeDesktop?'':'<span class="preview-label">Browser preview · no data</span>')+'</div><div class="page-content">'+(nav.page==="Objectives"?'<div id="work-root"></div>':(nav.page==="Execution Tracer"||nav.page==="Sessions")?'<div id="trace-root"></div>':renderPage(ctx))+'</div>'+'</main></div>'+(nav.modal?renderDialog(ctx):'');
+ const shell=root.querySelector<HTMLElement>(".desktop-shell")!;
+ const titlebar=root.querySelector<HTMLElement>(".native-dragbar")!;
+ titlebar.removeAttribute("aria-hidden");
+ const sidebar=shell.querySelector<HTMLElement>(".section-sidebar")!;
+ sidebar.id="context-sidebar";
+ const toggle=document.createElement("button");
+ toggle.type="button";
+ toggle.className="sidebar-toggle";
+ toggle.setAttribute("aria-controls",sidebar.id);
+ toggle.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>';
+ titlebar.append(toggle);
+ const applySidebar=()=>{shell.classList.toggle("sidebar-collapsed",sidebarCollapsed);sidebar.hidden=sidebarCollapsed;toggle.setAttribute("aria-expanded",String(!sidebarCollapsed));toggle.title=sidebarCollapsed?"Expand sidebar":"Collapse sidebar";toggle.setAttribute("aria-label",toggle.title);};
+ toggle.addEventListener("click",()=>{sidebarCollapsed=!sidebarCollapsed;applySidebar();});
+ applySidebar();
  const memberPanel=root.querySelector<HTMLElement>("[data-member-scope]");
  const memberToggle=root.querySelector<HTMLButtonElement>("[data-toggle-chat-members]");
  if(memberPanel&&memberToggle){
