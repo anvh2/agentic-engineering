@@ -104,3 +104,32 @@
 .tracer .tracer-compare{display:flex;flex-direction:column;flex:1 1 0;min-height:0;padding:0;gap:8px;overflow:hidden}
 .tracer .tracer-compare>h3,.tracer .tracer-compare>p{flex-shrink:0}
 .tracer .tracer-compare>.tracer-tree{flex:1 1 0;height:auto;min-height:0;overflow:auto}
+
+
+/* Antra V2: data-first observability, shared visual tokens. */
+.tracer { --border: var(--edge); --panel: var(--surface); font-family: var(--font-ui); font-size: var(--type-control); line-height: var(--line-ui); gap: 12px; }
+.tracer-heading { min-height: 36px; }
+.tracer-issue-title, .tracer-explorer h2, .tracer-executions h2 { font-size: var(--type-heading); font-weight: 600; letter-spacing: -.02em; }
+.tracer-budget { border: 0; border-bottom: 1px solid var(--edge); border-radius: 0; padding: 12px 0 16px; gap: 12px; }
+.tracer-budget-main strong { font-size: 26px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.tracer-stat { padding: 8px 12px; }
+.tracer-stat strong { font-size: 20px; font-weight: 500; }
+.tracer-tabs { gap: 6px; padding-bottom: 6px; overflow-x: auto; }
+.tracer-tabs button { flex-shrink: 0; color: var(--subtle); }
+.tracer-tabs button.active { background: var(--selection); color: var(--ink); }
+.tracer-tree, .tracer-inspector, .tracer-chart, .tracer-execution-table, .tracer-data-table { border-color: var(--edge); border-radius: var(--radius-control); }
+.tracer-inspector { background: var(--surface); padding: 12px; gap: 12px; }
+.tracer-row { min-height: 32px; }
+.tracer-columns { min-height: 34px; color: var(--subtle); }
+.tracer-execution-table table { font-size: var(--type-control); }
+.tracer-execution-table th, .tracer-execution-table td { padding: 11px 12px; }
+.tracer-execution-table tbody tr:hover { background: var(--raised); }
+.tracer-chart { padding: 14px; }
+.tracer-toolbar { flex-wrap: wrap; }
+.tracer-toolbar input, .tracer-toolbar select { min-height: var(--control-height); }
+.tracer pre { font-size: var(--type-meta); }
+@media(max-width:900px) {
+  .tracer { gap: 8px; }
+  .tracer-budget { padding: 8px 0; }
+  .tracer-stat { padding: 4px 8px; }
+}
