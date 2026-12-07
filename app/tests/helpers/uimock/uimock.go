@@ -247,6 +247,9 @@ func (a *Agent) develop(ctx context.Context, spec agent.TurnSpec, mcp *client, v
 }
 
 func (a *Agent) review(ctx context.Context, spec agent.TurnSpec, mcp *client, view coordination.ObjectiveView, say func(string), command func(string, bool)) error {
+	if strings.Contains(view.Title, "[fail]") {
+		return nil // ends the turn without a verdict, which fails the execution
+	}
 	criteria := 0
 	for _, line := range strings.Split(view.AcceptanceCriteria, "\n") {
 		if strings.TrimSpace(line) != "" {
