@@ -14,7 +14,7 @@ export default async ({ evaluate, screenshot, sleep, errors, waitFor }) => {
   const body = () => evaluate("document.body.innerText");
 
   await waitFor("document.body.innerText.length>50"); await sleep(2000);
-  await evaluate(`(()=>{[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Team")?.click()})()`); await sleep(600);
+  await evaluate(`document.querySelector('[data-page="Team"]')?.click()`); await sleep(600);
   await evaluate(`(()=>{[...document.querySelectorAll("[role=tab],button,a")].find(b=>b.textContent.trim()==="Harnesses")?.click()})()`); await sleep(1500);
   await clickSel('[data-harness="Claude"]'); await sleep(500);
   const shown = await waitFor(`!!document.querySelector('[data-install-adapter="Claude"]')`, 30000);
