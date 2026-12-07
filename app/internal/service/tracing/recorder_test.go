@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-logr/logr/funcr"
+
 	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
 )
 
@@ -396,5 +398,53 @@ func TestConflictingReplayIsLossOnlyForRuntimeRecords(t *testing.T) {
 	}
 	if s := recorder.Stats(); s.ConflictingReplays != 1 || s.Failed != 1 || s.Retried != 0 {
 		t.Fatalf("runtime conflict: %+v", s)
+	}
+}
+
+// Every run of an attempt records the budget in effect. Only the first snapshot
+// may be submitted: a resubmission with another timestamp or limit conflicts.
+func TestBudgetSnapshotIsSubmittedOncePerAttempt(t *testing.T) {
+	sink := &fakeSink{}
+	r := newRecorder(t, sink, Config{})
+	attempt := r.Begin(info())
+	first, second := int64(100), int64(200)
+	attempt.Budget("start", &first, nil, observability.CoverageStatusUnavailable)
+	attempt.Budget("start", &second, nil, observability.CoverageStatusUnavailable)
+	if err := r.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	var limits []int64
+	for _, batch := range sink.batches {
+		for _, budget := range batch.Budgets {
+			limits = append(limits, *budget.LimitMicroUSD)
+		}
+	}
+	if len(limits) != 1 || limits[0] != first {
+		t.Fatalf("budget snapshots = %v, want only the first", limits)
+	}
+}
+
+func TestLostFragmentIsLogged(t *testing.T) {
+	var (
+		mu    sync.Mutex
+		lines []string
+	)
+	log := funcr.New(func(_, args string) {
+		mu.Lock()
+		defer mu.Unlock()
+		lines = append(lines, args)
+	}, funcr.Options{})
+	sink := &fakeSink{fail: func(observability.Batch) error { return errors.New("store refused") }}
+	r := newRecorder(t, sink, Config{Log: log, RetryBackoff: time.Millisecond})
+	r.Begin(info())
+	if err := r.Flush(t.Context()); !errors.Is(err, ErrIncomplete) {
+		t.Fatalf("flush = %v, want a reported loss", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(lines) == 0 || !strings.Contains(lines[0], "telemetry fragment not persisted") || !strings.Contains(lines[0], "store refused") {
+		t.Fatalf("log lines = %q", lines)
 	}
 }

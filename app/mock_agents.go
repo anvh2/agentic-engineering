@@ -27,4 +27,5 @@ func init() {
 		&uimock.Agent{KindValue: agent.Claude, Steps: steps, Pace: pace},
 		&uimock.Agent{KindValue: agent.Codex, Steps: steps, Pace: pace},
 	)
+	cmd.UseMockChat(&uimock.Chat{Steps: steps, Pace: pace})
 }

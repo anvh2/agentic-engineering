@@ -212,6 +212,7 @@ func (s *Service) recordBudgetDecision(e *execution, trace *tracing.Attempt, spa
 	}
 	s.mu.Unlock()
 	if !first {
+		trace.RetryBudget(key) // only if the recorder refused the first snapshot
 		return
 	}
 	guarantee := guaranteeNotApplicable

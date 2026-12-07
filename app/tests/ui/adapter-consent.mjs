@@ -14,7 +14,7 @@ export default async ({ evaluate, screenshot, sleep, errors, waitFor }) => {
   const body = () => evaluate("document.body.innerText");
 
   await waitFor("document.body.innerText.length>50"); await sleep(2000);
-  await evaluate(`(()=>{[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Team")?.click()})()`); await sleep(600);
+  await evaluate(`document.querySelector('[data-page="Team"]')?.click()`); await sleep(600);
   await evaluate(`(()=>{[...document.querySelectorAll("[role=tab],button,a")].find(b=>b.textContent.trim()==="Harnesses")?.click()})()`); await sleep(1500);
   await clickSel('[data-harness="Claude"]'); await sleep(500);
   const shown = await waitFor(`!!document.querySelector('[data-install-adapter="Claude"]')`, 30000);
@@ -26,7 +26,7 @@ export default async ({ evaluate, screenshot, sleep, errors, waitFor }) => {
   await evaluate(`(()=>{window.__confirms=0;window.confirm=()=>{window.__confirms++;return false};
     const c=window.go.cmd.AgentConnection;window.__calls=[];const real=c.InstallAdapter;
     c.InstallAdapter=(...a)=>{window.__calls.push(a);return real(...a)};return true})()`);
-  const before = await evaluate(`document.querySelector('.harness-detail').innerText`);
+  const before = await evaluate(`document.querySelector('.team-profile').innerText`);
   check("CONSENT-03", "clicking Review and install opens the confirmation dialog", await clickSel('[data-install-adapter="Claude"]') && await waitFor(`!!document.querySelector('.dialog[role=dialog]')`, 5000));
   await shot("01-dialog");
   const dialog = await evaluate(`document.querySelector('.dialog')?.innerText||""`);
@@ -34,7 +34,7 @@ export default async ({ evaluate, screenshot, sleep, errors, waitFor }) => {
   check("CONSENT-05", "no backend call and no native confirm() before the user confirms", (await evaluate("window.__calls.length")) === 0 && (await evaluate("window.__confirms")) === 0);
   check("CONSENT-06", "Cancel closes the dialog and leaves the state unchanged",
     await evaluate(`(()=>{[...document.querySelectorAll('.dialog button')].find(b=>b.textContent.trim()==="Cancel")?.click();return true})()`)
-    && !(await has('.dialog')) && (await evaluate(`document.querySelector('.harness-detail')?.innerText`)) === before && (await evaluate("window.__calls.length")) === 0);
+    && !(await has('.dialog')) && typeof before === "string" && (await evaluate(`document.querySelector('.team-profile')?.innerText`)) === before && (await evaluate("window.__calls.length")) === 0);
 
   // Scripted bridge: install progress, a refused install, then success.
   await evaluate(`(()=>{
@@ -68,7 +68,7 @@ export default async ({ evaluate, screenshot, sleep, errors, waitFor }) => {
     && JSON.stringify(await evaluate("window.__calls[0]")) === JSON.stringify(["Claude", true]));
   check("CONSENT-09", "the dialog closes and progress is visible", await waitFor(`!document.querySelector('.dialog') && !!document.querySelector('progress')`, 8000));
   await shot("03-progress");
-  check("CONSENT-10", "readiness refreshes to Connected after the handshake", await waitFor(`document.querySelector('.harness-detail')?.innerText.includes("Ready") && document.querySelector('.harness-indicator i.online')!==null`, 15000));
+  check("CONSENT-10", "readiness refreshes to Connected after the handshake", await waitFor(`document.querySelector('.team-profile')?.innerText.includes("Ready") && document.querySelector('.team-connection-status.connected')!==null`, 15000));
   await shot("04-ready");
 
   // Failure: actionable error and a Retry that asks again without a dialog.

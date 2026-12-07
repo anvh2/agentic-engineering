@@ -87,6 +87,24 @@ func (r *Registry) lifecycle() (lifecycleRepository, error) {
 	return repository, nil
 }
 
+type activityRepository interface {
+	TeamAgentActivity(context.Context) ([]model.AgentActivity, error)
+}
+
+// Activity reports the recorded native runs of each agent that has any.
+func (r *Registry) Activity(ctx context.Context) ([]model.AgentActivity, error) {
+	repository, ok := r.repository.(activityRepository)
+	if !ok {
+		return nil, erp.IssueExecutionFailed
+	}
+	activity, err := repository.TeamAgentActivity(ctx)
+	if err != nil {
+		r.log.Error(err, "read Team agent activity")
+		return nil, erp.IssueExecutionFailed
+	}
+	return activity, nil
+}
+
 // Inactive lists the deactivated agents, which can be activated again.
 func (r *Registry) Inactive(ctx context.Context) ([]Profile, error) {
 	repository, err := r.lifecycle()
@@ -140,14 +158,17 @@ func (r *Registry) Save(ctx context.Context, profiles []Profile) error {
 
 func (r *Registry) save(ctx context.Context, profiles []Profile, importing bool) error {
 	for _, p := range profiles {
-		if !valid(p) {
-			return erp.IssueInvalid
+		if err := validate(p); err != nil {
+			return err
 		}
 		if model.ValidateEffort(p.Harness, p.Effort) != nil {
 			return erp.AgentEffortUnsupported
 		}
 	}
 	err := r.repository.SaveTeamAgents(ctx, profiles, importing)
+	if errors.Is(err, store.ErrUsernameTaken) {
+		return erp.AgentUsernameTaken
+	}
 	if errors.Is(err, store.ErrStale) {
 		return erp.Conflict
 	}
@@ -158,13 +179,23 @@ func (r *Registry) save(ctx context.Context, profiles []Profile, importing bool)
 	return nil
 }
 
-func valid(p Profile) bool {
-	return len(p.ID) > 0 && len(p.ID) <= 128 && strings.TrimSpace(p.ID) == p.ID &&
-		strings.TrimSpace(p.Name) != "" && len(p.Name) <= 80 &&
-		usernamePattern.MatchString(p.Username) && p.Username != "human" && p.Username != "system" &&
-		strings.TrimSpace(p.Role) != "" &&
-		(p.Harness == HarnessClaude || p.Harness == HarnessCodex) &&
-		(p.KnowledgeRoot == "" || filepath.IsAbs(p.KnowledgeRoot))
+// validate names the first field of a profile that cannot be saved.
+func validate(p Profile) error {
+	switch {
+	case len(p.ID) == 0 || len(p.ID) > 128 || strings.TrimSpace(p.ID) != p.ID:
+		return erp.IssueInvalid
+	case strings.TrimSpace(p.Name) == "" || len(p.Name) > 80:
+		return erp.Invalid(erp.AgentNameInvalid)
+	case !usernamePattern.MatchString(p.Username) || p.Username == "human" || p.Username == "system":
+		return erp.Invalid(erp.AgentUsernameInvalid)
+	case strings.TrimSpace(p.Role) == "":
+		return erp.Invalid(erp.AgentRoleRequired)
+	case p.Harness != HarnessClaude && p.Harness != HarnessCodex:
+		return erp.Invalid(erp.AgentHarnessInvalid)
+	case p.KnowledgeRoot != "" && !filepath.IsAbs(p.KnowledgeRoot):
+		return erp.IssueInvalid
+	}
+	return nil
 }
 
 type roleRepository interface {
@@ -336,19 +367,22 @@ func (r *Registry) DesktopSettings(ctx context.Context, settings model.DesktopSe
 			settings.PersistentSessions = model.PersistentSessionsOff
 		}
 		if settings.KnowledgeLoading != model.KnowledgeManifestFirst && settings.KnowledgeLoading != model.KnowledgeFullBootstrap {
-			return model.DesktopSettings{}, erp.IssueInvalid
+			return model.DesktopSettings{}, erp.Invalid(erp.SettingInvalid)
 		}
 		if settings.PersistentSessions != model.PersistentSessionsOff && settings.PersistentSessions != model.PersistentSessionsOn {
-			return model.DesktopSettings{}, erp.IssueInvalid
+			return model.DesktopSettings{}, erp.Invalid(erp.SettingInvalid)
 		}
 		if settings.NativeProfile != model.NativeProfileNative && settings.NativeProfile != model.NativeProfileLean {
-			return model.DesktopSettings{}, erp.IssueInvalid
+			return model.DesktopSettings{}, erp.Invalid(erp.SettingInvalid)
 		}
 		if settings.BudgetEnforcement != model.BudgetEnforcementWarn && settings.BudgetEnforcement != model.BudgetEnforcementHard {
-			return model.DesktopSettings{}, erp.IssueInvalid
+			return model.DesktopSettings{}, erp.Invalid(erp.SettingInvalid)
 		}
-		if settings.Currency != model.CurrencyUSD || settings.BudgetCents < 0 || settings.BudgetCents > model.MaxBudgetCents {
-			return model.DesktopSettings{}, erp.IssueInvalid
+		if settings.Currency != model.CurrencyUSD {
+			return model.DesktopSettings{}, erp.Invalid(erp.SettingInvalid)
+		}
+		if settings.BudgetCents < 0 || settings.BudgetCents > model.MaxBudgetCents {
+			return model.DesktopSettings{}, erp.Invalid(erp.BudgetInvalid)
 		}
 		if err := repository.SaveDesktopSettings(ctx, settings, importing); err != nil {
 			r.log.Error(err, "save desktop settings")
@@ -373,7 +407,7 @@ func (r *Registry) HarnessPaths(ctx context.Context, paths map[string]string, im
 		known := harness == HarnessClaude || harness == HarnessCodex
 		usable := path == "" || filepath.IsAbs(path) || strings.HasPrefix(path, "~/")
 		if !known || !usable || len(path) > maxExecutablePath {
-			return nil, erp.IssueInvalid
+			return nil, erp.Invalid(erp.HarnessPathInvalid)
 		}
 	}
 	if len(paths) > 0 {

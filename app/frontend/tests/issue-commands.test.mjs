@@ -67,6 +67,14 @@ try{
  assert.ok(result.rows.some(row=>row.source==="unavailable"));
  assert.ok(!result.rows.some(row=>/100/.test(row.value)));
 
+ // The Transport reason names what is missing: a turn, or only its transport.
+ const transport=runs=>inspectIssueCommand(run(runs),"/status @dev").rows.find(row=>row.label==="Transport");
+ assert.match(transport([]).value,/no turn is recorded/);
+ assert.match(transport([turn({state:"SUCCEEDED"})]).value,/harness adapter reported none for the latest turn/);
+ assert.doesNotMatch(transport([turn({state:"SUCCEEDED"})]).value,/no turn is recorded/);
+ assert.match(transport([turn({state:"RUNNING"})]).value,/recorded when the running turn ends/);
+ assert.deepEqual(transport([turn({transport:"PERSISTENT"})]),{label:"Transport",value:"PERSISTENT",source:"recorded"});
+
  // A turn in progress is flagged.
  result=inspectIssueCommand(run([turn({state:"running"})],{active:true}),"/status @dev");
  assert.ok(result.notes.some(note=>/turn is in progress/.test(note)));

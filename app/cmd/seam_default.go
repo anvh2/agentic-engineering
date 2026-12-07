@@ -5,8 +5,10 @@ package cmd
 import (
 	"context"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
+	"github.com/anvh2/agentic-engineering/app/internal/service/chat"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	"github.com/anvh2/agentic-engineering/app/internal/service/deliveries"
@@ -16,6 +18,9 @@ import (
 func nativeAdapters() []collaboration.Adapter {
 	return []collaboration.Adapter{agent.ClaudeAdapter{}, agent.CodexAdapter{}}
 }
+
+// chatRuntime is direct Chat over the production ACP pool.
+func chatRuntime(cfg chat.Config, pool *acpclient.Pool) (chat.Config, chat.ACP) { return cfg, pool }
 
 // persistentClaude is the opt-in transport that keeps a Claude process alive
 // between turns. It is created for every production run but used only for turns

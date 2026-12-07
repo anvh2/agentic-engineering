@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
@@ -14,6 +15,8 @@ var (
 	ErrMissing     = errors.New("record does not exist")
 	ErrStale       = errors.New("write did not match the current record")
 	ErrTurnRunning = errors.New("a turn is already running")
+	// ErrUsernameTaken is the stale write that another agent's username causes.
+	ErrUsernameTaken = fmt.Errorf("the username belongs to another agent: %w", ErrStale)
 	// ErrAgentBusy means an execution that uses the agent is running.
 	ErrAgentBusy = errors.New("the agent is part of a running execution")
 	// ErrAgentReferenced means issues, runs or chats on record refer to the agent.

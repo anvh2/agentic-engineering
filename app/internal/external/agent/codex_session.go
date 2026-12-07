@@ -189,6 +189,9 @@ func startCodexSession(ctx context.Context, spec TurnSpec, credential, fingerpri
 	}()
 	launch := spec
 	launch.Token = credential
+	if err := NativeLaunchAllowed(); err != nil {
+		return nil, err
+	}
 	cmd := exec.Command(spec.Binary.Path, args...)
 	cmd.Dir, cmd.Env, cmd.ExtraFiles = spec.Workdir, TurnEnv(launch, env), files
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

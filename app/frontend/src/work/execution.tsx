@@ -3,7 +3,7 @@
 import React,{useCallback,useEffect,useRef,useState} from "react";
 import {ChevronRight, Activity, RotateCw, Play, Check, Square, MoreHorizontal, GitBranch, Terminal, FileText, ShieldCheck, AlertTriangle, LoaderCircle, CircleCheck, ArrowLeftRight} from "lucide-react";
 import {commentIssue,acceptIssue,acceptIssueWithDelivery,nativeRuntime,budgetStatus,money,startIssue,stopIssue,tokens,totals,type Execution} from "../services/issue-runtime";
-import type {Issue} from "../services/work-board";
+import {manualCompletion,type Issue} from "../services/work-board";
 import type {AppState} from "../types";
 import {DeliveryAccept,type DeliveryPolicy} from "./delivery";
 import {previewDelivery} from "../services/delivery";
@@ -35,7 +35,9 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport,onInspectEv
  const [confirmFresh,setConfirmFresh]=useState("");
  const budget=budgetStatus(run?.runs??[],state.settings.budgetCents);
  const phase=run?.phase??"";
- const retry=phase==="FAILED"||phase==="STOPPED"||phase==="INTERRUPTED";
+ // Done without an accepted execution is the Director's manual completion; nothing retries until it is reopened.
+ const manual=manualCompletion(issue,phase);
+ const retry=issue.status!=="DONE"&&(phase==="FAILED"||phase==="STOPPED"||phase==="INTERRUPTED");
  const reopened=phase==="ACCEPTED"&&issue.status==="TODO";
  const idle=(!run&&!retry&&(issue.status==="IN_PROGRESS"||issue.status==="TODO"))||reopened;
  const failed=phase==="FAILED",running=!!run?.active,success=phase==="ACCEPTED"||phase==="IN_REVIEW";
@@ -49,7 +51,8 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport,onInspectEv
   {run?<><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:6}}><small style={{display:"flex",alignItems:"center",gap:5}}><ArrowLeftRight size={14}/>{run.metrics?.current.turns??0} turns{(run.metrics?.historical.turns??0)>0&&<span title="Historical turns are kept and not counted in this attempt"> (+{run.metrics.historical.turns} {run.runs?.some(r=>r.attempt===0)?"historical or unattributed":"earlier"})</span>}</small><small style={{color:exhausted?"#d9b95f":"var(--text-secondary, #a0a0a6)"}}>{run.reviewRounds}/{run.maxReviewRounds} review rounds</small></div>
   <div style={{border:"1px solid "+tone+"55",background:tone.startsWith("#")?tone+"0d":"transparent",borderRadius:7,padding:11,minHeight:67,display:"grid",gap:8}}>
    <div style={{display:"flex",alignItems:"flex-start",gap:8}}><Icon size={15} style={{color:tone,flexShrink:0}}/><div style={{minWidth:0}}><strong>{exhausted?"Review rounds exhausted ("+run.reviewRounds+"/"+run.maxReviewRounds+")":failed?"Execution failed":phase==="IN_REVIEW"?"Independent review complete":phase==="ACCEPTED"?"Execution accepted":phaseLabel(phase)}</strong>{(run.error||run.detail)&&<p style={{margin:"6px 0 0",overflowWrap:"anywhere",lineHeight:1.5}}>{run.error||run.detail}</p>}</div></div>
-  </div></>:<p className="wk-unavailable">Start execution to run the assigned agents.</p>}
+  </div></>:<p className="wk-unavailable">{issue.status==="DONE"?"No execution is recorded for this issue.":"Start execution to run the assigned agents."}</p>}
+  {manual&&<div role="note" data-manual-completion><strong>Completed manually by you</strong><p style={{margin:"4px 0",overflowWrap:"anywhere"}}>{manual.reason}</p><small>{time(manual.at)} · {phase?"The execution stays "+phaseLabel(phase).toLowerCase():"No execution ran"}; nothing was accepted or delivered.</small></div>}
   {phase==="INTERRUPTED"&&<p className="wk-unavailable">The previous app session ended while this execution was active.</p>}
   {run?.settlementPending&&<p className="wk-error">Objective settlement is incomplete. {run.phase==="ACCEPTED"?"Retry Accept or restart the application":"Restart the application"} to reconcile its sessions.</p>}
   {Boolean(run?.pendingComments)&&<small>{run!.pendingComments} comment(s) waiting for delivery</small>}
@@ -172,7 +175,7 @@ export function Evidence({run}:{run?:Execution}){
  </section>;
 }
 
-import {parseReviewMessage,verdictLabel,stateKey,type ParsedReview} from "./reviewMessage";
+import {parseReviewMessage,verdictLabel,stateKey,type ParsedReview,outcomeTone} from "./reviewMessage";
 import {turnLabel} from "../services/activity-status";
 type Item={at:string;key:string;actor:string;text:string;block:boolean;review?:ParsedReview};
 
@@ -185,6 +188,8 @@ export function Timeline({issue,run,tab}:{issue:Issue;run?:Execution;tab:string}
  const activity:Item[]=(run?.activity??[]).filter(a=>a.kind!=="comment").map(a=>({at:a.at,key:"a"+a.seq,actor:a.actor,text:a.text,block:false}));
  const message=(m:Execution["messages"][number]):Item=>({at:m.at,key:"m"+m.seq,actor:`${name(m.from)} → ${m.to?name(m.to):"everyone"}`,text:m.body,block:true,review:parseReviewMessage(m.body)});
  const messages=run?.messages??[];
+ const completions:Item[]=(issue.completions??[]).map((c,i)=>({at:c.at,key:"done"+i,actor:"You",text:"completed this issue manually: "+c.reason,block:false}));
+ activity.push(...completions);
  let items:Item[];
  if(tab==="Activity")items=[created,...activity];
  else if(tab==="Comments")items=[...comments,...messages.filter(m=>m.to==="human").map(message)];
@@ -198,12 +203,11 @@ export function Timeline({issue,run,tab}:{issue:Issue;run?:Execution;tab:string}
 }
 
 function ReviewEvidence({review}:{review:ParsedReview}){
- const outcome=(status:string)=>status.toUpperCase()==="PASSED"?"Accepted":status.toUpperCase()==="FAILED"?"Failed":"Running";
  return <div className="wk-review" data-review-evidence>
   <p><span className="pill" data-status={review.verdict.toUpperCase()==="APPROVED"?"Accepted":"Failed"}>{verdictLabel(review.verdict)}</span></p>
   {review.findings&&<p>{review.findings}</p>}
   <table className="wk-review-table"><thead><tr><th>Criterion</th><th>Result</th><th>Evidence</th></tr></thead><tbody>
-   {review.criteria.map(c=><tr key={c.id}><td>{c.id}</td><td><span className="pill" data-status={outcome(c.status)}>{c.status}</span></td><td>{c.evidence}{c.command&&<> <code>{c.command}</code></>}</td></tr>)}
+   {review.criteria.map(c=><tr key={c.id}><td>{c.id}</td><td><span className="pill" data-status={outcomeTone(c.status)}>{c.status}</span></td><td>{c.evidence}{c.command&&<> <code>{c.command}</code></>}</td></tr>)}
   </tbody></table>
  </div>;
 }

@@ -3,6 +3,7 @@ package erp
 
 import (
 	"errors"
+	"fmt"
 )
 
 type Code uint16
@@ -66,6 +67,25 @@ const (
 	KnowledgeInvalidJSON
 	KnowledgeInvalidManifest
 	KnowledgeTooLarge
+	IssueCompletionReason
+	IssueCompletionNotAllowed
+	RepositoryPathInvalid
+	AgentNameInvalid
+	AgentUsernameInvalid
+	AgentUsernameTaken
+	AgentRoleRequired
+	AgentHarnessInvalid
+	BudgetInvalid
+	SettingInvalid
+	HarnessPathInvalid
+	IssueTitleRequired
+	IssueTextTooLong
+	CommentLengthInvalid
+	CommentRequestInvalid
+	CommentTargetInvalid
+	CommentNeedsReopen
+	CommentNotAccepted
+	AcceptNoteTooLong
 	end
 )
 
@@ -128,6 +148,25 @@ var messages = [end]string{
 	KnowledgeInvalidJSON:      "the pasted text is not valid JSON; paste the complete knowledge pack JSON (at most 8 MiB)",
 	KnowledgeInvalidManifest:  "the knowledge pack manifest is unsupported or incomplete: it needs schema version 1, an ID, and 1 to 500 entries with unique IDs, safe relative paths and their content",
 	KnowledgeTooLarge:         "the knowledge source exceeds the download size limit; use a smaller repository or raise AE_KNOWLEDGE_MAX_BYTES",
+	IssueCompletionReason:     "manual completion needs a reason of at most 2000 bytes",
+	IssueCompletionNotAllowed: "only an issue that never ran, or whose execution failed, stopped or was interrupted, can be completed manually",
+	RepositoryPathInvalid:     "the repository path is not an existing Git repository root; use the absolute path of the folder that contains .git",
+	AgentNameInvalid:          "enter an agent name of at most 80 bytes",
+	AgentUsernameInvalid:      "use a username of up to 40 lowercase letters, digits, - or _ that starts with a letter; human and system are reserved",
+	AgentUsernameTaken:        "that username belongs to another agent, active or deactivated; choose another",
+	AgentRoleRequired:         "choose a role for the agent",
+	AgentHarnessInvalid:       "choose Claude or Codex as the agent's harness",
+	BudgetInvalid:             "enter a budget between 0 and 100,000,000 USD",
+	SettingInvalid:            "choose one of the offered values for this setting",
+	HarnessPathInvalid:        "use the absolute path of the harness executable, or one starting with ~/",
+	IssueTitleRequired:        "enter a title for the issue",
+	IssueTextTooLong:          "the title, description and acceptance criteria are longer than an issue can hold; shorten them",
+	CommentLengthInvalid:      "a message needs 1 byte to 16 KiB of text",
+	CommentRequestInvalid:     "the message has no valid request identifier; reload the application and send it again",
+	CommentTargetInvalid:      "the message is addressed to an attempt or participant that is not current; reload the conversation",
+	CommentNeedsReopen:        "reopen the issue before commenting",
+	CommentNotAccepted:        "the execution is not accepting messages in its current state",
+	AcceptNoteTooLong:         "the acceptance note is too long; shorten it",
 }
 
 func (code Code) Error() string {
@@ -135,6 +174,12 @@ func (code Code) Error() string {
 		return messages[Internal]
 	}
 	return messages[code]
+}
+
+// Invalid names why a request is invalid. The specific code is the public one,
+// and the error still matches the general invalid request code.
+func Invalid(reason Code) error {
+	return fmt.Errorf("%w: %w", reason, IssueInvalid)
 }
 
 // Public exposes only catalog messages even when an error carries a private cause.

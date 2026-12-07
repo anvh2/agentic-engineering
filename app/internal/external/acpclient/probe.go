@@ -24,6 +24,9 @@ const probeDeadline = 20 * time.Second
 func Probe(ctx context.Context, harness, cliPath string, launch acpadapter.Launch) (err error) {
 	ctx, cancel := context.WithTimeout(ctx, probeDeadline)
 	defer cancel()
+	if err := agent.NativeLaunchAllowed(); err != nil {
+		return err
+	}
 	cmd := exec.Command(launch.Executable, launch.Args...)
 	env := map[string]string{"PATH": filepath.Dir(cliPath) + string(os.PathListSeparator) + agent.ResolvedPATH(), "INITIAL_AGENT_MODE": "read-only"}
 	for key, value := range launch.Env {

@@ -42,24 +42,29 @@ func (s *Coordination) readWorkingIssues(ctx context.Context, uid string) ([]wor
 		coalesce(i.repository_id, ''),
 		i.priority, i.status, i.created_at, i.revision, i.workspace_policy, i.commit_policy,
 		(SELECT json_group_array(json_object('id', coalesce(request_uid, ''), 'body', body, 'at', created_at))
-		 FROM (SELECT request_uid, body, created_at FROM issue_comments WHERE issue_id = i.id ORDER BY seq))
+		 FROM (SELECT request_uid, body, created_at FROM issue_comments WHERE issue_id = i.id ORDER BY seq)),
+		(SELECT json_group_array(json_object('reason', summary, 'at', created_at))
+		 FROM (SELECT summary, created_at FROM issue_activities WHERE issue_id = i.id AND kind = ? ORDER BY seq))
 		FROM issues i LEFT JOIN agents a ON a.id = i.assignee_id LEFT JOIN agents r ON r.id = i.reviewer_id
-		WHERE ? = '' OR i.uid = ? ORDER BY i.id`, uid, uid)
+		WHERE ? = '' OR i.uid = ? ORDER BY i.id`, completedManually, uid, uid)
 	if err != nil {
 		return nil, err
 	}
 	issues := []working.Issue{}
 	for rows.Next() {
 		var (
-			issue    working.Issue
-			comments string
+			issue                 working.Issue
+			comments, completions string
 		)
 		err := rows.Scan(&issue.ID, &issue.IssueKey, &issue.Project, &issue.Title, &issue.Description, &issue.Criteria,
-			&issue.Assignee, &issue.Reviewer, &issue.Repository, &issue.Priority, &issue.Status, &issue.CreatedAt, &issue.Revision, &issue.WorkspacePolicy, &issue.CommitPolicy, &comments)
+			&issue.Assignee, &issue.Reviewer, &issue.Repository, &issue.Priority, &issue.Status, &issue.CreatedAt, &issue.Revision, &issue.WorkspacePolicy, &issue.CommitPolicy, &comments, &completions)
 		if err != nil {
 			return nil, finishRows(rows, "close Working issue rows", err)
 		}
 		if err := json.Unmarshal([]byte(comments), &issue.Comments); err != nil {
+			return nil, finishRows(rows, "close Working issue rows", err)
+		}
+		if err := json.Unmarshal([]byte(completions), &issue.Completions); err != nil {
 			return nil, finishRows(rows, "close Working issue rows", err)
 		}
 		issues = append(issues, issue)
@@ -152,8 +157,11 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue, imp
 	}
 	if status == working.Done && issue.Status == working.Todo {
 		// Reopening changes only lifecycle; preserve the accepted execution and history.
+		// An execution that was not accepted is Done only through a recorded manual completion.
 		var pending bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM executions WHERE issue_id = ? AND phase <> 'ACCEPTED')`, id).Scan(&pending); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM executions e WHERE e.issue_id = ? AND e.phase <> 'ACCEPTED'
+			AND NOT (e.phase IN ('FAILED', 'STOPPED', 'INTERRUPTED') AND EXISTS(SELECT 1 FROM issue_activities a WHERE a.issue_id = e.issue_id AND a.kind = ?)))`,
+			id, completedManually).Scan(&pending); err != nil {
 			return err
 		}
 		if pending {
@@ -181,6 +189,36 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue, imp
 		return nil
 	}
 	return insertActivity(ctx, tx, id, "STATUS_CHANGED", string(status)+" -> "+string(issue.Status))
+}
+
+// completedManually is the activity kind that records a manual completion; its
+// summary is the Director's reason.
+const completedManually = "COMPLETED_MANUALLY"
+
+// CompleteIssueManually moves an issue that never ran, or whose execution
+// failed, stopped or was interrupted, to Done and records the reason. It writes
+// only the issue and its activity history: the execution, reviews, delivery and
+// usage stay as they are.
+func (s *Coordination) CompleteIssueManually(ctx context.Context, uid string, revision int64, reason string) error {
+	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		var (
+			id, current int64
+			status      working.Status
+			blocked     bool
+		)
+		if err := tx.QueryRowContext(ctx, `SELECT i.id, i.revision, i.status,
+			EXISTS(SELECT 1 FROM executions e WHERE e.issue_id = i.id AND e.phase NOT IN ('FAILED', 'STOPPED', 'INTERRUPTED'))
+			FROM issues i WHERE i.uid = ?`, uid).Scan(&id, &current, &status, &blocked); err != nil {
+			return missing(err)
+		}
+		if current != revision || blocked || status == working.Done {
+			return store.ErrStale
+		}
+		if err := insertActivity(ctx, tx, id, completedManually, reason); err != nil {
+			return err
+		}
+		return updateIssueLifecycle(ctx, tx, id, status, working.Done)
+	})
 }
 
 func assignIssueKey(ctx context.Context, tx *sql.Tx, issue *working.Issue) error {

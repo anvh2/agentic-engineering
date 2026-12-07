@@ -55,15 +55,15 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
         await waitFor("document.body.innerText.length>0", 2000); clickLatency.push(Date.now() - t0); if (!clicked) break;
       }
     }
-    if (/Ready for your review/.test(t)) break;
+    if (/Ready for (your )?review/.test(t)) break;
     await sleep(400);
   }
   const grew = steps.some((n, i) => i > 0 && n > steps[i - 1]) && Math.max(...steps) >= 1;
   check("E2E-08", "activity lines appear while the agent is still running (no reload)", grew, `samples=${steps.filter((v, i) => i === 0 || v !== steps[i - 1]).join(",")}`);
   await shot("02-detail-live");
 
-  const reached = await waitFor(`/Ready for your review/.test(document.body.innerText)`, 90000);
-  check("E2E-06", "issue 1 reaches 'Ready for your review' by itself", reached);
+  const reached = await waitFor(`/Ready for (your )?review/.test(document.body.innerText)`, 90000);
+  check("E2E-06", "issue 1 reaches ready for review by itself", reached);
   const ex1 = await phase(ID1);
   check("E2E-06", "issue 1: implement then independent review, no Director step", ex1.runs?.map((r) => r.purpose).join() === "implement,review", ex1.runs?.map((r) => r.purpose).join());
   await click("Activity"); await sleep(500); await shot("03-activity");
@@ -72,11 +72,13 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   check("E2E-08", "Collaboration shows the handoff and the review verdict", /Handoff/.test(collab) && /Approved|approved/.test(collab));
   const evidence = await evaluate(`({table:!!document.querySelector("[data-review-evidence] table"),rows:document.querySelectorAll("[data-review-evidence] tbody tr").length,raw:/\\[\\{"id":"AC-/.test(document.body.innerText)})`);
   check("A03", "review evidence is a readable criteria table, not raw JSON", evidence.table && evidence.rows >= 5 && !evidence.raw, JSON.stringify(evidence));
-  await click("Changes & evidence"); await sleep(600); await shot("05-changes-evidence");
+  await click("Evidence"); await sleep(600);
+  await evaluate(`document.querySelectorAll(".wk-properties details").forEach(d=>{d.open=true})`); await sleep(600);
+  await shot("05-changes-evidence");
   const ev = await text();
   check("E2E-12", "Changes & evidence lists both repositories' commands with results", /go test \.\/\.\.\./.test(ev) && /node --test/.test(ev), "");
-  await click("Diff"); await sleep(500); await shot("06-diff");
-  const diff = await text();
+  await shot("06-diff");
+  const diff = await evaluate(`[...document.querySelectorAll(".wk-properties details")].filter(d=>d.querySelector("summary")?.textContent.trim()==="Diff").map(d=>d.querySelector("pre")?.innerText).join("\\n")`);
   check("E2E-12", "the diff shows server.go and status.mjs", /server\.go/.test(diff) && /status\.mjs/.test(diff));
 
   // E2E-07: issue 2 is sent back by the reviewer and revised without the Director.
@@ -96,9 +98,11 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   await click("Back to issues"); await evaluate(`document.querySelector("[data-board-close]")?.click()`); await sleep(800);
   await evaluate(`document.querySelector('[data-board-id="${ID1}"]')?.click()`); await sleep(800);
   await shot("07-before-accept");
-  const accepted = await click("Accept");
-  await sleep(1200);
-  if (await evaluate(`!!document.querySelector("dialog, [role=dialog], .modal")`)) { await shot("07b-accept-dialog"); await click("Accept"); }
+  await click("Execution"); await sleep(600);
+  const accepted = await click("Accept & Deliver");
+  await waitFor(`!!document.querySelector(".wk-delivery-modal .wk-primary:not([disabled])")`, 20000);
+  await shot("07b-accept-dialog");
+  await evaluate(`document.querySelector(".wk-delivery-modal .wk-primary:not([disabled])")?.click()`);
   check("E2E-12", "Accept button is offered only after review", accepted);
   const done = await waitFor(`/Accepted|Done/.test(document.body.innerText)`, 30000);
   await sleep(800); await shot("08-after-accept");

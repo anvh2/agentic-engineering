@@ -49,6 +49,7 @@ func NewIssues(projects []working.Project, agentIDs []string) *Issues {
 
 func copyIssue(issue working.Issue) working.Issue {
 	issue.Comments = append([]working.Comment{}, issue.Comments...)
+	issue.Completions = slices.Clone(issue.Completions)
 	return issue
 }
 

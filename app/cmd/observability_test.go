@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"github.com/go-logr/logr"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,7 +10,7 @@ import (
 func TestObservabilityLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	for i := 0; i < 2; i++ {
-		runtime, err := startObservability(t.Context(), dir)
+		runtime, err := startObservability(t.Context(), dir, logr.Discard())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -31,7 +32,7 @@ func TestObservabilityUnavailable(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "observability.duckdb"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	runtime, err := startObservability(t.Context(), dir)
+	runtime, err := startObservability(t.Context(), dir, logr.Discard())
 	if err == nil || runtime == nil {
 		t.Fatal("an unavailable store must be reported with a runtime that can still describe itself")
 	}
@@ -47,7 +48,7 @@ func TestObservabilityUnavailable(t *testing.T) {
 }
 
 func TestObservabilityPipelineStartsReceiverAndReportsHonestly(t *testing.T) {
-	runtime, err := startObservability(t.Context(), t.TempDir())
+	runtime, err := startObservability(t.Context(), t.TempDir(), logr.Discard())
 	if err != nil {
 		t.Fatal(err)
 	}

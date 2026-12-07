@@ -116,6 +116,10 @@ func (a *Agent) Run(ctx context.Context, spec agent.TurnSpec, emit func(agent.Ev
 		emit(a.text(seq, text))
 	}
 	say("Reading the objective: " + view.Title)
+	if strings.Contains(view.Title, "[slow]") {
+		<-ctx.Done() // stays running until stopped or the application ends
+		return agent.TurnResult{NativeSessionID: session, Interrupted: true}, nil
+	}
 	for i := 1; i <= a.Steps; i++ {
 		select {
 		case <-ctx.Done():
@@ -247,6 +251,9 @@ func (a *Agent) develop(ctx context.Context, spec agent.TurnSpec, mcp *client, v
 }
 
 func (a *Agent) review(ctx context.Context, spec agent.TurnSpec, mcp *client, view coordination.ObjectiveView, say func(string), command func(string, bool)) error {
+	if strings.Contains(view.Title, "[fail]") {
+		return nil // ends the turn without a verdict, which fails the execution
+	}
 	criteria := 0
 	for _, line := range strings.Split(view.AcceptanceCriteria, "\n") {
 		if strings.TrimSpace(line) != "" {

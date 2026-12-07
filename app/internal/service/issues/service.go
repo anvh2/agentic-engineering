@@ -642,6 +642,14 @@ func (s *Service) Stop(issueID string) (Execution, error) {
 		return s.cloneLocked(e), nil
 	}
 	if e.view.Phase == PhaseInReview || e.view.Phase == PhaseFailed || e.view.Phase == PhaseInterrupted {
+		// A manually completed issue keeps its failed execution as it was.
+		issue, err := s.board.WorkingIssue(s.ctx, issueID)
+		if err != nil && !errors.Is(err, store.ErrMissing) {
+			return Execution{}, s.boardError(err)
+		}
+		if err == nil && issue.Status == working.Done {
+			return Execution{}, fmt.Errorf("%w: reopen the issue before stopping its execution", ErrInvalidRequest)
+		}
 		// A stopped result needs a fresh independent verdict. Its idle native
 		// processes stop first, while the execution is still not retryable.
 		s.releaseLocked(e)
@@ -677,10 +685,10 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 	logger := s.log.WithName("Service.comment").WithValues("issue_id", issueID)
 	body = strings.TrimSpace(body)
 	if body == "" || len(body) > core.MaxMessageBytes {
-		return CommentResult{}, fmt.Errorf("%w: a comment needs 1 to %d bytes", ErrInvalidRequest, core.MaxMessageBytes)
+		return CommentResult{}, erp.Invalid(erp.CommentLengthInvalid)
 	}
 	if id, err := uuid.Parse(requestID); err != nil || id.String() != requestID {
-		return CommentResult{}, ErrInvalidRequest
+		return CommentResult{}, erp.Invalid(erp.CommentRequestInvalid)
 	}
 	s.mu.Lock()
 	issue, err := s.board.WorkingIssue(ctx, issueID)
@@ -690,7 +698,7 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 	}
 	if issue.Status == working.Done {
 		s.mu.Unlock()
-		return CommentResult{}, fmt.Errorf("%w: reopen the issue before commenting", ErrInvalidRequest)
+		return CommentResult{}, erp.Invalid(erp.CommentNeedsReopen)
 	}
 	e := s.executions[issueID]
 	digest := commentDigest(body, attempt, agentIDs)
@@ -711,19 +719,19 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 	if attempt > 0 {
 		if e == nil || e.view.Attempt != attempt {
 			s.mu.Unlock()
-			return CommentResult{}, ErrInvalidRequest
+			return CommentResult{}, erp.Invalid(erp.CommentTargetInvalid)
 		}
 		targets = e.participantsByID(agentIDs)
 		if len(targets) != len(agentIDs) {
 			s.mu.Unlock()
-			return CommentResult{}, ErrInvalidRequest
+			return CommentResult{}, erp.Invalid(erp.CommentTargetInvalid)
 		}
 	} else if e != nil {
 		targets = e.mentioned(body)
 	}
 	if e != nil && (e.view.Phase == PhaseAccepting || e.view.Phase == PhaseAccepted) {
 		s.mu.Unlock()
-		return CommentResult{}, fmt.Errorf("%w: execution is not accepting messages", ErrInvalidRequest)
+		return CommentResult{}, erp.Invalid(erp.CommentNotAccepted)
 	}
 	if _, err := s.board.AppendIssueComment(ctx, issueID, working.Comment{ID: requestID, Body: body}); err != nil {
 		s.mu.Unlock()
@@ -825,7 +833,7 @@ func commentDigest(body string, attempt int, agentIDs []string) string {
 func (s *Service) Accept(ctx context.Context, issueID, note string) (Execution, error) {
 	note = strings.TrimSpace(note)
 	if len(note) > core.MaxSummaryBytes/2 {
-		return Execution{}, fmt.Errorf("%w: acceptance note is too long", ErrInvalidRequest)
+		return Execution{}, erp.Invalid(erp.AcceptNoteTooLong)
 	}
 	s.mu.Lock()
 	e := s.executions[issueID]

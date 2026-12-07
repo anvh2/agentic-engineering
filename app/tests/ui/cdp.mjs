@@ -38,7 +38,7 @@ await send("Runtime.enable");
 await send("Page.enable");
 await sleep(2500);
 const script = (await import("node:url")).pathToFileURL(scriptPath).href;
-try { const click = (label) => evaluate(`(()=>{const want=${JSON.stringify(label)};const match=want.endsWith("*")?(t=>t.startsWith(want.slice(0,-1))):(t=>t===want);const b=[...document.querySelectorAll("button,a,[role=tab],summary")].find(e=>match(e.textContent.trim())&&e.offsetParent!==null); if(b){b.click();return true}return false})()`);
+try { const click = (label) => evaluate(`(()=>{const want=${JSON.stringify(label)};const match=want.endsWith("*")?(t=>t.startsWith(want.slice(0,-1))):(t=>t===want);const b=[...document.querySelectorAll("button,a,[role=tab],summary")].find(e=>match(e.textContent.trim()||e.getAttribute("aria-label")||"")&&e.offsetParent!==null); if(b){b.click();return true}return false})()`);
   const text = () => evaluate("document.body.innerText");
   const waitFor = async (expr, ms = 60000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await evaluate(expr)) return true; await sleep(250); } return false; };
   await (await import(script)).default({ evaluate, screenshot, sleep, send, errors, click, text, waitFor }); }

@@ -78,7 +78,7 @@ func (s *Agents) SaveTeamAgents(ctx context.Context, profiles []team.Profile, im
 			return store.ErrStale
 		}
 		if owner, ok := usernames[p.Username]; ok && owner != p.ID {
-			return store.ErrStale
+			return store.ErrUsernameTaken
 		}
 		if exists {
 			delete(usernames, current.Username)

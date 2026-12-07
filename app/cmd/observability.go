@@ -9,6 +9,8 @@ import (
 	"sort"
 	"sync"
 
+	"github.com/go-logr/logr"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/otlp"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/telemetry"
@@ -45,7 +47,7 @@ type observabilityRuntime struct {
 // startObservability always returns a runtime. When the store cannot start the
 // runtime is a reporting shell: its error is returned alongside so the caller
 // can log it, and the Tracer shows UNAVAILABLE.
-func startObservability(ctx context.Context, dataDir string) (_ *observabilityRuntime, err error) {
+func startObservability(ctx context.Context, dataDir string, log logr.Logger) (_ *observabilityRuntime, err error) {
 	rt := &observabilityRuntime{degraded: map[string]bool{}}
 	database, err := duckdb.Open(ctx, filepath.Join(dataDir, "observability.duckdb"))
 	if err != nil {
@@ -63,7 +65,7 @@ func startObservability(ctx context.Context, dataDir string) (_ *observabilityRu
 	if err != nil {
 		return fail("store_unavailable", fmt.Errorf("initialize observability store: %w", err))
 	}
-	recorder, err := tracing.New(store, tracing.Config{})
+	recorder, err := tracing.New(store, tracing.Config{Log: log.WithName("tracing")})
 	if err != nil {
 		return fail("recorder_unavailable", fmt.Errorf("start trace recorder: %w", err))
 	}
