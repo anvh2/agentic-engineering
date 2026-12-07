@@ -311,6 +311,12 @@ button.primary,.desktop-shell .ae-empty button{min-height:var(--control-height);
 /* Icon-only primary navigation and optional contextual sidebar. */
 .desktop-shell .app-rail{width:46px;flex:0 0 46px;gap:5px}
 .desktop-shell .rail-item{width:34px;min-height:34px;height:34px;padding:0;place-items:center}
-.desktop-shell .sidebar-toggle{margin-bottom:6px}
 .desktop-shell>.section-sidebar[hidden]{display:none!important}
 .desktop-shell.sidebar-collapsed>main{border-left:var(--border-default);border-radius:12px}
+
+/* Window layout control, outside primary navigation and native traffic lights. */
+.native-dragbar{display:flex;align-items:center;padding-left:88px;box-sizing:border-box}
+.native-dragbar>.sidebar-toggle{--wails-draggable:no-drag;display:grid;place-items:center;width:30px;height:28px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--subtle);cursor:pointer}
+.native-dragbar>.sidebar-toggle svg{width:17px;height:17px;pointer-events:none}
+.native-dragbar>.sidebar-toggle:hover{background:var(--selection);color:var(--ink)}
+.native-dragbar>.sidebar-toggle:focus-visible{outline:1px solid currentColor;outline-offset:-2px}
