@@ -153,6 +153,25 @@ func replayClaude(t *testing.T, name string, interrupted bool) TurnResult {
 	return (&claudeSession{}).finish(s)
 }
 
+// replayClaudeProcess replays a recorded turn as a persistent turn whose
+// process was, or was not, started for it. version, when set, replaces the
+// recorded Claude Code version.
+func replayClaudeProcess(t *testing.T, name string, fresh bool, version string) TurnResult {
+	t.Helper()
+	data, err := os.ReadFile("testdata/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if version != "" {
+		data = []byte(strings.Replace(string(data), `"claude_code_version":"2.1.59"`, `"claude_code_version":"`+version+`"`, 1))
+	}
+	s := &claudeStream{resumed: true, fresh: fresh}
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		s.line([]byte(line))
+	}
+	return (&claudeSession{}).finish(s)
+}
+
 func usageOf(t *testing.T, r TurnResult, model string) Usage {
 	t.Helper()
 	for _, u := range r.Usage {
@@ -195,19 +214,81 @@ func TestAEP07PersistentSessionTotalsKeepTheTurnsProvenTokens(t *testing.T) {
 	}
 }
 
-// #125, AEP-07 attempt 14 revise (Claude Code 2.1.59): an auto-compaction ran
-// in the turn. Its request is in modelUsage but neither in the stream nor in the
-// terminal usage, so only the main-thread tokens are proven. They are kept; the
-// session-total question is left to core, which can compare earlier reports.
-func TestAEP07CompactedTurnKeepsItsProvenTokens(t *testing.T) {
-	r := replayClaude(t, "aep07-a14-claude-revise-compacted.jsonl", false)
-	if r.NativeError != "" || r.UsageUnverified {
-		t.Fatalf("proven turn usage was rejected: unverified=%v error=%q", r.UsageUnverified, r.NativeError)
+// #125, AEP-07 attempt 14 revise (Claude Code 2.1.59, a process started for
+// the turn): an auto-compaction ran in the turn. Its request is in modelUsage
+// but neither in the stream nor in the terminal usage. 2.1.59 totals the
+// invocation alone, and this invocation ran only this turn, so the whole report
+// is the turn's: the main model with the compaction, the auxiliary model, and
+// both costs, which sum to total_cost_usd.
+func TestAEP07CompactedTurnOfAFreshProcessIsChargedInFull(t *testing.T) {
+	r := replayClaudeProcess(t, "aep07-a14-claude-revise-compacted.jsonl", true, "")
+	if r.NativeError != "" || r.UsageUnverified || len(r.Usage) != 2 {
+		t.Fatalf("the invocation's report is the turn's: unverified=%v error=%q usage=%+v", r.UsageUnverified, r.NativeError, r.Usage)
 	}
-	u := usageOf(t, r, "claude-sonnet-4-6")
+	var cost float64
+	for _, c := range []struct {
+		model                      string
+		input, read, write, output int64
+	}{
+		{"claude-haiku-4-5-20251001", 1_463, 0, 0, 128},
+		{"claude-sonnet-4-6", 45, 3_140_846, 360_493, 23_492},
+	} {
+		u := usageOf(t, r, c.model)
+		if u.Partial || u.SessionCumulative || u.Turn != nil || *u.UncachedInput != c.input || *u.CacheRead != c.read ||
+			*u.CacheWrite != c.write || *u.Output != c.output || u.CostUSDEstimate == nil {
+			t.Fatalf("%s must carry the invocation's counters and cost: %+v", c.model, u)
+		}
+		cost += *u.CostUSDEstimate
+	}
+	if fmt.Sprintf("%.8f", cost) != "4.41313225" {
+		t.Fatalf("model costs %.8f must sum to total_cost_usd 4.41313225", cost)
+	}
+	if peak := usageOf(t, r, "claude-sonnet-4-6").PeakContext; peak == nil || *peak == 0 {
+		t.Fatalf("the main model keeps the peak context of its requests")
+	}
+}
+
+// The same report from a process that ran earlier turns, or from a Claude Code
+// version without recorded invocation semantics, may total more than this
+// turn: only the main-thread tokens are proven. They are kept beside the
+// totals, and core decides whether the totals are the session's.
+func TestCompactedTurnKeepsOnlyItsProvenTokensOtherwise(t *testing.T) {
 	want := TurnTokens{UncachedInput: 42, CacheRead: 3_140_846, CacheWrite: 211_093, Output: 18_056}
-	if u.Turn == nil || *u.Turn != want || !u.SessionCumulative {
-		t.Fatalf("main model must carry the proven turn tokens: %+v turn=%+v", u, u.Turn)
+	for _, c := range []struct {
+		name    string
+		fresh   bool
+		version string
+	}{
+		{"reused process", false, ""},
+		{"session-total version", true, "2.1.332"},
+		{"unrecorded version", true, "2.1.60"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := replayClaudeProcess(t, "aep07-a14-claude-revise-compacted.jsonl", c.fresh, c.version)
+			if r.NativeError != "" || r.UsageUnverified {
+				t.Fatalf("proven turn usage was rejected: unverified=%v error=%q", r.UsageUnverified, r.NativeError)
+			}
+			u := usageOf(t, r, "claude-sonnet-4-6")
+			if u.Turn == nil || *u.Turn != want || !u.SessionCumulative {
+				t.Fatalf("main model must carry the proven turn tokens: %+v turn=%+v", u, u.Turn)
+			}
+		})
+	}
+}
+
+// #125, M0.1 audit: 8 of the 18 completed Claude Code 2.1.59 turns retained by
+// the owner app report more uncached input in modelUsage than their streamed
+// requests, without a compaction. This one resumed its native session in a new
+// process; its report excludes the earlier turn and is charged in full.
+func TestResumedFreshProcessIsChargedItsUnstreamedInput(t *testing.T) {
+	r := replayClaudeProcess(t, "claude-2159-resumed-unstreamed-input.jsonl", true, "")
+	if r.UsageUnverified || len(r.Usage) != 1 {
+		t.Fatalf("the invocation's report is the turn's: %+v", r)
+	}
+	u := r.Usage[0]
+	if u.Partial || u.SessionCumulative || u.Turn != nil || *u.UncachedInput != 14_104 || *u.CacheRead != 5_533_691 ||
+		*u.CacheWrite != 129_120 || *u.Output != 18_468 || u.CostUSDEstimate == nil || *u.CostUSDEstimate != 0.8212131 {
+		t.Fatalf("usage must be the invocation's: %+v", u)
 	}
 }
 

@@ -210,7 +210,7 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 		}
 	}
 	defer func() { turnResult.TelemetryDegraded = telemetryDegraded }()
-	stream := &claudeStream{token: spec.Token, emit: emit, resumed: spec.NativeSessionID != ""}
+	stream := &claudeStream{token: spec.Token, emit: emit, resumed: spec.NativeSessionID != "", fresh: true}
 	result, err := RunProcess(ctx, ProcessSpec{
 		LeaseFiles: spec.LeaseFiles,
 		Path:       spec.Binary.Path,
@@ -252,6 +252,13 @@ type claudeStream struct {
 	completed  bool
 	completion []byte
 	resumed    bool
+	// fresh: the process was started for this turn, so its invocation is the
+	// turn. version is the Claude Code version its init event reported.
+	// invocation records that scope() took the report as this invocation's
+	// totals (see claudeInvocationTotals).
+	fresh      bool
+	version    string
+	invocation bool
 	// collaboration holds the ids of in-flight calls to this app's MCP tools.
 	collaboration map[string]bool
 	succeeded     int
@@ -300,7 +307,7 @@ func (s *claudeStream) trackRequest(line []byte) {
 // proven counters beside a session total (scope), or the usage is the partial
 // sum of the requests of a turn that ended without a terminal report.
 func (s *claudeStream) turnProven() bool {
-	if s.turnScoped() {
+	if s.turnScoped() || s.invocation {
 		return true
 	}
 	if len(s.result.Usage) == 0 {
@@ -381,6 +388,7 @@ type claudeEvent struct {
 	Type       string                     `json:"type"`
 	SessionID  string                     `json:"session_id"`
 	Subtype    string                     `json:"subtype"`
+	Version    string                     `json:"claude_code_version"`
 	IsError    bool                       `json:"is_error"`
 	Result     string                     `json:"result"`
 	Usage      json.RawMessage            `json:"usage"`
@@ -414,6 +422,9 @@ func (s *claudeStream) line(line []byte) {
 			NativeID: s.result.NativeSessionID,
 			Raw:      append(json.RawMessage(nil), line...),
 		})
+	}
+	if event.Type == "system" && event.Subtype == "init" && s.version == "" {
+		s.version = event.Version
 	}
 	if event.Type == "assistant" || event.Type == "user" {
 		s.trackCollaboration(line)
@@ -461,15 +472,27 @@ func (s *claudeStream) line(line []byte) {
 	s.result.Usage = s.scope(usage, event)
 }
 
+// claudeInvocationTotals are the Claude Code versions whose modelUsage is
+// recorded to total one invocation (process) alone, even one that resumes a
+// native session: in all nine retained 2.1.59 turns that resumed their session
+// in a new process, the report excluded every earlier turn, and four equal the
+// turn's own requests exactly (#125, M0.1). Recorded 2.1.329 and 2.1.332
+// report session totals instead. A version is added only with such evidence.
+var claudeInvocationTotals = map[string]bool{"2.1.59": true}
+
 // scope decides, from the turn's own requests, what the terminal report
 // covers (D-18). The terminal usage is checked against the sum of the turn's
 // main-thread requests; when they agree it is this turn's, and modelUsage is
 // compared with it:
 //   - equal: modelUsage is this turn's. An invocation that created the
 //     session also starts the session's cumulative record.
-//   - larger: modelUsage totals the session (a resumed per-turn invocation of
-//     Claude Code 2.1.329 reports it so, with total_cost_usd). It is marked
-//     cumulative, and the main model carries the verified per-turn tokens.
+//   - larger, from a process started for this turn by a Claude Code version
+//     that totals the invocation (claudeInvocationTotals): modelUsage is this
+//     turn's, including requests the stream did not show. It is kept as is.
+//   - larger otherwise: modelUsage totals the session (a resumed per-turn
+//     invocation of Claude Code 2.1.329 reports it so, with total_cost_usd). It
+//     is marked cumulative, and the main model carries the verified per-turn
+//     tokens.
 //
 // Without request evidence nothing is changed: the report keeps its
 // invocation meaning, as before.
@@ -509,6 +532,13 @@ func (s *claudeStream) scope(usage []Usage, event claudeEvent) []Usage {
 			}
 		}
 	case reported.Input >= sum.Input && reported.CacheRead >= sum.CacheRead && reported.CacheWrite >= sum.CacheWrite:
+		if s.fresh && claudeInvocationTotals[s.version] {
+			// The report totals this process alone, and the process ran only
+			// this turn: the work the stream did not show (a compaction, for
+			// example) and every model's cost are the turn's own.
+			s.invocation = true
+			return usage
+		}
 		var output int64
 		var counters struct {
 			Output int64 `json:"output_tokens"`

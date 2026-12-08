@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -61,10 +62,13 @@ func TestFakeCodexAppServer(t *testing.T) {
 			if prompt == "SILENT" {
 				continue
 			}
-			if prompt == "PARTIAL_SILENT" { // some requests, then no terminal report
+			if prompt == "PARTIAL_SILENT" || prompt == "PARTIAL_CRASH" { // some requests, then no terminal report
 				write(map[string]any{"method": "thread/tokenUsage/updated", "params": map[string]any{"threadId": thread, "turnId": id,
 					"tokenUsage": map[string]any{"total": map[string]any{"inputTokens": 100, "cachedInputTokens": 40, "outputTokens": 7, "reasoningOutputTokens": 2},
 						"last": map[string]any{"inputTokens": 100, "cachedInputTokens": 40, "outputTokens": 7, "reasoningOutputTokens": 2}}}})
+				if prompt == "PARTIAL_CRASH" {
+					os.Exit(3)
+				}
 				continue
 			}
 			if prompt == "FAILED" {
@@ -271,5 +275,20 @@ func TestPersistentCodexInterruptedTurnKeepsPartialUsage(t *testing.T) {
 	completed, err := pool.Run(t.Context(), spec, nil)
 	if err != nil || len(completed.Usage) != 1 || completed.Usage[0].Partial {
 		t.Fatalf("a completed turn's usage is not partial: %+v %v", completed, err)
+	}
+}
+
+// #125, M0.1 audit: an app-server that dies mid-turn has reported only the
+// requests before its last usage update. That usage is kept, as a lower bound
+// marked partial, never as the turn's complete usage.
+func TestPersistentCodexCrashKeepsPartialUsage(t *testing.T) {
+	pool, spec := fakeCodexSession(t)
+	spec.Prompt = "PARTIAL_CRASH"
+	crashed, err := pool.Run(t.Context(), spec, nil)
+	if !errors.Is(err, ErrSessionLost) || len(crashed.Usage) != 1 {
+		t.Fatalf("crashed turn: %+v %v", crashed, err)
+	}
+	if u := crashed.Usage[0]; !u.Partial || u.SessionCumulative || u.CacheRead == nil || *u.CacheRead != 40 {
+		t.Fatalf("observed usage must be kept as partial turn usage: %+v", u)
 	}
 }

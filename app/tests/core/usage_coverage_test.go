@@ -108,12 +108,58 @@ func TestPersistentClaudeSessionTotalsAreChargedPerTurn(t *testing.T) {
 	}
 }
 
-// AEP-07 attempt 14 (Claude Code 2.1.59): the revise turn compacted. Its
-// modelUsage is larger than its proven requests, yet it is not the session
-// total either (it is smaller than the earlier turn's report). The proven tokens
-// are stored, the rest is unattributed: the row is PARTIAL with unknown cost,
-// the auxiliary model's ambiguous counters stay unknown, and the turn counts
-// as incompletely measured.
+// AEP-07 attempt 14 (Claude Code 2.1.59), all three developer turns, each in a
+// process started for it. The adapter passes each invocation's report as the
+// turn's own (TestAEP07CompactedTurnOfAFreshProcessIsChargedInFull), the
+// compacted revise turn included. Every turn is stored COMPLETE with its
+// models' costs, which add up to the three reported totals, and no turn is
+// left unmeasured.
+func TestFreshClaudeInvocationsAreChargedInFull(t *testing.T) {
+	f := newFixture(t)
+	_, lease := f.principal(f.claude)
+	const main, aux = "claude-sonnet-4-6", "claude-haiku-4-5-20251001"
+	own := func(model string, in, read, write, out int64, cost float64) agent.Usage {
+		return agent.Usage{Provider: agent.Claude, Model: model, NormalizationVersion: agent.NormalizationVersion,
+			UncachedInput: i64(in), CacheRead: i64(read), CacheWrite: i64(write), Output: i64(out), CostUSDEstimate: f64(cost),
+			Raw: json.RawMessage(`{}`)}
+	}
+	reports := [][]agent.Usage{
+		{own(aux, 20_871, 0, 12_832, 1_880, 0.046311), own(main, 86, 7_462_419, 143_025, 38_729, 5.59377075)},
+		{own(aux, 1_463, 0, 0, 128, 0.002103), own(main, 45, 3_140_846, 360_493, 23_492, 4.41102925)},
+		{own(aux, 8_379, 0, 0, 759, 0.012174), own(main, 30, 1_974_240, 85_505, 15_021, 1.89720125)},
+	}
+	var turns []string
+	for n, report := range reports {
+		turns = append(turns, lease.TurnID)
+		lease = f.finish(lease, agent.TurnResult{Usage: report}, n < len(reports)-1)
+	}
+	var total float64
+	for n, turn := range turns {
+		for _, want := range reports[n] {
+			u := f.stored(turn, want.Model)
+			if u.coverage != "COMPLETE" || u.cost == nil || math.Abs(*u.cost-*want.CostUSDEstimate) > 1e-9 ||
+				!eqI(u.input, *want.UncachedInput) || !eqI(u.write, *want.CacheWrite) || !eqI(u.output, *want.Output) {
+				t.Fatalf("turn %d %s: %+v cost=%v, want the invocation's report, COMPLETE", n+1, want.Model, u, u.cost)
+			}
+			total += *u.cost
+		}
+	}
+	if math.Abs(total-(5.64008175+4.41313225+1.90937525)) > 1e-9 {
+		t.Fatalf("session cost %f, want the sum of the three reported totals", total)
+	}
+	spend, err := f.svc.ObjectiveSpend(context.Background(), f.obj.ID)
+	if err != nil || spend.TurnsWithoutUsage != 0 || spend.UnreportedRecords != 0 {
+		t.Fatalf("every turn is fully measured: %+v %v", spend, err)
+	}
+}
+
+// A report of totals that cannot be attributed: the a14 revise figures as the
+// adapter passes them when the process had run earlier turns, or the Claude
+// Code version has no recorded invocation semantics. modelUsage is larger than
+// the proven requests, yet it is not the session total either (it is smaller
+// than the earlier turn's report). The proven tokens are stored, the rest is
+// unattributed: the row is PARTIAL with unknown cost, the auxiliary model's
+// ambiguous counters stay unknown, and the turn counts as incompletely measured.
 func TestCompactedClaudeTurnStoresProvenTokensAsPartial(t *testing.T) {
 	f := newFixture(t)
 	_, lease := f.principal(f.claude)
@@ -181,5 +227,49 @@ func TestFailedTurnKeepsPartialUsage(t *testing.T) {
 	spend, err := f.svc.ObjectiveSpend(context.Background(), f.obj.ID)
 	if err != nil || spend.TurnsWithoutUsage != 1 || spend.UnreportedRecords != 1 {
 		t.Fatalf("partial crash usage must not satisfy budget coverage: %+v %v", spend, err)
+	}
+}
+
+// A persistent process lost mid-turn reaches core as an error beside the
+// adapter's result (the runner passes both): its observed usage is stored the
+// same way, for Claude and Codex alike.
+func TestLostSessionKeepsPartialUsage(t *testing.T) {
+	f := newFixture(t)
+	_, lease := f.principal(f.claude)
+	partial := agent.Usage{Provider: agent.Claude, Model: "claude-sonnet-4-6", NormalizationVersion: agent.NormalizationVersion,
+		UncachedInput: i64(5), CacheRead: i64(300), CacheWrite: i64(30), Partial: true, Raw: json.RawMessage(`null`)}
+	outcome := core.TurnOutcome{Result: agent.TurnResult{Usage: []agent.Usage{partial}, ExitCode: 3, NativeSessionID: lease.NativeSessionID},
+		StartErr: agent.ErrSessionLost}
+	if err := f.svc.FinishTurn(context.Background(), lease.TurnID, outcome); err != nil {
+		t.Fatal(err)
+	}
+	if u := f.stored(lease.TurnID, "claude-sonnet-4-6"); u.coverage != "PARTIAL" || !eqI(u.read, 300) || u.output != nil || u.cost != nil {
+		t.Fatalf("lost session must retain only its observed input lower bound: %+v", u)
+	}
+	spend, err := f.svc.ObjectiveSpend(context.Background(), f.obj.ID)
+	if err != nil || spend.TurnsWithoutUsage != 1 {
+		t.Fatalf("partial usage must not satisfy budget coverage: %+v %v", spend, err)
+	}
+}
+
+// A host application crash leaves the turn RUNNING with its usage only in
+// memory. Recovery marks it INTERRUPTED with no usage row: it counts as
+// unmeasured (never as free), so a HARD budget stops on it.
+func TestHostCrashLeavesTheTurnUnmeasured(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	_, lease := f.principal(f.claude)
+	if n, err := f.svc.RecoverInterrupted(ctx); err != nil || n != 1 {
+		t.Fatalf("recover: %d %v", n, err)
+	}
+	var state string
+	var rows int
+	if err := f.db.QueryRow(`SELECT state, (SELECT COUNT(*) FROM usage_records WHERE turn_id = turns.id) FROM turns WHERE id = ?`,
+		lease.TurnID).Scan(&state, &rows); err != nil || state != "INTERRUPTED" || rows != 0 {
+		t.Fatalf("recovered turn: state=%q usage rows=%d err=%v", state, rows, err)
+	}
+	spend, err := f.svc.ObjectiveSpend(ctx, f.obj.ID)
+	if err != nil || spend.TurnsWithoutUsage != 1 || spend.CostMicroUSD != 0 || spend.ReportedRecords != 0 {
+		t.Fatalf("the recovered turn is unmeasured, not free: %+v %v", spend, err)
 	}
 }

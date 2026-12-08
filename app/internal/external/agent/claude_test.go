@@ -20,6 +20,17 @@ func TestClaudePerTurnCrashKeepsObservedRequests(t *testing.T) {
 	assertCrashUsage(t, result)
 }
 
+// #125: every per-turn process is started for its turn, so a Claude Code 2.1.59
+// report is the turn's whole usage.
+func TestClaudePerTurnChargesTheInvocationsTotals(t *testing.T) {
+	h := newSessionHarness(t, false)
+	result, err := (ClaudeAdapter{}).Run(context.Background(), h.spec("INVOCATION"), nil)
+	if err != nil || result.NativeError != "" {
+		t.Fatalf("per-turn: result=%+v err=%v", result, err)
+	}
+	assertInvocationUsage(t, result)
+}
+
 func claudeFixture() TurnSpec {
 	return TurnSpec{
 		Binary:       Binary{Kind: Claude, Path: "/opt/claude"},

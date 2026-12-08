@@ -429,7 +429,9 @@ func (s *codexSession) turn(ctx context.Context, spec TurnSpec, emit func(Event)
 	select {
 	case <-state.finished:
 	case <-s.done:
-		return state.snapshot(), ErrSessionLost
+		// The process died mid-turn: requests after its last usage update are
+		// missing, so the usage derived so far is a lower bound (#125).
+		return partialUsage(state.snapshot()), ErrSessionLost
 	case <-ctx.Done():
 		interruptCtx, cancel := context.WithTimeout(context.Background(), s.grace)
 		_ = s.call(interruptCtx, "turn/interrupt", map[string]string{"threadId": s.threadID, "turnId": response.Turn.ID}, nil)
@@ -447,15 +449,7 @@ func (s *codexSession) turn(ctx context.Context, spec TurnSpec, emit func(Event)
 	}
 	result := state.snapshot()
 	if result.Interrupted {
-		// The usage derived from the requests observed before the interruption
-		// is real, but requests after the last update are missing: it is a
-		// lower bound of the turn.
-		usage := make([]Usage, len(result.Usage))
-		for i, u := range result.Usage {
-			u.Partial = true
-			usage[i] = u
-		}
-		result.Usage = usage
+		result = partialUsage(result)
 	}
 	result.NativeSessionID = s.threadID
 	result.TelemetryDegraded = s.degraded
@@ -463,6 +457,19 @@ func (s *codexSession) turn(ctx context.Context, spec TurnSpec, emit func(Event)
 		result.NativeError = ErrCollaborationUnavailable
 	}
 	return result, nil
+}
+
+// partialUsage marks the usage of a turn that ended without its terminal
+// report. The usage derived from the requests observed before the end is real,
+// but requests after the last update are missing: it is a lower bound.
+func partialUsage(result TurnResult) TurnResult {
+	usage := make([]Usage, len(result.Usage))
+	for i, u := range result.Usage {
+		u.Partial = true
+		usage[i] = u
+	}
+	result.Usage = usage
+	return result
 }
 
 type codexTurnState struct {
