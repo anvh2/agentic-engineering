@@ -2,28 +2,49 @@ package issues
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	model "github.com/anvh2/agentic-engineering/app/internal/models/team"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 )
 
-// profileLean is the profile that asks the harness for its reduced configuration.
+// profileLean is the profile that reduces Agentic Engineering's own overhead;
+// it changes no native capability (see agent.LaunchLean).
 const profileLean = model.NativeProfileLean
 
 // nativeProfile resolves the profile a turn will really run with. The Director's
-// choice applies only where the harness can honour it: Codex has no equivalent
-// of the lean Claude profile, so a Codex turn is reported as NATIVE instead of
+// choice applies where the harness can honour it, which is Claude and Codex
+// (see agent.LaunchLean); any other harness is reported as NATIVE instead of
 // pretending to be lean. An unreadable setting is NATIVE, the unchanged default.
 func (s *Service) nativeProfile(ctx context.Context, harness string) (applied string) {
 	if s.settings == nil {
 		return model.NativeProfileNative
 	}
 	settings, err := s.settings(ctx)
-	if err != nil || settings.Profile() != model.NativeProfileLean || !strings.EqualFold(harness, team.HarnessClaude) {
+	if err != nil || settings.Profile() != model.NativeProfileLean ||
+		(!strings.EqualFold(harness, team.HarnessClaude) && !strings.EqualFold(harness, team.HarnessCodex)) {
 		return model.NativeProfileNative
 	}
 	return model.NativeProfileLean
+}
+
+// launchConfig resolves the effective launch configuration of the
+// participant's next turn: native defaults, the owner's explicit preferences
+// for its role and harness, and the runtime optimization profile. A preference
+// that cannot be read or enforced fails the turn: a role's explicit exclusion
+// is never silently dropped.
+func (s *Service) launchConfig(ctx context.Context, p *participant, kind agent.Kind, profile string) (agent.LaunchConfig, error) {
+	var preferences agent.LaunchPreferences
+	if s.preferences != nil {
+		excluded, err := s.preferences(ctx, p.profile.Role, string(kind))
+		if err != nil {
+			return agent.LaunchConfig{}, fmt.Errorf("read role launch preferences: %w", err)
+		}
+		preferences.ExcludedSkills = excluded
+	}
+	return agent.ResolveLaunch(kind, profile == profileLean, preferences)
 }
 
 // Reasons a turn ran per-turn although the Director asked for persistent

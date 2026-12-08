@@ -111,7 +111,7 @@ func TestClaudeEffortIsExplicitAndValidated(t *testing.T) {
 func TestClaudeConfigUsesEnvironmentPlaceholder(t *testing.T) {
 	spec := claudeFixture()
 	dir := t.TempDir()
-	path, err := writeClaudeMCPConfig(dir, spec.MCPURL)
+	path, err := writeClaudeMCPConfig(dir, spec.MCPURL, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestClaudeConfigUsesEnvironmentPlaceholder(t *testing.T) {
 	}
 	for _, rawURL := range []string{"https://external.example/mcp", "http://localhost:41001/mcp",
 		"http://127.0.0.1:41001/mcp?token=leak", "http://127.0.0.1:41001/other"} {
-		if _, err := writeClaudeMCPConfig(dir, rawURL); err == nil {
+		if _, err := writeClaudeMCPConfig(dir, rawURL, false); err == nil {
 			t.Errorf("unsafe URL accepted: %q", rawURL)
 		}
 	}
@@ -223,7 +223,7 @@ func TestClaudeSandboxGrantsOnlyTheBuildCache(t *testing.T) {
 		if i < 0 || i+1 >= len(args) {
 			t.Fatalf("access %q: no sandbox settings: %v", access, args)
 		}
-		var settings claudeSandbox
+		var settings claudeSettings
 		if err := json.Unmarshal([]byte(args[i+1]), &settings); err != nil {
 			t.Fatal(err)
 		}
@@ -377,7 +377,7 @@ func TestClaudeLeanProfilePreservesNativeCapabilities(t *testing.T) {
 			t.Fatalf("the default profile must leave the harness unchanged, found %s", flag)
 		}
 	}
-	spec.Lean = true
+	spec.Launch = LaunchConfig{Kind: Claude, Profile: LaunchLean}
 	args, err = ClaudeArgs(spec, "/tmp/mcp.json")
 	if err != nil {
 		t.Fatal(err)

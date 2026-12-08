@@ -2,7 +2,7 @@
   "schema": "scenario/v1",
   "name": "round1-simple",
   "simulated": true,
-  "note": "Simulated artifacts authored once for deterministic replay. Decision summaries are short authored rationale, not model reasoning.",
+  "note": "Simulated artifacts authored once for deterministic replay. Decision summaries are short authored rationale, not model reasoning. The reviewer's first prompt carries the objective and the handoff (M1), replacing the get_objective and read_messages round-trips, hence its higher ceiling.",
   "turns": [
     {
       "id": "dev-1", "duty": "ASSIGNEE", "phase": "implement",
@@ -10,7 +10,8 @@
       "expect": {
         "bootstrap": "sent",
         "instructions": {
-          "must": ["ASSIGNEE (implementation)", "agentic_engineering", "Never bypass native permissions", "Engineering Knowledge", "Verify everything"],
+          "must": ["ASSIGNEE (implementation)", "agentic_engineering", "Never bypass native permissions", "Engineering Knowledge", "Verify everything",
+            "already loaded the AGENTS.md or CLAUDE.md of your working directory", "constraints take precedence over generic steps"],
           "mustNot": ["INDEPENDENT REVIEWER"]
         },
         "prompt": {"must": ["Implement the issue now", "update_task", "send_message"], "mustNot": ["requested changes", "Director message"]},
@@ -32,7 +33,7 @@
         "criteria": ["Both files are updated", "The test command passes"],
         "messages": {"must": ["Handoff:"], "mustNot": ["[simulated decision summary]"]},
         "evidence": ["0/hello.txt", "1/lib.txt"],
-        "maxPromptBytes": 2400,
+        "maxPromptBytes": 3400,
         "maxMessageBytes": 600
       },
       "inspect": [{"file": "0/hello.txt", "contains": "after"}, {"file": "1/lib.txt", "contains": "v2"}],

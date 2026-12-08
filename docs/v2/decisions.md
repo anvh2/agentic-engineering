@@ -56,3 +56,31 @@ V2 starts with a new database and explicit schema migrations. No automatic V1 im
 - Go 1.25 and official MCP SDK 1.8.0 are selected, verified from cached source and installed compiler. SQLite is Claude's package responsibility; dependency reconciliation occurs on integration.
 
 Headless native editing permissions, compaction survival and live cancellation remain gates for M2. The source-level MCP contract is frozen; native launcher corrections await Claude acknowledgement. Neither agent agreement nor these ADRs approve a master merge or permanent DNA change.
+
+## ADR-008 — Runtime-provided turn context and the effective launch configuration (M1)
+
+Status: implemented on `fix/m0.2-native-telemetry` (PR #153, revised 2026-12-09 after review); native benchmark pending. Evidence: [m1-runtime-efficiency.md](m1-runtime-efficiency.md).
+
+The runtime gives each turn what it already holds, so the agent does not spend model round-trips fetching it:
+
+- The task is assigned before the first turn, through the same CAS transition and owner as `claim_task`.
+- A new session gets the objective, bounded to 12 KiB.
+- Each turn gets its unread messages, bounded to 16 KiB. They are marked fetched only after the turn succeeds, and the cursor is monotonic.
+
+`claim_task` keeps its single-winner contract; the trusted `AssignTask` is idempotent. Mutation tools return receipts instead of echoing content.
+
+**Native first.** Neither runtime profile turns off a native capability. NATIVE is unchanged and pinned by golden tests. LEAN (`LEAN/2`) reduces only Agentic Engineering's own overhead: Claude loads the collaboration tools up front, and the prompt adds scoped reading guidance. A capability is turned off only by an explicit owner preference for a role and harness. The runtime enforces it where the harness can (Claude `skillOverrides`, verified offline) and refuses it where it cannot (Codex), never dropping it silently.
+
+**One effective launch configuration.** `agent.ResolveLaunch` combines native defaults, explicit role preferences and the profile into one `LaunchConfig`:
+
+- its `Native()` value is both what execution applies and what a preview shows;
+- its `Fingerprint()` is the session compatibility key, so a session is resumed only when its binary, fingerprint and bootstrap all match.
+
+The fingerprint lives in the existing `execution_runs.launch` JSON, so no migration is needed. The Environment Doctor (PR #152) owns discovery, role preferences and their storage, and plugs in through `issues.Config.RolePreferences`, which has the signature of its `Registry.RoleSkillPreferences`.
+
+Alternatives considered and rejected:
+
+- **LEAN/1:** it disabled auto-memory, connectors, skill descriptions, Codex apps and plugins by default, which silently sacrificed native capabilities.
+- **Idempotent `claim_task`:** it breaks the single-winner contract.
+- **A session-configuration column:** it needs an unapproved migration.
+- **A second discovery or preference store in the runtime:** these are #152's.

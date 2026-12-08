@@ -150,8 +150,9 @@ type TurnRequest struct {
 	// it. Zero means no native cap.
 	MaxBudgetUSD float64
 	Effort       string
-	// Lean asks for the lean native profile where the harness supports it.
-	Lean bool
+	// Launch is the turn's effective launch configuration (agent.ResolveLaunch).
+	// The zero value launches the harness exactly as configured.
+	Launch agent.LaunchConfig
 	// Persistent asks for a process that outlives the turn where the harness
 	// supports it. The turn still succeeds on the per-turn path when it cannot.
 	Persistent bool
@@ -288,6 +289,7 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 		metadata.Workdir = p.Workdir
 		metadata.BinaryPath = binary.Path
 		metadata.BinaryVersion = binary.Version
+		metadata.LaunchFingerprint = req.Launch.Fingerprint()
 		binding = append(binding, metadata)
 	}
 	lease, err := r.service.BeginTurn(ctx, participantID, req.Trigger, req.Prompt, req.Instructions, binary, binding...)
@@ -330,7 +332,7 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 		AddDirs:             req.AddDirs,
 		Traceparent:         req.Traceparent,
 		MaxBudgetUSD:        req.MaxBudgetUSD,
-		Lean:                req.Lean,
+		Launch:              req.Launch,
 		SessionID:           lease.SessionID,
 	}
 	if r.telemetry != nil {

@@ -162,7 +162,9 @@ func TestRound3MultiSessionHandoffCarriesFindingsNotTranscripts(t *testing.T) {
 				t.Fatalf("turn %s replays another turn's context", rec.Turn)
 			}
 		}
-		if len(rec.Prompt) > 2400 {
+		// The first prompt of a session carries the objective and its unread
+		// handoff (M1), instead of two tool round-trips that returned them.
+		if len(rec.Prompt) > 3000 {
 			t.Fatalf("the handoff prompt must stay compact: %d bytes", len(rec.Prompt))
 		}
 	}

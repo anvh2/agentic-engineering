@@ -171,6 +171,7 @@ type claudeSession struct {
 	pgid        int
 	cleanup     func() error
 	tail        *tailBuffer
+	degraded    string // why optional telemetry is off for this process; reported by every turn
 
 	turnMu sync.Mutex   // one turn at a time
 	served atomic.Int64 // turns handed to this process
@@ -198,7 +199,7 @@ func startClaudeSession(ctx context.Context, spec TurnSpec, credential, fingerpr
 			err = errors.Join(err, cleanup())
 		}
 	}()
-	path, err := writeClaudeMCPConfig(directory, spec.MCPURL)
+	path, err := writeClaudeMCPConfig(directory, spec.MCPURL, spec.Launch.Native().AlwaysLoadCollaborationTools)
 	if err != nil {
 		return nil, err
 	}
@@ -209,8 +210,13 @@ func startClaudeSession(ctx context.Context, spec TurnSpec, credential, fingerpr
 		return nil, err
 	}
 	env := map[string]string{TokenEnv: credential}
+	degraded := ""
 	if spec.Telemetry != nil {
-		if extra, terr := spec.Telemetry.Environment(); terr == nil {
+		// As on the per-turn path: a configuration that fails validation never
+		// reaches the child, and every turn of this process reports it (G6).
+		if extra, terr := spec.Telemetry.Environment(); terr != nil {
+			degraded = TelemetryInvalidConfiguration
+		} else {
 			for k, v := range extra {
 				env[k] = v
 			}
@@ -233,7 +239,7 @@ func startClaudeSession(ctx context.Context, spec TurnSpec, credential, fingerpr
 		return nil, err
 	}
 	s := &claudeSession{grace: grace, fingerprint: fingerprint, credential: credential, cmd: cmd, stdin: stdin, cleanup: cleanup,
-		tail: &tailBuffer{max: StderrTailBytes}, done: make(chan struct{})}
+		tail: &tailBuffer{max: StderrTailBytes}, done: make(chan struct{}), degraded: degraded}
 	cmd.Stderr = s.tail
 	if err := cmd.Start(); err != nil {
 		return nil, err
@@ -364,6 +370,7 @@ func (s *claudeSession) finish(stream *claudeStream) TurnResult {
 	// Usage counts only when this turn's own requests account for it exactly,
 	// or prove the turn's share beside a session total (#125).
 	stream.result.UsageUnverified = !stream.turnProven()
+	stream.result.TelemetryDegraded = s.degraded
 	if s.nativeID == "" {
 		s.nativeID = stream.result.NativeSessionID
 	}

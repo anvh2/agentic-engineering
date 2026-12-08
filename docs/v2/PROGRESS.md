@@ -1,3 +1,12 @@
+> **M1 runtime efficiency — 2026-12-09 (revised after review).** Report: [m1-runtime-efficiency.md](m1-runtime-efficiency.md); decision: ADR-008; PR #153.
+>
+> - **Native first.** NATIVE and LEAN both keep every native capability. LEAN/2 only loads the collaboration tools up front on Claude and adds scoped reading guidance. The LEAN/1 automatic disabling of memory, connectors, skills, apps and plugins is removed.
+> - **One effective launch configuration.** `agent.ResolveLaunch` combines native defaults, explicit role preferences and the profile, for both preview and execution. Explicit exclusions are enforced on Claude and refused on Codex. Sessions resume only under the same launch fingerprint. PR #152 plugs in through `issues.Config.RolePreferences`.
+> - **Orchestration.** The runtime assigns the task and injects the objective (new sessions only) and unread messages, both bounded. Completion takes one step. MCP mutation tools return receipts. Issue constraints take precedence over generic check steps.
+> - **Evidence.** Offline payloads were re-measured: LEAN/2's first request is +0.7% for Claude and identical for Codex. The first revision's −20%/−17% came from capability removal and is withdrawn. Composed prompts grow about 3.3 KB per four-turn round. Total processed tokens are an estimated 20–35% lower, an **estimate**. No native inference was run.
+>
+---
+
 > **Delivery Management and Human–Agent Collaboration handoff — 2026-12-06.** Reports: [delivery-management-handoff.md](delivery-management-handoff.md) and [human-agent-collaboration-handoff.md](human-agent-collaboration-handoff.md).
 >
 > - Delivery Management (issues #102–#105) is implemented end to end: migration 032, four policies, deterministic patch, local commit, push and draft PR, a merge that needs a separate authorization naming the exact reviewed head, separate dependency gates, repository-scoped retry that never starts an agent, restart reconciliation, and the Working UI wired to real data.

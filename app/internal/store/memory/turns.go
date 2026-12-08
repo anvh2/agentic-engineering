@@ -2,7 +2,9 @@ package memory
 
 import (
 	"context"
+	"encoding/json"
 	"math"
+	"slices"
 	"sort"
 	"time"
 
@@ -107,10 +109,32 @@ func (s *Turns) FindActiveSession(ctx context.Context, id string) (c.TurnSession
 	}
 	for _, r := range s.sessions {
 		if r.session.ParticipantID == id && r.state == "ACTIVE" {
-			return r.session, nil
+			session := r.session
+			session.LaunchFingerprint = s.latestLaunchFingerprint(session.ID)
+			return session, nil
 		}
 	}
 	return c.TurnSession{}, store.ErrMissing
+}
+
+// latestLaunchFingerprint reads the launch fingerprint of the session's latest
+// linked run, as the SQLite store does.
+func (s *Turns) latestLaunchFingerprint(sessionID string) string {
+	for _, turnID := range slices.Backward(s.turnOrder) {
+		if s.turns[turnID].start.SessionID != sessionID {
+			continue
+		}
+		run, ok := s.runs[turnID]
+		if !ok {
+			continue
+		}
+		var launch c.RunBinding
+		if json.Unmarshal(run.launch, &launch) != nil {
+			return ""
+		}
+		return launch.LaunchFingerprint
+	}
+	return ""
 }
 func (s *Turns) InsertSession(ctx context.Context, in c.TurnSession) error {
 	s.mu.Lock()
