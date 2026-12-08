@@ -93,7 +93,7 @@ func (a *AgentConnection) CheckEnvironment() []doctor.Check {
 }
 
 // WithEnvironmentHealth wires the application-owned runtime health provider at startup.
-func (a *AgentConnection) WithEnvironmentHealth(health func() []doctor.Check) *AgentConnection {
+func WithEnvironmentHealth(a *AgentConnection, health func() []doctor.Check) *AgentConnection {
 	a.environmentHealth = health
 	return a
 }
