@@ -474,3 +474,27 @@ func (r *Registry) RoleSkillPreferences(ctx context.Context, role, harness strin
 	}
 	return names, nil
 }
+
+// SaveRoleSkillPreferences stores explicit role intent independently of native
+// enforcement. Callers must not report these preferences as effective settings.
+func (r *Registry) SaveRoleSkillPreferences(ctx context.Context, role, harness string, names []string) error {
+	repository, ok := r.repository.(roleSkillRepository)
+	if !ok {
+		return erp.IssueExecutionFailed
+	}
+	if role == "" || strings.TrimSpace(role) != role || len(role) > 128 || (harness != "CLAUDE" && harness != "CODEX") || len(names) > 1024 {
+		return erp.IssueInvalid
+	}
+	for _, name := range names {
+		if !nativeSkillName.MatchString(name) {
+			return erp.IssueInvalid
+		}
+	}
+	if err := repository.SaveRoleSkillExclusions(ctx, role, harness, names); err != nil {
+		r.log.Error(err, "save role skill preferences")
+		return erp.IssueExecutionFailed
+	}
+	return nil
+}
+
+var nativeSkillName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
