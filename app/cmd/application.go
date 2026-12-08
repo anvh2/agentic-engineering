@@ -85,11 +85,11 @@ func Run() error {
 	git := github.New(cache, cfg.GitTimeout, cfg.GitRefsTimeout).WithMaxBytes(cfg.KnowledgeMaxBytes)
 	source := knowledge.NewSource(cache, git)
 	handlers := desktopHandlers{
-		Connection: desktop.NewAgentConnection(app.session, func(ctx context.Context, name, path string) discoveryModel.Status {
+		Connection: desktop.WithEnvironmentHealth(desktop.NewAgentConnection(app.session, func(ctx context.Context, name, path string) discoveryModel.Status {
 			status := discovery.Scan(ctx, name, path)
 			managed.Decorate(ctx, &status)
 			return status
-		}, discovery.ListModels, managed.Install).WithEnvironmentHealth(app.environmentHealth),
+		}, discovery.ListModels, managed.Install), app.environmentHealth),
 		Knowledge:  desktop.NewKnowledgeSource(app.session, source, log),
 		Console:    desktop.NewHarnessConsole(app.session, app.chat, workspace.Current, workspace.Resolve),
 		Issues:     desktop.NewIssueRuntime(app.session, app.readyIssues, app.readyTeam, app.team.configure, cfg.BrowserImport),
