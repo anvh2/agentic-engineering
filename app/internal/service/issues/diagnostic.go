@@ -25,6 +25,7 @@ const (
 	codeProbeFailed         = "PREFLIGHT_PROBE_FAILED"
 	codeHarnessPathUnknown  = "PREFLIGHT_HARNESS_PATH_UNVERIFIED"
 	codeUnsupportedEffort   = "PREFLIGHT_EFFORT_UNSUPPORTED"
+	codeSkillExclusion      = "PREFLIGHT_SKILL_EXCLUSION_UNSUPPORTED"
 )
 
 const maxDiagnosticRunes = 400

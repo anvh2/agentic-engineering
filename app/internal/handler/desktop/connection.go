@@ -15,6 +15,7 @@ import (
 type AgentConnection struct {
 	session           *Session
 	environmentHealth func() []doctor.Check
+	dataDir, cacheDir string
 	scan              func(context.Context, string, string) discovery.Status
 	models            func(context.Context, string, string) ([]discovery.ModelOption, error)
 	install           func(name string, consent bool) discovery.Layer
@@ -77,9 +78,14 @@ func (a *AgentConnection) DiscoverUserSkills(name string) doctor.Inventory {
 	return doctor.DiscoverSkills(home, "", name)
 }
 
-// CheckEnvironment reports process-level diagnostics even before storage startup.
+// CheckEnvironment reports process-level diagnostics even before storage startup,
+// when no desktop lifecycle context exists yet.
 func (a *AgentConnection) CheckEnvironment() []doctor.Check {
-	checks := doctor.Environment()
+	ctx, err := a.session.get()
+	if err != nil {
+		ctx = context.Background()
+	}
+	checks := doctor.Environment(ctx, a.dataDir, a.cacheDir)
 	if a.environmentHealth != nil {
 		for _, observed := range a.environmentHealth() {
 			for i := range checks {
@@ -93,9 +99,11 @@ func (a *AgentConnection) CheckEnvironment() []doctor.Check {
 	return checks
 }
 
-// WithEnvironmentHealth wires the application-owned runtime health provider at startup.
-func WithEnvironmentHealth(a *AgentConnection, health func() []doctor.Check) *AgentConnection {
+// WithEnvironmentHealth wires the application-owned runtime health provider and
+// the configured storage and cache locations at startup.
+func WithEnvironmentHealth(a *AgentConnection, health func() []doctor.Check, dataDir, cacheDir string) *AgentConnection {
 	a.environmentHealth = health
+	a.dataDir, a.cacheDir = dataDir, cacheDir
 	return a
 }
 

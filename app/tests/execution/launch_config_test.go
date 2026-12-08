@@ -3,11 +3,13 @@ package execution_test
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/models/team"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -190,5 +192,52 @@ func TestLaunchPreviewMatchesExecution(t *testing.T) {
 				t.Fatalf("Codex without exclusions keeps native defaults: %+v, %v", inherited, err)
 			}
 		})
+	}
+}
+
+// AEP-10 attempt 1: the Reviewer's role had skill exclusions saved for Codex,
+// which cannot enforce them. The refusal is found before any native turn, at
+// preflight, with a report naming the agent and what to change, instead of
+// after the Developer's whole turn as a generic execution failure.
+func TestUnenforceableReviewerOverrideFailsPreflightBeforeDispatch(t *testing.T) {
+	preferences := &rolePreferences{excluded: map[string][]string{}}
+	preferences.set("Reviewer", "CODEX", "comfy", "find-skills")
+	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Criteria: testCriteria, RolePreferences: preferences.read})
+	f.AssigneeAdapter().Queue(f.Implement(change))
+	f.Start(t)
+	failed := f.Wait(t, issues.PhaseFailed)
+	if len(failed.Runs) != 0 || len(f.AssigneeAdapter().Specs()) != 0 {
+		t.Fatalf("a native turn was dispatched before the refusal: %d runs", len(failed.Runs))
+	}
+	if failed.Error != erp.IssuePreflightFailed.Error() {
+		t.Fatalf("error %q is not actionable", failed.Error)
+	}
+	report := activityText(failed, "preflight")
+	for _, want := range []string{"PREFLIGHT_SKILL_EXCLUSION_UNSUPPORTED", "(Reviewer, Codex)", "2 skill exclusions", "Remove"} {
+		if !strings.Contains(report, want) {
+			t.Errorf("report lacks %q:\n%s", want, report)
+		}
+	}
+}
+
+// An exclusion saved while the execution runs is refused at the next turn
+// with the same actionable report, not as a generic failure.
+func TestUnenforceableOverrideSavedMidRunIsReported(t *testing.T) {
+	preferences := &rolePreferences{excluded: map[string][]string{}}
+	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Criteria: testCriteria, RolePreferences: preferences.read})
+	implement := f.Implement(change)
+	do := implement.Do
+	implement.Do = func(ctx context.Context, spec agent.TurnSpec) error {
+		preferences.set("Reviewer", "CODEX", "comfy")
+		return do(ctx, spec)
+	}
+	f.AssigneeAdapter().Queue(implement)
+	f.Start(t)
+	failed := f.Wait(t, issues.PhaseFailed)
+	if len(f.ReviewerAdapter().Specs()) != 0 {
+		t.Fatal("Codex was launched without the owner's exclusion")
+	}
+	if failed.Error != erp.IssuePreflightFailed.Error() || !strings.Contains(activityText(failed, "preflight"), "PREFLIGHT_SKILL_EXCLUSION_UNSUPPORTED") {
+		t.Fatalf("error %q, report:\n%s", failed.Error, activityText(failed, "preflight"))
 	}
 }

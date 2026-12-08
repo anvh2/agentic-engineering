@@ -9,7 +9,7 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/config"
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 )
 
 // Check describes an observed condition, not an inferred application health status.
@@ -21,8 +21,11 @@ type Check struct {
 }
 
 // Environment checks the current process environment without contacting providers
-// or changing files. Git is probed with a bounded version command.
-func Environment() []Check {
+// or changing files. Git is probed with a bounded version command, and only in a
+// build that may start native processes. dataDir and cacheDir are the
+// application's configured locations, supplied by the composition root; an empty
+// one is reported as not checked.
+func Environment(ctx context.Context, dataDir, cacheDir string) []Check {
 	checks := []Check{
 		{Name: "Operating system", State: "Detected", Detail: runtime.GOOS + " / " + runtime.GOARCH},
 	}
@@ -41,15 +44,14 @@ func Environment() []Check {
 			checks = append(checks, Check{Name: name, State: "Detected", Detail: "Found on process PATH; execution and authentication not tested"})
 		}
 	}
-	cfg, err := config.Load()
-	if err != nil {
-		checks = append(checks, Check{Name: "Application configuration", State: "Invalid", Detail: "Application configuration could not be loaded", Action: "Correct the desktop configuration and restart"})
-	} else {
-		checks = append(checks, directoryCheck("Application storage", cfg.DataDir))
-		checks = append(checks, directoryCheck("Application cache", cfg.CacheDir))
-		checks = append(checks, directoryCheck("Knowledge cache", filepath.Join(cfg.CacheDir, "knowledge")))
+	checks = append(checks, directoryCheck("Application storage", dataDir))
+	checks = append(checks, directoryCheck("Application cache", cacheDir))
+	knowledgeCache := ""
+	if cacheDir != "" {
+		knowledgeCache = filepath.Join(cacheDir, "knowledge")
 	}
-	checks = append(checks, gitExecutionCheck())
+	checks = append(checks, directoryCheck("Knowledge cache", knowledgeCache))
+	checks = append(checks, gitExecutionCheck(ctx))
 	for _, name := range []string{"SQLite migrations", "DuckDB", "Knowledge import"} {
 		checks = append(checks, Check{Name: name, State: "Not checked", Detail: "Requires application-specific diagnostics"})
 	}
@@ -58,6 +60,9 @@ func Environment() []Check {
 
 // directoryCheck does not create directories or claim that they are writable.
 func directoryCheck(name, path string) Check {
+	if path == "" {
+		return Check{Name: name, State: "Not checked", Detail: "Location was not supplied to the diagnostics"}
+	}
 	info, err := os.Stat(path)
 	switch {
 	case os.IsNotExist(err):
@@ -72,13 +77,17 @@ func directoryCheck(name, path string) Check {
 }
 
 // gitExecutionCheck distinguishes an executable on PATH from a working Git
-// installation. Output is discarded to avoid leaking local diagnostics.
-func gitExecutionCheck() Check {
+// installation. Output is discarded to avoid leaking local diagnostics. A build
+// that may not start native processes reports the probe as not checked.
+func gitExecutionCheck(ctx context.Context) Check {
+	if err := agent.NativeLaunchAllowed(); err != nil {
+		return Check{Name: "Git execution", State: "Not checked", Detail: "This build does not start native processes"}
+	}
 	path, err := exec.LookPath("git")
 	if err != nil {
 		return Check{Name: "Git execution", State: "Unavailable", Detail: "Git is not on the desktop process PATH", Action: "Install Git or correct the desktop PATH"}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, "--version")
 	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard

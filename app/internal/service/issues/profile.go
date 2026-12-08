@@ -36,7 +36,8 @@ func (s *Service) nativeProfile(ctx context.Context, harness string) (applied st
 // participant's next turn: native defaults, the owner's explicit preferences
 // for its role and harness, and the runtime optimization profile. A preference
 // that cannot be read or enforced fails the turn: a role's explicit exclusion
-// is never silently dropped.
+// is never silently dropped. An exclusion the harness cannot enforce is a
+// PreflightError naming the agent, so the Director sees what to change.
 func (s *Service) launchConfig(ctx context.Context, p *participant, kind agent.Kind, profile string) (agent.LaunchConfig, error) {
 	var preferences agent.LaunchPreferences
 	if s.preferences != nil {
@@ -46,7 +47,26 @@ func (s *Service) launchConfig(ctx context.Context, p *participant, kind agent.K
 		}
 		preferences.ExcludedSkills = excluded
 	}
-	return agent.ResolveLaunch(kind, profile == profileLean, preferences)
+	launch, err := agent.ResolveLaunch(kind, profile == profileLean, preferences)
+	if errors.Is(err, agent.ErrLaunchOverrideUnsupported) {
+		return agent.LaunchConfig{}, unenforceableExclusions(p, len(preferences.ExcludedSkills), err)
+	}
+	return launch, err
+}
+
+// unenforceableExclusions reports saved skill exclusions the participant's
+// harness cannot enforce. Only the count is reported, never the skill names.
+func unenforceableExclusions(p *participant, count int, cause error) *PreflightError {
+	exclusions := fmt.Sprintf("%d skill exclusions", count)
+	if count == 1 {
+		exclusions = "1 skill exclusion"
+	}
+	failure := newPreflightError(nil, codeSkillExclusion, "agent.skills",
+		"skill exclusions the "+p.profile.Harness+" harness can enforce", "",
+		fmt.Sprintf("the %s role has %s saved for %s, which cannot enforce them (%v)", p.profile.Role, exclusions, p.profile.Harness, cause),
+		"Remove the role's "+p.profile.Harness+" skill exclusions in Team, or run the role on a harness that enforces them, then retry.")
+	failure.Agent = sanitizeDiagnostic(fmt.Sprintf("%s (%s, %s)", p.profile.Name, p.profile.Role, p.profile.Harness))
+	return failure
 }
 
 // LaunchPreview is the effective launch configuration a role's next Working
