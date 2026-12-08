@@ -164,8 +164,8 @@ func TestProfileChangeBetweenTurnsStartsANewSession(t *testing.T) {
 			t.Fatalf("%s: %d turns", name, len(specs))
 		}
 		first, second := specs[0], specs[1]
-		if first.Lean || !second.Lean {
-			t.Fatalf("%s: profiles %v then %v", name, first.Lean, second.Lean)
+		if first.Launch.Lean() || !second.Launch.Lean() {
+			t.Fatalf("%s: profiles %s then %s", name, first.Launch.Fingerprint(), second.Launch.Fingerprint())
 		}
 		if second.NativeSessionID != "" || second.Instructions == "" || !strings.Contains(second.Prompt, objectiveMarker) {
 			t.Fatalf("%s: a LEAN turn resumed the NATIVE session (session %q)", name, second.NativeSessionID)

@@ -377,7 +377,7 @@ func TestClaudeLeanProfilePreservesNativeCapabilities(t *testing.T) {
 			t.Fatalf("the default profile must leave the harness unchanged, found %s", flag)
 		}
 	}
-	spec.Lean = true
+	spec.Launch = LaunchConfig{Kind: Claude, Profile: LaunchLean}
 	args, err = ClaudeArgs(spec, "/tmp/mcp.json")
 	if err != nil {
 		t.Fatal(err)

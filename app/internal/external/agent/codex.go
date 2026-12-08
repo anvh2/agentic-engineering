@@ -13,8 +13,8 @@ import (
 	team "github.com/anvh2/agentic-engineering/app/internal/models/team"
 )
 
-// CodexArgs preserves user instructions, tools, skills and configuration; LEAN
-// adds only the overrides of codexLeanArgs. Only this application's bounded MCP
+// CodexArgs preserves user instructions, tools, skills, apps, plugins and
+// configuration under both profiles. Only this application's bounded MCP
 // tools are preapproved; execution remains in the native workspace-write
 // sandbox. The token itself is never an argument.
 func CodexArgs(spec TurnSpec) ([]string, error) {
@@ -35,9 +35,10 @@ func CodexArgs(spec TurnSpec) ([]string, error) {
 		"-c", "mcp_servers." + MCPServerName + ".bearer_token_env_var=" + strconv.Quote(TokenEnv),
 		"-c", "mcp_servers." + MCPServerName + ".default_tools_approval_mode=\"approve\"",
 	}
-	if spec.Lean {
-		args = append(args, codexLeanArgs()...)
+	if len(spec.Launch.ExcludedSkills) > 0 {
+		return nil, ErrLaunchOverrideUnsupported // ResolveLaunch refuses it first; never launch without it
 	}
+	args = append(args, spec.Launch.Native().CodexConfig...)
 	for _, dir := range spec.AddDirs {
 		if !filepath.IsAbs(dir) {
 			return nil, errors.New("additional directories must be absolute")

@@ -164,10 +164,7 @@ func codexServerArgs(spec TurnSpec) []string {
 		"-c", "mcp_servers." + MCPServerName + ".url=" + strconv.Quote(spec.MCPURL),
 		"-c", "mcp_servers." + MCPServerName + ".bearer_token_env_var=" + strconv.Quote(TokenEnv),
 		"-c", "mcp_servers." + MCPServerName + ".default_tools_approval_mode=\"approve\""}
-	if spec.Lean {
-		args = append(args, codexLeanArgs()...)
-	}
-	return args
+	return append(args, spec.Launch.Native().CodexConfig...)
 }
 
 func startCodexSession(ctx context.Context, spec TurnSpec, credential, fingerprint string, grace time.Duration) (_ *codexSession, err error) {

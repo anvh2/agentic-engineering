@@ -189,14 +189,21 @@ func TestResumesSessionFollowsTheTurnRule(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(native, true, "after a confirmed turn")
-	check(core.SessionLaunch{Binary: binary, Profile: agent.LaunchNative, Instructions: "bootstrap"}, true, "the default profile is NATIVE")
+	check(core.SessionLaunch{Binary: binary, Fingerprint: agent.LaunchNative, Instructions: "bootstrap"}, true, "the default profile is NATIVE")
 	check(core.SessionLaunch{Binary: binary}, true, "a caller without a bootstrap only checks the launch")
 	upgraded := native
 	upgraded.Binary.Version = "upgraded"
 	check(upgraded, false, "after a binary upgrade")
 	lean := native
-	lean.Profile = agent.LaunchLean
+	lean.Fingerprint = agent.LaunchLean
 	check(lean, false, "under another launch profile (G4)")
+	excluding, err := agent.ResolveLaunch(agent.Claude, false, agent.LaunchPreferences{ExcludedSkills: []string{"ui-ux-pro-max"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	overridden := native
+	overridden.Fingerprint = excluding.Fingerprint()
+	check(overridden, false, "under the same profile with an explicit override")
 	changed := native
 	changed.Instructions = "bootstrap from other knowledge"
 	check(changed, false, "with another bootstrap")

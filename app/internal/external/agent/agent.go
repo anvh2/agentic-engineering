@@ -103,11 +103,10 @@ type TurnSpec struct {
 	// (Claude's --max-budget-usd). Zero means no native cap. Codex has no such
 	// flag, so a Codex turn is only ever bounded between turns.
 	MaxBudgetUSD float64
-	// Lean selects the LEAN launch profile (see LaunchLean): native tools,
-	// bundled skills, configured MCP servers, permissions and the sandbox stay;
-	// personal configuration an assignment never needs is left out. Whether it
-	// lowers provider-reported usage is a measurement, not an assumption.
-	Lean bool
+	// Launch is the effective launch configuration (see ResolveLaunch): native
+	// defaults, the owner's explicit overrides and the runtime optimization
+	// profile. The zero value launches the harness exactly as configured.
+	Launch LaunchConfig
 	// SessionID is the runtime session this turn belongs to. A persistent
 	// transport keys its long-lived process by it; a per-turn adapter ignores it.
 	SessionID string

@@ -1,0 +1,158 @@
+package execution_test
+
+import (
+	"context"
+	"slices"
+	"sync"
+	"testing"
+
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/models/team"
+	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
+)
+
+// rolePreferences is a stand-in for the Environment Doctor's role preference
+// store (PR #152): explicit exclusions by role and harness, changeable between
+// turns, and a record of what the runtime asked for.
+type rolePreferences struct {
+	mu       sync.Mutex
+	excluded map[string][]string // "role/HARNESS" -> skills
+	asked    []string
+}
+
+func (r *rolePreferences) set(role, harness string, skills ...string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.excluded[role+"/"+harness] = skills
+}
+
+func (r *rolePreferences) read(_ context.Context, role, harness string) ([]string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.asked = append(r.asked, role+"/"+harness)
+	return slices.Clone(r.excluded[role+"/"+harness]), nil
+}
+
+func rejectAndApprove(f *execfixture.Fixture) {
+	f.AssigneeAdapter().Queue(f.Implement(change))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
+	f.AssigneeAdapter().Queue(f.Implement(change))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+}
+
+// Without an explicit owner override, NATIVE and LEAN both launch every turn
+// with native defaults: no skill, plugin, app, memory or connector is turned
+// off by the runtime.
+func TestBothProfilesKeepNativeDefaultsWithoutOwnerOverrides(t *testing.T) {
+	for _, profile := range []string{team.NativeProfileNative, team.NativeProfileLean} {
+		t.Run(profile, func(t *testing.T) {
+			preferences := &rolePreferences{excluded: map[string][]string{}}
+			f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Criteria: testCriteria, RolePreferences: preferences.read})
+			f.SetNativeProfile(t, profile)
+			f.AssigneeAdapter().Queue(f.Implement(change))
+			f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+			f.Start(t)
+			f.Wait(t, issues.PhaseInReview)
+			for _, spec := range append(f.AssigneeAdapter().Specs(), f.ReviewerAdapter().Specs()...) {
+				if len(spec.Launch.ExcludedSkills) != 0 || spec.Launch.Lean() != (profile == team.NativeProfileLean) {
+					t.Fatalf("launch %+v under %s", spec.Launch, profile)
+				}
+				if native := spec.Launch.Native(); len(native.SkillOverrides) != 0 || len(native.CodexConfig) != 0 {
+					t.Fatalf("%s overrode native configuration without an owner override: %+v", profile, native)
+				}
+			}
+		})
+	}
+}
+
+// An explicit exclusion applies to the role it was configured for and no other,
+// and a session keeps being resumed while the effective configuration holds.
+func TestRolePreferencesApplyOnlyToTheirRole(t *testing.T) {
+	preferences := &rolePreferences{excluded: map[string][]string{}}
+	preferences.set("Developer", "CLAUDE", "ui-ux-pro-max")
+	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Claude", Criteria: testCriteria, RolePreferences: preferences.read})
+	rejectAndApprove(f)
+	f.Start(t)
+	f.Wait(t, issues.PhaseInReview)
+
+	assignee, reviewer := specsWith(f, agent.AccessImplement), specsWith(f, agent.AccessReview)
+	if len(assignee) != 2 || len(reviewer) != 2 {
+		t.Fatalf("turns: %d assignee, %d reviewer", len(assignee), len(reviewer))
+	}
+	for _, spec := range assignee {
+		if !slices.Equal(spec.Launch.ExcludedSkills, []string{"ui-ux-pro-max"}) {
+			t.Fatalf("the Developer's exclusion did not reach its turn: %+v", spec.Launch)
+		}
+	}
+	for _, spec := range reviewer {
+		if len(spec.Launch.ExcludedSkills) != 0 {
+			t.Fatalf("the Reviewer inherited another role's exclusion: %+v", spec.Launch)
+		}
+	}
+	if assignee[1].NativeSessionID == "" || reviewer[1].NativeSessionID == "" {
+		t.Fatal("an unchanged effective configuration must keep resuming its session")
+	}
+	preferences.mu.Lock()
+	defer preferences.mu.Unlock()
+	if !slices.Contains(preferences.asked, "Developer/CLAUDE") || !slices.Contains(preferences.asked, "Reviewer/CLAUDE") {
+		t.Fatalf("preferences were not read by role and harness: %v", preferences.asked)
+	}
+}
+
+// specsWith are the turns of one duty on the shared Claude mock.
+func specsWith(f *execfixture.Fixture, access agent.Access) []agent.TurnSpec {
+	var out []agent.TurnSpec
+	for _, spec := range f.AssigneeAdapter().Specs() {
+		if spec.Access == access {
+			out = append(out, spec)
+		}
+	}
+	return out
+}
+
+// Changing a role's overrides changes its effective configuration: the next
+// turn starts a new native session instead of resuming one created with other
+// skills listed. The other role's session is unaffected.
+func TestRolePreferenceChangeStartsANewSession(t *testing.T) {
+	preferences := &rolePreferences{excluded: map[string][]string{}}
+	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Criteria: testCriteria, RolePreferences: preferences.read})
+	f.AssigneeAdapter().Queue(f.Implement(change))
+	rejected := f.Review(core.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil)
+	review := rejected.Do
+	rejected.Do = func(ctx context.Context, spec agent.TurnSpec) error {
+		preferences.set("Developer", "CLAUDE", "ui-ux-pro-max")
+		return review(ctx, spec)
+	}
+	f.ReviewerAdapter().Queue(rejected)
+	f.AssigneeAdapter().Queue(f.Implement(change))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.Start(t)
+	f.Wait(t, issues.PhaseInReview)
+
+	first, second := f.AssigneeAdapter().Specs()[0], f.AssigneeAdapter().Specs()[1]
+	if len(first.Launch.ExcludedSkills) != 0 || !slices.Equal(second.Launch.ExcludedSkills, []string{"ui-ux-pro-max"}) {
+		t.Fatalf("launches %+v then %+v", first.Launch, second.Launch)
+	}
+	if second.NativeSessionID != "" || second.Instructions == "" {
+		t.Fatalf("a changed configuration resumed session %q", second.NativeSessionID)
+	}
+	if f.ReviewerAdapter().Specs()[1].NativeSessionID == "" {
+		t.Fatal("the reviewer's unchanged configuration must keep its session")
+	}
+}
+
+// Codex has no verified per-launch skill exclusion: a Codex role with one is
+// refused before the harness starts, never launched without the exclusion.
+func TestUnenforceableOverrideIsRefusedNotDropped(t *testing.T) {
+	preferences := &rolePreferences{excluded: map[string][]string{}}
+	preferences.set("Developer", "CODEX", "comfy")
+	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Codex", ReviewerHarness: "Claude", Criteria: testCriteria, RolePreferences: preferences.read})
+	f.AssigneeAdapter().Queue(f.Implement(change))
+	f.Start(t)
+	f.Wait(t, issues.PhaseFailed)
+	if specs := f.AssigneeAdapter().Specs(); len(specs) != 0 {
+		t.Fatalf("Codex was launched without the owner's exclusion: %+v", specs[0].Launch)
+	}
+}

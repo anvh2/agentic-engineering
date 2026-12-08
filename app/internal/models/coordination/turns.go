@@ -22,9 +22,10 @@ type TurnSession struct {
 	Instructions       string
 	InstructionsDigest string
 	CreatedAt          time.Time
-	// LaunchProfile is the launch profile of the session's latest issue run,
-	// read from that run's launch record; empty for a session without one.
-	LaunchProfile string
+	// LaunchFingerprint is the effective launch configuration of the session's
+	// latest issue run (agent.LaunchConfig.Fingerprint), read from that run's
+	// launch record; empty for a session without one.
+	LaunchFingerprint string
 }
 
 type TurnStart struct {
@@ -72,9 +73,11 @@ type RunBinding struct {
 	Model          string   `json:"model"`
 	Effort         string   `json:"effort,omitempty"`
 	AssignedGroups []string `json:"assignedGroups"`
-	// LaunchProfile is the native launch configuration of the run (see
-	// agent.LaunchNative and agent.LaunchLean). A session is resumed only under
-	// the profile it last ran with. Empty in records written before it existed,
-	// all of which launched NATIVE.
-	LaunchProfile string `json:"launchProfile,omitempty"`
+	// LaunchFingerprint identifies the run's effective launch configuration
+	// (agent.LaunchConfig.Fingerprint): profile and explicit overrides. A
+	// session is resumed only under the fingerprint it last ran with. Without
+	// overrides it is the profile name, so the key stays "launchProfile" and
+	// records written before overrides existed read the same. Empty in records
+	// written before profiles were recorded, all of which launched NATIVE.
+	LaunchFingerprint string `json:"launchProfile,omitempty"`
 }

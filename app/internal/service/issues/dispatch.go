@@ -34,9 +34,9 @@ func (s *Service) assigneeTask(ctx context.Context, e *execution) (core.Task, er
 // resumesSession reports whether the participant's next turn will resume its
 // native session, by the rule BeginTurn applies. A failed check answers false:
 // the full context is correct for any session.
-func (s *Service) resumesSession(ctx context.Context, p *participant, binary agent.Binary, profile, instructions string) bool {
+func (s *Service) resumesSession(ctx context.Context, p *participant, binary agent.Binary, launch agent.LaunchConfig, instructions string) bool {
 	resumes, err := s.store.ResumesSession(ctx, p.id, core.SessionLaunch{
-		Binary: binary, Profile: agent.LaunchProfileFor(profile == profileLean), Instructions: instructions,
+		Binary: binary, Fingerprint: launch.Fingerprint(), Instructions: instructions,
 	})
 	if err != nil {
 		s.log.WithName("Service.resumesSession").Error(err, "ResumesSession", "agent_id", p.profile.ID)

@@ -927,6 +927,11 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		s.recordModelRejection(e, p, err)
 		return none, fmt.Errorf("%s: %w", p.profile.Name, err)
 	}
+	launch, err := s.launchConfig(ctx, p, binary.Kind, profile)
+	if err != nil {
+		logger.Error(err, "LaunchConfig")
+		return none, fmt.Errorf("%s: %w", p.profile.Name, err)
+	}
 	budgetCap, err := s.budgetGate(ctx, e, trace, turnSpan, p.profile.Harness)
 	if err != nil {
 		return none, err
@@ -967,7 +972,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	instructionText := instructions(e, p, knowledge, snap)
 	// A resumed native session already holds its bootstrap, the objective and
 	// its earlier turns, so it gets only what is new (M1 incremental context).
-	resumes := s.resumesSession(ctx, p, binary, profile, instructionText)
+	resumes := s.resumesSession(ctx, p, binary, launch, instructionText)
 	if continued != "" && resumes {
 		prompt = continued
 	}
@@ -1049,7 +1054,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		OnSession:     func(id string) { trace.BindSession(turnSpan, id) },
 		MaxBudgetUSD:  budgetCap,
 		Effort:        p.profile.Effort,
-		Lean:          profile == profileLean,
+		Launch:        launch,
 		Persistent:    persistent,
 		Binding: coordination.RunBinding{
 			ExecutionUID:      e.uid,

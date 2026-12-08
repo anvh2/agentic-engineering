@@ -1,36 +1,97 @@
 package agent
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
-	"io"
-	"os"
-	"path/filepath"
+	"errors"
+	"fmt"
 	"regexp"
-	"sort"
+	"slices"
+	"strings"
 )
 
-// Launch profiles. NATIVE launches each harness exactly as the user configured
-// it. LEAN keeps every native tool, bundled skill, the authentication, project
-// instructions, sandbox, permission rules, the app's MCP server and telemetry,
-// and leaves out personal configuration that an assignment never needs (M1.1
-// audit G1–G3).
+// Runtime optimization profiles. Neither changes a native capability: both
+// launch the harness with the user's own tools, skills, plugins, apps, memory,
+// connectors, MCP servers, authentication, project instructions, sandbox and
+// permission rules. LEAN reduces only Agentic Engineering's own overhead: the
+// collaboration tools are loaded up front, so Claude needs no ToolSearch
+// round-trip, and the runtime adds scoped reading guidance.
 //
-// A native session is resumed only under the launch profile it was created
-// with: Claude records its system prompt when a session is created
-// (--system-prompt-snapshot, on by default in Claude Code 2.1.332) and Codex
-// keeps its thread configuration, so a session resumed under another profile
-// would silently keep the old composition (G4). The version suffix changes
-// whenever the LEAN set changes, so a session from an older set is not resumed.
+// The version suffix changes whenever what LEAN launches changes. LEAN/1
+// disabled native capabilities; a LEAN/1 session must never be resumed.
 const (
 	LaunchNative = "NATIVE"
-	LaunchLean   = "LEAN/1"
+	LaunchLean   = "LEAN/2"
 )
 
-// LaunchProfile names the launch configuration the adapters apply to spec.
-func (spec TurnSpec) LaunchProfile() string { return LaunchProfileFor(spec.Lean) }
+// Bounds of explicit launch overrides, matching the role preferences the
+// Environment Doctor stores (PR #152).
+const maxExcludedSkills = 1024
 
-// LaunchProfileFor names the launch configuration of a turn with or without
-// the LEAN profile.
+var (
+	// ErrLaunchOverrideUnsupported is returned for an explicit override the
+	// harness cannot enforce. It is refused, never silently ignored.
+	ErrLaunchOverrideUnsupported = errors.New("the native harness cannot enforce this launch override")
+	// ErrInvalidLaunchOverride is returned for a malformed override.
+	ErrInvalidLaunchOverride = errors.New("invalid launch override")
+
+	launchSkillName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
+)
+
+// LaunchPreferences are the owner's explicit overrides of native defaults for
+// one role and harness. The zero value inherits every native default. The
+// runtime does not discover or store them: the Environment Doctor (PR #152)
+// owns discovery, role preferences and their storage, and hands them to
+// ResolveLaunch.
+type LaunchPreferences struct {
+	// ExcludedSkills are native skills turned off for this role, by the name
+	// the harness lists them under. Absent skills inherit.
+	ExcludedSkills []string
+}
+
+// LaunchConfig is the effective launch configuration of one native turn and
+// the single contract between configuration preview and execution: a preview
+// renders Native() of the same value the runtime launches with. It combines,
+// in order:
+//
+//  1. native defaults: whatever the user's own harness configuration enables,
+//     never enumerated or changed by the runtime;
+//  2. explicit owner preferences for the agent's role and harness;
+//  3. the runtime optimization profile, NATIVE or LEAN.
+//
+// Build it with ResolveLaunch; the zero value is NATIVE with native defaults.
+type LaunchConfig struct {
+	Kind           Kind     `json:"kind"`
+	Profile        string   `json:"profile"`
+	ExcludedSkills []string `json:"excludedSkills,omitempty"`
+}
+
+// ResolveLaunch builds the effective launch configuration of a turn. Overrides
+// are validated, sorted and deduplicated. An override the harness cannot
+// enforce is an error: Claude enforces skill exclusions through its
+// skillOverrides setting (verified offline with Claude Code 2.1.332); Codex
+// has no verified per-launch skill exclusion, so any exclusion fails there.
+func ResolveLaunch(kind Kind, lean bool, preferences LaunchPreferences) (LaunchConfig, error) {
+	config := LaunchConfig{Kind: kind, Profile: LaunchProfileFor(lean)}
+	if len(preferences.ExcludedSkills) > maxExcludedSkills {
+		return LaunchConfig{}, fmt.Errorf("%w: more than %d excluded skills", ErrInvalidLaunchOverride, maxExcludedSkills)
+	}
+	for _, name := range preferences.ExcludedSkills {
+		if !launchSkillName.MatchString(name) {
+			return LaunchConfig{}, fmt.Errorf("%w: skill name %q", ErrInvalidLaunchOverride, name)
+		}
+	}
+	if len(preferences.ExcludedSkills) > 0 {
+		config.ExcludedSkills = slices.Compact(slices.Sorted(slices.Values(preferences.ExcludedSkills)))
+		if kind != Claude {
+			return LaunchConfig{}, fmt.Errorf("%w: %s skill exclusions", ErrLaunchOverrideUnsupported, kind)
+		}
+	}
+	return config, nil
+}
+
+// LaunchProfileFor names the runtime optimization profile of a turn.
 func LaunchProfileFor(lean bool) string {
 	if lean {
 		return LaunchLean
@@ -38,23 +99,62 @@ func LaunchProfileFor(lean bool) string {
 	return LaunchNative
 }
 
-// claudeSettings is the --settings value of a turn. NATIVE sets only the
-// sandbox of an implement or review turn. LEAN adds three settings of the
-// Claude Code 2.1.332 settings schema; settings given with --settings outrank
-// user, project and local settings:
-//   - autoMemoryEnabled false: the user's auto-memory directory is neither read
-//     nor written;
-//   - disableClaudeAiConnectors true: claude.ai connectors are neither fetched
-//     nor connected;
-//   - skillOverrides "name-only": personal and claude.ai-synced skills stay
-//     listed and invocable, without their descriptions.
-//
-// Field order keeps the NATIVE JSON byte-identical to earlier releases.
+// Lean reports whether the config uses the LEAN profile.
+func (c LaunchConfig) Lean() bool { return c.Profile == LaunchLean }
+
+// Fingerprint identifies everything in the config that a native session keeps
+// once created: Claude records its system prompt and tool listing at creation
+// (--system-prompt-snapshot, on by default in Claude Code 2.1.332) and Codex
+// keeps its thread configuration. A session is resumed only under the same
+// fingerprint. Without overrides it is the profile name, which is what
+// sessions recorded before overrides existed carry.
+func (c LaunchConfig) Fingerprint() string {
+	profile := c.Profile
+	if profile == "" {
+		profile = LaunchNative
+	}
+	if len(c.ExcludedSkills) == 0 {
+		return profile
+	}
+	sum := sha256.Sum256([]byte(strings.Join(c.ExcludedSkills, "\n")))
+	return profile + "+skills:" + hex.EncodeToString(sum[:8])
+}
+
+// NativeLaunch is what a LaunchConfig asks of its harness: exactly the
+// provider-specific settings the runtime applies, for a preview to show.
+type NativeLaunch struct {
+	// SkillOverrides is Claude's --settings skillOverrides object.
+	SkillOverrides map[string]string `json:"skillOverrides,omitempty"`
+	// AlwaysLoadCollaborationTools sets alwaysLoad on the app's Claude MCP
+	// server entry, so its tool schemas are not deferred behind ToolSearch.
+	AlwaysLoadCollaborationTools bool `json:"alwaysLoadCollaborationTools,omitempty"`
+	// CodexConfig are -c overrides added to a Codex launch. None today: no
+	// optimization or verified override needs one.
+	CodexConfig []string `json:"codexConfig,omitempty"`
+}
+
+// Native renders the config for its harness.
+func (c LaunchConfig) Native() NativeLaunch {
+	var launch NativeLaunch
+	if c.Kind == Claude {
+		launch.AlwaysLoadCollaborationTools = c.Lean()
+		if len(c.ExcludedSkills) > 0 {
+			launch.SkillOverrides = make(map[string]string, len(c.ExcludedSkills))
+			for _, name := range c.ExcludedSkills {
+				launch.SkillOverrides[name] = "off"
+			}
+		}
+	}
+	return launch
+}
+
+// claudeSettings is the --settings value of a Claude turn: the sandbox of an
+// implement or review turn and the owner's explicit skill overrides. Settings
+// given with --settings outrank user, project and local settings. Field order
+// keeps the NATIVE JSON byte-identical to earlier releases.
 type claudeSettings struct {
-	Sandbox                   *claudeSandboxSettingsValue `json:"sandbox,omitempty"`
-	AutoMemoryEnabled         *bool                       `json:"autoMemoryEnabled,omitempty"`
-	DisableClaudeAiConnectors bool                        `json:"disableClaudeAiConnectors,omitempty"`
-	SkillOverrides            map[string]string           `json:"skillOverrides,omitempty"`
+	Sandbox        *claudeSandboxSettingsValue `json:"sandbox,omitempty"`
+	SkillOverrides map[string]string           `json:"skillOverrides,omitempty"`
 }
 
 type claudeSandboxSettingsValue struct {
@@ -64,124 +164,9 @@ type claudeSandboxSettingsValue struct {
 	Filesystem               *claudeSandboxFilesystem `json:"filesystem,omitempty"`
 }
 
-// applyLean adds the LEAN keys to settings.
-func (s *claudeSettings) applyLean(skills map[string]string) {
-	disabled := false
-	s.AutoMemoryEnabled = &disabled
-	s.DisableClaudeAiConnectors = true
-	if len(skills) > 0 {
-		s.SkillOverrides = skills
-	}
-}
-
-func (s claudeSettings) empty() bool {
-	return s.Sandbox == nil && s.AutoMemoryEnabled == nil && !s.DisableClaudeAiConnectors && len(s.SkillOverrides) == 0
-}
+func (s claudeSettings) empty() bool { return s.Sandbox == nil && len(s.SkillOverrides) == 0 }
 
 func (s claudeSettings) encode() (string, error) {
 	b, err := json.Marshal(s)
 	return string(b), err
-}
-
-// Skill override bounds. A name that does not look like a skill name is
-// skipped, not quoted into the settings.
-const (
-	maxSkillOverrides  = 256
-	skillManifestBytes = 1 << 20
-	syncedSkillsPrefix = "anthropic-skills:"
-)
-
-var skillName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
-
-// claudeConfigDirectory is the configuration directory the child process
-// reads: the runtime never passes CLAUDE_CONFIG_DIR to it (see CleanEnv), so
-// it is the one under HOME.
-func claudeConfigDirectory() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(home, ".claude")
-}
-
-// userSkillOverrides sets every personal and claude.ai-synced skill found in
-// the Claude configuration directory to "name-only". Names are discovered at
-// launch, never hardcoded. Bundled, plugin and project skills are not listed,
-// so they keep their descriptions. Unreadable entries are skipped: an override
-// only shortens a listing, so a missing one costs tokens, never correctness.
-//
-// Personal skills are <dir>/skills/<name>/SKILL.md. Synced skills are listed
-// in <dir>/skills/synced/<account>/manifest.json and answer to
-// "anthropic-skills:<name>", the qualified name Claude Code matches first.
-func userSkillOverrides(directory string) map[string]string {
-	if directory == "" {
-		return nil
-	}
-	names := map[string]bool{}
-	skills := filepath.Join(directory, "skills")
-	entries, _ := os.ReadDir(skills)
-	for _, entry := range entries {
-		name := entry.Name()
-		if name == "synced" || !skillName.MatchString(name) {
-			continue
-		}
-		if info, err := os.Stat(filepath.Join(skills, name, "SKILL.md")); err == nil && info.Mode().IsRegular() {
-			names[name] = true
-		}
-	}
-	accounts, _ := os.ReadDir(filepath.Join(skills, "synced"))
-	for _, account := range accounts {
-		for _, name := range syncedSkillNames(filepath.Join(skills, "synced", account.Name())) {
-			names[syncedSkillsPrefix+name] = true
-		}
-	}
-	if len(names) == 0 {
-		return nil
-	}
-	sorted := make([]string, 0, len(names))
-	for name := range names {
-		sorted = append(sorted, name)
-	}
-	sort.Strings(sorted)
-	overrides := make(map[string]string, min(len(sorted), maxSkillOverrides))
-	for _, name := range sorted[:min(len(sorted), maxSkillOverrides)] {
-		overrides[name] = "name-only"
-	}
-	return overrides
-}
-
-// syncedSkillNames reads the skill names of one synced account directory.
-func syncedSkillNames(directory string) []string {
-	file, err := os.Open(filepath.Join(directory, "manifest.json"))
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = file.Close() }()
-	var manifest struct {
-		Skills []struct {
-			Name string `json:"name"`
-		} `json:"skills"`
-	}
-	data, err := io.ReadAll(io.LimitReader(file, skillManifestBytes+1))
-	if err != nil || len(data) > skillManifestBytes || json.Unmarshal(data, &manifest) != nil {
-		return nil
-	}
-	var names []string
-	for _, skill := range manifest.Skills {
-		if skillName.MatchString(skill.Name) {
-			names = append(names, skill.Name)
-		}
-	}
-	return names
-}
-
-// codexLeanArgs are the configuration overrides LEAN adds to a Codex launch
-// (codex-cli 0.174.0, verified with `codex debug prompt-input`): ChatGPT apps
-// and plugin bundles are disabled, and the workspace-write sandbox keeps its
-// network closed whatever the user configuration says. The user
-// configuration, its MCP servers, the telemetry profile, authentication,
-// rules and project AGENTS.md are untouched.
-func codexLeanArgs() []string {
-	return []string{"-c", "features.apps=false", "-c", "features.plugins=false",
-		"-c", "sandbox_workspace_write.network_access=false"}
 }

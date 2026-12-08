@@ -199,7 +199,7 @@ func startClaudeSession(ctx context.Context, spec TurnSpec, credential, fingerpr
 			err = errors.Join(err, cleanup())
 		}
 	}()
-	path, err := writeClaudeMCPConfig(directory, spec.MCPURL, spec.Lean)
+	path, err := writeClaudeMCPConfig(directory, spec.MCPURL, spec.Launch.Native().AlwaysLoadCollaborationTools)
 	if err != nil {
 		return nil, err
 	}

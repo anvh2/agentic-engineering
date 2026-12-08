@@ -20,8 +20,9 @@ import (
 )
 
 // ClaudeAdapter executes headless Claude Code sessions. Native tools, skills,
-// hooks, deny rules and user MCP servers are preserved; LEAN leaves out only
-// the personal configuration listed at claudeSettings. Our scoped MCP server
+// plugins, memory, connectors, hooks, deny rules and user MCP servers are
+// preserved under every profile; only an owner's explicit skill exclusion
+// (TurnSpec.Launch) turns one off. Our scoped MCP server
 // is granted without an interactive prompt; file and shell access follow
 // TurnSpec.Access, always inside Claude's own permission system.
 type ClaudeAdapter struct{}
@@ -85,9 +86,7 @@ func claudeArgs(spec TurnSpec, mcpConfigPath string, persistent bool) ([]string,
 		}
 		settings.Sandbox = sandbox
 	}
-	if spec.Lean {
-		settings.applyLean(userSkillOverrides(claudeConfigDirectory()))
-	}
+	settings.SkillOverrides = spec.Launch.Native().SkillOverrides
 	if !settings.empty() {
 		encoded, err := settings.encode()
 		if err != nil {
@@ -154,7 +153,7 @@ func validateMCPURL(raw string) error {
 // entry sets alwaysLoad, so Claude Code (2.1.332) sends the six collaboration
 // tool schemas with the first request instead of deferring them behind a
 // ToolSearch round-trip (AEP-09: request 1 of 7 only loaded these schemas).
-func writeClaudeMCPConfig(directory, endpoint string, lean bool) (string, error) {
+func writeClaudeMCPConfig(directory, endpoint string, alwaysLoad bool) (string, error) {
 	if err := validateMCPURL(endpoint); err != nil {
 		return "", err
 	}
@@ -164,7 +163,7 @@ func writeClaudeMCPConfig(directory, endpoint string, lean bool) (string, error)
 		"type": "http", "url": endpoint,
 		"headers": map[string]string{"Authorization": "Bearer ${AE_TOKEN}"},
 	}
-	if lean {
+	if alwaysLoad {
 		server["alwaysLoad"] = true
 	}
 	config := map[string]any{"mcpServers": map[string]any{MCPServerName: server}}
@@ -189,7 +188,7 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 			runErr = errors.Join(runErr, fmt.Errorf("remove Claude MCP config directory: %w", cleanupErr))
 		}
 	}()
-	path, err := writeClaudeMCPConfig(directory, spec.MCPURL, spec.Lean)
+	path, err := writeClaudeMCPConfig(directory, spec.MCPURL, spec.Launch.Native().AlwaysLoadCollaborationTools)
 	if err != nil {
 		return TurnResult{}, err
 	}

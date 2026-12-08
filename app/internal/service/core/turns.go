@@ -85,7 +85,7 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 		}
 		now := s.now()
 		session, err := tx.FindActiveSession(ctx, participantID)
-		if err == nil && len(binding) > 0 && sessionStale(session, p, SessionLaunch{Binary: bin, Profile: binding[0].LaunchProfile, Instructions: instructions}) {
+		if err == nil && len(binding) > 0 && sessionStale(session, p, SessionLaunch{Binary: bin, Fingerprint: binding[0].LaunchFingerprint, Instructions: instructions}) {
 			if err := tx.RetireIdleSession(ctx, session.ID, now); err != nil {
 				return err
 			}
@@ -157,8 +157,9 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 // SessionLaunch is what an issue run would launch a native session with.
 type SessionLaunch struct {
 	Binary agent.Binary
-	// Profile is the run's launch profile; empty means agent.LaunchNative.
-	Profile string
+	// Fingerprint identifies the run's effective launch configuration
+	// (agent.LaunchConfig.Fingerprint); empty means agent.LaunchNative.
+	Fingerprint string
 	// Instructions is the bootstrap a new session would be created with.
 	Instructions string
 }
@@ -169,16 +170,17 @@ type SessionLaunch struct {
 //   - it learned its native identity;
 //   - the binary path and version (the harness revision) and the working
 //     directory are the ones it was created with;
-//   - its latest run used the same launch profile: a resumed native session
-//     keeps the system prompt and configuration it was created with, so NATIVE
-//     and LEAN sessions must never continue each other (M1.1 audit G4);
+//   - its latest run used the same effective launch configuration (profile
+//     and explicit overrides): a resumed native session keeps the system
+//     prompt, tool and skill listing it was created with, so a session must
+//     never continue under another configuration (M1.1 audit G4);
 //   - it was created with the bootstrap this run would create it with. The
 //     bootstrap is the knowledge and role a session starts from; resuming one
 //     created from other knowledge would silently keep the stale text.
 func sessionStale(session coordination.TurnSession, p coordination.TurnParticipant, launch SessionLaunch) bool {
 	return session.NativeID == "" || session.BinaryPath != launch.Binary.Path || session.BinaryVersion != launch.Binary.Version ||
 		session.Workdir != p.Workdir ||
-		cmp.Or(session.LaunchProfile, agent.LaunchNative) != cmp.Or(launch.Profile, agent.LaunchNative) ||
+		cmp.Or(session.LaunchFingerprint, agent.LaunchNative) != cmp.Or(launch.Fingerprint, agent.LaunchNative) ||
 		(launch.Instructions != "" && session.Instructions != launch.Instructions)
 }
 

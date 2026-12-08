@@ -35,7 +35,7 @@ func (s *Coordination) FindActiveSession(ctx context.Context, participantID stri
 		COALESCE((SELECT json_extract(er.launch, '$.launchProfile') FROM execution_runs er JOIN turns t ON t.id = er.turn_id
 			WHERE t.session_id = s.id ORDER BY t.seq DESC LIMIT 1), '')
 		FROM sessions s WHERE s.participant_id = ? AND s.state = 'ACTIVE'`, participantID).
-		Scan(&session.ID, &session.NativeID, &session.BinaryPath, &session.BinaryVersion, &session.Workdir, &session.Instructions, &session.LaunchProfile)
+		Scan(&session.ID, &session.NativeID, &session.BinaryPath, &session.BinaryVersion, &session.Workdir, &session.Instructions, &session.LaunchFingerprint)
 	return session, missing(err)
 }
 

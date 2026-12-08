@@ -216,7 +216,7 @@ func stopTimer[S pooledSession](e *poolEntry[S]) {
 // turn cannot change in place. A difference starts a new process.
 func sessionFingerprint(spec TurnSpec) string {
 	return strings.Join([]string{spec.Binary.Path, spec.Binary.Version, spec.Workdir, spec.Model, spec.Effort,
-		string(spec.Access), strings.Join(spec.AddDirs, "\x00"), spec.LaunchProfile(), spec.MCPURL}, "\x1f")
+		string(spec.Access), strings.Join(spec.AddDirs, "\x00"), spec.Launch.Fingerprint(), spec.MCPURL}, "\x1f")
 }
 
 // current returns the session's process, busy or not.

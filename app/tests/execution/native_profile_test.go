@@ -20,8 +20,8 @@ func TestLeanProfileAppliesToBothHarnessesAndIsRecordedPerRun(t *testing.T) {
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseInReview)
 
-	if !f.AssigneeAdapter().LastSpec().Lean || !f.ReviewerAdapter().LastSpec().Lean {
-		t.Fatalf("lean must reach Claude and Codex: claude=%v codex=%v", f.AssigneeAdapter().LastSpec().Lean, f.ReviewerAdapter().LastSpec().Lean)
+	if !f.AssigneeAdapter().LastSpec().Launch.Lean() || !f.ReviewerAdapter().LastSpec().Launch.Lean() {
+		t.Fatalf("lean must reach Claude and Codex: claude=%v codex=%v", f.AssigneeAdapter().LastSpec().Launch.Lean(), f.ReviewerAdapter().LastSpec().Launch.Lean())
 	}
 	if view.Runs[0].NativeProfile != team.NativeProfileLean || view.Runs[1].NativeProfile != team.NativeProfileLean {
 		t.Fatalf("each run must record the profile it really ran with: %q %q", view.Runs[0].NativeProfile, view.Runs[1].NativeProfile)
@@ -34,7 +34,7 @@ func TestDefaultProfileLeavesEveryTurnNative(t *testing.T) {
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseInReview)
-	if f.AssigneeAdapter().LastSpec().Lean || f.ReviewerAdapter().LastSpec().Lean ||
+	if f.AssigneeAdapter().LastSpec().Launch.Lean() || f.ReviewerAdapter().LastSpec().Launch.Lean() ||
 		view.Runs[0].NativeProfile != team.NativeProfileNative || view.Runs[1].NativeProfile != team.NativeProfileNative {
 		t.Fatalf("an unset profile must be NATIVE: %+v", view.Runs[0])
 	}

@@ -110,16 +110,16 @@ func (s *Turns) FindActiveSession(ctx context.Context, id string) (c.TurnSession
 	for _, r := range s.sessions {
 		if r.session.ParticipantID == id && r.state == "ACTIVE" {
 			session := r.session
-			session.LaunchProfile = s.latestLaunchProfile(session.ID)
+			session.LaunchFingerprint = s.latestLaunchFingerprint(session.ID)
 			return session, nil
 		}
 	}
 	return c.TurnSession{}, store.ErrMissing
 }
 
-// latestLaunchProfile reads the launch profile of the session's latest linked
-// run, as the SQLite store does.
-func (s *Turns) latestLaunchProfile(sessionID string) string {
+// latestLaunchFingerprint reads the launch fingerprint of the session's latest
+// linked run, as the SQLite store does.
+func (s *Turns) latestLaunchFingerprint(sessionID string) string {
 	for _, turnID := range slices.Backward(s.turnOrder) {
 		if s.turns[turnID].start.SessionID != sessionID {
 			continue
@@ -132,7 +132,7 @@ func (s *Turns) latestLaunchProfile(sessionID string) string {
 		if json.Unmarshal(run.launch, &launch) != nil {
 			return ""
 		}
-		return launch.LaunchProfile
+		return launch.LaunchFingerprint
 	}
 	return ""
 }
