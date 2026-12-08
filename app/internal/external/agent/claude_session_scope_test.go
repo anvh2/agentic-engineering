@@ -315,3 +315,56 @@ func TestInterruptedClaudeTurnKeepsObservedRequestsAsPartialUsage(t *testing.T) 
 		t.Fatalf("partial usage is marked as such, not dropped as unverified")
 	}
 }
+
+// replayLines replays a minimal stream as a persistent turn.
+func replayLines(fresh bool, lines ...string) TurnResult {
+	s := &claudeStream{resumed: true, fresh: fresh}
+	for _, line := range lines {
+		s.line([]byte(line))
+	}
+	return (&claudeSession{}).finish(s)
+}
+
+// A sub-agent's requests (parent_tool_use_id set) are not the turn's main
+// thread, but their model is in modelUsage and can read more context than the
+// main model. The main model is the one the main-thread requests name, not the
+// largest report (#125, M0.1 review). The "<synthetic>" notice is no model.
+const (
+	subAgentInit     = `{"type":"system","subtype":"init","session_id":"s","claude_code_version":"%s"}`
+	subAgentMain1    = `{"type":"assistant","session_id":"s","parent_tool_use_id":null,"message":{"id":"m1","model":"claude-sonnet-4-6","usage":{"input_tokens":2,"cache_read_input_tokens":20000,"cache_creation_input_tokens":600,"output_tokens":1}}}`
+	subAgentMain2    = `{"type":"assistant","session_id":"s","parent_tool_use_id":null,"message":{"id":"m2","model":"claude-sonnet-4-6","usage":{"input_tokens":3,"cache_read_input_tokens":30000,"cache_creation_input_tokens":400,"output_tokens":1}}}`
+	subAgentNotice   = `{"type":"assistant","session_id":"s","parent_tool_use_id":null,"message":{"id":"n1","model":"<synthetic>","usage":{"input_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":0}}}`
+	subAgentSide     = `{"type":"assistant","session_id":"s","parent_tool_use_id":"toolu_1","message":{"id":"x1","model":"claude-haiku-4-5","usage":{"input_tokens":400,"cache_read_input_tokens":2000000,"cache_creation_input_tokens":%d,"output_tokens":9}}}`
+	subAgentResultFm = `{"type":"result","subtype":"success","is_error":false,"session_id":"s","result":"ok","usage":{"input_tokens":5,"cache_read_input_tokens":50000,"cache_creation_input_tokens":1000,"output_tokens":300},"modelUsage":{"claude-sonnet-4-6":{"inputTokens":%d,"cacheReadInputTokens":%d,"cacheCreationInputTokens":%d,"outputTokens":%d,"costUSD":0.5},"claude-haiku-4-5":{"inputTokens":400,"cacheReadInputTokens":2000000,"cacheCreationInputTokens":%d,"outputTokens":5000,"costUSD":0.3}},"total_cost_usd":0.8}`
+)
+
+// Session totals (2.1.332): the turn's proven tokens belong on the main
+// model's row, not on the larger sub-agent model's.
+func TestProvenTokensStayOnTheMainThreadModel(t *testing.T) {
+	r := replayLines(false, fmt.Sprintf(subAgentInit, "2.1.332"), subAgentMain1, subAgentNotice, subAgentMain2,
+		fmt.Sprintf(subAgentSide, 60000), fmt.Sprintf(subAgentResultFm, 20, 80000, 3000, 900, 60000))
+	main, aux := usageOf(t, r, "claude-sonnet-4-6"), usageOf(t, r, "claude-haiku-4-5")
+	want := TurnTokens{UncachedInput: 5, CacheRead: 50000, CacheWrite: 1000, Output: 300}
+	if r.UsageUnverified || main.Turn == nil || *main.Turn != want || aux.Turn != nil {
+		t.Fatalf("proven tokens must be the main model's: unverified=%v main=%+v aux=%+v", r.UsageUnverified, main.Turn, aux.Turn)
+	}
+	if main.PeakContext == nil || *main.PeakContext != 30403 || aux.PeakContext != nil {
+		t.Fatalf("peak context is the main thread's: main=%v aux=%v", main.PeakContext, aux.PeakContext)
+	}
+}
+
+// A fresh 2.1.59 process: the main model's report covers its requests plus a
+// compaction. A larger sub-agent model that does not cover them must not hide
+// that, or the turn's whole report is dropped as unverified.
+func TestFreshInvocationIsJudgedOnTheMainThreadModel(t *testing.T) {
+	r := replayLines(true, fmt.Sprintf(subAgentInit, "2.1.59"), subAgentMain1, subAgentMain2,
+		fmt.Sprintf(subAgentSide, 500), fmt.Sprintf(subAgentResultFm, 8, 50000, 150000, 4000, 500))
+	if r.UsageUnverified || len(r.Usage) != 2 {
+		t.Fatalf("the invocation's report is the turn's: %+v", r)
+	}
+	for _, u := range r.Usage {
+		if u.Partial || u.SessionCumulative || u.Turn != nil || u.CostUSDEstimate == nil {
+			t.Fatalf("%s must carry the invocation's counters and cost: %+v", u.Model, u)
+		}
+	}
+}

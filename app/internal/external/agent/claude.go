@@ -361,6 +361,23 @@ func (s *claudeStream) keepObservedRequests() {
 	}
 }
 
+// mainThreadModel is the one model the turn's main-thread requests used, or ""
+// when they name none or several. Claude Code's "<synthetic>" messages (its
+// own notices, with zero usage) are not model requests.
+func (s *claudeStream) mainThreadModel() string {
+	model := ""
+	for id := range s.requests {
+		switch m := s.models[id]; {
+		case m == "<synthetic>":
+		case m == "" || (model != "" && m != model):
+			return ""
+		default:
+			model = m
+		}
+	}
+	return model
+}
+
 // turnScoped reports whether the terminal usage is exactly the sum of this
 // turn's own requests. When it is, the usage belongs to this turn whatever the
 // process did before; when it is not (a process-cumulative report, or requests
@@ -512,12 +529,19 @@ func (s *claudeStream) scope(usage []Usage, event claudeEvent) []Usage {
 		sum.CacheWrite += r.CacheWrite
 		peak = max(peak, r.Input+r.CacheRead+r.CacheWrite)
 	}
-	// The main model is the one that read the most context; auxiliary models
-	// (summaries, titles) read little.
+	// The main model is the one the turn's main-thread requests name: a
+	// sub-agent's model can read more context. Without exactly one such model,
+	// it is the one that read the most context; auxiliary models (summaries,
+	// titles) read little.
 	main := -1
-	for i, u := range usage {
-		if main < 0 || value(u.CacheRead)+value(u.UncachedInput) > value(usage[main].CacheRead)+value(usage[main].UncachedInput) {
-			main = i
+	if model := s.mainThreadModel(); model != "" {
+		main = slices.IndexFunc(usage, func(u Usage) bool { return u.Model == model })
+	}
+	if main < 0 {
+		for i, u := range usage {
+			if main < 0 || value(u.CacheRead)+value(u.UncachedInput) > value(usage[main].CacheRead)+value(usage[main].UncachedInput) {
+				main = i
+			}
 		}
 	}
 	if main < 0 {
