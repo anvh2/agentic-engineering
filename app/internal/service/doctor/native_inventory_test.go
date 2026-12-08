@@ -54,3 +54,19 @@ func TestClaudePluginUnsupportedRegistry(t *testing.T) {
 		t.Fatalf("unsupported registry must report a warning: %+v", result)
 	}
 }
+
+func TestClaudeMCPWorkspaceIsolation(t *testing.T) {
+	home, project, other := t.TempDir(), t.TempDir(), t.TempDir()
+	data, err := json.Marshal(map[string]any{"projects": map[string]any{
+		project: map[string]any{"mcpServers": map[string]any{"selected": map[string]string{"command":"private"}}},
+		other: map[string]any{"mcpServers": map[string]any{"unrelated": map[string]string{"command":"private"}}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeInventoryFixture(t, filepath.Join(home, ".claude.json"), string(data))
+	result := DiscoverClaudeMCP(home, project)
+	if len(result.Servers) != 1 || result.Servers[0].Name != "selected" || result.Servers[0].Scope != "Local" {
+		t.Fatalf("unexpected workspace inventory: %+v", result)
+	}
+}
