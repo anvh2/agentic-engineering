@@ -22,6 +22,9 @@ type TurnSession struct {
 	Instructions       string
 	InstructionsDigest string
 	CreatedAt          time.Time
+	// LaunchProfile is the launch profile of the session's latest issue run,
+	// read from that run's launch record; empty for a session without one.
+	LaunchProfile string
 }
 
 type TurnStart struct {
@@ -69,4 +72,9 @@ type RunBinding struct {
 	Model          string   `json:"model"`
 	Effort         string   `json:"effort,omitempty"`
 	AssignedGroups []string `json:"assignedGroups"`
+	// LaunchProfile is the native launch configuration of the run (see
+	// agent.LaunchNative and agent.LaunchLean). A session is resumed only under
+	// the profile it last ran with. Empty in records written before it existed,
+	// all of which launched NATIVE.
+	LaunchProfile string `json:"launchProfile,omitempty"`
 }

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -84,7 +85,7 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 		}
 		now := s.now()
 		session, err := tx.FindActiveSession(ctx, participantID)
-		if err == nil && len(binding) > 0 && sessionStale(session, p, bin) {
+		if err == nil && len(binding) > 0 && sessionStale(session, p, SessionLaunch{Binary: bin, Profile: binding[0].LaunchProfile, Instructions: instructions}) {
 			if err := tx.RetireIdleSession(ctx, session.ID, now); err != nil {
 				return err
 			}
@@ -153,17 +154,39 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 	return l, nil
 }
 
-// sessionStale reports whether an issue run must start a new native session
-// instead of resuming the participant's active one: it never learned its native
-// identity, or the binary or working directory changed since it was created.
-func sessionStale(session coordination.TurnSession, p coordination.TurnParticipant, bin agent.Binary) bool {
-	return session.NativeID == "" || session.BinaryPath != bin.Path || session.BinaryVersion != bin.Version || session.Workdir != p.Workdir
+// SessionLaunch is what an issue run would launch a native session with.
+type SessionLaunch struct {
+	Binary agent.Binary
+	// Profile is the run's launch profile; empty means agent.LaunchNative.
+	Profile string
+	// Instructions is the bootstrap a new session would be created with.
+	Instructions string
 }
 
-// ResumesSession reports whether the participant's next issue turn with bin will
-// resume its native session, by the rule BeginTurn applies. A caller uses it to
-// send a delta that relies on the session's memory only when that memory exists.
-func (s *Service) ResumesSession(ctx context.Context, participantID string, bin agent.Binary) (bool, error) {
+// sessionStale reports whether an issue run must start a new native session
+// instead of resuming the participant's active one. The participant fixes the
+// project, objective, agent and duty, so the session is compatible only when:
+//   - it learned its native identity;
+//   - the binary path and version (the harness revision) and the working
+//     directory are the ones it was created with;
+//   - its latest run used the same launch profile: a resumed native session
+//     keeps the system prompt and configuration it was created with, so NATIVE
+//     and LEAN sessions must never continue each other (M1.1 audit G4);
+//   - it was created with the bootstrap this run would create it with. The
+//     bootstrap is the knowledge and role a session starts from; resuming one
+//     created from other knowledge would silently keep the stale text.
+func sessionStale(session coordination.TurnSession, p coordination.TurnParticipant, launch SessionLaunch) bool {
+	return session.NativeID == "" || session.BinaryPath != launch.Binary.Path || session.BinaryVersion != launch.Binary.Version ||
+		session.Workdir != p.Workdir ||
+		cmp.Or(session.LaunchProfile, agent.LaunchNative) != cmp.Or(launch.Profile, agent.LaunchNative) ||
+		(launch.Instructions != "" && session.Instructions != launch.Instructions)
+}
+
+// ResumesSession reports whether the participant's next issue turn with launch
+// will resume its native session, by the rule BeginTurn applies. A caller uses
+// it to send a delta that relies on the session's memory only when that memory
+// exists.
+func (s *Service) ResumesSession(ctx context.Context, participantID string, launch SessionLaunch) (bool, error) {
 	var resumes bool
 	err := s.tx(ctx, func(tx store.Coordination) error {
 		resumes = false // retries of the callback start from the same value
@@ -178,7 +201,7 @@ func (s *Service) ResumesSession(ctx context.Context, participantID string, bin 
 		if err != nil {
 			return err
 		}
-		resumes = !sessionStale(session, p, bin)
+		resumes = !sessionStale(session, p, launch)
 		return nil
 	})
 	if err != nil {

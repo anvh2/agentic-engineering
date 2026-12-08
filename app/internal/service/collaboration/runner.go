@@ -288,6 +288,7 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 		metadata.Workdir = p.Workdir
 		metadata.BinaryPath = binary.Path
 		metadata.BinaryVersion = binary.Version
+		metadata.LaunchProfile = agent.LaunchProfileFor(req.Lean)
 		binding = append(binding, metadata)
 	}
 	lease, err := r.service.BeginTurn(ctx, participantID, req.Trigger, req.Prompt, req.Instructions, binary, binding...)

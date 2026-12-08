@@ -27,8 +27,12 @@ const (
 )
 
 // LaunchProfile names the launch configuration the adapters apply to spec.
-func (spec TurnSpec) LaunchProfile() string {
-	if spec.Lean {
+func (spec TurnSpec) LaunchProfile() string { return LaunchProfileFor(spec.Lean) }
+
+// LaunchProfileFor names the launch configuration of a turn with or without
+// the LEAN profile.
+func LaunchProfileFor(lean bool) string {
+	if lean {
 		return LaunchLean
 	}
 	return LaunchNative

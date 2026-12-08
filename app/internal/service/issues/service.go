@@ -120,7 +120,12 @@ type Store interface {
 	ListReviews(ctx context.Context, objectiveID string) ([]core.Review, error)
 	ListTurns(ctx context.Context, objectiveID string, limit int) ([]core.TurnSummary, error)
 	ObjectiveSpend(ctx context.Context, objectiveID string) (core.SpendTotals, error)
-	ResumesSession(ctx context.Context, participantID string, bin agent.Binary) (bool, error)
+	ResumesSession(ctx context.Context, participantID string, launch core.SessionLaunch) (bool, error)
+	// AssignTask, UnreadMessages and MarkFetched let the runtime hand a turn
+	// what it already holds instead of the agent fetching it; see core.
+	AssignTask(ctx context.Context, objectiveID, taskID string) (core.Task, error)
+	UnreadMessages(ctx context.Context, participantID string, maxBytes int) (core.MessagePage, error)
+	MarkFetched(ctx context.Context, participantID string, seq int64) error
 	// SettleObjective ends an objective for good and closes its sessions; see
 	// core.Service.SettleObjective.
 	SettleObjective(ctx context.Context, objectiveID, status string) error

@@ -445,13 +445,17 @@ func (s *Service) implement(ctx context.Context, e *execution) error {
 	s.mu.Lock()
 	revising := e.verdict == core.VerdictChangesRequested
 	s.mu.Unlock()
-	purpose, phase, prompt := purposeImplement, PhaseImplementing, implementPrompt(e)
+	task, err := s.assigneeTask(ctx, e)
+	if err != nil {
+		return fmt.Errorf("assign the task to %s: %w", e.assignee.profile.Name, err)
+	}
+	purpose, phase, prompt := purposeImplement, PhaseImplementing, implementPrompt(e, task)
 	if revising {
 		findings, err := s.reviewFindings(ctx, e)
 		if err != nil {
 			return err
 		}
-		purpose, phase, prompt = purposeRevise, PhaseRevising, revisePrompt(e, findings)
+		purpose, phase, prompt = purposeRevise, PhaseRevising, revisePrompt(e, findings, task)
 	}
 	before, err := s.lastMessage(ctx, e)
 	if err != nil {
@@ -507,7 +511,11 @@ func (s *Service) requireHandoff(ctx context.Context, e *execution, before int64
 		return err
 	}
 	if missing != "" {
-		if _, err := s.turn(ctx, e, &e.assignee, PhaseImplementing, purposeHandoff, handoffPrompt(e, missing), ""); err != nil {
+		task, err := s.assigneeTask(ctx, e)
+		if err != nil {
+			return fmt.Errorf("assign the task to %s: %w", e.assignee.profile.Name, err)
+		}
+		if _, err := s.turn(ctx, e, &e.assignee, PhaseImplementing, purposeHandoff, handoffPrompt(e, missing, task), ""); err != nil {
 			return err
 		}
 		if missing, submittedRevision, err = s.missingHandoff(ctx, e, before); err != nil {
@@ -919,14 +927,6 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		s.recordModelRejection(e, p, err)
 		return none, fmt.Errorf("%s: %w", p.profile.Name, err)
 	}
-	if continued != "" {
-		// A failed check keeps the full prompt: it is correct for any session.
-		if resumes, err := s.store.ResumesSession(ctx, p.id, binary); err != nil {
-			logger.Error(err, "ResumesSession")
-		} else if resumes {
-			prompt = continued
-		}
-	}
 	budgetCap, err := s.budgetGate(ctx, e, trace, turnSpan, p.profile.Harness)
 	if err != nil {
 		return none, err
@@ -960,6 +960,17 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 			}
 		}()
 	}
+	s.mu.Lock()
+	comments := slices.Clone(e.pending[p.duty])
+	snap := e.contextSnapshots[p.duty]
+	s.mu.Unlock()
+	instructionText := instructions(e, p, knowledge, snap)
+	// A resumed native session already holds its bootstrap, the objective and
+	// its earlier turns, so it gets only what is new (M1 incremental context).
+	resumes := s.resumesSession(ctx, p, binary, profile, instructionText)
+	if continued != "" && resumes {
+		prompt = continued
+	}
 	addDirs := slices.Clone(dirs[1:])
 	parts := []promptPart{newPromptPart("phase_prompt", "phase prompt for "+purpose, prompt)}
 	// appendPart grows the prompt and records the addition as its own measured
@@ -973,10 +984,6 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		appendPart("knowledge_directory", "run-scoped on-demand knowledge location", "\n\nOn-demand knowledge is available for this turn in: "+knowledge.Directory+". The index lists the resolved file path of each document; open that path directly instead of listing or searching the directory.")
 	}
 
-	s.mu.Lock()
-	comments := slices.Clone(e.pending[p.duty])
-	snap := e.contextSnapshots[p.duty]
-	s.mu.Unlock()
 	selected := snap
 	selected.LoadedDocuments = slices.Clone(knowledge.Loaded)
 	selected.AvailableDocuments = slices.Clone(knowledge.Available)
@@ -984,8 +991,11 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	if knowledge.Index != "" && knowledge.Index != snap.KnowledgeIndex {
 		appendPart("discovery_index_update", "the knowledge index changed since the session bootstrap", "\n\nCurrent on-demand discovery index (read only relevant documents):\n"+knowledge.Index)
 	}
+	if !resumes {
+		appendPart("objective_context", "the objective, for a native session that does not hold it yet", objectiveContext(e, !criteriaInPrompt(p, purpose)))
+	}
 	if profile == profileLean {
-		appendPart("lean_read_guidance", "scoped reads", "\n\nUse filtered CLI searches and scoped file ranges. Open only relevant on-demand knowledge. Run all required checks.")
+		appendPart("lean_read_guidance", "scoped reads", "\n\nUse filtered CLI searches and scoped file ranges. Open only relevant on-demand knowledge.")
 	}
 	if e.view.Attempt > e.firstAttempt() {
 		appendPart("recovery_checkpoint", "retry in existing worktrees: changed files and verified criteria only", recoveryPrompt(e))
@@ -997,6 +1007,10 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		}
 		appendPart("director_messages", "Director messages pending for this duty", "\n\nDirector message(s) for you. Address them and reply with send_message to \"human\":\n- "+strings.Join(bodies, "\n- "))
 	}
+	fetched, err := s.unreadPart(ctx, e, p, purpose, comments, appendPart)
+	if err != nil {
+		return none, err
+	}
 	access := agent.AccessImplement
 	if p.duty == core.DutyReviewer {
 		access = agent.AccessReview
@@ -1005,7 +1019,6 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	var turnID string
 	meter := agent.NewContextMeter(knowledge.Index)
 	requests := newRequestTracer(turnSpan.EventOnce, agent.NewRequestLedger())
-	instructionText := instructions(e, p, knowledge, snap)
 	meter.Metrics.BootstrapBytes = len(instructionText)
 	meter.Metrics.PhasePromptBytes = len(prompt)
 	meter.Metrics.RoleBytes = len(snap.RoleInstructions)
@@ -1027,7 +1040,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		ParticipantID: p.id,
 		Trigger:       core.TriggerHuman,
 		Prompt:        prompt,
-		Instructions:  instructions(e, p, knowledge, snap),
+		Instructions:  instructionText,
 		Binary:        binary,
 		Access:        access,
 		AddDirs:       addDirs,
@@ -1175,6 +1188,16 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 			s.settleDeliveries(ctx, p, comments, store.MessageDeliveryFailed, turnID, PublicError(err).Error())
 		}
 		return report, fmt.Errorf("%s %s run did not succeed: %w", p.profile.Name, purpose, err)
+	}
+	if fetched > 0 {
+		// The unread messages reached the agent in its prompt; record that, as
+		// the read_messages call they replace would have. A failure only means
+		// they are shown again next turn.
+		markCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), checkpointTimeout)
+		defer cancel()
+		if markErr := s.store.MarkFetched(markCtx, p.id, fetched); markErr != nil {
+			logger.Error(markErr, "MarkFetched")
+		}
 	}
 	if len(comments) > 0 {
 		s.settleDeliveries(ctx, p, comments, store.MessageDeliveryDelivered, turnID, "")
@@ -1406,13 +1429,14 @@ func instructions(e *execution, p *participant, k Knowledge, snap ExecutionConte
 	fmt.Fprintf(&base, `You are %s (@%s), a Team agent with the role %s. On this objective your duty is %s.
 Your teammate is %s (@%s), the %s. "human" is the Director, who alone accepts work.
 
-Collaborate only through the agentic_engineering MCP tools (get_objective, read_messages, send_message, claim_task, update_task, submit_review).
+Collaborate only through the agentic_engineering MCP tools (get_objective, read_messages, send_message, claim_task, update_task, submit_review). Each turn's prompt gives you what the runtime already holds: the objective when your session does not have it yet, your task and its revision, and your unread messages. Call get_objective or read_messages only for something it did not give you.
 
 Repositories of this objective. These are the exact worktrees assigned to you:
 %s
 Rules:
 - Work only inside these worktrees. Do not push, merge, rebase or switch branches. The commit policy is %s; leave HEAD unchanged under NO_COMMITS. The reviewer must leave the review worktree unchanged.
-- Read each repository's AGENTS.md or CLAUDE.md, when present, before working in it.
+- Your harness already loaded the AGENTS.md or CLAUDE.md of your working directory; do not read it again. Before working in another of these repositories, read its AGENTS.md or CLAUDE.md when present and not already in your context.
+- The issue's constraints take precedence over generic steps here and in your role guidance: when the issue limits which checks to run, follow the issue and report what you did not run and why.
 - Never bypass native permissions or sandboxes. If a command is refused, use a simpler command (one command per call) or report the limitation.
 - Report only commands you actually ran, with their observed results.
 `,
@@ -1466,29 +1490,35 @@ func recoveryPrompt(e *execution) string {
 	return prompt.String()
 }
 
-func implementPrompt(e *execution) string {
-	return fmt.Sprintf(`Implement the issue now.
-1. Call get_objective, then read_messages (omit after to fetch only unread messages).
-2. Claim the task with claim_task (or, if you already own it, set it to IN_PROGRESS with update_task).
-3. Make the change in your worktrees, in every repository the issue requires.
-4. Run the relevant tests and fix what fails.
-5. Call update_task with status "SUBMITTED" and a summary listing changed files, the exact test commands you ran with their results, and known gaps.
-6. Call send_message to "%s" with a handoff: what changed, where, and how to verify it.`, e.reviewer.profile.Username)
+// submitStep is the closing step of every assignee prompt. The two calls are
+// independent, so the agent can make them in one model request.
+func submitStep(e *execution, task core.Task, evidence string) string {
+	return fmt.Sprintf(`Finish with two calls in the same step: update_task for task %q with expected_revision %d, status "SUBMITTED" and %s; and send_message to %q with a handoff: what changed, where, and how to verify it.`,
+		task.ID, task.Revision, evidence, e.reviewer.profile.Username)
 }
 
-func revisePrompt(e *execution, findings string) string {
-	return actionableRevision(findings) + fmt.Sprintf(`The independent reviewer requested changes.
-1. Read unread messages (omit after) for actionable review findings; get_objective only if requirements or task revisions are needed. Preserve existing workspace changes.
-2. Address each finding: fix it, or dispute it. `+selfCheckRule+` You need not change code only to satisfy a preference. To dispute a finding, add a line to your handoff that starts with "DISPUTE:", names the finding, and gives your reasoning and evidence (the commands you ran and their results).
-3. Rerun the relevant tests.
-4. Set the task to IN_PROGRESS and then "SUBMITTED" with update_task, with new test evidence.
-5. Call send_message to "%s" with a new handoff.`, e.reviewer.profile.Username)
+// verifyStep asks for verification that honours the issue's constraints, which
+// take precedence over generic "run the tests" guidance (AEP-09 finding B4).
+const verifyStep = "Verify it with the checks the acceptance criteria and the repository call for. When the issue restricts checks, follow the issue and say what you did not run."
+
+func implementPrompt(e *execution, task core.Task) string {
+	return fmt.Sprintf(`Implement the issue now. The runtime has claimed task %q for you (status %s, revision %d); the objective and your unread messages are in your context.
+1. Make the change in your worktrees, in every repository the issue requires.
+2. %s
+3. %s`, task.ID, task.Status, task.Revision, verifyStep,
+		submitStep(e, task, "a summary listing changed files, the exact commands you ran with their results, and known gaps"))
 }
 
-func handoffPrompt(e *execution, missing string) string {
+func revisePrompt(e *execution, findings string, task core.Task) string {
+	return actionableRevision(findings) + `The independent reviewer requested changes. Preserve existing workspace changes.
+1. Address each finding: fix it, or dispute it. ` + selfCheckRule + ` You need not change code only to satisfy a preference. To dispute a finding, add a line to your handoff that starts with "DISPUTE:", names the finding, and gives your reasoning and evidence (the commands you ran and their results).
+2. ` + verifyStep + `
+3. ` + submitStep(e, task, "new evidence")
+}
+
+func handoffPrompt(e *execution, missing string, task core.Task) string {
 	return fmt.Sprintf(`Your handoff is incomplete: %s.
-Do not redo finished work. Verify your change, call update_task with status "SUBMITTED" and your test evidence, and call send_message to "%s" with the handoff.`,
-		missing, e.reviewer.profile.Username)
+Do not redo finished work. %s`, missing, submitStep(e, task, "your verification evidence"))
 }
 
 func reviewPrompt(e *execution, commits []string) string {
@@ -1496,11 +1526,10 @@ func reviewPrompt(e *execution, commits []string) string {
 	for i, c := range e.reviewer.checkouts {
 		fmt.Fprintf(&changes, "- %s: in %s run `git diff %s %s`\n", c.Repository.Name, c.Dir, c.Base, commits[i])
 	}
-	return fmt.Sprintf(`Independently review the change submitted by "%s".
-1. Call get_objective and read_messages (omit after to fetch only unread messages) to read the handoff.
-2. The exact submitted change is checked out in your worktrees:
-%s3. Check it against the acceptance criteria, look for defects, and run the tests yourself. Do not modify the implementation.
-4. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results in verification. `+blockingRule,
+	return fmt.Sprintf(`Independently review the change submitted by "%s". The objective and the assignee's handoff are in your context.
+1. The exact submitted change is checked out in your worktrees:
+%s2. Check it against the acceptance criteria and look for defects. `+reviewVerifyStep+` Do not modify the implementation.
+3. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results in verification. `+blockingRule,
 		e.assignee.profile.Username, changes.String())
 }
 
@@ -1540,13 +1569,19 @@ func reReviewPrompt(e *execution, changes string) string {
 	if changes == "" {
 		return ""
 	}
-	return fmt.Sprintf(`"%s" revised the change you reviewed.
-1. Read the new handoff with read_messages (omit after). Call get_objective only if you need the requirements again.
-2. What changed since your previous review:
-%s3. Re-check each finding you raised against that difference first, then confirm every acceptance criterion still holds and run the tests yourself. Do not modify the implementation.
-4. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results in verification. `+blockingRule,
+	return fmt.Sprintf(`"%s" revised the change you reviewed. The new handoff is in your context.
+1. What changed since your previous review:
+%s2. Re-check each finding you raised against that difference first, then confirm every acceptance criterion still holds. `+reviewVerifyStep+` Do not modify the implementation.
+3. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results in verification. `+blockingRule,
 		e.assignee.profile.Username, changes)
 }
+
+// reviewVerifyStep asks the reviewer for its own verification within the
+// issue's constraints. Steps the issue gives the assignee for its own worktree
+// say nothing about a committed snapshot (AEP-09: the reviewer ran an
+// uncommitted git diff of README.md, which was empty in its snapshot).
+const reviewVerifyStep = "Verify it yourself with the checks the criteria and the repository call for, within the issue's constraints. " +
+	"Steps the issue gives the assignee for its own worktree, such as an uncommitted diff, do not apply to this snapshot: use the diff above."
 
 // Review rules shared by the review prompts. The reviewer judges the change
 // against the issue, and weighs a dispute instead of repeating a finding.
@@ -1605,5 +1640,5 @@ func verdictPrompt() string {
 }
 
 func respondPrompt() string {
-	return `The Director sent you a message. Call read_messages if needed, handle the request within your duty, and reply with send_message to "human".`
+	return `The Director sent you a message; it is in your context. Handle the request within your duty, and reply with send_message to "human".`
 }

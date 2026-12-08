@@ -13,6 +13,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/turntest"
 )
@@ -175,19 +176,30 @@ func TestResumesSessionFollowsTheTurnRule(t *testing.T) {
 	}}
 	r, participant := turntest.New(t, service, "http://127.0.0.1:1/mcp", adapter)
 	binary := agent.Binary{Kind: agent.Claude, Path: "/bin/true", Version: "fixture"}
-	check := func(bin agent.Binary, want bool, when string) {
+	native := core.SessionLaunch{Binary: binary, Instructions: "bootstrap"}
+	check := func(launch core.SessionLaunch, want bool, when string) {
 		t.Helper()
-		got, err := service.ResumesSession(ctx, participant, bin)
+		got, err := service.ResumesSession(ctx, participant, launch)
 		if err != nil || got != want {
 			t.Fatalf("%s: resumes = %v, %v; want %v", when, got, err, want)
 		}
 	}
-	check(binary, false, "before any turn")
+	check(native, false, "before any turn")
 	if _, err := r.RunTurn(ctx, turntest.Request(participant, "first", "bootstrap", binary)); err != nil {
 		t.Fatal(err)
 	}
-	check(binary, true, "after a confirmed turn")
-	check(agent.Binary{Kind: agent.Claude, Path: "/bin/true", Version: "upgraded"}, false, "after a binary upgrade")
+	check(native, true, "after a confirmed turn")
+	check(core.SessionLaunch{Binary: binary, Profile: agent.LaunchNative, Instructions: "bootstrap"}, true, "the default profile is NATIVE")
+	check(core.SessionLaunch{Binary: binary}, true, "a caller without a bootstrap only checks the launch")
+	upgraded := native
+	upgraded.Binary.Version = "upgraded"
+	check(upgraded, false, "after a binary upgrade")
+	lean := native
+	lean.Profile = agent.LaunchLean
+	check(lean, false, "under another launch profile (G4)")
+	changed := native
+	changed.Instructions = "bootstrap from other knowledge"
+	check(changed, false, "with another bootstrap")
 	_, _ = r.RunTurn(ctx, turntest.Request(participant, "rejected", "bootstrap", binary))
-	check(binary, false, "after the harness rejected the resume")
+	check(native, false, "after the harness rejected the resume")
 }
