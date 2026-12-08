@@ -1,12 +1,9 @@
-> **M1 runtime efficiency — 2026-12-09.** Report: [m1-runtime-efficiency.md](m1-runtime-efficiency.md); decision: ADR-008.
+> **M1 runtime efficiency — 2026-12-09 (revised after review).** Report: [m1-runtime-efficiency.md](m1-runtime-efficiency.md); decision: ADR-008; PR #153.
 >
-> - **LEAN** now applies to both Claude and Codex:
->   - Claude: no auto-memory or claude.ai connectors; personal and synced skills are overridden by name only; the AE MCP tools are loaded up front.
->   - Codex: no apps or plugins.
->   - NATIVE is unchanged and is pinned by golden tests.
-> - A session is never resumed under a different launch profile or bootstrap.
-> - The runtime assigns the task and injects the objective (new sessions only) and the unread messages, all bounded. Completion is one step. MCP mutation tools return receipts. Issue constraints take precedence over generic check steps.
-> - **Evidence:** deterministic only (unit, AgentMock, MCP handler and offline CLI probes). Request and token reductions (an estimated 30–45% fewer processed tokens) are **estimates**. No native inference was run. The owner runs the native benchmark against AEP-09 attempt 1.
+> - **Native first.** NATIVE and LEAN both keep every native capability. LEAN/2 only loads the collaboration tools up front on Claude and adds scoped reading guidance. The LEAN/1 automatic disabling of memory, connectors, skills, apps and plugins is removed.
+> - **One effective launch configuration.** `agent.ResolveLaunch` combines native defaults, explicit role preferences and the profile, for both preview and execution. Explicit exclusions are enforced on Claude and refused on Codex. Sessions resume only under the same launch fingerprint. PR #152 plugs in through `issues.Config.RolePreferences`.
+> - **Orchestration.** The runtime assigns the task and injects the objective (new sessions only) and unread messages, both bounded. Completion takes one step. MCP mutation tools return receipts. Issue constraints take precedence over generic check steps.
+> - **Evidence.** Offline payloads were re-measured: LEAN/2's first request is +0.7% for Claude and identical for Codex. The first revision's −20%/−17% came from capability removal and is withdrawn. Composed prompts grow about 3.3 KB per four-turn round. Total processed tokens are an estimated 20–35% lower, an **estimate**. No native inference was run.
 >
 ---
 
