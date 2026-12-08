@@ -74,3 +74,8 @@ func (a *AgentConnection) DiscoverUserSkills(name string) doctor.Inventory {
 	}
 	return doctor.DiscoverSkills(home, "", name)
 }
+
+// CheckEnvironment reports process-level diagnostics even before storage startup.
+func (a *AgentConnection) CheckEnvironment() []doctor.Check {
+	return doctor.Environment()
+}
