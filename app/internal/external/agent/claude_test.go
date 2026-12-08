@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -9,6 +10,15 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestClaudePerTurnCrashKeepsObservedRequests(t *testing.T) {
+	h := newSessionHarness(t, false)
+	result, err := (ClaudeAdapter{}).Run(context.Background(), h.spec("CRASH_WITH_USAGE"), nil)
+	if err != nil || result.ExitCode != 3 {
+		t.Fatalf("crashed turn: result=%+v err=%v", result, err)
+	}
+	assertCrashUsage(t, result)
+}
 
 func claudeFixture() TurnSpec {
 	return TurnSpec{

@@ -163,3 +163,23 @@ func TestInterruptedTurnKeepsPartialUsage(t *testing.T) {
 		t.Fatalf("partial usage must not count as a measured turn: %+v %v", spend, err)
 	}
 }
+
+func TestFailedTurnKeepsPartialUsage(t *testing.T) {
+	f := newFixture(t)
+	_, lease := f.principal(f.claude)
+	partial := agent.Usage{Provider: agent.Claude, Model: "claude-sonnet-4-6", NormalizationVersion: agent.NormalizationVersion,
+		UncachedInput: i64(5), CacheRead: i64(300), CacheWrite: i64(30), Partial: true, Raw: json.RawMessage(`null`)}
+	f.finish(lease, agent.TurnResult{Usage: []agent.Usage{partial}, ExitCode: 3}, false)
+	u := f.stored(lease.TurnID, "claude-sonnet-4-6")
+	if u.coverage != "PARTIAL" || !eqI(u.input, 5) || !eqI(u.read, 300) || !eqI(u.write, 30) || u.output != nil || u.cost != nil {
+		t.Fatalf("failed turn must retain only its observed input lower bound: %+v", u)
+	}
+	var state string
+	if err := f.db.QueryRow(`SELECT state FROM turns WHERE id = ?`, lease.TurnID).Scan(&state); err != nil || state != "FAILED" {
+		t.Fatalf("turn state = %q, err = %v; want FAILED", state, err)
+	}
+	spend, err := f.svc.ObjectiveSpend(context.Background(), f.obj.ID)
+	if err != nil || spend.TurnsWithoutUsage != 1 || spend.UnreportedRecords != 1 {
+		t.Fatalf("partial crash usage must not satisfy budget coverage: %+v %v", spend, err)
+	}
+}

@@ -347,7 +347,7 @@ func (s *claudeSession) turn(ctx context.Context, prompt string, emit func(Event
 		case <-finished:
 		default:
 			stream.result.ExitCode = s.exitCode()
-			return stream.result, fmt.Errorf("%w: exit code %d", ErrSessionLost, s.exitCode())
+			return s.finish(stream), fmt.Errorf("%w: exit code %d", ErrSessionLost, s.exitCode())
 		}
 	case <-ctx.Done():
 		stream.result.Interrupted = true
@@ -359,9 +359,7 @@ func (s *claudeSession) turn(ctx context.Context, prompt string, emit func(Event
 
 func (s *claudeSession) finish(stream *claudeStream) TurnResult {
 	stream.checkCollaboration()
-	if stream.result.Interrupted {
-		stream.keepObservedRequests()
-	}
+	stream.keepObservedRequests()
 	// Usage counts only when this turn's own requests account for it exactly,
 	// or prove the turn's share beside a session total (#125).
 	stream.result.UsageUnverified = !stream.turnProven()

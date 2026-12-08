@@ -226,11 +226,12 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 			stream.keepObservedRequests()
 			return stream.result, nil
 		}
+		stream.keepObservedRequests()
 		return stream.result, fmt.Errorf("run claude: %w", err)
 	}
 	stream.result.ExitCode = result.ExitCode
 	stream.result.Interrupted = result.Interrupted
-	if result.Interrupted {
+	if result.Interrupted || result.ExitCode != 0 || !stream.completed {
 		stream.keepObservedRequests()
 	}
 	stream.checkCollaboration()
@@ -315,7 +316,7 @@ func (s *claudeStream) turnProven() bool {
 	return partial
 }
 
-// keepObservedRequests records, for a turn interrupted before its terminal
+// keepObservedRequests records, for a turn that ended before its terminal
 // report, the input counters of the main-thread requests it streamed. They are
 // exact per request (the last event of a message wins), so their sum is a lower
 // bound of the turn's usage and is marked partial. Streamed output counts are
@@ -577,8 +578,9 @@ type claudeCounters struct {
 	Cost       *float64 `json:"costUSD"`
 }
 
-// claudeUsage uses invocation totals, including resumed invocations. N01 replay
-// evidence reconciles modelUsage input counters with this invocation alone.
+// claudeUsage preserves the harness's per-model counters without assigning
+// their scope. scope() later compares them with this turn's observed requests:
+// recorded CLI versions have reported both invocation and session totals.
 // Auxiliary model usage is available only in modelUsage.
 func claudeUsage(event claudeEvent, resumed bool) ([]Usage, error) {
 	if len(event.ModelUsage) > 0 {
