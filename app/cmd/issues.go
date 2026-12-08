@@ -74,6 +74,7 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		Durable:      collaboration.store,
 		Events:       collaboration.events,
 		Agents:       agents,
+		RolePreferences: agents.RoleSkillPreferences,
 		Context:      issues.NewContextBuilder(collaboration.store),
 		Knowledge:    issues.LoadAgentKnowledge,
 		Harness:      harnessResolver(native),
