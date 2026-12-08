@@ -89,6 +89,34 @@ function renderRoles(ctx:ViewContext):string {
  }
  return '<div class="team-toolbar"><h2>All roles</h2><button data-open="role">+ New role</button></div><div class="overflow"><table><thead><tr><th>Role</th><th>Source</th><th>Agents</th></tr></thead><tbody>'+names.map(name=>'<tr><td><button class="team-link" data-team-role="'+escapeHTML(name)+'"><span class="team-avatar">'+escapeHTML(name[0])+'</span>'+escapeHTML(name)+'</button></td><td>'+escapeHTML(state.roleOrigins?.[name]||"Local")+'</td><td>'+profiles(state).filter(a=>a.role===name).length+'</td></tr>').join("")+'</tbody></table></div><p class="team-note">'+names.length+' roles</p>';
 }
+type EnvironmentCheck = {name:string;state:string;detail:string;action:string};
+const environmentRequests=new WeakMap<HTMLElement,object>();
+async function refreshEnvironment(root:HTMLElement):Promise<void>{
+ const request={};
+ environmentRequests.set(root,request);
+ const output=root.querySelector<HTMLElement>("[data-environment-results]");
+ if(!output)return;
+ output.textContent="Checking environment…";
+ const native=(window as unknown as {go?:{cmd?:{AgentConnection?:{CheckEnvironment():Promise<EnvironmentCheck[]>}}}}).go?.cmd?.AgentConnection;
+ if(!native?.CheckEnvironment){output.textContent="Environment diagnostics require an updated native desktop build.";return;}
+ try{
+  const checks=await native.CheckEnvironment();
+  if(environmentRequests.get(root)!==request||!root.isConnected)return;
+  const esc=escapeHTML;
+  output.innerHTML=`<div class="overflow"><table><thead><tr><th>Check</th><th>Status</th><th>Details</th></tr></thead><tbody>${checks.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.state)}</td><td style="white-space:normal">${esc(c.detail)}${c.action?`<p class="team-note">${esc(c.action)}</p>`:""}</td></tr>`).join("")}</tbody></table></div>`;
+ }catch{
+  if(environmentRequests.get(root)===request&&root.isConnected)output.textContent="Environment diagnostics failed. Retry the scan.";
+ }
+}
+document.addEventListener("click",event=>{
+ if(!(event.target instanceof Element))return;
+ const root=event.target.closest("[data-environment-scan]")?.closest<HTMLElement>("[data-environment-doctor]");
+ if(root)void refreshEnvironment(root);
+});
+function environmentDoctorSection():string{
+ return '<section class="team-section" data-environment-doctor><div class="between"><h3>Environment Doctor</h3><button data-environment-scan>Scan environment</button></div><p class="team-note">Read-only checks. No model calls or configuration changes.</p><div data-environment-results aria-live="polite"><p class="team-note">Run a scan to inspect the desktop process environment.</p></div></section>';
+}
+
 function renderHarnesses(ctx:ViewContext):string {
  const {nav}=ctx;
  const name=agentNames.find(name=>name===nav.detail);
@@ -96,7 +124,7 @@ function renderHarnesses(ctx:ViewContext):string {
   const s=agentStatus(name);
   return '<div class="team-toolbar"><button data-team-resource-back>← All harnesses</button><h2>'+ (name==="Claude"?"Claude Code":"Codex CLI")+'</h2></div><div class="team-profile"><h2 class="team-identity">'+(name==="Claude"?"Claude Code":"Codex CLI")+'</h2><div class="team-section">'+line("Status",harnessStatus(name))+line("Version",escapeHTML(s.version||"Not detected"))+line("Executable",escapeHTML(s.path||"Not detected"))+line("Authentication",escapeHTML(s.authentication))+line("MCP","Not verified")+runtimeLines(name)+ '<label for="agent-path-'+name+'">Executable override (optional)</label><input id="agent-path-'+name+'" value="'+escapeHTML(configuredPath(name))+'" placeholder="Automatic discovery"><div class="right"><button data-check-agent="'+name+'" '+(s.state==="Checking"?"disabled":"")+'>Test connection</button></div><p class="note">'+escapeHTML(s.diagnostic)+'</p></div></div>';
  }
- return '<div class="team-toolbar"><h2>All harnesses</h2><button data-rescan>Rescan all</button></div><div class="overflow"><table><thead><tr><th>Harness</th><th>Status</th><th>CLI version</th><th>Adapter version</th></tr></thead><tbody>'+agentNames.map(name=>{const s=agentStatus(name);return '<tr><td><button class="team-link" data-harness="'+name+'"><span class="team-avatar">'+name[0]+'</span>'+(name==="Claude"?"Claude Code":"Codex CLI")+'</button></td><td>'+harnessStatus(name)+'</td><td>'+escapeHTML(s.version||"—")+'</td><td>'+escapeHTML(s.runtime?.adapter.version||"—")+'</td></tr>';}).join("")+'</tbody></table></div><p class="team-note">'+agentNames.length+' harnesses</p>';
+ return '<div class="team-toolbar"><h2>All harnesses</h2><button data-rescan>Rescan all</button></div><div class="overflow"><table><thead><tr><th>Harness</th><th>Status</th><th>CLI version</th><th>Adapter version</th></tr></thead><tbody>'+agentNames.map(name=>{const s=agentStatus(name);return '<tr><td><button class="team-link" data-harness="'+name+'"><span class="team-avatar">'+name[0]+'</span>'+(name==="Claude"?"Claude Code":"Codex CLI")+'</button></td><td>'+harnessStatus(name)+'</td><td>'+escapeHTML(s.version||"—")+'</td><td>'+escapeHTML(s.runtime?.adapter.version||"—")+'</td></tr>';}).join("")+'</tbody></table></div><p class="team-note">'+agentNames.length+' harnesses</p>'+environmentDoctorSection();
 }
 
 
