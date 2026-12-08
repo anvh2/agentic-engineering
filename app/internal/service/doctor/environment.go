@@ -3,7 +3,10 @@ package doctor
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
+
+	"github.com/anvh2/agentic-engineering/app/config"
 )
 
 // Check describes an observed condition, not an inferred application health status.
@@ -35,8 +38,30 @@ func Environment() []Check {
 			checks = append(checks, Check{Name: name, State: "Detected", Detail: "Found on process PATH; execution and authentication not tested"})
 		}
 	}
-	for _, name := range []string{"Application storage", "SQLite migrations", "DuckDB", "Knowledge import"} {
+	cfg, err := config.Load()
+	if err != nil {
+		checks = append(checks, Check{Name: "Application configuration", State: "Invalid", Detail: err.Error(), Action: "Correct the desktop configuration and restart"})
+	} else {
+		checks = append(checks, directoryCheck("Application storage", cfg.DataDir))
+		checks = append(checks, directoryCheck("Knowledge cache", filepath.Join(cfg.CacheDir, "knowledge")))
+	}
+	for _, name := range []string{"SQLite migrations", "DuckDB", "Knowledge import"} {
 		checks = append(checks, Check{Name: name, State: "Not checked", Detail: "Requires application-specific diagnostics"})
 	}
 	return checks
+}
+
+// directoryCheck does not create directories or claim that they are writable.
+func directoryCheck(name, path string) Check {
+	info, err := os.Stat(path)
+	switch {
+	case os.IsNotExist(err):
+		return Check{Name: name, State: "Not created", Detail: "Directory does not exist", Action: "Check first-run initialization and parent directory access"}
+	case err != nil:
+		return Check{Name: name, State: "Unavailable", Detail: "Directory could not be inspected", Action: "Check filesystem permissions"}
+	case !info.IsDir():
+		return Check{Name: name, State: "Invalid", Detail: "Configured location is not a directory", Action: "Correct the configured location"}
+	default:
+		return Check{Name: name, State: "Detected", Detail: "Directory exists; write access not tested"}
+	}
 }
