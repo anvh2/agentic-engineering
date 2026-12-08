@@ -63,36 +63,27 @@ function updatePreferencePreview(root:HTMLElement):void{
  });
 }
 const skillRequests = new WeakMap<HTMLElement, object>();
-const inventoryCache=new Map<Agent,Promise<SkillInventory>>();
-function loadInventory(harness:Agent,native:NonNullable<NonNullable<NonNullable<DoctorBridge["go"]>["cmd"]>["AgentConnection"]>,force:boolean):Promise<SkillInventory>{
- if(!force){const cached=inventoryCache.get(harness);if(cached)return cached;}
- const pending=Promise.resolve().then(()=>native.DiscoverUserSkills(harness));
- inventoryCache.set(harness,pending);
- void pending.catch(()=>{if(inventoryCache.get(harness)===pending)inventoryCache.delete(harness);});
- return pending;
-}
-
-async function refreshRoleSkills(root:HTMLElement,force=false):Promise<void>{
+async function refreshRoleSkills(root:HTMLElement,_force=false):Promise<void>{
  const request={};
  skillRequests.set(root,request);
  const harness=root.querySelector<HTMLSelectElement>("[data-skill-harness]")?.value;
  const output=root.querySelector<HTMLElement>("[data-skill-results]");
  if(!output||(harness!=="Claude"&&harness!=="Codex"))return;
  drafts.delete(root);
- output.textContent="Discovering user skills…";
- const native=(window as unknown as DoctorBridge).go?.cmd?.AgentConnection;
- if(!native?.DiscoverUserSkills){output.textContent="Native discovery is unavailable. Open an updated desktop build.";return;}
+ output.textContent="Discovering global and workspace skills…";
+ const native=(window as unknown as {go?:{cmd?:{IssueRuntime?:{DiscoverSelectedWorkspaceSkills(name:string):Promise<SkillInventory>}}}}).go?.cmd?.IssueRuntime;
+ if(!native?.DiscoverSelectedWorkspaceSkills){output.textContent="Native discovery is unavailable. Open an updated desktop build.";return;}
  try{
   const api=preferenceBridge();
   const role=root.dataset.roleName||"";
-  const [result,stored]=await Promise.all([loadInventory(harness,native,force),api?.WorkingRoleSkillPreferences(role,harness.toUpperCase())??Promise.reject(new Error("Preferences unavailable"))]);
+  const [result,stored]=await Promise.all([native.DiscoverSelectedWorkspaceSkills(harness),api?.WorkingRoleSkillPreferences(role,harness.toUpperCase())??Promise.reject(new Error("Preferences unavailable"))]);
   if(skillRequests.get(root)!==request||!root.isConnected)return;
   const esc=escapeHTML;
   const draft={role,harness:harness.toUpperCase(),names:new Set(stored),saved:new Set(stored),busy:false};
   drafts.set(root,draft);
   output.innerHTML=`<div class="cap-metrics"><div>Discovered<strong data-cap-metric="total"></strong></div><div>Inherited<strong data-cap-metric="inherited"></strong></div><div>Requested exclusions<strong data-cap-metric="excluded"></strong></div></div><div class="cap-search"><input type="search" data-skill-search placeholder="Search skills" aria-label="Search skills"><select data-skill-scope aria-label="Skill scope"><option value="">All scopes</option><option>Global</option><option>Local</option></select><button data-cap-review>Review suggestions</button></div><div class="cap-filters" role="group" aria-label="Configuration filter">${["All","Inherited","Excluded","Unused"].map(f=>`<button data-cap-filter="${f}" aria-pressed="${f==="All"}">${f}</button>`).join("")}<span class="cap-bulk" hidden><span data-cap-count></span><button data-cap-bulk="inherit">Inherit</button><button data-cap-bulk="exclude">Exclude</button><button data-cap-bulk="clear" aria-label="Clear selection">Clear</button></span></div><div class="cap-suggestions" hidden><div class="cap-search"><strong>Review suggestions</strong><button data-cap-review>Close</button></div><p class="team-note">Role relevance only. Historical usage and token overhead have not been measured.</p><div data-cap-recommendations></div><button data-cap-apply>Apply to draft</button></div>
    <div class="overflow cap-table"><table><thead><tr><th><label class="cap-skill-label"><input type="checkbox" data-cap-select-all aria-label="Select visible skills">Skill</label></th><th>Source / Scope</th><th>Usage</th><th>Configuration</th></tr></thead><tbody>${result.skills.map(skill=>`<tr data-skill-name="${esc(skill.name.toLowerCase())}" data-skill-scope-value="${esc(skill.scope)}"><td title="${esc(skill.path)}"><label class="cap-skill-label"><input type="checkbox" data-cap-selected aria-label="Select ${esc(skill.name)}">${esc(skill.name)}</label></td><td>${esc(skill.source)} / ${esc(skill.scope)}</td><td>Not measured</td><td><select data-skill-preference="${esc(skill.name)}" aria-label="Configuration for ${esc(skill.name)}"><option value="INHERIT" ${draft.names.has(skill.name)?"":"selected"}>Inherit</option><option value="EXCLUDE" ${draft.names.has(skill.name)?"selected":""}>Exclude</option></select></td></tr>`).join("")}</tbody></table><p data-cap-empty class="team-note" hidden>No matching skills.</p></div>
-   ${result.skills.length?"":'<p class="team-note">No user skill files found.</p>'}
+   ${result.skills.length?"":'<p class="team-note">No global or workspace skill files found.</p>'}
    <p class="team-note cap-warning">Filesystem inventory only. Native availability and usage are unverified. Desired preferences are not enforced.</p>${result.warnings.length?`<details class="cap-warnings"><summary>Discovery details</summary>${result.warnings.map(w=>`<p class="team-note">${esc(w)}</p>`).join("")}</details>`:""}<details><summary>Preview desired configuration</summary><pre data-preference-preview></pre><p class="team-note">Unverified native configuration — preview only, not applied.</p><pre data-native-settings-preview></pre></details><div class="cap-footer"><span data-preference-status aria-live="polite"></span><button type="button" data-preference-reset>Reset</button><button type="button" class="primary" data-preference-save>Save preferences</button></div>`;
   renderRoleSuggestions(root,result.skills);
   updatePreferencePreview(root);
