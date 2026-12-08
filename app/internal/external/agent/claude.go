@@ -472,12 +472,15 @@ func (s *claudeStream) line(line []byte) {
 	s.result.Usage = s.scope(usage, event)
 }
 
-// claudeInvocationTotals are the Claude Code versions whose modelUsage is
-// recorded to total one invocation (process) alone, even one that resumes a
-// native session: in all nine retained 2.1.59 turns that resumed their session
-// in a new process, the report excluded every earlier turn, and four equal the
-// turn's own requests exactly (#125, M0.1). Recorded 2.1.329 and 2.1.332
-// report session totals instead. A version is added only with such evidence.
+// claudeInvocationTotals are the Claude Code versions whose modelUsage never
+// includes an earlier turn of a resumed native session: in all nine retained
+// 2.1.59 turns that resumed their session, the report is smaller than the
+// turn before, and four equal the turn's own requests exactly (#125, M0.1).
+// Whether 2.1.59 totals per process or per turn is not established (process
+// reuse was not recorded for those turns), so the report is charged only for a
+// turn whose process was started for it, where both readings give the turn's
+// own usage. Recorded 2.1.329 and 2.1.332 report session totals instead. A
+// version is added only with such evidence.
 var claudeInvocationTotals = map[string]bool{"2.1.59": true}
 
 // scope decides, from the turn's own requests, what the terminal report
@@ -487,8 +490,9 @@ var claudeInvocationTotals = map[string]bool{"2.1.59": true}
 //   - equal: modelUsage is this turn's. An invocation that created the
 //     session also starts the session's cumulative record.
 //   - larger, from a process started for this turn by a Claude Code version
-//     that totals the invocation (claudeInvocationTotals): modelUsage is this
-//     turn's, including requests the stream did not show. It is kept as is.
+//     whose report never includes an earlier turn (claudeInvocationTotals):
+//     modelUsage is this turn's, including requests the stream did not show.
+//     It is kept as is.
 //   - larger otherwise: modelUsage totals the session (a resumed per-turn
 //     invocation of Claude Code 2.1.329 reports it so, with total_cost_usd). It
 //     is marked cumulative, and the main model carries the verified per-turn
@@ -533,7 +537,7 @@ func (s *claudeStream) scope(usage []Usage, event claudeEvent) []Usage {
 		}
 	case reported.Input >= sum.Input && reported.CacheRead >= sum.CacheRead && reported.CacheWrite >= sum.CacheWrite:
 		if s.fresh && claudeInvocationTotals[s.version] {
-			// The report totals this process alone, and the process ran only
+			// The report includes no earlier turn, and the process ran only
 			// this turn: the work the stream did not show (a compaction, for
 			// example) and every model's cost are the turn's own.
 			s.invocation = true
