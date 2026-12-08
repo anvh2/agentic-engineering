@@ -3,6 +3,9 @@ package doctor
 import (
 	"os"
 	"os/exec"
+ "context"
+ "time"
+ "io"
 	"path/filepath"
 	"runtime"
 
@@ -17,8 +20,8 @@ type Check struct {
 	Action string `json:"action"`
 }
 
-// Environment checks the current process environment without starting external
-// programs, contacting providers, or changing files.
+// Environment checks the current process environment without contacting providers
+// or changing files. Git is probed with a bounded version command.
 func Environment() []Check {
 	checks := []Check{
 		{Name: "Operating system", State: "Detected", Detail: runtime.GOOS + " / " + runtime.GOARCH},
@@ -40,12 +43,14 @@ func Environment() []Check {
 	}
 	cfg, err := config.Load()
 	if err != nil {
-		checks = append(checks, Check{Name: "Application configuration", State: "Invalid", Detail: err.Error(), Action: "Correct the desktop configuration and restart"})
+		checks = append(checks, Check{Name: "Application configuration", State: "Invalid", Detail: "Application configuration could not be loaded", Action: "Correct the desktop configuration and restart"})
 	} else {
 		checks = append(checks, directoryCheck("Application storage", cfg.DataDir))
+ checks = append(checks, directoryCheck("Application cache", cfg.CacheDir))
 		checks = append(checks, directoryCheck("Knowledge cache", filepath.Join(cfg.CacheDir, "knowledge")))
 	}
-	for _, name := range []string{"SQLite migrations", "DuckDB", "Knowledge import"} {
+	checks = append(checks, gitExecutionCheck())
+ for _, name := range []string{"SQLite migrations", "DuckDB", "Knowledge import"} {
 		checks = append(checks, Check{Name: name, State: "Not checked", Detail: "Requires application-specific diagnostics"})
 	}
 	return checks
@@ -64,4 +69,21 @@ func directoryCheck(name, path string) Check {
 	default:
 		return Check{Name: name, State: "Detected", Detail: "Directory exists; write access not tested"}
 	}
+}
+
+// gitExecutionCheck distinguishes an executable on PATH from a working Git
+// installation. Output is discarded to avoid leaking local diagnostics.
+func gitExecutionCheck() Check {
+	path, err := exec.LookPath("git")
+	if err != nil {
+		return Check{Name:"Git execution", State:"Unavailable", Detail:"Git is not on the desktop process PATH", Action:"Install Git or correct the desktop PATH"}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, "--version")
+	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
+	if err := cmd.Run(); err != nil {
+		return Check{Name:"Git execution", State:"Failed", Detail:"Git version probe failed or timed out", Action:"Verify git --version in a terminal and check Command Line Tools on macOS"}
+	}
+	return Check{Name:"Git execution", State:"Passed", Detail:"Git version command completed; remote access not tested"}
 }
