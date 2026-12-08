@@ -186,6 +186,22 @@ export namespace agent {
 	        this.repeatedKnowledgeReads = source["repeatedKnowledgeReads"];
 	    }
 	}
+	export class NativeLaunch {
+	    skillOverrides?: Record<string, string>;
+	    alwaysLoadCollaborationTools?: boolean;
+	    codexConfig?: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new NativeLaunch(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.skillOverrides = source["skillOverrides"];
+	        this.alwaysLoadCollaborationTools = source["alwaysLoadCollaborationTools"];
+	        this.codexConfig = source["codexConfig"];
+	    }
+	}
 
 }
 
@@ -900,6 +916,174 @@ export namespace discovery {
 
 }
 
+export namespace doctor {
+	
+	export class Check {
+	    name: string;
+	    state: string;
+	    detail: string;
+	    action: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Check(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.state = source["state"];
+	        this.detail = source["detail"];
+	        this.action = source["action"];
+	    }
+	}
+	export class Skill {
+	    name: string;
+	    source: string;
+	    scope: string;
+	    path: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Skill(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.source = source["source"];
+	        this.scope = source["scope"];
+	        this.path = source["path"];
+	    }
+	}
+	export class Inventory {
+	    skills: Skill[];
+	    warnings: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Inventory(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.skills = this.convertValues(source["skills"], Skill);
+	        this.warnings = source["warnings"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class MCPServer {
+	    name: string;
+	    source: string;
+	    scope: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MCPServer(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.source = source["source"];
+	        this.scope = source["scope"];
+	    }
+	}
+	export class MCPInventory {
+	    servers: MCPServer[];
+	    warnings: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new MCPInventory(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.servers = this.convertValues(source["servers"], MCPServer);
+	        this.warnings = source["warnings"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class Plugin {
+	    name: string;
+	    scope: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Plugin(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.scope = source["scope"];
+	    }
+	}
+	export class PluginInventory {
+	    plugins: Plugin[];
+	    warnings: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new PluginInventory(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.plugins = this.convertValues(source["plugins"], Plugin);
+	        this.warnings = source["warnings"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace issues {
 	
 	export class Activity {
@@ -1582,6 +1766,42 @@ export namespace issues {
 	        this.estimatedTokens = source["estimatedTokens"];
 	        this.builtAt = source["builtAt"];
 	        this.issueSpecificNote = source["issueSpecificNote"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class LaunchPreview {
+	    profile: string;
+	    fingerprint?: string;
+	    native: agent.NativeLaunch;
+	    refusal?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new LaunchPreview(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.profile = source["profile"];
+	        this.fingerprint = source["fingerprint"];
+	        this.native = this.convertValues(source["native"], agent.NativeLaunch);
+	        this.refusal = source["refusal"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

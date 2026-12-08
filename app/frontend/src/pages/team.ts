@@ -28,7 +28,8 @@ function harnessStatus(name:Agent):string {
 type SkillCandidate = {name:string;source:string;scope:string;path:string};
 type SkillInventory = {skills:SkillCandidate[];warnings:string[]};
 type DoctorBridge = {go?:{cmd?:{AgentConnection?:{DiscoverUserSkills(name:Agent):Promise<SkillInventory>}}}};
-type PreferenceBridge={PreviewClaudeRoleSkillSettings(names:string[]):Promise<string>;WorkingRoleSkillPreferences(role:string,harness:string):Promise<string[]>;SaveWorkingRoleSkillPreferences(role:string,harness:string,names:string[]):Promise<void>};
+type LaunchPreview={profile:string;fingerprint?:string;native:{skillOverrides?:Record<string,string>;alwaysLoadCollaborationTools?:boolean;codexConfig?:string[]};refusal?:string};
+type PreferenceBridge={PreviewRoleLaunch(harness:string,names:string[]):Promise<LaunchPreview>;WorkingRoleSkillPreferences(role:string,harness:string):Promise<string[]>;SaveWorkingRoleSkillPreferences(role:string,harness:string,names:string[]):Promise<void>};
 function preferenceBridge():PreferenceBridge|undefined{return (window as unknown as {go?:{cmd?:{IssueRuntime?:PreferenceBridge}}}).go?.cmd?.IssueRuntime;}
 const previewRequests=new WeakMap<HTMLElement,object>();
 const drafts=new WeakMap<HTMLElement,{role:string;harness:string;names:Set<string>;saved:Set<string>;busy:boolean}>();
@@ -52,12 +53,11 @@ function updatePreferencePreview(root:HTMLElement):void{
  if(!native)return;
  const request={};
  previewRequests.set(root,request);
- if(draft.harness!=="CLAUDE"){native.textContent="Codex native override support is unverified.";return;}
  const api=preferenceBridge();
- if(!api?.PreviewClaudeRoleSkillSettings){native.textContent="Native preview unavailable in this desktop build.";return;}
- native.textContent="Generating candidate settings…";
- void api.PreviewClaudeRoleSkillSettings(names).then(payload=>{
-  if(previewRequests.get(root)===request&&drafts.get(root)===draft&&native.isConnected)native.textContent=JSON.stringify(JSON.parse(payload),null,2);
+ if(!api?.PreviewRoleLaunch){native.textContent="Launch preview unavailable in this desktop build.";return;}
+ native.textContent="Resolving the effective launch…";
+ void api.PreviewRoleLaunch(draft.harness,names).then(launch=>{
+  if(previewRequests.get(root)===request&&drafts.get(root)===draft&&native.isConnected)native.textContent=launch.refusal?"Refused: "+launch.refusal:JSON.stringify(launch,null,2);
  }).catch(()=>{
   if(previewRequests.get(root)===request&&native.isConnected)native.textContent="Native preview failed.";
  });
@@ -81,10 +81,13 @@ async function refreshRoleSkills(root:HTMLElement,_force=false):Promise<void>{
   const esc=escapeHTML;
   const draft={role,harness:harness.toUpperCase(),names:new Set(stored),saved:new Set(stored),busy:false};
   drafts.set(root,draft);
+  // Only Claude can enforce an exclusion; Codex turns of a role with one are refused.
+  const enforceable=draft.harness==="CLAUDE";
+  const absent=stored.filter(name=>!result.skills.some(skill=>skill.name===name));
   output.innerHTML=`<div class="cap-metrics"><div>Discovered<strong data-cap-metric="total"></strong></div><div>Inherited<strong data-cap-metric="inherited"></strong></div><div>Requested exclusions<strong data-cap-metric="excluded"></strong></div></div><div class="cap-search"><input type="search" data-skill-search placeholder="Search skills" aria-label="Search skills"><select data-skill-scope aria-label="Skill scope"><option value="">All scopes</option><option>Global</option><option>Local</option></select><button data-cap-review>Review suggestions</button></div><div class="cap-filters" role="group" aria-label="Configuration filter">${["All","Inherited","Excluded","Unused"].map(f=>`<button data-cap-filter="${f}" aria-pressed="${f==="All"}">${f}</button>`).join("")}<span class="cap-bulk" hidden><span data-cap-count></span><button data-cap-bulk="inherit">Inherit</button><button data-cap-bulk="exclude">Exclude</button><button data-cap-bulk="clear" aria-label="Clear selection">Clear</button></span></div><div class="cap-suggestions" hidden><div class="cap-search"><strong>Review suggestions</strong><button data-cap-review>Close</button></div><p class="team-note">Role relevance only. Historical usage and token overhead have not been measured.</p><div data-cap-recommendations></div><button data-cap-apply>Apply to draft</button></div>
-   <div class="overflow cap-table"><table><thead><tr><th><label class="cap-skill-label"><input type="checkbox" data-cap-select-all aria-label="Select visible skills">Skill</label></th><th>Source / Scope</th><th>Usage</th><th>Configuration</th></tr></thead><tbody>${result.skills.map(skill=>`<tr data-skill-name="${esc(skill.name.toLowerCase())}" data-skill-scope-value="${esc(skill.scope)}"><td title="${esc(skill.path)}"><label class="cap-skill-label"><input type="checkbox" data-cap-selected aria-label="Select ${esc(skill.name)}">${esc(skill.name)}</label></td><td>${esc(skill.source)} / ${esc(skill.scope)}</td><td>Not measured</td><td><select data-skill-preference="${esc(skill.name)}" aria-label="Configuration for ${esc(skill.name)}"><option value="INHERIT" ${draft.names.has(skill.name)?"":"selected"}>Inherit</option><option value="EXCLUDE" ${draft.names.has(skill.name)?"selected":""}>Exclude</option></select></td></tr>`).join("")}</tbody></table><p data-cap-empty class="team-note" hidden>No matching skills.</p></div>
+   <div class="overflow cap-table"><table><thead><tr><th><label class="cap-skill-label"><input type="checkbox" data-cap-select-all aria-label="Select visible skills">Skill</label></th><th>Source / Scope</th><th>Usage</th><th>Configuration</th></tr></thead><tbody>${result.skills.map(skill=>`<tr data-skill-name="${esc(skill.name.toLowerCase())}" data-skill-scope-value="${esc(skill.scope)}"><td title="${esc(skill.path)}"><label class="cap-skill-label"><input type="checkbox" data-cap-selected aria-label="Select ${esc(skill.name)}">${esc(skill.name)}</label></td><td>${esc(skill.source)} / ${esc(skill.scope)}</td><td>Not measured</td><td><select data-skill-preference="${esc(skill.name)}" aria-label="Configuration for ${esc(skill.name)}"><option value="INHERIT" ${draft.names.has(skill.name)?"":"selected"}>Inherit</option><option value="EXCLUDE" ${draft.names.has(skill.name)?"selected":""} ${enforceable||draft.names.has(skill.name)?"":"disabled"}>Exclude</option></select></td></tr>`).join("")}</tbody></table><p data-cap-empty class="team-note" hidden>No matching skills.</p></div>
    ${result.skills.length?"":'<p class="team-note">No global or workspace skill files found.</p>'}
-   <p class="team-note cap-warning">Filesystem inventory only. Native availability and usage are unverified. Desired preferences are not enforced.</p>${result.warnings.length?`<details class="cap-warnings"><summary>Discovery details</summary>${result.warnings.map(w=>`<p class="team-note">${esc(w)}</p>`).join("")}</details>`:""}<details><summary>Preview desired configuration</summary><pre data-preference-preview></pre><p class="team-note">Unverified native configuration — preview only, not applied.</p><pre data-native-settings-preview></pre></details><div class="cap-footer"><span data-preference-status aria-live="polite"></span><button type="button" data-preference-reset>Reset</button><button type="button" class="primary" data-preference-save>Save preferences</button></div>`;
+   <p class="team-note cap-warning">Filesystem inventory only; usage is not measured. ${enforceable?"Saved exclusions apply to this role's Working and Chat turns on Claude through skillOverrides; everything else inherits native defaults.":"Codex cannot enforce skill exclusions: Working and Chat turns of this role on Codex are refused while any are saved."}</p>${absent.length?`<p class="team-note cap-warning">Saved exclusions not found in this workspace still apply: ${absent.map(esc).join(", ")}</p>`:""}${result.warnings.length?`<details class="cap-warnings"><summary>Discovery details</summary>${result.warnings.map(w=>`<p class="team-note">${esc(w)}</p>`).join("")}</details>`:""}<details><summary>Preview desired configuration</summary><pre data-preference-preview></pre><p class="team-note">Effective launch of this role's next Working turn under the current runtime profile, from the same resolver execution uses. Chat applies the same skill overrides.</p><pre data-native-settings-preview></pre></details><div class="cap-footer"><span data-preference-status aria-live="polite"></span><button type="button" data-preference-reset>Reset</button><button type="button" class="primary" data-preference-save>Save preferences</button></div>`;
   renderRoleSuggestions(root,result.skills);
   updatePreferencePreview(root);
  }catch{
@@ -134,7 +137,7 @@ document.addEventListener("click",async event=>{
  for(const control of controls)control.disabled=true;
  const submitted=[...draft.names].sort();
  status.textContent="Saving preferences…";
- try{await api.SaveWorkingRoleSkillPreferences(draft.role,draft.harness,submitted);const persisted=await api.WorkingRoleSkillPreferences(draft.role,draft.harness);draft.saved=new Set(persisted);if(submitted.length!==draft.saved.size||submitted.some(name=>!draft.saved.has(name)))throw new Error("Persistence mismatch");status.textContent="Preferences saved. Native enforcement pending.";}
+ try{await api.SaveWorkingRoleSkillPreferences(draft.role,draft.harness,submitted);const persisted=await api.WorkingRoleSkillPreferences(draft.role,draft.harness);draft.saved=new Set(persisted);if(submitted.length!==draft.saved.size||submitted.some(name=>!draft.saved.has(name)))throw new Error("Persistence mismatch");status.textContent="Preferences saved. They apply from the role's next turn, which starts a new native session.";}
  catch{status.textContent="Save failed. Retry without leaving this role.";}
  finally{draft.busy=false;for(const control of controls)control.disabled=false;const save=root.querySelector<HTMLButtonElement>("[data-preference-save]");if(save)save.disabled=draft.names.size===draft.saved.size&&[...draft.names].every(name=>draft.saved.has(name));}
 });
@@ -160,7 +163,7 @@ document.addEventListener("click",event=>{
   const checked=row.querySelector<HTMLInputElement>("[data-cap-selected]");
   if(!select||!checked?.checked)continue;
   const name=select.dataset.skillPreference;
-  if(name&&mode==="exclude")draft.names.add(name);
+  if(name&&mode==="exclude"&&draft.harness==="CLAUDE")draft.names.add(name);
   if(name&&mode==="inherit")draft.names.delete(name);
   checked.checked=false;
  }
@@ -221,7 +224,7 @@ document.addEventListener("click",event=>{
  const draft=drafts.get(root);
  if(!draft||draft.busy)return;
  for(const input of Array.from(root.querySelectorAll<HTMLInputElement>("[data-cap-suggestion]:checked"))){
-  if(input.dataset.capSuggestion)draft.names.add(input.dataset.capSuggestion);
+  if(input.dataset.capSuggestion&&draft.harness==="CLAUDE")draft.names.add(input.dataset.capSuggestion);
   input.checked=false;
  }
  button.disabled=true;

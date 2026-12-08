@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"os"
+	"path/filepath"
 
 	"github.com/anvh2/agentic-engineering/app/internal/service/doctor"
 
@@ -12,11 +13,11 @@ import (
 
 // AgentConnection exposes read-only native CLI diagnostics to the desktop.
 type AgentConnection struct {
-	session *Session
+	session           *Session
 	environmentHealth func() []doctor.Check
-	scan    func(context.Context, string, string) discovery.Status
-	models  func(context.Context, string, string) ([]discovery.ModelOption, error)
-	install func(name string, consent bool) discovery.Layer
+	scan              func(context.Context, string, string) discovery.Status
+	models            func(context.Context, string, string) ([]discovery.ModelOption, error)
+	install           func(name string, consent bool) discovery.Layer
 }
 
 func NewAgentConnection(session *Session, scan func(context.Context, string, string) discovery.Status,
@@ -100,14 +101,26 @@ func WithEnvironmentHealth(a *AgentConnection, health func() []doctor.Check) *Ag
 
 // DiscoverUserMCP returns declared user servers without configuration secrets.
 func (a *AgentConnection) DiscoverUserMCP(name string) doctor.MCPInventory {
-	if name != "Claude" {
+	if name != "Claude" && name != "Codex" {
 		return doctor.MCPInventory{Servers: []doctor.MCPServer{}, Warnings: []string{"Native MCP discovery is not implemented for this harness"}}
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return doctor.MCPInventory{Servers: []doctor.MCPServer{}, Warnings: []string{"Unable to resolve user home directory"}}
 	}
+	if name == "Codex" {
+		return doctor.DiscoverCodexMCP(codexHome(home), "")
+	}
 	return doctor.DiscoverClaudeMCP(home, "")
+}
+
+// codexHome is where Codex keeps its configuration: CODEX_HOME when it is an
+// absolute path, otherwise ~/.codex.
+func codexHome(home string) string {
+	if dir := os.Getenv("CODEX_HOME"); filepath.IsAbs(dir) {
+		return dir
+	}
+	return filepath.Join(home, ".codex")
 }
 
 // DiscoverUserPlugins returns installed declarations, not effective plugin state.

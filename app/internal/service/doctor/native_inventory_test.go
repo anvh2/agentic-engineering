@@ -58,8 +58,8 @@ func TestClaudePluginUnsupportedRegistry(t *testing.T) {
 func TestClaudeMCPWorkspaceIsolation(t *testing.T) {
 	home, project, other := t.TempDir(), t.TempDir(), t.TempDir()
 	data, err := json.Marshal(map[string]any{"projects": map[string]any{
-		project: map[string]any{"mcpServers": map[string]any{"selected": map[string]string{"command":"private"}}},
-		other: map[string]any{"mcpServers": map[string]any{"unrelated": map[string]string{"command":"private"}}},
+		project: map[string]any{"mcpServers": map[string]any{"selected": map[string]string{"command": "private"}}},
+		other:   map[string]any{"mcpServers": map[string]any{"unrelated": map[string]string{"command": "private"}}},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -68,5 +68,50 @@ func TestClaudeMCPWorkspaceIsolation(t *testing.T) {
 	result := DiscoverClaudeMCP(home, project)
 	if len(result.Servers) != 1 || result.Servers[0].Name != "selected" || result.Servers[0].Scope != "Local" {
 		t.Fatalf("unexpected workspace inventory: %+v", result)
+	}
+}
+
+// Codex declarations are inventoried by name from both table forms, globally
+// and for the selected workspace, and no configuration value is returned.
+func TestCodexMCPInventoryRedactsConfiguration(t *testing.T) {
+	codexHome, project := t.TempDir(), t.TempDir()
+	writeInventoryFixture(t, filepath.Join(codexHome, "config.toml"), `model = "gpt-5"
+# [mcp_servers.commented]
+[mcp_servers.github]
+command = "private-command"
+args = ["secret-argument"]
+[mcp_servers.github.env]
+TOKEN = "secret-value"
+
+[mcp_servers."docs server"]
+url = "https://private.example"
+http_headers = { Authorization = "Bearer secret-token" }
+
+[mcp_servers]
+inline = { command = "private-inline" }
+
+[profiles.work]
+mcp_servers = "not-a-server"
+`)
+	writeInventoryFixture(t, filepath.Join(project, ".codex", "config.toml"), "[mcp_servers.local]\ncommand = \"private-local\"\n")
+	result := DiscoverCodexMCP(codexHome, project)
+	var names []string
+	for _, server := range result.Servers {
+		names = append(names, server.Name+"/"+server.Scope)
+	}
+	if strings.Join(names, ",") != "docs server/Global,github/Global,inline/Global,local/Local" {
+		t.Fatalf("inventory %v", names)
+	}
+	data, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"secret-value", "secret-token", "private.example", "private-command", "secret-argument", "private-inline", "private-local", "gpt-5"} {
+		if strings.Contains(string(data), secret) {
+			t.Fatalf("configuration value %q leaked", secret)
+		}
+	}
+	if empty := DiscoverCodexMCP(t.TempDir(), ""); len(empty.Servers) != 0 {
+		t.Fatalf("missing configuration: %+v", empty)
 	}
 }

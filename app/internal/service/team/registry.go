@@ -464,8 +464,14 @@ func (r *Registry) RoleSkillPreferences(ctx context.Context, role, harness strin
 	if !ok {
 		return nil, erp.IssueExecutionFailed
 	}
-	if role == "" || strings.TrimSpace(role) != role || len(role) > 128 || (harness != "CLAUDE" && harness != "CODEX") {
+	if harness != "CLAUDE" && harness != "CODEX" {
 		return nil, erp.IssueInvalid
+	}
+	// A profile's role only has to be non-blank. One that preferences cannot
+	// be saved for (padded or over 128 bytes) has none, so its turns inherit
+	// native defaults instead of failing.
+	if role == "" || strings.TrimSpace(role) != role || len(role) > 128 {
+		return nil, nil
 	}
 	names, err := repository.RoleSkillExclusions(ctx, role, harness)
 	if err != nil {

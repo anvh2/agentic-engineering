@@ -146,6 +146,7 @@ type fakeAdapter struct {
 	conn      *acp.AgentSideConnection
 	mode      string
 	model     string // the model selected on the session, empty when untouched
+	meta      string // the _meta the session was created or resumed with
 }
 
 func (a *fakeAdapter) Initialize(context.Context, acp.InitializeRequest) (acp.InitializeResponse, error) {
@@ -161,6 +162,9 @@ func (a *fakeAdapter) Prompt(ctx context.Context, request acp.PromptRequest) (ac
 	echo := string(request.SessionId) + "|" + request.Prompt[0].Text.Text
 	if a.model != "" {
 		echo += "|model=" + a.model
+	}
+	if a.meta != "" {
+		echo += "|meta=" + a.meta
 	}
 	notification := acp.SessionNotification{
 		SessionId: request.SessionId,

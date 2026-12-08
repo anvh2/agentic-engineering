@@ -33,6 +33,15 @@ func (h *Service) UseHistory(history History) {
 	h.history = history
 }
 
+// UsePreferences installs the role preference store Working turns read, so
+// an agent's Chat launches with the same explicit skill exclusions. Without
+// one every native default is inherited.
+func (h *Service) UsePreferences(read RolePreferences) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.preferences = read
+}
+
 func (h *Service) store(key model.Key) (History, error) {
 	if !key.Valid() {
 		return nil, erp.InvalidArgument

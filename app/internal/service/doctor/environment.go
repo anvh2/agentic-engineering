@@ -1,13 +1,13 @@
 package doctor
 
 import (
+	"context"
+	"io"
 	"os"
 	"os/exec"
- "context"
- "time"
- "io"
 	"path/filepath"
 	"runtime"
+	"time"
 
 	"github.com/anvh2/agentic-engineering/app/config"
 )
@@ -46,11 +46,11 @@ func Environment() []Check {
 		checks = append(checks, Check{Name: "Application configuration", State: "Invalid", Detail: "Application configuration could not be loaded", Action: "Correct the desktop configuration and restart"})
 	} else {
 		checks = append(checks, directoryCheck("Application storage", cfg.DataDir))
- checks = append(checks, directoryCheck("Application cache", cfg.CacheDir))
+		checks = append(checks, directoryCheck("Application cache", cfg.CacheDir))
 		checks = append(checks, directoryCheck("Knowledge cache", filepath.Join(cfg.CacheDir, "knowledge")))
 	}
 	checks = append(checks, gitExecutionCheck())
- for _, name := range []string{"SQLite migrations", "DuckDB", "Knowledge import"} {
+	for _, name := range []string{"SQLite migrations", "DuckDB", "Knowledge import"} {
 		checks = append(checks, Check{Name: name, State: "Not checked", Detail: "Requires application-specific diagnostics"})
 	}
 	return checks
@@ -76,14 +76,14 @@ func directoryCheck(name, path string) Check {
 func gitExecutionCheck() Check {
 	path, err := exec.LookPath("git")
 	if err != nil {
-		return Check{Name:"Git execution", State:"Unavailable", Detail:"Git is not on the desktop process PATH", Action:"Install Git or correct the desktop PATH"}
+		return Check{Name: "Git execution", State: "Unavailable", Detail: "Git is not on the desktop process PATH", Action: "Install Git or correct the desktop PATH"}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, "--version")
 	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
 	if err := cmd.Run(); err != nil {
-		return Check{Name:"Git execution", State:"Failed", Detail:"Git version probe failed or timed out", Action:"Verify git --version in a terminal and check Command Line Tools on macOS"}
+		return Check{Name: "Git execution", State: "Failed", Detail: "Git version probe failed or timed out", Action: "Verify git --version in a terminal and check Command Line Tools on macOS"}
 	}
-	return Check{Name:"Git execution", State:"Passed", Detail:"Git version command completed; remote access not tested"}
+	return Check{Name: "Git execution", State: "Passed", Detail: "Git version command completed; remote access not tested"}
 }

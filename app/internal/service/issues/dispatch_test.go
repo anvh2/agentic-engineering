@@ -1,6 +1,8 @@
 package issues
 
 import (
+	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -59,5 +61,31 @@ func TestUnreadContextSkipsDirectorCommentsAndCondensesTheQuotedNotice(t *testin
 	more, _ := unreadContext(core.MessagePage{Messages: page.Messages[2:], NextAfter: 6, HasMore: true}, nil, nil)
 	if !strings.Contains(more, "More unread messages remain: read them with read_messages.") {
 		t.Fatalf("an overflow must tell the agent to read the rest:\n%s", more)
+	}
+}
+
+// Criteria too long for the bound are cut between criteria, never inside one,
+// and the cut names the first criterion the agent did not get.
+func TestObjectiveContextCutsCriteriaWhole(t *testing.T) {
+	var lines []string
+	for i := 0; i < 400; i++ {
+		lines = append(lines, "The service returns the documented result for case "+strings.Repeat("x", 20)+".")
+	}
+	e := &execution{request: StartRequest{Title: "Fix it", Description: "Long description.", AcceptanceCriteria: strings.Join(lines, "\n")}}
+	text := objectiveContext(e, true)
+	if len(text) > maxObjectiveContextBytes || strings.Contains(text, "Long description.") {
+		t.Fatalf("%d bytes; the description must be cut first", len(text))
+	}
+	body, marker, found := strings.Cut(text, "\n[cut by the runtime: AC-")
+	if !found || !strings.HasSuffix(marker, " and what follows are omitted; call get_objective for the full text]") {
+		t.Fatalf("unmarked or unnamed cut: ...%s", text[len(text)-200:])
+	}
+	last := body[strings.LastIndex(body, "\n")+1:]
+	if !strings.HasSuffix(last, "x.") {
+		t.Fatalf("a criterion was cut inside: %q", last)
+	}
+	first, err := strconv.Atoi(strings.SplitN(marker, " ", 2)[0])
+	if err != nil || !strings.Contains(body, fmt.Sprintf("\nAC-%d ", first-1)) || strings.Contains(body, fmt.Sprintf("\nAC-%d ", first)) {
+		t.Fatalf("the cut does not name the first omitted criterion: AC-%d, %v", first, err)
 	}
 }

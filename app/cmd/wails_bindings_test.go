@@ -8,7 +8,7 @@ import (
 
 func TestWailsBindingsExposeOnlyDesktopOperations(t *testing.T) {
 	expected := map[string][]string{
-		"*cmd.AgentConnection": {"InstallAdapter", "ListAgentModels", "ScanAgent"},
+		"*cmd.AgentConnection": {"CheckEnvironment", "DiscoverUserMCP", "DiscoverUserPlugins", "DiscoverUserSkills", "InstallAdapter", "ListAgentModels", "ScanAgent"},
 		"*cmd.KnowledgeSource": {"ImportJSON", "ListGitRefs", "LoadLocal", "ReadEntry", "SyncRepository"},
 		"*cmd.HarnessConsole": {
 			"BrowseRepository", "ChatHistory", "CurrentRepository", "DetectProjectTools", "OpenTerminal", "RecordChatNote",
@@ -19,9 +19,9 @@ func TestWailsBindingsExposeOnlyDesktopOperations(t *testing.T) {
 		},
 		"*cmd.ExecutionTracer": {"GetExecutionTrace", "ListAttemptSummaries"},
 		"*cmd.IssueRuntime": {
-			"AcceptIssue", "AcceptIssueWithDelivery", "AcceptsBrowserImport", "CommentOnIssue", "CompleteIssueManually", "ConfigureHarnessPaths", "DeleteTeamAgent", "DeleteWorkingGlobalKnowledge", "GetIssueExecution", "ImportTeam", "ImportWorkingIssues", "IssueConversation",
-			"ListInactiveTeamAgents", "ListIssueExecutions", "ListTeamAgents", "ListWorkingIssues", "PreviewDelivery", "PreviewExecutionContext", "SaveTeamAgents", "SaveWorkingIssue", "SelectedProject", "SendConversationMessage", "SetTeamAgentActive", "StartIssue", "StopIssue", "TeamAgentActivity",
-			"WorkingDesktopSettings", "WorkingGlobalKnowledge", "WorkingKnowledgeSource", "WorkingProjects", "WorkingRoleRecords", "WorkingRoles",
+			"AcceptIssue", "AcceptIssueWithDelivery", "AcceptsBrowserImport", "CommentOnIssue", "CompleteIssueManually", "ConfigureHarnessPaths", "DeleteTeamAgent", "DeleteWorkingGlobalKnowledge", "DiscoverSelectedWorkspaceMCP", "DiscoverSelectedWorkspaceSkills", "GetIssueExecution", "ImportTeam", "ImportWorkingIssues", "IssueConversation",
+			"ListInactiveTeamAgents", "ListIssueExecutions", "ListTeamAgents", "ListWorkingIssues", "PreviewDelivery", "PreviewExecutionContext", "PreviewRoleLaunch", "SaveTeamAgents", "SaveWorkingIssue", "SaveWorkingRoleSkillPreferences", "SelectedProject", "SendConversationMessage", "SetTeamAgentActive", "StartIssue", "StopIssue", "TeamAgentActivity",
+			"WorkingDesktopSettings", "WorkingGlobalKnowledge", "WorkingKnowledgeSource", "WorkingProjects", "WorkingRoleRecords", "WorkingRoleSkillPreferences", "WorkingRoles",
 		},
 	}
 	bindings := wailsBindings(desktopHandlers{})

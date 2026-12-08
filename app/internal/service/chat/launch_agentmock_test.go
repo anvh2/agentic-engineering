@@ -1,0 +1,90 @@
+//go:build agentmock
+
+package chat
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/go-logr/logr"
+
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+)
+
+func knowledgePack(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	files := map[string]string{
+		"manifest.json":            `{"schemaVersion":1,"id":"engineering-knowledge","version":"1.0.0","status":"approved","entries":[{"id":"dna","path":"knowledge/ENGINEERING.md","kind":"engineering","load":"bootstrap","status":"approved","roles":[],"languages":[],"capabilities":[]}]}`,
+		"knowledge/ENGINEERING.md": "# Engineering DNA\nVerify everything.",
+	}
+	for name, body := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, args := range [][]string{{"init", "--quiet"}, {"add", "."}, {"-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "--quiet", "-m", "pack"}} {
+		command := exec.Command("git", args...)
+		command.Dir = root
+		if out, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	return root
+}
+
+// Direct Chat launches an agent with exactly the skill exclusions a Working
+// turn of its role gets, and a changed configuration starts a new native
+// session instead of resuming one created with other skills.
+func TestChatLaunchMatchesWorkingForTheRole(t *testing.T) {
+	pack := knowledgePack(t)
+	preferences := preferenceStore{}
+	pool := &scriptedACP{}
+	service := New(Config{Timeout: 10 * time.Second, CacheDir: t.TempDir()}, logr.Discard(), pool)
+	service.UseHistory(&memoryHistory{})
+	service.UsePreferences(preferences.read)
+	ask := func(role string) {
+		t.Helper()
+		pool.got.Conversation = ""
+		result := service.RunAgentPrompt(context.Background(), AgentPrompt{
+			Harness: "Claude", BinaryPath: "/mock/claude", Author: "Dev", Text: "hello",
+			Knowledge: knowledge.KnowledgeContextRequest{AgentID: "agent-1", Root: pack, Role: role},
+		}, Events{})
+		if result.Error != "" {
+			t.Fatalf("chat failed: %s", result.Error)
+		}
+	}
+
+	ask("Developer")
+	native := pool.got
+	if len(native.Launch.ExcludedSkills) != 0 || native.Launch.Fingerprint() != agent.LaunchNative {
+		t.Fatalf("native defaults changed: %+v", native.Launch)
+	}
+	ask("Developer")
+	if pool.got.Conversation != native.Conversation {
+		t.Fatal("an unchanged configuration must keep its session identity")
+	}
+
+	preferences["Developer/CLAUDE"] = []string{"comfy"}
+	ask("Developer")
+	working, err := agent.ResolveLaunch(agent.Claude, false, agent.LaunchPreferences{ExcludedSkills: []string{"comfy"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(pool.got.Launch.ExcludedSkills, working.ExcludedSkills) || pool.got.Launch.Fingerprint() != working.Fingerprint() {
+		t.Fatalf("chat launch %+v differs from the role's working launch %+v", pool.got.Launch, working)
+	}
+	if pool.got.Conversation == native.Conversation {
+		t.Fatal("a changed configuration must not resume the earlier session")
+	}
+}

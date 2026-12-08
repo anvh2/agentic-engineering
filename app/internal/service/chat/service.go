@@ -59,16 +59,21 @@ type Events struct {
 	Knowledge func(knowledge.KnowledgeTraceEvent)
 }
 
+// RolePreferences reads the owner's explicit skill exclusions for a role and
+// harness (CLAUDE or CODEX): the store Working turns read.
+type RolePreferences func(ctx context.Context, role, harness string) ([]string, error)
+
 type Service struct {
 	log logr.Logger
 	cfg Config
 	acp ACP
 
-	mu      sync.Mutex
-	history History
-	active  map[string]context.CancelFunc
-	closed  bool
-	runs    sync.WaitGroup
+	mu          sync.Mutex
+	history     History
+	preferences RolePreferences
+	active      map[string]context.CancelFunc
+	closed      bool
+	runs        sync.WaitGroup
 }
 
 func New(cfg Config, logger logr.Logger, pool ACP) *Service {
@@ -186,6 +191,7 @@ type sessionReport struct {
 
 type runParams struct {
 	Prompt
+	launch       agent.LaunchConfig
 	model        string
 	knowledgeDir string
 	conversation string
@@ -229,6 +235,7 @@ func (h *Service) runPrompt(ctx context.Context, req runParams, emit func(string
 			FollowUp:        req.followUp,
 			ResumeSessionID: req.resume,
 			Model:           model,
+			Launch:          req.launch,
 		}
 		return h.runACP(ctx, acpPrompt, stream, req.onStart)
 	}
@@ -236,6 +243,13 @@ func (h *Service) runPrompt(ctx context.Context, req runParams, emit func(string
 	args := nativeArgs(name, model, standalone)
 	if name == "Claude" && knowledgeDir != "" && !standalone {
 		args = append(args, "--add-dir", knowledgeDir)
+	}
+	if overrides := req.launch.Native().SkillOverrides; len(overrides) > 0 {
+		settings, err := json.Marshal(map[string]any{"skillOverrides": overrides})
+		if err != nil {
+			return h.failure(err, "encode the role's launch settings")
+		}
+		args = append(args, "--settings", string(settings))
 	}
 	process := agent.ProcessSpec{
 		Path:   path,
@@ -408,6 +422,13 @@ func (h *Service) RunAgentPrompt(ctx context.Context, req AgentPrompt, events Ev
 
 func (h *Service) runAgentPrompt(ctx context.Context, req AgentPrompt, conversationKey string, earlier model.Conversation, events Events) Result {
 	name, path, modelName, request, prompt := req.Harness, req.BinaryPath, req.Model, req.Knowledge, req.Text
+	launch, err := h.launch(ctx, name, request.Role)
+	if errors.Is(err, agent.ErrLaunchOverrideUnsupported) {
+		h.log.Error(err, "refuse chat prompt", "harness", name)
+		return Result{Error: "This role has skill exclusions that " + name + " cannot enforce. Remove them in the role's native capabilities, or chat through Claude."}
+	} else if err != nil {
+		return h.failure(err, "resolve the role's launch configuration")
+	}
 	selected, err := knowledge.BuildKnowledgeContext(ctx, request)
 	if err != nil {
 		return h.failure(err, "load engineering knowledge")
@@ -484,7 +505,13 @@ func (h *Service) runAgentPrompt(ctx context.Context, req AgentPrompt, conversat
 		assigned := append([]string(nil), request.Assigned...)
 		sort.Strings(languages)
 		sort.Strings(assigned)
-		identity := strings.Join([]string{request.Root, request.AgentID, request.Role, selected.PackID, selected.Version, selected.Revision, selected.Bootstrap, strings.Join(languages, ","), strings.Join(assigned, ","), "model:" + normalizedModel(modelName)}, "\x00")
+		parts := []string{request.Root, request.AgentID, request.Role, selected.PackID, selected.Version, selected.Revision, selected.Bootstrap, strings.Join(languages, ","), strings.Join(assigned, ","), "model:" + normalizedModel(modelName)}
+		// A session keeps the skills it was created with. Native defaults add
+		// nothing, so conversations from before overrides keep their sessions.
+		if fingerprint := launch.Fingerprint(); fingerprint != agent.LaunchNative {
+			parts = append(parts, "launch:"+fingerprint)
+		}
+		identity := strings.Join(parts, "\x00")
 		fingerprint := sha256.Sum256([]byte(identity))
 		conversationKey += fmt.Sprintf(":%x", fingerprint[:])
 	}
@@ -518,6 +545,7 @@ func (h *Service) runAgentPrompt(ctx context.Context, req AgentPrompt, conversat
 			Directory:  request.RepositoryDir,
 			Text:       contextText.String(),
 		},
+		launch:       launch,
 		model:        modelName,
 		knowledgeDir: selected.Directory,
 		onStart:      started,
@@ -549,6 +577,29 @@ func (h *Service) runAgentPrompt(ctx context.Context, req AgentPrompt, conversat
 	record(knowledge.KnowledgeTraceEvent{Kind: outcome})
 	result.KnowledgeEvents = selected.Events
 	return result
+}
+
+// launch resolves an agent's effective launch configuration as a Working turn
+// does, from the same role preferences and agent.ResolveLaunch. Chat uses the
+// NATIVE profile: LEAN changes only the collaboration tools, which Chat does
+// not load. An exclusion the harness cannot enforce is an error.
+func (h *Service) launch(ctx context.Context, harness, role string) (agent.LaunchConfig, error) {
+	kind := agent.Claude
+	if harness == "Codex" {
+		kind = agent.Codex
+	}
+	h.mu.Lock()
+	read := h.preferences
+	h.mu.Unlock()
+	var preferences agent.LaunchPreferences
+	if read != nil {
+		excluded, err := read(ctx, role, string(kind))
+		if err != nil {
+			return agent.LaunchConfig{}, fmt.Errorf("read role launch preferences: %w", err)
+		}
+		preferences.ExcludedSkills = excluded
+	}
+	return agent.ResolveLaunch(kind, false, preferences)
 }
 
 // normalizedModel makes an empty model and Default the same configuration.

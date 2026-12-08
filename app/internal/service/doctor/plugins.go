@@ -9,12 +9,12 @@ import (
 )
 
 type Plugin struct {
-	Name string `json:"name"`
+	Name  string `json:"name"`
 	Scope string `json:"scope"`
 }
 
 type PluginInventory struct {
-	Plugins []Plugin `json:"plugins"`
+	Plugins  []Plugin `json:"plugins"`
 	Warnings []string `json:"warnings"`
 }
 

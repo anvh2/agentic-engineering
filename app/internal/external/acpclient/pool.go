@@ -122,7 +122,7 @@ func findACPAdapter(name, nativePath string) (string, string, error) {
 	return "", "", acpadapter.NewError(name, acpadapter.KindNotInstalled, fmt.Errorf("%s was not found on PATH", binary))
 }
 
-func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, nativePath, directory, resumeID, model string, codex *agent.CodexTelemetryTarget, telemetry ...*agent.ClaudeTelemetry) (_ *acpChatSession, err error) {
+func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, nativePath, directory, resumeID, model string, meta map[string]any, codex *agent.CodexTelemetryTarget, telemetry ...*agent.ClaudeTelemetry) (_ *acpChatSession, err error) {
 	if err := agent.NativeLaunchAllowed(); err != nil {
 		return nil, err
 	}
@@ -204,6 +204,7 @@ func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, 
 			SessionId:  acp.SessionId(resumeID),
 			Cwd:        directory,
 			McpServers: []acp.McpServer{},
+			Meta:       meta,
 		}
 		if resumed, err := session.conn.ResumeSession(ctx, request); err == nil {
 			selectErr := selectSessionModel(ctx, session.conn, name, request.SessionId, model, resumed.ConfigOptions)
@@ -222,7 +223,7 @@ func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, 
 			session.resumeErr = fmt.Errorf("ACP resume session: %w", err)
 		}
 	}
-	created, err := session.conn.NewSession(ctx, acp.NewSessionRequest{Cwd: directory, McpServers: []acp.McpServer{}})
+	created, err := session.conn.NewSession(ctx, acp.NewSessionRequest{Cwd: directory, McpServers: []acp.McpServer{}, Meta: meta})
 	if err != nil {
 		return nil, fmt.Errorf("ACP new session: %w", err)
 	}
@@ -233,7 +234,7 @@ func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, 
 	return session, nil
 }
 
-func (p *Pool) acquireConfigured(ctx context.Context, key, name, nativePath, directory, resumeID, model string, codex *agent.CodexTelemetryTarget, telemetry ...*agent.ClaudeTelemetry) (*acpChatSession, bool, error) {
+func (p *Pool) acquireConfigured(ctx context.Context, key, name, nativePath, directory, resumeID, model string, meta map[string]any, codex *agent.CodexTelemetryTarget, telemetry ...*agent.ClaudeTelemetry) (*acpChatSession, bool, error) {
 	var stale *acpChatSession
 	p.mu.Lock()
 	if p.closed {
@@ -276,7 +277,7 @@ func (p *Pool) acquireConfigured(ctx context.Context, key, name, nativePath, dir
 	var session *acpChatSession
 	launch, err := p.resolveAdapter(ctx, name, nativePath)
 	if err == nil {
-		session, err = startConfiguredACPSession(ctx, launch, name, nativePath, directory, resumeID, model, codex, telemetry...)
+		session, err = startConfiguredACPSession(ctx, launch, name, nativePath, directory, resumeID, model, meta, codex, telemetry...)
 	}
 	p.mu.Lock()
 	defer p.pending.Done()
@@ -419,8 +420,30 @@ type Prompt struct {
 	// then receives FollowUp instead of Text. Empty always starts fresh.
 	ResumeSessionID string
 	Model           string
-	Telemetry       *agent.ClaudeTelemetry      `json:"-"`
-	CodexTelemetry  *agent.CodexTelemetryTarget `json:"-"`
+	// Launch is the effective launch configuration of the agent's role,
+	// resolved by agent.ResolveLaunch as for a Working turn. The zero value
+	// inherits every native default.
+	Launch         agent.LaunchConfig
+	Telemetry      *agent.ClaudeTelemetry      `json:"-"`
+	CodexTelemetry *agent.CodexTelemetryTarget `json:"-"`
+}
+
+// sessionMeta carries a launch's explicit overrides to the adapter.
+// claude-agent-acp hands _meta.claudeCode.options.settings to Claude Code as
+// its SDK settings (in the initialize request), so a Chat session gets the
+// skillOverrides a Working turn passes with --settings; verified offline with
+// adapter 0.115.0 and Claude Code 2.1.332. No verified Codex ACP equivalent
+// exists: an override for another harness is refused, never dropped.
+func sessionMeta(harness string, launch agent.LaunchConfig) (map[string]any, error) {
+	overrides := launch.Native().SkillOverrides
+	if len(launch.ExcludedSkills) == 0 {
+		return nil, nil
+	}
+	if harness != "Claude" || len(overrides) == 0 {
+		return nil, fmt.Errorf("%w: %s skill exclusions over ACP", agent.ErrLaunchOverrideUnsupported, harness)
+	}
+	settings := map[string]any{"skillOverrides": overrides}
+	return map[string]any{"claudeCode": map[string]any{"options": map[string]any{"settings": settings}}}, nil
 }
 
 // Start says what the prompted session already knows.
@@ -468,7 +491,15 @@ func (p *Pool) acquireCommandSession(key, command string) (*acpChatSession, erro
 }
 
 func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart func(Start)) (Result, error) {
+	meta, err := sessionMeta(req.Harness, req.Launch)
+	if err != nil {
+		return Result{}, err
+	}
 	key := acpPoolKey(req.Harness, req.NativePath, req.Directory, req.Conversation, req.Model)
+	if key != "" {
+		// A live session keeps the skills it was created with.
+		key += "\x00launch:" + req.Launch.Fingerprint()
+	}
 	if req.Telemetry != nil {
 		if _, err := claudeProcessEnvironment(req.Harness, "", req.Telemetry); err != nil {
 			return Result{}, err
@@ -491,12 +522,11 @@ func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart f
 	}
 	var session *acpChatSession
 	var reused bool
-	var err error
 	if strings.HasPrefix(req.FollowUp, "/") {
 		session, err = p.acquireCommandSession(key, strings.TrimPrefix(strings.Fields(req.FollowUp)[0], "/"))
 		reused = err == nil
 	} else {
-		session, reused, err = p.acquireConfigured(ctx, key, req.Harness, req.NativePath, req.Directory, req.ResumeSessionID, req.Model, req.CodexTelemetry, req.Telemetry)
+		session, reused, err = p.acquireConfigured(ctx, key, req.Harness, req.NativePath, req.Directory, req.ResumeSessionID, req.Model, meta, req.CodexTelemetry, req.Telemetry)
 	}
 	if err != nil {
 		return Result{}, err

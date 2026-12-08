@@ -2,11 +2,13 @@ package issues
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	model "github.com/anvh2/agentic-engineering/app/internal/models/team"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 )
 
@@ -45,6 +47,36 @@ func (s *Service) launchConfig(ctx context.Context, p *participant, kind agent.K
 		preferences.ExcludedSkills = excluded
 	}
 	return agent.ResolveLaunch(kind, profile == profileLean, preferences)
+}
+
+// LaunchPreview is the effective launch configuration a role's next Working
+// turn resolves for a set of exclusions, rendered for its harness, or the
+// reason the harness refuses it. Direct Chat applies the same skill overrides.
+type LaunchPreview struct {
+	Profile     string             `json:"profile"`
+	Fingerprint string             `json:"fingerprint,omitempty"`
+	Native      agent.NativeLaunch `json:"native"`
+	Refusal     string             `json:"refusal,omitempty"`
+}
+
+// PreviewLaunch resolves exclusions exactly as a turn does: the same profile
+// rule and the same agent.ResolveLaunch, so a preview cannot drift from what
+// execution launches. harness is CLAUDE or CODEX.
+func (s *Service) PreviewLaunch(ctx context.Context, harness string, excluded []string) (LaunchPreview, error) {
+	kind := agent.Kind(harness)
+	if kind != agent.Claude && kind != agent.Codex {
+		return LaunchPreview{}, erp.IssueInvalid
+	}
+	profile := s.nativeProfile(ctx, harness)
+	launch, err := agent.ResolveLaunch(kind, profile == profileLean, agent.LaunchPreferences{ExcludedSkills: excluded})
+	switch {
+	case errors.Is(err, agent.ErrLaunchOverrideUnsupported):
+		return LaunchPreview{Profile: agent.LaunchProfileFor(profile == profileLean),
+			Refusal: "This harness cannot enforce skill exclusions. Working and Chat turns of this role are refused while any are saved."}, nil
+	case err != nil:
+		return LaunchPreview{}, erp.IssueInvalid
+	}
+	return LaunchPreview{Profile: launch.Profile, Fingerprint: launch.Fingerprint(), Native: launch.Native()}, nil
 }
 
 // Reasons a turn ran per-turn although the Director asked for persistent

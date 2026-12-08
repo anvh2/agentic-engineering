@@ -156,3 +156,39 @@ func TestUnenforceableOverrideIsRefusedNotDropped(t *testing.T) {
 		t.Fatalf("Codex was launched without the owner's exclusion: %+v", specs[0].Launch)
 	}
 }
+
+// The configuration preview is the launch execution uses: for each profile
+// the preview of a role's exclusions has the fingerprint and native settings
+// of the turn that role then runs, and a Codex exclusion previews as refused.
+func TestLaunchPreviewMatchesExecution(t *testing.T) {
+	for _, profile := range []string{team.NativeProfileNative, team.NativeProfileLean} {
+		t.Run(profile, func(t *testing.T) {
+			preferences := &rolePreferences{excluded: map[string][]string{}}
+			preferences.set("Developer", "CLAUDE", "ui-ux-pro-max")
+			f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Criteria: testCriteria, RolePreferences: preferences.read})
+			f.SetNativeProfile(t, profile)
+			preview, err := f.Service.PreviewLaunch(context.Background(), "CLAUDE", []string{"ui-ux-pro-max"})
+			if err != nil || preview.Refusal != "" {
+				t.Fatalf("preview %+v, %v", preview, err)
+			}
+			f.AssigneeAdapter().Queue(f.Implement(change))
+			f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+			f.Start(t)
+			f.Wait(t, issues.PhaseInReview)
+			launch := f.AssigneeAdapter().Specs()[0].Launch
+			native := launch.Native()
+			if preview.Fingerprint != launch.Fingerprint() || preview.Profile != launch.Profile ||
+				preview.Native.AlwaysLoadCollaborationTools != native.AlwaysLoadCollaborationTools ||
+				len(preview.Native.SkillOverrides) != 1 || preview.Native.SkillOverrides["ui-ux-pro-max"] != native.SkillOverrides["ui-ux-pro-max"] {
+				t.Fatalf("preview %+v differs from executed launch %+v (%+v)", preview, launch, native)
+			}
+			refused, err := f.Service.PreviewLaunch(context.Background(), "CODEX", []string{"comfy"})
+			if err != nil || refused.Refusal == "" || refused.Fingerprint != "" {
+				t.Fatalf("a Codex exclusion must preview as refused: %+v, %v", refused, err)
+			}
+			if inherited, err := f.Service.PreviewLaunch(context.Background(), "CODEX", nil); err != nil || inherited.Refusal != "" || len(inherited.Native.CodexConfig) != 0 {
+				t.Fatalf("Codex without exclusions keeps native defaults: %+v, %v", inherited, err)
+			}
+		})
+	}
+}

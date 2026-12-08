@@ -34,6 +34,14 @@ export function DeleteWorkingGlobalKnowledge(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['DeleteWorkingGlobalKnowledge'](arg1, arg2);
 }
 
+export function DiscoverSelectedWorkspaceMCP(arg1) {
+  return window['go']['cmd']['IssueRuntime']['DiscoverSelectedWorkspaceMCP'](arg1);
+}
+
+export function DiscoverSelectedWorkspaceSkills(arg1) {
+  return window['go']['cmd']['IssueRuntime']['DiscoverSelectedWorkspaceSkills'](arg1);
+}
+
 export function GetIssueExecution(arg1) {
   return window['go']['cmd']['IssueRuntime']['GetIssueExecution'](arg1);
 }
@@ -74,12 +82,20 @@ export function PreviewExecutionContext(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['PreviewExecutionContext'](arg1, arg2);
 }
 
+export function PreviewRoleLaunch(arg1, arg2) {
+  return window['go']['cmd']['IssueRuntime']['PreviewRoleLaunch'](arg1, arg2);
+}
+
 export function SaveTeamAgents(arg1) {
   return window['go']['cmd']['IssueRuntime']['SaveTeamAgents'](arg1);
 }
 
 export function SaveWorkingIssue(arg1) {
   return window['go']['cmd']['IssueRuntime']['SaveWorkingIssue'](arg1);
+}
+
+export function SaveWorkingRoleSkillPreferences(arg1, arg2, arg3) {
+  return window['go']['cmd']['IssueRuntime']['SaveWorkingRoleSkillPreferences'](arg1, arg2, arg3);
 }
 
 export function SelectedProject(arg1, arg2) {
@@ -124,6 +140,10 @@ export function WorkingProjects(arg1, arg2) {
 
 export function WorkingRoleRecords() {
   return window['go']['cmd']['IssueRuntime']['WorkingRoleRecords']();
+}
+
+export function WorkingRoleSkillPreferences(arg1, arg2) {
+  return window['go']['cmd']['IssueRuntime']['WorkingRoleSkillPreferences'](arg1, arg2);
 }
 
 export function WorkingRoles(arg1, arg2) {

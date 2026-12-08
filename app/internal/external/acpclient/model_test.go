@@ -2,6 +2,7 @@ package acpclient
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
@@ -21,11 +22,13 @@ import (
 // selection without applying it) or "reject" (fails the selection).
 const layoutEnv = "AE_TEST_ACP_LAYOUT"
 
-func (a *fakeAdapter) NewSession(context.Context, acp.NewSessionRequest) (acp.NewSessionResponse, error) {
+func (a *fakeAdapter) NewSession(_ context.Context, request acp.NewSessionRequest) (acp.NewSessionResponse, error) {
+	a.meta = encodeMeta(request.Meta)
 	return acp.NewSessionResponse{SessionId: "fresh", ConfigOptions: a.options()}, nil
 }
 
-func (a *fakeAdapter) ResumeSession(context.Context, acp.ResumeSessionRequest) (acp.ResumeSessionResponse, error) {
+func (a *fakeAdapter) ResumeSession(_ context.Context, request acp.ResumeSessionRequest) (acp.ResumeSessionResponse, error) {
+	a.meta = encodeMeta(request.Meta)
 	if a.mode == "failing" {
 		return acp.ResumeSessionResponse{}, errors.New("no such session")
 	}
@@ -33,6 +36,17 @@ func (a *fakeAdapter) ResumeSession(context.Context, acp.ResumeSessionRequest) (
 		return acp.ResumeSessionResponse{}, nil
 	}
 	return acp.ResumeSessionResponse{ConfigOptions: a.options()}, nil
+}
+
+func encodeMeta(meta map[string]any) string {
+	if meta == nil {
+		return ""
+	}
+	encoded, err := json.Marshal(meta)
+	if err != nil {
+		return "unencodable"
+	}
+	return string(encoded)
 }
 
 func selectOption(id, name, current string, category *acp.SessionConfigOptionCategory, values ...string) acp.SessionConfigOption {
