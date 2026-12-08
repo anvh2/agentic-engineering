@@ -179,7 +179,7 @@ The cold native prefix (about 28k of Claude's 31.8k first-request cache write) s
 
 ## 7. Remaining limitations
 
-- Native behaviour and the request and token reductions are unverified until the owner's benchmark.
+- NATIVE Working benchmark passed for AEP-11 at 3906ad6 (see §9); LEAN, live Chat and broader release acceptance remain unverified.
 - Claude's `skillOverrides` enforcement is verified offline for 2.1.332 only. Another version may change it, and the goldens pin argv only.
 - There is no Codex skill exclusion until one is verified. Such a preference fails the turn.
 - G5 is guidance, not enforcement.
@@ -199,3 +199,18 @@ The cold native prefix (about 28k of Claude's 31.8k first-request cache write) s
 4. Check the reviewer's turn: there are no `get_objective` or `read_messages` calls, and no developer-only checks run when the issue forbids them.
 5. Request changes once. The revise turn should resume its session, without `objective_context`, and show the review notice as one line.
 6. Compare requests, processed tokens and turn time with AEP-09 attempt 1: Developer 7 requests and 266k tokens; Reviewer 8 requests and 242k tokens.
+
+
+## 9. Measured NATIVE benchmark — AEP-11 attempt 2
+
+See [integration acceptance §7](integration-acceptance-pr147.md#7-aep-11--post-m1-native-benchmark-2026-12-08-utc) for evidence, reconciliation and limitations. Tested code: `3906ad6`. Reviewer approved; human acceptance pending.
+
+| Metric | AEP-09 | AEP-11 |
+|---|---:|---:|
+| Developer tokens | 266,294 | 222,439 |
+| Reviewer tokens | 241,515 | 137,057 |
+| Total tokens | 507,809 | 359,496 |
+| Requests | 15 | 11 |
+| Reviewer tool steps | 10 | 3 |
+
+Observed reductions: 29.2% processed tokens, 26.7% requests and 70% reviewer tool steps. Native defaults were retained in AEP-11; no active skill exclusions. The runtime-provided task/objective/messages and narrower reviewer reading explain observed changes in tool use. These are single-pair observations, not a causal estimate. LEAN has not been measured. Next benchmark should preserve AEP-11's task and effective settings, changing only the profile.
