@@ -470,6 +470,13 @@ func (r *IssueRuntime) DiscoverSelectedWorkspaceMCP(name string) doctor.MCPInven
  if name != "Claude" { return doctor.MCPInventory{Servers: []doctor.MCPServer{}, Warnings: []string{"Workspace MCP discovery is unsupported for this harness"}} }
  home, err := os.UserHomeDir()
  if err != nil { return doctor.MCPInventory{Servers: []doctor.MCPServer{}, Warnings: []string{"User home unavailable"}} }
+ if path := r.selectedDoctorWorkspace(); path != "" { return doctor.DiscoverClaudeMCP(home, path) }
+ result := doctor.DiscoverClaudeMCP(home, "")
+ result.Warnings = append(result.Warnings, "Selected project default repository unavailable; showing global declarations only")
+ return result
+}
+
+func (r *IssueRuntime) selectedDoctorWorkspace() string {
  selected, err := r.SelectedProject("", false)
  if err == nil && selected != "" {
   projects, listErr := r.WorkingProjects(nil, false)
@@ -479,13 +486,21 @@ func (r *IssueRuntime) DiscoverSelectedWorkspaceMCP(name string) doctor.MCPInven
     for _, repo := range project.Repositories {
      if repo.ID != project.DefaultRepository || !filepath.IsAbs(repo.Path) { continue }
      if info, statErr := os.Stat(repo.Path); statErr == nil && info.IsDir() {
-      return doctor.DiscoverClaudeMCP(home, filepath.Clean(repo.Path))
+      return filepath.Clean(repo.Path)
      }
     }
    }
   }
  }
- result := doctor.DiscoverClaudeMCP(home, "")
- result.Warnings = append(result.Warnings, "Selected project default repository unavailable; showing global declarations only")
+ return ""
+}
+
+// DiscoverSelectedWorkspaceSkills inventories global and selected repository skills.
+func (r *IssueRuntime) DiscoverSelectedWorkspaceSkills(name string) doctor.Inventory {
+ home, err := os.UserHomeDir()
+ if err != nil { return doctor.Inventory{Skills: []doctor.Skill{}, Warnings: []string{"User home unavailable"}} }
+ path := r.selectedDoctorWorkspace()
+ result := doctor.DiscoverSkills(home, path, name)
+ if path == "" { result.Warnings = append(result.Warnings, "Selected project default repository unavailable; showing global skills only") }
  return result
 }
