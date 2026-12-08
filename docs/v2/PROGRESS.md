@@ -1,3 +1,15 @@
+> **M1 runtime efficiency — 2026-12-09.** Report: [m1-runtime-efficiency.md](m1-runtime-efficiency.md); decision: ADR-008.
+>
+> - **LEAN** now applies to both Claude and Codex:
+>   - Claude: no auto-memory or claude.ai connectors; personal and synced skills are overridden by name only; the AE MCP tools are loaded up front.
+>   - Codex: no apps or plugins.
+>   - NATIVE is unchanged and is pinned by golden tests.
+> - A session is never resumed under a different launch profile or bootstrap.
+> - The runtime assigns the task and injects the objective (new sessions only) and the unread messages, all bounded. Completion is one step. MCP mutation tools return receipts. Issue constraints take precedence over generic check steps.
+> - **Evidence:** deterministic only (unit, AgentMock, MCP handler and offline CLI probes). Request and token reductions (an estimated 30–45% fewer processed tokens) are **estimates**. No native inference was run. The owner runs the native benchmark against AEP-09 attempt 1.
+>
+---
+
 > **Delivery Management and Human–Agent Collaboration handoff — 2026-12-06.** Reports: [delivery-management-handoff.md](delivery-management-handoff.md) and [human-agent-collaboration-handoff.md](human-agent-collaboration-handoff.md).
 >
 > - Delivery Management (issues #102–#105) is implemented end to end: migration 032, four policies, deterministic patch, local commit, push and draft PR, a merge that needs a separate authorization naming the exact reviewed head, separate dependency gates, repository-scoped retry that never starts an agent, restart reconciliation, and the Working UI wired to real data.

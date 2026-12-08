@@ -56,3 +56,30 @@ V2 starts with a new database and explicit schema migrations. No automatic V1 im
 - Go 1.25 and official MCP SDK 1.8.0 are selected, verified from cached source and installed compiler. SQLite is Claude's package responsibility; dependency reconciliation occurs on integration.
 
 Headless native editing permissions, compaction survival and live cancellation remain gates for M2. The source-level MCP contract is frozen; native launcher corrections await Claude acknowledgement. Neither agent agreement nor these ADRs approve a master merge or permanent DNA change.
+
+## ADR-008 — Runtime-provided turn context and LEAN launch isolation (M1)
+
+Status: implemented on `fix/m0.2-native-telemetry` (2026-12-09); native benchmark pending. Evidence: [m1-runtime-efficiency.md](m1-runtime-efficiency.md).
+
+The runtime gives each turn what it already holds, so the agent does not spend model round-trips fetching it:
+
+- The task is assigned before the first turn, through the same CAS transition and owner as `claim_task`.
+- A new session gets the objective, bounded to 12 KiB.
+- Each turn gets its unread messages, bounded to 16 KiB. They are marked fetched only after the turn succeeds, and the cursor is monotonic.
+
+`claim_task` keeps its single-winner contract. The trusted `AssignTask` is idempotent instead. Mutation tools return receipts (identifiers, state, revision) instead of echoing content.
+
+A native session is resumed only when its binary, launch profile and bootstrap instructions all match. The profile is derived from the existing `execution_runs.launch` JSON, so no migration is needed.
+
+LEAN is opt-in for both harnesses:
+
+- **Claude:** no auto-memory and no claude.ai connectors. Discovered personal and synced skills are overridden by name only. The AE MCP server is set to `alwaysLoad`.
+- **Codex:** apps and plugins are off. MCP servers, the sandbox, permissions, authentication and project instructions are preserved.
+
+NATIVE remains the default and is pinned by golden tests. Issue constraints take precedence over generic verification steps.
+
+Alternatives considered and rejected:
+
+- **Idempotent `claim_task`:** it breaks the single-winner concurrency contract.
+- **A session-profile column:** it needs an unapproved migration.
+- **Leaving the cursor to the agent:** it costs a `read_messages` round-trip on every turn.
