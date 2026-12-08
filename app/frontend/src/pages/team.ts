@@ -63,13 +63,24 @@ document.addEventListener("change",event=>{
  if(root)void refreshRoleSkills(root);
 });
 
+// Scan once per mounted role detail, not on every DOM mutation or render of results.
+const scannedRoleSections=new WeakSet<HTMLElement>();
+const roleDiscoveryObserver=new MutationObserver(()=>{
+ for(const root of document.querySelectorAll<HTMLElement>("[data-role-native-capabilities]")){
+  if(scannedRoleSections.has(root))continue;
+  scannedRoleSections.add(root);
+  void refreshRoleSkills(root);
+ }
+});
+roleDiscoveryObserver.observe(document.documentElement,{childList:true,subtree:true});
+
 // Discovery is read-only until preference persistence and enforcement are verified.
 function nativeCapabilitiesSection(name:string):string {
  return `<div class="team-section" data-role-native-capabilities>
   <div class="between"><h3>Native capabilities</h3><small class="muted">Role-scoped</small></div>
   <p class="team-note">Agents assigned to ${escapeHTML(name)} inherit native defaults.</p>
-  <div class="between"><label for="role-capability-harness">Harness</label><select id="role-capability-harness" data-skill-harness><option value="Claude">Claude Code</option><option value="Codex">Codex CLI</option></select><button data-skill-rescan>Scan skills</button></div>
-  <div class="team-assignment"><strong>Skills</strong><div data-skill-results aria-live="polite"><p class="team-note">Scan to discover user skill files.</p></div></div>
+  <div class="between"><label for="role-capability-harness">Harness</label><select id="role-capability-harness" data-skill-harness><option value="Claude">Claude Code</option><option value="Codex">Codex CLI</option></select><button data-skill-rescan>Refresh</button></div>
+  <div class="team-assignment"><strong>Skills</strong><div data-skill-results aria-live="polite"><p class="team-note">Discovering user skill files…</p></div></div>
   <div class="team-assignment"><strong>MCP servers</strong><p class="team-note">Native managed until role-scoped controls are verified.</p></div>
   <div class="team-assignment"><strong>Plugins</strong><p class="team-note">Native managed until role-scoped controls are verified.</p></div>
   <p class="note">Required tools, authentication, sandbox, permissions and telemetry are preserved. Personal harness settings are not modified.</p>
