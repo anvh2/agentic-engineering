@@ -270,25 +270,22 @@ document.addEventListener("click",event=>{
 
 type MCPInventory={servers:{name:string;source:string;scope:string}[];warnings:string[]};
 const mcpRequests=new WeakMap<HTMLElement,object>();
-const mcpCache=new Map<string,Promise<MCPInventory>>();
-async function refreshRoleMCP(root:HTMLElement,force=false):Promise<void>{
+
+async function refreshRoleMCP(root:HTMLElement,_force=false):Promise<void>{
  const output=root.querySelector<HTMLElement>("[data-mcp-results]");
  const harness=root.querySelector<HTMLSelectElement>("[data-skill-harness]")?.value;
  if(!output||!harness)return;
  const request={};
  mcpRequests.set(root,request);
- const api=(window as unknown as {go?:{cmd?:{AgentConnection?:{DiscoverUserMCP(name:string):Promise<MCPInventory>}}}}).go?.cmd?.AgentConnection;
- if(!api?.DiscoverUserMCP){output.textContent="MCP discovery requires an updated desktop build.";return;}
+ const api=(window as unknown as {go?:{cmd?:{IssueRuntime?:{DiscoverSelectedWorkspaceMCP(name:string):Promise<MCPInventory>}}}}).go?.cmd?.IssueRuntime;
+ if(!api?.DiscoverSelectedWorkspaceMCP){output.textContent="MCP discovery requires an updated desktop build.";return;}
  output.textContent="Discovering MCP declarations…";
  try{
-  let pending=force?undefined:mcpCache.get(harness);
-  if(!pending){pending=Promise.resolve().then(()=>api.DiscoverUserMCP(harness));mcpCache.set(harness,pending);}
-  const result=await pending;
+  const result=await api.DiscoverSelectedWorkspaceMCP(harness);
   if(mcpRequests.get(root)!==request||!root.isConnected)return;
   const esc=escapeHTML;
   output.innerHTML=`<p class="team-note">${result.servers.length} declared servers · Connection status unverified</p><div class="overflow cap-table"><table><thead><tr><th>Server</th><th>Source / Scope</th><th>Connection</th><th>Configuration</th></tr></thead><tbody>${result.servers.map(server=>`<tr><td>${esc(server.name)}</td><td>${esc(server.source)} / ${esc(server.scope)}</td><td>Not verified</td><td>Native managed</td></tr>`).join("")}</tbody></table></div>${result.servers.length?"":'<p class="team-note">No server declarations discovered.</p>'}${result.warnings.map(w=>`<p class="team-note">${esc(w)}</p>`).join("")}`;
  }catch{
-  mcpCache.delete(harness);
   if(mcpRequests.get(root)===request&&root.isConnected)output.textContent="MCP discovery failed. Retry Refresh.";
  }
 }
