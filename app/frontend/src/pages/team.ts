@@ -218,6 +218,43 @@ document.addEventListener("change",event=>{
  if(root&&root.querySelector('[data-capability-tab="mcp"][aria-pressed="true"]'))void refreshRoleMCP(root);
 });
 
+type PluginInventory={plugins:{name:string;scope:string}[];warnings:string[]};
+const pluginRequests=new WeakMap<HTMLElement,object>();
+const pluginCache=new Map<string,Promise<PluginInventory>>();
+async function refreshRolePlugins(root:HTMLElement,force=false):Promise<void>{
+ const output=root.querySelector<HTMLElement>("[data-plugin-results]");
+ const harness=root.querySelector<HTMLSelectElement>("[data-skill-harness]")?.value;
+ if(!output||!harness)return;
+ const request={};
+ pluginRequests.set(root,request);
+ const api=(window as unknown as {go?:{cmd?:{AgentConnection?:{DiscoverUserPlugins(name:string):Promise<PluginInventory>}}}}).go?.cmd?.AgentConnection;
+ if(!api?.DiscoverUserPlugins){output.textContent="Plugin discovery requires an updated desktop build.";return;}
+ output.textContent="Discovering installed plugins…";
+ try{
+  let pending=force?undefined:pluginCache.get(harness);
+  if(!pending){pending=Promise.resolve().then(()=>api.DiscoverUserPlugins(harness));pluginCache.set(harness,pending);}
+  const result=await pending;
+  if(pluginRequests.get(root)!==request||!root.isConnected)return;
+  const esc=escapeHTML;
+  output.innerHTML=`<p class="team-note">${result.plugins.length} installed declarations · Enabled state unverified</p><div class="overflow cap-table"><table><thead><tr><th>Plugin</th><th>Scope</th><th>Enabled state</th><th>Configuration</th></tr></thead><tbody>${result.plugins.map(plugin=>`<tr><td>${esc(plugin.name)}</td><td>${esc(plugin.scope)}</td><td>Not verified</td><td>Native managed</td></tr>`).join("")}</tbody></table></div>${result.plugins.length?"":'<p class="team-note">No installed plugin declarations discovered.</p>'}${result.warnings.map(w=>`<p class="team-note">${esc(w)}</p>`).join("")}`;
+ }catch{
+  pluginCache.delete(harness);
+  if(pluginRequests.get(root)===request&&root.isConnected)output.textContent="Plugin discovery failed. Retry Refresh.";
+ }
+}
+document.addEventListener("click",event=>{
+ if(!(event.target instanceof Element))return;
+ const button=event.target.closest<HTMLElement>('[data-capability-tab="plugins"],[data-skill-rescan]');
+ const root=button?.closest<HTMLElement>("[data-role-native-capabilities]");
+ if(!root||!button)return;
+ if(button.dataset.capabilityTab==="plugins"||root.querySelector('[data-capability-tab="plugins"][aria-pressed="true"]'))void refreshRolePlugins(root,button.hasAttribute("data-skill-rescan"));
+});
+document.addEventListener("change",event=>{
+ if(!(event.target instanceof HTMLSelectElement)||!event.target.matches("[data-skill-harness]"))return;
+ const root=event.target.closest<HTMLElement>("[data-role-native-capabilities]");
+ if(root&&root.querySelector('[data-capability-tab="plugins"][aria-pressed="true"]'))void refreshRolePlugins(root);
+});
+
 // Scan once per mounted role detail, not on every DOM mutation or render of results.
 const scannedRoleSections=new WeakSet<HTMLElement>();
 const roleDiscoveryObserver=new MutationObserver(()=>{
@@ -251,7 +288,7 @@ function nativeCapabilitiesSection(name:string):string {
   <div class="cap-heading"><div><h3>Native capabilities</h3><p class="team-note">Role-scoped preferences. Native defaults are preserved.</p></div><label class="cap-harness-label" for="role-capability-harness">Harness</label><select id="role-capability-harness" data-skill-harness><option value="Claude">Claude Code</option><option value="Codex">Codex CLI</option></select><button data-skill-rescan>Refresh</button></div>
   <div class="cap-tabs" role="group" aria-label="Capability category"><button data-capability-tab="skills" aria-pressed="true">Skills</button><button data-capability-tab="mcp" aria-pressed="false">MCP servers</button><button data-capability-tab="plugins" aria-pressed="false">Plugins</button></div><div class="team-assignment" data-capability-panel="skills"><div data-skill-results aria-live="polite"><p class="team-note">Discovering user skill files…</p></div></div>
   <div class="team-assignment" data-capability-panel="mcp" hidden><div data-mcp-results aria-live="polite"><p class="team-note">Discovering MCP declarations…</p></div></div>
-  <div class="team-assignment" data-capability-panel="plugins" hidden><strong>Plugins</strong><p class="team-note">Native managed until role-scoped controls are verified.</p></div>
+  <div class="team-assignment" data-capability-panel="plugins" hidden><div data-plugin-results aria-live="polite"><p class="team-note">Discovering installed plugins…</p></div></div>
   <p class="note">Required tools, authentication, sandbox, permissions and telemetry are preserved. Personal harness settings are not modified.</p>
   
  </div>`;
