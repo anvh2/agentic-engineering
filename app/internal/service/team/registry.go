@@ -452,3 +452,25 @@ func (r *Registry) SelectedProject(ctx context.Context, project string, save boo
 	}
 	return saved, nil
 }
+
+type roleSkillRepository interface {
+	RoleSkillExclusions(context.Context, string, string) ([]string, error)
+	SaveRoleSkillExclusions(context.Context, string, string, []string) error
+}
+
+// RoleSkillPreferences reads persisted intent, not effective native configuration.
+func (r *Registry) RoleSkillPreferences(ctx context.Context, role, harness string) ([]string, error) {
+	repository, ok := r.repository.(roleSkillRepository)
+	if !ok {
+		return nil, erp.IssueExecutionFailed
+	}
+	if role == "" || strings.TrimSpace(role) != role || len(role) > 128 || (harness != "CLAUDE" && harness != "CODEX") {
+		return nil, erp.IssueInvalid
+	}
+	names, err := repository.RoleSkillExclusions(ctx, role, harness)
+	if err != nil {
+		r.log.Error(err, "read role skill preferences")
+		return nil, erp.IssueExecutionFailed
+	}
+	return names, nil
+}
