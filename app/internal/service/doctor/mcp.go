@@ -35,12 +35,20 @@ func DiscoverClaudeMCP(home, project string) MCPInventory {
 		data, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
 		var config struct {
 			Servers map[string]json.RawMessage `json:"mcpServers"`
+            Projects map[string]struct { Servers map[string]json.RawMessage `json:"mcpServers"` } `json:"projects"`
 		}
 		if err != nil || len(data)>maxBytes || json.Unmarshal(data,&config)!=nil {
 			result.Warnings=append(result.Warnings,"Invalid or oversized "+source+" MCP configuration")
 			return
 		}
-		for name := range config.Servers {
+		if source == "User" && project != "" {
+            if entry, ok := config.Projects[filepath.Clean(project)]; ok {
+                for name := range entry.Servers {
+                    result.Servers = append(result.Servers, MCPServer{Name:name, Source:"User project configuration", Scope:"Local"})
+                }
+            }
+        }
+        for name := range config.Servers {
 			result.Servers=append(result.Servers,MCPServer{Name:name,Source:source,Scope:scope})
 		}
 	}
@@ -50,6 +58,6 @@ func DiscoverClaudeMCP(home, project string) MCPInventory {
 		if result.Servers[i].Name==result.Servers[j].Name {return result.Servers[i].Scope<result.Servers[j].Scope}
 		return result.Servers[i].Name<result.Servers[j].Name
 	})
-	result.Warnings=append(result.Warnings,"Declared servers only; connection status, account connectors, managed settings and project entries in user configuration are not verified")
+	result.Warnings=append(result.Warnings,"Declared servers only; connection status, account connectors, managed settings and effective precedence are not verified")
 	return result
 }
