@@ -6,7 +6,7 @@ Branch `fix/m0.1-usage-reliability`. Base of this pass: `5767d69`. Date: 2026-12
 
 - **Deterministic:** unit tests, fake processes, AgentMock, SQLite.
 - **Offline native:** real binaries against a local request recorder; nothing reaches a model.
-- **Native:** not run. No paid inference was used.
+- **Native:** owner-run Working evidence is recorded in §§6–7; the original integration probes used no paid inference.
 
 ## 1. Defects found and fixed
 
@@ -40,7 +40,7 @@ Branch `fix/m0.1-usage-reliability`. Base of this pass: `5767d69`. Date: 2026-12
 | Developer and Reviewer round-trip optimization | PASS, deterministic | `tests/execution/round_trips_test.go` |
 | Plugin management deferred | Unchanged | Plugin discovery is read-only. No plugin or other native capability is disabled automatically |
 | Migration | PASS | Master stops at 035; this branch adds 036 and 037 (`role_skill_preferences`, FK to `roles` with cascade on delete; roles are never renamed). No migration is added in this pass |
-| Native behaviour | NOT RUN | Needs the owner's authorization (M1 §8) |
+| Native Working NATIVE | PASS for AEP-11 attempt 2 | §7; human acceptance and broader release gates pending |
 
 ## 3. Offline native probe: direct Chat through ACP
 
@@ -86,10 +86,10 @@ No request reached a model.
 ## 5. Remaining limitations and NO-GO items
 
 - **Full regression is pending:** the complete race suite, the tagged `agentmock` and `integration` suites, `wails build`, and CI on the final HEAD.
-- **Native acceptance is pending:** the owner runs AEP-10 under the NATIVE runtime profile. No native inference was run in this pass.
+- **Native Working NATIVE:** AEP-11 attempt 2 passed at 3906ad6 (§7); human acceptance and live Direct Chat acceptance remain pending.
 - Claude enforcement is verified natively for Working (one Developer turn, AEP-10 attempt 1) and offline only for Chat, for Claude Code 2.1.332 and `claude-agent-acp` 0.115.0.
 - Codex has no verified skill exclusion. Saved Codex exclusions now fail the execution at preflight, naming the agent and the count (§6, F04). Chat still refuses them.
-- **Before AEP-10 attempt 2:** the owner's store still holds Codex exclusions for Developer (9) and Reviewer (9). With the Reviewer on Codex, attempt 2 fails at preflight until they are removed in Team or the Reviewer runs on Claude.
+- **Historical configuration before AEP-10 attempt 2:** the owner's store still holds Codex exclusions for Developer (9) and Reviewer (9). With the Reviewer on Codex, attempt 2 fails at preflight until they are removed in Team or the Reviewer runs on Claude.
 - MCP inventories are declarations only: connection state, account connectors, managed settings, Codex profiles and project trust are not verified.
 - By the owner's decision, the work stays on the local `integration/pr147` checkout, which tracks `fix/m0.1-usage-reliability`, and is pushed fast-forward to it. `fix/m0.1-usage-reliability` remains checked out in `.worktrees/m01-crash-fix`, which was not touched.
 - An independent review of this pass, and of the earlier M0.1 commits, is still required.
@@ -219,3 +219,50 @@ NATIVE semantics are unchanged, and nothing is disabled automatically.
   - the full tagged suites;
   - `wails build`;
   - any native inference.
+
+
+## 7. AEP-11 — post-M1 NATIVE benchmark (2026-12-08 UTC)
+
+**Code HEAD:** `3906ad667ee4a1c1e145d91416c4c189c7af577f`. **Result:** native Working Developer → Reviewer PASS; reviewer approved per integration engineer's read-only report; human acceptance pending (IN_REVIEW / AWAITING_REVIEW). This is not release acceptance.
+
+Attempt 1 (18:58:59Z) was blocked by nine saved Reviewer/CODEX exclusions. Attempt 2 (18:59:42Z) succeeded after they were removed. Andrew used Claude Sonnet 5.5; Matthew used GPT-5.6 Luna. NATIVE profile, no active Claude or Reviewer/Codex exclusions; Andrew received 40 skills. Exact effort/session settings are not independently verified here.
+
+| Metric | AEP-09 | AEP-11 attempt 2 | Reduction |
+|---|---:|---:|---:|
+| Developer tokens | 266,294 | 222,439 | 16.5% |
+| Reviewer tokens | 241,515 | 137,057 | 43.2% |
+| Total processed tokens | 507,809 | 359,496 | 29.2% |
+| Developer requests | 7 | 6 | 14.3% |
+| Reviewer requests | 8 | 5 | 37.5% |
+| Total requests | 15 | 11 | 26.7% |
+| Reviewer tool steps | 10 | 3 | 70.0% |
+| Agent turn duration (seconds) | 103.8 | 61.0 | 41.2% |
+| Known Claude cost (USD) | 0.213631 | 0.201143 | 5.8% |
+
+```mermaid
+xychart-beta
+    title "Processed tokens by benchmark"
+    x-axis ["AEP-09", "AEP-11"]
+    y-axis "Tokens" 0 --> 550000
+    bar [507809, 359496]
+```
+
+### Evidence and reconciliation
+
+Owner screenshots show 359,496 tokens, 11 observed requests, two turns, 83.6% cache hit rate, 66.2 seconds elapsed to AWAITING_REVIEW, and partial cost coverage (1/2). Developer turn: 18.9s; Reviewer: 42.1s. Usage monitor and Tracer agree:
+
+| Agent | Input | Output | Total |
+|---|---:|---:|---:|
+| Andrew | 220,144 | 2,295 | 222,439 |
+| Matthew | 135,214 | 1,843 | 137,057 |
+| Total | 355,358 | 4,138 | 359,496 |
+
+Aggregate input = 18,364 uncached + 296,955 cache read + 40,039 cache creation. The integration engineer reports exact reconciliation of the six Developer requests' input to 220,144 and COMPLETE stored coverage. Codex cost is unavailable; known cost is not subscription quota.
+
+Developer read README.md, edited it, ran only `git diff -- README.md`, and submitted task and handoff. Reviewer read one code-review knowledge file, diffed the submission against 3906ad6, and approved (reported). Tracer shows submit_review and acceptance.verify. No build, test, lint, commit or push was required for the benchmark task.
+
+The runtime supplied the objective, unread messages and claimed task, eliminating Developer get_objective/read_messages/claim_task and Reviewer get_objective/read_messages calls. Reviewer read one knowledge file rather than three plus AGENTS.md. NATIVE still incurred a ToolSearch for deferred collaboration tools; LEAN removal is a hypothesis for AEP-12, not a measured result.
+
+**Provenance:** owner-provided Tracer and Usage Monitor screenshots plus integration engineer's read-only report. The documentation editor checked screenshot arithmetic, not raw SQLite/DuckDB/native logs independently. Original screenshots are not embedded in this commit. Manual terminal resume /context is excluded from original launch evidence. Same issue text is reported for AEP-09 and AEP-11; model effort, snapshot and stochastic variability prevent a causal or generalized savings claim from this single pair.
+
+**Open gates:** full regression, independent review, CI/final release verification, live Direct Chat acceptance, human acceptance and LEAN benchmark. Existing nine Developer/CODEX exclusions reportedly cannot be viewed/cleared in Team; track as a configuration management defect, without changing the owner's database. Keep PR draft / NO-GO.
