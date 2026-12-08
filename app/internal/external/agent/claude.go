@@ -19,44 +19,32 @@ import (
 	team "github.com/anvh2/agentic-engineering/app/internal/models/team"
 )
 
-// ClaudeAdapter executes headless Claude Code sessions. Native skills, hooks,
-// deny rules and user MCP servers are preserved. Our scoped MCP server is
-// granted without an interactive prompt; file and shell access follow
+// ClaudeAdapter executes headless Claude Code sessions. Native tools, skills,
+// hooks, deny rules and user MCP servers are preserved; LEAN leaves out only
+// the personal configuration listed at claudeSettings. Our scoped MCP server
+// is granted without an interactive prompt; file and shell access follow
 // TurnSpec.Access, always inside Claude's own permission system.
 type ClaudeAdapter struct{}
 
-// claudeSandbox is the --settings value for implement and review turns. The
-// sandbox lets Bash write to the working directory, --add-dir directories and
-// its own temporary directory. The runtime's per-session Go build cache
+// claudeSandboxSettings returns the sandbox of implement and review turns.
+// It lets Bash write to the working directory, --add-dir directories and its
+// own temporary directory. The runtime's per-session Go build cache
 // (TurnSpec.CacheDirectory, exported as GOCACHE) lives outside all three, so
 // it is granted by name and nothing else is: without it `go test` cannot
 // initialize its cache, and the turn cannot verify Go work (D-03).
-type claudeSandbox struct {
-	Sandbox struct {
-		Enabled                  bool                     `json:"enabled"`
-		AutoAllowBashIfSandboxed bool                     `json:"autoAllowBashIfSandboxed"`
-		AllowUnsandboxedCommands bool                     `json:"allowUnsandboxedCommands"`
-		Filesystem               *claudeSandboxFilesystem `json:"filesystem,omitempty"`
-	} `json:"sandbox"`
+func claudeSandboxSettings(cacheDirectory string) (*claudeSandboxSettingsValue, error) {
+	sandbox := &claudeSandboxSettingsValue{Enabled: true, AutoAllowBashIfSandboxed: true, AllowUnsandboxedCommands: false}
+	if cacheDirectory != "" {
+		if !filepath.IsAbs(cacheDirectory) || filepath.Clean(cacheDirectory) != cacheDirectory || filepath.Dir(cacheDirectory) == cacheDirectory {
+			return nil, errors.New("the build cache directory must be a clean absolute path below the root")
+		}
+		sandbox.Filesystem = &claudeSandboxFilesystem{AllowWrite: []string{cacheDirectory}}
+	}
+	return sandbox, nil
 }
 
 type claudeSandboxFilesystem struct {
 	AllowWrite []string `json:"allowWrite"`
-}
-
-func claudeSandboxSettings(cacheDirectory string) (string, error) {
-	var settings claudeSandbox
-	settings.Sandbox.Enabled = true
-	settings.Sandbox.AutoAllowBashIfSandboxed = true
-	settings.Sandbox.AllowUnsandboxedCommands = false
-	if cacheDirectory != "" {
-		if !filepath.IsAbs(cacheDirectory) || filepath.Clean(cacheDirectory) != cacheDirectory || filepath.Dir(cacheDirectory) == cacheDirectory {
-			return "", errors.New("the build cache directory must be a clean absolute path below the root")
-		}
-		settings.Sandbox.Filesystem = &claudeSandboxFilesystem{AllowWrite: []string{cacheDirectory}}
-	}
-	b, err := json.Marshal(settings)
-	return string(b), err
 }
 
 func (ClaudeAdapter) Kind() Kind { return Claude }
@@ -86,15 +74,26 @@ func claudeArgs(spec TurnSpec, mcpConfigPath string, persistent bool) ([]string,
 	for _, tool := range CollaborationTools {
 		args = append(args, "mcp__"+MCPServerName+"__"+tool)
 	}
+	var settings claudeSettings
 	if spec.Access == AccessImplement || spec.Access == AccessReview {
 		// Claude's own sandbox confines writes to the workspace and the
 		// runtime's build cache and keeps the network closed; the unsandboxed
 		// escape hatch stays disabled.
-		settings, err := claudeSandboxSettings(spec.CacheDirectory)
+		sandbox, err := claudeSandboxSettings(spec.CacheDirectory)
 		if err != nil {
 			return nil, err
 		}
-		args = append(args, "--settings", settings)
+		settings.Sandbox = sandbox
+	}
+	if spec.Lean {
+		settings.applyLean(userSkillOverrides(claudeConfigDirectory()))
+	}
+	if !settings.empty() {
+		encoded, err := settings.encode()
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, "--settings", encoded)
 	}
 	if spec.Access == AccessImplement {
 		args = append(args, "--permission-mode", "acceptEdits")
@@ -114,9 +113,6 @@ func claudeArgs(spec TurnSpec, mcpConfigPath string, persistent bool) ([]string,
 		}
 		args = append(args, "--effort", spec.Effort)
 	}
-	// Lean selects scoped runtime context. It does not suppress native skills or
-	// configured MCP servers: this adapter cannot prove which are required for
-	// an assignment, and the owner's harness permissions remain authoritative.
 	if spec.MaxBudgetUSD > 0 && !persistent {
 		// Rounded up to a cent so a sub-cent remainder never becomes "0".
 		args = append(args, "--max-budget-usd", strconv.FormatFloat(math.Ceil(spec.MaxBudgetUSD*100)/100, 'f', 2, 64))
@@ -154,18 +150,24 @@ func validateMCPURL(raw string) error {
 	return nil
 }
 
-func writeClaudeMCPConfig(directory, endpoint string) (string, error) {
+// writeClaudeMCPConfig writes the app's MCP server entry. Under LEAN the
+// entry sets alwaysLoad, so Claude Code (2.1.332) sends the six collaboration
+// tool schemas with the first request instead of deferring them behind a
+// ToolSearch round-trip (AEP-09: request 1 of 7 only loaded these schemas).
+func writeClaudeMCPConfig(directory, endpoint string, lean bool) (string, error) {
 	if err := validateMCPURL(endpoint); err != nil {
 		return "", err
 	}
 	// Claude expands the literal environment placeholder at launch; the
 	// plaintext token never goes into the config or process arguments.
-	config := map[string]any{"mcpServers": map[string]any{
-		MCPServerName: map[string]any{
-			"type": "http", "url": endpoint,
-			"headers": map[string]string{"Authorization": "Bearer ${AE_TOKEN}"},
-		},
-	}}
+	server := map[string]any{
+		"type": "http", "url": endpoint,
+		"headers": map[string]string{"Authorization": "Bearer ${AE_TOKEN}"},
+	}
+	if lean {
+		server["alwaysLoad"] = true
+	}
+	config := map[string]any{"mcpServers": map[string]any{MCPServerName: server}}
 	data, err := json.Marshal(config)
 	if err != nil {
 		return "", err
@@ -187,7 +189,7 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 			runErr = errors.Join(runErr, fmt.Errorf("remove Claude MCP config directory: %w", cleanupErr))
 		}
 	}()
-	path, err := writeClaudeMCPConfig(directory, spec.MCPURL)
+	path, err := writeClaudeMCPConfig(directory, spec.MCPURL, spec.Lean)
 	if err != nil {
 		return TurnResult{}, err
 	}

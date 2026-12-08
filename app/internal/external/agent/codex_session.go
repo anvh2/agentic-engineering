@@ -157,14 +157,24 @@ type codexSession struct {
 	handler func(codexRPC)
 }
 
-func startCodexSession(ctx context.Context, spec TurnSpec, credential, fingerprint string, grace time.Duration) (_ *codexSession, err error) {
-	if _, err := CodexArgs(spec); err != nil { // validate the same native boundary as per-turn exec
-		return nil, err
-	}
+// codexServerArgs launches the app-server with the same MCP grant and launch
+// profile as a per-turn exec.
+func codexServerArgs(spec TurnSpec) []string {
 	args := []string{"app-server", "--listen", "stdio://",
 		"-c", "mcp_servers." + MCPServerName + ".url=" + strconv.Quote(spec.MCPURL),
 		"-c", "mcp_servers." + MCPServerName + ".bearer_token_env_var=" + strconv.Quote(TokenEnv),
 		"-c", "mcp_servers." + MCPServerName + ".default_tools_approval_mode=\"approve\""}
+	if spec.Lean {
+		args = append(args, codexLeanArgs()...)
+	}
+	return args
+}
+
+func startCodexSession(ctx context.Context, spec TurnSpec, credential, fingerprint string, grace time.Duration) (_ *codexSession, err error) {
+	if _, err := CodexArgs(spec); err != nil { // validate the same native boundary as per-turn exec
+		return nil, err
+	}
+	args := codexServerArgs(spec)
 	files := append([]*os.File(nil), spec.LeaseFiles...)
 	env := map[string]string{TokenEnv: credential}
 	degraded := ""

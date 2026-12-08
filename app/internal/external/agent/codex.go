@@ -13,9 +13,10 @@ import (
 	team "github.com/anvh2/agentic-engineering/app/internal/models/team"
 )
 
-// CodexArgs preserves user instructions, tools, skills and configuration. Only
-// this application's bounded MCP tools are preapproved; execution remains in
-// the native workspace-write sandbox. The token itself is never an argument.
+// CodexArgs preserves user instructions, tools, skills and configuration; LEAN
+// adds only the overrides of codexLeanArgs. Only this application's bounded MCP
+// tools are preapproved; execution remains in the native workspace-write
+// sandbox. The token itself is never an argument.
 func CodexArgs(spec TurnSpec) ([]string, error) {
 	if spec.Binary.Kind != Codex || !filepath.IsAbs(spec.Binary.Path) || !filepath.IsAbs(spec.Workdir) || spec.Token == "" || spec.Prompt == "" {
 		return nil, errors.New("invalid Codex turn specification")
@@ -33,6 +34,9 @@ func CodexArgs(spec TurnSpec) ([]string, error) {
 		"-c", "mcp_servers." + MCPServerName + ".url=" + strconv.Quote(spec.MCPURL),
 		"-c", "mcp_servers." + MCPServerName + ".bearer_token_env_var=" + strconv.Quote(TokenEnv),
 		"-c", "mcp_servers." + MCPServerName + ".default_tools_approval_mode=\"approve\"",
+	}
+	if spec.Lean {
+		args = append(args, codexLeanArgs()...)
 	}
 	for _, dir := range spec.AddDirs {
 		if !filepath.IsAbs(dir) {
