@@ -426,3 +426,16 @@ func (r *IssueRuntime) PreviewExecutionContext(agentID, projectID string) (issue
 	result, err := service.PreviewExecutionContext(ctx, agentID, projectID)
 	return result, issues.PublicError(err)
 }
+
+// WorkingRoleSkillPreferences returns stored exclusions for one role and harness.
+func (r *IssueRuntime) WorkingRoleSkillPreferences(role, harness string) ([]string, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return nil, err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return nil, err
+	}
+	return registry.RoleSkillPreferences(ctx, role, harness)
+}
