@@ -2,6 +2,9 @@ package desktop
 
 import (
 	"context"
+ "os"
+ "path/filepath"
+ "github.com/anvh2/agentic-engineering/app/internal/service/doctor"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 
@@ -459,4 +462,30 @@ func (r *IssueRuntime) SaveWorkingRoleSkillPreferences(role, harness string, nam
 func (r *IssueRuntime) PreviewClaudeRoleSkillSettings(names []string) (string, error) {
 	payload, err := agent.PreviewClaudeRoleSettings(names)
 	return string(payload), err
+}
+
+// DiscoverSelectedWorkspaceMCP uses only the persisted selected project's default
+// repository. It never accepts a filesystem path from the frontend.
+func (r *IssueRuntime) DiscoverSelectedWorkspaceMCP(name string) doctor.MCPInventory {
+ if name != "Claude" { return doctor.MCPInventory{Servers: []doctor.MCPServer{}, Warnings: []string{"Workspace MCP discovery is unsupported for this harness"}} }
+ home, err := os.UserHomeDir()
+ if err != nil { return doctor.MCPInventory{Servers: []doctor.MCPServer{}, Warnings: []string{"User home unavailable"}} }
+ selected, err := r.SelectedProject("", false)
+ if err == nil && selected != "" {
+  projects, listErr := r.WorkingProjects(nil, false)
+  if listErr == nil {
+   for _, project := range projects {
+    if project.ID != selected { continue }
+    for _, repo := range project.Repositories {
+     if repo.ID != project.DefaultRepository || !filepath.IsAbs(repo.Path) { continue }
+     if info, statErr := os.Stat(repo.Path); statErr == nil && info.IsDir() {
+      return doctor.DiscoverClaudeMCP(home, filepath.Clean(repo.Path))
+     }
+    }
+   }
+  }
+ }
+ result := doctor.DiscoverClaudeMCP(home, "")
+ result.Warnings = append(result.Warnings, "Selected project default repository unavailable; showing global declarations only")
+ return result
 }
