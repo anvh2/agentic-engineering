@@ -29,8 +29,16 @@ type SkillCandidate = {name:string;source:string;scope:string;path:string};
 type SkillInventory = {skills:SkillCandidate[];warnings:string[]};
 type DoctorBridge = {go?:{cmd?:{AgentConnection?:{DiscoverUserSkills(name:Agent):Promise<SkillInventory>}}}};
 const skillRequests = new WeakMap<HTMLElement, object>();
+const inventoryCache=new Map<Agent,Promise<SkillInventory>>();
+function loadInventory(harness:Agent,native:NonNullable<NonNullable<NonNullable<DoctorBridge["go"]>["cmd"]>["AgentConnection"]>,force:boolean):Promise<SkillInventory>{
+ if(!force){const cached=inventoryCache.get(harness);if(cached)return cached;}
+ const pending=Promise.resolve().then(()=>native.DiscoverUserSkills(harness));
+ inventoryCache.set(harness,pending);
+ void pending.catch(()=>{if(inventoryCache.get(harness)===pending)inventoryCache.delete(harness);});
+ return pending;
+}
 
-async function refreshRoleSkills(root:HTMLElement):Promise<void>{
+async function refreshRoleSkills(root:HTMLElement,force=false):Promise<void>{
  const request={};
  skillRequests.set(root,request);
  const harness=root.querySelector<HTMLSelectElement>("[data-skill-harness]")?.value;
@@ -40,11 +48,11 @@ async function refreshRoleSkills(root:HTMLElement):Promise<void>{
  const native=(window as unknown as DoctorBridge).go?.cmd?.AgentConnection;
  if(!native?.DiscoverUserSkills){output.textContent="Native discovery is unavailable. Open an updated desktop build.";return;}
  try{
-  const result=await native.DiscoverUserSkills(harness);
+  const result=await loadInventory(harness,native,force);
   if(skillRequests.get(root)!==request||!root.isConnected)return;
   const esc=escapeHTML;
-  output.innerHTML=`<p class="team-note">${result.skills.length} filesystem candidates · Native availability not verified</p>
-   <div class="overflow"><table><thead><tr><th>Skill</th><th>Source / Scope</th><th>Usage</th><th>Configuration</th></tr></thead><tbody>${result.skills.map(skill=>`<tr><td title="${esc(skill.path)}">${esc(skill.name)}</td><td>${esc(skill.source)} / ${esc(skill.scope)}</td><td>Not measured</td><td>Native managed</td></tr>`).join("")}</tbody></table></div>
+  output.innerHTML=`<div class="between"><input type="search" data-skill-search placeholder="Search skills" aria-label="Search skills"><select data-skill-scope aria-label="Skill scope"><option value="">All scopes</option><option>Global</option><option>Local</option></select></div><p class="team-note">${result.skills.length} filesystem candidates · Native availability not verified</p>
+   <div class="overflow"><table><thead><tr><th>Skill</th><th>Source / Scope</th><th>Usage</th><th>Configuration</th></tr></thead><tbody>${result.skills.map(skill=>`<tr data-skill-name="${esc(skill.name.toLowerCase())}" data-skill-scope-value="${esc(skill.scope)}"><td title="${esc(skill.path)}">${esc(skill.name)}</td><td>${esc(skill.source)} / ${esc(skill.scope)}</td><td>Not measured</td><td>Native managed</td></tr>`).join("")}</tbody></table></div>
    ${result.skills.length?"":'<p class="team-note">No user skill files found.</p>'}
    ${result.warnings.map(w=>`<p class="note">${esc(w)}</p>`).join("")}`;
  }catch{
@@ -55,12 +63,38 @@ document.addEventListener("click",event=>{
  if(!(event.target instanceof Element))return;
  const button=event.target.closest("[data-skill-rescan]");
  const root=button?.closest<HTMLElement>("[data-role-native-capabilities]");
- if(root)void refreshRoleSkills(root);
+ if(root)void refreshRoleSkills(root,true);
 });
 document.addEventListener("change",event=>{
  if(!(event.target instanceof HTMLSelectElement)||!event.target.matches("[data-skill-harness]"))return;
  const root=event.target.closest<HTMLElement>("[data-role-native-capabilities]");
  if(root)void refreshRoleSkills(root);
+});
+
+function filterSkillRows(root:HTMLElement):void{
+ const query=root.querySelector<HTMLInputElement>("[data-skill-search]")?.value.trim().toLowerCase()||"";
+ const scope=root.querySelector<HTMLSelectElement>("[data-skill-scope]")?.value||"";
+ for(const row of root.querySelectorAll<HTMLElement>("[data-skill-name]")){
+  row.hidden=!(row.dataset.skillName||"").includes(query)||!!scope&&row.dataset.skillScopeValue!==scope;
+ }
+}
+document.addEventListener("input",event=>{
+ if(!(event.target instanceof HTMLInputElement)||!event.target.matches("[data-skill-search]"))return;
+ const root=event.target.closest<HTMLElement>("[data-role-native-capabilities]");
+ if(root)filterSkillRows(root);
+});
+document.addEventListener("change",event=>{
+ if(!(event.target instanceof HTMLSelectElement)||!event.target.matches("[data-skill-scope]"))return;
+ const root=event.target.closest<HTMLElement>("[data-role-native-capabilities]");
+ if(root)filterSkillRows(root);
+});
+document.addEventListener("click",event=>{
+ if(!(event.target instanceof Element))return;
+ const tab=event.target.closest<HTMLElement>("[data-capability-tab]");
+ const root=tab?.closest<HTMLElement>("[data-role-native-capabilities]");
+ if(!root||!tab)return;
+ for(const panel of root.querySelectorAll<HTMLElement>("[data-capability-panel]"))panel.hidden=panel.dataset.capabilityPanel!==tab.dataset.capabilityTab;
+ for(const button of root.querySelectorAll<HTMLElement>("[data-capability-tab]"))button.setAttribute("aria-pressed",String(button===tab));
 });
 
 // Scan once per mounted role detail, not on every DOM mutation or render of results.
@@ -80,9 +114,9 @@ function nativeCapabilitiesSection(name:string):string {
   <div class="between"><h3>Native capabilities</h3><small class="muted">Role-scoped</small></div>
   <p class="team-note">Agents assigned to ${escapeHTML(name)} inherit native defaults.</p>
   <div class="between"><label for="role-capability-harness">Harness</label><select id="role-capability-harness" data-skill-harness><option value="Claude">Claude Code</option><option value="Codex">Codex CLI</option></select><button data-skill-rescan>Refresh</button></div>
-  <div class="team-assignment"><strong>Skills</strong><div data-skill-results aria-live="polite"><p class="team-note">Discovering user skill files…</p></div></div>
-  <div class="team-assignment"><strong>MCP servers</strong><p class="team-note">Native managed until role-scoped controls are verified.</p></div>
-  <div class="team-assignment"><strong>Plugins</strong><p class="team-note">Native managed until role-scoped controls are verified.</p></div>
+  <div class="between" role="group" aria-label="Capability category"><button data-capability-tab="skills" aria-pressed="true">Skills</button><button data-capability-tab="mcp" aria-pressed="false">MCP servers</button><button data-capability-tab="plugins" aria-pressed="false">Plugins</button></div><div class="team-assignment" data-capability-panel="skills"><div data-skill-results aria-live="polite"><p class="team-note">Discovering user skill files…</p></div></div>
+  <div class="team-assignment" data-capability-panel="mcp" hidden><strong>MCP servers</strong><p class="team-note">Native managed until role-scoped controls are verified.</p></div>
+  <div class="team-assignment" data-capability-panel="plugins" hidden><strong>Plugins</strong><p class="team-note">Native managed until role-scoped controls are verified.</p></div>
   <p class="note">Required tools, authentication, sandbox, permissions and telemetry are preserved. Personal harness settings are not modified.</p>
   <div class="between"><small class="muted">Preference storage is not connected.</small><button disabled>Save capabilities</button></div>
  </div>`;
