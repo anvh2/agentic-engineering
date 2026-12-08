@@ -28,6 +28,14 @@ function harnessStatus(name:Agent):string {
 type SkillCandidate = {name:string;source:string;scope:string;path:string};
 type SkillInventory = {skills:SkillCandidate[];warnings:string[]};
 type DoctorBridge = {go?:{cmd?:{AgentConnection?:{DiscoverUserSkills(name:Agent):Promise<SkillInventory>}}}};
+type PreferenceBridge={WorkingRoleSkillPreferences(role:string,harness:string):Promise<string[]>;SaveWorkingRoleSkillPreferences(role:string,harness:string,names:string[]):Promise<void>};
+function preferenceBridge():PreferenceBridge|undefined{return (window as unknown as {go?:{cmd?:{IssueRuntime?:PreferenceBridge}}}).go?.cmd?.IssueRuntime;}
+const drafts=new WeakMap<HTMLElement,{role:string;harness:string;names:Set<string>;busy:boolean}>();
+function updatePreferencePreview(root:HTMLElement):void{
+ const draft=drafts.get(root);
+ const preview=root.querySelector<HTMLElement>("[data-preference-preview]");
+ if(draft&&preview)preview.textContent=JSON.stringify({role:draft.role,harness:draft.harness,excludedSkills:[...draft.names].sort()},null,2);
+}
 const skillRequests = new WeakMap<HTMLElement, object>();
 const inventoryCache=new Map<Agent,Promise<SkillInventory>>();
 function loadInventory(harness:Agent,native:NonNullable<NonNullable<NonNullable<DoctorBridge["go"]>["cmd"]>["AgentConnection"]>,force:boolean):Promise<SkillInventory>{
@@ -44,17 +52,23 @@ async function refreshRoleSkills(root:HTMLElement,force=false):Promise<void>{
  const harness=root.querySelector<HTMLSelectElement>("[data-skill-harness]")?.value;
  const output=root.querySelector<HTMLElement>("[data-skill-results]");
  if(!output||(harness!=="Claude"&&harness!=="Codex"))return;
+ drafts.delete(root);
  output.textContent="Discovering user skills…";
  const native=(window as unknown as DoctorBridge).go?.cmd?.AgentConnection;
  if(!native?.DiscoverUserSkills){output.textContent="Native discovery is unavailable. Open an updated desktop build.";return;}
  try{
-  const result=await loadInventory(harness,native,force);
+  const api=preferenceBridge();
+  const role=root.dataset.roleName||"";
+  const [result,stored]=await Promise.all([loadInventory(harness,native,force),api?.WorkingRoleSkillPreferences(role,harness.toUpperCase())??Promise.reject(new Error("Preferences unavailable"))]);
   if(skillRequests.get(root)!==request||!root.isConnected)return;
   const esc=escapeHTML;
+  const draft={role,harness:harness.toUpperCase(),names:new Set(stored),busy:false};
+  drafts.set(root,draft);
   output.innerHTML=`<div class="between"><input type="search" data-skill-search placeholder="Search skills" aria-label="Search skills"><select data-skill-scope aria-label="Skill scope"><option value="">All scopes</option><option>Global</option><option>Local</option></select></div><p class="team-note">${result.skills.length} filesystem candidates · Native availability not verified</p>
-   <div class="overflow"><table><thead><tr><th>Skill</th><th>Source / Scope</th><th>Usage</th><th>Configuration</th></tr></thead><tbody>${result.skills.map(skill=>`<tr data-skill-name="${esc(skill.name.toLowerCase())}" data-skill-scope-value="${esc(skill.scope)}"><td title="${esc(skill.path)}">${esc(skill.name)}</td><td>${esc(skill.source)} / ${esc(skill.scope)}</td><td>Not measured</td><td>Native managed</td></tr>`).join("")}</tbody></table></div>
+   <div class="overflow"><table><thead><tr><th>Skill</th><th>Source / Scope</th><th>Usage</th><th>Configuration</th></tr></thead><tbody>${result.skills.map(skill=>`<tr data-skill-name="${esc(skill.name.toLowerCase())}" data-skill-scope-value="${esc(skill.scope)}"><td title="${esc(skill.path)}">${esc(skill.name)}</td><td>${esc(skill.source)} / ${esc(skill.scope)}</td><td>Not measured</td><td><select data-skill-preference="${esc(skill.name)}" aria-label="Configuration for ${esc(skill.name)}"><option value="INHERIT" ${draft.names.has(skill.name)?"":"selected"}>Inherit</option><option value="EXCLUDE" ${draft.names.has(skill.name)?"selected":""}>Exclude</option></select></td></tr>`).join("")}</tbody></table></div>
    ${result.skills.length?"":'<p class="team-note">No user skill files found.</p>'}
-   ${result.warnings.map(w=>`<p class="note">${esc(w)}</p>`).join("")}`;
+   ${result.warnings.map(w=>`<p class="note">${esc(w)}</p>`).join("")}<p class="note">Desired preferences only. Native enforcement is not implemented.</p><details><summary>Preview desired configuration</summary><pre data-preference-preview></pre></details><div class="between"><button data-preference-reset>Reset to inherit</button><button data-preference-save>Save preferences</button></div><p data-preference-status aria-live="polite"></p>`;
+  updatePreferencePreview(root);
  }catch{
   if(skillRequests.get(root)===request&&root.isConnected)output.textContent="Skill discovery failed. Retry the scan.";
  }
@@ -71,6 +85,37 @@ document.addEventListener("change",event=>{
  if(root)void refreshRoleSkills(root);
 });
 
+document.addEventListener("change",event=>{
+ if(!(event.target instanceof HTMLSelectElement)||!event.target.matches("[data-skill-preference]"))return;
+ const root=event.target.closest<HTMLElement>("[data-role-native-capabilities]");
+ if(!root)return;
+ const draft=drafts.get(root),name=event.target.dataset.skillPreference;
+ if(!draft||!name||draft.busy)return;
+ if(event.target.value==="EXCLUDE")draft.names.add(name);else draft.names.delete(name);
+ updatePreferencePreview(root);
+});
+document.addEventListener("click",async event=>{
+ if(!(event.target instanceof Element))return;
+ const button=event.target.closest<HTMLButtonElement>("[data-preference-save],[data-preference-reset]");
+ const root=button?.closest<HTMLElement>("[data-role-native-capabilities]");
+ if(!root||!button)return;
+ const draft=drafts.get(root);
+ if(!draft||draft.busy)return;
+ if(button.hasAttribute("data-preference-reset")){
+  draft.names.clear();
+  for(const select of root.querySelectorAll<HTMLSelectElement>("[data-skill-preference]"))select.value="INHERIT";
+  updatePreferencePreview(root);return;
+ }
+ const status=root.querySelector<HTMLElement>("[data-preference-status]");
+ const api=preferenceBridge();
+ if(!api||!status)return;
+ draft.busy=true;
+ const controls=[...root.querySelectorAll<HTMLButtonElement|HTMLSelectElement>("[data-preference-save],[data-preference-reset],[data-skill-preference],[data-skill-harness],[data-skill-rescan]")];
+ for(const control of controls)control.disabled=true;
+ try{await api.SaveWorkingRoleSkillPreferences(draft.role,draft.harness,[...draft.names].sort());status.textContent="Preferences saved. Native enforcement pending.";}
+ catch{status.textContent="Save failed. Retry without leaving this role.";}
+ finally{draft.busy=false;for(const control of controls)control.disabled=false;}
+});
 function filterSkillRows(root:HTMLElement):void{
  const query=root.querySelector<HTMLInputElement>("[data-skill-search]")?.value.trim().toLowerCase()||"";
  const scope=root.querySelector<HTMLSelectElement>("[data-skill-scope]")?.value||"";
@@ -110,7 +155,7 @@ roleDiscoveryObserver.observe(document.documentElement,{childList:true,subtree:t
 
 // Discovery is read-only until preference persistence and enforcement are verified.
 function nativeCapabilitiesSection(name:string):string {
- return `<div class="team-section" data-role-native-capabilities>
+ return `<div class="team-section" data-role-native-capabilities data-role-name="${escapeHTML(name)}">
   <div class="between"><h3>Native capabilities</h3><small class="muted">Role-scoped</small></div>
   <p class="team-note">Agents assigned to ${escapeHTML(name)} inherit native defaults.</p>
   <div class="between"><label for="role-capability-harness">Harness</label><select id="role-capability-harness" data-skill-harness><option value="Claude">Claude Code</option><option value="Codex">Codex CLI</option></select><button data-skill-rescan>Refresh</button></div>
@@ -118,7 +163,7 @@ function nativeCapabilitiesSection(name:string):string {
   <div class="team-assignment" data-capability-panel="mcp" hidden><strong>MCP servers</strong><p class="team-note">Native managed until role-scoped controls are verified.</p></div>
   <div class="team-assignment" data-capability-panel="plugins" hidden><strong>Plugins</strong><p class="team-note">Native managed until role-scoped controls are verified.</p></div>
   <p class="note">Required tools, authentication, sandbox, permissions and telemetry are preserved. Personal harness settings are not modified.</p>
-  <div class="between"><small class="muted">Preference storage is not connected.</small><button disabled>Save capabilities</button></div>
+  
  </div>`;
 }
 
