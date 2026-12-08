@@ -25,6 +25,26 @@ function harnessStatus(name:Agent):string {
  const label=harnessLabel(name);
  return '<span class="team-connection-status '+(harnessReady(name)?"connected":label==="Checking"?"checking":"unavailable")+'"><i aria-hidden="true"></i>'+escapeHTML(label)+'</span>';
 }
+// Role preferences are local configuration, independent of imported role knowledge.
+// Until discovery and persistence are connected, do not fabricate inventory or allow saves.
+function nativeCapabilitiesSection(name:string):string {
+ return `<div class="team-section" data-role-native-capabilities>
+  <div class="between"><h3>Native capabilities</h3><small class="muted">Role-scoped</small></div>
+  <p class="team-note">Agents assigned to ${escapeHTML(name)} inherit native defaults unless explicit role preferences are configured.</p>
+  <label for="role-capability-harness">Harness</label>
+  <select id="role-capability-harness" disabled><option>Claude Code / Codex CLI</option></select>
+  <div class="team-assignment"><strong>Skills</strong>
+   <p class="team-note">Native skill discovery is not connected yet. No skill inventory or usage statistics are available.</p>
+   <div class="overflow"><table><thead><tr><th>Skill</th><th>Source / Scope</th><th>Usage</th><th>Configuration</th></tr></thead><tbody></tbody></table></div>
+   <p class="team-note">No discovered skills to display.</p>
+  </div>
+  <div class="team-assignment"><strong>MCP servers</strong><p class="team-note">Native managed until role-scoped controls are verified.</p></div>
+  <div class="team-assignment"><strong>Plugins</strong><p class="team-note">Native managed until role-scoped controls are verified.</p></div>
+  <p class="note">Required tools, authentication, sandbox, permissions and telemetry are preserved. Personal harness settings are not modified.</p>
+  <div class="between"><small class="muted">Discovery and preference storage are not connected.</small><button disabled>Save capabilities</button></div>
+ </div>`;
+}
+
 function renderRoles(ctx:ViewContext):string {
  const {state,nav}=ctx;
  const names=Object.keys(state.roles);
@@ -33,7 +53,7 @@ function renderRoles(ctx:ViewContext):string {
  if(nav.detail==="role-detail"&&Object.hasOwn(state.roles,name)){
   const readOnly=roleReadOnly(state,name);
   const notice=readOnly?'<p class="team-note">'+(state.roleOrigins?.[name]==="RETIRED"?"Retired: the knowledge source no longer lists this role, but an agent still uses it.":"Imported from the knowledge source; sync a new revision to change it.")+'</p>':"";
-  return '<div class="team-toolbar"><button data-team-resource-back>← All roles</button><h2>'+escapeHTML(name)+'</h2></div><div class="team-profile"><h2 class="team-identity">'+escapeHTML(name)+'</h2><div class="team-section"><h3>Base knowledge</h3>'+notice+'<textarea id="role-knowledge" class="editor" '+(readOnly?"readonly":"")+'>'+escapeHTML(state.roles[name])+'</textarea>'+(readOnly?"":'<div class="right">'+action("Save role","data-save-role",true)+'</div>')+'</div></div>';
+  return '<div class="team-toolbar"><button data-team-resource-back>← All roles</button><h2>'+escapeHTML(name)+'</h2></div><div class="team-profile"><h2 class="team-identity">'+escapeHTML(name)+'</h2><div class="team-section"><h3>Base knowledge</h3>'+notice+'<textarea id="role-knowledge" class="editor" '+(readOnly?"readonly":"")+'>'+escapeHTML(state.roles[name])+'</textarea>'+(readOnly?"":'<div class="right">'+action("Save role","data-save-role",true)+'</div>')+'</div>'+nativeCapabilitiesSection(name)+'</div>';
  }
  return '<div class="team-toolbar"><h2>All roles</h2><button data-open="role">+ New role</button></div><div class="overflow"><table><thead><tr><th>Role</th><th>Source</th><th>Agents</th></tr></thead><tbody>'+names.map(name=>'<tr><td><button class="team-link" data-team-role="'+escapeHTML(name)+'"><span class="team-avatar">'+escapeHTML(name[0])+'</span>'+escapeHTML(name)+'</button></td><td>'+escapeHTML(state.roleOrigins?.[name]||"Local")+'</td><td>'+profiles(state).filter(a=>a.role===name).length+'</td></tr>').join("")+'</tbody></table></div><p class="team-note">'+names.length+' roles</p>';
 }
