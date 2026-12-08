@@ -37,7 +37,7 @@ function updatePreferencePreview(root:HTMLElement):void{
  const preview=root.querySelector<HTMLElement>("[data-preference-preview]");
  if(!draft||!preview)return;
  const names=[...draft.names].sort();
- const rows=[...root.querySelectorAll<HTMLSelectElement>("[data-skill-preference]")];
+ const rows=Array.from(root.querySelectorAll<HTMLSelectElement>("[data-skill-preference]"));
  const excluded=rows.filter(row=>draft.names.has(row.dataset.skillPreference||"")).length;
  for(const [key,value] of [["total",rows.length],["inherited",rows.length-excluded],["excluded",excluded]] as const){
   const metric=root.querySelector<HTMLElement>('[data-cap-metric="'+key+'"]');if(metric)metric.textContent=String(value);
@@ -45,6 +45,7 @@ function updatePreferencePreview(root:HTMLElement):void{
  const dirty=names.length!==draft.saved.size||names.some(name=>!draft.saved.has(name));
  const save=root.querySelector<HTMLButtonElement>("[data-preference-save]");if(save)save.disabled=!dirty||draft.busy;
  const status=root.querySelector<HTMLElement>("[data-preference-status]");if(status)status.textContent=dirty?"Unsaved changes":"No unsaved changes";
+ for(const row of rows){row.dataset.preferenceState=row.value;}
  filterSkillRows(root);
  preview.textContent=JSON.stringify({role:draft.role,harness:draft.harness,excludedSkills:names},null,2);
  const native=root.querySelector<HTMLElement>("[data-native-settings-preview]");
@@ -89,8 +90,8 @@ async function refreshRoleSkills(root:HTMLElement,force=false):Promise<void>{
   const esc=escapeHTML;
   const draft={role,harness:harness.toUpperCase(),names:new Set(stored),saved:new Set(stored),busy:false};
   drafts.set(root,draft);
-  output.innerHTML=`<div class="cap-metrics"><div>Discovered<strong data-cap-metric="total"></strong></div><div>Inherited<strong data-cap-metric="inherited"></strong></div><div>Excluded<strong data-cap-metric="excluded"></strong></div></div><div class="cap-search"><input type="search" data-skill-search placeholder="Search skills" aria-label="Search skills"><select data-skill-scope aria-label="Skill scope"><option value="">All scopes</option><option>Global</option><option>Local</option></select><button data-cap-review>Review suggestions</button></div><div class="cap-filters" role="group" aria-label="Configuration filter">${["All","Inherited","Excluded","Unused"].map(f=>`<button data-cap-filter="${f}" aria-pressed="${f==="All"}">${f}</button>`).join("")}</div><div class="cap-suggestions" hidden><strong>Review suggestions</strong><p class="team-note">Historical usage has not been measured. No evidence-based exclusions are available yet.</p></div>
-   <div class="overflow cap-table"><table><thead><tr><th>Skill</th><th>Source / Scope</th><th>Usage</th><th>Configuration</th></tr></thead><tbody>${result.skills.map(skill=>`<tr data-skill-name="${esc(skill.name.toLowerCase())}" data-skill-scope-value="${esc(skill.scope)}"><td title="${esc(skill.path)}">${esc(skill.name)}</td><td>${esc(skill.source)} / ${esc(skill.scope)}</td><td>Not measured</td><td><select data-skill-preference="${esc(skill.name)}" aria-label="Configuration for ${esc(skill.name)}"><option value="INHERIT" ${draft.names.has(skill.name)?"":"selected"}>Inherit</option><option value="EXCLUDE" ${draft.names.has(skill.name)?"selected":""}>Exclude</option></select></td></tr>`).join("")}</tbody></table><p data-cap-empty class="team-note" hidden>No matching skills.</p></div>
+  output.innerHTML=`<div class="cap-metrics"><div>Discovered<strong data-cap-metric="total"></strong></div><div>Inherited<strong data-cap-metric="inherited"></strong></div><div>Requested exclusions<strong data-cap-metric="excluded"></strong></div></div><div class="cap-search"><input type="search" data-skill-search placeholder="Search skills" aria-label="Search skills"><select data-skill-scope aria-label="Skill scope"><option value="">All scopes</option><option>Global</option><option>Local</option></select><button data-cap-review>Review suggestions</button></div><div class="cap-filters" role="group" aria-label="Configuration filter">${["All","Inherited","Excluded","Unused"].map(f=>`<button data-cap-filter="${f}" aria-pressed="${f==="All"}">${f}</button>`).join("")}<span class="cap-bulk"><button data-cap-bulk="inherit">Inherit all</button><button data-cap-bulk="exclude">Exclude selected</button></span></div><div class="cap-suggestions" hidden><strong>Review suggestions</strong><p class="team-note">Historical usage has not been measured. No evidence-based exclusions are available yet.</p></div>
+   <div class="overflow cap-table"><table><thead><tr><th>Skill</th><th>Source / Scope</th><th>Usage</th><th>Configuration</th></tr></thead><tbody>${result.skills.map(skill=>`<tr data-skill-name="${esc(skill.name.toLowerCase())}" data-skill-scope-value="${esc(skill.scope)}"><td title="${esc(skill.path)}"><label class="cap-skill-label"><input type="checkbox" data-cap-selected aria-label="Select ${esc(skill.name)}">${esc(skill.name)}</label></td><td>${esc(skill.source)} / ${esc(skill.scope)}</td><td>Not measured</td><td><select data-skill-preference="${esc(skill.name)}" aria-label="Configuration for ${esc(skill.name)}"><option value="INHERIT" ${draft.names.has(skill.name)?"":"selected"}>Inherit</option><option value="EXCLUDE" ${draft.names.has(skill.name)?"selected":""}>Exclude</option></select></td></tr>`).join("")}</tbody></table><p data-cap-empty class="team-note" hidden>No matching skills.</p></div>
    ${result.skills.length?"":'<p class="team-note">No user skill files found.</p>'}
    <p class="team-note cap-warning">Filesystem inventory only. Native availability and usage are unverified. Desired preferences are not enforced.</p>${result.warnings.length?`<details class="cap-warnings"><summary>Discovery details</summary>${result.warnings.map(w=>`<p class="team-note">${esc(w)}</p>`).join("")}</details>`:""}<details><summary>Preview desired configuration</summary><pre data-preference-preview></pre><p class="team-note">Unverified native configuration — preview only, not applied.</p><pre data-native-settings-preview></pre></details><div class="cap-footer"><span data-preference-status aria-live="polite"></span><button data-preference-reset>Reset</button><button class="primary" data-preference-save>Save preferences</button></div>`;
   updatePreferencePreview(root);
@@ -127,15 +128,16 @@ document.addEventListener("click",async event=>{
  const draft=drafts.get(root);
  if(!draft||draft.busy)return;
  if(button.hasAttribute("data-preference-reset")){
-  draft.names.clear();
-  for(const select of root.querySelectorAll<HTMLSelectElement>("[data-skill-preference]"))select.value="INHERIT";
+  draft.names=new Set(draft.saved);
+  for(const select of Array.from(root.querySelectorAll<HTMLSelectElement>("[data-skill-preference]")))select.value=draft.names.has(select.dataset.skillPreference||"")?"EXCLUDE":"INHERIT";
   updatePreferencePreview(root);return;
  }
  const status=root.querySelector<HTMLElement>("[data-preference-status]");
  const api=preferenceBridge();
  if(!api||!status)return;
+ if(!window.confirm("Save requested role skill preferences? Native enforcement is not implemented yet."))return;
  draft.busy=true;
- const controls=[...root.querySelectorAll<HTMLButtonElement|HTMLSelectElement>("[data-preference-save],[data-preference-reset],[data-skill-preference],[data-skill-harness],[data-skill-rescan]")];
+ const controls=Array.from(root.querySelectorAll<HTMLButtonElement|HTMLSelectElement>("[data-preference-save],[data-preference-reset],[data-skill-preference],[data-skill-harness],[data-skill-rescan],[data-cap-bulk]"));
  for(const control of controls)control.disabled=true;
  try{await api.SaveWorkingRoleSkillPreferences(draft.role,draft.harness,[...draft.names].sort());draft.saved=new Set(draft.names);status.textContent="Preferences saved. Native enforcement pending.";}
  catch{status.textContent="Save failed. Retry without leaving this role.";}
@@ -147,15 +149,33 @@ document.addEventListener("click",event=>{
  const root=button?.closest<HTMLElement>("[data-role-native-capabilities]");
  if(!button||!root)return;
  if(button.hasAttribute("data-cap-review")){const panel=root.querySelector<HTMLElement>(".cap-suggestions");if(panel)panel.hidden=!panel.hidden;return;}
- for(const filter of root.querySelectorAll("[data-cap-filter]"))filter.setAttribute("aria-pressed",String(filter===button));
+ for(const filter of Array.from(root.querySelectorAll("[data-cap-filter]")))filter.setAttribute("aria-pressed",String(filter===button));
  filterSkillRows(root);
+});
+document.addEventListener("click",event=>{
+ if(!(event.target instanceof Element))return;
+ const button=event.target.closest<HTMLButtonElement>("[data-cap-bulk]");
+ const root=button?.closest<HTMLElement>("[data-role-native-capabilities]");
+ if(!button||!root)return;
+ const draft=drafts.get(root);
+ if(!draft||draft.busy)return;
+ const inherit=button.dataset.capBulk==="inherit";
+ if(inherit)draft.names.clear();
+ for(const row of Array.from(root.querySelectorAll<HTMLElement>("[data-skill-name]"))){
+  const select=row.querySelector<HTMLSelectElement>("[data-skill-preference]");
+  const checked=row.querySelector<HTMLInputElement>("[data-cap-selected]");
+  if(!select)continue;
+  if(!inherit&&checked?.checked)draft.names.add(select.dataset.skillPreference||"");
+ }
+ for(const select of Array.from(root.querySelectorAll<HTMLSelectElement>("[data-skill-preference]")))select.value=draft.names.has(select.dataset.skillPreference||"")?"EXCLUDE":"INHERIT";
+ updatePreferencePreview(root);
 });
 function filterSkillRows(root:HTMLElement):void{
  const query=root.querySelector<HTMLInputElement>("[data-skill-search]")?.value.trim().toLowerCase()||"";
  const scope=root.querySelector<HTMLSelectElement>("[data-skill-scope]")?.value||"";
  const filter=root.querySelector<HTMLElement>('[data-cap-filter][aria-pressed="true"]')?.dataset.capFilter||"All";
  let visible=0;
- for(const row of root.querySelectorAll<HTMLElement>("[data-skill-name]")){
+ for(const row of Array.from(root.querySelectorAll<HTMLElement>("[data-skill-name]"))){
   const excluded=row.querySelector<HTMLSelectElement>("[data-skill-preference]")?.value==="EXCLUDE";
   row.hidden=!(row.dataset.skillName||"").includes(query)||!!scope&&row.dataset.skillScopeValue!==scope||filter==="Unused"||filter==="Inherited"&&excluded||filter==="Excluded"&&!excluded;
   if(!row.hidden)visible++;
@@ -177,8 +197,8 @@ document.addEventListener("click",event=>{
  const tab=event.target.closest<HTMLElement>("[data-capability-tab]");
  const root=tab?.closest<HTMLElement>("[data-role-native-capabilities]");
  if(!root||!tab)return;
- for(const panel of root.querySelectorAll<HTMLElement>("[data-capability-panel]"))panel.hidden=panel.dataset.capabilityPanel!==tab.dataset.capabilityTab;
- for(const button of root.querySelectorAll<HTMLElement>("[data-capability-tab]"))button.setAttribute("aria-pressed",String(button===tab));
+ for(const panel of Array.from(root.querySelectorAll<HTMLElement>("[data-capability-panel]")))panel.hidden=panel.dataset.capabilityPanel!==tab.dataset.capabilityTab;
+ for(const button of Array.from(root.querySelectorAll<HTMLElement>("[data-capability-tab]")))button.setAttribute("aria-pressed",String(button===tab));
 });
 
 type MCPInventory={servers:{name:string;source:string;scope:string}[];warnings:string[]};
@@ -258,7 +278,7 @@ document.addEventListener("change",event=>{
 // Scan once per mounted role detail, not on every DOM mutation or render of results.
 const scannedRoleSections=new WeakSet<HTMLElement>();
 const roleDiscoveryObserver=new MutationObserver(()=>{
- for(const root of document.querySelectorAll<HTMLElement>("[data-role-native-capabilities]")){
+ for(const root of Array.from(document.querySelectorAll<HTMLElement>("[data-role-native-capabilities]"))){
   if(scannedRoleSections.has(root))continue;
   scannedRoleSections.add(root);
   void refreshRoleSkills(root);
@@ -279,10 +299,19 @@ function nativeCapabilitiesSection(name:string):string {
 [data-role-native-capabilities] .cap-tabs button[aria-pressed=true]{border-bottom:2px solid currentColor}
 [data-role-native-capabilities] .cap-filters button[aria-pressed=true]{background:var(--surface-hover,#303036)}
 [data-role-native-capabilities] .cap-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
-[data-role-native-capabilities] .cap-metrics>div,[data-role-native-capabilities] .cap-suggestions,[data-role-native-capabilities] details{border:1px solid var(--border,#303036);border-radius:6px;padding:12px;margin-bottom:10px}
-[data-role-native-capabilities] .cap-metrics strong{display:block;font-size:21px;font-weight:500;margin-top:6px}
-[data-role-native-capabilities] .cap-table td,[data-role-native-capabilities] .cap-table th{padding:9px 8px}
-[data-role-native-capabilities] .cap-footer{margin-top:12px}
+[data-role-native-capabilities] .cap-metrics>div,[data-role-native-capabilities] .cap-suggestions,[data-role-native-capabilities] details{border:1px solid var(--border,#303036);border-radius:6px;padding:8px 10px;margin-bottom:6px}
+[data-role-native-capabilities] .cap-metrics strong{display:block;font-size:18px;font-weight:500;margin-top:3px}
+[data-role-native-capabilities] .cap-table td,[data-role-native-capabilities] .cap-table th{padding:5px 8px}
+[data-role-native-capabilities] .cap-footer{position:sticky;bottom:0;z-index:2;margin-top:8px;padding:8px 0;background:var(--surface,#161618);border-top:1px solid var(--border,#303036)}
+[data-role-native-capabilities] .team-assignment{border-top:0;margin-top:0;padding-top:0}
+[data-role-native-capabilities] .cap-bulk{margin-left:auto;display:flex;gap:6px}
+[data-role-native-capabilities] .cap-skill-label{display:flex;align-items:center;gap:8px;margin:0}
+[data-role-native-capabilities] .cap-skill-label input{width:auto;min-width:0}
+[data-role-native-capabilities] select[data-skill-preference]{appearance:auto;padding:4px 8px;min-width:92px}
+[data-role-native-capabilities] select[data-preference-state="EXCLUDE"]{color:#e0ad79}
+.role-base-knowledge{margin-top:0}
+.role-base-knowledge>summary{cursor:pointer;font-weight:600;padding:8px 0}
+.role-base-knowledge textarea.editor{min-height:100px;height:150px}
 [data-role-native-capabilities] [hidden]{display:none!important}
 </style><div class="team-section" data-role-native-capabilities data-role-name="${escapeHTML(name)}">
   <div class="cap-heading"><div><h3>Native capabilities</h3><p class="team-note">Role-scoped preferences. Native defaults are preserved.</p></div><label class="cap-harness-label" for="role-capability-harness">Harness</label><select id="role-capability-harness" data-skill-harness><option value="Claude">Claude Code</option><option value="Codex">Codex CLI</option></select><button data-skill-rescan>Refresh</button></div>
@@ -302,7 +331,7 @@ function renderRoles(ctx:ViewContext):string {
  if(nav.detail==="role-detail"&&Object.hasOwn(state.roles,name)){
   const readOnly=roleReadOnly(state,name);
   const notice=readOnly?'<p class="team-note">'+(state.roleOrigins?.[name]==="RETIRED"?"Retired: the knowledge source no longer lists this role, but an agent still uses it.":"Imported from the knowledge source; sync a new revision to change it.")+'</p>':"";
-  return '<div class="team-toolbar"><button data-team-resource-back>← All roles</button><h2>'+escapeHTML(name)+'</h2></div><div class="team-profile"><h2 class="team-identity">'+escapeHTML(name)+'</h2><div class="team-section"><h3>Base knowledge</h3>'+notice+'<textarea id="role-knowledge" class="editor" '+(readOnly?"readonly":"")+'>'+escapeHTML(state.roles[name])+'</textarea>'+(readOnly?"":'<div class="right">'+action("Save role","data-save-role",true)+'</div>')+'</div>'+nativeCapabilitiesSection(name)+'</div>';
+  return '<div class="team-toolbar"><button data-team-resource-back>← All roles</button><h2>'+escapeHTML(name)+'</h2></div><div class="team-profile"><details class="team-section role-base-knowledge"><summary>Base knowledge</summary>'+notice+'<textarea id="role-knowledge" class="editor" '+(readOnly?"readonly":"")+'>'+escapeHTML(state.roles[name])+'</textarea>'+(readOnly?"":'<div class="right">'+action("Save role","data-save-role",true)+'</div>')+'</details>'+nativeCapabilitiesSection(name)+'</div>';
  }
  return '<div class="team-toolbar"><h2>All roles</h2><button data-open="role">+ New role</button></div><div class="overflow"><table><thead><tr><th>Role</th><th>Source</th><th>Agents</th></tr></thead><tbody>'+names.map(name=>'<tr><td><button class="team-link" data-team-role="'+escapeHTML(name)+'"><span class="team-avatar">'+escapeHTML(name[0])+'</span>'+escapeHTML(name)+'</button></td><td>'+escapeHTML(state.roleOrigins?.[name]||"Local")+'</td><td>'+profiles(state).filter(a=>a.role===name).length+'</td></tr>').join("")+'</tbody></table></div><p class="team-note">'+names.length+' roles</p>';
 }
