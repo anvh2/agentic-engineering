@@ -439,3 +439,16 @@ func (r *IssueRuntime) WorkingRoleSkillPreferences(role, harness string) ([]stri
 	}
 	return registry.RoleSkillPreferences(ctx, role, harness)
 }
+
+// SaveWorkingRoleSkillPreferences saves desired exclusions, not effective settings.
+func (r *IssueRuntime) SaveWorkingRoleSkillPreferences(role, harness string, names []string) error {
+	ctx, err := r.session.get()
+	if err != nil {
+		return err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return err
+	}
+	return registry.SaveRoleSkillPreferences(ctx, role, harness, names)
+}
