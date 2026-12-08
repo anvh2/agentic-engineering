@@ -36,7 +36,7 @@ func (c ClaudeTelemetry) Environment() (map[string]string, error) {
 		"OTEL_EXPORTER_OTLP_COMPRESSION": "none",
 		"OTEL_METRICS_EXPORTER":          "otlp",
 		"OTEL_LOGS_EXPORTER":             "otlp",
-		"OTEL_TRACES_EXPORTER":           "none",
+		"OTEL_TRACES_EXPORTER":           "otlp",
 		"OTEL_LOG_USER_PROMPTS":          "0",
 		"OTEL_LOG_TOOL_DETAILS":          "0",
 	}, nil
