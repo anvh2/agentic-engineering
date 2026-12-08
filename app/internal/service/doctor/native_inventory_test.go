@@ -1,0 +1,56 @@
+package doctor
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func writeInventoryFixture(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestClaudeMCPInventoryRedactsConfiguration(t *testing.T) {
+	home, project := t.TempDir(), t.TempDir()
+	writeInventoryFixture(t, filepath.Join(home, ".claude.json"), `{"mcpServers":{"global":{"env":{"TOKEN":"secret-value"},"url":"https://private.example"}}}`)
+	writeInventoryFixture(t, filepath.Join(project, ".mcp.json"), `{"mcpServers":{"local":{"command":"private-command","args":["secret-argument"]}}}`)
+	result := DiscoverClaudeMCP(home, project)
+	if len(result.Servers) != 2 || result.Servers[0].Scope != "Global" || result.Servers[1].Scope != "Local" {
+		t.Fatalf("unexpected inventory: %+v", result)
+	}
+	data, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"secret-value", "private.example", "private-command", "secret-argument"} {
+		if strings.Contains(string(data), secret) {
+			t.Fatal("configuration value leaked")
+		}
+	}
+}
+
+func TestClaudePluginInventoryDeduplicatesScopes(t *testing.T) {
+	home := t.TempDir()
+	writeInventoryFixture(t, filepath.Join(home, ".claude", "plugins", "installed_plugins.json"), `{"version":2,"plugins":{"sample@market":[{"scope":"user","installPath":"/private/path"},{"scope":"user"},{"scope":"project"}]}}`)
+	result := DiscoverClaudePlugins(home)
+	if len(result.Plugins) != 2 || result.Plugins[0].Scope != "project" || result.Plugins[1].Scope != "user" {
+		t.Fatalf("unexpected inventory: %+v", result)
+	}
+}
+
+func TestClaudePluginUnsupportedRegistry(t *testing.T) {
+	home := t.TempDir()
+	writeInventoryFixture(t, filepath.Join(home, ".claude", "plugins", "installed_plugins.json"), `{"version":99,"plugins":{}}`)
+	result := DiscoverClaudePlugins(home)
+	if len(result.Plugins) != 0 || len(result.Warnings) == 0 {
+		t.Fatalf("unsupported registry must report a warning: %+v", result)
+	}
+}
