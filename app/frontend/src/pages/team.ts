@@ -28,13 +28,29 @@ function harnessStatus(name:Agent):string {
 type SkillCandidate = {name:string;source:string;scope:string;path:string};
 type SkillInventory = {skills:SkillCandidate[];warnings:string[]};
 type DoctorBridge = {go?:{cmd?:{AgentConnection?:{DiscoverUserSkills(name:Agent):Promise<SkillInventory>}}}};
-type PreferenceBridge={WorkingRoleSkillPreferences(role:string,harness:string):Promise<string[]>;SaveWorkingRoleSkillPreferences(role:string,harness:string,names:string[]):Promise<void>};
+type PreferenceBridge={PreviewClaudeRoleSkillSettings(names:string[]):Promise<string>;WorkingRoleSkillPreferences(role:string,harness:string):Promise<string[]>;SaveWorkingRoleSkillPreferences(role:string,harness:string,names:string[]):Promise<void>};
 function preferenceBridge():PreferenceBridge|undefined{return (window as unknown as {go?:{cmd?:{IssueRuntime?:PreferenceBridge}}}).go?.cmd?.IssueRuntime;}
+const previewRequests=new WeakMap<HTMLElement,object>();
 const drafts=new WeakMap<HTMLElement,{role:string;harness:string;names:Set<string>;busy:boolean}>();
 function updatePreferencePreview(root:HTMLElement):void{
  const draft=drafts.get(root);
  const preview=root.querySelector<HTMLElement>("[data-preference-preview]");
- if(draft&&preview)preview.textContent=JSON.stringify({role:draft.role,harness:draft.harness,excludedSkills:[...draft.names].sort()},null,2);
+ if(!draft||!preview)return;
+ const names=[...draft.names].sort();
+ preview.textContent=JSON.stringify({role:draft.role,harness:draft.harness,excludedSkills:names},null,2);
+ const native=root.querySelector<HTMLElement>("[data-native-settings-preview]");
+ if(!native)return;
+ const request={};
+ previewRequests.set(root,request);
+ if(draft.harness!=="CLAUDE"){native.textContent="Codex native override support is unverified.";return;}
+ const api=preferenceBridge();
+ if(!api?.PreviewClaudeRoleSkillSettings){native.textContent="Native preview unavailable in this desktop build.";return;}
+ native.textContent="Generating candidate settings…";
+ void api.PreviewClaudeRoleSkillSettings(names).then(payload=>{
+  if(previewRequests.get(root)===request&&drafts.get(root)===draft&&native.isConnected)native.textContent=JSON.stringify(JSON.parse(payload),null,2);
+ }).catch(()=>{
+  if(previewRequests.get(root)===request&&native.isConnected)native.textContent="Native preview failed.";
+ });
 }
 const skillRequests = new WeakMap<HTMLElement, object>();
 const inventoryCache=new Map<Agent,Promise<SkillInventory>>();
@@ -67,7 +83,7 @@ async function refreshRoleSkills(root:HTMLElement,force=false):Promise<void>{
   output.innerHTML=`<div class="between"><input type="search" data-skill-search placeholder="Search skills" aria-label="Search skills"><select data-skill-scope aria-label="Skill scope"><option value="">All scopes</option><option>Global</option><option>Local</option></select></div><p class="team-note">${result.skills.length} filesystem candidates · Native availability not verified</p>
    <div class="overflow"><table><thead><tr><th>Skill</th><th>Source / Scope</th><th>Usage</th><th>Configuration</th></tr></thead><tbody>${result.skills.map(skill=>`<tr data-skill-name="${esc(skill.name.toLowerCase())}" data-skill-scope-value="${esc(skill.scope)}"><td title="${esc(skill.path)}">${esc(skill.name)}</td><td>${esc(skill.source)} / ${esc(skill.scope)}</td><td>Not measured</td><td><select data-skill-preference="${esc(skill.name)}" aria-label="Configuration for ${esc(skill.name)}"><option value="INHERIT" ${draft.names.has(skill.name)?"":"selected"}>Inherit</option><option value="EXCLUDE" ${draft.names.has(skill.name)?"selected":""}>Exclude</option></select></td></tr>`).join("")}</tbody></table></div>
    ${result.skills.length?"":'<p class="team-note">No user skill files found.</p>'}
-   ${result.warnings.map(w=>`<p class="note">${esc(w)}</p>`).join("")}<p class="note">Desired preferences only. Native enforcement is not implemented.</p><details><summary>Preview desired configuration</summary><pre data-preference-preview></pre></details><div class="between"><button data-preference-reset>Reset to inherit</button><button data-preference-save>Save preferences</button></div><p data-preference-status aria-live="polite"></p>`;
+   ${result.warnings.map(w=>`<p class="note">${esc(w)}</p>`).join("")}<p class="note">Desired preferences only. Native enforcement is not implemented.</p><details><summary>Preview desired configuration</summary><pre data-preference-preview></pre><p class="team-note">Unverified native configuration — preview only, not applied.</p><pre data-native-settings-preview></pre></details><div class="between"><button data-preference-reset>Reset to inherit</button><button data-preference-save>Save preferences</button></div><p data-preference-status aria-live="polite"></p>`;
   updatePreferencePreview(root);
  }catch{
   if(skillRequests.get(root)===request&&root.isConnected)output.textContent="Skill discovery failed. Retry the scan.";
