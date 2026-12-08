@@ -1,6 +1,13 @@
 # Agentic Engineering V2
 
-A macOS-first engineering workspace for native Claude Code and Codex harnesses, configurable role knowledge and skills, objective-driven collaboration, and evidence-based completion.
+A macOS-first desktop workspace where AI coding agents running in their native Claude Code and Codex harnesses collaborate on engineering objectives under human direction. It is a single Go application built with Wails, SQLite and an embedded MCP server.
+
+Core capabilities:
+
+- **Objective-driven collaboration** — agents claim tasks, exchange messages and submit work through MCP tools; only the human Director accepts results.
+- **Configurable roles** — roles such as Developer and Reviewer are independent of the agent harness that fills them.
+- **Scoped engineering knowledge** — each run receives the applicable engineering DNA, role guidance and standards, with further documents available on demand.
+- **Evidence-based completion** — native usage, execution events and knowledge traces are recorded so claims can be checked against evidence.
 
 ## Development
 
