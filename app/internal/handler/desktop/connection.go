@@ -13,6 +13,7 @@ import (
 // AgentConnection exposes read-only native CLI diagnostics to the desktop.
 type AgentConnection struct {
 	session *Session
+	environmentHealth func() []doctor.Check
 	scan    func(context.Context, string, string) discovery.Status
 	models  func(context.Context, string, string) ([]discovery.ModelOption, error)
 	install func(name string, consent bool) discovery.Layer
@@ -77,5 +78,22 @@ func (a *AgentConnection) DiscoverUserSkills(name string) doctor.Inventory {
 
 // CheckEnvironment reports process-level diagnostics even before storage startup.
 func (a *AgentConnection) CheckEnvironment() []doctor.Check {
-	return doctor.Environment()
+	checks := doctor.Environment()
+	if a.environmentHealth != nil {
+		for _, observed := range a.environmentHealth() {
+			for i := range checks {
+				if checks[i].Name == observed.Name {
+					checks[i] = observed
+					break
+				}
+			}
+		}
+	}
+	return checks
+}
+
+// WithEnvironmentHealth wires the application-owned runtime health provider at startup.
+func (a *AgentConnection) WithEnvironmentHealth(health func() []doctor.Check) *AgentConnection {
+	a.environmentHealth = health
+	return a
 }
