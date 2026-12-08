@@ -104,3 +104,14 @@
 .tracer .tracer-compare{display:flex;flex-direction:column;flex:1 1 0;min-height:0;padding:0;gap:8px;overflow:hidden}
 .tracer .tracer-compare>h3,.tracer .tracer-compare>p{flex-shrink:0}
 .tracer .tracer-compare>.tracer-tree{flex:1 1 0;height:auto;min-height:0;overflow:auto}
+
+/* Native observations are points, not inferred execution intervals. */
+.tracer-native-row{min-height:27px}
+.tracer-step .tracer-native-name{display:flex;align-items:center;gap:6px;min-width:0}
+.tracer-native-name svg{flex-shrink:0}
+.tracer-native-name span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.native-model-icon{color:#b2a1cc}.native-tool-icon{color:#c6ab79}
+.tracer-event-marker{position:absolute;top:8px;width:6px;height:6px;border-radius:50%;background:#b2a1cc;transform:translateX(-50%)}
+.tracer-event-marker.tool{background:#c6ab79}
+.tracer-native-row:hover{background:rgba(140,140,155,.09)}
+.tracer-native-row.selected:hover{background:rgba(121,169,142,.19)}
