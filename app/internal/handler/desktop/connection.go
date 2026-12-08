@@ -109,3 +109,15 @@ func (a *AgentConnection) DiscoverUserMCP(name string) doctor.MCPInventory {
 	}
 	return doctor.DiscoverClaudeMCP(home, "")
 }
+
+// DiscoverUserPlugins returns installed declarations, not effective plugin state.
+func (a *AgentConnection) DiscoverUserPlugins(name string) doctor.PluginInventory {
+	if name != "Claude" {
+		return doctor.PluginInventory{Plugins: []doctor.Plugin{}, Warnings: []string{"Plugin discovery is not implemented for this harness"}}
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return doctor.PluginInventory{Plugins: []doctor.Plugin{}, Warnings: []string{"Unable to resolve user home directory"}}
+	}
+	return doctor.DiscoverClaudePlugins(home)
+}
