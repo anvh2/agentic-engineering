@@ -1,3 +1,20 @@
+> **Integration acceptance on PR #147 — 2026-12-09.** Evidence: [integration-acceptance-pr147.md](integration-acceptance-pr147.md).
+>
+> - **What is combined:** M0.1, M1 (#153) and the Environment Doctor (#152). One launch resolver now serves Working, the configuration preview and direct Chat.
+> - **Chat:** it applies a role's Claude skill exclusions through ACP `_meta.claudeCode.options.settings` and refuses Codex exclusions. Verified offline through `claude-agent-acp` 0.115.0.
+> - **Fixed defects:**
+>   - Chat parity;
+>   - the duplicate preview resolver;
+>   - padded or long roles failing Working turns;
+>   - the stale Wails binding allowlist;
+>   - misleading UI text, and Codex exclusions offered in the UI;
+>   - criteria cut mid-line;
+>   - no Codex MCP discovery (now names only);
+>   - gofmt.
+> - **Not done:** native acceptance (owner authorization). Plugin management stays deferred.
+>
+---
+
 > **M1 runtime efficiency — 2026-12-09 (revised after review).** Report: [m1-runtime-efficiency.md](m1-runtime-efficiency.md); decision: ADR-008; PR #153.
 >
 > - **Native first.** NATIVE and LEAN both keep every native capability. LEAN/2 only loads the collaboration tools up front on Claude and adds scoped reading guidance. The LEAN/1 automatic disabling of memory, connectors, skills, apps and plugins is removed.

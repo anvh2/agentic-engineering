@@ -59,7 +59,7 @@ Headless native editing permissions, compaction survival and live cancellation r
 
 ## ADR-008 — Runtime-provided turn context and the effective launch configuration (M1)
 
-Status: implemented on `fix/m0.2-native-telemetry` (PR #153, revised 2026-12-09 after review); native benchmark pending. Evidence: [m1-runtime-efficiency.md](m1-runtime-efficiency.md).
+Status: implemented on `fix/m0.2-native-telemetry` (PR #153, revised 2026-12-09 after review). Integrated with the Environment Doctor on `fix/m0.1-usage-reliability` (PR #147, 2026-12-09), where Working, preview and direct Chat share the resolver. Native benchmark pending. Evidence: [m1-runtime-efficiency.md](m1-runtime-efficiency.md).
 
 The runtime gives each turn what it already holds, so the agent does not spend model round-trips fetching it:
 
@@ -84,3 +84,5 @@ Alternatives considered and rejected:
 - **Idempotent `claim_task`:** it breaks the single-winner contract.
 - **A session-configuration column:** it needs an unapproved migration.
 - **A second discovery or preference store in the runtime:** these are #152's.
+- **A separate preview resolver:** #152's `PreviewClaudeRoleSettings` could drift from execution, and it is removed on #147.
+- **Leaving direct Chat on native defaults:** that would let a role's exclusion apply in Working but silently not in Chat. Chat resolves the same `LaunchConfig` (NATIVE profile, because Chat has no collaboration tools) and passes the overrides to `claude-agent-acp` as `_meta.claudeCode.options.settings`, or refuses them on Codex.

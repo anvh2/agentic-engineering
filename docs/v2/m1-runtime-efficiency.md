@@ -57,13 +57,21 @@ The contract lives in `app/internal/external/agent/isolation.go`:
 - **Claude:** exclusions are applied through `--settings {"skillOverrides":{…:"off"}}`. `--settings` outranks user, project and local settings. Measured offline: an excluded skill disappears from the skill listing in the first request (§5).
 - **Codex:** there is no verified per-launch skill exclusion. Any exclusion is refused with `ErrLaunchOverrideUnsupported`, and the turn fails before Codex starts (`TestUnenforceableOverrideIsRefusedNotDropped`).
 
-**Integration with PR #152, without changing it:**
+**Integration on PR #147** (M0.1 + #153 + #152, 2026-12-09):
 
-- #152's `Registry.RoleSkillPreferences(ctx, role, harness)` has exactly the `RolePreferences` signature, so wiring it up is one line in `cmd`: `RolePreferences: registry.RoleSkillPreferences`.
-- The harness strings `"CLAUDE"` and `"CODEX"` match `agent.Kind` and #152's `role_skill_preferences.harness` check.
-- #152's preview should render `agent.ResolveLaunch(kind, lean, LaunchPreferences{ExcludedSkills: names}).Native()`. That is the same value execution uses, so it shows LEAN's `alwaysLoad` and the Codex refusal. Its current `PreviewClaudeRoleSettings` emits the same `skillOverrides` object.
-- `RoleCapabilities.ValidateNativeSupport` in #152 refuses every harness. Under this contract, Claude is enforceable (verified offline) and Codex is refused.
-- The identifiers don't collide: #152 adds `RoleCapabilities`, `NormalizeRoleCapabilities`, `PreviewClaudeRoleSettings`, `ErrRoleSkillExclusionUnsupported` and `capabilitySkillName` to package `agent`; this PR adds `LaunchConfig`, `LaunchPreferences`, `ResolveLaunch`, `NativeLaunch`, `ErrLaunchOverrideUnsupported`, `ErrInvalidLaunchOverride` and `launchSkillName`.
+- **Working.** `cmd` wires `RolePreferences: agents.RoleSkillPreferences`, #152's store. The harness strings `"CLAUDE"` and `"CODEX"` match `agent.Kind` and migration 037's check.
+- **Preview.** The Team page previews through `IssueRuntime.PreviewRoleLaunch(harness, names)`, which calls `issues.Service.PreviewLaunch`. That method applies the same runtime-profile rule and the same `agent.ResolveLaunch` as a turn. It returns the profile, the fingerprint and `Native()`, or a refusal for Codex (`TestLaunchPreviewMatchesExecution`). #152's second resolver (`RoleCapabilities`, `NormalizeRoleCapabilities`, `PreviewClaudeRoleSettings`) is removed. It refused every harness and could drift from execution.
+- **Direct Chat.** `chat.Service.UsePreferences` reads the same store. An agent's Chat resolves `agent.ResolveLaunch(kind, false, preferences)` for its role:
+  - Chat uses the NATIVE profile, because LEAN changes only the collaboration tools, which Chat does not load.
+  - The ACP pool sends Claude's `skillOverrides` to `claude-agent-acp` as `_meta.claudeCode.options.settings` on both new and resumed sessions. The legacy CLI path passes `--settings`.
+  - A changed configuration changes the Chat session identity and the pool key, so no session created with other skills is reused.
+  - A Codex role with exclusions is refused before any adapter starts.
+  - Verified offline through `claude-agent-acp` 0.115.0 and Claude Code 2.1.332 (§5).
+- **Role edge case.** A profile role only has to be non-blank. A role that preferences cannot be saved for (padded, or over 128 bytes) now reads as having none, instead of failing every turn.
+- **UI.**
+  - The Exclude option is disabled for Codex.
+  - Saved exclusions that are absent from the current workspace are listed rather than hidden.
+  - The page states where exclusions are enforced, instead of "not enforced".
 
 **Responsibility boundary:**
 
@@ -71,11 +79,11 @@ The contract lives in `app/internal/external/agent/isolation.go`:
 |---|---|
 | Native capability discovery and diagnostics | Effective launch configuration (`ResolveLaunch`) |
 | Role-scoped preferences and their storage (migration 037) | Provider-specific enforcement, or refusal |
-| Configuration preview UI | `NativeLaunch`, the value the preview renders |
+| Configuration preview UI | `NativeLaunch` and `issues.Service.PreviewLaunch`, the value the preview renders |
 | Historical usage and recommendations | Session compatibility (`Fingerprint`) |
 | — | Context and orchestration efficiency (§3) |
 
-This PR adds no discovery, no preference store and no role management.
+#153 added no discovery, no preference store and no role management. The integration on #147 adds only names-only Codex MCP discovery, from `config.toml` `[mcp_servers.*]`, beside #152's Claude discovery.
 
 ## 3. Findings and resolution
 
@@ -131,6 +139,12 @@ What the payload numbers show:
 - **Native capability reduction.** This happens only by explicit choice: one excluded skill saved 0.8 KB.
 - **The first revision's figures came from capability removal.** Its −20% (Claude, 77.2 KB → 61.6 KB) and −17% (Codex) were native capability removal (auto-memory, connectors, skill descriptions, apps, plugins), not Agentic Engineering overhead. Those figures are withdrawn as M1 savings.
 
+**Direct Chat through ACP (offline, PR #147).** The request is the same one Chat sends, and nothing reached a model:
+- **Setup:** the managed `claude-agent-acp` 0.115.0 ran with Claude Code 2.1.332, an isolated `HOME` holding one project skill (`probe-skill`) and a dummy API key. `ANTHROPIC_BASE_URL` pointed to a local recorder that answers 400.
+- **Delivery:** the adapter passes the `_meta.claudeCode.options.settings` value to Claude Code in the SDK `initialize` control request (`--initialize-fields=settings`). The value was `{"skillOverrides":{"probe-skill":"off"}}`.
+- **Result, without the override:** all 8 captured `/v1/messages` requests that carry the skill listing name `probe-skill`.
+- **Result, with the override:** none of them do, and each is exactly 136 B smaller, the size of the skill's listing entry. The other requests are identical.
+
 **Prompt bytes the runtime composes.** Measured with AgentMock on one rejection followed by an approval, at `99d74b0` (before M1) and at this revision:
 
 | Turn | Before M1 | After |
@@ -171,7 +185,7 @@ The cold native prefix (about 28k of Claude's 31.8k first-request cache write) s
 - G5 is guidance, not enforcement.
 - Composed prompts grow by about 0.8k tokens est. per four-turn round. This is offset only if the removed round-trips happen as estimated.
 - T1–T4 (#149) still apply.
-- The `RolePreferences` hook stays unwired until #152 merges.
+- Direct Chat enforcement is verified offline only, at the request level, for `claude-agent-acp` 0.115.0 and Claude Code 2.1.332. Another adapter version may deliver settings differently.
 
 ## 8. Manual acceptance (owner, one lightweight task)
 
