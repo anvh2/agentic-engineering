@@ -25,23 +25,55 @@ function harnessStatus(name:Agent):string {
  const label=harnessLabel(name);
  return '<span class="team-connection-status '+(harnessReady(name)?"connected":label==="Checking"?"checking":"unavailable")+'"><i aria-hidden="true"></i>'+escapeHTML(label)+'</span>';
 }
-// Role preferences are local configuration, independent of imported role knowledge.
-// Until discovery and persistence are connected, do not fabricate inventory or allow saves.
+type SkillCandidate = {name:string;source:string;scope:string;path:string};
+type SkillInventory = {skills:SkillCandidate[];warnings:string[]};
+type DoctorBridge = {go?:{cmd?:{AgentConnection?:{DiscoverUserSkills(name:Agent):Promise<SkillInventory>}}}};
+const skillRequests = new WeakMap<HTMLElement, object>();
+
+async function refreshRoleSkills(root:HTMLElement):Promise<void>{
+ const request={};
+ skillRequests.set(root,request);
+ const harness=root.querySelector<HTMLSelectElement>("[data-skill-harness]")?.value;
+ const output=root.querySelector<HTMLElement>("[data-skill-results]");
+ if(!output||(harness!=="Claude"&&harness!=="Codex"))return;
+ output.textContent="Discovering user skills…";
+ const native=(window as unknown as DoctorBridge).go?.cmd?.AgentConnection;
+ if(!native?.DiscoverUserSkills){output.textContent="Native discovery is unavailable. Open an updated desktop build.";return;}
+ try{
+  const result=await native.DiscoverUserSkills(harness);
+  if(skillRequests.get(root)!==request||!root.isConnected)return;
+  const esc=escapeHTML;
+  output.innerHTML=`<p class="team-note">${result.skills.length} filesystem candidates · Native availability not verified</p>
+   <div class="overflow"><table><thead><tr><th>Skill</th><th>Source / Scope</th><th>Usage</th><th>Configuration</th></tr></thead><tbody>${result.skills.map(skill=>`<tr><td title="${esc(skill.path)}">${esc(skill.name)}</td><td>${esc(skill.source)} / ${esc(skill.scope)}</td><td>Not measured</td><td>Native managed</td></tr>`).join("")}</tbody></table></div>
+   ${result.skills.length?"":'<p class="team-note">No user skill files found.</p>'}
+   ${result.warnings.map(w=>`<p class="note">${esc(w)}</p>`).join("")}`;
+ }catch{
+  if(skillRequests.get(root)===request&&root.isConnected)output.textContent="Skill discovery failed. Retry the scan.";
+ }
+}
+document.addEventListener("click",event=>{
+ if(!(event.target instanceof Element))return;
+ const button=event.target.closest("[data-skill-rescan]");
+ const root=button?.closest<HTMLElement>("[data-role-native-capabilities]");
+ if(root)void refreshRoleSkills(root);
+});
+document.addEventListener("change",event=>{
+ if(!(event.target instanceof HTMLSelectElement)||!event.target.matches("[data-skill-harness]"))return;
+ const root=event.target.closest<HTMLElement>("[data-role-native-capabilities]");
+ if(root)void refreshRoleSkills(root);
+});
+
+// Discovery is read-only until preference persistence and enforcement are verified.
 function nativeCapabilitiesSection(name:string):string {
  return `<div class="team-section" data-role-native-capabilities>
   <div class="between"><h3>Native capabilities</h3><small class="muted">Role-scoped</small></div>
-  <p class="team-note">Agents assigned to ${escapeHTML(name)} inherit native defaults unless explicit role preferences are configured.</p>
-  <label for="role-capability-harness">Harness</label>
-  <select id="role-capability-harness" disabled><option>Claude Code / Codex CLI</option></select>
-  <div class="team-assignment"><strong>Skills</strong>
-   <p class="team-note">Native skill discovery is not connected yet. No skill inventory or usage statistics are available.</p>
-   <div class="overflow"><table><thead><tr><th>Skill</th><th>Source / Scope</th><th>Usage</th><th>Configuration</th></tr></thead><tbody></tbody></table></div>
-   <p class="team-note">No discovered skills to display.</p>
-  </div>
+  <p class="team-note">Agents assigned to ${escapeHTML(name)} inherit native defaults.</p>
+  <div class="between"><label for="role-capability-harness">Harness</label><select id="role-capability-harness" data-skill-harness><option value="Claude">Claude Code</option><option value="Codex">Codex CLI</option></select><button data-skill-rescan>Scan skills</button></div>
+  <div class="team-assignment"><strong>Skills</strong><div data-skill-results aria-live="polite"><p class="team-note">Scan to discover user skill files.</p></div></div>
   <div class="team-assignment"><strong>MCP servers</strong><p class="team-note">Native managed until role-scoped controls are verified.</p></div>
   <div class="team-assignment"><strong>Plugins</strong><p class="team-note">Native managed until role-scoped controls are verified.</p></div>
   <p class="note">Required tools, authentication, sandbox, permissions and telemetry are preserved. Personal harness settings are not modified.</p>
-  <div class="between"><small class="muted">Discovery and preference storage are not connected.</small><button disabled>Save capabilities</button></div>
+  <div class="between"><small class="muted">Preference storage is not connected.</small><button disabled>Save capabilities</button></div>
  </div>`;
 }
 
