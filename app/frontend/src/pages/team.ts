@@ -301,15 +301,15 @@ function nativeCapabilitiesSection(name:string):string {
 [data-role-native-capabilities] .cap-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
 [data-role-native-capabilities] .cap-metrics>div,[data-role-native-capabilities] .cap-suggestions,[data-role-native-capabilities] details{border:1px solid var(--border,#303036);border-radius:6px;padding:8px 10px;margin-bottom:6px}
 [data-role-native-capabilities] .cap-metrics strong{display:block;font-size:18px;font-weight:500;margin-top:3px}
-[data-role-native-capabilities] .cap-table td,[data-role-native-capabilities] .cap-table th{padding:5px 8px}
+[data-role-native-capabilities] .cap-table td,[data-role-native-capabilities] .cap-table th{padding:8px 10px}
 [data-role-native-capabilities] .cap-footer{position:sticky;bottom:0;z-index:2;margin-top:8px;padding:8px 0;background:var(--surface,#161618);border-top:1px solid var(--border,#303036)}
 [data-role-native-capabilities] .team-assignment{border-top:0;margin-top:0;padding-top:0}
 [data-role-native-capabilities] .cap-bulk{margin-left:auto;display:flex;gap:6px}
-[data-role-native-capabilities] .cap-skill-label{display:flex;align-items:center;gap:8px;margin:0}
-[data-role-native-capabilities] .cap-skill-label input{width:auto;min-width:0}
-[data-role-native-capabilities] select[data-skill-preference]{appearance:auto;padding:4px 8px;min-width:92px}
+[data-role-native-capabilities] .cap-skill-label{display:flex;align-items:center;gap:10px;margin:0;min-height:28px}
+[data-role-native-capabilities] .cap-skill-label input{width:14px;height:14px;min-width:14px;margin:0;flex:none}
+[data-role-native-capabilities] select[data-skill-preference]{appearance:none;min-height:30px;height:30px;padding:5px 28px 5px 10px;min-width:108px;background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2712%27 height=%2712%27 viewBox=%270 0 12 12%27%3E%3Cpath d=%27m3 4 3 3 3-3%27 fill=%27none%27 stroke=%27%23999%27 stroke-width=%271.3%27/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center;box-sizing:border-box;font:inherit}
 [data-role-native-capabilities] select[data-preference-state="EXCLUDE"]{color:#e0ad79}
-.role-base-knowledge{margin-top:0}
+.role-base-knowledge{margin-top:0;border-top:0;padding-top:0}
 .role-base-knowledge>summary{cursor:pointer;font-weight:600;padding:8px 0}
 .role-base-knowledge textarea.editor{min-height:100px;height:150px}
 [data-role-native-capabilities] [hidden]{display:none!important}
