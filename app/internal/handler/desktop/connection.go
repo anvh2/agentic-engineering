@@ -97,3 +97,15 @@ func WithEnvironmentHealth(a *AgentConnection, health func() []doctor.Check) *Ag
 	a.environmentHealth = health
 	return a
 }
+
+// DiscoverUserMCP returns declared user servers without configuration secrets.
+func (a *AgentConnection) DiscoverUserMCP(name string) doctor.MCPInventory {
+	if name != "Claude" {
+		return doctor.MCPInventory{Servers: []doctor.MCPServer{}, Warnings: []string{"Native MCP discovery is not implemented for this harness"}}
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return doctor.MCPInventory{Servers: []doctor.MCPServer{}, Warnings: []string{"Unable to resolve user home directory"}}
+	}
+	return doctor.DiscoverClaudeMCP(home, "")
+}
