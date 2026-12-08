@@ -3,6 +3,8 @@ package desktop
 import (
 	"context"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+
 	"github.com/anvh2/agentic-engineering/app/internal/models/delivery"
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/models/team"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
@@ -451,4 +453,10 @@ func (r *IssueRuntime) SaveWorkingRoleSkillPreferences(role, harness string, nam
 		return err
 	}
 	return registry.SaveRoleSkillPreferences(ctx, role, harness, names)
+}
+
+// PreviewClaudeRoleSkillSettings returns candidate settings, not effective configuration.
+func (r *IssueRuntime) PreviewClaudeRoleSkillSettings(names []string) (string, error) {
+	payload, err := agent.PreviewClaudeRoleSettings(names)
+	return string(payload), err
 }
