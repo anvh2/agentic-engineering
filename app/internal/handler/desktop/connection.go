@@ -2,6 +2,9 @@ package desktop
 
 import (
 	"context"
+	"os"
+
+	"github.com/anvh2/agentic-engineering/app/internal/service/doctor"
 
 	"github.com/anvh2/agentic-engineering/app/internal/models/discovery"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
@@ -60,4 +63,14 @@ func (a *AgentConnection) ScanAgent(name, path string) discovery.Status {
 		}
 	}
 	return a.scan(ctx, name, path)
+}
+
+// DiscoverUserSkills returns filesystem candidates without invoking a harness.
+// Project discovery is deferred until a trusted workspace can be resolved.
+func (a *AgentConnection) DiscoverUserSkills(name string) doctor.Inventory {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return doctor.Inventory{Skills: []doctor.Skill{}, Warnings: []string{"Unable to resolve user home directory"}}
+	}
+	return doctor.DiscoverSkills(home, "", name)
 }
