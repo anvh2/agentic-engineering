@@ -1,12 +1,13 @@
+import {IssueSourceTabs,JiraIcon,type IssueSource} from "./IssueSourceTabs";
 import "./issue-composer.css";
 import {type ReactNode,type ComponentType,type RefObject,useEffect,useRef,useState} from "react";
 import {Github,PanelRight,Circle,Plus,X} from "lucide-react";
 import {renderMarkdown} from "../../services/markdown";
 type Agent={id:string;name:string;username:string;harness?:string};
 type MentionProps={id:string;placeholder:string;rows?:number;agents:Agent[];controlledValue?:string;textareaRef?:RefObject<HTMLTextAreaElement|null>;onDraftChange?:(value:string)=>void};
-function JiraIcon({size=15}:{size?:number}){return <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11.53 2H2.5a4.5 4.5 0 0 0 4.5 4.5h1.66v1.6a4.5 4.5 0 0 0 4.5 4.5V3.63A1.63 1.63 0 0 0 11.53 2Z" transform="translate(8 0)"/><path d="M9.5 7.2H.5A4.5 4.5 0 0 0 5 11.7h1.65v1.6a4.5 4.5 0 0 0 4.5 4.5V8.83A1.63 1.63 0 0 0 9.5 7.2Z" transform="translate(5 0)"/><path d="M9.5 12.4H.5A4.5 4.5 0 0 0 5 16.9h1.65v1.6a4.5 4.5 0 0 0 4.5 4.5v-8.97A1.63 1.63 0 0 0 9.5 12.4Z"/></svg>}
+
 export function IssueComposer({projectName,properties,agents,MentionArea}:{projectName:string;properties:ReactNode;agents:Agent[];MentionArea:ComponentType<MentionProps>}){
- const [tab,setTab]=useState<"Manual"|"Jira"|"GitHub">("Manual");
+ const [tab,setTab]=useState<IssueSource>("Manual");
  const [expanded,setExpanded]=useState(true);
  const [title,setTitle]=useState("");
  const [dirty,setDirty]=useState(false);
@@ -38,7 +39,7 @@ export function IssueComposer({projectName,properties,agents,MentionArea}:{proje
   if(tab==="Manual"&&valid&&!e.nativeEvent.isComposing&&(e.metaKey||e.ctrlKey)&&e.key==="Enter"){e.preventDefault();save.current?.click()}
  }}>
  <header><span>{projectName} › Create issue</span><div className="wk-issue-actions">{tab==="Manual"&&<button type="button" aria-label="Toggle properties" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}><PanelRight size={16}/></button>}<button type="button" onClick={dismiss} aria-label="Close"><X size={17}/></button></div></header>
- <nav className="wk-issue-sources" aria-label="Issue source">{(["Manual","Jira","GitHub"] as const).map(source=><button type="button" key={source} aria-pressed={tab===source} onClick={()=>setTab(source)}>{source==="Manual"?<Plus size={15}/>:source==="GitHub"?<Github size={15}/>:<JiraIcon size={15}/>} {source}{source!=="Manual"&&<small>Coming soon</small>}</button>)}</nav>
+ <IssueSourceTabs tab={tab} setTab={setTab}/>
  <div hidden={tab!=="Manual"} className="wk-issue-manual" onInputCapture={()=>setDirty(true)} onChangeCapture={()=>setDirty(true)}>
  <div className={"wk-issue-grid"+(expanded?"":" wk-issue-grid-collapsed")}>
  <article className="wk-issue-editor" ref={editor}>
