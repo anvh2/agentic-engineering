@@ -698,7 +698,7 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 		s.mu.Lock()
 		s.recordLocked(e, "review", e.reviewer.profile.Name, "Approval left criteria unestablished; asking the reviewer to complete the verification")
 		s.mu.Unlock()
-		next, err := s.reviewTurn(ctx, e, PhaseReviewing, purposeVerify, verificationFollowUpPrompt(results), "")
+		next, err := s.reviewTurn(ctx, e, PhaseReviewing, purposeVerify, verificationFollowUpPrompt(e.request.AcceptanceCriteria, results), "")
 		if err != nil {
 			return err
 		}
@@ -1631,32 +1631,48 @@ const unchangedReviewNote = "\n\nThe content is unchanged since your last reques
 const maxVerificationFollowUps = 1
 
 // verificationFollowUpPrompt names each criterion that was not established and
-// why, so the reviewer can fix exactly that.
-func verificationFollowUpPrompt(results []CriterionResult) string {
+// the exact reason, so the reviewer fixes only that. The reason follows how the
+// criterion is established, not a generic "run the check" for every kind.
+func verificationFollowUpPrompt(acceptance string, results []CriterionResult) string {
+	criteria := criteriaOf(acceptance)
 	var b strings.Builder
 	b.WriteString("Your approval did not establish every acceptance criterion, so it cannot be accepted yet. ")
 	b.WriteString("Criteria that are not established:\n")
-	for _, r := range results {
-		if r.Status == "PASSED" || r.Status == "BLOCKED" && r.Blocker == BlockerOwner {
+	for i, r := range results {
+		if satisfied(r.Status) || r.Status == "BLOCKED" && r.Blocker == BlockerOwner {
 			continue // the Director's own criteria are never sent back
 		}
-		reason := "no usable evidence was recorded"
-		switch {
-		case strings.HasPrefix(r.Evidence, r.ID+" is not an acceptance criterion"):
-			reason = "this id is not an acceptance criterion of this issue; report only the issue's criteria, numbered as given"
-		case !criterionID.MatchString(r.ID):
-			reason = "an additional check you reported did not pass; fix your verification or request changes"
-		case strings.ContainsAny(r.Command, ";|&\n"):
-			reason = "its command field holds several commands; give one entry per command, repeating the id, each with exactly one command"
-		case strings.TrimSpace(r.Command) == "":
-			reason = "no command was cited"
-		case r.Status == "PASSED" || r.Status == "UNVERIFIED":
-			reason = "the cited command was not observed to succeed in this turn; run it again now and cite it exactly as you ran it"
+		text := ""
+		if i < len(criteria) {
+			text = criteria[i]
 		}
-		fmt.Fprintf(&b, "- %s (%s): %s\n", r.ID, r.Status, reason)
+		fmt.Fprintf(&b, "- %s (%s): %s\n", r.ID, r.Status, followUpReason(criterionSpecOf(text), r))
 	}
-	b.WriteString("Run each of those checks yourself in this turn, one command per tool call. Return a JSON array of criterion id, status, evidence and one exact command in submit_review.verification. Retain evidence for previously passed criteria; submit the complete verification. If a criterion truly fails, use CHANGES_REQUESTED instead. If its evidence is outside your access, mark it BLOCKED with OWNER_VERIFICATION and keep your verdict; do not search for it.")
+	b.WriteString("Fix only the criteria listed; run any check yourself in this turn, one command per tool call. Retain evidence for previously passed criteria; submit the complete verification as a JSON array of criterion id, status, evidence and, where a command applies, one exact command in submit_review.verification. If a criterion truly fails, use CHANGES_REQUESTED instead. If its evidence is outside your access, mark it BLOCKED with OWNER_VERIFICATION and keep your verdict; do not search for it.")
 	return b.String()
+}
+
+// followUpReason says why one criterion was not established and what would
+// establish it.
+func followUpReason(spec criterionSpec, r CriterionResult) string {
+	command := strings.TrimSpace(r.Command)
+	switch {
+	case strings.HasPrefix(r.Evidence, r.ID+" is not an acceptance criterion"):
+		return "this id is not an acceptance criterion of this issue; report only the issue's criteria, numbered as given"
+	case !criterionID.MatchString(r.ID):
+		return "an additional check you reported did not pass; fix your verification or request changes"
+	case strings.ContainsAny(r.Command, ";|&\n"):
+		return "its command field holds several commands; give one entry per command, repeating the id, each with exactly one command"
+	case r.Status == "FAILED" || r.Status == "BLOCKED":
+		return "you reported it " + strings.ToLower(r.Status) + "; if the change is at fault request changes, otherwise say what stopped you with a blocker class"
+	case command == "" && spec.needsObservedCommand():
+		return "it is established by a check you run: run it in this turn and cite the one exact command"
+	case command != "" && isVerificationCommand(command):
+		return "the cited command was not observed to succeed in this turn; run it again now and cite it exactly as you ran it"
+	case strings.TrimSpace(r.Evidence) == "":
+		return "no evidence was recorded; state what you inspected, or run the check it asks for and cite the one exact command"
+	}
+	return "it was not established; state what you inspected and what you found"
 }
 
 func verdictPrompt() string {

@@ -89,7 +89,7 @@ func repeatedRejection(previous, current []string, disputed bool) string {
 func unresolvedCriteria(results []CriterionResult) []string {
 	ids := []string{}
 	for _, r := range results {
-		if r.Status != "PASSED" && !slices.Contains(ids, r.ID) {
+		if !satisfied(r.Status) && !slices.Contains(ids, r.ID) {
 			ids = append(ids, r.ID)
 		}
 	}
@@ -305,7 +305,7 @@ func criteriaSummary(results []CriterionResult) string {
 	var passed, unresolved, owner []string
 	for _, r := range results {
 		switch {
-		case r.Status == "PASSED":
+		case satisfied(r.Status):
 			if !slices.Contains(passed, r.ID) {
 				passed = append(passed, r.ID)
 			}

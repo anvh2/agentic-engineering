@@ -119,7 +119,7 @@ func TestASupplementaryCheckNeitherHidesNorFailsTheSettlement(t *testing.T) {
 	if got := unresolvedCriteria(results); len(got) != 1 || got[0] != "TST-12" {
 		t.Fatalf("unresolved = %v", got)
 	}
-	if prompt := verificationFollowUpPrompt(results); !strings.Contains(prompt, "TST-12 (FAILED): an additional check") {
+	if prompt := verificationFollowUpPrompt("", results); !strings.Contains(prompt, "TST-12 (FAILED): an additional check") {
 		t.Fatalf("follow-up does not name the blocking check:\n%s", prompt)
 	}
 
