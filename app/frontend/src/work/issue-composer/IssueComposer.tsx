@@ -1,3 +1,4 @@
+import "./issue-composer.css";
 import {type ReactNode,type ComponentType,type RefObject,useEffect,useRef,useState} from "react";
 import {Github,PanelRight,Circle,Plus,X} from "lucide-react";
 import {renderMarkdown} from "../../services/markdown";
