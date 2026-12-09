@@ -436,9 +436,15 @@ func (s *codexSession) turn(ctx context.Context, spec TurnSpec, emit func(Event)
 	select {
 	case <-state.finished:
 	case <-s.done:
-		// The process died mid-turn: requests after its last usage update are
-		// missing, so the usage derived so far is a lower bound (#125).
-		return partialUsage(state.snapshot()), ErrSessionLost
+		// turn/completed may have landed in the same instant the process ended,
+		// and a select between two ready channels is random (#148).
+		select {
+		case <-state.finished:
+		default:
+			// The process died mid-turn: requests after its last usage update are
+			// missing, so the usage derived so far is a lower bound (#125).
+			return partialUsage(state.snapshot()), ErrSessionLost
+		}
 	case <-ctx.Done():
 		interruptCtx, cancel := context.WithTimeout(context.Background(), s.grace)
 		_ = s.call(interruptCtx, "turn/interrupt", map[string]string{"threadId": s.threadID, "turnId": response.Turn.ID}, nil)

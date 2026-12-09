@@ -292,3 +292,48 @@ func TestPersistentCodexCrashKeepsPartialUsage(t *testing.T) {
 		t.Fatalf("observed usage must be kept as partial turn usage: %+v", u)
 	}
 }
+
+// #148: a turn whose turn/completed arrived and whose process then exited is a
+// completed turn, whichever of the two the wait observes first. The window is
+// microseconds wide and was not reproduced empirically on the development
+// machine (420 runs, with and without -race, on one CPU), so this is a guard
+// for the classification, repeated to give a random choice a chance to show.
+func TestPersistentCodexCompletedThenExitedIsNeverReportedLost(t *testing.T) {
+	const runs = 20
+	lost := 0
+	for i := 0; i < runs; i++ {
+		pool, spec := fakeCodexSession(t)
+		spec.Prompt = "DIE_AFTER"
+		result, err := pool.Run(t.Context(), spec, nil)
+		if errors.Is(err, ErrSessionLost) {
+			lost++
+			continue
+		}
+		if err != nil {
+			t.Fatalf("run %d: %v", i, err)
+		}
+		if len(result.Usage) != 1 || result.Usage[0].Partial {
+			t.Fatalf("run %d: a completed turn must keep complete usage: %+v", i, result.Usage)
+		}
+		if result.Interrupted || result.Transport != TransportPersistent {
+			t.Fatalf("run %d: %+v", i, result)
+		}
+		// Once the exit is observed the process is never reused: the next turn
+		// resumes the thread in a new one.
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			if dead, ok := pool.pools().current(spec.SessionID); ok && !dead.alive() {
+				break
+			}
+			time.Sleep(2 * time.Millisecond)
+		}
+		spec.Prompt, spec.NativeSessionID = "next", result.NativeSessionID
+		next, err := pool.Run(t.Context(), spec, nil)
+		if err != nil || next.ProcessReused || next.NativeSessionID != result.NativeSessionID {
+			t.Fatalf("run %d: the next turn must resume in a new process: %+v %v", i, next, err)
+		}
+	}
+	if lost != 0 {
+		t.Fatalf("%d of %d completed turns were reported as a lost session", lost, runs)
+	}
+}

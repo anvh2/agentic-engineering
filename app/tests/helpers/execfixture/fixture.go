@@ -66,6 +66,8 @@ type Options struct {
 	Settings func(next func(context.Context) (teammodel.DesktopSettings, error)) func(context.Context) (teammodel.DesktopSettings, error)
 	// Store wraps the issue-facing collaboration service for error-path tests.
 	Store func(issues.Store) issues.Store
+	// Durable wraps the execution checkpoint store, to inject write failures.
+	Durable func(store.Executions) store.Executions
 	// Persistent installs the runner's persistent Claude transport, built around
 	// the mock Claude adapter it should fall back to.
 	Persistent func(inner collaboration.Adapter) collaboration.Adapter
@@ -298,6 +300,10 @@ func (f *Fixture) start(t *testing.T) {
 	if f.options.Store != nil {
 		issueStore = f.options.Store(issueStore)
 	}
+	var durable store.Executions = f.DB
+	if f.options.Durable != nil {
+		durable = f.options.Durable(durable)
+	}
 	var delivering issues.Deliveries
 	if d := f.options.Delivery; d != nil {
 		var git deliveries.Git = workspace.Git{}
@@ -316,7 +322,7 @@ func (f *Fixture) start(t *testing.T) {
 		Turns:      f.runner,
 		Store:      issueStore,
 		Board:      f.DB,
-		Durable:    f.DB,
+		Durable:    durable,
 		Events:     f.events,
 		Agents:     f.Agents,
 		Context:    issues.NewContextBuilder(f.DB),
