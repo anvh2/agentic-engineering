@@ -78,7 +78,7 @@ function ExecutionReport({issue,run,budgetCents}:{issue:Issue;run?:Execution;bud
  const latest=run?.reviews?.slice(-1)[0];
  const repositories=run?.repositories??[];
  const changed=repositories.filter(r=>(r.files??[]).length>0);
- const passed=criteria.filter(item=>item.status.toUpperCase()==="PASSED").length;
+ const passed=criteria.filter(item=>["PASSED","NOT_APPLICABLE"].includes(item.status.toUpperCase())).length;
  const budget=budgetCents/100;
  const metrics=<div className="wk-report-metrics">{[["Input tokens",tokens(usage.input),usage.inputRuns],["Output tokens",tokens(usage.output),usage.outputRuns],["Est. cost",money(usage.cost),usage.costRuns]].map(([label,value,coverage])=><div className="wk-report-metric" key={label}><small>{label}</small><strong>{value}</strong><small>{coverage}/{usage.runs} runs reported</small></div>)}</div>;
  return <section aria-label="Execution report" className="wk-report">

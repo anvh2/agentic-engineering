@@ -46,8 +46,6 @@ const (
 
 var verificationInvoker = regexp.MustCompile(`^(?:go (?:build|vet)|(?:npm|pnpm|yarn|bun) (?:run )?(?:build|typecheck|lint)|(?:sh|bash) [\w./-]*test[\w./-]*\.sh)\b`)
 
-var commandCriterion = regexp.MustCompile(`\b(test|tests|build|typecheck|lint|vet|race)\b`)
-
 // implicitCriterion is reviewed when an issue lists no acceptance criteria, so
 // an approval still has to record what was verified.
 const implicitCriterion = "The change implements the issue as described."
@@ -93,7 +91,7 @@ func verificationInstructions(text string) string {
 	var criteria strings.Builder
 	list, notes := splitCriteria(text)
 	for i, line := range list {
-		fmt.Fprintf(&criteria, "\nAC-%d %s", i+1, line)
+		fmt.Fprintf(&criteria, "\nAC-%d %s%s", i+1, line, kindAnnotation(criterionSpecOf(line)))
 	}
 	if len(notes) > 0 {
 		criteria.WriteString("\nDirector notes (context, not criteria):")
@@ -107,9 +105,24 @@ func verificationInstructions(text string) string {
 		"ENVIRONMENT_BLOCKER, MISSING_EVIDENCE, REQUIREMENT_AMBIGUITY, IMPLEMENTATION_DEFECT or OWNER_VERIFICATION. " +
 		"Use OWNER_VERIFICATION only when the evidence is outside your access (the Director's database, live native runs, provider accounts); " +
 		"the Director verifies it before accepting, so never request changes for it. " +
-		"For a criterion that names a build, test, lint or typecheck, run that check yourself and cite one exact command per entry; repeat an id for multiple commands, never chain them. " +
-		"For any other criterion, cite what you inspected; command may be empty. " +
+		"Run any check a criterion asks for (always for [run a check]) and cite one exact command per entry; repeat an id for several, never chain them. " +
+		"Otherwise cite what you inspected; command may be empty. A cited test or build command must have run this turn. " +
+		"[owner only]: BLOCKED with OWNER_VERIFICATION. [conditional] that does not apply: NOT_APPLICABLE with the reason. " +
 		"Approve only if every other criterion passed. Criteria:" + criteria.String()
+}
+
+// kindAnnotation tells the reviewer how a criterion is established. The default,
+// inspection, needs no note.
+func kindAnnotation(spec criterionSpec) string {
+	switch spec.Kind {
+	case KindAutomated:
+		return " [run a check]"
+	case KindManual:
+		return " [owner only]"
+	case KindConditional:
+		return " [conditional]"
+	}
+	return ""
 }
 
 // ownerPending lists the criteria left to the Director: BLOCKED with
@@ -131,7 +144,7 @@ func onlyOwnerPending(results []CriterionResult) bool {
 	pending := false
 	for _, r := range results {
 		switch {
-		case r.Status == "PASSED":
+		case satisfied(r.Status):
 		case r.Status == "BLOCKED" && r.Blocker == BlockerOwner:
 			pending = true
 		default:
@@ -175,7 +188,7 @@ func verifyCriteria(view Execution, text string, review core.Review) ([]Criterio
 			entries[j] = establishedEntry(view, review.TurnID, criteria[i], entries[j])
 		}
 		out[i] = combineEntries(entries)
-		passed = passed && out[i].Status == "PASSED"
+		passed = passed && satisfied(out[i].Status)
 	}
 	// Entries for ids that are not criteria of this issue. Every blocking one
 	// is shown, so an approval never sits next to a failure without a reason
@@ -192,7 +205,7 @@ func verifyCriteria(view Execution, text string, review core.Review) ([]Criterio
 			// issue disagree on what is being verified.
 			result.Status, result.Blocker = "UNVERIFIED", ""
 			result.Evidence = strings.TrimSpace(id + " is not an acceptance criterion of this issue. " + result.Evidence)
-		} else if result.Status == "PASSED" {
+		} else if satisfied(result.Status) {
 			continue // a supplementary check the reviewer passed; it decides nothing
 		}
 		out = append(out, result)
@@ -207,8 +220,15 @@ var criterionID = regexp.MustCompile(`(?i)^AC-\d+$`)
 // establishedEntry downgrades a PASSED entry that carries no evidence or, for a
 // command criterion, cites a command the reviewer was not observed to pass.
 func establishedEntry(view Execution, turnID, criterion string, item CriterionResult) CriterionResult {
+	spec := criterionSpecOf(criterion)
 	switch item.Status {
 	case "PASSED", "FAILED", "BLOCKED", "UNVERIFIED":
+	case StatusNotApplicable:
+		// Only a conditional criterion can be not applicable, and only with the
+		// reason the condition does not hold.
+		if spec.Kind != KindConditional || strings.TrimSpace(item.Evidence) == "" {
+			item.Status = "UNVERIFIED"
+		}
 	default:
 		item.Status = "UNVERIFIED"
 	}
@@ -216,8 +236,21 @@ func establishedEntry(view Execution, turnID, criterion string, item CriterionRe
 	if item.Status != "BLOCKED" {
 		item.Blocker = "" // a class only means something on a BLOCKED entry
 	}
-	if item.Status == "PASSED" && (strings.TrimSpace(item.Evidence) == "" ||
-		commandCriterion.MatchString(strings.ToLower(criterion)) && !reviewCommandPassedForRun(view, turnID, item.Command)) {
+	if item.Status != "PASSED" {
+		return item
+	}
+	switch {
+	case strings.TrimSpace(item.Evidence) == "":
+		item.Status = "UNVERIFIED"
+	case spec.Kind == KindManual:
+		// Only the Director can establish it: a review reports it as owner work,
+		// never as passed.
+		item.Status, item.Blocker = "BLOCKED", BlockerOwner
+	case spec.needsObservedCommand() && !reviewCommandPassedForRun(view, turnID, item.Command):
+		item.Status = "UNVERIFIED"
+	case isVerificationCommand(item.Command) && !reviewCommandPassedForRun(view, turnID, item.Command):
+		// A cited test, build or check claims a run. Whatever the criterion says,
+		// the claim has to be real. Any other cited command is what was inspected.
 		item.Status = "UNVERIFIED"
 	}
 	return item
@@ -229,10 +262,12 @@ func combineEntries(entries []CriterionResult) CriterionResult {
 	if len(entries) == 1 {
 		return entries[0]
 	}
-	rank := map[string]int{"PASSED": 0, "UNVERIFIED": 1, "BLOCKED": 2, "FAILED": 3}
+	rank := map[string]int{"PASSED": 0, StatusNotApplicable: 0, "UNVERIFIED": 1, "BLOCKED": 2, "FAILED": 3}
 	out := CriterionResult{ID: entries[0].ID, Status: "PASSED"}
 	var evidence, commands []string
+	allNotApplicable := true
 	for _, e := range entries {
+		allNotApplicable = allNotApplicable && e.Status == StatusNotApplicable
 		if rank[e.Status] > rank[out.Status] {
 			out.Status, out.Blocker = e.Status, e.Blocker
 		}
@@ -242,6 +277,9 @@ func combineEntries(entries []CriterionResult) CriterionResult {
 		if strings.TrimSpace(e.Command) != "" {
 			commands = append(commands, strings.TrimSpace(e.Command))
 		}
+	}
+	if allNotApplicable {
+		out.Status = StatusNotApplicable
 	}
 	out.Evidence = strings.Join(evidence, " | ")
 	out.Command = strings.Join(commands, " + ")
@@ -354,7 +392,7 @@ func latestFindings(reviews []core.Review) string {
 	var results []CriterionResult
 	if json.Unmarshal([]byte(review.Verification), &results) == nil {
 		for _, r := range results {
-			if r.Status != "PASSED" {
+			if !satisfied(r.Status) {
 				fmt.Fprintf(&b, "- %s %s: %s\n", r.ID, r.Status, quote(r.Evidence, maxQuotedEvidence))
 			}
 		}

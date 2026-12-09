@@ -257,6 +257,11 @@ func DecodeEvent(event Event) Event {
 		if json.Unmarshal(event.Raw, &envelope) == nil {
 			event.item = &envelope.Item
 		}
+	case EventCommandReconciled:
+		var command RolloutCommand
+		if json.Unmarshal(event.Raw, &command) == nil {
+			event.reconciled = &command
+		}
 	case "request.observed":
 		var request requestObserved
 		if json.Unmarshal(event.Raw, &request) == nil {

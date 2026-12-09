@@ -25,7 +25,8 @@ const (
 )
 
 // ObservedModel returns the model a native stream or app-server response
-// states it is running. Codex exec streams do not expose this identity.
+// states it is running. A Codex exec stream does not name it; the app reads it
+// from Codex's own session record and reports it as a model.observed event.
 func ObservedModel(event Event) (string, bool) {
 	if event.Type == "model.observed" {
 		var observed struct {

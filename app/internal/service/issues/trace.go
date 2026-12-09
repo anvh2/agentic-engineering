@@ -515,7 +515,7 @@ func (s *Service) traceVerification(e *execution, results []CriterionResult, app
 	for _, r := range results {
 		verdict := observability.AcceptanceVerdictUnverified
 		switch r.Status {
-		case "PASSED":
+		case "PASSED", StatusNotApplicable:
 			verdict = observability.AcceptanceVerdictPassed
 		case "FAILED":
 			verdict = observability.AcceptanceVerdictFailed

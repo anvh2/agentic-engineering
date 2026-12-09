@@ -86,3 +86,48 @@ Alternatives considered and rejected:
 - **A second discovery or preference store in the runtime:** these are #152's.
 - **A separate preview resolver:** #152's `PreviewClaudeRoleSettings` could drift from execution, and it is removed on #147.
 - **Leaving direct Chat on native defaults:** that would let a role's exclusion apply in Working but silently not in Chat. Chat resolves the same `LaunchConfig` (NATIVE profile, because Chat has no collaboration tools) and passes the overrides to `claude-agent-acp` as `_meta.claudeCode.options.settings`, or refuses them on Codex.
+
+## ADR-009 — Native command telemetry is reconciled against Codex's own session record
+
+Date: 2026-12-09. Status: accepted (implementation evidence only; not yet native-authenticated).
+
+AEP-12 showed that `codex exec --json` reports a batched code-mode `exec` call as one `command_execution` carrying only the first command. The Developer's `git add` and `git commit` (both exit 128) existed only in the thread's rollout under `~/.codex/sessions`, so Evidence, Activity and the gates never saw them.
+
+Decision:
+
+- After a Codex turn completes, both the per-turn stream and the persistent app-server path read the thread's rollout, restricted to the latest top-level turn, bounded in bytes, with the thread ID validated before it enters a path pattern.
+- Commands already reported by the stream are subtracted as a multiset. A repeated command is neither lost nor doubled.
+- The rest become `ae.command.reconciled` events through the normal emit path. They carry `source: codex-rollout` and their batch position, so a recovered command is never presented as a stream event.
+- A batch whose commands cannot be matched to results is reported without command text (`PARTIAL`), never invented.
+- Each turn records `STREAM_COMPLETE`, `RECONCILED`, `PARTIAL` or `UNAVAILABLE`. A missing rollout is `UNAVAILABLE`, never "complete". An interrupted or lost turn is not assessed.
+
+Alternatives rejected: trusting the stream (the AEP-12 defect), parsing the rollout for every item (duplicates the stream and doubles risk), and failing the turn when the rollout is unreadable (telemetry is observability, not a gate on the work).
+
+## ADR-010 — Acceptance criteria declare how they are established
+
+Date: 2026-12-09. Status: accepted (implementation evidence only).
+
+The reviewer gate treated any criterion whose text contained `test`, `build`, `typecheck`, `lint`, `vet` or `race` as needing a passing test run. A docs-only criterion that mentioned those checks conditionally was downgraded in AEP-12, and a criterion without such a word could be passed with a test run that never happened.
+
+A criterion's kind is read from what the Director wrote, never from keywords:
+
+| Kind | Declared by | A review establishes it with |
+| --- | --- | --- |
+| `AUTOMATED` | `[automated]`, or a verification command named in inline code | a cited command the runtime observed succeed |
+| `EVIDENCE_REVIEW` | default | inspected evidence; a command is optional |
+| `MANUAL` | `[manual]` | nothing: it becomes `BLOCKED` / `OWNER_VERIFICATION` for the Director |
+| `CONDITIONAL` | `[conditional]` | `NOT_APPLICABLE` with a reason when the condition does not hold, otherwise like the kind it names |
+
+Whatever the criterion says, a cited test, build, vet, lint or typecheck command must have been observed: a claimed run has to be real. The reviewer's own judgement still decides which checks a criterion asks for; the runtime enforces only what the Director declared and what the reviewer claimed. The cost is that an untagged "tests pass" criterion is inspected rather than gated; Directors who want the gate write `[automated]` or name the command.
+
+## ADR-011 — Instruction authority and Git ownership
+
+Date: 2026-12-09. Status: accepted (implementation evidence only).
+
+Sources of instruction, highest first: runtime safety (sandbox, permissions, credentials, workspace isolation), runtime Git and delivery ownership, project policy, role guidance, the task, a Director message. The first two are binding: enforced by the native harness or the runtime, never lifted by a task or message. Project and role guidance may be narrowed by the task and refined by a later Director message (`issues.Overrides`).
+
+Git ownership: the runtime owns staging, snapshots, refs and delivery. An agent never needs to commit for its work to be captured and delivered, and `NO_COMMITS` is verified by the runtime after the turn.
+
+For a Codex Developer the sandbox's refusal of `git add` and `git commit` is binding; "do not try them" is advice. A task or Director may ask for the attempt as a probe, because a refused attempt widens nothing, and the agent reports the refusal exactly. A request for anything the binding rules forbid is answered once, with the nearest allowed alternative. Every bootstrap states this so the outcome no longer depends on which message the agent weighed last (AEP-12: complied once, declined twice).
+
+The sandbox is not weakened. Granting Git metadata would expose the canonical repository's refs and every other worktree.

@@ -77,7 +77,7 @@ func TestOwnerVerificationIsNeverEstablishedAndNeverActionable(t *testing.T) {
 // The follow-up for an incomplete approval names only what the reviewer can
 // still establish, never the Director's own criteria.
 func TestFollowUpNeverAsksForOwnerEvidence(t *testing.T) {
-	prompt := verificationFollowUpPrompt([]CriterionResult{
+	prompt := verificationFollowUpPrompt("", []CriterionResult{
 		{ID: "AC-1", Status: "UNVERIFIED", Command: "go test ./..."},
 		{ID: "AC-2", Status: "BLOCKED", Blocker: BlockerOwner},
 	})

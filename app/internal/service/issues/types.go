@@ -161,21 +161,28 @@ type Run struct {
 	// process or STARTED one (to create or resume the native session). The
 	// native session ID says whether the session continued; this says whether
 	// the process did. Empty for other transports.
-	ProcessRoute      string  `json:"processRoute,omitempty"`
-	Purpose           string  `json:"purpose"`
-	State             string  `json:"state"` // running, succeeded, failed, interrupted
-	StartedAt         string  `json:"startedAt"`
-	EndedAt           string  `json:"endedAt"`
-	Error             string  `json:"error"`
-	FinalText         string  `json:"finalText"`
-	Events            int     `json:"events"`
-	ToolFailures      int     `json:"toolFailures"`
-	Usage             []Usage `json:"usage"`
-	KnowledgeVersion  string  `json:"knowledgeVersion"`
-	KnowledgeRevision string  `json:"knowledgeRevision"`
-	EvidencePath      string  `json:"evidencePath"`
-	EvidenceSHA256    string  `json:"evidenceSha256"`
-	NativeSessionID   string  `json:"nativeSessionId"`
+	ProcessRoute string `json:"processRoute,omitempty"`
+	// CommandTelemetry is how completely the turn's commands were observed:
+	// STREAM_COMPLETE, RECONCILED (commands the native stream missed were added
+	// from Codex's own session record), PARTIAL or UNAVAILABLE. Empty means not
+	// assessed. The reason explains PARTIAL and UNAVAILABLE.
+	CommandTelemetry       string  `json:"commandTelemetry,omitempty"`
+	CommandTelemetryReason string  `json:"commandTelemetryReason,omitempty"`
+	CommandsReconciled     int     `json:"commandsReconciled,omitempty"`
+	Purpose                string  `json:"purpose"`
+	State                  string  `json:"state"` // running, succeeded, failed, interrupted
+	StartedAt              string  `json:"startedAt"`
+	EndedAt                string  `json:"endedAt"`
+	Error                  string  `json:"error"`
+	FinalText              string  `json:"finalText"`
+	Events                 int     `json:"events"`
+	ToolFailures           int     `json:"toolFailures"`
+	Usage                  []Usage `json:"usage"`
+	KnowledgeVersion       string  `json:"knowledgeVersion"`
+	KnowledgeRevision      string  `json:"knowledgeRevision"`
+	EvidencePath           string  `json:"evidencePath"`
+	EvidenceSHA256         string  `json:"evidenceSha256"`
+	NativeSessionID        string  `json:"nativeSessionId"`
 }
 
 // Command is a shell command observed in a native event stream.
@@ -193,6 +200,13 @@ type Command struct {
 	Test   bool   `json:"test"`
 	Output string `json:"output"`
 	At     string `json:"at"`
+	// Source is "codex-rollout" for a command the native stream did not report and
+	// the app recovered from Codex's own session record; empty means the stream.
+	Source string `json:"source,omitempty"`
+	// BatchIndex and BatchSize place a command inside a Codex code-mode call that
+	// ran several; BatchSize is 0 outside one.
+	BatchIndex int `json:"batchIndex,omitempty"`
+	BatchSize  int `json:"batchSize,omitempty"`
 }
 
 // Activity is one lifecycle or native action event.
