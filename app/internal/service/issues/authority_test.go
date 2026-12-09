@@ -64,7 +64,7 @@ func TestCodexGitRuleSeparatesTheBindingRefusalFromTheAdvice(t *testing.T) {
 	if strings.Contains(codexGitMetadataRule, "do not try them") {
 		t.Error("an absolute prohibition outranks a Director's probe request and made AEP-12 decline it")
 	}
-	if !strings.Contains(respondPrompt(), "runtime rules") {
+	if !strings.Contains(respondPrompt(""), "runtime rules") {
 		t.Error("a response to the Director must stay inside the runtime rules")
 	}
 }

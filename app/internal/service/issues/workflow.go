@@ -489,8 +489,19 @@ func (s *Service) answer(ctx context.Context, e *execution) error {
 	}
 	s.mu.Lock()
 	reviewed := slices.Clone(e.trees)
+	submitted := e.submitted
 	s.mu.Unlock()
-	if _, err := s.turn(ctx, e, &e.assignee, PhaseResponding, purposeRespond, respondPrompt(), ""); err != nil {
+	resubmit := ""
+	if submitted {
+		// The task is already the assignee's, so this changes nothing; it
+		// supplies the revision the resubmitting update_task must name.
+		task, err := s.assigneeTask(ctx, e)
+		if err != nil {
+			return fmt.Errorf("assign the task to %s: %w", e.assignee.profile.Name, err)
+		}
+		resubmit = submitStep(e, task, "a summary of what changed and the exact commands you ran with their results")
+	}
+	if _, err := s.turn(ctx, e, &e.assignee, PhaseResponding, purposeRespond, respondPrompt(resubmit), ""); err != nil {
 		s.withdrawIfChanged(e, reviewed)
 		return err
 	}
@@ -658,7 +669,7 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	purpose, phase := purposeReview, PhaseReviewing
 	prompt, continued := reviewPrompt(e, commits)+reviewDelta(changes, findings), reReviewPrompt(e, changes)
 	if answering {
-		purpose, phase, prompt, continued = purposeRespond, PhaseResponding, respondPrompt(), ""
+		purpose, phase, prompt, continued = purposeRespond, PhaseResponding, respondPrompt(""), ""
 	}
 	var note string
 	if rejected != nil {
@@ -1697,6 +1708,13 @@ func verdictPrompt() string {
 	return `You have not recorded a verdict. Finish your review and call submit_review with "APPROVED" or "CHANGES_REQUESTED", a summary and your verification.`
 }
 
-func respondPrompt() string {
-	return `The Director sent you a message; it is in your context. Handle the request within your duty and the runtime rules, and reply with send_message to "human".`
+// respondPrompt answers a Director message. After a handoff, an answer that
+// changes the code has to be reviewed again; resubmit is the submit step for
+// that case, and without it a separate reminder turn is needed to ask for it.
+func respondPrompt(resubmit string) string {
+	prompt := `The Director sent you a message; it is in your context. Handle the request within your duty and the runtime rules, and reply with send_message to "human".`
+	if resubmit == "" {
+		return prompt
+	}
+	return prompt + "\nIf answering changes files in your worktree, the change is reviewed again, so also hand it off: " + resubmit
 }
