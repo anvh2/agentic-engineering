@@ -35,6 +35,12 @@ func (f *fixture) stored(turnID, model string) storedUsage {
 // the next turn of the same session.
 func (f *fixture) finish(lease core.TurnLease, result agent.TurnResult, next bool) core.TurnLease {
 	f.t.Helper()
+	return f.finishAs(f.claude, lease, result, next)
+}
+
+// finishAs is finish for the turn of another participant.
+func (f *fixture) finishAs(participant string, lease core.TurnLease, result agent.TurnResult, next bool) core.TurnLease {
+	f.t.Helper()
 	ctx := context.Background()
 	result.NativeSessionID = lease.NativeSessionID
 	if err := f.svc.FinishTurn(ctx, lease.TurnID, core.TurnOutcome{Result: result}); err != nil {
@@ -43,7 +49,7 @@ func (f *fixture) finish(lease core.TurnLease, result agent.TurnResult, next boo
 	if !next {
 		return core.TurnLease{}
 	}
-	following, err := f.svc.BeginTurn(ctx, f.claude, core.TriggerHuman, "continue", "", agent.Binary{})
+	following, err := f.svc.BeginTurn(ctx, participant, core.TriggerHuman, "continue", "", agent.Binary{})
 	if err != nil || following.SessionID != lease.SessionID {
 		f.t.Fatalf("the session must continue: %v", err)
 	}
@@ -271,5 +277,46 @@ func TestHostCrashLeavesTheTurnUnmeasured(t *testing.T) {
 	spend, err := f.svc.ObjectiveSpend(ctx, f.obj.ID)
 	if err != nil || spend.TurnsWithoutUsage != 1 || spend.CostMicroUSD != 0 || spend.ReportedRecords != 0 {
 		t.Fatalf("the recovered turn is unmeasured, not free: %+v %v", spend, err)
+	}
+}
+
+// A Codex report is always the thread's running total. When a later report is
+// lower than the previous one, the native thread was replaced (or its counters
+// were reset), so the turn's share cannot be derived: it is stored unknown and,
+// like every other usage the runtime cannot attribute, the turn must not be
+// reported as fully measured. Budget and coverage readers rely on this.
+func TestCodexCumulativeRegressionIsNotReportedAsComplete(t *testing.T) {
+	f := newFixture(t)
+	_, lease := f.principal(f.codex)
+	const model = "gpt-5.6-luna"
+	total := func(in, read, out int64) agent.Usage {
+		return agent.Usage{Provider: agent.Codex, Model: model, NormalizationVersion: agent.NormalizationVersion,
+			UncachedInput: i64(in), CacheRead: i64(read), CacheWrite: i64(0), Output: i64(out),
+			SessionCumulative: true, Raw: json.RawMessage(`{}`)}
+	}
+	first := lease.TurnID
+	lease = f.finishAs(f.codex, lease, agent.TurnResult{Usage: []agent.Usage{total(1_000, 5_000, 400)}}, true)
+	second := lease.TurnID
+	lease = f.finishAs(f.codex, lease, agent.TurnResult{Usage: []agent.Usage{total(1_800, 9_000, 700)}}, true)
+	third := lease.TurnID
+	// The thread was replaced: its total starts again below the previous one.
+	f.finishAs(f.codex, lease, agent.TurnResult{Usage: []agent.Usage{total(200, 1_000, 90)}}, false)
+
+	if u := f.stored(first, model); u.coverage != "COMPLETE" || !eqI(u.input, 1_000) || !eqI(u.output, 400) {
+		t.Fatalf("first turn: %+v", u)
+	}
+	if u := f.stored(second, model); u.coverage != "COMPLETE" || !eqI(u.input, 800) || !eqI(u.read, 4_000) || !eqI(u.output, 300) {
+		t.Fatalf("second turn is the difference of two totals: %+v", u)
+	}
+	u := f.stored(third, model)
+	if u.input != nil || u.read != nil || u.output != nil {
+		t.Fatalf("a regression must stay unknown, never guessed: %+v", u)
+	}
+	if u.coverage != "PARTIAL" {
+		t.Fatalf("a turn whose usage could not be derived was stored %s, want PARTIAL", u.coverage)
+	}
+	spend, err := f.svc.ObjectiveSpend(context.Background(), f.obj.ID)
+	if err != nil || spend.TurnsWithoutUsage != 1 {
+		t.Fatalf("the unmeasured turn must be counted: %+v %v", spend, err)
 	}
 }
