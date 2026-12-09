@@ -1,5 +1,6 @@
 import { budgetCentsFrom, syncDesktopSettings } from "./services/desktop-settings";
 import { persistKnowledgeSource } from "./services/knowledge-source";
+import { reviewerIsAssignee } from "./services/review-independence";
 import { deleteGlobalDocument, syncGlobalKnowledge } from "./services/global-knowledge";
 import { syncRoles, roleReadOnly } from "./services/roles";
 import { detectProjectTools, scanProjectFolder } from "./services/harness-console";
@@ -302,7 +303,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       // A new issue is created idle; the runtime rules then apply its requested status.
       const idle=status==="IN_PROGRESS"||status==="IN_REVIEW"||status==="DONE"?"TODO":status;
       const selectedProject=getProject(projectFilter)!;
-      if(value("issue-assignee")&&value("issue-assignee")===value("issue-reviewer")){window.alert("Choose a reviewer other than the assignee: review must be independent.");return;}
+      if(reviewerIsAssignee(value("issue-assignee"),value("issue-reviewer"))){window.alert("Choose a reviewer other than the assignee: review must be independent.");return;}
       try{await saveIssue({id,revision:existing?.revision??0,issueKey:existing?.issueKey||projectPrefix(projectFilter,selectedProject.name,selectedProject.issuePrefix),project:projectFilter,createdAt:existing?.createdAt||new Date().toISOString(),comments:existing?.comments||[],title,description:value("issue-description"),criteria:value("issue-criteria"),status:idle,assignee:value("issue-assignee"),reviewer:value("issue-reviewer"),repository:existing?.repository||"",priority:priorities.find(p=>p===value("issue-priority"))||"NO_PRIORITY",workspacePolicy:value("issue-workspace-policy")==="CURRENT"?"CURRENT":"ISOLATED",commitPolicy:"NO_COMMITS"});detail="";render();if(idle!==status)moveIssue(id,status,state);}catch(e){window.alert(String(e))}return;}
     if(data.switchProject){projectFilter=data.switchProject;detail="";tab="";render();return;}
     if("clearRepo" in data){const name=detail==="Claude"?"Claude":"Codex";consoles[name].dir="";keepRepository(consoleKey(name),"");render();return;}
