@@ -2,7 +2,7 @@
 >
 > - **Native PASS (delegated Lead, not the owner's acceptance):** P2 Codex Developer to Claude Reviewer, P3 Direct Chat with both harnesses (Codex cost reported unavailable, not zero), P4 Stop, Retry (same session), Start fresh (new objective, session and worktree) and Request changes to re-review, P5 HARD budget (Claude stops after one request; Codex refused before its first turn).
 > - **Fixed, each with a regression test:** an issue with no assignee and no reviewer was refused as one agent in both roles; a stopped Codex turn lost its refused `git add` / `git commit`; Start fresh turned a stale change request into the new Developer's whole task; a change request after handoff cost an extra reminder turn (3 turns to 2, $0.179 to $0.141 in one sample).
-> - **Not exercised:** P6 local-commit and pull-request delivery (new branches need owner approval). Owner-only items are unchanged: own acceptance, independent code review, `wails build`, #149, the M2 decision.
+> - **P6:** local-commit delivery native PASS in a throwaway repository (the runtime committed the Codex Developer's snapshot on a delivery branch; nothing pushed). Not exercised: push and draft pull request on GitHub. Owner-only items are unchanged: own acceptance, independent code review, `wails build`, #149, the M2 decision.
 >
 ---
 
