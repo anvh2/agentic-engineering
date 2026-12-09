@@ -1286,6 +1286,9 @@ func (s *Service) appendObservations(e *execution, p *participant, turnID string
 				Test:       o.Kind == agent.ObservedCommand && isTestCommand(o.Command),
 				Output:     o.Output,
 				At:         at,
+				Source:     o.Source,
+				BatchIndex: o.BatchIndex,
+				BatchSize:  o.BatchSize,
 			})
 			if over := len(e.view.Commands) - maxCommands; over > 0 {
 				e.view.Commands = slices.Delete(e.view.Commands, 0, over)
@@ -1318,12 +1321,17 @@ func (s *Service) finishRun(e *execution, p *participant, turnID string, report 
 		run.NativeSessionID = report.NativeSessionID
 		run.Transport, run.TransportReason, run.UsageUnverified = report.Transport, report.FallbackReason, report.UsageUnverified
 		run.ProcessRoute = processRoute(report)
+		run.CommandTelemetry, run.CommandTelemetryReason = report.CommandTelemetry, report.CommandTelemetryReason
+		run.CommandsReconciled = report.CommandsReconciled
 	}
 	switch route := processRoute(report); {
 	case report.Transport == agent.TransportFallback:
 		s.recordLocked(e, "session", "Runtime", fmt.Sprintf("%s ran per-turn instead of in a persistent session (%s)", p.profile.Name, report.FallbackReason))
 	case route != "":
 		s.recordLocked(e, "session", "Runtime", fmt.Sprintf("%s's turn %s a persistent native process for session %s", p.profile.Name, strings.ToLower(route), report.NativeSessionID))
+	}
+	if note := commandTelemetryNote(p.profile.Name, report); note != "" {
+		s.recordLocked(e, "telemetry", "Runtime", note)
 	}
 	text := "Run " + state
 	if message != "" {

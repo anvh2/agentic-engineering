@@ -140,6 +140,8 @@ type Event struct {
 	system  *claudeSystem
 	item    *codexItem
 	request *requestObserved
+	// reconciled is the command an ae.command.reconciled event carries.
+	reconciled *RolloutCommand
 }
 
 // Usage is one provider-reported usage record, normalized without inventing
@@ -229,6 +231,15 @@ type TurnResult struct {
 	// for it (creating or resuming the native session). Session continuity and
 	// process continuity are different facts; this records the second.
 	ProcessReused bool `json:"process_reused,omitempty"`
+	// CommandTelemetry states how completely the turn's commands were observed
+	// (the CommandTelemetry* constants); empty when it was not assessed, which is
+	// every non-Codex turn and any Codex turn that did not complete.
+	// CommandTelemetryReason explains PARTIAL and UNAVAILABLE.
+	CommandTelemetry       string `json:"command_telemetry,omitempty"`
+	CommandTelemetryReason string `json:"command_telemetry_reason,omitempty"`
+	// CommandsReconciled counts commands added from the Codex session record
+	// that the native stream did not report.
+	CommandsReconciled int `json:"commands_reconciled,omitempty"`
 }
 
 // Transports a turn may have used.

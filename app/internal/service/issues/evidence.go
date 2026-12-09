@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 )
 
 const maxActivityCommandBytes = 200
@@ -50,6 +51,10 @@ func describe(o agent.Observation) string {
 			outcome = fmt.Sprintf("exit %d", *o.ExitCode)
 		} else if o.Failed {
 			outcome = "FAILED"
+		}
+		if o.Source == agent.CommandSourceRollout {
+			// Say where the record came from: the stream did not report it.
+			outcome += ", recovered from the Codex session record"
 		}
 		return fmt.Sprintf("ran `%s` (%s)", command, outcome)
 	}
@@ -112,4 +117,19 @@ func (s *Service) restorePatchPreview(repository *RepositoryState) {
 		repository.PatchTruncated = true
 	}
 	repository.Patch = strings.ToValidUTF8(string(content), "")
+}
+
+// commandTelemetryNote tells the reader when a turn's command evidence is not
+// simply the native stream: commands were recovered, or could not be ruled out.
+// A complete stream needs no note.
+func commandTelemetryNote(agentName string, report collaboration.TurnReport) string {
+	switch report.CommandTelemetry {
+	case agent.CommandTelemetryReconciled:
+		return fmt.Sprintf("%s's native stream omitted %d command(s) that ran inside batched calls; they were recovered from the Codex session record", agentName, report.CommandsReconciled)
+	case agent.CommandTelemetryPartial:
+		return fmt.Sprintf("%s's command evidence is partial: %s", agentName, report.CommandTelemetryReason)
+	case agent.CommandTelemetryUnavailable:
+		return fmt.Sprintf("%s's command evidence could not be checked against the Codex session record (%s); commands inside batched calls cannot be ruled out", agentName, report.CommandTelemetryReason)
+	}
+	return ""
 }

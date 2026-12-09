@@ -125,6 +125,15 @@ function DeliveryNote({repository,accepted}:{repository:Execution["repositories"
  return <small>{note}{apply&&<> Apply: <code>git -C {repository.path} cherry-pick {repository.snapshotCommit}</code></>}</small>;
 }
 
+function commandTelemetryLabel(state:string,recovered?:number,reason?:string){
+ switch(state){
+  case "STREAM_COMPLETE":return "complete: the native stream and the Codex session record agree";
+  case "RECONCILED":return `${recovered??0} command(s) the native stream omitted were recovered from the Codex session record`;
+  case "PARTIAL":return `partial: ${reason||"a batched call could not be matched to its results"}`;
+  case "UNAVAILABLE":return `not verifiable: ${reason||"no Codex session record"}; commands inside batched calls cannot be ruled out`;
+  default:return state;
+ }
+}
 export function Evidence({run}:{run?:Execution}){
  const [selection,setSelection]=useState({issueId:"",turnId:""});
  const turns=run?.runs??[];
@@ -155,10 +164,10 @@ export function Evidence({run}:{run?:Execution}){
    <details className="wk-evidence-group"><summary style={{display:"flex",alignItems:"center",gap:10,minHeight:36,cursor:"pointer",listStyle:"none"}}><Terminal size={15} style={{flexShrink:0,opacity:.65}}/><span style={{flex:1,minWidth:0}}>Observed commands</span><small>{commands.length}</small><ChevronRight className="wk-disclosure" size={14}/></summary>
    <small>From native harness events. Exit status is that of the whole shell command.</small>
    {!commands.length&&<small>No observed commands for this selection.</small>}
-   {selected&&<section><strong>Native turn evidence</strong><small>Turn {selected.turnId}</small>{selected.nativeSessionId&&<small>Native session {selected.nativeSessionId}</small>}{selected.evidencePath?<small>Events: {selected.evidencePath} · SHA-256 {short(selected.evidenceSha256)}</small>:<small>No native evidence path reported.</small>}</section>}
+   {selected&&<section><strong>Native turn evidence</strong><small>Turn {selected.turnId}</small>{selected.nativeSessionId&&<small>Native session {selected.nativeSessionId}</small>}{selected.commandTelemetry&&<small>Command evidence: {commandTelemetryLabel(selected.commandTelemetry,selected.commandsReconciled,selected.commandTelemetryReason)}</small>}{selected.evidencePath?<small>Events: {selected.evidencePath} · SHA-256 {short(selected.evidenceSha256)}</small>:<small>No native evidence path reported.</small>}</section>}
    {!commands.some(c=>c.test)&&<p className="wk-unavailable">No test command observed.</p>}
    {commands.map((c,i)=><details className="wk-command" key={i}>
-    <summary><span>{c.test&&<b>Test </b>}{c.agentName}: <code>{c.command}</code></span><small className="wk-run-state" data-state={c.failed?"failed":c.succeeded?"succeeded":"unknown"}>{c.background?"background":c.exitCode!=null?"exit "+c.exitCode:c.failed?"failed":c.succeeded?"succeeded":"not observed"}</small></summary>
+    <summary><span>{c.test&&<b>Test </b>}{c.agentName}: <code>{c.command}</code>{c.source==="codex-rollout"&&<small title="The native stream did not report this command; it was recovered from Codex's own session record."> · recovered from the Codex session record{c.batchSize?` (command ${(c.batchIndex??0)+1} of ${c.batchSize} in one batched call)`:""}</small>}</span><small className="wk-run-state" data-state={c.failed?"failed":c.succeeded?"succeeded":"unknown"}>{c.background?"background":c.exitCode!=null?"exit "+c.exitCode:c.failed?"failed":c.succeeded?"succeeded":"not observed"}</small></summary>
     <pre>{c.output||"No output reported."}</pre>
    </details>)}
    </details>

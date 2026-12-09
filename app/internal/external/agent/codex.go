@@ -77,6 +77,11 @@ type codexStream struct {
 	emit       func(Event)
 	succeeded  int    // successful calls to this app's MCP tools
 	lastError  string // most recent non-fatal error event
+	// streamed holds the command of every command_execution the stream
+	// reported, and homes the Codex homes that may hold this thread's session
+	// record. finish reconciles the two; no homes means the record is unavailable.
+	streamed []string
+	homes    []string
 }
 
 func (s *codexStream) line(line []byte) {
@@ -93,11 +98,12 @@ func (s *codexStream) line(line []byte) {
 		Error    json.RawMessage `json:"error"`
 		Message  string          `json:"message"`
 		Item     struct {
-			Type   string          `json:"type"`
-			Text   string          `json:"text"`
-			Server string          `json:"server"`
-			Status string          `json:"status"`
-			Error  json.RawMessage `json:"error"`
+			Type    string          `json:"type"`
+			Text    string          `json:"text"`
+			Command string          `json:"command"`
+			Server  string          `json:"server"`
+			Status  string          `json:"status"`
+			Error   json.RawMessage `json:"error"`
 		} `json:"item"`
 	}
 	if err := json.Unmarshal(line, &ev); err != nil || ev.Type == "" {
@@ -124,6 +130,9 @@ func (s *codexStream) line(line []byte) {
 	case "item.completed":
 		if ev.Item.Type == "agent_message" {
 			s.result.FinalText = ev.Item.Text
+		}
+		if ev.Item.Type == "command_execution" && ev.Item.Status != "declined" {
+			s.streamed = append(s.streamed, ev.Item.Command)
 		}
 		if ev.Item.Type != "mcp_tool_call" || ev.Item.Server != MCPServerName {
 			return // A red test run or a denied native command is ordinary work.
@@ -230,6 +239,7 @@ func (s *codexStream) finish(exit int, interrupted bool, runErr error) (TurnResu
 	if !s.completed || s.result.NativeSessionID == "" {
 		return s.result, errors.New("native completion evidence missing")
 	}
+	s.reconcileCommands()
 	if s.result.NativeError != "" {
 		return s.result, errors.New("native turn reported failures")
 	}
