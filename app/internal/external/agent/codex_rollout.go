@@ -258,7 +258,11 @@ type batchResult struct {
 
 // settledResult is a Promise.allSettled entry a script printed per command.
 type settledResult struct {
-	Result struct {
+	// Command is the command text a script printed beside the result, as
+	// `text({command: cmds[i], result: r})` does when the commands come from a
+	// list the script maps over.
+	Command string `json:"command"`
+	Result  struct {
 		Status string      `json:"status"`
 		Value  batchResult `json:"value"`
 	} `json:"result"`
@@ -341,7 +345,12 @@ func resolveBatch(callID, script string, rawOutput json.RawMessage) ([]RolloutCo
 		result, ok := decodeResult(part.Text)
 		var command string
 		isKnown := false
+		printed := printedCommand(part.Text)
 		switch {
+		case printed != "" && (!aligned || slots[i].command == ""):
+			// Codex recorded the command beside its result: that is the command,
+			// whatever the script's shape.
+			command, isKnown = printed, true
 		case aligned && !slots[i].isCommand:
 			continue // a different tool, such as a file read: not a command
 		case aligned && slots[i].command != "":
@@ -365,10 +374,31 @@ func resolveBatch(callID, script string, rawOutput json.RawMessage) ([]RolloutCo
 			ExitCode: result.ExitCode, Output: result.Output,
 		})
 	}
-	if !aligned {
+	if !aligned && !allKnown(out) {
 		return out, "a code-mode script's commands could not be matched to their results"
 	}
 	return out, ""
+}
+
+// allKnown reports whether every recovered command carries its own text, as
+// when the script printed each command beside its result: nothing was matched
+// by position, so nothing can have been mismatched.
+func allKnown(commands []RolloutCommand) bool {
+	for _, c := range commands {
+		if !c.CommandKnown {
+			return false
+		}
+	}
+	return len(commands) > 0
+}
+
+// printedCommand returns the command a script printed beside a result.
+func printedCommand(text string) string {
+	var settled settledResult
+	if json.Unmarshal([]byte(text), &settled) != nil || settled.Result.Status == "" {
+		return ""
+	}
+	return settled.Command
 }
 
 // decodeResult reads a command result part: either the result object itself or

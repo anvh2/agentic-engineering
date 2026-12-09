@@ -250,3 +250,24 @@ func TestScanRolloutNeverGivesAnUnreadableResultAnExitStatus(t *testing.T) {
 		t.Fatalf("scan = %+v, want the command kept and its exit status left unknown", scan)
 	}
 }
+
+// AEP-14: commands came from a literal list mapped through exec_command, and the
+// script printed each command beside its result.
+func TestScanRolloutUsesTheCommandAScriptPrintedBesideItsResult(t *testing.T) {
+	script := `const cmds = ["codex --version","git status --short"];` + "\n" +
+		`const results=await Promise.allSettled(cmds.map(cmd=>tools.exec_command({cmd,max_output_tokens:1500}))); results.forEach((r,i)=>text({command:cmds[i],result:r}));`
+	settled := func(command string, code int) string {
+		inner, _ := json.Marshal(map[string]any{"command": command, "result": map[string]any{"status": "fulfilled", "value": map[string]any{"exit_code": code, "output": ""}}})
+		return textPart(string(inner))
+	}
+	output := "[" + textPart("Script completed") + "," + settled("codex --version", 0) + "," + settled("git status --short", 1) + "]"
+	scan := scanRollout(strings.NewReader(rolloutWith(script, output)))
+	if scan.Unresolved != 0 || len(scan.Commands) != 2 {
+		t.Fatalf("scan = %+v, want both commands resolved", scan)
+	}
+	for i, want := range []string{"codex --version", "git status --short"} {
+		if got := scan.Commands[i]; !got.CommandKnown || got.Command != want {
+			t.Errorf("command %d = %+v, want %q known", i, got, want)
+		}
+	}
+}
