@@ -109,3 +109,26 @@ func TestRetryWithinWorktreesScopesTheNewAttempt(t *testing.T) {
 		t.Fatalf("metrics = %+v", view.Metrics)
 	}
 }
+
+// #125: a turn with partial usage is not counted as reporting its usage. Its
+// tokens still enter the totals, which then say they are a lower bound.
+func TestUsageSummaryCountsPartialTurnsSeparately(t *testing.T) {
+	n := func(v int64) *int64 { return &v }
+	runs := []Run{
+		{State: "SUCCEEDED", Usage: []Usage{{InputTokens: n(100), Output: n(10)}}},
+		{State: "INTERRUPTED", Usage: []Usage{{InputTokens: n(50), Partial: true}}},
+		{State: "SUCCEEDED"},
+	}
+	a := aggregate(runs)
+	if a.Finished != 3 || a.Reported != 1 || a.Partial != 1 || a.Input != 150 {
+		t.Fatalf("aggregate = %+v", a)
+	}
+	got := usageSummary(runs)
+	want := "Usage: input 150 tokens (cache read 0, cache write 0), output 10 tokens, reported by 1 of 3 turns, partially by 1 more; partial, so the totals are a lower bound."
+	if got != want {
+		t.Fatalf("summary:\n got %q\nwant %q", got, want)
+	}
+	if got := usageSummary(runs[1:2]); !strings.Contains(got, "reported by 0 of 1 turns, partially by 1 more") {
+		t.Fatalf("partial-only summary: %q", got)
+	}
+}

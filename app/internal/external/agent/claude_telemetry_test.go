@@ -17,6 +17,8 @@ func TestClaudeTelemetryEnvironment(t *testing.T) {
 	if env["OTEL_EXPORTER_OTLP_ENDPOINT"] != cfg.Endpoint ||
 		env["OTEL_EXPORTER_OTLP_PROTOCOL"] != "http/protobuf" ||
 		env["OTEL_LOG_USER_PROMPTS"] != "0" ||
+		env["OTEL_TRACES_EXPORTER"] != "otlp" ||
+		env["OTEL_LOG_TOOL_DETAILS"] != "0" ||
 		env["OTEL_EXPORTER_OTLP_HEADERS"] != "Authorization=Bearer%20"+cfg.Token {
 		t.Fatal("unexpected telemetry environment")
 	}

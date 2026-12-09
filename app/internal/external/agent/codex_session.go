@@ -157,14 +157,21 @@ type codexSession struct {
 	handler func(codexRPC)
 }
 
-func startCodexSession(ctx context.Context, spec TurnSpec, credential, fingerprint string, grace time.Duration) (_ *codexSession, err error) {
-	if _, err := CodexArgs(spec); err != nil { // validate the same native boundary as per-turn exec
-		return nil, err
-	}
+// codexServerArgs launches the app-server with the same MCP grant and launch
+// profile as a per-turn exec.
+func codexServerArgs(spec TurnSpec) []string {
 	args := []string{"app-server", "--listen", "stdio://",
 		"-c", "mcp_servers." + MCPServerName + ".url=" + strconv.Quote(spec.MCPURL),
 		"-c", "mcp_servers." + MCPServerName + ".bearer_token_env_var=" + strconv.Quote(TokenEnv),
 		"-c", "mcp_servers." + MCPServerName + ".default_tools_approval_mode=\"approve\""}
+	return append(args, spec.Launch.Native().CodexConfig...)
+}
+
+func startCodexSession(ctx context.Context, spec TurnSpec, credential, fingerprint string, grace time.Duration) (_ *codexSession, err error) {
+	if _, err := CodexArgs(spec); err != nil { // validate the same native boundary as per-turn exec
+		return nil, err
+	}
+	args := codexServerArgs(spec)
 	files := append([]*os.File(nil), spec.LeaseFiles...)
 	env := map[string]string{TokenEnv: credential}
 	degraded := ""
@@ -429,7 +436,9 @@ func (s *codexSession) turn(ctx context.Context, spec TurnSpec, emit func(Event)
 	select {
 	case <-state.finished:
 	case <-s.done:
-		return state.snapshot(), ErrSessionLost
+		// The process died mid-turn: requests after its last usage update are
+		// missing, so the usage derived so far is a lower bound (#125).
+		return partialUsage(state.snapshot()), ErrSessionLost
 	case <-ctx.Done():
 		interruptCtx, cancel := context.WithTimeout(context.Background(), s.grace)
 		_ = s.call(interruptCtx, "turn/interrupt", map[string]string{"threadId": s.threadID, "turnId": response.Turn.ID}, nil)
@@ -446,12 +455,28 @@ func (s *codexSession) turn(ctx context.Context, spec TurnSpec, emit func(Event)
 		state.mu.Unlock()
 	}
 	result := state.snapshot()
+	if result.Interrupted {
+		result = partialUsage(result)
+	}
 	result.NativeSessionID = s.threadID
 	result.TelemetryDegraded = s.degraded
 	if result.NativeError == "" && result.ToolFailures > 0 && state.succeeded == 0 {
 		result.NativeError = ErrCollaborationUnavailable
 	}
 	return result, nil
+}
+
+// partialUsage marks the usage of a turn that ended without its terminal
+// report. The usage derived from the requests observed before the end is real,
+// but requests after the last update are missing: it is a lower bound.
+func partialUsage(result TurnResult) TurnResult {
+	usage := make([]Usage, len(result.Usage))
+	for i, u := range result.Usage {
+		u.Partial = true
+		usage[i] = u
+	}
+	result.Usage = usage
+	return result
 }
 
 type codexTurnState struct {

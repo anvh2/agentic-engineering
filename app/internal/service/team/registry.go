@@ -452,3 +452,55 @@ func (r *Registry) SelectedProject(ctx context.Context, project string, save boo
 	}
 	return saved, nil
 }
+
+type roleSkillRepository interface {
+	RoleSkillExclusions(context.Context, string, string) ([]string, error)
+	SaveRoleSkillExclusions(context.Context, string, string, []string) error
+}
+
+// RoleSkillPreferences reads persisted intent, not effective native configuration.
+func (r *Registry) RoleSkillPreferences(ctx context.Context, role, harness string) ([]string, error) {
+	repository, ok := r.repository.(roleSkillRepository)
+	if !ok {
+		return nil, erp.IssueExecutionFailed
+	}
+	if harness != "CLAUDE" && harness != "CODEX" {
+		return nil, erp.IssueInvalid
+	}
+	// A profile's role only has to be non-blank. One that preferences cannot
+	// be saved for (padded or over 128 bytes) has none, so its turns inherit
+	// native defaults instead of failing.
+	if role == "" || strings.TrimSpace(role) != role || len(role) > 128 {
+		return nil, nil
+	}
+	names, err := repository.RoleSkillExclusions(ctx, role, harness)
+	if err != nil {
+		r.log.Error(err, "read role skill preferences")
+		return nil, erp.IssueExecutionFailed
+	}
+	return names, nil
+}
+
+// SaveRoleSkillPreferences stores explicit role intent independently of native
+// enforcement. Callers must not report these preferences as effective settings.
+func (r *Registry) SaveRoleSkillPreferences(ctx context.Context, role, harness string, names []string) error {
+	repository, ok := r.repository.(roleSkillRepository)
+	if !ok {
+		return erp.IssueExecutionFailed
+	}
+	if role == "" || strings.TrimSpace(role) != role || len(role) > 128 || (harness != "CLAUDE" && harness != "CODEX") || len(names) > 1024 {
+		return erp.IssueInvalid
+	}
+	for _, name := range names {
+		if !nativeSkillName.MatchString(name) {
+			return erp.IssueInvalid
+		}
+	}
+	if err := repository.SaveRoleSkillExclusions(ctx, role, harness, names); err != nil {
+		r.log.Error(err, "save role skill preferences")
+		return erp.IssueExecutionFailed
+	}
+	return nil
+}
+
+var nativeSkillName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)

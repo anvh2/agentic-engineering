@@ -226,8 +226,10 @@ func TestReviewDeltaNamesOnlyWhatChangedSinceThePreviousReview(t *testing.T) {
 
 // A resumed reviewer gets only what changed: no request to re-read the whole
 // objective or the full diff, but the re-check of its findings, every criterion,
-// its own test run and the verdict contract stay. A reviewer in a new session
-// gets the full review plus the latest findings it cannot remember.
+// its own verification and the verdict contract stay. A reviewer in a new
+// session gets the full review plus the latest findings it cannot remember. The
+// runtime gives both the objective and the handoff, so neither prompt asks for
+// get_objective or read_messages.
 func TestReReviewSendsTheMinimumDeltaOnlyToAContinuedSession(t *testing.T) {
 	e := &execution{}
 	e.assignee.profile.Username = "dev"
@@ -236,16 +238,19 @@ func TestReReviewSendsTheMinimumDeltaOnlyToAContinuedSession(t *testing.T) {
 	changes := reviewChanges(e, []string{"a"}, []string{"b"})
 
 	continued := reReviewPrompt(e, changes)
-	for _, want := range []string{"git diff a b", "Re-check each finding you raised", "every acceptance criterion", "run the tests yourself", "submit_review", "read_messages"} {
+	for _, want := range []string{"git diff a b", "Re-check each finding you raised", "every acceptance criterion", "Verify it yourself", "within the issue's constraints", "submit_review", "handoff is in your context"} {
 		if !strings.Contains(continued, want) {
 			t.Fatalf("continued prompt lost %q: %q", want, continued)
 		}
 	}
-	if strings.Contains(continued, "git diff base b") || strings.Contains(continued, "Call get_objective and") {
+	if strings.Contains(continued, "git diff base b") || strings.Contains(continued, "get_objective") || strings.Contains(continued, "read_messages") {
 		t.Fatalf("continued prompt resends the full review: %q", continued)
 	}
 	full := reviewPrompt(e, []string{"b"}) + reviewDelta(changes, findings)
-	for _, want := range []string{"git diff base b", "Call get_objective", "nil map in handler", "git diff a b"} {
+	if strings.Contains(full, "get_objective") || strings.Contains(full, "read_messages") {
+		t.Fatalf("the runtime gives the objective and handoff; the prompt must not ask for them: %q", full)
+	}
+	for _, want := range []string{"git diff base b", "handoff are in your context", "nil map in handler", "git diff a b"} {
 		if !strings.Contains(full, want) {
 			t.Fatalf("a new session's prompt lacks %q: %q", want, full)
 		}

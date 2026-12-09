@@ -56,14 +56,152 @@ func (c usageCounters) since(previous usageCounters) usageCounters {
 	return out
 }
 
-// recordUsage stores one turn's usage. Session totals are converted to the
-// turn's share against the session's previous report for the same model. Work
-// of an earlier turn that ended without a report is therefore counted in the
-// next report.
-func (s *Service) recordUsage(ctx context.Context, tx store.Coordination, turnID string, u agent.Usage) error {
+// recordReport stores one turn's report, one row per model. A Claude report
+// that carries the turn's proven tokens beside session totals (#125) is decided
+// as a whole: its main model either confirms the totals against the session's
+// earlier rows, or none of its totals can be trusted as this turn's.
+func (s *Service) recordReport(ctx context.Context, tx store.Coordination, turnID string, report []agent.Usage) error {
+	var claude *claudeTotals
+	for _, u := range report {
+		if u.Provider == agent.Claude && u.SessionCumulative && u.Turn != nil {
+			decided, err := s.confirmClaudeTotals(ctx, tx, turnID, u)
+			if err != nil {
+				return err
+			}
+			claude = &decided
+			break
+		}
+	}
+	for _, u := range report {
+		if err := s.recordUsage(ctx, tx, turnID, u, claude); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// claudeTotals is the decision on one Claude report of session totals.
+type claudeTotals struct {
+	// confirmed: the main model's totals minus the session's earlier usage are
+	// exactly the turn's proven tokens, so the totals are the session's.
+	confirmed bool
+	// baseline is the main model's earlier usage the totals were checked against.
+	baseline usageCounters
+}
+
+// confirmClaudeTotals checks a main model's session totals against the
+// session's earlier rows for that model.
+func (s *Service) confirmClaudeTotals(ctx context.Context, tx store.Coordination, turnID string, u agent.Usage) (claudeTotals, error) {
+	base, ok, err := sessionBaseline(ctx, tx, turnID, u)
+	if err != nil || !ok {
+		return claudeTotals{}, err
+	}
+	share, t := countersOf(u).since(base), u.Turn
+	confirmed := share.UncachedInput != nil && share.CacheRead != nil && share.CacheWrite != nil && share.Output != nil &&
+		*share.UncachedInput == t.UncachedInput && *share.CacheRead == t.CacheRead &&
+		*share.CacheWrite == t.CacheWrite && *share.Output == t.Output
+	return claudeTotals{confirmed: confirmed, baseline: base}, nil
+}
+
+// sessionBaseline is what the session reported for this model before the
+// turn: its latest confirmed total plus the per-turn rows recorded after it
+// (a persistent session's first turn, for example, reports its own counters).
+// A partial row or an unknown counter leaves no baseline.
+func sessionBaseline(ctx context.Context, tx store.Coordination, turnID string, u agent.Usage) (usageCounters, bool, error) {
+	rows, err := tx.ListSessionUsage(ctx, turnID, string(u.Provider), u.Model)
+	if err != nil {
+		return usageCounters{}, false, err
+	}
+	zero := func() *int64 { var n int64; return &n }
+	cost := 0.0
+	base := usageCounters{UncachedInput: zero(), CacheRead: zero(), CacheWrite: zero(), Output: zero(), Reasoning: zero(), Cost: &cost}
+	ok := true
+	add := func(sum **int64, v *int64) {
+		if *sum == nil || v == nil {
+			*sum = nil
+			return
+		}
+		n := **sum + *v
+		*sum = &n
+	}
+	for _, r := range rows {
+		if r.Cumulative != "" {
+			var total usageCounters
+			if err := json.Unmarshal([]byte(r.Cumulative), &total); err != nil {
+				return usageCounters{}, false, err
+			}
+			base, ok = total, true
+			continue
+		}
+		if r.Coverage == coordination.UsageCoveragePartial {
+			ok = false
+			continue
+		}
+		add(&base.UncachedInput, r.UncachedInput)
+		add(&base.CacheRead, r.CacheRead)
+		add(&base.CacheWrite, r.CacheWrite)
+		add(&base.Output, r.Output)
+		add(&base.Reasoning, r.Reasoning)
+		if base.Cost == nil || r.CostUSD == nil {
+			base.Cost = nil
+		} else {
+			sum := *base.Cost + *r.CostUSD
+			base.Cost = &sum
+		}
+	}
+	return base, ok, nil
+}
+
+// recordUsage stores one model's usage of the turn. Session totals are
+// converted to the turn's share against the session's previous report for the
+// same model. Work of an earlier turn that ended without a report is therefore
+// counted in the next report. A Claude report decided by recordReport is
+// charged only what it proves; whatever it cannot attribute leaves the row
+// PARTIAL, with unknown counters rather than guessed ones.
+func (s *Service) recordUsage(ctx context.Context, tx store.Coordination, turnID string, u agent.Usage, claude *claudeTotals) error {
 	share := countersOf(u)
 	cumulative := ""
-	if u.SessionCumulative {
+	coverage := coordination.UsageCoverageComplete
+	if u.Partial {
+		coverage = coordination.UsageCoveragePartial
+	}
+	switch {
+	case u.Partial && !u.SessionCumulative:
+		// A lower bound of the turn alone; never a baseline for the next turn.
+	case u.SessionCumulative && claude != nil:
+		encoded, err := json.Marshal(share)
+		if err != nil {
+			return err
+		}
+		switch {
+		case !claude.confirmed:
+			// The totals are not the session's (a compaction, for example, adds
+			// a request the stream did not show). Only proven tokens are kept.
+			share, coverage = usageCounters{}, coordination.UsageCoveragePartial
+		case u.Turn != nil:
+			share = share.since(claude.baseline)
+			cumulative = string(encoded)
+		default:
+			// An auxiliary model of confirmed session totals.
+			base, ok, err := sessionBaseline(ctx, tx, turnID, u)
+			if err != nil {
+				return err
+			}
+			if ok {
+				share, cumulative = share.since(base), string(encoded)
+			} else {
+				share, coverage = usageCounters{}, coordination.UsageCoveragePartial
+			}
+		}
+		if t := u.Turn; t != nil {
+			// The stream proved this turn's own tokens; they win over a
+			// difference of totals.
+			share.UncachedInput, share.CacheRead, share.CacheWrite, share.Output = &t.UncachedInput, &t.CacheRead, &t.CacheWrite, &t.Output
+		}
+	case u.SessionCumulative:
+		// A partial session total is still the session's total at that point:
+		// the next turn subtracts it, while this turn's share stays a lower
+		// bound (PARTIAL).
 		encoded, err := json.Marshal(share)
 		if err != nil {
 			return err
@@ -79,19 +217,6 @@ func (s *Service) recordUsage(ctx context.Context, tx store.Coordination, turnID
 				return err
 			}
 			share = share.since(before)
-		} else if u.Provider == agent.Claude && u.Turn != nil {
-			// The stream proved a resumed Claude session total, but there is no
-			// earlier total to subtract (the session's earlier turns predate
-			// D-18 or ran in a persistent process). Those turns are already
-			// recorded, so the total is not this turn's share: tokens come only
-			// from the verified per-turn counters below, and the cost is
-			// unknown rather than counted twice.
-			share = usageCounters{}
-		}
-		if t := u.Turn; t != nil {
-			// The stream proved this turn's own tokens; they win over a
-			// difference of totals.
-			share.UncachedInput, share.CacheRead, share.CacheWrite, share.Output = &t.UncachedInput, &t.CacheRead, &t.CacheWrite, &t.Output
 		}
 	}
 	kind := "UNKNOWN"
@@ -116,6 +241,7 @@ func (s *Service) recordUsage(ctx context.Context, tx store.Coordination, turnID
 			CostUSD:       share.Cost,
 			CostKind:      kind,
 			PeakContext:   u.PeakContext,
+			Coverage:      coverage,
 		},
 		NormalizationVersion: u.NormalizationVersion,
 		Raw:                  raw,

@@ -2,11 +2,14 @@ package desktop
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 
 	"github.com/anvh2/agentic-engineering/app/internal/models/delivery"
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/models/team"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"github.com/anvh2/agentic-engineering/app/internal/service/deliveries"
+	"github.com/anvh2/agentic-engineering/app/internal/service/doctor"
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 )
@@ -29,6 +32,7 @@ type IssueService interface {
 	Conversation(ctx context.Context, projectID, issueID string, attempt int, beforeSeq int64, limit int) (issues.ConversationPage, error)
 	List(context.Context) ([]issues.Execution, error)
 	PreviewExecutionContext(context.Context, string, string) (issues.ExecutionContextPreview, error)
+	PreviewLaunch(context.Context, string, []string) (issues.LaunchPreview, error)
 }
 
 type IssueRuntime struct {
@@ -425,4 +429,103 @@ func (r *IssueRuntime) PreviewExecutionContext(agentID, projectID string) (issue
 	}
 	result, err := service.PreviewExecutionContext(ctx, agentID, projectID)
 	return result, issues.PublicError(err)
+}
+
+// WorkingRoleSkillPreferences returns stored exclusions for one role and harness.
+func (r *IssueRuntime) WorkingRoleSkillPreferences(role, harness string) ([]string, error) {
+	ctx, err := r.session.get()
+	if err != nil {
+		return nil, err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return nil, err
+	}
+	return registry.RoleSkillPreferences(ctx, role, harness)
+}
+
+// SaveWorkingRoleSkillPreferences saves desired exclusions, not effective settings.
+func (r *IssueRuntime) SaveWorkingRoleSkillPreferences(role, harness string, names []string) error {
+	ctx, err := r.session.get()
+	if err != nil {
+		return err
+	}
+	registry, err := r.readyTeam()
+	if err != nil {
+		return err
+	}
+	return registry.SaveRoleSkillPreferences(ctx, role, harness, names)
+}
+
+// PreviewRoleLaunch resolves a draft of a role's exclusions exactly as the
+// next turn will: the same runtime profile and agent.ResolveLaunch. harness is
+// CLAUDE or CODEX.
+func (r *IssueRuntime) PreviewRoleLaunch(harness string, names []string) (issues.LaunchPreview, error) {
+	service, ctx, err := r.current()
+	if err != nil {
+		return issues.LaunchPreview{}, err
+	}
+	result, err := service.PreviewLaunch(ctx, harness, names)
+	return result, issues.PublicError(err)
+}
+
+// DiscoverSelectedWorkspaceMCP uses only the persisted selected project's default
+// repository. It never accepts a filesystem path from the frontend, and it
+// returns server names only.
+func (r *IssueRuntime) DiscoverSelectedWorkspaceMCP(name string) doctor.MCPInventory {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return doctor.MCPInventory{Servers: []doctor.MCPServer{}, Warnings: []string{"User home unavailable"}}
+	}
+	discover := func(project string) doctor.MCPInventory { return doctor.DiscoverClaudeMCP(home, project) }
+	switch name {
+	case "Claude":
+	case "Codex":
+		discover = func(project string) doctor.MCPInventory { return doctor.DiscoverCodexMCP(codexHome(home), project) }
+	default:
+		return doctor.MCPInventory{Servers: []doctor.MCPServer{}, Warnings: []string{"Workspace MCP discovery is unsupported for this harness"}}
+	}
+	if path := r.selectedDoctorWorkspace(); path != "" {
+		return discover(path)
+	}
+	result := discover("")
+	result.Warnings = append(result.Warnings, "Selected project default repository unavailable; showing global declarations only")
+	return result
+}
+
+func (r *IssueRuntime) selectedDoctorWorkspace() string {
+	selected, err := r.SelectedProject("", false)
+	if err == nil && selected != "" {
+		projects, listErr := r.WorkingProjects(nil, false)
+		if listErr == nil {
+			for _, project := range projects {
+				if project.ID != selected {
+					continue
+				}
+				for _, repo := range project.Repositories {
+					if repo.ID != project.DefaultRepository || !filepath.IsAbs(repo.Path) {
+						continue
+					}
+					if info, statErr := os.Stat(repo.Path); statErr == nil && info.IsDir() {
+						return filepath.Clean(repo.Path)
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// DiscoverSelectedWorkspaceSkills inventories global and selected repository skills.
+func (r *IssueRuntime) DiscoverSelectedWorkspaceSkills(name string) doctor.Inventory {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return doctor.Inventory{Skills: []doctor.Skill{}, Warnings: []string{"User home unavailable"}}
+	}
+	path := r.selectedDoctorWorkspace()
+	result := doctor.DiscoverSkills(home, path, name)
+	if path == "" {
+		result.Warnings = append(result.Warnings, "Selected project default repository unavailable; showing global skills only")
+	}
+	return result
 }

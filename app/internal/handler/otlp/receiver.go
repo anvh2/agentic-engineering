@@ -2,6 +2,7 @@
 package otlp
 
 import (
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -146,7 +147,7 @@ func handler(sink Sink, token string, stats *counters) http.Handler {
 		}
 		media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if err != nil || media != "application/x-protobuf" ||
-			(r.Header.Get("Content-Encoding") != "" && r.Header.Get("Content-Encoding") != "identity") {
+			(r.Header.Get("Content-Encoding") != "" && r.Header.Get("Content-Encoding") != "identity" && r.Header.Get("Content-Encoding") != "gzip") {
 			stats.unsupported.Add(1)
 			http.Error(w, "unsupported encoding", http.StatusUnsupportedMediaType)
 			return
@@ -160,7 +161,31 @@ func handler(sink Sink, token string, stats *counters) http.Handler {
 			http.Error(w, "receiver busy", http.StatusServiceUnavailable)
 			return
 		}
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2<<20))
+		const maxBody = 2 << 20
+		wire := http.MaxBytesReader(w, r.Body, maxBody)
+		var reader io.Reader = wire
+		if r.Header.Get("Content-Encoding") == "gzip" {
+			z, err := gzip.NewReader(wire)
+			if err != nil {
+				var tooLarge *http.MaxBytesError
+				if errors.As(err, &tooLarge) {
+					stats.tooLarge.Add(1)
+					http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
+					return
+				}
+				stats.malformed.Add(1)
+				http.Error(w, "invalid gzip", http.StatusBadRequest)
+				return
+			}
+			defer z.Close()
+			reader = z
+		}
+		body, err := io.ReadAll(io.LimitReader(reader, maxBody+1))
+		if len(body) > maxBody {
+			stats.tooLarge.Add(1)
+			http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		if err != nil {
 			var tooLarge *http.MaxBytesError
 			if errors.As(err, &tooLarge) {

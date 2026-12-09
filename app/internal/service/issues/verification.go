@@ -107,7 +107,8 @@ func verificationInstructions(text string) string {
 		"ENVIRONMENT_BLOCKER, MISSING_EVIDENCE, REQUIREMENT_AMBIGUITY, IMPLEMENTATION_DEFECT or OWNER_VERIFICATION. " +
 		"Use OWNER_VERIFICATION only when the evidence is outside your access (the Director's database, live native runs, provider accounts); " +
 		"the Director verifies it before accepting, so never request changes for it. " +
-		"Run each build/test command yourself; cite one exact command per entry. Repeat an id for multiple commands, never chain them. " +
+		"For a criterion that names a build, test, lint or typecheck, run that check yourself and cite one exact command per entry; repeat an id for multiple commands, never chain them. " +
+		"For any other criterion, cite what you inspected; command may be empty. " +
 		"Approve only if every other criterion passed. Criteria:" + criteria.String()
 }
 

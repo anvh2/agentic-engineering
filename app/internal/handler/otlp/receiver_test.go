@@ -1,6 +1,8 @@
 package otlp
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"net/http"
@@ -51,6 +53,48 @@ func TestReceiverAdmission(t *testing.T) {
 			handler(sink, "secret", &counters{}).ServeHTTP(w, req)
 			if w.Code != tc.want || sink.signal != tc.signal {
 				t.Fatalf("status=%d signal=%s", w.Code, sink.signal)
+			}
+		})
+	}
+}
+
+func TestReceiverGzip(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		bad  bool
+		want int
+	}{
+		{"valid", "", false, 200},
+		{"malformed", "", true, 400},
+		{"expanded oversize", strings.Repeat("x", (2<<20)+1), false, 413},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			if tc.bad {
+				buf.WriteString("not gzip")
+			} else {
+				z := gzip.NewWriter(&buf)
+				if _, err := z.Write([]byte(tc.body)); err != nil {
+					t.Fatal(err)
+				}
+				if err := z.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sink := &testSink{}
+			stats := &counters{}
+			req := httptest.NewRequest(http.MethodPost, "/v1/traces", &buf)
+			req.Header.Set("Authorization", "Bearer secret")
+			req.Header.Set("Content-Type", "application/x-protobuf")
+			req.Header.Set("Content-Encoding", "gzip")
+			w := httptest.NewRecorder()
+			handler(sink, "secret", stats).ServeHTTP(w, req)
+			if w.Code != tc.want || (sink.signal == SignalTraces) != (tc.want == 200) {
+				t.Fatalf("status=%d signal=%s", w.Code, sink.signal)
+			}
+			if tc.want == 413 && stats.tooLarge.Load() != 1 {
+				t.Fatal("missing oversize diagnostic")
 			}
 		})
 	}

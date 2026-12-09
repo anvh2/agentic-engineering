@@ -86,7 +86,7 @@ func (s *Service) SubmitReview(ctx context.Context, p Principal, in SubmitReview
 		if err := tx.InsertReview(ctx, p.ParticipantID, review); err != nil {
 			return err
 		}
-		body := fmt.Sprintf("Review verdict: %s\n\nFindings:\n%s\n\nVerification:\n%s", in.Verdict, in.Summary, in.Verification)
+		body := ReviewNotice(in.Verdict, in.Summary, in.Verification)
 		messageID, err := newID("msg")
 		if err != nil {
 			return err
@@ -115,6 +115,11 @@ func (s *Service) SubmitReview(ctx context.Context, p Principal, in SubmitReview
 		s.notifyMessage(p.ObjectiveID)
 	}
 	return review, nil
+}
+
+// ReviewNotice is the message body submit_review sends the assignee.
+func ReviewNotice(verdict Verdict, summary, verification string) string {
+	return fmt.Sprintf("Review verdict: %s\n\nFindings:\n%s\n\nVerification:\n%s", verdict, summary, verification)
 }
 
 // ListReviews is a trusted desktop read in submission order.

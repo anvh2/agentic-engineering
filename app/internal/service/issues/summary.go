@@ -384,11 +384,14 @@ func nextAction(view Execution) string {
 // report are not estimated: the totals are then a lower bound and say so.
 func usageSummary(runs []Run) string {
 	a := aggregate(runs)
-	if a.Reported == 0 {
+	if a.Reported == 0 && a.Partial == 0 {
 		return fmt.Sprintf("Usage: no turn reported usage (0 of %d).", a.Finished)
 	}
 	text := fmt.Sprintf("Usage: input %d tokens (cache read %d, cache write %d), output %d tokens, reported by %d of %d turns",
 		a.Input, a.CacheRead, a.CacheWrite, a.Output, a.Reported, a.Finished)
+	if a.Partial > 0 {
+		text += fmt.Sprintf(", partially by %d more", a.Partial)
+	}
 	if a.Reported < a.Finished {
 		return text + "; partial, so the totals are a lower bound."
 	}

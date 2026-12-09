@@ -74,6 +74,9 @@ type Options struct {
 	// Delivery turns on Delivery Management with these boundaries. Nil leaves
 	// acceptance without delivery.
 	Delivery *Delivery
+	// RolePreferences supplies explicit role launch overrides, as the
+	// Environment Doctor's role preferences would. Nil keeps native defaults.
+	RolePreferences issues.RolePreferences
 }
 
 // Delivery names the boundaries of Delivery Management. A nil Git is the real
@@ -334,6 +337,8 @@ func (f *Fixture) start(t *testing.T) {
 		Log:         log,
 		Tracer:      f.options.Tracer,
 		Settings:    f.settingsReader(),
+
+		RolePreferences: f.options.RolePreferences,
 	})
 	must(t, "start issue service", err)
 	// The application wires the runner's message observer to the issue service

@@ -103,10 +103,10 @@ type TurnSpec struct {
 	// (Claude's --max-budget-usd). Zero means no native cap. Codex has no such
 	// flag, so a Codex turn is only ever bounded between turns.
 	MaxBudgetUSD float64
-	// Lean selects scoped runtime guidance and manifest-first knowledge without
-	// suppressing native skills or configured MCP servers. Whether it lowers
-	// provider-reported usage is a measurement, not an assumption.
-	Lean bool
+	// Launch is the effective launch configuration (see ResolveLaunch): native
+	// defaults, the owner's explicit overrides and the runtime optimization
+	// profile. The zero value launches the harness exactly as configured.
+	Launch LaunchConfig
 	// SessionID is the runtime session this turn belongs to. A persistent
 	// transport keys its long-lived process by it; a per-turn adapter ignores it.
 	SessionID string
@@ -174,6 +174,11 @@ type Usage struct {
 	// carried (uncached input + cache read + cache write); nil when the stream
 	// does not show the turn's requests.
 	PeakContext *int64 `json:"peak_context,omitempty"`
+	// Partial marks counters that cover only part of the turn: the turn was
+	// interrupted before its terminal report, or the report used more than the
+	// turn's proven requests and the rest could not be attributed. The counters
+	// are a lower bound, and the turn's usage coverage is incomplete.
+	Partial bool `json:"partial,omitempty"`
 }
 
 // TurnTokens are token counters scoped to one turn.
@@ -216,7 +221,8 @@ type TurnResult struct {
 	// UsageUnverified marks usage read from a process that outlives its turn
 	// whose scope this turn could not establish, so it must not be summed as if
 	// it were per-turn. Claude establishes it per turn: the terminal counters
-	// must equal the sum of the turn's own requests (see turnScoped).
+	// must equal the sum of the turn's own requests, or prove the turn's share
+	// beside a session total (see turnProven).
 	UsageUnverified bool `json:"usage_unverified,omitempty"`
 	// ProcessReused reports, for TransportPersistent, that the turn ran in a
 	// live process kept from an earlier turn. False means a process was started

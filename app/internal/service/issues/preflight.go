@@ -187,6 +187,14 @@ func (s *Service) preflightParticipant(ctx context.Context, e *execution, p *par
 		failure.Agent = sanitizeDiagnostic(label)
 		return failure
 	}
+	// The role's saved launch preferences are resolved as its turns resolve
+	// them, so an override the harness cannot enforce fails here, before any
+	// agent works, instead of at that role's first turn. Whether an override
+	// is enforceable does not depend on the runtime profile, so the settings
+	// are not read again here.
+	if _, err := s.launchConfig(ctx, p, harnessKind(p.profile.Harness), team.NativeProfileNative); err != nil {
+		return err
+	}
 	searchPath, probeErr := agent.HarnessSearchPath(ctx, harnessKind(p.profile.Harness), s.probeTimeout)
 	if ctx.Err() != nil {
 		return ctx.Err()

@@ -120,7 +120,12 @@ type Store interface {
 	ListReviews(ctx context.Context, objectiveID string) ([]core.Review, error)
 	ListTurns(ctx context.Context, objectiveID string, limit int) ([]core.TurnSummary, error)
 	ObjectiveSpend(ctx context.Context, objectiveID string) (core.SpendTotals, error)
-	ResumesSession(ctx context.Context, participantID string, bin agent.Binary) (bool, error)
+	ResumesSession(ctx context.Context, participantID string, launch core.SessionLaunch) (bool, error)
+	// AssignTask, UnreadMessages and MarkFetched let the runtime hand a turn
+	// what it already holds instead of the agent fetching it; see core.
+	AssignTask(ctx context.Context, objectiveID, taskID string) (core.Task, error)
+	UnreadMessages(ctx context.Context, participantID string, maxBytes int) (core.MessagePage, error)
+	MarkFetched(ctx context.Context, participantID string, seq int64) error
 	// SettleObjective ends an objective for good and closes its sessions; see
 	// core.Service.SettleObjective.
 	SettleObjective(ctx context.Context, objectiveID, status string) error
@@ -174,7 +179,15 @@ type Config struct {
 	// Deliveries plans and runs the delivery of an accepted attempt. Nil keeps
 	// acceptance without delivery: the issue is Done as soon as it is accepted.
 	Deliveries Deliveries
+	// RolePreferences returns the owner's explicit skill exclusions for a role
+	// and harness ("CLAUDE" or "CODEX"), the signature of the Environment
+	// Doctor's role preferences (PR #152). Nil inherits every native default.
+	RolePreferences RolePreferences
 }
+
+// RolePreferences reads explicit owner overrides; it never discovers or stores
+// them (see agent.LaunchPreferences).
+type RolePreferences func(ctx context.Context, role, harness string) ([]string, error)
 
 // Service owns every issue execution. It is safe for concurrent use; each
 // execution has its own worktrees, objective, sessions and worker.
@@ -196,6 +209,7 @@ type Service struct {
 	probeTimeout   time.Duration
 	tracer         *tracing.Recorder
 	settings       func(context.Context) (team.DesktopSettings, error)
+	preferences    RolePreferences
 	deliveries     Deliveries
 
 	ctx        context.Context
@@ -307,6 +321,7 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 	s := &Service{
 		tracer:         cfg.Tracer,
 		settings:       cfg.Settings,
+		preferences:    cfg.RolePreferences,
 		deliveries:     cfg.Deliveries,
 		turns:          cfg.Turns,
 		store:          cfg.Store,
@@ -1222,6 +1237,7 @@ func usageView(u core.TurnUsageSummary) Usage {
 		Output:        u.Output,
 		CostUSD:       u.CostUSD,
 		PeakContext:   u.PeakContext,
+		Partial:       u.Coverage == coordination.UsageCoveragePartial,
 	}
 	if u.UncachedInput == nil || u.CacheRead == nil || (u.Provider != string(agent.Codex) && u.CacheWrite == nil) {
 		return out

@@ -26,6 +26,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/chat"
+	"github.com/anvh2/agentic-engineering/app/internal/service/doctor"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/internal/service/tracer"
@@ -84,11 +85,11 @@ func Run() error {
 	git := github.New(cache, cfg.GitTimeout, cfg.GitRefsTimeout).WithMaxBytes(cfg.KnowledgeMaxBytes)
 	source := knowledge.NewSource(cache, git)
 	handlers := desktopHandlers{
-		Connection: desktop.NewAgentConnection(app.session, func(ctx context.Context, name, path string) discoveryModel.Status {
+		Connection: desktop.WithEnvironmentHealth(desktop.NewAgentConnection(app.session, func(ctx context.Context, name, path string) discoveryModel.Status {
 			status := discovery.Scan(ctx, name, path)
 			managed.Decorate(ctx, &status)
 			return status
-		}, discovery.ListModels, managed.Install),
+		}, discovery.ListModels, managed.Install), app.environmentHealth, cfg.DataDir, cfg.CacheDir),
 		Knowledge:  desktop.NewKnowledgeSource(app.session, source, log),
 		Console:    desktop.NewHarnessConsole(app.session, app.chat, workspace.Current, workspace.Resolve),
 		Issues:     desktop.NewIssueRuntime(app.session, app.readyIssues, app.readyTeam, app.team.configure, cfg.BrowserImport),
@@ -124,6 +125,7 @@ func (a *application) start(ctx context.Context) {
 	a.issues = runtime
 	// Chat history shares the store, so it opens before requests are accepted.
 	a.chat.UseHistory(runtime.collaboration.store)
+	a.chat.UsePreferences(runtime.agents.RoleSkillPreferences)
 	a.session.Set(ctx)
 }
 
@@ -192,4 +194,23 @@ func (a *application) stop(ctx context.Context) {
 	if runtime != nil {
 		runtime.close(ctx, a.cfg.ShutdownTimeout, a.log)
 	}
+}
+
+// environmentHealth reports observed startup state without opening another store.
+func (a *application) environmentHealth() []doctor.Check {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.issues == nil {
+		if a.startFailed {
+			return []doctor.Check{{Name: "SQLite migrations", State: "Not verified", Detail: "Application runtime startup failed; migration failure is not established", Action: "Inspect application startup diagnostics"}}
+		}
+		return nil
+	}
+	checks := []doctor.Check{{Name: "SQLite migrations", State: "Runtime ready", Detail: "Application runtime opened its store; integrity check not performed"}}
+	if a.issues.collaboration.observability.reader() != nil {
+		checks = append(checks, doctor.Check{Name: "DuckDB", State: "Reader available", Detail: "Telemetry reader initialized; integrity and write health not tested"})
+	} else {
+		checks = append(checks, doctor.Check{Name: "DuckDB", State: "Unavailable", Detail: "Telemetry reader is not available", Action: "Inspect observability startup diagnostics"})
+	}
+	return checks
 }

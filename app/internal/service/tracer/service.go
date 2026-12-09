@@ -459,30 +459,46 @@ func project(d observability.TraceDetail, live issues.Execution) *Attempt {
 	return out
 }
 
-// tokenCoverage counts the turns whose span, or a span below it, carries usage.
+// usageGranularityPartial marks a model.usage span whose usage covers only part
+// of its turn (written by issues.trace). Such a turn is not covered.
+const usageGranularityPartial = "partial_turn"
+
+// tokenCoverage counts the turns whose span, or a span below it, carries usage
+// and none of whose usage is partial.
 func tokenCoverage(spans []Span, turns []Turn, usage []Usage) TokenCoverage {
 	parent := make(map[string]string, len(spans))
+	partial := map[string]bool{}
 	for _, s := range spans {
 		parent[s.ID] = s.ParentID
+		if s.Attributes["granularity"] == usageGranularityPartial {
+			partial[s.ID] = true
+		}
 	}
 	turnOf := make(map[string]bool, len(turns))
 	for _, t := range turns {
 		turnOf[t.SpanID] = true
 	}
-	reported := map[string]bool{}
+	reported, incomplete := map[string]bool{}, map[string]bool{}
 	for _, u := range usage {
 		for id, hops := u.SpanID, 0; id != "" && hops <= len(spans); id, hops = parent[id], hops+1 {
 			if turnOf[id] {
 				reported[id] = true
+				incomplete[id] = incomplete[id] || partial[u.SpanID]
 				break
 			}
 		}
 	}
-	out := TokenCoverage{Covered: len(reported), Turns: len(turns), Status: CompletenessUnavailable}
+	covered := 0
+	for id := range reported {
+		if !incomplete[id] {
+			covered++
+		}
+	}
+	out := TokenCoverage{Covered: covered, Turns: len(turns), Status: CompletenessUnavailable}
 	switch {
 	case out.Covered > 0 && out.Covered == out.Turns:
 		out.Status = CompletenessComplete
-	case out.Covered > 0:
+	case len(reported) > 0:
 		out.Status = CompletenessPartial
 	}
 	return out

@@ -186,22 +186,91 @@ type updateInput struct {
 	Summary          string          `json:"summary" jsonschema:"Evidence summary, at most 4 KiB"`
 }
 
-func registerTools(s *sdk.Server, c Core, log logr.Logger) {
-	tool(s, log, "send_message", "Persist a scoped message. Delivery does not imply model attention or approval.", func(ctx context.Context, p core.Principal, in sendInput) (core.Message, error) {
-		if len(in.Body) == 0 || len(in.Body) > core.MaxMessageBytes || len(in.IdempotencyKey) == 0 || len(in.IdempotencyKey) > core.MaxIdempotencyKeyBytes || len(in.To) > 128 {
-			return core.Message{}, erp.InvalidArgument
+// Receipts are what a mutation tool returns: the identifiers, state and
+// revision the caller needs for its next decision, without echoing the content
+// it just sent, which would only grow the native context (M1). The full records
+// stay readable through read_messages and get_objective.
+type (
+	messageReceipt struct {
+		Seq       int64     `json:"seq"`
+		ID        string    `json:"id"`
+		To        string    `json:"to,omitempty"`
+		CreatedAt time.Time `json:"created_at"`
+	}
+	taskReceipt struct {
+		ID        string          `json:"id"`
+		Status    core.TaskStatus `json:"status"`
+		Owner     string          `json:"owner,omitempty"`
+		Revision  int64           `json:"revision"`
+		UpdatedAt time.Time       `json:"updated_at"`
+	}
+	// inboxMessage is a message as read_messages returns it: the objective is
+	// always the caller's own, so it is not repeated on every message.
+	inboxMessage struct {
+		Seq       int64     `json:"seq"`
+		ID        string    `json:"id"`
+		From      string    `json:"from"`
+		To        string    `json:"to,omitempty"`
+		Body      string    `json:"body"`
+		CreatedAt time.Time `json:"created_at"`
+	}
+	inboxPage struct {
+		Messages  []inboxMessage `json:"messages"`
+		NextAfter int64          `json:"next_after"`
+		HasMore   bool           `json:"has_more"`
+	}
+	reviewReceipt struct {
+		ID        string       `json:"id"`
+		Verdict   core.Verdict `json:"verdict"`
+		CreatedAt string       `json:"created_at"`
+	}
+)
+
+func receiptOf[T, R any](project func(T) R) func(T, error) (R, error) {
+	return func(v T, err error) (R, error) {
+		if err != nil {
+			var zero R
+			return zero, err
 		}
-		return c.SendMessage(ctx, p, core.SendMessageInput{To: in.To, Body: in.Body, IdempotencyKey: in.IdempotencyKey})
+		return project(v), nil
+	}
+}
+
+var (
+	messageReceiptOf = receiptOf(func(m core.Message) messageReceipt {
+		return messageReceipt{Seq: m.Seq, ID: m.ID, To: m.To, CreatedAt: m.CreatedAt}
 	})
-	tool(s, log, "read_messages", "Read a bounded message page. Fetched is not acknowledged or acted upon; messages remain replayable.", func(ctx context.Context, p core.Principal, in readInput) (core.MessagePage, error) {
+	taskReceiptOf = receiptOf(func(t core.Task) taskReceipt {
+		return taskReceipt{ID: t.ID, Status: t.Status, Owner: t.Owner, Revision: t.Revision, UpdatedAt: t.UpdatedAt}
+	})
+	inboxPageOf = receiptOf(func(page core.MessagePage) inboxPage {
+		out := inboxPage{Messages: make([]inboxMessage, len(page.Messages)), NextAfter: page.NextAfter, HasMore: page.HasMore}
+		for i, m := range page.Messages {
+			out.Messages[i] = inboxMessage{Seq: m.Seq, ID: m.ID, From: m.From, To: m.To, Body: m.Body, CreatedAt: m.CreatedAt}
+		}
+		return out
+	})
+	reviewReceiptOf = receiptOf(func(r core.Review) reviewReceipt {
+		return reviewReceipt{ID: r.ID, Verdict: r.Verdict, CreatedAt: r.CreatedAt}
+	})
+)
+
+func registerTools(s *sdk.Server, c Core, log logr.Logger) {
+	tool(s, log, "send_message", "Persist a scoped message. Delivery does not imply model attention or approval. Returns a receipt without the body.", func(ctx context.Context, p core.Principal, in sendInput) (messageReceipt, error) {
+		if len(in.Body) == 0 || len(in.Body) > core.MaxMessageBytes || len(in.IdempotencyKey) == 0 || len(in.IdempotencyKey) > core.MaxIdempotencyKeyBytes || len(in.To) > 128 {
+			return messageReceipt{}, erp.InvalidArgument
+		}
+		return messageReceiptOf(c.SendMessage(ctx, p, core.SendMessageInput{To: in.To, Body: in.Body, IdempotencyKey: in.IdempotencyKey}))
+	})
+	tool(s, log, "read_messages", "Read a bounded message page. Fetched is not acknowledged or acted upon; messages remain replayable.", func(ctx context.Context, p core.Principal, in readInput) (inboxPage, error) {
 		after := core.AfterUnread
 		if in.After != nil {
 			after = *in.After
 		}
 		if (in.After != nil && after < 0) || in.Limit < 0 || in.Limit > core.MaxReadLimit {
-			return core.MessagePage{}, erp.InvalidArgument
+			return inboxPage{}, erp.InvalidArgument
 		}
-		return c.ReadMessages(ctx, p, after, in.Limit)
+		return inboxPageOf(c.ReadMessages(ctx, p, after, in.Limit))
 	})
 	tool(s, log, "get_objective", "Read your objective, acceptance criteria, participants and task revisions.", func(ctx context.Context, p core.Principal, in objectiveInput) (core.ObjectiveView, error) {
 		view, err := c.GetObjective(ctx, p)
@@ -210,42 +279,42 @@ func registerTools(s *sdk.Server, c Core, log logr.Logger) {
 		}
 		return projectObjective(view, in)
 	})
-	tool(s, log, "claim_task", "Atomically claim an open task at the expected revision; conflicting claims fail.", func(ctx context.Context, p core.Principal, in claimInput) (core.Task, error) {
+	tool(s, log, "claim_task", "Atomically claim an open task at the expected revision; conflicting claims fail. Returns the task's new state and revision.", func(ctx context.Context, p core.Principal, in claimInput) (taskReceipt, error) {
 		if in.TaskID == "" || len(in.TaskID) > 128 || in.ExpectedRevision < 0 {
-			return core.Task{}, erp.InvalidArgument
+			return taskReceipt{}, erp.InvalidArgument
 		}
-		return c.ClaimTask(ctx, p, in.TaskID, in.ExpectedRevision)
+		return taskReceiptOf(c.ClaimTask(ctx, p, in.TaskID, in.ExpectedRevision))
 	})
-	tool(s, log, "update_task", "Update a task you own at the expected revision. Agents cannot accept or verify work.", func(ctx context.Context, p core.Principal, in updateInput) (core.Task, error) {
+	tool(s, log, "update_task", "Update a task you own at the expected revision. Agents cannot accept or verify work. Returns the task's new state and revision without the summary.", func(ctx context.Context, p core.Principal, in updateInput) (taskReceipt, error) {
 		if in.TaskID == "" || len(in.TaskID) > 128 || in.ExpectedRevision < 0 || len(in.Summary) > core.MaxSummaryBytes {
-			return core.Task{}, erp.InvalidArgument
+			return taskReceipt{}, erp.InvalidArgument
 		}
 		switch in.Status {
 		case core.TaskOpen, core.TaskInProgress, core.TaskBlocked, core.TaskSubmitted:
 		default:
-			return core.Task{}, erp.Forbidden
+			return taskReceipt{}, erp.Forbidden
 		}
-		return c.UpdateTask(ctx, p, core.UpdateTaskInput{
+		return taskReceiptOf(c.UpdateTask(ctx, p, core.UpdateTaskInput{
 			TaskID:           in.TaskID,
 			ExpectedRevision: in.ExpectedRevision,
 			Status:           in.Status,
 			Summary:          in.Summary,
-		})
+		}))
 	})
-	tool(s, log, "submit_review", "Reviewer only: record your independent verdict on the submitted work and send it to the assignee.", func(ctx context.Context, p core.Principal, in reviewInput) (core.Review, error) {
+	tool(s, log, "submit_review", "Reviewer only: record your independent verdict on the submitted work and send it to the assignee. Returns a receipt without the findings.", func(ctx context.Context, p core.Principal, in reviewInput) (reviewReceipt, error) {
 		if in.Summary == "" || in.Verification == "" {
-			return core.Review{}, erp.InvalidArgument
+			return reviewReceipt{}, erp.InvalidArgument
 		}
 		if len(in.Summary) > core.MaxSummaryBytes {
-			return core.Review{}, limitError{field: "summary", size: len(in.Summary), limit: core.MaxSummaryBytes}
+			return reviewReceipt{}, limitError{field: "summary", size: len(in.Summary), limit: core.MaxSummaryBytes}
 		}
 		if len(in.Verification) > core.MaxSummaryBytes {
-			return core.Review{}, limitError{field: "verification", size: len(in.Verification), limit: core.MaxSummaryBytes}
+			return reviewReceipt{}, limitError{field: "verification", size: len(in.Verification), limit: core.MaxSummaryBytes}
 		}
 		if in.Verdict != core.VerdictApproved && in.Verdict != core.VerdictChangesRequested {
-			return core.Review{}, erp.InvalidArgument
+			return reviewReceipt{}, erp.InvalidArgument
 		}
-		return c.SubmitReview(ctx, p, core.SubmitReviewInput{Verdict: in.Verdict, Summary: in.Summary, Verification: in.Verification})
+		return reviewReceiptOf(c.SubmitReview(ctx, p, core.SubmitReviewInput{Verdict: in.Verdict, Summary: in.Summary, Verification: in.Verification}))
 	})
 }
 

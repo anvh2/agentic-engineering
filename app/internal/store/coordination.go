@@ -96,6 +96,9 @@ type Turns interface {
 	// running turn, and to nothing between turns.
 	FindSessionTurn(context.Context, string) (coordination.Principal, time.Time, error)
 	FindPreviousUsage(ctx context.Context, turnID, provider, model string) (string, error)
+	// ListSessionUsage returns the usage rows of one provider model recorded by
+	// the earlier turns of the turn's session, oldest first.
+	ListSessionUsage(ctx context.Context, turnID, provider, model string) ([]coordination.UsageRecord, error)
 	InsertUsage(context.Context, coordination.UsageRecord) error
 	ListTurns(context.Context, string, int) ([]coordination.TurnSummary, error)
 	// ObjectiveSpend aggregates every recorded usage row of an objective.

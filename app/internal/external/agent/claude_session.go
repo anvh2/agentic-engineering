@@ -72,7 +72,7 @@ func (p *PersistentClaude) Run(ctx context.Context, spec TurnSpec, emit func(Eve
 		return p.fallback(ctx, spec, emit, "start_failed")
 	}
 	reused := s.served.Add(1) > 1
-	result, err := s.turn(ctx, spec.Prompt, emit)
+	result, err := s.turn(ctx, spec.Prompt, !reused, emit)
 	result.ProcessReused = reused
 	switch {
 	case errors.Is(err, errBeforeTurn):
@@ -171,6 +171,7 @@ type claudeSession struct {
 	pgid        int
 	cleanup     func() error
 	tail        *tailBuffer
+	degraded    string // why optional telemetry is off for this process; reported by every turn
 
 	turnMu sync.Mutex   // one turn at a time
 	served atomic.Int64 // turns handed to this process
@@ -198,7 +199,7 @@ func startClaudeSession(ctx context.Context, spec TurnSpec, credential, fingerpr
 			err = errors.Join(err, cleanup())
 		}
 	}()
-	path, err := writeClaudeMCPConfig(directory, spec.MCPURL)
+	path, err := writeClaudeMCPConfig(directory, spec.MCPURL, spec.Launch.Native().AlwaysLoadCollaborationTools)
 	if err != nil {
 		return nil, err
 	}
@@ -209,8 +210,13 @@ func startClaudeSession(ctx context.Context, spec TurnSpec, credential, fingerpr
 		return nil, err
 	}
 	env := map[string]string{TokenEnv: credential}
+	degraded := ""
 	if spec.Telemetry != nil {
-		if extra, terr := spec.Telemetry.Environment(); terr == nil {
+		// As on the per-turn path: a configuration that fails validation never
+		// reaches the child, and every turn of this process reports it (G6).
+		if extra, terr := spec.Telemetry.Environment(); terr != nil {
+			degraded = TelemetryInvalidConfiguration
+		} else {
 			for k, v := range extra {
 				env[k] = v
 			}
@@ -233,7 +239,7 @@ func startClaudeSession(ctx context.Context, spec TurnSpec, credential, fingerpr
 		return nil, err
 	}
 	s := &claudeSession{grace: grace, fingerprint: fingerprint, credential: credential, cmd: cmd, stdin: stdin, cleanup: cleanup,
-		tail: &tailBuffer{max: StderrTailBytes}, done: make(chan struct{})}
+		tail: &tailBuffer{max: StderrTailBytes}, done: make(chan struct{}), degraded: degraded}
 	cmd.Stderr = s.tail
 	if err := cmd.Start(); err != nil {
 		return nil, err
@@ -309,14 +315,15 @@ type textBlock struct {
 
 // turn sends one prompt and returns when the harness reports its result. The
 // "result" event is the only turn boundary: a process that stays silent is not
-// finished, and one that ends first has lost the turn.
-func (s *claudeSession) turn(ctx context.Context, prompt string, emit func(Event)) (TurnResult, error) {
+// finished, and one that ends first has lost the turn. fresh reports that the
+// process was started for this turn.
+func (s *claudeSession) turn(ctx context.Context, prompt string, fresh bool, emit func(Event)) (TurnResult, error) {
 	s.turnMu.Lock()
 	defer s.turnMu.Unlock()
 	if !s.alive() {
 		return TurnResult{}, errBeforeTurn
 	}
-	stream := &claudeStream{token: s.credential, emit: emit, resumed: true}
+	stream := &claudeStream{token: s.credential, emit: emit, resumed: true, fresh: fresh}
 	finished := make(chan struct{})
 	var once sync.Once
 	s.setHandler(func(line []byte) {
@@ -347,7 +354,7 @@ func (s *claudeSession) turn(ctx context.Context, prompt string, emit func(Event
 		case <-finished:
 		default:
 			stream.result.ExitCode = s.exitCode()
-			return stream.result, fmt.Errorf("%w: exit code %d", ErrSessionLost, s.exitCode())
+			return s.finish(stream), fmt.Errorf("%w: exit code %d", ErrSessionLost, s.exitCode())
 		}
 	case <-ctx.Done():
 		stream.result.Interrupted = true
@@ -359,8 +366,11 @@ func (s *claudeSession) turn(ctx context.Context, prompt string, emit func(Event
 
 func (s *claudeSession) finish(stream *claudeStream) TurnResult {
 	stream.checkCollaboration()
-	// Usage counts only when this turn's own requests account for it exactly.
-	stream.result.UsageUnverified = !stream.turnScoped()
+	stream.keepObservedRequests()
+	// Usage counts only when this turn's own requests account for it exactly,
+	// or prove the turn's share beside a session total (#125).
+	stream.result.UsageUnverified = !stream.turnProven()
+	stream.result.TelemetryDegraded = s.degraded
 	if s.nativeID == "" {
 		s.nativeID = stream.result.NativeSessionID
 	}

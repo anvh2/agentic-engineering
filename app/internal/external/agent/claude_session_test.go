@@ -28,6 +28,24 @@ func TestFakeClaudeProcess(t *testing.T) {
 		data, _ := json.Marshal(v)
 		fmt.Println(string(data))
 	}
+	crashWithUsage := func() {
+		for _, request := range []struct {
+			id, model          string
+			input, read, write int
+		}{
+			{"crash-1", "claude-sonnet-4-6", 2, 100, 10},
+			{"crash-1", "claude-sonnet-4-6", 2, 100, 10}, // duplicate stream event
+			{"crash-2", "claude-sonnet-4-6", 3, 200, 20},
+		} {
+			out(map[string]any{"type": "assistant", "session_id": "native-1", "message": map[string]any{
+				"id": request.id, "model": request.model, "content": []any{}, "usage": map[string]any{
+					"input_tokens": request.input, "cache_read_input_tokens": request.read,
+					"cache_creation_input_tokens": request.write, "output_tokens": 7,
+				},
+			}})
+		}
+		os.Exit(3)
+	}
 	reply := func(turn int, prompt string) {
 		text := fmt.Sprintf("turn=%d pid=%d persistent=%v budget=%v resume=%v append=%v token=%s",
 			turn, os.Getpid(), persistent, strings.Contains(args, "--max-budget-usd"),
@@ -37,7 +55,23 @@ func TestFakeClaudeProcess(t *testing.T) {
 		request := map[string]any{"input_tokens": 2, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 10, "output_tokens": 1}
 		result := map[string]any{"input_tokens": 3, "output_tokens": 4}
 		var models map[string]any
-		if scale := map[bool]int{true: turn, false: 1}[strings.HasPrefix(prompt, "CUMULATIVE")]; strings.HasPrefix(prompt, "SCOPED") || strings.HasPrefix(prompt, "CUMULATIVE") {
+		if strings.HasPrefix(prompt, "INVOCATION") {
+			// A Claude Code 2.1.59 process: modelUsage totals every turn the
+			// process ran, including work the stream does not show (one
+			// uncached and 500 cache-write tokens a turn) and an auxiliary model.
+			out(map[string]any{"type": "system", "subtype": "init", "session_id": "native-1", "claude_code_version": "2.1.59"})
+			result = map[string]any{"input_tokens": 4, "cache_read_input_tokens": 200, "cache_creation_input_tokens": 20, "output_tokens": 9}
+			models = map[string]any{
+				"claude-sonnet-4-6": map[string]any{"inputTokens": 5 * turn, "outputTokens": 12 * turn,
+					"cacheReadInputTokens": 200 * turn, "cacheCreationInputTokens": 520 * turn, "costUSD": 0.02 * float64(turn)},
+				"claude-haiku-4-5": map[string]any{"inputTokens": 50 * turn, "outputTokens": 5 * turn,
+					"cacheReadInputTokens": 0, "cacheCreationInputTokens": 0, "costUSD": 0.001 * float64(turn)},
+			}
+			for _, id := range []string{"m1", "m1", "m2"} {
+				out(map[string]any{"type": "assistant", "session_id": "native-1", "parent_tool_use_id": nil,
+					"message": map[string]any{"id": fmt.Sprintf("%s-%d", id, turn), "content": []any{}, "usage": request}})
+			}
+		} else if scale := map[bool]int{true: turn, false: 1}[strings.HasPrefix(prompt, "CUMULATIVE")]; strings.HasPrefix(prompt, "SCOPED") || strings.HasPrefix(prompt, "CUMULATIVE") {
 			result = map[string]any{"input_tokens": 4 * scale, "cache_read_input_tokens": 200 * scale, "cache_creation_input_tokens": 20 * scale, "output_tokens": 9}
 			models = map[string]any{"claude-sonnet-4-6": map[string]any{"inputTokens": 4 * scale, "outputTokens": 9,
 				"cacheReadInputTokens": 200 * scale, "cacheCreationInputTokens": 20 * scale, "costUSD": 0.01}}
@@ -57,6 +91,9 @@ func TestFakeClaudeProcess(t *testing.T) {
 	}
 	if !persistent {
 		prompt, _ := bufio.NewReader(os.Stdin).ReadString(0)
+		if strings.HasPrefix(prompt, "CRASH_WITH_USAGE") {
+			crashWithUsage()
+		}
 		reply(1, prompt)
 		os.Exit(0)
 	}
@@ -91,6 +128,8 @@ func TestFakeClaudeProcess(t *testing.T) {
 		turn++
 		prompt := m.Message.Content[0].Text
 		switch {
+		case strings.HasPrefix(prompt, "CRASH_WITH_USAGE"):
+			crashWithUsage()
 		case strings.HasPrefix(prompt, "CRASH_MIDTURN"):
 			out(map[string]any{"type": "assistant", "session_id": "native-1", "message": map[string]any{"id": "m", "content": []any{}}})
 			os.Exit(3)
@@ -228,6 +267,9 @@ func TestPersistentSessionCrashMidTurnFailsTheTurnAndNextTurnResumes(t *testing.
 	if !errors.Is(err, ErrSessionLost) || crashed.ExitCode != 3 {
 		t.Fatalf("a crash with work in flight must fail the turn, not replay it: %+v %v", crashed, err)
 	}
+	if len(crashed.Usage) != 0 {
+		t.Fatalf("a crash without request counters must not invent usage: %+v", crashed.Usage)
+	}
 	if h.pool.Live() != 0 || h.releases() != 1 {
 		t.Fatalf("a dead process must be evicted and its credential revoked: live=%d releases=%d", h.pool.Live(), h.releases())
 	}
@@ -236,6 +278,74 @@ func TestPersistentSessionCrashMidTurnFailsTheTurnAndNextTurnResumes(t *testing.
 	result, err := h.pool.Run(context.Background(), next, nil)
 	if err != nil || result.Transport != TransportPersistent || !strings.Contains(result.FinalText, "resume=true") {
 		t.Fatalf("the next turn resumes the native session in a new process: %+v %v", result, err)
+	}
+}
+
+func TestPersistentClaudeCrashKeepsObservedRequests(t *testing.T) {
+	h := newSessionHarness(t, false)
+	if warm, err := h.pool.Run(context.Background(), h.spec("SCOPED warm"), nil); err != nil || len(warm.Usage) != 1 {
+		t.Fatalf("warm persistent session: result=%+v err=%v", warm, err)
+	}
+	result, err := h.pool.Run(context.Background(), h.spec("CRASH_WITH_USAGE"), nil)
+	if !errors.Is(err, ErrSessionLost) || result.ExitCode != 3 || !result.ProcessReused {
+		t.Fatalf("crashed turn: result=%+v err=%v", result, err)
+	}
+	assertCrashUsage(t, result)
+}
+
+// #125: a process started for the turn by Claude Code 2.1.59 reports the turn's
+// whole usage, including requests the stream did not show, and is charged it.
+// The same process's next turn reports a total over both turns: it is not
+// taken as the second turn's, which keeps only its proven tokens.
+func TestPersistentClaudeChargesOnlyAFreshInvocationsTotals(t *testing.T) {
+	h := newSessionHarness(t, false)
+	first, err := h.pool.Run(context.Background(), h.spec("INVOCATION first"), nil)
+	if err != nil || first.ProcessReused {
+		t.Fatalf("first turn: result=%+v err=%v", first, err)
+	}
+	assertInvocationUsage(t, first)
+	second, err := h.pool.Run(context.Background(), h.spec("INVOCATION second"), nil)
+	if err != nil || !second.ProcessReused || second.UsageUnverified {
+		t.Fatalf("second turn: result=%+v err=%v", second, err)
+	}
+	main := usageOf(t, second, "claude-sonnet-4-6")
+	want := TurnTokens{UncachedInput: 4, CacheRead: 200, CacheWrite: 20, Output: 9}
+	if !main.SessionCumulative || main.Turn == nil || *main.Turn != want {
+		t.Fatalf("a reused process's totals are not the turn's; only its proven tokens are: %+v turn=%+v", main, main.Turn)
+	}
+}
+
+func assertInvocationUsage(t *testing.T, result TurnResult) {
+	t.Helper()
+	if result.UsageUnverified || len(result.Usage) != 2 {
+		t.Fatalf("the invocation's report is the turn's: %+v", result)
+	}
+	for _, c := range []struct {
+		model                      string
+		input, read, write, output int64
+		cost                       float64
+	}{
+		{"claude-haiku-4-5", 50, 0, 0, 5, 0.001},
+		{"claude-sonnet-4-6", 5, 200, 520, 12, 0.02},
+	} {
+		u := usageOf(t, result, c.model)
+		if u.Partial || u.SessionCumulative || u.Turn != nil || *u.UncachedInput != c.input || *u.CacheRead != c.read ||
+			*u.CacheWrite != c.write || *u.Output != c.output || u.CostUSDEstimate == nil || *u.CostUSDEstimate != c.cost {
+			t.Fatalf("%s must carry the invocation's counters and cost: %+v", c.model, u)
+		}
+	}
+}
+
+func assertCrashUsage(t *testing.T, result TurnResult) {
+	t.Helper()
+	if result.Interrupted || result.UsageUnverified || len(result.Usage) != 1 {
+		t.Fatalf("observed crash usage must be retained as one verified partial row: %+v", result)
+	}
+	u := result.Usage[0]
+	if u.Model != "claude-sonnet-4-6" || !u.Partial || u.SessionCumulative || u.Turn != nil ||
+		u.UncachedInput == nil || *u.UncachedInput != 5 || u.CacheRead == nil || *u.CacheRead != 300 ||
+		u.CacheWrite == nil || *u.CacheWrite != 30 || u.Output != nil || u.CostUSDEstimate != nil {
+		t.Fatalf("crash usage must be a deduplicated input lower bound with unknown output and cost: %+v", u)
 	}
 }
 
