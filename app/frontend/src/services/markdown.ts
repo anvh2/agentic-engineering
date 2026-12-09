@@ -6,7 +6,7 @@
 // target only when it parses as http or https; its text is escaped like any
 // other. Raw HTML, images and every other URL scheme come out as plain text.
 // Supported: paragraphs, line breaks, headings, bold, italic, inline code,
-// fenced code, bulleted and numbered lists, quotes and links.
+// fenced code, bulleted and numbered lists, quotes, links and pipe tables.
 
 const escapes:Record<string,string>={"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"};
 const escape=(text:string)=>text.replace(/[&<>"']/g,c=>escapes[c]);
@@ -56,6 +56,18 @@ const numbered=/^\s*\d+[.)]\s+(.*)$/;
 const heading=/^(#{1,6})\s+(.*)$/;
 const quote=/^>\s?(.*)$/;
 
+
+// Pipe tables: escaped pipes stay inside cells; all cell content uses the safe inline renderer.
+function tableCells(line:string):string[]{
+ const cells=line.trim().replace(/^\|/,"").replace(/(?<!\\)\|$/,"").split(/(?<!\\)\|/);
+ return cells.map(cell=>cell.trim().replace(/\\\|/g,"|"));
+}
+function tableStart(lines:string[],i:number):boolean{
+ if(!lines[i]?.includes("|")||!lines[i+1]?.includes("|"))return false;
+ const headers=tableCells(lines[i]), separators=tableCells(lines[i+1]);
+ return headers.length>0&&headers.length===separators.length&&separators.every(cell=>/^:?-{3,}:?$/.test(cell));
+}
+
 /** Renders a message body to HTML that is safe to insert as markup. */
 export function renderMarkdown(body:string):string{
  const lines=body.replace(/\r\n?/g,"\n").split("\n");
@@ -69,6 +81,17 @@ export function renderMarkdown(body:string):string{
    for(i++;i<lines.length&&!/^```\s*$/.test(lines[i].trim());i++)code.push(lines[i]);
    i++;
    out.push("<pre><code>"+escape(code.join("\n"))+"</code></pre>");
+   continue;
+  }
+  if(tableStart(lines,i)){
+   const headers=tableCells(line);
+   i+=2;
+   const rows:string[]=[];
+   for(;i<lines.length&&lines[i].trim()&&lines[i].includes("|")&&!tableStart(lines,i)&&!heading.test(lines[i])&&!/^\s*```/.test(lines[i]);i++){
+    const cells=tableCells(lines[i]);
+    rows.push("<tr>"+headers.map((_,j)=>"<td>"+inline(cells[j]??"")+"</td>").join("")+"</tr>");
+   }
+   out.push("<table><thead><tr>"+headers.map(cell=>"<th>"+inline(cell)+"</th>").join("")+"</tr></thead><tbody>"+rows.join("")+"</tbody></table>");
    continue;
   }
   const head=heading.exec(line);
@@ -88,7 +111,7 @@ export function renderMarkdown(body:string):string{
    continue;
   }
   const paragraph:string[]=[];
-  for(;i<lines.length&&lines[i].trim()&&!/^```/.test(lines[i].trim())&&!heading.test(lines[i])&&!bullet.test(lines[i])&&!numbered.test(lines[i])&&!quote.test(lines[i]);i++)paragraph.push(inline(lines[i]));
+  for(;i<lines.length&&lines[i].trim()&&!/^```/.test(lines[i].trim())&&!heading.test(lines[i])&&!bullet.test(lines[i])&&!numbered.test(lines[i])&&!quote.test(lines[i])&&!tableStart(lines,i);i++)paragraph.push(inline(lines[i]));
   out.push("<p>"+paragraph.join("<br>")+"</p>");
  }
  return out.join("");
