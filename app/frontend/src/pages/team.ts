@@ -1,6 +1,5 @@
 import { profiles } from "../services/agent-chat";
 import type { ViewContext } from "../view-context";
-import { savedExclusionsHTML } from "../services/role-exclusions";
 import { escapeHTML, action, panel, line, emptyState } from "../components/primitives";
 import { agentNames, agentStatus, configuredPath, harnessLabel, harnessReady, installErrors } from "../services/agent-connection";
 import { modelCatalog } from "../services/agent-models";
@@ -34,21 +33,14 @@ type PreferenceBridge={PreviewRoleLaunch(harness:string,names:string[]):Promise<
 function preferenceBridge():PreferenceBridge|undefined{return (window as unknown as {go?:{cmd?:{IssueRuntime?:PreferenceBridge}}}).go?.cmd?.IssueRuntime;}
 const previewRequests=new WeakMap<HTMLElement,object>();
 const drafts=new WeakMap<HTMLElement,{role:string;harness:string;names:Set<string>;saved:Set<string>;busy:boolean}>();
-// For Codex this panel is the only editing surface: it cannot enforce exclusions,
-// so none can be added, only the saved ones removed.
-function renderSavedExclusions(root:HTMLElement):void{
- const draft=drafts.get(root),panel=root.querySelector<HTMLElement>("[data-saved-exclusions]");
- if(draft&&panel)panel.innerHTML=savedExclusionsHTML(draft.harness,draft.names,draft.saved);
-}
 document.addEventListener("click",event=>{
  if(!(event.target instanceof Element))return;
- const button=event.target.closest<HTMLButtonElement>("[data-exclusion-remove],[data-exclusion-clear]");
+ const button=event.target.closest<HTMLButtonElement>("[data-exclusion-clear]");
  const root=button?.closest<HTMLElement>("[data-role-native-capabilities]");
- if(!button||!root)return;
- const draft=drafts.get(root);
- if(!draft||draft.busy)return;
- if(button.hasAttribute("data-exclusion-clear"))draft.names.clear();
- else draft.names.delete(button.dataset.exclusionRemove||"");
+ const draft=root&&drafts.get(root);
+ if(!root||!draft||draft.busy||draft.harness!=="CODEX")return;
+ event.preventDefault();
+ draft.names.clear();
  syncSkillDraft(root);
 });
 function updatePreferencePreview(root:HTMLElement):void{
@@ -57,11 +49,14 @@ function updatePreferencePreview(root:HTMLElement):void{
  if(!draft||!preview)return;
  const names=[...draft.names].sort();
  const rows=Array.from(root.querySelectorAll<HTMLSelectElement>("[data-skill-preference]"));
- const excluded=rows.filter(row=>draft.names.has(row.dataset.skillPreference||"")).length;
- for(const [key,value] of [["total",rows.length],["inherited",rows.length-excluded],["excluded",excluded]] as const){
+ const discovered=rows.filter(row=>row.closest("tr")?.getAttribute("data-skill-discovered")==="true");
+ const inherited=discovered.filter(row=>!draft.names.has(row.dataset.skillPreference||"")).length;
+ for(const [key,value] of [["total",discovered.length],["inherited",inherited],["excluded",draft.names.size]] as const){
   const metric=root.querySelector<HTMLElement>('[data-cap-metric="'+key+'"]');if(metric)metric.textContent=String(value);
  }
- renderSavedExclusions(root);
+ const warning=root.querySelector<HTMLElement>("[data-codex-exclusion-warning]");
+ if(warning)warning.hidden=draft.harness!=="CODEX"||draft.saved.size===0;
+ const clear=root.querySelector<HTMLButtonElement>("[data-exclusion-clear]");if(clear)clear.disabled=draft.busy||draft.names.size===0;
  const dirty=names.length!==draft.saved.size||names.some(name=>!draft.saved.has(name));
  const save=root.querySelector<HTMLButtonElement>("[data-preference-save]");if(save)save.disabled=!dirty||draft.busy;
  const status=root.querySelector<HTMLElement>("[data-preference-status]");if(status)status.textContent=dirty?"Unsaved changes":"No unsaved changes";
@@ -91,21 +86,25 @@ async function refreshRoleSkills(root:HTMLElement,_force=false):Promise<void>{
  drafts.delete(root);
  output.textContent="Discovering global and workspace skills…";
  const native=(window as unknown as {go?:{cmd?:{IssueRuntime?:{DiscoverSelectedWorkspaceSkills(name:string):Promise<SkillInventory>}}}}).go?.cmd?.IssueRuntime;
- if(!native?.DiscoverSelectedWorkspaceSkills){output.textContent="Native discovery is unavailable. Open an updated desktop build.";return;}
+ 
  try{
   const api=preferenceBridge();
   const role=root.dataset.roleName||"";
   // Saved exclusions are read independently of discovery, so a failed scan never hides or locks them.
-  const [discovered,stored]=await Promise.all([native.DiscoverSelectedWorkspaceSkills(harness).catch(()=>null),api?.WorkingRoleSkillPreferences(role,harness.toUpperCase())??Promise.reject(new Error("Preferences unavailable"))]);
+  const [discovered,stored]=await Promise.all([Promise.resolve().then(()=>native?.DiscoverSelectedWorkspaceSkills(harness)??null).catch(()=>null),api?.WorkingRoleSkillPreferences(role,harness.toUpperCase())??Promise.reject(new Error("Preferences unavailable"))]);
   const result:SkillInventory=discovered??{skills:[],warnings:["Skill discovery failed. Saved exclusions can still be removed; use Refresh to browse skills again."]};
   if(skillRequests.get(root)!==request||!root.isConnected)return;
   const esc=escapeHTML;
-  const draft={role,harness:harness.toUpperCase(),names:new Set(stored),saved:new Set(stored),busy:false};
+  const draft={role,harness:harness.toUpperCase(),names:new Set(stored??[]),saved:new Set(stored??[]),busy:false};
   drafts.set(root,draft);
   // Only Claude can enforce an exclusion; Codex turns of a role with one are refused.
   const enforceable=draft.harness==="CLAUDE";
-  output.innerHTML=`<div class="cap-metrics"><div>Discovered<strong data-cap-metric="total"></strong></div><div>Inherited<strong data-cap-metric="inherited"></strong></div><div>Requested exclusions<strong data-cap-metric="excluded"></strong></div></div><section class="cap-saved" data-saved-exclusions aria-label="Saved exclusions"></section><div class="cap-search"><input type="search" data-skill-search placeholder="Search skills" aria-label="Search skills"><select data-skill-scope aria-label="Skill scope"><option value="">All scopes</option><option>Global</option><option>Local</option></select><button data-cap-review>Review suggestions</button></div><div class="cap-filters" role="group" aria-label="Configuration filter">${["All","Inherited","Excluded","Unused"].map(f=>`<button data-cap-filter="${f}" aria-pressed="${f==="All"}">${f}</button>`).join("")}<span class="cap-bulk" hidden><span data-cap-count></span><button data-cap-bulk="inherit">Inherit</button><button data-cap-bulk="exclude">Exclude</button><button data-cap-bulk="clear" aria-label="Clear selection">Clear</button></span></div><div class="cap-suggestions" hidden><div class="cap-search"><strong>Review suggestions</strong><button data-cap-review>Close</button></div><p class="team-note">Role relevance only. Historical usage and token overhead have not been measured.</p><div data-cap-recommendations></div><button data-cap-apply>Apply to draft</button></div>
-   <div class="overflow cap-table"><table><thead><tr><th><label class="cap-skill-label"><input type="checkbox" data-cap-select-all aria-label="Select visible skills">Skill</label></th><th>Source / Scope</th><th>Usage</th><th>Configuration</th></tr></thead><tbody>${result.skills.map(skill=>`<tr data-skill-name="${esc(skill.name.toLowerCase())}" data-skill-scope-value="${esc(skill.scope)}"><td title="${esc(skill.path)}"><label class="cap-skill-label"><input type="checkbox" data-cap-selected aria-label="Select ${esc(skill.name)}">${esc(skill.name)}</label></td><td>${esc(skill.source)} / ${esc(skill.scope)}</td><td>Not measured</td><td><select data-skill-preference="${esc(skill.name)}" aria-label="Configuration for ${esc(skill.name)}"><option value="INHERIT" ${draft.names.has(skill.name)?"":"selected"}>Inherit</option><option value="EXCLUDE" ${draft.names.has(skill.name)?"selected":""} ${enforceable||draft.names.has(skill.name)?"":"disabled"}>Exclude</option></select></td></tr>`).join("")}</tbody></table><p data-cap-empty class="team-note" hidden>No matching skills.</p></div>
+  result.skills=result.skills??[];
+  result.warnings=result.warnings??[];
+  const discoveredNames=new Set(result.skills.map(skill=>skill.name));
+  const skills=[...result.skills,...[...draft.saved].filter(name=>!discoveredNames.has(name)).map(name=>({name,source:"Unavailable",scope:"Unavailable",path:"Saved preference; not discovered"}))];
+  output.innerHTML=`<div class="cap-metrics"><div>Discovered<strong data-cap-metric="total"></strong></div><div>Inherited<strong data-cap-metric="inherited"></strong></div><div>Requested exclusions<strong data-cap-metric="excluded"></strong></div></div>${enforceable?"":`<div class="cap-search" data-codex-exclusion-warning><p class="team-note cap-warning">Codex execution is blocked by saved unsupported exclusions until removals are saved.</p><button type="button" data-exclusion-clear>Clear all</button></div>`}<div class="cap-search"><input type="search" data-skill-search placeholder="Search skills" aria-label="Search skills"><select data-skill-scope aria-label="Skill scope"><option value="">All scopes</option><option>Global</option><option>Local</option></select><button data-cap-review>Review suggestions</button></div><div class="cap-filters" role="group" aria-label="Configuration filter">${["All","Inherited","Excluded","Unused"].map(f=>`<button data-cap-filter="${f}" aria-pressed="${f==="All"}">${f}</button>`).join("")}<span class="cap-bulk" hidden><span data-cap-count></span><button data-cap-bulk="inherit">Inherit</button><button data-cap-bulk="exclude">Exclude</button><button data-cap-bulk="clear" aria-label="Clear selection">Clear</button></span></div><div class="cap-suggestions" hidden><div class="cap-search"><strong>Review suggestions</strong><button data-cap-review>Close</button></div><p class="team-note">Role relevance only. Historical usage and token overhead have not been measured.</p><div data-cap-recommendations></div><button data-cap-apply>Apply to draft</button></div>
+   <div class="overflow cap-table"><table><thead><tr><th><label class="cap-skill-label"><input type="checkbox" data-cap-select-all aria-label="Select visible skills">Skill</label></th><th>Source / Scope</th><th>Usage</th><th>Configuration</th></tr></thead><tbody>${skills.map(skill=>`<tr data-skill-discovered="${discoveredNames.has(skill.name)}" data-skill-name="${esc(skill.name.toLowerCase())}" data-skill-scope-value="${esc(skill.scope)}"><td title="${esc(skill.path)}"><label class="cap-skill-label"><input type="checkbox" data-cap-selected aria-label="Select ${esc(skill.name)}">${esc(skill.name)}</label></td><td>${esc(skill.source)} / ${esc(skill.scope)}</td><td>Not measured</td><td><select data-skill-preference="${esc(skill.name)}" aria-label="Configuration for ${esc(skill.name)}"><option value="INHERIT" ${draft.names.has(skill.name)?"":"selected"}>Inherit</option><option value="EXCLUDE" ${draft.names.has(skill.name)?"selected":""} ${enforceable||draft.names.has(skill.name)?"":"disabled"}>Exclude</option></select></td></tr>`).join("")}</tbody></table><p data-cap-empty class="team-note" hidden>No matching skills.</p></div>
    ${result.skills.length?"":'<p class="team-note">No global or workspace skill files found.</p>'}
    <p class="team-note cap-warning">Filesystem inventory only; usage is not measured. ${enforceable?"Saved exclusions apply to this role's Working and Chat turns on Claude through skillOverrides; everything else inherits native defaults.":"Codex cannot enforce skill exclusions: Working and Chat turns of this role on Codex are refused while any are saved."}</p>${result.warnings.length?`<details class="cap-warnings"><summary>Discovery details</summary>${result.warnings.map(w=>`<p class="team-note">${esc(w)}</p>`).join("")}</details>`:""}<details><summary>Preview desired configuration</summary><pre data-preference-preview></pre><p class="team-note">Effective launch of this role's next Working turn under the current runtime profile, from the same resolver execution uses. Chat applies the same skill overrides.</p><pre data-native-settings-preview></pre></details><div class="cap-footer"><span data-preference-status aria-live="polite"></span><button type="button" data-preference-reset>Reset</button><button type="button" class="primary" data-preference-save>Save preferences</button></div>`;
   renderRoleSuggestions(root,result.skills);
@@ -132,8 +131,10 @@ document.addEventListener("change",event=>{
  if(!root)return;
  const draft=drafts.get(root),name=event.target.dataset.skillPreference;
  if(!draft||!name||draft.busy)return;
- if(event.target.value==="EXCLUDE")draft.names.add(name);else draft.names.delete(name);
- updatePreferencePreview(root);
+ if(event.target.value==="EXCLUDE"){
+  if(draft.harness==="CLAUDE"||draft.saved.has(name))draft.names.add(name);
+ }else draft.names.delete(name);
+ syncSkillDraft(root);
 });
 document.addEventListener("click",async event=>{
  if(!(event.target instanceof Element))return;
@@ -157,9 +158,9 @@ document.addEventListener("click",async event=>{
  for(const control of controls)control.disabled=true;
  const submitted=[...draft.names].sort();
  status.textContent="Saving preferences…";
- try{await api.SaveWorkingRoleSkillPreferences(draft.role,draft.harness,submitted);const persisted=await api.WorkingRoleSkillPreferences(draft.role,draft.harness);draft.saved=new Set(persisted);if(submitted.length!==draft.saved.size||submitted.some(name=>!draft.saved.has(name)))throw new Error("Persistence mismatch");status.textContent="Preferences saved. They apply from the role's next turn, which starts a new native session.";}
+ try{await api.SaveWorkingRoleSkillPreferences(draft.role,draft.harness,submitted);const persisted=await api.WorkingRoleSkillPreferences(draft.role,draft.harness);draft.saved=new Set(persisted??[]);if(submitted.length!==draft.saved.size||submitted.some(name=>!draft.saved.has(name)))throw new Error("Persistence mismatch");status.textContent="Preferences saved. They apply from the role's next turn, which starts a new native session.";}
  catch{status.textContent="Save failed. Retry without leaving this role.";}
- finally{draft.busy=false;renderSavedExclusions(root);for(const control of controls)if(control.isConnected)control.disabled=false;const save=root.querySelector<HTMLButtonElement>("[data-preference-save]");if(save)save.disabled=draft.names.size===draft.saved.size&&[...draft.names].every(name=>draft.saved.has(name));}
+ finally{draft.busy=false;for(const control of controls)if(control.isConnected)control.disabled=false;const message=status.textContent;syncSkillDraft(root);status.textContent=message;}
 });
 document.addEventListener("click",event=>{
  if(!(event.target instanceof Element))return;
@@ -193,7 +194,12 @@ document.addEventListener("click",event=>{
 function syncSkillDraft(root:HTMLElement):void{
  const draft=drafts.get(root);
  if(!draft)return;
- for(const select of Array.from(root.querySelectorAll<HTMLSelectElement>("[data-skill-preference]")))select.value=draft.names.has(select.dataset.skillPreference||"")?"EXCLUDE":"INHERIT";
+ for(const select of Array.from(root.querySelectorAll<HTMLSelectElement>("[data-skill-preference]"))){
+  const name=select.dataset.skillPreference||"";
+  select.value=draft.names.has(name)?"EXCLUDE":"INHERIT";
+  const exclude=select.querySelector<HTMLOptionElement>('option[value="EXCLUDE"]');
+  if(exclude)exclude.disabled=draft.harness==="CODEX"&&!draft.saved.has(name);
+ }
  updatePreferencePreview(root);
 }
 function updateBulkSelection(root:HTMLElement):void{
@@ -368,11 +374,8 @@ roleDiscoveryObserver.observe(document.documentElement,{childList:true,subtree:t
 function nativeCapabilitiesSection(name:string):string {
  return `<style>
 [data-role-native-capabilities] .cap-heading,[data-role-native-capabilities] .cap-search,[data-role-native-capabilities] .cap-footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-[data-role-native-capabilities] .cap-heading>div:first-child,[data-role-native-capabilities] .cap-search input,[data-role-native-capabilities] .cap-footer span{flex:1;min-width:100px}
+[data-role-native-capabilities] .cap-heading>div:first-child,[data-role-native-capabilities] .cap-search input,[data-role-native-capabilities] .cap-footer span{flex:1;min-width:160px;white-space:normal;overflow-wrap:anywhere}
 [data-role-native-capabilities] .cap-heading h3{margin:0}
-[data-role-native-capabilities] .cap-saved{margin:10px 0}
-[data-role-native-capabilities] .cap-saved-list{list-style:none;margin:6px 0;padding:0;display:flex;flex-direction:column;gap:4px}
-[data-role-native-capabilities] .cap-saved-list li{display:flex;align-items:center;justify-content:space-between;gap:8px}
 [data-role-native-capabilities] .cap-heading p{margin:5px 0}
 [data-role-native-capabilities] .cap-tabs,[data-role-native-capabilities] .cap-filters{display:flex;gap:4px;flex-wrap:wrap;margin:12px 0}
 [data-role-native-capabilities] .cap-tabs{border-bottom:1px solid var(--border,#303036)}
@@ -383,7 +386,7 @@ function nativeCapabilitiesSection(name:string):string {
 [data-role-native-capabilities] .cap-metrics>div,[data-role-native-capabilities] .cap-suggestions,[data-role-native-capabilities] details{border:1px solid var(--border,#303036);border-radius:6px;padding:8px 10px;margin-bottom:6px}
 [data-role-native-capabilities] .cap-metrics strong{display:block;font-size:18px;font-weight:500;margin-top:3px}
 [data-role-native-capabilities] .cap-table td,[data-role-native-capabilities] .cap-table th{padding:8px 10px}
-[data-role-native-capabilities] .cap-footer{position:sticky;bottom:0;z-index:2;margin-top:8px;padding:8px 0;background:var(--surface,#161618);border-top:1px solid var(--border,#303036)}
+[data-role-native-capabilities] .cap-footer{position:relative;margin-top:8px;padding:8px 0;background:var(--surface,#161618);border-top:1px solid var(--border,#303036)}
 [data-role-native-capabilities] .team-assignment{border-top:0;margin-top:0;padding-top:0}
 [data-role-native-capabilities] .cap-bulk{margin-left:auto;display:flex;align-items:center;gap:6px}.cap-suggestion-row{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--edge)}.cap-suggestion-row input{width:14px;height:14px;flex:none}.cap-suggestion-row>span:nth-child(2){flex:1}.cap-suggestion-row small{display:block;margin-top:4px;color:var(--muted)}
 [data-role-native-capabilities] .cap-skill-label{display:flex;align-items:center;gap:10px;margin:0;min-height:28px}
