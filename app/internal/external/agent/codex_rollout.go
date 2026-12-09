@@ -83,6 +83,9 @@ type RolloutScan struct {
 	Commands   []RolloutCommand
 	Batches    int
 	Unresolved int
+	// Model and Effort are what Codex recorded for the latest top-level turn
+	// (its turn_context). Empty when the record names none.
+	Model, Effort string
 }
 
 var threadIDPattern = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z-]{7,63}$`)
@@ -154,6 +157,9 @@ type rolloutLine struct {
 		// (child) turn has a root other than itself.
 		TurnID     string `json:"turn_id"`
 		RootTurnID string `json:"root_turn_id"`
+		// Model and Effort are set on a turn_context record.
+		Model  string `json:"model"`
+		Effort string `json:"effort"`
 	} `json:"payload"`
 }
 
@@ -161,6 +167,7 @@ type rolloutLine struct {
 // and only the latest top-level turn is read.
 func scanRollout(r io.Reader) RolloutScan {
 	scan := RolloutScan{Found: true}
+	var model, effort string
 	calls := map[string]string{} // call ID to the script
 	var order []string
 	results := map[string]json.RawMessage{}
@@ -174,6 +181,13 @@ func scanRollout(r io.Reader) RolloutScan {
 				// A thread's record holds every turn, and a resumed turn appends to it.
 				// Only the latest top-level turn belongs to the turn being reconciled.
 				calls, order, results = map[string]string{}, nil, map[string]json.RawMessage{}
+				model, effort = "", ""
+			}
+		} else if len(line) > 0 && bytes.Contains(line, []byte(`"turn_context"`)) {
+			var entry rolloutLine
+			if json.Unmarshal(line, &entry) == nil && entry.Type == "turn_context" &&
+				(entry.Payload.RootTurnID == "" || entry.Payload.RootTurnID == entry.Payload.TurnID) {
+				model, effort = entry.Payload.Model, entry.Payload.Effort
 			}
 		} else if len(line) > 0 && bytes.Contains(line, []byte(`"custom_tool_call`)) {
 			var entry rolloutLine
@@ -195,6 +209,7 @@ func scanRollout(r io.Reader) RolloutScan {
 			break
 		}
 	}
+	scan.Model, scan.Effort = model, effort
 	for _, id := range order {
 		scan.Batches++
 		commands, reason := resolveBatch(id, calls[id], results[id])
@@ -352,8 +367,9 @@ const maxReconciledOutput = 8 << 10
 // commandReconciliation is the outcome of comparing a turn's streamed commands
 // with its Codex session record.
 type commandReconciliation struct {
-	Missing []RolloutCommand
-	State   string
+	Model, Effort string
+	Missing       []RolloutCommand
+	State         string
 	// Reason explains PARTIAL and UNAVAILABLE.
 	Reason string
 }
@@ -366,7 +382,7 @@ func reconcileRollout(homes []string, threadID string, streamed []string) comman
 	for i := range missing {
 		missing[i].Output = boundedText(missing[i].Output, maxReconciledOutput)
 	}
-	out := commandReconciliation{Missing: missing, State: CommandTelemetryState(scan, len(missing))}
+	out := commandReconciliation{Missing: missing, State: CommandTelemetryState(scan, len(missing)), Model: scan.Model, Effort: scan.Effort}
 	if out.State == CommandTelemetryPartial || out.State == CommandTelemetryUnavailable {
 		out.Reason = scan.Reason
 	}
@@ -399,6 +415,30 @@ func (r commandReconciliation) apply(result *TurnResult) {
 // complete, and it never fails the turn.
 func (s *codexStream) reconcileCommands() {
 	r := reconcileRollout(s.homes, s.result.NativeSessionID, s.streamed)
+	// The exec stream names no model or effort; Codex's own record does. Report
+	// them as observed events so the turn's effective model is known, and
+	// attribute the turn's usage to it.
+	for _, observed := range []struct{ kind, key, value string }{
+		{"model.observed", "model", r.Model}, {"effort.observed", "effort", r.Effort}} {
+		if observed.value == "" {
+			continue
+		}
+		raw, err := json.Marshal(map[string]string{"type": observed.kind, observed.key: observed.value, "source": CommandSourceRollout})
+		if err != nil {
+			continue
+		}
+		s.seq++
+		if s.emit != nil {
+			s.emit(Event{Seq: s.seq, Type: observed.kind, NativeID: s.result.NativeSessionID, Raw: raw})
+		}
+	}
+	if r.Model != "" {
+		for i := range s.result.Usage {
+			if s.result.Usage[i].Model == "" {
+				s.result.Usage[i].Model = r.Model
+			}
+		}
+	}
 	for _, command := range r.Missing {
 		raw, err := json.Marshal(command.eventBody())
 		if err != nil {

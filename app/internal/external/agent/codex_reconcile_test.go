@@ -177,3 +177,51 @@ func TestCodexTurnStateDoesNotAssessAnInterruptedTurn(t *testing.T) {
 		t.Fatalf("telemetry = %q, want none for an interrupted turn", got)
 	}
 }
+
+// A Codex exec stream names no model or effort; the rollout's turn_context does.
+func TestCodexStreamReportsTheModelAndEffortFromTheRollout(t *testing.T) {
+	home := codexHomeWithRollout(t)
+	path, _ := FindCodexRollout([]string{home}, aep12Thread)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := `{"type":"event_msg","payload":{"type":"task_started","turn_id":"t1","root_turn_id":"t1"}}` + "\n" +
+		`{"type":"turn_context","payload":{"turn_id":"t1","root_turn_id":"t1","model":"gpt-6.1-sol","effort":"medium"}}` + "\n" + string(data)
+	if err := os.WriteFile(path, []byte(record), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := aep12Stream(t, home)
+	var events []Event
+	s.emit = func(e Event) { events = append(events, e) }
+	result, err := s.finish(0, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var model, effort string
+	for _, e := range events {
+		if m, ok := ObservedModel(e); ok {
+			model = m
+		}
+		if f, ok := ObservedEffort(e); ok {
+			effort = f
+		}
+	}
+	if model != "gpt-6.1-sol" || effort != "medium" {
+		t.Fatalf("observed model %q effort %q, want the rollout's gpt-6.1-sol / medium", model, effort)
+	}
+	if len(result.Usage) != 1 || result.Usage[0].Model != "gpt-6.1-sol" {
+		t.Fatalf("usage = %+v, want it attributed to the observed model", result.Usage)
+	}
+}
+
+func TestCodexStreamNeverInventsAModelWhenTheRolloutNamesNone(t *testing.T) {
+	s, _ := aep12Stream(t, codexHomeWithRollout(t)) // the fixture holds no turn_context
+	result, err := s.finish(0, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Usage) != 1 || result.Usage[0].Model != "" {
+		t.Fatalf("usage = %+v, want the model left unknown", result.Usage)
+	}
+}
