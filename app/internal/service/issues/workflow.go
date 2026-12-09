@@ -1452,10 +1452,10 @@ Rules:
 - The issue's constraints take precedence over generic steps here and in your role guidance: when the issue limits which checks to run, follow the issue and report what you did not run and why.
 - Never bypass native permissions or sandboxes. If a command is refused, use a simpler command (one command per call) or report the limitation.
 - Report only commands you actually ran, with their observed results.
-`,
+%s`,
 		p.profile.Name, p.profile.Username, p.profile.Role, duty,
 		peer.profile.Name, peer.profile.Username, peerDuty,
-		repositories.String(), e.request.CommitPolicy)
+		repositories.String(), e.request.CommitPolicy, bindingNotice)
 
 	if p.duty == core.DutyAssignee && agent.Kind(strings.ToUpper(p.profile.Harness)) == agent.Codex {
 		base.WriteString(codexGitMetadataRule)
@@ -1478,7 +1478,12 @@ On-demand knowledge index (read a document only when relevant):
 // whatever the commit policy says. Granting that metadata would also expose the
 // canonical repository's refs and every other worktree, so the sandbox is left
 // alone; the runtime captures the worktree itself.
-const codexGitMetadataRule = "- Your Codex sandbox cannot write Git metadata: `git add` and `git commit` are refused whatever the commit policy says, so do not try them. The runtime captures your worktree changes itself; inspect them with `git diff` and `git status`.\n"
+//
+// The refusal is binding (AuthorityRuntimeSafety); "do not try them" is advice
+// (AuthorityRuntimeGit guidance for efficiency): a task or Director may ask for
+// the attempt as a probe, because a refused attempt widens nothing. The
+// refusal is then reported as observed, never worked around.
+const codexGitMetadataRule = "- Your Codex sandbox cannot write Git metadata: `git add` and `git commit` are refused whatever the commit policy says. You never need them: the runtime captures and delivers your worktree changes; inspect them with `git diff` and `git status`. Attempt them only when the task or the Director asks you to probe them, then report the refusal exactly and never work around it.\n"
 
 const (
 	maxRecoveryFiles    = 24
@@ -1680,5 +1685,5 @@ func verdictPrompt() string {
 }
 
 func respondPrompt() string {
-	return `The Director sent you a message; it is in your context. Handle the request within your duty, and reply with send_message to "human".`
+	return `The Director sent you a message; it is in your context. Handle the request within your duty and the runtime rules, and reply with send_message to "human".`
 }
