@@ -394,6 +394,19 @@ func (s *Service) createWorktrees(ctx context.Context, e *execution) error {
 	return nil
 }
 
+// carriedNotice introduces a Director comment that predates a fresh start. A
+// fresh start gives the Developer a new worktree, so a "changes requested"
+// comment about the abandoned attempt's report must not read as the task.
+const carriedNotice = "[Carried over: the Director wrote this before a fresh start, about earlier work that is not in this workspace. " +
+	"Apply it only where it still fits the task; it does not replace the task.]\n"
+
+func carriedBody(c queuedComment) string {
+	if c.Carried {
+		return carriedNotice + c.Body
+	}
+	return c.Body
+}
+
 // deliverQueued posts Director comments written before the objective existed.
 func (s *Service) deliverQueued(ctx context.Context, e *execution) error {
 	logger := s.log.WithName("Service.deliverQueued").WithValues("issue_id", e.request.IssueID)
@@ -429,7 +442,7 @@ func (s *Service) deliverQueued(ctx context.Context, e *execution) error {
 		s.mu.Lock()
 		e.queued = e.queued[1:]
 		for _, p := range targets {
-			e.pending[p.duty] = append(e.pending[p.duty], pendingMessage{Seq: message.Seq, Body: comment.Body})
+			e.pending[p.duty] = append(e.pending[p.duty], pendingMessage{Seq: message.Seq, Body: carriedBody(comment)})
 		}
 		err = s.persistLocked(e)
 		s.mu.Unlock()

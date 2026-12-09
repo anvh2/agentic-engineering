@@ -214,6 +214,12 @@ func TestFreshStartKeepsOneConversationWithoutDuplicates(t *testing.T) {
 	if last := specs[len(specs)-1]; !strings.Contains(last.Prompt, "keep the greeting") {
 		t.Fatalf("the fresh session did not receive the Director's note:\n%s", last.Prompt)
 	}
+	// It arrives as a carried-over comment, not as the task: a change request
+	// about the abandoned attempt's report must not displace the fresh task.
+	if last := specs[len(specs)-1]; !strings.Contains(last.Prompt, "[Carried over:") ||
+		strings.Index(last.Prompt, "[Carried over:") > strings.Index(last.Prompt, "keep the greeting") {
+		t.Fatalf("the fresh session received the earlier note without its provenance:\n%s", last.Prompt)
+	}
 	// The conversation holds it once, in the attempt that wrote it.
 	messages := conversation(t, f)
 	if got := fromDirector(messages, note); len(got) != 1 || got[0].Attempt != 1 {

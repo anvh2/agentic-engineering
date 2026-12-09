@@ -621,6 +621,9 @@ func (s *Service) freshExecution(previous *execution, req StartRequest,
 	}
 	e.projectSnapshot = &project
 	e.queueBoardComments(issue)
+	for i := range e.queued {
+		e.queued[i].Carried = true
+	}
 	s.recordLocked(e, "lifecycle", "Director", fmt.Sprintf("Fresh execution started (attempt %d)", e.view.Attempt))
 	for _, p := range []participant{previous.assignee, previous.reviewer} {
 		for _, checkout := range p.checkouts {

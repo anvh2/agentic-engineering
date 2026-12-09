@@ -34,6 +34,10 @@ type queuedComment struct {
 	// comment; zero for a comment checkpointed before attempts were recorded.
 	Attempt int  `json:"attempt,omitempty"`
 	Typed   bool `json:"typed,omitempty"`
+	// Carried marks a comment written before a fresh start. The new sessions
+	// still receive it, but with its provenance: it may refer to work (a
+	// report, findings) that exists only in a worktree the fresh start left.
+	Carried bool `json:"carried,omitempty"`
 }
 
 // pendingMessage is a Director message waiting for a participant's next turn.
