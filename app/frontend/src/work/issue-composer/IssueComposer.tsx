@@ -15,7 +15,7 @@ export function IssueComposer({projectName,properties,agents,MentionArea}:{proje
  const editor=useRef<HTMLDivElement>(null);
  const close=useRef<HTMLButtonElement>(null);
  const focusCriterion=useRef(false);
- const dismiss=()=>{if(!dirty||window.confirm("Discard unsaved issue draft?"))close.current?.click()};
+ const allowClose=(event:React.MouseEvent<HTMLButtonElement>)=>{if(dirty&&!window.confirm("Discard unsaved issue draft?")){event.preventDefault();event.stopPropagation()}};
  const [criteria,setCriteria]=useState<Criterion[]>([]);
  const nextId=useRef(0);
  const save=useRef<HTMLButtonElement>(null);
@@ -23,10 +23,10 @@ export function IssueComposer({projectName,properties,agents,MentionArea}:{proje
  const add=()=>{focusCriterion.current=true;setDirty(true);const id=nextId.current++;setCriteria(items=>[...items,{id,text:""}])};
  useEffect(()=>{if(focusCriterion.current){focusCriterion.current=false;const inputs=editor.current?.querySelectorAll<HTMLInputElement>(".wk-issue-criterion input");inputs?.[inputs.length-1]?.focus()}},[criteria]);
  return <div className="wk-overlay"><section className="wk-modal wk-issue-composer" role="dialog" aria-modal="true" aria-label="Create issue" onKeyDown={e=>{
-  if(e.key==="Escape"&&!e.defaultPrevented){e.preventDefault();dismiss();return}
+  if(e.key==="Escape"&&!e.defaultPrevented){e.preventDefault();close.current?.click();return}
   if(tab==="Manual"&&valid&&!e.nativeEvent.isComposing&&(e.metaKey||e.ctrlKey)&&e.key==="Enter"){e.preventDefault();save.current?.click()}
  }}>
- <header><span>{projectName} › Create issue</span><div className="wk-issue-actions">{tab==="Manual"&&<button type="button" aria-label="Toggle properties" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}><PanelRight size={16}/></button>}<button type="button" onClick={dismiss} aria-label="Close"><X size={17}/></button></div></header>
+ <header><span>{projectName} › Create issue</span><div className="wk-issue-actions">{tab==="Manual"&&<button type="button" aria-label="Toggle properties" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}><PanelRight size={16}/></button>}<button type="button" ref={close} data-board-close onClick={allowClose} aria-label="Close"><X size={17}/></button></div></header>
  <IssueSourceTabs tab={tab} setTab={setTab}/>
  <div hidden={tab!=="Manual"} className="wk-issue-manual" onInputCapture={()=>setDirty(true)} onChangeCapture={()=>setDirty(true)}>
  <div className={"wk-issue-grid"+(expanded?"":" wk-issue-grid-collapsed")}>
@@ -35,7 +35,7 @@ export function IssueComposer({projectName,properties,agents,MentionArea}:{proje
  <MarkdownEditor agents={agents} MentionArea={MentionArea} description={description} onChange={value=>{setDescription(value);setDirty(true)}}/>
  <AcceptanceCriteriaEditor criteria={criteria} add={add} onEdit={(id,text)=>{setDirty(true);setCriteria(items=>items.map(item=>item.id===id?{...item,text}:item))}} onRemove={id=>{setDirty(true);setCriteria(items=>items.filter(item=>item.id!==id))}}/>
  </article><aside className="wk-issue-properties" hidden={!expanded}><h3>Properties</h3>{properties}</aside>
- </div><footer><small className="wk-issue-draft">{dirty?"Unsaved draft":"Draft"}</small><span className="wk-spacer"/><button type="button" ref={close} data-board-close hidden aria-hidden="true"/><button type="button" onClick={dismiss}>Cancel</button><button type="button" ref={save} className="wk-primary" data-board-save disabled={!valid}>Create issue <small>⌘ ↵</small></button></footer></div>
+ </div><footer><small className="wk-issue-draft">{dirty?"Unsaved draft":"Draft"}</small><span className="wk-spacer"/><button type="button" data-board-close onClick={allowClose}>Cancel</button><button type="button" ref={save} className="wk-primary" data-board-save disabled={!valid}>Create issue <small>⌘ ↵</small></button></footer></div>
  {tab!=="Manual"&&<><div className="wk-issue-upcoming">{tab==="GitHub"?<Github size={30}/>:<JiraIcon size={30}/>}<h3>Import from {tab}</h3><p>This integration is coming in a future release.</p><button type="button" className="wk-primary" onClick={()=>setTab("Manual")}>Create manually</button></div><footer><button type="button" onClick={()=>setTab("Manual")}>Back</button></footer></>}
  </section></div>
 }
