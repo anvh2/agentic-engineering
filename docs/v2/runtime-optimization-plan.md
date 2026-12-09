@@ -108,5 +108,5 @@ AEP-14 processed 19% fewer tokens than AEP-13 and ran slightly faster, but the C
 
 - Two native runs, one workload, single samples. Nothing here is a statistical claim.
 - The parser fixes for the second and third script shape were validated against the real rollouts after the fact; the live app that produced AEP-13 and the first half of AEP-14 ran the earlier parser (its PARTIAL notes are visible in those executions).
-- Delivery used Keep isolated. Local commits, patch export and pull-request delivery were not exercised in this run, and Retry, Start fresh and Request changes were checked for presence and wording only, not exercised through a revision.
+- Delivery used Keep isolated. Local commits, patch export and pull-request delivery were not exercised in this run. Retry, Start fresh, Request changes and the HARD budget were exercised natively afterwards; see [m1-native-acceptance-2026-12-10.md](m1-native-acceptance-2026-12-10.md).
 - No Claude-on-Codex reviewer and no frontend or backend code-change task was benchmarked.

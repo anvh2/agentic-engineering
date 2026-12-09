@@ -1,3 +1,11 @@
+> **Native M1 acceptance exercises (delegated Lead) — 2026-12-10.** Evidence: [m1-native-acceptance-2026-12-10.md](m1-native-acceptance-2026-12-10.md).
+>
+> - **Native PASS (delegated Lead, not the owner's acceptance):** P2 Codex Developer to Claude Reviewer, P3 Direct Chat with both harnesses (Codex cost reported unavailable, not zero), P4 Stop, Retry (same session), Start fresh (new objective, session and worktree) and Request changes to re-review, P5 HARD budget (Claude stops after one request; Codex refused before its first turn).
+> - **Fixed, each with a regression test:** an issue with no assignee and no reviewer was refused as one agent in both roles; a stopped Codex turn lost its refused `git add` / `git commit`; Start fresh turned a stale change request into the new Developer's whole task; a change request after handoff cost an extra reminder turn (3 turns to 2, $0.179 to $0.141 in one sample).
+> - **Not exercised:** P6 local-commit and pull-request delivery (new branches need owner approval). Owner-only items are unchanged: own acceptance, independent code review, `wails build`, #149, the M2 decision.
+>
+---
+
 > **Runtime optimization (AEP-12 follow-up) — 2026-12-09.** Plan, measurements and verdicts: [runtime-optimization-plan.md](runtime-optimization-plan.md). Decisions: ADR-009 to ADR-011 in [decisions.md](decisions.md).
 >
 > - **Fixed (hermetic tests, mutation-checked):** Codex code-mode commands the native stream omits (AEP-12's `git add` / `git commit` exit 128) are recovered from Codex's own session record with source and batch position, and an unreadable record is UNAVAILABLE, never complete; the reviewer gate no longer matches keywords and uses explicit criterion kinds (automated, evidence, manual, conditional); instruction authority is explicit and a task or Director may request a refused Git attempt as a probe; the Codex model and effort are observed from the record; Start fresh is visible beside Retry and review has an explicit Request changes.
