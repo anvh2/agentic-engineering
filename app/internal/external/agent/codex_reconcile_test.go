@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const aep12Thread = "01a25b50-7fdf-7d41-a0bc-61b4679deb67"
@@ -118,12 +119,12 @@ func TestCodexStreamDoesNotCountAReplayedStreamTwice(t *testing.T) {
 	}
 }
 
-func TestCodexStreamAssessesNothingForAnIncompleteTurn(t *testing.T) {
-	s := &codexStream{homes: []string{codexHomeWithRollout(t)}}
+func TestCodexStreamClaimsNoTelemetryWhenTheRecordShowsNoInterruptedTurn(t *testing.T) {
+	s := &codexStream{homes: []string{codexHomeWithRollout(t)}, started: time.Now()}
 	s.line([]byte(`{"type":"thread.started","thread_id":"` + aep12Thread + `"}`))
 	result, _ := s.finish(0, true, nil)
-	if result.CommandTelemetry != "" {
-		t.Fatalf("an interrupted turn must not claim a telemetry state, got %s", result.CommandTelemetry)
+	if result.CommandTelemetry != CommandTelemetryUnavailable || result.CommandsReconciled != 0 {
+		t.Fatalf("an interrupted turn the record does not show aborted is UNAVAILABLE, got %+v", result)
 	}
 }
 
@@ -168,13 +169,14 @@ func TestCodexTurnStateReconcilesBatchedCommandsOfACompletedTurn(t *testing.T) {
 	}
 }
 
-func TestCodexTurnStateDoesNotAssessAnInterruptedTurn(t *testing.T) {
-	state := newCodexTurnState(aep12Thread, nil)
+func TestCodexTurnStateAttributesNothingToAnInterruptedTurnTheRecordDoesNotShowAborted(t *testing.T) {
+	var events []Event
+	state := newCodexTurnState(aep12Thread, func(e Event) { events = append(events, e) })
 	state.completed = true
 	state.result.Interrupted = true
 	state.reconcileCommands([]string{codexHomeWithRollout(t)})
-	if got := state.snapshot().CommandTelemetry; got != "" {
-		t.Fatalf("telemetry = %q, want none for an interrupted turn", got)
+	if got := state.snapshot().CommandTelemetry; got != CommandTelemetryUnavailable || len(events) != 0 {
+		t.Fatalf("telemetry = %q with %d events, want UNAVAILABLE and nothing attributed", got, len(events))
 	}
 }
 

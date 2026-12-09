@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	team "github.com/anvh2/agentic-engineering/app/internal/models/team"
 )
@@ -82,6 +83,9 @@ type codexStream struct {
 	// record. finish reconciles the two; no homes means the record is unavailable.
 	streamed []string
 	homes    []string
+	// started is when the run began; an interrupted run is reconciled only
+	// from a turn Codex recorded after it.
+	started time.Time
 }
 
 func (s *codexStream) line(line []byte) {
@@ -231,6 +235,9 @@ func (s *codexStream) finish(exit int, interrupted bool, runErr error) (TurnResu
 		return s.result, errors.New("native process failed")
 	}
 	if interrupted {
+		// The commands run before the stop are in Codex's own record, and a
+		// failed one must reach evidence. Whatever was in flight is not.
+		s.reconcileCommands(turnScope{Interrupted: true, Started: s.started})
 		return s.result, errors.New("native turn interrupted")
 	}
 	if exit != 0 {
@@ -239,7 +246,7 @@ func (s *codexStream) finish(exit int, interrupted bool, runErr error) (TurnResu
 	if !s.completed || s.result.NativeSessionID == "" {
 		return s.result, errors.New("native completion evidence missing")
 	}
-	s.reconcileCommands()
+	s.reconcileCommands(turnScope{})
 	if s.result.NativeError != "" {
 		return s.result, errors.New("native turn reported failures")
 	}

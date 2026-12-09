@@ -99,7 +99,8 @@ Decision:
 - Commands already reported by the stream are subtracted as a multiset. A repeated command is neither lost nor doubled.
 - The rest become `ae.command.reconciled` events through the normal emit path. They carry `source: codex-rollout` and their batch position, so a recovered command is never presented as a stream event.
 - A batch whose commands cannot be matched to results is reported without command text (`PARTIAL`), never invented.
-- Each turn records `STREAM_COMPLETE`, `RECONCILED`, `PARTIAL` or `UNAVAILABLE`. A missing rollout is `UNAVAILABLE`, never "complete". An interrupted or lost turn is not assessed.
+- Each turn records `STREAM_COMPLETE`, `RECONCILED`, `PARTIAL` or `UNAVAILABLE`. A missing rollout is `UNAVAILABLE`, never "complete". A lost turn (no completion and no interruption) is not assessed.
+- Amendment 2026-12-10 (found by the BM-3 Stop and Retry exercise on AEP-15): a **stopped** turn is assessed too. Codex had run `git add` and `git commit` (both exit 128) before the owner pressed Stop; the turn was not reconciled, and the Retry resumed the same thread and read only its own turn, so the two refusals never reached Evidence while the Developer's report cited them. An interrupted run is now reconciled from the turn Codex recorded **starting after the run began** (two seconds of clock skew allowed). Without such a turn (the stop came before Codex wrote the new one, or the latest turn is an earlier Stop's) the state is `UNAVAILABLE` and nothing is attributed. A turn whose record shows no stop is `PARTIAL`, and a call still in flight at the stop has no recorded result and is never reported or given an exit code.
 
 Alternatives rejected: trusting the stream (the AEP-12 defect), parsing the rollout for every item (duplicates the stream and doubles risk), and failing the turn when the rollout is unreadable (telemetry is observability, not a gate on the work).
 

@@ -510,10 +510,13 @@ type codexTurnState struct {
 	// streamed holds the command of every command the app-server reported this
 	// turn, for reconciliation against the thread's session record.
 	streamed []string
+	// started is when the turn began; an interrupted turn is reconciled only
+	// from a turn Codex recorded after it.
+	started time.Time
 }
 
 func newCodexTurnState(threadID string, emit func(Event)) *codexTurnState {
-	return &codexTurnState{threadID: threadID, emitEvent: emit, finished: make(chan struct{})}
+	return &codexTurnState{threadID: threadID, emitEvent: emit, finished: make(chan struct{}), started: time.Now()}
 }
 
 func (s *codexTurnState) emit(kind string, body map[string]any) {
@@ -530,17 +533,20 @@ func (s *codexTurnState) emit(kind string, body map[string]any) {
 }
 
 // reconcileCommands adds commands the app-server did not report, read from the
-// thread's session record, after a turn that completed. An interrupted or lost
-// turn is not assessed.
+// thread's session record, after a turn that completed or was interrupted. A
+// lost turn (no completion and no interruption) is not assessed, and an
+// interrupted turn is assessed only from a turn Codex recorded as aborted.
 func (s *codexTurnState) reconcileCommands(homes []string) {
 	s.mu.Lock()
-	assessed := s.completed && !s.result.Interrupted
+	interrupted := s.result.Interrupted
+	assessed := s.completed || interrupted
+	scope := turnScope{Interrupted: interrupted, Started: s.started}
 	streamed := append([]string(nil), s.streamed...)
 	s.mu.Unlock()
 	if !assessed {
 		return
 	}
-	r := reconcileRollout(homes, s.threadID, streamed)
+	r := reconcileRollout(homes, s.threadID, streamed, scope)
 	for _, command := range r.Missing {
 		s.emit(EventCommandReconciled, command.eventBody())
 	}

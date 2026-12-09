@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // Codex "code mode" runs several shell commands inside one native tool call
@@ -86,6 +87,12 @@ type RolloutScan struct {
 	// Model and Effort are what Codex recorded for the latest top-level turn
 	// (its turn_context). Empty when the record names none.
 	Model, Effort string
+	// TurnStarted is when Codex recorded the latest top-level turn starting
+	// (zero when the record carries no timestamp), and Aborted whether it
+	// recorded that turn as interrupted. An interrupted run is reconciled only
+	// from a turn that was aborted after the run began.
+	TurnStarted time.Time
+	Aborted     bool
 }
 
 var threadIDPattern = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z-]{7,63}$`)
@@ -146,8 +153,9 @@ func ScanCodexRollout(homes []string, threadID string) RolloutScan {
 }
 
 type rolloutLine struct {
-	Type    string `json:"type"`
-	Payload struct {
+	Timestamp string `json:"timestamp"`
+	Type      string `json:"type"`
+	Payload   struct {
 		Type   string          `json:"type"`
 		Name   string          `json:"name"`
 		CallID string          `json:"call_id"`
@@ -168,6 +176,8 @@ type rolloutLine struct {
 func scanRollout(r io.Reader) RolloutScan {
 	scan := RolloutScan{Found: true}
 	var model, effort string
+	var started time.Time
+	aborted := false
 	calls := map[string]string{} // call ID to the script
 	var order []string
 	results := map[string]json.RawMessage{}
@@ -182,6 +192,14 @@ func scanRollout(r io.Reader) RolloutScan {
 				// Only the latest top-level turn belongs to the turn being reconciled.
 				calls, order, results = map[string]string{}, nil, map[string]json.RawMessage{}
 				model, effort = "", ""
+				aborted = false
+				started, _ = time.Parse(time.RFC3339Nano, entry.Timestamp)
+			}
+		} else if len(line) > 0 && bytes.Contains(line, []byte(`"turn_aborted"`)) {
+			var entry rolloutLine
+			if json.Unmarshal(line, &entry) == nil && entry.Type == "event_msg" && entry.Payload.Type == "turn_aborted" &&
+				(entry.Payload.RootTurnID == "" || entry.Payload.RootTurnID == entry.Payload.TurnID) {
+				aborted = true
 			}
 		} else if len(line) > 0 && bytes.Contains(line, []byte(`"turn_context"`)) {
 			var entry rolloutLine
@@ -210,6 +228,7 @@ func scanRollout(r io.Reader) RolloutScan {
 		}
 	}
 	scan.Model, scan.Effort = model, effort
+	scan.TurnStarted, scan.Aborted = started, aborted
 	for _, id := range order {
 		scan.Batches++
 		commands, reason := resolveBatch(id, calls[id], results[id])
@@ -483,10 +502,45 @@ type commandReconciliation struct {
 	Reason string
 }
 
+// turnScope says which turn of a thread's record belongs to the run being
+// reconciled. A run that completed is the thread's latest turn. An interrupted
+// run is that turn only when Codex recorded it starting after the run began: a
+// stop before Codex wrote the new turn leaves an earlier turn as the latest, and
+// its commands must not be attributed to this run.
+type turnScope struct {
+	Interrupted bool
+	Started     time.Time
+}
+
+// recordClockSkew absorbs the difference between the app's clock reading at
+// launch and the timestamp Codex wrote for the turn it started.
+const recordClockSkew = 2 * time.Second
+
+// owns reports whether the scanned turn belongs to the run, and otherwise why
+// it cannot be tied to it.
+func (c turnScope) owns(scan RolloutScan) (string, bool) {
+	if c.Interrupted && (c.Started.IsZero() || scan.TurnStarted.IsZero() || scan.TurnStarted.Before(c.Started.Add(-recordClockSkew))) {
+		return "the Codex session record holds no turn started by this interrupted run", false
+	}
+	return "", true
+}
+
 // reconcileRollout reads the thread's record and returns the commands the
 // stream missed, with their output bounded, and the turn's telemetry state.
-func reconcileRollout(homes []string, threadID string, streamed []string) commandReconciliation {
+func reconcileRollout(homes []string, threadID string, streamed []string, scope turnScope) commandReconciliation {
 	scan := ScanCodexRollout(homes, threadID)
+	if reason, ok := scope.owns(scan); scan.Found && !ok {
+		// Nothing is attributed to a turn the record cannot be tied to.
+		return commandReconciliation{State: CommandTelemetryUnavailable, Reason: reason}
+	}
+	if scope.Interrupted && scan.Found && !scan.Aborted {
+		// The record shows the turn starting but not stopping, so a command may
+		// have run after its last entry: the turn is not completely observed.
+		scan.Unresolved++
+		if scan.Reason == "" {
+			scan.Reason = "Codex recorded no interruption for the stopped turn"
+		}
+	}
 	missing := MissingCommands(streamed, scan)
 	for i := range missing {
 		missing[i].Output = boundedText(missing[i].Output, maxReconciledOutput)
@@ -522,8 +576,8 @@ func (r commandReconciliation) apply(result *TurnResult) {
 // that travel the same path as native ones, and records the turn's command
 // telemetry state. It runs once the process has exited, so the rollout is
 // complete, and it never fails the turn.
-func (s *codexStream) reconcileCommands() {
-	r := reconcileRollout(s.homes, s.result.NativeSessionID, s.streamed)
+func (s *codexStream) reconcileCommands(scope turnScope) {
+	r := reconcileRollout(s.homes, s.result.NativeSessionID, s.streamed, scope)
 	// The exec stream names no model or effort; Codex's own record does. Report
 	// them as observed events so the turn's effective model is known, and
 	// attribute the turn's usage to it.
