@@ -170,3 +170,31 @@ details[open]>summary>.wk-disclosure{transform:rotate(90deg)}
 .wk-delivery-sidebar .wk-evidence-group>summary,.wk-delivery-sidebar .wk-delivery-history-group>summary,.wk-delivery-sidebar .wk-delivery-history-repo>summary{flex-wrap:wrap;min-width:0;overflow-wrap:anywhere}
 .wk-delivery-sidebar .wk-delivery-history-body,.wk-delivery-sidebar .wk-execution-body{min-width:0}
 .wk-completion-modal .wk-modal-body{display:grid;gap:var(--space-10)}.wk-completion-modal .wk-modal-body p,.wk-completion-modal .wk-modal-body ul{margin:0}.wk-completion-modal label{display:grid;gap:var(--space-6)}.wk-completion-modal textarea{width:100%;box-sizing:border-box;resize:vertical;padding:9px;border:var(--border-default);border-radius:var(--radius-control);background:var(--raised)}.wk-completion-modal button:disabled{opacity:.45;cursor:not-allowed}
+
+/* Adaptive create-issue dialog; existing detail and delivery layouts are unchanged. */
+.wk-modal.wk-issue-composer{width:min(880px,94vw);display:flex;flex-direction:column;overflow:hidden;max-height:90vh}
+.wk-issue-composer>header{border-bottom:var(--border-default);flex-shrink:0}
+.wk-issue-actions,.wk-issue-sources,.wk-issue-criterion{display:flex;align-items:center;gap:var(--space-8)}
+.wk-issue-sources{padding:0 18px;border-bottom:var(--border-default);overflow-x:auto;flex-shrink:0}
+.wk-issue-sources button{display:flex;align-items:center;gap:var(--space-6);white-space:nowrap;border-radius:0;border-bottom:2px solid transparent;padding:12px 4px}
+.wk-issue-sources button[aria-pressed=true]{border-bottom-color:currentColor}
+.wk-issue-sources small,.wk-issue-draft,.wk-issue-criteria small{opacity:.65;font-size:11px}
+.wk-issue-manual{display:flex;flex-direction:column;min-height:0}
+.wk-issue-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,30%);overflow:auto;min-height:0}
+.wk-issue-grid-collapsed{grid-template-columns:minmax(0,1fr)}
+.wk-issue-editor{padding:22px;min-width:0;min-height:320px}
+.wk-issue-editor .wk-mention-wrap textarea{max-height:260px;overflow-y:auto}
+.wk-issue-properties{padding:18px 14px;border-left:var(--border-default);background:var(--raised);min-width:0}
+.wk-issue-properties h3{margin:0 0 12px;font-size:12px;font-weight:var(--weight-medium)}
+.wk-issue-criteria{border-top:var(--border-default);margin-top:18px;padding-top:14px}
+.wk-issue-criterion{margin:8px 0}
+.wk-issue-criterion input{flex:1;min-width:0;border:var(--border-default);border-radius:var(--radius-control);padding:8px}
+.wk-issue-criterion svg{flex-shrink:0}
+.wk-issue-criteria>button{margin-top:8px}
+.wk-issue-composer footer{flex-shrink:0}
+.wk-issue-composer button:disabled{opacity:.45;cursor:not-allowed}
+.wk-issue-upcoming{min-height:260px;overflow:auto;padding:36px 20px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-12);text-align:center}
+.wk-issue-upcoming h3,.wk-issue-upcoming p{margin:0}
+.wk-issue-upcoming p{opacity:.7}
+.wk-issue-composer [hidden]{display:none!important}
+@media(max-width:650px){.wk-issue-grid{grid-template-columns:minmax(0,1fr)}.wk-issue-properties{border-left:0;border-top:var(--border-default)}.wk-issue-editor{padding:16px;min-height:0}}
