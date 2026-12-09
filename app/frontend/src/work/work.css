@@ -213,3 +213,12 @@ details[open]>summary>.wk-disclosure{transform:rotate(90deg)}
 .wk-issue-composer .wk-issue-criteria{height:auto;min-height:0;margin-bottom:0;padding-bottom:0}
 .wk-issue-composer footer{margin:0;padding:12px 18px}
 @media(max-width:700px){.wk-issue-composer .wk-issue-grid{grid-template-columns:minmax(0,1fr)}.wk-issue-composer .wk-issue-editor{min-height:0}.wk-issue-composer .wk-issue-properties{border-left:0;border-top:var(--border-default)}}
+
+/* Stable composer dimensions across manual and upcoming integration sources. */
+.wk-shell .wk-modal.wk-issue-composer{width:min(960px,94vw);height:min(70vh,760px);max-height:85vh}
+.wk-issue-composer>.wk-issue-manual{flex:1 1 0;min-height:0;height:auto}
+.wk-issue-composer .wk-issue-grid{flex:1 1 0;min-height:0;max-height:none;overflow:auto}
+.wk-issue-composer .wk-issue-editor .wk-mention-wrap textarea{min-height:clamp(150px,23vh,260px);max-height:42vh;overflow-y:auto}
+.wk-issue-composer>.wk-issue-upcoming{flex:1 1 0;min-height:0;box-sizing:border-box}
+.wk-issue-composer>footer,.wk-issue-composer .wk-issue-manual>footer{flex:0 0 auto}
+@media(max-height:600px){.wk-shell .wk-modal.wk-issue-composer{height:85vh}.wk-issue-composer .wk-issue-editor .wk-mention-wrap textarea{min-height:100px}}
