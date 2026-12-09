@@ -1,34 +1,21 @@
 import {AcceptanceCriteriaEditor,type Criterion} from "./AcceptanceCriteriaEditor";
 import {IssueSourceTabs,JiraIcon,type IssueSource} from "./IssueSourceTabs";
 import "./issue-composer.css";
-import {type ReactNode,type ComponentType,type RefObject,useEffect,useRef,useState} from "react";
+import {type ReactNode,type ComponentType,useEffect,useRef,useState} from "react";
 import {Github,PanelRight,X} from "lucide-react";
-import {renderMarkdown} from "../../services/markdown";
-type Agent={id:string;name:string;username:string;harness?:string};
-type MentionProps={id:string;placeholder:string;rows?:number;agents:Agent[];controlledValue?:string;textareaRef?:RefObject<HTMLTextAreaElement|null>;onDraftChange?:(value:string)=>void};
+import {MarkdownEditor,type Agent,type MentionProps} from "./MarkdownEditor";
+
 
 export function IssueComposer({projectName,properties,agents,MentionArea}:{projectName:string;properties:ReactNode;agents:Agent[];MentionArea:ComponentType<MentionProps>}){
  const [tab,setTab]=useState<IssueSource>("Manual");
  const [expanded,setExpanded]=useState(true);
  const [title,setTitle]=useState("");
  const [dirty,setDirty]=useState(false);
- const [preview,setPreview]=useState(false);
  const [description,setDescription]=useState("");
  const editor=useRef<HTMLDivElement>(null);
- const textarea=useRef<HTMLTextAreaElement>(null);
- const selection=useRef<[number,number]|null>(null);
- useEffect(()=>{if(selection.current&&textarea.current){textarea.current.focus();textarea.current.setSelectionRange(...selection.current);selection.current=null}},[description]);
  const close=useRef<HTMLButtonElement>(null);
  const focusCriterion=useRef(false);
  const dismiss=()=>{if(!dirty||window.confirm("Discard unsaved issue draft?"))close.current?.click()};
- const format=(before:string,after="")=>{
-  const el=textarea.current;
-  if(!el)return;
-  const start=el.selectionStart,end=el.selectionEnd;
-  selection.current=[start+before.length,end+before.length];
-  setDescription(description.slice(0,start)+before+description.slice(start,end)+after+description.slice(end));
-  setDirty(true);
- };
  const [criteria,setCriteria]=useState<Criterion[]>([]);
  const nextId=useRef(0);
  const save=useRef<HTMLButtonElement>(null);
@@ -45,7 +32,7 @@ export function IssueComposer({projectName,properties,agents,MentionArea}:{proje
  <div className={"wk-issue-grid"+(expanded?"":" wk-issue-grid-collapsed")}>
  <article className="wk-issue-editor" ref={editor}>
  <input className="wk-title" id="issue-title" aria-label="Issue title" placeholder="Issue title" autoFocus value={title} onChange={e=>setTitle(e.target.value)}/>
- <div className="wk-issue-markdown"><button type="button" disabled={preview} onClick={()=>format("**","**")} aria-label="Bold"><b>B</b></button><button type="button" disabled={preview} onClick={()=>format("*","*")} aria-label="Italic"><i>I</i></button><button type="button" disabled={preview} onClick={()=>format("## ")} aria-label="Heading">H</button><button type="button" disabled={preview} onClick={()=>format("- ")} aria-label="List">☷</button><button type="button" disabled={preview} onClick={()=>format("`","`")} aria-label="Code">&lt;/&gt;</button><span className="wk-spacer"/><button type="button" aria-pressed={!preview} onClick={()=>setPreview(false)}>Write</button><button type="button" aria-pressed={preview} onClick={()=>setPreview(true)}>Preview</button></div><div hidden={preview}><MentionArea agents={agents} id="issue-description" placeholder="Describe the task, context and expected outcome..." rows={3} controlledValue={description} textareaRef={textarea} onDraftChange={value=>{setDescription(value);setDirty(true)}}/></div>{preview&&<div className="wk-issue-preview markdown" dangerouslySetInnerHTML={{__html:renderMarkdown(description||"Nothing to preview yet.")}}/>}
+ <MarkdownEditor agents={agents} MentionArea={MentionArea} description={description} onChange={value=>{setDescription(value);setDirty(true)}}/>
  <AcceptanceCriteriaEditor criteria={criteria} add={add} onEdit={(id,text)=>{setDirty(true);setCriteria(items=>items.map(item=>item.id===id?{...item,text}:item))}} onRemove={id=>{setDirty(true);setCriteria(items=>items.filter(item=>item.id!==id))}}/>
  </article><aside className="wk-issue-properties" hidden={!expanded}><h3>Properties</h3>{properties}</aside>
  </div><footer><small className="wk-issue-draft">{dirty?"Unsaved draft":"Draft"}</small><span className="wk-spacer"/><button type="button" ref={close} data-board-close hidden aria-hidden="true"/><button type="button" onClick={dismiss}>Cancel</button><button type="button" ref={save} className="wk-primary" data-board-save disabled={!valid}>Create issue <small>⌘ ↵</small></button></footer></div>
