@@ -46,7 +46,7 @@ type criterionSpec struct {
 // kindTag is an optional explicit declaration at the start of a criterion,
 // after an optional "AC-n:" label: [automated], [evidence], [manual] or
 // [conditional].
-var kindTag = regexp.MustCompile("(?i)^(?:AC-\\d+\\s*[:.)-]?\\s*)?\\[(automated|evidence|manual|conditional)\\]")
+var kindTag = regexp.MustCompile(`(?i)^(?:AC-\d+\s*[:.)-]?\s*)?\[(automated|evidence|manual|conditional)\]`)
 
 var inlineCode = regexp.MustCompile("`([^`\\n]+)`")
 
