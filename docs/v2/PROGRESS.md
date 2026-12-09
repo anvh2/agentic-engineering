@@ -1,3 +1,14 @@
+> **Native-first milestone audit and stabilization — 2026-12-09.** Report: [native-milestone-audit-2026-12-09.md](native-milestone-audit-2026-12-09.md).
+>
+> - **Scope:** NATIVE only; LEAN untouched. No native inference was run. The owner's databases were read only.
+> - **Fixed (regression tests failed before the fix):**
+>   - Saved Codex skill exclusions can now be listed, removed one by one or cleared in Team, even when skill discovery fails. A Codex save can no longer add an exclusion. Preflight and Chat refusals are unchanged.
+>   - A turn whose cumulative usage cannot be derived (a Codex total that went down) is stored `PARTIAL`, not `COMPLETE`.
+> - **Verified against stored data:** AEP-11 attempt 2 reconciles: 359,496 tokens and 11 observed requests. It is one observed pair of runs, not a generalized saving.
+> - **Gaps that remain:** Codex as Developer has **no native turn** in the owner's store; M2 has no structured developer verification record for the reviewer (owner decision); live Direct Chat, `wails build` on this head, CI and human acceptance are pending. Recommendation: see the report.
+>
+---
+
 > **Integration acceptance on PR #147 — 2026-12-09.** Evidence: [integration-acceptance-pr147.md](integration-acceptance-pr147.md).
 >
 > - **What is combined:** M0.1, M1 (#153) and the Environment Doctor (#152). One launch resolver now serves Working, the configuration preview and direct Chat.

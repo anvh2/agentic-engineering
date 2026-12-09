@@ -266,3 +266,11 @@ The runtime supplied the objective, unread messages and claimed task, eliminatin
 **Provenance:** owner-provided Tracer and Usage Monitor screenshots plus integration engineer's read-only report. The documentation editor checked screenshot arithmetic, not raw SQLite/DuckDB/native logs independently. Original screenshots are not embedded in this commit. Manual terminal resume /context is excluded from original launch evidence. Same issue text is reported for AEP-09 and AEP-11; model effort, snapshot and stochastic variability prevent a causal or generalized savings claim from this single pair.
 
 **Open gates:** full regression, independent review, CI/final release verification, live Direct Chat acceptance, human acceptance and LEAN benchmark. Existing nine Developer/CODEX exclusions reportedly cannot be viewed/cleared in Team; track as a configuration management defect, without changing the owner's database. Keep PR draft / NO-GO.
+
+## 8. Follow-up audit and stabilization (2026-12-09)
+
+Full report: [native-milestone-audit-2026-12-09.md](native-milestone-audit-2026-12-09.md). It supersedes the "full regression pending" statements in §4 and §6.4 for the code head named there, and closes the open gate in §7 about Developer/CODEX exclusions that could not be viewed or cleared in Team (fixed; the owner's database was not touched, and the on-screen check is owner step 1 of the report's checklist).
+
+- Two confirmed defects fixed with regression tests: saved Codex exclusions could not be cleared, and an unmeasured cumulative-usage turn was stored `COMPLETE`.
+- The AEP-11 attempt 2 totals in §7 were re-derived from the owner's SQLite and a DuckDB copy (359,496 tokens, 11 requests), not only from screenshots.
+- Still open: Codex as Developer natively, live Direct Chat, human acceptance of AEP-11, independent review, CI on the final head.
