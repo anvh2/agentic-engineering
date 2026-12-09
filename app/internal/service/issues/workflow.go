@@ -1449,6 +1449,9 @@ Rules:
 		peer.profile.Name, peer.profile.Username, peerDuty,
 		repositories.String(), e.request.CommitPolicy)
 
+	if p.duty == core.DutyAssignee && agent.Kind(strings.ToUpper(p.profile.Harness)) == agent.Codex {
+		base.WriteString(codexGitMetadataRule)
+	}
 	if snap.EffectiveInstructions != "" {
 		fmt.Fprintf(&base, "\n%s", snap.EffectiveInstructions)
 		return base.String()
@@ -1460,6 +1463,14 @@ On-demand knowledge index (read a document only when relevant):
 %s`, k.Version, k.Status, k.Revision, k.Bootstrap, k.Index)
 	return base.String()
 }
+
+// codexGitMetadataRule tells a Codex assignee what its workspace-write sandbox
+// does: the worktree is writable, but its Git metadata (index, HEAD, and the
+// shared object store) lies outside it, so staging and committing are refused
+// whatever the commit policy says. Granting that metadata would also expose the
+// canonical repository's refs and every other worktree, so the sandbox is left
+// alone; the runtime captures the worktree itself.
+const codexGitMetadataRule = "- Your Codex sandbox cannot write Git metadata: `git add` and `git commit` are refused whatever the commit policy says, so do not try them. The runtime captures your worktree changes itself; inspect them with `git diff` and `git status`.\n"
 
 const (
 	maxRecoveryFiles    = 24
