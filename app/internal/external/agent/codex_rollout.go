@@ -242,6 +242,11 @@ func readBoundedLine(reader *bufio.Reader) ([]byte, error) {
 
 var codeModeCall = regexp.MustCompile(`tools\.([A-Za-z_][A-Za-z0-9_]*)\(`)
 
+// codeModeText matches a call of the script's text() output function. Codex
+// records one result part for every text() call, in call order, so a script
+// that also prints something that is not a tool result still lines up.
+var codeModeText = regexp.MustCompile(`\btext\(`)
+
 // execCommandArgument matches the command of a tools.exec_command call whose
 // cmd is a plain double-quoted string, the only form that is read statically.
 var execCommandArgument = regexp.MustCompile(`^\{\s*cmd\s*:\s*("(?:[^"\\]|\\.)*")`)
@@ -251,7 +256,67 @@ type batchResult struct {
 	Output   string `json:"output"`
 }
 
-// resolveBatch pairs a script's tool calls with the results Codex recorded. It
+// settledResult is a Promise.allSettled entry a script printed per command.
+type settledResult struct {
+	Result struct {
+		Status string      `json:"status"`
+		Value  batchResult `json:"value"`
+	} `json:"result"`
+}
+
+// batchSlot is one result part a script produces: a command, or something else.
+type batchSlot struct {
+	command   string // the literal command text, empty when not readable
+	isCommand bool   // the part is an exec_command result
+}
+
+// commandIn reads the static command of the first exec_command call in script.
+func commandIn(script string) (command string, isCommand bool) {
+	loc := codeModeCall.FindAllStringSubmatchIndex(script, -1)
+	for _, l := range loc {
+		if script[l[2]:l[3]] != codeModeCommandKey {
+			continue
+		}
+		if match := execCommandArgument.FindStringSubmatch(script[l[1]:]); match != nil {
+			_ = json.Unmarshal([]byte(match[1]), &command)
+		}
+		return command, true
+	}
+	return "", false
+}
+
+// slotsByText pairs each text() call with what it prints.
+func slotsByText(script string) []batchSlot {
+	starts := codeModeText.FindAllStringIndex(script, -1)
+	slots := make([]batchSlot, 0, len(starts))
+	for n, start := range starts {
+		end := len(script)
+		if n+1 < len(starts) {
+			end = starts[n+1][0]
+		}
+		command, isCommand := commandIn(script[start[0]:end])
+		slots = append(slots, batchSlot{command: command, isCommand: isCommand})
+	}
+	return slots
+}
+
+// slotsByTool pairs each tools.X( call with its result, for scripts that print
+// each result through a loop or a helper instead of a literal text() call.
+func slotsByTool(script string) []batchSlot {
+	var slots []batchSlot
+	for _, loc := range codeModeCall.FindAllStringSubmatchIndex(script, -1) {
+		slot := batchSlot{isCommand: script[loc[2]:loc[3]] == codeModeCommandKey}
+		if slot.isCommand {
+			if match := execCommandArgument.FindStringSubmatch(script[loc[1]:]); match != nil {
+				_ = json.Unmarshal([]byte(match[1]), &slot.command)
+			}
+		}
+		slots = append(slots, slot)
+	}
+	return slots
+}
+
+// resolveBatch pairs a script's outputs with the results Codex recorded. It
 // returns a reason when the pairing cannot be established with certainty.
 func resolveBatch(callID, script string, rawOutput json.RawMessage) ([]RolloutCommand, string) {
 	var parts []struct {
@@ -260,42 +325,39 @@ func resolveBatch(callID, script string, rawOutput json.RawMessage) ([]RolloutCo
 	if json.Unmarshal(rawOutput, &parts) != nil || len(parts) < 2 {
 		return nil, "a code-mode call has no readable results"
 	}
-	// parts[0] is Codex's own "Script completed" banner; each tool call's result
-	// follows, in call order.
+	// parts[0] is Codex's own "Script completed" banner; each output follows, in
+	// order.
 	results := parts[1:]
-	var calls []string
-	var known []string
-	for _, loc := range codeModeCall.FindAllStringSubmatchIndex(script, -1) {
-		name := script[loc[2]:loc[3]]
-		calls = append(calls, name)
-		command := ""
-		if name == codeModeCommandKey {
-			if match := execCommandArgument.FindStringSubmatch(script[loc[1]:]); match != nil {
-				_ = json.Unmarshal([]byte(match[1]), &command)
-			}
-		}
-		known = append(known, command)
-	}
-	if len(calls) > maxRolloutBatch || len(results) > maxRolloutBatch {
+	if len(results) > maxRolloutBatch {
 		return nil, "a code-mode call is larger than the supported batch size"
 	}
+	slots, aligned := slotsByText(script), false
+	if aligned = len(slots) == len(results); !aligned {
+		slots = slotsByTool(script)
+		aligned = len(slots) == len(results)
+	}
 	var out []RolloutCommand
-	aligned := len(calls) == len(results)
 	for i, part := range results {
-		var result batchResult
-		if json.Unmarshal([]byte(part.Text), &result) != nil {
-			continue // not a command result: another tool's output
-		}
-		command, isKnown := "", false
-		if aligned && calls[i] == codeModeCommandKey && known[i] != "" {
-			command, isKnown = known[i], true
-		} else if aligned && calls[i] != codeModeCommandKey {
+		result, ok := decodeResult(part.Text)
+		var command string
+		isKnown := false
+		switch {
+		case aligned && !slots[i].isCommand:
 			continue // a different tool, such as a file read: not a command
-		} else if !aligned {
-			if i == 0 {
-				continue // the stream may already report it; never count it twice
-			}
+		case aligned && slots[i].command != "":
+			command, isKnown = slots[i].command, true
+		case aligned:
 			command = unresolvedCommand
+		case !ok:
+			continue // not a command result: another tool's output
+		case i == 0:
+			continue // the stream may already report it; never count it twice
+		default:
+			command = unresolvedCommand
+		}
+		if !ok {
+			// A command whose result cannot be read keeps no invented exit status.
+			result = batchResult{}
 		}
 		out = append(out, RolloutCommand{
 			CallID: callID, Index: i, Size: len(results),
@@ -307,6 +369,23 @@ func resolveBatch(callID, script string, rawOutput json.RawMessage) ([]RolloutCo
 		return out, "a code-mode script's commands could not be matched to their results"
 	}
 	return out, ""
+}
+
+// decodeResult reads a command result part: either the result object itself or
+// the Promise.allSettled entry a script printed for it.
+func decodeResult(text string) (batchResult, bool) {
+	var settled settledResult
+	if json.Unmarshal([]byte(text), &settled) == nil && settled.Result.Status != "" {
+		if settled.Result.Status == "fulfilled" {
+			return settled.Result.Value, settled.Result.Value.ExitCode != nil
+		}
+		return batchResult{}, false
+	}
+	var result batchResult
+	if json.Unmarshal([]byte(text), &result) != nil {
+		return batchResult{}, false
+	}
+	return result, true
 }
 
 var shellWrapper = regexp.MustCompile(`^\S*(?:ba|z)?sh\s+-[a-z]*c\s+`)

@@ -197,3 +197,56 @@ func TestScanRolloutReadsOnlyTheLatestTopLevelTurn(t *testing.T) {
 		t.Fatalf("scan = %+v, want only the latest turn's command (a child turn does not reset it)", scan.Commands)
 	}
 }
+
+func commandPart(code int, output string) string {
+	inner, _ := json.Marshal(map[string]any{"exit_code": code, "output": output})
+	part, _ := json.Marshal(map[string]string{"type": "input_text", "text": string(inner)})
+	return string(part)
+}
+
+func textPart(text string) string {
+	part, _ := json.Marshal(map[string]string{"type": "input_text", "text": text})
+	return string(part)
+}
+
+// AEP-13: a script printed the tool catalogue before its commands, so it
+// produced one more result part than it made tool calls.
+func TestScanRolloutAlignsAScriptThatPrintsSomethingThatIsNotAToolResult(t *testing.T) {
+	script := `text(ALL_TOOLS.filter(x=>/update_task/.test(x.name)));` + "\n" +
+		`text(await tools.exec_command({cmd:"sed -n '1,5p' a.md","max_output_tokens":10}));` + "\n" +
+		`text(await tools.exec_command({cmd:"git add -- x","max_output_tokens":10}));`
+	output := "[" + textPart("Script completed") + "," + textPart(`[{"name":"mcp__x"}]`) + "," + commandPart(0, "ok") + "," + commandPart(128, "index.lock denied") + "]"
+	scan := scanRollout(strings.NewReader(rolloutWith(script, output)))
+	if scan.Unresolved != 0 || len(scan.Commands) != 2 {
+		t.Fatalf("scan = %+v, want two resolved commands", scan)
+	}
+	if got := scan.Commands[1]; !got.CommandKnown || got.Command != "git add -- x" || got.ExitCode == nil || *got.ExitCode != 128 {
+		t.Fatalf("command = %+v, want the failed git add", got)
+	}
+}
+
+// AEP-13: commands run through Promise.allSettled and printed once per item.
+func TestScanRolloutReadsPromiseAllSettledResults(t *testing.T) {
+	script := "const results = await Promise.allSettled([\n" +
+		`tools.exec_command({cmd:"codex --version","max_output_tokens":1000}),` + "\n" +
+		`tools.exec_command({cmd:"git status --short","max_output_tokens":1000})` + "\n" +
+		"]); results.forEach((r,i)=>text({i,result:r}));"
+	settled := func(i, code int) string {
+		inner, _ := json.Marshal(map[string]any{"i": i, "result": map[string]any{"status": "fulfilled", "value": map[string]any{"exit_code": code, "output": "x"}}})
+		return textPart(string(inner))
+	}
+	output := "[" + textPart("Script completed") + "," + settled(0, 0) + "," + settled(1, 3) + "]"
+	scan := scanRollout(strings.NewReader(rolloutWith(script, output)))
+	if scan.Unresolved != 0 || len(scan.Commands) != 2 || scan.Commands[1].Command != "git status --short" || scan.Commands[1].ExitCode == nil || *scan.Commands[1].ExitCode != 3 {
+		t.Fatalf("scan = %+v, want both commands resolved with their own exit status", scan)
+	}
+}
+
+func TestScanRolloutNeverGivesAnUnreadableResultAnExitStatus(t *testing.T) {
+	script := `text(await tools.exec_command({cmd:"make","max_output_tokens":10}));`
+	output := "[" + textPart("Script completed") + "," + textPart("not json") + "]"
+	scan := scanRollout(strings.NewReader(rolloutWith(script, output)))
+	if len(scan.Commands) != 1 || scan.Commands[0].ExitCode != nil || scan.Commands[0].Command != "make" {
+		t.Fatalf("scan = %+v, want the command kept and its exit status left unknown", scan)
+	}
+}
