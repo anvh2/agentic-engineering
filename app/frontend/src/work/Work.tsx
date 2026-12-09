@@ -1,6 +1,6 @@
 import {type ReactNode,useEffect,useRef,useState,useSyncExternalStore} from "react";
 import * as Select from "@radix-ui/react-select";
-import {Github,Link2,ArrowLeft,ArrowUp,ArrowRight,Check,ChevronDown,PanelRight,CircleCheck,CircleDot,BriefcaseBusiness,ChevronUp,ChevronsUp,ChevronsDown,Equal,Minus,Circle,Plus,X} from "lucide-react";
+import {Github,ArrowLeft,ArrowUp,ArrowRight,Check,ChevronDown,PanelRight,CircleCheck,CircleDot,BriefcaseBusiness,ChevronUp,ChevronsUp,ChevronsDown,Equal,Minus,Circle,Plus,X} from "lucide-react";
 import type {ViewContext} from "../view-context";
 import {issues,statuses,priorities,enumLabel,projectPrefix,type Issue,manualCompletion} from "../services/work-board";
 import {ManualCompletionDialog} from "./completion";
@@ -71,6 +71,7 @@ export function Work({ctx}:{ctx:ViewContext}){
 }
 
 
+function JiraIcon({size=15}:{size?:number}){return <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11.53 2H2.5a4.5 4.5 0 0 0 4.5 4.5h1.66v1.6a4.5 4.5 0 0 0 4.5 4.5V3.63A1.63 1.63 0 0 0 11.53 2Z" transform="translate(8 0)"/><path d="M9.5 7.2H.5A4.5 4.5 0 0 0 5 11.7h1.65v1.6a4.5 4.5 0 0 0 4.5 4.5V8.83A1.63 1.63 0 0 0 9.5 7.2Z" transform="translate(5 0)"/><path d="M9.5 12.4H.5A4.5 4.5 0 0 0 5 16.9h1.65v1.6a4.5 4.5 0 0 0 4.5 4.5v-8.97A1.63 1.63 0 0 0 9.5 12.4Z"/></svg>}
 function IssueComposer({projectName,properties,agents}:{projectName:string;properties:ReactNode;agents:Parameters<typeof MentionArea>[0]["agents"]}){
  const [tab,setTab]=useState<"Manual"|"Jira"|"GitHub">("Manual");
  const [expanded,setExpanded]=useState(true);
@@ -84,7 +85,7 @@ function IssueComposer({projectName,properties,agents}:{projectName:string;prope
   if(tab==="Manual"&&valid&&(e.metaKey||e.ctrlKey)&&e.key==="Enter"){e.preventDefault();save.current?.click()}
  }}>
  <header><span>{projectName} › Create issue</span><div className="wk-issue-actions">{tab==="Manual"&&<button type="button" aria-label="Toggle properties" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}><PanelRight size={16}/></button>}<button type="button" data-board-close aria-label="Close"><X size={17}/></button></div></header>
- <nav className="wk-issue-sources" aria-label="Issue source">{(["Manual","Jira","GitHub"] as const).map(source=><button type="button" key={source} aria-pressed={tab===source} onClick={()=>setTab(source)}>{source==="Manual"?<Plus size={15}/>:source==="GitHub"?<Github size={15}/>:<Link2 size={15}/>} {source}{source!=="Manual"&&<small>Coming soon</small>}</button>)}</nav>
+ <nav className="wk-issue-sources" aria-label="Issue source">{(["Manual","Jira","GitHub"] as const).map(source=><button type="button" key={source} aria-pressed={tab===source} onClick={()=>setTab(source)}>{source==="Manual"?<Plus size={15}/>:source==="GitHub"?<Github size={15}/>:<JiraIcon size={15}/>} {source}{source!=="Manual"&&<small>Coming soon</small>}</button>)}</nav>
  <div hidden={tab!=="Manual"} className="wk-issue-manual">
  <div className={"wk-issue-grid"+(expanded?"":" wk-issue-grid-collapsed")}>
  <article className="wk-issue-editor">
@@ -96,7 +97,7 @@ function IssueComposer({projectName,properties,agents}:{projectName:string;prope
  <button type="button" onClick={add}><Plus size={14}/> Add criterion</button></section>
  </article><aside className="wk-issue-properties" hidden={!expanded}><h3>Properties</h3>{properties}</aside>
  </div><footer><small className="wk-issue-draft">Draft</small><span className="wk-spacer"/><button type="button" data-board-close>Cancel</button><button type="button" ref={save} className="wk-primary" data-board-save disabled={!valid}>Create issue</button></footer></div>
- {tab!=="Manual"&&<><div className="wk-issue-upcoming">{tab==="GitHub"?<Github size={30}/>:<Link2 size={30}/>}<h3>Import from {tab}</h3><p>This integration is coming in a future release.</p><button type="button" className="wk-primary" onClick={()=>setTab("Manual")}>Create manually</button></div><footer><button type="button" onClick={()=>setTab("Manual")}>Back</button></footer></>}
+ {tab!=="Manual"&&<><div className="wk-issue-upcoming">{tab==="GitHub"?<Github size={30}/>:<JiraIcon size={30}/>}<h3>Import from {tab}</h3><p>This integration is coming in a future release.</p><button type="button" className="wk-primary" onClick={()=>setTab("Manual")}>Create manually</button></div><footer><button type="button" onClick={()=>setTab("Manual")}>Back</button></footer></>}
  </section></div>
 }
 
