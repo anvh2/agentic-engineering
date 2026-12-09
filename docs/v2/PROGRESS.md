@@ -1,3 +1,12 @@
+> **M1 final acceptance — 2026-12-09.** Report: [m1-final-acceptance-2026-12-09.md](m1-final-acceptance-2026-12-09.md) (PR #154).
+>
+> - **Verdict:** M1 implementation complete with no FAIL; **M1 is not declared DONE**. Seven owner-run items (P1–P7) remain, because no real native execution of this code exists yet: Codex Developer → Claude Reviewer, Direct Chat, Stop/Retry/Start fresh, budget, delivery and human acceptance.
+> - **Fixed (regression tests):** Start fresh no longer leaves the stopped execution on a cancelled objective when the replacement cannot be persisted; a completed persistent Codex turn is no longer reported lost (#148; race not reproduced); a Codex Developer is told its sandbox cannot stage or commit.
+> - **Codex sandbox probe (`codex sandbox -P :workspace`, no inference):** the worktree is writable, `git add`/`git commit` are denied at `.git/worktrees/<name>/index.lock`, writes to the canonical checkout, the reviewer worktree and the main `.git` are denied. The sandbox was not widened.
+> - **M2:** GO for design and audit; NO-GO for implementation until the owner's Codex Developer and Stop/Retry/Start fresh checks pass.
+>
+---
+
 > **Native-first milestone audit and stabilization — 2026-12-09.** Report: [native-milestone-audit-2026-12-09.md](native-milestone-audit-2026-12-09.md).
 >
 > - **Scope:** NATIVE only; LEAN untouched. No native inference was run. The owner's databases were read only.
