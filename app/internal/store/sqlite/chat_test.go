@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/anvh2/agentic-engineering/app/internal/models/chat"
 	"github.com/anvh2/agentic-engineering/app/internal/models/team"
@@ -100,5 +103,61 @@ func TestChatHistorySurvivesReopenPerParticipantAndProject(t *testing.T) {
 	}
 	if selected, err := db.SelectedProject(ctx); err != nil || selected != "project-1" {
 		t.Fatalf("selected project = %q, %v", selected, err)
+	}
+}
+
+// longChat stores a conversation with much tool output.
+func longChat(tb testing.TB, messages int) (*Coordination, chat.Key) {
+	tb.Helper()
+	db, err := OpenCoordination(tb.Context(), filepath.Join(tb.TempDir(), "chat.sqlite"), DefaultConfig())
+	if err != nil {
+		tb.Fatal(err)
+	}
+	tb.Cleanup(func() { _ = db.Close() })
+	key := chat.Key{Harness: "Claude"}
+	output := strings.Repeat("o", 16<<10)
+	for i := range messages {
+		message := chat.Message{Role: chat.Agent, Author: "Claude", Body: fmt.Sprintf(" \n\t%d %s", i, strings.Repeat("é", 2000)),
+			Blocks: []chat.Block{{Kind: "tool", Label: "go test", Output: output}}}
+		if err := db.AppendChatMessages(tb.Context(), key, message); err != nil {
+			tb.Fatal(err)
+		}
+	}
+	if err := db.SaveChatSession(tb.Context(), key, json.RawMessage(`{"sessionId":"s-1"}`)); err != nil {
+		tb.Fatal(err)
+	}
+	return db, key
+}
+
+func TestChatRecollectionIsBounded(t *testing.T) {
+	db, key := longChat(t, maxChatMessages+5)
+	got, err := db.ChatRecollection(t.Context(), key, 100)
+	if err != nil || len(got.Messages) != maxChatMessages || string(got.LastSession) != `{"sessionId":"s-1"}` {
+		t.Fatalf("recollection has %d messages, session %s, %v", len(got.Messages), got.LastSession, err)
+	}
+	for i, message := range got.Messages {
+		if !strings.HasPrefix(message.Body, fmt.Sprintf("%d é", i+5)) || utf8.RuneCountInString(message.Body) != 100 || len(message.Blocks) != 0 {
+			t.Fatalf("message %d = %q with %d blocks", i, message.Body, len(message.Blocks))
+		}
+	}
+	if empty, err := db.ChatRecollection(t.Context(), chat.Key{Harness: "Codex"}, 100); err != nil || len(empty.Messages) != 0 {
+		t.Fatalf("empty = %+v, %v", empty, err)
+	}
+}
+
+func BenchmarkChatMemory(b *testing.B) {
+	db, key := longChat(b, maxChatMessages)
+	for name, read := range map[string]func() (chat.Conversation, error){
+		"conversation": func() (chat.Conversation, error) { return db.ChatConversation(b.Context(), key) },
+		"recollection": func() (chat.Conversation, error) { return db.ChatRecollection(b.Context(), key, 1001) },
+	} {
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := read(); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }

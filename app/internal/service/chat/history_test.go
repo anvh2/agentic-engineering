@@ -26,6 +26,10 @@ func (m *memoryHistory) ChatConversation(context.Context, model.Key) (model.Conv
 	return model.Conversation{Messages: m.messages}, nil
 }
 
+func (m *memoryHistory) ChatRecollection(ctx context.Context, key model.Key, _ int) (model.Conversation, error) {
+	return m.ChatConversation(ctx, key)
+}
+
 func (m *memoryHistory) AppendChatMessages(ctx context.Context, _ model.Key, messages ...model.Message) error {
 	if err := ctx.Err(); err != nil {
 		return err

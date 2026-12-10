@@ -21,6 +21,9 @@ const (
 // History stores conversations. It is the only record of them.
 type History interface {
 	ChatConversation(context.Context, model.Key) (model.Conversation, error)
+	// ChatRecollection is ChatConversation without tool output and with each
+	// text cut to a number of characters.
+	ChatRecollection(ctx context.Context, key model.Key, bodyLimit int) (model.Conversation, error)
 	AppendChatMessages(context.Context, model.Key, ...model.Message) error
 	SaveChatSession(context.Context, model.Key, json.RawMessage) error
 	SaveChatRepository(context.Context, model.Key, string) error
@@ -129,7 +132,7 @@ func (h *Service) recorded(ctx context.Context, key model.Key, author, prompt st
 	var earlier model.Conversation
 	if key.AgentID != "" {
 		// A failed read only costs the agent its memory, so the prompt still runs.
-		if earlier, err = history.ChatConversation(ctx, key); err != nil {
+		if earlier, err = history.ChatRecollection(ctx, key, maxRecapMessageBytes+1); err != nil {
 			h.log.Error(err, "read chat history for recap")
 		}
 	}
