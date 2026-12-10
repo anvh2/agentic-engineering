@@ -107,7 +107,7 @@ func TestAReusedGroupIsNotALeftover(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = KillTree(other.Process.Pid); _ = other.Wait() })
-	ended := &nativeProcess{cmd: &exec.Cmd{Process: &os.Process{Pid: other.Process.Pid}}}
+	ended := &ProcessTree{root: other.Process.Pid}
 	ended.known = map[processIdentity]struct{}{{pid: other.Process.Pid, started: time.Unix(0, 0)}: {}}
 	time.Sleep(100 * time.Millisecond)
 	if left := ended.leftovers(); len(left) != 0 {

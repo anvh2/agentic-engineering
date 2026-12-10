@@ -207,7 +207,7 @@ func RunProcess(ctx context.Context, spec ProcessSpec) (ProcessResult, error) {
 			}
 			if !finished && spec.Finished() {
 				finished = true
-				process.remember()
+				process.tree.Remember()
 			}
 		}
 	}

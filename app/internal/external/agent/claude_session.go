@@ -345,7 +345,7 @@ func (s *claudeSession) turn(ctx context.Context, prompt string, fresh bool, emi
 
 	select {
 	case <-finished:
-		s.process.remember()
+		s.process.tree.Remember()
 	case <-s.done:
 		// The result may have landed in the same instant the process ended.
 		select {
@@ -412,7 +412,7 @@ func (s *claudeSession) exitCode() int {
 // close ends the process: closing input is the harness's own clean exit; the
 // process group is killed if it has not gone within the grace period.
 func (s *claudeSession) close(grace time.Duration) {
-	s.process.remember()
+	s.process.tree.Remember()
 	_ = s.stdin.Close()
 	select {
 	case <-s.done:

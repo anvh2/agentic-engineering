@@ -162,10 +162,12 @@ func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, 
 	if err := cmd.Start(); err != nil {
 		return nil, errors.Join(acpadapter.NewError(name, acpadapter.KindStart, err), closeACPStream(stdin, "stdin"), closeACPStream(stdout, "stdout"))
 	}
+	tree := agent.TrackProcess(cmd.Process.Pid)
 	session := &acpChatSession{client: &desktopACPClient{}}
 	session.shutdown = func() error {
 		var closeErr error
 		killed := false
+		tree.Remember()
 		if err := agent.KillTree(cmd.Process.Pid); err != nil {
 			if !errors.Is(err, syscall.EPERM) { // it had already exited
 				closeErr = errors.Join(closeErr, fmt.Errorf("kill ACP adapter: %w", err))
@@ -181,6 +183,7 @@ func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, 
 				closeErr = errors.Join(closeErr, fmt.Errorf("wait for ACP adapter: %w", err))
 			}
 		}
+		tree.End()
 		if session.conn != nil {
 			<-session.conn.Done()
 		}

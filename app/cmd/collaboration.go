@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/go-logr/logr"
 
@@ -31,6 +32,17 @@ type collaborationRuntime struct {
 func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger) (_ *collaborationRuntime, err error) {
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create app data directory: %w", err)
+	}
+	// What an earlier run of the application left behind holds the runtime lock,
+	// so it ends before the lock is taken.
+	records := filepath.Join(cfg.DataDir, "processes")
+	if ended, err := agent.EndOrphans(records); err != nil {
+		log.Error(err, "end processes of an earlier run", "ended", ended)
+	} else if ended > 0 {
+		log.Info("ended processes of an earlier run", "ended", ended)
+	}
+	if err := agent.RecordProcesses(records, 5*time.Second); err != nil {
+		log.Error(err, "record native processes; a crash may leave some running")
 	}
 	lease, err := agent.OpenLease(filepath.Join(cfg.DataDir, "runtime.lock"))
 	if err != nil {
