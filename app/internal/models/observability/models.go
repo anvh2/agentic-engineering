@@ -23,6 +23,10 @@ type Trace struct {
 	Status       TraceStatus
 	StartedAt    time.Time
 	EndedAt      *time.Time
+	// ActiveUntil is the latest moment a span or span outcome of the trace
+	// shows. It is set only for a trace listed as unfinalized, so a crashed
+	// attempt can end where its record stops instead of when it was noticed.
+	ActiveUntil *time.Time
 }
 
 // Span identifies one observed or explicitly inferred operation.

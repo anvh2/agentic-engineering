@@ -291,3 +291,35 @@ func TestMessageDeliveryStatusFollowsTheCarryingTurn(t *testing.T) {
 		t.Fatalf("a note with no recipient has deliveries %+v", d)
 	}
 }
+
+// A Director message that asks for a change after the handoff is answered in
+// one Developer turn: the prompt carries the submit step, so the runtime does
+// not need a second "complete handoff" turn (BM-3, AEP-16: 110k cached tokens).
+func TestAnswerAfterHandoffCarriesTheResubmitStepAndNeedsNoReminderTurn(t *testing.T) {
+	ctx := context.Background()
+	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	reviewed := runToReview(t, f)
+	before := len(f.AssigneeAdapter().Specs())
+
+	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "changed after the handoff\n"}))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	if _, err := f.Service.SendConversationMessage(ctx, f.IssueID, uuid.NewString(), "developer: change the greeting", 1, []string{reviewed.Assignee.ID}); err != nil {
+		t.Fatal(err)
+	}
+	f.Wait(t, issues.PhaseInReview)
+
+	specs := f.AssigneeAdapter().Specs()[before:]
+	if len(specs) != 1 {
+		t.Fatalf("the answer took %d Developer turns, want 1 (no reminder turn)", len(specs))
+	}
+	for _, want := range []string{`status "SUBMITTED"`, "send_message to", "the change is reviewed again"} {
+		if !strings.Contains(specs[0].Prompt, want) {
+			t.Errorf("the respond prompt after a handoff lacks %q:\n%s", want, specs[0].Prompt)
+		}
+	}
+	for _, run := range f.View(t).Runs {
+		if run.Purpose == "complete handoff" {
+			t.Fatalf("a reminder turn ran: %+v", run)
+		}
+	}
+}

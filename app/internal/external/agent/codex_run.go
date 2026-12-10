@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 )
 
 // CodexAdapter executes one Codex CLI turn with the native session, workspace
@@ -47,7 +48,7 @@ func (CodexAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (r
 			env["CODEX_HOME"] = target.Home
 		}
 	}
-	stream := &codexStream{token: spec.Token, emit: emit}
+	stream := &codexStream{token: spec.Token, emit: emit, homes: CodexHomes(env["CODEX_HOME"]), started: time.Now()}
 	outcome, err := RunProcess(ctx, ProcessSpec{
 		LeaseFiles: leaseFiles,
 		Path:       spec.Binary.Path,
@@ -62,6 +63,7 @@ func (CodexAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (r
 		// classified as interrupted when the launcher returned after SIGINT.
 		if ctx.Err() != nil {
 			stream.result.Interrupted = true
+			stream.reconcileCommands(turnScope{Interrupted: true, Started: stream.started})
 			return stream.result, nil
 		}
 		return stream.result, fmt.Errorf("run codex: %w", err)

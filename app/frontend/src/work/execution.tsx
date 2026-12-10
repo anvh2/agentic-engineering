@@ -1,7 +1,7 @@
 // Live execution sections of the issue detail. Everything shown comes from the
 // native runtime; values a harness did not report are shown as unavailable.
-import React,{useCallback,useEffect,useRef,useState} from "react";
-import {ChevronRight, Activity, RotateCw, Play, Check, Square, MoreHorizontal, GitBranch, Terminal, FileText, ShieldCheck, AlertTriangle, LoaderCircle, CircleCheck, ArrowLeftRight} from "lucide-react";
+import React,{useCallback,useState} from "react";
+import {ChevronRight, Activity, RotateCw, Play, Check, Square, GitBranch, Terminal, FileText, ShieldCheck, AlertTriangle, LoaderCircle, CircleCheck, ArrowLeftRight} from "lucide-react";
 import {commentIssue,acceptIssue,acceptIssueWithDelivery,nativeRuntime,budgetStatus,money,startIssue,stopIssue,tokens,totals,type Execution} from "../services/issue-runtime";
 import {manualCompletion,type Issue} from "../services/work-board";
 import type {AppState} from "../types";
@@ -21,16 +21,6 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport,onInspectEv
  const loadPlan=useCallback((policy:DeliveryPolicy)=>previewDelivery(issue.id,policy),[issue.id]);
  const [guidance,setGuidance]=useState("");
  const [submitting,setSubmitting]=useState(false);
- const [showMore,setShowMore]=useState(false);
- const overflowRef=useRef<HTMLDivElement>(null);
- useEffect(()=>{
-  if(!showMore)return;
-  const dismiss=(event:PointerEvent)=>{
-   if(event.target instanceof Node&&!overflowRef.current?.contains(event.target))setShowMore(false);
-  };
-  document.addEventListener("pointerdown",dismiss,true);
-  return ()=>document.removeEventListener("pointerdown",dismiss,true);
- },[showMore]);
  // The webview has no reliable confirm dialog, so the choice is confirmed here.
  const [confirmFresh,setConfirmFresh]=useState("");
  const budget=budgetStatus(run?.runs??[],state.settings.budgetCents);
@@ -45,6 +35,8 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport,onInspectEv
  const tone=failed?"#ef8589":running?"#78b8de":success?"#72c5a1":"#9999a3";
  const Icon=failed?AlertTriangle:running?LoaderCircle:success?CircleCheck:phase==="STOPPED"?Square:phase==="INTERRUPTED"?AlertTriangle:Activity;
  const retryExecution=async()=>{if(submitting)return;setSubmitting(true);try{if(retry&&guidance.trim()){if(!await commentIssue(issue.id,guidance.trim()))return;setGuidance("")}await startIssue(issue.id,state,reopened)}finally{setSubmitting(false)}};
+ // The assignee answers a mention while the result is in review; a change to the code withdraws the approval and sends it back through independent review.
+ const requestChanges=async()=>{if(submitting||!run||!note.trim())return;setSubmitting(true);try{if(await commentIssue(issue.id,"@"+run.assignee.username+" Changes requested by the Director:\n"+note.trim()))setNote("")}finally{setSubmitting(false)}};
  const fieldStyle:React.CSSProperties={width:"100%",boxSizing:"border-box",resize:"vertical",minHeight:58,padding:9,border:"1px solid #ffffff20",borderRadius:6,background:"var(--surface, #19191c)"};
  return <div className="wk-run-status" data-phase={phase||"none"}>
   <div style={{display:"flex",alignItems:"center",gap:8,minHeight:26}}><h3 style={{margin:0}}>Execution</h3>{run&&<small>#{run.attempt}</small>}<span style={{marginLeft:"auto",color:tone,border:"1px solid "+tone,borderRadius:20,padding:"2px 8px",display:"inline-flex",alignItems:"center",gap:5,fontSize:11,whiteSpace:"nowrap"}}><Icon size={12} style={{flexShrink:0}}/>{running?"Running":phase==="ACCEPTED"?"Accepted":phase==="IN_REVIEW"?"Ready for review":phaseLabel(phase)||"Not started"}</span></div>
@@ -58,19 +50,20 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport,onInspectEv
   {Boolean(run?.pendingComments)&&<small>{run!.pendingComments} comment(s) waiting for delivery</small>}
   {budget&&<small className={budget.exceeded?"wk-error":undefined}>{budget.exceeded?"Over budget: ":"Budget: "}{money(budget.spent)} of {money(budget.limit)} estimated{budget.costRuns<budget.runs?` (cost reported by ${budget.costRuns} of ${budget.runs} runs)`:""}</small>}
   {retry&&<label style={{display:"grid",gap:6}}><small>Retry guidance (optional)</small><textarea aria-label="Retry guidance" placeholder="Add guidance for the next attempt…" rows={2} value={guidance} onChange={event=>setGuidance(event.target.value)} style={fieldStyle}/></label>}
-  {phase==="IN_REVIEW"&&<label style={{display:"grid",gap:6}}><small>Acceptance note (optional)</small><textarea aria-label="Acceptance note" placeholder="Add an acceptance note…" rows={2} value={note} onChange={e=>setNote(e.target.value)} style={fieldStyle}/></label>}
+  {phase==="IN_REVIEW"&&<label style={{display:"grid",gap:6}}><small>Note to the assignee or for acceptance</small><textarea aria-label="Acceptance note" placeholder="Required to request changes; optional when accepting…" rows={2} value={note} onChange={e=>setNote(e.target.value)} style={fieldStyle}/></label>}
   <div className="wk-run-actions" style={{display:"flex",gap:6,alignItems:"center"}}>
    {phase==="IN_REVIEW"&&<button type="button" className="wk-primary" style={{...executionButton,flex:1}} onClick={()=>setShowDeliveryAccept(true)}><Check size={14}/>Accept &amp; Deliver</button>}
+   {phase==="IN_REVIEW"&&run&&<button type="button" data-request-changes={issue.id} style={executionButton} disabled={submitting||!note.trim()} title={note.trim()?"Send your note to the assignee as a change request":"Write what must change in the note first"} onClick={()=>void requestChanges()}>Request changes</button>}
    {(run?.active||phase==="IN_REVIEW")&&<button type="button" style={{...executionButton,flex:phase==="IN_REVIEW"?undefined:1}} disabled={phase==="STOPPING"||phase==="ACCEPTING"} onClick={()=>void stopIssue(issue.id)}><Square size={14}/>{phase==="IN_REVIEW"?"Stop":"Stop execution"}</button>}
    {issue.status==="DONE"&&<button type="button" data-reopen-issue={issue.id}>Reopen issue</button>}
    {(retry||idle)&&<button type="button" style={{...executionButton,flex:1}} disabled={submitting} onClick={()=>void retryExecution()}>{retry?<RotateCw size={14}/>:<Play size={14}/>} {retry?(guidance.trim()?"Retry with guidance":"Retry execution"):"Start execution"}</button>}
-   {retry&&confirmFresh!==issue.id&&<div ref={overflowRef} style={{position:"relative",flex:"0 0 32px"}} onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setShowMore(false)}} onKeyDown={event=>{if(event.key==="Escape")setShowMore(false)}}><button type="button" aria-label="More execution actions" aria-expanded={showMore} style={{...executionButton,width:32,flex:"0 0 32px",padding:0}} onClick={()=>setShowMore(v=>!v)}><MoreHorizontal size={16}/></button>{showMore&&<div style={{position:"absolute",right:0,top:"calc(100% + 4px)",zIndex:20,minWidth:144,padding:4,border:"1px solid #ffffff20",borderRadius:6,background:"var(--surface, #252529)",boxShadow:"0 6px 18px #0006"}}><button type="button" style={{...executionButton,width:"100%",justifyContent:"flex-start"}} onClick={()=>{setShowMore(false);setConfirmFresh(issue.id)}}><RotateCw size={14}/>Start fresh…</button></div>}</div>}
+   {retry&&confirmFresh!==issue.id&&<button type="button" style={executionButton} title="Replace the worktrees and native sessions, and apply changes to the agents, scope or acceptance criteria" onClick={()=>setConfirmFresh(issue.id)}>Start fresh…</button>}
   </div>
 
   {phase==="IN_REVIEW"&&onInspectEvidence&&<button type="button" onClick={onInspectEvidence}>Inspect Evidence first</button>}
   {retry&&confirmFresh===issue.id&&<div style={{display:"grid",gap:8,padding:11,border:"1px solid #ffffff20",borderRadius:7,background:"var(--surface, #1c1c20)"}}>
    <strong>Start a fresh execution?</strong>
-   <small style={{lineHeight:1.6}}>New worktrees and native sessions. Earlier worktrees, runs and evidence are kept; earlier messages and reviews leave this view.</small>
+   <small style={{lineHeight:1.6}}>New worktrees and native sessions. Earlier worktrees, runs and evidence are kept; earlier reviews leave this view. Director comments on the issue are carried over to the new Developer with a note that they predate the fresh start.</small>
    <div className="wk-run-actions" style={{display:"flex",justifyContent:"flex-end",alignItems:"center",gap:6}}>
     <button type="button" style={executionButton} onClick={()=>setConfirmFresh("")}>Cancel</button>
     <button type="button" className="wk-primary" style={executionButton} onClick={()=>{setConfirmFresh("");void startIssue(issue.id,state,true)}}>Start fresh</button>
@@ -125,6 +118,15 @@ function DeliveryNote({repository,accepted}:{repository:Execution["repositories"
  return <small>{note}{apply&&<> Apply: <code>git -C {repository.path} cherry-pick {repository.snapshotCommit}</code></>}</small>;
 }
 
+function commandTelemetryLabel(state:string,recovered?:number,reason?:string){
+ switch(state){
+  case "STREAM_COMPLETE":return "complete: the native stream and the Codex session record agree";
+  case "RECONCILED":return `${recovered??0} command(s) the native stream omitted were recovered from the Codex session record`;
+  case "PARTIAL":return `partial: ${reason||"a batched call could not be matched to its results"}`;
+  case "UNAVAILABLE":return `not verifiable: ${reason||"no Codex session record"}; commands inside batched calls cannot be ruled out`;
+  default:return state;
+ }
+}
 export function Evidence({run}:{run?:Execution}){
  const [selection,setSelection]=useState({issueId:"",turnId:""});
  const turns=run?.runs??[];
@@ -155,17 +157,17 @@ export function Evidence({run}:{run?:Execution}){
    <details className="wk-evidence-group"><summary style={{display:"flex",alignItems:"center",gap:10,minHeight:36,cursor:"pointer",listStyle:"none"}}><Terminal size={15} style={{flexShrink:0,opacity:.65}}/><span style={{flex:1,minWidth:0}}>Observed commands</span><small>{commands.length}</small><ChevronRight className="wk-disclosure" size={14}/></summary>
    <small>From native harness events. Exit status is that of the whole shell command.</small>
    {!commands.length&&<small>No observed commands for this selection.</small>}
-   {selected&&<section><strong>Native turn evidence</strong><small>Turn {selected.turnId}</small>{selected.nativeSessionId&&<small>Native session {selected.nativeSessionId}</small>}{selected.evidencePath?<small>Events: {selected.evidencePath} · SHA-256 {short(selected.evidenceSha256)}</small>:<small>No native evidence path reported.</small>}</section>}
+   {selected&&<section><strong>Native turn evidence</strong><small>Turn {selected.turnId}</small>{selected.nativeSessionId&&<small>Native session {selected.nativeSessionId}</small>}{selected.commandTelemetry&&<small>Command evidence: {commandTelemetryLabel(selected.commandTelemetry,selected.commandsReconciled,selected.commandTelemetryReason)}</small>}{selected.evidencePath?<small>Events: {selected.evidencePath} · SHA-256 {short(selected.evidenceSha256)}</small>:<small>No native evidence path reported.</small>}</section>}
    {!commands.some(c=>c.test)&&<p className="wk-unavailable">No test command observed.</p>}
    {commands.map((c,i)=><details className="wk-command" key={i}>
-    <summary><span>{c.test&&<b>Test </b>}{c.agentName}: <code>{c.command}</code></span><small className="wk-run-state" data-state={c.failed?"failed":c.succeeded?"succeeded":"unknown"}>{c.background?"background":c.exitCode!=null?"exit "+c.exitCode:c.failed?"failed":c.succeeded?"succeeded":"not observed"}</small></summary>
+    <summary><span>{c.test&&<b>Test </b>}{c.agentName}: <code>{c.command}</code>{c.source==="codex-rollout"&&<small title="The native stream did not report this command; it was recovered from Codex's own session record."> · recovered from the Codex session record{c.batchSize?` (command ${(c.batchIndex??0)+1} of ${c.batchSize} in one batched call)`:""}</small>}</span><small className="wk-run-state" data-state={c.failed?"failed":c.succeeded?"succeeded":"unknown"}>{c.background?"background":c.exitCode!=null?"exit "+c.exitCode:c.failed?"failed":c.succeeded?"succeeded":"not observed"}</small></summary>
     <pre>{c.output||"No output reported."}</pre>
    </details>)}
    </details>
    <details className="wk-evidence-group"><summary style={{display:"flex",alignItems:"center",gap:10,minHeight:36,cursor:"pointer",listStyle:"none"}}><FileText size={15} style={{flexShrink:0,opacity:.65}}/><span style={{flex:1,minWidth:0}}>Assignee submission</span><ChevronRight className="wk-disclosure" size={14}/></summary>
    {summary?<pre>{summary}</pre>:<small>No submission yet.</small>}
    </details>
-   <details className="wk-evidence-group"><summary style={{display:"flex",alignItems:"center",gap:10,minHeight:36,cursor:"pointer",listStyle:"none"}}><ShieldCheck size={15} style={{flexShrink:0,opacity:.65}}/><span style={{flex:1,minWidth:0}}>Acceptance criteria</span><small>{(run.verification??[]).filter(item=>item.status.toUpperCase()==="PASSED").length}/{(run.verification??[]).length}</small><ChevronRight className="wk-disclosure" size={14}/></summary>
+   <details className="wk-evidence-group"><summary style={{display:"flex",alignItems:"center",gap:10,minHeight:36,cursor:"pointer",listStyle:"none"}}><ShieldCheck size={15} style={{flexShrink:0,opacity:.65}}/><span style={{flex:1,minWidth:0}}>Acceptance criteria</span><small>{(run.verification??[]).filter(item=>["PASSED","NOT_APPLICABLE"].includes(item.status.toUpperCase())).length}/{(run.verification??[]).length}</small><ChevronRight className="wk-disclosure" size={14}/></summary>
    {(run.verification??[]).length>0?<ul>{run.verification.map(item=><li key={item.id}><strong>{item.id} · {item.status}</strong><p>{item.evidence}</p>{item.command&&<code>{item.command}</code>}</li>)}</ul>:<small>No criterion evidence yet.</small>}
    </details>
    <details className="wk-evidence-group"><summary style={{display:"flex",alignItems:"center",gap:10,minHeight:36,cursor:"pointer",listStyle:"none"}}><FileText size={15} style={{flexShrink:0,opacity:.65}}/><span style={{flex:1,minWidth:0}}>Independent review</span><small>{reviews.length}</small><ChevronRight className="wk-disclosure" size={14}/></summary>

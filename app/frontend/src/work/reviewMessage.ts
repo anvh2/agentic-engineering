@@ -43,4 +43,4 @@ export const stateKey = (state: string): string => state.toLowerCase();
 
 // The pill style of a criterion result, shared by every view of the evidence.
 export const outcomeTone = (status: string): string =>
-  status.toUpperCase() === "PASSED" ? "Accepted" : status.toUpperCase() === "FAILED" ? "Failed" : "Running";
+  ["PASSED", "NOT_APPLICABLE"].includes(status.toUpperCase()) ? "Accepted" : status.toUpperCase() === "FAILED" ? "Failed" : "Running";

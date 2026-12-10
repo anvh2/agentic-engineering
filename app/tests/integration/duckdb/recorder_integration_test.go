@@ -44,6 +44,8 @@ func TestCrashLeavesRunningTraceThatReconcilesAsInterrupted(t *testing.T) {
 		t.Fatal(err)
 	}
 	closeStore() // simulates the process dying without finalizing
+	crashed := time.Now()
+	time.Sleep(1500 * time.Millisecond) // downtime that is not execution time
 
 	store, closeStore = reopen(t, path)
 	defer closeStore()
@@ -68,6 +70,10 @@ func TestCrashLeavesRunningTraceThatReconcilesAsInterrupted(t *testing.T) {
 	got, err := store.GetTrace(t.Context(), "e", 1)
 	if err != nil || !got.Summary.Finalized || got.Summary.Trace.Status != observability.TraceStatusInterrupted {
 		t.Fatalf("trace not finalized: %v %+v", err, got.Summary)
+	}
+	ended := got.Summary.Trace.EndedAt
+	if ended == nil || ended.After(crashed.Add(time.Second)) || ended.Before(got.Summary.Trace.StartedAt) {
+		t.Fatalf("a crashed attempt ends where its record stops (crashed %s), not when it was noticed: %v", crashed.UTC(), ended)
 	}
 	byName := map[string]observability.SpanStatus{}
 	for _, span := range got.Spans {

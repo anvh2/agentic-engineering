@@ -394,6 +394,19 @@ func (s *Service) createWorktrees(ctx context.Context, e *execution) error {
 	return nil
 }
 
+// carriedNotice introduces a Director comment that predates a fresh start. A
+// fresh start gives the Developer a new worktree, so a "changes requested"
+// comment about the abandoned attempt's report must not read as the task.
+const carriedNotice = "[Carried over: the Director wrote this before a fresh start, about earlier work that is not in this workspace. " +
+	"Apply it only where it still fits the task; it does not replace the task.]\n"
+
+func carriedBody(c queuedComment) string {
+	if c.Carried {
+		return carriedNotice + c.Body
+	}
+	return c.Body
+}
+
 // deliverQueued posts Director comments written before the objective existed.
 func (s *Service) deliverQueued(ctx context.Context, e *execution) error {
 	logger := s.log.WithName("Service.deliverQueued").WithValues("issue_id", e.request.IssueID)
@@ -429,7 +442,7 @@ func (s *Service) deliverQueued(ctx context.Context, e *execution) error {
 		s.mu.Lock()
 		e.queued = e.queued[1:]
 		for _, p := range targets {
-			e.pending[p.duty] = append(e.pending[p.duty], pendingMessage{Seq: message.Seq, Body: comment.Body})
+			e.pending[p.duty] = append(e.pending[p.duty], pendingMessage{Seq: message.Seq, Body: carriedBody(comment)})
 		}
 		err = s.persistLocked(e)
 		s.mu.Unlock()
@@ -476,8 +489,19 @@ func (s *Service) answer(ctx context.Context, e *execution) error {
 	}
 	s.mu.Lock()
 	reviewed := slices.Clone(e.trees)
+	submitted := e.submitted
 	s.mu.Unlock()
-	if _, err := s.turn(ctx, e, &e.assignee, PhaseResponding, purposeRespond, respondPrompt(), ""); err != nil {
+	resubmit := ""
+	if submitted {
+		// The task is already the assignee's, so this changes nothing; it
+		// supplies the revision the resubmitting update_task must name.
+		task, err := s.assigneeTask(ctx, e)
+		if err != nil {
+			return fmt.Errorf("assign the task to %s: %w", e.assignee.profile.Name, err)
+		}
+		resubmit = submitStep(e, task, "a summary of what changed and the exact commands you ran with their results")
+	}
+	if _, err := s.turn(ctx, e, &e.assignee, PhaseResponding, purposeRespond, respondPrompt(resubmit), ""); err != nil {
 		s.withdrawIfChanged(e, reviewed)
 		return err
 	}
@@ -645,7 +669,7 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	purpose, phase := purposeReview, PhaseReviewing
 	prompt, continued := reviewPrompt(e, commits)+reviewDelta(changes, findings), reReviewPrompt(e, changes)
 	if answering {
-		purpose, phase, prompt, continued = purposeRespond, PhaseResponding, respondPrompt(), ""
+		purpose, phase, prompt, continued = purposeRespond, PhaseResponding, respondPrompt(""), ""
 	}
 	var note string
 	if rejected != nil {
@@ -698,7 +722,7 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 		s.mu.Lock()
 		s.recordLocked(e, "review", e.reviewer.profile.Name, "Approval left criteria unestablished; asking the reviewer to complete the verification")
 		s.mu.Unlock()
-		next, err := s.reviewTurn(ctx, e, PhaseReviewing, purposeVerify, verificationFollowUpPrompt(results), "")
+		next, err := s.reviewTurn(ctx, e, PhaseReviewing, purposeVerify, verificationFollowUpPrompt(e.request.AcceptanceCriteria, results), "")
 		if err != nil {
 			return err
 		}
@@ -1286,6 +1310,9 @@ func (s *Service) appendObservations(e *execution, p *participant, turnID string
 				Test:       o.Kind == agent.ObservedCommand && isTestCommand(o.Command),
 				Output:     o.Output,
 				At:         at,
+				Source:     o.Source,
+				BatchIndex: o.BatchIndex,
+				BatchSize:  o.BatchSize,
 			})
 			if over := len(e.view.Commands) - maxCommands; over > 0 {
 				e.view.Commands = slices.Delete(e.view.Commands, 0, over)
@@ -1318,12 +1345,17 @@ func (s *Service) finishRun(e *execution, p *participant, turnID string, report 
 		run.NativeSessionID = report.NativeSessionID
 		run.Transport, run.TransportReason, run.UsageUnverified = report.Transport, report.FallbackReason, report.UsageUnverified
 		run.ProcessRoute = processRoute(report)
+		run.CommandTelemetry, run.CommandTelemetryReason = report.CommandTelemetry, report.CommandTelemetryReason
+		run.CommandsReconciled = report.CommandsReconciled
 	}
 	switch route := processRoute(report); {
 	case report.Transport == agent.TransportFallback:
 		s.recordLocked(e, "session", "Runtime", fmt.Sprintf("%s ran per-turn instead of in a persistent session (%s)", p.profile.Name, report.FallbackReason))
 	case route != "":
 		s.recordLocked(e, "session", "Runtime", fmt.Sprintf("%s's turn %s a persistent native process for session %s", p.profile.Name, strings.ToLower(route), report.NativeSessionID))
+	}
+	if note := commandTelemetryNote(p.profile.Name, report); note != "" {
+		s.recordLocked(e, "telemetry", "Runtime", note)
 	}
 	text := "Run " + state
 	if message != "" {
@@ -1444,11 +1476,14 @@ Rules:
 - The issue's constraints take precedence over generic steps here and in your role guidance: when the issue limits which checks to run, follow the issue and report what you did not run and why.
 - Never bypass native permissions or sandboxes. If a command is refused, use a simpler command (one command per call) or report the limitation.
 - Report only commands you actually ran, with their observed results.
-`,
+%s`,
 		p.profile.Name, p.profile.Username, p.profile.Role, duty,
 		peer.profile.Name, peer.profile.Username, peerDuty,
-		repositories.String(), e.request.CommitPolicy)
+		repositories.String(), e.request.CommitPolicy, bindingNotice)
 
+	if p.duty == core.DutyAssignee && agent.Kind(strings.ToUpper(p.profile.Harness)) == agent.Codex {
+		base.WriteString(codexGitMetadataRule)
+	}
 	if snap.EffectiveInstructions != "" {
 		fmt.Fprintf(&base, "\n%s", snap.EffectiveInstructions)
 		return base.String()
@@ -1460,6 +1495,19 @@ On-demand knowledge index (read a document only when relevant):
 %s`, k.Version, k.Status, k.Revision, k.Bootstrap, k.Index)
 	return base.String()
 }
+
+// codexGitMetadataRule tells a Codex assignee what its workspace-write sandbox
+// does: the worktree is writable, but its Git metadata (index, HEAD, and the
+// shared object store) lies outside it, so staging and committing are refused
+// whatever the commit policy says. Granting that metadata would also expose the
+// canonical repository's refs and every other worktree, so the sandbox is left
+// alone; the runtime captures the worktree itself.
+//
+// The refusal is binding (AuthorityRuntimeSafety); "do not try them" is advice
+// (AuthorityRuntimeGit guidance for efficiency): a task or Director may ask for
+// the attempt as a probe, because a refused attempt widens nothing. The
+// refusal is then reported as observed, never worked around.
+const codexGitMetadataRule = "- Your Codex sandbox cannot write Git metadata: `git add` and `git commit` are refused whatever the commit policy says. You never need them: the runtime captures and delivers your worktree changes; inspect them with `git diff` and `git status`. Attempt them only when the task or the Director asks you to probe them, then report the refusal exactly and never work around it.\n"
 
 const (
 	maxRecoveryFiles    = 24
@@ -1612,38 +1660,61 @@ const unchangedReviewNote = "\n\nThe content is unchanged since your last reques
 const maxVerificationFollowUps = 1
 
 // verificationFollowUpPrompt names each criterion that was not established and
-// why, so the reviewer can fix exactly that.
-func verificationFollowUpPrompt(results []CriterionResult) string {
+// the exact reason, so the reviewer fixes only that. The reason follows how the
+// criterion is established, not a generic "run the check" for every kind.
+func verificationFollowUpPrompt(acceptance string, results []CriterionResult) string {
+	criteria := criteriaOf(acceptance)
 	var b strings.Builder
 	b.WriteString("Your approval did not establish every acceptance criterion, so it cannot be accepted yet. ")
 	b.WriteString("Criteria that are not established:\n")
-	for _, r := range results {
-		if r.Status == "PASSED" || r.Status == "BLOCKED" && r.Blocker == BlockerOwner {
+	for i, r := range results {
+		if satisfied(r.Status) || r.Status == "BLOCKED" && r.Blocker == BlockerOwner {
 			continue // the Director's own criteria are never sent back
 		}
-		reason := "no usable evidence was recorded"
-		switch {
-		case strings.HasPrefix(r.Evidence, r.ID+" is not an acceptance criterion"):
-			reason = "this id is not an acceptance criterion of this issue; report only the issue's criteria, numbered as given"
-		case !criterionID.MatchString(r.ID):
-			reason = "an additional check you reported did not pass; fix your verification or request changes"
-		case strings.ContainsAny(r.Command, ";|&\n"):
-			reason = "its command field holds several commands; give one entry per command, repeating the id, each with exactly one command"
-		case strings.TrimSpace(r.Command) == "":
-			reason = "no command was cited"
-		case r.Status == "PASSED" || r.Status == "UNVERIFIED":
-			reason = "the cited command was not observed to succeed in this turn; run it again now and cite it exactly as you ran it"
+		text := ""
+		if i < len(criteria) {
+			text = criteria[i]
 		}
-		fmt.Fprintf(&b, "- %s (%s): %s\n", r.ID, r.Status, reason)
+		fmt.Fprintf(&b, "- %s (%s): %s\n", r.ID, r.Status, followUpReason(criterionSpecOf(text), r))
 	}
-	b.WriteString("Run each of those checks yourself in this turn, one command per tool call. Return a JSON array of criterion id, status, evidence and one exact command in submit_review.verification. Retain evidence for previously passed criteria; submit the complete verification. If a criterion truly fails, use CHANGES_REQUESTED instead. If its evidence is outside your access, mark it BLOCKED with OWNER_VERIFICATION and keep your verdict; do not search for it.")
+	b.WriteString("Fix only the criteria listed; run any check yourself in this turn, one command per tool call. Retain evidence for previously passed criteria; submit the complete verification as a JSON array of criterion id, status, evidence and, where a command applies, one exact command in submit_review.verification. If a criterion truly fails, use CHANGES_REQUESTED instead. If its evidence is outside your access, mark it BLOCKED with OWNER_VERIFICATION and keep your verdict; do not search for it.")
 	return b.String()
+}
+
+// followUpReason says why one criterion was not established and what would
+// establish it.
+func followUpReason(spec criterionSpec, r CriterionResult) string {
+	command := strings.TrimSpace(r.Command)
+	switch {
+	case strings.HasPrefix(r.Evidence, r.ID+" is not an acceptance criterion"):
+		return "this id is not an acceptance criterion of this issue; report only the issue's criteria, numbered as given"
+	case !criterionID.MatchString(r.ID):
+		return "an additional check you reported did not pass; fix your verification or request changes"
+	case strings.ContainsAny(r.Command, ";|&\n"):
+		return "its command field holds several commands; give one entry per command, repeating the id, each with exactly one command"
+	case r.Status == "FAILED" || r.Status == "BLOCKED":
+		return "you reported it " + strings.ToLower(r.Status) + "; if the change is at fault request changes, otherwise say what stopped you with a blocker class"
+	case command == "" && spec.needsObservedCommand():
+		return "it is established by a check you run: run it in this turn and cite the one exact command"
+	case command != "" && isVerificationCommand(command):
+		return "the cited command was not observed to succeed in this turn; run it again now and cite it exactly as you ran it"
+	case strings.TrimSpace(r.Evidence) == "":
+		return "no evidence was recorded; state what you inspected, or run the check it asks for and cite the one exact command"
+	}
+	return "it was not established; state what you inspected and what you found"
 }
 
 func verdictPrompt() string {
 	return `You have not recorded a verdict. Finish your review and call submit_review with "APPROVED" or "CHANGES_REQUESTED", a summary and your verification.`
 }
 
-func respondPrompt() string {
-	return `The Director sent you a message; it is in your context. Handle the request within your duty, and reply with send_message to "human".`
+// respondPrompt answers a Director message. After a handoff, an answer that
+// changes the code has to be reviewed again; resubmit is the submit step for
+// that case, and without it a separate reminder turn is needed to ask for it.
+func respondPrompt(resubmit string) string {
+	prompt := `The Director sent you a message; it is in your context. Handle the request within your duty and the runtime rules, and reply with send_message to "human".`
+	if resubmit == "" {
+		return prompt
+	}
+	return prompt + "\nIf answering changes files in your worktree, the change is reviewed again, so also hand it off: " + resubmit
 }

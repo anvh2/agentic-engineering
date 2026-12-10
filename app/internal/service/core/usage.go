@@ -56,6 +56,15 @@ func (c usageCounters) since(previous usageCounters) usageCounters {
 	return out
 }
 
+// regressedFrom reports whether a counter present in both reports went down:
+// the native session's total restarted (a replaced thread, a reset), so the
+// turn's share cannot be derived and since reports it unknown.
+func (c usageCounters) regressedFrom(previous usageCounters) bool {
+	down := func(now, then *int64) bool { return now != nil && then != nil && *now < *then }
+	return down(c.UncachedInput, previous.UncachedInput) || down(c.CacheRead, previous.CacheRead) ||
+		down(c.CacheWrite, previous.CacheWrite) || down(c.Output, previous.Output) || down(c.Reasoning, previous.Reasoning)
+}
+
 // recordReport stores one turn's report, one row per model. A Claude report
 // that carries the turn's proven tokens beside session totals (#125) is decided
 // as a whole: its main model either confirms the totals against the session's
@@ -78,6 +87,18 @@ func (s *Service) recordReport(ctx context.Context, tx store.Coordination, turnI
 		}
 	}
 	return nil
+}
+
+// RecordLostTurnUsage stores the usage of a turn the application lost, read
+// afterwards from the harness's own record. The caller has established that the
+// turn was interrupted and reported none. The counters are a lower bound
+// (agent.Usage.Partial) and, being session totals, become the baseline the
+// session's next turn is measured against, so no token is counted twice.
+func (s *Service) RecordLostTurnUsage(ctx context.Context, turnID string, usage agent.Usage) error {
+	err := s.tx(ctx, func(tx store.Coordination) error {
+		return s.recordUsage(ctx, tx, turnID, usage, nil)
+	})
+	return s.translate(ctx, "record lost turn usage", err)
 }
 
 // claudeTotals is the decision on one Claude report of session totals.
@@ -188,6 +209,9 @@ func (s *Service) recordUsage(ctx context.Context, tx store.Coordination, turnID
 				return err
 			}
 			if ok {
+				if share.regressedFrom(base) {
+					coverage = coordination.UsageCoveragePartial
+				}
 				share, cumulative = share.since(base), string(encoded)
 			} else {
 				share, coverage = usageCounters{}, coordination.UsageCoveragePartial
@@ -215,6 +239,10 @@ func (s *Service) recordUsage(ctx context.Context, tx store.Coordination, turnID
 			var before usageCounters
 			if err := json.Unmarshal([]byte(previous), &before); err != nil {
 				return err
+			}
+			if share.regressedFrom(before) {
+				// Unknown counters are never reported as a fully measured turn.
+				coverage = coordination.UsageCoveragePartial
 			}
 			share = share.since(before)
 		}

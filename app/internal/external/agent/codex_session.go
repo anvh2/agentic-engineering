@@ -147,6 +147,8 @@ type codexSession struct {
 	exit        int
 	exitErr     error
 	degraded    string
+	// homes are the Codex homes that can hold the thread's session record.
+	homes []string
 
 	turnMu  sync.Mutex
 	served  atomic.Int64 // turns handed to this process
@@ -212,7 +214,7 @@ func startCodexSession(ctx context.Context, spec TurnSpec, credential, fingerpri
 	}
 	s := &codexSession{fingerprint: fingerprint, credential: credential, grace: grace, cmd: cmd, stdin: stdin,
 		cleanup: cleanup, tail: &tailBuffer{max: StderrTailBytes}, done: make(chan struct{}),
-		pending: map[int64]chan codexRPC{}, degraded: degraded}
+		pending: map[int64]chan codexRPC{}, degraded: degraded, homes: CodexHomes(env["CODEX_HOME"])}
 	cmd.Stderr = s.tail
 	if err := cmd.Start(); err != nil {
 		return nil, errors.Join(err, stdin.Close(), stdout.Close())
@@ -436,9 +438,15 @@ func (s *codexSession) turn(ctx context.Context, spec TurnSpec, emit func(Event)
 	select {
 	case <-state.finished:
 	case <-s.done:
-		// The process died mid-turn: requests after its last usage update are
-		// missing, so the usage derived so far is a lower bound (#125).
-		return partialUsage(state.snapshot()), ErrSessionLost
+		// turn/completed may have landed in the same instant the process ended,
+		// and a select between two ready channels is random (#148).
+		select {
+		case <-state.finished:
+		default:
+			// The process died mid-turn: requests after its last usage update are
+			// missing, so the usage derived so far is a lower bound (#125).
+			return partialUsage(state.snapshot()), ErrSessionLost
+		}
 	case <-ctx.Done():
 		interruptCtx, cancel := context.WithTimeout(context.Background(), s.grace)
 		_ = s.call(interruptCtx, "turn/interrupt", map[string]string{"threadId": s.threadID, "turnId": response.Turn.ID}, nil)
@@ -454,6 +462,7 @@ func (s *codexSession) turn(ctx context.Context, spec TurnSpec, emit func(Event)
 		state.result.Interrupted = true
 		state.mu.Unlock()
 	}
+	state.reconcileCommands(s.homes)
 	result := state.snapshot()
 	if result.Interrupted {
 		result = partialUsage(result)
@@ -498,10 +507,16 @@ type codexTurnState struct {
 	// requests counts the usage updates that advanced the thread's total: one
 	// per model response the app-server reported. See codexAppUsage.advance.
 	requests int
+	// streamed holds the command of every command the app-server reported this
+	// turn, for reconciliation against the thread's session record.
+	streamed []string
+	// started is when the turn began; an interrupted turn is reconciled only
+	// from a turn Codex recorded after it.
+	started time.Time
 }
 
 func newCodexTurnState(threadID string, emit func(Event)) *codexTurnState {
-	return &codexTurnState{threadID: threadID, emitEvent: emit, finished: make(chan struct{})}
+	return &codexTurnState{threadID: threadID, emitEvent: emit, finished: make(chan struct{}), started: time.Now()}
 }
 
 func (s *codexTurnState) emit(kind string, body map[string]any) {
@@ -515,6 +530,29 @@ func (s *codexTurnState) emit(kind string, body map[string]any) {
 	}
 	s.seq++
 	s.emitEvent(Event{Seq: s.seq, Type: kind, NativeID: s.threadID, Raw: data})
+}
+
+// reconcileCommands adds commands the app-server did not report, read from the
+// thread's session record, after a turn that completed or was interrupted. A
+// lost turn (no completion and no interruption) is not assessed, and an
+// interrupted turn is assessed only from a turn Codex recorded as aborted.
+func (s *codexTurnState) reconcileCommands(homes []string) {
+	s.mu.Lock()
+	interrupted := s.result.Interrupted
+	assessed := s.completed || interrupted
+	scope := turnScope{Interrupted: interrupted, Started: s.started}
+	streamed := append([]string(nil), s.streamed...)
+	s.mu.Unlock()
+	if !assessed {
+		return
+	}
+	r := reconcileRollout(homes, s.threadID, streamed, scope)
+	for _, command := range r.Missing {
+		s.emit(EventCommandReconciled, command.eventBody())
+	}
+	s.mu.Lock()
+	r.apply(&s.result)
+	s.mu.Unlock()
 }
 
 func (s *codexTurnState) setTurnID(id string) {
@@ -594,6 +632,9 @@ func (s *codexTurnState) apply(message codexRPC) {
 			s.result.FinalText = params.Item.Text
 		case "commandExecution":
 			item["type"], item["command"], item["aggregated_output"], item["exit_code"] = "command_execution", params.Item.Command, params.Item.AggregatedOutput, params.Item.ExitCode
+			if params.Item.Status != "declined" {
+				s.streamed = append(s.streamed, params.Item.Command)
+			}
 		case "fileChange":
 			item["type"], item["changes"] = "file_change", params.Item.Changes
 		case "mcpToolCall":

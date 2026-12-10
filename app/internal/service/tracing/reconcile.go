@@ -3,6 +3,7 @@ package tracing
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
 )
@@ -25,9 +26,22 @@ type Resolver func(observability.Trace) (observability.TraceStatus, bool)
 
 const reconcileLimit = 1000
 
+// lostAttemptEnd is where an attempt a crash left open ends: at the last moment
+// its own record shows, never before it started. The time of reconciliation is
+// only when the loss was noticed, and the downtime between would otherwise read
+// as execution time. A trace with no span has no activity to show, so it ends
+// when it started rather than inventing a duration.
+func lostAttemptEnd(trace observability.Trace) time.Time {
+	end := trace.StartedAt
+	if trace.ActiveUntil != nil && trace.ActiveUntil.After(end) {
+		end = *trace.ActiveUntil
+	}
+	return end.UTC()
+}
+
 // Reconcile finalizes attempts a crash left open. It never invents telemetry:
 // spans without an outcome stay without one and read as unavailable. The end
-// time is the time of reconciliation, the first moment the loss was observable.
+// time is the last activity the trace recorded (see lostAttemptEnd).
 func (r *Recorder) Reconcile(ctx context.Context, source Unfinalized, resolve Resolver) (int, error) {
 	if r == nil {
 		return 0, nil
@@ -44,7 +58,7 @@ func (r *Recorder) Reconcile(ctx context.Context, source Unfinalized, resolve Re
 		}
 		a := &Attempt{recorder: r, trace: trace}
 		a.submit(observability.Batch{TraceOutcome: &observability.TraceOutcome{
-			UID: uid("outcome", trace.UID), Status: status, EndedAt: nowUTC(),
+			UID: uid("outcome", trace.UID), Status: status, EndedAt: lostAttemptEnd(trace),
 		}})
 		finalized++
 	}

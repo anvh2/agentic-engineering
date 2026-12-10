@@ -121,6 +121,9 @@ type Store interface {
 	ListTurns(ctx context.Context, objectiveID string, limit int) ([]core.TurnSummary, error)
 	ObjectiveSpend(ctx context.Context, objectiveID string) (core.SpendTotals, error)
 	ResumesSession(ctx context.Context, participantID string, launch core.SessionLaunch) (bool, error)
+	// RecordLostTurnUsage stores the usage of an interrupted turn read from the
+	// harness's record; see core.Service.RecordLostTurnUsage.
+	RecordLostTurnUsage(ctx context.Context, turnID string, usage agent.Usage) error
 	// AssignTask, UnreadMessages and MarkFetched let the runtime hand a turn
 	// what it already holds instead of the agent fetching it; see core.
 	AssignTask(ctx context.Context, objectiveID, taskID string) (core.Task, error)
@@ -509,21 +512,42 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 	if req.RequestID != "" {
 		e.requests[req.RequestID] = requestedFresh
 	}
-	if previous != nil && req.Fresh {
-		// Close the abandoned logical sessions before admitting a replacement.
-		// A failed settlement leaves the previous execution retryable.
-		if err := s.settleObjectives(context.WithoutCancel(ctx), core.ObjectiveCancelled, e.history...); err != nil {
-			return Execution{}, fmt.Errorf("settle abandoned objective: %w", err)
-		}
-		if err := s.releaseKnowledgeGeneration(previous, previous.firstAttempt()); err != nil {
-			return Execution{}, fmt.Errorf("release abandoned knowledge: %w", err)
-		}
-	}
-	if err := s.launchLocked(e, PhasePreparing); err != nil {
+	// The replacement is made durable before anything is abandoned: a checkpoint
+	// that cannot be written fails the request with the previous execution
+	// untouched and still retryable on its own objective and sessions.
+	if err := s.admitLocked(e, PhasePreparing); err != nil {
 		return Execution{}, err
 	}
+	if previous != nil && req.Fresh {
+		if err := s.abandonLocked(ctx, previous, e); err != nil {
+			return Execution{}, err
+		}
+	}
+	s.startWorkerLocked(e)
 	s.executions[req.IssueID] = e
 	return s.cloneLocked(e), nil
+}
+
+// abandonLocked closes the logical sessions of the execution a fresh start
+// replaces, before the replacement is admitted to run. The replacement is
+// already durable. A failed settlement restores the previous checkpoint, so the
+// previous execution stays retryable; once the objective is settled the
+// abandonment cannot be undone, so the cleanup after it only reports. s.mu must
+// be held.
+func (s *Service) abandonLocked(ctx context.Context, previous, replacement *execution) error {
+	if err := s.settleObjectives(context.WithoutCancel(ctx), core.ObjectiveCancelled, replacement.history...); err != nil {
+		// The replacement row replaced the previous one at the replacement's version.
+		previous.version = replacement.version
+		if restoreErr := s.persistLocked(previous); restoreErr != nil {
+			s.log.Error(restoreErr, "restore the checkpoint of an execution whose fresh start failed", "issue_id", previous.view.IssueID)
+		}
+		return fmt.Errorf("settle abandoned objective: %w", err)
+	}
+	if err := s.releaseKnowledgeGeneration(previous, previous.firstAttempt()); err != nil {
+		// Housekeeping of files only; the next knowledge cleanup removes what is left.
+		s.log.Error(err, "release abandoned knowledge", "issue_id", previous.view.IssueID)
+	}
+	return nil
 }
 
 // settleObjectives ends objectives whose execution is over, closing their
@@ -600,6 +624,9 @@ func (s *Service) freshExecution(previous *execution, req StartRequest,
 	}
 	e.projectSnapshot = &project
 	e.queueBoardComments(issue)
+	for i := range e.queued {
+		e.queued[i].Carried = true
+	}
 	s.recordLocked(e, "lifecycle", "Director", fmt.Sprintf("Fresh execution started (attempt %d)", e.view.Attempt))
 	for _, p := range []participant{previous.assignee, previous.reviewer} {
 		for _, checkout := range p.checkouts {
@@ -1457,6 +1484,16 @@ func (e *execution) pendingCount() int {
 
 // launchLocked starts the execution's worker. s.mu must be held.
 func (s *Service) launchLocked(e *execution, phase Phase) error {
+	if err := s.admitLocked(e, phase); err != nil {
+		return err
+	}
+	s.startWorkerLocked(e)
+	return nil
+}
+
+// admitLocked moves e into phase and makes it durable. On failure e is left in
+// its previous phase and nothing runs.
+func (s *Service) admitLocked(e *execution, phase Phase) error {
 	previousPhase, previousDetail := e.view.Phase, e.view.Detail
 	e.transition(phase, "Starting")
 	e.view.Error = ""
@@ -1464,12 +1501,16 @@ func (s *Service) launchLocked(e *execution, phase Phase) error {
 		e.view.Phase, e.view.Detail = previousPhase, previousDetail
 		return err
 	}
+	return nil
+}
+
+// startWorkerLocked runs an admitted execution.
+func (s *Service) startWorkerLocked(e *execution) {
 	ctx, cancel := context.WithCancel(s.ctx)
 	e.running, e.cancel = true, cancel
 	e.run++
 	s.workers++
 	go s.work(ctx, cancel, e, e.run)
-	return nil
 }
 
 func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execution, run int) {

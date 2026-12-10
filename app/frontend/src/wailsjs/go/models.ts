@@ -1202,6 +1202,9 @@ export namespace issues {
 	    test: boolean;
 	    output: string;
 	    at: string;
+	    source?: string;
+	    batchIndex?: number;
+	    batchSize?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Command(source);
@@ -1220,6 +1223,9 @@ export namespace issues {
 	        this.test = source["test"];
 	        this.output = source["output"];
 	        this.at = source["at"];
+	        this.source = source["source"];
+	        this.batchIndex = source["batchIndex"];
+	        this.batchSize = source["batchSize"];
 	    }
 	}
 	export class CommentResult {
@@ -1449,6 +1455,9 @@ export namespace issues {
 	    transportReason?: string;
 	    usageUnverified?: boolean;
 	    processRoute?: string;
+	    commandTelemetry?: string;
+	    commandTelemetryReason?: string;
+	    commandsReconciled?: number;
 	    purpose: string;
 	    state: string;
 	    startedAt: string;
@@ -1492,6 +1501,9 @@ export namespace issues {
 	        this.transportReason = source["transportReason"];
 	        this.usageUnverified = source["usageUnverified"];
 	        this.processRoute = source["processRoute"];
+	        this.commandTelemetry = source["commandTelemetry"];
+	        this.commandTelemetryReason = source["commandTelemetryReason"];
+	        this.commandsReconciled = source["commandsReconciled"];
 	        this.purpose = source["purpose"];
 	        this.state = source["state"];
 	        this.startedAt = source["startedAt"];

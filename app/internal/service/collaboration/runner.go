@@ -117,10 +117,16 @@ type TurnReport struct {
 	UsageUnverified bool   `json:"usageUnverified,omitempty"`
 	// ProcessReused: a persistent turn ran in a live process kept from an
 	// earlier turn rather than a process started for it.
-	ProcessReused  bool   `json:"processReused,omitempty"`
-	EvidencePath   string `json:"evidencePath"`
-	EvidenceSHA256 string `json:"evidenceSha256"`
-	Error          string `json:"error,omitempty"`
+	ProcessReused bool `json:"processReused,omitempty"`
+	// CommandTelemetry says how completely the turn's commands were observed
+	// (agent.CommandTelemetry*); empty when it was not assessed.
+	// CommandsReconciled counts commands recovered from the Codex session record.
+	CommandTelemetry       string `json:"commandTelemetry,omitempty"`
+	CommandTelemetryReason string `json:"commandTelemetryReason,omitempty"`
+	CommandsReconciled     int    `json:"commandsReconciled,omitempty"`
+	EvidencePath           string `json:"evidencePath"`
+	EvidenceSHA256         string `json:"evidenceSha256"`
+	Error                  string `json:"error,omitempty"`
 }
 
 // TurnRequest describes one turn the trusted desktop runtime wants to run.
@@ -432,6 +438,8 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	report.ModelRejected = agent.ModelRejected(result.NativeError)
 	report.Transport, report.FallbackReason, report.UsageUnverified = result.Transport, result.FallbackReason, result.UsageUnverified
 	report.ProcessReused = result.ProcessReused
+	report.CommandTelemetry, report.CommandTelemetryReason = result.CommandTelemetry, result.CommandTelemetryReason
+	report.CommandsReconciled = result.CommandsReconciled
 	report.EvidencePath = logPath
 	report.EvidenceSHA256 = logDigest
 	if result.Interrupted || ctx.Err() != nil {

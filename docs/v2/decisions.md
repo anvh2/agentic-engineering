@@ -86,3 +86,50 @@ Alternatives considered and rejected:
 - **A second discovery or preference store in the runtime:** these are #152's.
 - **A separate preview resolver:** #152's `PreviewClaudeRoleSettings` could drift from execution, and it is removed on #147.
 - **Leaving direct Chat on native defaults:** that would let a role's exclusion apply in Working but silently not in Chat. Chat resolves the same `LaunchConfig` (NATIVE profile, because Chat has no collaboration tools) and passes the overrides to `claude-agent-acp` as `_meta.claudeCode.options.settings`, or refuses them on Codex.
+
+## ADR-009 — Native command telemetry is reconciled against Codex's own session record
+
+Date: 2026-12-09. Status: accepted (implementation evidence only; not yet native-authenticated).
+
+AEP-12 showed that `codex exec --json` reports a batched code-mode `exec` call as one `command_execution` carrying only the first command. The Developer's `git add` and `git commit` (both exit 128) existed only in the thread's rollout under `~/.codex/sessions`, so Evidence, Activity and the gates never saw them.
+
+Decision:
+
+- After a Codex turn completes, both the per-turn stream and the persistent app-server path read the thread's rollout, restricted to the latest top-level turn, bounded in bytes, with the thread ID validated before it enters a path pattern.
+- Commands already reported by the stream are subtracted as a multiset. A repeated command is neither lost nor doubled.
+- The rest become `ae.command.reconciled` events through the normal emit path. They carry `source: codex-rollout` and their batch position, so a recovered command is never presented as a stream event.
+- A batch whose commands cannot be matched to results is reported without command text (`PARTIAL`), never invented.
+- Each turn records `STREAM_COMPLETE`, `RECONCILED`, `PARTIAL` or `UNAVAILABLE`. A missing rollout is `UNAVAILABLE`, never "complete". A lost turn (no completion and no interruption) is not assessed.
+- Amendment 2026-12-10 (found by the BM-3 Stop and Retry exercise on AEP-15): a **stopped** turn is assessed too. Codex had run `git add` and `git commit` (both exit 128) before the owner pressed Stop; the turn was not reconciled, and the Retry resumed the same thread and read only its own turn, so the two refusals never reached Evidence while the Developer's report cited them. An interrupted run is now reconciled from the turn Codex recorded **starting after the run began** (two seconds of clock skew allowed). Without such a turn (the stop came before Codex wrote the new one, or the latest turn is an earlier Stop's) the state is `UNAVAILABLE` and nothing is attributed. A turn whose record shows no stop is `PARTIAL`, and a call still in flight at the stop has no recorded result and is never reported or given an exit code.
+- Amendment 2026-12-10 (found by the BPDT-02 crash exercise): a turn the **application lost** (killed, crashed, power cut) is assessed on the next start, once, by the same rules. The Codex child outlives its parent by seconds and may run more calls after the last event the app stored, so the restart reads the thread's record for the turn that began after the lost turn did, adds the commands the stored stream lacks (source `codex-rollout`), and sets the run's command telemetry (`RECONCILED`, `PARTIAL` when the record shows no stop, `UNAVAILABLE` when no record or no owned turn exists). It reads the default Codex homes only: a turn that ran under a private CODEX_HOME reads as `UNAVAILABLE`. A lost turn's **tokens** are taken the same way: the record's running total for the turn becomes a `PARTIAL` usage row (a lower bound, because a request in flight is not counted), and, being a thread total, the baseline the next turn is measured against, so a Retry no longer carries the lost turn's tokens. A stopped turn gets the same row from the record. The turn's `ended_at` and the crashed trace's end are the last activity the application recorded, not the restart time, so downtime is never turn time.
+
+Alternatives rejected: trusting the stream (the AEP-12 defect), parsing the rollout for every item (duplicates the stream and doubles risk), and failing the turn when the rollout is unreadable (telemetry is observability, not a gate on the work).
+
+## ADR-010 — Acceptance criteria declare how they are established
+
+Date: 2026-12-09. Status: accepted (implementation evidence only).
+
+The reviewer gate treated any criterion whose text contained `test`, `build`, `typecheck`, `lint`, `vet` or `race` as needing a passing test run. A docs-only criterion that mentioned those checks conditionally was downgraded in AEP-12, and a criterion without such a word could be passed with a test run that never happened.
+
+A criterion's kind is read from what the Director wrote, never from keywords:
+
+| Kind | Declared by | A review establishes it with |
+| --- | --- | --- |
+| `AUTOMATED` | `[automated]`, or a verification command named in inline code | a cited command the runtime observed succeed |
+| `EVIDENCE_REVIEW` | default | inspected evidence; a command is optional |
+| `MANUAL` | `[manual]` | nothing: it becomes `BLOCKED` / `OWNER_VERIFICATION` for the Director |
+| `CONDITIONAL` | `[conditional]` | `NOT_APPLICABLE` with a reason when the condition does not hold, otherwise like the kind it names |
+
+Whatever the criterion says, a cited test, build, vet, lint or typecheck command must have been observed: a claimed run has to be real. The reviewer's own judgement still decides which checks a criterion asks for; the runtime enforces only what the Director declared and what the reviewer claimed. The cost is that an untagged "tests pass" criterion is inspected rather than gated; Directors who want the gate write `[automated]` or name the command.
+
+## ADR-011 — Instruction authority and Git ownership
+
+Date: 2026-12-09. Status: accepted (implementation evidence only).
+
+Sources of instruction, highest first: runtime safety (sandbox, permissions, credentials, workspace isolation), runtime Git and delivery ownership, project policy, role guidance, the task, a Director message. The first two are binding: enforced by the native harness or the runtime, never lifted by a task or message. Project and role guidance may be narrowed by the task and refined by a later Director message (`issues.Overrides`).
+
+Git ownership: the runtime owns staging, snapshots, refs and delivery. An agent never needs to commit for its work to be captured and delivered, and `NO_COMMITS` is verified by the runtime after the turn.
+
+For a Codex Developer the sandbox's refusal of `git add` and `git commit` is binding; "do not try them" is advice. A task or Director may ask for the attempt as a probe, because a refused attempt widens nothing, and the agent reports the refusal exactly. A request for anything the binding rules forbid is answered once, with the nearest allowed alternative. Every bootstrap states this so the outcome no longer depends on which message the agent weighed last (AEP-12: complied once, declined twice).
+
+The sandbox is not weakened. Granting Git metadata would expose the canonical repository's refs and every other worktree.

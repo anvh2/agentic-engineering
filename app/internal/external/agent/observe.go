@@ -37,6 +37,18 @@ type Observation struct {
 	// Background marks a command whose completion was not observed.
 	Background bool
 	Output     string // bounded tail
+	// Source says where the action came from: CommandSourceStream for a native
+	// stream event, CommandSourceRollout for a command recovered from Codex's own
+	// session record. Empty means the native stream.
+	Source string
+	// BatchCall, BatchIndex and BatchSize locate a command inside a Codex
+	// code-mode call that ran several commands. BatchSize is 0 outside a batch.
+	BatchCall  string
+	BatchIndex int
+	BatchSize  int
+	// CommandUnknown is true for a recovered result whose command text could not
+	// be read from a dynamic script; Command then carries an explicit marker.
+	CommandUnknown bool
 }
 
 const maxObservedOutput = 2 << 10
@@ -62,6 +74,9 @@ func (o *Observer) Observe(event Event) []Observation {
 }
 
 func (o *Observer) codex(event Event) []Observation {
+	if event.Type == EventCommandReconciled && event.reconciled != nil {
+		return []Observation{reconciledObservation(*event.reconciled)}
+	}
 	if event.Type != "item.completed" || event.item == nil {
 		return nil
 	}
@@ -96,6 +111,26 @@ func (o *Observer) codex(event Event) []Observation {
 		return []Observation{{Kind: ObservedCollaboration, Tool: item.Tool, Failed: failed}}
 	}
 	return nil
+}
+
+// reconciledObservation maps a command recovered from the Codex rollout. It is
+// a command like any other for gates and evidence, and it keeps its source.
+func reconciledObservation(c RolloutCommand) Observation {
+	failed := c.ExitCode != nil && *c.ExitCode != 0
+	return Observation{
+		Kind:           ObservedCommand,
+		Tool:           "shell",
+		Command:        c.Command,
+		ExitCode:       c.ExitCode,
+		Failed:         failed,
+		Succeeded:      !failed && c.ExitCode != nil,
+		Output:         tail(c.Output),
+		Source:         CommandSourceRollout,
+		BatchCall:      c.CallID,
+		BatchIndex:     c.Index,
+		BatchSize:      c.Size,
+		CommandUnknown: !c.CommandKnown,
+	}
 }
 
 type claudeBlock struct {

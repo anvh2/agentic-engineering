@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/go-logr/logr"
@@ -494,6 +495,21 @@ func (r *Registry) SaveRoleSkillPreferences(ctx context.Context, role, harness s
 	for _, name := range names {
 		if !nativeSkillName.MatchString(name) {
 			return erp.IssueInvalid
+		}
+	}
+	if harness == "CODEX" {
+		// Codex cannot enforce an exclusion and refuses the role's turns while
+		// one is saved. Exclusions saved earlier stay visible and removable,
+		// but a save may not introduce a new one.
+		saved, err := repository.RoleSkillExclusions(ctx, role, harness)
+		if err != nil {
+			r.log.Error(err, "read role skill preferences")
+			return erp.IssueExecutionFailed
+		}
+		for _, name := range names {
+			if !slices.Contains(saved, name) {
+				return erp.IssueInvalid
+			}
 		}
 	}
 	if err := repository.SaveRoleSkillExclusions(ctx, role, harness, names); err != nil {

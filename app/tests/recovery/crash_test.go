@@ -15,11 +15,15 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-const crashEnv = "AE_TEST_CRASH_SEED"
+const (
+	crashEnv        = "AE_TEST_CRASH_SEED"
+	crashHarnessEnv = "AE_TEST_CRASH_HARNESS"
+)
 
 type crashPoint struct {
 	Token   string `json:"token"`
@@ -46,10 +50,16 @@ func TestCrashHelper(t *testing.T) {
 	if err := json.Unmarshal(raw, &seed); err != nil {
 		t.Fatal(err)
 	}
-	f := execfixture.Open(t, seed, crashOptions)
+	options, kind := crashAppOptions(os.Getenv(crashHarnessEnv))
+	f := execfixture.Open(t, seed, options)
 	started := make(chan agent.TurnSpec, 1)
 	response := f.Hang(map[string]string{"0/hello.txt": "partial\n"}, started)
-	response.Events = agentmock.CommandEvents(agent.Claude, 1, "go test ./...", true)
+	response.Events = agentmock.CommandEvents(kind, 1, "go test ./...", true)
+	// A Claude command is a start and a result; a Codex command is one item.
+	minEvents := 3
+	if kind == agent.Codex {
+		minEvents = 1
+	}
 	f.AssigneeAdapter().Queue(response)
 	f.Start(t)
 	spec := <-started
@@ -64,7 +74,7 @@ func TestCrashHelper(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(events) >= 3 {
+		if len(events) >= minEvents {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -72,7 +82,7 @@ func TestCrashHelper(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	point, err := json.Marshal(crashPoint{Token: spec.Token, Workdir: spec.Workdir, Session: spec.NewSessionID})
+	point, err := json.Marshal(crashPoint{Token: spec.Token, Workdir: spec.Workdir, Session: agentmock.SessionID(kind, spec)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,8 +95,23 @@ func TestCrashHelper(t *testing.T) {
 	time.Sleep(time.Minute) // Killed by the parent long before this returns.
 }
 
-func TestAbruptTerminationRecovery(t *testing.T) {
-	seed := execfixture.Create(t, t.TempDir(), crashOptions)
+// crashAppOptions are the fixture options of the application the crash kills:
+// a Claude assignee by default, a Codex one for the Codex record scenarios.
+func crashAppOptions(harness string) (execfixture.Options, agent.Kind) {
+	options := crashOptions
+	if harness == team.HarnessCodex {
+		options.AssigneeHarness = team.HarnessCodex
+		return options, agent.Codex
+	}
+	return options, agent.Claude
+}
+
+// crashApplication runs the application until its assignee is mid-turn and
+// kills it without a chance to clean up. The seed holds what it left behind.
+func crashApplication(t *testing.T, harness string) (execfixture.Seed, crashPoint) {
+	t.Helper()
+	options, _ := crashAppOptions(harness)
+	seed := execfixture.Create(t, t.TempDir(), options)
 	path := filepath.Join(seed.Dir, "seed.json")
 	raw, err := json.Marshal(seed)
 	if err != nil {
@@ -101,7 +126,7 @@ func TestAbruptTerminationRecovery(t *testing.T) {
 	}
 	var output strings.Builder
 	helper := exec.Command(binary, "-test.run=^TestCrashHelper$", "-test.v")
-	helper.Env = append(os.Environ(), crashEnv+"="+path)
+	helper.Env = append(os.Environ(), crashEnv+"="+path, crashHarnessEnv+"="+harness)
 	helper.Stdout, helper.Stderr = &output, &output
 	if err := helper.Start(); err != nil {
 		t.Fatal(err)
@@ -140,7 +165,16 @@ func TestAbruptTerminationRecovery(t *testing.T) {
 	_ = helper.Wait() // The kill is the expected failure.
 	killed = true
 
-	f := execfixture.Open(t, seed, crashOptions)
+	return seed, point
+}
+
+func TestAbruptTerminationRecovery(t *testing.T) {
+	seed, point := crashApplication(t, team.HarnessClaude)
+	// Downtime between the crash and the restart must not become turn time.
+	downtime := 1500 * time.Millisecond
+	time.Sleep(downtime)
+	options, _ := crashAppOptions(team.HarnessClaude)
+	f := execfixture.Open(t, seed, options)
 	view := f.View(t)
 	if view.Phase != issues.PhaseInterrupted || view.Active || view.Attempt != 1 || view.ApprovedReview != "" {
 		t.Fatalf("recovered state: %s active=%t attempt=%d", view.Phase, view.Active, view.Attempt)
@@ -153,6 +187,7 @@ func TestAbruptTerminationRecovery(t *testing.T) {
 	if !replayed || !noted {
 		t.Fatalf("history not replayed (command=%t note=%t): %+v", replayed, noted, view.Activity)
 	}
+	assertTurnEndsAtLastActivity(t, f, view.ObjectiveID, downtime)
 	if _, err := f.Core.Authenticate(context.Background(), point.Token); err == nil {
 		t.Fatal("the dead turn's credential must be revoked")
 	}
@@ -170,5 +205,44 @@ func TestAbruptTerminationRecovery(t *testing.T) {
 	retry := f.AssigneeAdapter().Specs()[0]
 	if retry.Workdir != point.Workdir || retry.NativeSessionID != point.Session {
 		t.Fatalf("retry did not resume: workdir=%s session=%q want %q", retry.Workdir, retry.NativeSessionID, point.Session)
+	}
+}
+
+// assertTurnEndsAtLastActivity checks that the recovered turn ends where the
+// application last recorded activity for it, not when the restart noticed.
+func assertTurnEndsAtLastActivity(t *testing.T, f *execfixture.Fixture, objectiveID string, downtime time.Duration) {
+	t.Helper()
+	ctx := context.Background()
+	records, err := f.DB.LoadExecutions(ctx)
+	if err != nil || len(records) != 1 {
+		t.Fatalf("executions = %d, %v", len(records), err)
+	}
+	events, err := f.DB.RecentExecutionEvents(ctx, records[0].UID, 100)
+	if err != nil || len(events) == 0 {
+		t.Fatalf("events = %d, %v", len(events), err)
+	}
+	var last time.Time
+	for _, event := range events {
+		at, err := time.Parse(time.RFC3339Nano, event.At)
+		if err != nil {
+			t.Fatalf("event time %q: %v", event.At, err)
+		}
+		if at.After(last) {
+			last = at
+		}
+	}
+	turns, err := f.DB.ListTurns(ctx, objectiveID, 10)
+	if err != nil || len(turns) != 1 {
+		t.Fatalf("turns = %d, %v", len(turns), err)
+	}
+	turn := turns[0]
+	if turn.State != "INTERRUPTED" || turn.EndedAt == nil {
+		t.Fatalf("turn = %s ended=%v", turn.State, turn.EndedAt)
+	}
+	if !turn.EndedAt.Equal(last) {
+		t.Fatalf("turn ended at %s, want its last recorded activity %s", turn.EndedAt, last)
+	}
+	if recovered := time.Since(*turn.EndedAt); recovered < downtime {
+		t.Fatalf("turn ended %s ago: the downtime counted as turn time", recovered)
 	}
 }

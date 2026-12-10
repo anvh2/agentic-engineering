@@ -1,3 +1,40 @@
+> **Native M1 acceptance exercises (delegated Lead) — 2026-12-10.** Evidence: [m1-native-acceptance-2026-12-10.md](m1-native-acceptance-2026-12-10.md).
+>
+> - **Native PASS (delegated Lead, not the owner's acceptance):** P2 Codex Developer to Claude Reviewer, P3 Direct Chat with both harnesses (Codex cost reported unavailable, not zero), P4 Stop, Retry (same session), Start fresh (new objective, session and worktree) and Request changes to re-review, P5 HARD budget (Claude stops after one request; Codex refused before its first turn).
+> - **Fixed, each with a regression test:** an issue with no assignee and no reviewer was refused as one agent in both roles; a stopped Codex turn lost its refused `git add` / `git commit`; Start fresh turned a stale change request into the new Developer's whole task; a change request after handoff cost an extra reminder turn (3 turns to 2, $0.179 to $0.141 in one sample).
+> - **P6:** local-commit delivery native PASS in a throwaway repository (the runtime committed the Codex Developer's snapshot on a delivery branch; nothing pushed). Not exercised: push and draft pull request on GitHub. Owner-only items are unchanged: own acceptance, independent code review, `wails build`, #149, the M2 decision.
+>
+---
+
+> **Runtime optimization (AEP-12 follow-up) — 2026-12-09.** Plan, measurements and verdicts: [runtime-optimization-plan.md](runtime-optimization-plan.md). Decisions: ADR-009 to ADR-011 in [decisions.md](decisions.md).
+>
+> - **Fixed (hermetic tests, mutation-checked):** Codex code-mode commands the native stream omits (AEP-12's `git add` / `git commit` exit 128) are recovered from Codex's own session record with source and batch position, and an unreadable record is UNAVAILABLE, never complete; the reviewer gate no longer matches keywords and uses explicit criterion kinds (automated, evidence, manual, conditional); instruction authority is explicit and a task or Director may request a refused Git attempt as a probe; the Codex model and effort are observed from the record; Start fresh is visible beside Retry and review has an explicit Request changes.
+> - **Native evidence (two runs through the owner app, same workload):** 2 turns, 1 attempt, 2 sessions and no false gate in both, against 10 turns, 2 attempts and 4 sessions in AEP-12. Processed input fell from 1.82M to 579k (persistent OFF) and 470k (ON), so the **400k target is missed**; the bottleneck is the native harness's own context re-read on every model request (the Codex Developer turn is 354k to 419k of the total), not Agentic Engineering's 2.3k-token bootstrap.
+> - **Persistent sessions:** default stays OFF; no attributable benefit was measured.
+> - **Not claimed:** full M1 acceptance (P1 to P7 remain the owner's), M2 implementation readiness, local-commit or pull-request delivery in these runs, and any effect of the criterion kinds on untagged criteria beyond the cases tested.
+>
+---
+
+> **M1 final acceptance — 2026-12-09.** Report: [m1-final-acceptance-2026-12-09.md](m1-final-acceptance-2026-12-09.md) (PR #154).
+>
+> - **Verdict:** M1 implementation complete with no FAIL; **M1 is not declared DONE**. Seven owner-run items (P1–P7) remain, because no real native execution of this code exists yet: Codex Developer → Claude Reviewer, Direct Chat, Stop/Retry/Start fresh, budget, delivery and human acceptance.
+> - **Fixed (regression tests):** Start fresh no longer leaves the stopped execution on a cancelled objective when the replacement cannot be persisted; a completed persistent Codex turn is no longer reported lost (#148; race not reproduced); a Codex Developer is told its sandbox cannot stage or commit.
+> - **Codex sandbox probe (`codex sandbox -P :workspace`, no inference):** the worktree is writable, `git add`/`git commit` are denied at `.git/worktrees/<name>/index.lock`, writes to the canonical checkout, the reviewer worktree and the main `.git` are denied. The sandbox was not widened.
+> - **M2:** GO for design and audit; NO-GO for implementation until the owner's Codex Developer and Stop/Retry/Start fresh checks pass.
+>
+---
+
+> **Native-first milestone audit and stabilization — 2026-12-09.** Report: [native-milestone-audit-2026-12-09.md](native-milestone-audit-2026-12-09.md).
+>
+> - **Scope:** NATIVE only; LEAN untouched. No native inference was run. The owner's databases were read only.
+> - **Fixed (regression tests failed before the fix):**
+>   - Saved Codex skill exclusions can now be listed, removed one by one or cleared in Team, even when skill discovery fails. A Codex save can no longer add an exclusion. Preflight and Chat refusals are unchanged.
+>   - A turn whose cumulative usage cannot be derived (a Codex total that went down) is stored `PARTIAL`, not `COMPLETE`.
+> - **Verified against stored data:** AEP-11 attempt 2 reconciles: 359,496 tokens and 11 observed requests. It is one observed pair of runs, not a generalized saving.
+> - **Gaps that remain:** Codex as Developer has **no native turn** in the owner's store; M2 has no structured developer verification record for the reviewer (owner decision); live Direct Chat, `wails build` on this head, CI and human acceptance are pending. Recommendation: see the report.
+>
+---
+
 > **Integration acceptance on PR #147 — 2026-12-09.** Evidence: [integration-acceptance-pr147.md](integration-acceptance-pr147.md).
 >
 > - **What is combined:** M0.1, M1 (#153) and the Environment Doctor (#152). One launch resolver now serves Working, the configuration preview and direct Chat.
