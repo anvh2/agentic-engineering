@@ -2,7 +2,9 @@
 // each round leaves behind. Run with run.sh; SOAK_ROUNDS sets the length:
 //   SOAK_ROUNDS=20 AE_MOCK_PACE_MS=50 tests/ui/run.sh <empty-dir> soak.mjs
 // Page numbers are taken after a forced collection. Growth is judged from the
-// second quarter to the last one, so warm-up is not mistaken for a leak.
+// second quarter to the last one, so warm-up is not mistaken for a leak. An issue
+// in review keeps its worktrees locked, which is one open file per worktree: those
+// are expected while it waits and must be gone once it is stopped.
 import { drag } from "./lib.mjs";
 import { writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -12,6 +14,7 @@ const port = process.env.AE_UI_PORT || 34120;
 const seeded = "10000000-0000-4000-8000-000000000001";
 const id = (n) => `20000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const run = (command, ...args) => { try { return execFileSync(command, args, { encoding: "utf8", maxBuffer: 64 << 20 }).trim(); } catch (e) { return (e.stdout || "").trim(); } };
+const worktreesPerIssue = 4; // two roles in two repositories
 const lines = (text) => (text ? text.split("\n").length : 0);
 
 const processSample = () => {
@@ -24,6 +27,7 @@ const processSample = () => {
     threads: lines(run("ps", "-M", "-p", pid)) - 1,
     files: lines(run("lsof", "-nP", "-p", pid)) - 1,
     children: tree.length - 1,
+    locks: run("lsof", "-nP", "-p", pid).split("\n").filter((row) => row.endsWith("/agentic-engineering.lock")).length,
   };
 };
 
@@ -41,16 +45,23 @@ export default async ({ evaluate, sleep, send, errors, click, waitFor }) => {
   await waitFor("document.body.innerText.length>50"); await sleep(2000);
   const base = (await bridge("ListWorkingIssues()")).ok.find((issue) => issue.id === seeded);
 
-  let finished = 0;
-  for (let round = 0; round < rounds; round++) {
-    const issue = { ...base, id: id(round + 1), title: `Soak round ${round + 1}`, revision: 0, status: "TODO", comments: [] };
+  // The page only knows the issues it loaded, and a reload in every round would
+  // hide a leak, so all issues exist before the one reload.
+  for (let round = 1; round <= rounds; round++) {
+    // A new issue gives the key's prefix and none of the seeded one's progress.
+    const issue = { ...base, id: id(round), issueKey: base.issueKey.split("-")[0], title: `Soak round ${round}`, revision: 0, status: "TODO", comments: [], completions: [] };
     const saved = await bridge(`SaveWorkingIssue(${js(issue)})`);
-    if (saved.err) { check(`round ${round + 1} creates its issue`, false, saved.err); break; }
-    // One page load per round would hide a leak, so only the first one reloads.
-    if (round === 0) { await evaluate("location.reload()"); await sleep(3000); await waitFor("document.body.innerText.length>50"); }
+    if (saved.err) { throw new Error(`issue ${round} is not created: ${saved.err}`); }
+  }
+  await evaluate("location.reload()"); await sleep(3000); await waitFor("document.body.innerText.length>50");
+
+  let finished = 0;
+  for (let round = 1; round <= rounds; round++) {
+    const issue = { id: id(round) };
     await click("Work");
     await waitFor(`!!document.querySelector('[data-board-id="${issue.id}"]')`, 15000);
-    const started = await drag(evaluate, issue.id, "In Progress"); await sleep(400);
+    if (!(await drag(evaluate, issue.id, "In Progress"))) { check(`round ${round} starts`, false); break; }
+    await sleep(400);
     await evaluate(`document.querySelector('[data-board-id="${issue.id}"]')?.click()`);
     let execution;
     for (let i = 0; i < 240; i++) {
@@ -59,10 +70,10 @@ export default async ({ evaluate, sleep, send, errors, click, waitFor }) => {
       if (i % 4 === 1) for (const tab of ["Activity", "Collaboration", "Evidence"]) await click(tab);
       await sleep(500);
     }
-    if (started && execution?.phase === "IN_REVIEW") finished++;
+    if (execution?.phase === "IN_REVIEW") finished++;
     for (const page of ["Insights", "Work"]) { await click(page); await sleep(400); }
     await evaluate(`document.querySelector("[data-board-close]")?.click()`); await sleep(1500);
-    samples.push({ round: round + 1, ...processSample(), ...(await pageSample()) });
+    samples.push({ round, ...processSample(), ...(await pageSample()) });
     console.log("sample", js(samples[samples.length - 1]));
   }
 
@@ -72,11 +83,22 @@ export default async ({ evaluate, sleep, send, errors, click, waitFor }) => {
   const growth = (key) => [mean(samples.slice(quarter, 2 * quarter), key), mean(samples.slice(-quarter), key)];
   // Each round adds a card and a history, so a little growth is real data.
   if (samples.length >= 8) {
-    for (const [key, allowed] of [["threads", 10], ["files", 15], ["children", 0], ["listeners", 200]]) {
+    for (const sample of samples) sample.otherFiles = sample.files - sample.locks;
+    for (const [key, allowed] of [["threads", 10], ["otherFiles", 15], ["children", 0], ["listeners", 200]]) {
       const [early, late] = growth(key);
       check(`${key} do not accumulate`, late - early <= allowed, `${early.toFixed(1)} → ${late.toFixed(1)}`);
     }
   }
+  const last = samples[samples.length - 1];
+  check("only issues in review hold worktree locks", last?.locks === finished * worktreesPerIssue, `${last?.locks} for ${finished} issues`);
+  for (let round = 1; round <= finished; round++) {
+    const stopped = await bridge(`StopIssue(${js(id(round))})`);
+    if (stopped.err) check(`issue ${round} stops`, false, stopped.err);
+  }
+  await sleep(2000);
+  const after = processSample();
+  console.log("stopped", js(after));
+  check("stopping the issues releases every lock", after.locks === 0, `${after.locks} left`);
   check("no page errors", errors.length === 0, js(errors.slice(0, 3)));
   writeFileSync(`${process.env.DIR}/soak-results.json`, js({ rounds, finished, samples, failures }));
   console.log(`SUMMARY ${failures.length ? "failed: " + failures.join(", ") : "passed"}`);
