@@ -30,8 +30,8 @@ type collaborationRuntime struct {
 }
 
 func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger) (_ *collaborationRuntime, err error) {
-	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
-		return nil, fmt.Errorf("create app data directory: %w", err)
+	if err := privateDirectory(cfg.DataDir); err != nil {
+		return nil, err
 	}
 	// What an earlier run of the application left behind holds the runtime lock,
 	// so it ends before the lock is taken.
@@ -122,6 +122,27 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 	}
 	service.SetMessageNotifier(runner.NotifyMessage)
 	return &collaborationRuntime{runner: runner, service: service, endpoint: endpoint, store: database, lease: lease, events: events, observability: telemetry}, nil
+}
+
+// privateDirectory creates the directory that holds the application's records,
+// or closes an existing one to other users. The directory is what protects
+// them: DuckDB creates its write-ahead log readable by everyone, and does so
+// again after every checkpoint.
+func privateDirectory(path string) error {
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		return fmt.Errorf("create app data directory: %w", err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("inspect app data directory: %w", err)
+	}
+	if info.Mode().Perm()&0o077 == 0 {
+		return nil
+	}
+	if err := os.Chmod(path, info.Mode().Perm()&0o700); err != nil {
+		return fmt.Errorf("make app data directory private: %w", err)
+	}
+	return nil
 }
 
 func (r *collaborationRuntime) close(ctx context.Context) error {
