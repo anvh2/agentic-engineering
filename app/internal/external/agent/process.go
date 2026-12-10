@@ -7,8 +7,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"strconv"
-	"strings"
 	"syscall"
 	"time"
 )
@@ -22,8 +20,6 @@ const (
 	// holds, so everything the process itself wrote is read, while a
 	// descendant that keeps writing cannot keep the turn open.
 	outputBacklog = 1 << 20
-	// processListTimeout bounds one listing of the system's processes.
-	processListTimeout = 2 * time.Second
 )
 
 // nativeProcess is a started harness. It separates the exit of the harness
@@ -143,7 +139,7 @@ func writeInput(ctx context.Context, input io.WriteCloser, data []byte) error {
 // later process that was given the same ID.
 type processIdentity struct {
 	pid     int
-	started string
+	started time.Time
 }
 
 // descendants lists the processes below root, however deep and in whichever
@@ -162,32 +158,6 @@ func descendants(root int) ([]processIdentity, error) {
 		}
 	}
 	return found, nil
-}
-
-// processTable returns every process by its parent's ID.
-func processTable() (map[int][]processIdentity, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), processListTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "/bin/ps", "-axo", "pid=,ppid=,lstart=")
-	cmd.Env = []string{"LC_ALL=C"}
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("list processes: %w", err)
-	}
-	table := map[int][]processIdentity{}
-	for line := range strings.Lines(string(out)) {
-		fields := strings.Fields(line)
-		if len(fields) < 3 {
-			continue
-		}
-		pid, pidErr := strconv.Atoi(fields[0])
-		parent, parentErr := strconv.Atoi(fields[1])
-		if pidErr != nil || parentErr != nil || pid == cmd.Process.Pid {
-			continue
-		}
-		table[parent] = append(table[parent], processIdentity{pid: pid, started: strings.Join(fields[2:], " ")})
-	}
-	return table, nil
 }
 
 // killRemaining kills the listed processes that still run. One whose ID now

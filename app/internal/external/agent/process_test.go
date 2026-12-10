@@ -129,7 +129,7 @@ time.sleep(60)
 
 // A listed process whose ID was given to another process is not killed.
 func TestKillRemainingChecksTheIdentity(t *testing.T) {
-	self := processIdentity{pid: os.Getpid(), started: "Thu Jan  1 00:00:00 1970"}
+	self := processIdentity{pid: os.Getpid(), started: time.Unix(0, 0)}
 	if err := killRemaining([]processIdentity{self}); err != nil {
 		t.Fatal(err)
 	}
