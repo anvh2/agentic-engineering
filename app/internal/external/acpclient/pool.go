@@ -166,8 +166,8 @@ func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, 
 	session.shutdown = func() error {
 		var closeErr error
 		killed := false
-		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil {
-			if !errors.Is(err, syscall.ESRCH) {
+		if err := agent.KillTree(cmd.Process.Pid); err != nil {
+			if !errors.Is(err, syscall.EPERM) { // it had already exited
 				closeErr = errors.Join(closeErr, fmt.Errorf("kill ACP adapter: %w", err))
 			}
 		} else {
@@ -490,6 +490,31 @@ func (p *Pool) acquireCommandSession(key, command string) (*acpChatSession, erro
 	return session, nil
 }
 
+// cancelGrace is how long a cancelled prompt may take to return before its
+// adapter is ended.
+const cancelGrace = 2 * time.Second
+
+// prompt sends one prompt and waits for its response. The protocol library
+// writes without observing ctx, so an adapter that does not read its input
+// would hold a cancelled prompt. A cancelled session is never reused, so it is
+// closed here instead, which releases the write.
+func (s *acpChatSession) prompt(ctx context.Context, text string) (acp.PromptResponse, error) {
+	returned := make(chan struct{})
+	defer close(returned)
+	stop := context.AfterFunc(ctx, func() {
+		select {
+		case <-returned:
+		case <-time.After(cancelGrace):
+			_ = s.close() // release reports the same error
+		}
+	})
+	defer stop()
+	return s.conn.Prompt(ctx, acp.PromptRequest{
+		SessionId: s.id,
+		Prompt:    []acp.ContentBlock{acp.TextBlock(text)},
+	})
+}
+
 func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart func(Start)) (Result, error) {
 	meta, err := sessionMeta(req.Harness, req.Launch)
 	if err != nil {
@@ -555,10 +580,7 @@ func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart f
 	if onStart != nil {
 		onStart(Start{Reused: reused, Resumed: resumed})
 	}
-	response, err := session.conn.Prompt(ctx, acp.PromptRequest{
-		SessionId: session.id,
-		Prompt:    []acp.ContentBlock{acp.TextBlock(prompt)},
-	})
+	response, err := session.prompt(ctx, prompt)
 	session.client.setUpdates(nil)
 	commands, usage := session.client.metadata()
 	result := Result{

@@ -218,17 +218,22 @@ func killRemaining(listed []processIdentity) error {
 	return failed
 }
 
-// kill ends a harness that did not stop when asked, with everything it
+// KillTree kills a process that leads its own group, and everything it
 // started. The descendants are listed first: once their parent is gone they
-// cannot be found. It does not wait for the exit.
+// cannot be found. It does not wait for the exit. macOS answers EPERM for a
+// group whose only member already exited and was not waited for yet.
+func KillTree(leader int) error {
+	listed, listErr := descendants(leader)
+	return errors.Join(listErr, signalProcessGroup(leader, syscall.SIGKILL), killRemaining(listed))
+}
+
+// kill ends a harness that did not stop when asked, with everything it started.
 func (p *nativeProcess) kill() error {
-	pgid := p.cmd.Process.Pid
-	listed, listErr := descendants(pgid)
-	err := signalProcessGroup(pgid, syscall.SIGKILL)
-	if err != nil && p.exitedWithin(outputDrain) {
-		err = nil // macOS refuses to signal a group whose only member is exiting
+	err := KillTree(p.cmd.Process.Pid)
+	if errors.Is(err, syscall.EPERM) && p.exitedWithin(outputDrain) {
+		return nil
 	}
-	return errors.Join(listErr, err, killRemaining(listed))
+	return err
 }
 
 // stop interrupts the harness, kills it when it has not exited after the grace
