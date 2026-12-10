@@ -1023,6 +1023,9 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	if !resumes {
 		appendPart("objective_context", "the objective, for a native session that does not hold it yet", objectiveContext(e, !criteriaInPrompt(p, purpose)))
 	}
+	if text := environmentPrompt(p, e.request); text != "" {
+		appendPart("environment_limits", "what the worktrees lack for their checks", text)
+	}
 	if profile == profileLean {
 		appendPart("lean_read_guidance", "scoped reads", "\n\nUse filtered CLI searches and scoped file ranges. Open only relevant on-demand knowledge.")
 	}

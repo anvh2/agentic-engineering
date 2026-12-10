@@ -251,6 +251,9 @@ type participant struct {
 	duty      core.Duty
 	id        string // collaboration participant id
 	checkouts []workspace.Checkout
+	// searchPath is where the participant's harness finds tools, as this run's
+	// preflight resolved it. It is not stored: every run resolves it again.
+	searchPath string
 }
 
 // execution is one issue's state. Service.mu guards every field except the

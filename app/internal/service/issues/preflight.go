@@ -25,6 +25,12 @@ var toolMarkers = []struct{ file, tool string }{
 	{"pyproject.toml", "python3"},
 }
 
+// linter is the one check tool that no manifest reveals; its configuration
+// files do.
+const linter = "golangci-lint"
+
+var linterConfigs = []string{".golangci.yml", ".golangci.yaml", ".golangci.toml", ".golangci.json"}
+
 const (
 	// maxManifestDepth bounds how far below the checkout root a nested module
 	// or package is looked for; maxManifestScan bounds the directories visited.
@@ -86,7 +92,11 @@ func manifestDirectories(root string) []string {
 func environmentWarnings(directory, searchPath string) []string {
 	var warnings []string
 	missing := map[string]bool{}
-	for _, relative := range manifestDirectories(directory) {
+	directories := manifestDirectories(directory)
+	if !onPath(linter, searchPath) && configuresLinter(directory, append([]string{"."}, directories...)) {
+		warnings = append(warnings, missingTool(linter))
+	}
+	for _, relative := range directories {
 		base := filepath.Join(directory, relative)
 		for _, marker := range toolMarkers {
 			if _, err := os.Stat(filepath.Join(base, marker.file)); err != nil {
@@ -94,7 +104,7 @@ func environmentWarnings(directory, searchPath string) []string {
 			}
 			if !onPath(marker.tool, searchPath) && !missing[marker.tool] {
 				missing[marker.tool] = true
-				warnings = append(warnings, fmt.Sprintf("%s was not found on the agent PATH", marker.tool))
+				warnings = append(warnings, missingTool(marker.tool))
 			}
 			if marker.tool == "npm" && !dependenciesInstalled(base) {
 				warnings = append(warnings, fmt.Sprintf("%s has no installed node_modules; run npm ci there before frontend checks (needs the npm cache or network access)",
@@ -103,6 +113,53 @@ func environmentWarnings(directory, searchPath string) []string {
 		}
 	}
 	return warnings
+}
+
+func configuresLinter(root string, directories []string) bool {
+	for _, relative := range directories {
+		for _, name := range linterConfigs {
+			if _, err := os.Stat(filepath.Join(root, relative, name)); err == nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func missingTool(tool string) string { return tool + " was not found on the agent PATH" }
+
+// environmentPrompt tells an agent what its worktrees lack, so it does not
+// spend requests on finding it out. It looks again for every turn, because an
+// earlier turn may have installed something. It is empty when nothing is
+// missing.
+func environmentPrompt(p *participant, request StartRequest) string {
+	if p.searchPath == "" {
+		return "" // never checked, so nothing is known to be missing
+	}
+	var limits []string
+	add := func(limit string) {
+		if !slices.Contains(limits, limit) {
+			limits = append(limits, limit)
+		}
+	}
+	for _, text := range []string{request.Title, request.Description, request.AcceptanceCriteria} {
+		if strings.Contains(text, linter) && !onPath(linter, p.searchPath) {
+			add(missingTool(linter))
+		}
+	}
+	for _, checkout := range p.checkouts {
+		for _, warning := range environmentWarnings(checkout.Dir, p.searchPath) {
+			if len(p.checkouts) > 1 {
+				warning = checkout.Repository.Name + ": " + warning
+			}
+			add(warning)
+		}
+	}
+	if len(limits) == 0 {
+		return ""
+	}
+	return "\n\nThe runtime checked your environment before this turn and found:\n- " + strings.Join(limits, "\n- ") +
+		"\nDo not search for another copy of a missing tool or repeat a command that needs it. Run the checks you can, and report each check that could not run and why."
 }
 
 func onPath(tool, searchPath string) bool {
@@ -231,6 +288,7 @@ func (s *Service) preflightParticipant(ctx context.Context, e *execution, p *par
 		s.recordLocked(e, "preflight", "Runtime", label+": "+checkout.Repository.Name+": "+strings.Join(warnings, "; "))
 		s.mu.Unlock()
 	}
+	p.searchPath = searchPath
 	return nil
 }
 

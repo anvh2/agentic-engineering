@@ -5,8 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 )
 
@@ -29,6 +31,8 @@ func TestEnvironmentWarnings(t *testing.T) {
 	}{
 		{name: "no markers"},
 		{name: "missing toolchain", files: []string{"go.mod", "app/go.mod"}, want: []string{"go was not found on the agent PATH"}},
+		{name: "missing linter", files: []string{".golangci.yml"}, want: []string{"golangci-lint was not found on the agent PATH"}},
+		{name: "missing linter of a nested package", files: []string{"web/package.json", "web/node_modules/.keep", "web/.golangci.yaml"}, want: []string{"golangci-lint was not found on the agent PATH"}},
 		{name: "installed dependencies", files: []string{"package.json", "node_modules/.keep"}},
 		{
 			name:  "dependencies not installed",
@@ -46,6 +50,38 @@ func TestEnvironmentWarnings(t *testing.T) {
 				t.Fatalf("warnings = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// An agent is told what is missing now, not what was missing when the run
+// began: an earlier turn may have installed it.
+func TestEnvironmentPromptFollowsTheWorktree(t *testing.T) {
+	tools, dir := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(tools, "npm"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := &participant{searchPath: tools, checkouts: []workspace.Checkout{{Dir: dir}}}
+	request := StartRequest{AcceptanceCriteria: "golangci-lint reports nothing"}
+	prompt := environmentPrompt(p, request)
+	for _, want := range []string{"package.json has no installed node_modules", "golangci-lint was not found"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("prompt lacks %q: %s", want, prompt)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(dir, "node_modules"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tools, "golangci-lint"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if prompt := environmentPrompt(p, request); prompt != "" {
+		t.Errorf("prompt after the installation = %q", prompt)
+	}
+	if prompt := environmentPrompt(&participant{checkouts: p.checkouts}, request); prompt != "" {
+		t.Errorf("prompt without a checked environment = %q", prompt)
 	}
 }
 
