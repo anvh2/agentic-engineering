@@ -26,7 +26,7 @@ var inheritedEnv = map[string]bool{
 }
 
 // CleanEnv builds a child environment: allowlisted inherited variables, a
-// resolved PATH, then explicit additions (from the user's settings and the
+// resolved PATH, Git without replacement objects, then explicit additions (from the user's settings and the
 // launcher, e.g. TokenEnv), which win.
 func CleanEnv(extra map[string]string) []string {
 	env := map[string]string{}
@@ -37,6 +37,9 @@ func CleanEnv(extra map[string]string) []string {
 		}
 	}
 	env["PATH"] = ResolvedPATH()
+	// A repository can tell Git to show another object in place of a stored one.
+	// What is reviewed must be what is stored, because that is what is pushed.
+	env["GIT_NO_REPLACE_OBJECTS"] = "1"
 	for k, v := range extra {
 		env[k] = v
 	}

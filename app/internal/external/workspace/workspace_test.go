@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -132,5 +133,37 @@ func TestCaptureCurrentCheckoutExcludesLinkedWorktreesAndHarnessFiles(t *testing
 				t.Fatalf("change set = %+v", snapshot.Files)
 			}
 		})
+	}
+}
+
+// What a review and a delivery check read must be what the snapshot stores,
+// whatever the repository tells Git to show in its place.
+func TestSnapshotsShowWhatIsStored(t *testing.T) {
+	f := newSubmoduleFixture(t)
+	ctx := t.Context()
+	f.sh(f.checkout.Dir, "echo stored > a; git replace -f $(git hash-object -w a) $(echo shown | git hash-object -w --stdin)")
+	snapshot, err := f.checkout.Capture(ctx, "snapshot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewer, err := CreateAt(ctx, f.checkout.Repository, "review", f.checkout.Base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reviewer.Show(ctx, snapshot.Commit); err != nil {
+		t.Fatal(err)
+	}
+	onDisk, err := os.ReadFile(filepath.Join(reviewer.Dir, "a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	verified, err := VerifySnapshot(ctx, f.checkout.Repository.Path, Reviewed{Base: f.checkout.Base, Snapshot: snapshot.Commit, PatchSHA256: snapshot.PatchSHA256})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{"captured patch": snapshot.Patch, "reviewer's file": string(onDisk), "delivered patch": verified} {
+		if !strings.Contains(content, "stored") || strings.Contains(content, "shown") {
+			t.Errorf("the %s is not what the snapshot stores: %q", name, content)
+		}
 	}
 }
