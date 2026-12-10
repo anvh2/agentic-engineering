@@ -141,6 +141,23 @@ CI on `bddbe65` found one defect of the cycle-2 change: the lint job rejected th
 
 Not exercised natively: a two-repository partial delivery (hermetic: `TestChangedSnapshotFailsOnlyItsRepositoryAndNeedsANewReview`, `TestFailedUpstreamBlocksDownstreamAndRecoveryResumesIt`, `TestRestartAfterACommitCrashReconcilesWithoutDuplicates`); an application kill inside the commit window; push and pull-request failure, which need a remote.
 
+## Adversarial reliability cycle 4 (2026-12-10): the cycle-2 restart reconcile, natively
+
+Issue BPDT-07 in the throwaway project (Codex Developer, Claude Reviewer): eight spaced shell steps. The app was SIGKILLed after step 3 on the build that carries the cycle-2 fixes, then `wails dev` was restarted and the issue retried.
+
+| Check | Result | Evidence (native) |
+| --- | --- | --- |
+| Turn end time | **PASS** | The turn ended at `01:40:42.5`, its last recorded activity; the kill was at `01:40:43` and recovery at `01:41:35`. Before the fix the recovery time would have been used |
+| Orphan | **PASS** | The Codex child aborted itself within seconds; no process remained |
+| Late tool events | **PASS** | The orphan began `step-4` at `01:40:44.3`, after the kill, and Codex aborted before it finished. Evidence holds the four completed calls and marks the turn PARTIAL ("a code-mode call has no readable results"). The in-flight call is not reported as a result (ADR-009) |
+| Usage of the interrupted turn | **PASS** | A PARTIAL row, 224,300 input and 463 output, equal to the last `token_count` of the turn's span in the Codex record; cost null, not zero |
+| Attribution after the retry | **PASS** | Retry resumed the same session and thread. Its row is the difference: uncached 30,124 + 8,506, cache read 194,176 + 422,272 = 616,448, output 463 + 1,418 = 1,881. The sums equal the thread total in the rollout (input 655,078, output 1,881) exactly; nothing lost or counted twice |
+| Review | Claude Reviewer turn, COMPLETE, 98,651 processed input, $0.1160 reported | the issue reached In Review |
+
+Spend this cycle: Codex 655,078 processed input (cost unreported, never zero), Claude $0.1160. Spend across the whole exercise stays inside the $5 ceiling.
+
+A persistent-session child: `codex app-server` exits about 0.2 s after its stdin closes (probe with the initialize handshake only, no inference), which is what a killed parent causes, so a persistent session leaves no long-lived orphan. Whether an in-flight persistent turn continues after the close was not measured.
+
 ## Not claimed
 
 Push and draft pull-request delivery to GitHub, the owner's own acceptance, `wails build` and native E2E on macOS by the owner, independent human code review, #149 OTLP smoke, and the M2 scope decision.
