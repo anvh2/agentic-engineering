@@ -1,15 +1,30 @@
 # M1 stabilization checkpoint and handover
 
-Program branch `qa/m1-stabilization`, draft PR #168, from master `04cb3947baf4260d3699489abf96f6fc9658b303` (PR #154). Code described here ends at `c4e89da`; `git log origin/master..HEAD` lists the increments. Merging and release acceptance belong to the owner.
+Program branch `qa/m1-stabilization`, draft PR #168, from master `04cb3947baf4260d3699489abf96f6fc9658b303` (PR #154). Code described here ends at `287f43c`; `git log origin/master..HEAD` lists the increments. Merging and release acceptance belong to the owner.
 
 ## Status
 
 | Gate | Assessment | Reason |
 | --- | --- | --- |
-| Stabilization merge | Pending | Needs the race suite and CI green on the final revision, and a review by someone who did not write the fixes |
-| Production release | NO-GO | Packaged application, native harness turns on this branch, long soak, 8 GB machine and other macOS versions are not exercised |
+| Stabilization merge | NO-GO until two conditions are met | Every local gate below passes. Missing: a green CI run on macOS, and a review by someone who did not write the fixes |
+| Production release | NO-GO | No native harness turn on this branch, no signed or notarized package, no soak over hours, no 8 GB machine, no other macOS version or Intel |
 
 Codex was unavailable after the first increment. Its handover covered #163 and the draft of this file. The same engineer wrote and verified every later fix, so red/green evidence exists but independent verification does not.
+
+### Verification on `287f43c`
+
+| Gate | Result |
+| --- | --- |
+| `go vet ./...` and `go test -race ./...` | Pass, 46 packages; `tests/execution` takes 594 s |
+| Tagged suites from CI: agentmock isolation, DuckDB integration, execution on DuckDB, collaboration, recovery and agent integration | Pass |
+| golangci-lint 2.15.0, gofmt, tagged `go vet` | Clean |
+| Frontend typecheck and tests | Pass, 12 tests |
+| govulncheck | 0 vulnerabilities called; 3 in imported packages and 1 in required modules are not called |
+| Desktop workflow and navigation (AgentMock, at `14cae17`) | 30/30 and 22/22 |
+| Soak of 24 executions | Pass |
+| Production build (`wails build`, unsigned) | Builds, 80 MB. Starts on an empty data directory, applies 37 migrations, idles near 145 MiB RSS with no child process, exits within a second of SIGTERM |
+| Loopback endpoints of that build | No route answers without a credential; a foreign Host or Origin is refused |
+| GitHub CI | No result. The macOS jobs were cancelled twice before any step because no hosted runner was available; the Ubuntu DuckDB job passed. The last macOS run that executed, on `815e948`, failed on the launch guard described below |
 
 ## Findings and fixes
 
@@ -17,20 +32,28 @@ Severity reflects the effect on an owner's data, delivery or machine; for #163 t
 
 | Issue | Severity | Root cause | Fix | Regression evidence |
 | --- | --- | --- | --- | --- |
+| #148 | low | Waiting on a reply and on the process exit at once chose at random | `f2bac17` takes a reply that was already read | `TestCodexReplyReadBeforeTheExitIsKept`, red |
 | #163 | medium | CI named test files one by one; two were missing | `5528dbd` runs the package's discovery command | 8 of 8 files scheduled |
 | #164 | high | Startup compared only the newest migration version | `6d320b2` requires the ledger to be exactly 1..current | `TestOpenRefusesMissingMigrationLedgerEntry`, red |
 | #165 | low | Per-repository locks were never released from the map | `96b50f1` counts references | delivery engine tests, red |
 | #166 | medium | Each streamed fragment copied the whole transcript | `9a76181` uses a builder | `TestStreamedTranscriptDoesNotCopyEveryPrefix`, red |
 | #167 | high | An externally merged pull request was credited without comparing its head | `96b50f1` compares the head before crediting | `TestMergedProviderHeadMustMatchTheDelivery`, red |
-| #169 | high | The turn waited for output pipes inherited by descendants, not for the harness | `c7f3fef` owns the pipe, bounds the drain, ends identified descendants on Stop | `process_test.go`; `RunProcess` cases red. The descendant test timed out on the old source before reporting its own failure |
+| #169 | high | The turn waited for output pipes inherited by descendants, not for the harness | `c7f3fef` owns the pipe, bounds the drain, ends identified descendants on Stop; `d7455ed` lists them through the kernel | `process_test.go`; `RunProcess` cases red. The descendant test timed out on the old source before reporting its own failure |
 | #170 | high | Writing to a harness that does not read had no deadline | `c7f3fef` (sessions), `c4e89da` (Chat) end the write with the context | `TestPersistentStopWhileTheHarnessIgnoresItsInput`, `TestCancelledPromptReturnsWhenTheAdapterIgnoresItsInput`, red |
 | #171 | high | Delivery compared the head but not the base branch of a pull request | `96b50f1` refuses a retargeted pull request | `TestARetargetedPullRequestIsNotDelivered`, red |
 | #172 | medium | Cache share divided counters from different rows | `9680a5b` uses complete pairs only and otherwise reports unavailable | `usage-totals` test |
-| #173 | medium | Desktop scripts logged failures but exited 0 | `815e948` propagates failure | Passing run exits 0 (30/30 and 22/22). A failing run has not been exercised |
+| #173 | medium | Desktop scripts logged failures but exited 0 | `815e948` propagates failure | A navigation run forced to read blank pages exits 1; a passing run exits 0 |
 | #174 | high | Workspace inspection depended on configuration inside a submodule | `8086c50` records and compares submodules explicitly | `submodule_test.go`, red |
-| #175 | medium | An idle heartbeat rewrote the complete checkpoint | `614e1cc` saves only when the execution changed | `TestHeartbeatSavesOnlyProgress` |
+| #175 | medium | An idle heartbeat rewrote the complete checkpoint | `614e1cc` saves only when the execution changed | `TestHeartbeatSavesOnlyProgress`; `TestStopKeepsPartialWorkAndRetryResumes` fails with the heartbeat off |
 
-#122 (orphaned process group) is explained by the #169 mechanism. Cleanup after an application crash and restart is still open there. #148 (completed Codex turn reported as lost) was already fixed on master by `94279ff` and is covered by `TestPersistentCodexCompletedThenExitedIsNeverReportedLost`.
+#122 (orphaned process group) is explained by the #169 mechanism. Cleanup after an application crash and restart is still open there. The original #148 race was fixed on master by `94279ff`.
+
+### Regressions this program introduced and caught
+
+The first complete race run, on `c4e89da`, failed two tests that the earlier filtered runs had left out:
+
+- `TestEveryHarnessLaunchSiteIsGuarded` (also red in CI on `815e948`): `c7f3fef` started `/bin/ps` outside the launch guard. `d7455ed` reads the process table from the kernel, so nothing is started and the guard is unchanged.
+- `TestStopKeepsPartialWorkAndRetryResumes`: it waited for an idle turn to rewrite its checkpoint, which #175 stopped on purpose. Crash recovery does not read that time, so the test now requires the turn's own progress in the stored checkpoint.
 
 ## Measurements
 
@@ -40,7 +63,18 @@ Severity reflects the effect on an owner's data, delivery or machine; for #163 t
 | Checkpoint bytes per idle heartbeat | 822,695 | 0 | Go benchmark, checkpoint sized like the largest recorded one |
 | Heartbeat windows without recorded activity | 1,131 of 2,054 (55%) | not remeasured | Read-only query of recorded executions |
 
-Desktop, one AgentMock run on macOS arm64 with `wails dev` near `614e1cc`: application maximum RSS 269 MiB, mean CPU 27.3%, UI latency p95 9.1 ms and p99 31.7 ms, one long task. This is one short run of the development build, with no before value. It excludes WebView and harness processes, so it says nothing about total memory of a real turn.
+Desktop workflow, one AgentMock run on macOS arm64 with `wails dev` at `14cae17`: application maximum RSS 276 MiB, mean CPU 26.3%, UI latency p95 9.0 ms and p99 27.1 ms, one long task.
+
+Soak of 24 consecutive executions in one application session (`tests/ui/soak.mjs`):
+
+| After | RSS | Threads | Open files | of which worktree locks | Children | Page heap | Listeners |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Round 1 | 254 MiB | 61 | 78 | 4 | 0 | 8.3 MiB | 332 |
+| Round 12 | 264 MiB | 59 | 122 | 48 | 0 | 9.2 MiB | 332 |
+| Round 24 | 309 MiB | 60 | 174 | 96 | 0 | 9.5 MiB | 332 |
+| All stopped | 310 MiB | 60 | 78 | 0 | 0 | not sampled | not sampled |
+
+An issue in review keeps its worktrees locked on purpose (#128), one open file per worktree. RSS moved between 254 and 310 MiB without a steady slope; a previous 24-round run ended at 279 MiB. Minutes of mock executions cannot exclude a slow leak over hours. All desktop figures are for the development build, have no before value and exclude WebView and harness processes, so they say nothing about the memory of a real turn.
 
 DuckDB opened on a scratch copy adds about 145 MB RSS and 39 threads, stays flat when idle and accounts for 27 MB itself. Changing its `threads` or `memory_limit` did not lower RSS, so no setting was changed.
 
@@ -52,12 +86,12 @@ DuckDB opened on a scratch copy adds about 145 MB RSS and 39 threads, stays flat
 | B Environment | macOS arm64, Go 1.26.11, Node 22 | Intel, other macOS versions, missing or outdated tools end to end |
 | C Collaboration and review | Review gate read; snapshot and independence tests | Full cycle with real harnesses on this branch |
 | D Process lifecycle | Exit, Stop, escaped descendants, stalled input, identity reuse | Descendants left when the application itself is killed |
-| E Memory and resources | Transcript, checkpoint, DuckDB, one desktop run | Soak over hours, 8 GB machine, repeated project switching |
+| E Memory and resources | Transcript, checkpoint, DuckDB, 24-execution soak | Hours of use, 8 GB machine, repeated project switching, persistent sessions |
 | F Token efficiency | Cache share arithmetic, prompt fixtures | Native token cost before and after |
-| G Workspace isolation | Submodules, snapshots, ownership tests | Very large repositories, full disk |
+| G Workspace isolation | Submodules; 45 attempts to run code from repositories planted in a worktree, none ran; snapshots and ownership tests | Very large repositories, full disk during capture |
 | H Delivery | Retarget, external merge, crash at each step | A real GitHub pull request; the provider was a fixture |
-| I Storage | Ledger gap, drift, repair, recovery | Full disk, power loss during migration |
-| J Security | Loopback authentication, scope revocation, redaction and bounds read; submodule case attacked locally; `govulncheck` 0 called, `npm audit` 0 | External penetration test, signed package |
+| I Storage | Ledger gap, drift, repair, recovery; upgrade on a full disk image at 22 free-space levels, no rows lost and every database opened once space returned; kill and restart of the desktop application | Power loss |
+| J Security | Loopback authentication, scope revocation, redaction and bounds read; submodule case attacked locally; arguments of every process launch read, none reaches a shell unquoted; `govulncheck` 0 called, `npm audit` 0 | External penetration test, signed package |
 | K Desktop UI | 30 workflow and 22 navigation checks; listeners, timers and React roots read, no accumulation found | VoiceOver, packaged WebView |
 | L Observability | Unavailable counters stay unavailable; telemetry suites | Telemetry loss under sustained load |
 
@@ -71,6 +105,7 @@ DuckDB opened on a scratch copy adds about 145 MB RSS and 39 threads, stays flat
 4. Processes left running by a turn that completes normally are not ended; only Stop ends them. Some are intentional, such as development servers.
 5. Submodules nested inside a submodule are not compared.
 6. DuckDB has no explicit memory cap.
+7. The telemetry write-ahead file is created readable by other accounts. The application's data directory is private (0700), so they cannot reach it unless `AE_DATA_DIR` names an existing open directory.
 
 ## Threat model
 
@@ -89,12 +124,12 @@ go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...
 go test -race ./internal/external/agent ./internal/external/acpclient ./internal/external/workspace ./internal/service/deliveries ./internal/service/issues
 ```
 
-For a red result, map the changed file to its `git show <fix>^:<path>` copy in a JSON overlay and pass it with `go test -overlay`. The desktop run is `app/tests/ui/run.sh`; use an isolated data directory and AgentMock.
+For a red result, map the changed file to its `git show <fix>^:<path>` copy in a JSON overlay and pass it with `go test -overlay`. The desktop run is `app/tests/ui/run.sh`; it uses an isolated data directory and AgentMock. Add `soak.mjs` with `SOAK_ROUNDS` for the soak.
 
 ## Next actions
 
-1. Record the race suite, lint and CI result on the final revision.
+1. Obtain a green macOS CI run on the branch head.
 2. Have another engineer verify the fixes, starting with #169, #170, #171 and #174.
-3. Measure a soak with repeated executions: RSS, descriptors, goroutines, child processes.
-4. Exercise the packaged build.
+3. Run one full collaboration cycle with real harnesses, after the owner authorizes the inference.
+4. Run `tests/ui/soak.mjs` for hours, and the signed package on an 8 GB machine.
 5. Obtain decisions on residual risks 1 and 2.
