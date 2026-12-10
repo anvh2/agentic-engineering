@@ -17,6 +17,14 @@ const run = (command, ...args) => { try { return execFileSync(command, args, { e
 const worktreesPerIssue = 4; // two roles in two repositories
 const lines = (text) => (text ? text.split("\n").length : 0);
 
+// RSS also counts memory the application has freed and macOS has not taken back.
+// The physical footprint does not, so judge memory growth by it. Null when the
+// tool does not report it.
+const footprintMiB = (pid) => {
+  const [, size, unit] = run("footprint", "-p", pid).match(/Footprint: ([\d.]+) (KB|MB|GB)/) ?? [];
+  return size ? Math.round(Number(size) * { KB: 1 / 1024, MB: 1, GB: 1024 }[unit]) : null;
+};
+
 const processSample = () => {
   const pid = run("lsof", "-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-t").split("\n")[0];
   const parents = run("ps", "-axo", "pid=,ppid=").split("\n").map((row) => row.trim().split(/\s+/));
@@ -24,6 +32,7 @@ const processSample = () => {
   for (let i = 0; i < tree.length; i++) tree.push(...parents.filter(([, parent]) => parent === tree[i]).map(([child]) => child));
   return {
     rssMiB: Math.round(Number(run("ps", "-o", "rss=", "-p", pid)) / 1024),
+    footprintMiB: footprintMiB(pid),
     threads: lines(run("ps", "-M", "-p", pid)) - 1,
     files: lines(run("lsof", "-nP", "-p", pid)) - 1,
     children: tree.length - 1,
