@@ -361,20 +361,27 @@ func (s *codexSession) call(ctx context.Context, method string, params any, resu
 	if err := s.write(ctx, map[string]any{"id": id, "method": method, "params": params}); err != nil {
 		return err
 	}
+	var reply codexRPC
 	select {
-	case reply := <-response:
-		if len(reply.Error) != 0 && string(reply.Error) != "null" {
-			return fmt.Errorf("%s rejected", method)
-		}
-		if result != nil && json.Unmarshal(reply.Result, result) != nil {
-			return fmt.Errorf("invalid %s response", method)
-		}
-		return nil
+	case reply = <-response:
 	case <-s.done:
-		return ErrSessionLost
+		// The reply may have been read before the process ended, and a select
+		// between two ready channels is random (#148).
+		select {
+		case reply = <-response:
+		default:
+			return ErrSessionLost
+		}
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	if len(reply.Error) != 0 && string(reply.Error) != "null" {
+		return fmt.Errorf("%s rejected", method)
+	}
+	if result != nil && json.Unmarshal(reply.Result, result) != nil {
+		return fmt.Errorf("invalid %s response", method)
+	}
+	return nil
 }
 
 func (s *codexSession) alive() bool {
