@@ -33,6 +33,17 @@ try{
  assert.deepEqual([sum.inputRuns,sum.outputRuns,sum.costRuns,sum.peakRuns,sum.runs],[2,2,1,2,3]);
  assert.equal(cacheShare(sum),"98%");
 
+ // Percentages require paired counters. A lost cumulative baseline can
+ // leave cache reads known while processed input is unknown.
+ for(const incomplete of [
+  {cacheRead:900,partial:true},
+  {inputTokens:100},
+  {inputTokens:100,cacheRead:90,partial:true},
+ ]){
+  const mixed=totals([{usage:[{inputTokens:100,cacheRead:80},incomplete]}]);
+  assert.equal(cacheShare(mixed),"Unavailable");
+ }
+
  // Nothing reported stays unavailable rather than zero.
  const none=totals([{usage:[{model:"x"}]}]);
  assert.deepEqual([none.input,none.cacheRead,none.peakContext,none.cost],[null,null,null,null]);
