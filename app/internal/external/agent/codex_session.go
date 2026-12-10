@@ -138,9 +138,8 @@ type codexSession struct {
 	effort      string
 	credential  string
 	grace       time.Duration
-	cmd         *exec.Cmd
+	process     *nativeProcess
 	stdin       io.WriteCloser
-	pgid        int
 	cleanup     func() error
 	tail        *tailBuffer
 	done        chan struct{}
@@ -208,20 +207,17 @@ func startCodexSession(ctx context.Context, spec TurnSpec, credential, fingerpri
 	if err != nil {
 		return nil, err
 	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, errors.Join(err, stdin.Close())
-	}
-	s := &codexSession{fingerprint: fingerprint, credential: credential, grace: grace, cmd: cmd, stdin: stdin,
+	s := &codexSession{fingerprint: fingerprint, credential: credential, grace: grace, stdin: stdin,
 		cleanup: cleanup, tail: &tailBuffer{max: StderrTailBytes}, done: make(chan struct{}),
 		pending: map[int64]chan codexRPC{}, degraded: degraded, homes: CodexHomes(env["CODEX_HOME"])}
 	cmd.Stderr = s.tail
-	if err := cmd.Start(); err != nil {
-		return nil, errors.Join(err, stdin.Close(), stdout.Close())
+	process, err := startProcess(cmd)
+	if err != nil {
+		return nil, errors.Join(err, stdin.Close())
 	}
 	cleanupOnError = false
-	s.pgid = cmd.Process.Pid
-	go s.read(stdout)
+	s.process = process
+	go s.read()
 	startup, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var response struct {
@@ -236,7 +232,7 @@ func startCodexSession(ctx context.Context, spec TurnSpec, credential, fingerpri
 		s.close(grace)
 		return nil, fmt.Errorf("Codex initialize: %w", err)
 	}
-	if err := s.notify("initialized", map[string]any{}); err != nil {
+	if err := s.notify(startup, "initialized", map[string]any{}); err != nil {
 		s.close(grace)
 		return nil, err
 	}
@@ -275,8 +271,8 @@ func startCodexSession(ctx context.Context, spec TurnSpec, credential, fingerpri
 	return s, nil
 }
 
-func (s *codexSession) read(stdout io.Reader) {
-	readErr := readLines(stdout, func(line []byte) {
+func (s *codexSession) read() {
+	readErr := readLines(s.process.stdout, func(line []byte) {
 		line = redactLine(line, s.credential)
 		var message codexRPC
 		if json.Unmarshal(line, &message) != nil {
@@ -285,8 +281,12 @@ func (s *codexSession) read(stdout io.Reader) {
 		if message.Method != "" && len(message.ID) != 0 {
 			// App-server requests need explicit Human handling. This transport
 			// never turns an approval request into an implicit approval.
-			_ = s.write(map[string]any{"id": json.RawMessage(message.ID), "error": map[string]any{
+			// This goroutine also drains the harness's output, so a reply the
+			// harness does not read must not hold it.
+			reply, cancel := context.WithTimeout(context.Background(), s.grace)
+			_ = s.write(reply, map[string]any{"id": json.RawMessage(message.ID), "error": map[string]any{
 				"code": -32000, "message": "approval unavailable in unattended execution"}})
+			cancel()
 		}
 		if len(message.ID) > 0 && message.Method == "" {
 			var id int64
@@ -309,34 +309,41 @@ func (s *codexSession) read(stdout io.Reader) {
 		}
 	})
 	if readErr != nil {
-		_ = signalProcessGroup(s.pgid, syscall.SIGKILL)
-		_, _ = io.Copy(io.Discard, stdout)
+		_ = s.process.kill()
+		_, _ = io.Copy(io.Discard, s.process.stdout)
 	}
-	waitErr := s.cmd.Wait()
+	waitErr := s.process.wait()
 	s.mu.Lock()
-	s.exit = s.cmd.ProcessState.ExitCode()
-	var exitErr *exec.ExitError
-	if waitErr != nil && !errors.As(waitErr, &exitErr) {
-		s.exitErr = waitErr
-	}
-	s.exitErr = errors.Join(s.exitErr, readErr)
+	s.exit = s.process.cmd.ProcessState.ExitCode()
+	s.exitErr = errors.Join(waitErr, readErr)
 	s.mu.Unlock()
 	close(s.done)
 }
 
-func (s *codexSession) write(message any) error {
+// write sends one message. Writers queue behind each other; one whose ctx ends
+// closes the input, which also releases the writer it waits for.
+func (s *codexSession) write(ctx context.Context, message any) error {
 	data, err := json.Marshal(message)
 	if err != nil {
 		return err
 	}
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	_, err = s.stdin.Write(append(data, '\n'))
-	return err
+	return writeInput(ctx, &sharedInput{WriteCloser: s.stdin, mu: &s.writeMu}, append(data, '\n'))
 }
 
-func (s *codexSession) notify(method string, params any) error {
-	return s.write(map[string]any{"method": method, "params": params})
+// sharedInput serializes the messages several goroutines write to one input.
+type sharedInput struct {
+	io.WriteCloser
+	mu *sync.Mutex
+}
+
+func (i *sharedInput) Write(data []byte) (int, error) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.WriteCloser.Write(data)
+}
+
+func (s *codexSession) notify(ctx context.Context, method string, params any) error {
+	return s.write(ctx, map[string]any{"method": method, "params": params})
 }
 
 func (s *codexSession) call(ctx context.Context, method string, params any, result any) error {
@@ -351,7 +358,7 @@ func (s *codexSession) call(ctx context.Context, method string, params any, resu
 		delete(s.pending, id)
 		s.mu.Unlock()
 	}()
-	if err := s.write(map[string]any{"id": id, "method": method, "params": params}); err != nil {
+	if err := s.write(ctx, map[string]any{"id": id, "method": method, "params": params}); err != nil {
 		return err
 	}
 	select {
@@ -384,7 +391,7 @@ func (s *codexSession) close(grace time.Duration) {
 	select {
 	case <-s.done:
 	case <-time.After(grace):
-		_ = signalProcessGroup(s.pgid, syscall.SIGKILL)
+		_ = s.process.kill()
 		<-s.done
 	}
 	if s.cleanup != nil {
@@ -455,7 +462,7 @@ func (s *codexSession) turn(ctx context.Context, spec TurnSpec, emit func(Event)
 		case <-state.finished:
 		case <-s.done:
 		case <-time.After(s.grace):
-			_ = signalProcessGroup(s.pgid, syscall.SIGKILL)
+			_ = s.process.kill()
 			<-s.done
 		}
 		state.mu.Lock()

@@ -166,9 +166,8 @@ type claudeSession struct {
 	fingerprint string
 	credential  string // redacted from every event; never logged
 	nativeID    string
-	cmd         *exec.Cmd
+	process     *nativeProcess
 	stdin       io.WriteCloser
-	pgid        int
 	cleanup     func() error
 	tail        *tailBuffer
 	degraded    string // why optional telemetry is off for this process; reported by every turn
@@ -234,30 +233,27 @@ func startClaudeSession(ctx context.Context, spec TurnSpec, credential, fingerpr
 	if err != nil {
 		return nil, err
 	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	s := &claudeSession{grace: grace, fingerprint: fingerprint, credential: credential, cmd: cmd, stdin: stdin, cleanup: cleanup,
+	s := &claudeSession{grace: grace, fingerprint: fingerprint, credential: credential, stdin: stdin, cleanup: cleanup,
 		tail: &tailBuffer{max: StderrTailBytes}, done: make(chan struct{}), degraded: degraded}
 	cmd.Stderr = s.tail
-	if err := cmd.Start(); err != nil {
-		return nil, err
+	process, err := startProcess(cmd)
+	if err != nil {
+		return nil, errors.Join(err, stdin.Close())
 	}
-	s.pgid = cmd.Process.Pid
+	s.process = process
 	if spec.NativeSessionID != "" {
 		s.nativeID = spec.NativeSessionID
 	} else {
 		s.nativeID = spec.NewSessionID
 	}
-	go s.read(stdout)
+	go s.read()
 	return s, nil
 }
 
 // read feeds stdout lines to whichever turn is in flight and records how the
 // process ended. Lines that arrive between turns are not attributed to any turn.
-func (s *claudeSession) read(stdout io.Reader) {
-	readErr := readLines(stdout, func(line []byte) {
+func (s *claudeSession) read() {
+	readErr := readLines(s.process.stdout, func(line []byte) {
 		s.mu.Lock()
 		h := s.handler
 		s.mu.Unlock()
@@ -266,17 +262,13 @@ func (s *claudeSession) read(stdout io.Reader) {
 		}
 	})
 	if readErr != nil {
-		_ = signalProcessGroup(s.pgid, syscall.SIGKILL)
-		_, _ = io.Copy(io.Discard, stdout)
+		_ = s.process.kill()
+		_, _ = io.Copy(io.Discard, s.process.stdout)
 	}
-	waitErr := s.cmd.Wait()
+	waitErr := s.process.wait()
 	s.mu.Lock()
-	s.exit = s.cmd.ProcessState.ExitCode()
-	var exitErr *exec.ExitError
-	if waitErr != nil && !errors.As(waitErr, &exitErr) {
-		s.exitErr = waitErr
-	}
-	s.exitErr = errors.Join(s.exitErr, readErr)
+	s.exit = s.process.cmd.ProcessState.ExitCode()
+	s.exitErr = errors.Join(waitErr, readErr)
 	s.mu.Unlock()
 	close(s.done)
 }
@@ -339,7 +331,12 @@ func (s *claudeSession) turn(ctx context.Context, prompt string, fresh bool, emi
 	if err != nil {
 		return TurnResult{}, err
 	}
-	if _, err := s.stdin.Write(append(payload, '\n')); err != nil {
+	if err := writeInput(ctx, s.stdin, append(payload, '\n')); err != nil {
+		if ctx.Err() != nil {
+			// The harness has no complete message to act on. Its input is closed,
+			// so the caller replaces the process.
+			return TurnResult{Interrupted: true}, err
+		}
 		if !s.alive() || errors.Is(err, syscall.EPIPE) || errors.Is(err, os.ErrClosed) {
 			return TurnResult{}, errBeforeTurn
 		}
@@ -387,8 +384,10 @@ func (s *claudeSession) interrupt(finished <-chan struct{}, grace time.Duration)
 	s.mu.Unlock()
 	request, err := json.Marshal(map[string]any{"type": "control_request", "request_id": id,
 		"request": map[string]string{"subtype": "interrupt"}})
+	ctx, cancel := context.WithTimeout(context.Background(), grace)
+	defer cancel()
 	if err == nil {
-		_, err = s.stdin.Write(append(request, '\n'))
+		err = writeInput(ctx, s.stdin, append(request, '\n'))
 	}
 	if err == nil {
 		select {
@@ -396,10 +395,10 @@ func (s *claudeSession) interrupt(finished <-chan struct{}, grace time.Duration)
 			return
 		case <-s.done:
 			return
-		case <-time.After(grace):
+		case <-ctx.Done():
 		}
 	}
-	_ = signalProcessGroup(s.pgid, syscall.SIGKILL)
+	_ = s.process.kill()
 	<-s.done
 }
 
@@ -416,7 +415,7 @@ func (s *claudeSession) close(grace time.Duration) {
 	select {
 	case <-s.done:
 	case <-time.After(grace):
-		_ = signalProcessGroup(s.pgid, syscall.SIGKILL)
+		_ = s.process.kill()
 		<-s.done
 	}
 	if s.cleanup != nil {

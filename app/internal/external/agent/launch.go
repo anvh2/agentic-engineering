@@ -143,49 +143,29 @@ func RunProcess(ctx context.Context, spec ProcessSpec) (ProcessResult, error) {
 	} else if spec.Stdin != nil {
 		cmd.Stdin = strings.NewReader(string(spec.Stdin))
 	} // nil Stdin is /dev/null: the CLIs otherwise wait for piped input
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return ProcessResult{}, err
-	}
 	tail := &tailBuffer{max: StderrTailBytes}
 	cmd.Stderr = tail
-	if err := cmd.Start(); err != nil {
+	process, err := startProcess(cmd)
+	if err != nil {
 		return ProcessResult{}, fmt.Errorf("%w: %w", ErrNotStarted, err)
 	}
-	pgid := cmd.Process.Pid
 
 	grace := spec.Grace
 	if grace <= 0 {
 		grace = DefaultGrace
 	}
-	exited := make(chan struct{})
-	watcherDone := make(chan struct{})
-	watcherErr := make(chan error, 2)
-	var interrupted bool
-	var mu sync.Mutex
+	var (
+		stopErr     error
+		interrupted bool
+	)
+	stopped := make(chan struct{})
 	go func() {
-		defer close(watcherDone)
+		defer close(stopped)
 		select {
-		case <-exited:
-			return
+		case <-process.exited:
 		case <-ctx.Done():
-		}
-		mu.Lock()
-		interrupted = true
-		mu.Unlock()
-		if err := signalProcessGroup(pgid, syscall.SIGINT); err != nil {
-			watcherErr <- err
-			if killErr := signalProcessGroup(pgid, syscall.SIGKILL); killErr != nil {
-				watcherErr <- killErr
-			}
-			return
-		}
-		select {
-		case <-exited:
-		case <-time.After(grace):
-			if err := signalProcessGroup(pgid, syscall.SIGKILL); err != nil {
-				watcherErr <- err
-			}
+			interrupted = true
+			stopErr = process.stop(grace)
 		}
 	}()
 
@@ -201,7 +181,7 @@ func RunProcess(ctx context.Context, spec ProcessSpec) (ProcessResult, error) {
 			} else {
 				select {
 				case <-spec.HoldStdin:
-				case <-exited:
+				case <-process.exited:
 				case <-ctx.Done():
 				}
 			}
@@ -215,40 +195,25 @@ func RunProcess(ctx context.Context, spec ProcessSpec) (ProcessResult, error) {
 	if spec.OnStart != nil {
 		spec.OnStart()
 	}
-	readErr := readLines(stdout, spec.OnLine)
+	readErr := readLines(process.stdout, spec.OnLine)
 	if readErr != nil {
 		// Stop the producer; we can no longer consume its stream.
-		if err := signalProcessGroup(pgid, syscall.SIGKILL); err != nil {
-			readErr = errors.Join(readErr, fmt.Errorf("kill process group after stdout failure: %w", err))
+		if err := process.kill(); err != nil {
+			readErr = errors.Join(readErr, fmt.Errorf("kill process after stdout failure: %w", err))
 		}
-		if _, drainErr := io.Copy(io.Discard, stdout); drainErr != nil {
+		if _, drainErr := io.Copy(io.Discard, process.stdout); drainErr != nil {
 			readErr = errors.Join(readErr, fmt.Errorf("drain stdout after stream failure: %w", drainErr))
 		}
 	}
-	waitErr := cmd.Wait()
-	close(exited)
-	<-watcherDone
+	waitErr := process.wait()
+	<-stopped
 	<-inputDone
 	if inputErr != nil && !errors.Is(inputErr, syscall.EPIPE) {
 		readErr = errors.Join(readErr, inputErr)
 	}
-	close(watcherErr)
-	for err := range watcherErr {
-		readErr = errors.Join(readErr, err)
-	}
 
-	res := ProcessResult{ExitCode: cmd.ProcessState.ExitCode(), StderrTail: tail.String()}
-	mu.Lock()
-	res.Interrupted = interrupted
-	mu.Unlock()
-	if readErr != nil {
-		return res, readErr
-	}
-	var exitErr *exec.ExitError
-	if waitErr != nil && !errors.As(waitErr, &exitErr) {
-		return res, waitErr
-	}
-	return res, nil
+	res := ProcessResult{ExitCode: cmd.ProcessState.ExitCode(), StderrTail: tail.String(), Interrupted: interrupted}
+	return res, errors.Join(readErr, stopErr, waitErr)
 }
 
 // signalProcessGroup treats ESRCH as successful cleanup because the child can
