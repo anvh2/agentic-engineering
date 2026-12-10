@@ -254,6 +254,7 @@ type execution struct {
 	uid        string
 	version    int64
 	persistErr error
+	persisted  [sha256.Size]byte // digest of the last saved checkpoint
 	// restartRounds asks the next run to restart the round budget after it
 	// holds its workspace. Guarded by Service.mu; not persisted.
 	restartRounds bool

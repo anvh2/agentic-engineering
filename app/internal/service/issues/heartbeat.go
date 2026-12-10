@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// startHeartbeat checkpoints a running turn periodically, so a crash loses at
-// most one interval of progress. The returned function stops the heartbeat and
+// startHeartbeat checkpoints a running turn periodically when it made progress,
+// so a crash loses at most one interval of it. The returned function stops the heartbeat and
 // waits for it.
 func (s *Service) startHeartbeat(ctx context.Context, e *execution) func() {
 	ctx, cancel := context.WithCancel(ctx)
@@ -22,7 +22,7 @@ func (s *Service) startHeartbeat(ctx context.Context, e *execution) func() {
 			case <-ticker.C:
 				s.mu.Lock()
 				// A failed checkpoint records itself and cancels the worker.
-				err := s.persistLocked(e)
+				err := s.persistChangedLocked(e)
 				s.mu.Unlock()
 				if err != nil {
 					return

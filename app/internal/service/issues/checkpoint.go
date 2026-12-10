@@ -2,6 +2,7 @@ package issues
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -99,35 +100,7 @@ func (s *Service) persistLocked(e *execution) error {
 	e.view.UpdatedAt = now()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(s.ctx), checkpointTimeout)
 	defer cancel()
-	view := e.view
-	view.Repositories = slices.Clone(view.Repositories)
-	for i := range view.Repositories {
-		view.Repositories[i].Patch = ""
-	}
-	checkpoint := ExecutionCheckpoint{
-		View:              view,
-		Request:           e.request,
-		Assignee:          e.assignee.checkpoint(),
-		Reviewer:          e.reviewer.checkpoint(),
-		Prepared:          e.prepared,
-		Submitted:         e.submitted,
-		SubmittedRevision: e.submittedRevision,
-		Verdict:           e.verdict,
-		Trees:             e.trees,
-		Pending:           e.pending,
-		Queued:            e.queued,
-		CommentsSeen:      e.commentsSeen,
-		Receipts:          e.receipts,
-		ProjectSnapshot:   e.projectSnapshot,
-		ContextSnapshots:  e.contextSnapshots,
-		RequestID:         e.requestID,
-		Requests:          e.requests,
-		History:           e.history,
-		PriorRuns:         e.priorRuns,
-		Rejection:         e.rejection,
-		Summarized:        e.summarized,
-	}
-	data, err := json.Marshal(checkpoint)
+	data, err := e.checkpoint()
 	if err == nil {
 		record := store.ExecutionCheckpoint{
 			UID:         e.uid,
@@ -151,8 +124,53 @@ func (s *Service) persistLocked(e *execution) error {
 	}
 	e.version++
 	e.persistErr = nil
+	e.persisted = sha256.Sum256(data)
 	s.notify(e.view.IssueID)
 	return nil
+}
+
+// persistChangedLocked saves the execution only when it differs from its last
+// checkpoint. A long conversation makes a checkpoint of hundreds of kilobytes,
+// and an agent that is thinking records nothing for many heartbeats.
+func (s *Service) persistChangedLocked(e *execution) error {
+	if e.persistErr == nil {
+		if data, err := e.checkpoint(); err == nil && sha256.Sum256(data) == e.persisted {
+			return nil
+		}
+	}
+	return s.persistLocked(e)
+}
+
+// checkpoint encodes the execution's durable state. Callers hold Service.mu.
+func (e *execution) checkpoint() ([]byte, error) {
+	view := e.view
+	view.Repositories = slices.Clone(view.Repositories)
+	for i := range view.Repositories {
+		view.Repositories[i].Patch = ""
+	}
+	return json.Marshal(ExecutionCheckpoint{
+		View:              view,
+		Request:           e.request,
+		Assignee:          e.assignee.checkpoint(),
+		Reviewer:          e.reviewer.checkpoint(),
+		Prepared:          e.prepared,
+		Submitted:         e.submitted,
+		SubmittedRevision: e.submittedRevision,
+		Verdict:           e.verdict,
+		Trees:             e.trees,
+		Pending:           e.pending,
+		Queued:            e.queued,
+		CommentsSeen:      e.commentsSeen,
+		Receipts:          e.receipts,
+		ProjectSnapshot:   e.projectSnapshot,
+		ContextSnapshots:  e.contextSnapshots,
+		RequestID:         e.requestID,
+		Requests:          e.requests,
+		History:           e.history,
+		PriorRuns:         e.priorRuns,
+		Rejection:         e.rejection,
+		Summarized:        e.summarized,
+	})
 }
 
 func (p participant) checkpoint() participantCheckpoint {
