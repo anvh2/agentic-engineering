@@ -196,22 +196,23 @@ func TestReworkAcceptanceAndRestartInBothDirections(t *testing.T) {
 func TestStopKeepsPartialWorkAndRetryResumes(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, Heartbeat: 10 * time.Millisecond})
 	started := make(chan agent.TurnSpec, 1)
-	f.AssigneeAdapter().Queue(f.Hang(map[string]string{"0/hello.txt": "partial\n"}, started))
+	turn := f.Hang(map[string]string{"0/hello.txt": "partial\n"}, started)
+	turn.Events = agentmock.CommandEvents(f.AssigneeAdapter().Kind(), 1, "go vet ./partial", true)
+	f.AssigneeAdapter().Queue(turn)
 	f.Start(t)
 	first := <-started
 
-	version := func() int64 {
+	// What the turn has done so far is durable while it still runs.
+	saved := func() bool {
 		records, err := f.DB.LoadExecutions(context.Background())
 		if err != nil || len(records) != 1 {
 			t.Fatalf("load checkpoints: %v", err)
 		}
-		return records[0].Version
+		return strings.Contains(string(records[0].Data), "go vet ./partial")
 	}
-	before := version()
-	deadline := time.Now().Add(10 * time.Second)
-	for version() < before+2 {
+	for deadline := time.Now().Add(10 * time.Second); !saved(); {
 		if time.Now().After(deadline) {
-			t.Fatal("a running turn was not checkpointed")
+			t.Fatal("the progress of a running turn was not checkpointed")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
