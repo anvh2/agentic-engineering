@@ -122,7 +122,24 @@ Positive OTLP ingestion (#149) on the dev build of the fixed revision, one nativ
 
 Verification: `gofmt`, `go vet ./...` (also with `-tags duckdbintegration`), `go test -race ./...` and the DuckDB-tagged tests (results in the commit message and CI).
 
-Limitations, not claimed fixed: a Codex child can run for up to about 5 s after the app is killed, so a Retry started inside that window could overlap it (not reproduced); interrupted turns of the persistent app-server path are not reconciled from the rollout; the Tracer labels turns by attempt order.
+Limitations, not claimed fixed: a Codex child can run for up to about 5 s after the app is killed, so a Retry started inside that window could overlap it (not reproduced); interrupted turns of the persistent app-server path are not reconciled from the rollout.
+
+## Adversarial reliability cycle 3 (2026-12-10): project isolation and delivery failure
+
+No inference was needed; both scenarios ran against the owner app and the throwaway project. Evidence labels as above.
+
+| Scenario | Result | Evidence |
+| --- | --- | --- |
+| Project switching and board isolation | **native PASS, no defect** | Through the real UI, each of five projects showed exactly its own issues (counts and keys equal the read-only database copy: BPDT 6, AEP 2 and 14, M1F 5, QA-16 alone); "All" shows "No project selected". Projects that share an issue prefix (`AEP`) never share a key, because the number is allocated globally. The saved selection persists, and a stale saved selection is ignored at startup (`main.ts` checks it against the project list). The saved selection was restored to the throwaway project afterwards |
+| Delivery to a repository that cannot take the commit (partial failure) | **native PASS, no defect** | BPDT-03 accepted with Local commits while the delivery branch name already held other content in the throwaway repository. The delivery went `FAILED` with a sanitized reason, a next action and `retryAllowed`; the issue stayed accepted; the checkout and `main` were untouched; nothing was committed |
+| Retry safety and idempotency | **native PASS** | A retry with the conflict still present failed the same way and added no commit. After the conflicting branch was removed, one retry produced exactly one commit (`main..delivery/bpdt-03-a1-repo` = 1, author `Agentic Engineering <runtime@localhost>`); a second retry with the now-stale revision was refused ("cannot be retried in its current state") and changed nothing |
+| Delivery after project configuration changes | **code read, hermetic coverage** | A delivery keeps the repository paths of its plan and never re-reads the project, so unlinking or re-pointing a repository later cannot redirect it |
+
+Observation, not a defect: a card reads "Delivery: Unavailable" until the page loads that issue's delivery. The probe accepted through the bridge, bypassing the UI's own load, and a reload showed "Completed, 1/1 repositories".
+
+CI on `bddbe65` found one defect of the cycle-2 change: the lint job rejected the now-unused helper `nowUTC`; it is removed and `golangci-lint` v2.15.0 reports 0 issues over `./...`.
+
+Not exercised natively: a two-repository partial delivery (hermetic: `TestChangedSnapshotFailsOnlyItsRepositoryAndNeedsANewReview`, `TestFailedUpstreamBlocksDownstreamAndRecoveryResumesIt`, `TestRestartAfterACommitCrashReconcilesWithoutDuplicates`); an application kill inside the commit window; push and pull-request failure, which need a remote.
 
 ## Not claimed
 

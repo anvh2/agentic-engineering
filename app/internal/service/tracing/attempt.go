@@ -536,8 +536,6 @@ func Fingerprint(parts ...string) []byte {
 	return sum[:]
 }
 
-func nowUTC() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
-
 // once reports whether this is the first submission of the record UID.
 func (a *Attempt) once(uid string) bool {
 	a.mu.Lock()
