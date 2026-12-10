@@ -193,12 +193,16 @@ func (s *Service) merge(ctx context.Context, g delivery.Group, r delivery.Reposi
 			return s.failOperation(ctx, g, r, delivery.Merge, fmt.Errorf("the pull request cannot be merged once ready: protection %s", status.Protection))
 		}
 	}
-	commit, err := s.provider.Merge(ctx, repository, r.PullRequest.Number, authorized)
+	merged, err := s.provider.Merge(ctx, repository, r.PullRequest.Number, authorized)
 	if err != nil {
 		logger.Error(err, "Provider.Merge")
 		return s.failOperation(ctx, g, r, delivery.Merge, err)
 	}
-	return s.mergeDone(ctx, g, r, commit)
+	// The target branch can change between the check above and the merge.
+	if foreign := mismatch(r, merged); foreign != nil {
+		return s.refuseOperation(ctx, g, r, delivery.Merge, *foreign)
+	}
+	return s.mergeDone(ctx, g, r, merged.MergeCommit)
 }
 
 func (s *Service) mergeDone(ctx context.Context, g delivery.Group, r delivery.RepositoryDelivery, commit string) (stepResult, error) {

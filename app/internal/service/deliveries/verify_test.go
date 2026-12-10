@@ -425,4 +425,27 @@ func TestARetargetedPullRequestIsNotDelivered(t *testing.T) {
 		b.drive()
 		undelivered(t, b, delivery.RecoveryRetryable)
 	})
+	// GitHub can hold a merge to a head but not to a target branch, so this one
+	// cannot be prevented. It must not count as the approved delivery.
+	t.Run("while the provider merges", func(t *testing.T) {
+		b := newBed(t, "api")
+		b.open()
+		b.ready("api")
+		b.provider.retargetTo = "experimental"
+		r := b.repo("api")
+		if err := b.service.Merge(b.ctx, issueUID, r.Path, r.DeliveryCommit); err != nil && !errors.Is(err, erp.DeliveryFailed) {
+			t.Fatal(err)
+		}
+		b.drive()
+		if len(b.provider.merges) != 1 {
+			t.Fatalf("merges = %v, want the one that raced", b.provider.merges)
+		}
+		got := b.repo("api")
+		if got.Status != delivery.Failed || got.Recovery.Class != delivery.RecoveryReviewRequired || !strings.Contains(got.Recovery.Reason, "experimental") {
+			t.Fatalf("repository = %s, recovery = %+v", got.Status, got.Recovery)
+		}
+		if got.MergedCommit != "" || b.issueStatus() != working.InReview {
+			t.Fatalf("credited a merge into another branch: %q, issue %s", got.MergedCommit, b.issueStatus())
+		}
+	})
 }

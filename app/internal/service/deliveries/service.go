@@ -48,7 +48,7 @@ type Provider interface {
 	CreateDraft(ctx context.Context, request remote.CreateRequest) (remote.PullRequest, error)
 	Status(ctx context.Context, repository remote.Repository, number int) (remote.Status, error)
 	MarkReady(ctx context.Context, repository remote.Repository, number int) error
-	Merge(ctx context.Context, repository remote.Repository, number int, expectedHead string) (string, error)
+	Merge(ctx context.Context, repository remote.Repository, number int, expectedHead string) (remote.PullRequest, error)
 }
 
 // Registry answers whether a downstream repository can resolve a module version.

@@ -91,8 +91,8 @@ func (refusedProvider) MarkReady(context.Context, remote.Repository, int) error 
 	return errMockProvider
 }
 
-func (refusedProvider) Merge(context.Context, remote.Repository, int, string) (string, error) {
-	return "", errMockProvider
+func (refusedProvider) Merge(context.Context, remote.Repository, int, string) (remote.PullRequest, error) {
+	return remote.PullRequest{}, errMockProvider
 }
 
 func deliveryProvider() deliveries.Provider { return refusedProvider{} }

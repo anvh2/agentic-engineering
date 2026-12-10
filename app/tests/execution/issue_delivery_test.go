@@ -41,9 +41,9 @@ func (p noRemote) MarkReady(context.Context, remote.Repository, int) error {
 	return errors.New("no provider")
 }
 
-func (p noRemote) Merge(context.Context, remote.Repository, int, string) (string, error) {
+func (p noRemote) Merge(context.Context, remote.Repository, int, string) (remote.PullRequest, error) {
 	p.t.Error("a pull request was merged")
-	return "", errors.New("no provider")
+	return remote.PullRequest{}, errors.New("no provider")
 }
 
 type noRegistry struct{}

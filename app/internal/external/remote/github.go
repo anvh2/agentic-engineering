@@ -254,21 +254,22 @@ func (g *GitHub) MarkReady(ctx context.Context, repository Repository, number in
 }
 
 // Merge merges the pull request only if its head still is expectedHead, and
-// returns the merge commit. The provider enforces the head match, so a push
-// after review can never be merged by mistake.
-func (g *GitHub) Merge(ctx context.Context, repository Repository, number int, expectedHead string) (string, error) {
+// returns the pull request as it was merged. The provider enforces the head
+// match, so a push after review can never be merged by mistake. It cannot
+// enforce the target branch, so the caller must check the returned one.
+func (g *GitHub) Merge(ctx context.Context, repository Repository, number int, expectedHead string) (PullRequest, error) {
 	if err := checkHead(expectedHead); err != nil {
-		return "", err
+		return PullRequest{}, err
 	}
 	if _, err := g.run(ctx, "pr", "merge", strconv.Itoa(number), "--repo", repository.String(), "--merge", "--match-head-commit", expectedHead); err != nil {
-		return "", err
+		return PullRequest{}, err
 	}
 	status, err := g.Status(ctx, repository, number)
 	if err != nil {
-		return "", err
+		return PullRequest{}, err
 	}
 	if status.State != Merged {
-		return "", errors.New("the provider did not report the pull request as merged")
+		return PullRequest{}, errors.New("the provider did not report the pull request as merged")
 	}
-	return status.MergeCommit, nil
+	return status.PullRequest, nil
 }
