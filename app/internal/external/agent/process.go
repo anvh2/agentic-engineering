@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
+	"slices"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -20,6 +23,11 @@ const (
 	// holds, so everything the process itself wrote is read, while a
 	// descendant that keeps writing cannot keep the turn open.
 	outputBacklog = 1 << 20
+	// leftoverExit is how long what a finished harness left running may take to
+	// end by itself, and leftoverTerm how long after SIGTERM, before SIGKILL.
+	leftoverExit = 500 * time.Millisecond
+	leftoverTerm = 1500 * time.Millisecond
+	leftoverPoll = 25 * time.Millisecond
 )
 
 // nativeProcess is a started harness. It separates the exit of the harness
@@ -30,6 +38,13 @@ type nativeProcess struct {
 	// exited is closed once the process is gone and waitErr is set.
 	exited  chan struct{}
 	waitErr error
+	// settled is closed once nothing the harness started is known to run.
+	settled chan struct{}
+
+	mu sync.Mutex
+	// known are the descendants seen while the harness was alive. One that
+	// left its process group can be found no other way after it exits.
+	known map[processIdentity]struct{}
 }
 
 // startProcess starts cmd with its standard output connected to the returned
@@ -45,7 +60,7 @@ func startProcess(cmd *exec.Cmd) (*nativeProcess, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, errors.Join(err, reader.Close(), writer.Close())
 	}
-	p := &nativeProcess{cmd: cmd, exited: make(chan struct{})}
+	p := &nativeProcess{cmd: cmd, exited: make(chan struct{}), settled: make(chan struct{}), known: map[processIdentity]struct{}{}}
 	p.stdout = &processOutput{file: reader, exited: p.exited}
 	// The child has its own copy; ours would keep the stream open forever.
 	closeErr := writer.Close()
@@ -58,14 +73,83 @@ func startProcess(cmd *exec.Cmd) (*nativeProcess, error) {
 		close(p.exited)
 		// Wakes a read that started while the process was running.
 		_ = reader.SetReadDeadline(time.Now().Add(outputDrain))
+		p.endLeftovers()
+		close(p.settled)
 	}()
 	return p, nil
 }
 
-// wait returns the process's exit error once it is gone, and releases its
-// output. An exit status alone is not an error: callers read it from the state.
+// remember notes the descendants the harness has now. Call it when the harness
+// reports the end of its work and before it is asked to exit: once it is gone,
+// a command in its own session can no longer be traced to it.
+func (p *nativeProcess) remember() {
+	table, err := processTable()
+	if err != nil {
+		return // the process group is still ended
+	}
+	running := map[processIdentity]bool{}
+	for _, process := range table {
+		running[process.processIdentity] = true
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	maps.DeleteFunc(p.known, func(id processIdentity, _ struct{}) bool { return !running[id] })
+	for _, process := range descendantsIn(table, p.cmd.Process.Pid) {
+		p.known[process] = struct{}{}
+	}
+}
+
+// leftovers returns what the exited harness left running: descendants seen
+// before, and members of its process group. While the group has members its ID
+// is not given to a new process, so a process that has that ID now means the
+// group is gone and the ID belongs to somebody else.
+func (p *nativeProcess) leftovers() []processIdentity {
+	table, err := processTable()
+	if err != nil {
+		return nil
+	}
+	group := p.cmd.Process.Pid
+	reused := slices.ContainsFunc(table, func(process processEntry) bool { return process.pid == group })
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var left []processIdentity
+	for _, process := range table {
+		_, known := p.known[process.processIdentity]
+		if known || process.group == group && !reused {
+			left = append(left, process.processIdentity)
+		}
+	}
+	return left
+}
+
+// endLeftovers ends what a harness that has exited left running. Nobody owns
+// such a process any more, and it would hold the worktree against the next
+// turn. A tool server that is closing down gets the time to do it. A process
+// that cannot be signalled stays, and the workspace lease it holds reports it.
+func (p *nativeProcess) endLeftovers() {
+	for _, step := range []struct {
+		wait   time.Duration
+		signal syscall.Signal
+	}{{leftoverExit, syscall.SIGTERM}, {leftoverTerm, syscall.SIGKILL}} {
+		for deadline := time.Now().Add(step.wait); ; time.Sleep(leftoverPoll) {
+			left := p.leftovers()
+			if len(left) == 0 {
+				return
+			}
+			if time.Now().After(deadline) {
+				for _, process := range left {
+					_ = syscall.Kill(process.pid, step.signal)
+				}
+				break
+			}
+		}
+	}
+}
+
+// wait returns the process's exit error once it is gone with everything it
+// left running, and releases its output. An exit status alone is not an error: callers read it from the state.
 func (p *nativeProcess) wait() error {
-	<-p.exited
+	<-p.settled
 	_ = p.stdout.file.Close()
 	var exit *exec.ExitError
 	if errors.As(p.waitErr, &exit) {
@@ -142,13 +226,28 @@ type processIdentity struct {
 	started time.Time
 }
 
+// processEntry is one row of the process table.
+type processEntry struct {
+	processIdentity
+	parent int
+	group  int
+}
+
 // descendants lists the processes below root, however deep and in whichever
 // process group or session they run. It must run while root is alive: a child
 // whose parent is gone can no longer be traced to it.
 func descendants(root int) ([]processIdentity, error) {
-	children, err := processTable()
+	table, err := processTable()
 	if err != nil {
 		return nil, err
+	}
+	return descendantsIn(table, root), nil
+}
+
+func descendantsIn(table []processEntry, root int) []processIdentity {
+	children := map[int][]processIdentity{}
+	for _, process := range table {
+		children[process.parent] = append(children[process.parent], process.processIdentity)
 	}
 	var found []processIdentity
 	for queue := []int{root}; len(queue) > 0; queue = queue[1:] {
@@ -157,7 +256,7 @@ func descendants(root int) ([]processIdentity, error) {
 			queue = append(queue, child.pid)
 		}
 	}
-	return found, nil
+	return found
 }
 
 // killRemaining kills the listed processes that still run. One whose ID now
@@ -171,10 +270,8 @@ func killRemaining(listed []processIdentity) error {
 		return err
 	}
 	running := map[processIdentity]bool{}
-	for _, children := range table {
-		for _, process := range children {
-			running[process] = true
-		}
+	for _, process := range table {
+		running[process.processIdentity] = true
 	}
 	var failed error
 	for _, process := range listed {

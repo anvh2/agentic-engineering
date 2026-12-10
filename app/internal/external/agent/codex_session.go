@@ -394,6 +394,7 @@ func (s *codexSession) alive() bool {
 }
 
 func (s *codexSession) close(grace time.Duration) {
+	s.process.remember()
 	_ = s.stdin.Close()
 	select {
 	case <-s.done:
@@ -451,6 +452,7 @@ func (s *codexSession) turn(ctx context.Context, spec TurnSpec, emit func(Event)
 	state.setTurnID(response.Turn.ID)
 	select {
 	case <-state.finished:
+		s.process.remember()
 	case <-s.done:
 		// turn/completed may have landed in the same instant the process ended,
 		// and a select between two ready channels is random (#148).

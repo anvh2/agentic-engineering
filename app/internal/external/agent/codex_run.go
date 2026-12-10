@@ -57,6 +57,7 @@ func (CodexAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (r
 		Dir:        spec.Workdir,
 		Stdin:      []byte(spec.Prompt),
 		OnLine:     stream.line,
+		Finished:   func() bool { return stream.completed },
 	})
 	if err != nil {
 		// An unusable stream must not pass validation. Cancellation is still

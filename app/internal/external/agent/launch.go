@@ -86,6 +86,9 @@ type ProcessSpec struct {
 	// OnLine receives each stdout line in order, without the newline. The
 	// slice is only valid during the call.
 	OnLine func(line []byte)
+	// Finished reports, after a line, that the harness has finished its work and
+	// is about to exit. Nil means its output does not say so.
+	Finished func() bool
 	// OnStart runs after the child starts and before reading its stream.
 	OnStart func()
 	// Grace is how long an interrupted process may take to exit after SIGINT
@@ -195,7 +198,20 @@ func RunProcess(ctx context.Context, spec ProcessSpec) (ProcessResult, error) {
 	if spec.OnStart != nil {
 		spec.OnStart()
 	}
-	readErr := readLines(process.stdout, spec.OnLine)
+	onLine := spec.OnLine
+	if spec.Finished != nil {
+		finished := false
+		onLine = func(line []byte) {
+			if spec.OnLine != nil {
+				spec.OnLine(line)
+			}
+			if !finished && spec.Finished() {
+				finished = true
+				process.remember()
+			}
+		}
+	}
+	readErr := readLines(process.stdout, onLine)
 	if readErr != nil {
 		// Stop the producer; we can no longer consume its stream.
 		if err := process.kill(); err != nil {

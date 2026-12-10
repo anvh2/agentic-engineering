@@ -220,6 +220,7 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 		Env:        TurnEnv(spec, env),
 		Stdin:      []byte(spec.Prompt),
 		OnLine:     stream.line,
+		Finished:   func() bool { return stream.completed },
 	})
 	if err != nil {
 		if ctx.Err() != nil {
