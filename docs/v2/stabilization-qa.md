@@ -1,6 +1,6 @@
 # M1 stabilization checkpoint and handover
 
-Program branch `qa/m1-stabilization`, draft PR #168, from master `04cb3947baf4260d3699489abf96f6fc9658b303` (PR #154). Code described here ends at `287f43c`; `git log origin/master..HEAD` lists the increments. Merging and release acceptance belong to the owner.
+Program branch `qa/m1-stabilization`, draft PR #168, from master `04cb3947baf4260d3699489abf96f6fc9658b303` (PR #154). Code described here ends at `54af4d8`; `git log origin/master..HEAD` lists the increments. Merging and release acceptance belong to the owner. Performance evidence is in [performance-engineering.md](performance-engineering.md).
 
 ## Status
 
@@ -11,20 +11,20 @@ Program branch `qa/m1-stabilization`, draft PR #168, from master `04cb3947baf426
 
 Codex was unavailable after the first increment. Its handover covered #163 and the draft of this file. The same engineer wrote and verified every later fix, so red/green evidence exists but independent verification does not.
 
-### Verification on `287f43c`
+### Verification on `54af4d8`
 
 | Gate | Result |
 | --- | --- |
-| `go vet ./...` and `go test -race ./...` | Pass, 46 packages; `tests/execution` takes 594 s |
+| `go vet ./...` and `go test -race ./...` | Pass, 46 packages; `tests/execution` takes 638 s |
 | Tagged suites from CI: agentmock isolation, DuckDB integration, execution on DuckDB, collaboration, recovery and agent integration | Pass |
 | golangci-lint 2.15.0, gofmt, tagged `go vet` | Clean |
 | Frontend typecheck and tests | Pass, 12 tests |
 | govulncheck | 0 vulnerabilities called; 3 in imported packages and 1 in required modules are not called |
 | Desktop workflow and navigation (AgentMock, at `14cae17`) | 30/30 and 22/22 |
-| Soak of 24 executions | Pass |
-| Production build (`wails build`, unsigned) | Builds, 80 MB. Starts on an empty data directory, applies 37 migrations, idles near 145 MiB RSS with no child process, exits within a second of SIGTERM |
+| Soak of 24 executions (at `14cae17`) | Pass |
+| Production build (`wails build`, unsigned, at `287f43c`) | Builds, 80 MB. Starts on an empty data directory, applies 37 migrations, idles near 145 MiB RSS with no child process, exits within a second of SIGTERM |
 | Loopback endpoints of that build | No route answers without a credential; a foreign Host or Origin is refused |
-| GitHub CI | No result. The macOS jobs were cancelled twice before any step because no hosted runner was available; the Ubuntu DuckDB job passed. The last macOS run that executed, on `815e948`, failed on the launch guard described below |
+| GitHub CI | No result. The macOS jobs of `05fc786` and of two earlier heads were cancelled before any step because no hosted runner was available; the Ubuntu DuckDB job passed. The last macOS run that executed, on `815e948`, failed on the launch guard described below |
 
 ## Findings and fixes
 
@@ -45,8 +45,21 @@ Severity reflects the effect on an owner's data, delivery or machine; for #163 t
 | #173 | medium | Desktop scripts logged failures but exited 0 | `815e948` propagates failure | A navigation run forced to read blank pages exits 1; a passing run exits 0 |
 | #174 | high | Workspace inspection depended on configuration inside a submodule | `8086c50` records and compares submodules explicitly | `submodule_test.go`, red |
 | #175 | medium | An idle heartbeat rewrote the complete checkpoint | `614e1cc` saves only when the execution changed | `TestHeartbeatSavesOnlyProgress`; `TestStopKeepsPartialWorkAndRetryResumes` fails with the heartbeat off |
+| #175 (second part) | medium | The heartbeat still encoded the checkpoint to learn that nothing had changed | `25b04b6` marks an execution when it changes | `heartbeat_progress_test.go`, red when a mark is removed |
+| #122 | high | Processes of a harness that ended normally, or of an application that crashed, kept running | `df2a5e2` ends what a finished harness left; `9484b92` records each process tree and ends the recorded, positively identified ones at the next start | `leftovers_test.go`, red; `orphans_test.go` |
+| #176 | low | Chat reported a missing working folder or an unverified login as a harness failure | `960e0de` names the cause | `target_test.go`, `login_test.go`, red |
+| #177 | high | One unreadable execution record stopped every project from starting | `cfd8a2b` sets that execution aside with its original bytes; it cannot resume, retry or deliver. Damage to the database or its migrations still stops startup | `quarantine_test.go`, four kinds of damage, red |
+| #178 | high | Nothing inside a turn bounded repetition, silence or duration below four hours | `867c00c` adds limits, see the performance report | `guard_test.go`, `turn_limits_test.go` |
+| #179 | medium | A chat reminder loaded all tool output of the conversation | `e8b0d90` reads only what the reminder uses | `BenchmarkChatMemory` |
+| #180 | high | The files of a submodule inside a submodule were not compared, and an unreadable submodule was recorded as unchanged | `3c63fa3` compares at every depth and fails when it cannot read | `TestNestedSubmodulesAreVerified`, `TestUnreadableSubmoduleIsNotCaptured`, red |
+| #181 | high | A pull request retargeted while it was being merged was credited as delivered | `aaf4730` checks the pull request as it was merged | `TestARetargetedPullRequestIsNotDelivered`, red |
+| #182 | medium | Agents were not told which tools the preflight found missing | `54af4d8` names them in each turn | `TestAgentsAreToldWhatTheirWorktreesLack`, red |
 
-#122 (orphaned process group) is explained by the #169 mechanism. Cleanup after an application crash and restart is still open there. The original #148 race was fixed on master by `94279ff`.
+Without an issue: `298a49b` makes an existing data directory private (0700) at startup, which also protects the telemetry files DuckDB recreates with wider permissions.
+
+The original #148 race was fixed on master by `94279ff`.
+
+#177 and #178 follow decisions the Engineering Director recorded on PR #168.
 
 ### Regressions this program introduced and caught
 
@@ -82,30 +95,31 @@ DuckDB opened on a scratch copy adds about 145 MB RSS and 39 threads, stays flat
 
 | Domain | Exercised | Not exercised |
 | --- | --- | --- |
-| A Runtime and execution | Loop bounds read; interrupt, retry, crash and restart suites | Runaway loop inside one native turn |
+| A Runtime and execution | Turn limits with AgentMock and a replay of 163 recorded turns; interrupt, retry, crash and restart suites | Turn limits with a live harness |
 | B Environment | macOS arm64, Go 1.26.11, Node 22 | Intel, other macOS versions, missing or outdated tools end to end |
 | C Collaboration and review | Review gate read; snapshot and independence tests | Full cycle with real harnesses on this branch |
-| D Process lifecycle | Exit, Stop, escaped descendants, stalled input, identity reuse | Descendants left when the application itself is killed |
+| D Process lifecycle | Exit, Stop, escaped descendants, stalled input, identity reuse, leftovers of a normal exit, orphans of a crash | The recovery of orphans in the packaged application |
 | E Memory and resources | Transcript, checkpoint, DuckDB, 24-execution soak | Hours of use, 8 GB machine, repeated project switching, persistent sessions |
 | F Token efficiency | Cache share arithmetic, prompt fixtures | Native token cost before and after |
-| G Workspace isolation | Submodules; 45 attempts to run code from repositories planted in a worktree, none ran; snapshots and ownership tests | Very large repositories, full disk during capture |
-| H Delivery | Retarget, external merge, crash at each step | A real GitHub pull request; the provider was a fixture |
+| G Workspace isolation | Submodules at every depth; 45 attempts to run code from repositories planted in a worktree, none ran; snapshots and ownership tests | Very large repositories, full disk during capture |
+| H Delivery | Retarget before and during the merge, external merge, crash at each step | A real GitHub pull request; the provider was a fixture |
 | I Storage | Ledger gap, drift, repair, recovery; upgrade on a full disk image at 22 free-space levels, no rows lost and every database opened once space returned; kill and restart of the desktop application | Power loss |
-| J Security | Loopback authentication, scope revocation, redaction and bounds read; submodule case attacked locally; arguments of every process launch read, none reaches a shell unquoted; `govulncheck` 0 called, `npm audit` 0 | External penetration test, signed package |
+| J Security | Loopback authentication, turn credentials from issue to revocation, redaction and bounds read; submodule case attacked locally; arguments of every process launch read, none reaches a shell unquoted; `govulncheck` 0 called, `npm audit` 0 | External penetration test, signed package |
 | K Desktop UI | 30 workflow and 22 navigation checks; listeners, timers and React roots read, no accumulation found | VoiceOver, packaged WebView |
 | L Observability | Unavailable counters stay unavailable; telemetry suites | Telemetry loss under sustained load |
 
 "Read" means code inspection without an attempt to break it.
 
-## Residual risks and proposals
+## Residual risks
 
-1. One undecodable execution checkpoint stops the whole runtime from starting. Failing closed protects data but blocks every project. Proposal: quarantine the bad execution and show it. This changes product behavior, so it needs a decision.
-2. A turn may run for four hours and nothing bounds repeated commands inside it. Proposal: decide a limit and its default.
-3. GitHub's merge call can pin the head but not the base. A retarget between the last check and the merge remains possible. Branch protection on the target is the effective control.
-4. Processes left running by a turn that completes normally are not ended; only Stop ends them. Some are intentional, such as development servers.
-5. Submodules nested inside a submodule are not compared.
-6. DuckDB has no explicit memory cap.
-7. The telemetry write-ahead file is created readable by other accounts. The application's data directory is private (0700), so they cannot reach it unless `AE_DATA_DIR` names an existing open directory.
+1. GitHub's merge call can pin the head but not the base. A pull request retargeted at that moment is still merged into the other branch; it is now reported as "review required" and not credited. Branch protection on the target is the effective control.
+2. A process started less than five seconds before the application crashes may not be recorded, and a daemon that detaches completely before it is listed is not ended.
+3. With persistent sessions, commands an agent leaves in the background live until the session closes.
+4. The silence limit does not apply to Codex, because its stream can leave out a running command. The other limits do.
+5. The turn limits were validated against recorded turns, not against a live harness.
+6. All harnesses share one credential for sending telemetry, so an agent could attach false telemetry to another execution's trace. Telemetry is marked as provider evidence and does not feed the usage ledger, budgets or delivery.
+7. Finished executions stay in memory until the application restarts, about 0.1 MiB each.
+8. DuckDB has no explicit memory cap. See the performance report for why none was set.
 
 ## Threat model
 
@@ -129,7 +143,7 @@ For a red result, map the changed file to its `git show <fix>^:<path>` copy in a
 ## Next actions
 
 1. Obtain a green macOS CI run on the branch head.
-2. Have another engineer verify the fixes, starting with #169, #170, #171 and #174.
+2. Have another engineer verify the fixes, starting with #169, #170, #171, #174, #177, #178, #180 and #181.
 3. Run one full collaboration cycle with real harnesses, after the owner authorizes the inference.
 4. Run `tests/ui/soak.mjs` for hours, and the signed package on an 8 GB machine.
-5. Obtain decisions on residual risks 1 and 2.
+5. Measure the items listed as not tested in the performance report, starting with startup, idle CPU and the process tree with WebView.
