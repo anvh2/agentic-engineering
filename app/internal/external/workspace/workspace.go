@@ -248,6 +248,17 @@ func Discard(ctx context.Context, checkout Checkout) error {
 }
 
 func (c Checkout) git(ctx context.Context, env map[string]string, args ...string) (string, error) {
+	env, args = c.command(env, args)
+	return run(ctx, env, args...)
+}
+
+func (c Checkout) gitTo(ctx context.Context, env map[string]string, stdout io.Writer, args ...string) error {
+	env, args = c.command(env, args)
+	return runTo(ctx, env, stdout, args...)
+}
+
+// command completes a Git command that uses the checkout's own metadata.
+func (c Checkout) command(env map[string]string, args []string) (map[string]string, []string) {
 	if c.objects != "" {
 		env = maps.Clone(env)
 		if env == nil {
@@ -255,7 +266,7 @@ func (c Checkout) git(ctx context.Context, env map[string]string, args ...string
 		}
 		env["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = c.objects
 	}
-	return run(ctx, env, append([]string{"--git-dir=" + c.GitDir, "--work-tree=" + c.Dir}, args...)...)
+	return env, append([]string{"--git-dir=" + c.GitDir, "--work-tree=" + c.Dir}, args...)
 }
 
 // Tree stores the worktree's current content and returns its tree id. It uses a
@@ -398,7 +409,7 @@ func (c Checkout) VerifyClean(ctx context.Context) error {
 	if status != "" {
 		return ErrDirty
 	}
-	return c.verifySubmodules(ctx)
+	return c.verifySubmodules(ctx, "HEAD")
 }
 
 func parseFiles(status, counts string) []File {

@@ -172,3 +172,54 @@ func TestSubmodulesAreCapturedExactly(t *testing.T) {
 		}
 	})
 }
+
+// A submodule can contain submodules, whose files Git also compares only by
+// running a command inside them.
+func TestNestedSubmodulesAreVerified(t *testing.T) {
+	nested := func(t *testing.T) *submoduleFixture {
+		f := newSubmoduleFixture(t)
+		// lib records the seed repository again at inner, and is recorded itself
+		// at that commit. Both are initialized.
+		f.populate()
+		f.commit = f.sh(f.checkout.Dir+"/lib", `git update-index --add --cacheinfo 160000,`+f.commit+`,inner
+git commit -qm inner; cp -R '`+f.root+`/seed' inner; git rev-parse HEAD`)
+		f.sh(f.checkout.Dir, "git update-index --cacheinfo 160000,"+f.commit+",lib; git commit -qm nested")
+		return f
+	}
+	for _, test := range []struct {
+		name, change string
+		dirty        bool
+	}{
+		{"unchanged", "true", false},
+		{"not initialized", "rm -rf inner; mkdir inner", false},
+		{"changed file", "echo two > inner/file", true},
+		{"hidden change", "cd inner; git update-index --assume-unchanged file; echo two > file", true},
+		{"untracked file", "echo extra > inner/extra", true},
+		{"new commit", "cd inner; echo two > file; git commit -qam two", true},
+		{"unreadable metadata", "rm -rf inner/.git; echo 'gitdir: /nonexistent' > inner/.git", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := nested(t)
+			marker := filepath.Join(f.root, "ran")
+			f.sh(f.checkout.Dir+"/lib/inner", `git config filter.planted.clean "touch '`+marker+`'; cat"
+git config core.fsmonitor "touch '`+marker+`'"`)
+			f.sh(f.checkout.Dir+"/lib", test.change+"; rm -f '"+marker+"'")
+			if err := f.checkout.VerifyClean(t.Context()); (err != nil) != test.dirty {
+				t.Errorf("VerifyClean = %v, want an error: %v", err, test.dirty)
+			}
+			if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+				t.Error("a program configured by the nested submodule ran")
+			}
+		})
+	}
+}
+
+// A submodule whose commit cannot be read must not be recorded as unchanged.
+func TestUnreadableSubmoduleIsNotCaptured(t *testing.T) {
+	f := newSubmoduleFixture(t)
+	f.populate()
+	f.sh(f.checkout.Dir+"/lib", "echo two > file; git commit -qam two; echo 'ref: refs/heads/missing' > .git/HEAD")
+	if s, err := f.checkout.Capture(t.Context(), "snapshot"); err == nil {
+		t.Fatalf("captured %+v", s)
+	}
+}
