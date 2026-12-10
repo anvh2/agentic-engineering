@@ -2,7 +2,6 @@ package issues
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -124,19 +123,18 @@ func (s *Service) persistLocked(e *execution) error {
 	}
 	e.version++
 	e.persistErr = nil
-	e.persisted = sha256.Sum256(data)
+	e.unsaved = false
 	s.notify(e.view.IssueID)
 	return nil
 }
 
-// persistChangedLocked saves the execution only when it differs from its last
-// checkpoint. A long conversation makes a checkpoint of hundreds of kilobytes,
-// and an agent that is thinking records nothing for many heartbeats.
+// persistChangedLocked saves the execution only when a running turn changed it
+// since its last checkpoint. A long conversation makes a checkpoint of hundreds
+// of kilobytes, and an agent that is thinking changes nothing for many
+// heartbeats, so an unchanged one is not even encoded.
 func (s *Service) persistChangedLocked(e *execution) error {
-	if e.persistErr == nil {
-		if data, err := e.checkpoint(); err == nil && sha256.Sum256(data) == e.persisted {
-			return nil
-		}
+	if e.persistErr == nil && !e.unsaved {
+		return nil
 	}
 	return s.persistLocked(e)
 }

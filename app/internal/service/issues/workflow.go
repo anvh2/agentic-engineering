@@ -1156,6 +1156,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 					e.view.Runs[i].Context = meter.Metrics
 				}
 			}
+			e.unsaved = true // counters move, and the model or effort may be new
 			s.mu.Unlock()
 			if event.Type == "context.launch" {
 				return nil
@@ -1307,6 +1308,7 @@ func (s *Service) appendObservations(e *execution, p *participant, turnID string
 				return false
 			}
 			e.view.Runs[i].Events = sequence
+			e.unsaved = true
 		}
 	}
 	for _, o := range observations {

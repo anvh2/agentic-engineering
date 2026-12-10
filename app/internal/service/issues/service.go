@@ -260,7 +260,11 @@ type execution struct {
 	uid        string
 	version    int64
 	persistErr error
-	persisted  [sha256.Size]byte // digest of the last saved checkpoint
+	// unsaved is set by everything that changes durable state while a turn runs
+	// and does not save it at once: native events, recordLocked and
+	// changedLocked. The heartbeat saves such a change; every other step saves
+	// its own, and the end of a turn always saves.
+	unsaved bool
 	// restartRounds asks the next run to restart the round budget after it
 	// holds its workspace. Guarded by Service.mu; not persisted.
 	restartRounds bool
@@ -1652,6 +1656,7 @@ func (s *Service) recordLocked(e *execution, kind, actor, text string) {
 		Actor: actor,
 		Text:  text,
 	})
+	e.unsaved = true
 	if over := len(e.view.Activity) - maxActivity; over > 0 {
 		e.view.Activity = slices.Delete(e.view.Activity, 0, over)
 	}
@@ -1661,6 +1666,7 @@ func (s *Service) recordLocked(e *execution, kind, actor, text string) {
 // notifier never blocks.
 func (s *Service) changedLocked(e *execution) {
 	e.view.UpdatedAt = now()
+	e.unsaved = true
 	s.notify(e.view.IssueID)
 }
 

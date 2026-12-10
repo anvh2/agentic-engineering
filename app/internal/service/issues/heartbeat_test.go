@@ -59,12 +59,14 @@ func TestHeartbeatSavesOnlyProgress(t *testing.T) {
 
 	// Progress that adds no activity, such as usage counters, is still saved.
 	e.view.Runs[0].Context.PhasePromptBytes++
+	e.unsaved = true
 	if err := s.persistChangedLocked(e); err != nil || durable.saves != 2 {
 		t.Fatalf("saves = %d, %v", durable.saves, err)
 	}
 
 	// A change whose save failed is saved by the next heartbeat.
 	e.view.Runs[0].Context.PhasePromptBytes++
+	e.unsaved = true
 	durable.err = errors.New("disk full")
 	if err := s.persistChangedLocked(e); !errors.Is(err, ErrExecutionFailed) {
 		t.Fatalf("err = %v", err)
