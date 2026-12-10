@@ -172,9 +172,8 @@ func (s *Service) due(r delivery.RepositoryDelivery) bool {
 // serialized by the repository's lock.
 func (s *Service) advance(ctx context.Context, groupUID, repositoryUID string) (bool, error) {
 	logger := s.log.WithName("Service.advance").WithValues("group", groupUID, "repository", repositoryUID)
-	lock := s.lock(repositoryUID)
-	lock.Lock()
-	defer lock.Unlock()
+	unlock := s.lockRepository(repositoryUID)
+	defer unlock()
 	moved := false
 	for range 16 {
 		if err := ctx.Err(); err != nil {
@@ -268,17 +267,23 @@ func (s *Service) block(ctx context.Context, g delivery.Group, r delivery.Reposi
 
 // failOperation closes an operation as failed and fails the repository.
 func (s *Service) failOperation(ctx context.Context, g delivery.Group, r delivery.RepositoryDelivery, kind delivery.OperationKind, cause error) (stepResult, error) {
+	class, next := classify(cause)
+	return s.refuseOperation(ctx, g, r, kind, delivery.Recovery{Class: class, Reason: sanitize(cause), NextAction: next})
+}
+
+// refuseOperation records a started operation as failed, with the recovery the
+// Director is offered.
+func (s *Service) refuseOperation(ctx context.Context, g delivery.Group, r delivery.RepositoryDelivery, kind delivery.OperationKind, recovery delivery.Recovery) (stepResult, error) {
 	if err := ctx.Err(); err != nil {
 		return stepResult{}, err
 	}
-	logger := s.log.WithName("Service.failOperation").WithValues("repository", r.Path, "operation", kind)
-	reason := fmt.Sprintf("%s failed: %s", strings.ToLower(strings.ReplaceAll(string(kind), "_", " ")), sanitize(cause))
+	logger := s.log.WithName("Service.refuseOperation").WithValues("repository", r.Path, "operation", kind)
+	reason := fmt.Sprintf("%s failed: %s", strings.ToLower(strings.ReplaceAll(string(kind), "_", " ")), recovery.Reason)
 	if err := s.store.FinishOperation(ctx, r.UID, kind, delivery.OperationFailed, nil, reason); err != nil {
 		logger.Error(err, "Store.FinishOperation")
 		return stepResult{}, err
 	}
-	class, next := classify(cause)
-	return s.fail(ctx, g, r, class, reason, next)
+	return s.fail(ctx, g, r, recovery.Class, reason, recovery.NextAction)
 }
 
 func (s *Service) begin(ctx context.Context, r delivery.RepositoryDelivery, kind delivery.OperationKind, intent any) (delivery.Operation, error) {

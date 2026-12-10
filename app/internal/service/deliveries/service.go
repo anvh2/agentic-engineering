@@ -97,9 +97,9 @@ type Service struct {
 
 	mu      sync.Mutex
 	closed  bool
-	running map[string]bool        // group UID: a driver is active
-	rerun   map[string]bool        // group UID: another pass was requested while one ran
-	locks   map[string]*sync.Mutex // repository UID: serializes its state machine
+	running map[string]bool            // group UID: a driver is active
+	rerun   map[string]bool            // group UID: another pass was requested while one ran
+	locks   map[string]*repositoryLock // entries exist while held or awaited
 }
 
 // New returns a Service whose drivers and poller live within ctx until Close.
@@ -120,7 +120,7 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 		now:         cfg.Now,
 		running:     make(map[string]bool),
 		rerun:       make(map[string]bool),
-		locks:       make(map[string]*sync.Mutex),
+		locks:       make(map[string]*repositoryLock),
 	}
 	if s.interval <= 0 {
 		s.interval = DefaultCheckInterval
@@ -247,13 +247,31 @@ func (s *Service) Recover(ctx context.Context) error {
 	return nil
 }
 
-// lock returns the repository's mutex. Its state machine is serialized so the
-// poller, a merge and a retry never interleave their transitions.
-func (s *Service) lock(repositoryUID string) *sync.Mutex {
+// repositoryLock serializes one repository's state machine. users counts both
+// the holder and any waiters, under Service.mu.
+type repositoryLock struct {
+	mu    sync.Mutex
+	users int
+}
+
+func (s *Service) lockRepository(uid string) func() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.locks[repositoryUID] == nil {
-		s.locks[repositoryUID] = &sync.Mutex{}
+	entry := s.locks[uid]
+	if entry == nil {
+		entry = &repositoryLock{}
+		s.locks[uid] = entry
 	}
-	return s.locks[repositoryUID]
+	entry.users++
+	s.mu.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		entry.users--
+		if entry.users == 0 {
+			delete(s.locks, uid)
+		}
+	}
 }

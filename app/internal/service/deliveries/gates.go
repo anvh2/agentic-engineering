@@ -145,11 +145,10 @@ func (s *Service) resumeWaiting(ctx context.Context, g delivery.Group) (bool, er
 		if _, failedUpstream := upstreamWait(repository); failedUpstream != "" {
 			continue
 		}
-		lock := s.lock(repository.UID)
-		lock.Lock()
+		unlock := s.lockRepository(repository.UID)
 		set := delivery.Fields{Recovery: &delivery.Recovery{Class: delivery.RecoveryNone}}
 		_, err := s.move(ctx, g, repository, delivery.Pending, set, delivery.Event{Kind: "RESUMED", Actor: delivery.ActorRuntime, Summary: "The upstream repository recovered. Delivery resumes."})
-		lock.Unlock()
+		unlock()
 		if err != nil {
 			return resumed, err
 		}

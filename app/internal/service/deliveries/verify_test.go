@@ -313,3 +313,116 @@ func TestAPullRequestMergedOutsideTheAppCompletesTheDelivery(t *testing.T) {
 		t.Fatalf("api = %+v", got)
 	}
 }
+
+func TestMergedProviderHeadMustMatchTheDelivery(t *testing.T) {
+	for _, phase := range []string{"poll", "resume"} {
+		t.Run(phase, func(t *testing.T) {
+			b := newBed(t, "api")
+			r := b.open()
+			if phase == "resume" {
+				b.ready("api")
+				r = b.repo("api")
+				// Persist the point after authorization and before a provider result.
+				if _, err := b.db.ChangeRepository(b.ctx, delivery.Change{
+					UID: r.UID, From: delivery.ReadyToMerge, To: delivery.Merging,
+					Set: delivery.Fields{MergeAuthorizedHead: &r.DeliveryCommit},
+				}); err != nil {
+					t.Fatal(err)
+				}
+				b.restart()
+			}
+			pr := b.provider.pull(r.DeliveryBranch)
+			pr.Head, pr.State, pr.MergeCommit = strings.Repeat("c", 40), remote.Merged, "merged-elsewhere"
+			b.clock.Advance(2 * time.Minute)
+			b.drive()
+			got := b.repo("api")
+			wantStatus := delivery.Blocked
+			if phase == "resume" {
+				wantStatus = delivery.Failed
+			}
+			if got.Status != wantStatus || got.Recovery.Class != delivery.RecoveryReviewRequired || b.issueStatus() != working.InReview {
+				t.Fatalf("observed a different merged head: repository %s, recovery %s, issue %s", got.Status, got.Recovery.Class, b.issueStatus())
+			}
+			if got.MergedCommit != "" || got.MergeAuthorizedHead != "" || len(b.provider.merges) != 0 {
+				t.Fatal("a different merged head was credited to this delivery")
+			}
+		})
+	}
+}
+
+// The Director approved delivery to one branch. A pull request retargeted on
+// the provider is neither merged nor credited while it points elsewhere.
+func TestARetargetedPullRequestIsNotDelivered(t *testing.T) {
+	retarget := func(b *bed, state remote.State) {
+		pr := b.provider.pull(b.repo("api").DeliveryBranch)
+		pr.BaseBranch, pr.State = "experimental", state
+		if state == remote.Merged {
+			pr.MergeCommit = "merged-elsewhere"
+		}
+	}
+	undelivered := func(t *testing.T, b *bed, class delivery.RecoveryClass) {
+		t.Helper()
+		got := b.repo("api")
+		if got.Status != delivery.Blocked && got.Status != delivery.Failed || got.Recovery.Class != class {
+			t.Fatalf("repository = %s, recovery = %+v", got.Status, got.Recovery)
+		}
+		if got.MergedCommit != "" || len(b.provider.merges) != 0 || b.issueStatus() != working.InReview {
+			t.Fatalf("credited a merge into another branch: %q, merges %v, issue %s", got.MergedCommit, b.provider.merges, b.issueStatus())
+		}
+	}
+	t.Run("merged elsewhere", func(t *testing.T) {
+		b := newBed(t, "api")
+		b.open()
+		retarget(b, remote.Merged)
+		b.clock.Advance(2 * time.Minute)
+		b.drive()
+		undelivered(t, b, delivery.RecoveryReviewRequired)
+	})
+	t.Run("open, then restored", func(t *testing.T) {
+		b := newBed(t, "api")
+		b.open()
+		b.ready("api")
+		retarget(b, remote.Open)
+		b.clock.Advance(2 * time.Minute)
+		b.drive()
+		undelivered(t, b, delivery.RecoveryRetryable)
+		r := b.repo("api")
+		b.provider.pull(r.DeliveryBranch).BaseBranch = r.TargetBranch
+		if err := b.service.Retry(b.ctx, issueUID, r.Path, strconv.Itoa(r.Recovery.Revision)); err != nil {
+			t.Fatal(err)
+		}
+		b.drive()
+		if got := b.repo("api"); got.Status != delivery.ReadyToMerge {
+			t.Fatalf("after the target was restored: %s, %+v", got.Status, got.Recovery)
+		}
+	})
+	t.Run("between the check and the authorization", func(t *testing.T) {
+		b := newBed(t, "api")
+		b.open()
+		b.ready("api")
+		retarget(b, remote.Open)
+		r := b.repo("api")
+		if err := b.service.Merge(b.ctx, issueUID, r.Path, r.DeliveryCommit); !errors.Is(err, erp.DeliveryNotMergeable) {
+			t.Fatalf("Merge = %v, want it refused", err)
+		}
+		if len(b.provider.merges) != 0 {
+			t.Fatalf("merged into another branch: %v", b.provider.merges)
+		}
+	})
+	t.Run("between the authorization and the merge", func(t *testing.T) {
+		b := newBed(t, "api")
+		b.open()
+		b.ready("api")
+		r := b.repo("api")
+		if _, err := b.db.ChangeRepository(b.ctx, delivery.Change{
+			UID: r.UID, From: delivery.ReadyToMerge, To: delivery.Merging,
+			Set: delivery.Fields{MergeAuthorizedHead: &r.DeliveryCommit},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		b.restart()
+		retarget(b, remote.Open)
+		b.drive()
+		undelivered(t, b, delivery.RecoveryRetryable)
+	})
+}

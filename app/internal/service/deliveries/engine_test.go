@@ -70,6 +70,12 @@ func TestExportPatchesWritesTheReviewedPatchAndLeavesTheCheckoutUntouched(t *tes
 			t.Fatalf("%s: the original checkout changed:\n%s\n--- after ---\n%s", id, before[id], after)
 		}
 	}
+	b.service.mu.Lock()
+	retained := len(b.service.locks)
+	b.service.mu.Unlock()
+	if retained != 0 {
+		t.Fatalf("completed patch export retained %d repository locks", retained)
+	}
 	if b.issueStatus() != working.Done {
 		t.Fatalf("issue = %s, want DONE once every patch is exported", b.issueStatus())
 	}
