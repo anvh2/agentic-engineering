@@ -104,6 +104,9 @@ func (s *Service) CompleteManually(ctx context.Context, issueID, reason string, 
 	if reason == "" || len(reason) > maxCompletionReasonBytes {
 		return working.Issue{}, erp.IssueCompletionReason
 	}
+	if err := s.readable(issueID); err != nil {
+		return working.Issue{}, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closing {

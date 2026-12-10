@@ -86,6 +86,7 @@ const (
 	CommentNeedsReopen
 	CommentNotAccepted
 	AcceptNoteTooLong
+	IssueRecordUnreadable
 	WorkingFolderUnavailable
 	HarnessLoginUnverified
 	end
@@ -169,6 +170,7 @@ var messages = [end]string{
 	CommentNeedsReopen:        "reopen the issue before commenting",
 	CommentNotAccepted:        "the execution is not accepting messages in its current state",
 	AcceptNoteTooLong:         "the acceptance note is too long; shorten it",
+	IssueRecordUnreadable:     "this issue's execution record cannot be read, so the execution is set aside: nothing resumes, retries or delivers it, and its record and worktrees are unchanged; restart with a version of the application that can read it, or continue the work in a new issue",
 	WorkingFolderUnavailable:  "the working folder does not exist or cannot be opened; link the project to an existing repository, or chat from another project",
 	HarnessLoginUnverified:    "the native CLI was not found or its login could not be verified; check it on the Team page, or sign in with the CLI in Terminal",
 }

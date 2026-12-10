@@ -188,77 +188,94 @@ func (s *Service) restoreExecutions(ctx context.Context) error {
 		return fmt.Errorf("load execution history: %w", err)
 	}
 	for _, record := range records {
-		var cp ExecutionCheckpoint
-		if err := json.Unmarshal(record.Data, &cp); err != nil {
-			return fmt.Errorf("decode checkpoint for %s: %w", record.UID, err)
-		}
-		if cp.View.IssueID != record.IssueUID || cp.View.Attempt != record.Attempt || cp.View.Phase != Phase(record.Phase) ||
-			cp.View.ObjectiveID != record.ObjectiveID || cp.Request.IssueID != record.IssueUID {
-			return errors.New("execution checkpoint does not match durable identity or phase")
-		}
-		e := &execution{
-			uid:               record.UID,
-			version:           record.Version,
-			view:              cp.View,
-			request:           cp.Request,
-			assignee:          restoreParticipant(cp.Assignee, core.DutyAssignee),
-			reviewer:          restoreParticipant(cp.Reviewer, core.DutyReviewer),
-			prepared:          cp.Prepared,
-			submitted:         cp.Submitted,
-			submittedRevision: cp.SubmittedRevision,
-			verdict:           cp.Verdict,
-			trees:             cp.Trees,
-			pending:           cp.Pending,
-			queued:            cp.Queued,
-			commentsSeen:      cp.CommentsSeen,
-			receipts:          cp.Receipts,
-			projectSnapshot:   cp.ProjectSnapshot,
-			contextSnapshots:  cp.ContextSnapshots,
-			requestID:         cp.RequestID,
-			requests:          cp.Requests,
-			history:           cp.History,
-			priorRuns:         cp.PriorRuns,
-			rejection:         cp.Rejection,
-			summarized:        cp.Summarized,
-		}
-		attempts, err := s.durable.ExecutionRunAttempts(ctx, e.uid)
-		if err != nil {
-			return fmt.Errorf("load attempt provenance for %s: %w", e.uid, err)
-		}
-		attributeLegacyRuns(&e.view, attempts)
-		if e.requests == nil {
-			e.requests = map[string]bool{}
-		}
-		if e.pending == nil {
-			e.pending = map[core.Duty][]pendingMessage{}
-		}
-		if e.commentsSeen == nil {
-			e.commentsSeen = map[string]bool{}
-		}
-		if e.receipts == nil {
-			e.receipts = map[string]commentReceipt{}
-		}
-		if err := s.restoreObservations(ctx, e); err != nil {
-			return err
-		}
-		if err := s.reconcile(ctx, e); err != nil {
-			return err
-		}
-		if err := s.reconcileLostTurns(ctx, e); err != nil {
-			return err
-		}
-		// Reconcile accepted tasks even when the previous process stopped during
-		// Accept. Keep a visible obligation if the store or cleanup is unavailable.
-		settleErr := s.reconcileSettlement(ctx, e)
-		if settleErr != nil || e.view.SettlementPending {
-			e.view.SettlementPending = settleErr != nil
-			if err := s.persistLocked(e); err != nil {
+		e, err := s.restoreExecution(ctx, record)
+		if errors.Is(err, errUnreadable) {
+			if err := s.quarantine(ctx, record, err); err != nil {
 				return err
 			}
+			continue
+		}
+		if err != nil {
+			return err
 		}
 		s.executions[e.view.IssueID] = e
 	}
 	return nil
+}
+
+// restoreExecution rebuilds one execution and settles what the previous process
+// left open. The record is read completely before anything is written, so an
+// unreadable one is left exactly as it was.
+func (s *Service) restoreExecution(ctx context.Context, record store.ExecutionCheckpoint) (*execution, error) {
+	var cp ExecutionCheckpoint
+	if err := json.Unmarshal(record.Data, &cp); err != nil {
+		return nil, fmt.Errorf("%w: decode checkpoint: %w", errUnreadable, err)
+	}
+	if cp.View.IssueID != record.IssueUID || cp.View.Attempt != record.Attempt || cp.View.Phase != Phase(record.Phase) ||
+		cp.View.ObjectiveID != record.ObjectiveID || cp.Request.IssueID != record.IssueUID {
+		return nil, fmt.Errorf("%w: the checkpoint does not match its durable identity or phase", errUnreadable)
+	}
+	e := &execution{
+		uid:               record.UID,
+		version:           record.Version,
+		view:              cp.View,
+		request:           cp.Request,
+		assignee:          restoreParticipant(cp.Assignee, core.DutyAssignee),
+		reviewer:          restoreParticipant(cp.Reviewer, core.DutyReviewer),
+		prepared:          cp.Prepared,
+		submitted:         cp.Submitted,
+		submittedRevision: cp.SubmittedRevision,
+		verdict:           cp.Verdict,
+		trees:             cp.Trees,
+		pending:           cp.Pending,
+		queued:            cp.Queued,
+		commentsSeen:      cp.CommentsSeen,
+		receipts:          cp.Receipts,
+		projectSnapshot:   cp.ProjectSnapshot,
+		contextSnapshots:  cp.ContextSnapshots,
+		requestID:         cp.RequestID,
+		requests:          cp.Requests,
+		history:           cp.History,
+		priorRuns:         cp.PriorRuns,
+		rejection:         cp.Rejection,
+		summarized:        cp.Summarized,
+	}
+	attempts, err := s.durable.ExecutionRunAttempts(ctx, e.uid)
+	if err != nil {
+		return nil, fmt.Errorf("load attempt provenance for %s: %w", e.uid, err)
+	}
+	attributeLegacyRuns(&e.view, attempts)
+	if e.requests == nil {
+		e.requests = map[string]bool{}
+	}
+	if e.pending == nil {
+		e.pending = map[core.Duty][]pendingMessage{}
+	}
+	if e.commentsSeen == nil {
+		e.commentsSeen = map[string]bool{}
+	}
+	if e.receipts == nil {
+		e.receipts = map[string]commentReceipt{}
+	}
+	if err := s.restoreObservations(ctx, e); err != nil {
+		return nil, err
+	}
+	if err := s.reconcile(ctx, e); err != nil {
+		return nil, err
+	}
+	if err := s.reconcileLostTurns(ctx, e); err != nil {
+		return nil, err
+	}
+	// Reconcile accepted tasks even when the previous process stopped during
+	// Accept. Keep a visible obligation if the store or cleanup is unavailable.
+	settleErr := s.reconcileSettlement(ctx, e)
+	if settleErr != nil || e.view.SettlementPending {
+		e.view.SettlementPending = settleErr != nil
+		if err := s.persistLocked(e); err != nil {
+			return nil, err
+		}
+	}
+	return e, nil
 }
 
 func (s *Service) restoreObservations(ctx context.Context, e *execution) error {
@@ -277,7 +294,7 @@ func (s *Service) restoreObservations(ctx context.Context, e *execution) error {
 		}
 		var observations []agent.Observation
 		if err := json.Unmarshal([]byte(event.Payload), &observations); err != nil {
-			return fmt.Errorf("decode stored run event: %w", err)
+			return fmt.Errorf("%w: decode stored run event: %w", errUnreadable, err)
 		}
 		p := &e.assignee
 		if duty == core.DutyReviewer {

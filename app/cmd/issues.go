@@ -94,6 +94,7 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		return nil, errors.Join(fmt.Errorf("create issue service: %w", err), collaboration.close(cleanup))
 	}
 	collaboration.runner.OnMessage(service.ObjectiveChanged)
+	delivering.Hold(service.Quarantined()...)
 	// Recovery resumes deliveries an earlier run left open, after the issue
 	// service has restored its executions.
 	if err := delivering.Start(); err != nil {

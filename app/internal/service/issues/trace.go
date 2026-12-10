@@ -652,6 +652,9 @@ func (s *Service) TraceResolver(ctx context.Context) tracing.Resolver {
 		if err != nil || view.Phase == "" {
 			return "", false
 		}
+		if view.Phase == PhaseQuarantined {
+			return "", false // how it ended is not known
+		}
 		if view.Attempt > t.Attempt {
 			return observability.TraceStatusStopped, true
 		}

@@ -8,7 +8,7 @@ import type {AppState} from "../types";
 import {DeliveryAccept,type DeliveryPolicy} from "./delivery";
 import {previewDelivery} from "../services/delivery";
 
-const phaseLabels:Record<string,string>={PREPARING:"Preparing",IMPLEMENTING:"Implementing",REVIEWING:"Reviewing",REVISING:"Revising",RESPONDING:"Responding",STOPPING:"Stopping",ACCEPTING:"Accepting",IN_REVIEW:"Ready for your review",ACCEPTED:"Accepted",STOPPED:"Stopped",FAILED:"Failed",INTERRUPTED:"Interrupted by restart"};
+const phaseLabels:Record<string,string>={PREPARING:"Preparing",IMPLEMENTING:"Implementing",REVIEWING:"Reviewing",REVISING:"Revising",RESPONDING:"Responding",STOPPING:"Stopping",ACCEPTING:"Accepting",IN_REVIEW:"Ready for your review",ACCEPTED:"Accepted",STOPPED:"Stopped",FAILED:"Failed",INTERRUPTED:"Interrupted by restart",QUARANTINED:"Set aside: record unreadable"};
 export const phaseLabel=(phase?:string)=>phase?phaseLabels[phase]??phase:"";
 const time=(at?:string)=>at?new Date(at).toLocaleString():"";
 const short=(commit?:string)=>commit?commit.slice(0,10):"";
@@ -30,7 +30,7 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport,onInspectEv
  const retry=issue.status!=="DONE"&&(phase==="FAILED"||phase==="STOPPED"||phase==="INTERRUPTED");
  const reopened=phase==="ACCEPTED"&&issue.status==="TODO";
  const idle=(!run&&!retry&&(issue.status==="IN_PROGRESS"||issue.status==="TODO"))||reopened;
- const failed=phase==="FAILED",running=!!run?.active,success=phase==="ACCEPTED"||phase==="IN_REVIEW";
+ const failed=phase==="FAILED"||phase==="QUARANTINED",running=!!run?.active,success=phase==="ACCEPTED"||phase==="IN_REVIEW";
  const exhausted=failed&&!!run&&run.maxReviewRounds>0&&run.reviewRounds>=run.maxReviewRounds;
  const tone=failed?"#ef8589":running?"#78b8de":success?"#72c5a1":"#9999a3";
  const Icon=failed?AlertTriangle:running?LoaderCircle:success?CircleCheck:phase==="STOPPED"?Square:phase==="INTERRUPTED"?AlertTriangle:Activity;
@@ -42,7 +42,7 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport,onInspectEv
   <div style={{display:"flex",alignItems:"center",gap:8,minHeight:26}}><h3 style={{margin:0}}>Execution</h3>{run&&<small>#{run.attempt}</small>}<span style={{marginLeft:"auto",color:tone,border:"1px solid "+tone,borderRadius:20,padding:"2px 8px",display:"inline-flex",alignItems:"center",gap:5,fontSize:11,whiteSpace:"nowrap"}}><Icon size={12} style={{flexShrink:0}}/>{running?"Running":phase==="ACCEPTED"?"Accepted":phase==="IN_REVIEW"?"Ready for review":phaseLabel(phase)||"Not started"}</span></div>
   {run?<><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:6}}><small style={{display:"flex",alignItems:"center",gap:5}}><ArrowLeftRight size={14}/>{run.metrics?.current.turns??0} turns{(run.metrics?.historical.turns??0)>0&&<span title="Historical turns are kept and not counted in this attempt"> (+{run.metrics.historical.turns} {run.runs?.some(r=>r.attempt===0)?"historical or unattributed":"earlier"})</span>}</small><small style={{color:exhausted?"#d9b95f":"var(--text-secondary, #a0a0a6)"}}>{run.reviewRounds}/{run.maxReviewRounds} review rounds</small></div>
   <div style={{border:"1px solid "+tone+"55",background:tone.startsWith("#")?tone+"0d":"transparent",borderRadius:7,padding:11,minHeight:67,display:"grid",gap:8}}>
-   <div style={{display:"flex",alignItems:"flex-start",gap:8}}><Icon size={15} style={{color:tone,flexShrink:0}}/><div style={{minWidth:0}}><strong>{exhausted?"Review rounds exhausted ("+run.reviewRounds+"/"+run.maxReviewRounds+")":failed?"Execution failed":phase==="IN_REVIEW"?"Independent review complete":phase==="ACCEPTED"?"Execution accepted":phaseLabel(phase)}</strong>{(run.error||run.detail)&&<p style={{margin:"6px 0 0",overflowWrap:"anywhere",lineHeight:1.5}}>{run.error||run.detail}</p>}</div></div>
+   <div style={{display:"flex",alignItems:"flex-start",gap:8}}><Icon size={15} style={{color:tone,flexShrink:0}}/><div style={{minWidth:0}}><strong>{exhausted?"Review rounds exhausted ("+run.reviewRounds+"/"+run.maxReviewRounds+")":phase==="FAILED"?"Execution failed":phase==="IN_REVIEW"?"Independent review complete":phase==="ACCEPTED"?"Execution accepted":phaseLabel(phase)}</strong>{(run.error||run.detail)&&<p style={{margin:"6px 0 0",overflowWrap:"anywhere",lineHeight:1.5}}>{run.error||run.detail}</p>}</div></div>
   </div></>:<p className="wk-unavailable">{issue.status==="DONE"?"No execution is recorded for this issue.":"Start execution to run the assigned agents."}</p>}
   {manual&&<div role="note" data-manual-completion><strong>Completed manually by you</strong><p style={{margin:"4px 0",overflowWrap:"anywhere"}}>{manual.reason}</p><small>{time(manual.at)} · {phase?"The execution stays "+phaseLabel(phase).toLowerCase():"No execution ran"}; nothing was accepted or delivered.</small></div>}
   {phase==="INTERRUPTED"&&<p className="wk-unavailable">The previous app session ended while this execution was active.</p>}

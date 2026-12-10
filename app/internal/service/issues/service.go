@@ -227,7 +227,10 @@ type Service struct {
 
 	mu         sync.Mutex
 	executions map[string]*execution
-	closing    bool
+	// quarantined holds what is shown for executions set aside at startup, by
+	// issue. It does not change after New returns.
+	quarantined map[string]Execution
+	closing     bool
 
 	// changedMu guards changedObjectives. ObjectiveChanged runs on the
 	// goroutine that committed a message, which may already hold s.mu, so it
@@ -343,6 +346,7 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 		heartbeat:      cfg.Heartbeat,
 		probeTimeout:   cfg.ProbeTimeout,
 		executions:     map[string]*execution{},
+		quarantined:    map[string]Execution{},
 		done:           make(chan struct{}),
 
 		changedObjectives: map[string]struct{}{},
@@ -396,6 +400,9 @@ func (s *Service) closeDoneLocked() {
 func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error) {
 	if len(req.RequestID) > maxRequestIDBytes {
 		return Execution{}, fmt.Errorf("%w: request ID is too long", ErrInvalidRequest)
+	}
+	if err := s.readable(req.IssueID); err != nil {
+		return Execution{}, err
 	}
 	// A repeated action is answered before the board checks: the first call may
 	// already have moved the issue on.
@@ -661,6 +668,9 @@ func (e *execution) firstAttempt() int {
 // Stop interrupts an active execution, or withdraws a result that waits for
 // the Director. Stopping a stopped execution has no effect.
 func (s *Service) Stop(issueID string) (Execution, error) {
+	if err := s.readable(issueID); err != nil {
+		return Execution{}, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e := s.executions[issueID]
@@ -726,6 +736,9 @@ func (s *Service) SendConversationMessage(ctx context.Context, issueID, requestI
 
 func (s *Service) comment(ctx context.Context, issueID, requestID, body string, attempt int, agentIDs []string) (CommentResult, error) {
 	logger := s.log.WithName("Service.comment").WithValues("issue_id", issueID)
+	if err := s.readable(issueID); err != nil {
+		return CommentResult{}, err
+	}
 	body = strings.TrimSpace(body)
 	if body == "" || len(body) > core.MaxMessageBytes {
 		return CommentResult{}, erp.Invalid(erp.CommentLengthInvalid)
@@ -874,6 +887,9 @@ func commentDigest(body string, attempt int, agentIDs []string) string {
 // result. It is refused while work is running, without a current approval, or
 // when the implementation differs from what was approved.
 func (s *Service) Accept(ctx context.Context, issueID, note string) (Execution, error) {
+	if err := s.readable(issueID); err != nil {
+		return Execution{}, err
+	}
 	note = strings.TrimSpace(note)
 	if len(note) > core.MaxSummaryBytes/2 {
 		return Execution{}, erp.Invalid(erp.AcceptNoteTooLong)
@@ -1055,6 +1071,9 @@ func (s *Service) reconcileSettlement(ctx context.Context, e *execution) error {
 // Get returns the issue's full view. An issue never executed in this app
 // session has an empty view with no phase.
 func (s *Service) Get(ctx context.Context, issueID string) (Execution, error) {
+	if view, aside := s.quarantined[issueID]; aside {
+		return view, nil
+	}
 	s.mu.Lock()
 	e := s.executions[issueID]
 	if e == nil {
@@ -1086,8 +1105,14 @@ func (s *Service) List(ctx context.Context) ([]Execution, error) {
 		views = append(views, view)
 	}
 	s.mu.Unlock()
+	for _, view := range s.quarantined {
+		views = append(views, view)
+	}
 	sort.Slice(views, func(i, j int) bool { return views[i].IssueKey < views[j].IssueKey })
 	for i := range views {
+		if views[i].Phase == PhaseQuarantined {
+			continue // there is nothing readable to add
+		}
 		full, err := s.hydrate(ctx, views[i], histories[views[i].IssueID], false)
 		if err != nil {
 			return nil, err

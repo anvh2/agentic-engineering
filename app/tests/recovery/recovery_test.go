@@ -36,6 +36,35 @@ func unusedHarness(context.Context, string, string) (agent.Binary, string, error
 	return agent.Binary{}, "", errUnexpected
 }
 
+var errDatabase = errors.New("database disk image is malformed")
+
+// brokenExecutions is a store in which one of the queries recovery needs fails.
+type brokenExecutions struct {
+	store.Executions
+	query string
+}
+
+func (b brokenExecutions) LoadExecutions(ctx context.Context) ([]store.ExecutionCheckpoint, error) {
+	if b.query == "load" {
+		return nil, errDatabase
+	}
+	return b.Executions.LoadExecutions(ctx)
+}
+
+func (b brokenExecutions) ExecutionRunAttempts(ctx context.Context, uid string) (map[string]int, error) {
+	if b.query == "attempts" {
+		return nil, errDatabase
+	}
+	return b.Executions.ExecutionRunAttempts(ctx, uid)
+}
+
+func (b brokenExecutions) RecentExecutionEvents(ctx context.Context, uid string, limit int) ([]store.ExecutionEvent, error) {
+	if b.query == "events" {
+		return nil, errDatabase
+	}
+	return b.Executions.RecentExecutionEvents(ctx, uid, limit)
+}
+
 func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) {
 	ctx := context.Background()
 	location := filepath.Join(t.TempDir(), "fixture.sqlite")
@@ -105,6 +134,15 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 		Harness:     unusedHarness,
 		EvidenceDir: t.TempDir(),
 		Log:         logr.Discard(),
+	}
+	// A database that cannot be read is not one bad record: startup fails
+	// instead of setting executions aside.
+	for _, query := range []string{"load", "attempts", "events"} {
+		broken := cfg
+		broken.Durable = brokenExecutions{Executions: db, query: query}
+		if _, err := issues.New(ctx, broken); !errors.Is(err, errDatabase) {
+			t.Fatalf("failed %s query: %v", query, err)
+		}
 	}
 	// New restores persisted executions before it returns.
 	s, err := issues.New(ctx, cfg)

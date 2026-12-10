@@ -44,6 +44,9 @@ const (
 	PhaseStopped      Phase = "STOPPED"
 	PhaseInterrupted  Phase = "INTERRUPTED"
 	PhaseFailed       Phase = "FAILED"
+	// PhaseQuarantined is shown for an execution whose record cannot be read.
+	// It is never stored.
+	PhaseQuarantined Phase = "QUARANTINED"
 )
 
 // StartRequest is what the Director's board knows about an issue.

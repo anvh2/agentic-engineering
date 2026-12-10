@@ -351,6 +351,7 @@ func (f *Fixture) start(t *testing.T) {
 	// (cmd/issues.go); tests must run the same wiring.
 	f.runner.OnMessage(f.Service.ObjectiveChanged)
 	if f.Deliveries != nil {
+		f.Deliveries.Hold(f.Service.Quarantined()...)
 		must(t, "start delivery service", f.Deliveries.Start())
 	}
 	f.open = true

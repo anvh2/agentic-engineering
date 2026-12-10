@@ -100,6 +100,7 @@ type Service struct {
 	running map[string]bool            // group UID: a driver is active
 	rerun   map[string]bool            // group UID: another pass was requested while one ran
 	locks   map[string]*repositoryLock // entries exist while held or awaited
+	held    map[string]bool            // issue UID: no delivery may proceed
 }
 
 // New returns a Service whose drivers and poller live within ctx until Close.
@@ -121,6 +122,7 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 		running:     make(map[string]bool),
 		rerun:       make(map[string]bool),
 		locks:       make(map[string]*repositoryLock),
+		held:        make(map[string]bool),
 	}
 	if s.interval <= 0 {
 		s.interval = DefaultCheckInterval
@@ -172,6 +174,23 @@ func (s *Service) Close(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// Hold stops every delivery step of the issues for the life of this service.
+// Their records stay as they are. It is for issues whose execution cannot be
+// read: what was reviewed and accepted can then not be confirmed.
+func (s *Service) Hold(issueUIDs ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, uid := range issueUIDs {
+		s.held[uid] = true
+	}
+}
+
+func (s *Service) isHeld(issueUID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.held[issueUID]
 }
 
 // poll reads due pull requests until the service closes.

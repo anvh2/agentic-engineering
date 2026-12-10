@@ -15,6 +15,9 @@ import (
 // current loads the issue's latest delivery group and one of its repositories.
 func (s *Service) current(ctx context.Context, issueUID, path string) (delivery.Group, delivery.RepositoryDelivery, error) {
 	logger := s.log.WithName("Service.current").WithValues("issue", issueUID)
+	if s.isHeld(issueUID) {
+		return delivery.Group{}, delivery.RepositoryDelivery{}, erp.IssueRecordUnreadable
+	}
 	group, err := s.store.IssueDelivery(ctx, issueUID, 0)
 	if errors.Is(err, store.ErrMissing) {
 		return delivery.Group{}, delivery.RepositoryDelivery{}, erp.DeliveryNotFound
@@ -132,6 +135,9 @@ func (s *Service) Retry(ctx context.Context, issueUID, path, revision string) er
 // scheduled check, and settles whatever that unblocks.
 func (s *Service) Refresh(ctx context.Context, issueUID string) error {
 	logger := s.log.WithName("Service.Refresh").WithValues("issue", issueUID)
+	if s.isHeld(issueUID) {
+		return erp.IssueRecordUnreadable
+	}
 	group, err := s.store.IssueDelivery(ctx, issueUID, 0)
 	if errors.Is(err, store.ErrMissing) {
 		return erp.DeliveryNotFound

@@ -32,6 +32,9 @@ const isolatedOnly = "Delivery needs isolated workspaces. This issue ran in the 
 // Only repositories with a captured change take part; unchanged ones are
 // excluded. inPlace says the change was made in the Director's own checkout.
 func (s *Service) deliveryInput(ctx context.Context, issueID string) (in deliveries.PlanInput, inPlace, accepted bool, err error) {
+	if err := s.readable(issueID); err != nil {
+		return in, false, false, err
+	}
 	s.mu.Lock()
 	e := s.executions[issueID]
 	if e == nil {

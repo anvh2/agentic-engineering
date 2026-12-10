@@ -88,6 +88,9 @@ func (s *Service) pass(ctx context.Context, groupUID string, force bool) error {
 			logger.Error(err, "Store.DeliveryGroup")
 			return err
 		}
+		if s.isHeld(group.IssueUID) {
+			return erp.IssueRecordUnreadable
+		}
 		issueUID = group.IssueUID
 		gates, err := s.evaluateGates(ctx, group, force)
 		if err != nil {
