@@ -4,7 +4,9 @@
 // Participants can write anything inside their worktree, including its .git
 // file, .gitattributes and hook directories. Every Git command issued here
 // therefore names the repository metadata recorded at creation and disables
-// hooks, so worktree content never makes the application run a program.
+// hooks, so worktree content never makes the application run a program. Git
+// would otherwise also obey the configuration of a submodule it inspects, so
+// submodules are handled here: see submodule.go.
 package workspace
 
 import (
@@ -14,6 +16,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -53,6 +57,8 @@ type Checkout struct {
 	Dir        string
 	GitDir     string // the worktree's metadata directory, recorded at creation
 	Branch     string // symbolic HEAD at binding, empty for a detached worktree
+
+	objects string // a further object directory to read, when Dir is a submodule
 }
 
 // File is one changed file. Added and Deleted are -1 for binary files.
@@ -242,6 +248,13 @@ func Discard(ctx context.Context, checkout Checkout) error {
 }
 
 func (c Checkout) git(ctx context.Context, env map[string]string, args ...string) (string, error) {
+	if c.objects != "" {
+		env = maps.Clone(env)
+		if env == nil {
+			env = map[string]string{}
+		}
+		env["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = c.objects
+	}
 	return run(ctx, env, append([]string{"--git-dir=" + c.GitDir, "--work-tree=" + c.Dir}, args...)...)
 }
 
@@ -258,7 +271,11 @@ func (c Checkout) Tree(ctx context.Context) (string, error) {
 	if _, err := c.git(ctx, env, "read-tree", c.Base); err != nil {
 		return "", fmt.Errorf("read base tree: %w", err)
 	}
-	if _, err := c.git(ctx, env, "-C", c.Dir, "add", "--all", "--", "."); err != nil {
+	submodules, err := c.recordSubmodules(ctx, env)
+	if err != nil {
+		return "", fmt.Errorf("index submodules: %w", err)
+	}
+	if _, err := c.git(ctx, env, append([]string{"-C", c.Dir, "add", "--all", "--", "."}, submodules...)...); err != nil {
 		return "", fmt.Errorf("index worktree: %w", err)
 	}
 	// The native harness's own bookkeeping and linked worktrees are never part of
@@ -339,7 +356,7 @@ func (c Checkout) Show(ctx context.Context, commit string) error {
 	if _, err := hex.DecodeString(commit); err != nil {
 		return errors.New("review snapshot must be a full Git object ID")
 	}
-	if _, err := c.git(ctx, nil, "-C", c.Dir, "checkout", "--no-overwrite-ignore", "--detach", commit); err != nil {
+	if _, err := c.git(ctx, nil, "-C", c.Dir, "checkout", "--quiet", "--no-overwrite-ignore", "--detach", commit); err != nil {
 		return fmt.Errorf("check out review snapshot: %w", err)
 	}
 	return c.VerifyReview(ctx, commit)
@@ -374,14 +391,14 @@ func (c Checkout) VerifyReview(ctx context.Context, commit string) error {
 }
 
 func (c Checkout) VerifyClean(ctx context.Context) error {
-	status, err := c.git(ctx, nil, "-C", c.Dir, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ".", ":(exclude,top,glob).worktrees/**")
+	status, err := c.git(ctx, nil, "-C", c.Dir, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=dirty", "--", ".", ":(exclude,top,glob).worktrees/**")
 	if err != nil {
 		return fmt.Errorf("inspect review worktree: %w", err)
 	}
 	if status != "" {
 		return ErrDirty
 	}
-	return nil
+	return c.verifySubmodules(ctx)
 }
 
 func parseFiles(status, counts string) []File {
@@ -431,6 +448,19 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 }
 
 func run(ctx context.Context, env map[string]string, args ...string) (string, error) {
+	stdout := &cappedBuffer{limit: MaxPatchBytes}
+	err := runTo(ctx, env, stdout, args...)
+	if stdout.overflow {
+		return "", ErrPatchTooLarge
+	}
+	if err != nil {
+		return "", err
+	}
+	return stdout.String(), nil
+}
+
+// runTo runs one Git command and streams its output to stdout.
+func runTo(ctx context.Context, env map[string]string, stdout io.Writer, args ...string) error {
 	ctx, cancel := context.WithTimeout(ctx, CommandTimeout())
 	defer cancel()
 	safe := []string{"--no-pager", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"}
@@ -440,18 +470,13 @@ func run(ctx context.Context, env map[string]string, args ...string) (string, er
 		extra[key] = value
 	}
 	cmd.Env = agent.CleanEnv(extra)
-	stdout := &cappedBuffer{limit: MaxPatchBytes}
 	stderr := &cappedBuffer{limit: maxStderrBytes}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
-	err := cmd.Run()
-	if stdout.overflow {
-		return "", ErrPatchTooLarge
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("git: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
-	if err != nil {
-		return "", fmt.Errorf("git: %w: %s", err, strings.TrimSpace(stderr.String()))
-	}
-	return stdout.String(), nil
+	return nil
 }
 
 // Current returns the root of the process's current repository.
