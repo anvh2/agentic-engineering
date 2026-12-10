@@ -33,6 +33,12 @@ type Config struct {
 	ModelCatalogTimeout time.Duration
 	// WorkspaceCommandTimeout bounds one Git command run for a workspace.
 	WorkspaceCommandTimeout time.Duration
+	// TurnTimeout, TurnSilence, TurnRepeatedFailures and TurnToolCalls bound
+	// one native turn of an issue execution.
+	TurnTimeout          time.Duration
+	TurnSilence          time.Duration
+	TurnRepeatedFailures int
+	TurnToolCalls        int
 	// KnowledgeMaxBytes bounds a synced knowledge checkout, .git included.
 	KnowledgeMaxBytes int64
 }
@@ -50,6 +56,10 @@ func Load() (Config, error) {
 		ProbeTimeout:            5 * time.Second,
 		ModelCatalogTimeout:     15 * time.Second,
 		WorkspaceCommandTimeout: 2 * time.Minute,
+		TurnTimeout:             60 * time.Minute,
+		TurnSilence:             10 * time.Minute,
+		TurnRepeatedFailures:    3,
+		TurnToolCalls:           200,
 		KnowledgeMaxBytes:       64 << 20,
 		LegacyChat:              os.Getenv("AE_CHAT_RUNTIME") == "legacy",
 	}
@@ -61,17 +71,19 @@ func Load() (Config, error) {
 		cfg.ACPIdle = timeout
 	}
 	for _, setting := range []struct {
-		env    string
-		target *int
-		max    int
+		env      string
+		target   *int
+		min, max int
 	}{
-		{"AE_EVENT_BATCH_SIZE", &cfg.EventBatchSize, 4096},
-		{"AE_EVENT_CAPACITY", &cfg.EventCapacity, 65536},
+		{"AE_EVENT_BATCH_SIZE", &cfg.EventBatchSize, 1, 4096},
+		{"AE_EVENT_CAPACITY", &cfg.EventCapacity, 1, 65536},
+		{"AE_TURN_REPEATED_FAILURES", &cfg.TurnRepeatedFailures, 2, 100},
+		{"AE_TURN_TOOL_CALLS", &cfg.TurnToolCalls, 1, 10000},
 	} {
 		if value := os.Getenv(setting.env); value != "" {
 			n, err := strconv.Atoi(value)
-			if err != nil || n < 1 || n > setting.max {
-				return Config{}, fmt.Errorf("%s must be between 1 and %d", setting.env, setting.max)
+			if err != nil || n < setting.min || n > setting.max {
+				return Config{}, fmt.Errorf("%s must be between %d and %d", setting.env, setting.min, setting.max)
 			}
 			*setting.target = n
 		}
@@ -94,6 +106,8 @@ func Load() (Config, error) {
 		{"AE_PROBE_TIMEOUT", &cfg.ProbeTimeout, time.Second, time.Minute},
 		{"AE_MODEL_CATALOG_TIMEOUT", &cfg.ModelCatalogTimeout, time.Second, 5 * time.Minute},
 		{"AE_WORKSPACE_COMMAND_TIMEOUT", &cfg.WorkspaceCommandTimeout, 5 * time.Second, time.Hour},
+		{"AE_TURN_TIMEOUT", &cfg.TurnTimeout, time.Minute, 4 * time.Hour},
+		{"AE_TURN_SILENCE", &cfg.TurnSilence, time.Minute, 4 * time.Hour},
 	} {
 		if value := os.Getenv(setting.env); value != "" {
 			d, err := time.ParseDuration(value)

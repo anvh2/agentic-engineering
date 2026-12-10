@@ -50,6 +50,8 @@ type Options struct {
 	// MCP serves the real loopback MCP endpoint and makes mock agents use it.
 	MCP       bool
 	Heartbeat time.Duration
+	// Limits bound each native turn; zero fields keep the defaults.
+	Limits issues.TurnLimits
 	// WriteEvents replaces the event persistence, to inject failures.
 	WriteEvents func(context.Context, []store.ExecutionEvent) error
 	// Tracer records execution telemetry; nil leaves tracing off.
@@ -340,6 +342,7 @@ func (f *Fixture) start(t *testing.T) {
 		},
 		EvidenceDir: filepath.Join(f.Dir, "evidence"),
 		Heartbeat:   f.options.Heartbeat,
+		Limits:      f.options.Limits,
 		Log:         log,
 		Tracer:      f.options.Tracer,
 		Settings:    f.settingsReader(),

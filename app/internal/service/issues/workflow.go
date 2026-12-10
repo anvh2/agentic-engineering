@@ -1065,7 +1065,8 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	})
 	persistent, declined := s.persistentTurn(ctx, p.profile.Harness, budgetCap)
 	stopHeartbeat := s.startHeartbeat(ctx, e)
-	report, err := s.turns.RunTurn(ctx, collaboration.TurnRequest{
+	turnCtx, guard := guardTurn(ctx, agent.Kind(strings.ToUpper(p.profile.Harness)), s.limits)
+	report, err := s.turns.RunTurn(turnCtx, collaboration.TurnRequest{
 		ParticipantID: p.id,
 		Trigger:       core.TriggerHuman,
 		Prompt:        prompt,
@@ -1160,6 +1161,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 				return nil
 			}
 			observations := observer.Observe(event)
+			guard.observe(event, observations)
 			payload, err := json.Marshal(append([]agent.Observation{}, observations...))
 			if err != nil {
 				return err
@@ -1180,8 +1182,16 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		BeforeFinish: s.events.Flush,
 	})
 	stopHeartbeat()
+	stopped := guard.end()
 	if err != nil {
 		logger.Error(err, "Turns.RunTurn")
+	}
+	if report.State == "SUCCEEDED" || ctx.Err() != nil {
+		stopped = nil // the turn finished first, or the Director stopped it
+	}
+	if stopped != nil {
+		report.Error = stopped.Error()
+		turnSpan.Event("turn.limit", map[string]string{"limit": stopped.limit, "detail": stopped.detail, "evidence": "AE_RUNTIME"})
 	}
 	if declined != "" && report.Transport == "" {
 		// The Director asked for a persistent session and the runtime declined
@@ -1202,6 +1212,9 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		captureCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), captureTimeout)
 		defer cancel()
 		captureErr = s.capture(captureCtx, e)
+	}
+	if stopped != nil {
+		err = errors.Join(stopped, err)
 	}
 	if err == nil && report.State != "SUCCEEDED" {
 		failure := erp.IssueNativeRunFailed

@@ -65,3 +65,29 @@ func TestDeadlinesAndQuotaAreConfigurable(t *testing.T) {
 		t.Setenv(env, map[string]string{"AE_PROBE_TIMEOUT": "9s", "AE_MODEL_CATALOG_TIMEOUT": "40s", "AE_WORKSPACE_COMMAND_TIMEOUT": "5m", "AE_KNOWLEDGE_MAX_BYTES": "8388608"}[env])
 	}
 }
+
+func TestTurnLimitsAreConfigurableWithinBounds(t *testing.T) {
+	t.Setenv("AE_DATA_DIR", t.TempDir())
+	cfg, err := Load()
+	if err != nil || cfg.TurnTimeout != time.Hour || cfg.TurnSilence != 10*time.Minute || cfg.TurnRepeatedFailures != 3 || cfg.TurnToolCalls != 200 {
+		t.Fatalf("defaults = %+v, %v", cfg, err)
+	}
+	for env, values := range map[string]struct{ good, low, high string }{
+		"AE_TURN_TIMEOUT":           {"90m", "59s", "5h"},
+		"AE_TURN_SILENCE":           {"30m", "0", "5h"},
+		"AE_TURN_REPEATED_FAILURES": {"5", "1", "101"},
+		"AE_TURN_TOOL_CALLS":        {"500", "0", "10001"},
+	} {
+		for _, bad := range []string{values.low, values.high, "none"} {
+			t.Setenv(env, bad)
+			if _, err := Load(); err == nil {
+				t.Errorf("%s=%s must be refused: a limit cannot be switched off", env, bad)
+			}
+		}
+		t.Setenv(env, values.good)
+	}
+	cfg, err = Load()
+	if err != nil || cfg.TurnTimeout != 90*time.Minute || cfg.TurnSilence != 30*time.Minute || cfg.TurnRepeatedFailures != 5 || cfg.TurnToolCalls != 500 {
+		t.Fatalf("configured = %+v, %v", cfg, err)
+	}
+}

@@ -175,6 +175,8 @@ type Config struct {
 	Notify          func(issueID string)
 	Log             logr.Logger
 	MaxReviewRounds int
+	// Limits bound every native turn. Zero fields select DefaultTurnLimits.
+	Limits TurnLimits
 	// Tracer receives execution telemetry. Nil disables tracing.
 	Tracer *tracing.Recorder
 	// Settings reads the Director's budget for the trace's historical snapshot.
@@ -208,6 +210,7 @@ type Service struct {
 	notify         func(string)
 	log            logr.Logger
 	maxRounds      int
+	limits         TurnLimits
 	heartbeat      time.Duration
 	probeTimeout   time.Duration
 	tracer         *tracing.Recorder
@@ -343,6 +346,7 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 		notify:         cfg.Notify,
 		log:            cfg.Log,
 		maxRounds:      cfg.MaxReviewRounds,
+		limits:         cfg.Limits.withDefaults(),
 		heartbeat:      cfg.Heartbeat,
 		probeTimeout:   cfg.ProbeTimeout,
 		executions:     map[string]*execution{},

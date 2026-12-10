@@ -89,6 +89,10 @@ const (
 	IssueRecordUnreadable
 	WorkingFolderUnavailable
 	HarnessLoginUnverified
+	TurnTimeReached
+	TurnSilent
+	TurnFailureRepeated
+	TurnToolCallsReached
 	end
 )
 
@@ -173,6 +177,10 @@ var messages = [end]string{
 	IssueRecordUnreadable:     "this issue's execution record cannot be read, so the execution is set aside: nothing resumes, retries or delivers it, and its record and worktrees are unchanged; restart with a version of the application that can read it, or continue the work in a new issue",
 	WorkingFolderUnavailable:  "the working folder does not exist or cannot be opened; link the project to an existing repository, or chat from another project",
 	HarnessLoginUnverified:    "the native CLI was not found or its login could not be verified; check it on the Team page, or sign in with the CLI in Terminal",
+	TurnTimeReached:           "the turn reached its time limit and was stopped; the partial work is kept: read the execution log, then comment with guidance and retry",
+	TurnSilent:                "the agent reported nothing for too long with no command running, so the turn was stopped; the partial work is kept: read the execution log, then comment with guidance and retry",
+	TurnFailureRepeated:       "the agent repeated the same failing command without changing anything, so the turn was stopped; the partial work is kept: read the execution log, then comment with guidance and retry",
+	TurnToolCallsReached:      "the turn reached its limit of tool calls and was stopped; the partial work is kept: read the execution log, then comment with guidance and retry",
 }
 
 func (code Code) Error() string {
