@@ -226,3 +226,56 @@ func TestInterruptedSessionTurnRecoversRefusedCommandsAndGuardsTheTurn(t *testin
 		t.Fatalf("a lost turn must not claim a telemetry state, got %s", lost.result.CommandTelemetry)
 	}
 }
+
+func rolloutTokens(at time.Time, input, cached, output int64) string {
+	return rolloutRecord(at, "event_msg", map[string]any{"type": "token_count", "info": map[string]any{"total_token_usage": map[string]any{
+		"input_tokens": input, "cached_input_tokens": cached, "cache_write_input_tokens": 0, "output_tokens": output, "reasoning_output_tokens": 0}}})
+}
+
+// A stopped turn never reaches its terminal report, but Codex recorded the
+// thread's running total after each request: the turn keeps those tokens as a
+// lower bound instead of reporting none.
+func TestInterruptedTurnKeepsTheTokensCodexRecorded(t *testing.T) {
+	start := time.Date(2026, 12, 9, 16, 50, 22, 0, time.UTC)
+	record := rolloutTurnStart(start.Add(-time.Hour), "turn-0") +
+		rolloutTokens(start.Add(-time.Hour), 9000, 8000, 100) + // an earlier turn's total
+		rolloutTurnEnd(start.Add(-time.Hour), "task_complete", "turn-0") +
+		rolloutTurnStart(start.Add(2*time.Second), "turn-1") +
+		rolloutRecord(start.Add(2*time.Second), "turn_context", map[string]any{"turn_id": "turn-1", "model": "gpt-test", "effort": "low"}) +
+		rolloutTokens(start.Add(10*time.Second), 20000, 15000, 300) +
+		rolloutTokens(start.Add(20*time.Second), 30000, 24000, 450) +
+		rolloutTurnEnd(start.Add(25*time.Second), "turn_aborted", "turn-1")
+	s, _ := stoppedStream(t, homeWithRecord(t, record), start)
+	result, _ := s.finish(0, true, nil)
+	if len(result.Usage) != 1 {
+		t.Fatalf("usage = %+v, want the recorded total", result.Usage)
+	}
+	u := result.Usage[0]
+	if !u.Partial || !u.SessionCumulative || u.Model != "gpt-test" || u.Provider != Codex ||
+		*u.UncachedInput != 6000 || *u.CacheRead != 24000 || *u.Output != 450 {
+		t.Fatalf("usage = %+v, want the latest total of the stopped turn as a partial session total", u)
+	}
+}
+
+// The record's total is attributed only to the turn it belongs to: a stop before
+// Codex wrote the new turn leaves an earlier turn's total as the latest, and
+// that is not this run's usage. A turn that completed keeps its own report.
+func TestInterruptedUsageIsNotTakenFromAnotherTurnOrACompletedOne(t *testing.T) {
+	start := time.Date(2026, 12, 9, 16, 50, 22, 0, time.UTC)
+	earlier := rolloutTurnStart(start.Add(-time.Hour), "turn-0") +
+		rolloutTokens(start.Add(-time.Hour), 9000, 8000, 100) +
+		rolloutTurnEnd(start.Add(-time.Hour), "task_complete", "turn-0")
+	s, _ := stoppedStream(t, homeWithRecord(t, earlier), start)
+	if result, _ := s.finish(0, true, nil); len(result.Usage) != 0 {
+		t.Fatalf("usage = %+v, want none from a turn this run did not start", result.Usage)
+	}
+
+	stream := rolloutTurnStart(start.Add(time.Second), "turn-1") + rolloutTokens(start.Add(5*time.Second), 20000, 15000, 300)
+	done := &codexStream{homes: []string{homeWithRecord(t, stream)}, started: start}
+	done.line([]byte(`{"type":"thread.started","thread_id":"` + interruptThread + `"}`))
+	done.line([]byte(`{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens":500,"output_tokens":10}}`))
+	result, _ := done.finish(0, false, nil)
+	if len(result.Usage) != 1 || result.Usage[0].Partial || *result.Usage[0].Output != 10 {
+		t.Fatalf("usage = %+v, want the completed turn's own report untouched", result.Usage)
+	}
+}

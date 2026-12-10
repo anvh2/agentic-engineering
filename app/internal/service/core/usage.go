@@ -89,6 +89,18 @@ func (s *Service) recordReport(ctx context.Context, tx store.Coordination, turnI
 	return nil
 }
 
+// RecordLostTurnUsage stores the usage of a turn the application lost, read
+// afterwards from the harness's own record. The caller has established that the
+// turn was interrupted and reported none. The counters are a lower bound
+// (agent.Usage.Partial) and, being session totals, become the baseline the
+// session's next turn is measured against, so no token is counted twice.
+func (s *Service) RecordLostTurnUsage(ctx context.Context, turnID string, usage agent.Usage) error {
+	err := s.tx(ctx, func(tx store.Coordination) error {
+		return s.recordUsage(ctx, tx, turnID, usage, nil)
+	})
+	return s.translate(ctx, "record lost turn usage", err)
+}
+
 // claudeTotals is the decision on one Claude report of session totals.
 type claudeTotals struct {
 	// confirmed: the main model's totals minus the session's earlier usage are

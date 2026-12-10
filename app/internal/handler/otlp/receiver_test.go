@@ -99,3 +99,38 @@ func TestReceiverGzip(t *testing.T) {
 		})
 	}
 }
+
+// Claude Code sends the percent-encoded bearer value of OTEL_EXPORTER_OTLP_HEADERS
+// as written; an exporter that decodes it sends the plain form. Both carry the
+// secret and are admitted, and nothing else is.
+func TestReceiverAcceptsBothBearerForms(t *testing.T) {
+	for _, tc := range []struct {
+		name, header string
+		want         int
+	}{
+		{"plain", "Bearer secret", 200},
+		{"percent encoded", "Bearer%20secret", 200},
+		{"wrong secret, encoded", "Bearer%20wrong", 401},
+		{"wrong secret, plain", "Bearer wrong", 401},
+		{"no credential", "", 401},
+		{"scheme only", "Bearer%20", 401},
+		{"other scheme", "Basic%20secret", 401},
+		{"extra suffix", "Bearer%20secret ", 401},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := &testSink{}
+			stats := &counters{}
+			req := httptest.NewRequest(http.MethodPost, "/v1/logs", strings.NewReader(""))
+			req.Header.Set("Authorization", tc.header)
+			req.Header.Set("Content-Type", "application/x-protobuf")
+			w := httptest.NewRecorder()
+			handler(sink, "secret", stats).ServeHTTP(w, req)
+			if w.Code != tc.want {
+				t.Fatalf("status = %d, want %d", w.Code, tc.want)
+			}
+			if (tc.want == 401) != (stats.unauthorized.Load() == 1) {
+				t.Fatalf("unauthorized counter = %d for status %d", stats.unauthorized.Load(), w.Code)
+			}
+		})
+	}
+}

@@ -105,6 +105,25 @@ Observations, not changed:
 
 Configuration and operations: the app was killed and restarted twice with the owner's authorization (SIGKILL test; production build), `wails dev` was restarted afterwards, nothing in settings changed, and the owner database was backed up before the kill (`pre-crash-backup.sqlite`, scratchpad).
 
+## Adversarial reliability cycle 2 (2026-12-10, owner-authorized restarts and native inference)
+
+The cycle-1 observations were treated as correctness gaps. Evidence labels as above.
+
+| Finding | Evidence of the defect | Fix | Test |
+| --- | --- | --- | --- |
+| A turn closed by a restart got `ended_at` = recovery time, so a long downtime showed as a long turn | observed (BPDT-02: 95 s shown, 26 s in the Codex record) | the turn ends at its last recorded execution event, or its start when it recorded none | `tests/recovery` `assertTurnEndsAtLastActivity` |
+| A trace left unfinished by a crash ended at reconcile time | observed | the trace ends at its last activity (`Trace.ActiveUntil`) | tracing and DuckDB integration tests (downtime case) |
+| Commands of a Codex turn lost to a restart never reached Evidence | observed (cycle 1: 4 of 5 calls) | `reconcileLostTurns` reads the Codex rollout for each `INTERRUPTED` turn of a restored run, once per run, and appends the commands it can prove | `codex_interrupt_test.go`, `tests/recovery/codex_record_test.go` |
+| Tokens of an interrupted or lost Codex turn were absorbed into the next turn's row | observed (cycle 1: usage shifted to the retry) | the last `token_count` of the turn's own span is recorded as a PARTIAL (lower-bound) row for that turn; the next row subtracts it | same tests; `RecordLostTurnUsage` |
+| OTLP: Claude's export was rejected with 401 | **native**: production-style run with a sink | the receiver accepted `Bearer <token>` only; the header Claude sends carries `Bearer%20<token>` (the env value is URL-encoded); both forms are accepted, compared in constant time | `TestReceiverAcceptsBothBearerForms` |
+| OTLP: a trace was dropped whole when its issue title contained a credential marker | **native** | the telemetry validator and the trace name share one text rule (`observability.ValidateText`); an offending title is replaced by a neutral name | `trace_name_test.go`, `text_test.go` |
+
+Positive OTLP ingestion (#149) on the dev build of the fixed revision, one native Claude turn: the receiver admitted 9 records and rejected 0, the recorder persisted all with 0 failed, the trace is COMPLETE, and the Tracer's 8 requests and 11 tools match the stream; token and cost totals match the usage rows. Codex is not offered OTLP by design (reported as NOT_CONFIGURED, never as complete). The production binary was not driven through its window, so this is not the owner's native E2E.
+
+Verification: `gofmt`, `go vet ./...` (also with `-tags duckdbintegration`), `go test -race ./...` and the DuckDB-tagged tests (results in the commit message and CI).
+
+Limitations, not claimed fixed: a Codex child can run for up to about 5 s after the app is killed, so a Retry started inside that window could overlap it (not reproduced); interrupted turns of the persistent app-server path are not reconciled from the rollout; the Tracer labels turns by attempt order.
+
 ## Not claimed
 
 Push and draft pull-request delivery to GitHub, the owner's own acceptance, `wails build` and native E2E on macOS by the owner, independent human code review, #149 OTLP smoke, and the M2 scope decision.

@@ -138,9 +138,16 @@ func (s *Coordination) RevokeInterruptedTokens(ctx context.Context, endedAt time
 	return err
 }
 
-func (s *Coordination) InterruptRunningTurns(ctx context.Context, endedAt time.Time) (int64, error) {
-	res, err := s.queries.ExecContext(ctx, `UPDATE turns SET state = 'INTERRUPTED', native_error = 'application stopped during the turn', ended_at = ?
-        WHERE state = 'RUNNING'`, endedAt.Format(time.RFC3339Nano))
+// InterruptRunningTurns closes the turns a stopped application left running. A
+// turn ends at the last activity the application recorded for it, or at its
+// start when it recorded none: the moment of recovery (the argument) is when
+// the loss was noticed, not when the turn stopped, so downtime would read as
+// turn time.
+func (s *Coordination) InterruptRunningTurns(ctx context.Context, _ time.Time) (int64, error) {
+	res, err := s.queries.ExecContext(ctx, `UPDATE turns SET state = 'INTERRUPTED', native_error = 'application stopped during the turn',
+        ended_at = COALESCE((SELECT ev.occurred_at FROM execution_events ev JOIN execution_runs r ON r.id = ev.execution_run_id
+            WHERE r.turn_id = turns.id AND ev.occurred_at >= turns.started_at ORDER BY ev.id DESC LIMIT 1), started_at)
+        WHERE state = 'RUNNING'`)
 	if err != nil {
 		return 0, err
 	}

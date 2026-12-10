@@ -93,6 +93,11 @@ type RolloutScan struct {
 	// from a turn that was aborted after the run began.
 	TurnStarted time.Time
 	Aborted     bool
+	// Usage is the thread's running token total as Codex last recorded it
+	// during the latest top-level turn (the shape of a turn.completed usage);
+	// nil when the turn recorded none. Tokens of a request still in flight are
+	// not in it, so it is a lower bound for a turn that did not finish.
+	Usage json.RawMessage
 }
 
 var threadIDPattern = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z-]{7,63}$`)
@@ -168,6 +173,10 @@ type rolloutLine struct {
 		// Model and Effort are set on a turn_context record.
 		Model  string `json:"model"`
 		Effort string `json:"effort"`
+		// Info carries the running token total of a token_count record.
+		Info struct {
+			TotalTokenUsage json.RawMessage `json:"total_token_usage"`
+		} `json:"info"`
 	} `json:"payload"`
 }
 
@@ -176,6 +185,7 @@ type rolloutLine struct {
 func scanRollout(r io.Reader) RolloutScan {
 	scan := RolloutScan{Found: true}
 	var model, effort string
+	var usage json.RawMessage
 	var started time.Time
 	aborted := false
 	calls := map[string]string{} // call ID to the script
@@ -191,7 +201,7 @@ func scanRollout(r io.Reader) RolloutScan {
 				// A thread's record holds every turn, and a resumed turn appends to it.
 				// Only the latest top-level turn belongs to the turn being reconciled.
 				calls, order, results = map[string]string{}, nil, map[string]json.RawMessage{}
-				model, effort = "", ""
+				model, effort, usage = "", "", nil
 				aborted = false
 				started, _ = time.Parse(time.RFC3339Nano, entry.Timestamp)
 			}
@@ -200,6 +210,12 @@ func scanRollout(r io.Reader) RolloutScan {
 			if json.Unmarshal(line, &entry) == nil && entry.Type == "event_msg" && entry.Payload.Type == "turn_aborted" &&
 				(entry.Payload.RootTurnID == "" || entry.Payload.RootTurnID == entry.Payload.TurnID) {
 				aborted = true
+			}
+		} else if len(line) > 0 && bytes.Contains(line, []byte(`"token_count"`)) {
+			var entry rolloutLine
+			if json.Unmarshal(line, &entry) == nil && entry.Type == "event_msg" && entry.Payload.Type == "token_count" &&
+				len(entry.Payload.Info.TotalTokenUsage) > 0 && string(entry.Payload.Info.TotalTokenUsage) != "null" {
+				usage = append(json.RawMessage(nil), entry.Payload.Info.TotalTokenUsage...)
 			}
 		} else if len(line) > 0 && bytes.Contains(line, []byte(`"turn_context"`)) {
 			var entry rolloutLine
@@ -228,7 +244,7 @@ func scanRollout(r io.Reader) RolloutScan {
 		}
 	}
 	scan.Model, scan.Effort = model, effort
-	scan.TurnStarted, scan.Aborted = started, aborted
+	scan.TurnStarted, scan.Aborted, scan.Usage = started, aborted, usage
 	for _, id := range order {
 		scan.Batches++
 		commands, reason := resolveBatch(id, calls[id], results[id])
@@ -496,8 +512,11 @@ const maxReconciledOutput = 8 << 10
 // with its Codex session record.
 type commandReconciliation struct {
 	Model, Effort string
-	Missing       []RolloutCommand
-	State         string
+	// Usage is the turn's recorded token total, read only for an interrupted
+	// turn the record can be tied to: the stream never reported it.
+	Usage   *Usage
+	Missing []RolloutCommand
+	State   string
 	// Reason explains PARTIAL and UNAVAILABLE.
 	Reason string
 }
@@ -546,10 +565,55 @@ func reconcileRollout(homes []string, threadID string, streamed []string, scope 
 		missing[i].Output = boundedText(missing[i].Output, maxReconciledOutput)
 	}
 	out := commandReconciliation{Missing: missing, State: CommandTelemetryState(scan, len(missing)), Model: scan.Model, Effort: scan.Effort}
+	if scope.Interrupted {
+		out.Usage = interruptedUsage(scan)
+	}
 	if out.State == CommandTelemetryPartial || out.State == CommandTelemetryUnavailable {
 		out.Reason = scan.Reason
 	}
 	return out
+}
+
+// InterruptedTurn is what the Codex session record adds to a turn the
+// application lost before it could read the record itself.
+type InterruptedTurn struct {
+	// Missing are the commands the record holds and the application never saw.
+	Missing []RolloutCommand
+	// State is the turn's command telemetry (the CommandTelemetry* constants)
+	// and Reason says why it is not complete.
+	State, Reason string
+	// Usage is the turn's token total from the record (PARTIAL), or nil when the
+	// record holds none or cannot be tied to the turn.
+	Usage *Usage
+}
+
+// ReconcileInterruptedTurn reads the thread's record for a turn that began at
+// started and was cut off with the application, comparing it with the commands
+// the application had streamed. Only a turn the record shows starting after
+// started is attributed, exactly as for a turn the Director stopped.
+func ReconcileInterruptedTurn(homes []string, threadID string, started time.Time, streamed []string) InterruptedTurn {
+	r := reconcileRollout(homes, threadID, streamed, turnScope{Interrupted: true, Started: started})
+	return InterruptedTurn{Missing: r.Missing, State: r.State, Reason: r.Reason, Usage: r.Usage}
+}
+
+// Observation is the command as an observed action: a command like any other
+// for gates and evidence, and it keeps its source.
+func (c RolloutCommand) Observation() Observation { return reconciledObservation(c) }
+
+// interruptedUsage reads the usage Codex recorded for a turn that never
+// reported its own. The total is the thread's running one, so core subtracts
+// the earlier reports and the next turn subtracts this one; it is a lower bound
+// of the turn (PARTIAL), never a complete measurement.
+func interruptedUsage(scan RolloutScan) *Usage {
+	if len(scan.Usage) == 0 {
+		return nil
+	}
+	usage, err := codexUsage(scan.Usage)
+	if err != nil {
+		return nil
+	}
+	usage.Partial, usage.Model = true, scan.Model
+	return &usage
 }
 
 // eventBody is the synthetic event carrying one recovered command.
@@ -594,6 +658,11 @@ func (s *codexStream) reconcileCommands(scope turnScope) {
 		if s.emit != nil {
 			s.emit(Event{Seq: s.seq, Type: observed.kind, NativeID: s.result.NativeSessionID, Raw: raw})
 		}
+	}
+	if r.Usage != nil && len(s.result.Usage) == 0 {
+		// The stopped turn never reached its terminal report; Codex's own record
+		// holds the thread's running total at its last completed request.
+		s.result.Usage = []Usage{*r.Usage}
 	}
 	if r.Model != "" {
 		for i := range s.result.Usage {

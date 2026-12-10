@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
 )
@@ -421,14 +422,44 @@ func (s *Store) ListUnfinalized(ctx context.Context, limit int) ([]observability
 		return nil, fmt.Errorf("list unfinalized traces: %w", err)
 	}
 	var result []observability.Trace
+	var ids []int64
 	for rows.Next() {
-		summary, _, err := scanSummary(rows)
+		summary, id, err := scanSummary(rows)
 		if err != nil {
 			return nil, closeRowsWithError(err, rows)
 		}
 		result = append(result, summary.Trace)
+		ids = append(ids, id)
 	}
-	return result, closeRowsWithError(rows.Err(), rows)
+	if err := closeRowsWithError(rows.Err(), rows); err != nil {
+		return nil, err
+	}
+	for i, id := range ids {
+		active, err := s.lastActivity(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		result[i].ActiveUntil = active
+	}
+	return result, nil
+}
+
+// lastActivity is the latest start or completion any span of the trace shows,
+// or nil for a trace with no span.
+func (s *Store) lastActivity(ctx context.Context, traceID int64) (*time.Time, error) {
+	var at sql.NullTime
+	err := s.database.QueryRowContext(ctx, `SELECT max(moment) FROM (
+		SELECT s.started_at AS moment FROM spans s WHERE s.trace_id = ?
+		UNION ALL SELECT s.ended_at FROM spans s WHERE s.trace_id = ?
+		UNION ALL SELECT o.ended_at FROM span_outcomes o WHERE o.trace_id = ?)`, traceID, traceID, traceID).Scan(&at)
+	if err != nil {
+		return nil, fmt.Errorf("read trace activity: %w", err)
+	}
+	if !at.Valid {
+		return nil, nil
+	}
+	value := at.Time.UTC()
+	return &value, nil
 }
 
 // FindAttempt returns the stored anchor and numbering state of an attempt so a

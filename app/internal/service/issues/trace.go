@@ -41,6 +41,17 @@ func (s *Service) traceAttempt(e *execution) *tracing.Attempt {
 	return s.traceAttemptLocked(e)
 }
 
+// traceName is the trace's display name: the issue key and title. The telemetry
+// store refuses text that looks like a credential (an issue titled "Fix bearer
+// token handling" does), and a refused name loses every fragment of the
+// attempt's trace, so a title it would refuse is left out and the key stays.
+func traceName(key, title string) string {
+	if name := key + " " + title; observability.ValidateText(name) == nil {
+		return name
+	}
+	return key
+}
+
 // traceAttemptLocked is traceAttempt for callers holding s.mu.
 func (s *Service) traceAttemptLocked(e *execution) *tracing.Attempt {
 	if s.tracer == nil {
@@ -49,7 +60,7 @@ func (s *Service) traceAttemptLocked(e *execution) *tracing.Attempt {
 	if e.trace == nil && e.uid != "" {
 		e.trace = s.tracer.Begin(tracing.AttemptInfo{
 			ProjectUID: e.request.ProjectID, IssueUID: e.request.IssueID, ExecutionUID: e.uid,
-			Attempt: e.view.Attempt, Name: e.view.IssueKey + " " + e.request.Title,
+			Attempt: e.view.Attempt, Name: traceName(e.view.IssueKey, e.request.Title),
 		})
 		e.trace.Configuration(configurationFingerprint(e), configurationMetadata(e))
 	}

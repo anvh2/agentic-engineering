@@ -121,6 +121,9 @@ type Store interface {
 	ListTurns(ctx context.Context, objectiveID string, limit int) ([]core.TurnSummary, error)
 	ObjectiveSpend(ctx context.Context, objectiveID string) (core.SpendTotals, error)
 	ResumesSession(ctx context.Context, participantID string, launch core.SessionLaunch) (bool, error)
+	// RecordLostTurnUsage stores the usage of an interrupted turn read from the
+	// harness's record; see core.Service.RecordLostTurnUsage.
+	RecordLostTurnUsage(ctx context.Context, turnID string, usage agent.Usage) error
 	// AssignTask, UnreadMessages and MarkFetched let the runtime hand a turn
 	// what it already holds instead of the agent fetching it; see core.
 	AssignTask(ctx context.Context, objectiveID, taskID string) (core.Task, error)

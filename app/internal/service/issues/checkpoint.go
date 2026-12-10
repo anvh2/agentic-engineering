@@ -12,6 +12,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -225,6 +226,9 @@ func (s *Service) restoreExecutions(ctx context.Context) error {
 		if err := s.reconcile(ctx, e); err != nil {
 			return err
 		}
+		if err := s.reconcileLostTurns(ctx, e); err != nil {
+			return err
+		}
 		// Reconcile accepted tasks even when the previous process stopped during
 		// Accept. Keep a visible obligation if the store or cleanup is unavailable.
 		settleErr := s.reconcileSettlement(ctx, e)
@@ -310,3 +314,78 @@ func cloneAttempt(e *execution) *execution {
 	out.requests = maps.Clone(e.requests)
 	return &out
 }
+
+// reconcileLostTurns reads the Codex session record of each Codex turn the
+// application lost, once, and adds the commands its stream never reported. The
+// turn's own process may have run on for seconds after the application died,
+// and a batched call's commands never reach the stream, so without this the
+// Evidence of an interrupted turn would silently omit them. A record that
+// cannot be found or tied to the turn leaves the turn marked unavailable; it
+// never invents a command. A failed lookup does not fail the restart.
+func (s *Service) reconcileLostTurns(ctx context.Context, e *execution) error {
+	var lost []int
+	for i, run := range e.view.Runs {
+		if run.Harness == string(team.HarnessCodex) && run.CommandTelemetry == "" {
+			lost = append(lost, i)
+		}
+	}
+	if len(lost) == 0 {
+		return nil
+	}
+	turns, err := s.store.ListTurns(ctx, e.view.ObjectiveID, maxRecoveredTurns)
+	if err != nil {
+		s.log.Error(err, "Store.ListTurns", "issue", e.view.IssueKey)
+		return nil
+	}
+	records := make(map[string]core.TurnSummary, len(turns))
+	for _, turn := range turns {
+		records[turn.TurnID] = turn
+	}
+	changed := false
+	for _, i := range lost {
+		run := &e.view.Runs[i]
+		record, ok := records[run.TurnID]
+		if !ok || record.State != "INTERRUPTED" || record.NativeSessionID == "" {
+			continue
+		}
+		p := &e.assignee
+		if run.Duty == core.DutyReviewer {
+			p = &e.reviewer
+		}
+		var streamed []string
+		for _, command := range e.view.Commands {
+			if command.TurnID == run.TurnID && command.Source == "" {
+				streamed = append(streamed, command.Command)
+			}
+		}
+		result := agent.ReconcileInterruptedTurn(agent.CodexHomes(""), record.NativeSessionID, record.StartedAt, streamed)
+		observations := make([]agent.Observation, 0, len(result.Missing))
+		for _, command := range result.Missing {
+			observations = append(observations, command.Observation())
+		}
+		at := run.EndedAt
+		if at == "" {
+			at = record.StartedAt.Format(time.RFC3339Nano)
+		}
+		s.appendObservations(e, p, run.TurnID, run.Events+1, at, observations)
+		if result.Usage != nil && len(record.Usage) == 0 {
+			if err := s.store.RecordLostTurnUsage(ctx, run.TurnID, *result.Usage); err != nil {
+				s.log.Error(err, "Store.RecordLostTurnUsage", "issue", e.view.IssueKey, "turn", run.TurnID)
+			}
+		}
+		run.CommandTelemetry, run.CommandTelemetryReason, run.CommandsReconciled = result.State, result.Reason, len(result.Missing)
+		report := collaboration.TurnReport{CommandTelemetry: result.State, CommandTelemetryReason: result.Reason, CommandsReconciled: len(result.Missing)}
+		if note := commandTelemetryNote(p.profile.Name, report); note != "" {
+			s.recordLocked(e, "telemetry", "Runtime", note)
+		}
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	return s.persistLocked(e)
+}
+
+// maxRecoveredTurns bounds the turns read back when a restart reconciles an
+// execution's lost turns.
+const maxRecoveredTurns = 200
