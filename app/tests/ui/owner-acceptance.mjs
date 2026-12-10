@@ -117,4 +117,5 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   check("OWN-11", "no page errors", errors.length === 0, js(errors.slice(0, 3)));
   writeFileSync(`${dir}/owner-acceptance-results.json`, JSON.stringify({ previousSelectedProject: previous, rows, results }, null, 2));
   console.log("SUMMARY", results.filter((r) => r.ok).length + "/" + results.length, "passed");
+  if (results.some((r) => !r.ok)) process.exitCode = 1;
 };

@@ -63,4 +63,5 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   console.log(`${errors.length === 0 ? "PASS" : "FAIL"} no page or console errors across all screens ${JSON.stringify(errors.slice(0, 3))}`);
   writeFileSync(`${process.env.DIR}/walk-results.json`, JSON.stringify(rows, null, 2));
   console.log(`SUMMARY ${rows.filter((r) => r.ok).length}/${rows.length} passed`);
+  if (rows.some((r) => !r.ok)) process.exitCode = 1;
 };

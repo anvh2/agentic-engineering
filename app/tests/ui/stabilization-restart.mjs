@@ -28,4 +28,5 @@ export default async ({ evaluate, screenshot, sleep, send, click, waitFor }) => 
   await completeByBothRoutes(driver, { check: (id, name, ok, detail) => check(id, name, ok, detail), record, exec, click, sleep },
     { id: INTERRUPTED, label: "interrupted", situation: "was interrupted", cancelBy: "dropdown", confirmBy: "drag" });
   console.log(`SUMMARY ${results.filter(Boolean).length}/${results.length} passed`);
+  if (!results.every(Boolean)) process.exitCode = 1;
 };

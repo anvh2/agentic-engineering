@@ -155,4 +155,5 @@ export default async ({ evaluate, screenshot, sleep, errors, click, text, waitFo
   writeFileSync(`${dir}/ui-e2e-results.json`, JSON.stringify({ results, perf: { whileRunning: during, appProcess: resources }, clickLatencyMs: clickLatency, errors }, null, 2));
   console.log("perf", JSON.stringify(during));
   console.log(`SUMMARY ${results.filter((r) => r.ok).length}/${results.length} passed`);
+  if (results.some((r) => !r.ok)) process.exitCode = 1;
 };
