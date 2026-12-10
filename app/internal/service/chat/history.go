@@ -112,8 +112,8 @@ func (h *Service) ChooseRepository(ctx context.Context, key model.Key, directory
 
 // recorded runs one native prompt between its two history writes: the
 // Director's message before anything starts, and the reply however the run
-// ends, including a stop or a failure. The run receives the conversation as
-// stored before this prompt.
+// ends, including a stop or a failure. An agent's run receives the conversation
+// as stored before this prompt; a console prompt is independent and gets none.
 func (h *Service) recorded(ctx context.Context, key model.Key, author, prompt string, events Events,
 	run func(Events, model.Conversation) Result) Result {
 	history, err := h.store(key)
@@ -126,10 +126,12 @@ func (h *Service) recorded(ctx context.Context, key model.Key, author, prompt st
 		defer cancel()
 		return work(writeCtx)
 	}
-	// A failed read only costs the agent its memory, so the prompt still runs.
-	earlier, err := history.ChatConversation(ctx, key)
-	if err != nil {
-		h.log.Error(err, "read chat history for recap")
+	var earlier model.Conversation
+	if key.AgentID != "" {
+		// A failed read only costs the agent its memory, so the prompt still runs.
+		if earlier, err = history.ChatConversation(ctx, key); err != nil {
+			h.log.Error(err, "read chat history for recap")
+		}
 	}
 	question := model.Message{
 		Role:   model.Director,
@@ -207,6 +209,7 @@ func bounded(text string) string {
 type transcript struct {
 	blocks []model.Block
 	size   int
+	text   strings.Builder // consecutive deltas in the trailing text block
 }
 
 func (t *transcript) add(kind, body string) {
@@ -214,12 +217,17 @@ func (t *transcript) add(kind, body string) {
 		if t.size+len(body) > maxStoredBytes {
 			return
 		}
-		t.size += len(body)
-		if n := len(t.blocks); n > 0 && t.blocks[n-1].Kind == "text" {
-			t.blocks[n-1].Text += body
-			return
+		n := len(t.blocks)
+		if n == 0 || t.blocks[n-1].Kind != "text" {
+			if n == maxStoredBlocks {
+				return
+			}
+			t.text.Reset()
+			t.blocks = append(t.blocks, model.Block{Kind: "text"})
 		}
-		t.append(model.Block{Kind: "text", Text: body})
+		t.size += len(body)
+		t.text.WriteString(body)
+		t.blocks[len(t.blocks)-1].Text = t.text.String()
 		return
 	}
 	if kind != "tool" {

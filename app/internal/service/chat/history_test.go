@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/go-logr/logr"
@@ -14,12 +15,14 @@ import (
 
 type memoryHistory struct {
 	messages []model.Message
+	reads    int
 	session  json.RawMessage
 	// failAfter rejects appends once this many messages are stored.
 	failAfter int
 }
 
 func (m *memoryHistory) ChatConversation(context.Context, model.Key) (model.Conversation, error) {
+	m.reads++
 	return model.Conversation{Messages: m.messages}, nil
 }
 
@@ -123,4 +126,62 @@ func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
 			t.Fatalf("messages = %+v", history.messages)
 		}
 	})
+}
+
+func TestStreamedTranscriptDoesNotCopyEveryPrefix(t *testing.T) {
+	const chunks = 2048
+	part := strings.Repeat("a", 64)
+	allocs := testing.AllocsPerRun(1, func() {
+		var stream transcript
+		for range chunks {
+			stream.add("text", part)
+		}
+		if len(stream.blocks) != 1 || len(stream.blocks[0].Text) != chunks*len(part) {
+			t.Fatal("streamed text was lost")
+		}
+	})
+	// Occasional growth is expected. Allocating per delta makes the total
+	// number of copied bytes quadratic in the number of deltas.
+	if allocs >= chunks/4 {
+		t.Fatalf("assembling %d deltas took %.0f allocations", chunks, allocs)
+	}
+}
+
+func BenchmarkTranscriptTextDeltas(b *testing.B) {
+	part := strings.Repeat("a", 64)
+	const chunks = 2048
+	b.ReportAllocs()
+	b.SetBytes(int64(chunks * len(part)))
+	for b.Loop() {
+		var stream transcript
+		for range chunks {
+			stream.add("text", part)
+		}
+		if len(stream.blocks[0].Text) != chunks*len(part) {
+			b.Fatal("streamed text was lost")
+		}
+	}
+}
+
+func TestConversationHistoryReadOnlyForAgentRecap(t *testing.T) {
+	for _, tc := range []struct {
+		key   model.Key
+		reads int
+	}{
+		{model.Key{Harness: "Codex"}, 0},
+		{model.Key{AgentID: "engineer"}, 1},
+	} {
+		history := &memoryHistory{messages: []model.Message{{Role: model.Director, Body: "earlier"}}}
+		service := New(Config{}, logr.Discard(), nil)
+		service.UseHistory(history)
+		result := service.recorded(context.Background(), tc.key, "Codex", "continue", Events{}, func(_ Events, earlier model.Conversation) Result {
+			if len(earlier.Messages) != tc.reads {
+				t.Errorf("key %+v got %d prior messages", tc.key, len(earlier.Messages))
+			}
+			return Result{Output: "done"}
+		})
+		if result.Error != "" || history.reads != tc.reads || len(history.messages) != 3 {
+			t.Fatalf("key %+v: %d history reads, %d saved messages, error %q", tc.key, history.reads, len(history.messages), result.Error)
+		}
+	}
 }
