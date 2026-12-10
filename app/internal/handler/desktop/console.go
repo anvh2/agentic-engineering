@@ -76,6 +76,9 @@ func (h *HarnessConsole) OpenTerminal(name, path, dir string) error {
 		return err
 	}
 	if err := h.service.OpenTerminal(ctx, name, path, dir); err != nil {
+		if reason := erp.Public(err); reason != erp.Internal {
+			return reason
+		}
 		return erp.TerminalFailed
 	}
 	return nil

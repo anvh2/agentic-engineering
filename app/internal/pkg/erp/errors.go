@@ -86,6 +86,8 @@ const (
 	CommentNeedsReopen
 	CommentNotAccepted
 	AcceptNoteTooLong
+	WorkingFolderUnavailable
+	HarnessLoginUnverified
 	end
 )
 
@@ -167,6 +169,8 @@ var messages = [end]string{
 	CommentNeedsReopen:        "reopen the issue before commenting",
 	CommentNotAccepted:        "the execution is not accepting messages in its current state",
 	AcceptNoteTooLong:         "the acceptance note is too long; shorten it",
+	WorkingFolderUnavailable:  "the working folder does not exist or cannot be opened; link the project to an existing repository, or chat from another project",
+	HarnessLoginUnverified:    "the native CLI was not found or its login could not be verified; check it on the Team page, or sign in with the CLI in Terminal",
 }
 
 func (code Code) Error() string {
