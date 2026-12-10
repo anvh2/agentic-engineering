@@ -1,6 +1,6 @@
 # M1 stabilization checkpoint and handover
 
-Program branch `qa/m1-stabilization`, draft PR #168, from master `04cb3947baf4260d3699489abf96f6fc9658b303` (PR #154). Code described here ends at `54af4d8`; `git log origin/master..HEAD` lists the increments. Merging and release acceptance belong to the owner. Performance evidence is in [performance-engineering.md](performance-engineering.md).
+Program branch `qa/m1-stabilization`, draft PR #168, from master `04cb3947baf4260d3699489abf96f6fc9658b303` (PR #154). Code described here ends at `310aa5d`; `git log origin/master..HEAD` lists the increments. Merging and release acceptance belong to the owner. Performance evidence is in [performance-engineering.md](performance-engineering.md).
 
 ## Status
 
@@ -13,6 +13,8 @@ Codex was unavailable after the first increment. Its handover covered #163 and t
 
 ### Verification on `54af4d8`
 
+The three commits after it (`6723311`, `6fe7a8f`, `310aa5d`) passed their own race tests. The complete suite for `310aa5d` had not finished when this was written.
+
 | Gate | Result |
 | --- | --- |
 | `go vet ./...` and `go test -race ./...` | Pass, 46 packages; `tests/execution` takes 638 s |
@@ -20,8 +22,8 @@ Codex was unavailable after the first increment. Its handover covered #163 and t
 | golangci-lint 2.15.0, gofmt, tagged `go vet` | Clean |
 | Frontend typecheck and tests | Pass, 12 tests |
 | govulncheck | 0 vulnerabilities called; 3 in imported packages and 1 in required modules are not called |
-| Desktop workflow and navigation (AgentMock, at `14cae17`) | 30/30 and 22/22 |
-| Soak of 24 executions (at `14cae17`) | Pass |
+| Desktop workflow and navigation (AgentMock, at `6723311`) | 30/30 and 22/22 |
+| Soak of 150 executions (at `6723311`) | Pass |
 | Production build (`wails build`, unsigned, at `287f43c`) | Builds, 80 MB. Starts on an empty data directory, applies 37 migrations, idles near 145 MiB RSS with no child process, exits within a second of SIGTERM |
 | Loopback endpoints of that build | No route answers without a credential; a foreign Host or Origin is refused |
 | GitHub CI | No result. The macOS jobs of `05fc786` and of two earlier heads were cancelled before any step because no hosted runner was available; the Ubuntu DuckDB job passed. The last macOS run that executed, on `815e948`, failed on the launch guard described below |
@@ -54,6 +56,8 @@ Severity reflects the effect on an owner's data, delivery or machine; for #163 t
 | #180 | high | The files of a submodule inside a submodule were not compared, and an unreadable submodule was recorded as unchanged | `3c63fa3` compares at every depth and fails when it cannot read | `TestNestedSubmodulesAreVerified`, `TestUnreadableSubmoduleIsNotCaptured`, red |
 | #181 | high | A pull request retargeted while it was being merged was credited as delivered | `aaf4730` checks the pull request as it was merged | `TestARetargetedPullRequestIsNotDelivered`, red |
 | #182 | medium | Agents were not told which tools the preflight found missing | `54af4d8` names them in each turn | `TestAgentsAreToldWhatTheirWorktreesLack`, red |
+| #183 | medium | The preflight read repository manifests without a size limit and followed links out of the worktree | `6723311` reads only regular files inside the worktree, up to 4 MiB | `TestManifestsAreReadOnlyFromRegularFilesOfTheWorktree`, red |
+| #184 | high | Settings stored in a repository could make a reviewed patch show other content than the snapshot holds | `6fe7a8f` makes the application and both agents read stored objects only | `TestSnapshotsShowWhatIsStored`, red |
 
 Without an issue: `298a49b` makes an existing data directory private (0700) at startup, which also protects the telemetry files DuckDB recreates with wider permissions.
 
@@ -75,6 +79,8 @@ The first complete race run, on `c4e89da`, failed two tests that the earlier fil
 | Chat transcript allocation | 140,958,641 B, 2,058 allocs, 9.15 ms | 514,850 B, 22 allocs, 0.049 ms | Go benchmark, 128 KiB reply in 2,048 fragments |
 | Checkpoint bytes per idle heartbeat | 822,695 | 0 | Go benchmark, checkpoint sized like the largest recorded one |
 | Heartbeat windows without recorded activity | 1,131 of 2,054 (55%) | not remeasured | Read-only query of recorded executions |
+
+A longer soak of 150 executions, startup, idle and concurrency figures are in the [performance report](performance-engineering.md).
 
 Desktop workflow, one AgentMock run on macOS arm64 with `wails dev` at `14cae17`: application maximum RSS 276 MiB, mean CPU 26.3%, UI latency p95 9.0 ms and p99 27.1 ms, one long task.
 
@@ -99,7 +105,7 @@ DuckDB opened on a scratch copy adds about 145 MB RSS and 39 threads, stays flat
 | B Environment | macOS arm64, Go 1.26.11, Node 22 | Intel, other macOS versions, missing or outdated tools end to end |
 | C Collaboration and review | Review gate read; snapshot and independence tests | Full cycle with real harnesses on this branch |
 | D Process lifecycle | Exit, Stop, escaped descendants, stalled input, identity reuse, leftovers of a normal exit, orphans of a crash | The recovery of orphans in the packaged application |
-| E Memory and resources | Transcript, checkpoint, DuckDB, 24-execution soak | Hours of use, 8 GB machine, repeated project switching, persistent sessions |
+| E Memory and resources | Transcript, checkpoint, DuckDB, startup, idle, up to eight concurrent executions, 150-execution soak | Hours of use, 8 GB machine, repeated project switching, persistent sessions |
 | F Token efficiency | Cache share arithmetic, prompt fixtures | Native token cost before and after |
 | G Workspace isolation | Submodules at every depth; 45 attempts to run code from repositories planted in a worktree, none ran; snapshots and ownership tests | Very large repositories, full disk during capture |
 | H Delivery | Retarget before and during the merge, external merge, crash at each step | A real GitHub pull request; the provider was a fixture |
@@ -119,7 +125,9 @@ DuckDB opened on a scratch copy adds about 145 MB RSS and 39 threads, stays flat
 5. The turn limits were validated against recorded turns, not against a live harness.
 6. All harnesses share one credential for sending telemetry, so an agent could attach false telemetry to another execution's trace. Telemetry is marked as provider evidence and does not feed the usage ledger, budgets or delivery.
 7. Finished executions stay in memory until the application restarts, about 0.1 MiB each.
-8. DuckDB has no explicit memory cap. See the performance report for why none was set.
+8. The memory of the interface page grew from 11.5 to 37.9 MiB over 150 executions in one session, and the cause is not known.
+9. An agent allowed to change a repository's own Git configuration can influence how files are checked out. The stored patch still shows the real content.
+10. DuckDB has no explicit memory cap. See the performance report for why none was set.
 
 ## Threat model
 
@@ -143,7 +151,7 @@ For a red result, map the changed file to its `git show <fix>^:<path>` copy in a
 ## Next actions
 
 1. Obtain a green macOS CI run on the branch head.
-2. Have another engineer verify the fixes, starting with #169, #170, #171, #174, #177, #178, #180 and #181.
+2. Have another engineer verify the fixes, starting with #169, #170, #171, #174, #177, #178, #180, #181 and #184.
 3. Run one full collaboration cycle with real harnesses, after the owner authorizes the inference.
 4. Run `tests/ui/soak.mjs` for hours, and the signed package on an 8 GB machine.
 5. Measure the items listed as not tested in the performance report, starting with startup, idle CPU and the process tree with WebView.
