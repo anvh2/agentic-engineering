@@ -83,6 +83,28 @@ The Codex figures omit its stopped turns, which have no usage row. Together with
 
 Persistent sessions are OFF, the native profile is NATIVE and knowledge loading is MANIFEST_FIRST.
 
+## Adversarial reliability cycle 1 (2026-12-10, owner-authorized restarts)
+
+Issue BPDT-02 in the throwaway project (Codex Developer, Claude Reviewer, Keep isolated). Evidence labels as above.
+
+| Scenario | Result | Evidence |
+| --- | --- | --- |
+| SIGKILL of the app during a live Codex turn | **native PASS** | Restart recovered the issue as `Interrupted by restart`; the turn is `INTERRUPTED` ("application stopped during the turn"); the activity before the kill (4 commands, 2 edits) was replayed; all three turn credentials are revoked; the partial `NOTES.md` was kept; recovery started no native turn |
+| Orphan native process after the kill | **observed, no defect** | The Codex child outlived the app (parent became 1) and aborted itself about 5 s later (`turn_aborted`, reason `interrupted`, in its rollout). No process remained. macOS has no parent-death signal, so the app cannot end it sooner |
+| Retry after the restart | **native PASS** | Same Claude/Codex session and native thread resumed; the issue reached In Review with the Claude review (3 turns: the interrupted one, the retry and the review; the retry is execution attempt 2) |
+| Usage after an interrupted turn | **native PASS** | The interrupted turn has no row (unmeasured, not free). The retry's Codex row is the thread total, 297,076 input, equal to the last `token_count` in the Codex rollout, so no token is lost or doubled; per-turn attribution shifts to the retry turn, as ADR-009 documents |
+| Concurrent Retry, Start fresh and comment on a stopped execution | **hermetic PASS** | `TestConcurrentControlsLaunchOneTurn` (-race, 6 runs): exactly one native turn, no deadlock, still stoppable. Removing single guards did not fail it because Start has several independent guards; it checks the combined behaviour |
+| Concurrent `AcceptWithDelivery` with two policies | **no defect** | A hermetic probe first looked like a defect; the final state equals one call winning and the other returning the first result, which is the documented repeat-accept contract. The probe and a speculative per-issue gate were reverted |
+| Production build and start on macOS | **build PASS; unauthenticated probe only** | `wails build` exit 0 in 23.7 s (linker warnings from DuckDB only); the binary started against the owner database, reported its revision, opened two loopback listeners, answered 401 to unauthenticated OTLP (`/v1/logs`, `/v1/traces`, `/v1/metrics`) and MCP requests, and exited on SIGTERM. No window was driven, so this is not an owner native E2E |
+
+Observations, not changed:
+
+- A turn closed by a restart gets `ended_at` = the recovery time, not the time the app died (the BPDT-02 turn shows 95 s; the Codex record shows 26 s). A long downtime would show as a long turn. Only the per-turn display reads it.
+- The orphaned Codex child ran one more tool call after the kill (5 s window). It is in the Codex rollout but not in Evidence (4 of 5 calls observed); the interrupt note says native activity may need reconciliation, and nothing reconciles a restart-interrupted turn from the rollout. Reported, not fixed: a restart-time reconcile would need the native thread and start time of the dead turn.
+- Not exercised: positive OTLP ingestion on the production binary (needs a GUI-driven turn, and #149 requires the owner's approval for paid inference). The dev build of the same revision showed model requests and tools in the Tracer for BPDT-02.
+
+Configuration and operations: the app was killed and restarted twice with the owner's authorization (SIGKILL test; production build), `wails dev` was restarted afterwards, nothing in settings changed, and the owner database was backed up before the kill (`pre-crash-backup.sqlite`, scratchpad).
+
 ## Not claimed
 
 Push and draft pull-request delivery to GitHub, the owner's own acceptance, `wails build` and native E2E on macOS by the owner, independent human code review, #149 OTLP smoke, and the M2 scope decision.
