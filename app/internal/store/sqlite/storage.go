@@ -174,12 +174,17 @@ func migrate(ctx context.Context, db *sql.DB, path string) error {
 	if err := ensureMigrationTable(ctx, db); err != nil {
 		return err
 	}
-	var current int
-	if err := db.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&current); err != nil {
+	var first, current, count int
+	if err := db.QueryRowContext(ctx, `SELECT COALESCE(MIN(version), 1), COALESCE(MAX(version), 0), COUNT(*) FROM schema_migrations`).Scan(&first, &current, &count); err != nil {
 		return err
 	}
 	if current > len(ms) {
 		return fmt.Errorf("%w: database at version %d, application knows %d", ErrNewerSchema, current, len(ms))
+	}
+	// Versions are unique integer keys, so these bounds and the row count prove
+	// the ledger contains exactly 1 through current, including an empty ledger.
+	if first != 1 || count != current {
+		return fmt.Errorf("%w: migration history must contain every version from 1 to %d (first %d, %d records)", ErrSchemaDrift, current, first, count)
 	}
 	if err := verifyChecksums(ctx, db, ms); err != nil {
 		return err
