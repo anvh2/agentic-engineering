@@ -92,11 +92,17 @@ func (s *Service) recordReport(ctx context.Context, tx store.Coordination, turnI
 // RecordLostTurnUsage stores the usage of a turn the application lost, read
 // afterwards from the harness's own record. The caller has established that the
 // turn was interrupted and reported none. The counters are a lower bound
-// (agent.Usage.Partial) and, being session totals, become the baseline the
-// session's next turn is measured against, so no token is counted twice.
-func (s *Service) RecordLostTurnUsage(ctx context.Context, turnID string, usage agent.Usage) error {
+// (agent.Usage.Partial). Codex session totals become the baseline the session's
+// next turn is measured against, so no token is counted twice; Claude counters
+// are the turn's own and never a baseline.
+func (s *Service) RecordLostTurnUsage(ctx context.Context, turnID string, report []agent.Usage) error {
 	err := s.tx(ctx, func(tx store.Coordination) error {
-		return s.recordUsage(ctx, tx, turnID, usage, nil)
+		for _, usage := range report {
+			if err := s.recordUsage(ctx, tx, turnID, usage, nil); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	return s.translate(ctx, "record lost turn usage", err)
 }
@@ -113,8 +119,8 @@ type claudeTotals struct {
 // confirmClaudeTotals checks a main model's session totals against the
 // session's earlier rows for that model.
 func (s *Service) confirmClaudeTotals(ctx context.Context, tx store.Coordination, turnID string, u agent.Usage) (claudeTotals, error) {
-	base, ok, err := sessionBaseline(ctx, tx, turnID, u)
-	if err != nil || !ok {
+	base, err := sessionBaseline(ctx, tx, turnID, u)
+	if err != nil {
 		return claudeTotals{}, err
 	}
 	share, t := countersOf(u).since(base), u.Turn
@@ -127,16 +133,18 @@ func (s *Service) confirmClaudeTotals(ctx context.Context, tx store.Coordination
 // sessionBaseline is what the session reported for this model before the
 // turn: its latest confirmed total plus the per-turn rows recorded after it
 // (a persistent session's first turn, for example, reports its own counters).
-// A partial row or an unknown counter leaves no baseline.
-func sessionBaseline(ctx context.Context, tx store.Coordination, turnID string, u agent.Usage) (usageCounters, bool, error) {
+// A partial row is a lower bound and is not added: a killed process never saved
+// its tokens in the session, and when the session does hold them the totals do
+// not match the turn's proven tokens and stay unconfirmed. An unknown counter
+// leaves that counter without a baseline.
+func sessionBaseline(ctx context.Context, tx store.Coordination, turnID string, u agent.Usage) (usageCounters, error) {
 	rows, err := tx.ListSessionUsage(ctx, turnID, string(u.Provider), u.Model)
 	if err != nil {
-		return usageCounters{}, false, err
+		return usageCounters{}, err
 	}
 	zero := func() *int64 { var n int64; return &n }
 	cost := 0.0
 	base := usageCounters{UncachedInput: zero(), CacheRead: zero(), CacheWrite: zero(), Output: zero(), Reasoning: zero(), Cost: &cost}
-	ok := true
 	add := func(sum **int64, v *int64) {
 		if *sum == nil || v == nil {
 			*sum = nil
@@ -149,13 +157,12 @@ func sessionBaseline(ctx context.Context, tx store.Coordination, turnID string, 
 		if r.Cumulative != "" {
 			var total usageCounters
 			if err := json.Unmarshal([]byte(r.Cumulative), &total); err != nil {
-				return usageCounters{}, false, err
+				return usageCounters{}, err
 			}
-			base, ok = total, true
+			base = total
 			continue
 		}
 		if r.Coverage == coordination.UsageCoveragePartial {
-			ok = false
 			continue
 		}
 		add(&base.UncachedInput, r.UncachedInput)
@@ -170,7 +177,7 @@ func sessionBaseline(ctx context.Context, tx store.Coordination, turnID string, 
 			base.Cost = &sum
 		}
 	}
-	return base, ok, nil
+	return base, nil
 }
 
 // recordUsage stores one model's usage of the turn. Session totals are
@@ -204,18 +211,14 @@ func (s *Service) recordUsage(ctx context.Context, tx store.Coordination, turnID
 			cumulative = string(encoded)
 		default:
 			// An auxiliary model of confirmed session totals.
-			base, ok, err := sessionBaseline(ctx, tx, turnID, u)
+			base, err := sessionBaseline(ctx, tx, turnID, u)
 			if err != nil {
 				return err
 			}
-			if ok {
-				if share.regressedFrom(base) {
-					coverage = coordination.UsageCoveragePartial
-				}
-				share, cumulative = share.since(base), string(encoded)
-			} else {
-				share, coverage = usageCounters{}, coordination.UsageCoveragePartial
+			if share.regressedFrom(base) {
+				coverage = coordination.UsageCoveragePartial
 			}
+			share, cumulative = share.since(base), string(encoded)
 		}
 		if t := u.Turn; t != nil {
 			// The stream proved this turn's own tokens; they win over a

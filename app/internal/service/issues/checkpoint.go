@@ -353,8 +353,35 @@ func cloneAttempt(e *execution) *execution {
 	return &out
 }
 
-// reconcileLostTurns reads the Codex session record of each Codex turn the
-// application lost, once, and adds the commands its stream never reported. The
+// recoverClaudeUsage records the usage of the Claude turns the application lost,
+// read from Claude Code's own transcript. A turn that has usage is left alone,
+// so a second start changes nothing; one without a readable transcript keeps
+// its usage unknown. A failure does not fail the restart.
+func (s *Service) recoverClaudeUsage(ctx context.Context, turns []core.TurnSummary) {
+	for _, turn := range turns {
+		if turn.Agent != string(agent.Claude) || turn.State != "INTERRUPTED" || len(turn.Usage) != 0 || turn.NativeSessionID == "" {
+			continue
+		}
+		var next time.Time // the session's following turn has its own requests
+		for _, other := range turns {
+			if other.NativeSessionID == turn.NativeSessionID && other.StartedAt.After(turn.StartedAt) && (next.IsZero() || other.StartedAt.Before(next)) {
+				next = other.StartedAt
+			}
+		}
+		usage := agent.InterruptedClaudeUsage(agent.ClaudeHomes(), turn.NativeSessionID, turn.StartedAt, next)
+		if len(usage) == 0 {
+			continue
+		}
+		if err := s.store.RecordLostTurnUsage(ctx, turn.TurnID, usage); err != nil {
+			s.log.Error(err, "Store.RecordLostTurnUsage", "turn", turn.TurnID)
+		}
+	}
+}
+
+// reconcileLostTurns recovers what the harness's own record knows about the
+// turns the application lost: the tokens of a Claude turn, and the tokens and
+// commands of a Codex turn. It reads the session record of each lost Codex
+// turn, once, and adds the commands its stream never reported. The
 // turn's own process may have run on for seconds after the application died,
 // and a batched call's commands never reach the stream, so without this the
 // Evidence of an interrupted turn would silently omit them. A record that
@@ -362,12 +389,14 @@ func cloneAttempt(e *execution) *execution {
 // never invents a command. A failed lookup does not fail the restart.
 func (s *Service) reconcileLostTurns(ctx context.Context, e *execution) error {
 	var lost []int
+	claude := false
 	for i, run := range e.view.Runs {
 		if run.Harness == string(team.HarnessCodex) && run.CommandTelemetry == "" {
 			lost = append(lost, i)
 		}
+		claude = claude || run.Harness == string(team.HarnessClaude) && len(run.Usage) == 0
 	}
-	if len(lost) == 0 {
+	if len(lost) == 0 && !claude {
 		return nil
 	}
 	turns, err := s.store.ListTurns(ctx, e.view.ObjectiveID, maxRecoveredTurns)
@@ -378,6 +407,9 @@ func (s *Service) reconcileLostTurns(ctx context.Context, e *execution) error {
 	records := make(map[string]core.TurnSummary, len(turns))
 	for _, turn := range turns {
 		records[turn.TurnID] = turn
+	}
+	if claude {
+		s.recoverClaudeUsage(ctx, turns)
 	}
 	changed := false
 	for _, i := range lost {
@@ -407,7 +439,7 @@ func (s *Service) reconcileLostTurns(ctx context.Context, e *execution) error {
 		}
 		s.appendObservations(e, p, run.TurnID, run.Events+1, at, observations)
 		if result.Usage != nil && len(record.Usage) == 0 {
-			if err := s.store.RecordLostTurnUsage(ctx, run.TurnID, *result.Usage); err != nil {
+			if err := s.store.RecordLostTurnUsage(ctx, run.TurnID, []agent.Usage{*result.Usage}); err != nil {
 				s.log.Error(err, "Store.RecordLostTurnUsage", "issue", e.view.IssueKey, "turn", run.TurnID)
 			}
 		}

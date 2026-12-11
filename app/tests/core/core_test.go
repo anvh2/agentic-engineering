@@ -543,6 +543,67 @@ func TestResumedClaudeSessionTotalsAreStoredPerTurn(t *testing.T) {
 	}
 }
 
+// A turn the application lost leaves a lower bound read from Claude's own
+// transcript. The killed process never saved those tokens in its session, so
+// the next turn's totals still hold exactly the completed turns: the retry
+// keeps its cost, and the lost tokens are not taken from it.
+func TestLostClaudeTurnDoesNotUnsettleTheNextTurn(t *testing.T) {
+	ctx := context.Background()
+	i := func(v int64) *int64 { return &v }
+	c := func(v float64) *float64 { return &v }
+	for name, tc := range map[string]struct {
+		total    agent.Usage // the session total the retry reports
+		coverage string
+		cost     any
+	}{
+		"totals without the lost turn": {total: agent.Usage{UncachedInput: i(30), CacheRead: i(300), CacheWrite: i(60), Output: i(90), CostUSDEstimate: c(0.03)}, coverage: "COMPLETE", cost: 0.02},
+		"totals with the lost turn":    {total: agent.Usage{UncachedInput: i(35), CacheRead: i(350), CacheWrite: i(65), Output: i(95), CostUSDEstimate: c(0.04)}, coverage: "PARTIAL", cost: nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			report := func(u agent.Usage) agent.Usage {
+				u.Provider, u.Model, u.NormalizationVersion = agent.Claude, "claude-haiku-5-5", agent.NormalizationVersion
+				return u
+			}
+			_, first := f.principal(f.claude)
+			done := report(agent.Usage{UncachedInput: i(10), CacheRead: i(100), CacheWrite: i(20), Output: i(30), CostUSDEstimate: c(0.01), SessionCumulative: true, SessionStart: true})
+			if err := f.svc.FinishTurn(ctx, first.TurnID, core.TurnOutcome{Result: agent.TurnResult{Usage: []agent.Usage{done}, NativeSessionID: first.NativeSessionID}}); err != nil {
+				t.Fatal(err)
+			}
+			lost, err := f.svc.BeginTurn(ctx, f.claude, core.TriggerHuman, "lost", "", agent.Binary{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n, err := f.svc.RecoverInterrupted(ctx); err != nil || n != 1 {
+				t.Fatalf("recovered %d turns: %v", n, err)
+			}
+			bound := report(agent.Usage{UncachedInput: i(5), CacheRead: i(50), CacheWrite: i(5), Output: i(5), Partial: true})
+			if err := f.svc.RecordLostTurnUsage(ctx, lost.TurnID, []agent.Usage{bound}); err != nil {
+				t.Fatal(err)
+			}
+			retry, err := f.svc.BeginTurn(ctx, f.claude, core.TriggerHuman, "retry", "", agent.Binary{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			total := report(tc.total)
+			total.SessionCumulative = true
+			total.Turn = &agent.TurnTokens{UncachedInput: 20, CacheRead: 200, CacheWrite: 40, Output: 60}
+			if err := f.svc.FinishTurn(ctx, retry.TurnID, core.TurnOutcome{Result: agent.TurnResult{Usage: []agent.Usage{total}, NativeSessionID: retry.NativeSessionID}}); err != nil {
+				t.Fatal(err)
+			}
+			var input, output int64
+			var coverage string
+			var cost any
+			if err := f.db.QueryRow(`SELECT uncached_input, output, coverage, ROUND(cost_usd_estimate, 6) FROM usage_records WHERE turn_id = ?`, retry.TurnID).Scan(&input, &output, &coverage, &cost); err != nil {
+				t.Fatal(err)
+			}
+			if input != 20 || output != 60 || coverage != tc.coverage || cost != tc.cost {
+				t.Fatalf("retry = %d in, %d out, %s, cost %v; want 20, 60, %s, %v", input, output, coverage, cost, tc.coverage, tc.cost)
+			}
+		})
+	}
+}
+
 func TestReopenPreservesOrderingAndCursor(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
