@@ -379,6 +379,11 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 func (s *Service) Close(ctx context.Context) error {
 	s.mu.Lock()
 	s.closing = true
+	for _, e := range s.executions {
+		if e.running {
+			e.setCauseLocked(CauseShutdown)
+		}
+	}
 	s.cancel()
 	s.closeDoneLocked()
 	s.mu.Unlock()
@@ -696,6 +701,7 @@ func (s *Service) Stop(issueID string) (Execution, error) {
 			return Execution{}, ErrAlreadyRunning
 		}
 		if e.view.Phase != PhaseStopping {
+			e.setCauseLocked(CauseOwnerStop)
 			e.transition(PhaseStopping, "Interrupting the native turn")
 			s.recordLocked(e, "lifecycle", "Director", "Stop requested")
 			e.cancel()
@@ -1531,11 +1537,11 @@ func (s *Service) launchLocked(e *execution, phase Phase) error {
 // admitLocked moves e into phase and makes it durable. On failure e is left in
 // its previous phase and nothing runs.
 func (s *Service) admitLocked(e *execution, phase Phase) error {
-	previousPhase, previousDetail := e.view.Phase, e.view.Detail
+	previousPhase, previousDetail, previousCause := e.view.Phase, e.view.Detail, e.view.Cause
 	e.transition(phase, "Starting")
-	e.view.Error = ""
+	e.view.Error, e.view.Cause = "", ""
 	if err := s.persistLocked(e); err != nil {
-		e.view.Phase, e.view.Detail = previousPhase, previousDetail
+		e.view.Phase, e.view.Detail, e.view.Cause = previousPhase, previousDetail, previousCause
 		return err
 	}
 	return nil
@@ -1581,15 +1587,29 @@ func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 	e.running = false
 	// A result that already reached review survives a concurrent shutdown.
 	completed := err == nil && e.view.Phase == PhaseInReview
-	if e.persistErr != nil {
-		e.transition(PhaseFailed, "Persistence failed")
-		e.view.Error = ErrExecutionFailed.Error()
+	// The first cause that ended the run decides its outcome. A later
+	// successful save must not turn a failed one into an owner stop.
+	if e.view.Cause == CauseCheckpoint {
+		e.transition(PhaseFailed, "Progress could not be saved")
+		e.view.Error = erp.IssueCheckpointFailed.Error()
+		s.recordLocked(e, "lifecycle", "Runtime", "Execution failed: "+e.view.Error)
 	} else if ctx.Err() != nil && !completed {
-		e.transition(PhaseStopped, "Stopped before completion")
-		s.recordLocked(e, "lifecycle", "Runtime", "Execution stopped")
+		switch e.view.Cause {
+		case CauseOwnerStop:
+			e.transition(PhaseStopped, "Stopped by the Director")
+			s.recordLocked(e, "lifecycle", "Runtime", "Execution stopped by the Director")
+		case CauseShutdown:
+			e.transition(PhaseStopped, "Stopped by application shutdown")
+			s.recordLocked(e, "lifecycle", "Runtime", "Execution stopped because the application shut down")
+		default:
+			// Nothing recorded an owner stop or a shutdown: do not blame the Director.
+			e.transition(PhaseStopped, "Stopped before completion")
+			s.recordLocked(e, "lifecycle", "Runtime", "Execution stopped without a recorded cause")
+		}
 	} else if err != nil {
 		e.transition(PhaseFailed, "Execution failed")
 		e.view.Error = executionError(err).Error()
+		e.setCauseLocked(failureCause(err))
 		s.recordLocked(e, "lifecycle", "Runtime", "Execution failed: "+e.view.Error)
 		if failure := preflightFailure(err); failure != nil {
 			s.recordLocked(e, "preflight", "Runtime", failure.Report())
@@ -1615,6 +1635,27 @@ func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 	if err := s.persistLocked(e); err != nil {
 		e.view.Error = err.Error()
 	}
+}
+
+// setCauseLocked records why the run ended unless an earlier cause is already
+// recorded. s.mu must be held.
+func (e *execution) setCauseLocked(cause Cause) {
+	if e.view.Cause == "" {
+		e.view.Cause = cause
+	}
+}
+
+// failureCause names the cause of a failed run when it is a turn limit or the
+// budget; other failures have no named cause.
+func failureCause(err error) Cause {
+	var stop *turnStop
+	switch {
+	case errors.As(err, &stop):
+		return CauseLimit
+	case errors.Is(err, erp.IssueBudgetReached), errors.Is(err, erp.IssueBudgetUnverifiable):
+		return CauseBudget
+	}
+	return ""
 }
 
 // releaseSessions stops the persistent native processes of an execution and

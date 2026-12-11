@@ -229,7 +229,7 @@ func executionSummary(view Execution, last *rejection, maxRounds int, in summary
 	case PhaseInReview:
 		b.WriteString("Outcome: IN_REVIEW, the implementation was independently approved. ")
 	case PhaseStopped:
-		b.WriteString("Outcome: STOPPED by the Director before completion. ")
+		b.WriteString(stoppedOutcome(view.Cause))
 	default:
 		fmt.Fprintf(&b, "Outcome: %s: %s. ", view.Phase, cmp.Or(view.Error, "no reason was recorded"))
 	}
@@ -246,6 +246,18 @@ func executionSummary(view Execution, last *rejection, maxRounds int, in summary
 	fmt.Fprintf(&b, "Director: %s. ", nextAction(view))
 	b.WriteString(in.usage)
 	return quote(b.String(), maxSummaryText)
+}
+
+// stoppedOutcome describes a STOPPED run by its recorded cause. Only an
+// owner stop is attributed to the Director.
+func stoppedOutcome(cause Cause) string {
+	switch cause {
+	case CauseOwnerStop:
+		return "Outcome: STOPPED by the Director before completion. "
+	case CauseShutdown:
+		return "Outcome: STOPPED because the application shut down before completion. "
+	}
+	return "Outcome: STOPPED before completion; no owner stop was recorded. "
 }
 
 func completedWork(view Execution) string {

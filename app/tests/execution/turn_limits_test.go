@@ -56,6 +56,9 @@ func TestATurnThatPassesALimitWaitsForTheDirector(t *testing.T) {
 			if view.Error != test.want.Error() {
 				t.Fatalf("error = %q, want %q", view.Error, test.want.Error())
 			}
+			if view.Cause != issues.CauseLimit {
+				t.Fatalf("cause = %q, want %q", view.Cause, issues.CauseLimit)
+			}
 			specs := f.AssigneeAdapter().Specs()
 			if len(specs) != 1 || len(view.Runs) != 1 || view.Runs[0].State != "INTERRUPTED" {
 				t.Fatalf("turns = %d, runs = %+v; want one interrupted turn and no automatic retry", len(specs), view.Runs)

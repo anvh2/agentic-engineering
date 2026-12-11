@@ -35,6 +35,9 @@ func TestHardBudgetStopsBeforeTheNextTurnAndResumesAfterARaise(t *testing.T) {
 	if stopped.Error != erp.IssueBudgetReached.Error() {
 		t.Fatalf("error = %q, want the budget code", stopped.Error)
 	}
+	if stopped.Cause != issues.CauseBudget {
+		t.Fatalf("cause = %q, want %q", stopped.Cause, issues.CauseBudget)
+	}
 	if len(stopped.Runs) != 1 || stopped.Runs[0].Purpose != "implement" {
 		t.Fatalf("no turn may start after the limit was reached: %+v", stopped.Runs)
 	}

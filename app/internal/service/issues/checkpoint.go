@@ -116,6 +116,10 @@ func (s *Service) persistLocked(e *execution) error {
 	if err != nil {
 		s.log.Error(err, "commit execution checkpoint", "issue_id", e.view.IssueID)
 		e.persistErr = err
+		if e.running {
+			// The first cause stays: later successful saves do not clear it.
+			e.setCauseLocked(CauseCheckpoint)
+		}
 		if e.cancel != nil {
 			e.cancel()
 		}
@@ -330,6 +334,7 @@ func (s *Service) reconcile(ctx context.Context, e *execution) error {
 	if !e.view.Phase.canTransition(PhaseInterrupted) {
 		return nil
 	}
+	e.view.Cause = ""
 	e.transition(PhaseInterrupted, "Application stopped during execution")
 	e.view.ApprovedReview = ""
 	e.verdict = ""

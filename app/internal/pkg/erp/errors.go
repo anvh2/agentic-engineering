@@ -93,6 +93,7 @@ const (
 	TurnSilent
 	TurnFailureRepeated
 	TurnToolCallsReached
+	IssueCheckpointFailed
 	end
 )
 
@@ -181,6 +182,7 @@ var messages = [end]string{
 	TurnSilent:                "the agent reported nothing for too long with no command running, so the turn was stopped; the partial work is kept: read the execution log, then comment with guidance and retry",
 	TurnFailureRepeated:       "the agent repeated the same failing command without changing anything, so the turn was stopped; the partial work is kept: read the execution log, then comment with guidance and retry",
 	TurnToolCallsReached:      "the turn reached its limit of tool calls and was stopped; the partial work is kept: read the execution log, then comment with guidance and retry",
+	IssueCheckpointFailed:     "the application could not save the execution's progress to its database (for example the disk was full or busy), so the run was stopped to protect the record; the partial work and recorded usage are kept: check free disk space and system load, then retry to resume",
 }
 
 func (code Code) Error() string {

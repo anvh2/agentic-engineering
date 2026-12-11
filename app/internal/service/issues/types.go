@@ -49,6 +49,24 @@ const (
 	PhaseQuarantined Phase = "QUARANTINED"
 )
 
+// Cause says why a run ended. The first cause stays recorded: a later event, such
+// as a successful save after a failed one, never replaces it.
+type Cause string
+
+const (
+	// CauseOwnerStop means the Director pressed Stop.
+	CauseOwnerStop Cause = "OWNER_STOP"
+	// CauseShutdown means the application was closed while the run was active.
+	CauseShutdown Cause = "APPLICATION_SHUTDOWN"
+	// CauseLimit means a turn reached a runtime limit (time, silence, repeated
+	// failures or tool calls).
+	CauseLimit Cause = "TURN_LIMIT"
+	// CauseBudget means the Director's budget stopped the next turn.
+	CauseBudget Cause = "BUDGET"
+	// CauseCheckpoint means the execution's progress could not be saved.
+	CauseCheckpoint Cause = "CHECKPOINT_FAILURE"
+)
+
 // StartRequest is what the Director's board knows about an issue.
 type StartRequest struct {
 	IssueID            string                  `json:"issueId"`
@@ -263,7 +281,10 @@ type Execution struct {
 	Active    bool   `json:"active"`
 	Detail    string `json:"detail"`
 	Error     string `json:"error"`
-	Attempt   int    `json:"attempt"`
+	// Cause is the first reason the last run ended; empty while one runs or
+	// when no cause was recorded.
+	Cause   Cause `json:"cause,omitempty"`
+	Attempt int   `json:"attempt"`
 	// SettlementPending means the accepted task is durable but its objective,
 	// sessions or temporary knowledge cleanup still need reconciliation.
 	SettlementPending bool `json:"settlementPending"`
