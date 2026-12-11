@@ -80,14 +80,12 @@ func TestSessionPoolIdleTimerFiresOnlyWhenIdle(t *testing.T) {
 	s, _ := pool.acquire("s", always, startFake(&started))
 	pool.idle("s", s, 10*time.Millisecond)
 	deadline := time.Now().Add(5 * time.Second)
-	for pool.live() != 0 {
+	// The pool drops the entry before it closes the process.
+	for pool.live() != 0 || !s.isClosed() {
 		if time.Now().After(deadline) {
 			t.Fatal("idle process was not stopped")
 		}
 		time.Sleep(time.Millisecond)
-	}
-	if !s.isClosed() {
-		t.Fatal("expired process still open")
 	}
 }
 
