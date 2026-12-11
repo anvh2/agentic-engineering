@@ -10,11 +10,11 @@ import (
 
 // What the runtime knows to be missing in a worktree is told to both agents, so
 // neither spends requests on finding out. Nothing is added when nothing is
-// missing.
+// missing, which includes a package that declares no dependencies.
 func TestAgentsAreToldWhatTheirWorktreesLack(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{})
-	web := f.AddProject(t, "WEB", nil, map[string]string{"package.json": "{}\n"})
-	plain := f.AddProject(t, "TXT", nil, map[string]string{"note.txt": "one\n"})
+	web := f.AddProject(t, "WEB", nil, map[string]string{"package.json": `{"dependencies":{"left-pad":"1.3.0"}}` + "\n"})
+	plain := f.AddProject(t, "TXT", nil, map[string]string{"note.txt": "one\n", "package.json": "{}\n"})
 
 	run := func(issueID string, files map[string]string) map[string]string {
 		queueSuccess(f, files)

@@ -14,7 +14,7 @@
             "already loaded the AGENTS.md or CLAUDE.md of your working directory", "constraints take precedence over generic steps"],
           "mustNot": ["INDEPENDENT REVIEWER"]
         },
-        "prompt": {"must": ["Implement the issue now", "update_task", "send_message"], "mustNot": ["requested changes", "Director message"]},
+        "prompt": {"must": ["Implement the issue now", "your final response is the handoff", "update_task"], "mustNot": ["send_message", "claim_task", "requested changes", "Director message"]},
         "description": ["Both files are updated", "The test command passes"],
         "maxPromptBytes": 2400
       },

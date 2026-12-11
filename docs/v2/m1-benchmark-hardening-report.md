@@ -26,7 +26,10 @@ All evidence below is deterministic: recorded native streams, fault injection an
 
 The result of the complete suite on the final commit is in the pull request description. It covers `go vet` and `go test -race` for all packages, every tagged suite that CI runs, and the frontend type check, tests and build.
 
-Two tests with build tags had been broken by the removal of Acceptance Criteria and were found only when the CI logs were read. They are fixed.
+Tests that still expected the old behavior were found late and are fixed:
+
+- Two tests with build tags, broken by the removal of Acceptance Criteria, were found only in the CI logs.
+- Five execution tests, broken by ADR-013 and #187, were found only by the complete race suite. They expected `send_message` in the Developer's prompt and install advice for a package without dependencies.
 
 ## Known limits
 
