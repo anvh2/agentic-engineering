@@ -1633,6 +1633,7 @@ export namespace issues {
 	    active: boolean;
 	    detail: string;
 	    error: string;
+	    cause?: string;
 	    attempt: number;
 	    settlementPending: boolean;
 	    firstAttempt: number;
@@ -1670,6 +1671,7 @@ export namespace issues {
 	        this.active = source["active"];
 	        this.detail = source["detail"];
 	        this.error = source["error"];
+	        this.cause = source["cause"];
 	        this.attempt = source["attempt"];
 	        this.settlementPending = source["settlementPending"];
 	        this.firstAttempt = source["firstAttempt"];
