@@ -67,7 +67,7 @@ func (s *survivingSpy) holding() int {
 func TestFreshStartAfterRejectedDeliveryReleasesPersistentSessions(t *testing.T) {
 	spy := &survivingSpy{}
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessClaude, Criteria: testCriteria,
+		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessClaude, Description: testCriteria,
 		Persistent: func(inner collaboration.Adapter) collaboration.Adapter { spy.inner = inner; return spy },
 	})
 	f.SetSettings(t, teammodel.DesktopSettings{Currency: teammodel.CurrencyUSD, PersistentSessions: teammodel.PersistentSessionsOn})
@@ -100,7 +100,7 @@ func TestFreshStartAfterRejectedDeliveryReleasesPersistentSessions(t *testing.T)
 func TestReviewRoundsExhaustedReleasesPersistentSessions(t *testing.T) {
 	spy := &survivingSpy{}
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessClaude, Criteria: testCriteria,
+		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessClaude, Description: testCriteria,
 		Persistent: func(inner collaboration.Adapter) collaboration.Adapter { spy.inner = inner; return spy },
 	})
 	f.SetSettings(t, teammodel.DesktopSettings{Currency: teammodel.CurrencyUSD, PersistentSessions: teammodel.PersistentSessionsOn})

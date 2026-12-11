@@ -38,7 +38,7 @@ func fromDirector(messages []store.ConversationMessage, requestID string) []stor
 
 func TestConversationAttributesMessagesToAttemptsAndSurvivesRestart(t *testing.T) {
 	ctx := context.Background()
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 
 	// Attempt 1 fails after the objective exists; the Director writes to it.
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
@@ -123,7 +123,7 @@ func TestConversationAttributesMessagesToAttemptsAndSurvivesRestart(t *testing.T
 
 func TestConversationQueryIsBoundedPagedAndProjectScoped(t *testing.T) {
 	ctx := context.Background()
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
 	f.Wait(t, issues.PhaseFailed)
@@ -192,7 +192,7 @@ func TestConversationQueryIsBoundedPagedAndProjectScoped(t *testing.T) {
 
 func TestFreshStartKeepsOneConversationWithoutDuplicates(t *testing.T) {
 	ctx := context.Background()
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
 	failed := f.Wait(t, issues.PhaseFailed)

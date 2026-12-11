@@ -1,7 +1,7 @@
 // Live execution sections of the issue detail. Everything shown comes from the
 // native runtime; values a harness did not report are shown as unavailable.
 import React,{useCallback,useState} from "react";
-import {ChevronRight, Activity, RotateCw, Play, Check, Square, GitBranch, Terminal, FileText, ShieldCheck, AlertTriangle, LoaderCircle, CircleCheck, ArrowLeftRight} from "lucide-react";
+import {ChevronRight, Activity, RotateCw, Play, Check, Square, GitBranch, Terminal, FileText, AlertTriangle, LoaderCircle, CircleCheck, ArrowLeftRight} from "lucide-react";
 import {commentIssue,acceptIssue,acceptIssueWithDelivery,nativeRuntime,budgetStatus,money,startIssue,stopIssue,tokens,totals,type Execution} from "../services/issue-runtime";
 import {manualCompletion,type Issue} from "../services/work-board";
 import type {AppState} from "../types";
@@ -57,7 +57,7 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport,onInspectEv
    {(run?.active||phase==="IN_REVIEW")&&<button type="button" style={{...executionButton,flex:phase==="IN_REVIEW"?undefined:1}} disabled={phase==="STOPPING"||phase==="ACCEPTING"} onClick={()=>void stopIssue(issue.id)}><Square size={14}/>{phase==="IN_REVIEW"?"Stop":"Stop execution"}</button>}
    {issue.status==="DONE"&&<button type="button" data-reopen-issue={issue.id}>Reopen issue</button>}
    {(retry||idle)&&<button type="button" style={{...executionButton,flex:1}} disabled={submitting} onClick={()=>void retryExecution()}>{retry?<RotateCw size={14}/>:<Play size={14}/>} {retry?(guidance.trim()?"Retry with guidance":"Retry execution"):"Start execution"}</button>}
-   {retry&&confirmFresh!==issue.id&&<button type="button" style={executionButton} title="Replace the worktrees and native sessions, and apply changes to the agents, scope or acceptance criteria" onClick={()=>setConfirmFresh(issue.id)}>Start fresh…</button>}
+   {retry&&confirmFresh!==issue.id&&<button type="button" style={executionButton} title="Replace the worktrees and native sessions, and apply changes to the agents, scope or description" onClick={()=>setConfirmFresh(issue.id)}>Start fresh…</button>}
   </div>
 
   {phase==="IN_REVIEW"&&onInspectEvidence&&<button type="button" onClick={onInspectEvidence}>Inspect Evidence first</button>}
@@ -167,9 +167,6 @@ export function Evidence({run}:{run?:Execution}){
    <details className="wk-evidence-group"><summary style={{display:"flex",alignItems:"center",gap:10,minHeight:36,cursor:"pointer",listStyle:"none"}}><FileText size={15} style={{flexShrink:0,opacity:.65}}/><span style={{flex:1,minWidth:0}}>Assignee submission</span><ChevronRight className="wk-disclosure" size={14}/></summary>
    {summary?<pre>{summary}</pre>:<small>No submission yet.</small>}
    </details>
-   <details className="wk-evidence-group"><summary style={{display:"flex",alignItems:"center",gap:10,minHeight:36,cursor:"pointer",listStyle:"none"}}><ShieldCheck size={15} style={{flexShrink:0,opacity:.65}}/><span style={{flex:1,minWidth:0}}>Acceptance criteria</span><small>{(run.verification??[]).filter(item=>["PASSED","NOT_APPLICABLE"].includes(item.status.toUpperCase())).length}/{(run.verification??[]).length}</small><ChevronRight className="wk-disclosure" size={14}/></summary>
-   {(run.verification??[]).length>0?<ul>{run.verification.map(item=><li key={item.id}><strong>{item.id} · {item.status}</strong><p>{item.evidence}</p>{item.command&&<code>{item.command}</code>}</li>)}</ul>:<small>No criterion evidence yet.</small>}
-   </details>
    <details className="wk-evidence-group"><summary style={{display:"flex",alignItems:"center",gap:10,minHeight:36,cursor:"pointer",listStyle:"none"}}><FileText size={15} style={{flexShrink:0,opacity:.65}}/><span style={{flex:1,minWidth:0}}>Independent review</span><small>{reviews.length}</small><ChevronRight className="wk-disclosure" size={14}/></summary>
    {reviews.length?reviews.map(r=><section key={r.id}><strong>{r.verdict.toUpperCase()==="APPROVED"?"Approved":"Changes requested"} · @{r.reviewer}</strong><small>{time(r.created_at)}</small><pre>{r.summary}</pre><small>Reviewer verification</small><pre>{r.verification}</pre></section>):<small>No verdict yet.</small>}
    </details>
@@ -177,7 +174,7 @@ export function Evidence({run}:{run?:Execution}){
  </section>;
 }
 
-import {parseReviewMessage,verdictLabel,stateKey,type ParsedReview,outcomeTone} from "./reviewMessage";
+import {parseReviewMessage,verdictLabel,stateKey,type ParsedReview} from "./reviewMessage";
 import {turnLabel} from "../services/activity-status";
 type Item={at:string;key:string;actor:string;text:string;block:boolean;review?:ParsedReview};
 
@@ -208,8 +205,6 @@ function ReviewEvidence({review}:{review:ParsedReview}){
  return <div className="wk-review" data-review-evidence>
   <p><span className="pill" data-status={review.verdict.toUpperCase()==="APPROVED"?"Accepted":"Failed"}>{verdictLabel(review.verdict)}</span></p>
   {review.findings&&<p>{review.findings}</p>}
-  <table className="wk-review-table"><thead><tr><th>Criterion</th><th>Result</th><th>Evidence</th></tr></thead><tbody>
-   {review.criteria.map(c=><tr key={c.id}><td>{c.id}</td><td><span className="pill" data-status={outcomeTone(c.status)}>{c.status}</span></td><td>{c.evidence}{c.command&&<> <code>{c.command}</code></>}</td></tr>)}
-  </tbody></table>
+  <small>Reviewer verification</small><pre>{review.verification}</pre>
  </div>;
 }

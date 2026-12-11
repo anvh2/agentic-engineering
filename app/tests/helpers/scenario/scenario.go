@@ -72,7 +72,7 @@ type Usage struct {
 type Turn struct {
 	ID       string `json:"id"`
 	Duty     string `json:"duty"`  // ASSIGNEE or REVIEWER
-	Phase    string `json:"phase"` // implement, review, revise, verify
+	Phase    string `json:"phase"` // implement, review, revise
 	Decision string `json:"decision"`
 	Expect   Expect `json:"expect"`
 	// Reads are knowledge documents the agent retrieves from the index it was shown.
@@ -198,7 +198,7 @@ func (r *Run) response(f *execfixture.Fixture, kind agent.Kind, turn Turn) agent
 			}
 			observed = Observed{
 				NewSession: spec.NativeSessionID == "", Instructions: spec.Instructions, Prompt: spec.Prompt,
-				Criteria: view.AcceptanceCriteria, Messages: messages, Present: present(spec, turn.Expect.Evidence),
+				Description: view.Description, Messages: messages, Present: present(spec, turn.Expect.Evidence),
 			}
 			violations := Check(turn.Expect, observed)
 			if view.You.Duty != "" && !strings.EqualFold(string(view.You.Duty), turn.Duty) {

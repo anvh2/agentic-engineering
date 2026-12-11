@@ -40,7 +40,7 @@ func before(f *execfixture.Fixture, check func(context.Context, agent.TurnSpec, 
 // the delta, and the review notice whose findings the revise prompt quotes is
 // not repeated in full.
 func TestRuntimeProvidesTheObjectiveTaskAndMessagesWithoutAgentRoundTrips(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	var checks []string
 	record := func(format string, args ...any) error {
 		checks = append(checks, fmt.Sprintf(format, args...))
@@ -112,7 +112,7 @@ func TestRuntimeProvidesTheObjectiveTaskAndMessagesWithoutAgentRoundTrips(t *tes
 // Messages injected into a turn that fails stay unread: the cursor moves only
 // after the turn succeeded, so nothing the agent never saw is lost.
 func TestInjectedMessagesStayUnreadWhenTheTurnFails(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	var reviewer string
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(agentmock.Response{Do: func(ctx context.Context, spec agent.TurnSpec) error {
@@ -142,7 +142,7 @@ func TestInjectedMessagesStayUnreadWhenTheTurnFails(t *testing.T) {
 // A session created under one launch profile is never resumed under another:
 // the native process was configured for the first (§3, G4).
 func TestProfileChangeBetweenTurnsStartsANewSession(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	rejected := f.Review(core.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil)
 	review := rejected.Do

@@ -96,7 +96,7 @@ The contract lives in `app/internal/external/agent/isolation.go`:
 | G6 | Telemetry degradation was reported inconsistently. | Persistent Claude reports `TelemetryInvalidConfiguration` as the per-turn path does. | `isolation_test.go` |
 | R1 | Agents spent requests on `get_objective`, `read_messages` and `claim_task`. | The runtime assigns the task (`core.AssignTask`: the same CAS transition, idempotent). New sessions get the objective, bounded to 12 KiB. Each turn gets its unread messages, bounded to 16 KiB and marked read only after a successful turn. | `tests/core/dispatch_test.go`; `round_trips_test.go` |
 | R2 | Completion took separate steps. | The prompts name the task and revision, so `update_task SUBMITTED` and the handoff happen in one step. | `mock_e2e_test.go` |
-| R3 | Generic "run all checks" steps contradicted issue limits. | Issue constraints take precedence. Commands are asked for only for build, test, lint and typecheck criteria. | `verification_test.go` |
+| R3 | Generic "run all checks" steps contradicted issue limits. | Issue constraints take precedence. The reviewer chooses checks from the issue description and repository; verification stays text (#188). | `review_approval_test.go` |
 | C1 | Resumed sessions were re-sent context they already held. | A resumed session gets only the delta. Director comments in the prompt aren't repeated, and the quoted review notice is condensed. | `round_trips_test.go`; `dispatch_test.go` |
 | C2 | MCP mutation results echoed back their content. | They now return receipts (`{seq,id,to,created_at}` and `{id,status,owner,revision,updated_at}`), and `read_messages` drops `objective_id` from each message. | `server_test.go` |
 
@@ -108,7 +108,7 @@ Before  Dev (Claude): ToolSearch → get_objective + read_messages → claim_tas
         Rev (Codex):  get_objective + read_messages → checks (incl. developer-only) → submit_review
 After   Runtime:      AssignTask · objective (new session) + unread messages in prompt
         Dev (Claude): work → update_task SUBMITTED + send_message (one step)
-        Rev (Codex):  checks the criteria and issue allow → submit_review
+        Rev (Codex):  checks the issue and repository call for → submit_review
         Resumed:      delta only
 ```
 

@@ -22,7 +22,7 @@ const revisionDocument = "knowledge/standards/revision/STANDARD.md"
 
 func knowledgeSessionOptions(spy *persistentSpy) execfixture.Options {
 	return execfixture.Options{
-		Criteria:        testCriteria,
+		Description:     testCriteria,
 		AssigneeHarness: "Claude", ReviewerHarness: "Claude",
 		Knowledge: []execfixture.KnowledgeDoc{
 			{ID: "dna", Path: "knowledge/ENGINEERING.md", Kind: "engineering", Load: "bootstrap", Body: "# DNA\n"},

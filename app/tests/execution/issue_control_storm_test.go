@@ -19,7 +19,7 @@ import (
 // launch the next turn; no other may start a second native turn, hang, or leave
 // the execution unable to stop and run again.
 func TestConcurrentControlsLaunchOneTurn(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	started := make(chan agent.TurnSpec, 16)
 	f.AssigneeAdapter().Queue(f.Hang(map[string]string{"0/partial.txt": "x\n"}, started))
 	f.Start(t)

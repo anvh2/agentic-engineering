@@ -18,7 +18,7 @@ import (
 
 func TestTypedSteeringReachesOnlyTheChosenParticipantAndResumesItsSession(t *testing.T) {
 	ctx := context.Background()
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewed := runToReview(t, f)
 	developerTurns, reviewerTurns := len(f.AssigneeAdapter().Specs()), len(f.ReviewerAdapter().Specs())
 
@@ -75,7 +75,7 @@ func TestTypedSteeringReachesOnlyTheChosenParticipantAndResumesItsSession(t *tes
 // the Director can still accept it.
 func TestAnswerWithoutCodeChangeKeepsTheReviewedSnapshot(t *testing.T) {
 	ctx := context.Background()
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewed := runToReview(t, f)
 	f.AssigneeAdapter().Queue(f.Reply("Only the greeting changed."))
 	if _, err := f.Service.SendConversationMessage(ctx, f.IssueID, uuid.NewString(), "developer: what changed?", 1, []string{reviewed.Assignee.ID}); err != nil {
@@ -97,7 +97,7 @@ func TestAnswerWithoutCodeChangeKeepsTheReviewedSnapshot(t *testing.T) {
 
 func TestSteeringWhileRunningQueuesOnceAndSurvivesRestart(t *testing.T) {
 	ctx := context.Background()
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	hung := make(chan agent.TurnSpec, 1)
 	f.AssigneeAdapter().Queue(f.Hang(map[string]string{"0/hello.txt": "partial\n"}, hung))
 	running := f.Start(t)
@@ -145,7 +145,7 @@ func TestSteeringWhileRunningQueuesOnceAndSurvivesRestart(t *testing.T) {
 
 func TestSteeringRefusesStaleTargetsClosedConversationsAndChangedRequests(t *testing.T) {
 	ctx := context.Background()
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewed := runToReview(t, f)
 	assignee, reviewer := reviewed.Assignee.ID, reviewed.Reviewer.ID
 	send := func(id, body string, attempt int, agents ...string) (issues.CommentResult, error) {
@@ -224,7 +224,7 @@ func deliveriesOf(t *testing.T, f *execfixture.Fixture, requestID string) []stor
 
 func TestMessageDeliveryStatusFollowsTheCarryingTurn(t *testing.T) {
 	ctx := context.Background()
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	hung := make(chan agent.TurnSpec, 1)
 	f.AssigneeAdapter().Queue(f.Hang(map[string]string{"0/hello.txt": "partial\n"}, hung))
 	running := f.Start(t)
@@ -297,7 +297,7 @@ func TestMessageDeliveryStatusFollowsTheCarryingTurn(t *testing.T) {
 // not need a second "complete handoff" turn (BM-3, AEP-16: 110k cached tokens).
 func TestAnswerAfterHandoffCarriesTheResubmitStepAndNeedsNoReminderTurn(t *testing.T) {
 	ctx := context.Background()
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewed := runToReview(t, f)
 	before := len(f.AssigneeAdapter().Specs())
 

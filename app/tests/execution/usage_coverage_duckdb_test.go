@@ -28,7 +28,7 @@ func TestPartialUsageAgreesBetweenSQLiteAndDuckDB(t *testing.T) {
 	}
 	defer func() { _ = recorder.Close(context.Background()) }()
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessClaude, Criteria: testCriteria, Tracer: recorder,
+		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessClaude, Description: testCriteria, Tracer: recorder,
 	})
 	n := func(v int64) *int64 { return &v }
 	complete := agent.Usage{Provider: agent.Claude, Model: "claude-sonnet-5-5", NormalizationVersion: agent.NormalizationVersion,

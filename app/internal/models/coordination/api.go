@@ -55,16 +55,15 @@ type Participant struct {
 
 // ObjectiveView is the scoped objective an agent may read.
 type ObjectiveView struct {
-	ID                 string        `json:"id"`
-	Title              string        `json:"title"`
-	Description        string        `json:"description"`
-	AcceptanceCriteria string        `json:"acceptance_criteria"`
-	Status             string        `json:"status"`
-	You                Participant   `json:"you"`
-	Participants       []Participant `json:"participants"`
-	Tasks              []Task        `json:"tasks"`
-	TasksHasMore       bool          `json:"tasks_has_more,omitempty"`
-	TasksNextOffset    int           `json:"tasks_next_offset,omitempty"`
+	ID              string        `json:"id"`
+	Title           string        `json:"title"`
+	Description     string        `json:"description"`
+	Status          string        `json:"status"`
+	You             Participant   `json:"you"`
+	Participants    []Participant `json:"participants"`
+	Tasks           []Task        `json:"tasks"`
+	TasksHasMore    bool          `json:"tasks_has_more,omitempty"`
+	TasksNextOffset int           `json:"tasks_next_offset,omitempty"`
 }
 
 // TaskStatus values. Agents may set Open (release), InProgress, Blocked and

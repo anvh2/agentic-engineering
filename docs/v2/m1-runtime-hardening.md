@@ -28,8 +28,8 @@ A checked item is implemented and covered by automated evidence (unit, integrati
 - [x] M1-13: Graceful shutdown and crash/restart reconciliation; verify workspace/session continuity and safe cleanup.
 
 ### 5. Acceptance and verification (P0)
-- [x] M1-14: Track AC-level verification and actual diff/test evidence.
-- [x] M1-15: Independent review gate; distinguish passed, failed, blocked and unverified.
+- [x] M1-14 (revised by #188): record observed command and diff evidence; requirements live only in the description.
+- [x] M1-15 (revised by #188): the independent reviewer verdict decides; verification is stored as free text.
 - [x] M1-16: Director acceptance and correct issue lifecycle transitions.
 
 ### 6. Usage accounting (P1)
@@ -66,7 +66,7 @@ Audited on 2026-12-01 against source and tests, on top of `8043dc1`, and extende
 | M1-11 | Done | Login, Codex model catalog (including the configured default), Git roots, checkout cleanliness and knowledge before any turn; toolchain and `node_modules` warnings. Claude models cannot be checked without inference. | — |
 | M1-12 | Done | Stop, three native attempts per set of worktrees, leases, concurrent starts launch one turn, a repeated start request returns the first result across a restart, preflight failures never use up retries. **Start fresh** abandons the worktrees and sessions and keeps them with their runs, usage and evidence. A surviving child process keeps the lease (process test). | Native fresh start. |
 | M1-13 | Done | Shutdown drains writers. A `SIGKILL`ed application instance recovers as Interrupted with replayed events, revoked token, preserved partial work, no automatic launch (mock). | Crash with a live native child. |
-| M1-14 | Done | Per-criterion outcomes with observed command success for both harness formats; issues without criteria get one implicit criterion. Non-command criteria rest on the reviewer's cited evidence. | Native command events. |
+| M1-14 | Removed by #188 | No per-criterion outcomes, implicit criterion or evidence matcher. Observed command events remain in Evidence, and review verification remains text. | [Current contract](acceptance-criteria-removal.md). |
 | M1-15 | Done | Independent review of the exact snapshot; rework, missing verdict, unverified and failed commands, exhausted rounds (mock, socket). | Native rework. |
 | M1-16 | Done | Only Director acceptance moves an issue to Done; stale or edited work is refused; UI offers no manual route to In Review or Done. Amended by owner decision (F08, 2026-12-07): the Director may move an issue that **never ran**, or whose execution **failed, stopped or was interrupted**, to Done through a confirmation with a required reason, by dragging the card or from the Status control. Active, reviewed and accepted executions are refused, and an existing execution is refused while a process still holds its workspace lease. It is not a successful execution or an accepted review: execution, review, usage, telemetry and delivery records are unchanged, nothing is delivered, the issue can be reopened, and every other route to Done keeps this gate. The agent-facing MCP tools have no path to this action. | A real Director verdict. |
 | M1-17 | Done | Cumulative session totals become per-run shares; one row per run, provider and model; unreported values stay unknown (mock, unit). | Real provider reports on resume. |

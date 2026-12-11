@@ -105,9 +105,9 @@ Decision:
 
 Alternatives rejected: trusting the stream (the AEP-12 defect), parsing the rollout for every item (duplicates the stream and doubles risk), and failing the turn when the rollout is unreadable (telemetry is observability, not a gate on the work).
 
-## ADR-010 — Acceptance criteria declare how they are established
+## ADR-010 — Acceptance criteria declare how they are established (superseded)
 
-Date: 2026-12-09. Status: accepted (implementation evidence only).
+Date: 2026-12-09. Status: superseded by the owner scope change in #188 on 2026-12-11; the criteria feature is removed. See [current contract](acceptance-criteria-removal.md). The following records the previous decision.
 
 The reviewer gate treated any criterion whose text contained `test`, `build`, `typecheck`, `lint`, `vet` or `race` as needing a passing test run. A docs-only criterion that mentioned those checks conditionally was downgraded in AEP-12, and a criterion without such a word could be passed with a test run that never happened.
 

@@ -34,7 +34,6 @@ const (
 	purposeHandoff   = "complete handoff"
 	purposeReview    = "review"
 	purposeVerdict   = "complete verdict"
-	purposeVerify    = "complete verification"
 	purposeRespond   = "respond to Director"
 )
 
@@ -209,7 +208,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 				Profile:            p.profile,
 				Project:            e.projectSnapshot,
 				RepositoryDirs:     dirs,
-				Task:               e.request.Title + " " + e.request.Description + " " + e.request.AcceptanceCriteria,
+				Task:               e.request.Title + " " + e.request.Description,
 				Phase:              initialPurpose(p),
 				KnowledgeDirectory: knowledgeDir,
 			})
@@ -254,10 +253,9 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 		projectID = project.ID
 	}
 	input := core.ObjectiveInput{
-		ProjectID:          projectID,
-		Title:              e.request.Title,
-		Description:        e.request.Description,
-		AcceptanceCriteria: e.request.AcceptanceCriteria,
+		ProjectID:   projectID,
+		Title:       e.request.Title,
+		Description: e.request.Description,
 		Tasks: []core.TaskInput{{
 			Title:       e.request.Title,
 			Description: "Implement the issue and hand it off for independent review.",
@@ -682,10 +680,6 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	if continued != "" {
 		continued += note
 	}
-	prompt += verificationInstructions(e.request.AcceptanceCriteria)
-	if continued != "" {
-		continued += verificationInstructions(e.request.AcceptanceCriteria)
-	}
 	verdict, err := s.reviewTurn(ctx, e, phase, purpose, prompt, continued)
 	if err != nil {
 		return err
@@ -696,40 +690,13 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 		s.mu.Unlock()
 	}
 	if verdict == nil && !answering {
-		verdict, err = s.reviewTurn(ctx, e, PhaseReviewing, purposeVerdict, verdictPrompt()+verificationInstructions(e.request.AcceptanceCriteria), "")
+		verdict, err = s.reviewTurn(ctx, e, PhaseReviewing, purposeVerdict, verdictPrompt(), "")
 		if err != nil {
 			return err
 		}
 	}
 	if verdict == nil && !answering {
 		return fmt.Errorf("%w: %s", erp.IssueReviewMissing, e.reviewer.profile.Name)
-	}
-	// An approval that leaves criteria unestablished is not accepted, and it is
-	// not dropped either: the reviewer is asked once, in the same session, to
-	// run the checks it skipped and record them (product finding from the first
-	// native run, where a Reviewer approved but cited several commands in one
-	// field). A second incomplete approval still fails the issue as before.
-	// Criteria left to the Director are not sent back: the reviewer cannot
-	// reach their evidence, so another turn could not establish them (AEP-08
-	// Attempt 2 spent a turn on exactly that).
-	for attempt := 0; verdict != nil && verdict.Verdict == core.VerdictApproved && attempt < maxVerificationFollowUps; attempt++ {
-		s.mu.Lock()
-		results, established := verifyCriteria(e.view, e.request.AcceptanceCriteria, *verdict)
-		s.mu.Unlock()
-		if established || onlyOwnerPending(results) {
-			break
-		}
-		s.mu.Lock()
-		s.recordLocked(e, "review", e.reviewer.profile.Name, "Approval left criteria unestablished; asking the reviewer to complete the verification")
-		s.mu.Unlock()
-		next, err := s.reviewTurn(ctx, e, PhaseReviewing, purposeVerify, verificationFollowUpPrompt(e.request.AcceptanceCriteria, results), "")
-		if err != nil {
-			return err
-		}
-		if next == nil {
-			break
-		}
-		verdict = next
 	}
 	for i, checkout := range e.reviewer.checkouts {
 		if err := checkout.VerifyReview(ctx, commits[i]); err != nil {
@@ -761,78 +728,26 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	results, passed := verifyCriteria(e.view, e.request.AcceptanceCriteria, *verdict)
-	if class := classifyRejection(results); class.pauses() && verdict.Verdict == core.VerdictChangesRequested {
-		// An obstacle, not a defect: no round is used, no revision is requested,
-		// and the submitted change stays awaiting review, so a retry re-reviews it.
-		// An earlier rejection no longer describes what blocks the execution.
-		e.verdict, e.rejection = "", nil
-		e.view.Verification = results
-		s.traceVerification(e, results, false)
-		e.trace.Root().Event("review.blocked", map[string]string{
-			"classification": class.Kind, "criteria": strings.Join(class.Criteria, ","), "rounds_used": strconv.Itoa(e.view.ReviewRounds),
-			"evidence": "REVIEWER_REPORTED",
-		})
-		code, action := erp.IssueReviewBlocked, "fix the environment, then retry to review the same change"
-		switch class.Kind {
-		case BlockerAmbiguity:
-			code, action = erp.IssueRequirementAmbiguous, "clarify the acceptance criterion, then retry to review the same change"
-		case BlockerOwner:
-			code, action = erp.IssueOwnerVerification, "verify those criteria yourself, then retry to review the same change or comment with guidance"
-		}
-		s.recordLocked(e, "review", e.reviewer.profile.Name, fmt.Sprintf(
-			"Review blocked, not a defect (%s): %s could not be verified. No review round used and no revision requested; %s",
-			class.Kind, strings.Join(class.Criteria, ", "), action))
-		return errors.Join(code, s.persistLocked(e))
-	}
-	if classes := blockedClasses(results); classes != "" {
-		// The assignee can act on these, so the rejection is ordinary; the
-		// classes stay on the trace so the Director can see why.
-		e.trace.Root().Event("review.blocked", map[string]string{
-			"classification": "ACTIONABLE", "blocker_classes": classes, "evidence": "REVIEWER_REPORTED",
-		})
-	}
 	e.view.ReviewRounds++
 	e.verdict = verdict.Verdict
-	e.view.Verification = results
-	s.traceVerification(e, results, verdict.Verdict == core.VerdictApproved && passed)
 	if verdict.Verdict == core.VerdictApproved {
-		owner := ownerPending(results)
-		if !passed && !onlyOwnerPending(results) {
-			e.verdict, e.view.ApprovedReview = "", ""
-			s.recordLocked(e, "review", e.reviewer.profile.Name, "Approval not accepted: the review did not establish "+
-				strings.Join(unresolvedCriteria(results), ", ")+". See the verification for each reason")
-			return errors.Join(erp.IssueUnverified, s.persistLocked(e))
-		}
 		e.view.ApprovedReview = verdict.ID
 		e.rejection = nil
 		e.recordDelivery(deliveries)
-		if len(owner) > 0 {
-			// The approval covers what the reviewer could verify. The rest stays
-			// BLOCKED in the verification and is never counted as passed: only
-			// the Director's own acceptance can stand for it.
-			e.trace.Root().Event("review.owner_verification", map[string]string{
-				"criteria": strings.Join(owner, ","), "evidence": "REVIEWER_REPORTED",
-			})
-			s.recordLocked(e, "review", e.reviewer.profile.Name, fmt.Sprintf(
-				"Approved the submitted change. %s need the Director's own verification before acceptance; the reviewer could not access their evidence",
-				strings.Join(owner, ", ")))
-			return s.persistLocked(e)
-		}
 		s.recordLocked(e, "review", e.reviewer.profile.Name, "Approved the submitted change")
 		return s.persistLocked(e)
 	}
 	e.submitted, e.view.ApprovedReview = false, ""
-	current := rejection{Trees: trees, Unresolved: unresolvedCriteria(results), Message: lastMessage, Runs: len(e.view.Runs)}
+	current := rejection{Trees: trees, Message: lastMessage, Runs: len(e.view.Runs)}
 	if rejected != nil {
-		current.Escalated = repeatedRejection(rejected.Unresolved, current.Unresolved, len(dispute) > 0)
+		current.Escalated = repeatedRejection(len(dispute) > 0)
 	}
 	if current.Escalated != "" {
 		current.Since, current.Evidence = rejected.Message, assigneeEvidence(e.view, rejected.Runs)
 		e.rejection = &current
 		e.trace.Root().Event("review.escalated", map[string]string{
-			"classification": current.Escalated, "criteria": strings.Join(current.Unresolved, ","),
-			"rounds_used": strconv.Itoa(e.view.ReviewRounds), "evidence": "REVIEWER_REPORTED",
+			"classification": current.Escalated,
+			"rounds_used":    strconv.Itoa(e.view.ReviewRounds), "evidence": "REVIEWER_REPORTED",
 		})
 		s.recordLocked(e, "review", e.reviewer.profile.Name, escalationText(current))
 		return errors.Join(erp.IssueReviewUnresolved, s.persistLocked(e))
@@ -1021,7 +936,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		appendPart("discovery_index_update", "the knowledge index changed since the session bootstrap", "\n\nCurrent on-demand discovery index (read only relevant documents):\n"+knowledge.Index)
 	}
 	if !resumes {
-		appendPart("objective_context", "the objective, for a native session that does not hold it yet", objectiveContext(e, !criteriaInPrompt(p, purpose)))
+		appendPart("objective_context", "the objective, for a native session that does not hold it yet", objectiveContext(e))
 	}
 	if text := environmentPrompt(p, e.request); text != "" {
 		appendPart("environment_limits", "what the worktrees lack for their checks", text)
@@ -1030,7 +945,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		appendPart("lean_read_guidance", "scoped reads", "\n\nUse filtered CLI searches and scoped file ranges. Open only relevant on-demand knowledge.")
 	}
 	if e.view.Attempt > e.firstAttempt() {
-		appendPart("recovery_checkpoint", "retry in existing worktrees: changed files and verified criteria only", recoveryPrompt(e))
+		appendPart("recovery_checkpoint", "retry in existing worktrees: changed files and reviewed state only", recoveryPrompt(e))
 	}
 	if len(comments) > 0 {
 		bodies := make([]string, len(comments))
@@ -1102,26 +1017,25 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 				e.sessions = append(e.sessions, sessionID)
 			}
 			e.view.Runs = append(e.view.Runs, Run{
-				TurnID:             id,
-				Attempt:            e.view.Attempt,
-				Context:            meter.Metrics,
-				VerificationParent: verificationParent(e.view.Runs, purpose),
-				Duty:               p.duty,
-				AgentID:            p.profile.ID,
-				AgentName:          p.profile.Name,
-				Harness:            p.profile.Harness,
-				Purpose:            purpose,
-				RequestedModel:     model,
-				ConfiguredEffort:   p.profile.Effort,
-				RequestedEffort:    p.profile.Effort,
-				EffortCheck:        agent.ModelUnavailable,
-				NativeProfile:      profile,
-				BinaryVersion:      binary.Version,
-				State:              "RUNNING",
-				StartedAt:          now(),
-				Usage:              []Usage{},
-				KnowledgeVersion:   knowledge.Version,
-				KnowledgeRevision:  knowledge.Revision,
+				TurnID:            id,
+				Attempt:           e.view.Attempt,
+				Context:           meter.Metrics,
+				Duty:              p.duty,
+				AgentID:           p.profile.ID,
+				AgentName:         p.profile.Name,
+				Harness:           p.profile.Harness,
+				Purpose:           purpose,
+				RequestedModel:    model,
+				ConfiguredEffort:  p.profile.Effort,
+				RequestedEffort:   p.profile.Effort,
+				EffortCheck:       agent.ModelUnavailable,
+				NativeProfile:     profile,
+				BinaryVersion:     binary.Version,
+				State:             "RUNNING",
+				StartedAt:         now(),
+				Usage:             []Usage{},
+				KnowledgeVersion:  knowledge.Version,
+				KnowledgeRevision: knowledge.Revision,
 			})
 			s.recordLocked(e, "run", p.profile.Name, fmt.Sprintf("Started %s run on %s", purpose, p.profile.Harness))
 			return s.persistLocked(e)
@@ -1528,8 +1442,7 @@ On-demand knowledge index (read a document only when relevant):
 const codexGitMetadataRule = "- Your Codex sandbox cannot write Git metadata: `git add` and `git commit` are refused whatever the commit policy says. You never need them: the runtime captures and delivers your worktree changes; inspect them with `git diff` and `git status`. Attempt them only when the task or the Director asks you to probe them, then report the refusal exactly and never work around it.\n"
 
 const (
-	maxRecoveryFiles    = 24
-	maxRecoveryEvidence = 200
+	maxRecoveryFiles = 24
 )
 
 // recoveryPrompt is the compact checkpoint of a retry: what changed, what was
@@ -1548,13 +1461,6 @@ func recoveryPrompt(e *execution) string {
 			remaining--
 		}
 	}
-	for _, result := range e.view.Verification {
-		evidence := result.Evidence
-		if len(evidence) > maxRecoveryEvidence {
-			evidence = strings.ToValidUTF8(evidence[:maxRecoveryEvidence], "") + "…"
-		}
-		fmt.Fprintf(&prompt, "- %s %s: %s\n", result.ID, result.Status, evidence)
-	}
 	if e.verdict == core.VerdictChangesRequested {
 		prompt.WriteString("- The reviewer requested changes. Read the findings with read_messages.\n")
 	}
@@ -1570,7 +1476,7 @@ func submitStep(e *execution, task core.Task, evidence string) string {
 
 // verifyStep asks for verification that honours the issue's constraints, which
 // take precedence over generic "run the tests" guidance (AEP-09 finding B4).
-const verifyStep = "Verify it with the checks the acceptance criteria and the repository call for. When the issue restricts checks, follow the issue and say what you did not run."
+const verifyStep = "Verify it with the checks the issue description and the repository call for. When the issue restricts checks, follow the issue and say what you did not run."
 
 func implementPrompt(e *execution, task core.Task) string {
 	return fmt.Sprintf(`Implement the issue now. The runtime has claimed task %q for you (status %s, revision %d); the objective and your unread messages are in your context.
@@ -1599,7 +1505,7 @@ func reviewPrompt(e *execution, commits []string) string {
 	}
 	return fmt.Sprintf(`Independently review the change submitted by "%s". The objective and the assignee's handoff are in your context.
 1. The exact submitted change is checked out in your worktrees:
-%s2. Check it against the acceptance criteria and look for defects. `+reviewVerifyStep+` Do not modify the implementation.
+%s2. Check it against the issue description and look for defects. `+reviewVerifyStep+` Do not modify the implementation.
 3. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results in verification. `+blockingRule,
 		e.assignee.profile.Username, changes.String())
 }
@@ -1629,7 +1535,7 @@ func reviewDelta(changes, findings string) string {
 	}
 	return "\n\nAn earlier snapshot of this change was reviewed. " + findings +
 		"What changed since that review:\n" + changes +
-		"Re-check those findings against that difference first, then review the whole change against every acceptance criterion."
+		"Re-check those findings against that difference first, then review the whole change against the issue description."
 }
 
 // reReviewPrompt continues the reviewer's own native session after a revision.
@@ -1642,7 +1548,7 @@ func reReviewPrompt(e *execution, changes string) string {
 	}
 	return fmt.Sprintf(`"%s" revised the change you reviewed. The new handoff is in your context.
 1. What changed since your previous review:
-%s2. Re-check each finding you raised against that difference first, then confirm every acceptance criterion still holds. `+reviewVerifyStep+` Do not modify the implementation.
+%s2. Re-check each finding you raised against that difference first, then confirm the issue requirements still hold. `+reviewVerifyStep+` Do not modify the implementation.
 3. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results in verification. `+blockingRule,
 		e.assignee.profile.Username, changes)
 }
@@ -1651,76 +1557,27 @@ func reReviewPrompt(e *execution, changes string) string {
 // issue's constraints. Steps the issue gives the assignee for its own worktree
 // say nothing about a committed snapshot (AEP-09: the reviewer ran an
 // uncommitted git diff of README.md, which was empty in its snapshot).
-const reviewVerifyStep = "Verify it yourself with the checks the criteria and the repository call for, within the issue's constraints. " +
+const reviewVerifyStep = "Verify it yourself with the checks the issue description and the repository call for, within the issue's constraints. " +
 	"Steps the issue gives the assignee for its own worktree, such as an uncommitted diff, do not apply to this snapshot: use the diff above."
 
 // Review rules shared by the review prompts. The reviewer judges the change
 // against the issue, and weighs a dispute instead of repeating a finding.
 const (
-	blockingRule = "Request changes only for blocking defects against the acceptance criteria or the applicable standards; label anything else as non-blocking and do not request changes for it."
+	blockingRule = "Request changes only for blocking defects against the issue description or the applicable standards; label anything else as non-blocking and do not request changes for it."
 	// disputeRule is sent to the reviewer only when the handoff disputes a
 	// finding, so a review without a dispute pays nothing for it.
 	disputeRule = `For each line starting with "DISPUTE:", weigh its reasoning and evidence: withdraw the finding and say so in your summary if the dispute holds, or keep it with your justification and evidence. ` + selfCheckRule
 	// selfCheckRule asks either agent to settle a disagreement from evidence
 	// before keeping its position. Knowledge is pulled on demand, never in bulk.
-	selfCheckRule = "Before you keep a disputed technical position, check the relevant acceptance criteria, the engineering knowledge that applies " +
+	selfCheckRule = "Before you keep a disputed technical position, check the relevant issue description, the engineering knowledge that applies " +
 		"(open only the on-demand documents relevant to the finding; do not reread what is already in your context), the implementation and the available evidence. " +
-		"Correct your own position when the evidence supports it; if the disagreement remains, state the remaining conflict with references to the criteria, standards or evidence."
+		"Correct your own position when the evidence supports it; if the disagreement remains, state the remaining conflict with references to the requirements, standards or evidence."
 )
 
 // unchangedReviewNote tells the reviewer that the content it rejected comes
 // back unchanged, so the handoff is what to judge.
 const unchangedReviewNote = "\n\nThe content is unchanged since your last request for changes: judge the assignee's new handoff first, " +
-	"including any dispute and any new verification evidence it cites. Raise no requirement beyond the acceptance criteria and the applicable standards."
-
-// maxVerificationFollowUps bounds how often one review is sent back for
-// incomplete verification.
-const maxVerificationFollowUps = 1
-
-// verificationFollowUpPrompt names each criterion that was not established and
-// the exact reason, so the reviewer fixes only that. The reason follows how the
-// criterion is established, not a generic "run the check" for every kind.
-func verificationFollowUpPrompt(acceptance string, results []CriterionResult) string {
-	criteria := criteriaOf(acceptance)
-	var b strings.Builder
-	b.WriteString("Your approval did not establish every acceptance criterion, so it cannot be accepted yet. ")
-	b.WriteString("Criteria that are not established:\n")
-	for i, r := range results {
-		if satisfied(r.Status) || r.Status == "BLOCKED" && r.Blocker == BlockerOwner {
-			continue // the Director's own criteria are never sent back
-		}
-		text := ""
-		if i < len(criteria) {
-			text = criteria[i]
-		}
-		fmt.Fprintf(&b, "- %s (%s): %s\n", r.ID, r.Status, followUpReason(criterionSpecOf(text), r))
-	}
-	b.WriteString("Fix only the criteria listed; run any check yourself in this turn, one command per tool call. Retain evidence for previously passed criteria; submit the complete verification as a JSON array of criterion id, status, evidence and, where a command applies, one exact command in submit_review.verification. If a criterion truly fails, use CHANGES_REQUESTED instead. If its evidence is outside your access, mark it BLOCKED with OWNER_VERIFICATION and keep your verdict; do not search for it.")
-	return b.String()
-}
-
-// followUpReason says why one criterion was not established and what would
-// establish it.
-func followUpReason(spec criterionSpec, r CriterionResult) string {
-	command := strings.TrimSpace(r.Command)
-	switch {
-	case strings.HasPrefix(r.Evidence, r.ID+" is not an acceptance criterion"):
-		return "this id is not an acceptance criterion of this issue; report only the issue's criteria, numbered as given"
-	case !criterionID.MatchString(r.ID):
-		return "an additional check you reported did not pass; fix your verification or request changes"
-	case strings.ContainsAny(r.Command, ";|&\n"):
-		return "its command field holds several commands; give one entry per command, repeating the id, each with exactly one command"
-	case r.Status == "FAILED" || r.Status == "BLOCKED":
-		return "you reported it " + strings.ToLower(r.Status) + "; if the change is at fault request changes, otherwise say what stopped you with a blocker class"
-	case command == "" && spec.needsObservedCommand():
-		return "it is established by a check you run: run it in this turn and cite the one exact command"
-	case command != "" && isVerificationCommand(command):
-		return "the cited command was not observed to succeed in this turn; run it again now and cite it exactly as you ran it"
-	case strings.TrimSpace(r.Evidence) == "":
-		return "no evidence was recorded; state what you inspected, or run the check it asks for and cite the one exact command"
-	}
-	return "it was not established; state what you inspected and what you found"
-}
+	"including any dispute and any new verification evidence it cites. Raise no requirement beyond the issue description and the applicable standards."
 
 func verdictPrompt() string {
 	return `You have not recorded a verdict. Finish your review and call submit_review with "APPROVED" or "CHANGES_REQUESTED", a summary and your verification.`

@@ -39,7 +39,7 @@ type healthScenario struct{ f *execfixture.Fixture }
 // newHealth seeds the two repositories and opens the application over them.
 func newHealth(t *testing.T) healthScenario {
 	t.Helper()
-	opts := execfixture.Options{Criteria: healthCriteria, MCP: true}
+	opts := execfixture.Options{Description: healthCriteria, MCP: true}
 	seed := execfixture.Create(t, t.TempDir(), opts)
 	write := func(repo, name, body string) {
 		if err := os.WriteFile(filepath.Join(repo, name), []byte(body), 0o600); err != nil {
@@ -161,14 +161,6 @@ func TestE2E06HealthServiceLifecycle(t *testing.T) {
 	}
 	if !slices.Equal(purposes, []string{"implement", "review"}) || view.Reviews[0].Verdict != core.VerdictApproved {
 		t.Fatalf("runs=%v reviews=%+v", purposes, view.Reviews)
-	}
-	if len(view.Verification) != 5 {
-		t.Fatalf("verification = %+v", view.Verification)
-	}
-	for _, v := range view.Verification {
-		if v.Status != "PASSED" {
-			t.Fatalf("criterion %s is %s: %s", v.ID, v.Status, v.Evidence)
-		}
 	}
 	observed := map[string]bool{}
 	for _, c := range view.Commands {

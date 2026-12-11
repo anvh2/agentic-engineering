@@ -45,7 +45,6 @@ type Options struct {
 	ReviewerHarness string
 	AssigneeEffort  string
 	ReviewerEffort  string
-	Criteria        string
 	Policy          working.WorkspacePolicy
 	// MCP serves the real loopback MCP endpoint and makes mock agents use it.
 	MCP       bool
@@ -221,7 +220,6 @@ func Create(t *testing.T, dir string, options Options) Seed {
 		Project:         seed.Project,
 		Title:           cmpOr(options.Title, "Update greeting"),
 		Description:     cmpOr(options.Description, "Update hello.txt and lib.txt."),
-		Criteria:        options.Criteria,
 		Assignee:        seed.Assignee.ID,
 		Reviewer:        seed.Reviewer.ID,
 		Priority:        working.High,

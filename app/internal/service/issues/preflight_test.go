@@ -64,7 +64,7 @@ func TestEnvironmentPromptFollowsTheWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := &participant{searchPath: tools, checkouts: []workspace.Checkout{{Dir: dir}}}
-	request := StartRequest{AcceptanceCriteria: "golangci-lint reports nothing"}
+	request := StartRequest{Description: "golangci-lint reports nothing"}
 	prompt := environmentPrompt(p, request)
 	for _, want := range []string{"package.json has no installed node_modules", "golangci-lint was not found"} {
 		if !strings.Contains(prompt, want) {

@@ -9,7 +9,7 @@ import (
 )
 
 func TestTeamActivityCountsEachAgentsRecordedRuns(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	ctx := context.Background()
 	activity, err := f.DB.TeamAgentActivity(ctx)
 	if err != nil || len(activity) != 0 {

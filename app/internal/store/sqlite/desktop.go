@@ -53,7 +53,6 @@ type issueRecord struct {
 	Project     string           `json:"project"`
 	Title       string           `json:"title"`
 	Description string           `json:"description"`
-	Criteria    string           `json:"criteria"`
 	Assignee    string           `json:"assignee"`
 	Reviewer    string           `json:"reviewer"`
 	Repository  string           `json:"repository"`
@@ -132,6 +131,27 @@ func (s *DesktopStore) SaveIssue(ctx context.Context, id string, record json.Raw
 	if err := json.Unmarshal(record, &issue); err != nil {
 		return fmt.Errorf("decode issue: %w", err)
 	}
+	var legacy struct {
+		Criteria string `json:"criteria"`
+	}
+	if err := json.Unmarshal(record, &legacy); err != nil {
+		return err
+	}
+	issue.Description = working.MergeLegacyCriteria(issue.Description, legacy.Criteria)
+	var payload map[string]json.RawMessage
+	if err := json.Unmarshal(record, &payload); err != nil {
+		return err
+	}
+	delete(payload, "criteria")
+	description, err := json.Marshal(issue.Description)
+	if err != nil {
+		return err
+	}
+	payload["description"] = description
+	record, err = json.Marshal(payload)
+	if err != nil {
+		return err
+	}
 	if !validUID(id) || issue.ID != id || strings.TrimSpace(issue.Title) == "" {
 		return fmt.Errorf("invalid issue record %q", id)
 	}
@@ -164,12 +184,12 @@ func (s *DesktopStore) SaveIssue(ctx context.Context, id string, record json.Raw
 		return err
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO issues(
-		uid, issue_key, project_id, title, description, acceptance_criteria,
+		uid, issue_key, project_id, title, description,
 		assignee_id, reviewer_id, repository_id, priority, status,
 		created_at, updated_at, record
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(uid) DO NOTHING`,
-		id, issue.IssueKey, nullableReference(issue.Project), issue.Title, issue.Description, issue.Criteria,
+		id, issue.IssueKey, nullableReference(issue.Project), issue.Title, issue.Description,
 		assigneeID, reviewerID, nullableReference(issue.Repository), issue.Priority, issue.Status,
 		issue.CreatedAt, utcNow(), string(record))
 	if err != nil {

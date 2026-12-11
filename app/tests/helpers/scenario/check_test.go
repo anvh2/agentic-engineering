@@ -11,7 +11,7 @@ func good() (Expect, Observed) {
 		Bootstrap:    "sent",
 		Instructions: TextExpect{Must: []string{"Never log secrets", "Verify everything"}, MustNot: []string{"UI skill body"}},
 		Prompt:       TextExpect{Must: []string{"Implement the issue now"}},
-		Criteria:     []string{"Both files are updated"},
+		Description:  []string{"Both files are updated"},
 		Messages:     TextExpect{Must: []string{"lower case greeting"}},
 		Discoverable: []string{"go-standards"}, NotDiscoverable: []string{"ui-skill"},
 		Evidence:       []string{"0/hello.txt"},
@@ -21,7 +21,7 @@ func good() (Expect, Observed) {
 		NewSession:   true,
 		Instructions: "You are Dev. Never log secrets. Verify everything.\n- go-standards | standards | go | approved | knowledge/go.md",
 		Prompt:       "Implement the issue now.",
-		Criteria:     "Both files are updated.",
+		Description:  "Both files are updated.",
 		Messages:     []string{"Change it to the lower case greeting."},
 		Present:      []string{"0/hello.txt"},
 	}
@@ -51,7 +51,7 @@ func TestNegativeControlsAreDetected(t *testing.T) {
 		want   string
 		fatal  bool
 	}{
-		{"missing acceptance criteria", func(o *Observed) { o.Criteria = "" }, MissingContext, true},
+		{"missing acceptance criteria", func(o *Observed) { o.Description = "" }, MissingContext, true},
 		{"missing mandatory security standard", func(o *Observed) { o.Instructions = strings.ReplaceAll(o.Instructions, "Never log secrets. ", "") }, MissingContext, true},
 		{"missing review finding", func(o *Observed) { o.Messages = nil }, MissingContext, true},
 		{"missing implementation evidence", func(o *Observed) { o.Present = nil }, MissingContext, true},
@@ -108,7 +108,7 @@ func TestStaleContextFingerprintIsDetectable(t *testing.T) {
 }
 
 func TestEveryFixtureIsSimulatedAndWellFormed(t *testing.T) {
-	for _, name := range []string{"round1-simple", "round2-revision", "round4-knowledge", "round5-verification"} {
+	for _, name := range []string{"round1-simple", "round2-revision", "round4-knowledge"} {
 		sc, err := Load(name)
 		if err != nil {
 			t.Fatal(err)

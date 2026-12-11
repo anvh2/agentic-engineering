@@ -75,7 +75,7 @@ func TestAnUnreadableExecutionIsSetAsideAlone(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
-			f := execfixture.New(t, execfixture.Options{Criteria: "The file is updated."})
+			f := execfixture.New(t, execfixture.Options{Description: "The file is updated."})
 			change := map[string]string{"0/hello.txt": "after\n"}
 			work := f.Implement(change)
 			work.Events = append(work.Events, agentmock.CommandEvents(f.AssigneeAdapter().Kind(), 1, "go test ./...", true)...)

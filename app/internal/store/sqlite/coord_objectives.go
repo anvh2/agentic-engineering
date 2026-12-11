@@ -22,9 +22,9 @@ func (s *Coordination) RequireProject(ctx context.Context, projectID string) err
 
 func (s *Coordination) InsertObjective(ctx context.Context, record coordination.Objective, createdAt time.Time) error {
 	stamp := createdAt.Format(time.RFC3339Nano)
-	_, err := s.queries.ExecContext(ctx, `INSERT INTO objectives(id, project_id, title, description, acceptance_criteria, status, wake_budget, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?)`, record.ID, record.ProjectID, record.Title, record.Description,
-		record.AcceptanceCriteria, record.WakeBudget, stamp, stamp)
+	_, err := s.queries.ExecContext(ctx, `INSERT INTO objectives(id, project_id, title, description, status, wake_budget, created_at, updated_at)
+        VALUES (?, ?, ?, ?, 'ACTIVE', ?, ?, ?)`, record.ID, record.ProjectID, record.Title, record.Description,
+		record.WakeBudget, stamp, stamp)
 	return err
 }
 
@@ -47,8 +47,8 @@ func (s *Coordination) InsertParticipant(ctx context.Context, p coordination.Par
 
 func (s *Coordination) FindObjective(ctx context.Context, objectiveID string) (coordination.ObjectiveView, error) {
 	var view coordination.ObjectiveView
-	err := s.queries.QueryRowContext(ctx, `SELECT id, title, description, acceptance_criteria, status FROM objectives WHERE id = ?`, objectiveID).
-		Scan(&view.ID, &view.Title, &view.Description, &view.AcceptanceCriteria, &view.Status)
+	err := s.queries.QueryRowContext(ctx, `SELECT id, title, description, status FROM objectives WHERE id = ?`, objectiveID).
+		Scan(&view.ID, &view.Title, &view.Description, &view.Status)
 	return view, missing(err)
 }
 

@@ -16,14 +16,13 @@ const (
 	// kept them after weighing the dispute.
 	EscalationDisputed = "DISPUTED"
 	// EscalationStalled: the assignee neither changed the content nor disputed
-	// the findings, and the reviewer's unresolved criteria did not move.
+	// the findings on the same content.
 	EscalationStalled = "STALLED"
 )
 
 // Bounds of the agent text the runtime quotes back to the Director.
 const (
 	maxQuotedFindings = 1200
-	maxQuotedEvidence = 200
 	maxQuotedLine     = 400
 	maxQuotedLines    = 5
 	maxSummaryFiles   = 10
@@ -35,15 +34,13 @@ const (
 )
 
 // rejection is the runtime's judgement of the reviewer's latest request for
-// changes in the current attempt: which content it rejected and which criteria
-// it left unresolved. A second rejection of the same content is escalated when
-// it shows no progress. It is persisted with the checkpoint; the review and
+// changes in the current attempt: which content it rejected. A second rejection
+// of the same content is escalated. It is persisted with the checkpoint; the review and
 // message text stay in the store and are read from there.
 type rejection struct {
-	Trees      []string `json:"trees"`      // the content rejected, per repository
-	Unresolved []string `json:"unresolved"` // criteria the review did not pass
-	Message    int64    `json:"message"`    // last collaboration message once recorded
-	Runs       int      `json:"runs"`       // runs recorded once the review finished
+	Trees   []string `json:"trees"`   // the content rejected, per repository
+	Message int64    `json:"message"` // last collaboration message once recorded
+	Runs    int      `json:"runs"`    // runs recorded once the review finished
 
 	// Set only when the rejection was escalated.
 	Escalated string `json:"escalated,omitempty"` // EscalationDisputed or EscalationStalled
@@ -60,41 +57,12 @@ type summaryInputs struct {
 	dispute  []string // its DISPUTE lines
 }
 
-// repeatedRejection decides what a second rejection of unchanged content
-// means. It reads only structured verification:
-//
-//   - a criterion unresolved now that was not before is a new finding the
-//     assignee can act on, so the loop continues;
-//   - fewer unresolved criteria is progress (for example evidence the assignee
-//     added without changing code), so the loop continues;
-//   - otherwise nothing moved: a dispute the reviewer kept is DISPUTED, and a
-//     resubmission without a dispute is STALLED. Both are escalated.
-func repeatedRejection(previous, current []string, disputed bool) string {
-	for _, id := range current {
-		if !slices.Contains(previous, id) {
-			return ""
-		}
-	}
-	if len(current) < len(previous) {
-		return ""
-	}
+// repeatedRejection escalates a second rejection of unchanged content.
+func repeatedRejection(disputed bool) string {
 	if disputed {
 		return EscalationDisputed
 	}
 	return EscalationStalled
-}
-
-// unresolvedCriteria lists, once each and sorted, the criteria a review did not
-// pass.
-func unresolvedCriteria(results []CriterionResult) []string {
-	ids := []string{}
-	for _, r := range results {
-		if !satisfied(r.Status) && !slices.Contains(ids, r.ID) {
-			ids = append(ids, r.ID)
-		}
-	}
-	slices.Sort(ids)
-	return ids
 }
 
 // disputeLines returns the lines of a handoff that contest a finding.
@@ -138,14 +106,10 @@ func quote(text string, limit int) string {
 
 // escalationText is the Execution Log entry of an escalated rejection.
 func escalationText(r rejection) string {
-	criteria := "no criterion"
-	if len(r.Unresolved) > 0 {
-		criteria = strings.Join(r.Unresolved, ", ")
-	}
 	if r.Escalated == EscalationDisputed {
-		return fmt.Sprintf("Escalated to the Director: the assignee disputed the findings on %s and the reviewer kept them on the unchanged change. No further round was started", criteria)
+		return "Escalated to the Director: the assignee disputed the findings and the reviewer rejected the unchanged change again. No further round was started"
 	}
-	return fmt.Sprintf("Escalated to the Director: the reviewer rejected the unchanged change again on %s, and the assignee neither revised it nor disputed the findings. No further round was started", criteria)
+	return "Escalated to the Director: the reviewer rejected the unchanged change again. No further round was started"
 }
 
 // summarizeLocked records the execution summary for the current outcome once.
@@ -235,14 +199,12 @@ func executionSummary(view Execution, last *rejection, maxRounds int, in summary
 	}
 	fmt.Fprintf(&b, "Review rounds: %d of %d. ", view.ReviewRounds, maxRounds)
 	b.WriteString(completedWork(view))
-	b.WriteString(criteriaSummary(view.Verification))
 	if view.Phase != PhaseInReview && in.findings != "" {
 		fmt.Fprintf(&b, "Unresolved findings (latest review requesting changes): %s ", sentence(in.findings))
 	}
 	if last != nil {
 		b.WriteString(positions(*last, in))
 	}
-	b.WriteString(blockers(view.Verification))
 	fmt.Fprintf(&b, "Director: %s. ", nextAction(view))
 	b.WriteString(in.usage)
 	return quote(b.String(), maxSummaryText)
@@ -310,43 +272,13 @@ func completedWork(view Execution) string {
 	return b.String()
 }
 
-func criteriaSummary(results []CriterionResult) string {
-	if len(results) == 0 {
-		return "Acceptance criteria: no review verdict was recorded. "
-	}
-	var passed, unresolved, owner []string
-	for _, r := range results {
-		switch {
-		case satisfied(r.Status):
-			if !slices.Contains(passed, r.ID) {
-				passed = append(passed, r.ID)
-			}
-		case r.Status == "BLOCKED" && r.Blocker == BlockerOwner:
-			owner = append(owner, r.ID)
-		default:
-			unresolved = append(unresolved, fmt.Sprintf("%s %s (%s)", r.ID, r.Status, quote(r.Evidence, maxQuotedEvidence)))
-		}
-	}
-	var b strings.Builder
-	b.WriteString("Acceptance criteria: passed ")
-	b.WriteString(list(passed))
-	b.WriteString("; unresolved ")
-	b.WriteString(list(unresolved))
-	if len(owner) > 0 {
-		b.WriteString("; left to the Director's own verification ")
-		b.WriteString(list(owner))
-	}
-	b.WriteString(". ")
-	return b.String()
-}
-
 func positions(r rejection, in summaryInputs) string {
 	switch r.Escalated {
 	case EscalationDisputed:
 		return fmt.Sprintf("Disagreement. Assignee: %s Reviewer, keeping its findings after weighing the dispute: %s ",
 			sentence(strings.Join(in.dispute, " | ")), sentence(cmp.Or(in.findings, "no findings text was recorded"))) + evidenceNote(r)
 	case EscalationStalled:
-		return "No progress: the content is unchanged since the previous request for changes, the unresolved criteria did not change, and the assignee's handoff disputes no finding (no " +
+		return "No progress: the content is unchanged since the previous request for changes, the assignee's handoff disputes no finding (no " +
 			disputeMarker + " line). " + evidenceNote(r) + latestHandoff(in.handoff)
 	}
 	return ""
@@ -356,7 +288,7 @@ func evidenceNote(r rejection) string {
 	if r.Evidence == 0 {
 		return ""
 	}
-	return fmt.Sprintf("The assignee ran %d passing test commands without changing the code; they did not resolve the criteria. ", r.Evidence)
+	return fmt.Sprintf("The assignee ran %d passing test commands without changing the code; the reviewer still requested changes. ", r.Evidence)
 }
 
 func latestHandoff(handoff string) string {
@@ -366,25 +298,9 @@ func latestHandoff(handoff string) string {
 	return fmt.Sprintf("Assignee's latest handoff: %s ", sentence(handoff))
 }
 
-func blockers(results []CriterionResult) string {
-	var found []string
-	for _, r := range results {
-		if r.Status == "BLOCKED" && r.Blocker != "" && r.Blocker != BlockerOwner && r.Blocker != BlockerDefect && r.Blocker != BlockerMissingEvidence {
-			found = append(found, fmt.Sprintf("%s %s (%s)", r.ID, r.Blocker, quote(r.Evidence, maxQuotedEvidence)))
-		}
-	}
-	if len(found) == 0 {
-		return ""
-	}
-	return "Blockers: " + strings.Join(found, "; ") + ". "
-}
-
 func nextAction(view Execution) string {
 	switch view.Phase {
 	case PhaseInReview:
-		if owner := ownerPending(view.Verification); len(owner) > 0 {
-			return "verify " + strings.Join(owner, ", ") + " yourself, then accept the change or comment with guidance"
-		}
 		return "review the approved change, then accept it or comment with guidance"
 	case PhaseStopped:
 		return "retry to resume the work, or start fresh"
@@ -415,13 +331,6 @@ func value(n *int64) int64 {
 		return 0
 	}
 	return *n
-}
-
-func list(items []string) string {
-	if len(items) == 0 {
-		return "none"
-	}
-	return strings.Join(items, ", ")
 }
 
 // sentence quotes agent text on one line and ends it as a sentence.

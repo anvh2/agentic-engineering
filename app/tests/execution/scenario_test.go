@@ -38,7 +38,7 @@ func requireNoViolations(t *testing.T, run *scenario.Run) {
 }
 
 func TestRound1SimpleAutonomousTask(t *testing.T) {
-	f, run := runScenario(t, "round1-simple", execfixture.Options{Criteria: testCriteria}, issues.PhaseInReview)
+	f, run := runScenario(t, "round1-simple", execfixture.Options{Description: testCriteria}, issues.PhaseInReview)
 	requireNoViolations(t, run)
 	records := run.Records()
 	if len(records) != 2 || records[0].Duty != "ASSIGNEE" || records[1].Duty != "REVIEWER" {
@@ -62,7 +62,7 @@ func TestRound1SimpleAutonomousTask(t *testing.T) {
 }
 
 func TestRound2ReviewAndRevision(t *testing.T) {
-	f, run := runScenario(t, "round2-revision", execfixture.Options{Criteria: testCriteria}, issues.PhaseInReview)
+	f, run := runScenario(t, "round2-revision", execfixture.Options{Description: testCriteria}, issues.PhaseInReview)
 	requireNoViolations(t, run)
 	records := run.Records()
 	if len(records) != 4 {
@@ -89,8 +89,8 @@ var roundKnowledge = []execfixture.KnowledgeDoc{
 
 func TestRound4KnowledgeDrivenEngineering(t *testing.T) {
 	f, run := runScenario(t, "round4-knowledge", execfixture.Options{
-		Criteria: "The migration is reversible.", Title: "Add a database migration for the user service",
-		Description: "Go service change.", Languages: []string{"go"}, Knowledge: roundKnowledge,
+		Description: "The migration is reversible.", Title: "Add a database migration for the user service",
+		Languages: []string{"go"}, Knowledge: roundKnowledge,
 	}, issues.PhaseInReview)
 	requireNoViolations(t, run)
 	view := f.View(t)
@@ -116,28 +116,10 @@ func TestRound4KnowledgeDrivenEngineering(t *testing.T) {
 	}
 }
 
-func TestRound5TargetedVerificationFollowUp(t *testing.T) {
-	f, run := runScenario(t, "round5-verification", execfixture.Options{Criteria: testCriteria}, issues.PhaseInReview)
-	requireNoViolations(t, run)
-	records := run.Records()
-	if len(records) != 3 || records[2].Phase != "verify" {
-		t.Fatalf("the runtime must dispatch one targeted follow-up after an incomplete approval: %+v", records)
-	}
-	if len(records[2].Prompt) >= len(records[1].Prompt)+len(records[1].Instructions) {
-		t.Fatalf("the follow-up must carry less than the original review context: %d bytes", len(records[2].Prompt))
-	}
-	view := f.View(t)
-	for _, result := range view.Verification {
-		if result.Status != "PASSED" {
-			t.Fatalf("finalization requires every criterion established: %+v", view.Verification)
-		}
-	}
-}
-
 // Round 3: context crosses sessions only as the compact handoff the runtime
 // builds, never as a replay of another session's transcript or prompt.
 func TestRound3MultiSessionHandoffCarriesFindingsNotTranscripts(t *testing.T) {
-	_, run := runScenario(t, "round2-revision", execfixture.Options{Criteria: testCriteria}, issues.PhaseInReview)
+	_, run := runScenario(t, "round2-revision", execfixture.Options{Description: testCriteria}, issues.PhaseInReview)
 	requireNoViolations(t, run)
 	records := run.Records()
 	if len(records) != 4 {
@@ -176,7 +158,7 @@ func TestRound3MultiSessionHandoffCarriesFindingsNotTranscripts(t *testing.T) {
 // TestCurrentCheckoutHappyPath verifies the persisted policy at the harness
 // boundary and checks that acceptance leaves the Director's branch intact.
 func TestCurrentCheckoutHappyPath(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, Policy: working.Current})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Policy: working.Current})
 	heads := make([]string, len(f.Repos))
 	for i, dir := range f.Repos {
 		execfixture.Git(t, dir, "checkout", "-b", "feature/current-checkout")

@@ -64,7 +64,7 @@ func (p *persistentSpy) routed() []string {
 
 func persistentFixture(t *testing.T, spy *persistentSpy) *execfixture.Fixture {
 	return execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessClaude, Criteria: testCriteria,
+		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessClaude, Description: testCriteria,
 		Persistent: func(inner collaboration.Adapter) collaboration.Adapter { spy.inner = inner; return spy },
 	})
 }
@@ -117,7 +117,7 @@ func TestPersistentSessionsRouteEachRoleThroughItsOwnSession(t *testing.T) {
 func TestPersistentCodexRoutesBothRolesWithoutSharingSessions(t *testing.T) {
 	spy := &persistentSpy{kind: agent.Codex}
 	f := execfixture.New(t, execfixture.Options{AssigneeHarness: team.HarnessCodex, ReviewerHarness: team.HarnessCodex,
-		Criteria: testCriteria, PersistentCodex: func(inner collaboration.Adapter) collaboration.Adapter {
+		Description: testCriteria, PersistentCodex: func(inner collaboration.Adapter) collaboration.Adapter {
 			spy.inner = inner
 			return spy
 		}})

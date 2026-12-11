@@ -29,7 +29,7 @@ func TestTheHeartbeatSavesEveryKindOfProgressOnce(t *testing.T) {
 		"other":   raw("rate_limit_event", `{"type":"rate_limit_event"}`),
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, Heartbeat: 10 * time.Millisecond})
+			f := execfixture.New(t, execfixture.Options{Description: testCriteria, Heartbeat: 10 * time.Millisecond})
 			started := make(chan agent.TurnSpec, 1)
 			hang := f.Hang(nil, started)
 			hang.Events = events

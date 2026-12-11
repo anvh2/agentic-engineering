@@ -5,10 +5,10 @@ import (
 	"testing"
 )
 
-func TestObjectiveProjectionPreservesCriteriaAndScope(t *testing.T) {
-	view := core.ObjectiveView{AcceptanceCriteria: "must test", Tasks: []core.Task{{ID: "a", Summary: "feedback", Revision: 3}, {ID: "b", Summary: "other"}}}
+func TestObjectiveProjectionPreservesDescriptionAndScope(t *testing.T) {
+	view := core.ObjectiveView{Description: "must test", Tasks: []core.Task{{ID: "a", Summary: "feedback", Revision: 3}, {ID: "b", Summary: "other"}}}
 	page, err := projectObjective(view, objectiveInput{TaskLimit: 1, OmitSummaries: true})
-	if err != nil || !page.TasksHasMore || page.TasksNextOffset != 1 || page.AcceptanceCriteria != view.AcceptanceCriteria || page.Tasks[0].Revision != 3 || page.Tasks[0].Summary != "" {
+	if err != nil || !page.TasksHasMore || page.TasksNextOffset != 1 || page.Description != view.Description || page.Tasks[0].Revision != 3 || page.Tasks[0].Summary != "" {
 		t.Fatalf("projection %+v %v", page, err)
 	}
 	if view.Tasks[0].Summary != "feedback" {

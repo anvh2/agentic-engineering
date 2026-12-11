@@ -36,11 +36,11 @@ func New(t *testing.T, service *core.Service, mcpURL string, adapter collaborati
 		role = "Reviewer"
 	}
 	objective, err := service.CreateObjective(ctx, core.ObjectiveInput{
-		ProjectID:          project.ID,
-		Title:              "M1 real socket",
-		AcceptanceCriteria: "durable evidence",
-		Participants:       []core.ParticipantInput{{Agent: string(adapter.Kind()), Role: role, Workdir: t.TempDir()}},
-		Tasks:              []core.TaskInput{{Title: "complete test task"}},
+		ProjectID:    project.ID,
+		Title:        "M1 real socket",
+		Description:  "durable evidence",
+		Participants: []core.ParticipantInput{{Agent: string(adapter.Kind()), Role: role, Workdir: t.TempDir()}},
+		Tasks:        []core.TaskInput{{Title: "complete test task"}},
 	})
 	if err != nil {
 		t.Fatal(err)

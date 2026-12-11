@@ -142,7 +142,7 @@ func environmentPrompt(p *participant, request StartRequest) string {
 			limits = append(limits, limit)
 		}
 	}
-	for _, text := range []string{request.Title, request.Description, request.AcceptanceCriteria} {
+	for _, text := range []string{request.Title, request.Description} {
 		if strings.Contains(text, linter) && !onPath(linter, p.searchPath) {
 			add(missingTool(linter))
 		}

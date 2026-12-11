@@ -70,7 +70,7 @@ func (s *Service) SaveIssue(ctx context.Context, issue working.Issue) (working.I
 			return working.Issue{}, ErrInvalidRequest
 		}
 	}
-	if len(issue.Title)+len(issue.Description)+len(issue.Criteria) > 4*1024*32 {
+	if len(issue.Title)+len(issue.Description) > 4*1024*32 {
 		return working.Issue{}, erp.Invalid(erp.IssueTextTooLong)
 	}
 	// Review must be independent (D-06). Start refuses the same agent too, for

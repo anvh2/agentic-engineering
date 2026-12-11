@@ -36,7 +36,7 @@ func (s *Coordination) WorkingIssue(ctx context.Context, uid string) (working.Is
 func (s *Coordination) readWorkingIssues(ctx context.Context, uid string) ([]working.Issue, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT i.uid, i.issue_key,
 		coalesce(i.project_id, ''),
-		i.title, i.description, i.acceptance_criteria,
+		i.title, i.description,
 		coalesce(a.uid, ''),
 		coalesce(r.uid, ''),
 		coalesce(i.repository_id, ''),
@@ -56,7 +56,7 @@ func (s *Coordination) readWorkingIssues(ctx context.Context, uid string) ([]wor
 			issue                 working.Issue
 			comments, completions string
 		)
-		err := rows.Scan(&issue.ID, &issue.IssueKey, &issue.Project, &issue.Title, &issue.Description, &issue.Criteria,
+		err := rows.Scan(&issue.ID, &issue.IssueKey, &issue.Project, &issue.Title, &issue.Description,
 			&issue.Assignee, &issue.Reviewer, &issue.Repository, &issue.Priority, &issue.Status, &issue.CreatedAt, &issue.Revision, &issue.WorkspacePolicy, &issue.CommitPolicy, &comments, &completions)
 		if err != nil {
 			return nil, finishRows(rows, "close Working issue rows", err)
@@ -173,14 +173,14 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue, imp
 		issue.Status == working.InReview || issue.Status == working.Done {
 		return store.ErrStale
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE issues SET title = ?, description = ?, acceptance_criteria = ?,
+	_, err = tx.ExecContext(ctx, `UPDATE issues SET title = ?, description = ?,
 		project_id = (SELECT id FROM projects WHERE id = ?),
 		repository_id = CASE WHEN ? = '' THEN NULL
 			ELSE (SELECT id FROM repositories WHERE id = ?) END,
 		assignee_id = (SELECT id FROM agents WHERE uid = ?), reviewer_id = (SELECT id FROM agents WHERE uid = ?),
 		priority = ?, status = ?, issue_key = CASE WHEN issue_key = '' THEN ? ELSE issue_key END,
 		revision = revision + 1, updated_at = ?, record = ?, workspace_policy = ?, commit_policy = ? WHERE id = ?`,
-		issue.Title, issue.Description, issue.Criteria, issue.Project, issue.Repository, issue.Repository, issue.Assignee, issue.Reviewer,
+		issue.Title, issue.Description, issue.Project, issue.Repository, issue.Repository, issue.Assignee, issue.Reviewer,
 		issue.Priority, issue.Status, issue.IssueKey, utcNow(), string(record), issue.WorkspacePolicy, issue.CommitPolicy, id)
 	if err != nil {
 		return err
@@ -235,12 +235,12 @@ func assignIssueKey(ctx context.Context, tx *sql.Tx, issue *working.Issue) error
 
 func insertWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue, record string, importing bool) error {
 	result, err := tx.ExecContext(ctx, `INSERT INTO issues(
-		uid, issue_key, project_id, title, description, acceptance_criteria,
+		uid, issue_key, project_id, title, description,
 		assignee_id, reviewer_id, repository_id, priority, status, created_at, updated_at, record, workspace_policy, commit_policy)
-		VALUES (?, ?, (SELECT id FROM projects WHERE id = ?), ?, ?, ?,
+		VALUES (?, ?, (SELECT id FROM projects WHERE id = ?), ?, ?,
 			(SELECT id FROM agents WHERE uid = ?), (SELECT id FROM agents WHERE uid = ?),
 			(SELECT id FROM repositories WHERE id = ?), ?, ?, ?, ?, ?, ?, ?)`,
-		issue.ID, issue.IssueKey, issue.Project, issue.Title, issue.Description, issue.Criteria,
+		issue.ID, issue.IssueKey, issue.Project, issue.Title, issue.Description,
 		issue.Assignee, issue.Reviewer, issue.Repository, issue.Priority, issue.Status, issue.CreatedAt, utcNow(), record, issue.WorkspacePolicy, issue.CommitPolicy)
 	if err != nil {
 		return err

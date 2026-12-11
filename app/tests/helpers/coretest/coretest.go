@@ -54,11 +54,11 @@ func New(t testing.TB) *Fixture {
 	}
 	wd := t.TempDir()
 	main, err := svc.CreateObjective(ctx, core.ObjectiveInput{
-		ProjectID:          prj.ID,
-		Title:              "fixture objective",
-		AcceptanceCriteria: "messages flow",
-		Participants:       []core.ParticipantInput{{Agent: "claude", Role: "Reviewer", Workdir: wd}, {Agent: "codex", Role: "Developer", Workdir: wd}},
-		Tasks:              []core.TaskInput{{Title: "first"}, {Title: "second"}},
+		ProjectID:    prj.ID,
+		Title:        "fixture objective",
+		Description:  "messages flow",
+		Participants: []core.ParticipantInput{{Agent: "claude", Role: "Reviewer", Workdir: wd}, {Agent: "codex", Role: "Developer", Workdir: wd}},
+		Tasks:        []core.TaskInput{{Title: "first"}, {Title: "second"}},
 	})
 	if err != nil {
 		t.Fatal(err)

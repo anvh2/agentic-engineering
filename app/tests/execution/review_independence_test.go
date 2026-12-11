@@ -15,7 +15,7 @@ import (
 // any turn runs.
 func TestAssigneeAndReviewerMustBeDifferentAgents(t *testing.T) {
 	ctx := context.Background()
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	issue, err := f.DB.WorkingIssue(ctx, f.IssueID)
 	if err != nil {
 		t.Fatal(err)

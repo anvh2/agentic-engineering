@@ -1,7 +1,6 @@
 package issues
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -11,30 +10,6 @@ import (
 // The runtime reads progress from structured verification only: it never
 // decides who is right, and it calls a rejection a dispute only when the
 // assignee wrote one.
-func TestRepeatedRejectionReadsOnlyStructuredProgress(t *testing.T) {
-	cases := []struct {
-		name              string
-		previous, current []string
-		disputed          bool
-		want              string
-	}{
-		{"a dispute the reviewer kept", []string{"AC-1"}, []string{"AC-1"}, true, EscalationDisputed},
-		{"no revision and no dispute", []string{"AC-1"}, []string{"AC-1"}, false, EscalationStalled},
-		{"findings outside the criteria, unchanged", []string{}, []string{}, false, EscalationStalled},
-		{"new evidence resolved a criterion", []string{"AC-1", "AC-2"}, []string{"AC-1"}, false, ""},
-		{"a dispute that resolved a criterion", []string{"AC-1", "AC-2"}, []string{"AC-2"}, true, ""},
-		{"a new actionable finding", []string{"AC-1"}, []string{"AC-1", "AC-2"}, true, ""},
-		{"a different finding", []string{"AC-1"}, []string{"AC-2"}, false, ""},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if got := repeatedRejection(c.previous, c.current, c.disputed); got != c.want {
-				t.Fatalf("repeatedRejection = %q, want %q", got, c.want)
-			}
-		})
-	}
-}
-
 func TestOnlyMarkedLinesAreDisputes(t *testing.T) {
 	body := "Handoff: kept the change.\n- DISPUTE: AC-1 lib.txt already says v2; `cat lib.txt` prints v2\nI disagree with the style note.\ndispute: AC-2 the suite passed"
 	got := disputeLines(body)
@@ -46,17 +21,6 @@ func TestOnlyMarkedLinesAreDisputes(t *testing.T) {
 	}
 }
 
-func TestUnresolvedCriteriaAreDistinctAndSorted(t *testing.T) {
-	got := unresolvedCriteria([]CriterionResult{{ID: "AC-2", Status: "FAILED"}, {ID: "AC-1", Status: "PASSED"},
-		{ID: "AC-3", Status: "BLOCKED"}, {ID: "AC-2", Status: "FAILED"}})
-	if !slices.Equal(got, []string{"AC-2", "AC-3"}) {
-		t.Fatalf("unresolved = %v", got)
-	}
-}
-
-// The summary is built from persisted data and names everything the Director
-// needs to decide: outcome, rounds, work, criteria, both positions, the next
-// action and usage with its coverage.
 func TestExecutionSummaryExplainsAnEscalatedDispute(t *testing.T) {
 	tokens := func(n int64) *int64 { return &n }
 	view := Execution{
@@ -67,13 +31,8 @@ func TestExecutionSummaryExplainsAnEscalatedDispute(t *testing.T) {
 			{Attempt: 1, Purpose: purposeReview, Duty: core.DutyReviewer, State: "succeeded"},
 		},
 		Repositories: []RepositoryState{{Name: "app"}},
-		Verification: []CriterionResult{
-			{ID: "AC-1", Status: "FAILED", Evidence: "lib.txt keeps v1"},
-			{ID: "AC-2", Status: "PASSED"},
-			{ID: "AC-3", Status: "BLOCKED", Blocker: BlockerEnvironment, Evidence: "no network"},
-		},
 	}
-	last := &rejection{Unresolved: []string{"AC-1", "AC-3"}, Escalated: EscalationDisputed}
+	last := &rejection{Escalated: EscalationDisputed}
 	in := summaryInputs{
 		usage: usageSummary(view.Runs), findings: "lib.txt must say v2.",
 		dispute: []string{"DISPUTE: AC-1 v2 is already there"},
@@ -83,10 +42,8 @@ func TestExecutionSummaryExplainsAnEscalatedDispute(t *testing.T) {
 		"Outcome: FAILED: the reviewer rejected the same unchanged change again.",
 		"Review rounds: 2 of 3.",
 		"Completed: 2 turns (implement 1, review 1)",
-		"passed AC-2; unresolved AC-1 FAILED (lib.txt keeps v1), AC-3 BLOCKED (no network)",
 		"Unresolved findings (latest review requesting changes): lib.txt must say v2.",
 		"Disagreement. Assignee: DISPUTE: AC-1 v2 is already there. Reviewer, keeping its findings after weighing the dispute: lib.txt must say v2.",
-		"Blockers: AC-3 ENVIRONMENT_BLOCKER (no network).",
 		"Director: the reviewer rejected the same unchanged change again.",
 		"input 100 tokens (cache read 60, cache write 10), output 5 tokens, reported by 1 of 2 turns; partial, so the totals are a lower bound.",
 	} {
@@ -107,21 +64,8 @@ func TestStalledSummaryDoesNotClaimADispute(t *testing.T) {
 	}
 }
 
-// Findings come from stored reviews: the latest request for changes, bounded,
-// with the criteria it left unresolved. An approval after it is not a finding.
-func TestLatestFindingsReadTheLatestRequestForChanges(t *testing.T) {
-	reviews := []core.Review{
-		{Verdict: core.VerdictChangesRequested, Summary: "old finding"},
-		{Verdict: core.VerdictChangesRequested, Summary: strings.Repeat("x", 5000),
-			Verification: `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt keeps v1"},{"id":"AC-2","status":"PASSED"}]`},
-		{Verdict: core.VerdictApproved, Summary: "looks good"},
-	}
-	got := latestFindings(reviews)
-	if strings.Contains(got, "old finding") || strings.Contains(got, "looks good") || !strings.Contains(got, "- AC-1 FAILED: lib.txt keeps v1") ||
-		strings.Contains(got, "AC-2") || len(got) > maxQuotedFindings+300 {
-		t.Fatalf("findings = %q (%d bytes)", got, len(got))
-	}
-	if latestFindings(nil) != "" || latestFindings(reviews[2:]) != "" {
-		t.Fatal("no request for changes, no findings")
+func TestRepeatedRejectionEscalatesWithoutReadingReviewContent(t *testing.T) {
+	if repeatedRejection(false) != EscalationStalled || repeatedRejection(true) != EscalationDisputed {
+		t.Fatal("unchanged rejection must escalate")
 	}
 }

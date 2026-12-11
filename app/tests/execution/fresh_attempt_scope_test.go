@@ -17,7 +17,7 @@ import (
 // After earlier attempts, a fresh start must total only its own turns, keep the
 // earlier runs as history and report the same numbers after a restart.
 func TestFreshStartTotalsOnlyTheCurrentAttempt(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	exhaustRetries(t, f)
 	before := f.View(t)
 	if before.Metrics.Current.Turns != len(currentRunsOf(before)) || before.Metrics.Current.Turns == 0 {

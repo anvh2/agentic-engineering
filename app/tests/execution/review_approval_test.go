@@ -1,0 +1,39 @@
+package execution_test
+
+import (
+	"context"
+	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
+	"slices"
+	"testing"
+)
+
+func TestApprovalWithUnmatchedCommandReachesReviewAfterOneTurn(t *testing.T) {
+	for _, text := range []string{"go test ./unobserved passed; go vet ./another passed", `[{"id":"AC-1","status":"PASSED","command":"go test ./not-observed"}]`, "Inspected Unicode 界\nNo command was needed."} {
+		t.Run(text, func(t *testing.T) {
+			f := execfixture.New(t, execfixture.Options{Description: "Review the change described here."})
+			f.AssigneeAdapter().Queue(f.Implement(change))
+			f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, text, nil))
+			f.Start(t)
+			view := f.Wait(t, issues.PhaseInReview)
+			if !slices.Equal(purposesOf(view), []string{"implement", "review"}) || view.ReviewRounds != 1 || view.ApprovedReview == "" {
+				t.Fatalf("approval: %+v", view)
+			}
+			if len(view.Reviews) != 1 || view.Reviews[0].Verification != text {
+				t.Fatalf("verification changed: %+v", view.Reviews)
+			}
+			if _, err := f.Service.Accept(context.Background(), f.IssueID, "accepted after review"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func purposesOf(view issues.Execution) []string {
+	var purposes []string
+	for _, run := range view.Runs {
+		purposes = append(purposes, run.Purpose)
+	}
+	return purposes
+}

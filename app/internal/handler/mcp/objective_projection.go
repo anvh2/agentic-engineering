@@ -10,7 +10,7 @@ type objectiveInput struct {
 	TaskID        string `json:"task_id,omitempty" jsonschema:"Return only this objective's task"`
 	TaskOffset    int    `json:"task_offset,omitempty" jsonschema:"Task page offset; use with task_limit"`
 	TaskLimit     int    `json:"task_limit,omitempty" jsonschema:"Optional page size, maximum 50; omitted preserves legacy response"`
-	OmitSummaries bool   `json:"omit_summaries,omitempty" jsonschema:"Omit previously read task summaries; criteria and revisions remain"`
+	OmitSummaries bool   `json:"omit_summaries,omitempty" jsonschema:"Omit previously read task summaries; requirements and revisions remain"`
 }
 
 func projectObjective(view core.ObjectiveView, in objectiveInput) (core.ObjectiveView, error) {

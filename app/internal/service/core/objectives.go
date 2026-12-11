@@ -56,12 +56,11 @@ type TaskInput struct {
 
 // ObjectiveInput is what the Director submits.
 type ObjectiveInput struct {
-	ProjectID          string
-	Title              string
-	Description        string
-	AcceptanceCriteria string
-	Participants       []ParticipantInput
-	Tasks              []TaskInput
+	ProjectID    string
+	Title        string
+	Description  string
+	Participants []ParticipantInput
+	Tasks        []TaskInput
 	// WakeBudget is how many automatic wakes (a message waking an idle agent)
 	// the Director authorizes for this objective. Zero disables automatic
 	// wakes: agents then run only when the Director starts a turn. The budget
@@ -98,12 +97,11 @@ func (s *Service) CreateObjective(ctx context.Context, in ObjectiveInput) (Objec
 		return ObjectiveRecord{}, err
 	}
 	objective := coordination.Objective{
-		ID:                 rec.ID,
-		ProjectID:          in.ProjectID,
-		Title:              in.Title,
-		Description:        in.Description,
-		AcceptanceCriteria: in.AcceptanceCriteria,
-		WakeBudget:         budget,
+		ID:          rec.ID,
+		ProjectID:   in.ProjectID,
+		Title:       in.Title,
+		Description: in.Description,
+		WakeBudget:  budget,
 	}
 	err = s.tx(ctx, func(tx store.Coordination) error {
 		if err := tx.RequireProject(ctx, in.ProjectID); err != nil {

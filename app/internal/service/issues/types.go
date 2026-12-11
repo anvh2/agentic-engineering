@@ -69,17 +69,16 @@ const (
 
 // StartRequest is what the Director's board knows about an issue.
 type StartRequest struct {
-	IssueID            string                  `json:"issueId"`
-	IssueKey           string                  `json:"issueKey"`
-	ProjectID          string                  `json:"projectId"`
-	ProjectName        string                  `json:"projectName"`
-	Title              string                  `json:"title"`
-	Description        string                  `json:"description"`
-	AcceptanceCriteria string                  `json:"acceptanceCriteria"`
-	AssigneeID         string                  `json:"assigneeId"`
-	ReviewerID         string                  `json:"reviewerId"`
-	WorkspacePolicy    working.WorkspacePolicy `json:"workspacePolicy"`
-	CommitPolicy       working.CommitPolicy    `json:"commitPolicy"`
+	IssueID         string                  `json:"issueId"`
+	IssueKey        string                  `json:"issueKey"`
+	ProjectID       string                  `json:"projectId"`
+	ProjectName     string                  `json:"projectName"`
+	Title           string                  `json:"title"`
+	Description     string                  `json:"description"`
+	AssigneeID      string                  `json:"assigneeId"`
+	ReviewerID      string                  `json:"reviewerId"`
+	WorkspacePolicy working.WorkspacePolicy `json:"workspacePolicy"`
+	CommitPolicy    working.CommitPolicy    `json:"commitPolicy"`
 	// Repositories are every repository linked to the project; the first is the
 	// primary working directory.
 	Repositories []workspace.Repository `json:"repositories"`
@@ -148,14 +147,13 @@ type Run struct {
 	TurnID string `json:"turnId"`
 	// Attempt is the execution attempt the turn ran in; Current says it is the
 	// view's current one. Earlier attempts' runs stay as history.
-	Attempt            int                  `json:"attempt"`
-	Current            bool                 `json:"current"`
-	Context            agent.ContextMetrics `json:"context"`
-	VerificationParent string               `json:"verificationParent,omitempty"`
-	Duty               core.Duty            `json:"duty"`
-	AgentID            string               `json:"agentId"`
-	AgentName          string               `json:"agentName"`
-	Harness            string               `json:"harness"`
+	Attempt   int                  `json:"attempt"`
+	Current   bool                 `json:"current"`
+	Context   agent.ContextMetrics `json:"context"`
+	Duty      core.Duty            `json:"duty"`
+	AgentID   string               `json:"agentId"`
+	AgentName string               `json:"agentName"`
+	Harness   string               `json:"harness"`
 	// RequestedModel is what the runtime asked the harness for; empty means it
 	// delegated to the harness default. EffectiveModel is what the native stream
 	// reported it ran, and ModelCheck how the two agree (see agent.CheckModel).
@@ -306,7 +304,6 @@ type Execution struct {
 	Messages        []Message         `json:"messages"`
 	Reviews         []core.Review     `json:"reviews"`
 	Tasks           []core.Task       `json:"tasks"`
-	Verification    []CriterionResult `json:"verification"`
 	ApprovedReview  string            `json:"approvedReview"`
 	AcceptedAt      string            `json:"acceptedAt"`
 	AcceptNote      string            `json:"acceptNote"`

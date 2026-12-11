@@ -22,17 +22,17 @@ try{
  const {messageTime,messageTimeTitle}=await load("message-time");
  const {renderMessage}=await load("chat-view","components");
 
- // A review verdict is rendered as evidence, never as its raw JSON, and stays escaped.
+ // Old and new verification are displayed verbatim as escaped text.
  const verdict='Review verdict: APPROVED\n\nFindings:\nAll criteria hold.\n\nVerification:\n'+JSON.stringify([{id:"AC-1",status:"PASSED",evidence:"<img src=x onerror=alert(1)>",command:"go test ./..."}]);
  const reviewed=renderMessage({author:"Rev",body:verdict,markdown:true});
  assert.match(reviewed,/data-review-evidence/);
- assert.match(reviewed,/<td>AC-1<\/td>/);
- assert.match(reviewed,/<code>go test \.\/\.\.\.<\/code>/);
+ assert.match(reviewed,/&quot;id&quot;:&quot;AC-1&quot;/);
+ assert.match(reviewed,/go test \.\/\.\.\./);
  assert.match(reviewed,/>Approved</);
- assert.doesNotMatch(reviewed,/\[\{|&quot;id&quot;|"id":/);
+ assert.doesNotMatch(reviewed,/<table/);
  assert.doesNotMatch(reviewed,/<img/);
  // Text that only resembles a verdict, and direct chat text, stay as written.
- assert.doesNotMatch(renderMessage({author:"Rev",body:"Review verdict: APPROVED\n\nFindings:\nx\n\nVerification:\nnot json",markdown:true}),/data-review-evidence/);
+ assert.match(renderMessage({author:"Rev",body:"Review verdict: APPROVED\n\nFindings:\nx\n\nVerification:\ngo test passed\nUnicode 界",markdown:true}),/<pre>go test passed\nUnicode 界<\/pre>/);
  assert.doesNotMatch(renderMessage({author:"Claude",body:verdict}),/data-review-evidence/);
 
  // Formatting that a message may use.

@@ -436,7 +436,7 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 		return Execution{}, ErrInvalidRequest
 	}
 	req.IssueKey, req.ProjectID, req.Title = issue.IssueKey, issue.Project, issue.Title
-	req.Description, req.AcceptanceCriteria = issue.Description, issue.Criteria
+	req.Description = issue.Description
 	req.WorkspacePolicy, req.CommitPolicy = issue.WorkspacePolicy, issue.CommitPolicy
 	req.AssigneeID, req.ReviewerID = issue.Assignee, issue.Reviewer
 	assignee, reviewer, err := s.assignment(ctx, req)
@@ -1001,7 +1001,6 @@ func (s *Service) accept(ctx context.Context, e *execution, note string) (result
 	}()
 	s.mu.Lock()
 	objectiveID, approved := e.view.ObjectiveID, e.view.ApprovedReview
-	owner := ownerPending(e.view.Verification)
 	trees := slices.Clone(e.trees)
 	commits := make([]string, 0, len(e.view.Repositories))
 	for _, r := range e.view.Repositories {
@@ -1034,11 +1033,7 @@ func (s *Service) accept(ctx context.Context, e *execution, note string) (result
 		return fmt.Errorf("%w: submitted task revision changed", ErrNotInReview)
 	}
 	summary := fmt.Sprintf("Director accepted. Approved review %s of %s.", approved, strings.Join(commits, ", "))
-	if len(owner) > 0 {
-		// The review could not establish these; the Director's acceptance is
-		// the only verification they have, and the record says so.
-		summary += " Verified by the Director, not the reviewer: " + strings.Join(owner, ", ") + "."
-	}
+
 	if note != "" {
 		summary += " Note: " + note
 	}
@@ -1331,7 +1326,7 @@ func (s *Service) assignment(ctx context.Context, req StartRequest) (team.Profil
 	if req.IssueID == "" || strings.TrimSpace(req.Title) == "" {
 		return none, none, invalid("issue ID and title are required")
 	}
-	if len(req.Title)+len(req.Description)+len(req.AcceptanceCriteria) > core.MaxMessageBytes*4 {
+	if len(req.Title)+len(req.Description) > core.MaxMessageBytes*4 {
 		return none, none, invalid("issue text is too long")
 	}
 	if len(req.Comments) > 50 {
@@ -1454,8 +1449,7 @@ func (e *execution) retryError(req StartRequest, assignee, reviewer team.Profile
 			slices.Equal(a.AssignedGroups, b.AssignedGroups)
 	}
 	if !same(e.assignee.profile, assignee) || !same(e.reviewer.profile, reviewer) ||
-		e.request.Title != req.Title || e.request.Description != req.Description ||
-		e.request.AcceptanceCriteria != req.AcceptanceCriteria {
+		e.request.Title != req.Title || e.request.Description != req.Description {
 		return erp.IssueRetryChanged
 	}
 	if e.view.Attempt-e.firstAttempt()+1 >= maxAttempts {
@@ -1750,7 +1744,6 @@ func (s *Service) cloneLocked(e *execution) Execution {
 	view.Messages = slices.Clone(view.Messages)
 	view.Reviews = slices.Clone(view.Reviews)
 	view.Tasks = slices.Clone(view.Tasks)
-	view.Verification = slices.Clone(view.Verification)
 	return view
 }
 

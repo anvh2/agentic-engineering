@@ -154,7 +154,7 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src Executio
 		Assigned:       append([]string(nil), src.Profile.Assigned...),
 		AssignedGroups: append([]string(nil), src.Profile.AssignedGroups...),
 		BuiltAt:        time.Now().UTC().Format(time.RFC3339Nano),
-		IssueSpecificNote: "Issue-specific instructions (objective title, acceptance criteria, " +
+		IssueSpecificNote: "Issue-specific instructions (objective title, " +
 			"teammate identity and repository worktrees) are only available after execution starts " +
 			"and are not shown in the configuration preview.",
 	}

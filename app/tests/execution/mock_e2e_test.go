@@ -256,7 +256,6 @@ func testAgentMockFullHappyPath(t *testing.T, backend string) {
 		Project:         project.ID,
 		Title:           "Update greeting in both repos",
 		Description:     "Update hello.txt and lib.txt.",
-		Criteria:        "Both files updated.",
 		Assignee:        assignee.ID,
 		Reviewer:        reviewer.ID,
 		Priority:        working.High,

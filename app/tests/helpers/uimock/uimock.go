@@ -254,24 +254,8 @@ func (a *Agent) review(ctx context.Context, spec agent.TurnSpec, mcp *client, vi
 	if strings.Contains(view.Title, "[fail]") {
 		return nil // ends the turn without a verdict, which fails the execution
 	}
-	criteria := 0
-	for _, line := range strings.Split(view.AcceptanceCriteria, "\n") {
-		if strings.TrimSpace(line) != "" {
-			criteria++
-		}
-	}
-	criteria = max(criteria, 1)
-	type result struct {
-		ID       string `json:"id"`
-		Status   string `json:"status"`
-		Evidence string `json:"evidence"`
-		Command  string `json:"command,omitempty"`
-	}
-	results := make([]result, criteria)
-	for i := range results {
-		results[i] = result{ID: fmt.Sprintf("AC-%d", i+1), Status: "PASSED", Evidence: "Inspected the submitted snapshot."}
-	}
-	verdict, summary := coordination.VerdictApproved, "All criteria hold on the submitted snapshot."
+	verification := "Inspected the submitted snapshot against the issue description."
+	verdict, summary := coordination.VerdictApproved, "The submitted snapshot implements the issue."
 	if isHealth(view) {
 		backend, frontend := directories(spec)
 		goOK, nodeOK := run(backend, "go", "test", "./..."), run(frontend, "node", "--test")
@@ -282,17 +266,10 @@ func (a *Agent) review(ctx context.Context, spec agent.TurnSpec, mcp *client, vi
 			return err
 		}
 		say("Ran both suites in the review worktrees and read server.go.")
-		if criteria >= 5 {
-			results[3].Command, results[4].Command = healthfix.GoTest, healthfix.NodeTest
-		}
+		verification = fmt.Sprintf("%s: success=%t\n%s: success=%t\nRead server.go.", healthfix.GoTest, goOK, healthfix.NodeTest, nodeOK)
 		if !okContract.Match(source) || !goOK || !nodeOK {
 			verdict, summary = coordination.VerdictChangesRequested, `Change the status value to lower case: the contract is {"status":"ok"}.`
-			results[0].Status, results[0].Evidence = "FAILED", `server.go does not return {"status":"ok"}.`
 		}
 	}
-	raw, err := json.Marshal(results)
-	if err != nil {
-		return err
-	}
-	return mcp.call(ctx, "submit_review", map[string]any{"verdict": verdict, "summary": summary, "verification": string(raw)}, nil)
+	return mcp.call(ctx, "submit_review", map[string]any{"verdict": verdict, "summary": summary, "verification": verification}, nil)
 }

@@ -41,17 +41,17 @@ const (
 	IssueHandoffIncomplete
 	IssueNoChange
 	IssueReviewMissing
-	IssueUnverified
+	_ // Retired acceptance-criteria error; preserve catalog numbers.
 	IssueReviewRounds
 	AgentBusy
 	AgentReferenced
 	IssuePreflightFailed
 	IssueBudgetReached
-	IssueReviewBlocked
+	_ // Retired acceptance-criteria error; preserve catalog numbers.
 	IssueBudgetUnverifiable
-	IssueRequirementAmbiguous
+	_ // Retired acceptance-criteria error; preserve catalog numbers.
 	AgentEffortUnsupported
-	IssueOwnerVerification
+	_ // Retired acceptance-criteria error; preserve catalog numbers.
 	IssueReviewUnresolved
 	IssueSettlementPending
 	DeliveryInvalid
@@ -130,14 +130,10 @@ var messages = [end]string{
 	IssueHandoffIncomplete:    "the assignee did not submit the task and hand it off to the reviewer",
 	IssueNoChange:             "the assignee submitted no change in any linked repository",
 	IssueReviewMissing:        "the reviewer did not record a verdict",
-	IssueUnverified:           "the review did not establish every acceptance criterion",
 	IssueReviewRounds:         "review rounds are exhausted; comment with guidance and retry",
 	AgentBusy:                 "the agent is part of a running execution; stop it first",
 	AgentReferenced:           "the agent has issues, runs or chats on record; deactivate it instead of deleting it",
 	IssuePreflightFailed:      "the execution environment does not meet a requirement; see the failure details in the Issue Execution Log",
-	IssueReviewBlocked:        "the reviewer could not verify the change because of its environment, not because of a defect; fix the environment and retry",
-	IssueRequirementAmbiguous: "the reviewer could not decide an acceptance criterion as written; clarify the criterion, then retry to review the same change",
-	IssueOwnerVerification:    "the reviewer found nothing the agents can fix; the remaining criteria need evidence only the Director can access: verify them, then retry to review the same change or comment with guidance",
 	IssueReviewUnresolved:     "the reviewer rejected the same unchanged change again and the agents made no further progress; read the execution summary, decide, then comment with guidance and retry",
 	IssueSettlementPending:    "the change was accepted, but closing its sessions is incomplete; retry Accept or restart the application to reconcile it",
 	AgentEffortUnsupported:    "the agent's reasoning effort is not supported by its harness: Claude accepts low, medium or high, Codex a lowercase effort its model advertises; clear it to use the native default",
@@ -168,7 +164,7 @@ var messages = [end]string{
 	SettingInvalid:            "choose one of the offered values for this setting",
 	HarnessPathInvalid:        "use the absolute path of the harness executable, or one starting with ~/",
 	IssueTitleRequired:        "enter a title for the issue",
-	IssueTextTooLong:          "the title, description and acceptance criteria are longer than an issue can hold; shorten them",
+	IssueTextTooLong:          "the title and description are longer than an issue can hold; shorten them",
 	CommentLengthInvalid:      "a message needs 1 byte to 16 KiB of text",
 	CommentRequestInvalid:     "the message has no valid request identifier; reload the application and send it again",
 	CommentTargetInvalid:      "the message is addressed to an attempt or participant that is not current; reload the conversation",

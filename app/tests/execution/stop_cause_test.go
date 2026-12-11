@@ -51,8 +51,8 @@ func TestAFailedCheckpointStaysTheCauseAndNeverBecomesADirectorStop(t *testing.T
 	var armed atomic.Bool
 	var failed atomic.Int32
 	f := execfixture.New(t, execfixture.Options{
-		Criteria:  testCriteria,
-		Heartbeat: 10 * time.Millisecond,
+		Description: testCriteria,
+		Heartbeat:   10 * time.Millisecond,
 		Durable: func(next store.Executions) store.Executions {
 			return failOnceCheckpoints{Executions: next, armed: &armed, failed: &failed}
 		},
@@ -142,7 +142,7 @@ func TestAFailedCheckpointStaysTheCauseAndNeverBecomesADirectorStop(t *testing.T
 // cause in the test above.
 func TestAnOwnerStopAndAShutdownAreRecordedAsTheirOwnCause(t *testing.T) {
 	t.Run("owner stop", func(t *testing.T) {
-		f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+		f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 		started := make(chan agent.TurnSpec, 1)
 		f.AssigneeAdapter().Queue(f.Hang(nil, started))
 		f.Start(t)
@@ -156,7 +156,7 @@ func TestAnOwnerStopAndAShutdownAreRecordedAsTheirOwnCause(t *testing.T) {
 		}
 	})
 	t.Run("turn limit", func(t *testing.T) {
-		f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, Limits: issues.TurnLimits{Duration: 2 * time.Second}})
+		f := execfixture.New(t, execfixture.Options{Description: testCriteria, Limits: issues.TurnLimits{Duration: 2 * time.Second}})
 		f.AssigneeAdapter().Queue(f.Hang(nil, make(chan agent.TurnSpec, 1)))
 		f.Start(t)
 		view := f.Wait(t, issues.PhaseFailed)
@@ -165,7 +165,7 @@ func TestAnOwnerStopAndAShutdownAreRecordedAsTheirOwnCause(t *testing.T) {
 		}
 	})
 	t.Run("application shutdown", func(t *testing.T) {
-		f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+		f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 		started := make(chan agent.TurnSpec, 1)
 		f.AssigneeAdapter().Queue(f.Hang(nil, started))
 		f.Start(t)

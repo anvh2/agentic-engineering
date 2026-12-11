@@ -512,34 +512,6 @@ func modelKey(value string) string {
 	return value
 }
 
-// traceVerification records each criterion verdict observed in a review.
-func (s *Service) traceVerification(e *execution, results []CriterionResult, approved bool) {
-	trace := e.trace
-	if trace == nil {
-		return
-	}
-	parent := e.span
-	if parent == nil {
-		parent = e.runSpan
-	}
-	span := trace.Start(parent, "VERIFICATION", "acceptance.verify", observability.SourceAeRuntime, "", nil)
-	for _, r := range results {
-		verdict := observability.AcceptanceVerdictUnverified
-		switch r.Status {
-		case "PASSED", StatusNotApplicable:
-			verdict = observability.AcceptanceVerdictPassed
-		case "FAILED":
-			verdict = observability.AcceptanceVerdictFailed
-		}
-		trace.Acceptance(span, r.ID, verdict, "")
-	}
-	status := observability.SpanStatusSucceeded
-	if !approved {
-		status = observability.SpanStatusFailed
-	}
-	span.End(status, nil)
-}
-
 // traceDelivery records the per-repository delivery assessment.
 func (s *Service) traceDelivery(e *execution) {
 	trace := e.trace

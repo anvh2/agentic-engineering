@@ -16,7 +16,7 @@ import (
 
 // Each rejected comment and issue edit answers with its own message (F07).
 func TestEachInvalidCommentAndIssueEditHasItsOwnMessage(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	ctx := context.Background()
 	view := runToReview(t, f)
 	comment := func(id, body string) error {

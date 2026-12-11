@@ -28,7 +28,7 @@ const completionReason = "Verified by hand; the reviewer could not run in this e
 // messages: the reviewer ends its turn without recording a verdict.
 func failedReview(t *testing.T) *execfixture.Fixture {
 	t.Helper()
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Claude, 100, 10, ptr(0.02))))
 	f.ReviewerAdapter().Queue(f.Idle())
 	f.Start(t)
@@ -141,7 +141,7 @@ func TestManualCompletionIsRefusedWithoutAReasonOrARecordedFailure(t *testing.T)
 }
 
 func TestManualCompletionIsRefusedWhileActiveReviewedOrAccepted(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	ctx := context.Background()
 	refused := func(stage string, want error) {
 		t.Helper()
@@ -229,7 +229,7 @@ func completesAndReopens(t *testing.T, f *execfixture.Fixture, issueID string) {
 func TestManualCompletionOfAnIssueThatNeverRan(t *testing.T) {
 	for _, status := range []working.Status{working.Backlog, working.Todo} {
 		t.Run(string(status), func(t *testing.T) {
-			f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+			f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 			issue := boardIssue(t, f)
 			if issue.Status != status {
 				issue.Status = status
@@ -243,7 +243,7 @@ func TestManualCompletionOfAnIssueThatNeverRan(t *testing.T) {
 }
 
 func TestManualCompletionOfAStoppedExecution(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	started := make(chan agent.TurnSpec, 1)
 	f.AssigneeAdapter().Queue(f.Hang(change, started))
 	f.Start(t)
@@ -289,7 +289,7 @@ func crashDuringImplementation(t *testing.T, f *execfixture.Fixture) issues.Exec
 }
 
 func TestManualCompletionOfAnInterruptedExecutionWaitsForSurvivingProcesses(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	view := crashDuringImplementation(t, f)
 
 	// A native process that outlived the application still holds the lease.
@@ -314,7 +314,7 @@ func TestManualCompletionOfAnInterruptedExecutionWaitsForSurvivingProcesses(t *t
 // An agent reaches the application only through MCP. Nothing there completes
 // an issue, and its task tools cannot stand in for the Director.
 func TestAgentsCannotCompleteAnIssueOverMCP(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, MCP: true})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, MCP: true})
 	ctx := context.Background()
 	started := make(chan agent.TurnSpec, 1)
 	f.AssigneeAdapter().Queue(f.Hang(change, started))

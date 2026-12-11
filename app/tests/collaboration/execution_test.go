@@ -32,7 +32,7 @@ func TestWorkflowOverRealMCPInBothDirections(t *testing.T) {
 			f := execfixture.New(t, execfixture.Options{
 				AssigneeHarness: tc.assignee,
 				ReviewerHarness: tc.reviewer,
-				Criteria:        "The files are updated.\nThe test command passes.",
+				Description:     "The files are updated.\nThe test command passes.",
 				MCP:             true,
 			})
 			release := make(chan struct{})

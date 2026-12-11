@@ -25,7 +25,7 @@ func budgetEntries(view issues.Execution) []string {
 // A hard budget stops the execution before the next turn starts, records why,
 // and a retry after the Director raises the budget continues the same issue.
 func TestHardBudgetStopsBeforeTheNextTurnAndResumesAfterARaise(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, ReviewerHarness: serviceteam.HarnessClaude})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, ReviewerHarness: serviceteam.HarnessClaude})
 	f.SetBudget(t, 4, team.BudgetEnforcementHard) // $0.04
 	assignee := kindOf(f.Harnesses.AssigneeHarness)
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(assignee, 100, 10, ptr(0.05))))
@@ -58,7 +58,7 @@ func TestHardBudgetStopsBeforeTheNextTurnAndResumesAfterARaise(t *testing.T) {
 // Warn mode keeps the behaviour every existing installation has: the budget is
 // reported and nothing stops.
 func TestWarnBudgetReportsAndNeverStops(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.SetBudget(t, 4, team.BudgetEnforcementWarn)
 	assignee := kindOf(f.Harnesses.AssigneeHarness)
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(assignee, 100, 10, ptr(0.05))))
@@ -73,7 +73,7 @@ func TestWarnBudgetReportsAndNeverStops(t *testing.T) {
 // A hard budget that no recorded turn could measure cannot be promised, so the
 // next turn is not started; the stop says why and a retry on warn only runs.
 func TestHardBudgetWithoutReportedCostStopsInsteadOfPretendingToProtect(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.SetBudget(t, 4, team.BudgetEnforcementHard)
 	assignee := kindOf(f.Harnesses.AssigneeHarness)
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(assignee, 100, 10, nil)))

@@ -43,7 +43,7 @@ func TestATurnThatPassesALimitWaitsForTheDirector(t *testing.T) {
 		"tool calls":       {limits: issues.TurnLimits{ToolCalls: 2}, events: failures(2 + 1)[:5], want: erp.TurnToolCallsReached},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, MCP: true, Limits: test.limits})
+			f := execfixture.New(t, execfixture.Options{Description: testCriteria, MCP: true, Limits: test.limits})
 			hang := f.Hang(map[string]string{"0/partial.txt": "partial\n"}, make(chan agent.TurnSpec, 1))
 			// The work is on disk before the harness reports what it ran.
 			hang.Observe = func(_ context.Context, spec agent.TurnSpec) ([]agent.Event, error) {
@@ -87,7 +87,7 @@ func TestATurnThatPassesALimitWaitsForTheDirector(t *testing.T) {
 
 // A Stop that arrives first stays the Director's Stop.
 func TestAStoppedTurnIsNotReportedAsALimit(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, Limits: issues.TurnLimits{Duration: time.Minute}})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Limits: issues.TurnLimits{Duration: time.Minute}})
 	started := make(chan agent.TurnSpec, 1)
 	f.AssigneeAdapter().Queue(f.Hang(nil, started))
 	f.Start(t)

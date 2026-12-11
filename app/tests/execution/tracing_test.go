@@ -41,7 +41,7 @@ func TestExecutionTraceThroughTheRealOrchestrationInDuckDB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, Tracer: recorder})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Tracer: recorder})
 	assignee, reviewer := kindOf(f.Harnesses.AssigneeHarness), kindOf(f.Harnesses.ReviewerHarness)
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "draft\n"}, cumulativeUsage(assignee, 100, 10, ptr(0.01))))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested,

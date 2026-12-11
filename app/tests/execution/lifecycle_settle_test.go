@@ -37,7 +37,7 @@ func approvedRun(t *testing.T, f *execfixture.Fixture) issues.Execution {
 // failed or approved-and-waiting execution continues them on a retry or a
 // Director comment. Only an accepted objective or a fresh start ends them.
 func TestResumableExecutionsKeepTheirSessions(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	view := approvedRun(t, f)
 	waiting := f.ObjectiveLifecycle(t, view.ObjectiveID)
 	if waiting.Status != "ACTIVE" || waiting.Sessions["ACTIVE"] != 2 || waiting.Sessions["CLOSED"] != 0 {
@@ -50,7 +50,7 @@ func TestResumableExecutionsKeepTheirSessions(t *testing.T) {
 }
 
 func TestAcceptSettlesTheObjectiveAndKeepsItsEvidence(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	view := approvedRun(t, f)
 	before := f.ObjectiveLifecycle(t, view.ObjectiveID)
 	if _, err := f.Service.Accept(context.Background(), f.IssueID, ""); err != nil {
@@ -75,7 +75,7 @@ func TestAcceptSettlesTheObjectiveAndKeepsItsEvidence(t *testing.T) {
 
 // An objective an earlier version left ACTIVE after Accept is settled by recovery.
 func TestRecoverySettlesAnAcceptedObjectiveLeftActive(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	view := approvedRun(t, f)
 	if _, err := f.Service.Accept(context.Background(), f.IssueID, ""); err != nil {
 		t.Fatal(err)
@@ -91,7 +91,7 @@ func TestRecoverySettlesAnAcceptedObjectiveLeftActive(t *testing.T) {
 }
 
 func TestFreshStartCancelsTheAbandonedObjective(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	exhaustRetries(t, f)
 	before := f.View(t)
 	stopped := f.ObjectiveLifecycle(t, before.ObjectiveID)
@@ -115,7 +115,7 @@ func TestFreshStartCancelsTheAbandonedObjective(t *testing.T) {
 
 // An objective with a running turn is not settled: its process still holds the session.
 func TestSettleRefusesARunningTurn(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	started := make(chan agent.TurnSpec, 1)
 	f.AssigneeAdapter().Queue(f.Hang(map[string]string{"0/hello.txt": "partial\n"}, started))
 	f.Start(t)
@@ -138,7 +138,7 @@ func TestSettleRefusesARunningTurn(t *testing.T) {
 
 func TestAcceptExposesSettlementFailureAndRecoveryCompletesIt(t *testing.T) {
 	var fail atomic.Bool
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, Store: func(s issues.Store) issues.Store {
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Store: func(s issues.Store) issues.Store {
 		return settlementFailureStore{Store: s, fail: &fail}
 	}})
 	view := approvedRun(t, f)
@@ -165,7 +165,7 @@ func TestAcceptExposesSettlementFailureAndRecoveryCompletesIt(t *testing.T) {
 
 func TestFreshStartRefusesUnsettledOldObjective(t *testing.T) {
 	var fail atomic.Bool
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, Store: func(s issues.Store) issues.Store {
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Store: func(s issues.Store) issues.Store {
 		return settlementFailureStore{Store: s, fail: &fail}
 	}})
 	exhaustRetries(t, f)
@@ -194,7 +194,7 @@ func TestFreshStartRefusesUnsettledOldObjective(t *testing.T) {
 
 func TestAcceptedRecoveryKeepsHistoricalSettlementPendingUntilReplayed(t *testing.T) {
 	var fail atomic.Bool
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, Store: func(s issues.Store) issues.Store {
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Store: func(s issues.Store) issues.Store {
 		return settlementFailureStore{Store: s, fail: &fail}
 	}})
 	exhaustRetries(t, f)

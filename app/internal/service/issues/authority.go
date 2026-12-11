@@ -24,7 +24,7 @@ const (
 	// AuthorityRole is the role's guidance. Guidance.
 	AuthorityRole
 	// AuthorityTask is the issue: its description, constraints and acceptance
-	// criteria. It scopes the work and may narrow guidance; it never widens
+	// requirements. It scopes the work and may narrow guidance; it never widens
 	// what is binding.
 	AuthorityTask
 	// AuthorityDirector is a message from the Director during a run. It is the

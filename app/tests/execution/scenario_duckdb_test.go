@@ -37,7 +37,7 @@ func TestRound2ContextEvidenceSurvivesRealDuckDBWithoutPromptText(t *testing.T) 
 	}
 	defer func() { _ = recorder.Close(t.Context()) }()
 
-	f, run := runScenario(t, "round2-revision", execfixture.Options{Criteria: testCriteria, Tracer: recorder}, issues.PhaseInReview)
+	f, run := runScenario(t, "round2-revision", execfixture.Options{Description: testCriteria, Tracer: recorder}, issues.PhaseInReview)
 	requireNoViolations(t, run)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatalf("every fragment of a healthy run must be persisted: %v", err)

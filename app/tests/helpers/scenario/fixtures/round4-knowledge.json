@@ -13,7 +13,7 @@
           "must": ["Verify everything", "Never log secrets", "Never bypass native permissions"],
           "mustNot": ["UI skill body", "TypeScript standard body"]
         },
-        "criteria": ["The migration is reversible"],
+        "description": ["The migration is reversible"],
         "discoverable": ["go-standards", "database-guide"],
         "notDiscoverable": ["ts-standards", "ui-skill"]
       },

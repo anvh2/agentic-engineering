@@ -120,7 +120,7 @@ func (s *Collaboration) FindObjective(ctx context.Context, id string) (c.Objecti
 		return c.ObjectiveView{}, store.ErrMissing
 	}
 	o := r.objective
-	return c.ObjectiveView{ID: o.ID, Title: o.Title, Description: o.Description, AcceptanceCriteria: o.AcceptanceCriteria, Status: r.state()}, nil
+	return c.ObjectiveView{ID: o.ID, Title: o.Title, Description: o.Description, Status: r.state()}, nil
 }
 
 func copyParticipant(p c.ParticipantRecord) c.ParticipantRecord {

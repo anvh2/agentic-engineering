@@ -40,7 +40,7 @@ func exhaustRetries(t *testing.T, f *execfixture.Fixture) agent.TurnSpec {
 }
 
 func TestFreshStartContinuesAnExhaustedIssue(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	first := exhaustRetries(t, f)
 	before := f.View(t)
 
@@ -105,7 +105,7 @@ func TestFreshStartContinuesAnExhaustedIssue(t *testing.T) {
 }
 
 func TestFreshStartWaitsForASurvivingProcess(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
 	failed := f.Wait(t, issues.PhaseFailed)
@@ -136,7 +136,7 @@ func TestFreshStartWaitsForASurvivingProcess(t *testing.T) {
 }
 
 func TestFreshStartRefusesADirtyCurrentCheckout(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, Policy: working.Current})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Policy: working.Current})
 	started := make(chan agent.TurnSpec, 1)
 	f.AssigneeAdapter().Queue(f.Hang(map[string]string{"0/hello.txt": "partial\n"}, started))
 	f.Start(t)
@@ -159,7 +159,7 @@ func TestFreshStartRefusesADirtyCurrentCheckout(t *testing.T) {
 }
 
 func TestRepeatedStartRequestRunsOnce(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	ctx := context.Background()
 	request := issues.StartRequest{IssueID: f.IssueID, RequestID: "request-1"}
 	f.AssigneeAdapter().Queue(f.Implement(change))

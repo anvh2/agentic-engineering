@@ -15,7 +15,7 @@
           "mustNot": ["INDEPENDENT REVIEWER"]
         },
         "prompt": {"must": ["Implement the issue now", "update_task", "send_message"], "mustNot": ["requested changes", "Director message"]},
-        "criteria": ["Both files are updated", "The test command passes"],
+        "description": ["Both files are updated", "The test command passes"],
         "maxPromptBytes": 2400
       },
       "files": {"0/hello.txt": "after\n", "1/lib.txt": "v2\n"},
@@ -30,7 +30,7 @@
         "bootstrap": "sent",
         "instructions": {"must": ["INDEPENDENT REVIEWER", "Never bypass native permissions", "Verify everything"], "mustNot": ["ASSIGNEE (implementation)"]},
         "prompt": {"must": ["Independently review the change", "git diff", "submit_review"], "mustNot": ["Implement the issue now"]},
-        "criteria": ["Both files are updated", "The test command passes"],
+        "description": ["Both files are updated", "The test command passes"],
         "messages": {"must": ["Handoff:"], "mustNot": ["[simulated decision summary]"]},
         "evidence": ["0/hello.txt", "1/lib.txt"],
         "maxPromptBytes": 3400,

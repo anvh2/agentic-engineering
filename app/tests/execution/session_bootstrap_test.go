@@ -13,7 +13,7 @@ import (
 // harness that keeps it in its own session (Codex) does not see it twice, and
 // Claude can re-apply it to a new process's system prompt (AEP-08 Attempt 2).
 func TestResumedTurnCarriesTheStoredSessionBootstrap(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
 	f.AssigneeAdapter().Queue(f.Implement(change))

@@ -272,7 +272,7 @@ func registerTools(s *sdk.Server, c Core, log logr.Logger) {
 		}
 		return inboxPageOf(c.ReadMessages(ctx, p, after, in.Limit))
 	})
-	tool(s, log, "get_objective", "Read your objective, acceptance criteria, participants and task revisions.", func(ctx context.Context, p core.Principal, in objectiveInput) (core.ObjectiveView, error) {
+	tool(s, log, "get_objective", "Read your objective, participants and task revisions.", func(ctx context.Context, p core.Principal, in objectiveInput) (core.ObjectiveView, error) {
 		view, err := c.GetObjective(ctx, p)
 		if err != nil {
 			return core.ObjectiveView{}, err
