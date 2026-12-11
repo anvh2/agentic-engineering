@@ -27,7 +27,7 @@ The native runs are not repeated. Claude Code 2.1.332 and Codex 0.174.0 are stil
 | | Expected, from V1 | Stop limit |
 | --- | ---: | ---: |
 | Processed tokens, all runs | 14.3M | 28M |
-| Claude, reported estimate | about $2.10 | $6 |
+| Claude, reported estimate | about $2.25 | $6 |
 | Codex, weekly quota | about 20% | 40% |
 | Per run | | 4M tokens, 90 minutes |
 
