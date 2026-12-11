@@ -187,7 +187,7 @@ func TestMockAdapterEventsAreEmitted(t *testing.T) {
 	mk := agentmock.NewCodex()
 	mk.Queue(agentmock.Response{
 		Events: []agent.Event{
-			agentmock.CollaborationMCPEvent(1, "claim_task"),
+			agentmock.CollaborationMCPEvent(1, "read_messages"),
 			agentmock.CollaborationMCPEvent(2, "send_message"),
 			agentmock.CollaborationMCPEvent(3, "submit_review"),
 		},
@@ -306,7 +306,7 @@ func TestCodexMockObserverRoundTrip(t *testing.T) {
 	mk := agentmock.NewCodex()
 	mk.Queue(agentmock.Response{
 		Events: []agent.Event{
-			agentmock.CollaborationMCPEvent(1, "claim_task"),
+			agentmock.CollaborationMCPEvent(1, "read_messages"),
 			agentmock.CollaborationMCPEvent(2, "update_task"),
 			agentmock.CollaborationMCPFailedEvent(3, "send_message"),
 		},

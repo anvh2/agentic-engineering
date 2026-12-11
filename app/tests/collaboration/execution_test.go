@@ -38,7 +38,7 @@ func TestWorkflowOverRealMCPInBothDirections(t *testing.T) {
 			release := make(chan struct{})
 			sent := make(chan agent.TurnSpec, 1)
 			// A message sent mid-turn is visible before the turn ends.
-			f.AssigneeAdapter().Queue(agentmock.Response{Do: func(ctx context.Context, spec agent.TurnSpec) error {
+			f.AssigneeAdapter().Queue(agentmock.Response{Result: agent.TurnResult{FinalText: "first draft"}, Do: func(ctx context.Context, spec agent.TurnSpec) error {
 				collaborator, err := f.Collaborate(ctx, spec)
 				if err != nil {
 					return err
@@ -55,10 +55,7 @@ func TestWorkflowOverRealMCPInBothDirections(t *testing.T) {
 				case <-ctx.Done():
 					return nil
 				}
-				if err := execfixture.WriteFiles(spec, map[string]string{"0/hello.txt": "draft\n"}); err != nil {
-					return err
-				}
-				return f.Submit(ctx, spec, "first draft")
+				return execfixture.WriteFiles(spec, map[string]string{"0/hello.txt": "draft\n"})
 			}})
 			f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
 			f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "after\n", "1/lib.txt": "v2\n"}))

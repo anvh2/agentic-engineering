@@ -4,12 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -112,7 +109,7 @@ func createMockKnowledgePack(t *testing.T) string {
 }
 
 // scriptableMockAdapter wraps agentmock.Adapter with a hook so each mock turn
-// can perform real core MCP operations (update_task, send_message, submit_review)
+// can perform real core MCP operations (submit_review)
 // and filesystem edits in the assigned worktrees.
 type scriptableMockAdapter struct {
 	*agentmock.Adapter
@@ -296,7 +293,6 @@ func testAgentMockFullHappyPath(t *testing.T, backend string) {
 				return errors.New("missing preassigned Claude session ID")
 			}
 			claudeBase.Queue(agentmock.Response{
-				Events: []agent.Event{agentmock.CollaborationMCPEvent(1, "send_message")},
 				Result: agent.TurnResult{
 					NativeSessionID: spec.NewSessionID,
 					FinalText:       "Implemented changes in both repositories.",
@@ -328,34 +324,7 @@ func testAgentMockFullHappyPath(t *testing.T, backend string) {
 					}
 				}
 			}
-			principal, err := coreSvc.Authenticate(ctx, spec.Token)
-			if err != nil {
-				return err
-			}
-			// The runtime claimed the task and names it with its revision in the
-			// prompt, so the agent needs neither get_objective nor claim_task.
-			task := submitStep.FindStringSubmatch(spec.Prompt)
-			if task == nil {
-				return fmt.Errorf("the prompt does not name the claimed task: %q", spec.Prompt)
-			}
-			revision, err := strconv.ParseInt(task[2], 10, 64)
-			if err != nil {
-				return err
-			}
-			if _, err := coreSvc.UpdateTask(ctx, principal, core.UpdateTaskInput{
-				TaskID:           task[1],
-				ExpectedRevision: revision,
-				Status:           core.TaskSubmitted,
-				Summary:          "Updated hello.txt and lib.txt; verified.",
-			}); err != nil {
-				return err
-			}
-			_, err = coreSvc.SendMessage(ctx, principal, core.SendMessageInput{
-				To:             "rev",
-				Body:           "Handoff: updated both repos.",
-				IdempotencyKey: "handoff-1",
-			})
-			return err
+			return nil // the runtime submits the task and sends the handoff
 		},
 	}
 	codexAdapter := &scriptableMockAdapter{
@@ -505,6 +474,3 @@ func testAgentMockFullHappyPath(t *testing.T, backend string) {
 		t.Fatalf("expected working issue DONE, got %s", boardIssue.Status)
 	}
 }
-
-// submitStep reads the task and revision an assignee prompt tells the agent to submit.
-var submitStep = regexp.MustCompile(`update_task for task "([^"]+)" with expected_revision (\d+)`)

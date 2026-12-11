@@ -67,7 +67,7 @@ func run(dir, name string, args ...string) (string, bool) {
 // worktrees. A failing suite fails the turn, as a real developer would stop.
 func (h healthScenario) develop(status string) agentmock.Response {
 	return agentmock.Response{
-		Result: agent.TurnResult{FinalText: "Implemented /health and the frontend states."},
+		Result: agent.TurnResult{FinalText: "Added GET /health and the frontend states; go test and node --test pass."},
 		Do: func(ctx context.Context, spec agent.TurnSpec) error {
 			err := execfixture.WriteFiles(spec, map[string]string{
 				"0/server.go": healthfix.BackendServer(status), "0/server_test.go": healthfix.BackendTest(status),
@@ -82,7 +82,7 @@ func (h healthScenario) develop(status string) agentmock.Response {
 			if out, ok := run(spec.AddDirs[0], "node", "--test"); !ok {
 				return fmt.Errorf("developer's node --test failed:\n%s", out)
 			}
-			return h.f.Submit(ctx, spec, "Added GET /health and the frontend states; go test and node --test pass.")
+			return nil
 		},
 	}
 }

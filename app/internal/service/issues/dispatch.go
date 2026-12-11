@@ -17,10 +17,8 @@ const (
 	maxInjectedMessageBytes  = 16 << 10
 )
 
-// assigneeTask returns the objective's task, assigned to the assignee as its own
-// claim_task would assign it. The runtime holds the authoritative assignment,
-// so the agent does not spend a request learning or claiming it.
-func (s *Service) assigneeTask(ctx context.Context, e *execution) (core.Task, error) {
+// objectiveTask returns the one task of the execution's objective.
+func (s *Service) objectiveTask(ctx context.Context, e *execution) (core.Task, error) {
 	tasks, err := s.store.ListTasks(ctx, e.view.ObjectiveID)
 	if err != nil {
 		return core.Task{}, err
@@ -28,7 +26,18 @@ func (s *Service) assigneeTask(ctx context.Context, e *execution) (core.Task, er
 	if len(tasks) != 1 {
 		return core.Task{}, fmt.Errorf("an execution objective has one task, found %d", len(tasks))
 	}
-	return s.store.AssignTask(ctx, e.view.ObjectiveID, tasks[0].ID)
+	return tasks[0], nil
+}
+
+// assigneeTask returns the objective's task, assigned to the assignee. The
+// runtime holds the authoritative assignment, so the agent does not spend a
+// request on it.
+func (s *Service) assigneeTask(ctx context.Context, e *execution) (core.Task, error) {
+	task, err := s.objectiveTask(ctx, e)
+	if err != nil {
+		return core.Task{}, err
+	}
+	return s.store.AssignTask(ctx, e.view.ObjectiveID, task.ID)
 }
 
 // resumesSession reports whether the participant's next turn will resume its

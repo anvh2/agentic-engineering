@@ -22,33 +22,6 @@ func (s *Service) writeTask(ctx context.Context, tx store.Coordination, task *Ta
 	return nil
 }
 
-// ClaimTask makes the caller the owner of an open task. Exactly one of any
-// number of concurrent claimers with the same expected revision succeeds.
-func (s *Service) ClaimTask(ctx context.Context, p Principal, taskID string, expectedRevision int64) (Task, error) {
-	if p.Duty == DutyReviewer {
-		return Task{}, erp.Forbidden // The reviewer must stay independent of the work.
-	}
-	var t Task
-	err := s.tx(ctx, func(tx store.Coordination) error {
-		if err := s.requireLiveTurn(ctx, tx, p); err != nil {
-			return err
-		}
-		var err error
-		if t, err = tx.FindTask(ctx, p.ObjectiveID, taskID); err != nil {
-			return err
-		}
-		if t.Revision != expectedRevision {
-			return conflict("revision is %d", t.Revision)
-		}
-		if t.Status != TaskOpen || !t.CanTransition(TaskInProgress) {
-			return conflict("task is %s, owned by %q", t.Status, t.Owner)
-		}
-		t.Status, t.Owner = TaskInProgress, p.Username
-		return s.writeTask(ctx, tx, &t)
-	})
-	return t, s.translate(ctx, "claim task", err)
-}
-
 // UpdateTask changes a task the caller owns. Setting TaskOpen releases it.
 // Agents can never set accepted or rejected.
 func (s *Service) UpdateTask(ctx context.Context, p Principal, in UpdateTaskInput) (Task, error) {

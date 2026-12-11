@@ -28,7 +28,6 @@ type Core interface {
 	SendMessage(context.Context, core.Principal, core.SendMessageInput) (core.Message, error)
 	ReadMessages(context.Context, core.Principal, int64, int) (core.MessagePage, error)
 	GetObjective(context.Context, core.Principal) (core.ObjectiveView, error)
-	ClaimTask(context.Context, core.Principal, string, int64) (core.Task, error)
 	UpdateTask(context.Context, core.Principal, core.UpdateTaskInput) (core.Task, error)
 	SubmitReview(context.Context, core.Principal, core.SubmitReviewInput) (core.Review, error)
 }
@@ -175,10 +174,6 @@ type reviewInput struct {
 	Summary      string       `json:"summary" jsonschema:"Findings, at most 4 KiB"`
 	Verification string       `json:"verification" jsonschema:"Commands you ran and their observed results, at most 4 KiB"`
 }
-type claimInput struct {
-	TaskID           string `json:"task_id"`
-	ExpectedRevision int64  `json:"expected_revision"`
-}
 type updateInput struct {
 	TaskID           string          `json:"task_id"`
 	ExpectedRevision int64           `json:"expected_revision"`
@@ -278,12 +273,6 @@ func registerTools(s *sdk.Server, c Core, log logr.Logger) {
 			return core.ObjectiveView{}, err
 		}
 		return projectObjective(view, in)
-	})
-	tool(s, log, "claim_task", "Atomically claim an open task at the expected revision; conflicting claims fail. Returns the task's new state and revision.", func(ctx context.Context, p core.Principal, in claimInput) (taskReceipt, error) {
-		if in.TaskID == "" || len(in.TaskID) > 128 || in.ExpectedRevision < 0 {
-			return taskReceipt{}, erp.InvalidArgument
-		}
-		return taskReceiptOf(c.ClaimTask(ctx, p, in.TaskID, in.ExpectedRevision))
 	})
 	tool(s, log, "update_task", "Update a task you own at the expected revision. Agents cannot accept or verify work. Returns the task's new state and revision without the summary.", func(ctx context.Context, p core.Principal, in updateInput) (taskReceipt, error) {
 		if in.TaskID == "" || len(in.TaskID) > 128 || in.ExpectedRevision < 0 || len(in.Summary) > core.MaxSummaryBytes {

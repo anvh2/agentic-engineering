@@ -177,8 +177,12 @@ func (r *Run) response(f *execfixture.Fixture, kind agent.Kind, turn Turn) agent
 		failed   []Violation
 		events   []agent.Event
 	)
+	final := "[simulated] " + turn.Decision
+	if turn.Duty != "REVIEWER" {
+		final += "\n" + cmpOr(turn.Handoff, "Updated the files and checked them.")
+	}
 	return agentmock.Response{
-		Result: agent.TurnResult{FinalText: "[simulated] " + turn.Decision},
+		Result: agent.TurnResult{FinalText: final},
 		Usage: func(spec agent.TurnSpec) []agent.Usage {
 			return r.usageFor(kind, agentmock.SessionID(kind, spec), turn.Usage)
 		},
@@ -243,10 +247,7 @@ func (r *Run) response(f *execfixture.Fixture, kind agent.Kind, turn Turn) agent
 				}
 				files = turn.Fix.Files
 			}
-			if err := execfixture.WriteFiles(spec, files); err != nil {
-				return err
-			}
-			return f.Submit(ctx, spec, cmpOr(turn.Handoff, "Updated the files and checked them."))
+			return execfixture.WriteFiles(spec, files)
 		},
 	}
 }

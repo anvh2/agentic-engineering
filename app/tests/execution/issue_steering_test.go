@@ -293,9 +293,9 @@ func TestMessageDeliveryStatusFollowsTheCarryingTurn(t *testing.T) {
 }
 
 // A Director message that asks for a change after the handoff is answered in
-// one Developer turn: the prompt carries the submit step, so the runtime does
-// not need a second "complete handoff" turn (BM-3, AEP-16: 110k cached tokens).
-func TestAnswerAfterHandoffCarriesTheResubmitStepAndNeedsNoReminderTurn(t *testing.T) {
+// one Developer turn: its final response is the new handoff (BM-3, AEP-16: a
+// second handoff turn cost 110k cached tokens).
+func TestAnswerAfterHandoffIsHandedOffInOneTurn(t *testing.T) {
 	ctx := context.Background()
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewed := runToReview(t, f)
@@ -312,14 +312,9 @@ func TestAnswerAfterHandoffCarriesTheResubmitStepAndNeedsNoReminderTurn(t *testi
 	if len(specs) != 1 {
 		t.Fatalf("the answer took %d Developer turns, want 1 (no reminder turn)", len(specs))
 	}
-	for _, want := range []string{`status "SUBMITTED"`, "send_message to", "the change is reviewed again"} {
+	for _, want := range []string{"the change is reviewed again", "your final response is the handoff"} {
 		if !strings.Contains(specs[0].Prompt, want) {
 			t.Errorf("the respond prompt after a handoff lacks %q:\n%s", want, specs[0].Prompt)
-		}
-	}
-	for _, run := range f.View(t).Runs {
-		if run.Purpose == "complete handoff" {
-			t.Fatalf("a reminder turn ran: %+v", run)
 		}
 	}
 }

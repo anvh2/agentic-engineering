@@ -31,7 +31,6 @@ const (
 
 	purposeImplement = "implement"
 	purposeRevise    = "revise"
-	purposeHandoff   = "complete handoff"
 	purposeReview    = "review"
 	purposeVerdict   = "complete verdict"
 	purposeRespond   = "respond to Director"
@@ -434,8 +433,7 @@ func (s *Service) deliverQueued(ctx context.Context, e *execution) error {
 	}
 }
 
-// implement runs the assignee until the change is submitted, handed off and
-// captured.
+// implement runs the assignee on the change, captures it and hands it off.
 func (s *Service) implement(ctx context.Context, e *execution) error {
 	s.mu.Lock()
 	revising := e.verdict == core.VerdictChangesRequested
@@ -463,45 +461,29 @@ func (s *Service) implement(ctx context.Context, e *execution) error {
 		prompt += "\n\nThese files changed after the runtime captured your last turn, for example during a review or by an interrupted turn: " + changed +
 			". Inspect them and keep or undo each change deliberately. What you leave is captured as your work and reviewed again."
 	}
-	before, err := s.lastMessage(ctx, e)
+	report, err := s.turn(ctx, e, &e.assignee, phase, purpose, prompt, "")
 	if err != nil {
 		return err
 	}
-	if _, err := s.turn(ctx, e, &e.assignee, phase, purpose, prompt, ""); err != nil {
-		return err
-	}
-	return s.requireHandoff(ctx, e, before)
+	return s.handOff(ctx, e, report)
 }
 
 // answer lets the assignee respond to the Director. A change to the code
 // withdraws the approval and needs a new handoff.
 func (s *Service) answer(ctx context.Context, e *execution) error {
-	before, err := s.lastMessage(ctx, e)
-	if err != nil {
-		return err
-	}
 	s.mu.Lock()
 	reviewed := slices.Clone(e.trees)
-	submitted := e.submitted
 	s.mu.Unlock()
-	resubmit := ""
-	if submitted {
-		// The task is already the assignee's, so this changes nothing; it
-		// supplies the revision the resubmitting update_task must name.
-		task, err := s.assigneeTask(ctx, e)
-		if err != nil {
-			return fmt.Errorf("assign the task to %s: %w", e.assignee.profile.Name, err)
-		}
-		resubmit = submitStep(e, task, "a summary of what changed and the exact commands you ran with their results")
-	}
-	if _, err := s.turn(ctx, e, &e.assignee, PhaseResponding, purposeRespond, respondPrompt(resubmit), ""); err != nil {
+	prompt := respondPrompt + "\nIf answering changes files in your worktree, the change is reviewed again, and " + handoffRule(e)
+	report, err := s.turn(ctx, e, &e.assignee, PhaseResponding, purposeRespond, prompt, "")
+	if err != nil {
 		s.withdrawIfChanged(e, reviewed)
 		return err
 	}
 	if !s.withdrawIfChanged(e, reviewed) {
 		return nil
 	}
-	return s.requireHandoff(ctx, e, before)
+	return s.handOff(ctx, e, report)
 }
 
 // withdrawIfChanged drops the handoff and approval when the captured content
@@ -519,71 +501,69 @@ func (s *Service) withdrawIfChanged(e *execution, reviewed []string) bool {
 	return true
 }
 
-// requireHandoff verifies, from durable records, that the assignee submitted
-// the task and messaged the reviewer after the given message. One reminder turn
-// is allowed.
-func (s *Service) requireHandoff(ctx context.Context, e *execution, before int64) error {
-	missing, submittedRevision, err := s.missingHandoff(ctx, e, before)
-	if err != nil {
-		return err
-	}
-	if missing != "" {
-		task, err := s.assigneeTask(ctx, e)
-		if err != nil {
-			return fmt.Errorf("assign the task to %s: %w", e.assignee.profile.Name, err)
-		}
-		if _, err := s.turn(ctx, e, &e.assignee, PhaseImplementing, purposeHandoff, handoffPrompt(e, missing, task), ""); err != nil {
-			return err
-		}
-		if missing, submittedRevision, err = s.missingHandoff(ctx, e, before); err != nil {
-			return err
-		}
-	}
-	if missing != "" {
-		return fmt.Errorf("%w: %s: %s", erp.IssueHandoffIncomplete, e.assignee.profile.Name, missing)
-	}
+// handOff makes the assignee's final response the handoff of exactly the
+// captured snapshot: the runtime submits the task and sends the reviewer the
+// message, once. Only a turn that succeeded reaches it, and only a captured
+// change is handed off.
+func (s *Service) handOff(ctx context.Context, e *execution, report collaboration.TurnReport) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	var snapshots []string
 	changed := false
 	for _, r := range e.view.Repositories {
 		changed = changed || len(r.Files) > 0
+		if r.SnapshotCommit != "" {
+			snapshots = append(snapshots, r.Name+" "+r.SnapshotCommit)
+		}
 	}
+	s.mu.Unlock()
 	if !changed {
 		return fmt.Errorf("%w: %s", erp.IssueNoChange, e.assignee.profile.Name)
 	}
+	task, err := s.objectiveTask(ctx, e)
+	if err != nil {
+		return err
+	}
+	text := handoffText(report.FinalText)
+	task, err = s.store.HandOff(ctx, task.ID, core.HandoffInput{
+		ObjectiveID: e.view.ObjectiveID, TurnID: report.TurnID, Reviewer: e.reviewer.profile.Username,
+		Body:    "Handoff: snapshot " + strings.Join(snapshots, ", ") + "\n\n" + text,
+		Summary: quote(text, core.MaxSummaryBytes-len("…")),
+	})
+	if errors.Is(err, erp.Conflict) {
+		return fmt.Errorf("%w: %s: %w", erp.IssueHandoffIncomplete, e.assignee.profile.Name, err)
+	}
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	e.submitted, e.verdict, e.view.ApprovedReview = true, "", ""
-	e.submittedRevision = submittedRevision
-	s.recordLocked(e, "handoff", e.assignee.profile.Name, "Submitted the implementation and sent a handoff to @"+e.reviewer.profile.Username)
+	e.submittedRevision = task.Revision
+	s.recordLocked(e, "handoff", e.assignee.profile.Name, "Handed off the implementation to @"+e.reviewer.profile.Username)
 	return s.persistLocked(e)
 }
 
-func (s *Service) missingHandoff(ctx context.Context, e *execution, before int64) (string, int64, error) {
-	tasks, err := s.store.ListTasks(ctx, e.view.ObjectiveID)
-	if err != nil {
-
-		return "", 0, err
+// handoffText bounds a final response for the reviewer's context. The full
+// text stays with the run. Disputes beyond the bound are kept, because the
+// reviewer has to weigh each one.
+func handoffText(final string) string {
+	final = strings.TrimSpace(strings.ToValidUTF8(final, ""))
+	if final == "" {
+		return "The assignee gave no description of this change."
 	}
-	var (
-		missing  []string
-		revision int64
-	)
-	if len(tasks) != 1 || tasks[0].Status != core.TaskSubmitted || tasks[0].Owner != e.assignee.profile.Username || tasks[0].Revision <= e.submittedRevision {
-		missing = append(missing, "the latest revision was not submitted by you with update_task")
-	} else {
-		revision = tasks[0].Revision
+	if len(final) <= maxHandoffBytes {
+		return final
 	}
-	messages, err := s.store.ListMessages(ctx, e.view.ObjectiveID, before, 0)
-	if err != nil {
-
-		return "", 0, err
+	head := strings.ToValidUTF8(final[:maxHandoffBytes], "")
+	if line := strings.LastIndexByte(head, '\n'); line > 0 {
+		head = head[:line] // a dispute is never cut in two
 	}
-	sent := slices.ContainsFunc(messages, func(m core.Message) bool {
-		return m.From == e.assignee.profile.Username && (m.To == e.reviewer.profile.Username || m.To == "")
-	})
-	if !sent {
-		missing = append(missing, "no handoff message to @"+e.reviewer.profile.Username+" was sent with send_message")
+	disputes := disputeLines(final[len(head):])
+	text := head + "\n[cut by the runtime]"
+	if len(disputes) > 0 {
+		text += "\n" + strings.Join(disputes[:min(len(disputes), maxQuotedLines)], "\n")
 	}
-	return strings.Join(missing, "; "), revision, nil
+	return text
 }
 
 // reviewFindings reads the latest blocking review from the store, the record
@@ -672,7 +652,7 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	purpose, phase := purposeReview, PhaseReviewing
 	prompt, continued := reviewPrompt(e, commits)+reviewDelta(changes, findings), reReviewPrompt(e, changes)
 	if answering {
-		purpose, phase, prompt, continued = purposeRespond, PhaseResponding, respondPrompt(""), ""
+		purpose, phase, prompt, continued = purposeRespond, PhaseResponding, respondPrompt, ""
 	}
 	var note string
 	if rejected != nil {
@@ -891,10 +871,9 @@ func (s *Service) lastMessage(ctx context.Context, e *execution) (int64, error) 
 
 // turn runs one native turn of a participant. Pending Director comments for the
 // participant travel in the prompt and are restored when the turn fails. After
-// every assignee turn the actual worktree change is captured.
-// turn runs one native turn with prompt. continued, when not empty, is a shorter
-// prompt that relies on the participant's native session; it replaces prompt only
-// when that session will be resumed.
+// every assignee turn the actual worktree change is captured. continued, when
+// not empty, is a shorter prompt that relies on the participant's native
+// session; it replaces prompt only when that session will be resumed.
 func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase Phase, purpose, prompt, continued string) (result collaboration.TurnReport, resultErr error) {
 	logger := s.log.WithName("Service.turn").WithValues("issue_id", e.request.IssueID, "agent_id", p.profile.ID, "purpose", purpose)
 	var none collaboration.TurnReport
@@ -1456,7 +1435,7 @@ func instructions(e *execution, p *participant, k Knowledge, snap ExecutionConte
 	fmt.Fprintf(&base, `You are %s (@%s), a Team agent with the role %s. On this objective your duty is %s.
 Your teammate is %s (@%s), the %s. "human" is the Director, who alone accepts work.
 
-Collaborate only through the agentic_engineering MCP tools (get_objective, read_messages, send_message, claim_task, update_task, submit_review). Each turn's prompt gives you what the runtime already holds: the objective when your session does not have it yet, your task and its revision, and your unread messages. Call get_objective or read_messages only for something it did not give you.
+Collaborate only through the agentic_engineering MCP tools (get_objective, read_messages, send_message, update_task, submit_review). Each turn's prompt gives you what the runtime already holds: the objective when your session does not have it yet, your task and its revision, and your unread messages. Call get_objective or read_messages only for something it did not give you.
 
 Repositories of this objective. You and your teammate share these exact worktrees and take turns in them:
 %s
@@ -1525,11 +1504,19 @@ func recoveryPrompt(e *execution) string {
 	return prompt.String()
 }
 
-// submitStep is the closing step of every assignee prompt. The two calls are
-// independent, so the agent can make them in one model request.
-func submitStep(e *execution, task core.Task, evidence string) string {
-	return fmt.Sprintf(`Finish with two calls in the same step: update_task for task %q with expected_revision %d, status "SUBMITTED" and %s; and send_message to %q with a handoff: what changed, where, and how to verify it.`,
-		task.ID, task.Revision, evidence, e.reviewer.profile.Username)
+// maxHandoffBytes keeps a handoff within the messages one prompt carries.
+const maxHandoffBytes = 8 << 10
+
+// handoffRule says what the assignee's final response is for.
+func handoffRule(e *execution) string {
+	return fmt.Sprintf("your final response is the handoff to %q, the runtime delivers it with the captured change: state what changed and where, the exact commands you ran with their results, and known gaps.", e.reviewer.profile.Username)
+}
+
+// finishStep is the closing step of a turn that implements. It needs no tool
+// call; update_task is there for work that cannot be finished.
+func finishStep(e *execution, task core.Task) string {
+	return fmt.Sprintf(`End your turn when the work is done; %s Only when something outside your control keeps you from finishing, call update_task for task %q with expected_revision %d, status "BLOCKED" and what is missing as the summary: then nothing is handed over.`,
+		handoffRule(e), task.ID, task.Revision)
 }
 
 // verifyStep asks for verification that honours the issue's constraints, which
@@ -1537,23 +1524,17 @@ func submitStep(e *execution, task core.Task, evidence string) string {
 const verifyStep = "Verify it with the checks the issue description and the repository call for. When the issue restricts checks, follow the issue and say what you did not run."
 
 func implementPrompt(e *execution, task core.Task) string {
-	return fmt.Sprintf(`Implement the issue now. The runtime has claimed task %q for you (status %s, revision %d); the objective and your unread messages are in your context.
+	return fmt.Sprintf(`Implement the issue now. The objective and your unread messages are in your context.
 1. Make the change in your worktrees, in every repository the issue requires.
 2. %s
-3. %s`, task.ID, task.Status, task.Revision, verifyStep,
-		submitStep(e, task, "a summary listing changed files, the exact commands you ran with their results, and known gaps"))
+3. %s`, verifyStep, finishStep(e, task))
 }
 
 func revisePrompt(e *execution, findings string, task core.Task) string {
 	return actionableRevision(findings) + `The independent reviewer requested changes. Preserve existing workspace changes.
 1. Address each finding: fix it, or dispute it. ` + selfCheckRule + ` You need not change code only to satisfy a preference. To dispute a finding, add a line to your handoff that starts with "DISPUTE:", names the finding, and gives your reasoning and evidence (the commands you ran and their results).
 2. ` + verifyStep + `
-3. ` + submitStep(e, task, "new evidence")
-}
-
-func handoffPrompt(e *execution, missing string, task core.Task) string {
-	return fmt.Sprintf(`Your handoff is incomplete: %s.
-Do not redo finished work. %s`, missing, submitStep(e, task, "your verification evidence"))
+3. ` + finishStep(e, task)
 }
 
 func reviewPrompt(e *execution, commits []string) string {
@@ -1640,13 +1621,5 @@ func verdictPrompt() string {
 	return `You have not recorded a verdict. Finish your review and call submit_review with "APPROVED" or "CHANGES_REQUESTED", a summary and your verification.`
 }
 
-// respondPrompt answers a Director message. After a handoff, an answer that
-// changes the code has to be reviewed again; resubmit is the submit step for
-// that case, and without it a separate reminder turn is needed to ask for it.
-func respondPrompt(resubmit string) string {
-	prompt := `The Director sent you a message; it is in your context. Handle the request within your duty and the runtime rules, and reply with send_message to "human".`
-	if resubmit == "" {
-		return prompt
-	}
-	return prompt + "\nIf answering changes files in your worktree, the change is reviewed again, so also hand it off: " + resubmit
-}
+// respondPrompt asks for the answer to a Director message.
+const respondPrompt = `The Director sent you a message; it is in your context. Handle the request within your duty and the runtime rules, and reply with send_message to "human".`

@@ -24,7 +24,6 @@ import (
 // operations a native agent reaches through MCP.
 type Collaborator interface {
 	Objective(context.Context) (core.ObjectiveView, error)
-	Claim(ctx context.Context, taskID string, revision int64) error
 	Update(ctx context.Context, taskID string, revision int64, status core.TaskStatus, summary string) error
 	Send(ctx context.Context, to, body, key string) error
 	Review(ctx context.Context, verdict core.Verdict, summary, verification string) error
@@ -72,11 +71,6 @@ type direct struct {
 
 func (d *direct) Objective(ctx context.Context) (core.ObjectiveView, error) {
 	return d.service.GetObjective(ctx, d.principal)
-}
-
-func (d *direct) Claim(ctx context.Context, taskID string, revision int64) error {
-	_, err := d.service.ClaimTask(ctx, d.principal, taskID, revision)
-	return err
 }
 
 func (d *direct) Update(ctx context.Context, taskID string, revision int64, status core.TaskStatus, summary string) error {
@@ -150,10 +144,6 @@ func (r *remote) Objective(ctx context.Context) (core.ObjectiveView, error) {
 	var view core.ObjectiveView
 	err := r.call(ctx, "get_objective", map[string]any{}, &view)
 	return view, err
-}
-
-func (r *remote) Claim(ctx context.Context, taskID string, revision int64) error {
-	return r.call(ctx, "claim_task", map[string]any{"task_id": taskID, "expected_revision": revision}, nil)
 }
 
 func (r *remote) Update(ctx context.Context, taskID string, revision int64, status core.TaskStatus, summary string) error {
@@ -240,42 +230,13 @@ func WriteFiles(spec agent.TurnSpec, files map[string]string) error {
 	return nil
 }
 
-// Submit moves the task to submitted and hands it off to the reviewer.
-func (f *Fixture) Submit(ctx context.Context, spec agent.TurnSpec, summary string) error {
-	return f.with(ctx, spec, func(c Collaborator) error {
-		view, err := c.Objective(ctx)
-		if err != nil {
-			return err
-		}
-		task := view.Tasks[0]
-		switch task.Status {
-		case core.TaskOpen:
-			if err := c.Claim(ctx, task.ID, task.Revision); err != nil {
-				return err
-			}
-			task.Revision++
-		case core.TaskSubmitted:
-			if err := c.Update(ctx, task.ID, task.Revision, core.TaskInProgress, "revising"); err != nil {
-				return err
-			}
-			task.Revision++
-		}
-		if err := c.Update(ctx, task.ID, task.Revision, core.TaskSubmitted, summary); err != nil {
-			return err
-		}
-		return c.Send(ctx, f.Reviewer.Username, "Handoff: "+summary, key(spec, "handoff"))
-	})
-}
-
-// Implement is an assignee turn that edits files, submits and hands off.
+// Implement is an assignee turn that edits files. Its final response is the
+// handoff.
 func (f *Fixture) Implement(files map[string]string, usage ...agent.Usage) agentmock.Response {
 	return agentmock.Response{
-		Result: agent.TurnResult{FinalText: "Implemented and handed off.", Usage: usage},
-		Do: func(ctx context.Context, spec agent.TurnSpec) error {
-			if err := WriteFiles(spec, files); err != nil {
-				return err
-			}
-			return f.Submit(ctx, spec, "Updated the files and checked them.")
+		Result: agent.TurnResult{FinalText: "Updated the files and checked them.", Usage: usage},
+		Do: func(_ context.Context, spec agent.TurnSpec) error {
+			return WriteFiles(spec, files)
 		},
 	}
 }

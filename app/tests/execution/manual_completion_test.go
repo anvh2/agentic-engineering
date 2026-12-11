@@ -344,7 +344,7 @@ func TestAgentsCannotCompleteAnIssueOverMCP(t *testing.T) {
 	for _, tool := range listed.Tools {
 		names = append(names, tool.Name)
 	}
-	want := []string{"claim_task", "get_objective", "read_messages", "send_message", "submit_review", "update_task"}
+	want := []string{"get_objective", "read_messages", "send_message", "submit_review", "update_task"}
 	if slices.Sort(names); !slices.Equal(names, want) {
 		t.Fatalf("agent tools = %v, want %v", names, want)
 	}

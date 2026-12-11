@@ -6,15 +6,16 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 )
 
-// The runtime assigns the task as the assignee's own claim_task would, once:
-// repeating it is a no-op, and it never takes a task from another owner.
-func TestAssignTaskIsTheAssigneesClaimAndIsIdempotent(t *testing.T) {
+// The runtime assigns the task to the assignee, once: repeating it, also at the
+// same time, is a no-op, and it never takes a task from another owner.
+func TestAssignTaskIsIdempotentAndTakesNothingFromAnotherOwner(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	if _, err := f.svc.AssignTask(ctx, f.obj.ID, "any"); !errors.Is(err, erp.Conflict) {
@@ -42,6 +43,15 @@ func TestAssignTaskIsTheAssigneesClaimAndIsIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	open := tasks[0]
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			if _, err := f.svc.AssignTask(ctx, obj.ID, open.ID); err != nil {
+				t.Errorf("concurrent assignment: %v", err)
+			}
+		})
+	}
+	wg.Wait()
 	assigned, err := f.svc.AssignTask(ctx, obj.ID, open.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -57,11 +67,14 @@ func TestAssignTaskIsTheAssigneesClaimAndIsIdempotent(t *testing.T) {
 		t.Fatalf("repeated assignment changed the task: %+v -> %+v", assigned, again)
 	}
 
-	// The assignee's own claim of the same task now conflicts, as a second
-	// claim always has: the runtime's assignment is the one claim.
+	// A task the assignee blocked goes on when the Director retries.
 	p, _ := f.principal(obj.Participants["codex-developer"])
-	if _, err := f.svc.ClaimTask(ctx, p, open.ID, open.Revision); !errors.Is(err, erp.Conflict) {
-		t.Fatalf("second claim = %v, want conflict", err)
+	blocked, err := f.svc.UpdateTask(ctx, p, core.UpdateTaskInput{TaskID: open.ID, ExpectedRevision: assigned.Revision, Status: core.TaskBlocked, Summary: "waiting"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resumed, err := f.svc.AssignTask(ctx, obj.ID, open.ID); err != nil || resumed.Status != core.TaskInProgress || resumed.Revision != blocked.Revision+1 {
+		t.Fatalf("blocked task after a retry = %+v, %v", resumed, err)
 	}
 
 	other := tasks[1]

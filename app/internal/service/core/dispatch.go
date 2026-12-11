@@ -13,11 +13,10 @@ import (
 // equivalent agent tool does, with the same checks and transitions, and leaves
 // the same durable record. None of them judges the work.
 
-// AssignTask makes the objective's assignee the owner of an open task, as the
-// assignee's own claim_task would. A task the assignee already owns is
-// returned unchanged, so repeating it (a retry, a revision) changes nothing. A
-// task another participant owns, or one that cannot move to IN_PROGRESS, is a
-// conflict and is left alone.
+// AssignTask puts the objective's task in progress, owned by its assignee,
+// before the assignee implements, revises or retries. A task that already is
+// stays unchanged, so repeating it changes nothing. A task another participant
+// owns, or one that cannot move to IN_PROGRESS, is a conflict and is left alone.
 func (s *Service) AssignTask(ctx context.Context, objectiveID, taskID string) (Task, error) {
 	var t Task
 	err := s.tx(ctx, func(tx store.Coordination) error {
@@ -31,10 +30,10 @@ func (s *Service) AssignTask(ctx context.Context, objectiveID, taskID string) (T
 		if t, err = tx.FindTask(ctx, objectiveID, taskID); err != nil {
 			return err
 		}
-		if t.Owner == assignee && t.Status != TaskOpen {
+		if t.Owner == assignee && t.Status == TaskInProgress {
 			return nil
 		}
-		if t.Status != TaskOpen || !t.CanTransition(TaskInProgress) {
+		if t.Status != TaskOpen && t.Owner != assignee || !t.CanTransition(TaskInProgress) {
 			return conflict("task is %s, owned by %q", t.Status, t.Owner)
 		}
 		t.Status, t.Owner = TaskInProgress, assignee

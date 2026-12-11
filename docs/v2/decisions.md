@@ -59,6 +59,8 @@ Headless native editing permissions, compaction survival and live cancellation r
 
 ## ADR-008 — Runtime-provided turn context and the effective launch configuration (M1)
 
+Amended 2026-12-12 by ADR-013: `claim_task` is removed and the runtime also submits and hands off.
+
 Status: implemented on `fix/m0.2-native-telemetry` (PR #153, revised 2026-12-09 after review). Integrated with the Environment Doctor on `fix/m0.1-usage-reliability` (PR #147, 2026-12-09), where Working, preview and direct Chat share the resolver. Native benchmark pending. Evidence: [m1-runtime-efficiency.md](m1-runtime-efficiency.md).
 
 The runtime gives each turn what it already holds, so the agent does not spend model round-trips fetching it:
@@ -149,3 +151,19 @@ The Developer and the Reviewer of an issue share one worktree per linked reposit
 Limits: files Git ignores are visible to the reviewer but not part of the snapshot, so a change that works only because of one is caught by the reviewer or by CI, no longer by a clean checkout. With persistent sessions (opt-in), background work that a finished turn left running can still write; a write during a review is detected and discards the verdict, a write during a Developer turn is captured as part of that turn.
 
 Alternative rejected: a second worktree for the reviewer, kept equal to the snapshot. It doubled disk use, dependency installs and caches, and added a synchronization step that the comparison with the captured tree already covers.
+
+## ADR-013 — The Developer's final response is the handoff
+
+Date: 2026-12-12. Status: accepted (owner decision). It follows the principle that agents own engineering judgment and the runtime owns orchestration, isolation, governance, observability and delivery.
+
+- **Assignment.** The runtime assigns the task before a turn that implements, as it already did. The `claim_task` tool is removed. A session that still calls it gets an unknown tool error and changes nothing.
+- **Handoff.** When a Developer turn succeeds and changed files, the runtime captures the snapshot, submits the task and sends the Reviewer the turn's final response, in one transaction, once per turn (`core.HandOff`). The message names the snapshot commit of every repository. The second "complete handoff" turn is gone.
+- **What is not a handoff.** A failed or stopped turn, a turn that changed nothing (`IssueNoChange`), and a task the Developer set to `BLOCKED` with `update_task` (`IssueHandoffIncomplete`). A retry puts a blocked task back in progress.
+- **An empty response** still hands the change over and says that nobody described it. The diff is the evidence, not the text.
+- **The text stays data.** It is redacted like every native output, bounded to 8 KiB in the message and 4 KiB in the task summary, and quoted to the Reviewer as content from another participant. `DISPUTE:` lines beyond the bound are kept. The run keeps the full text.
+
+Tools that stay: `get_objective` and `read_messages` return what the runtime had to cut from a prompt, `send_message` answers the Director and the teammate during a turn, `update_task` is the only way to report a blocker, and `submit_review` records the verdict.
+
+The Execution Report page is removed as well. The Execution tab shows its unique content: the attempt's tokens and estimated cost with how many runs reported them, the budget comparison and the persisted summary.
+
+Stored executions, messages, reviews and traces are unchanged and stay readable; runs recorded as "complete handoff" keep that purpose.

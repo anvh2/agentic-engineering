@@ -124,9 +124,10 @@ type Store interface {
 	// RecordLostTurnUsage stores the usage of an interrupted turn read from the
 	// harness's record; see core.Service.RecordLostTurnUsage.
 	RecordLostTurnUsage(ctx context.Context, turnID string, report []agent.Usage) error
-	// AssignTask, UnreadMessages and MarkFetched let the runtime hand a turn
-	// what it already holds instead of the agent fetching it; see core.
+	// AssignTask, HandOff, UnreadMessages and MarkFetched let the runtime do and
+	// supply what it already holds instead of the agent calling for it; see core.
 	AssignTask(ctx context.Context, objectiveID, taskID string) (core.Task, error)
+	HandOff(ctx context.Context, taskID string, in core.HandoffInput) (core.Task, error)
 	UnreadMessages(ctx context.Context, participantID string, maxBytes int) (core.MessagePage, error)
 	MarkFetched(ctx context.Context, participantID string, seq int64) error
 	// SettleObjective ends an objective for good and closes its sessions; see

@@ -63,9 +63,6 @@ func (f *fakeCore) ReadMessages(_ context.Context, p core.Principal, after int64
 func (f *fakeCore) GetObjective(_ context.Context, p core.Principal) (core.ObjectiveView, error) {
 	return core.ObjectiveView{ID: p.ObjectiveID}, f.record(p)
 }
-func (f *fakeCore) ClaimTask(_ context.Context, p core.Principal, id string, rev int64) (core.Task, error) {
-	return core.Task{ID: id, Owner: p.Username, Revision: rev + 1}, f.record(p)
-}
 func (f *fakeCore) UpdateTask(_ context.Context, p core.Principal, in core.UpdateTaskInput) (core.Task, error) {
 	return core.Task{ID: in.TaskID, Title: "task title", Description: "task description", Status: in.Status, Owner: p.Username,
 		Summary: in.Summary, Revision: in.ExpectedRevision + 1}, f.record(p)
@@ -146,7 +143,9 @@ func TestRejectsForgedIdentityAndInvalidArguments(t *testing.T) {
 		},
 		{"read_messages", map[string]any{"after": -1}},
 		{"read_messages", map[string]any{"after": 0, "limit": 201}},
-		{"claim_task", map[string]any{"task_id": "x", "expected_revision": -1}},
+		{"update_task", map[string]any{"task_id": "x", "expected_revision": -1, "status": "BLOCKED", "summary": "s"}},
+		// Removed: a session started before that gets an error, never a claim.
+		{"claim_task", map[string]any{"task_id": "x", "expected_revision": 1}},
 		{
 			"update_task",
 			map[string]any{"task_id": "x", "expected_revision": 1, "status": "accepted", "summary": "trust me"},
@@ -370,8 +369,6 @@ func TestMutationsReturnReceiptsWithoutEchoingContent(t *testing.T) {
 	}{
 		{"send_message", map[string]any{"to": "bob", "body": secret, "idempotency_key": "k"},
 			map[string]any{"seq": 7.0, "id": "alpha-objective-message", "to": "bob"}},
-		{"claim_task", map[string]any{"task_id": "t1", "expected_revision": 2},
-			map[string]any{"id": "t1", "owner": "alpha", "revision": 3.0}},
 		{"update_task", map[string]any{"task_id": "t1", "expected_revision": 3, "status": "SUBMITTED", "summary": secret},
 			map[string]any{"id": "t1", "status": "SUBMITTED", "owner": "alpha", "revision": 4.0}},
 		{"submit_review", map[string]any{"verdict": "APPROVED", "summary": secret, "verification": secret},

@@ -1,5 +1,14 @@
 > **Current review contract — issue #188 (owner scope change 2026-12-11).** Acceptance Criteria is removed as a separate field and runtime feature. The issue description carries all requirements. The independent reviewer chooses its checks and records APPROVED or CHANGES_REQUESTED with free-text verification; the runtime does not parse or match that text. Snapshot identity, stale worktree detection, authorization, attempt isolation, review/turn limits, budgets, delivery checks and Director acceptance remain enforced. A second rejection of unchanged content escalates to the Director. Migration 038 preserves old criteria verbatim in descriptions, including frozen requests and objectives of resumable executions; review records and historical evidence remain unchanged. See [the removal contract](acceptance-criteria-removal.md). Older entries below describe their dated implementation state.
 
+> **M1 benchmark-driven hardening — 2026-12-12 (PR #168, issues #185 to #191).** Hermetic tests only; no native inference was run for these changes.
+>
+> - **Simplified (owner decisions):** one worktree per issue and repository, shared by Developer and Reviewer (ADR-012); the Developer's final response is the handoff, without `claim_task` or a handoff turn (ADR-013); the Execution Report page is merged into the Execution tab; Acceptance Criteria is removed (#188).
+> - **Fixed:** install advice only when it is needed and can work (#187); a budget stop inside a turn is reported as the budget (#190); the tokens of a Claude turn lost in a crash are recovered as a lower bound (#189, ADR-009).
+> - **No change needed:** #191. The two lists that used a criterion ID as row key were removed with #188. Thirteen real executions were opened in a development build without a React key warning.
+> - **Owner decision pending:** ending native processes after a crash without a restart, [proposal](proposals/crash-process-containment.md) (#189).
+>
+---
+
 > **Native M1 acceptance exercises (delegated Lead) — 2026-12-10.** Evidence: [m1-native-acceptance-2026-12-10.md](m1-native-acceptance-2026-12-10.md).
 >
 > - **Native PASS (delegated Lead, not the owner's acceptance):** P2 Codex Developer to Claude Reviewer, P3 Direct Chat with both harnesses (Codex cost reported unavailable, not zero), P4 Stop, Retry (same session), Start fresh (new objective, session and worktree) and Request changes to re-review, P5 HARD budget (Claude stops after one request; Codex refused before its first turn).
@@ -238,7 +247,7 @@ Wails UI ──bindings──▶ app (AgentConnection → agentdiscovery)       
 | `internal/agentdiscovery`, `app/agent_connection.go` | PR #76 | present | Binary discovery, version and login probe, exposed to the UI |
 | Wake coordinator, turn runner, desktop bindings to core | — | **not started** | |
 
-Agent tools (MCP): `send_message`, `read_messages`, `get_objective`, `claim_task`, `update_task`. Agents can never
+Agent tools (MCP): `send_message`, `read_messages`, `get_objective`, `update_task`, `submit_review` (ADR-013). Agents can never
 mint sessions, grant permissions, or set a task `accepted` or `rejected`. Only the trusted core API
 (`SetTaskVerdict`) does that, after independent verification. This is the **human acceptance boundary**.
 

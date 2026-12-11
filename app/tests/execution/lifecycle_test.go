@@ -399,16 +399,26 @@ func TestIncompleteHandoffAndReviewGates(t *testing.T) {
 		retried bool
 	}{
 		{
-			name: "no handoff after a reminder",
+			name: "the assignee reports that it is blocked",
 			queue: func(f *execfixture.Fixture) {
-				f.AssigneeAdapter().Queue(f.Idle())
-				f.AssigneeAdapter().Queue(f.Idle())
+				f.AssigneeAdapter().Queue(agentmock.Response{Do: func(ctx context.Context, spec agent.TurnSpec) error {
+					if err := execfixture.WriteFiles(spec, change); err != nil {
+						return err
+					}
+					return f.WithCollaborator(ctx, spec, func(c execfixture.Collaborator) error {
+						view, err := c.Objective(ctx)
+						if err != nil {
+							return err
+						}
+						return c.Update(ctx, view.Tasks[0].ID, view.Tasks[0].Revision, core.TaskBlocked, "the registry is unreachable")
+					})
+				}})
 			},
 			want: erp.IssueHandoffIncomplete,
-			runs: 2,
+			runs: 1,
 		},
 		{
-			name: "submitted without any change",
+			name: "a turn that ends without any change",
 			queue: func(f *execfixture.Fixture) {
 				f.AssigneeAdapter().Queue(f.Implement(nil))
 			},

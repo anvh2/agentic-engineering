@@ -32,7 +32,7 @@ func TestReviewerReplayDoesNotDuplicateVerdictOrMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	assignee, _ := f.principal(objective.Participants["codex-developer"])
-	task, err := f.svc.ClaimTask(ctx, assignee, objective.Tasks[0].ID, 1)
+	task, err := f.svc.AssignTask(ctx, objective.ID, objective.Tasks[0].ID)
 	if err != nil {
 		t.Fatal(err)
 	}

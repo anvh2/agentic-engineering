@@ -9,7 +9,6 @@ import (
 	"math"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -89,6 +88,17 @@ func (f *fixture) principal(participantID string) (core.Principal, core.TurnLeas
 		f.t.Fatal(err)
 	}
 	return p, l
+}
+
+// own puts a task in progress for a participant of an objective without duties,
+// where the runtime has no assignee to assign it to.
+func (f *fixture) own(task core.Task, username string) core.Task {
+	f.t.Helper()
+	if _, err := f.db.Exec(`UPDATE tasks SET status = 'IN_PROGRESS', owner_username = ?, revision = revision + 1 WHERE id = ?`, username, task.ID); err != nil {
+		f.t.Fatal(err)
+	}
+	task.Status, task.Owner, task.Revision = core.TaskInProgress, username, task.Revision+1
+	return task
 }
 
 func TestParticipantHandlesAndObjectiveView(t *testing.T) {
@@ -267,52 +277,13 @@ func TestReadMessagesBoundsOutputWithoutAdvancingPastUnread(t *testing.T) {
 	}
 }
 
-func TestConcurrentClaimsHaveExactlyOneWinner(t *testing.T) {
-	f := newFixture(t)
-	ctx := context.Background()
-	pc, _ := f.principal(f.claude)
-	px, _ := f.principal(f.codex)
-	task := f.obj.Tasks[0]
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	wins, conflicts := map[string]int{}, 0
-	for i := 0; i < 16; i++ {
-		p := pc
-		if i%2 == 1 {
-			p = px
-		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			got, err := f.svc.ClaimTask(ctx, p, task.ID, task.Revision)
-			mu.Lock()
-			defer mu.Unlock()
-			switch {
-			case err == nil:
-				wins[got.Owner]++
-			case errors.Is(err, erp.Conflict):
-				conflicts++
-			default:
-				t.Errorf("unexpected error: %v", err)
-			}
-		}()
-	}
-	wg.Wait()
-	if len(wins) != 1 || conflicts != 15 {
-		t.Fatalf("wins=%v conflicts=%d", wins, conflicts)
-	}
-}
-
 func TestTaskOwnershipRules(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	pc, _ := f.principal(f.claude)
 	px, _ := f.principal(f.codex)
 	task := f.obj.Tasks[1]
-	claimed, err := f.svc.ClaimTask(ctx, px, task.ID, 1)
-	if err != nil || claimed.Revision != 2 || claimed.Status != core.TaskInProgress || claimed.Owner != "codex-developer" {
-		t.Fatalf("claim: %v %+v", err, claimed)
-	}
+	f.own(task, "codex-developer")
 	if _, err := f.svc.UpdateTask(ctx, pc, core.UpdateTaskInput{TaskID: task.ID, ExpectedRevision: 2, Status: core.TaskBlocked}); !errors.Is(err, erp.Conflict) {
 		t.Fatalf("non-owner update: %v", err)
 	}
@@ -340,9 +311,7 @@ func TestTaskOwnershipRules(t *testing.T) {
 	}
 	// Release returns a task to the pool.
 	t0 := f.obj.Tasks[0]
-	if _, err := f.svc.ClaimTask(ctx, pc, t0.ID, 1); err != nil {
-		t.Fatal(err)
-	}
+	f.own(t0, "claude-reviewer")
 	rel, err := f.svc.UpdateTask(ctx, pc, core.UpdateTaskInput{TaskID: t0.ID, ExpectedRevision: 2, Status: core.TaskOpen})
 	if err != nil || rel.Owner != "" || rel.Status != core.TaskOpen {
 		t.Fatalf("release: %v %+v", err, rel)
@@ -353,7 +322,7 @@ func TestForeignObjectiveTaskIsNotFound(t *testing.T) {
 	f := newFixture(t)
 	p, _ := f.principal(f.claude)
 	foreign := f.other.Tasks[0]
-	if _, err := f.svc.ClaimTask(context.Background(), p, foreign.ID, 1); !errors.Is(err, erp.NotFound) {
+	if _, err := f.svc.UpdateTask(context.Background(), p, core.UpdateTaskInput{TaskID: foreign.ID, ExpectedRevision: 1, Status: core.TaskBlocked}); !errors.Is(err, erp.NotFound) {
 		t.Fatalf("want not found, got %v", err)
 	}
 }
@@ -670,7 +639,6 @@ func TestMutationsRevalidateTheLiveTurn(t *testing.T) {
 	_, checks["send"] = f.svc.SendMessage(ctx, p, core.SendMessageInput{To: "claude-reviewer", Body: "late", IdempotencyKey: "late"})
 	_, checks["read"] = f.svc.ReadMessages(ctx, p, core.AfterUnread, 10)
 	_, checks["objective"] = f.svc.GetObjective(ctx, p)
-	_, checks["claim"] = f.svc.ClaimTask(ctx, p, task.ID, task.Revision)
 	_, checks["update"] = f.svc.UpdateTask(ctx, p, core.UpdateTaskInput{TaskID: task.ID, ExpectedRevision: 1, Status: core.TaskBlocked})
 	for name, err := range checks {
 		if !errors.Is(err, erp.Unauthenticated) {

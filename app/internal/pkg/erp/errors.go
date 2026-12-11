@@ -124,7 +124,7 @@ var messages = [end]string{
 	IssueWorkspaceBusy:        "another execution or a still running native process holds this workspace",
 	IssueCommitPolicy:         "HEAD or branch changed under the no commits policy",
 	IssueNativeRunFailed:      "the native turn failed; see the run evidence",
-	IssueHandoffIncomplete:    "the assignee did not submit the task and hand it off to the reviewer",
+	IssueHandoffIncomplete:    "the assignee reported that it could not finish, so nothing was handed to the reviewer",
 	IssueNoChange:             "the assignee submitted no change in any linked repository",
 	IssueReviewMissing:        "the reviewer did not record a verdict",
 	IssueReviewRounds:         "review rounds are exhausted; comment with guidance and retry",

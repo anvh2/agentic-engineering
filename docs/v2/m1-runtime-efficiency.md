@@ -102,6 +102,8 @@ The contract lives in `app/internal/external/agent/isolation.go`:
 
 ## 4. Before and after orchestration
 
+> Superseded on 2026-12-12 by ADR-013: the runtime also submits the task and delivers the final response as the handoff, so a Developer turn needs no collaboration call. The text below describes the state before that.
+
 ```
 Before  Dev (Claude): ToolSearch → get_objective + read_messages → claim_task → work
                       → update_task SUBMITTED → send_message
