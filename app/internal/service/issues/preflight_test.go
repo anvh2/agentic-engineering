@@ -2,6 +2,7 @@ package issues
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,11 +35,6 @@ func TestEnvironmentWarnings(t *testing.T) {
 		{name: "missing linter", files: []string{".golangci.yml"}, want: []string{"golangci-lint was not found on the agent PATH"}},
 		{name: "missing linter of a nested package", files: []string{"web/package.json", "web/node_modules/.keep", "web/.golangci.yaml"}, want: []string{"golangci-lint was not found on the agent PATH"}},
 		{name: "installed dependencies", files: []string{"package.json", "node_modules/.keep"}},
-		{
-			name:  "dependencies not installed",
-			files: []string{"app/frontend/package.json"},
-			want:  []string{"app/frontend/package.json has no installed node_modules; run npm ci there before frontend checks (needs the npm cache or network access)"},
-		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -53,6 +49,39 @@ func TestEnvironmentWarnings(t *testing.T) {
 	}
 }
 
+// The advice names a command that can succeed. A package without dependencies
+// needs none: in the benchmark gate, npm ci in a package without a lockfile and
+// without dependencies cost three turns (finding F1).
+func TestInstallAdviceFollowsWhatThePackageDeclares(t *testing.T) {
+	const (
+		needs = `{"devDependencies":{"typescript":"5.7.3"}}`
+		none  = `{"name":"web","scripts":{"test":"node --test"}}`
+		noNpm = " has no installed node_modules; no npm lockfile exists, so npm ci cannot work: install with the package manager the repository names, or with npm install --no-package-lock, and add no lockfile"
+		ci    = " has no installed node_modules; run npm ci in %s before its checks (needs the npm cache or network access)"
+	)
+	tools := fakeTools(t, map[string]string{"npm": "exit 0"})
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		want  []string
+	}{
+		{name: "gate fixture: no lockfile and no dependencies", files: map[string]string{"web/package.json": none}},
+		{name: "a lockfile without dependencies", files: map[string]string{"package.json": none, "package-lock.json": "{}"}},
+		{name: "lockfile", files: map[string]string{"package.json": needs, "package-lock.json": "{}"}, want: []string{"package.json" + fmt.Sprintf(ci, ".")}},
+		{name: "nested frontend", files: map[string]string{"app/frontend/package.json": needs, "app/frontend/npm-shrinkwrap.json": "{}"}, want: []string{"app/frontend/package.json" + fmt.Sprintf(ci, "app/frontend")}},
+		{name: "workspace with the lockfile at its root", files: map[string]string{"package.json": none, "package-lock.json": "{}", "packages/ui/package.json": needs}, want: []string{"packages/ui/package.json" + fmt.Sprintf(ci, ".")}},
+		{name: "no lockfile", files: map[string]string{"web/package.json": needs}, want: []string{"web/package.json" + noNpm}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFiles(t, dir, tc.files)
+			if got := environmentWarnings(dir, tools); !slices.Equal(got, tc.want) {
+				t.Fatalf("warnings = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // An agent is told what is missing now, not what was missing when the run
 // began: an earlier turn may have installed it.
 func TestEnvironmentPromptFollowsTheWorktree(t *testing.T) {
@@ -60,7 +89,7 @@ func TestEnvironmentPromptFollowsTheWorktree(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(tools, "npm"), []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte("{}"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"devDependencies":{"typescript":"5.7.3"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	p, checkouts := &participant{searchPath: tools}, []workspace.Checkout{{Dir: dir}}

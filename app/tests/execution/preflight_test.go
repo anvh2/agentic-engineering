@@ -231,13 +231,14 @@ func TestFreshWorktreeWithNestedFrontendAndCachedToolchainRuns(t *testing.T) {
 	fakeToolchain(t)()
 	f := execfixture.New(t, execfixture.Options{})
 	p := f.AddProject(t, "MONO", nil, map[string]string{
-		"app/go.mod":                "module example.com/x\n\ngo 1.26.11\n",
-		"app/frontend/package.json": `{"engines":{"node":">=22"},"devDependencies":{"typescript":"5.7.3"}}`,
+		"app/go.mod":                     "module example.com/x\n\ngo 1.26.11\n",
+		"app/frontend/package.json":      `{"engines":{"node":">=22"},"devDependencies":{"typescript":"5.7.3"}}`,
+		"app/frontend/package-lock.json": `{}`,
 	})
 	queueSuccess(f, map[string]string{"0/hello.txt": "after\n"})
 	f.StartIssue(t, p.IssueID, false)
 	view := f.WaitIssue(t, p.IssueID, issues.PhaseInReview)
-	if warning := activityText(view, "preflight"); !strings.Contains(warning, "app/frontend/package.json has no installed node_modules; run npm ci") {
+	if warning := activityText(view, "preflight"); !strings.Contains(warning, "app/frontend/package.json has no installed node_modules; run npm ci in app/frontend") {
 		t.Fatalf("the missing install must be a warning with a remedy:\n%s", warning)
 	}
 }

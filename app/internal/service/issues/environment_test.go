@@ -160,7 +160,7 @@ func TestDependenciesAreFoundInTheRepositoryAboveAnIsolatedWorktree(t *testing.T
 	if err := environmentCheck(context.Background(), worktree, tools, 10*time.Second); err != nil {
 		t.Fatalf("missing dependencies must not fail preflight: %v", err)
 	}
-	if got := environmentWarnings(worktree, tools); len(got) != 1 || !strings.Contains(got[0], "npm ci") {
+	if got := environmentWarnings(worktree, tools); len(got) != 1 || !strings.Contains(got[0], "npm install --no-package-lock") {
 		t.Fatalf("missing dependencies must be reported with a remedy: %q", got)
 	}
 }

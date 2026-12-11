@@ -2,6 +2,7 @@ package issues
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -107,13 +108,48 @@ func environmentWarnings(directory, searchPath string) []string {
 				missing[marker.tool] = true
 				warnings = append(warnings, missingTool(marker.tool))
 			}
-			if marker.tool == "npm" && !dependenciesInstalled(base) {
-				warnings = append(warnings, fmt.Sprintf("%s has no installed node_modules; run npm ci there before frontend checks (needs the npm cache or network access)",
-					filepath.ToSlash(filepath.Join(relative, "package.json"))))
+			if marker.tool == "npm" && declaresDependencies(base) && !dependenciesInstalled(base) {
+				warnings = append(warnings, installAdvice(directory, relative))
 			}
 		}
 	}
 	return warnings
+}
+
+// declaresDependencies reports whether a package needs an install at all. A
+// package.json that cannot be read is reported by the environment check.
+func declaresDependencies(dir string) bool {
+	raw, err := os.ReadFile(filepath.Join(dir, "package.json"))
+	if err != nil {
+		return false
+	}
+	var manifest struct {
+		Dependencies         map[string]any `json:"dependencies"`
+		DevDependencies      map[string]any `json:"devDependencies"`
+		OptionalDependencies map[string]any `json:"optionalDependencies"`
+		PeerDependencies     map[string]any `json:"peerDependencies"`
+	}
+	if json.Unmarshal(raw, &manifest) != nil {
+		return false
+	}
+	return len(manifest.Dependencies)+len(manifest.DevDependencies)+len(manifest.OptionalDependencies)+len(manifest.PeerDependencies) > 0
+}
+
+// installAdvice names an install command that can succeed: npm ci always fails
+// without a lockfile, and an npm workspace keeps its lockfile in a directory
+// above the package (Benchmark V1, finding F1).
+func installAdvice(root, relative string) string {
+	advice := filepath.ToSlash(filepath.Join(relative, "package.json")) + " has no installed node_modules; "
+	for dir := relative; ; dir = filepath.Dir(dir) {
+		for _, lock := range []string{"package-lock.json", "npm-shrinkwrap.json"} {
+			if _, err := os.Stat(filepath.Join(root, dir, lock)); err == nil {
+				return advice + "run npm ci in " + filepath.ToSlash(dir) + " before its checks (needs the npm cache or network access)"
+			}
+		}
+		if dir == "." {
+			return advice + "no npm lockfile exists, so npm ci cannot work: install with the package manager the repository names, or with npm install --no-package-lock, and add no lockfile"
+		}
+	}
 }
 
 func configuresLinter(root string, directories []string) bool {
