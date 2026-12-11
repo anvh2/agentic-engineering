@@ -90,7 +90,8 @@ type ProcessSpec struct {
 	// slice is only valid during the call.
 	OnLine func(line []byte)
 	// Finished reports, after a line, that the harness has finished its work and
-	// is about to exit. Nil means its output does not say so.
+	// is about to exit. It turns false again when the harness works on after all.
+	// Nil means its output does not say so.
 	Finished func() bool
 	// OnStart runs after the child starts and before reading its stream.
 	OnStart func()
@@ -208,8 +209,8 @@ func RunProcess(ctx context.Context, spec ProcessSpec) (ProcessResult, error) {
 			if spec.OnLine != nil {
 				spec.OnLine(line)
 			}
-			if !finished && spec.Finished() {
-				finished = true
+			before := finished
+			if finished = spec.Finished(); finished && !before {
 				process.tree.Remember()
 			}
 		}

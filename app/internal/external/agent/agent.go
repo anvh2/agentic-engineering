@@ -25,6 +25,31 @@ const (
 // tool calls all failed.
 const ErrCollaborationUnavailable = "every collaboration tool call failed"
 
+// These NativeErrors are the runtime's own verdicts on a native stream that
+// contradicts itself. They hold no provider text, so they can be kept with the
+// turn and shown as they are.
+const (
+	errDuplicateResult     = "duplicate Claude terminal event" // a different result without work in between
+	errClaudeStream        = "invalid Claude event stream"
+	errClaudeIdentity      = "Claude session identity mismatch"
+	errClaudeUsage         = "invalid Claude usage evidence"
+	errCodexStream         = "invalid native event stream"
+	errCodexIdentity       = "native session identity mismatch"
+	errCodexUsage          = "invalid native usage"
+	errCodexTerminalEvents = "conflicting terminal usage events"
+)
+
+// RuntimeVerdict reports whether a NativeError is one of the runtime's own
+// fixed texts rather than provider text.
+func RuntimeVerdict(nativeError string) bool {
+	switch nativeError {
+	case ErrCollaborationUnavailable, errDuplicateResult, errClaudeStream, errClaudeIdentity, errClaudeUsage,
+		errCodexStream, errCodexIdentity, errCodexUsage, errCodexTerminalEvents:
+		return true
+	}
+	return false
+}
+
 // ModelRejected reports whether provider error text says the account cannot use
 // the requested model. It only selects a clearer message for the Director.
 func ModelRejected(nativeError string) bool {

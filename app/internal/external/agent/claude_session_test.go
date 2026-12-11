@@ -94,6 +94,9 @@ func TestFakeClaudeProcess(t *testing.T) {
 		if strings.HasPrefix(prompt, "CRASH_WITH_USAGE") {
 			crashWithUsage()
 		}
+		if file, ending, ok := strings.Cut(strings.TrimPrefix(prompt, "CONTINUED "), " "); ok && strings.HasPrefix(prompt, "CONTINUED ") {
+			continuedTurn(file, ending)
+		}
 		reply(1, prompt)
 		os.Exit(0)
 	}
@@ -141,6 +144,29 @@ func TestFakeClaudeProcess(t *testing.T) {
 			os.Exit(0)
 		}
 	}
+}
+
+// continuedTurn plays a recorded turn that reports several results. "complete"
+// plays all of it, "fail" exits with an error after it, and "crash" and "hang"
+// stop before the last result.
+func continuedTurn(file, ending string) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(9)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if ending == "crash" || ending == "hang" {
+		lines = lines[:len(lines)-1]
+	}
+	fmt.Println(strings.Join(lines, "\n"))
+	switch ending {
+	case "complete":
+		os.Exit(0)
+	case "hang":
+		time.Sleep(time.Minute)
+	}
+	os.Exit(3)
 }
 
 type sessionHarness struct {

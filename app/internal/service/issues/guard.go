@@ -78,6 +78,12 @@ type turnGuard struct {
 	heard    time.Time // when the harness last reported anything
 	stopped  *turnStop
 	ended    bool
+	// resting is set between a result and the work that continues the turn
+	// after it. Waiting for a background command is not work, so no limit runs;
+	// worked is the working time before the rest, and since when it last began.
+	resting  bool
+	worked   time.Duration
+	since    time.Time
 	duration *time.Timer
 	quiet    *time.Timer
 }
@@ -93,12 +99,16 @@ func guardTurn(ctx context.Context, harness agent.Kind, limits TurnLimits) (cont
 		calls:    agent.NewCallTracker(),
 		failures: map[string]int{},
 		heard:    time.Now(),
+		since:    time.Now(),
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.duration = time.AfterFunc(limits.Duration, func() {
 		g.mu.Lock()
 		defer g.mu.Unlock()
+		if g.resting {
+			return // the timer fired while the turn was being suspended
+		}
 		g.stopLocked(erp.TurnTimeReached, "turn duration", "ran for "+limits.Duration.String())
 	})
 	if g.silence {
@@ -110,7 +120,7 @@ func guardTurn(ctx context.Context, harness agent.Kind, limits TurnLimits) (cont
 func (g *turnGuard) silent() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.calls.Running() > 0 || time.Since(g.heard) < g.limits.Silence {
+	if g.resting || g.calls.Running() > 0 || time.Since(g.heard) < g.limits.Silence {
 		return // the next event, such as the end of the call, starts the timer again
 	}
 	g.stopLocked(erp.TurnSilent, "silence", "reported nothing for "+g.limits.Silence.String()+" with no tool call running")
@@ -124,8 +134,14 @@ func (g *turnGuard) observe(event agent.Event, observations []agent.Observation)
 		return
 	}
 	if agent.EndsTurn(event) {
-		g.endLocked() // a finished turn cannot pass a limit any more
+		g.restLocked() // a finished turn cannot pass a limit any more
 		return
+	}
+	if g.resting {
+		if !agent.ContinuesTurn(event) {
+			return
+		}
+		g.resumeLocked()
 	}
 	g.calls.Observe(event)
 	if g.quiet != nil {
@@ -194,6 +210,29 @@ func (g *turnGuard) end() *turnStop {
 	g.endLocked()
 	g.cancel()
 	return g.stopped
+}
+
+// restLocked suspends the limits at a result.
+func (g *turnGuard) restLocked() {
+	if g.resting {
+		return
+	}
+	g.resting = true
+	g.worked += time.Since(g.since)
+	g.duration.Stop()
+	if g.quiet != nil {
+		g.quiet.Stop()
+	}
+}
+
+// resumeLocked enforces the limits again on a turn that continues. Its calls,
+// failures and working time add to those before the result.
+func (g *turnGuard) resumeLocked() {
+	g.resting, g.since = false, time.Now()
+	g.duration.Reset(max(g.limits.Duration-g.worked, 0))
+	if g.quiet != nil {
+		g.quiet.Reset(g.limits.Silence)
+	}
 }
 
 func (g *turnGuard) endLocked() {

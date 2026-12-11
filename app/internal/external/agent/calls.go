@@ -1,5 +1,7 @@
 package agent
 
+import "encoding/json"
+
 // CallTracker follows the native tool calls of one turn from its event stream.
 // It is not safe for concurrent use.
 type CallTracker struct {
@@ -76,4 +78,22 @@ func EndsTurn(event Event) bool {
 		return true
 	}
 	return false
+}
+
+// ContinuesTurn reports whether a Claude event that follows the end of its turn
+// shows the harness working on: a background command or a wake-up called the
+// session back, and another result will follow. A sub-agent that still runs in
+// the background is not the turn's own work.
+func ContinuesTurn(event Event) bool {
+	if event.Type != "assistant" && event.Type != "system" {
+		return false
+	}
+	var header struct {
+		Subtype         string  `json:"subtype"`
+		ParentToolUseID *string `json:"parent_tool_use_id"`
+	}
+	if json.Unmarshal(event.Raw, &header) != nil {
+		return false
+	}
+	return event.Type == "assistant" && header.ParentToolUseID == nil || header.Subtype == "init"
 }

@@ -450,7 +450,7 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	} else if result.ExitCode == 0 && result.NativeError == "" {
 		report.State = "SUCCEEDED"
 	} else {
-		if result.NativeError == agent.ErrCollaborationUnavailable {
+		if agent.RuntimeVerdict(result.NativeError) {
 			report.Error = result.NativeError
 		} else {
 			report.Error = fmt.Sprintf("native turn failed (exit code %d)", result.ExitCode)

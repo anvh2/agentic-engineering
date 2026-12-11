@@ -317,11 +317,15 @@ func (s *claudeSession) turn(ctx context.Context, prompt string, fresh bool, emi
 	}
 	stream := &claudeStream{token: s.credential, emit: emit, resumed: true, fresh: fresh}
 	finished := make(chan struct{})
-	var once sync.Once
+	ended := false // read and written by the stream's one reader only
 	s.setHandler(func(line []byte) {
+		if ended {
+			return // the turn is being finished with what it has
+		}
 		stream.line(line)
 		if stream.completed {
-			once.Do(func() { close(finished) })
+			ended = true
+			close(finished)
 		}
 	})
 	defer s.setHandler(nil)

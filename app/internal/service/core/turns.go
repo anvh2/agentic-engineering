@@ -296,8 +296,8 @@ func (s *Service) FinishTurn(ctx context.Context, turnID string, o TurnOutcome) 
 	if o.StartErr != nil || r.NativeError != "" {
 		nativeErr = "native turn failed; see local evidence"
 	}
-	if r.NativeError == agent.ErrCollaborationUnavailable {
-		nativeErr = agent.ErrCollaborationUnavailable
+	if agent.RuntimeVerdict(r.NativeError) {
+		nativeErr = r.NativeError
 	}
 	now := s.now()
 	finish := coordination.TurnFinish{

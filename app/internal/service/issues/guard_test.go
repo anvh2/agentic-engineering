@@ -136,6 +136,48 @@ func TestTurnGuardTime(t *testing.T) {
 				time.Sleep(2 * limits.Duration)
 			},
 		},
+		// Benchmark V1, T03-C1 (#185): 43 minutes of work, a result, 20 minutes
+		// of waiting for a background test run, and then 40 seconds of work.
+		"a turn that waits for a background command and works on": {
+			kind: agent.Claude,
+			work: func(g *guarded) {
+				for range 43 {
+					time.Sleep(time.Minute)
+					g.event("system", map[string]any{})
+				}
+				g.event("result", map[string]any{})
+				time.Sleep(20 * time.Minute)
+				g.event("system", map[string]any{"subtype": "task_updated"})
+				g.event("assistant", map[string]any{"parent_tool_use_id": "toolu_background_agent"})
+				time.Sleep(limits.Silence + time.Second)
+				g.event("system", map[string]any{"subtype": "init"})
+				g.run("cat result.txt", "ok", false)
+				time.Sleep(40 * time.Second)
+				g.event("result", map[string]any{})
+				time.Sleep(limits.Duration)
+			},
+		},
+		"a continuation that goes silent": {
+			kind: agent.Claude,
+			work: func(g *guarded) {
+				g.event("result", map[string]any{})
+				g.event("system", map[string]any{"subtype": "init"})
+				time.Sleep(limits.Silence + time.Second)
+			},
+			want: erp.TurnSilent,
+		},
+		"work before and after a result that is too long together": {
+			kind: agent.Claude,
+			work: func(g *guarded) {
+				for range 2 {
+					g.event("system", map[string]any{"subtype": "init"})
+					g.use("Bash", map[string]any{"command": "sleep 2000"})
+					time.Sleep(limits.Duration/2 + time.Second)
+					g.event("result", map[string]any{})
+				}
+			},
+			want: erp.TurnTimeReached,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -221,6 +263,16 @@ func TestTurnGuardRepetition(t *testing.T) {
 				for range DefaultTurnLimits.ToolCalls + 1 {
 					g.use("Read", map[string]any{"file_path": "a.go"})
 				}
+			},
+			want: erp.TurnToolCallsReached,
+		},
+		"one call too many after a result": {
+			work: func(g *guarded) {
+				for range DefaultTurnLimits.ToolCalls {
+					g.use("Read", map[string]any{"file_path": "a.go"})
+				}
+				g.event("result", map[string]any{})
+				g.use("Read", map[string]any{"file_path": "a.go"})
 			},
 			want: erp.TurnToolCallsReached,
 		},
