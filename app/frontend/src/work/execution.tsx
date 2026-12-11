@@ -15,7 +15,7 @@ const short=(commit?:string)=>commit?commit.slice(0,10):"";
 
 const executionButton:React.CSSProperties={display:"inline-flex",flexDirection:"row",alignItems:"center",justifyContent:"center",gap:6,height:32,minHeight:32,padding:"0 10px",whiteSpace:"nowrap"};
 
-export function ExecutionStatus({issue,run,state,notice,onViewReport,onInspectEvidence}:{issue:Issue;run?:Execution;state:AppState;notice:string;onViewReport?:()=>void;onInspectEvidence?:()=>void}){
+export function ExecutionStatus({issue,run,state,notice,onInspectEvidence}:{issue:Issue;run?:Execution;state:AppState;notice:string;onInspectEvidence?:()=>void}){
  const [note,setNote]=useState("");
  const [showDeliveryAccept,setShowDeliveryAccept]=useState(false);
  const loadPlan=useCallback((policy:DeliveryPolicy)=>previewDelivery(issue.id,policy),[issue.id]);
@@ -24,6 +24,8 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport,onInspectEv
  // The webview has no reliable confirm dialog, so the choice is confirmed here.
  const [confirmFresh,setConfirmFresh]=useState("");
  const budget=budgetStatus(run?.runs??[],state.settings.budgetCents);
+ const attempt=totals((run?.runs??[]).filter(r=>r.current));
+ const summary=(run?.activity??[]).filter(a=>a.kind==="summary").at(-1);
  const phase=run?.phase??"";
  // Done without an accepted execution is the Director's manual completion; nothing retries until it is reopened.
  const manual=manualCompletion(issue,phase);
@@ -49,6 +51,9 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport,onInspectEv
   {run?.settlementPending&&<p className="wk-error">Objective settlement is incomplete. {run.phase==="ACCEPTED"?"Retry Accept or restart the application":"Restart the application"} to reconcile its sessions.</p>}
   {Boolean(run?.pendingComments)&&<small>{run!.pendingComments} comment(s) waiting for delivery</small>}
   {budget&&<small className={budget.exceeded?"wk-error":undefined}>{budget.exceeded?"Over budget: ":"Budget: "}{money(budget.spent)} of {money(budget.limit)} estimated{budget.costRuns<budget.runs?` (cost reported by ${budget.costRuns} of ${budget.runs} runs)`:""}</small>}
+  {!budget&&state.settings.budgetCents>0&&Boolean(run?.runs?.length)&&<small>Budget: {money(state.settings.budgetCents/100)} limit; no run reported a cost</small>}
+  {attempt.runs>0&&<small data-attempt-usage>This attempt · Input tokens: {tokens(attempt.input)}{partialRuns(attempt.inputRuns,attempt.runs)} · Output tokens: {tokens(attempt.output)}{partialRuns(attempt.outputRuns,attempt.runs)} · Est. cost: {money(attempt.cost)}{partialRuns(attempt.costRuns,attempt.runs)}</small>}
+  {summary&&<details data-execution-summary><summary>Execution summary</summary><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{summary.text}</p></details>}
   {retry&&<label style={{display:"grid",gap:6}}><small>Retry guidance (optional)</small><textarea aria-label="Retry guidance" placeholder="Add guidance for the next attempt…" rows={2} value={guidance} onChange={event=>setGuidance(event.target.value)} style={fieldStyle}/></label>}
   {phase==="IN_REVIEW"&&<label style={{display:"grid",gap:6}}><small>Note to the assignee or for acceptance</small><textarea aria-label="Acceptance note" placeholder="Required to request changes; optional when accepting…" rows={2} value={note} onChange={e=>setNote(e.target.value)} style={fieldStyle}/></label>}
   <div className="wk-run-actions" style={{display:"flex",gap:6,alignItems:"center"}}>
@@ -69,7 +74,7 @@ export function ExecutionStatus({issue,run,state,notice,onViewReport,onInspectEv
     <button type="button" className="wk-primary" style={executionButton} onClick={()=>{setConfirmFresh("");void startIssue(issue.id,state,true)}}>Start fresh</button>
    </div>
   </div>}
-  <div className="wk-run-actions" style={{display:"flex",gap:6}}><button type="button" style={{...executionButton,flex:"1 1 0",minWidth:0,padding:"0 4px",background:"transparent",border:"none"}} data-view-trace={issue.id}><Activity size={14}/>View trace</button>{onViewReport&&<button type="button" style={{...executionButton,flex:"1 1 0",minWidth:0,padding:"0 4px",background:"transparent",border:"none"}} onClick={onViewReport}><FileText size={14}/>View report</button>}</div>
+  <div className="wk-run-actions" style={{display:"flex",gap:6}}><button type="button" style={{...executionButton,flex:"1 1 0",minWidth:0,padding:"0 4px",background:"transparent",border:"none"}} data-view-trace={issue.id}><Activity size={14}/>View trace</button></div>
   {showDeliveryAccept&&run&&phase==="IN_REVIEW"&&<DeliveryAccept run={run} note={note} onClose={()=>setShowDeliveryAccept(false)} onAccept={()=>acceptIssue(issue.id,note)} defaultPolicy={state.projects.find(p=>p.id===issue.project)?.deliveryPolicy??"KEEP_ISOLATED"} loadPlan={nativeRuntime()?loadPlan:undefined} onDeliveryAccept={nativeRuntime()?d=>acceptIssueWithDelivery(issue.id,note,d):undefined}/>}
   {notice&&<p className="wk-notice" role="status">{notice}</p>}
  </div>;
