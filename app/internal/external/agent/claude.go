@@ -518,7 +518,10 @@ func (s *claudeStream) finishResult(line []byte, event claudeEvent) {
 	s.completed, s.reopened, s.worked = true, false, false
 	s.results, s.lines = append(s.results, event), append(s.lines, bytes.Clone(line))
 	s.result.FinalText = cmp.Or(event.Result, s.result.FinalText)
-	if event.IsError || event.Subtype != "success" {
+	switch {
+	case event.Subtype == "error_max_budget_usd":
+		s.result.NativeError = ErrBudgetReached // this result carries no text of its own
+	case event.IsError || event.Subtype != "success":
 		s.result.NativeError = nativeError("Claude turn failed", event.Result)
 	}
 

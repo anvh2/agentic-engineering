@@ -90,6 +90,7 @@ const (
 	TurnFailureRepeated
 	TurnToolCallsReached
 	IssueCheckpointFailed
+	TurnBudgetReached
 	end
 )
 
@@ -175,6 +176,7 @@ var messages = [end]string{
 	TurnFailureRepeated:       "the agent repeated the same failing command without changing anything, so the turn was stopped; the partial work is kept: read the execution log, then comment with guidance and retry",
 	TurnToolCallsReached:      "the turn reached its limit of tool calls and was stopped; the partial work is kept: read the execution log, then comment with guidance and retry",
 	IssueCheckpointFailed:     "the application could not save the execution's progress to its database (for example the disk was full or busy), so the run was stopped to protect the record; the partial work and recorded usage are kept: check free disk space and system load, then retry to resume",
+	TurnBudgetReached:         "the turn used what was left of the Director's budget and its harness stopped it; the partial work and the reported usage are kept: raise the budget or switch it to warn only, then retry",
 }
 
 func (code Code) Error() string {

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/models/team"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
@@ -93,4 +94,38 @@ func TestHardBudgetWithoutReportedCostStopsInsteadOfPretendingToProtect(t *testi
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)
 	f.Wait(t, issues.PhaseInReview)
+}
+
+// The cap the runtime gives Claude can end a turn in the middle. The Director
+// is told that the budget did it, not that "the native turn failed", and the
+// partial work and the usage stay (#190).
+func TestBudgetCapInsideATurnIsReportedAsTheBudget(t *testing.T) {
+	for _, tc := range []struct {
+		name, native string
+		want         erp.Code
+		cause        issues.Cause
+	}{
+		{name: "budget cap", native: agent.ErrBudgetReached, want: erp.TurnBudgetReached, cause: issues.CauseBudget},
+		{name: "ordinary failure", native: "Claude turn failed: secret provider text", want: erp.IssueNativeRunFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := execfixture.New(t, execfixture.Options{ReviewerHarness: serviceteam.HarnessClaude})
+			f.SetBudget(t, 4, team.BudgetEnforcementHard)
+			turn := f.Implement(change, cumulativeUsage(kindOf(f.Harnesses.AssigneeHarness), 100, 10, ptr(0.03)))
+			turn.Result.NativeError, turn.Result.ExitCode = tc.native, 1
+			f.AssigneeAdapter().Queue(turn)
+			f.Start(t)
+			failed := f.Wait(t, issues.PhaseFailed)
+			if failed.Error != tc.want.Error() || failed.Cause != tc.cause {
+				t.Fatalf("error=%q cause=%q", failed.Error, failed.Cause)
+			}
+			run := failed.Runs[0]
+			if strings.Contains(run.Error, "secret") || (run.Error == agent.ErrBudgetReached) != (tc.cause == issues.CauseBudget) {
+				t.Fatalf("run error = %q", run.Error)
+			}
+			if len(run.Usage) != 1 || *run.Usage[0].Output != 10 || len(failed.Repositories[0].Files) != 1 {
+				t.Fatalf("usage or partial work was lost: %+v %+v", run.Usage, failed.Repositories[0].Files)
+			}
+		})
+	}
 }

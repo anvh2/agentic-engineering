@@ -110,6 +110,7 @@ type TurnReport struct {
 	NativeSessionID string `json:"nativeSessionId"`
 	ToolFailures    int    `json:"toolFailures"`
 	ModelRejected   bool   `json:"modelRejected"`
+	BudgetReached   bool   `json:"budgetReached"`
 	// Transport is how the turn reached the harness (agent.Transport*); empty for
 	// an adapter with no persistent mode. FallbackReason explains a fallback.
 	Transport       string `json:"transport,omitempty"`
@@ -436,6 +437,7 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	report.NativeSessionID = result.NativeSessionID
 	report.ToolFailures = result.ToolFailures
 	report.ModelRejected = agent.ModelRejected(result.NativeError)
+	report.BudgetReached = result.NativeError == agent.ErrBudgetReached
 	report.Transport, report.FallbackReason, report.UsageUnverified = result.Transport, result.FallbackReason, result.UsageUnverified
 	report.ProcessReused = result.ProcessReused
 	report.CommandTelemetry, report.CommandTelemetryReason = result.CommandTelemetry, result.CommandTelemetryReason

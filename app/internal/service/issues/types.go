@@ -61,7 +61,8 @@ const (
 	// CauseLimit means a turn reached a runtime limit (time, silence, repeated
 	// failures or tool calls).
 	CauseLimit Cause = "TURN_LIMIT"
-	// CauseBudget means the Director's budget stopped the next turn.
+	// CauseBudget means the Director's budget stopped a turn or kept the next
+	// one from starting.
 	CauseBudget Cause = "BUDGET"
 	// CauseCheckpoint means the execution's progress could not be saved.
 	CauseCheckpoint Cause = "CHECKPOINT_FAILURE"

@@ -1641,7 +1641,7 @@ func failureCause(err error) Cause {
 	switch {
 	case errors.As(err, &stop):
 		return CauseLimit
-	case errors.Is(err, erp.IssueBudgetReached), errors.Is(err, erp.IssueBudgetUnverifiable):
+	case errors.Is(err, erp.IssueBudgetReached), errors.Is(err, erp.TurnBudgetReached), errors.Is(err, erp.IssueBudgetUnverifiable):
 		return CauseBudget
 	}
 	return ""

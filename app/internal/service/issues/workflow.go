@@ -1191,8 +1191,11 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	}
 	if err == nil && report.State != "SUCCEEDED" {
 		failure := erp.IssueNativeRunFailed
-		if report.ModelRejected {
+		switch {
+		case report.ModelRejected:
 			failure = erp.IssueModelUnavailable
+		case report.BudgetReached:
+			failure = erp.TurnBudgetReached
 		}
 		err = fmt.Errorf("%w: %s", failure, report.Error)
 	}

@@ -25,6 +25,10 @@ const (
 // tool calls all failed.
 const ErrCollaborationUnavailable = "every collaboration tool call failed"
 
+// ErrBudgetReached is the NativeError of a turn that its harness stopped at the
+// budget cap the runtime gave it.
+const ErrBudgetReached = "the harness stopped at the budget cap of this turn"
+
 // These NativeErrors are the runtime's own verdicts on a native stream that
 // contradicts itself. They hold no provider text, so they can be kept with the
 // turn and shown as they are.
@@ -43,7 +47,7 @@ const (
 // fixed texts rather than provider text.
 func RuntimeVerdict(nativeError string) bool {
 	switch nativeError {
-	case ErrCollaborationUnavailable, errDuplicateResult, errClaudeStream, errClaudeIdentity, errClaudeUsage,
+	case ErrCollaborationUnavailable, ErrBudgetReached, errDuplicateResult, errClaudeStream, errClaudeIdentity, errClaudeUsage,
 		errCodexStream, errCodexIdentity, errCodexUsage, errCodexTerminalEvents:
 		return true
 	}
