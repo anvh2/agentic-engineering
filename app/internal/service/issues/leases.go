@@ -14,7 +14,7 @@ import (
 )
 
 func leaseWorkspaces(ctx context.Context, e *execution) ([]*os.File, error) {
-	checkouts := append(slices.Clone(e.assignee.checkouts), e.reviewer.checkouts...)
+	checkouts := slices.Clone(e.checkouts)
 	slices.SortFunc(checkouts, func(a, b workspace.Checkout) int {
 		if a.GitDir < b.GitDir {
 			return -1
@@ -52,7 +52,7 @@ func (s *Service) acquireLeases(ctx context.Context, e *execution) ([]*os.File, 
 	if len(held) == 0 {
 		return leaseWorkspaces(ctx, e)
 	}
-	for _, checkout := range append(slices.Clone(e.assignee.checkouts), e.reviewer.checkouts...) {
+	for _, checkout := range e.checkouts {
 		if err := checkout.VerifyBinding(ctx); err != nil {
 			s.retainLeases(e, held)
 			return nil, fmt.Errorf("%w: %w", erp.IssueWorkspaceChanged, err)
@@ -82,8 +82,7 @@ func (s *Service) closeRetainedLocked(e *execution) error {
 // worktrees. A worktree whose metadata was removed cannot be leased and is
 // skipped: replacing it is what a fresh start is for.
 func verifyIdle(e *execution) error {
-	checkouts := append(slices.Clone(e.assignee.checkouts), e.reviewer.checkouts...)
-	for _, checkout := range checkouts {
+	for _, checkout := range e.checkouts {
 		lease, err := agent.OpenLease(filepath.Join(checkout.GitDir, "agentic-engineering.lock"))
 		if errors.Is(err, os.ErrNotExist) {
 			continue

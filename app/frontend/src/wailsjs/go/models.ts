@@ -1522,7 +1522,6 @@ export namespace issues {
 	    path: string;
 	    baseCommit: string;
 	    assigneeDir: string;
-	    reviewerDir: string;
 	    snapshotCommit: string;
 	    files: workspace.File[];
 	    patch: string;
@@ -1542,7 +1541,6 @@ export namespace issues {
 	        this.path = source["path"];
 	        this.baseCommit = source["baseCommit"];
 	        this.assigneeDir = source["assigneeDir"];
-	        this.reviewerDir = source["reviewerDir"];
 	        this.snapshotCommit = source["snapshotCommit"];
 	        this.files = this.convertValues(source["files"], workspace.File);
 	        this.patch = source["patch"];

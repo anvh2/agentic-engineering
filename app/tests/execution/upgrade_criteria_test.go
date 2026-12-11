@@ -66,7 +66,8 @@ func TestCriteriaUpgradeContinuesFrozenExecution(t *testing.T) {
 			if phase != issues.PhaseInReview {
 				execute(`UPDATE issues SET status='IN_PROGRESS',record=json_set(record,'$.status','IN_PROGRESS')`)
 			}
-			execute(`DELETE FROM schema_migrations WHERE version=38`)
+			execute(`UPDATE executions SET checkpoint=json_remove(json_set(checkpoint,'$.assignee.checkouts',json_extract(checkpoint,'$.checkouts')),'$.checkouts')`)
+			execute(`DELETE FROM schema_migrations WHERE version>=38`)
 			var oldCheckpoint string
 			if err := db.QueryRow(`SELECT checkpoint FROM executions`).Scan(&oldCheckpoint); err != nil {
 				t.Fatal(err)

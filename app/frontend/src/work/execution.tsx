@@ -151,7 +151,7 @@ export function Evidence({run}:{run?:Execution}){
      <details><summary>Diff</summary><pre>{r.patch}</pre>{r.patchTruncated&&<small>Preview truncated. Full patch: {r.patchPath}</small>}</details>
      <DeliveryNote repository={r} accepted={run.phase==="ACCEPTED"}/>
     </>:<small>No change captured.</small>}
-    <small>Assignee worktree: {r.assigneeDir||"not created"}</small>
+    <small>Worktree: {r.assigneeDir||"not created"}</small>
    </section>)}
    </details>
    <details className="wk-evidence-group"><summary style={{display:"flex",alignItems:"center",gap:10,minHeight:36,cursor:"pointer",listStyle:"none"}}><Terminal size={15} style={{flexShrink:0,opacity:.65}}/><span style={{flex:1,minWidth:0}}>Observed commands</span><small>{commands.length}</small><ChevronRight className="wk-disclosure" size={14}/></summary>

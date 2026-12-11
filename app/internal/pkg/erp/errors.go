@@ -107,7 +107,7 @@ var messages = [end]string{
 	IssueRunning:              "issue is already being executed",
 	IssueAwaitingDirector:     "issue is in review and waits for the Director",
 	IssueNotInReview:          "only an independently reviewed issue can be accepted",
-	IssueStale:                "implementation changed after review approval",
+	IssueStale:                "the worktree changed during or after its review, so that review no longer applies; the execution log names the files: retry to continue from the changed worktree",
 	IssueExecutionFailed:      "issue execution failed; see application diagnostics",
 	KnowledgeFailed:           "unable to complete the requested knowledge operation",
 	TerminalFailed:            "unable to open the native harness in Terminal",

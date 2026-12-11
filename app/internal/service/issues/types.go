@@ -24,7 +24,7 @@ const (
 	ErrAwaitingDirector = erp.IssueAwaitingDirector
 	// ErrNotInReview means there is no reviewed result to accept.
 	ErrNotInReview = erp.IssueNotInReview
-	// ErrStale means the work changed after it was approved.
+	// ErrStale means the work changed during or after its review.
 	ErrStale = erp.IssueStale
 )
 
@@ -105,12 +105,13 @@ type AgentRef struct {
 
 // RepositoryState is one linked repository's workspace and captured change.
 type RepositoryState struct {
-	ID             string           `json:"id"`
-	Name           string           `json:"name"`
-	Path           string           `json:"path"`
-	BaseCommit     string           `json:"baseCommit"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Path       string `json:"path"`
+	BaseCommit string `json:"baseCommit"`
+	// AssigneeDir is the worktree both participants share. The name is the one
+	// stored executions use.
 	AssigneeDir    string           `json:"assigneeDir"`
-	ReviewerDir    string           `json:"reviewerDir"`
 	SnapshotCommit string           `json:"snapshotCommit"`
 	Files          []workspace.File `json:"files"`
 	Patch          string           `json:"patch"`

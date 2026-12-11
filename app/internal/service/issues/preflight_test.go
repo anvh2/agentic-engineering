@@ -63,9 +63,9 @@ func TestEnvironmentPromptFollowsTheWorktree(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	p := &participant{searchPath: tools, checkouts: []workspace.Checkout{{Dir: dir}}}
+	p, checkouts := &participant{searchPath: tools}, []workspace.Checkout{{Dir: dir}}
 	request := StartRequest{Description: "golangci-lint reports nothing"}
-	prompt := environmentPrompt(p, request)
+	prompt := environmentPrompt(p, checkouts, request)
 	for _, want := range []string{"package.json has no installed node_modules", "golangci-lint was not found"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt lacks %q: %s", want, prompt)
@@ -77,10 +77,10 @@ func TestEnvironmentPromptFollowsTheWorktree(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(tools, "golangci-lint"), []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if prompt := environmentPrompt(p, request); prompt != "" {
+	if prompt := environmentPrompt(p, checkouts, request); prompt != "" {
 		t.Errorf("prompt after the installation = %q", prompt)
 	}
-	if prompt := environmentPrompt(&participant{checkouts: p.checkouts}, request); prompt != "" {
+	if prompt := environmentPrompt(&participant{}, checkouts, request); prompt != "" {
 		t.Errorf("prompt without a checked environment = %q", prompt)
 	}
 }

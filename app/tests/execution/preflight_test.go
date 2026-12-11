@@ -111,7 +111,7 @@ func TestSwitchingProjectsNeverReusesTheEarlierScope(t *testing.T) {
 				t.Fatalf("%s: repository %d = %+v, want %s", name, i, repository, repos[i])
 			}
 			for _, other := range foreign {
-				if strings.HasPrefix(repository.AssigneeDir, other) || strings.HasPrefix(repository.ReviewerDir, other) {
+				if strings.HasPrefix(repository.AssigneeDir, other) {
 					t.Fatalf("%s: workspace %s belongs to another project", name, repository.AssigneeDir)
 				}
 			}
@@ -211,7 +211,7 @@ func TestFailedPreflightDiagnosesLeavesNothingAndRetries(t *testing.T) {
 	if worktreeCount(t, p.Repos[0]) != 1 {
 		t.Fatalf("the failed preflight left worktrees behind: %d", worktreeCount(t, p.Repos[0]))
 	}
-	if len(failed.Repositories) != 1 || failed.Repositories[0].AssigneeDir != "" || failed.Repositories[0].ReviewerDir != "" {
+	if len(failed.Repositories) != 1 || failed.Repositories[0].AssigneeDir != "" {
 		t.Fatalf("the view still points at removed worktrees: %+v", failed.Repositories)
 	}
 

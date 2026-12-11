@@ -133,3 +133,18 @@ Git ownership: the runtime owns staging, snapshots, refs and delivery. An agent 
 For a Codex Developer the sandbox's refusal of `git add` and `git commit` is binding; "do not try them" is advice. A task or Director may ask for the attempt as a probe, because a refused attempt widens nothing, and the agent reports the refusal exactly. A request for anything the binding rules forbid is answered once, with the nearest allowed alternative. Every bootstrap states this so the outcome no longer depends on which message the agent weighed last (AEP-12: complied once, declined twice).
 
 The sandbox is not weakened. Granting Git metadata would expose the canonical repository's refs and every other worktree.
+
+## ADR-012 — One worktree per issue and repository
+
+Date: 2026-12-12. Status: accepted (owner decision).
+
+The Developer and the Reviewer of an issue share one worktree per linked repository, in every round and retry. Under the CURRENT policy that is the Director's own checkout. Turns stay sequential, and each participant keeps its own native session. Different issues never share a worktree.
+
+- The runtime still captures each handoff as a snapshot commit with a patch and an evidence ref. The reviewer is given the diff of that snapshot.
+- The content must equal the captured tree before a review starts, when it ends and at acceptance. HEAD and branch must not move during a review. Otherwise the verdict is discarded, and the Execution Log names the changed files and the snapshot that was under review.
+- The runtime never resets or deletes changed files. On a retry the Developer is told which files differ from its last captured turn and decides about them; the result is a new snapshot with a new review.
+- Migration 039 moves open executions to the former assignee worktree. The former reviewer worktree stays on disk, unused, until someone removes it. The reviewer starts a new native session, because the old one is bound to the old directory.
+
+Limits: files Git ignores are visible to the reviewer but not part of the snapshot, so a change that works only because of one is caught by the reviewer or by CI, no longer by a clean checkout. With persistent sessions (opt-in), background work that a finished turn left running can still write; a write during a review is detected and discards the verdict, a write during a Developer turn is captured as part of that turn.
+
+Alternative rejected: a second worktree for the reviewer, kept equal to the snapshot. It doubled disk use, dependency installs and caches, and added a synchronization step that the comparison with the captured tree already covers.

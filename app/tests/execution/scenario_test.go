@@ -180,14 +180,14 @@ func TestCurrentCheckoutHappyPath(t *testing.T) {
 	if dev[0].Workdir != f.Repos[0] || len(dev[0].AddDirs) == 0 || dev[0].AddDirs[0] != f.Repos[1] {
 		t.Fatalf("developer did not receive current checkouts: %q, %v", dev[0].Workdir, dev[0].AddDirs)
 	}
-	if rev[0].Workdir == f.Repos[0] {
-		t.Fatal("reviewer must inspect an independent snapshot")
+	if rev[0].Workdir != dev[0].Workdir || rev[0].AddDirs[0] != dev[0].AddDirs[0] {
+		t.Fatalf("the reviewer must share the checkouts: %q, %v", rev[0].Workdir, rev[0].AddDirs)
 	}
 	if len(view.Repositories) != len(f.Repos) {
 		t.Fatalf("unexpected repository count: %d", len(view.Repositories))
 	}
 	for i, dir := range f.Repos {
-		if view.Repositories[i].AssigneeDir != dir || view.Repositories[i].ReviewerDir == dir {
+		if view.Repositories[i].AssigneeDir != dir {
 			t.Fatalf("incorrect recorded workspace binding for %s", dir)
 		}
 	}
@@ -208,8 +208,8 @@ func TestCurrentCheckoutHappyPath(t *testing.T) {
 		if err != nil || string(body) != want[i] {
 			t.Fatalf("current checkout delivery %s: %q, %v", dir, body, err)
 		}
-		if got := execfixture.Git(t, dir, "worktree", "list", "--porcelain"); strings.Contains(got, "-assignee-") {
-			t.Fatalf("unexpected assignee worktree: %s", got)
+		if got := execfixture.Git(t, dir, "worktree", "list", "--porcelain"); strings.Contains(got, ".worktrees") {
+			t.Fatalf("unexpected worktree: %s", got)
 		}
 	}
 }

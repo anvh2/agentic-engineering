@@ -247,17 +247,16 @@ type participant struct {
 	profile team.Profile // configured Team profile captured for this execution
 	// model is the preflight-resolved model override; empty delegates to the
 	// harness default.
-	model     string
-	duty      core.Duty
-	id        string // collaboration participant id
-	checkouts []workspace.Checkout
+	model string
+	duty  core.Duty
+	id    string // collaboration participant id
 	// searchPath is where the participant's harness finds tools, as this run's
 	// preflight resolved it. It is not stored: every run resolves it again.
 	searchPath string
 }
 
 // execution is one issue's state. Service.mu guards every field except the
-// participants' checkouts and ids, which the single worker writes during
+// checkouts and the participants' ids, which the single worker writes during
 // preparation before prepared is set.
 type execution struct {
 	uid        string
@@ -280,6 +279,9 @@ type execution struct {
 	request       StartRequest
 	assignee      participant
 	reviewer      participant
+	// checkouts are the issue's worktrees, one per repository. Both participants
+	// work in them, one turn at a time.
+	checkouts []workspace.Checkout
 
 	prepared          bool
 	submittedRevision int64
@@ -652,10 +654,8 @@ func (s *Service) freshExecution(previous *execution, req StartRequest,
 		e.queued[i].Carried = true
 	}
 	s.recordLocked(e, "lifecycle", "Director", fmt.Sprintf("Fresh execution started (attempt %d)", e.view.Attempt))
-	for _, p := range []participant{previous.assignee, previous.reviewer} {
-		for _, checkout := range p.checkouts {
-			s.recordLocked(e, "lifecycle", "Runtime", "Kept the earlier "+string(p.duty)+" worktree "+checkout.Dir)
-		}
+	for _, checkout := range previous.checkouts {
+		s.recordLocked(e, "lifecycle", "Runtime", "Kept the earlier worktree "+checkout.Dir)
 	}
 	return e, nil
 }
@@ -1015,11 +1015,6 @@ func (s *Service) accept(ctx context.Context, e *execution, note string) (result
 	}
 	if len(reviews) == 0 || reviews[len(reviews)-1].ID != approved || reviews[len(reviews)-1].Verdict != core.VerdictApproved {
 		return ErrNotInReview
-	}
-	for i, checkout := range e.reviewer.checkouts {
-		if err := checkout.VerifyReview(ctx, e.view.Repositories[i].SnapshotCommit); err != nil {
-			return ErrStale
-		}
 	}
 	if err := s.verifyUnchanged(ctx, e, trees); err != nil {
 		return err
@@ -1433,7 +1428,7 @@ func (e *execution) retryError(req StartRequest, assignee, reviewer team.Profile
 	if !e.retryable() {
 		return ErrAlreadyRunning
 	}
-	bound := len(e.assignee.checkouts) > 0 || len(e.reviewer.checkouts) > 0
+	bound := len(e.checkouts) > 0
 	if bound && (!slices.Equal(e.request.Repositories, req.Repositories) ||
 		e.request.WorkspacePolicy != req.WorkspacePolicy || e.request.CommitPolicy != req.CommitPolicy) {
 		return erp.IssueRetryChanged
@@ -1466,7 +1461,7 @@ func (e *execution) reconfigure(req StartRequest, assignee, reviewer team.Profil
 	e.projectSnapshot = &project
 	e.view.Title = req.Title
 	e.view.Assignee, e.view.Reviewer = ref(assignee, core.DutyAssignee), ref(reviewer, core.DutyReviewer)
-	if len(e.assignee.checkouts) > 0 || len(e.reviewer.checkouts) > 0 {
+	if len(e.checkouts) > 0 {
 		return
 	}
 	e.view.Repositories = repositoryStates(req.Repositories)

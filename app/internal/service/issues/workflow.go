@@ -74,7 +74,7 @@ func (s *Service) execute(ctx context.Context, e *execution) (resultErr error) {
 	e.leases = leases
 	defer func() { e.leases = nil }()
 	if e.request.WorkspacePolicy == working.Current && len(e.view.Runs) == e.priorRuns {
-		for _, checkout := range e.assignee.checkouts {
+		for _, checkout := range e.checkouts {
 			if err := checkout.VerifyClean(ctx); err != nil {
 				return fmt.Errorf("%w: %w", erp.IssueWorkspaceDirty, err)
 			}
@@ -152,8 +152,8 @@ func (s *Service) next(e *execution) (step, error) {
 	return stepDone, nil
 }
 
-// prepare verifies both agents can run, creates their worktrees for every
-// linked repository and records the objective.
+// prepare verifies both agents can run, creates the worktree they share for
+// every linked repository and records the objective.
 func (s *Service) prepare(ctx context.Context, e *execution) error {
 	logger := s.log.WithName("Service.prepare").WithValues("issue_id", e.request.IssueID)
 	members := []*participant{&e.assignee, &e.reviewer}
@@ -230,7 +230,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 		return err
 	}
 	bind, bindParent := s.startStep(e, "WORKSPACE", "workspace.bind", map[string]string{"repository_count": strconv.Itoa(len(e.request.Repositories))})
-	bound := [2]int{len(e.assignee.checkouts), len(e.reviewer.checkouts)}
+	bound := len(e.checkouts)
 	err := s.createWorktrees(ctx, e)
 	s.endStep(e, bind, bindParent, err)
 	if err != nil {
@@ -275,7 +275,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 			KnowledgeRoot: p.profile.KnowledgeRoot,
 			Languages:     p.profile.Languages,
 			Assigned:      p.profile.Assigned,
-			Workdir:       p.checkouts[0].Dir,
+			Workdir:       e.checkouts[0].Dir,
 		})
 	}
 	objective, err := s.store.CreateObjective(ctx, input)
@@ -297,8 +297,8 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 // behind and a retry starts from the repository. Worktrees from earlier
 // attempts, the Director's current checkout, and any worktree git reports as
 // holding changes are kept: removal is refused for those, and the refusal is
-// only logged. bound is how many checkouts each participant already held.
-func (s *Service) discardUnusedWorktrees(ctx context.Context, e *execution, bound [2]int) {
+// only logged. bound is how many checkouts the execution already held.
+func (s *Service) discardUnusedWorktrees(ctx context.Context, e *execution, bound int) {
 	logger := s.log.WithName("Service.discardUnusedWorktrees").WithValues("issue_id", e.request.IssueID)
 	// The caller's context may be the reason preparation failed.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
@@ -308,28 +308,21 @@ func (s *Service) discardUnusedWorktrees(ctx context.Context, e *execution, boun
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	removed := 0
-	for i, p := range []*participant{&e.assignee, &e.reviewer} {
-		for len(p.checkouts) > bound[i] {
-			last := p.checkouts[len(p.checkouts)-1]
-			if last.Dir == last.Repository.Path {
-				break // the Director's own checkout is never removed
-			}
-			if err := workspace.Discard(ctx, last); err != nil {
-				logger.Error(err, "workspace.Discard", "repository", last.Repository.Name)
-				s.recordLocked(e, "lifecycle", "Runtime", "Kept the "+string(p.duty)+" worktree of "+last.Repository.Name+" because it could not be removed safely")
-				break
-			}
-			p.checkouts = p.checkouts[:len(p.checkouts)-1]
-			removed++
-			index := len(p.checkouts)
-			if index < len(e.view.Repositories) {
-				state := &e.view.Repositories[index]
-				if p.duty == core.DutyAssignee {
-					state.AssigneeDir, state.BaseCommit = "", ""
-				} else {
-					state.ReviewerDir = ""
-				}
-			}
+	for len(e.checkouts) > bound {
+		last := e.checkouts[len(e.checkouts)-1]
+		if last.Dir == last.Repository.Path {
+			break // the Director's own checkout is never removed
+		}
+		if err := workspace.Discard(ctx, last); err != nil {
+			logger.Error(err, "workspace.Discard", "repository", last.Repository.Name)
+			s.recordLocked(e, "lifecycle", "Runtime", "Kept the worktree of "+last.Repository.Name+" because it could not be removed safely")
+			break
+		}
+		e.checkouts = e.checkouts[:len(e.checkouts)-1]
+		removed++
+		if index := len(e.checkouts); index < len(e.view.Repositories) {
+			state := &e.view.Repositories[index]
+			state.AssigneeDir, state.BaseCommit = "", ""
 		}
 	}
 	if removed > 0 {
@@ -347,46 +340,37 @@ func (s *Service) createWorktrees(ctx context.Context, e *execution) error {
 	if label == "" || len(label) > 24 {
 		label = "issue"
 	}
-	for _, p := range []*participant{&e.assignee, &e.reviewer} {
-		for i, repository := range e.request.Repositories {
-			if i < len(p.checkouts) {
-				if err := p.checkouts[i].VerifyBinding(ctx); err != nil {
-					return fmt.Errorf("%w: %w", erp.IssueWorkspaceChanged, err)
-				}
-				continue
+	for i, repository := range e.request.Repositories {
+		if i < len(e.checkouts) {
+			if err := e.checkouts[i].VerifyBinding(ctx); err != nil {
+				return fmt.Errorf("%w: %w", erp.IssueWorkspaceChanged, err)
 			}
-			name := "ae-" + label + "-" + strings.ToLower(string(p.duty))
-			var (
-				checkout workspace.Checkout
-				err      error
-			)
-			if p.duty == core.DutyReviewer {
-				checkout, err = workspace.CreateAt(ctx, repository, name, e.assignee.checkouts[i].Base)
-			} else if e.request.WorkspacePolicy == working.Current {
-				checkout, err = workspace.BindCurrent(ctx, repository)
-				if errors.Is(err, workspace.ErrDirty) {
-					err = fmt.Errorf("%w: %w", erp.IssueWorkspaceDirty, err)
-				}
-			} else {
-				checkout, err = workspace.Create(ctx, repository, name)
+			continue
+		}
+		var (
+			checkout workspace.Checkout
+			err      error
+		)
+		if e.request.WorkspacePolicy == working.Current {
+			checkout, err = workspace.BindCurrent(ctx, repository)
+			if errors.Is(err, workspace.ErrDirty) {
+				err = fmt.Errorf("%w: %w", erp.IssueWorkspaceDirty, err)
 			}
-			if err != nil {
-				logger.Error(err, "workspace.Create", "repository", repository.Name)
-				return err
-			}
-			s.mu.Lock()
-			p.checkouts = append(p.checkouts, checkout)
-			state := &e.view.Repositories[i]
-			if p.duty == core.DutyAssignee {
-				state.BaseCommit, state.AssigneeDir = checkout.Base, checkout.Dir
-			} else {
-				state.ReviewerDir = checkout.Dir
-			}
-			err = s.persistLocked(e)
-			s.mu.Unlock()
-			if err != nil {
-				return err
-			}
+		} else {
+			checkout, err = workspace.Create(ctx, repository, "ae-"+label)
+		}
+		if err != nil {
+			logger.Error(err, "workspace.Create", "repository", repository.Name)
+			return err
+		}
+		s.mu.Lock()
+		e.checkouts = append(e.checkouts, checkout)
+		state := &e.view.Repositories[i]
+		state.BaseCommit, state.AssigneeDir = checkout.Base, checkout.Dir
+		err = s.persistLocked(e)
+		s.mu.Unlock()
+		if err != nil {
+			return err
 		}
 	}
 	return nil
@@ -467,6 +451,17 @@ func (s *Service) implement(ctx context.Context, e *execution) error {
 			return err
 		}
 		purpose, phase, prompt = purposeRevise, PhaseRevising, revisePrompt(e, findings, task)
+	}
+	s.mu.Lock()
+	trees := slices.Clone(e.trees)
+	s.mu.Unlock()
+	changed, err := changedSince(ctx, e.checkouts, trees)
+	if err != nil {
+		return err
+	}
+	if changed != "" {
+		prompt += "\n\nThese files changed after the runtime captured your last turn, for example during a review or by an interrupted turn: " + changed +
+			". Inspect them and keep or undo each change deliberately. What you leave is captured as your work and reviewed again."
 	}
 	before, err := s.lastMessage(ctx, e)
 	if err != nil {
@@ -624,7 +619,6 @@ func (s *Service) assigneeHandoff(ctx context.Context, objectiveID, assignee str
 
 // review runs the independent reviewer on the captured snapshot.
 func (s *Service) review(ctx context.Context, e *execution) error {
-	logger := s.log.WithName("Service.review").WithValues("issue_id", e.request.IssueID)
 	s.mu.Lock()
 	commits := make([]string, len(e.view.Repositories))
 	for i, r := range e.view.Repositories {
@@ -641,6 +635,19 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	}
 	lastRejection := e.rejection
 	s.mu.Unlock()
+	// A review that was cut short, or the Director, can leave other content than
+	// the assignee handed off. It is never reviewed as the assignee's work.
+	changed, err := changedSince(ctx, e.checkouts, trees)
+	if err != nil {
+		return err
+	}
+	if changed != "" {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		e.submitted, e.verdict, e.view.ApprovedReview = false, "", ""
+		s.recordLocked(e, "review", "Runtime", "The worktree changed after the handoff, so it returns to "+e.assignee.profile.Name+" before a review. "+changed)
+		return s.persistLocked(e)
+	}
 	// The assignee's answer to the last request for changes. A dispute in it is
 	// what the reviewer must weigh; it is read once, before the review turn.
 	var dispute []string
@@ -650,11 +657,9 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 			return err
 		}
 	}
-	for i, checkout := range e.reviewer.checkouts {
-		if err := checkout.Show(ctx, commits[i]); err != nil {
-			logger.Error(err, "workspace.Show", "repository", checkout.Repository.Name)
-			return fmt.Errorf("%w: %w", erp.IssueWorkspaceChanged, err)
-		}
+	heads, err := s.heads(ctx, e)
+	if err != nil {
+		return err
 	}
 	changes := reviewChanges(e, previous, commits)
 	var findings string
@@ -698,20 +703,8 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	if verdict == nil && !answering {
 		return fmt.Errorf("%w: %s", erp.IssueReviewMissing, e.reviewer.profile.Name)
 	}
-	for i, checkout := range e.reviewer.checkouts {
-		if err := checkout.VerifyReview(ctx, commits[i]); err != nil {
-			logger.Error(err, "verify review snapshot", "repository", checkout.Repository.Name)
-			s.mu.Lock()
-			e.verdict, e.view.ApprovedReview = "", ""
-			s.mu.Unlock()
-			return ErrStale
-		}
-	}
-	if err := s.verifyUnchanged(ctx, e, trees); err != nil {
-		s.mu.Lock()
-		e.submitted, e.verdict, e.view.ApprovedReview = false, "", ""
-		s.mu.Unlock()
-		return fmt.Errorf("verdict discarded: %w", err)
+	if err := s.verifyReviewed(ctx, e, trees, commits, heads); err != nil {
+		return err
 	}
 	if verdict == nil {
 		return nil
@@ -799,24 +792,86 @@ func (s *Service) reviewTurn(ctx context.Context, e *execution, phase Phase, pur
 	return nil, nil
 }
 
-// verifyUnchanged refuses a verdict or acceptance when the assignee's
-// worktrees no longer hold the captured content.
+// verifyUnchanged refuses a verdict or acceptance when the worktrees no longer
+// hold the captured content.
 func (s *Service) verifyUnchanged(ctx context.Context, e *execution, trees []string) error {
 	logger := s.log.WithName("Service.verifyUnchanged").WithValues("issue_id", e.request.IssueID)
-	if len(trees) != len(e.assignee.checkouts) {
+	if len(trees) != len(e.checkouts) {
 		return ErrStale
 	}
-	for i, checkout := range e.assignee.checkouts {
-		tree, err := checkout.Tree(ctx)
-		if err != nil {
-			logger.Error(err, "workspace.Tree", "repository", checkout.Repository.Name)
-			return err
-		}
-		if tree != trees[i] {
-			return fmt.Errorf("%w in %s", ErrStale, checkout.Repository.Name)
-		}
+	changed, err := changedSince(ctx, e.checkouts, trees)
+	if err != nil {
+		logger.Error(err, "workspace.ChangedSince")
+		return err
+	}
+	if changed != "" {
+		return fmt.Errorf("%w: %s", ErrStale, changed)
 	}
 	return nil
+}
+
+// verifyReviewed refuses the verdict of a review during which the worktrees
+// changed, whoever changed them. Nothing is reset or deleted: the Developer
+// decides about the changed files on a retry, and the result is reviewed as a
+// new snapshot.
+func (s *Service) verifyReviewed(ctx context.Context, e *execution, trees, commits, heads []string) error {
+	err := s.verifyUnchanged(ctx, e, trees)
+	if err == nil {
+		after, headErr := s.heads(ctx, e)
+		if headErr != nil {
+			return headErr
+		}
+		if slices.Equal(after, heads) {
+			return nil
+		}
+		err = fmt.Errorf("%w: HEAD or branch moved from %s to %s", ErrStale, strings.Join(heads, ", "), strings.Join(after, ", "))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e.submitted, e.verdict, e.view.ApprovedReview = false, "", ""
+	s.recordLocked(e, "review", "Runtime", fmt.Sprintf("Verdict discarded. The snapshot under review was %s. %s", strings.Join(commits, ", "), err))
+	return err
+}
+
+func (s *Service) heads(ctx context.Context, e *execution) ([]string, error) {
+	heads := make([]string, len(e.checkouts))
+	for i, checkout := range e.checkouts {
+		if e.request.CommitPolicy == working.NoCommits {
+			if err := checkout.VerifyNoCommits(ctx); err != nil {
+				return nil, fmt.Errorf("%w: %w", erp.IssueCommitPolicy, err)
+			}
+		}
+		head, err := checkout.Head(ctx)
+		if err != nil {
+			return nil, err
+		}
+		heads[i] = head
+	}
+	return heads, nil
+}
+
+// changedSince names the files that differ from the captured trees, per
+// repository, or is empty when every worktree still holds what was captured.
+func changedSince(ctx context.Context, checkouts []workspace.Checkout, trees []string) (string, error) {
+	var changed []string
+	for i, checkout := range checkouts {
+		if i >= len(trees) || trees[i] == "" {
+			continue
+		}
+		files, err := checkout.ChangedSince(ctx, trees[i])
+		if err != nil {
+			return "", fmt.Errorf("inspect %s: %w", checkout.Repository.Name, err)
+		}
+		if len(files) == 0 {
+			continue
+		}
+		names := strings.Join(files[:min(len(files), maxRecoveryFiles)], ", ")
+		if more := len(files) - maxRecoveryFiles; more > 0 {
+			names += fmt.Sprintf(" and %d more", more)
+		}
+		changed = append(changed, checkout.Repository.Name+": "+names)
+	}
+	return strings.Join(changed, "; "), nil
 }
 
 func (s *Service) lastMessage(ctx context.Context, e *execution) (int64, error) {
@@ -877,8 +932,8 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	}
 	simulated := binary.Simulated()
 	agentSnapshot := trace.Agent(p.profile.ID, p.profile.Role, p.profile.Harness)
-	dirs := make([]string, 0, len(p.checkouts))
-	for _, c := range p.checkouts {
+	dirs := make([]string, 0, len(e.checkouts))
+	for _, c := range e.checkouts {
 		if err := c.VerifyBinding(ctx); err != nil {
 			return none, fmt.Errorf("%w: %w", erp.IssueWorkspaceChanged, err)
 		}
@@ -938,7 +993,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	if !resumes {
 		appendPart("objective_context", "the objective, for a native session that does not hold it yet", objectiveContext(e))
 	}
-	if text := environmentPrompt(p, e.request); text != "" {
+	if text := environmentPrompt(p, e.checkouts, e.request); text != "" {
 		appendPart("environment_limits", "what the worktrees lack for their checks", text)
 	}
 	if profile == profileLean {
@@ -1300,21 +1355,21 @@ func (s *Service) finishRun(e *execution, p *participant, turnID string, report 
 // capture records the assignee's actual change in every linked repository.
 func (s *Service) capture(ctx context.Context, e *execution) error {
 	logger := s.log.WithName("Service.capture").WithValues("issue_id", e.request.IssueID)
-	snapshots := make([]workspace.Snapshot, len(e.assignee.checkouts))
-	paths := make([]string, len(e.assignee.checkouts))
+	snapshots := make([]workspace.Snapshot, len(e.checkouts))
+	paths := make([]string, len(e.checkouts))
 	// A snapshot commit records a tree at one moment, so capturing the same tree
 	// again would name a different commit that no reviewer has seen. A turn that
 	// changed nothing, such as an answer to the Director, keeps the snapshot the
 	// reviewer approved.
-	unchanged := make([]bool, len(e.assignee.checkouts))
+	unchanged := make([]bool, len(e.checkouts))
 	s.mu.Lock()
 	recorded := slices.Clone(e.trees)
-	hasSnapshot := make([]bool, len(e.assignee.checkouts))
+	hasSnapshot := make([]bool, len(e.checkouts))
 	for i := range hasSnapshot {
 		hasSnapshot[i] = i < len(e.view.Repositories) && e.view.Repositories[i].SnapshotCommit != ""
 	}
 	s.mu.Unlock()
-	for i, checkout := range e.assignee.checkouts {
+	for i, checkout := range e.checkouts {
 		if e.request.CommitPolicy == working.NoCommits {
 			if err := checkout.VerifyNoCommits(ctx); err != nil {
 				return fmt.Errorf("%w: %w", erp.IssueCommitPolicy, err)
@@ -1391,7 +1446,7 @@ func instructions(e *execution, p *participant, k Knowledge, snap ExecutionConte
 		peer, duty, peerDuty = &e.assignee, "INDEPENDENT REVIEWER", "assignee"
 	}
 	var repositories strings.Builder
-	for _, c := range p.checkouts {
+	for _, c := range e.checkouts {
 		fmt.Fprintf(&repositories, "- %s: %s (base commit %s)\n", c.Repository.Name, c.Dir, c.Base)
 	}
 	var base strings.Builder
@@ -1400,10 +1455,10 @@ Your teammate is %s (@%s), the %s. "human" is the Director, who alone accepts wo
 
 Collaborate only through the agentic_engineering MCP tools (get_objective, read_messages, send_message, claim_task, update_task, submit_review). Each turn's prompt gives you what the runtime already holds: the objective when your session does not have it yet, your task and its revision, and your unread messages. Call get_objective or read_messages only for something it did not give you.
 
-Repositories of this objective. These are the exact worktrees assigned to you:
+Repositories of this objective. You and your teammate share these exact worktrees and take turns in them:
 %s
 Rules:
-- Work only inside these worktrees. Do not push, merge, rebase or switch branches. The commit policy is %s; leave HEAD unchanged under NO_COMMITS. The reviewer must leave the review worktree unchanged.
+- Work only inside these worktrees. Do not push, merge, rebase or switch branches. The commit policy is %s; leave HEAD unchanged under NO_COMMITS. The reviewer must leave the files, HEAD and branch unchanged: a change discards the review.
 - Your harness already loaded the AGENTS.md or CLAUDE.md of your working directory; do not read it again. Before working in another of these repositories, read its AGENTS.md or CLAUDE.md when present and not already in your context.
 - The issue's constraints take precedence over generic steps here and in your role guidance: when the issue limits which checks to run, follow the issue and report what you did not run and why.
 - Never bypass native permissions or sandboxes. If a command is refused, use a simpler command (one command per call) or report the limitation.
@@ -1500,11 +1555,11 @@ Do not redo finished work. %s`, missing, submitStep(e, task, "your verification 
 
 func reviewPrompt(e *execution, commits []string) string {
 	var changes strings.Builder
-	for i, c := range e.reviewer.checkouts {
+	for i, c := range e.checkouts {
 		fmt.Fprintf(&changes, "- %s: in %s run `git diff %s %s`\n", c.Repository.Name, c.Dir, c.Base, commits[i])
 	}
 	return fmt.Sprintf(`Independently review the change submitted by "%s". The objective and the assignee's handoff are in your context.
-1. The exact submitted change is checked out in your worktrees:
+1. The exact submitted change is in the worktrees you share with the assignee, who does not work while you review. It can be uncommitted there, which is expected:
 %s2. Check it against the issue description and look for defects. `+reviewVerifyStep+` Do not modify the implementation.
 3. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results in verification. `+blockingRule,
 		e.assignee.profile.Username, changes.String())
@@ -1514,11 +1569,11 @@ func reviewPrompt(e *execution, commits []string) string {
 // review of this execution. Empty when there was no earlier review or nothing
 // changed.
 func reviewChanges(e *execution, previous, commits []string) string {
-	if len(previous) != len(commits) || len(commits) != len(e.reviewer.checkouts) {
+	if len(previous) != len(commits) || len(commits) != len(e.checkouts) {
 		return ""
 	}
 	var changes strings.Builder
-	for i, c := range e.reviewer.checkouts {
+	for i, c := range e.checkouts {
 		if previous[i] != "" && previous[i] != commits[i] {
 			fmt.Fprintf(&changes, "- %s: since the previous review run `git diff %s %s`\n", c.Repository.Name, previous[i], commits[i])
 		}
@@ -1554,11 +1609,10 @@ func reReviewPrompt(e *execution, changes string) string {
 }
 
 // reviewVerifyStep asks the reviewer for its own verification within the
-// issue's constraints. Steps the issue gives the assignee for its own worktree
-// say nothing about a committed snapshot (AEP-09: the reviewer ran an
-// uncommitted git diff of README.md, which was empty in its snapshot).
+// issue's constraints. An uncommitted git diff leaves out new files, and a
+// shared worktree also holds files Git ignores, which no delivery carries.
 const reviewVerifyStep = "Verify it yourself with the checks the issue description and the repository call for, within the issue's constraints. " +
-	"Steps the issue gives the assignee for its own worktree, such as an uncommitted diff, do not apply to this snapshot: use the diff above."
+	"Review the diff above, not an uncommitted `git diff`, which leaves out new files. Files that Git ignores are not part of the change: one that works only because of them is a defect."
 
 // Review rules shared by the review prompts. The reviewer judges the change
 // against the issue, and weighs a dispute instead of repeating a finding.

@@ -4,11 +4,12 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
-func TestShowPreservesDirtyReviewerAndRetainsSnapshot(t *testing.T) {
+func TestChangedSinceNamesWhatDiffersFromARetainedSnapshot(t *testing.T) {
 	ctx := context.Background()
 	name := t.TempDir()
 	dir, err := filepath.EvalSymlinks(name)
@@ -30,10 +31,6 @@ func TestShowPreservesDirtyReviewerAndRetainsSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reviewer, err := Create(ctx, repo, "reviewer")
-	if err != nil {
-		t.Fatal(err)
-	}
 	if err := os.WriteFile(filepath.Join(assignee.Dir, "feature.txt"), []byte("implementation"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -43,28 +40,24 @@ func TestShowPreservesDirtyReviewerAndRetainsSnapshot(t *testing.T) {
 	}
 	git("show-ref", "--verify", "refs/agentic-engineering/evidence/"+snapshot.Commit)
 
-	dirty := filepath.Join(reviewer.Dir, "untracked.txt")
-	if err := os.WriteFile(dirty, []byte("review work"), 0o600); err != nil {
+	head, err := assignee.Head(ctx)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := reviewer.Show(ctx, snapshot.Commit); err == nil {
-		t.Fatal("expected snapshot switch to refuse a dirty worktree")
+	if changed, err := assignee.ChangedSince(ctx, snapshot.Tree); err != nil || len(changed) != 0 {
+		t.Fatalf("an untouched worktree differs from its snapshot: %v %v", changed, err)
 	}
-	data, err := os.ReadFile(dirty)
-	if err != nil || string(data) != "review work" {
-		t.Fatalf("expected reviewer content to survive, got %q (%v)", data, err)
+	for name, content := range map[string]string{"feature.txt": "modified in review", "new file.txt": "review work"} {
+		if err := os.WriteFile(filepath.Join(assignee.Dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := os.Remove(dirty); err != nil {
-		t.Fatal(err)
+	changed, err := assignee.ChangedSince(ctx, snapshot.Tree)
+	if err != nil || !slices.Equal(changed, []string{"feature.txt", "new file.txt"}) {
+		t.Fatalf("changed = %q %v", changed, err)
 	}
-	if err := reviewer.Show(ctx, snapshot.Commit); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(reviewer.Dir, "feature.txt"), []byte("modified in review"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := reviewer.VerifyReview(ctx, snapshot.Commit); err == nil {
-		t.Fatal("dirty worktree must not pass snapshot verification")
+	if after, err := assignee.Head(ctx); err != nil || after != head {
+		t.Fatalf("HEAD = %q %v, want %q", after, err, head)
 	}
 }
 
@@ -120,7 +113,7 @@ func TestCaptureCurrentCheckoutExcludesLinkedWorktreesAndHarnessFiles(t *testing
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := CreateAt(ctx, repo, "reviewer", current.Base); err != nil {
+			if _, err := Create(ctx, repo, "issue"); err != nil {
 				t.Fatal(err)
 			}
 			writeFile(t, repo.Path, "feature.txt", "implementation")
@@ -146,14 +139,7 @@ func TestSnapshotsShowWhatIsStored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reviewer, err := CreateAt(ctx, f.checkout.Repository, "review", f.checkout.Base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := reviewer.Show(ctx, snapshot.Commit); err != nil {
-		t.Fatal(err)
-	}
-	onDisk, err := os.ReadFile(filepath.Join(reviewer.Dir, "a"))
+	onDisk, err := os.ReadFile(filepath.Join(f.checkout.Dir, "a"))
 	if err != nil {
 		t.Fatal(err)
 	}

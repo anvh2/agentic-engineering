@@ -21,10 +21,9 @@ import (
 const checkpointTimeout = 10 * time.Second
 
 type participantCheckpoint struct {
-	Profile   team.Profile         `json:"profile"`
-	Model     string               `json:"model"`
-	ID        string               `json:"id"`
-	Checkouts []workspace.Checkout `json:"checkouts"`
+	Profile team.Profile `json:"profile"`
+	Model   string       `json:"model"`
+	ID      string       `json:"id"`
 }
 
 type queuedComment struct {
@@ -76,6 +75,7 @@ type ExecutionCheckpoint struct {
 	Request           StartRequest                          `json:"request"`
 	Assignee          participantCheckpoint                 `json:"assignee"`
 	Reviewer          participantCheckpoint                 `json:"reviewer"`
+	Checkouts         []workspace.Checkout                  `json:"checkouts"`
 	Prepared          bool                                  `json:"prepared"`
 	SubmittedRevision int64                                 `json:"submittedRevision"`
 	Submitted         bool                                  `json:"submitted"`
@@ -155,6 +155,7 @@ func (e *execution) checkpoint() ([]byte, error) {
 		Request:           e.request,
 		Assignee:          e.assignee.checkpoint(),
 		Reviewer:          e.reviewer.checkpoint(),
+		Checkouts:         e.checkouts,
 		Prepared:          e.prepared,
 		Submitted:         e.submitted,
 		SubmittedRevision: e.submittedRevision,
@@ -177,10 +178,9 @@ func (e *execution) checkpoint() ([]byte, error) {
 
 func (p participant) checkpoint() participantCheckpoint {
 	return participantCheckpoint{
-		Profile:   p.profile,
-		Model:     p.model,
-		ID:        p.id,
-		Checkouts: p.checkouts,
+		Profile: p.profile,
+		Model:   p.model,
+		ID:      p.id,
 	}
 }
 
@@ -224,6 +224,7 @@ func (s *Service) restoreExecution(ctx context.Context, record store.ExecutionCh
 		request:           cp.Request,
 		assignee:          restoreParticipant(cp.Assignee, core.DutyAssignee),
 		reviewer:          restoreParticipant(cp.Reviewer, core.DutyReviewer),
+		checkouts:         cp.Checkouts,
 		prepared:          cp.Prepared,
 		submitted:         cp.Submitted,
 		submittedRevision: cp.SubmittedRevision,
@@ -309,11 +310,10 @@ func (s *Service) restoreObservations(ctx context.Context, e *execution) error {
 
 func restoreParticipant(cp participantCheckpoint, duty core.Duty) participant {
 	return participant{
-		profile:   cp.Profile,
-		model:     cp.Model,
-		duty:      duty,
-		id:        cp.ID,
-		checkouts: cp.Checkouts,
+		profile: cp.Profile,
+		model:   cp.Model,
+		duty:    duty,
+		id:      cp.ID,
 	}
 }
 

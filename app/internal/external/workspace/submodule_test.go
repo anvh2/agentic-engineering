@@ -74,8 +74,7 @@ func TestSubmoduleConfigurationIsNeverRun(t *testing.T) {
 				"Tree":         func() error { _, err := f.checkout.Tree(ctx); return err },
 				"Capture":      func() error { _, err := f.checkout.Capture(ctx, "snapshot"); return err },
 				"VerifyClean":  func() error { return f.checkout.VerifyClean(ctx) },
-				"VerifyReview": func() error { return f.checkout.VerifyReview(ctx, f.checkout.Base) },
-				"Show":         func() error { return f.checkout.Show(ctx, f.checkout.Base) },
+				"ChangedSince": func() error { _, err := f.checkout.ChangedSince(ctx, f.checkout.Base+"^{tree}"); return err },
 				"BindCurrent": func() error {
 					_, err := BindCurrent(ctx, Repository{ID: "w", Name: "w", Path: f.checkout.Dir})
 					return err
@@ -91,7 +90,7 @@ git config diff.external "touch '`+marker+`'"; printf '#!/bin/sh\ntouch "%s"\n' 
 				if _, statErr := os.Stat(marker); !errors.Is(statErr, os.ErrNotExist) {
 					t.Errorf("%s ran a program the submodule configured (result %v)", name, err)
 				}
-				if name != "Tree" && name != "Capture" && content.name == "changed" && err == nil {
+				if name != "Tree" && name != "Capture" && name != "ChangedSince" && content.name == "changed" && err == nil {
 					t.Errorf("%s accepted changed submodule files", name)
 				}
 			}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
+	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/models/team"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 )
@@ -132,7 +133,7 @@ func missingTool(tool string) string { return tool + " was not found on the agen
 // spend requests on finding it out. It looks again for every turn, because an
 // earlier turn may have installed something. It is empty when nothing is
 // missing.
-func environmentPrompt(p *participant, request StartRequest) string {
+func environmentPrompt(p *participant, checkouts []workspace.Checkout, request StartRequest) string {
 	if p.searchPath == "" {
 		return "" // never checked, so nothing is known to be missing
 	}
@@ -147,9 +148,9 @@ func environmentPrompt(p *participant, request StartRequest) string {
 			add(missingTool(linter))
 		}
 	}
-	for _, checkout := range p.checkouts {
+	for _, checkout := range checkouts {
 		for _, warning := range environmentWarnings(checkout.Dir, p.searchPath) {
-			if len(p.checkouts) > 1 {
+			if len(checkouts) > 1 {
 				warning = checkout.Repository.Name + ": " + warning
 			}
 			add(warning)
@@ -207,7 +208,7 @@ func checkProjectTools(tools map[string]working.ProjectTool, searchPath string) 
 	return notes, nil
 }
 
-// preflightTools verifies the environment of every assignee and reviewer worktree. A
+// preflightTools verifies the environment each participant finds in the worktrees. A
 // failed requirement returns a *PreflightError naming the repository; what
 // merely may get in the way is recorded as a warning.
 func (s *Service) preflightTools(ctx context.Context, e *execution) error {
@@ -266,7 +267,7 @@ func (s *Service) preflightParticipant(ctx context.Context, e *execution, p *par
 		failure.Agent = sanitizeDiagnostic(label)
 		return failure
 	}
-	for _, checkout := range p.checkouts {
+	for _, checkout := range e.checkouts {
 		if err := environmentCheck(ctx, checkout.Dir, searchPath, s.probeTimeout); err != nil {
 			if failure := preflightFailure(err); failure != nil {
 				if failure.Repository == "" {
