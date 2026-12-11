@@ -41,17 +41,13 @@ const (
 	IssueHandoffIncomplete
 	IssueNoChange
 	IssueReviewMissing
-	_ // Retired acceptance-criteria error; preserve catalog numbers.
 	IssueReviewRounds
 	AgentBusy
 	AgentReferenced
 	IssuePreflightFailed
 	IssueBudgetReached
-	_ // Retired acceptance-criteria error; preserve catalog numbers.
 	IssueBudgetUnverifiable
-	_ // Retired acceptance-criteria error; preserve catalog numbers.
 	AgentEffortUnsupported
-	_ // Retired acceptance-criteria error; preserve catalog numbers.
 	IssueReviewUnresolved
 	IssueSettlementPending
 	DeliveryInvalid
