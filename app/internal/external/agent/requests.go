@@ -45,7 +45,12 @@ type RequestRecord struct {
 	// Reconciled is false when a Codex update's own last counters differ from
 	// what its total advanced by. Claude requests are always reconciled.
 	Reconciled bool
-	SeenAt     time.Time
+	// OutputFinal says Output is the request's final count. A Claude stream
+	// event carries the output counted so far, so a streamed count is a lower
+	// bound until Claude Code's session transcript reports the final one
+	// (request.final). A Codex usage record is final.
+	OutputFinal bool
+	SeenAt      time.Time
 }
 
 // ToolRecord is one native tool call and what its result looked like. Only the
@@ -217,7 +222,23 @@ type requestObserved struct {
 	Output     int64  `json:"output"`
 	Reasoning  int64  `json:"reasoning"`
 	Reconciled bool   `json:"reconciled"`
+	// ToolCalls is the response's own tool count when the source records it
+	// (the Codex session record); nil means the tools that finished since the
+	// previous update are this response's.
+	ToolCalls *int `json:"tool_calls"`
 }
+
+// requestFinal is a request.final event: the final output count of a Claude
+// main-thread request, read from Claude Code's session transcript once the
+// request ended.
+type requestFinal struct {
+	ID     string `json:"id"`
+	Output *int64 `json:"output"`
+}
+
+// EventRequestFinal is the synthetic event type carrying a request's final
+// output count.
+const EventRequestFinal = "request.final"
 
 // DecodeEvent parses an event's payload once into the typed view its type
 // needs and returns the event carrying it. Decoding an event again is free, so
@@ -267,6 +288,11 @@ func DecodeEvent(event Event) Event {
 		if json.Unmarshal(event.Raw, &request) == nil {
 			event.request = &request
 		}
+	case EventRequestFinal:
+		var final requestFinal
+		if json.Unmarshal(event.Raw, &final) == nil {
+			event.final = &final
+		}
 	}
 	return event
 }
@@ -283,6 +309,9 @@ func (l *RequestLedger) Observe(event Event) {
 		return
 	case "request.observed":
 		l.codexRequest(event.request)
+		return
+	case EventRequestFinal:
+		l.finalOutput(event.final)
 		return
 	}
 	if event.Type != "assistant" && event.Type != "user" {
@@ -451,10 +480,25 @@ func (l *RequestLedger) codexRequest(r *requestObserved) {
 	}
 	l.ordinal++
 	record := &RequestRecord{Ordinal: l.ordinal, MessageID: r.ID, Model: r.Model, SeenAt: l.now(), CacheRead: r.Cached,
-		CacheWrite: r.CacheWrite, Output: r.Output, ToolCalls: l.unassigned, Reasoning: r.Reasoning, Reconciled: r.Reconciled}
+		CacheWrite: r.CacheWrite, Output: r.Output, ToolCalls: l.unassigned, Reasoning: r.Reasoning, Reconciled: r.Reconciled,
+		OutputFinal: true}
+	if r.ToolCalls != nil {
+		record.ToolCalls = *r.ToolCalls
+	}
 	record.Input = max(r.Input-r.Cached-r.CacheWrite, 0)
 	l.unassigned = 0
 	l.requests[r.ID], l.order = record, append(l.order, r.ID)
+}
+
+// finalOutput records a request's final output count. A request already
+// emitted keeps the count it was emitted with, marked as streamed.
+func (l *RequestLedger) finalOutput(f *requestFinal) {
+	if f == nil || f.Output == nil || *f.Output < 0 {
+		return
+	}
+	if r := l.requests[f.ID]; r != nil {
+		r.Output, r.OutputFinal = max(r.Output, *f.Output), true
+	}
 }
 
 func firstNonEmpty(values ...string) string {

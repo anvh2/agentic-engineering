@@ -201,7 +201,8 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 		}
 	}
 	defer func() { turnResult.TelemetryDegraded = telemetryDegraded }()
-	stream := &claudeStream{token: spec.Token, emit: emit, resumed: spec.NativeSessionID != "", fresh: true}
+	stream := &claudeStream{token: spec.Token, emit: emit, resumed: spec.NativeSessionID != "", fresh: true,
+		transcript: newClaudeTranscript(ClaudeHomes())}
 	result, err := RunProcess(ctx, ProcessSpec{
 		LeaseFiles: spec.LeaseFiles,
 		Path:       spec.Binary.Path,
@@ -212,6 +213,10 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 		OnLine:     stream.line,
 		Finished:   func() bool { return stream.completed },
 	})
+	// The transcript now holds every finished request. The last one finished
+	// only if the turn reached its result; a cut-off request keeps its streamed
+	// count, a lower bound.
+	stream.reportFinalOutputs(stream.completed)
 	if err != nil {
 		if ctx.Err() != nil {
 			stream.result.Interrupted = true
@@ -274,6 +279,11 @@ type claudeStream struct {
 	models      map[string]string // model of each main-thread request, by message id
 	resultInput *inputCounters
 	modelInputs []inputCounters // per-model input counters of the terminal event
+	// transcript follows Claude Code's session record for each request's final
+	// output count, which stream events do not carry; nil reads none.
+	// unsettled are the main-thread requests whose final count is not reported.
+	transcript *claudeTranscript
+	unsettled  []string
 }
 
 // inputCounters are the input-side counters a Claude request reports. Output
@@ -301,22 +311,58 @@ type claudeAssistant struct {
 	} `json:"message"`
 }
 
-// trackRequest records a main-thread request's input counters. A message is
-// streamed as several events with the same id and usage; the last one wins.
-func (s *claudeStream) trackRequest(line []byte) {
+// mainThreadRequest reads an assistant event of a main-thread request; nil for
+// a subagent's request or an event without usage.
+func mainThreadRequest(line []byte) *claudeAssistant {
 	var event claudeAssistant
 	if json.Unmarshal(line, &event) != nil || event.ParentToolUseID != nil || event.Message.ID == "" || event.Message.Usage == nil {
-		return
+		return nil
 	}
+	return &event
+}
+
+// trackRequest records a main-thread request's input counters. A message is
+// streamed as several events with the same id and usage; the last one wins.
+func (s *claudeStream) trackRequest(event claudeAssistant) {
 	if s.requests == nil {
 		s.requests, s.models, s.unreported = map[string]inputCounters{}, map[string]string{}, map[string]bool{}
 	}
 	if _, known := s.requests[event.Message.ID]; !known {
 		s.unreported[event.Message.ID] = true
 		s.worked, s.completed = true, false
+		s.unsettled = append(s.unsettled, event.Message.ID)
 	}
 	s.requests[event.Message.ID] = *event.Message.Usage
 	s.models[event.Message.ID] = event.Message.Model
+}
+
+// reportFinalOutputs reports, as request.final events, the final output count
+// the transcript holds for each request whose count is not reported yet. It is
+// called only when those requests have ended: before the first event of the
+// next request is passed on, and after the process exited, where the last
+// request counts only when the turn finished (includeLast). A request the
+// transcript does not hold keeps its streamed count, a lower bound.
+func (s *claudeStream) reportFinalOutputs(includeLast bool) {
+	if s.transcript == nil || len(s.unsettled) == 0 || s.result.NativeSessionID == "" {
+		return
+	}
+	outputs := s.transcript.finalOutputs(s.result.NativeSessionID)
+	pending := s.unsettled[:0]
+	for i, id := range s.unsettled {
+		output, ok := outputs[id]
+		if !ok || !includeLast && i == len(s.unsettled)-1 {
+			pending = append(pending, id)
+			continue
+		}
+		delete(outputs, id)
+		raw, err := json.Marshal(map[string]any{"type": EventRequestFinal, "id": id, "output": output, "source": "claude-transcript"})
+		if err != nil || s.emit == nil {
+			continue
+		}
+		s.seq++
+		s.emit(Event{Seq: s.seq, Type: EventRequestFinal, NativeID: s.result.NativeSessionID, Raw: raw})
+	}
+	s.unsettled = pending
 }
 
 // keepObservedRequests records, for a turn that ended before its terminal
@@ -436,7 +482,6 @@ func (s *claudeStream) line(line []byte) {
 		s.result.NativeError = errClaudeStream
 		return
 	}
-	s.seq++
 	if event.SessionID != "" {
 		if s.result.NativeSessionID != "" && s.result.NativeSessionID != event.SessionID {
 			s.result.NativeError = errClaudeIdentity
@@ -444,6 +489,17 @@ func (s *claudeStream) line(line []byte) {
 			s.result.NativeSessionID = event.SessionID
 		}
 	}
+	var request *claudeAssistant
+	if event.Type == "assistant" {
+		if request = mainThreadRequest(line); request != nil {
+			if _, known := s.requests[request.Message.ID]; !known {
+				// The requests before this one have ended, so Claude Code has written
+				// their final usage: report it before this event settles them.
+				s.reportFinalOutputs(true)
+			}
+		}
+	}
+	s.seq++
 	if s.emit != nil {
 		s.emit(Event{
 			Seq:      s.seq,
@@ -461,8 +517,8 @@ func (s *claudeStream) line(line []byte) {
 	if event.Type == "assistant" || event.Type == "user" {
 		s.trackCollaboration(line)
 	}
-	if event.Type == "assistant" {
-		s.trackRequest(line)
+	if request != nil {
+		s.trackRequest(*request)
 	}
 	if event.Type != "result" {
 		return

@@ -44,16 +44,12 @@ func ClaudeHomes() []string {
 	return []string{filepath.Join(user, ".claude")}
 }
 
-// InterruptedClaudeUsage reads, from Claude Code's own transcript, what a turn
-// used that the application lost: the main-thread requests recorded from
-// started until before ended, which is zero when no later turn of the session
-// is known. The counters are a lower bound per model (PARTIAL): a request in
-// flight, subagents and the cost are not in them. It returns nil when the
-// transcript is missing, ambiguous, unreadable or holds no such request, so
-// unknown usage is never mistaken for none.
-func InterruptedClaudeUsage(homes []string, sessionID string, started, ended time.Time) []Usage {
-	if !threadIDPattern.MatchString(sessionID) || started.IsZero() {
-		return nil
+// findClaudeTranscript returns the one transcript of a session under the
+// homes. The session ID comes from the native stream and is validated before it
+// is used in a path pattern; none or several matches are not guessed between.
+func findClaudeTranscript(homes []string, sessionID string) (string, bool) {
+	if !threadIDPattern.MatchString(sessionID) {
+		return "", false
 	}
 	var found []string
 	for _, home := range homes {
@@ -62,14 +58,119 @@ func InterruptedClaudeUsage(homes []string, sessionID string, started, ended tim
 		}
 		matches, err := filepath.Glob(filepath.Join(home, "projects", "*", sessionID+".jsonl"))
 		if err != nil {
-			return nil
+			return "", false
 		}
 		found = append(found, matches...)
 	}
 	if len(found) != 1 {
+		return "", false
+	}
+	return found[0], true
+}
+
+// claudeTranscript follows a session transcript while a turn runs, for the
+// final output count of each main-thread request: a stream event carries the
+// output counted so far, the transcript the request's final usage. It reads
+// only what was appended since its last read, never an unfinished line, and
+// stops for good when the file is replaced or exceeds the read bound.
+type claudeTranscript struct {
+	homes   []string
+	path    string
+	offset  int64
+	outputs map[string]int64 // final output by message ID, until reported
+	failed  bool
+}
+
+func newClaudeTranscript(homes []string) *claudeTranscript {
+	return &claudeTranscript{homes: homes, outputs: map[string]int64{}}
+}
+
+// finalOutputs returns the final output count of each main-thread request of
+// the session the transcript holds so far. The caller deletes what it reported.
+func (t *claudeTranscript) finalOutputs(sessionID string) map[string]int64 {
+	if t.failed {
+		return t.outputs
+	}
+	if t.path == "" {
+		path, ok := findClaudeTranscript(t.homes, sessionID)
+		if !ok {
+			return t.outputs // not written yet, or ambiguous: asked again later
+		}
+		t.path = path
+	}
+	t.read(sessionID)
+	return t.outputs
+}
+
+func (t *claudeTranscript) read(sessionID string) {
+	file, err := os.Open(t.path)
+	if err != nil {
+		return
+	}
+	defer func() { _ = file.Close() }() // Read only: a failed close loses nothing.
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxRolloutBytes || info.Size() < t.offset {
+		t.failed = true
+		return
+	}
+	if _, err := file.Seek(t.offset, io.SeekStart); err != nil {
+		return
+	}
+	reader := bufio.NewReader(io.LimitReader(file, info.Size()-t.offset))
+	for {
+		line, consumed, complete := readCompleteLine(reader)
+		if !complete {
+			return // the unfinished last line is read again once it is finished
+		}
+		t.offset += int64(consumed)
+		var record claudeRecord
+		if json.Unmarshal(line, &record) != nil || record.Type != "assistant" || record.SessionID != sessionID || record.IsSidechain ||
+			record.Message.ID == "" || record.Message.Usage == nil || record.Message.Usage.Output == nil || strings.HasPrefix(record.Message.Model, "<") {
+			continue
+		}
+		// A request is written as several lines; the last one has its final counters.
+		if _, known := t.outputs[record.Message.ID]; known || len(t.outputs) < nativeIDLimit {
+			t.outputs[record.Message.ID] = *record.Message.Usage.Output
+		}
+	}
+}
+
+// readCompleteLine reads one line and reports the bytes it consumed and
+// whether the line was finished by a newline. A line over the bound is
+// consumed and returned empty.
+func readCompleteLine(reader *bufio.Reader) (line []byte, consumed int, complete bool) {
+	oversized := false
+	for {
+		chunk, err := reader.ReadSlice('\n')
+		consumed += len(chunk)
+		if !oversized && len(line)+len(chunk) <= maxRolloutLine {
+			line = append(line, chunk...)
+		} else {
+			oversized, line = true, nil
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		return line, consumed, err == nil
+	}
+}
+
+// InterruptedClaudeUsage reads, from Claude Code's own transcript, what a turn
+// used that the application lost: the main-thread requests recorded from
+// started until before ended, which is zero when no later turn of the session
+// is known. The counters are a lower bound per model (PARTIAL): a request in
+// flight, subagents and the cost are not in them. It returns nil when the
+// transcript is missing, ambiguous, unreadable or holds no such request, so
+// unknown usage is never mistaken for none.
+func InterruptedClaudeUsage(homes []string, sessionID string, started, ended time.Time) []Usage {
+	if started.IsZero() {
 		return nil
 	}
-	file, err := os.Open(found[0])
+	path, ok := findClaudeTranscript(homes, sessionID)
+	if !ok {
+		return nil
+	}
+	file, err := os.Open(path)
 	if err != nil {
 		return nil
 	}

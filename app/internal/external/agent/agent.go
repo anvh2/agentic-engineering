@@ -166,6 +166,7 @@ type Event struct {
 	system  *claudeSystem
 	item    *codexItem
 	request *requestObserved
+	final   *requestFinal
 	// reconciled is the command an ae.command.reconciled event carries.
 	reconciled *RolloutCommand
 }
