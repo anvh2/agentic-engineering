@@ -2,7 +2,7 @@
 // native runtime; values a harness did not report are shown as unavailable.
 import React,{useCallback,useState} from "react";
 import {ChevronRight, Activity, RotateCw, Play, Check, Square, GitBranch, Terminal, FileText, AlertTriangle, LoaderCircle, CircleCheck, ArrowLeftRight} from "lucide-react";
-import {commentIssue,acceptIssue,acceptIssueWithDelivery,nativeRuntime,budgetStatus,money,startIssue,stopIssue,tokens,totals,type Execution} from "../services/issue-runtime";
+import {commentIssue,acceptIssue,acceptIssueWithDelivery,nativeRuntime,budgetStatus,cacheShare,cumulativeNote,money,nonCacheReadTokens,startIssue,stopIssue,tokens,totals,type Execution} from "../services/issue-runtime";
 import {manualCompletion,type Issue} from "../services/work-board";
 import type {AppState} from "../types";
 import {DeliveryAccept,type DeliveryPolicy} from "./delivery";
@@ -52,7 +52,7 @@ export function ExecutionStatus({issue,run,state,notice,onInspectEvidence}:{issu
   {Boolean(run?.pendingComments)&&<small>{run!.pendingComments} comment(s) waiting for delivery</small>}
   {budget&&<small className={budget.exceeded?"wk-error":undefined}>{budget.exceeded?"Over budget: ":"Budget: "}{money(budget.spent)} of {money(budget.limit)} estimated{budget.costRuns<budget.runs?` (cost reported by ${budget.costRuns} of ${budget.runs} runs)`:""}</small>}
   {!budget&&state.settings.budgetCents>0&&Boolean(run?.runs?.length)&&<small>Budget: {money(state.settings.budgetCents/100)} limit; no run reported a cost</small>}
-  {attempt.runs>0&&<small data-attempt-usage>This attempt · Input tokens: {tokens(attempt.input)}{partialRuns(attempt.inputRuns,attempt.runs)} · Output tokens: {tokens(attempt.output)}{partialRuns(attempt.outputRuns,attempt.runs)} · Est. cost: {money(attempt.cost)}{partialRuns(attempt.costRuns,attempt.runs)}</small>}
+  {attempt.runs>0&&<small data-attempt-usage title={usageNote}>This attempt · Non-cache-read tokens: {nonCacheReadTokens(attempt)}{partialRuns(attempt.nonCacheReadRuns,attempt.runs)} · Peak request context: {tokens(attempt.peakContext)}{partialRuns(attempt.peakRuns,attempt.runs)} · Cache hit rate: {cacheShare(attempt)} · Est. cost: {money(attempt.cost)}{partialRuns(attempt.costRuns,attempt.runs)}</small>}
   {summary&&<details data-execution-summary><summary>Execution summary</summary><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{summary.text}</p></details>}
   {retry&&<label style={{display:"grid",gap:6}}><small>Retry guidance (optional)</small><textarea aria-label="Retry guidance" placeholder="Add guidance for the next attempt…" rows={2} value={guidance} onChange={event=>setGuidance(event.target.value)} style={fieldStyle}/></label>}
   {phase==="IN_REVIEW"&&<label style={{display:"grid",gap:6}}><small>Note to the assignee or for acceptance</small><textarea aria-label="Acceptance note" placeholder="Required to request changes; optional when accepting…" rows={2} value={note} onChange={e=>setNote(e.target.value)} style={fieldStyle}/></label>}
@@ -80,6 +80,9 @@ export function ExecutionStatus({issue,run,state,notice,onInspectEvidence}:{issu
  </div>;
 }
 
+// Processed input counts the context again on every request, so it is never
+// shown as, or next to, a context size without saying so.
+const usageNote="Non-cache-read tokens are uncached input, cache creation and output. Peak request context is the most one request carried. "+cumulativeNote;
 // A sum over some runs only is a lower bound; say which share it covers.
 const partialRuns=(covered:number,runs:number)=>covered>0&&covered<runs?` (${covered}/${runs} runs)`:"";
 
@@ -93,13 +96,13 @@ export function AgentLog({run,duty,children}:{run?:Execution;duty:"assignee"|"re
  return <details className="wk-execution">
   <summary className="wk-execution-head">{children}<small className="wk-run-state" data-state={latest?stateKey(latest.state):"unknown"} title={latest?`Latest turn: ${latest.purpose}`:"No matching native run for this member"}>{latest?turnLabel(run!,latest):(run?.runs??[]).length?"No matching turns":"Not started"}</small><ChevronRight className="wk-disclosure" size={14}/></summary>
   <div className="wk-execution-body">
-   <div className="wk-execution-metrics">{([["Input tokens",tokens(sum.input)+partialRuns(sum.inputRuns,sum.runs)],["Output tokens",tokens(sum.output)+partialRuns(sum.outputRuns,sum.runs)],["Est. cost",cost],["Runs",String(runs.length)]] as const).map(([label,value])=><div key={label}><small>{label}</small><div>{runs.length?value:"—"}</div></div>)}</div>
+   <div className="wk-execution-metrics">{([["Non-cache-read tokens",nonCacheReadTokens(sum)+partialRuns(sum.nonCacheReadRuns,sum.runs)],["Peak request context",tokens(sum.peakContext)+partialRuns(sum.peakRuns,sum.runs)],["Cache hit rate",cacheShare(sum)],["Est. cost",cost]] as const).map(([label,value])=><div key={label}><small title={usageNote}>{label}</small><div>{runs.length?value:"—"}</div></div>)}</div>
    {!runs.length&&<p className="wk-unavailable">{(run?.runs??[]).length?"No matching turns for this member.":"No native run yet."}</p>}
    {history.map((r,i)=><details className="wk-run" key={r.turnId}>
     <summary><span>#{i+1} {r.purpose}{!r.current&&<small> · {r.attempt>0?`attempt ${r.attempt}`:"attempt unknown"}</small>}</span><small className="wk-run-state" data-state={stateKey(r.state)}>{turnLabel(run!,r)}</small></summary>
     <small>{r.harness} · started {time(r.startedAt)}{r.endedAt?` · ${Math.max(0,Math.round((+new Date(r.endedAt)-+new Date(r.startedAt))/1000))}s`:""} · {r.events} events</small>
     <small>Context: {r.context?.injectedBootstrapBytes ?? "Unknown"} bootstrap bytes injected · {r.context?.phasePromptBytes ?? "Unknown"} prompt bytes · {r.context?.nativeRequests ?? "Unknown"} observed requests · {r.context?.nativeToolCalls ?? "Unknown"} tool calls · {r.context?.mcpResponseBytes ?? "Unknown"} MCP response bytes · {r.context?.knowledgeReads ?? "Unknown"} observed knowledge reads</small>
-    {(r.usage??[]).length?r.usage.map((u,k)=><small key={k}>{u.model||"Model unavailable"}: {tokens(u.uncachedInput)} uncached · {tokens(u.cacheRead)} cache read · {tokens(u.cacheWrite)} cache creation · {tokens(u.outputTokens)} out · {tokens(u.reasoning)} reasoning · {money(u.costUsd)} API estimate</small>):<small>Token usage and cost: Unavailable</small>}
+    {(r.usage??[]).length?r.usage.map((u,k)=><small key={k}>{u.model||"Model unavailable"}: {tokens(u.uncachedInput)} uncached · {tokens(u.cacheRead)} cache read · {tokens(u.cacheWrite)} cache creation · {tokens(u.outputTokens)} out · {tokens(u.reasoning)} reasoning · {tokens(u.peakContext)} peak request context · <span title={cumulativeNote}>{u.inputTokens!=null&&u.outputTokens!=null?tokens(u.inputTokens+u.outputTokens):"Unavailable"} cumulative processed</span> · {money(u.costUsd)} API estimate</small>):<small>Token usage and cost: Unavailable</small>}
     <small>Knowledge {r.knowledgeVersion||"Unavailable"} · Turn {r.turnId}</small>
     {r.nativeSessionId&&<small>Native session {r.nativeSessionId}</small>}
     {r.evidencePath&&<small>Events: {r.evidencePath} · SHA-256 {short(r.evidenceSha256)}</small>}

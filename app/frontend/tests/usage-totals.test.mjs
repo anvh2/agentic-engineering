@@ -13,7 +13,7 @@ const dir=await mkdtemp(join(tmpdir(),"usage-totals-"));
 try{
  const outfile=join(dir,"usage-totals.mjs");
  await build({entryPoints:[join(root,"src/services/usage-totals.ts")],bundle:true,platform:"node",format:"esm",outfile,logLevel:"error"});
- const {totals,cacheShare}=await import(pathToFileURL(outfile).href);
+ const {totals,cacheShare,nonCacheReadTokens}=await import(pathToFileURL(outfile).href);
 
  // Two Claude turns: processed input sums requests, the peak is the largest
  // single request and never a sum.
@@ -32,6 +32,12 @@ try{
  assert.equal(sum.cost,0.0211);
  assert.deepEqual([sum.inputRuns,sum.outputRuns,sum.costRuns,sum.peakRuns,sum.runs],[2,2,1,2,3]);
  assert.equal(cacheShare(sum),"98%");
+ // Non-cache-read tokens: uncached input + cache write + output, from the two
+ // runs that reported all three.
+ assert.equal(sum.nonCacheRead,8+6351+900+12+1988+300);
+ assert.deepEqual([sum.nonCacheReadRuns,sum.nonCacheReadPartial,nonCacheReadTokens(sum)],[2,false,"9,559"]);
+ const partial=totals([{usage:[{uncachedInput:6,cacheWrite:34896,outputTokens:756,partial:true}]},{usage:[{uncachedInput:5,outputTokens:1}]}]);
+ assert.deepEqual([partial.nonCacheRead,partial.nonCacheReadRuns,nonCacheReadTokens(partial)],[35658,1,"≥35,658"]);
 
  // Percentages require paired counters. A lost cumulative baseline can
  // leave cache reads known while processed input is unknown.
@@ -46,7 +52,8 @@ try{
 
  // Nothing reported stays unavailable rather than zero.
  const none=totals([{usage:[{model:"x"}]}]);
- assert.deepEqual([none.input,none.cacheRead,none.peakContext,none.cost],[null,null,null,null]);
+ assert.deepEqual([none.input,none.cacheRead,none.peakContext,none.cost,none.nonCacheRead],[null,null,null,null,null]);
+ assert.equal(nonCacheReadTokens(none),"Unavailable");
  assert.equal(cacheShare(none),"Unavailable");
  console.log("usage totals ok");
 }finally{

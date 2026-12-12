@@ -188,7 +188,7 @@ export async function commentIssue(issueId:string,body:string,requestId:string=c
  }
 }
 
-export {cacheShare,money,tokens,totals,type Totals} from "./usage-totals";
+export {cacheShare,cumulativeNote,money,nonCacheReadTokens,tokens,totals,type Totals} from "./usage-totals";
 
 export interface Budget {limit:number;spent:number;costRuns:number;runs:number;exceeded:boolean}
 /**

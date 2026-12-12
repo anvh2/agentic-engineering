@@ -24,11 +24,11 @@ export const log=run=>renderToStaticMarkup(<AgentLog run={run} duty="assignee">D
   activity:[{seq:1,kind:"summary",actor:"Runtime",text:"old outcome"},{seq:2,kind:"summary",actor:"Runtime",text:"Outcome: FAILED after 2 turns"}],
   commands:[],
   runs:[turn("t1",false,[{inputTokens:999,outputTokens:9,costUsd:1}],{error:"earlier failure"}),
-   turn("t2",true,[{inputTokens:1200,outputTokens:340,costUsd:0.5}]),turn("t3",true,[])]};
+   turn("t2",true,[{inputTokens:1200,uncachedInput:600,cacheRead:100,cacheWrite:500,outputTokens:340,costUsd:0.5,peakContext:900}]),turn("t3",true,[])]};
 
  const text=html=>html.replace(/<!-- -->/g,"");
  const shown=text(status(run,1000));
- assert.match(shown,/This attempt · Input tokens: 1,200 \(1\/2 runs\) · Output tokens: 340 \(1\/2 runs\) · Est\. cost: \$0\.5000 \(1\/2 runs\)/);
+ assert.match(shown,/This attempt · Non-cache-read tokens: 1,440 \(1\/2 runs\) · Peak request context: 900 \(1\/2 runs\) · Cache hit rate: 8% · Est\. cost: \$0\.5000 \(1\/2 runs\)/);
  assert.match(shown,/Budget: \$1\.5000 of \$10\.0000 estimated \(cost reported by 2 of 3 runs\)/);
  assert.match(shown,/Execution summary<\/summary><p[^>]*>Outcome: FAILED after 2 turns</);
  assert.match(shown,/the native turn failed; see the run evidence/);
@@ -37,7 +37,9 @@ export const log=run=>renderToStaticMarkup(<AgentLog run={run} duty="assignee">D
 
  // Unreported usage is unknown, not zero, and is no budget comparison.
  const unknown=text(status({...run,runs:[turn("t3",true,[])]},1000));
- assert.match(unknown,/Input tokens: Unavailable · Output tokens: Unavailable · Est\. cost: Unavailable/);
+ assert.match(unknown,/Non-cache-read tokens: Unavailable · Peak request context: Unavailable · Cache hit rate: Unavailable · Est\. cost: Unavailable/);
+ // A run's detail keeps every component and the cumulative processed figure.
+ assert.match(text(log(run)),/600 uncached · 100 cache read · 500 cache creation · 340 out[\s\S]*1,540 cumulative processed/);
  assert.match(unknown,/Budget: \$10\.0000 limit; no run reported a cost/);
  assert.doesNotMatch(text(status(undefined,1000)),/This attempt|Budget:|Execution summary/);
 

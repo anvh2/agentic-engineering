@@ -4,6 +4,13 @@ Current architecture: [system baseline](../architecture/system-baseline.md). Dec
 
 > **Current review contract — issue #188 (owner scope change 2026-12-11).** Acceptance Criteria is removed as a separate field and runtime feature. The issue description carries all requirements. The independent reviewer chooses its checks and records APPROVED or CHANGES_REQUESTED with free-text verification; the runtime does not parse or match that text. Snapshot identity, stale worktree detection, authorization, attempt isolation, review/turn limits, budgets, delivery checks and Director acceptance remain enforced. A second rejection of unchanged content escalates to the Director. Migration 038 preserves old criteria verbatim in descriptions, including frozen requests and objectives of resumable executions; review records and historical evidence remain unchanged. See [the removal contract](evidence/acceptance-criteria-removal.md). Older entries below describe their dated implementation state.
 
+> **Native usage accounting — 2026-12-12 (PR #168).** No native inference was run. The fixes were validated by replaying the recorded AEP-28 files.
+>
+> - **Totals:** AEP-28's 603,459 tokens equal the native reports (Claude 101,811, Codex 501,648); nothing was counted twice or lost. The total is cumulative over 19 model requests; the largest single request carried 37,213 tokens.
+> - **Fixed:** Claude per-request output now comes from the session transcript (the stream carries partial counts); Codex per-request usage and peak context now come from the rollout's `token_usage_record` (lost with ADR-015). Usage summaries lead with non-cache-read tokens, peak request context, cache hit rate and estimated cost; cumulative processed tokens are in the detailed usage. See [the reconciliation](evidence/aep-28-usage-accounting-2026-12-12.md).
+>
+---
+
 > **SQLite and documentation — 2026-12-12 (PR #168).** Hermetic tests only; no native inference was run.
 >
 > - **SQLite:** migration 041 moves the context snapshots out of the execution checkpoint into their own column, written only when they change, and drops the write-only `issue_conversation_objectives`. The heartbeat checkpoints every 30 s instead of 5 s, and the WAL is truncated to 4 MiB after a checkpoint. Inventory of all tables and measurements: [SQLite architecture](sqlite-architecture.md).
