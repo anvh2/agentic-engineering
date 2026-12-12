@@ -1,4 +1,4 @@
-package issues
+package environment
 
 import (
 	"fmt"
@@ -84,4 +84,14 @@ func instructionWarning(file instructionFile, home string) string {
 	}
 	return fmt.Sprintf("%s is %d KB (about %d tokens if loaded, estimated from size). %s, so a new session may start with it; whether one did is not observed. The application does not edit it.",
 		path, file.Bytes>>10, file.EstimatedTokens, file.Rule)
+}
+
+// InstructionWarnings describes the oversized instruction files a harness would
+// load for worktree, given the user's home directory.
+func InstructionWarnings(worktree, home string) []string {
+	var warnings []string
+	for _, file := range oversizedInstructionFiles(worktree, home) {
+		warnings = append(warnings, instructionWarning(file, home))
+	}
+	return warnings
 }

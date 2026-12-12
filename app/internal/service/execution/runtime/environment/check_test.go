@@ -1,4 +1,4 @@
-package issues
+package environment
 
 import (
 	"context"
@@ -24,13 +24,13 @@ func TestEnvironmentPreflightRejectsUnsupportedNodeBeforeInference(t *testing.T)
 	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"scripts":{"test":"node --experimental-strip-types --test"}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := environmentCheck(context.Background(), dir, tools, 10*time.Second); err == nil {
+	if err := Check(context.Background(), dir, tools, 10*time.Second); err == nil {
 		t.Fatal("unsupported Node accepted")
 	}
 	if err := os.WriteFile(filepath.Join(tools, "node"), []byte("#!/bin/sh\necho v22.14.0\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := environmentCheck(context.Background(), dir, tools, 10*time.Second); err != nil {
+	if err := Check(context.Background(), dir, tools, 10*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	files, err := filepath.Glob(filepath.Join(dir, ".ae-preflight-*"))
@@ -88,7 +88,7 @@ func TestManifestsAreReadOnlyFromRegularFilesOfTheWorktree(t *testing.T) {
 					t.Fatal(err)
 				}
 				done := make(chan error, 1)
-				go func() { done <- environmentCheck(context.Background(), dir, tools, 10*time.Second) }()
+				go func() { done <- Check(context.Background(), dir, tools, 10*time.Second) }()
 				select {
 				case err := <-done:
 					if kind.ok {
@@ -97,7 +97,7 @@ func TestManifestsAreReadOnlyFromRegularFilesOfTheWorktree(t *testing.T) {
 						}
 						return
 					}
-					if failure := preflightFailure(err); failure == nil || failure.Code != codeManifestUnreadable {
+					if failure := AsPreflightError(err); failure == nil || failure.Code != codeManifestUnreadable {
 						t.Fatalf("environmentCheck = %v, want an unreadable manifest", err)
 					}
 				case <-time.After(20 * time.Second):
@@ -149,7 +149,7 @@ func TestDependenciesAreFoundInTheRepositoryAboveAnIsolatedWorktree(t *testing.T
 	if err := os.WriteFile(filepath.Join(worktree, "package.json"), []byte(`{"devDependencies":{"typescript":"5.7.3"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := environmentCheck(context.Background(), worktree, tools, 10*time.Second); err != nil {
+	if err := Check(context.Background(), worktree, tools, 10*time.Second); err != nil {
 		t.Fatalf("a declared dependency installed in the repository must pass preflight: %v", err)
 	}
 	if err := os.RemoveAll(filepath.Join(repo, "node_modules")); err != nil {
@@ -157,10 +157,10 @@ func TestDependenciesAreFoundInTheRepositoryAboveAnIsolatedWorktree(t *testing.T
 	}
 	// A fresh worktree has no node_modules; that is not a reason to refuse a
 	// valid repository. The agent installs, and preflight says so as a warning.
-	if err := environmentCheck(context.Background(), worktree, tools, 10*time.Second); err != nil {
+	if err := Check(context.Background(), worktree, tools, 10*time.Second); err != nil {
 		t.Fatalf("missing dependencies must not fail preflight: %v", err)
 	}
-	if got := environmentWarnings(worktree, tools); len(got) != 1 || !strings.Contains(got[0], "npm install --no-package-lock") {
+	if got := Warnings(worktree, tools); len(got) != 1 || !strings.Contains(got[0], "npm install --no-package-lock") {
 		t.Fatalf("missing dependencies must be reported with a remedy: %q", got)
 	}
 }
@@ -206,8 +206,8 @@ func TestGoToolchainFollowsTheModuleAndUsesACachedToolchain(t *testing.T) {
 	tools := fakeTools(t, map[string]string{"go": goSelection})
 
 	// Not cached: the failure names the toolchain gap and never downloads.
-	err := environmentCheck(context.Background(), dir, tools, 5*time.Second)
-	failure := preflightFailure(err)
+	err := Check(context.Background(), dir, tools, 5*time.Second)
+	failure := AsPreflightError(err)
 	if failure == nil || failure.Code != codeGoToolchainMissing || failure.Path != "app" {
 		t.Fatalf("uncached toolchain = %#v (%v)", failure, err)
 	}
@@ -222,7 +222,7 @@ func TestGoToolchainFollowsTheModuleAndUsesACachedToolchain(t *testing.T) {
 
 	// Cached: the same module passes although the installed Go is older.
 	writeFiles(t, home, map[string]string{".cached": ""})
-	if err := environmentCheck(context.Background(), dir, tools, 5*time.Second); err != nil {
+	if err := Check(context.Background(), dir, tools, 5*time.Second); err != nil {
 		t.Fatalf("a cached toolchain must satisfy go.mod: %v", err)
 	}
 }
@@ -231,7 +231,7 @@ func TestGoVersionBelowTheModuleIsReportedWhenSelectionIsPinnedLocal(t *testing.
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"go.mod": "module x\n\ngo 1.26.11\n"})
 	tools := fakeTools(t, map[string]string{"go": `echo "go version go1.25.10 darwin/arm64"`})
-	failure := preflightFailure(environmentCheck(context.Background(), dir, tools, 5*time.Second))
+	failure := AsPreflightError(Check(context.Background(), dir, tools, 5*time.Second))
 	if failure == nil || failure.Code != codeGoVersion || failure.Key != "go.version" {
 		t.Fatalf("failure = %#v", failure)
 	}
@@ -241,9 +241,9 @@ func TestMissingRequiredToolIsActionableAndSanitized(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"web/package.json": "{}"})
 	tools := fakeTools(t, map[string]string{"node": "echo v22.14.0"})
-	err := environmentCheck(context.Background(), dir, tools, 5*time.Second)
-	failure := preflightFailure(err)
-	if failure == nil || failure.Code != codeToolMissing || failure.Key != "executable.npm" || failure.Path != "web" {
+	err := Check(context.Background(), dir, tools, 5*time.Second)
+	failure := AsPreflightError(err)
+	if failure == nil || failure.Code != CodeToolMissing || failure.Key != "executable.npm" || failure.Path != "web" {
 		t.Fatalf("failure = %#v (%v)", failure, err)
 	}
 	if failure.Remediation == "" || strings.Contains(failure.Report(), dir) {
@@ -274,29 +274,29 @@ func TestOptionalProjectToolDoesNotBlockButARepositoryRequirementDoes(t *testing
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"go.mod": "module x\n"})
 	tools := fakeTools(t, map[string]string{"go": `echo "go version go1.26.11 darwin/arm64"`})
-	if err := environmentCheck(context.Background(), dir, tools, 5*time.Second); err != nil {
+	if err := Check(context.Background(), dir, tools, 5*time.Second); err != nil {
 		t.Fatalf("a repository whose tools exist must pass: %v", err)
 	}
 	if err := os.Remove(filepath.Join(tools, "go")); err != nil {
 		t.Fatal(err)
 	}
-	if failure := preflightFailure(environmentCheck(context.Background(), dir, tools, 5*time.Second)); failure == nil || failure.Code != codeToolMissing {
+	if failure := AsPreflightError(Check(context.Background(), dir, tools, 5*time.Second)); failure == nil || failure.Code != CodeToolMissing {
 		t.Fatalf("missing go for a Go module = %#v", failure)
 	}
 }
 
 func TestDiagnosticsAreSanitized(t *testing.T) {
 	t.Setenv("HOME", "/Users/someone")
-	got := sanitizeDiagnostic("failed in /work/tree/app with /Users/someone/.npmrc token=abc123 Bearer xyz\nline two\x00", "/work/tree")
+	got := Sanitize("failed in /work/tree/app with /Users/someone/.npmrc token=abc123 Bearer xyz\nline two\x00", "/work/tree")
 	for _, leaked := range []string{"/work/tree", "/Users/someone", "abc123", "xyz", "\n", "\x00"} {
 		if strings.Contains(got, leaked) {
 			t.Errorf("%q leaked from %q", leaked, got)
 		}
 	}
-	if long := sanitizeDiagnostic(strings.Repeat("x", 5000)); len([]rune(long)) > maxDiagnosticRunes {
+	if long := Sanitize(strings.Repeat("x", 5000)); len([]rune(long)) > maxDiagnosticRunes {
 		t.Fatalf("diagnostic length %d", len([]rune(long)))
 	}
-	if got := identifier("my repo/é"); strings.ContainsAny(got, " é") {
+	if got := Identifier("my repo/é"); strings.ContainsAny(got, " é") {
 		t.Fatalf("identifier = %q", got)
 	}
 }

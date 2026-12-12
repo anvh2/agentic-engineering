@@ -18,6 +18,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
@@ -348,8 +349,8 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		Durable:     coord,
 		Events:      events,
 		Agents:      registry,
-		Context:     issues.NewContextBuilder(coord),
-		Knowledge:   issues.LoadAgentKnowledge,
+		Context:     runtime.NewContextBuilder(coord),
+		Knowledge:   runtime.LoadAgentKnowledge,
 		Harness:     mh.resolve,
 		EvidenceDir: filepath.Join(dir, "evidence"),
 		Log:         logr.Discard(),
@@ -363,8 +364,9 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		}
 	}()
 
-	// 1. PreviewExecutionContext must be read-only and match runtime ContextBuilder.
-	preview, err := svc.PreviewExecutionContext(ctx, assignee.ID, project.ID)
+	// 1. A context preview must be read-only and match runtime ContextBuilder.
+	previews := runtime.NewPreviews(registry, coord, runtime.NewContextBuilder(coord), logr.Discard())
+	preview, err := previews.Context(ctx, assignee.ID, project.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -381,7 +383,7 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		t.Errorf("preview missing project profile instructions: %s", preview.EffectiveInstructions)
 	}
 	if claudeBase.Calls() != 0 || codexBase.Calls() != 0 {
-		t.Fatal("PreviewExecutionContext must not invoke any agent")
+		t.Fatal("a context preview must not invoke any agent")
 	}
 
 	// 2. Start execution and wait for PhaseInReview.

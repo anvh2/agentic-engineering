@@ -26,7 +26,9 @@ import (
 	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/environment"
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
@@ -37,66 +39,6 @@ import (
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
-
-// PreviewExecutionContext composes the read-only execution context for an agent
-// and optional globally-selected project using the same ContextBuilder that
-// runtime execution uses. It never creates an execution or launches an agent.
-func (s *Service) PreviewExecutionContext(ctx context.Context, agentID, projectID string) (ExecutionContextPreview, error) {
-	if strings.TrimSpace(agentID) == "" {
-		return ExecutionContextPreview{}, ErrInvalidRequest
-	}
-	agents, err := s.agents.List(ctx)
-	if err != nil {
-		return ExecutionContextPreview{}, err
-	}
-	var profile teammodel.Profile
-	var found bool
-	for _, a := range agents {
-		if a.ID == agentID {
-			profile = a
-			found = true
-			break
-		}
-	}
-	if !found {
-		return ExecutionContextPreview{}, ErrNotFound
-	}
-	var projectPtr *projectmodel.Project
-	var repoDirs []string
-	if strings.TrimSpace(projectID) != "" {
-		p, err := s.board.WorkingProject(ctx, projectID)
-		if err != nil {
-			if errors.Is(err, store.ErrMissing) {
-				projectPtr = nil
-			} else {
-				return ExecutionContextPreview{}, s.boardError(err)
-			}
-		} else {
-			projectPtr = &p
-			for _, r := range p.Repositories {
-				if r.Path != "" {
-					repoDirs = append(repoDirs, r.Path)
-				}
-			}
-		}
-	}
-	builder := s.contextBuilder
-	if builder == nil {
-		builder = NewContextBuilder(nil)
-	}
-	preview, err := builder.BuildExecutionContext(ctx, ExecutionContextSource{
-		Profile:        profile,
-		Project:        projectPtr,
-		RepositoryDirs: repoDirs,
-	})
-	if err != nil {
-		return ExecutionContextPreview{}, err
-	}
-	if preview.knowledgeProblem != nil {
-		s.log.WithName("Service.PreviewExecutionContext").Error(preview.knowledgeProblem, "BuildKnowledgeContext", "agent_id", agentID)
-	}
-	return preview, nil
-}
 
 const (
 	defaultMaxReviewRounds = 3
@@ -154,22 +96,6 @@ type Records interface {
 	SaveMessageDeliveries(context.Context, []collmodel.MessageDelivery) error
 }
 
-// Knowledge is the engineering knowledge selected for one agent.
-type Knowledge struct {
-	Version   string
-	Status    string
-	Revision  string
-	Bootstrap string
-	Index     string
-	Loaded    []string // selected for this turn
-	Available []string // on-demand files materialized for this turn
-	Directory string   // on-demand documents; valid until Release
-	Release   func() error
-}
-
-// KnowledgeLoader loads an agent's knowledge for the given repositories.
-type KnowledgeLoader func(ctx context.Context, profile teammodel.Profile, repositoryDirs []string) (Knowledge, error)
-
 // HarnessResolver returns the authenticated executable and a catalog-validated
 // model override. An empty resolved model delegates to the harness default.
 type HarnessResolver func(ctx context.Context, harness, model string) (agent.Binary, string, error)
@@ -182,8 +108,8 @@ type Config struct {
 	Durable     Records
 	Events      *store.EventWriter
 	Agents      *team.Registry
-	Context     *ContextBuilder
-	Knowledge   KnowledgeLoader
+	Context     *runtime.ContextBuilder
+	Knowledge   runtime.KnowledgeLoader
 	Harness     HarnessResolver
 	EvidenceDir string
 	// Heartbeat is how often a running turn checkpoints its progress. Zero
@@ -206,12 +132,8 @@ type Config struct {
 	// RolePreferences returns the owner's explicit skill exclusions for a role
 	// and harness ("CLAUDE" or "CODEX"), the signature of the Environment
 	// Doctor's role preferences (PR #152). Nil inherits every native default.
-	RolePreferences RolePreferences
+	RolePreferences runtime.RolePreferences
 }
-
-// RolePreferences reads explicit owner overrides; it never discovers or stores
-// them (see agent.LaunchPreferences).
-type RolePreferences func(ctx context.Context, role, harness string) ([]string, error)
 
 // Service owns every issue execution. It is safe for concurrent use; each
 // execution has its own worktrees, objective, sessions and worker.
@@ -222,8 +144,8 @@ type Service struct {
 	durable        Records
 	events         *store.EventWriter
 	agents         *team.Registry
-	contextBuilder *ContextBuilder
-	knowledge      KnowledgeLoader
+	contextBuilder *runtime.ContextBuilder
+	knowledge      runtime.KnowledgeLoader
 	harness        HarnessResolver
 	evidenceDir    string
 	notify         func(string)
@@ -234,7 +156,7 @@ type Service struct {
 	probeTimeout   time.Duration
 	tracer         *tracing.Recorder
 	settings       func(context.Context) (configuration.DesktopSettings, error)
-	preferences    RolePreferences
+	launcher       *runtime.Launcher
 	deliveries     Deliveries
 
 	ctx        context.Context
@@ -307,7 +229,7 @@ type execution struct {
 	pending          map[coordination.Duty][]pendingMessage
 	queued           []queuedComment // Director comments written before the objective existed
 	projectSnapshot  *projectmodel.Project
-	contextSnapshots map[coordination.Duty]ExecutionContextPreview
+	contextSnapshots map[coordination.Duty]runtime.ExecutionContextPreview
 	snapshotsUnsaved bool                           // contextSnapshots changed since the last checkpoint; guarded by Service.mu
 	requestID        string                         // the Director action that began this attempt
 	requests         map[string]bool                // every accepted action; true for a fresh start
@@ -352,12 +274,12 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 	}
 	contextBuilder := cfg.Context
 	if contextBuilder == nil {
-		contextBuilder = NewContextBuilder(nil)
+		contextBuilder = runtime.NewContextBuilder(nil)
 	}
 	s := &Service{
 		tracer:         cfg.Tracer,
 		settings:       cfg.Settings,
-		preferences:    cfg.RolePreferences,
+		launcher:       runtime.NewLauncher(cfg.Settings, cfg.RolePreferences),
 		deliveries:     cfg.Deliveries,
 		turns:          cfg.Turns,
 		store:          cfg.Store,
@@ -1338,13 +1260,11 @@ func (s *Service) assignment(ctx context.Context, req StartRequest) (teammodel.P
 		return none, none, erp.IssueAssignmentRequired
 	}
 	for _, p := range []*teammodel.Profile{&assignee, &reviewer} {
-		if strings.TrimSpace(p.KnowledgeRoot) == "" && s.contextBuilder != nil && s.contextBuilder.store != nil {
-			source, err := s.contextBuilder.store.KnowledgeSource(ctx)
-			if err != nil {
-				return none, none, err
-			}
-			p.KnowledgeRoot = source["root"]
+		root, err := s.contextBuilder.KnowledgeRoot(ctx, *p)
+		if err != nil {
+			return none, none, err
 		}
+		p.KnowledgeRoot = root
 		if strings.TrimSpace(p.KnowledgeRoot) == "" {
 			return none, none, erp.IssueKnowledgeRequired
 		}
@@ -1599,7 +1519,7 @@ func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 		} else {
 			s.recordLocked(e, "lifecycle", "Runtime", "Execution failed: "+e.view.Error)
 		}
-		if failure := preflightFailure(err); failure != nil {
+		if failure := environment.AsPreflightError(err); failure != nil {
 			s.recordLocked(e, "preflight", "Runtime", failure.Report())
 		}
 	}

@@ -10,10 +10,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+
 	"github.com/go-logr/logr"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	teamSvc "github.com/anvh2/agentic-engineering/app/internal/service/team"
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
@@ -246,9 +247,9 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 
 	// The execution context uses the SQLite role text once; the role document
 	// that the manifest also marks as bootstrap is not injected again.
-	builder := issues.NewContextBuilder(a.store)
+	builder := runtime.NewContextBuilder(a.store)
 	profile := team.Profile{ID: "00000000-0000-4000-8000-000000000002", Name: "Andrew", Username: "andrew", Role: "Developer", Harness: team.HarnessClaude, KnowledgeRoot: root}
-	preview, err := builder.BuildExecutionContext(ctx, issues.ExecutionContextSource{Profile: profile})
+	preview, err := builder.BuildExecutionContext(ctx, runtime.ExecutionContextSource{Profile: profile})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,8 +271,8 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 	if _, err := a.store.Roles(ctx); err != nil {
 		t.Fatal(err)
 	}
-	empty := issues.NewContextBuilder(emptyRoles{a.store})
-	fallback, err := empty.BuildExecutionContext(ctx, issues.ExecutionContextSource{Profile: profile})
+	empty := runtime.NewContextBuilder(emptyRoles{a.store})
+	fallback, err := empty.BuildExecutionContext(ctx, runtime.ExecutionContextSource{Profile: profile})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,11 +320,11 @@ func TestRealPackBootstrapSizeAndNoDuplicateRole(t *testing.T) {
 	a := open(t, filepath.Join(t.TempDir(), "ae.db"))
 	defer a.close(t)
 	a.sync(t, root)
-	builder := issues.NewContextBuilder(a.store)
+	builder := runtime.NewContextBuilder(a.store)
 	for _, role := range []string{"Architect", "Developer", "Lead", "Reviewer"} {
 		for _, languages := range [][]string{nil, {"go"}, {"go", "typescript"}} {
 			profile := team.Profile{ID: "00000000-0000-4000-8000-0000000000b1", Name: "X", Username: "x", Role: role, Harness: team.HarnessClaude, KnowledgeRoot: root, Languages: languages}
-			preview, err := builder.BuildExecutionContext(ctx, issues.ExecutionContextSource{Profile: profile})
+			preview, err := builder.BuildExecutionContext(ctx, runtime.ExecutionContextSource{Profile: profile})
 			if err != nil || preview.KnowledgeVersion == "unavailable" {
 				t.Fatalf("%s %v: %v %s", role, languages, err, preview.KnowledgeStatus)
 			}

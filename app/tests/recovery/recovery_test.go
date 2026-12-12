@@ -10,6 +10,7 @@ import (
 	"github.com/go-logr/logr"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
@@ -31,8 +32,8 @@ func (unusedTurns) RunTurn(context.Context, execruntime.TurnRequest) (execruntim
 	return execruntime.TurnReport{}, errUnexpected
 }
 
-func unusedKnowledge(context.Context, teammodel.Profile, []string) (issues.Knowledge, error) {
-	return issues.Knowledge{}, errUnexpected
+func unusedKnowledge(context.Context, teammodel.Profile, []string) (runtime.Knowledge, error) {
+	return runtime.Knowledge{}, errUnexpected
 }
 
 func unusedHarness(context.Context, string, string) (agent.Binary, string, error) {

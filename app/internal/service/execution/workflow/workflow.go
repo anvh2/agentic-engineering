@@ -18,7 +18,10 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/environment"
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
@@ -182,7 +185,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 	if err := s.progress(e, PhasePreparing, "Loading engineering knowledge"); err != nil {
 		return err
 	}
-	snapshots := make(map[coordination.Duty]ExecutionContextPreview, len(members))
+	snapshots := make(map[coordination.Duty]runtime.ExecutionContextPreview, len(members))
 	build, buildParent := s.startStep(e, "CONTEXT", "context.build", nil)
 	for _, p := range members {
 		knowledge, err := s.knowledge(ctx, p.profile, dirs)
@@ -204,7 +207,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 				s.endStep(e, build, buildParent, err)
 				return err
 			}
-			snap, err := s.contextBuilder.BuildExecutionContext(ctx, ExecutionContextSource{
+			snap, err := s.contextBuilder.BuildExecutionContext(ctx, runtime.ExecutionContextSource{
 				Profile:            p.profile,
 				Project:            e.projectSnapshot,
 				RepositoryDirs:     dirs,
@@ -877,7 +880,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	if turnParent == nil {
 		turnParent = e.runSpan
 	}
-	profile := s.nativeProfile(ctx, p.profile.Harness)
+	profile := s.launcher.Profile(ctx, p.profile.Harness)
 	turnSpan := trace.Start(turnParent, "AGENT", "agent.turn", observability.SourceAeRuntime, turnKey, map[string]string{
 		"phase": string(phase), "purpose": strings.ReplaceAll(purpose, " ", "_"), "duty": strings.ToUpper(string(p.duty)),
 		"harness": identifierOr(p.profile.Harness, "unknown"), "native_profile": profile,
@@ -889,7 +892,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		s.recordModelRejection(e, p, err)
 		return none, fmt.Errorf("%s: %w", p.profile.Name, err)
 	}
-	launch, err := s.launchConfig(ctx, p, binary.Kind, profile)
+	launch, err := s.launcher.Config(ctx, p.profile, binary.Kind, profile)
 	if err != nil {
 		logger.Error(err, "LaunchConfig")
 		return none, fmt.Errorf("%s: %w", p.profile.Name, err)
@@ -961,10 +964,10 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	if !resumes {
 		appendPart("objective_context", "the objective, for a native session that does not hold it yet", objectiveContext(e))
 	}
-	if text := environmentPrompt(p, e.checkouts, e.request); text != "" {
+	if text := environment.Prompt(p.searchPath, e.checkouts, e.request.Title, e.request.Description); text != "" {
 		appendPart("environment_limits", "what the worktrees lack for their checks", text)
 	}
-	if profile == profileLean {
+	if profile == configuration.NativeProfileLean {
 		appendPart("lean_read_guidance", "scoped reads", "\n\nUse filtered CLI searches and scoped file ranges. Open only relevant on-demand knowledge.")
 	}
 	if e.view.Attempt > e.firstAttempt() {
@@ -1387,7 +1390,7 @@ func (s *Service) progress(e *execution, phase Phase, detail string) error {
 	return s.persistLocked(e)
 }
 
-func instructions(e *execution, p *participant, k Knowledge, snap ExecutionContextPreview) string {
+func instructions(e *execution, p *participant, k runtime.Knowledge, snap runtime.ExecutionContextPreview) string {
 	peer, duty, peerDuty := &e.reviewer, "ASSIGNEE (implementation)", "independent reviewer"
 	if p.duty == coordination.DutyReviewer {
 		peer, duty, peerDuty = &e.assignee, "INDEPENDENT REVIEWER", "assignee"

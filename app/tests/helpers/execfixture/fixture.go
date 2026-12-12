@@ -24,6 +24,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
@@ -79,7 +80,7 @@ type Options struct {
 	Delivery *Delivery
 	// RolePreferences supplies explicit role launch overrides, as the
 	// Environment Doctor's role preferences would. Nil keeps native defaults.
-	RolePreferences issues.RolePreferences
+	RolePreferences runtime.RolePreferences
 }
 
 // Delivery names the boundaries of Delivery Management. A nil Git is the real
@@ -121,6 +122,8 @@ type Fixture struct {
 	Core          coretest.Services
 	Service       *issues.Service
 	Conversations *collaboration.Conversations
+	// Launcher previews launches with the same settings and preferences.
+	Launcher *runtime.Launcher
 	// Projects and Work are the board modules over the same store.
 	Projects *project.Service
 	Work     *work.Service
@@ -319,8 +322,8 @@ func (f *Fixture) start(t *testing.T) {
 		Durable:    durable,
 		Events:     f.events,
 		Agents:     f.Agents,
-		Context:    issues.NewContextBuilder(f.DB),
-		Knowledge:  issues.LoadAgentKnowledge,
+		Context:    runtime.NewContextBuilder(f.DB),
+		Knowledge:  runtime.LoadAgentKnowledge,
 		Harness: func(_ context.Context, harness, model string) (agent.Binary, string, error) {
 			f.mu.Lock()
 			resolve := f.resolve
@@ -343,6 +346,7 @@ func (f *Fixture) start(t *testing.T) {
 	})
 	must(t, "start issue service", err)
 	f.Conversations = collaboration.NewConversations(f.DB, log)
+	f.Launcher = runtime.NewLauncher(f.settingsReader(), f.options.RolePreferences)
 	f.Projects = project.New(f.DB, log)
 	f.Work = work.New(f.DB, f.Service, log)
 	// The application wires the runner's message observer to the issue service

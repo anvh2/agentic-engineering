@@ -8,7 +8,7 @@ import { agentActivity, inactiveAgents } from "../services/team-registry";
 import type { Agent } from "../types";
 import { knowledgeForAgent, knowledgeDisplayName, knowledgeRoleName, knowledgeApplicable } from "../services/knowledge-source";
 import { PreviewExecutionContext } from "../wailsjs/go/cmd/IssueRuntime";
-import { issues } from "../wailsjs/go/models";
+import { runtime } from "../wailsjs/go/models";
 import { nativeRuntime } from "../services/issue-runtime";
 import { roleReadOnly } from "../services/roles";
 function runtimeLines(name:Agent):string {
@@ -634,7 +634,7 @@ export function toggleKnowledgeGroup(target:Element,ctx:ViewContext):boolean {
  return true;
 }
 
-const contextPreviewCache = new Map<string, {loading?: boolean; error?: string; data?: issues.ExecutionContextPreview}>();
+const contextPreviewCache = new Map<string, {loading?: boolean; error?: string; data?: runtime.ExecutionContextPreview}>();
 
 export function invalidateExecutionContextPreview(): void {
  contextPreviewCache.clear();

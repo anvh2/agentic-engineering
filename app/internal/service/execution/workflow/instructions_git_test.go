@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
@@ -37,7 +38,7 @@ func TestCodexAssigneeIsToldItsSandboxCannotWriteGitMetadata(t *testing.T) {
 				p = &e.reviewer
 			}
 			p.duty = c.duty
-			got := strings.Contains(instructions(e, p, Knowledge{}, ExecutionContextPreview{}), codexGitMetadataRule)
+			got := strings.Contains(instructions(e, p, runtime.Knowledge{}, runtime.ExecutionContextPreview{}), codexGitMetadataRule)
 			if got != c.want {
 				t.Errorf("%s under %s: rule present = %v, want %v", c.name, policy, got, c.want)
 			}

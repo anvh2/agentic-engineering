@@ -169,7 +169,7 @@ func TestLaunchPreviewMatchesExecution(t *testing.T) {
 			preferences.set("Developer", "CLAUDE", "ui-ux-pro-max")
 			f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Description: testCriteria, RolePreferences: preferences.read})
 			f.SetNativeProfile(t, profile)
-			preview, err := f.Service.PreviewLaunch(context.Background(), "CLAUDE", []string{"ui-ux-pro-max"})
+			preview, err := f.Launcher.Preview(context.Background(), "CLAUDE", []string{"ui-ux-pro-max"})
 			if err != nil || preview.Refusal != "" {
 				t.Fatalf("preview %+v, %v", preview, err)
 			}
@@ -184,11 +184,11 @@ func TestLaunchPreviewMatchesExecution(t *testing.T) {
 				len(preview.Native.SkillOverrides) != 1 || preview.Native.SkillOverrides["ui-ux-pro-max"] != native.SkillOverrides["ui-ux-pro-max"] {
 				t.Fatalf("preview %+v differs from executed launch %+v (%+v)", preview, launch, native)
 			}
-			refused, err := f.Service.PreviewLaunch(context.Background(), "CODEX", []string{"comfy"})
+			refused, err := f.Launcher.Preview(context.Background(), "CODEX", []string{"comfy"})
 			if err != nil || refused.Refusal == "" || refused.Fingerprint != "" {
 				t.Fatalf("a Codex exclusion must preview as refused: %+v, %v", refused, err)
 			}
-			if inherited, err := f.Service.PreviewLaunch(context.Background(), "CODEX", nil); err != nil || inherited.Refusal != "" || len(inherited.Native.CodexConfig) != 0 {
+			if inherited, err := f.Launcher.Preview(context.Background(), "CODEX", nil); err != nil || inherited.Refusal != "" || len(inherited.Native.CodexConfig) != 0 {
 				t.Fatalf("Codex without exclusions keeps native defaults: %+v, %v", inherited, err)
 			}
 		})

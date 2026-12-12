@@ -1,4 +1,4 @@
-package issues
+package runtime
 
 import (
 	"context"
@@ -114,13 +114,13 @@ type ExecutionContextPreview struct {
 	Directory string `json:"-"`
 	// Release cleans up Directory when KeepDirectory is true.
 	Release func() error `json:"-"`
-	// knowledgeProblem keeps the cause for the caller's log. The preview itself
+	// KnowledgeProblem keeps the cause for the caller's log. The preview itself
 	// carries no internal error text.
-	knowledgeProblem error
+	KnowledgeProblem error `json:"-"`
 }
 
-// contextStore is the SQLite-backed portion of the context resolution.
-type contextStore interface {
+// ContextStore is the SQLite-backed portion of the context resolution.
+type ContextStore interface {
 	Roles(context.Context) (map[string]string, error)
 	GlobalKnowledge(context.Context, string) (map[string]string, error)
 	KnowledgeSource(context.Context) (map[string]string, error)
@@ -130,11 +130,11 @@ type contextStore interface {
 // Its output is deterministic given the same inputs; it never starts an agent
 // or calls any inference API.
 type ContextBuilder struct {
-	store contextStore
+	store ContextStore
 }
 
 // NewContextBuilder returns a ContextBuilder backed by the given store.
-func NewContextBuilder(s contextStore) *ContextBuilder {
+func NewContextBuilder(s ContextStore) *ContextBuilder {
 	return &ContextBuilder{store: s}
 }
 
@@ -224,7 +224,7 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src Executio
 		if err != nil {
 			preview.KnowledgeVersion = "unavailable"
 			preview.KnowledgeStatus = "could not be loaded; check the knowledge source"
-			preview.knowledgeProblem = err
+			preview.KnowledgeProblem = err
 		} else {
 			preview.KnowledgeVersion = kctx.Version
 			preview.KnowledgeStatus = kctx.Status
@@ -382,4 +382,17 @@ func (p ExecutionContextPreview) effectiveInstructions() string {
 		}
 	}
 	return strings.TrimSpace(b.String())
+}
+
+// KnowledgeRoot returns the knowledge pack an agent loads from: its own, or
+// else the persisted knowledge source.
+func (b *ContextBuilder) KnowledgeRoot(ctx context.Context, profile teammodel.Profile) (string, error) {
+	if strings.TrimSpace(profile.KnowledgeRoot) != "" || b == nil || b.store == nil {
+		return profile.KnowledgeRoot, nil
+	}
+	source, err := b.store.KnowledgeSource(ctx)
+	if err != nil {
+		return "", err
+	}
+	return source["root"], nil
 }

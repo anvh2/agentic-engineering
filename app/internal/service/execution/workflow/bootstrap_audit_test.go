@@ -3,12 +3,12 @@ package issues_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"os"
 	"path/filepath"
 	"sort"
 	"testing"
 
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
@@ -40,7 +40,7 @@ func TestBootstrapPayloadAudit(t *testing.T) {
 	for _, r := range roleDefs {
 		roles[r.Name] = r.Instructions
 	}
-	builder := issues.NewContextBuilder(auditStore{roles: roles})
+	builder := runtime.NewContextBuilder(auditStore{roles: roles})
 	type row struct {
 		Mode, Role, Languages      string
 		RoleBytes, BootstrapBytes  int
@@ -53,7 +53,7 @@ func TestBootstrapPayloadAudit(t *testing.T) {
 	for _, manifestFirst := range []bool{false, true} {
 		for _, role := range []string{"Developer", "Reviewer"} {
 			for _, languages := range [][]string{{"go"}, {"go", "typescript"}} {
-				preview, err := builder.BuildExecutionContext(ctx, issues.ExecutionContextSource{
+				preview, err := builder.BuildExecutionContext(ctx, runtime.ExecutionContextSource{
 					Profile: team.Profile{ID: "audit", Name: "Audit", Role: role, Harness: "Claude", Languages: languages},
 					Task:    "Fix a failing Go test and update the TypeScript client", Phase: "implement", KnowledgeRoot: root,
 					ManifestFirst: manifestFirst,

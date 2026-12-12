@@ -6,6 +6,7 @@ import {doctor} from '../models';
 import {collaboration} from '../models';
 import {team} from '../models';
 import {deliveries} from '../models';
+import {runtime} from '../models';
 import {configuration} from '../models';
 import {project} from '../models';
 
@@ -41,9 +42,9 @@ export function ListWorkingIssues():Promise<Array<working.Issue>>;
 
 export function PreviewDelivery(arg1:string,arg2:string):Promise<deliveries.PlanView>;
 
-export function PreviewExecutionContext(arg1:string,arg2:string):Promise<issues.ExecutionContextPreview>;
+export function PreviewExecutionContext(arg1:string,arg2:string):Promise<runtime.ExecutionContextPreview>;
 
-export function PreviewRoleLaunch(arg1:string,arg2:Array<string>):Promise<issues.LaunchPreview>;
+export function PreviewRoleLaunch(arg1:string,arg2:Array<string>):Promise<runtime.LaunchPreview>;
 
 export function SaveTeamAgents(arg1:Array<team.Profile>):Promise<void>;
 

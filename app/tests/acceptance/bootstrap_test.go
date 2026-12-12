@@ -8,9 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+
 	"github.com/go-logr/logr"
 
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
@@ -134,7 +135,7 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	context1 := func(a *instance) string {
-		preview, err := issues.NewContextBuilder(a.db).BuildExecutionContext(ctx, issues.ExecutionContextSource{Profile: profiles[0]})
+		preview, err := runtime.NewContextBuilder(a.db).BuildExecutionContext(ctx, runtime.ExecutionContextSource{Profile: profiles[0]})
 		if err != nil {
 			t.Fatal(err)
 		}

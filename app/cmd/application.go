@@ -29,6 +29,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
 	"github.com/anvh2/agentic-engineering/app/internal/service/configuration"
 	discoveryModel "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer"
@@ -104,6 +105,8 @@ func Run() error {
 		Issues: desktop.NewIssueRuntime(app.session, desktop.IssueSources{
 			Issues:         app.readyIssues,
 			Conversations:  app.readyConversations,
+			Previews:       app.readyPreviews,
+			Launcher:       app.readyLauncher,
 			Projects:       app.readyProjects,
 			Work:           app.readyWork,
 			Team:           app.readyTeam,
@@ -164,6 +167,30 @@ func (a *application) readyConversations() (*collaboration.Conversations, error)
 	defer a.mu.RUnlock()
 	if a.issues != nil {
 		return a.issues.conversations, nil
+	}
+	if a.startFailed {
+		return nil, erp.IssueExecutionFailed
+	}
+	return nil, erp.NotReady
+}
+
+func (a *application) readyPreviews() (*runtime.Previews, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.issues != nil {
+		return a.issues.previews, nil
+	}
+	if a.startFailed {
+		return nil, erp.IssueExecutionFailed
+	}
+	return nil, erp.NotReady
+}
+
+func (a *application) readyLauncher() (*runtime.Launcher, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.issues != nil {
+		return a.issues.launcher, nil
 	}
 	if a.startFailed {
 		return nil, erp.IssueExecutionFailed

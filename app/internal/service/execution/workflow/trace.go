@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/anvh2/agentic-engineering/app/internal/pkg/buildinfo"
 	"maps"
 	"math"
 	"slices"
@@ -14,7 +13,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/buildinfo"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/environment"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 )
@@ -119,7 +122,7 @@ func (s *Service) endStep(e *execution, span, parent *tracing.Span, err error) {
 	if span == nil {
 		return
 	}
-	if failure := preflightFailure(err); failure != nil {
+	if failure := environment.AsPreflightError(err); failure != nil {
 		// Event names are text, not identifiers: they carry what the
 		// attributes cannot, already sanitized and bounded.
 		span.Event("Failure: "+failure.Detail, nil)
@@ -156,12 +159,12 @@ func errorAttributes(err error) map[string]string {
 	if isCancellation(err) {
 		return map[string]string{"error_code": "CANCELED"}
 	}
-	if failure := preflightFailure(err); failure != nil {
+	if failure := environment.AsPreflightError(err); failure != nil {
 		attributes := map[string]string{
-			"error_code": failure.Code, "failed_phase": preflightPhase, "requirement": failure.Key,
+			"error_code": failure.Code, "failed_phase": environment.Phase, "requirement": failure.Key,
 		}
 		if failure.Repository != "" {
-			attributes["repository"] = identifier(failure.Repository)
+			attributes["repository"] = environment.Identifier(failure.Repository)
 		}
 		return attributes
 	}
@@ -170,7 +173,7 @@ func errorAttributes(err error) map[string]string {
 
 // traceContext records planned selection and availability. Actual injection
 // versus reuse is recorded on the turn after native session identity is known.
-func traceContext(trace *tracing.Attempt, span *tracing.Span, snap ExecutionContextPreview, m agent.ContextMetrics, bootstrapKnown bool) []string {
+func traceContext(trace *tracing.Attempt, span *tracing.Span, snap runtime.ExecutionContextPreview, m agent.ContextMetrics, bootstrapKnown bool) []string {
 	if trace == nil {
 		return nil
 	}
@@ -218,7 +221,7 @@ func sanitizeVersion(value string) string {
 // traceTurnOutcome records measured context counters on the turn and, when the
 // harness reported usage, one MODEL span per model with that usage.
 func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tracing.Attempt, turn, knowledge *tracing.Span, turnKey, turnID string,
-	agentSnapshot, phase string, simulated bool, started time.Time, meter *agent.ContextMeter, requests *requestTracer, state string, tc turnContext, selected, bootstrap ExecutionContextPreview) {
+	agentSnapshot, phase string, simulated bool, started time.Time, meter *agent.ContextMeter, requests *requestTracer, state string, tc turnContext, selected, bootstrap runtime.ExecutionContextPreview) {
 	if trace == nil {
 		return
 	}
@@ -594,7 +597,7 @@ func (s *Service) traceAccepted(e *execution) {
 
 // traceAgentContext records one participant's selected context under the
 // context-building span.
-func (s *Service) traceAgentContext(e *execution, build *tracing.Span, p *participant, snap ExecutionContextPreview) {
+func (s *Service) traceAgentContext(e *execution, build *tracing.Span, p *participant, snap runtime.ExecutionContextPreview) {
 	trace := e.trace
 	if trace == nil || build == nil {
 		return
@@ -732,7 +735,7 @@ func contextFingerprint(instructions, prompt string) string {
 // each part of the phase prompt with its size, digest and token estimate.
 // Application-controlled context only: what the native harness adds around
 // this is not observable and is never claimed.
-func traceTurnContext(trace *tracing.Attempt, span *tracing.Span, m agent.ContextMetrics, tc turnContext, snap ExecutionContextPreview) {
+func traceTurnContext(trace *tracing.Attempt, span *tracing.Span, m agent.ContextMetrics, tc turnContext, snap runtime.ExecutionContextPreview) {
 	if trace == nil {
 		return
 	}

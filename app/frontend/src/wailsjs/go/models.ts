@@ -1724,128 +1724,6 @@ export namespace issues {
 		    return a;
 		}
 	}
-	export class ExecutionContextPreview {
-	    agentId: string;
-	    agentName: string;
-	    harness: string;
-	    role: string;
-	    roleInstructions: string;
-	    globalDocuments: Record<string, string>;
-	    assigned: string[];
-	    assignedGroups: string[];
-	    knowledgeRoot: string;
-	    knowledgeVersion: string;
-	    knowledgeStatus: string;
-	    knowledgeRevision: string;
-	    bootstrapContent: string;
-	    knowledgeIndex: string;
-	    loadedDocuments: string[];
-	    availableDocuments: string[];
-	    projectId?: string;
-	    projectName?: string;
-	    projectProfile?: project.ProjectProfile;
-	    projectTools?: Record<string, project.ProjectTool>;
-	    projectEnvironments?: project.ProjectEnvironment[];
-	    projectSources?: Record<string, Array<string>>;
-	    projectRepositories?: project.Repository[];
-	    projectKnowledge?: Record<string, string>;
-	    effectiveInstructions: string;
-	    contextDigest: string;
-	    estimatedTokens: number;
-	    builtAt: string;
-	    issueSpecificNote: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new ExecutionContextPreview(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.agentId = source["agentId"];
-	        this.agentName = source["agentName"];
-	        this.harness = source["harness"];
-	        this.role = source["role"];
-	        this.roleInstructions = source["roleInstructions"];
-	        this.globalDocuments = source["globalDocuments"];
-	        this.assigned = source["assigned"];
-	        this.assignedGroups = source["assignedGroups"];
-	        this.knowledgeRoot = source["knowledgeRoot"];
-	        this.knowledgeVersion = source["knowledgeVersion"];
-	        this.knowledgeStatus = source["knowledgeStatus"];
-	        this.knowledgeRevision = source["knowledgeRevision"];
-	        this.bootstrapContent = source["bootstrapContent"];
-	        this.knowledgeIndex = source["knowledgeIndex"];
-	        this.loadedDocuments = source["loadedDocuments"];
-	        this.availableDocuments = source["availableDocuments"];
-	        this.projectId = source["projectId"];
-	        this.projectName = source["projectName"];
-	        this.projectProfile = this.convertValues(source["projectProfile"], project.ProjectProfile);
-	        this.projectTools = this.convertValues(source["projectTools"], project.ProjectTool, true);
-	        this.projectEnvironments = this.convertValues(source["projectEnvironments"], project.ProjectEnvironment);
-	        this.projectSources = source["projectSources"];
-	        this.projectRepositories = this.convertValues(source["projectRepositories"], project.Repository);
-	        this.projectKnowledge = source["projectKnowledge"];
-	        this.effectiveInstructions = source["effectiveInstructions"];
-	        this.contextDigest = source["contextDigest"];
-	        this.estimatedTokens = source["estimatedTokens"];
-	        this.builtAt = source["builtAt"];
-	        this.issueSpecificNote = source["issueSpecificNote"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	export class LaunchPreview {
-	    profile: string;
-	    fingerprint?: string;
-	    native: agent.NativeLaunch;
-	    refusal?: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new LaunchPreview(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.profile = source["profile"];
-	        this.fingerprint = source["fingerprint"];
-	        this.native = this.convertValues(source["native"], agent.NativeLaunch);
-	        this.refusal = source["refusal"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
 	
 	
 	
@@ -2217,6 +2095,133 @@ export namespace project {
 	
 	
 	
+
+}
+
+export namespace runtime {
+	
+	export class ExecutionContextPreview {
+	    agentId: string;
+	    agentName: string;
+	    harness: string;
+	    role: string;
+	    roleInstructions: string;
+	    globalDocuments: Record<string, string>;
+	    assigned: string[];
+	    assignedGroups: string[];
+	    knowledgeRoot: string;
+	    knowledgeVersion: string;
+	    knowledgeStatus: string;
+	    knowledgeRevision: string;
+	    bootstrapContent: string;
+	    knowledgeIndex: string;
+	    loadedDocuments: string[];
+	    availableDocuments: string[];
+	    projectId?: string;
+	    projectName?: string;
+	    projectProfile?: project.ProjectProfile;
+	    projectTools?: Record<string, project.ProjectTool>;
+	    projectEnvironments?: project.ProjectEnvironment[];
+	    projectSources?: Record<string, Array<string>>;
+	    projectRepositories?: project.Repository[];
+	    projectKnowledge?: Record<string, string>;
+	    effectiveInstructions: string;
+	    contextDigest: string;
+	    estimatedTokens: number;
+	    builtAt: string;
+	    issueSpecificNote: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ExecutionContextPreview(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.agentId = source["agentId"];
+	        this.agentName = source["agentName"];
+	        this.harness = source["harness"];
+	        this.role = source["role"];
+	        this.roleInstructions = source["roleInstructions"];
+	        this.globalDocuments = source["globalDocuments"];
+	        this.assigned = source["assigned"];
+	        this.assignedGroups = source["assignedGroups"];
+	        this.knowledgeRoot = source["knowledgeRoot"];
+	        this.knowledgeVersion = source["knowledgeVersion"];
+	        this.knowledgeStatus = source["knowledgeStatus"];
+	        this.knowledgeRevision = source["knowledgeRevision"];
+	        this.bootstrapContent = source["bootstrapContent"];
+	        this.knowledgeIndex = source["knowledgeIndex"];
+	        this.loadedDocuments = source["loadedDocuments"];
+	        this.availableDocuments = source["availableDocuments"];
+	        this.projectId = source["projectId"];
+	        this.projectName = source["projectName"];
+	        this.projectProfile = this.convertValues(source["projectProfile"], project.ProjectProfile);
+	        this.projectTools = this.convertValues(source["projectTools"], project.ProjectTool, true);
+	        this.projectEnvironments = this.convertValues(source["projectEnvironments"], project.ProjectEnvironment);
+	        this.projectSources = source["projectSources"];
+	        this.projectRepositories = this.convertValues(source["projectRepositories"], project.Repository);
+	        this.projectKnowledge = source["projectKnowledge"];
+	        this.effectiveInstructions = source["effectiveInstructions"];
+	        this.contextDigest = source["contextDigest"];
+	        this.estimatedTokens = source["estimatedTokens"];
+	        this.builtAt = source["builtAt"];
+	        this.issueSpecificNote = source["issueSpecificNote"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class LaunchPreview {
+	    profile: string;
+	    fingerprint?: string;
+	    native: agent.NativeLaunch;
+	    refusal?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new LaunchPreview(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.profile = source["profile"];
+	        this.fingerprint = source["fingerprint"];
+	        this.native = this.convertValues(source["native"], agent.NativeLaunch);
+	        this.refusal = source["refusal"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 
 }
 

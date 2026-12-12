@@ -11,6 +11,7 @@ import (
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/project"
@@ -33,8 +34,6 @@ type IssueService interface {
 	AcceptWithDelivery(context.Context, string, string, issues.DeliveryChoice) (issues.Execution, error)
 	Get(context.Context, string) (issues.Execution, error)
 	List(context.Context) ([]issues.Execution, error)
-	PreviewExecutionContext(context.Context, string, string) (issues.ExecutionContextPreview, error)
-	PreviewLaunch(context.Context, string, []string) (issues.LaunchPreview, error)
 }
 
 // IssueSources resolve the services the issue runtime calls. Each returns
@@ -42,6 +41,8 @@ type IssueService interface {
 type IssueSources struct {
 	Issues         func() (IssueService, error)
 	Conversations  func() (*collaboration.Conversations, error)
+	Previews       func() (*runtime.Previews, error)
+	Launcher       func() (*runtime.Launcher, error)
 	Projects       func() (*project.Service, error)
 	Work           func() (*work.Service, error)
 	Team           func() (*team.Registry, error)
@@ -419,12 +420,16 @@ func (r *IssueRuntime) WorkingDesktopSettings(settings configuration.DesktopSett
 
 // PreviewExecutionContext composes the read-only execution context for an agent
 // and the globally selected project without starting an agent or execution.
-func (r *IssueRuntime) PreviewExecutionContext(agentID, projectID string) (issues.ExecutionContextPreview, error) {
-	service, ctx, err := r.current()
+func (r *IssueRuntime) PreviewExecutionContext(agentID, projectID string) (runtime.ExecutionContextPreview, error) {
+	ctx, err := r.session.get()
 	if err != nil {
-		return issues.ExecutionContextPreview{}, err
+		return runtime.ExecutionContextPreview{}, err
 	}
-	result, err := service.PreviewExecutionContext(ctx, agentID, projectID)
+	previews, err := r.sources.Previews()
+	if err != nil {
+		return runtime.ExecutionContextPreview{}, err
+	}
+	result, err := previews.Context(ctx, agentID, projectID)
 	return result, issues.PublicError(err)
 }
 
@@ -457,13 +462,16 @@ func (r *IssueRuntime) SaveWorkingRoleSkillPreferences(role, harness string, nam
 // PreviewRoleLaunch resolves a draft of a role's exclusions exactly as the
 // next turn will: the same runtime profile and agent.ResolveLaunch. harness is
 // CLAUDE or CODEX.
-func (r *IssueRuntime) PreviewRoleLaunch(harness string, names []string) (issues.LaunchPreview, error) {
-	service, ctx, err := r.current()
+func (r *IssueRuntime) PreviewRoleLaunch(harness string, names []string) (runtime.LaunchPreview, error) {
+	ctx, err := r.session.get()
 	if err != nil {
-		return issues.LaunchPreview{}, err
+		return runtime.LaunchPreview{}, err
 	}
-	result, err := service.PreviewLaunch(ctx, harness, names)
-	return result, issues.PublicError(err)
+	launcher, err := r.sources.Launcher()
+	if err != nil {
+		return runtime.LaunchPreview{}, err
+	}
+	return launcher.Preview(ctx, harness, names)
 }
 
 // DiscoverSelectedWorkspaceMCP uses only the persisted selected project's default

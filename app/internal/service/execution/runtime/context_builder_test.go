@@ -1,4 +1,4 @@
-package issues_test
+package runtime_test
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	storage "github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
@@ -16,7 +16,7 @@ import (
 
 // openContextBuilderDB opens a fresh SQLite database and returns a
 // ContextBuilder backed by its coordination store.
-func openContextBuilderDB(t *testing.T) (*sql.DB, *storage.Store, *issues.ContextBuilder) {
+func openContextBuilderDB(t *testing.T) (*sql.DB, *storage.Store, *runtime.ContextBuilder) {
 	t.Helper()
 	ctx := context.Background()
 	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "ctx.db"))
@@ -29,7 +29,7 @@ func openContextBuilderDB(t *testing.T) (*sql.DB, *storage.Store, *issues.Contex
 		}
 	})
 	coord := storage.NewStore(db)
-	return db, coord, issues.NewContextBuilder(coord)
+	return db, coord, runtime.NewContextBuilder(coord)
 }
 
 // TestContextBuilderResolvesRoleInstructions verifies that the builder resolves
@@ -51,7 +51,7 @@ func TestContextBuilderResolvesRoleInstructions(t *testing.T) {
 		Role:     "Developer",
 		Harness:  "Claude",
 	}
-	preview, err := builder.BuildExecutionContext(ctx, issues.ExecutionContextSource{Profile: profile})
+	preview, err := builder.BuildExecutionContext(ctx, runtime.ExecutionContextSource{Profile: profile})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestContextBuilderResolvesGlobalKnowledge(t *testing.T) {
 	}
 
 	profile := team.Profile{ID: "agent-1", Name: "Sam", Username: "sam", Role: "Reviewer", Harness: "Codex"}
-	preview, err := builder.BuildExecutionContext(ctx, issues.ExecutionContextSource{Profile: profile})
+	preview, err := builder.BuildExecutionContext(ctx, runtime.ExecutionContextSource{Profile: profile})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestContextBuilderResolvesKnowledgeRoot(t *testing.T) {
 	}
 
 	profile := team.Profile{ID: "agent-2", Name: "Kim", Username: "kim", Role: "Developer", Harness: "Claude"}
-	preview, err := builder.BuildExecutionContext(ctx, issues.ExecutionContextSource{Profile: profile})
+	preview, err := builder.BuildExecutionContext(ctx, runtime.ExecutionContextSource{Profile: profile})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestContextBuilderAppliesProjectConfiguration(t *testing.T) {
 		},
 	}
 	profile := team.Profile{ID: "agent-3", Name: "Pat", Username: "pat", Role: "Developer", Harness: "Codex"}
-	preview, err := builder.BuildExecutionContext(ctx, issues.ExecutionContextSource{
+	preview, err := builder.BuildExecutionContext(ctx, runtime.ExecutionContextSource{
 		Profile: profile,
 		Project: project,
 	})
@@ -179,7 +179,7 @@ func TestContextBuilderExcludesDrafts(t *testing.T) {
 	}
 
 	profile := team.Profile{ID: "agent-4", Name: "Jamie", Username: "jamie", Role: "Developer", Harness: "Claude"}
-	preview, err := builder.BuildExecutionContext(ctx, issues.ExecutionContextSource{Profile: profile})
+	preview, err := builder.BuildExecutionContext(ctx, runtime.ExecutionContextSource{Profile: profile})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestContextBuilderPreviewIsReadOnly(t *testing.T) {
 	db, _, builder := openContextBuilderDB(t)
 
 	profile := team.Profile{ID: "agent-5", Name: "Sasha", Username: "sasha", Role: "Reviewer", Harness: "Codex"}
-	if _, err := builder.BuildExecutionContext(ctx, issues.ExecutionContextSource{Profile: profile}); err != nil {
+	if _, err := builder.BuildExecutionContext(ctx, runtime.ExecutionContextSource{Profile: profile}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -225,7 +225,7 @@ func TestContextBuilderPreviewIsDeterministic(t *testing.T) {
 	}
 
 	profile := team.Profile{ID: "agent-6", Name: "Robin", Username: "robin", Role: "Developer", Harness: "Claude"}
-	src := issues.ExecutionContextSource{Profile: profile}
+	src := runtime.ExecutionContextSource{Profile: profile}
 
 	p1, err := builder.BuildExecutionContext(ctx, src)
 	if err != nil {
@@ -260,7 +260,7 @@ func TestContextBuilderWithKnowledgePackSelectsByRole(t *testing.T) {
 		KnowledgeRoot: root,
 		Languages:     []string{"go"},
 	}
-	preview, err := builder.BuildExecutionContext(ctx, issues.ExecutionContextSource{Profile: profile})
+	preview, err := builder.BuildExecutionContext(ctx, runtime.ExecutionContextSource{Profile: profile})
 	if err != nil {
 		t.Fatal(err)
 	}

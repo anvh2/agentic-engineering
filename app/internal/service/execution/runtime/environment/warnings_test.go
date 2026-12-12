@@ -1,4 +1,4 @@
-package issues
+package environment
 
 import (
 	"errors"
@@ -42,7 +42,7 @@ func TestEnvironmentWarnings(t *testing.T) {
 			for _, file := range tc.files {
 				write(t, filepath.Join(dir, file))
 			}
-			if got := environmentWarnings(dir, tools); !slices.Equal(got, tc.want) {
+			if got := Warnings(dir, tools); !slices.Equal(got, tc.want) {
 				t.Fatalf("warnings = %q, want %q", got, tc.want)
 			}
 		})
@@ -75,7 +75,7 @@ func TestInstallAdviceFollowsWhatThePackageDeclares(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			writeFiles(t, dir, tc.files)
-			if got := environmentWarnings(dir, tools); !slices.Equal(got, tc.want) {
+			if got := Warnings(dir, tools); !slices.Equal(got, tc.want) {
 				t.Fatalf("warnings = %q, want %q", got, tc.want)
 			}
 		})
@@ -92,9 +92,9 @@ func TestEnvironmentPromptFollowsTheWorktree(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"devDependencies":{"typescript":"5.7.3"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	p, checkouts := &participant{searchPath: tools}, []workspace.Checkout{{Dir: dir}}
-	request := StartRequest{Description: "golangci-lint reports nothing"}
-	prompt := environmentPrompt(p, checkouts, request)
+	checkouts := []workspace.Checkout{{Dir: dir}}
+	const description = "golangci-lint reports nothing"
+	prompt := Prompt(tools, checkouts, "", description)
 	for _, want := range []string{"package.json has no installed node_modules", "golangci-lint was not found"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt lacks %q: %s", want, prompt)
@@ -106,17 +106,17 @@ func TestEnvironmentPromptFollowsTheWorktree(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(tools, "golangci-lint"), []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if prompt := environmentPrompt(p, checkouts, request); prompt != "" {
+	if prompt := Prompt(tools, checkouts, "", description); prompt != "" {
 		t.Errorf("prompt after the installation = %q", prompt)
 	}
-	if prompt := environmentPrompt(&participant{}, checkouts, request); prompt != "" {
+	if prompt := Prompt("", checkouts, "", description); prompt != "" {
 		t.Errorf("prompt without a checked environment = %q", prompt)
 	}
 }
 
 func TestProjectToolsRequireGitAndOnlyWarnAboutTheRest(t *testing.T) {
 	empty := t.TempDir() // nothing is on this PATH
-	notes, err := checkProjectTools(map[string]projectmodel.ProjectTool{
+	notes, err := CheckProjectTools(map[string]projectmodel.ProjectTool{
 		"docker": {Enabled: true}, "kubectl": {Enabled: true}, "gh": {Enabled: false}, "jira": {Enabled: true},
 	}, empty)
 	if err != nil {
@@ -130,9 +130,9 @@ func TestProjectToolsRequireGitAndOnlyWarnAboutTheRest(t *testing.T) {
 	if !slices.Equal(notes, want) {
 		t.Fatalf("notes = %q, want %q", notes, want)
 	}
-	_, err = checkProjectTools(map[string]projectmodel.ProjectTool{"git": {Enabled: true}}, empty)
-	failure := preflightFailure(err)
-	if failure == nil || failure.Code != codeToolMissing || failure.Key != "executable.git" || failure.Remediation == "" {
+	_, err = CheckProjectTools(map[string]projectmodel.ProjectTool{"git": {Enabled: true}}, empty)
+	failure := AsPreflightError(err)
+	if failure == nil || failure.Code != CodeToolMissing || failure.Key != "executable.git" || failure.Remediation == "" {
 		t.Fatalf("a missing required tool must be an actionable failure: %v", err)
 	}
 	if !errors.Is(err, errors.Unwrap(failure)) {

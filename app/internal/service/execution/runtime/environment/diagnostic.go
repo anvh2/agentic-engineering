@@ -1,4 +1,4 @@
-package issues
+package environment
 
 import (
 	"errors"
@@ -10,22 +10,21 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 )
 
-// preflightPhase is the trace step and Execution Log phase of the environment
-// check.
-const preflightPhase = "environment.preflight"
+// Phase is the trace step and Execution Log phase of the environment check.
+const Phase = "environment.preflight"
 
 // Stable preflight codes. They are identifiers, safe for telemetry.
 const (
-	codeToolMissing         = "PREFLIGHT_TOOL_MISSING"
+	CodeToolMissing         = "PREFLIGHT_TOOL_MISSING"
 	codeGoVersion           = "PREFLIGHT_GO_VERSION"
 	codeGoToolchainMissing  = "PREFLIGHT_GO_TOOLCHAIN_UNAVAILABLE"
 	codeNodeVersion         = "PREFLIGHT_NODE_VERSION"
 	codeManifestUnreadable  = "PREFLIGHT_MANIFEST_UNREADABLE"
 	codeWorkspaceNotWritten = "PREFLIGHT_WORKSPACE_NOT_WRITABLE"
 	codeProbeFailed         = "PREFLIGHT_PROBE_FAILED"
-	codeHarnessPathUnknown  = "PREFLIGHT_HARNESS_PATH_UNVERIFIED"
-	codeUnsupportedEffort   = "PREFLIGHT_EFFORT_UNSUPPORTED"
-	codeSkillExclusion      = "PREFLIGHT_SKILL_EXCLUSION_UNSUPPORTED"
+	CodeHarnessPathUnknown  = "PREFLIGHT_HARNESS_PATH_UNVERIFIED"
+	CodeUnsupportedEffort   = "PREFLIGHT_EFFORT_UNSUPPORTED"
+	CodeSkillExclusion      = "PREFLIGHT_SKILL_EXCLUSION_UNSUPPORTED"
 )
 
 const maxDiagnosticRunes = 400
@@ -54,7 +53,7 @@ func (e *PreflightError) Unwrap() error { return erp.IssuePreflightFailed }
 
 // Report is the Execution Log entry for the failure.
 func (e *PreflightError) Report() string {
-	parts := []string{"Failed at " + preflightPhase + " [" + e.Code + "]: " + e.Detail}
+	parts := []string{"Failed at " + Phase + " [" + e.Code + "]: " + e.Detail}
 	if e.Requirement != "" {
 		parts = append(parts, "Requirement: "+e.Requirement)
 	}
@@ -74,8 +73,8 @@ func (e *PreflightError) Report() string {
 	return strings.Join(parts, ". ")
 }
 
-// preflightFailure returns the preflight diagnostic carried by err, if any.
-func preflightFailure(err error) *PreflightError {
+// AsPreflightError returns the preflight diagnostic carried by err, if any.
+func AsPreflightError(err error) *PreflightError {
 	var failure *PreflightError
 	if errors.As(err, &failure) {
 		return failure
@@ -83,25 +82,25 @@ func preflightFailure(err error) *PreflightError {
 	return nil
 }
 
-// newPreflightError builds a sanitized diagnostic. roots are checkout
+// NewPreflightError builds a sanitized diagnostic. roots are checkout
 // directories to hide from the text.
-func newPreflightError(roots []string, code, key, requirement, manifest, detail, remediation string) *PreflightError {
+func NewPreflightError(roots []string, code, key, requirement, manifest, detail, remediation string) *PreflightError {
 	return &PreflightError{
 		Code: code, Key: key,
-		Requirement: sanitizeDiagnostic(requirement, roots...),
-		Path:        sanitizeDiagnostic(manifest, roots...),
-		Detail:      sanitizeDiagnostic(detail, roots...),
-		Remediation: sanitizeDiagnostic(remediation, roots...),
+		Requirement: Sanitize(requirement, roots...),
+		Path:        Sanitize(manifest, roots...),
+		Detail:      Sanitize(detail, roots...),
+		Remediation: Sanitize(remediation, roots...),
 	}
 }
 
 var secretPattern = regexp.MustCompile(`(?i)(bearer\s+\S+|(?:api[_-]?key|password|access[_-]?token|secret|token)=\S+|sk-ant-\S+|ghp_\S+|github_pat_\S+|-----begin[^\n]*)`)
 
-// sanitizeDiagnostic makes tool output fit for persistence and display:
+// Sanitize makes tool output fit for persistence and display:
 // checkout paths and the home directory are replaced, credential-shaped text is
 // removed, control characters and line breaks are collapsed, and the length is
 // bounded.
-func sanitizeDiagnostic(text string, roots ...string) string {
+func Sanitize(text string, roots ...string) string {
 	for _, root := range roots {
 		if root != "" && root != "/" {
 			text = strings.ReplaceAll(text, root, "<worktree>")
@@ -124,8 +123,8 @@ func sanitizeDiagnostic(text string, roots ...string) string {
 	return text
 }
 
-// identifier reduces a name to the telemetry identifier alphabet.
-func identifier(value string) string {
+// Identifier reduces a name to the telemetry identifier alphabet.
+func Identifier(value string) string {
 	value = strings.Map(func(r rune) rune {
 		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._:/-", r) {
 			return r

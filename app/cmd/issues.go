@@ -16,6 +16,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/configuration"
 	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/project"
@@ -32,12 +33,14 @@ type issueRuntime struct {
 	settings      *configuration.Service
 	library       *knowledge.Library
 	conversations *collaboration.Conversations
+	previews      *runtime.Previews
+	launcher      *runtime.Launcher
 	collaboration *collaborationRuntime
 	stopEvents    func()
 }
 
 func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native *nativeTeam, notification ...func(string)) (*issueRuntime, error) {
-	runtime, err := startCollaboration(ctx, cfg, log)
+	engine, err := startCollaboration(ctx, cfg, log)
 	if err != nil {
 		return nil, err
 	}
@@ -49,20 +52,20 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 	} else {
 		notify = notification[0]
 	}
-	agents := team.NewRegistry(runtime.store, log.WithName("team"))
-	library := knowledge.NewLibrary(runtime.store, log.WithName("knowledge"))
-	settings := configuration.New(runtime.store, log.WithName("configuration"))
+	agents := team.NewRegistry(engine.store, log.WithName("team"))
+	library := knowledge.NewLibrary(engine.store, log.WithName("knowledge"))
+	settings := configuration.New(engine.store, log.WithName("configuration"))
 	paths, err := settings.HarnessPaths(ctx, nil)
 	if err != nil {
 		stopEvents()
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
 		defer cancel()
-		return nil, errors.Join(fmt.Errorf("load harness settings: %w", err), runtime.close(cleanup))
+		return nil, errors.Join(fmt.Errorf("load harness settings: %w", err), engine.close(cleanup))
 	}
 	native.configure(paths)
 	evidenceDir := filepath.Join(cfg.DataDir, "evidence")
 	delivering, err := deliveries.New(ctx, deliveries.Config{
-		Store:    runtime.store,
+		Store:    engine.store,
 		Git:      workspace.Git{},
 		Provider: deliveryProvider(),
 		Registry: registry.GoModules{},
@@ -74,11 +77,12 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		stopEvents()
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
 		defer cancel()
-		return nil, errors.Join(fmt.Errorf("create delivery service: %w", err), runtime.close(cleanup))
+		return nil, errors.Join(fmt.Errorf("create delivery service: %w", err), engine.close(cleanup))
 	}
+	builder := runtime.NewContextBuilder(engine.store)
 	serviceConfig := issues.Config{
 		Deliveries:   delivering,
-		Turns:        runtime.runner,
+		Turns:        engine.runner,
 		ProbeTimeout: cfg.ProbeTimeout,
 		Limits: issues.TurnLimits{
 			Duration:         cfg.TurnTimeout,
@@ -86,20 +90,20 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 			RepeatedFailures: cfg.TurnRepeatedFailures,
 			ToolCalls:        cfg.TurnToolCalls,
 		},
-		Store:           runtime.service,
-		Board:           runtime.store,
-		Durable:         runtime.store,
-		Events:          runtime.events,
+		Store:           engine.service,
+		Board:           engine.store,
+		Durable:         engine.store,
+		Events:          engine.events,
 		Agents:          agents,
 		RolePreferences: agents.RoleSkillPreferences,
-		Context:         issues.NewContextBuilder(runtime.store),
-		Knowledge:       issues.LoadAgentKnowledge,
+		Context:         builder,
+		Knowledge:       runtime.LoadAgentKnowledge,
 		Harness:         harnessResolver(native),
 		EvidenceDir:     evidenceDir,
 		Notify:          notify,
 		Log:             log,
-		Tracer:          runtime.observability.tracer(),
-		Settings:        runtime.store.DesktopSettings,
+		Tracer:          engine.observability.tracer(),
+		Settings:        engine.store.DesktopSettings,
 	}
 	service, err := issues.New(ctx, serviceConfig)
 	if err != nil {
@@ -108,25 +112,38 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		// Startup can fail after Wails has cancelled its context.
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
 		defer cancel()
-		return nil, errors.Join(fmt.Errorf("create issue service: %w", err), runtime.close(cleanup))
+		return nil, errors.Join(fmt.Errorf("create issue service: %w", err), engine.close(cleanup))
 	}
-	runtime.runner.OnMessage(service.ObjectiveChanged)
+	engine.runner.OnMessage(service.ObjectiveChanged)
 	delivering.Hold(service.Quarantined()...)
 	// Recovery resumes deliveries an earlier run left open, after the issue
 	// service has restored its executions.
 	if err := delivering.Start(); err != nil {
 		log.Error(err, "start delivery service")
 	}
-	if recorder := runtime.observability.tracer(); recorder != nil {
+	if recorder := engine.observability.tracer(); recorder != nil {
 		reconcileCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
-		if n, err := recorder.Reconcile(reconcileCtx, runtime.observability.store, service.TraceResolver(reconcileCtx)); err != nil {
+		if n, err := recorder.Reconcile(reconcileCtx, engine.observability.store, service.TraceResolver(reconcileCtx)); err != nil {
 			log.Error(err, "reconcile execution traces")
 		} else if n > 0 {
 			log.Info("finalized execution traces left open by an earlier run", "count", n)
 		}
 		cancel()
 	}
-	return &issueRuntime{service: service, projects: project.New(runtime.store, log), board: work.New(runtime.store, service, log), deliveries: delivering, agents: agents, settings: settings, library: library, collaboration: runtime, conversations: collaboration.NewConversations(runtime.store, log), stopEvents: stopEvents}, nil
+	return &issueRuntime{
+		service:       service,
+		projects:      project.New(engine.store, log),
+		board:         work.New(engine.store, service, log),
+		deliveries:    delivering,
+		agents:        agents,
+		settings:      settings,
+		library:       library,
+		collaboration: engine,
+		conversations: collaboration.NewConversations(engine.store, log),
+		previews:      runtime.NewPreviews(agents, engine.store, builder, log),
+		launcher:      runtime.NewLauncher(engine.store.DesktopSettings, agents.RoleSkillPreferences),
+		stopEvents:    stopEvents,
+	}, nil
 }
 
 func (r *issueRuntime) close(ctx context.Context, timeout time.Duration, log logr.Logger) {
