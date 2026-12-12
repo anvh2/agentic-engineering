@@ -32,9 +32,8 @@ var mockChat chat.ACP
 func UseMockChat(transport chat.ACP) { mockChat = transport }
 
 // chatRuntime never returns the production pool: without an installed stand-in,
-// direct Chat fails. The legacy CLI route is switched off for the same reason.
+// direct Chat fails.
 func chatRuntime(cfg chat.Config, _ *acpclient.Pool) (chat.Config, chat.ACP) {
-	cfg.Legacy = false
 	if mockChat != nil {
 		return cfg, mockChat
 	}

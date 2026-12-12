@@ -22,7 +22,6 @@ type Config struct {
 	GitTimeout         time.Duration
 	GitRefsTimeout     time.Duration
 	ShutdownTimeout    time.Duration
-	LegacyChat         bool
 	NativeTurnLimit    int
 	EventBatchSize     int
 	EventCapacity      int
@@ -61,7 +60,6 @@ func Load() (Config, error) {
 		TurnRepeatedFailures:    3,
 		TurnToolCalls:           200,
 		KnowledgeMaxBytes:       64 << 20,
-		LegacyChat:              os.Getenv("AE_CHAT_RUNTIME") == "legacy",
 	}
 	if value := os.Getenv("AE_ACP_IDLE_TIMEOUT"); value != "" {
 		timeout, err := time.ParseDuration(value)

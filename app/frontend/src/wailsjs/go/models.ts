@@ -326,32 +326,35 @@ export namespace chat {
 	    }
 	}
 	
-	export class TokenUsage {
-	    inputTokens: number;
-	    outputTokens: number;
-	    cacheReadTokens?: number;
-	    cacheWriteTokens?: number;
+	export class ProviderUsage {
 	    provider: string;
-	    scope?: string;
+	    replies: number;
+	    inputTokens: number;
+	    cacheReadTokens: number;
+	    cacheWriteTokens: number;
+	    outputTokens: number;
+	    costReplies: number;
+	    costUsd: number;
 	
 	    static createFrom(source: any = {}) {
-	        return new TokenUsage(source);
+	        return new ProviderUsage(source);
 	    }
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.provider = source["provider"];
+	        this.replies = source["replies"];
 	        this.inputTokens = source["inputTokens"];
-	        this.outputTokens = source["outputTokens"];
 	        this.cacheReadTokens = source["cacheReadTokens"];
 	        this.cacheWriteTokens = source["cacheWriteTokens"];
-	        this.provider = source["provider"];
-	        this.scope = source["scope"];
+	        this.outputTokens = source["outputTokens"];
+	        this.costReplies = source["costReplies"];
+	        this.costUsd = source["costUsd"];
 	    }
 	}
 	export class Result {
 	    output: string;
 	    error: string;
-	    usage?: TokenUsage;
 	    runId?: string;
 	    estimatedContextTokens?: number;
 	    knowledgeEvents?: knowledge.KnowledgeTraceEvent[];
@@ -370,7 +373,6 @@ export namespace chat {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.output = source["output"];
 	        this.error = source["error"];
-	        this.usage = this.convertValues(source["usage"], TokenUsage);
 	        this.runId = source["runId"];
 	        this.estimatedContextTokens = source["estimatedContextTokens"];
 	        this.knowledgeEvents = this.convertValues(source["knowledgeEvents"], knowledge.KnowledgeTraceEvent);
@@ -400,31 +402,30 @@ export namespace chat {
 		    return a;
 		}
 	}
-
-	export class ProviderUsage {
-	    provider: string;
-	    replies: number;
-	    inputTokens: number;
-	    cacheReadTokens: number;
-	    cacheWriteTokens: number;
-	    outputTokens: number;
-	    costReplies: number;
-	    costUsd: number;
+	export class Usage {
+	    Provider: string;
+	    Source: string;
+	    Input?: number;
+	    CacheRead?: number;
+	    CacheWrite?: number;
+	    Output?: number;
+	    SessionCost?: number;
+	    SessionReused: boolean;
 	
 	    static createFrom(source: any = {}) {
-	        return new ProviderUsage(source);
+	        return new Usage(source);
 	    }
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.provider = source["provider"];
-	        this.replies = source["replies"];
-	        this.inputTokens = source["inputTokens"];
-	        this.cacheReadTokens = source["cacheReadTokens"];
-	        this.cacheWriteTokens = source["cacheWriteTokens"];
-	        this.outputTokens = source["outputTokens"];
-	        this.costReplies = source["costReplies"];
-	        this.costUsd = source["costUsd"];
+	        this.Provider = source["Provider"];
+	        this.Source = source["Source"];
+	        this.Input = source["Input"];
+	        this.CacheRead = source["CacheRead"];
+	        this.CacheWrite = source["CacheWrite"];
+	        this.Output = source["Output"];
+	        this.SessionCost = source["SessionCost"];
+	        this.SessionReused = source["SessionReused"];
 	    }
 	}
 	export class UsageSummary {
@@ -459,6 +460,7 @@ export namespace chat {
 		    return a;
 		}
 	}
+
 }
 
 export namespace coordination {

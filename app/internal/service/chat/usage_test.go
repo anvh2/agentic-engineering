@@ -36,21 +36,14 @@ func TestReplyUsageKeepsWhatTheHarnessReportedAndNothingElse(t *testing.T) {
 	})
 	t.Run("an empty report, a foreign currency and no report record nothing", func(t *testing.T) {
 		for name, result := range map[string]Result{
-			"all zero":     {harness: "Claude", ACPUsage: &acpclient.Usage{}},
-			"euro only":    {harness: "Claude", ACPContext: &acpclient.ContextUsage{Cost: &acp.Cost{Amount: 1, Currency: "EUR"}}},
-			"no report":    {harness: "Claude"},
-			"no harness":   {ACPUsage: &acpclient.Usage{InputTokens: 1, TotalTokens: 1}},
-			"legacy zeros": {harness: "Codex", Usage: &TokenUsage{}},
+			"all zero":   {harness: "Claude", ACPUsage: &acpclient.Usage{}},
+			"euro only":  {harness: "Claude", ACPContext: &acpclient.ContextUsage{Cost: &acp.Cost{Amount: 1, Currency: "EUR"}}},
+			"no report":  {harness: "Claude"},
+			"no harness": {ACPUsage: &acpclient.Usage{InputTokens: 1, TotalTokens: 1}},
 		} {
 			if usage := replyUsage(result); usage != nil {
 				t.Fatalf("%s: stored %+v, want no record", name, usage)
 			}
-		}
-	})
-	t.Run("the legacy native process", func(t *testing.T) {
-		usage := replyUsage(Result{harness: "Claude", Usage: &TokenUsage{InputTokens: 7, OutputTokens: 3, CacheReadTokens: 2}})
-		if usage == nil || usage.Source != model.SourceNativeCLI || !counted(7, usage.Input) || !counted(3, usage.Output) || usage.SessionCost != nil {
-			t.Fatalf("usage = %+v", usage)
 		}
 	})
 }

@@ -309,14 +309,6 @@ func replyUsage(result Result) *model.Usage {
 			usage.SessionCost = &cost
 			reported = true
 		}
-	case result.Usage != nil:
-		u := result.Usage
-		usage.Source = model.SourceNativeCLI
-		if u.InputTokens != 0 || u.OutputTokens != 0 || u.CacheReadTokens != 0 || u.CacheWriteTokens != 0 {
-			usage.Input, usage.Output = &u.InputTokens, &u.OutputTokens
-			usage.CacheRead, usage.CacheWrite = &u.CacheReadTokens, &u.CacheWriteTokens
-			reported = true
-		}
 	}
 	if !reported {
 		return nil

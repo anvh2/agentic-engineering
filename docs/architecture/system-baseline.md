@@ -96,7 +96,7 @@ Boundaries that stay enforced:
 - **MCP tools (4):** `send_message`, `read_messages`, `get_objective`, `submit_review`. Streamable HTTP on loopback, stateless JSON, per-turn bearer.
 - **Wails bindings:** `AgentConnection`, `DeliveryRuntime`, `ExecutionTracer`, `HarnessConsole`, `IssueRuntime`, `KnowledgeSource`. A binding test fixes the set.
 - **Environment options (14,** `app/config/config.go`**):**
-  - Paths and chat: `AE_DATA_DIR`, `AE_CHAT_RUNTIME`, `AE_ACP_IDLE_TIMEOUT`.
+  - Paths and chat: `AE_DATA_DIR`, `AE_ACP_IDLE_TIMEOUT`.
   - Turn limits: `AE_TURN_TIMEOUT`, `AE_TURN_SILENCE`, `AE_TURN_TOOL_CALLS`, `AE_TURN_REPEATED_FAILURES`.
   - Event writer: `AE_EVENT_CAPACITY`, `AE_EVENT_BATCH_SIZE`, `AE_EVENT_FLUSH_INTERVAL`.
   - Deadlines and quotas: `AE_PROBE_TIMEOUT`, `AE_MODEL_CATALOG_TIMEOUT`, `AE_WORKSPACE_COMMAND_TIMEOUT`, `AE_KNOWLEDGE_MAX_BYTES`.
@@ -119,7 +119,7 @@ Boundaries that stay enforced:
 | MERGED | `agent_run_snapshots`: its readers join `turns`, `sessions`, `participants`, `agents` | Field-level equivalence on 198 of 198 rows; migration 042 refuses to change any attribution; [section 5](../v2/sqlite-architecture.md#5-agent_run_snapshots-merged-migration-042) |
 | KEEP | Delivery poll (15 s), Tracer refresh (3 s, open attempts only), ACP chat pool | Provider state has no push channel; user-facing |
 | KEEP | Unused columns `wake_budget`, `wakes_used`, `notified_seq`, `persistent_sessions` | Dropping them rebuilds referenced tables and saves nothing |
-| KEEP, parity not shown | `AE_CHAT_RUNTIME=legacy` chat path | Unused by any script, CI job or benchmark. The default ACP chat reuses a session across prompts, while on-demand knowledge is materialized in a temporary directory per prompt outside the session's working directory; the legacy path gives Claude that directory with `--add-dir` on each prompt. Closing the gap needs a stable per-conversation knowledge directory passed as `permissions.additionalDirectories` through the adapter settings, and one native check that Claude reads it. |
+| REMOVED | `AE_CHAT_RUNTIME=legacy` chat path, `config.LegacyChat`, `chat.Config.Legacy`, the native JSONL parser in `stream.go`, `app/spikes/acp` and the `acp-smoke` workflow | Owner direction, 2026-12-12. The runtime was opt-in and unused by any script, CI job or benchmark, so the default ACP chat is unchanged. The gap it covered is still open: ACP chat materializes on-demand knowledge in a temporary directory outside the session working directory, and whether Claude can read it there is unverified ([#198](https://github.com/anvh2/agentic-engineering/issues/198)). |
 | DEFER | DuckDB footprint (148 MiB RSS on open, 12.7 GiB default memory limit, duplicated usage) | Kept separate from SQLite by decision |
 | DESIGNED, needs approval | Retention of `execution_events`, raw streams, knowledge materializations and the 13 `*.bak` backups (71.7 MiB): archive, never delete, the evidence that attribution, cost and audit need | [Retention policy](../v2/retention-policy.md); nothing deleted |
 
@@ -156,7 +156,7 @@ SQLite table counts include `schema_migrations` and `sqlite_sequence`.
 - **Open, needs the owner:**
   - Retention: the 30-day hot window and the backup rule are approved in principle. Before any pruning the policy requires crash-safe archiving, exact knowledge reproducibility and an approved dry run. Nothing is pruned on PR #168 ([retention policy](../v2/retention-policy.md)).
   - Director chat usage persistence (accepted gap, [#199](https://github.com/anvh2/agentic-engineering/issues/199)).
-  - The legacy chat runtime: remove after the ACP chat can read on-demand knowledge ([#198](https://github.com/anvh2/agentic-engineering/issues/198)).
+  - Whether Claude reads on-demand knowledge in an ACP chat: a stable per-conversation directory passed as `permissions.additionalDirectories` and one native check ([#198](https://github.com/anvh2/agentic-engineering/issues/198)). The legacy chat runtime that gave the directory with `--add-dir` is removed.
   - Standards exception DB-15: the coordination tables use opaque text keys that agents see as public IDs; converting them rewrites every foreign key and issued token scope.
   - Go 1.26.12, which fixes the standard library findings of the vulnerability scan (separate branch).
   - Native verification of one-process-per-turn resume on an authenticated desktop (Benchmark V1.1, not started).

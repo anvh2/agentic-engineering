@@ -106,7 +106,7 @@ func TestEveryLaunchPathRefusesInMockBuilds(t *testing.T) {
 	}
 }
 
-func TestDiscoveryAndLegacyChatNeverRunTheCLI(t *testing.T) {
+func TestDiscoveryNeverRunsTheCLI(t *testing.T) {
 	dir := tripwire(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -119,15 +119,5 @@ func TestDiscoveryAndLegacyChatNeverRunTheCLI(t *testing.T) {
 		if _, err := discovery.ListModels(ctx, harness, binary); err != nil {
 			t.Fatalf("%s models: %v", harness, err)
 		}
-	}
-	legacy := chat.New(chat.Config{Timeout: 10 * time.Second, CacheDir: t.TempDir(), Legacy: true}, logr.Discard(), nil)
-	result := legacy.RunPrompt(ctx, chat.Prompt{
-		Harness:    "Claude",
-		BinaryPath: filepath.Join(dir, "claude"),
-		Directory:  dir,
-		Text:       "do not run",
-	}, chat.Events{})
-	if result.Error == "" {
-		t.Fatalf("legacy chat succeeded: %+v", result)
 	}
 }

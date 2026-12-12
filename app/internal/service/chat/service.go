@@ -30,7 +30,6 @@ const nativePromptLimit = 256 << 10
 type Result struct {
 	Output                 string                          `json:"output"`
 	Error                  string                          `json:"error"`
-	Usage                  *TokenUsage                     `json:"usage,omitempty"`
 	RunID                  string                          `json:"runId,omitempty"`
 	EstimatedContextTokens int64                           `json:"estimatedContextTokens,omitempty"`
 	KnowledgeEvents        []knowledge.KnowledgeTraceEvent `json:"knowledgeEvents,omitempty"`
@@ -54,7 +53,6 @@ type ACP interface {
 type Config struct {
 	Timeout  time.Duration
 	CacheDir string
-	Legacy   bool
 }
 
 type Events struct {
@@ -162,25 +160,6 @@ func (h *Service) beginRun(ctx context.Context, name string) (context.Context, f
 	return ctx, end, nil
 }
 
-// nativeArgs keeps chat turns read-only. Issue execution, which writes to
-// worktrees, runs through service/issues.
-func nativeArgs(name, model string, standalone bool) []string {
-	var args []string
-	if name == "Claude" {
-		args = []string{"-p", "--tools", "Read,Grep,Glob", "--output-format", "stream-json", "--verbose", "--include-partial-messages"}
-	} else {
-		args = []string{"exec", "--sandbox", "read-only", "--json"}
-		if standalone {
-			args = append(args, "--skip-git-repo-check")
-		}
-		args = append(args, "-")
-	}
-	if model != "" && model != "Default" {
-		args = append([]string{args[0], "--model", model}, args[1:]...)
-	}
-	return args
-}
-
 // sessionReport is the part of a result kept for the conversation.
 type sessionReport struct {
 	SessionID string `json:"sessionId"`
@@ -235,54 +214,18 @@ func (h *Service) runHarness(ctx context.Context, req runParams, emit func(strin
 	if emit != nil {
 		stream.emit = func(kind, body string) { emit(name, kind, body) }
 	}
-	if !h.cfg.Legacy {
-		acpPrompt := acpclient.Prompt{
-			Harness:         name,
-			NativePath:      path,
-			Directory:       dir,
-			Text:            prompt,
-			Conversation:    req.conversation,
-			FollowUp:        req.followUp,
-			ResumeSessionID: req.resume,
-			Model:           model,
-			Launch:          req.launch,
-		}
-		return h.runACP(ctx, acpPrompt, stream, req.onStart)
+	acpPrompt := acpclient.Prompt{
+		Harness:         name,
+		NativePath:      path,
+		Directory:       dir,
+		Text:            prompt,
+		Conversation:    req.conversation,
+		FollowUp:        req.followUp,
+		ResumeSessionID: req.resume,
+		Model:           model,
+		Launch:          req.launch,
 	}
-
-	args := nativeArgs(name, model, standalone)
-	if name == "Claude" && knowledgeDir != "" && !standalone {
-		args = append(args, "--add-dir", knowledgeDir)
-	}
-	if overrides := req.launch.Native().SkillOverrides; len(overrides) > 0 {
-		settings, err := json.Marshal(map[string]any{"skillOverrides": overrides})
-		if err != nil {
-			return h.failure(err, "encode the role's launch settings")
-		}
-		args = append(args, "--settings", string(settings))
-	}
-	process := agent.ProcessSpec{
-		Path:   path,
-		Args:   args,
-		Env:    agent.CleanEnv(map[string]string{"PATH": filepath.Dir(path) + string(os.PathListSeparator) + agent.ResolvedPATH()}),
-		Dir:    dir,
-		Stdin:  []byte(prompt),
-		OnLine: stream.line,
-		OnStart: func() {
-			if req.onStart != nil {
-				req.onStart(acpclient.Start{})
-			}
-		},
-	}
-	finished, err := agent.RunProcess(ctx, process)
-	result := Result{Output: stream.answer.String(), Usage: stream.usage}
-	if ctx.Err() != nil {
-		result.Error = "prompt cancelled or timed out"
-	} else if err != nil || finished.ExitCode != 0 {
-		result.Error = "native CLI failed; use Terminal for diagnostics and approvals"
-		h.log.Error(errors.Join(err, fmt.Errorf("exit code %d", finished.ExitCode)), "native chat process failed", "harness", name)
-	}
-	return result
+	return h.runACP(ctx, acpPrompt, stream, req.onStart)
 }
 
 func (h *Service) runACP(ctx context.Context, req acpclient.Prompt, stream *chatStream, onStart func(acpclient.Start)) Result {
@@ -576,15 +519,6 @@ func (h *Service) runAgentPrompt(ctx context.Context, req AgentPrompt, conversat
 		estimate = followUp.Len()
 	}
 	result.EstimatedContextTokens = int64((estimate + 3) / 4)
-	if result.Usage != nil {
-		record(knowledge.KnowledgeTraceEvent{
-			Kind:             "usage.reported",
-			InputTokens:      result.Usage.InputTokens,
-			OutputTokens:     result.Usage.OutputTokens,
-			CacheReadTokens:  result.Usage.CacheReadTokens,
-			CacheWriteTokens: result.Usage.CacheWriteTokens,
-		})
-	}
 	outcome := "execution.completed"
 	if result.Error != "" {
 		outcome = "execution.failed"

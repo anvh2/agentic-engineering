@@ -20,10 +20,7 @@ func TestMockChatRuntimeNeverUsesTheProductionPool(t *testing.T) {
 	t.Cleanup(func() { mockChat = previous })
 	mockChat = nil
 	pool := acpclient.New(time.Minute, logr.Discard())
-	config, transport := chatRuntime(chat.Config{Legacy: true}, pool)
-	if config.Legacy {
-		t.Fatal("the legacy CLI route stayed enabled")
-	}
+	_, transport := chatRuntime(chat.Config{}, pool)
 	if transport == chat.ACP(pool) {
 		t.Fatal("mock chat used the production ACP pool")
 	}
