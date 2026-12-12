@@ -11,7 +11,8 @@ import (
 const python = "/usr/bin/python3"
 
 // leavingHarness starts a command in its own process group and one in its own
-// session, reports its result, and exits by itself when its input closes.
+// session, reports its result and then one more line, and exits by itself when
+// its input closes.
 const leavingHarness = `import subprocess, sys
 quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 group = subprocess.Popen(["/bin/sh", "-c", "trap '' TERM; sleep 60; sleep 60"], **quiet)
@@ -19,6 +20,7 @@ session = subprocess.Popen(["/bin/sh", "-c", "trap '' TERM; sleep 60; sleep 60"]
 open(sys.argv[1] + "/group", "w").write(str(group.pid))
 open(sys.argv[1] + "/session", "w").write(str(session.pid))
 print("result", flush=True)
+print("closing", flush=True)
 sys.stdin.read()
 `
 
@@ -46,10 +48,20 @@ func TestAFinishedRunLeavesNoDescendant(t *testing.T) {
 	needPython(t)
 	dir := t.TempDir()
 	finished := false
+	release := make(chan struct{})
 	start := time.Now()
 	result, err := RunProcess(t.Context(), ProcessSpec{
 		Path: python, Args: []string{"-c", leavingHarness, dir},
-		OnLine:   func([]byte) { finished = true },
+		// A command in its own session can be traced only while the harness is
+		// alive. The line after the result is read once the runner has recorded
+		// the tree, so the harness is let go then and not before.
+		HoldStdin: release,
+		OnLine: func(line []byte) {
+			finished = true
+			if string(line) == "closing" {
+				close(release)
+			}
+		},
 		Finished: func() bool { return finished },
 	})
 	if err != nil || result.ExitCode != 0 || result.Interrupted {
