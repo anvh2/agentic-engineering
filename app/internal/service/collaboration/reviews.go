@@ -57,7 +57,7 @@ func (s *Service) SubmitReview(ctx context.Context, p coordination.Principal, in
 		Verification: in.Verification,
 	}
 	var created bool
-	err = s.tx(ctx, func(tx store.Coordination) error {
+	err = s.tx(ctx, func(tx store.Tx) error {
 		if err := s.live.RequireLiveTurn(ctx, tx, p); err != nil {
 			return err
 		}
@@ -129,7 +129,7 @@ func (s *Service) ListReviews(ctx context.Context, objectiveID string) ([]collmo
 }
 
 // RequireReviewApproval enforces independent approval before acceptance.
-func RequireReviewApproval(ctx context.Context, tx store.Coordination, objectiveID string) error {
+func RequireReviewApproval(ctx context.Context, tx store.Tx, objectiveID string) error {
 	reviewers, err := tx.CountReviewers(ctx, objectiveID)
 	if err != nil {
 		return err

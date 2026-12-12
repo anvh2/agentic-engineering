@@ -15,7 +15,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func attributionStore(t *testing.T) (*sql.DB, *Coordination) {
+func attributionStore(t *testing.T) (*sql.DB, *Store) {
 	t.Helper()
 	db, err := Open(context.Background(), filepath.Join(t.TempDir(), "attribution.sqlite"))
 	if err != nil {
@@ -30,10 +30,10 @@ func attributionStore(t *testing.T) (*sql.DB, *Coordination) {
 		seedExecution(t, db, "ex-"+objective)
 		exec(t, db, "UPDATE executions SET generation = ? WHERE uid = ?", objective, "ex-"+objective)
 	}
-	return db, NewCoordination(db)
+	return db, NewStore(db)
 }
 
-func saveAgent(t *testing.T, s *Coordination, uid, username string) {
+func saveAgent(t *testing.T, s *Store, uid, username string) {
 	t.Helper()
 	profile := team.Profile{ID: uid, Name: username, Username: username, Role: "Developer", Harness: team.HarnessClaude,
 		Model: "sonnet", Effort: "high", Languages: []string{"go"}, Assigned: []string{}, AssignedGroups: []string{}}
@@ -42,8 +42,8 @@ func saveAgent(t *testing.T, s *Coordination, uid, username string) {
 	}
 }
 
-func insertParticipant(s *Coordination, id, objective, username, agentID string) error {
-	return s.Transaction(context.Background(), func(tx store.Coordination) error {
+func insertParticipant(s *Store, id, objective, username, agentID string) error {
+	return s.Transaction(context.Background(), func(tx store.Tx) error {
 		return tx.InsertParticipant(context.Background(), coordination.ParticipantRecord{
 			ID: id, ObjectiveID: objective, ExecutionUID: "ex-" + objective, Username: username, Agent: "CLAUDE", AgentID: agentID, Name: username,
 			Role: "Developer", Duty: coordination.DutyAssignee, Model: "sonnet", Workdir: "/w",

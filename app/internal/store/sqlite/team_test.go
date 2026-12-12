@@ -7,14 +7,14 @@ import (
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
-func reopenTeam(t *testing.T, path string, db *Coordination) *Coordination {
+func reopenTeam(t *testing.T, path string, db *Store) *Store {
 	t.Helper()
 	if db != nil {
 		if err := db.Close(); err != nil {
 			t.Fatal(err)
 		}
 	}
-	next, err := OpenCoordination(t.Context(), path, DefaultConfig())
+	next, err := OpenStore(t.Context(), path, DefaultConfig())
 	if err != nil {
 		t.Fatal(err)
 	}

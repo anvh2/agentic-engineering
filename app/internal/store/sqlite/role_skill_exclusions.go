@@ -12,7 +12,7 @@ import (
 var roleSkillName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
 
 // RoleSkillExclusions returns explicit preferences; omitted skills inherit.
-func (s *Coordination) RoleSkillExclusions(ctx context.Context, role, harness string) ([]string, error) {
+func (s *Store) RoleSkillExclusions(ctx context.Context, role, harness string) ([]string, error) {
 	var stored string
 	err := s.db.QueryRowContext(ctx, "SELECT skill_exclusions FROM roles WHERE name = ?", role).Scan(&stored)
 	if err == sql.ErrNoRows {
@@ -33,7 +33,7 @@ func (s *Coordination) RoleSkillExclusions(ctx context.Context, role, harness st
 
 // SaveRoleSkillExclusions replaces one role/harness preference set atomically.
 // Storage does not imply that a native harness can enforce these preferences.
-func (s *Coordination) SaveRoleSkillExclusions(ctx context.Context, role, harness string, names []string) error {
+func (s *Store) SaveRoleSkillExclusions(ctx context.Context, role, harness string, names []string) error {
 	if harness != "CLAUDE" && harness != "CODEX" {
 		return fmt.Errorf("unsupported harness")
 	}

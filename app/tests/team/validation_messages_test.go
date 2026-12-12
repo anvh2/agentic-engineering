@@ -29,7 +29,7 @@ func TestEachInvalidAgentAndBudgetValueHasItsOwnMessage(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	registry := team.NewRegistry(storage.NewCoordination(db), logr.Discard())
+	registry := team.NewRegistry(storage.NewStore(db), logr.Discard())
 	valid := func() teammodel.Profile {
 		return teammodel.Profile{ID: uuid.NewString(), Name: "Dev", Username: "dev", Role: "Developer", Harness: teammodel.HarnessClaude}
 	}
@@ -63,7 +63,7 @@ func TestEachInvalidAgentAndBudgetValueHasItsOwnMessage(t *testing.T) {
 		check(tc.name, registry.Save(ctx, []teammodel.Profile{profile}), tc.want)
 	}
 
-	configured := configsvc.New(storage.NewCoordination(db), logr.Discard())
+	configured := configsvc.New(storage.NewStore(db), logr.Discard())
 	settings, err := configured.DesktopSettings(ctx, configuration.DesktopSettings{}, false)
 	if err != nil {
 		t.Fatal(err)

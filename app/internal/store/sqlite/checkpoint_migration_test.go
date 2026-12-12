@@ -62,7 +62,7 @@ func TestSlimCheckpointMigrationMovesContextSnapshots(t *testing.T) {
 		t.Fatalf("the rest of the checkpoint changed: %q %d %v", history, version, err)
 	}
 
-	records, err := NewCoordination(upgraded).LoadExecutions(context.Background())
+	records, err := NewStore(upgraded).LoadExecutions(context.Background())
 	if err != nil || len(records) != 3 {
 		t.Fatalf("load: %d %v", len(records), err)
 	}

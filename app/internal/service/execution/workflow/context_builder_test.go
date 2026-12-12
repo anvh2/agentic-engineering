@@ -16,7 +16,7 @@ import (
 
 // openContextBuilderDB opens a fresh SQLite database and returns a
 // ContextBuilder backed by its coordination store.
-func openContextBuilderDB(t *testing.T) (*sql.DB, *storage.Coordination, *issues.ContextBuilder) {
+func openContextBuilderDB(t *testing.T) (*sql.DB, *storage.Store, *issues.ContextBuilder) {
 	t.Helper()
 	ctx := context.Background()
 	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "ctx.db"))
@@ -28,7 +28,7 @@ func openContextBuilderDB(t *testing.T) (*sql.DB, *storage.Coordination, *issues
 			t.Errorf("close context builder database: %v", err)
 		}
 	})
-	coord := storage.NewCoordination(db)
+	coord := storage.NewStore(db)
 	return db, coord, issues.NewContextBuilder(coord)
 }
 

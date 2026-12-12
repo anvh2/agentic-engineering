@@ -17,7 +17,7 @@ func upgradeFrom021(t *testing.T, seeds ...string) *sql.DB {
 func TestBudgetUpgradeKeepsCents(t *testing.T) {
 	db := upgradeFrom021(t,
 		"INSERT INTO desktop_settings(id, approval, budget, budget_cents, currency) VALUES (1, 1, 12.34, 1234, 'USD')")
-	got, err := NewCoordination(db).DesktopSettings(context.Background())
+	got, err := NewStore(db).DesktopSettings(context.Background())
 	if err != nil || got != (configuration.DesktopSettings{BudgetCents: 1234, Currency: "USD", BudgetEnforcement: configuration.BudgetEnforcementWarn, NativeProfile: configuration.NativeProfileNative, KnowledgeLoading: configuration.KnowledgeManifestFirst}) {
 		t.Fatalf("upgraded budget = %+v, %v", got, err)
 	}
@@ -54,7 +54,7 @@ func TestExecutionRequestIDIsUnique(t *testing.T) {
 func TestBudgetEnforcementDefaultsToWarnAndRejectsUnknownModes(t *testing.T) {
 	db := upgradeFrom021(t,
 		"INSERT INTO desktop_settings(id, approval, budget, budget_cents, currency) VALUES (1, 1, 5, 500, 'USD')")
-	got, err := NewCoordination(db).DesktopSettings(context.Background())
+	got, err := NewStore(db).DesktopSettings(context.Background())
 	if err != nil || got.BudgetEnforcement != configuration.BudgetEnforcementWarn || got.BudgetCents != 500 {
 		t.Fatalf("an upgraded database must keep warning-only behaviour: %+v, %v", got, err)
 	}

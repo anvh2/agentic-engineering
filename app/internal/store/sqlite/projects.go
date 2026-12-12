@@ -13,7 +13,7 @@ import (
 
 // SaveWorkingProjects stores the submitted projects, their repositories and
 // links, and their configuration, in one transaction.
-func (s *Coordination) SaveWorkingProjects(ctx context.Context, projects []projectmodel.Project) error {
+func (s *Store) SaveWorkingProjects(ctx context.Context, projects []projectmodel.Project) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		for _, project := range projects {
 			if err := saveWorkingProject(ctx, tx, project); err != nil {
@@ -155,11 +155,11 @@ func marshalProjectField[T any](value, fallback T) (string, error) {
 	return string(data), err
 }
 
-func (s *Coordination) WorkingProjects(ctx context.Context) ([]projectmodel.Project, error) {
+func (s *Store) WorkingProjects(ctx context.Context) ([]projectmodel.Project, error) {
 	return s.readWorkingProjects(ctx, "")
 }
 
-func (s *Coordination) WorkingProject(ctx context.Context, id string) (projectmodel.Project, error) {
+func (s *Store) WorkingProject(ctx context.Context, id string) (projectmodel.Project, error) {
 	projects, err := s.readWorkingProjects(ctx, id)
 	if err != nil {
 		return projectmodel.Project{}, err
@@ -170,7 +170,7 @@ func (s *Coordination) WorkingProject(ctx context.Context, id string) (projectmo
 	return projects[0], nil
 }
 
-func (s *Coordination) readWorkingProjects(ctx context.Context, id string) ([]projectmodel.Project, error) {
+func (s *Store) readWorkingProjects(ctx context.Context, id string) ([]projectmodel.Project, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT p.id,p.name,p.description,coalesce(p.default_repository_id,''),p.knowledge,
 		p.issue_prefix,p.profile,p.sources,p.tools,p.environments,p.delivery_policy,p.delivery_dependencies,
 		(SELECT json_group_array(json_object('id',id,'name',name,'path',local_path))

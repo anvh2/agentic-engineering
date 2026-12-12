@@ -71,7 +71,7 @@ func (b brokenExecutions) RecentExecutionEvents(ctx context.Context, uid string,
 func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) {
 	ctx := context.Background()
 	location := filepath.Join(t.TempDir(), "fixture.sqlite")
-	db, err := sqlite.OpenCoordination(ctx, location, sqlite.DefaultConfig())
+	db, err := sqlite.OpenStore(ctx, location, sqlite.DefaultConfig())
 	if err != nil {
 		t.Fatal(err)
 	}

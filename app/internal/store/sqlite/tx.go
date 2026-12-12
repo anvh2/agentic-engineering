@@ -10,14 +10,15 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-// Coordination holds the SQLite repositories used by the collaboration service.
+// Store is the SQLite implementation of every persistence contract of the
+// application: one type, so that a transaction can span modules.
 // A transaction binds the same operations to its connection.
-type Coordination struct {
+type Store struct {
 	db      *sql.DB
 	queries queries
 }
 
-var _ store.TransactionalCoordination = (*Coordination)(nil)
+var _ store.TxStore = (*Store)(nil)
 
 type queries interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
@@ -25,15 +26,15 @@ type queries interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-func NewCoordination(db *sql.DB) *Coordination {
-	return &Coordination{db: db, queries: db}
+func NewStore(db *sql.DB) *Store {
+	return &Store{db: db, queries: db}
 }
 
 // Transaction takes SQLite's immediate write lock and releases it even if
 // the callback panics or the caller cancels during the transaction.
-func (s *Coordination) Transaction(ctx context.Context, work func(store.Coordination) error) error {
+func (s *Store) Transaction(ctx context.Context, work func(store.Tx) error) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		return work(&Coordination{queries: tx})
+		return work(&Store{queries: tx})
 	})
 }
 

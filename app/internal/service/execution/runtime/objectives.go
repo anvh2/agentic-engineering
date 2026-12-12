@@ -66,7 +66,7 @@ func (s *Service) CreateObjective(ctx context.Context, in ObjectiveInput) (Objec
 	if err := validateDuties(in.Participants); err != nil {
 		return ObjectiveRecord{}, err
 	}
-	err = s.tx(ctx, func(tx store.Coordination) error {
+	err = s.tx(ctx, func(tx store.Tx) error {
 		if err := tx.InsertGeneration(ctx, in.ExecutionUID, rec.ID); err != nil {
 			return err
 		}
@@ -140,7 +140,7 @@ func (s *Service) CreateObjective(ctx context.Context, in ObjectiveInput) (Objec
 // GetObjective returns the caller's objective with its participants.
 func (s *Service) GetObjective(ctx context.Context, p coordination.Principal) (coordination.ObjectiveView, error) {
 	var view coordination.ObjectiveView
-	err := s.tx(ctx, func(tx store.Coordination) error {
+	err := s.tx(ctx, func(tx store.Tx) error {
 		if err := s.RequireLiveTurn(ctx, tx, p); err != nil {
 			return err
 		}
@@ -194,7 +194,7 @@ const (
 // stay stored. Settling twice is harmless, and a generation with a running turn
 // is refused with ErrConflict.
 func (s *Service) SettleObjective(ctx context.Context, objectiveID string) error {
-	err := s.tx(ctx, func(tx store.Coordination) error {
+	err := s.tx(ctx, func(tx store.Tx) error {
 		return tx.SettleObjective(ctx, objectiveID, s.now())
 	})
 	return s.translate(ctx, "settle objective", err)
@@ -208,7 +208,7 @@ func (s *Service) SettleObjective(ctx context.Context, objectiveID string) error
 // because an agent is still working. Accepting an objective already DONE
 // changes nothing.
 func (s *Service) AcceptObjective(ctx context.Context, objectiveID, approved string) error {
-	err := s.tx(ctx, func(tx store.Coordination) error {
+	err := s.tx(ctx, func(tx store.Tx) error {
 		view, err := tx.FindObjective(ctx, objectiveID)
 		if err != nil {
 			return err
@@ -247,7 +247,7 @@ func (s *Service) ObjectiveStatus(ctx context.Context, objectiveID string) (stri
 // through AcceptObjective, which also requires the approving review. Repeating
 // it changes nothing.
 func (s *Service) SettleAccepted(ctx context.Context, objectiveID string) error {
-	err := s.tx(ctx, func(tx store.Coordination) error {
+	err := s.tx(ctx, func(tx store.Tx) error {
 		now := s.now()
 		if err := tx.SettleObjective(ctx, objectiveID, now); err != nil {
 			return err

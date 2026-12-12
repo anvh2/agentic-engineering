@@ -73,9 +73,9 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 	defer cancel()
 	dir := t.TempDir()
 	database := filepath.Join(dir, "app.sqlite")
-	open := func() (*sqlite.Coordination, *chat.Service) {
+	open := func() (*sqlite.Store, *chat.Service) {
 		t.Helper()
-		db, err := sqlite.OpenCoordination(ctx, database, sqlite.DefaultConfig())
+		db, err := sqlite.OpenStore(ctx, database, sqlite.DefaultConfig())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -83,7 +83,7 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 		service.UseHistory(db)
 		return db, service
 	}
-	closeAll := func(db *sqlite.Coordination, service *chat.Service) {
+	closeAll := func(db *sqlite.Store, service *chat.Service) {
 		t.Helper()
 		if err := service.Close(); err != nil {
 			t.Fatal(err)
@@ -231,7 +231,7 @@ func TestHarnessSessionIsResumedWithRecapOnlyAsFallback(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	dir := t.TempDir()
-	db, err := sqlite.OpenCoordination(ctx, filepath.Join(dir, "app.sqlite"), sqlite.DefaultConfig())
+	db, err := sqlite.OpenStore(ctx, filepath.Join(dir, "app.sqlite"), sqlite.DefaultConfig())
 	if err != nil {
 		t.Fatal(err)
 	}

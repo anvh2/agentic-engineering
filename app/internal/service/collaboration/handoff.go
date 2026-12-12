@@ -27,7 +27,7 @@ func (s *Service) HandOff(ctx context.Context, in HandoffInput) error {
 		return err
 	}
 	var created bool
-	err := s.tx(ctx, func(tx store.Coordination) error {
+	err := s.tx(ctx, func(tx store.Tx) error {
 		created = false // retries of the callback start over
 		assignee, err := tx.FindAssignee(ctx, in.ObjectiveID)
 		if errors.Is(err, store.ErrMissing) {

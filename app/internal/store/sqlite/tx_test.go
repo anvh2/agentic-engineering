@@ -14,7 +14,7 @@ import (
 
 func TestCoordinationRollsBackPanickingCallback(t *testing.T) {
 	ctx := context.Background()
-	db, err := OpenCoordination(ctx, filepath.Join(t.TempDir(), "tx.sqlite"), DefaultConfig())
+	db, err := OpenStore(ctx, filepath.Join(t.TempDir(), "tx.sqlite"), DefaultConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestCoordinationRollsBackPanickingCallback(t *testing.T) {
 				t.Errorf("got panic %v, want %v", recovered, boom)
 			}
 		}()
-		err := db.Transaction(ctx, func(tx store.Coordination) error {
+		err := db.Transaction(ctx, func(tx store.Tx) error {
 			if err := tx.InsertParticipant(ctx, seededParticipant, time.Now()); err != nil {
 				return err
 			}

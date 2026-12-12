@@ -47,7 +47,7 @@ func newFixture(t *testing.T) *fixture {
 			t.Errorf("close fixture database: %v", err)
 		}
 	})
-	f := &fixture{t: t, svc: coretest.NewServices(storage.NewCoordination(db), logr.Discard()), db: db, path: path}
+	f := &fixture{t: t, svc: coretest.NewServices(storage.NewStore(db), logr.Discard()), db: db, path: path}
 	wd := t.TempDir()
 	f.obj, err = f.svc.CreateObjective(ctx, execruntime.ObjectiveInput{
 		ExecutionUID: coretest.SeedExecution(t, db),
@@ -507,7 +507,7 @@ func TestReopenPreservesOrderingAndCursor(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	svc := coretest.NewServices(storage.NewCoordination(db), logr.Discard())
+	svc := coretest.NewServices(storage.NewStore(db), logr.Discard())
 	if n, err := svc.RecoverInterrupted(ctx); err != nil || n != 2 {
 		t.Fatalf("expected both running turns interrupted, got %d", n)
 	}

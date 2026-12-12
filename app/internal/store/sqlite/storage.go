@@ -94,16 +94,16 @@ func OpenWithConfig(ctx context.Context, path string, config Config) (*sql.DB, e
 	return db, nil
 }
 
-// OpenCoordination opens the typed coordination store and owns its connection.
-func OpenCoordination(ctx context.Context, path string, config Config) (*Coordination, error) {
+// OpenStore opens the typed coordination store and owns its connection.
+func OpenStore(ctx context.Context, path string, config Config) (*Store, error) {
 	db, err := OpenWithConfig(ctx, path, config)
 	if err != nil {
 		return nil, err
 	}
-	return NewCoordination(db), nil
+	return NewStore(db), nil
 }
 
-func (s *Coordination) Close() error {
+func (s *Store) Close() error {
 	return s.db.Close()
 }
 

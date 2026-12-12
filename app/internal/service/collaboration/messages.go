@@ -90,7 +90,7 @@ func (s *Service) insertMessage(ctx context.Context, objectiveID, from string, a
 	digest := ident.SHA256(in.To + "\x00" + in.Body)
 	var out collmodel.Message
 	var created bool
-	err := s.tx(ctx, func(tx store.Coordination) error {
+	err := s.tx(ctx, func(tx store.Tx) error {
 		if author != nil {
 			if err := s.live.RequireLiveTurn(ctx, tx, *author); err != nil {
 				return err
@@ -169,7 +169,7 @@ func (s *Service) ReadMessages(ctx context.Context, p coordination.Principal, af
 		return collmodel.MessagePage{}, erp.Invalidf("after must be >= -1")
 	}
 	page := collmodel.MessagePage{Messages: []collmodel.Message{}}
-	err := s.tx(ctx, func(tx store.Coordination) error {
+	err := s.tx(ctx, func(tx store.Tx) error {
 		if err := s.live.RequireLiveTurn(ctx, tx, p); err != nil {
 			return err
 		}

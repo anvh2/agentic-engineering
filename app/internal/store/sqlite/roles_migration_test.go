@@ -56,7 +56,7 @@ func TestUpgradeFromVersion023KeepsCustomRoles(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	records, err := NewCoordination(upgraded).RoleRecords(ctx)
+	records, err := NewStore(upgraded).RoleRecords(ctx)
 	if err != nil || len(records) != 2 {
 		t.Fatalf("roles after upgrade: %v %+v", err, records)
 	}

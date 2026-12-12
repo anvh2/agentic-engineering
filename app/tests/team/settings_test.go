@@ -26,8 +26,8 @@ func TestBudgetValidationAndGlobalDocumentRemoval(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	library := knowledge.NewLibrary(storage.NewCoordination(db), logr.Discard())
-	settings := configsvc.New(storage.NewCoordination(db), logr.Discard())
+	library := knowledge.NewLibrary(storage.NewStore(db), logr.Discard())
+	settings := configsvc.New(storage.NewStore(db), logr.Discard())
 
 	saved, err := settings.DesktopSettings(ctx, configuration.DesktopSettings{BudgetCents: 250}, true)
 	if err != nil || saved != (configuration.DesktopSettings{BudgetCents: 250, Currency: configuration.CurrencyUSD, BudgetEnforcement: configuration.BudgetEnforcementWarn, NativeProfile: configuration.NativeProfileNative, KnowledgeLoading: configuration.KnowledgeManifestFirst}) {

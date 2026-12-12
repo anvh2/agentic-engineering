@@ -10,7 +10,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func (s *Coordination) InsertGeneration(ctx context.Context, executionUID, generation string) error {
+func (s *Store) InsertGeneration(ctx context.Context, executionUID, generation string) error {
 	result, err := s.queries.ExecContext(ctx, `UPDATE executions SET generation = ?, accepted_at = NULL WHERE uid = ?`, generation, executionUID)
 	if err != nil {
 		return err
@@ -21,7 +21,7 @@ func (s *Coordination) InsertGeneration(ctx context.Context, executionUID, gener
 	return fmt.Errorf("%w: the execution %q does not exist", store.ErrMissing, executionUID)
 }
 
-func (s *Coordination) InsertParticipant(ctx context.Context, p coordination.ParticipantRecord, createdAt time.Time) error {
+func (s *Store) InsertParticipant(ctx context.Context, p coordination.ParticipantRecord, createdAt time.Time) error {
 	languages, err := json.Marshal(p.Languages)
 	if err != nil {
 		return err
@@ -50,7 +50,7 @@ func (s *Coordination) InsertParticipant(ctx context.Context, p coordination.Par
 	return fmt.Errorf("%w: the execution %q or the participant's Team agent %q does not exist", store.ErrMissing, p.ExecutionUID, p.AgentID)
 }
 
-func (s *Coordination) FindObjective(ctx context.Context, objectiveID string) (coordination.ObjectiveView, error) {
+func (s *Store) FindObjective(ctx context.Context, objectiveID string) (coordination.ObjectiveView, error) {
 	var view coordination.ObjectiveView
 	err := s.queries.QueryRowContext(ctx, `SELECT p.generation, i.title, i.description,
 		CASE WHEN e.generation <> p.generation OR e.generation IS NULL THEN 'CANCELLED'
@@ -61,7 +61,7 @@ func (s *Coordination) FindObjective(ctx context.Context, objectiveID string) (c
 	return view, missing(err)
 }
 
-func (s *Coordination) ListObjectiveParticipants(ctx context.Context, objectiveID string) (_ []coordination.Participant, err error) {
+func (s *Store) ListObjectiveParticipants(ctx context.Context, objectiveID string) (_ []coordination.Participant, err error) {
 	rows, err := s.queries.QueryContext(ctx, `SELECT username, agent, agent_id, agent_name, role, duty FROM execution_participants WHERE generation = ? ORDER BY username`, objectiveID)
 	if err != nil {
 		return nil, err
@@ -78,7 +78,7 @@ func (s *Coordination) ListObjectiveParticipants(ctx context.Context, objectiveI
 	return participants, rows.Err()
 }
 
-func (s *Coordination) SettleObjective(ctx context.Context, objectiveID string, at time.Time) error {
+func (s *Store) SettleObjective(ctx context.Context, objectiveID string, at time.Time) error {
 	var running int
 	if err := s.queries.QueryRowContext(ctx, `SELECT COUNT(*) FROM execution_turns t
 		JOIN execution_sessions se ON se.id = t.session_id JOIN execution_participants p ON p.id = se.participant_id
@@ -93,7 +93,7 @@ func (s *Coordination) SettleObjective(ctx context.Context, objectiveID string, 
 	return err
 }
 
-func (s *Coordination) MarkObjectiveAccepted(ctx context.Context, objectiveID string, at time.Time) error {
+func (s *Store) MarkObjectiveAccepted(ctx context.Context, objectiveID string, at time.Time) error {
 	_, err := s.queries.ExecContext(ctx, `UPDATE executions SET accepted_at = ? WHERE generation = ? AND accepted_at IS NULL`,
 		at.Format(time.RFC3339Nano), objectiveID)
 	return err

@@ -36,7 +36,7 @@ type collaborationRuntime struct {
 	runner        *execruntime.Runner
 	service       executionServices
 	endpoint      *mcp.Endpoint
-	store         *sqlite.Coordination
+	store         *sqlite.Store
 	lease         *os.File
 	watcher       io.Closer // nil when no watcher runs; closed last
 	events        *store.EventWriter
@@ -70,7 +70,7 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 			err = errors.Join(err, lease.Close())
 		}
 	}()
-	database, err := sqlite.OpenCoordination(ctx, filepath.Join(cfg.DataDir, "collaboration.sqlite"), sqlite.DefaultConfig())
+	database, err := sqlite.OpenStore(ctx, filepath.Join(cfg.DataDir, "collaboration.sqlite"), sqlite.DefaultConfig())
 	if err != nil {
 		return nil, fmt.Errorf("open collaboration store: %w", err)
 	}

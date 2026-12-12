@@ -22,7 +22,7 @@ func TestDesktopSettingsTypedPersistenceAcrossReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	coord := NewCoordination(db)
+	coord := NewStore(db)
 
 	initial, err := coord.DesktopSettings(ctx)
 	if err != nil {
@@ -49,7 +49,7 @@ func TestDesktopSettingsTypedPersistenceAcrossReopen(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	coord = NewCoordination(db)
+	coord = NewStore(db)
 	got, err := coord.DesktopSettings(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +120,7 @@ func TestUpgradeFromVersion011ToLatest(t *testing.T) {
 	if version != LatestVersion() {
 		t.Fatalf("upgraded version = %d, want %d", version, LatestVersion())
 	}
-	coord := NewCoordination(upgraded)
+	coord := NewStore(upgraded)
 	projects, err := coord.WorkingProjects(ctx)
 	if err != nil || len(projects) != 1 || projects[0].ID != "p1" {
 		t.Fatalf("projects after upgrade = %+v, err = %v", projects, err)
@@ -138,11 +138,11 @@ func TestTransactionRollbackOnMultiEntityFailure(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	coord := NewCoordination(db)
+	coord := NewStore(db)
 
 	seedExecution(t, db, seededParticipant.ExecutionUID)
 	sentinel := errors.New("simulated failure")
-	err = coord.Transaction(ctx, func(tx store.Coordination) error {
+	err = coord.Transaction(ctx, func(tx store.Tx) error {
 		if err := tx.InsertParticipant(ctx, seededParticipant, time.Now().UTC()); err != nil {
 			return err
 		}
@@ -154,7 +154,7 @@ func TestTransactionRollbackOnMultiEntityFailure(t *testing.T) {
 	if _, err := coord.GetParticipantRecord(ctx, seededParticipant.ID); !errors.Is(err, store.ErrMissing) {
 		t.Fatalf("expected rolled back participant to be missing, got %v", err)
 	}
-	// Note: Coordination.Transaction binds tx to s.queries, whereas Roles uses s.db directly;
+	// Note: Store.Transaction binds tx to s.queries, whereas Roles uses s.db directly;
 	// verify SaveWorkingProjects rolls back atomically on invalid default repository.
 	badProject := projectmodel.Project{
 		ID:                "p-bad",

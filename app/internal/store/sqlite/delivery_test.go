@@ -25,14 +25,14 @@ func text(value string) *string { return &value }
 
 type deliveryFixture struct {
 	t   *testing.T
-	db  *Coordination
+	db  *Store
 	ctx context.Context
 }
 
 func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	t.Helper()
 	ctx := context.Background()
-	db, err := OpenCoordination(ctx, filepath.Join(t.TempDir(), "delivery.sqlite"), DefaultConfig())
+	db, err := OpenStore(ctx, filepath.Join(t.TempDir(), "delivery.sqlite"), DefaultConfig())
 	if err != nil {
 		t.Fatal(err)
 	}

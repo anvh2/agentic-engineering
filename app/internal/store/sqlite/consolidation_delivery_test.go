@@ -30,7 +30,7 @@ func TestDeliveryMigrationKeepsGroupsRepositoriesGatesOperationsAndEvents(t *tes
 		`INSERT INTO delivery_events(id, group_id, delivery_id, seq, kind, status, actor, summary, created_at)
 			VALUES (1, 7, NULL, 1, 'ACCEPTED', 'PENDING', 'DIRECTOR', 'accepted', `+at+`), (2, 7, 5, 2, 'PR_OPENED', 'PR_OPEN', 'RUNTIME', 'opened', `+at+`)`,
 	)
-	store := NewCoordination(db)
+	store := NewStore(db)
 	ctx := context.Background()
 	group, err := store.DeliveryGroup(ctx, "g1")
 	if err != nil || group.Policy != delivery.PullRequests || group.Status != delivery.Running || group.Attempt != 1 ||

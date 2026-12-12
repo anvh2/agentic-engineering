@@ -20,25 +20,25 @@ func scanReview(row interface{ Scan(...any) error }) (collmodel.Review, error) {
 	return r, err
 }
 
-func (s *Coordination) FindReview(ctx context.Context, id string) (collmodel.Review, error) {
+func (s *Store) FindReview(ctx context.Context, id string) (collmodel.Review, error) {
 	r, err := scanReview(s.queries.QueryRowContext(ctx, `SELECT `+reviewColumns+` FROM messages m
         WHERE m.kind = 'REVIEW' AND m.idempotency_key = ?`, reviewKeyPrefix+id))
 	return r, missing(err)
 }
 
-func (s *Coordination) HasHandoff(ctx context.Context, objectiveID string) (bool, error) {
+func (s *Store) HasHandoff(ctx context.Context, objectiveID string) (bool, error) {
 	var found bool
 	err := s.queries.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM messages WHERE generation = ? AND kind = 'HANDOFF')`, objectiveID).Scan(&found)
 	return found, err
 }
 
-func (s *Coordination) FindAssignee(ctx context.Context, objectiveID string) (string, error) {
+func (s *Store) FindAssignee(ctx context.Context, objectiveID string) (string, error) {
 	var username string
 	err := s.queries.QueryRowContext(ctx, `SELECT username FROM execution_participants WHERE generation = ? AND duty = 'ASSIGNEE'`, objectiveID).Scan(&username)
 	return username, missing(err)
 }
 
-func (s *Coordination) ListReviews(ctx context.Context, objectiveID string) (_ []collmodel.Review, err error) {
+func (s *Store) ListReviews(ctx context.Context, objectiveID string) (_ []collmodel.Review, err error) {
 	rows, err := s.queries.QueryContext(ctx, `SELECT `+reviewColumns+` FROM messages m
         WHERE m.generation = ? AND m.kind = 'REVIEW' ORDER BY m.seq`, objectiveID)
 	if err != nil {
@@ -56,14 +56,14 @@ func (s *Coordination) ListReviews(ctx context.Context, objectiveID string) (_ [
 	return out, rows.Err()
 }
 
-func (s *Coordination) CountReviewers(ctx context.Context, objectiveID string) (int, error) {
+func (s *Store) CountReviewers(ctx context.Context, objectiveID string) (int, error) {
 	var count int
 	err := s.queries.QueryRowContext(ctx, `SELECT COUNT(*) FROM execution_participants WHERE generation = ? AND duty = 'REVIEWER'`,
 		objectiveID).Scan(&count)
 	return count, err
 }
 
-func (s *Coordination) FindLatestVerdict(ctx context.Context, objectiveID string) (collmodel.Verdict, error) {
+func (s *Store) FindLatestVerdict(ctx context.Context, objectiveID string) (collmodel.Verdict, error) {
 	var verdict collmodel.Verdict
 	err := s.queries.QueryRowContext(ctx, `SELECT verdict FROM messages WHERE generation = ? AND kind = 'REVIEW' ORDER BY seq DESC LIMIT 1`,
 		objectiveID).Scan(&verdict)

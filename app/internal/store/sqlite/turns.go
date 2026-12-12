@@ -6,20 +6,18 @@ import (
 	"errors"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/store"
-
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
 // activeGeneration is true for a participant whose generation is its
 // execution's current one and was not accepted: the generation turns may run in.
 const activeGeneration = `EXISTS (SELECT 1 FROM executions e WHERE e.id = pa.execution_id AND e.generation = pa.generation AND e.accepted_at IS NULL)`
 
-func (s *Coordination) FindTurnParticipant(ctx context.Context, participantID string) (coordination.TurnParticipant, error) {
+func (s *Store) FindTurnParticipant(ctx context.Context, participantID string) (coordination.TurnParticipant, error) {
 	var p coordination.TurnParticipant
 	err := s.queries.QueryRowContext(ctx, `SELECT pa.generation, pa.username, pa.agent, pa.workdir,
 		CASE WHEN `+activeGeneration+` THEN 'ACTIVE' ELSE 'SETTLED' END
@@ -28,7 +26,7 @@ func (s *Coordination) FindTurnParticipant(ctx context.Context, participantID st
 	return p, missing(err)
 }
 
-func (s *Coordination) FindActiveSession(ctx context.Context, participantID string) (coordination.TurnSession, error) {
+func (s *Store) FindActiveSession(ctx context.Context, participantID string) (coordination.TurnSession, error) {
 	var session coordination.TurnSession
 	// The launch profile is read from the launch record of the session's latest
 	// issue run, so no column stores it twice.
@@ -40,20 +38,20 @@ func (s *Coordination) FindActiveSession(ctx context.Context, participantID stri
 	return session, missing(err)
 }
 
-func (s *Coordination) RetireIdleSession(ctx context.Context, id string, at time.Time) error {
+func (s *Store) RetireIdleSession(ctx context.Context, id string, at time.Time) error {
 	return singleWrite(s.queries.ExecContext(ctx, `UPDATE execution_sessions SET state = 'CLOSED', closed_at = ?
 		WHERE id = ? AND state = 'ACTIVE' AND NOT EXISTS (SELECT 1 FROM execution_turns WHERE session_id = ? AND state = 'RUNNING')`,
 		at.Format(time.RFC3339Nano), id, id))
 }
 
-func (s *Coordination) InsertSession(ctx context.Context, in coordination.TurnSession) error {
+func (s *Store) InsertSession(ctx context.Context, in coordination.TurnSession) error {
 	_, err := s.queries.ExecContext(ctx, `INSERT INTO execution_sessions(id, participant_id, native_session_id, binary_path, binary_version, workdir, context_text, context_digest, state, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)`, in.ID, in.ParticipantID, in.NativeID, in.BinaryPath, in.BinaryVersion, in.Workdir,
 		in.Instructions, in.InstructionsDigest, in.CreatedAt.Format(time.RFC3339Nano))
 	return err
 }
 
-func (s *Coordination) InsertTurn(ctx context.Context, in coordination.TurnStart) error {
+func (s *Store) InsertTurn(ctx context.Context, in coordination.TurnStart) error {
 	_, err := s.queries.ExecContext(ctx, `INSERT INTO execution_turns(id, session_id, seq, trigger, prompt, state, started_at)
         VALUES (?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM execution_turns WHERE session_id = ?), ?, ?, 'RUNNING', ?)`,
 		in.ID, in.SessionID, in.SessionID, in.Trigger, in.Prompt, in.StartedAt.Format(time.RFC3339Nano))
@@ -64,7 +62,7 @@ func (s *Coordination) InsertTurn(ctx context.Context, in coordination.TurnStart
 	return err
 }
 
-func (s *Coordination) FindLiveTurn(ctx context.Context, p coordination.Principal) error {
+func (s *Store) FindLiveTurn(ctx context.Context, p coordination.Principal) error {
 	var one int
 	err := s.queries.QueryRowContext(ctx, `SELECT 1 FROM execution_turns t
         JOIN execution_sessions se ON se.id = t.session_id JOIN execution_participants pa ON pa.id = se.participant_id
@@ -74,7 +72,7 @@ func (s *Coordination) FindLiveTurn(ctx context.Context, p coordination.Principa
 	return missing(err)
 }
 
-func (s *Coordination) FindTurnPrincipal(ctx context.Context, turnID string) (coordination.Principal, error) {
+func (s *Store) FindTurnPrincipal(ctx context.Context, turnID string) (coordination.Principal, error) {
 	var p coordination.Principal
 	err := s.queries.QueryRowContext(ctx, `SELECT t.id, se.id, pa.id, pa.username, pa.agent, pa.agent_id, pa.agent_name, pa.role, pa.duty, pa.generation
         FROM execution_turns t
@@ -86,19 +84,19 @@ func (s *Coordination) FindTurnPrincipal(ctx context.Context, turnID string) (co
 	return p, missing(err)
 }
 
-func (s *Coordination) UpdateNativeSession(ctx context.Context, turnID, nativeID string) error {
+func (s *Store) UpdateNativeSession(ctx context.Context, turnID, nativeID string) error {
 	return singleWrite(s.queries.ExecContext(ctx, `UPDATE execution_sessions SET native_session_id = ?
         WHERE id = (SELECT session_id FROM execution_turns WHERE id = ? AND state = 'RUNNING')
         AND (native_session_id = '' OR native_session_id = ?)`, nativeID, turnID, nativeID))
 }
 
-func (s *Coordination) FinishTurn(ctx context.Context, result coordination.TurnFinish) error {
+func (s *Store) FinishTurn(ctx context.Context, result coordination.TurnFinish) error {
 	return singleWrite(s.queries.ExecContext(ctx, `UPDATE execution_turns SET state = ?, exit_code = ?, tool_failures = ?, native_error = ?, final_text = ?, log_path = ?, log_sha256 = ?, ended_at = ?
         WHERE id = ? AND state = 'RUNNING'`, result.State, result.ExitCode, result.ToolFailures, result.NativeError,
 		result.FinalText, result.LogPath, result.LogSHA256, result.EndedAt.Format(time.RFC3339Nano), result.ID))
 }
 
-func (s *Coordination) FailTurnSession(ctx context.Context, turnID string, endedAt time.Time) error {
+func (s *Store) FailTurnSession(ctx context.Context, turnID string, endedAt time.Time) error {
 	return singleWrite(s.queries.ExecContext(ctx, `UPDATE execution_sessions SET state = 'FAILED', closed_at = ?
         WHERE id = (SELECT session_id FROM execution_turns WHERE id = ?) AND state = 'ACTIVE'`,
 		endedAt.Format(time.RFC3339Nano), turnID))
@@ -109,7 +107,7 @@ func (s *Coordination) FailTurnSession(ctx context.Context, turnID string, ended
 // start when it recorded none: the moment of recovery (the argument) is when
 // the loss was noticed, not when the turn stopped, so downtime would read as
 // turn time.
-func (s *Coordination) InterruptRunningTurns(ctx context.Context, _ time.Time) (int64, error) {
+func (s *Store) InterruptRunningTurns(ctx context.Context, _ time.Time) (int64, error) {
 	res, err := s.queries.ExecContext(ctx, `UPDATE execution_turns SET state = 'INTERRUPTED', native_error = 'application stopped during the turn',
         ended_at = COALESCE((SELECT ev.occurred_at FROM execution_events ev
             WHERE ev.turn_id = execution_turns.id AND ev.occurred_at >= execution_turns.started_at ORDER BY ev.id DESC LIMIT 1), started_at)
@@ -120,63 +118,57 @@ func (s *Coordination) InterruptRunningTurns(ctx context.Context, _ time.Time) (
 	return res.RowsAffected()
 }
 
-func (s *Coordination) FindPreviousUsage(ctx context.Context, turnID, provider, model string) (string, error) {
-	var previous string
-	err := s.queries.QueryRowContext(ctx, `SELECT r.cumulative FROM usage r JOIN execution_turns t ON t.id = r.turn_id
-        WHERE t.session_id = (SELECT session_id FROM execution_turns WHERE id = ?) AND t.id <> ?
-        AND r.provider = ? AND r.model = ? AND r.cumulative <> '' ORDER BY t.seq DESC LIMIT 1`,
-		turnID, turnID, provider, model).Scan(&previous)
-	return previous, missing(err)
-}
-
-func (s *Coordination) InsertUsage(ctx context.Context, usage observability.UsageRecord) error {
-	coverage := usage.Coverage
-	if coverage == "" {
-		coverage = observability.UsageCoverageComplete
-	}
-	_, err := s.queries.ExecContext(ctx, `INSERT INTO usage(turn_id, provider, model, uncached_input, cache_read, cache_write, output, reasoning, cost_usd_estimate, cost_kind, normalization_version, raw, cumulative, created_at, peak_context, coverage)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(turn_id, provider, model) WHERE turn_id IS NOT NULL DO NOTHING`,
-		usage.TurnID, usage.Provider, usage.Model, usage.UncachedInput, usage.CacheRead, usage.CacheWrite, usage.Output,
-		usage.Reasoning, usage.CostUSD, usage.CostKind, usage.NormalizationVersion, usage.Raw, usage.Cumulative,
-		usage.CreatedAt.Format(time.RFC3339Nano), usage.PeakContext, coverage)
-	return err
-}
-
-func (s *Coordination) ListSessionUsage(ctx context.Context, turnID, provider, model string) ([]observability.UsageRecord, error) {
-	rows, err := s.queries.QueryContext(ctx, `SELECT r.turn_id, r.uncached_input, r.cache_read, r.cache_write, r.output,
-        r.reasoning, r.cost_usd_estimate, r.cumulative, r.coverage FROM usage r JOIN execution_turns t ON t.id = r.turn_id
-        WHERE t.session_id = (SELECT session_id FROM execution_turns WHERE id = ?) AND t.id <> ?
-        AND t.seq < (SELECT seq FROM execution_turns WHERE id = ?) AND r.provider = ? AND r.model = ? ORDER BY t.seq`,
-		turnID, turnID, turnID, provider, model)
+// ListTurns is a trusted desktop query. The MCP agent interface intentionally
+// offers no cross-session event or billing access.
+func (s *Store) ListTurns(ctx context.Context, objectiveID string, limit int) ([]coordination.TurnSummary, error) {
+	rows, err := s.queries.QueryContext(ctx, `SELECT t.id, t.session_id, p.id, p.username, p.agent, p.agent_id, p.agent_name, p.role,
+		t.trigger, t.state, t.started_at, t.ended_at, t.tool_failures, t.log_path, t.log_sha256,
+		t.native_error, t.final_text, se.native_session_id
+		FROM execution_turns t JOIN execution_sessions se ON se.id = t.session_id
+		JOIN execution_participants p ON p.id = se.participant_id
+		WHERE p.generation = ?
+		ORDER BY t.started_at DESC, t.id DESC LIMIT ?`, objectiveID, limit)
 	if err != nil {
 		return nil, err
 	}
-	var out []observability.UsageRecord
+	out := []coordination.TurnSummary{}
 	for rows.Next() {
 		var (
-			r                                         observability.UsageRecord
-			input, cached, written, output, reasoning sql.NullInt64
-			cost                                      sql.NullFloat64
+			turn    coordination.TurnSummary
+			started string
+			ended   sql.NullString
 		)
-		if err := rows.Scan(&r.TurnID, &input, &cached, &written, &output, &reasoning, &cost, &r.Cumulative, &r.Coverage); err != nil {
-			return nil, finishRows(rows, "close session usage rows", err)
+		if err := rows.Scan(&turn.TurnID, &turn.SessionID, &turn.ParticipantID,
+			&turn.Username, &turn.Agent, &turn.AgentID, &turn.Name, &turn.Role, &turn.Trigger, &turn.State,
+			&started, &ended, &turn.ToolFailures, &turn.LogPath, &turn.LogSHA256,
+			&turn.NativeError, &turn.FinalText, &turn.NativeSessionID); err != nil {
+			return nil, finishRows(rows, "close turn rows", err)
 		}
-		r.Provider, r.Model = provider, model
-		r.UncachedInput, r.CacheRead, r.CacheWrite = nullInt(input), nullInt(cached), nullInt(written)
-		r.Output, r.Reasoning = nullInt(output), nullInt(reasoning)
-		if cost.Valid {
-			v := cost.Float64
-			r.CostUSD = &v
+		turn.StartedAt, err = parseTS(started)
+		if err != nil {
+			return nil, finishRows(rows, "close turn rows", err)
 		}
-		out = append(out, r)
+		if ended.Valid {
+			t, err := parseTS(ended.String)
+			if err != nil {
+				return nil, finishRows(rows, "close turn rows", err)
+			}
+			turn.EndedAt = &t
+		}
+		out = append(out, turn)
 	}
-	return out, finishRows(rows, "close session usage rows", rows.Err())
-}
-
-func nullInt(v sql.NullInt64) *int64 {
-	if !v.Valid {
-		return nil
+	if err := rows.Err(); err != nil {
+		return nil, finishRows(rows, "close turn rows", err)
 	}
-	n := v.Int64
-	return &n
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	usage, err := s.turnUsage(ctx, out)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Usage = usage[out[i].TurnID]
+	}
+	return out, nil
 }

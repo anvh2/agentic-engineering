@@ -14,16 +14,16 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func (s *Coordination) TeamAgents(ctx context.Context) ([]team.Profile, error) {
+func (s *Store) TeamAgents(ctx context.Context) ([]team.Profile, error) {
 	return s.teamAgents(ctx, "ACTIVE")
 }
 
 // InactiveTeamAgents lists the deactivated agents, which keep their history.
-func (s *Coordination) InactiveTeamAgents(ctx context.Context) ([]team.Profile, error) {
+func (s *Store) InactiveTeamAgents(ctx context.Context) ([]team.Profile, error) {
 	return s.teamAgents(ctx, "INACTIVE")
 }
 
-func (s *Coordination) teamAgents(ctx context.Context, status string) ([]team.Profile, error) {
+func (s *Store) teamAgents(ctx context.Context, status string) ([]team.Profile, error) {
 	// The reasoning effort lives in the canonical profile JSON. Only a text
 	// value is read, so an older or hand-written configuration without it keeps
 	// the native default instead of failing the whole Team.
@@ -58,7 +58,7 @@ func (s *Coordination) teamAgents(ctx context.Context, status string) ([]team.Pr
 	return profiles, finishRows(rows, "close Team rows", rows.Err())
 }
 
-func (s *Coordination) SaveTeamAgents(ctx context.Context, profiles []team.Profile) error {
+func (s *Store) SaveTeamAgents(ctx context.Context, profiles []team.Profile) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		for _, profile := range profiles {
 			if err := saveTeamAgent(ctx, tx, profile); err != nil {
@@ -123,7 +123,7 @@ const runningPhases = `('PREPARING','IMPLEMENTING','REVIEWING','REVISING','RESPO
 // leaves the Team and the assignment lists but keeps its record, its username
 // and every issue, run and chat that refers to it. An agent in a running
 // execution cannot be deactivated.
-func (s *Coordination) SetTeamAgentActive(ctx context.Context, uid string, active bool) error {
+func (s *Store) SetTeamAgentActive(ctx context.Context, uid string, active bool) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		id, err := agentKey(ctx, tx, uid)
 		if err != nil {
@@ -146,7 +146,7 @@ func (s *Coordination) SetTeamAgentActive(ctx context.Context, uid string, activ
 // UID, so an agent with history is refused and has to be deactivated instead.
 // Participants are only inserted, never updated or deleted, and this check
 // runs in the same write transaction as the delete.
-func (s *Coordination) DeleteTeamAgent(ctx context.Context, uid string) error {
+func (s *Store) DeleteTeamAgent(ctx context.Context, uid string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		id, err := agentKey(ctx, tx, uid)
 		if err != nil {
@@ -201,7 +201,7 @@ func requireIdle(ctx context.Context, tx *sql.Tx, id int64) error {
 // TeamAgentActivity counts each agent's recorded native runs, attributed
 // through the participant whose session ran them. An agent that never ran has
 // no entry.
-func (s *Coordination) TeamAgentActivity(ctx context.Context) ([]team.AgentActivity, error) {
+func (s *Store) TeamAgentActivity(ctx context.Context) ([]team.AgentActivity, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT a.uid, count(*), max(coalesce(t.ended_at, t.started_at))
 		FROM execution_turns t JOIN execution_sessions se ON se.id = t.session_id
 		JOIN execution_participants p ON p.id = se.participant_id JOIN agents a ON a.uid = p.agent_id

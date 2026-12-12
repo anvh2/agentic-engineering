@@ -24,7 +24,7 @@ func (s *Service) UnreadMessages(ctx context.Context, participantID string, maxB
 		maxBytes = MaxReadPageBytes
 	}
 	page := collmodel.MessagePage{Messages: []collmodel.Message{}}
-	err := s.tx(ctx, func(tx store.Coordination) error {
+	err := s.tx(ctx, func(tx store.Tx) error {
 		page = collmodel.MessagePage{Messages: []collmodel.Message{}} // retries of the callback start over
 		p, err := tx.FindTurnParticipant(ctx, participantID)
 		if err != nil {
@@ -67,7 +67,7 @@ func (s *Service) MarkFetched(ctx context.Context, participantID string, seq int
 	if seq <= 0 {
 		return nil
 	}
-	err := s.tx(ctx, func(tx store.Coordination) error {
+	err := s.tx(ctx, func(tx store.Tx) error {
 		return tx.AdvanceReadCursor(ctx, participantID, seq)
 	})
 	return s.translate(ctx, "mark messages fetched", err)

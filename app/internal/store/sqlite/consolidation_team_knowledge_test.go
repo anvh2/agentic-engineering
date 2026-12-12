@@ -11,7 +11,7 @@ func TestRoleSkillExclusionsMigrateOntoTheRole(t *testing.T) {
 		`INSERT INTO roles(name, instructions) VALUES ('Developer', 'build'), ('Reviewer', 'review'), ('Empty', 'none')`,
 		`INSERT INTO role_skill_preferences(role_name, harness, skill_name) VALUES
 			('Developer', 'CLAUDE', 'zeta'), ('Developer', 'CLAUDE', 'alpha'), ('Developer', 'CODEX', 'beta'), ('Reviewer', 'CLAUDE', 'gamma')`)
-	store := NewCoordination(db)
+	store := NewStore(db)
 	ctx := context.Background()
 	for _, tc := range []struct {
 		role, harness string
@@ -52,7 +52,7 @@ func TestKnowledgeMigrationMergesDocumentsAndSource(t *testing.T) {
 	db := upgradeFrom(t, 43,
 		`INSERT INTO global_knowledge(kind, name, content) VALUES ('DOCUMENT', 'Guide', 'text'), ('DRAFT', 'Idea', 'draft')`,
 		`INSERT INTO knowledge_source(id, root, repository, ref, manifest) VALUES (1, '/knowledge', 'org/repo', 'main', '{}')`)
-	store := NewCoordination(db)
+	store := NewStore(db)
 	ctx := context.Background()
 	if docs, err := store.GlobalKnowledge(ctx, "DOCUMENT"); err != nil || len(docs) != 1 || docs["Guide"] != "text" {
 		t.Fatalf("documents = %v, %v", docs, err)

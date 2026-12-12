@@ -43,7 +43,7 @@ func TestTeamAgentsShareHarnessWithDistinctIdentity(t *testing.T) {
 		}
 	}()
 	registerAgents(t, db, "agent-dev", "agent-review")
-	svc := coretest.NewServices(storage.NewCoordination(db), logr.Discard())
+	svc := coretest.NewServices(storage.NewStore(db), logr.Discard())
 	knowledge := t.TempDir()
 	workspace := t.TempDir()
 	created, err := svc.CreateObjective(ctx, execruntime.ObjectiveInput{
@@ -145,7 +145,7 @@ func TestTeamAgentAssignmentsRejectDuplicates(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	svc := coretest.NewServices(storage.NewCoordination(db), logr.Discard())
+	svc := coretest.NewServices(storage.NewStore(db), logr.Discard())
 	registerAgents(t, db, "team-1", "team-2")
 	knowledge := t.TempDir()
 	base := execruntime.ParticipantInput{

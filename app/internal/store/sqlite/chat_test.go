@@ -19,9 +19,9 @@ import (
 func TestChatHistorySurvivesReopenPerParticipantAndProject(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "chat.sqlite")
-	open := func() *Coordination {
+	open := func() *Store {
 		t.Helper()
-		db, err := OpenCoordination(ctx, path, DefaultConfig())
+		db, err := OpenStore(ctx, path, DefaultConfig())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -107,9 +107,9 @@ func TestChatHistorySurvivesReopenPerParticipantAndProject(t *testing.T) {
 }
 
 // longChat stores a conversation with much tool output.
-func longChat(tb testing.TB, messages int) (*Coordination, chat.Key) {
+func longChat(tb testing.TB, messages int) (*Store, chat.Key) {
 	tb.Helper()
-	db, err := OpenCoordination(tb.Context(), filepath.Join(tb.TempDir(), "chat.sqlite"), DefaultConfig())
+	db, err := OpenStore(tb.Context(), filepath.Join(tb.TempDir(), "chat.sqlite"), DefaultConfig())
 	if err != nil {
 		tb.Fatal(err)
 	}

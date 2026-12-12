@@ -17,7 +17,7 @@ func pointer[T any](value T) *T { return &value }
 // nothing is counted twice (#199).
 func TestChatUsageIsStoredOncePerReplyAndCostSharesAddUpToTheSession(t *testing.T) {
 	ctx := context.Background()
-	db, err := OpenCoordination(ctx, filepath.Join(t.TempDir(), "chat.sqlite"), DefaultConfig())
+	db, err := OpenStore(ctx, filepath.Join(t.TempDir(), "chat.sqlite"), DefaultConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestChatUsageIsStoredOncePerReplyAndCostSharesAddUpToTheSession(t *testing.
 // figure, a counter that went down, and a harness that reports none.
 func TestChatCostThatCannotBeDerivedIsUnknownNotZero(t *testing.T) {
 	ctx := context.Background()
-	db, err := OpenCoordination(ctx, filepath.Join(t.TempDir(), "chat.sqlite"), DefaultConfig())
+	db, err := OpenStore(ctx, filepath.Join(t.TempDir(), "chat.sqlite"), DefaultConfig())
 	if err != nil {
 		t.Fatal(err)
 	}

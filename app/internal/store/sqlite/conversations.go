@@ -24,7 +24,7 @@ const visibleConversation = `WITH visible AS (
 )`
 
 // ConversationMessages implements store.Executions.
-func (s *Coordination) ConversationMessages(ctx context.Context, q collmodel.ConversationQuery) (collmodel.ConversationPage, error) {
+func (s *Store) ConversationMessages(ctx context.Context, q collmodel.ConversationQuery) (collmodel.ConversationPage, error) {
 	rows, err := s.db.QueryContext(ctx, visibleConversation+`
 		SELECT seq, from_username, to_username, body, created_at, attempt, request_id, from_name, from_harness, from_duty
 		FROM visible WHERE (? = 0 OR attempt = ?) AND (? = 0 OR seq < ?) ORDER BY seq DESC LIMIT ?`,
@@ -60,7 +60,7 @@ func (s *Coordination) ConversationMessages(ctx context.Context, q collmodel.Con
 
 // attachDeliveries reads the delivery states of the page's messages in one
 // query, so a page costs two reads however many messages it holds.
-func (s *Coordination) attachDeliveries(ctx context.Context, messages []collmodel.ConversationMessage) error {
+func (s *Store) attachDeliveries(ctx context.Context, messages []collmodel.ConversationMessage) error {
 	if len(messages) == 0 {
 		return nil
 	}
@@ -91,7 +91,7 @@ func (s *Coordination) attachDeliveries(ctx context.Context, messages []collmode
 }
 
 // SaveMessageDeliveries implements store.Executions.
-func (s *Coordination) SaveMessageDeliveries(ctx context.Context, deliveries []collmodel.MessageDelivery) error {
+func (s *Store) SaveMessageDeliveries(ctx context.Context, deliveries []collmodel.MessageDelivery) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		for _, d := range deliveries {
 			at := utcNow()
@@ -110,7 +110,7 @@ func (s *Coordination) SaveMessageDeliveries(ctx context.Context, deliveries []c
 }
 
 // ConversationAttempts implements store.Executions.
-func (s *Coordination) ConversationAttempts(ctx context.Context, issueUID string) ([]collmodel.ConversationAttempt, error) {
+func (s *Store) ConversationAttempts(ctx context.Context, issueUID string) ([]collmodel.ConversationAttempt, error) {
 	rows, err := s.db.QueryContext(ctx, visibleConversation+`
 		SELECT attempt, count(*), max(seq) FROM visible GROUP BY attempt ORDER BY attempt`, issueUID)
 	if err != nil {

@@ -15,11 +15,11 @@ import (
 // WorkingIssues reads authoritative columns and assembles comments in the
 // same read query. Migration 005 retained the legacy project references when
 // its original catalog was unavailable.
-func (s *Coordination) WorkingIssues(ctx context.Context) ([]working.Issue, error) {
+func (s *Store) WorkingIssues(ctx context.Context) ([]working.Issue, error) {
 	return s.readWorkingIssues(ctx, "")
 }
 
-func (s *Coordination) WorkingIssue(ctx context.Context, uid string) (working.Issue, error) {
+func (s *Store) WorkingIssue(ctx context.Context, uid string) (working.Issue, error) {
 	if uid == "" {
 		return working.Issue{}, store.ErrMissing
 	}
@@ -33,7 +33,7 @@ func (s *Coordination) WorkingIssue(ctx context.Context, uid string) (working.Is
 	return result[0], nil
 }
 
-func (s *Coordination) readWorkingIssues(ctx context.Context, uid string) ([]working.Issue, error) {
+func (s *Store) readWorkingIssues(ctx context.Context, uid string) ([]working.Issue, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT i.uid, i.issue_key,
 		coalesce(i.project_id, ''),
 		i.title, i.description,
@@ -80,7 +80,7 @@ func (s *Coordination) readWorkingIssues(ctx context.Context, uid string) ([]wor
 	return issues, nil
 }
 
-func (s *Coordination) SaveWorkingIssue(ctx context.Context, issue working.Issue) error {
+func (s *Store) SaveWorkingIssue(ctx context.Context, issue working.Issue) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		return writeWorkingIssue(ctx, tx, issue)
 	})
@@ -223,7 +223,7 @@ func statusHistory(rows string) ([]working.StatusChange, error) {
 // from any other status. It is refused while a turn or an acceptance runs: the
 // caller stops the execution first. It writes only the issue and its activity
 // history: the execution, reviews, delivery and usage stay as they are.
-func (s *Coordination) CompleteIssueManually(ctx context.Context, uid string, revision int64, reason string) error {
+func (s *Store) CompleteIssueManually(ctx context.Context, uid string, revision int64, reason string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		var (
 			id, current int64
@@ -284,7 +284,7 @@ func insertActivity(ctx context.Context, tx *sql.Tx, id int64, actor, kind, summ
 	return err
 }
 
-func (s *Coordination) AppendIssueComment(ctx context.Context, uid string, comment working.Comment) (working.Comment, error) {
+func (s *Store) AppendIssueComment(ctx context.Context, uid string, comment working.Comment) (working.Comment, error) {
 	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		var id int64
 		if err := tx.QueryRowContext(ctx, "SELECT id FROM issues WHERE uid = ?", uid).Scan(&id); err != nil {

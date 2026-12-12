@@ -22,7 +22,7 @@ const (
 
 // DesktopSettings returns the stored settings; an installation that saved
 // nothing gets the defaults.
-func (s *Coordination) DesktopSettings(ctx context.Context) (configuration.DesktopSettings, error) {
+func (s *Store) DesktopSettings(ctx context.Context) (configuration.DesktopSettings, error) {
 	settings := configuration.DefaultDesktopSettings()
 	rows, err := s.db.QueryContext(ctx, `SELECT key, value FROM settings WHERE key IN (?, ?, ?, ?)`,
 		settingBudgetCents, settingBudgetEnforcement, settingNativeProfile, settingKnowledgeLoading)
@@ -56,7 +56,7 @@ func (s *Coordination) DesktopSettings(ctx context.Context) (configuration.Deskt
 }
 
 // SaveDesktopSettings stores all four values in one transaction.
-func (s *Coordination) SaveDesktopSettings(ctx context.Context, settings configuration.DesktopSettings) error {
+func (s *Store) SaveDesktopSettings(ctx context.Context, settings configuration.DesktopSettings) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		for key, value := range map[string]string{
 			settingBudgetCents:       strconv.FormatInt(settings.BudgetCents, 10),
@@ -73,7 +73,7 @@ func (s *Coordination) SaveDesktopSettings(ctx context.Context, settings configu
 }
 
 // HarnessPaths returns the configured native executables by harness name.
-func (s *Coordination) HarnessPaths(ctx context.Context) (map[string]string, error) {
+func (s *Store) HarnessPaths(ctx context.Context) (map[string]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT key, value FROM settings WHERE key LIKE 'harness.%' ORDER BY key`)
 	if err != nil {
 		return nil, err
@@ -90,7 +90,7 @@ func (s *Coordination) HarnessPaths(ctx context.Context) (map[string]string, err
 }
 
 // SaveHarnessPaths stores the given harnesses in one transaction.
-func (s *Coordination) SaveHarnessPaths(ctx context.Context, paths map[string]string) error {
+func (s *Store) SaveHarnessPaths(ctx context.Context, paths map[string]string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		for harness, path := range paths {
 			if err := putSetting(ctx, tx, harnessSettingPrefix+harness+harnessSettingSuffix, path); err != nil {
@@ -102,7 +102,7 @@ func (s *Coordination) SaveHarnessPaths(ctx context.Context, paths map[string]st
 }
 
 // SelectedProject returns the project the Director last selected, or "".
-func (s *Coordination) SelectedProject(ctx context.Context) (string, error) {
+func (s *Store) SelectedProject(ctx context.Context) (string, error) {
 	var value string
 	err := s.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, settingSelectedProject).Scan(&value)
 	if err == sql.ErrNoRows {
@@ -112,7 +112,7 @@ func (s *Coordination) SelectedProject(ctx context.Context) (string, error) {
 }
 
 // SaveSelectedProject records the Director's project selection.
-func (s *Coordination) SaveSelectedProject(ctx context.Context, project string) error {
+func (s *Store) SaveSelectedProject(ctx context.Context, project string) error {
 	return putSetting(ctx, s.db, settingSelectedProject, project)
 }
 

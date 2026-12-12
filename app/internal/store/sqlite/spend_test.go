@@ -46,7 +46,7 @@ func TestObjectiveSpendAggregatesTheWholeHistoryWithoutAPageLimit(t *testing.T) 
 			t.Fatalf("seed: %v", err)
 		}
 	}
-	got, err := NewCoordination(db).ObjectiveSpend(ctx, "o")
+	got, err := NewStore(db).ObjectiveSpend(ctx, "o")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestObjectiveSpendAggregatesTheWholeHistoryWithoutAPageLimit(t *testing.T) 
 		got.TurnsWithoutUsage != 50 || got.TurnsCounted != turns {
 		t.Fatalf("ObjectiveSpend = %+v", got)
 	}
-	empty, err := NewCoordination(db).ObjectiveSpend(ctx, "another")
+	empty, err := NewStore(db).ObjectiveSpend(ctx, "another")
 	if err != nil || empty.TurnsCounted != 0 || empty.CostMicroUSD != 0 {
 		t.Fatalf("another objective must see nothing: %+v %v", empty, err)
 	}

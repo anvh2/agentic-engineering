@@ -19,7 +19,7 @@ import (
 )
 
 type instance struct {
-	db       *sqlite.Coordination
+	db       *sqlite.Store
 	registry *team.Registry
 	library  *knowledge.Library
 	close    func() error
@@ -27,7 +27,7 @@ type instance struct {
 
 func openInstance(t *testing.T, path string) *instance {
 	t.Helper()
-	db, err := sqlite.OpenCoordination(context.Background(), path, sqlite.DefaultConfig())
+	db, err := sqlite.OpenStore(context.Background(), path, sqlite.DefaultConfig())
 	if err != nil {
 		t.Fatal(err)
 	}

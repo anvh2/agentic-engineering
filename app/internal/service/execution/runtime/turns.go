@@ -67,7 +67,7 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 		return TurnLease{}, err
 	}
 	var l TurnLease
-	err = s.tx(ctx, func(tx store.Coordination) error {
+	err = s.tx(ctx, func(tx store.Tx) error {
 		p, err := tx.FindTurnParticipant(ctx, participantID)
 		if err != nil {
 			return err
@@ -175,7 +175,7 @@ func sessionStale(session coordination.TurnSession, p coordination.TurnParticipa
 // exists.
 func (s *Service) ResumesSession(ctx context.Context, participantID string, launch SessionLaunch) (bool, error) {
 	var resumes bool
-	err := s.tx(ctx, func(tx store.Coordination) error {
+	err := s.tx(ctx, func(tx store.Tx) error {
 		resumes = false // retries of the callback start from the same value
 		p, err := tx.FindTurnParticipant(ctx, participantID)
 		if err != nil {
@@ -220,7 +220,7 @@ func newSession(participantID string, lease TurnLease, instructions string, bina
 
 // RequireLiveTurn checks scope, revocation and expiration on the same
 // connection as the protected operation.
-func (s *Service) RequireLiveTurn(ctx context.Context, tx store.Coordination, p coordination.Principal) error {
+func (s *Service) RequireLiveTurn(ctx context.Context, tx store.Tx, p coordination.Principal) error {
 	expires, issued := s.credentials.expiration(p.TurnID)
 	if !issued || !s.now().Before(expires) {
 		return erp.Unauthenticated
@@ -242,7 +242,7 @@ func (s *Service) RecordNativeSessionID(ctx context.Context, turnID, nativeID st
 	return s.translate(ctx, "record native session", err)
 }
 
-func recordNativeSessionID(ctx context.Context, tx store.Coordination, turnID, nativeID string) error {
+func recordNativeSessionID(ctx context.Context, tx store.Tx, turnID, nativeID string) error {
 	err := tx.UpdateNativeSession(ctx, turnID, nativeID)
 	if errors.Is(err, store.ErrStale) {
 		return erp.Conflictf("session already has a different native id or the turn is not running")
@@ -294,7 +294,7 @@ func (s *Service) FinishTurn(ctx context.Context, turnID string, o TurnOutcome) 
 		LogSHA256:    o.LogSHA256,
 		EndedAt:      now,
 	}
-	err := s.tx(ctx, func(tx store.Coordination) error {
+	err := s.tx(ctx, func(tx store.Tx) error {
 		// Retries of the transaction callback must start from the same values.
 		finish := finish
 		identityChanged := false
@@ -342,7 +342,7 @@ func (s *Service) FinishTurn(ctx context.Context, turnID string, o TurnOutcome) 
 // afterwards from the harness's own record; see obsvc.RecordLost.
 func (s *Service) RecordLostTurnUsage(ctx context.Context, turnID string, report []agent.Usage) error {
 	now := s.now()
-	err := s.tx(ctx, func(tx store.Coordination) error {
+	err := s.tx(ctx, func(tx store.Tx) error {
 		return obsvc.RecordLost(ctx, tx, turnID, report, now)
 	})
 	return s.translate(ctx, "record lost turn usage", err)
@@ -352,7 +352,7 @@ func (s *Service) RecordLostTurnUsage(ctx context.Context, turnID string, report
 // before MCP starts serving requests.
 func (s *Service) RecoverInterrupted(ctx context.Context) (int, error) {
 	var count int64
-	err := s.tx(ctx, func(tx store.Coordination) error {
+	err := s.tx(ctx, func(tx store.Tx) error {
 		var err error
 		count, err = tx.InterruptRunningTurns(ctx, s.now())
 		return err

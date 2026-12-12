@@ -116,7 +116,7 @@ type seededOptions struct {
 type Fixture struct {
 	Seed
 
-	DB      *sqlite.Coordination
+	DB      *sqlite.Store
 	Core    coretest.Services
 	Service *issues.Service
 	// Projects and Work are the board modules over the same store.
@@ -185,7 +185,7 @@ func Create(t *testing.T, dir string, options Options) Seed {
 	knowledge := writeKnowledge(t, filepath.Join(dir, "knowledge-pack"), options.Knowledge)
 
 	ctx := context.Background()
-	db, err := sqlite.OpenCoordination(ctx, filepath.Join(dir, "runtime.sqlite"), sqlite.DefaultConfig())
+	db, err := sqlite.OpenStore(ctx, filepath.Join(dir, "runtime.sqlite"), sqlite.DefaultConfig())
 	must(t, "open store", err)
 	defer func() { must(t, "close seeding store", db.Close()) }()
 	profile := func(name, username, role, harness string) teammodel.Profile {
@@ -261,7 +261,7 @@ func (f *Fixture) start(t *testing.T) {
 	ctx := context.Background()
 	log := testr.New(t)
 	var err error
-	f.DB, err = sqlite.OpenCoordination(ctx, filepath.Join(f.Dir, "runtime.sqlite"), sqlite.DefaultConfig())
+	f.DB, err = sqlite.OpenStore(ctx, filepath.Join(f.Dir, "runtime.sqlite"), sqlite.DefaultConfig())
 	must(t, "open store", err)
 	f.Core = coretest.NewServices(f.DB, log)
 	_, err = f.Core.RecoverInterrupted(ctx)

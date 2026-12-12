@@ -10,7 +10,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func (s *Coordination) LoadExecutions(ctx context.Context) ([]wfmodel.ExecutionCheckpoint, error) {
+func (s *Store) LoadExecutions(ctx context.Context) ([]wfmodel.ExecutionCheckpoint, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT e.uid, i.uid, coalesce(e.generation,''), e.phase,
 		(SELECT max(number) FROM execution_attempts WHERE execution_id = e.id), e.version, e.checkpoint,
 		e.context_snapshots FROM executions e JOIN issues i ON i.id = e.issue_id ORDER BY e.id`)
@@ -33,7 +33,7 @@ func (s *Coordination) LoadExecutions(ctx context.Context) ([]wfmodel.ExecutionC
 	return result, finishRows(rows, "close execution checkpoints", rows.Err())
 }
 
-func (s *Coordination) ExecutionRunAttempts(ctx context.Context, uid string) (map[string]int, error) {
+func (s *Store) ExecutionRunAttempts(ctx context.Context, uid string) (map[string]int, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT t.id, a.number FROM execution_turns t
 		JOIN execution_attempts a ON a.id = t.attempt_id
 		JOIN executions e ON e.id = a.execution_id WHERE e.uid = ?`, uid)
@@ -52,7 +52,7 @@ func (s *Coordination) ExecutionRunAttempts(ctx context.Context, uid string) (ma
 	return result, finishRows(rows, "close execution run attempts", rows.Err())
 }
 
-func (s *Coordination) SaveExecution(ctx context.Context, cp wfmodel.ExecutionCheckpoint) error {
+func (s *Store) SaveExecution(ctx context.Context, cp wfmodel.ExecutionCheckpoint) error {
 	var snapshots any // NULL keeps the stored snapshots
 	if cp.ContextSnapshots != nil {
 		snapshots = string(cp.ContextSnapshots)
@@ -159,7 +159,7 @@ func updateIssueLifecycle(ctx context.Context, tx *sql.Tx, id int64, before, aft
 
 // LinkExecutionRun attributes a turn to an attempt and records its launch,
 // while the attempt is in progress and the execution is running agents.
-func (s *Coordination) LinkExecutionRun(ctx context.Context, uid string, attempt int, turnID string, launch []byte) error {
+func (s *Store) LinkExecutionRun(ctx context.Context, uid string, attempt int, turnID string, launch []byte) error {
 	err := singleWrite(s.queries.ExecContext(ctx, `UPDATE execution_turns SET attempt_id = (
 			SELECT ea.id FROM execution_attempts ea JOIN executions e ON e.id = ea.execution_id
 			WHERE e.uid = ?1 AND ea.number = ?2 AND ea.status = 'IN_PROGRESS'

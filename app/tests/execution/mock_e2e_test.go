@@ -132,7 +132,7 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 	defer cancel()
 
 	dir := t.TempDir()
-	coord, err := sqlite.OpenCoordination(ctx, filepath.Join(dir, "runtime.sqlite"), sqlite.DefaultConfig())
+	coord, err := sqlite.OpenStore(ctx, filepath.Join(dir, "runtime.sqlite"), sqlite.DefaultConfig())
 	if err != nil {
 		t.Fatal(err)
 	}

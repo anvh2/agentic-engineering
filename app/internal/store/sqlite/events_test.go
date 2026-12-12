@@ -13,7 +13,7 @@ func BenchmarkExecutionEventPersistence(b *testing.B) {
 	for _, size := range []int{1, 100} {
 		b.Run(fmt.Sprintf("batch_%d", size), func(b *testing.B) {
 			ctx := context.Background()
-			db, err := OpenCoordination(ctx, filepath.Join(b.TempDir(), "bench.sqlite"), DefaultConfig())
+			db, err := OpenStore(ctx, filepath.Join(b.TempDir(), "bench.sqlite"), DefaultConfig())
 			if err != nil {
 				b.Fatal(err)
 			}

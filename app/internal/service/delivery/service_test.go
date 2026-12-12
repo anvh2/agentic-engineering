@@ -336,7 +336,7 @@ type checkout struct {
 type bed struct {
 	t        *testing.T
 	ctx      context.Context
-	db       *sqlite.Coordination
+	db       *sqlite.Store
 	root     string
 	order    []string
 	repos    map[string]*checkout
@@ -366,7 +366,7 @@ func newBed(t *testing.T, ids ...string) *bed {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := sqlite.OpenCoordination(ctx, filepath.Join(root, "delivery.sqlite"), sqlite.DefaultConfig())
+	db, err := sqlite.OpenStore(ctx, filepath.Join(root, "delivery.sqlite"), sqlite.DefaultConfig())
 	if err != nil {
 		t.Fatal(err)
 	}

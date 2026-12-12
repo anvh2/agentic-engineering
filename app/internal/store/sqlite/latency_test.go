@@ -24,7 +24,7 @@ func BenchmarkCriticalWriteUnderStreaming(b *testing.B) {
 		}
 		b.Run(name, func(b *testing.B) {
 			ctx := context.Background()
-			db, err := OpenCoordination(ctx, filepath.Join(b.TempDir(), "latency.sqlite"), DefaultConfig())
+			db, err := OpenStore(ctx, filepath.Join(b.TempDir(), "latency.sqlite"), DefaultConfig())
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -89,7 +89,7 @@ func BenchmarkCriticalWriteUnderStreaming(b *testing.B) {
 func streamTurn(i int) string { return fmt.Sprintf("turn-%d", i) }
 
 // seedStreams records one running turn per stream under a single execution.
-func seedStreams(b testing.TB, db *Coordination, streams int) {
+func seedStreams(b testing.TB, db *Store, streams int) {
 	b.Helper()
 	const at = "'2026-12-01T00:00:00Z'"
 	seeds := []string{

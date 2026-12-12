@@ -70,7 +70,7 @@ type app struct {
 	db       *sqliteHandle
 	registry *teamSvc.Registry
 	library  *knowledge.Library
-	store    *sqlite.Coordination
+	store    *sqlite.Store
 }
 
 type sqliteHandle struct{ close func() error }
@@ -81,7 +81,7 @@ func open(t *testing.T, path string) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := sqlite.NewCoordination(db)
+	store := sqlite.NewStore(db)
 	return &app{db: &sqliteHandle{close: db.Close}, registry: teamSvc.NewRegistry(store, logr.Discard()), library: knowledge.NewLibrary(store, logr.Discard()), store: store}
 }
 
@@ -281,7 +281,7 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 }
 
 // emptyRoles hides stored roles to exercise the manifest-only path.
-type emptyRoles struct{ *sqlite.Coordination }
+type emptyRoles struct{ *sqlite.Store }
 
 func (emptyRoles) Roles(context.Context) (map[string]string, error) { return map[string]string{}, nil }
 

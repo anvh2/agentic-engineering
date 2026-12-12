@@ -73,7 +73,7 @@ func (c usageCounters) regressedFrom(previous usageCounters) bool {
 // that carries the turn's proven tokens beside session totals (#125) is decided
 // as a whole: its main model either confirms the totals against the session's
 // earlier rows, or none of its totals can be trusted as this turn's.
-func RecordReport(ctx context.Context, tx store.Coordination, turnID string, report []agent.Usage, now time.Time) error {
+func RecordReport(ctx context.Context, tx store.Tx, turnID string, report []agent.Usage, now time.Time) error {
 	var claude *claudeTotals
 	for _, u := range report {
 		if u.Provider == agent.Claude && u.SessionCumulative && u.Turn != nil {
@@ -99,7 +99,7 @@ func RecordReport(ctx context.Context, tx store.Coordination, turnID string, rep
 // (agent.Usage.Partial). Codex session totals become the baseline the session's
 // next turn is measured against, so no token is counted twice; Claude counters
 // are the turn's own and never a baseline.
-func RecordLost(ctx context.Context, tx store.Coordination, turnID string, report []agent.Usage, now time.Time) error {
+func RecordLost(ctx context.Context, tx store.Tx, turnID string, report []agent.Usage, now time.Time) error {
 	for _, usage := range report {
 		if err := recordUsage(ctx, tx, turnID, usage, nil, now); err != nil {
 			return err
@@ -119,7 +119,7 @@ type claudeTotals struct {
 
 // confirmClaudeTotals checks a main model's session totals against the
 // session's earlier rows for that model.
-func confirmClaudeTotals(ctx context.Context, tx store.Coordination, turnID string, u agent.Usage) (claudeTotals, error) {
+func confirmClaudeTotals(ctx context.Context, tx store.Tx, turnID string, u agent.Usage) (claudeTotals, error) {
 	base, err := sessionBaseline(ctx, tx, turnID, u)
 	if err != nil {
 		return claudeTotals{}, err
@@ -138,7 +138,7 @@ func confirmClaudeTotals(ctx context.Context, tx store.Coordination, turnID stri
 // its tokens in the session, and when the session does hold them the totals do
 // not match the turn's proven tokens and stay unconfirmed. An unknown counter
 // leaves that counter without a baseline.
-func sessionBaseline(ctx context.Context, tx store.Coordination, turnID string, u agent.Usage) (usageCounters, error) {
+func sessionBaseline(ctx context.Context, tx store.Tx, turnID string, u agent.Usage) (usageCounters, error) {
 	rows, err := tx.ListSessionUsage(ctx, turnID, string(u.Provider), u.Model)
 	if err != nil {
 		return usageCounters{}, err
@@ -187,7 +187,7 @@ func sessionBaseline(ctx context.Context, tx store.Coordination, turnID string, 
 // counted in the next report. A Claude report decided by recordReport is
 // charged only what it proves; whatever it cannot attribute leaves the row
 // PARTIAL, with unknown counters rather than guessed ones.
-func recordUsage(ctx context.Context, tx store.Coordination, turnID string, u agent.Usage, claude *claudeTotals, now time.Time) error {
+func recordUsage(ctx context.Context, tx store.Tx, turnID string, u agent.Usage, claude *claudeTotals, now time.Time) error {
 	share := countersOf(u)
 	cumulative := ""
 	coverage := model.UsageCoverageComplete

@@ -35,7 +35,7 @@ type Services struct {
 }
 
 // NewServices returns both services over an opened, migrated database.
-func NewServices(db store.TransactionalCoordination, log logr.Logger) Services {
+func NewServices(db store.TxStore, log logr.Logger) Services {
 	runtime := execruntime.New(db, log)
 	return Services{Runtime: runtime, Mailbox: collaboration.New(db, runtime, log)}
 }
@@ -73,7 +73,7 @@ func New(t testing.TB) *Fixture {
 			t.Errorf("close fixture database: %v", err)
 		}
 	})
-	svc := NewServices(storage.NewCoordination(db), logr.Discard())
+	svc := NewServices(storage.NewStore(db), logr.Discard())
 	wd := t.TempDir()
 	main, err := svc.CreateObjective(ctx, execruntime.ObjectiveInput{
 		ExecutionUID: SeedExecution(t, db),

@@ -1,5 +1,6 @@
-// Package store defines persistence operations used across a coordination
-// transaction. The SQLite adapter binds all operations to the same connection.
+// Package store defines the persistence contracts of the application. Tx is
+// what one write transaction of an execution can reach; the SQLite adapter
+// binds all of its operations to the same connection.
 package store
 
 import (
@@ -25,16 +26,18 @@ var (
 	ErrAgentReferenced = errors.New("the agent has work on record")
 )
 
-type Coordination interface {
+// Tx is the set of operations available inside one write transaction.
+type Tx interface {
 	Objectives
 	Messages
 	Turns
 	Reviews
 }
 
-type TransactionalCoordination interface {
-	Coordination
-	Transaction(context.Context, func(Coordination) error) error
+// TxStore runs Tx operations directly or inside one transaction.
+type TxStore interface {
+	Tx
+	Transaction(context.Context, func(Tx) error) error
 }
 
 type Objectives interface {

@@ -9,7 +9,7 @@ import (
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
-func (s *Coordination) Roles(ctx context.Context) (map[string]string, error) {
+func (s *Store) Roles(ctx context.Context) (map[string]string, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT name, instructions FROM roles ORDER BY name")
 	if err != nil {
 		return nil, err
@@ -26,7 +26,7 @@ func (s *Coordination) Roles(ctx context.Context) (map[string]string, error) {
 }
 
 // RoleRecords returns every role with its source identity.
-func (s *Coordination) RoleRecords(ctx context.Context) ([]team.RoleRecord, error) {
+func (s *Store) RoleRecords(ctx context.Context) ([]team.RoleRecord, error) {
 	rows, err := s.db.QueryContext(ctx, roleSelect+" ORDER BY name")
 	if err != nil {
 		return nil, err
@@ -53,7 +53,7 @@ func scanRoleRecords(rows *sql.Rows) ([]team.RoleRecord, error) {
 
 // SaveRoles stores Director-managed roles. A role owned by a knowledge source
 // is read-only and makes the whole batch fail with team.ErrRoleReadOnly.
-func (s *Coordination) SaveRoles(ctx context.Context, roles map[string]string) error {
+func (s *Store) SaveRoles(ctx context.Context, roles map[string]string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		conflict := "ON CONFLICT(name) DO UPDATE SET instructions = excluded.instructions"
 		for name, instructions := range roles {
@@ -81,7 +81,7 @@ func (s *Coordination) SaveRoles(ctx context.Context, roles map[string]string) e
 // updates the stored role in place and agents keep their reference. A custom
 // role with the same name is never overwritten. A role the source no longer
 // lists is removed unless an agent uses it; then it is kept and marked retired.
-func (s *Coordination) SaveKnowledgeSourceAndRoles(ctx context.Context, source map[string]string, from team.RoleSource, definitions []team.RoleDefinition) (team.RoleSyncResult, error) {
+func (s *Store) SaveKnowledgeSourceAndRoles(ctx context.Context, source map[string]string, from team.RoleSource, definitions []team.RoleDefinition) (team.RoleSyncResult, error) {
 	result := team.RoleSyncResult{Conflicts: []string{}}
 	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		result = team.RoleSyncResult{Conflicts: []string{}}

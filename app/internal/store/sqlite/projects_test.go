@@ -11,7 +11,7 @@ import (
 
 func TestWorkingProjectsPersistSharedRepositoriesAndPrimarySelection(t *testing.T) {
 	ctx := context.Background()
-	db, err := OpenCoordination(ctx, filepath.Join(t.TempDir(), "projects.sqlite"), DefaultConfig())
+	db, err := OpenStore(ctx, filepath.Join(t.TempDir(), "projects.sqlite"), DefaultConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestWorkingProjectsPersistSharedRepositoriesAndPrimarySelection(t *testing.
 
 func TestWorkingProjectsPersistTheDeliveryDefaultAndDependencies(t *testing.T) {
 	ctx := context.Background()
-	db, err := OpenCoordination(ctx, filepath.Join(t.TempDir(), "projects.sqlite"), DefaultConfig())
+	db, err := OpenStore(ctx, filepath.Join(t.TempDir(), "projects.sqlite"), DefaultConfig())
 	if err != nil {
 		t.Fatal(err)
 	}

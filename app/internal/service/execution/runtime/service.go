@@ -16,14 +16,14 @@ import (
 // BEGIN (see SQLite configuration), so compare-and-swap checks inside a
 // transaction cannot race.
 type Service struct {
-	store       store.TransactionalCoordination
+	store       store.TxStore
 	log         logr.Logger
 	now         func() time.Time
 	credentials credentialRegistry
 }
 
 // New returns a Service over an opened, migrated database.
-func New(store store.TransactionalCoordination, log logr.Logger) *Service {
+func New(store store.TxStore, log logr.Logger) *Service {
 	return &Service{
 		store:       store,
 		log:         log,
@@ -35,7 +35,7 @@ func New(store store.TransactionalCoordination, log logr.Logger) *Service {
 // SetClock replaces the clock; tests only.
 func (s *Service) SetClock(now func() time.Time) { s.now = now }
 
-func (s *Service) tx(ctx context.Context, fn func(store.Coordination) error) error {
+func (s *Service) tx(ctx context.Context, fn func(store.Tx) error) error {
 	return s.store.Transaction(ctx, fn)
 }
 

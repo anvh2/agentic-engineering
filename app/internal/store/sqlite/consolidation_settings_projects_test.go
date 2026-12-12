@@ -15,7 +15,7 @@ func TestSettingsMigrationCarriesBudgetPathsAndSelection(t *testing.T) {
 		`INSERT INTO desktop_preferences(name, value) VALUES ('SELECTED_PROJECT', 'project-1')`,
 		`INSERT INTO desktop_imports(source, imported_at) VALUES ('WORKING_TEAM', '2026-12-01T00:00:00Z')`)
 	ctx := context.Background()
-	store := NewCoordination(db)
+	store := NewStore(db)
 
 	got, err := store.DesktopSettings(ctx)
 	want := configuration.DesktopSettings{BudgetCents: 2500, Currency: "USD", BudgetEnforcement: "HARD", NativeProfile: "LEAN", KnowledgeLoading: "FULL_BOOTSTRAP"}
@@ -50,7 +50,7 @@ func TestSettingsClosedKeySetAndValues(t *testing.T) {
 			t.Errorf("accepted: %s", statement)
 		}
 	}
-	store := NewCoordination(db)
+	store := NewStore(db)
 	if got, err := store.DesktopSettings(context.Background()); err != nil || got != configuration.DefaultDesktopSettings() {
 		t.Fatalf("defaults = %+v, %v", got, err)
 	}
@@ -63,7 +63,7 @@ func TestProjectsMigrationAbsorbsWorkingProjects(t *testing.T) {
 		`INSERT INTO project_repositories(project_id, repository_id, created_at) VALUES ('p1', 'r1', '2026-12-01T00:00:00Z')`,
 		`INSERT INTO working_projects(project_id, default_repository_id, knowledge, issue_prefix, profile, sources, tools, environments, delivery_policy, delivery_dependencies)
 			VALUES ('p1', 'r1', '{"a":"b"}', 'ONE', '{"application":"x"}', '{"root":["r1"]}', '{"git":{"enabled":true,"notes":""}}', '[{"name":"dev"}]', 'LOCAL_COMMITS', '[]')`)
-	store := NewCoordination(db)
+	store := NewStore(db)
 	projects, err := store.WorkingProjects(context.Background())
 	if err != nil || len(projects) != 2 {
 		t.Fatalf("projects = %+v, %v", projects, err)

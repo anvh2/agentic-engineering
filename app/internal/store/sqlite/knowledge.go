@@ -15,7 +15,7 @@ const (
 )
 
 // GlobalKnowledge returns the global records of one kind by name.
-func (s *Coordination) GlobalKnowledge(ctx context.Context, kind string) (map[string]string, error) {
+func (s *Store) GlobalKnowledge(ctx context.Context, kind string) (map[string]string, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT name, content FROM knowledge WHERE kind = ? ORDER BY name", kind)
 	if err != nil {
 		return nil, err
@@ -32,7 +32,7 @@ func (s *Coordination) GlobalKnowledge(ctx context.Context, kind string) (map[st
 }
 
 // SaveGlobalKnowledge stores the records of one kind in one transaction.
-func (s *Coordination) SaveGlobalKnowledge(ctx context.Context, kind string, records map[string]string) error {
+func (s *Store) SaveGlobalKnowledge(ctx context.Context, kind string, records map[string]string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		for name, content := range records {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO knowledge(kind, name, content) VALUES (?, ?, ?)
@@ -45,13 +45,13 @@ func (s *Coordination) SaveGlobalKnowledge(ctx context.Context, kind string, rec
 }
 
 // DeleteGlobalKnowledge removes one record; removing a missing one succeeds.
-func (s *Coordination) DeleteGlobalKnowledge(ctx context.Context, kind, name string) error {
+func (s *Store) DeleteGlobalKnowledge(ctx context.Context, kind, name string) error {
 	_, err := s.db.ExecContext(ctx, "DELETE FROM knowledge WHERE kind = ? AND name = ?", kind, name)
 	return err
 }
 
 // KnowledgeSource returns the selected knowledge source, or an empty map.
-func (s *Coordination) KnowledgeSource(ctx context.Context) (map[string]string, error) {
+func (s *Store) KnowledgeSource(ctx context.Context) (map[string]string, error) {
 	var content string
 	err := s.db.QueryRowContext(ctx, "SELECT content FROM knowledge WHERE kind = ? AND name = ?", knowledgeSourceKind, knowledgeSourceName).Scan(&content)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -68,7 +68,7 @@ func (s *Coordination) KnowledgeSource(ctx context.Context) (map[string]string, 
 }
 
 // SaveKnowledgeSource records the selected knowledge source.
-func (s *Coordination) SaveKnowledgeSource(ctx context.Context, source map[string]string) error {
+func (s *Store) SaveKnowledgeSource(ctx context.Context, source map[string]string) error {
 	return putKnowledgeSource(ctx, s.db, source)
 }
 

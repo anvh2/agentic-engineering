@@ -20,7 +20,7 @@ import (
 const conversationIssue = "00000000-0000-4000-8000-000000000001"
 
 type conversationFixture struct {
-	db  *Coordination
+	db  *Store
 	ctx context.Context
 	at  time.Time
 }
@@ -30,7 +30,7 @@ type conversationFixture struct {
 func newConversationFixture(t *testing.T) *conversationFixture {
 	t.Helper()
 	ctx := context.Background()
-	db, err := OpenCoordination(ctx, filepath.Join(t.TempDir(), "conversation.sqlite"), DefaultConfig())
+	db, err := OpenStore(ctx, filepath.Join(t.TempDir(), "conversation.sqlite"), DefaultConfig())
 	if err != nil {
 		t.Fatal(err)
 	}

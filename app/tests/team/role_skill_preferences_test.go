@@ -26,7 +26,7 @@ func TestRoleSkillPreferencesPersistAcrossReopen(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return team.NewRegistry(storage.NewCoordination(db), logr.Discard()), func() {
+		return team.NewRegistry(storage.NewStore(db), logr.Discard()), func() {
 			if err := db.Close(); err != nil {
 				t.Error(err)
 			}
@@ -79,7 +79,7 @@ func TestRoleSkillPreferencesValidation(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	registry := team.NewRegistry(storage.NewCoordination(db), logr.Discard())
+	registry := team.NewRegistry(storage.NewStore(db), logr.Discard())
 	if _, err := registry.Roles(ctx, map[string]string{"Developer": "Builds"}); err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestCodexExclusionsCanOnlyBeRemoved(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	store := storage.NewCoordination(db)
+	store := storage.NewStore(db)
 	registry := team.NewRegistry(store, logr.Discard())
 	if _, err := registry.Roles(ctx, map[string]string{"Reviewer": "Reviews", "Developer": "Builds"}); err != nil {
 		t.Fatal(err)

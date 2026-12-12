@@ -26,7 +26,7 @@ func TestStreamingLoadKeepsEveryEventInOrder(t *testing.T) {
 		perStream = 3000
 	)
 	ctx := context.Background()
-	db, err := OpenCoordination(ctx, filepath.Join(t.TempDir(), "load.sqlite"), DefaultConfig())
+	db, err := OpenStore(ctx, filepath.Join(t.TempDir(), "load.sqlite"), DefaultConfig())
 	if err != nil {
 		t.Fatal(err)
 	}

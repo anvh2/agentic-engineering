@@ -60,7 +60,7 @@ func ensureChatConversation(ctx context.Context, tx *sql.Tx, key chat.Key) (int6
 }
 
 // ChatConversation returns the stored conversation, empty when nothing was said.
-func (s *Coordination) ChatConversation(ctx context.Context, key chat.Key) (chat.Conversation, error) {
+func (s *Store) ChatConversation(ctx context.Context, key chat.Key) (chat.Conversation, error) {
 	return s.chatConversation(ctx, key, `SELECT role, author, body, blocks, error, created_at FROM (
 		SELECT seq, role, author, body, blocks, error, created_at FROM messages
 		WHERE conversation_id = ? AND kind = 'CHAT' ORDER BY seq DESC LIMIT ?) ORDER BY seq`, maxChatMessages)
@@ -70,7 +70,7 @@ func (s *Coordination) ChatConversation(ctx context.Context, key chat.Key) (chat
 // it: each text without the space around it and cut to bodyLimit characters,
 // and no tool output. A conversation can hold megabytes of output, and a
 // reminder uses none of it.
-func (s *Coordination) ChatRecollection(ctx context.Context, key chat.Key, bodyLimit int) (chat.Conversation, error) {
+func (s *Store) ChatRecollection(ctx context.Context, key chat.Key, bodyLimit int) (chat.Conversation, error) {
 	return s.chatConversation(ctx, key, `SELECT role, author, body, '[]', error, created_at FROM (
 		SELECT seq, role, author, substr(trim(body, ' ' || char(9, 10, 13)), 1, ?3) AS body, error, created_at FROM messages
 		WHERE conversation_id = ?1 AND kind = 'CHAT' ORDER BY seq DESC LIMIT ?2) ORDER BY seq`, maxChatMessages, bodyLimit)
@@ -78,7 +78,7 @@ func (s *Coordination) ChatRecollection(ctx context.Context, key chat.Key, bodyL
 
 // chatConversation reads a conversation with the given query of its messages,
 // whose first argument is the conversation's id.
-func (s *Coordination) chatConversation(ctx context.Context, key chat.Key, query string, args ...any) (chat.Conversation, error) {
+func (s *Store) chatConversation(ctx context.Context, key chat.Key, query string, args ...any) (chat.Conversation, error) {
 	conversation := chat.Conversation{
 		Key:         key,
 		LastSession: json.RawMessage("{}"),
@@ -119,7 +119,7 @@ func (s *Coordination) chatConversation(ctx context.Context, key chat.Key, query
 }
 
 // AppendChatMessages stores entries in order, in one transaction.
-func (s *Coordination) AppendChatMessages(ctx context.Context, key chat.Key, messages ...chat.Message) error {
+func (s *Store) AppendChatMessages(ctx context.Context, key chat.Key, messages ...chat.Message) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		id, err := ensureChatConversation(ctx, tx, key)
 		if err != nil {
@@ -153,16 +153,16 @@ func (s *Coordination) AppendChatMessages(ctx context.Context, key chat.Key, mes
 }
 
 // SaveChatSession records what the harness last reported about its session.
-func (s *Coordination) SaveChatSession(ctx context.Context, key chat.Key, session json.RawMessage) error {
+func (s *Store) SaveChatSession(ctx context.Context, key chat.Key, session json.RawMessage) error {
 	return s.updateChatConversation(ctx, key, "UPDATE conversations SET last_session = ?, updated_at = ? WHERE id = ?", string(session))
 }
 
 // SaveChatRepository records the chosen working directory.
-func (s *Coordination) SaveChatRepository(ctx context.Context, key chat.Key, directory string) error {
+func (s *Store) SaveChatRepository(ctx context.Context, key chat.Key, directory string) error {
 	return s.updateChatConversation(ctx, key, "UPDATE conversations SET repository_dir = ?, updated_at = ? WHERE id = ?", directory)
 }
 
-func (s *Coordination) updateChatConversation(ctx context.Context, key chat.Key, statement, value string) error {
+func (s *Store) updateChatConversation(ctx context.Context, key chat.Key, statement, value string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		id, err := ensureChatConversation(ctx, tx, key)
 		if err != nil {
@@ -210,7 +210,7 @@ func saveChatUsage(ctx context.Context, tx *sql.Tx, conversationID, messageID in
 // ChatUsage totals the stored usage of Director Chat replies per harness. It
 // counts each reply once, because a reply has at most one usage row, and it
 // never includes issue conversations, which are core turns with their own usage.
-func (s *Coordination) ChatUsage(ctx context.Context) (chat.UsageSummary, error) {
+func (s *Store) ChatUsage(ctx context.Context) (chat.UsageSummary, error) {
 	summary := chat.UsageSummary{Providers: []chat.ProviderUsage{}}
 	rows, err := s.db.QueryContext(ctx, `SELECT provider, count(*),
 		coalesce(sum(uncached_input), 0), coalesce(sum(cache_read), 0), coalesce(sum(cache_write), 0), coalesce(sum(output), 0),

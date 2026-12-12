@@ -15,14 +15,14 @@ import (
 // turn credentials; collaboration asks it on the same transaction as the
 // protected write, so a revoked or expired turn can never record a message.
 type Liveness interface {
-	RequireLiveTurn(ctx context.Context, tx store.Coordination, p coordination.Principal) error
+	RequireLiveTurn(ctx context.Context, tx store.Tx, p coordination.Principal) error
 }
 
 // Service owns the collaboration mailbox of an execution: messages between its
 // participants and the Director, hand-offs and structured reviews. It is safe
 // for concurrent use.
 type Service struct {
-	store      store.TransactionalCoordination
+	store      store.TxStore
 	log        logr.Logger
 	live       Liveness
 	now        func() time.Time
@@ -31,7 +31,7 @@ type Service struct {
 }
 
 // New returns a Service over an opened, migrated database.
-func New(store store.TransactionalCoordination, live Liveness, log logr.Logger) *Service {
+func New(store store.TxStore, live Liveness, log logr.Logger) *Service {
 	return &Service{
 		store: store,
 		log:   log,
@@ -62,7 +62,7 @@ func (s *Service) notifyMessage(objectiveID string) {
 	}
 }
 
-func (s *Service) tx(ctx context.Context, fn func(store.Coordination) error) error {
+func (s *Service) tx(ctx context.Context, fn func(store.Tx) error) error {
 	return s.store.Transaction(ctx, fn)
 }
 

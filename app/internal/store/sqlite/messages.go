@@ -15,13 +15,13 @@ import (
 // idempotency index applies to it only.
 const directorUsername = "human"
 
-func (s *Coordination) RequireRecipient(ctx context.Context, objectiveID, username string) error {
+func (s *Store) RequireRecipient(ctx context.Context, objectiveID, username string) error {
 	var one int
 	return missing(s.queries.QueryRowContext(ctx, `SELECT 1 FROM execution_participants WHERE generation = ? AND username = ?`,
 		objectiveID, username).Scan(&one))
 }
 
-func (s *Coordination) FindMessageReplay(ctx context.Context, objectiveID, from, key string) (collmodel.Message, string, error) {
+func (s *Store) FindMessageReplay(ctx context.Context, objectiveID, from, key string) (collmodel.Message, string, error) {
 	message := collmodel.Message{ObjectiveID: objectiveID, From: from}
 	var digest string
 	err := s.queries.QueryRowContext(ctx, `SELECT seq, id, to_username, body, created_at, body_sha256 FROM messages
@@ -31,7 +31,7 @@ func (s *Coordination) FindMessageReplay(ctx context.Context, objectiveID, from,
 }
 
 // FindIssueMessageReplay implements store.Messages.
-func (s *Coordination) FindIssueMessageReplay(ctx context.Context, issueUID, key string) (collmodel.Message, error) {
+func (s *Store) FindIssueMessageReplay(ctx context.Context, issueUID, key string) (collmodel.Message, error) {
 	message := collmodel.Message{From: directorUsername}
 	err := s.queries.QueryRowContext(ctx, `SELECT m.seq, m.id, m.generation, m.to_username, m.body, m.created_at
 		FROM messages m JOIN conversations c ON c.id = m.conversation_id JOIN issues i ON i.id = c.issue_id
@@ -45,7 +45,7 @@ func (s *Coordination) FindIssueMessageReplay(ctx context.Context, issueUID, key
 // revised. The conversation is the one of the issue that owns the generation.
 // A Director message takes the attempt it names. An agent message takes the
 // attempt of the turn that wrote it.
-func (s *Coordination) InsertMessage(ctx context.Context, input collmodel.MessageInsert) (int64, error) {
+func (s *Store) InsertMessage(ctx context.Context, input collmodel.MessageInsert) (int64, error) {
 	m := input.Message
 	var issueUID string
 	var attempt int
@@ -81,29 +81,29 @@ func (s *Coordination) InsertMessage(ctx context.Context, input collmodel.Messag
 	return res.LastInsertId()
 }
 
-func (s *Coordination) ReadCursor(ctx context.Context, participantID string) (int64, error) {
+func (s *Store) ReadCursor(ctx context.Context, participantID string) (int64, error) {
 	var seq int64
 	err := s.queries.QueryRowContext(ctx, `SELECT read_seq FROM execution_participants WHERE id = ?`, participantID).Scan(&seq)
 	return seq, missing(err)
 }
 
-func (s *Coordination) AdvanceReadCursor(ctx context.Context, participantID string, seq int64) error {
+func (s *Store) AdvanceReadCursor(ctx context.Context, participantID string, seq int64) error {
 	_, err := s.queries.ExecContext(ctx, `UPDATE execution_participants SET read_seq = MAX(read_seq, ?) WHERE id = ?`, seq, participantID)
 	return err
 }
 
-func (s *Coordination) ListInbox(ctx context.Context, principal coordination.Principal, after int64, limit int) ([]collmodel.Message, error) {
+func (s *Store) ListInbox(ctx context.Context, principal coordination.Principal, after int64, limit int) ([]collmodel.Message, error) {
 	return s.listMessages(ctx, principal.ObjectiveID, `SELECT seq, id, from_username, to_username, body, created_at FROM messages
         WHERE generation = ? AND kind <> 'CHAT' AND seq > ? AND from_username <> ? AND (to_username = '' OR to_username = ?)
         ORDER BY seq LIMIT ?`, principal.ObjectiveID, after, principal.Username, principal.Username, limit)
 }
 
-func (s *Coordination) ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]collmodel.Message, error) {
+func (s *Store) ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]collmodel.Message, error) {
 	return s.listMessages(ctx, objectiveID, `SELECT seq, id, from_username, to_username, body, created_at FROM messages
         WHERE generation = ? AND kind <> 'CHAT' AND seq > ? ORDER BY seq LIMIT ?`, objectiveID, after, limit)
 }
 
-func (s *Coordination) listMessages(ctx context.Context, objectiveID, query string, args ...any) (_ []collmodel.Message, err error) {
+func (s *Store) listMessages(ctx context.Context, objectiveID, query string, args ...any) (_ []collmodel.Message, err error) {
 	rows, err := s.queries.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err

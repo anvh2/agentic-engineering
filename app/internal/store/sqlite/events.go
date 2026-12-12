@@ -8,7 +8,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func (s *Coordination) WriteExecutionEvents(ctx context.Context, events []wfmodel.ExecutionEvent) error {
+func (s *Store) WriteExecutionEvents(ctx context.Context, events []wfmodel.ExecutionEvent) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		for _, event := range events {
 			if err := writeExecutionEvent(ctx, tx, event); err != nil {
@@ -43,7 +43,7 @@ func writeExecutionEvent(ctx context.Context, tx *sql.Tx, event wfmodel.Executio
 }
 
 // RecentExecutionEvents restores the bounded tail displayed by Working.
-func (s *Coordination) RecentExecutionEvents(ctx context.Context, uid string, limit int) ([]wfmodel.ExecutionEvent, error) {
+func (s *Store) RecentExecutionEvents(ctx context.Context, uid string, limit int) ([]wfmodel.ExecutionEvent, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT turn_id, sequence, kind, payload, occurred_at FROM (
 		SELECT t.id AS turn_id, ev.sequence, ev.kind, ev.payload, ev.occurred_at, ev.id FROM execution_events ev
 		JOIN execution_turns t ON t.id = ev.turn_id JOIN execution_attempts a ON a.id = t.attempt_id

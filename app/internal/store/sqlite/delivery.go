@@ -29,7 +29,7 @@ type rowReader interface {
 
 // SaveDeliveryPlan stores the plan as a PLANNED group, replacing an earlier
 // PLANNED one of the same attempt.
-func (s *Coordination) SaveDeliveryPlan(ctx context.Context, issueUID string, attempt int, group delivery.Group) error {
+func (s *Store) SaveDeliveryPlan(ctx context.Context, issueUID string, attempt int, group delivery.Group) error {
 	plan, err := json.Marshal(group.Plan)
 	if err != nil {
 		return fmt.Errorf("encode delivery plan: %w", err)
@@ -216,7 +216,7 @@ func insertDeliveryEvent(ctx context.Context, tx *sql.Tx, groupID, repositoryID 
 // ChangeRepository applies one atomic change: transition check, columns,
 // audit event, the group's derived status and, when the group completes, the
 // issue's move from In Review to Done.
-func (s *Coordination) ChangeRepository(ctx context.Context, change delivery.Change) (delivery.RepositoryDelivery, error) {
+func (s *Store) ChangeRepository(ctx context.Context, change delivery.Change) (delivery.RepositoryDelivery, error) {
 	var result delivery.RepositoryDelivery
 	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		var id, groupID int64
@@ -380,7 +380,7 @@ func settleGroup(ctx context.Context, tx *sql.Tx, groupID int64) error {
 }
 
 // ChangeGate updates one dependency gate of a repository delivery.
-func (s *Coordination) ChangeGate(ctx context.Context, change delivery.GateChange) error {
+func (s *Store) ChangeGate(ctx context.Context, change delivery.GateChange) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		var downstream, groupID int64
 		var encoded string
@@ -441,7 +441,7 @@ func writeOperations(ctx context.Context, tx *sql.Tx, id int64, operations map[s
 // StartOperation records the intent of an operation, or returns the record an
 // earlier start left. The original intent is kept, so a retry repeats exactly
 // what was first decided (for example the commit time).
-func (s *Coordination) StartOperation(ctx context.Context, repositoryUID string, kind delivery.OperationKind, intent json.RawMessage) (delivery.Operation, error) {
+func (s *Store) StartOperation(ctx context.Context, repositoryUID string, kind delivery.OperationKind, intent json.RawMessage) (delivery.Operation, error) {
 	operation := delivery.Operation{Kind: kind}
 	if len(intent) == 0 {
 		intent = json.RawMessage("{}")
@@ -476,7 +476,7 @@ func (s *Coordination) StartOperation(ctx context.Context, repositoryUID string,
 
 // FinishOperation records the outcome of a started operation. Recording the
 // same outcome again is a no-op; recording a different one is stale.
-func (s *Coordination) FinishOperation(ctx context.Context, repositoryUID string, kind delivery.OperationKind, status delivery.OperationStatus, result json.RawMessage, failure string) error {
+func (s *Store) FinishOperation(ctx context.Context, repositoryUID string, kind delivery.OperationKind, status delivery.OperationStatus, result json.RawMessage, failure string) error {
 	if status != delivery.OperationSucceeded && status != delivery.OperationFailed {
 		return fmt.Errorf("an operation finishes as SUCCEEDED or FAILED, not %s", status)
 	}
@@ -509,7 +509,7 @@ func (s *Coordination) FinishOperation(ctx context.Context, repositoryUID string
 
 // PendingOperations returns operations whose outcome was never recorded, in
 // the order they were first started.
-func (s *Coordination) PendingOperations(ctx context.Context) ([]delivery.PendingOperation, error) {
+func (s *Store) PendingOperations(ctx context.Context) ([]delivery.PendingOperation, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT r.uid, g.uid, o.key FROM deliveries r JOIN deliveries g ON g.id = r.group_id,
 		json_each(r.operations) o WHERE r.kind = 'REPOSITORY' AND json_extract(o.value, '$.status') = 'PENDING'
 		ORDER BY json_extract(o.value, '$.createdAt'), r.id, o.key`)
@@ -528,7 +528,7 @@ func (s *Coordination) PendingOperations(ctx context.Context) ([]delivery.Pendin
 }
 
 // DueDeliveries returns repository deliveries whose provider read is due.
-func (s *Coordination) DueDeliveries(ctx context.Context, now time.Time, limit int) ([]delivery.RepositoryRef, error) {
+func (s *Store) DueDeliveries(ctx context.Context, now time.Time, limit int) ([]delivery.RepositoryRef, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT g.uid, r.uid FROM deliveries r JOIN deliveries g ON g.id = r.group_id
 		WHERE r.kind = 'REPOSITORY' AND r.next_check_at IS NOT NULL AND r.next_check_at <= ? AND r.status IN ('PR_OPEN','VERIFYING','READY_TO_MERGE')
 		ORDER BY r.next_check_at, r.id LIMIT ?`, now.UTC().Format(checkLayout), limit)
@@ -547,7 +547,7 @@ func (s *Coordination) DueDeliveries(ctx context.Context, now time.Time, limit i
 }
 
 // DeliveryEvents returns the newest limit events of a group, oldest first.
-func (s *Coordination) DeliveryEvents(ctx context.Context, groupUID string, limit int) ([]delivery.Event, error) {
+func (s *Store) DeliveryEvents(ctx context.Context, groupUID string, limit int) ([]delivery.Event, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT * FROM (
 		SELECT e.seq, g.uid, coalesce(r.uid, ''), coalesce(r.path, ''), e.kind, e.status, e.actor, e.summary, e.created_at
 		FROM delivery_events e JOIN deliveries g ON g.id = e.group_id LEFT JOIN deliveries r ON r.id = e.delivery_id
@@ -573,7 +573,7 @@ const groupSelect = `SELECT g.id, g.uid, i.uid, coalesce(i.project_id, ''), a.nu
 	FROM deliveries g JOIN issues i ON i.id = g.issue_id JOIN execution_attempts a ON a.id = g.attempt_id `
 
 // DeliveryGroup returns one group by its public ID.
-func (s *Coordination) DeliveryGroup(ctx context.Context, groupUID string) (delivery.Group, error) {
+func (s *Store) DeliveryGroup(ctx context.Context, groupUID string) (delivery.Group, error) {
 	groups, err := readGroups(ctx, s.db, "WHERE g.kind = 'GROUP' AND g.uid = ?", groupUID)
 	if err != nil {
 		return delivery.Group{}, err
@@ -586,7 +586,7 @@ func (s *Coordination) DeliveryGroup(ctx context.Context, groupUID string) (deli
 
 // IssueDelivery returns an issue's group of the attempt; attempt 0 selects the
 // latest activated one.
-func (s *Coordination) IssueDelivery(ctx context.Context, issueUID string, attempt int) (delivery.Group, error) {
+func (s *Store) IssueDelivery(ctx context.Context, issueUID string, attempt int) (delivery.Group, error) {
 	groups, err := readGroups(ctx, s.db, `WHERE g.kind = 'GROUP' AND i.uid = ? AND g.status <> 'PLANNED' AND (? = 0 OR a.number = ?)
 		ORDER BY a.number DESC LIMIT 1`, issueUID, attempt, attempt)
 	if err != nil {
@@ -599,13 +599,13 @@ func (s *Coordination) IssueDelivery(ctx context.Context, issueUID string, attem
 }
 
 // IssueDeliveries returns activated groups older than beforeAttempt, newest first.
-func (s *Coordination) IssueDeliveries(ctx context.Context, issueUID string, beforeAttempt, limit int) ([]delivery.Group, error) {
+func (s *Store) IssueDeliveries(ctx context.Context, issueUID string, beforeAttempt, limit int) ([]delivery.Group, error) {
 	return readGroups(ctx, s.db, `WHERE g.kind = 'GROUP' AND i.uid = ? AND g.status <> 'PLANNED' AND (? = 0 OR a.number < ?)
 		ORDER BY a.number DESC LIMIT ?`, issueUID, beforeAttempt, beforeAttempt, limit)
 }
 
 // ProjectDeliveries returns the latest activated group of each issue of a project.
-func (s *Coordination) ProjectDeliveries(ctx context.Context, projectID string) ([]delivery.Group, error) {
+func (s *Store) ProjectDeliveries(ctx context.Context, projectID string) ([]delivery.Group, error) {
 	return readGroups(ctx, s.db, `WHERE g.kind = 'GROUP' AND i.project_id = ? AND g.status <> 'PLANNED' AND g.id = (
 		SELECT g2.id FROM deliveries g2 JOIN execution_attempts a2 ON a2.id = g2.attempt_id
 		WHERE g2.kind = 'GROUP' AND g2.issue_id = g.issue_id AND g2.status <> 'PLANNED' ORDER BY a2.number DESC LIMIT 1)
@@ -613,7 +613,7 @@ func (s *Coordination) ProjectDeliveries(ctx context.Context, projectID string) 
 }
 
 // OpenDeliveries returns activated groups that are not completed.
-func (s *Coordination) OpenDeliveries(ctx context.Context) ([]delivery.Group, error) {
+func (s *Store) OpenDeliveries(ctx context.Context) ([]delivery.Group, error) {
 	return readGroups(ctx, s.db, "WHERE g.kind = 'GROUP' AND g.status NOT IN ('PLANNED', 'COMPLETED') ORDER BY g.id")
 }
 
