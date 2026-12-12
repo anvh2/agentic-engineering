@@ -119,14 +119,8 @@ func (s *Service) CompleteManually(ctx context.Context, issueID, reason string, 
 		if !e.retryable() {
 			return working.Issue{}, erp.IssueCompletionNotAllowed
 		}
-		// Nothing may still be working on a Done issue. The execution's own idle
-		// processes and leases are closed first; a lease still held afterwards
+		// Nothing may still be working on a Done issue: a lease still held
 		// belongs to a process that survived, as after an interrupted run.
-		s.releaseLocked(e)
-		if err := s.closeRetainedLocked(e); err != nil {
-			s.log.Error(err, "release workspace lease before manual completion", "issue_id", issueID)
-			return working.Issue{}, erp.IssueWorkspaceBusy
-		}
 		if err := verifyIdle(e); err != nil {
 			s.log.Error(err, "manual completion refused", "issue_id", issueID)
 			return working.Issue{}, err

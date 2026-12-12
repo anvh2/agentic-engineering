@@ -26,11 +26,7 @@ type Service struct {
 	log        logr.Logger
 	now        func() time.Time
 	notifierMu sync.RWMutex
-	onMessage  func(objectiveID string) // set by the wake coordinator; must not block
-
-	credentialsMu    sync.Mutex
-	credentials      map[string]string // sha256(process credential) -> session id
-	credentialTokens map[string]string // sha256(process credential) -> credential, memory only
+	onMessage  func(objectiveID string) // set by the message observer; must not block
 }
 
 // New returns a Service over an opened, migrated database.

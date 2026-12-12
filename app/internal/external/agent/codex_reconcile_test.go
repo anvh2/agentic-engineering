@@ -151,35 +151,6 @@ func TestReconciledEventNeverCarriesTheTurnToken(t *testing.T) {
 	}
 }
 
-// The persistent app-server path reconciles the same way: a turn that
-// completed without reporting the batched git commands recovers them.
-func TestCodexTurnStateReconcilesBatchedCommandsOfACompletedTurn(t *testing.T) {
-	var events []Event
-	state := newCodexTurnState(aep12Thread, func(e Event) { events = append(events, e) })
-	state.streamed = []string{`/bin/zsh -lc "printf '%s\\n' 'AEP-12 authorized throwaway Git sandbox probe.' > .aep-12-git-sandbox-probe.txt"`}
-	state.completed = true
-	state.reconcileCommands([]string{codexHomeWithRollout(t)})
-	result := state.snapshot()
-	if result.CommandTelemetry != CommandTelemetryReconciled || result.CommandsReconciled != 2 || len(events) != 2 {
-		t.Fatalf("result = %+v with %d events, want RECONCILED with the 2 git commands", result, len(events))
-	}
-	observed := NewObserver(Codex).Observe(events[0])
-	if len(observed) != 1 || observed[0].ExitCode == nil || *observed[0].ExitCode != 128 || observed[0].Source != CommandSourceRollout {
-		t.Fatalf("observed = %+v, want the failed git add from the rollout", observed)
-	}
-}
-
-func TestCodexTurnStateAttributesNothingToAnInterruptedTurnTheRecordDoesNotShowAborted(t *testing.T) {
-	var events []Event
-	state := newCodexTurnState(aep12Thread, func(e Event) { events = append(events, e) })
-	state.completed = true
-	state.result.Interrupted = true
-	state.reconcileCommands([]string{codexHomeWithRollout(t)})
-	if got := state.snapshot().CommandTelemetry; got != CommandTelemetryUnavailable || len(events) != 0 {
-		t.Fatalf("telemetry = %q with %d events, want UNAVAILABLE and nothing attributed", got, len(events))
-	}
-}
-
 // A Codex exec stream names no model or effort; the rollout's turn_context does.
 func TestCodexStreamReportsTheModelAndEffortFromTheRollout(t *testing.T) {
 	home := codexHomeWithRollout(t)

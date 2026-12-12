@@ -83,9 +83,6 @@ type Turns interface {
 	RevokeInterruptedTokens(context.Context, time.Time) error
 	InterruptRunningTurns(context.Context, time.Time) (int64, error)
 	FindTurnToken(context.Context, string) (coordination.Principal, time.Time, error)
-	// FindSessionTurn resolves a session to the principal of its currently
-	// running turn, and to nothing between turns.
-	FindSessionTurn(context.Context, string) (coordination.Principal, time.Time, error)
 	FindPreviousUsage(ctx context.Context, turnID, provider, model string) (string, error)
 	// ListSessionUsage returns the usage rows of one provider model recorded by
 	// the earlier turns of the turn's session, oldest first.

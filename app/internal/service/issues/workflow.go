@@ -61,14 +61,15 @@ func (s *Service) execute(ctx context.Context, e *execution) (resultErr error) {
 			return err
 		}
 	}
-	leases, err := s.acquireLeases(ctx, e)
+	leases, err := leaseWorkspaces(ctx, e)
 	if err != nil {
 		return err
 	}
-	// Idle persistent processes inherit these leases and outlive this run, so
-	// the execution keeps them for its next run; work closes them when the
-	// execution's processes are released.
-	defer s.retainLeases(e, leases)
+	defer func() {
+		if err := closeLeases(leases); err != nil && resultErr == nil {
+			resultErr = fmt.Errorf("release workspace lease: %w", err)
+		}
+	}()
 	e.leases = leases
 	defer func() { e.leases = nil }()
 	if e.request.WorkspacePolicy == working.Current && len(e.view.Runs) == e.priorRuns {
@@ -739,22 +740,6 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	return nil
 }
 
-// Process routes of a persistent turn.
-const (
-	ProcessReused  = "REUSED"
-	ProcessStarted = "STARTED"
-)
-
-func processRoute(report collaboration.TurnReport) string {
-	switch {
-	case report.Transport != agent.TransportPersistent:
-		return ""
-	case report.ProcessReused:
-		return ProcessReused
-	}
-	return ProcessStarted
-}
-
 // reviewTurn runs one reviewer turn and returns the verdict that turn
 // recorded, or nil when it recorded none.
 func (s *Service) reviewTurn(ctx context.Context, e *execution, phase Phase, purpose, prompt, continued string) (*core.Review, error) {
@@ -1018,7 +1003,6 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		"requested_effort":  identifierOr(p.profile.Effort, "default"),
 		"effective_effort":  "UNAVAILABLE", "evidence": "AE_RUNTIME",
 	})
-	persistent, declined := s.persistentTurn(ctx, p.profile.Harness, budgetCap)
 	stopHeartbeat := s.startHeartbeat(ctx, e)
 	turnCtx, guard := guardTurn(ctx, agent.Kind(strings.ToUpper(p.profile.Harness)), s.limits)
 	report, err := s.turns.RunTurn(turnCtx, collaboration.TurnRequest{
@@ -1035,7 +1019,6 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		MaxBudgetUSD:  budgetCap,
 		Effort:        p.profile.Effort,
 		Launch:        launch,
-		Persistent:    persistent,
 		Binding: coordination.RunBinding{
 			ExecutionUID:      e.uid,
 			Attempt:           e.view.Attempt,
@@ -1050,9 +1033,6 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 			turnID = id
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			if sessionID != "" && !slices.Contains(e.sessions, sessionID) {
-				e.sessions = append(e.sessions, sessionID)
-			}
 			e.view.Runs = append(e.view.Runs, Run{
 				TurnID:            id,
 				Attempt:           e.view.Attempt,
@@ -1147,11 +1127,6 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	if stopped != nil {
 		report.Error = stopped.Error()
 		turnSpan.Event("turn.limit", map[string]string{"limit": stopped.limit, "detail": stopped.detail, "evidence": "AE_RUNTIME"})
-	}
-	if declined != "" && report.Transport == "" {
-		// The Director asked for a persistent session and the runtime declined
-		// it before dispatch: the turn is a fallback with a recorded reason.
-		report.Transport, report.FallbackReason = agent.TransportFallback, declined
 	}
 	err = errors.Join(err, s.finishRun(e, p, turnID, report, err))
 	turnState := report.State
@@ -1315,16 +1290,9 @@ func (s *Service) finishRun(e *execution, p *participant, turnID string, report 
 		run.FinalText, run.ToolFailures = report.FinalText, report.ToolFailures
 		run.EvidencePath, run.EvidenceSHA256 = report.EvidencePath, report.EvidenceSHA256
 		run.NativeSessionID = report.NativeSessionID
-		run.Transport, run.TransportReason, run.UsageUnverified = report.Transport, report.FallbackReason, report.UsageUnverified
-		run.ProcessRoute = processRoute(report)
+		run.Transport = report.Transport
 		run.CommandTelemetry, run.CommandTelemetryReason = report.CommandTelemetry, report.CommandTelemetryReason
 		run.CommandsReconciled = report.CommandsReconciled
-	}
-	switch route := processRoute(report); {
-	case report.Transport == agent.TransportFallback:
-		s.recordLocked(e, "session", "Runtime", fmt.Sprintf("%s ran per-turn instead of in a persistent session (%s)", p.profile.Name, report.FallbackReason))
-	case route != "":
-		s.recordLocked(e, "session", "Runtime", fmt.Sprintf("%s's turn %s a persistent native process for session %s", p.profile.Name, strings.ToLower(route), report.NativeSessionID))
 	}
 	if note := commandTelemetryNote(p.profile.Name, report); note != "" {
 		s.recordLocked(e, "telemetry", "Runtime", note)

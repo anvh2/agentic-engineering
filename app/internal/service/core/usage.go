@@ -132,7 +132,7 @@ func (s *Service) confirmClaudeTotals(ctx context.Context, tx store.Coordination
 
 // sessionBaseline is what the session reported for this model before the
 // turn: its latest confirmed total plus the per-turn rows recorded after it
-// (a persistent session's first turn, for example, reports its own counters).
+// (a session's first turn, for example, reports its own counters).
 // A partial row is a lower bound and is not added: a killed process never saved
 // its tokens in the session, and when the session does hold them the totals do
 // not match the turn's proven tokens and stay unconfirmed. An unknown counter

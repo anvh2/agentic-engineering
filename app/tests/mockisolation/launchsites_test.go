@@ -79,10 +79,10 @@ func TestEveryHarnessLaunchSiteIsGuarded(t *testing.T) {
 			t.Fatalf("inspect %s: %v", top, err)
 		}
 	}
-	// RunProcess, two persistent sessions, ACP session and probe, CLI version,
-	// CLI probe and the terminal.
-	if guarded < 8 {
-		t.Fatalf("found %d guarded launch sites, want at least 8", guarded)
+	// RunProcess, ACP session and probe, CLI version, CLI probe and the
+	// terminal.
+	if guarded < 6 {
+		t.Fatalf("found %d guarded launch sites, want at least 6", guarded)
 	}
 }
 

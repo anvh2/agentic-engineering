@@ -180,3 +180,15 @@ Each objective had exactly one task, and the task repeated what the issue and th
 - **Objective stays.** The objective remains the collaboration and authorization scope: principal tokens, participants, sessions, messages, reviews, wakes and the issue conversation are keyed by it. Moving those keys to the attempt would touch every MCP call and the session pool for no behavioural gain, so it is not done here.
 
 Migration 040 copies each task summary into the execution view as `submission`, removes `submittedRevision` from checkpoints, settles an objective whose task was accepted but which was left open, and drops the `tasks` table. Executions, messages, reviews, sessions and traces are unchanged.
+
+## ADR-015 — One native process per turn; no automatic wakes or verdict reminder
+
+Date: 2026-12-12. Status: accepted (owner decision). It supersedes the persistent-session parts of earlier entries.
+
+The runtime ran three mechanisms that added processes, turns and state without a behaviour the owner relied on. They are removed; no replacement abstraction is introduced.
+
+- **Persistent native processes.** The opt-in that kept a Claude (stream-json) or Codex (app-server) process alive between turns is removed, with the session pool, the process credential (`aes_`), the execution's retained worktree leases and the `persistentSessions` setting. Every turn starts one native process, which resumes the native session by its ID, so the conversation, its bootstrap and its knowledge paths continue exactly as before. A run takes its worktree leases and closes them when it ends; a lease still held afterwards belongs to a surviving process and is refused (`verifyIdle`). Runs recorded as `PERSISTENT` or `FALLBACK` keep those fields for display. The `desktop_settings.persistent_sessions` column is no longer read.
+- **Automatic agent wakes.** Messages no longer start turns on their own, and the objective's wake budget is gone. The execution's fixed order (Developer, handoff, Reviewer) already starts every turn the workflow needs; the Director starts the rest.
+- **Verdict reminder turn.** A review turn that records no verdict fails the review with `IssueReviewMissing` instead of buying a second turn to ask for one. Retry continues the reviewer's session.
+
+The offline verification executor and other code with no production caller were removed in the same series (dead-code pass, no ADR needed).

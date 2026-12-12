@@ -213,7 +213,7 @@ func TestContinuedClaudeProcess(t *testing.T) {
 		t.Run(test.ending, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			h := newSessionHarness(t, false)
+			h := newFakeClaude(t)
 			var seen []int
 			result, err := ClaudeAdapter{}.Run(ctx, h.spec("CONTINUED "+recording+" "+test.ending), func(e Event) {
 				seen = append(seen, e.Seq)

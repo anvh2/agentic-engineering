@@ -9,8 +9,6 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/models/team"
-	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -20,7 +18,7 @@ const reviewDocument = "knowledge/standards/review/STANDARD.md"
 const implementDocument = "knowledge/standards/implement/STANDARD.md"
 const revisionDocument = "knowledge/standards/revision/STANDARD.md"
 
-func knowledgeSessionOptions(spy *persistentSpy) execfixture.Options {
+func knowledgeSessionOptions() execfixture.Options {
 	return execfixture.Options{
 		Description:     testCriteria,
 		AssigneeHarness: "Claude", ReviewerHarness: "Claude",
@@ -29,10 +27,6 @@ func knowledgeSessionOptions(spy *persistentSpy) execfixture.Options {
 			{ID: "review-rules", Path: reviewDocument, Kind: "standards", Load: "on-demand", Roles: []string{"reviewer"}, Capabilities: []string{"quality"}, Body: "# Review rules\n"},
 			{ID: "implement-rules", Path: implementDocument, Kind: "standards", Load: "on-demand", Roles: []string{"developer"}, Capabilities: []string{"greeting"}, Body: "# Implement rules\n"},
 			{ID: "revision-rules", Path: revisionDocument, Kind: "standards", Load: "on-demand", Roles: []string{"developer"}, Capabilities: []string{"quality"}, Body: "# Revision rules\n"},
-		},
-		Persistent: func(inner collaboration.Adapter) collaboration.Adapter {
-			spy.inner = inner
-			return spy
 		},
 	}
 }
@@ -60,10 +54,8 @@ func specsWithAccess(specs []agent.TurnSpec, access agent.Access) []agent.TurnSp
 	return selected
 }
 
-func TestKnowledgePathsAndAccessStayStableAcrossPersistentTurnsAndRecovery(t *testing.T) {
-	spy := &persistentSpy{}
-	f := execfixture.New(t, knowledgeSessionOptions(spy))
-	f.SetSettings(t, teammodel.DesktopSettings{Currency: teammodel.CurrencyUSD, PersistentSessions: teammodel.PersistentSessionsOn})
+func TestKnowledgePathsAndAccessStayStableAcrossTurnsAndRecovery(t *testing.T) {
+	f := execfixture.New(t, knowledgeSessionOptions())
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
 	f.AssigneeAdapter().Queue(f.Implement(change))
@@ -85,9 +77,6 @@ func TestKnowledgePathsAndAccessStayStableAcrossPersistentTurnsAndRecovery(t *te
 	for _, run := range view.Runs {
 		if run.Duty == core.DutyReviewer {
 			reviewerRuns++
-			if reviewerRuns == 2 && run.ProcessRoute != "REUSED" {
-				t.Fatal("the second reviewer turn replaced its persistent process")
-			}
 		}
 	}
 	if reviewerRuns != 2 {
@@ -106,9 +95,7 @@ func TestKnowledgePathsAndAccessStayStableAcrossPersistentTurnsAndRecovery(t *te
 }
 
 func TestKnowledgeDirectorySurvivesRetryAndIsReplacedByFreshStart(t *testing.T) {
-	spy := &persistentSpy{}
-	f := execfixture.New(t, knowledgeSessionOptions(spy))
-	f.SetSettings(t, teammodel.DesktopSettings{Currency: teammodel.CurrencyUSD, PersistentSessions: teammodel.PersistentSessionsOn})
+	f := execfixture.New(t, knowledgeSessionOptions())
 	exhaustRetries(t, f)
 	old := f.View(t)
 	oldSpecs := specsWithAccess(f.AssigneeAdapter().Specs(), agent.AccessImplement)

@@ -156,23 +156,6 @@ func (s *Coordination) FindTurnToken(ctx context.Context, digest string) (coordi
 	return p, expires, missing(err)
 }
 
-// FindSessionTurn is FindTurnToken for a process that outlives its turn: the
-// session's one running turn, with its live credential row, or nothing.
-func (s *Coordination) FindSessionTurn(ctx context.Context, sessionID string) (coordination.Principal, time.Time, error) {
-	var p coordination.Principal
-	var expires time.Time
-	err := s.queries.QueryRowContext(ctx, `SELECT t.id, se.id, pa.id, pa.username, pa.agent, pa.agent_id, pa.agent_name, pa.role, pa.duty, o.id, o.project_id, k.expires_at
-        FROM turns t
-        JOIN turn_tokens k ON k.turn_id = t.id
-        JOIN sessions se ON se.id = t.session_id
-        JOIN participants pa ON pa.id = se.participant_id
-        JOIN objectives o ON o.id = pa.objective_id
-        WHERE se.id = ? AND k.revoked_at IS NULL AND t.state = 'RUNNING' AND se.state = 'ACTIVE' AND o.status = 'ACTIVE'`,
-		sessionID).Scan(&p.TurnID, &p.SessionID, &p.ParticipantID, &p.Username, &p.Agent, &p.AgentID, &p.AgentName, &p.Role,
-		&p.Duty, &p.ObjectiveID, &p.ProjectID, scanTime(&expires))
-	return p, expires, missing(err)
-}
-
 func (s *Coordination) FindPreviousUsage(ctx context.Context, turnID, provider, model string) (string, error) {
 	var previous string
 	err := s.queries.QueryRowContext(ctx, `SELECT r.cumulative FROM usage_records r JOIN turns t ON t.id = r.turn_id

@@ -10,7 +10,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
 	"github.com/anvh2/agentic-engineering/app/internal/service/chat"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	"github.com/anvh2/agentic-engineering/app/internal/service/deliveries"
 )
 
@@ -21,18 +20,6 @@ func nativeAdapters() []collaboration.Adapter {
 
 // chatRuntime is direct Chat over the production ACP pool.
 func chatRuntime(cfg chat.Config, pool *acpclient.Pool) (chat.Config, chat.ACP) { return cfg, pool }
-
-// persistentClaude is the opt-in transport that keeps a Claude process alive
-// between turns. It is created for every production run but used only for turns
-// whose Director setting asks for it; each session's credential is minted and
-// revoked by the core.
-func persistentClaude(service *core.Service) collaboration.Adapter {
-	return &agent.PersistentClaude{Credential: service.SessionCredential, Release: service.ReleaseSessionCredential}
-}
-
-func persistentCodex(service *core.Service) collaboration.Adapter {
-	return &agent.PersistentCodex{Credential: service.SessionCredential, Release: service.ReleaseSessionCredential}
-}
 
 // harnessResolver finds the real harness executables and verifies their login.
 func harnessResolver(native *nativeTeam) func(context.Context, string, string) (agent.Binary, string, error) {

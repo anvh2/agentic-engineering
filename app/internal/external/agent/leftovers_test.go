@@ -2,7 +2,6 @@ package agent
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"syscall"
 	"testing"
@@ -58,31 +57,6 @@ func TestAFinishedRunLeavesNoDescendant(t *testing.T) {
 	}
 	if took := time.Since(start); took > background/4 {
 		t.Fatalf("the run took %s", took)
-	}
-	wantGone(t, dir)
-}
-
-func TestAClosedSessionLeavesNoDescendant(t *testing.T) {
-	needPython(t)
-	dir := t.TempDir()
-	cmd := exec.Command(python, "-c", leavingHarness, dir)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	process, err := startProcess(cmd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ready := make(chan struct{})
-	s := &claudeSession{stdin: stdin, process: process, done: make(chan struct{})}
-	s.setHandler(func([]byte) { close(ready) })
-	go s.read()
-	<-ready
-	s.close(DefaultGrace)
-	if code := s.exitCode(); code != 0 {
-		t.Fatalf("the harness did not exit by itself: %d", code)
 	}
 	wantGone(t, dir)
 }

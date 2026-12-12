@@ -61,15 +61,7 @@ type Config struct {
 	Lease               *os.File
 	NativeTurnLimit     int
 	Adapters            []Adapter
-	// PersistentClaude, when set, runs Claude turns that ask for it through a
-	// process that outlives the turn. It is opt-in per turn (TurnRequest.Persistent)
-	// and falls back to the ordinary adapter itself. If it has a Close method the
-	// runner calls it on shutdown.
-	PersistentClaude Adapter
-	// PersistentCodex uses the native app-server protocol when opted in.
-	// It remains disabled when nil and is closed with the runner.
-	PersistentCodex Adapter
-	Log             logr.Logger
+	Log                 logr.Logger
 }
 
 type Runner struct {
@@ -80,8 +72,6 @@ type Runner struct {
 	nativeTurnLimit int
 	launched        map[agent.Kind]int
 	agents          map[agent.Kind]Adapter
-	persistent      Adapter
-	persistentCodex Adapter
 	log             logr.Logger
 
 	mu      sync.Mutex
@@ -107,14 +97,8 @@ type TurnReport struct {
 	ToolFailures    int    `json:"toolFailures"`
 	ModelRejected   bool   `json:"modelRejected"`
 	BudgetReached   bool   `json:"budgetReached"`
-	// Transport is how the turn reached the harness (agent.Transport*); empty for
-	// an adapter with no persistent mode. FallbackReason explains a fallback.
-	Transport       string `json:"transport,omitempty"`
-	FallbackReason  string `json:"fallbackReason,omitempty"`
-	UsageUnverified bool   `json:"usageUnverified,omitempty"`
-	// ProcessReused: a persistent turn ran in a live process kept from an
-	// earlier turn rather than a process started for it.
-	ProcessReused bool `json:"processReused,omitempty"`
+	// Transport is how the turn reached the harness (agent.TransportProcess).
+	Transport string `json:"transport,omitempty"`
 	// CommandTelemetry says how completely the turn's commands were observed
 	// (agent.CommandTelemetry*); empty when it was not assessed.
 	// CommandsReconciled counts commands recovered from the Codex session record.
@@ -156,9 +140,6 @@ type TurnRequest struct {
 	// Launch is the turn's effective launch configuration (agent.ResolveLaunch).
 	// The zero value launches the harness exactly as configured.
 	Launch agent.LaunchConfig
-	// Persistent asks for a process that outlives the turn where the harness
-	// supports it. The turn still succeeds on the per-turn path when it cannot.
-	Persistent bool
 }
 
 // Start initializes the independent runner.
@@ -183,8 +164,6 @@ func Start(ctx context.Context, cfg Config) (*Runner, error) {
 		lease:               cfg.Lease,
 		nativeTurnLimit:     cfg.NativeTurnLimit,
 		launched:            make(map[agent.Kind]int),
-		persistent:          cfg.PersistentClaude,
-		persistentCodex:     cfg.PersistentCodex,
 		log:                 cfg.Log,
 		active:              make(map[string]context.CancelFunc),
 		agents:              adapters,
@@ -217,25 +196,6 @@ func (r *Runner) Close() {
 	}
 	r.mu.Unlock()
 	r.wg.Wait()
-	if closer, ok := r.persistent.(interface{ Close() }); ok {
-		closer.Close()
-	}
-	if closer, ok := r.persistentCodex.(interface{ Close() }); ok {
-		closer.Close()
-	}
-}
-
-// ReleaseSessions stops the persistent native processes of the given runtime
-// sessions and revokes their credentials. Sessions without a process are left
-// alone, and the native sessions stay resumable.
-func (r *Runner) ReleaseSessions(ids ...string) {
-	for _, adapter := range []Adapter{r.persistent, r.persistentCodex} {
-		if evictor, ok := adapter.(interface{ Evict(string) }); ok {
-			for _, id := range ids {
-				evictor.Evict(id)
-			}
-		}
-	}
 }
 
 func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, error) {
@@ -269,11 +229,6 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	adapter := r.agents[kind]
 	if adapter == nil {
 		return TurnReport{}, errors.New("unsupported agent provider")
-	}
-	if req.Persistent && kind == agent.Claude && r.persistent != nil {
-		adapter = r.persistent
-	} else if req.Persistent && kind == agent.Codex && r.persistentCodex != nil {
-		adapter = r.persistentCodex
 	}
 
 	var binding []coordination.RunBinding
@@ -389,18 +344,13 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 		Resumed:  !lease.NewSession,
 		StartErr: err,
 		// Only runtime evidence that the turn never reached a native process
-		// (not dispatched, process not started, persistent session busy) keeps
+		// (not dispatched, process not started) keeps
 		// the native session resumable. Zero events is not such evidence: a
 		// process can start, act and die before writing anything.
 		HarnessNotStarted: err != nil && !lease.NewSession && lease.NativeSessionID != "" &&
-			(!dispatched || errors.Is(err, agent.ErrNotStarted) || errors.Is(err, agent.ErrSessionBusy)),
+			(!dispatched || errors.Is(err, agent.ErrNotStarted)),
 		LogPath:   logPath,
 		LogSHA256: logDigest,
-	}
-	if result.UsageUnverified {
-		// The raw native events remain in the turn evidence. Unknown persistent
-		// usage scope must not enter per-turn totals or HARD budget accounting.
-		outcome.Result.Usage = nil
 	}
 	// Finishing must revoke the credential even if the invoking UI operation
 	// was cancelled. A bounded shutdown context is intentionally detached.
@@ -424,8 +374,7 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	report.ToolFailures = result.ToolFailures
 	report.ModelRejected = agent.ModelRejected(result.NativeError)
 	report.BudgetReached = result.NativeError == agent.ErrBudgetReached
-	report.Transport, report.FallbackReason, report.UsageUnverified = result.Transport, result.FallbackReason, result.UsageUnverified
-	report.ProcessReused = result.ProcessReused
+	report.Transport = result.Transport
 	report.CommandTelemetry, report.CommandTelemetryReason = result.CommandTelemetry, result.CommandTelemetryReason
 	report.CommandsReconciled = result.CommandsReconciled
 	report.EvidencePath = logPath

@@ -3,6 +3,7 @@ package core_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"testing"
 
@@ -66,12 +67,12 @@ func sessionTotal(model string, in, read, write, out int64, cost float64, turn *
 		SessionCumulative: true, Turn: turn, Raw: json.RawMessage(`{}`)}
 }
 
-// AEP-07 attempts 15–17 (Claude Code 2.1.332, persistent): the first turn of
-// the session reports its own counters; every later turn reports the session
-// total beside its own proven tokens. The earlier rows of the session are the
+// AEP-07 attempts 15–17 (Claude Code 2.1.332): the first turn of the session
+// reports its own counters; every later turn reports the session total beside
+// its own proven tokens, as a resumed Claude process still may. The earlier rows of the session are the
 // baseline, so each turn is charged exactly its own tokens and the cost
 // difference, and the session's costs add up to the last reported total.
-func TestPersistentClaudeSessionTotalsAreChargedPerTurn(t *testing.T) {
+func TestClaudeSessionTotalsAreChargedPerTurn(t *testing.T) {
 	f := newFixture(t)
 	_, lease := f.principal(f.claude)
 	const model = "claude-sonnet-5-5"
@@ -236,16 +237,16 @@ func TestFailedTurnKeepsPartialUsage(t *testing.T) {
 	}
 }
 
-// A persistent process lost mid-turn reaches core as an error beside the
-// adapter's result (the runner passes both): its observed usage is stored the
-// same way, for Claude and Codex alike.
-func TestLostSessionKeepsPartialUsage(t *testing.T) {
+// A stream lost mid-turn reaches core as an error beside the adapter's result
+// (the runner passes both): its observed usage is stored the same way, for
+// Claude and Codex alike.
+func TestLostStreamKeepsPartialUsage(t *testing.T) {
 	f := newFixture(t)
 	_, lease := f.principal(f.claude)
 	partial := agent.Usage{Provider: agent.Claude, Model: "claude-sonnet-4-6", NormalizationVersion: agent.NormalizationVersion,
 		UncachedInput: i64(5), CacheRead: i64(300), CacheWrite: i64(30), Partial: true, Raw: json.RawMessage(`null`)}
 	outcome := core.TurnOutcome{Result: agent.TurnResult{Usage: []agent.Usage{partial}, ExitCode: 3, NativeSessionID: lease.NativeSessionID},
-		StartErr: agent.ErrSessionLost}
+		StartErr: errors.New("native stream lost")}
 	if err := f.svc.FinishTurn(context.Background(), lease.TurnID, outcome); err != nil {
 		t.Fatal(err)
 	}

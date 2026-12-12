@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -132,57 +131,6 @@ func TestKillRemainingChecksTheIdentity(t *testing.T) {
 	self := processIdentity{pid: os.Getpid(), started: time.Unix(0, 0)}
 	if err := killRemaining([]processIdentity{self}); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// A harness that does not read its input cannot hold a stopped turn, and its
-// process does not survive the stop.
-func TestPersistentStopWhileTheHarnessIgnoresItsInput(t *testing.T) {
-	cmd := shellCommand("exec sleep 60")
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	process, err := startProcess(cmd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := &claudeSession{stdin: stdin, process: process, tail: &tailBuffer{max: 1}, done: make(chan struct{}), grace: 300 * time.Millisecond}
-	go s.read()
-	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
-	defer cancel()
-	start := time.Now()
-	// Larger than any pipe buffer, so the write blocks.
-	result, err := s.turn(ctx, strings.Repeat("x", 4<<20), true, nil)
-	if !errors.Is(err, context.DeadlineExceeded) || !result.Interrupted {
-		t.Fatalf("turn = %+v, %v", result, err)
-	}
-	s.close(s.grace)
-	if took := time.Since(start); took > background/4 {
-		t.Fatalf("stopping took %s", took)
-	}
-	if !goneWithin(cmd.Process.Pid, 2*time.Second) {
-		t.Fatal("the harness still runs")
-	}
-}
-
-// The interrupt request itself is bounded by the grace period.
-func TestInterruptIsBoundedWhenTheHarnessIgnoresItsInput(t *testing.T) {
-	reader, writer := io.Pipe()
-	defer reader.Close()
-	process, err := startProcess(shellCommand("exec sleep 60"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := &claudeSession{stdin: writer, process: process, done: make(chan struct{})}
-	go s.read()
-	start := time.Now()
-	s.interrupt(make(chan struct{}), 200*time.Millisecond)
-	if took := time.Since(start); took > background/4 {
-		t.Fatalf("the interrupt took %s", took)
-	}
-	if s.alive() {
-		t.Fatal("the harness survived an unanswered interrupt")
 	}
 }
 

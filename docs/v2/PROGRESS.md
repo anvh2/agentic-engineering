@@ -1,5 +1,12 @@
 > **Current review contract — issue #188 (owner scope change 2026-12-11).** Acceptance Criteria is removed as a separate field and runtime feature. The issue description carries all requirements. The independent reviewer chooses its checks and records APPROVED or CHANGES_REQUESTED with free-text verification; the runtime does not parse or match that text. Snapshot identity, stale worktree detection, authorization, attempt isolation, review/turn limits, budgets, delivery checks and Director acceptance remain enforced. A second rejection of unchanged content escalates to the Director. Migration 038 preserves old criteria verbatim in descriptions, including frozen requests and objectives of resumable executions; review records and historical evidence remain unchanged. See [the removal contract](acceptance-criteria-removal.md). Older entries below describe their dated implementation state.
 
+> **Runtime simplification — 2026-12-12 (PR #168, ADR-015).** Hermetic tests only; no native inference was run.
+>
+> - **Removed:** persistent native processes (session pool, process credential, retained leases, the `persistentSessions` setting), automatic agent wakes and wake budgets, the reviewer verdict reminder turn, the offline verification executor, and code with no production caller (`internal/store/memory`, `sqlite.DesktopStore`, unused Codex profile recovery).
+> - **Kept, with tests:** native session resume (one process per turn, resumed by session ID), worktree leases per run with refusal of a surviving holder, review rounds and findings across Director continuations (#129, #130), budget accounting of session-cumulative Claude reports, history display of earlier `PERSISTENT` and `FALLBACK` runs.
+>
+---
+
 > **Task entity removed — 2026-12-12 (PR #168, ADR-014).** Hermetic tests only; no native inference was run.
 >
 > - **Removed:** the one task per objective, with its owner, status, revision and summary, the `update_task` tool, `AssignTask`, `SetTaskVerdict` and the `tasks` table. The issue holds requirements and assignment; the execution and its attempts hold lifecycle.

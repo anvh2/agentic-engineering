@@ -1,6 +1,5 @@
-// Package agent runs native Claude Code and Codex turns. The default adapter
-// starts one process per turn. Opt-in persistent adapters retain a process and
-// resume by native session ID after a crash.
+// Package agent runs native Claude Code and Codex turns. An adapter starts one
+// process per turn and resumes the native session by its ID.
 //
 // Adapters translate a TurnSpec into native CLI arguments and parse the
 // native structured stream. They never restrict native tools; the only
@@ -136,8 +135,7 @@ type TurnSpec struct {
 	// defaults, the owner's explicit overrides and the runtime optimization
 	// profile. The zero value launches the harness exactly as configured.
 	Launch LaunchConfig
-	// SessionID is the runtime session this turn belongs to. A persistent
-	// transport keys its long-lived process by it; a per-turn adapter ignores it.
+	// SessionID is the runtime session this turn belongs to.
 	SessionID string
 }
 
@@ -242,24 +240,10 @@ type TurnResult struct {
 	// not be cleaned up for this turn. It never fails or changes the turn: a
 	// turn that ran without telemetry is still a successful turn.
 	TelemetryDegraded string `json:"telemetry_degraded,omitempty"`
-	// Transport says how the turn reached the harness: TransportProcess (one
-	// process per turn, resumed by session id), TransportPersistent (a process
-	// that outlives its turn), or TransportFallback (persistent was asked for and
-	// the turn ran per-turn instead; FallbackReason says why). Empty means a
-	// per-turn adapter that has no persistent mode.
-	Transport      string `json:"transport,omitempty"`
-	FallbackReason string `json:"fallback_reason,omitempty"`
-	// UsageUnverified marks usage read from a process that outlives its turn
-	// whose scope this turn could not establish, so it must not be summed as if
-	// it were per-turn. Claude establishes it per turn: the terminal counters
-	// must equal the sum of the turn's own requests, or prove the turn's share
-	// beside a session total (see turnProven).
-	UsageUnverified bool `json:"usage_unverified,omitempty"`
-	// ProcessReused reports, for TransportPersistent, that the turn ran in a
-	// live process kept from an earlier turn. False means a process was started
-	// for it (creating or resuming the native session). Session continuity and
-	// process continuity are different facts; this records the second.
-	ProcessReused bool `json:"process_reused,omitempty"`
+	// Transport says how the turn reached the harness: TransportProcess, one
+	// process per turn resumed by session id. Runs recorded before persistent
+	// processes were removed may carry PERSISTENT or FALLBACK.
+	Transport string `json:"transport,omitempty"`
 	// CommandTelemetry states how completely the turn's commands were observed
 	// (the CommandTelemetry* constants); empty when it was not assessed, which is
 	// every non-Codex turn and any Codex turn that did not complete.
@@ -271,12 +255,8 @@ type TurnResult struct {
 	CommandsReconciled int `json:"commands_reconciled,omitempty"`
 }
 
-// Transports a turn may have used.
-const (
-	TransportProcess    = "PROCESS"
-	TransportPersistent = "PERSISTENT"
-	TransportFallback   = "FALLBACK"
-)
+// TransportProcess is the transport of every turn: one process per turn.
+const TransportProcess = "PROCESS"
 
 // Reasons optional telemetry is skipped. They are stable identifiers, not
 // error text, so no credential or path can leak through them.

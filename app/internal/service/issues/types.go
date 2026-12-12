@@ -170,19 +170,15 @@ type Run struct {
 	BinaryVersion    string `json:"binaryVersion,omitempty"`
 	// NativeProfile is the profile the turn really ran with (NATIVE or LEAN).
 	NativeProfile string `json:"nativeProfile,omitempty"`
-	// Transport is how the turn reached the harness: PROCESS (one process per
-	// turn), PERSISTENT (a process that outlives the turn) or FALLBACK (persistent
-	// was requested and the turn ran per-turn; TransportReason says why).
+	// Transport is how the turn reached the harness. Every turn now runs as
+	// PROCESS (one process per turn). Runs recorded before persistent sessions
+	// were removed may hold PERSISTENT or FALLBACK, with TransportReason,
+	// UsageUnverified and ProcessRoute; they are kept to display that history
+	// and are no longer written.
 	Transport       string `json:"transport,omitempty"`
 	TransportReason string `json:"transportReason,omitempty"`
-	// UsageUnverified marks usage from a persistent process whose reporting
-	// scope could not be established for this turn.
-	UsageUnverified bool `json:"usageUnverified,omitempty"`
-	// ProcessRoute says, for a PERSISTENT turn, whether it REUSED a live
-	// process or STARTED one (to create or resume the native session). The
-	// native session ID says whether the session continued; this says whether
-	// the process did. Empty for other transports.
-	ProcessRoute string `json:"processRoute,omitempty"`
+	UsageUnverified bool   `json:"usageUnverified,omitempty"`
+	ProcessRoute    string `json:"processRoute,omitempty"`
 	// CommandTelemetry is how completely the turn's commands were observed:
 	// STREAM_COMPLETE, RECONCILED (commands the native stream missed were added
 	// from Codex's own session record), PARTIAL or UNAVAILABLE. Empty means not

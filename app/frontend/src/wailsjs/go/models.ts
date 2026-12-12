@@ -2027,7 +2027,6 @@ export namespace team {
 	    budgetEnforcement: string;
 	    nativeProfile: string;
 	    knowledgeLoading: string;
-	    persistentSessions: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new DesktopSettings(source);
@@ -2040,7 +2039,6 @@ export namespace team {
 	        this.budgetEnforcement = source["budgetEnforcement"];
 	        this.nativeProfile = source["nativeProfile"];
 	        this.knowledgeLoading = source["knowledgeLoading"];
-	        this.persistentSessions = source["persistentSessions"];
 	    }
 	}
 	export class Profile {

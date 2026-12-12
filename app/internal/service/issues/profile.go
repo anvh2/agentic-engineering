@@ -98,37 +98,3 @@ func (s *Service) PreviewLaunch(ctx context.Context, harness string, excluded []
 	}
 	return LaunchPreview{Profile: launch.Profile, Fingerprint: launch.Fingerprint(), Native: launch.Native()}, nil
 }
-
-// Reasons a turn ran per-turn although the Director asked for persistent
-// sessions. They are recorded on the run, never silently absorbed.
-const (
-	persistentDeclinedBudgetCap = "budget_cap"
-	persistentDeclinedHarness   = "harness_unsupported"
-	persistentDeclinedSettings  = "settings_unavailable"
-)
-
-// persistentTurn reports whether a turn should ask for a process that outlives
-// it. It is the Director's opt-in, honoured only where the harness can and where
-// its guarantees hold: a HARD budget caps each invocation natively and bounds
-// spend from per-turn usage, neither of which a process that outlives its turn
-// can promise, so a turn under a hard budget cap always runs per-turn. When the
-// opt-in is not honoured the second result names why; it is empty when the
-// Director did not opt in. An unreadable setting is OFF, and is reported as such
-// because the Director's choice cannot be known.
-func (s *Service) persistentTurn(ctx context.Context, harness string, budgetCap float64) (bool, string) {
-	if s.settings == nil {
-		return false, ""
-	}
-	settings, err := s.settings(ctx)
-	switch {
-	case err != nil:
-		return false, persistentDeclinedSettings
-	case settings.Persistent() != model.PersistentSessionsOn:
-		return false, ""
-	case !strings.EqualFold(harness, team.HarnessClaude) && !strings.EqualFold(harness, team.HarnessCodex):
-		return false, persistentDeclinedHarness
-	case budgetCap > 0:
-		return false, persistentDeclinedBudgetCap
-	}
-	return true, ""
-}

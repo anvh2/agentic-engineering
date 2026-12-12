@@ -49,12 +49,6 @@ const (
 	KnowledgeFullBootstrap = "FULL_BOOTSTRAP"
 )
 
-// Persistent session modes.
-const (
-	PersistentSessionsOff = "OFF"
-	PersistentSessionsOn  = "ON"
-)
-
 // DesktopSettings is the Director's budget: the estimated cost one issue may
 // reach, in minor units of Currency. Zero means no budget. It is compared with
 // harness-reported estimates. Under WARN the Director is told and nothing
@@ -70,8 +64,6 @@ type DesktopSettings struct {
 	// KnowledgeLoading selects how much knowledge a new native session is given
 	// up front. Empty means MANIFEST_FIRST.
 	KnowledgeLoading string `json:"knowledgeLoading"`
-	// PersistentSessions lets a supported native process outlive its turn. Empty means OFF.
-	PersistentSessions string `json:"persistentSessions"`
 }
 
 // Loading returns the effective knowledge loading mode.
@@ -82,19 +74,11 @@ func (s DesktopSettings) Loading() string {
 	return KnowledgeManifestFirst
 }
 
-// Persistent returns the effective persistent-session mode.
-func (s DesktopSettings) Persistent() string {
-	if s.PersistentSessions == PersistentSessionsOn {
-		return PersistentSessionsOn
-	}
-	return PersistentSessionsOff
-}
-
 // Defaults returns the settings of an installation that has saved nothing.
 func DefaultDesktopSettings() DesktopSettings {
 	return DesktopSettings{
 		Currency: CurrencyUSD, BudgetEnforcement: BudgetEnforcementWarn, NativeProfile: NativeProfileNative,
-		KnowledgeLoading: KnowledgeManifestFirst, PersistentSessions: PersistentSessionsOff,
+		KnowledgeLoading: KnowledgeManifestFirst,
 	}
 }
 

@@ -275,8 +275,6 @@ type execution struct {
 	commentsSeen  map[string]bool
 	receipts      map[string]commentReceipt // result of each Director request, by request ID
 	leases        []*os.File
-	retained      []*os.File // leases kept while idle native processes hold them; guarded by Service.mu
-	sessions      []string   // runtime session IDs that ran a turn; guarded by Service.mu
 	view          Execution
 	request       StartRequest
 	assignee      participant
@@ -392,13 +390,7 @@ func (s *Service) Close(ctx context.Context) error {
 	s.mu.Unlock()
 	select {
 	case <-s.done:
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		var err error
-		for _, e := range s.executions {
-			err = errors.Join(err, s.closeRetainedLocked(e))
-		}
-		return err
+		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -624,9 +616,6 @@ func (s *Service) freshExecution(previous *execution, req StartRequest,
 	}
 	// A surviving native process still holds the lease of its worktree; it
 	// must exit before a second writer starts anywhere.
-	if err := s.closeRetainedLocked(previous); err != nil {
-		return nil, fmt.Errorf("release workspace lease: %w", err)
-	}
 	if err := verifyIdle(previous); err != nil {
 		return nil, err
 	}
@@ -721,12 +710,7 @@ func (s *Service) Stop(issueID string) (Execution, error) {
 		if err == nil && issue.Status == working.Done {
 			return Execution{}, fmt.Errorf("%w: reopen the issue before stopping its execution", ErrInvalidRequest)
 		}
-		// A stopped result needs a fresh independent verdict. Its idle native
-		// processes stop first, while the execution is still not retryable.
-		s.releaseLocked(e)
-		if err := s.closeRetainedLocked(e); err != nil {
-			return Execution{}, fmt.Errorf("release workspace lease: %w", err)
-		}
+		// A stopped result needs a fresh independent verdict.
 		e.transition(PhaseStopped, "Stopped by the Director")
 		e.view.ApprovedReview = ""
 		e.verdict = ""
@@ -989,16 +973,14 @@ func (s *Service) Accept(ctx context.Context, issueID, note string) (Execution, 
 }
 
 func (s *Service) accept(ctx context.Context, e *execution, note string) (resultErr error) {
-	leases, err := s.acquireLeases(ctx, e)
+	leases, err := leaseWorkspaces(ctx, e)
 	if err != nil {
 		return err
 	}
 	defer func() {
-		if resultErr == nil {
-			resultErr = closeLeases(leases) // accepted: nothing continues
-			return
+		if err := closeLeases(leases); err != nil && resultErr == nil {
+			resultErr = fmt.Errorf("release workspace lease: %w", err)
 		}
-		s.retainLeases(e, leases) // still in review: a continuation may follow
 	}()
 	s.mu.Lock()
 	objectiveID, approved := e.view.ObjectiveID, e.view.ApprovedReview
@@ -1539,17 +1521,6 @@ func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 		e.span = e.runSpan
 	}
 	err := s.execute(ctx, e)
-	if err != nil || ctx.Err() != nil {
-		// Stop the idle native processes before the phase turns retryable, so a
-		// Start fresh never sees a lease they still hold. e.running is still
-		// set, which keeps the execution protected until this returns.
-		s.releaseSessions(e)
-		s.mu.Lock()
-		if closeErr := s.closeRetainedLocked(e); closeErr != nil && err == nil {
-			err = fmt.Errorf("release workspace lease: %w", closeErr)
-		}
-		s.mu.Unlock()
-	}
 	summary := s.readSummaryInputs(ctx, e)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1630,28 +1601,6 @@ func failureCause(err error) Cause {
 	}
 	return ""
 }
-
-// releaseSessions stops the persistent native processes of an execution and
-// returns once they have exited and their credentials are revoked. A pooled
-// process inherits the worktree leases, so one left idle would block Start
-// fresh until its idle timer expired. Native sessions stay resumable: the next
-// turn starts a new process. It must be called without s.mu.
-func (s *Service) releaseSessions(e *execution) {
-	s.mu.Lock()
-	ids := slices.Clone(e.sessions)
-	s.mu.Unlock()
-	s.releaseIDs(ids)
-}
-
-func (s *Service) releaseIDs(ids []string) {
-	if releaser, ok := s.turns.(interface{ ReleaseSessions(ids ...string) }); ok && len(ids) > 0 {
-		releaser.ReleaseSessions(ids...)
-	}
-}
-
-// releaseLocked is releaseSessions with s.mu held. Eviction is synchronous and
-// bounded by the harness grace period; it takes no Service lock.
-func (s *Service) releaseLocked(e *execution) { s.releaseIDs(slices.Clone(e.sessions)) }
 
 func (s *Service) finishWorker() {
 	s.mu.Lock()
