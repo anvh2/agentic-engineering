@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 )
 
 func TestCloneLockedDoesNotShareMutableViewData(t *testing.T) {
@@ -17,7 +18,7 @@ func TestCloneLockedDoesNotShareMutableViewData(t *testing.T) {
 			Runs:         []Run{{Usage: []Usage{{InputTokens: &inputTokens}}}},
 			Commands:     []Command{{ExitCode: &exitCode}},
 			Activity:     []Activity{{Text: "started"}},
-			Messages:     []Message{{Body: "hello"}},
+			Messages:     []collmodel.ConversationMessage{{Body: "hello"}},
 		},
 	}
 

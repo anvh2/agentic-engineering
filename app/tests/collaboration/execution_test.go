@@ -70,7 +70,7 @@ func TestWorkflowOverRealMCPInBothDirections(t *testing.T) {
 				t.Fatal("assignee turn did not send")
 			}
 			live := f.View(t)
-			if !live.Active || !slices.ContainsFunc(live.Messages, func(m issues.Message) bool { return m.From == "dev" && m.To == "rev" }) {
+			if !live.Active || !slices.ContainsFunc(live.Messages, func(m collmodel.ConversationMessage) bool { return m.From == "dev" && m.To == "rev" }) {
 				t.Fatalf("message not visible while the turn runs: %+v", live.Messages)
 			}
 			close(release)

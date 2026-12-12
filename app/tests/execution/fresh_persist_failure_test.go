@@ -10,13 +10,12 @@ import (
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
-	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
 // failingCheckpoints fails every execution checkpoint write while armed.
 type failingCheckpoints struct {
-	store.Executions
+	issues.Records
 	armed *atomic.Bool
 }
 
@@ -24,7 +23,7 @@ func (f failingCheckpoints) SaveExecution(ctx context.Context, record wfmodel.Ex
 	if f.armed.Load() {
 		return errors.New("injected checkpoint failure")
 	}
-	return f.Executions.SaveExecution(ctx, record)
+	return f.Records.SaveExecution(ctx, record)
 }
 
 // failingSettlement fails the settlement of an objective while armed.
@@ -49,8 +48,8 @@ func TestFreshStartThatCannotBePersistedAbandonsNothing(t *testing.T) {
 	var armed atomic.Bool
 	f := execfixture.New(t, execfixture.Options{
 		Description: testCriteria,
-		Durable: func(next store.Executions) store.Executions {
-			return failingCheckpoints{Executions: next, armed: &armed}
+		Durable: func(next issues.Records) issues.Records {
+			return failingCheckpoints{Records: next, armed: &armed}
 		},
 	})
 	started := make(chan agent.TurnSpec, 1)

@@ -3,6 +3,7 @@
 import {issues} from '../models';
 import {working} from '../models';
 import {doctor} from '../models';
+import {collaboration} from '../models';
 import {team} from '../models';
 import {deliveries} from '../models';
 import {configuration} from '../models';
@@ -28,7 +29,7 @@ export function DiscoverSelectedWorkspaceSkills(arg1:string):Promise<doctor.Inve
 
 export function GetIssueExecution(arg1:string):Promise<issues.Execution>;
 
-export function IssueConversation(arg1:string,arg2:string,arg3:number,arg4:number,arg5:number):Promise<issues.ConversationPage>;
+export function IssueConversation(arg1:string,arg2:string,arg3:number,arg4:number,arg5:number):Promise<collaboration.ConversationPage>;
 
 export function ListInactiveTeamAgents():Promise<Array<team.Profile>>;
 

@@ -13,7 +13,6 @@ import (
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
-	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -21,7 +20,7 @@ import (
 // failOnceCheckpoints fails one checkpoint write after it is armed and then
 // saves every later one, like a save that reached its timeout under load.
 type failOnceCheckpoints struct {
-	store.Executions
+	issues.Records
 	armed  *atomic.Bool
 	failed *atomic.Int32
 }
@@ -30,7 +29,7 @@ func (f failOnceCheckpoints) SaveExecution(ctx context.Context, record wfmodel.E
 	if f.armed.Load() && f.failed.CompareAndSwap(0, 1) {
 		return errors.New("injected save timeout in /private/var/secret-dir/app.db token=abc123")
 	}
-	return f.Executions.SaveExecution(ctx, record)
+	return f.Records.SaveExecution(ctx, record)
 }
 
 // summaryOf returns the recorded execution summary of the view.
@@ -54,8 +53,8 @@ func TestAFailedCheckpointStaysTheCauseAndNeverBecomesADirectorStop(t *testing.T
 	f := execfixture.New(t, execfixture.Options{
 		Description: testCriteria,
 		Heartbeat:   10 * time.Millisecond,
-		Durable: func(next store.Executions) store.Executions {
-			return failOnceCheckpoints{Executions: next, armed: &armed, failed: &failed}
+		Durable: func(next issues.Records) issues.Records {
+			return failOnceCheckpoints{Records: next, armed: &armed, failed: &failed}
 		},
 	})
 	started := make(chan agent.TurnSpec, 1)

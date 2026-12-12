@@ -18,11 +18,11 @@ import (
 // conversation reads the whole durable conversation of the fixture issue.
 func conversation(t *testing.T, f *execfixture.Fixture) []collmodel.ConversationMessage {
 	t.Helper()
-	page, err := f.DB.ConversationMessages(context.Background(), collmodel.ConversationQuery{IssueUID: f.IssueID, Limit: 500})
-	if err != nil || page.HasMore {
-		t.Fatalf("conversation: %v more=%v", err, page.HasMore)
+	messages, more, err := f.DB.ConversationMessages(context.Background(), collmodel.ConversationQuery{IssueUID: f.IssueID, Limit: 500})
+	if err != nil || more {
+		t.Fatalf("conversation: %v more=%v", err, more)
 	}
-	return page.Messages
+	return messages
 }
 
 // fromDirector returns the Director messages that carry the request ID.
@@ -141,13 +141,13 @@ func TestConversationQueryIsBoundedPagedAndProjectScoped(t *testing.T) {
 	}
 
 	// The newest page is bounded, and older pages continue without overlap.
-	page, err := f.Service.Conversation(ctx, f.Project, f.IssueID, 0, 0, 2)
+	page, err := f.Conversations.Page(ctx, f.Project, f.IssueID, 0, 0, 2)
 	if err != nil || len(page.Messages) != 2 || !page.HasMore || page.Messages[1].Body != "note in attempt two" {
 		t.Fatalf("newest page: %+v %v", page, err)
 	}
 	collected := slices.Clone(page.Messages)
 	for page.HasMore {
-		if page, err = f.Service.Conversation(ctx, f.Project, f.IssueID, 0, page.Messages[0].Seq, 2); err != nil || len(page.Messages) > 2 {
+		if page, err = f.Conversations.Page(ctx, f.Project, f.IssueID, 0, page.Messages[0].Seq, 2); err != nil || len(page.Messages) > 2 {
 			t.Fatalf("older page: %+v %v", page, err)
 		}
 		collected = append(slices.Clone(page.Messages), collected...)
@@ -161,7 +161,7 @@ func TestConversationQueryIsBoundedPagedAndProjectScoped(t *testing.T) {
 		}
 	}
 	// A page reports every attempt, whichever one it is limited to.
-	only, err := f.Service.Conversation(ctx, f.Project, f.IssueID, 1, 0, 100)
+	only, err := f.Conversations.Page(ctx, f.Project, f.IssueID, 1, 0, 100)
 	if err != nil || len(only.Messages) != 5 || only.HasMore || only.Attempt != 1 {
 		t.Fatalf("attempt 1: %+v %v", only, err)
 	}
@@ -174,18 +174,18 @@ func TestConversationQueryIsBoundedPagedAndProjectScoped(t *testing.T) {
 	}
 
 	// The conversation belongs to its project, and bad input is refused.
-	if _, err := f.Service.Conversation(ctx, "another-project", f.IssueID, 0, 0, 10); !errors.Is(err, issues.ErrNotFound) {
+	if _, err := f.Conversations.Page(ctx, "another-project", f.IssueID, 0, 0, 10); !errors.Is(err, issues.ErrNotFound) {
 		t.Fatalf("another project's read: %v", err)
 	}
-	if _, err := f.Service.Conversation(ctx, f.Project, f.IssueID, -1, 0, 10); !errors.Is(err, issues.ErrInvalidRequest) {
+	if _, err := f.Conversations.Page(ctx, f.Project, f.IssueID, -1, 0, 10); !errors.Is(err, issues.ErrInvalidRequest) {
 		t.Fatalf("negative attempt: %v", err)
 	}
-	if _, err := f.Service.Conversation(ctx, f.Project, "missing-issue", 0, 0, 10); err == nil {
+	if _, err := f.Conversations.Page(ctx, f.Project, "missing-issue", 0, 0, 10); err == nil {
 		t.Fatal("an unknown issue has a conversation")
 	}
 	// An issue that never ran has no conversation yet, not an error.
 	idle := f.AddIssue(t, f.Project, "IDLE")
-	if empty, err := f.Service.Conversation(ctx, f.Project, idle, 0, 0, 10); err != nil || len(empty.Messages) != 0 || len(empty.Attempts) != 0 {
+	if empty, err := f.Conversations.Page(ctx, f.Project, idle, 0, 0, 10); err != nil || len(empty.Messages) != 0 || len(empty.Attempts) != 0 {
 		t.Fatalf("issue without execution: %+v %v", empty, err)
 	}
 }

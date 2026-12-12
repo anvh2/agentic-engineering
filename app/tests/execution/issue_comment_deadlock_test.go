@@ -46,7 +46,7 @@ func TestCommentOnAnExecutedIssueNeverBlocksTheService(t *testing.T) {
 		within(t, label+": Get", func() error { _, err := f.Service.Get(ctx, f.IssueID); return err })
 		within(t, label+": List", func() error { _, err := f.Service.List(ctx); return err })
 		within(t, label+": Conversation", func() error {
-			_, err := f.Service.Conversation(ctx, issue.Project, f.IssueID, 0, 0, 50)
+			_, err := f.Conversations.Page(ctx, issue.Project, f.IssueID, 0, 0, 50)
 			return err
 		})
 	}

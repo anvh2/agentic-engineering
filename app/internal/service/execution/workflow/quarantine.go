@@ -43,7 +43,7 @@ func (s *Service) quarantine(ctx context.Context, record wfmodel.ExecutionCheckp
 		Runs:         []Run{},
 		Commands:     []Command{},
 		Activity:     []Activity{},
-		Messages:     []Message{},
+		Messages:     []collmodel.ConversationMessage{},
 		Reviews:      []collmodel.Review{},
 	}
 	return nil

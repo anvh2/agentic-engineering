@@ -2,11 +2,12 @@ package cmd
 
 import (
 	"context"
-	"github.com/anvh2/agentic-engineering/app/internal/pkg/buildinfo"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
+
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/buildinfo"
 
 	"github.com/go-logr/logr"
 	"github.com/wailsapp/wails/v2"
@@ -24,6 +25,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/desktop"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
 	"github.com/anvh2/agentic-engineering/app/internal/service/configuration"
 	discoveryModel "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
@@ -101,6 +103,7 @@ func Run() error {
 		Console:   desktop.NewHarnessConsole(app.session, app.chat, workspace.Current, workspace.Resolve),
 		Issues: desktop.NewIssueRuntime(app.session, desktop.IssueSources{
 			Issues:         app.readyIssues,
+			Conversations:  app.readyConversations,
 			Projects:       app.readyProjects,
 			Work:           app.readyWork,
 			Team:           app.readyTeam,
@@ -149,6 +152,18 @@ func (a *application) readyIssues() (desktop.IssueService, error) {
 	defer a.mu.RUnlock()
 	if a.issues != nil {
 		return a.issues.service, nil
+	}
+	if a.startFailed {
+		return nil, erp.IssueExecutionFailed
+	}
+	return nil, erp.NotReady
+}
+
+func (a *application) readyConversations() (*collaboration.Conversations, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.issues != nil {
+		return a.issues.conversations, nil
 	}
 	if a.startFailed {
 		return nil, erp.IssueExecutionFailed

@@ -21,8 +21,8 @@ func finished(files map[string]string, response string) agentmock.Response {
 	}
 }
 
-func handoffs(view issues.Execution) []issues.Message {
-	var out []issues.Message
+func handoffs(view issues.Execution) []collmodel.ConversationMessage {
+	var out []collmodel.ConversationMessage
 	for _, m := range view.Messages {
 		if strings.HasPrefix(m.Body, "Handoff:") {
 			out = append(out, m)

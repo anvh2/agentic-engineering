@@ -242,38 +242,6 @@ type Activity struct {
 	Text  string `json:"text"`
 }
 
-// Message is a durable collaboration message.
-type Message struct {
-	Attempt int    `json:"attempt"` // Zero means no durable attempt attribution.
-	Seq     int64  `json:"seq"`
-	From    string `json:"from"`
-	To      string `json:"to"`
-	Body    string `json:"body"`
-	At      string `json:"at"`
-	// RequestID is the Director action that wrote the message; empty for agents.
-	RequestID string `json:"requestId,omitempty"`
-	// FromName, FromHarness and FromDuty identify the sending participant as it
-	// was in the message's objective, even after the Team changes.
-	FromName    string `json:"fromName,omitempty"`
-	FromHarness string `json:"fromHarness,omitempty"`
-	FromDuty    string `json:"fromDuty,omitempty"`
-	// Deliveries say, for a Director message, what became of it for each
-	// recipient. They are empty for agent messages and for messages written
-	// before deliveries were recorded.
-	Deliveries []MessageDelivery `json:"deliveries,omitempty"`
-}
-
-// MessageDelivery is a Director message's state for one recipient: queued for
-// the participant's next turn, delivered by a turn that succeeded, or failed
-// because that turn failed. A failed message is delivered again when the
-// execution is retried.
-type MessageDelivery struct {
-	// Recipient is the participant's username.
-	Recipient string `json:"recipient"`
-	Status    string `json:"status"`
-	Error     string `json:"error,omitempty"`
-}
-
 // Execution is the full view of one issue's execution.
 type Execution struct {
 	IssueID   string `json:"issueId"`
@@ -298,19 +266,19 @@ type Execution struct {
 	// Director, in order. The retry limit does not count them.
 	EscalatedAttempts []int `json:"escalatedAttempts,omitempty"`
 	// Metrics totals the runs of the current attempt apart from earlier ones.
-	Metrics         Metrics            `json:"metrics"`
-	ReviewRounds    int                `json:"reviewRounds"`
-	MaxReviewRounds int                `json:"maxReviewRounds"`
-	PendingComments int                `json:"pendingComments"`
-	ObjectiveID     string             `json:"objectiveId"`
-	Assignee        AgentRef           `json:"assignee"`
-	Reviewer        AgentRef           `json:"reviewer"`
-	Repositories    []RepositoryState  `json:"repositories"`
-	Runs            []Run              `json:"runs"`
-	Commands        []Command          `json:"commands"`
-	Activity        []Activity         `json:"activity"`
-	Messages        []Message          `json:"messages"`
-	Reviews         []collmodel.Review `json:"reviews"`
+	Metrics         Metrics                         `json:"metrics"`
+	ReviewRounds    int                             `json:"reviewRounds"`
+	MaxReviewRounds int                             `json:"maxReviewRounds"`
+	PendingComments int                             `json:"pendingComments"`
+	ObjectiveID     string                          `json:"objectiveId"`
+	Assignee        AgentRef                        `json:"assignee"`
+	Reviewer        AgentRef                        `json:"reviewer"`
+	Repositories    []RepositoryState               `json:"repositories"`
+	Runs            []Run                           `json:"runs"`
+	Commands        []Command                       `json:"commands"`
+	Activity        []Activity                      `json:"activity"`
+	Messages        []collmodel.ConversationMessage `json:"messages"`
+	Reviews         []collmodel.Review              `json:"reviews"`
 	// Submission is the assignee's latest handoff, as the reviewer received it.
 	Submission     string `json:"submission,omitempty"`
 	ApprovedReview string `json:"approvedReview"`

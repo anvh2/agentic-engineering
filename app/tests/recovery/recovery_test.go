@@ -43,7 +43,7 @@ var errDatabase = errors.New("database disk image is malformed")
 
 // brokenExecutions is a store in which one of the queries recovery needs fails.
 type brokenExecutions struct {
-	store.Executions
+	issues.Records
 	query string
 }
 
@@ -51,21 +51,21 @@ func (b brokenExecutions) LoadExecutions(ctx context.Context) ([]wfmodel.Executi
 	if b.query == "load" {
 		return nil, errDatabase
 	}
-	return b.Executions.LoadExecutions(ctx)
+	return b.Records.LoadExecutions(ctx)
 }
 
 func (b brokenExecutions) ExecutionRunAttempts(ctx context.Context, uid string) (map[string]int, error) {
 	if b.query == "attempts" {
 		return nil, errDatabase
 	}
-	return b.Executions.ExecutionRunAttempts(ctx, uid)
+	return b.Records.ExecutionRunAttempts(ctx, uid)
 }
 
 func (b brokenExecutions) RecentExecutionEvents(ctx context.Context, uid string, limit int) ([]wfmodel.ExecutionEvent, error) {
 	if b.query == "events" {
 		return nil, errDatabase
 	}
-	return b.Executions.RecentExecutionEvents(ctx, uid, limit)
+	return b.Records.RecentExecutionEvents(ctx, uid, limit)
 }
 
 func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) {
@@ -142,7 +142,7 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 	// instead of setting executions aside.
 	for _, query := range []string{"load", "attempts", "events"} {
 		broken := cfg
-		broken.Durable = brokenExecutions{Executions: db, query: query}
+		broken.Durable = brokenExecutions{Records: db, query: query}
 		if _, err := issues.New(ctx, broken); !errors.Is(err, errDatabase) {
 			t.Fatalf("failed %s query: %v", query, err)
 		}

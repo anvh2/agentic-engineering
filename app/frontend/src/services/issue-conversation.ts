@@ -3,7 +3,7 @@
 // however long a conversation grows: it re-reads only the newest page of a
 // conversation that is already open.
 import {IssueConversation} from "../wailsjs/go/cmd/IssueRuntime";
-import type {collaboration, issues as model} from "../wailsjs/go/models";
+import type {collaboration} from "../wailsjs/go/models";
 
 const pageSize=50;
 
@@ -15,7 +15,7 @@ export interface IssueConversationState {
  attempt:number;
  status:ConversationStatus;
  error:string;
- messages:model.Message[];
+ messages:collaboration.ConversationMessage[];
  attempts:collaboration.ConversationAttempt[];
  hasMore:boolean;
  loadingEarlier:boolean;
@@ -33,7 +33,7 @@ const available=()=>Boolean((window as unknown as {go?:{cmd?:{IssueRuntime?:unkn
  * Keeps what is already loaded and replaces the newest page. A page read after a
  * refresh overlaps the loaded tail, so messages are matched by sequence.
  */
-export function mergeNewest(loaded:model.Message[],newest:model.Message[]):model.Message[]{
+export function mergeNewest(loaded:collaboration.ConversationMessage[],newest:collaboration.ConversationMessage[]):collaboration.ConversationMessage[]{
  if(!newest.length)return loaded;
  const first=newest[0].seq;
  return [...loaded.filter(m=>m.seq<first),...newest];

@@ -11,12 +11,11 @@ import (
 
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
-	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
 // checkpointStore counts what checkpoints write.
 type checkpointStore struct {
-	store.Executions
+	Records
 	saves, bytes int
 	snapshots    []string // context snapshots written, one entry per write
 	err          error

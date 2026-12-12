@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	configsvc "github.com/anvh2/agentic-engineering/app/internal/service/configuration"
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
@@ -30,7 +32,6 @@ type IssueService interface {
 	PreviewDelivery(context.Context, string, delivery.Policy) (deliveries.PlanView, error)
 	AcceptWithDelivery(context.Context, string, string, issues.DeliveryChoice) (issues.Execution, error)
 	Get(context.Context, string) (issues.Execution, error)
-	Conversation(ctx context.Context, projectID, issueID string, attempt int, beforeSeq int64, limit int) (issues.ConversationPage, error)
 	List(context.Context) ([]issues.Execution, error)
 	PreviewExecutionContext(context.Context, string, string) (issues.ExecutionContextPreview, error)
 	PreviewLaunch(context.Context, string, []string) (issues.LaunchPreview, error)
@@ -40,6 +41,7 @@ type IssueService interface {
 // erp.NotReady until the application finished starting.
 type IssueSources struct {
 	Issues         func() (IssueService, error)
+	Conversations  func() (*collaboration.Conversations, error)
 	Projects       func() (*project.Service, error)
 	Work           func() (*work.Service, error)
 	Team           func() (*team.Registry, error)
@@ -317,13 +319,16 @@ func (r *IssueRuntime) GetIssueExecution(issueID string) (issues.Execution, erro
 // IssueConversation returns one bounded page of an issue's conversation, newest
 // page first. attempt zero reads every attempt; beforeSeq pages toward older
 // messages; limit zero selects the default page size.
-func (r *IssueRuntime) IssueConversation(projectID, issueID string, attempt int, beforeSeq int64, limit int) (issues.ConversationPage, error) {
-	service, ctx, err := r.current()
+func (r *IssueRuntime) IssueConversation(projectID, issueID string, attempt int, beforeSeq int64, limit int) (collmodel.ConversationPage, error) {
+	ctx, err := r.session.get()
 	if err != nil {
-		return issues.ConversationPage{}, err
+		return collmodel.ConversationPage{}, err
 	}
-	result, err := service.Conversation(ctx, projectID, issueID, attempt, beforeSeq, limit)
-	return result, issues.PublicError(err)
+	conversations, err := r.sources.Conversations()
+	if err != nil {
+		return collmodel.ConversationPage{}, err
+	}
+	return conversations.Page(ctx, projectID, issueID, attempt, beforeSeq, limit)
 }
 
 // ListIssueExecutions summarizes every execution with its runs and usage.

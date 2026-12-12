@@ -21,6 +21,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
@@ -72,7 +73,7 @@ type Options struct {
 	// Store wraps the issue-facing collaboration service for error-path tests.
 	Store func(issues.Store) issues.Store
 	// Durable wraps the execution checkpoint store, to inject write failures.
-	Durable func(store.Executions) store.Executions
+	Durable func(issues.Records) issues.Records
 	// Delivery turns on Delivery Management with these boundaries. Nil leaves
 	// acceptance without delivery.
 	Delivery *Delivery
@@ -116,9 +117,10 @@ type seededOptions struct {
 type Fixture struct {
 	Seed
 
-	DB      *sqlite.Store
-	Core    coretest.Services
-	Service *issues.Service
+	DB            *sqlite.Store
+	Core          coretest.Services
+	Service       *issues.Service
+	Conversations *collaboration.Conversations
 	// Projects and Work are the board modules over the same store.
 	Projects *project.Service
 	Work     *work.Service
@@ -292,7 +294,7 @@ func (f *Fixture) start(t *testing.T) {
 	if f.options.Store != nil {
 		issueStore = f.options.Store(issueStore)
 	}
-	var durable store.Executions = f.DB
+	var durable issues.Records = f.DB
 	if f.options.Durable != nil {
 		durable = f.options.Durable(durable)
 	}
@@ -340,6 +342,7 @@ func (f *Fixture) start(t *testing.T) {
 		RolePreferences: f.options.RolePreferences,
 	})
 	must(t, "start issue service", err)
+	f.Conversations = collaboration.NewConversations(f.DB, log)
 	f.Projects = project.New(f.DB, log)
 	f.Work = work.New(f.DB, f.Service, log)
 	// The application wires the runner's message observer to the issue service

@@ -147,6 +147,13 @@ type Store interface {
 	ObjectiveStatus(ctx context.Context, objectiveID string) (string, error)
 }
 
+// Records is the durable state of executions and of the delivery of the
+// Director messages they carry.
+type Records interface {
+	store.Executions
+	SaveMessageDeliveries(context.Context, []collmodel.MessageDelivery) error
+}
+
 // Knowledge is the engineering knowledge selected for one agent.
 type Knowledge struct {
 	Version   string
@@ -172,7 +179,7 @@ type Config struct {
 	Turns       Turns
 	Store       Store
 	Board       BoardStore
-	Durable     store.Executions
+	Durable     Records
 	Events      *store.EventWriter
 	Agents      *team.Registry
 	Context     *ContextBuilder
@@ -212,7 +219,7 @@ type Service struct {
 	turns          Turns
 	store          Store
 	board          BoardStore
-	durable        store.Executions
+	durable        Records
 	events         *store.EventWriter
 	agents         *team.Registry
 	contextBuilder *ContextBuilder
@@ -1120,7 +1127,7 @@ func (s *Service) List(ctx context.Context) ([]Execution, error) {
 		if err != nil {
 			return nil, err
 		}
-		full.Messages = []Message{}
+		full.Messages = []collmodel.ConversationMessage{}
 		views[i] = full
 	}
 	return views, nil
@@ -1193,7 +1200,7 @@ func (s *Service) hydrate(ctx context.Context, view Execution, history []string,
 			return view, err
 		}
 		for _, m := range messages {
-			view.Messages = append(view.Messages, Message{
+			view.Messages = append(view.Messages, collmodel.ConversationMessage{
 				Seq:  m.Seq,
 				From: m.From,
 				To:   m.To,
@@ -1213,18 +1220,6 @@ func (s *Service) hydrate(ctx context.Context, view Execution, history []string,
 	applyTurns(&view, append(earlier, turns...))
 	applyScope(&view)
 	return view, nil
-}
-
-// conversationMessage converts a durable conversation message to its view.
-func conversationMessage(m collmodel.ConversationMessage) Message {
-	out := Message{
-		Attempt: m.Attempt, Seq: m.Seq, From: m.From, To: m.To, Body: m.Body, At: m.At.Format(time.RFC3339Nano),
-		RequestID: m.RequestID, FromName: m.FromName, FromHarness: m.FromHarness, FromDuty: m.FromDuty,
-	}
-	for _, d := range m.Deliveries {
-		out.Deliveries = append(out.Deliveries, MessageDelivery{Recipient: d.Recipient, Status: d.Status, Error: d.Error})
-	}
-	return out
 }
 
 // applyTurns completes the view's runs from their durable turn records.
@@ -1404,7 +1399,7 @@ func (s *Service) newExecution(req StartRequest, assignee, reviewer teammodel.Pr
 			Runs:            []Run{},
 			Commands:        []Command{},
 			Activity:        []Activity{},
-			Messages:        []Message{},
+			Messages:        []collmodel.ConversationMessage{},
 			Reviews:         []collmodel.Review{},
 		},
 	}

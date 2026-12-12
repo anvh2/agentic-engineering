@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"slices"
 
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 )
@@ -23,39 +24,37 @@ const visibleConversation = `WITH visible AS (
 	WHERE i.uid = ?
 )`
 
-// ConversationMessages implements store.Executions.
-func (s *Store) ConversationMessages(ctx context.Context, q collmodel.ConversationQuery) (collmodel.ConversationPage, error) {
+// ConversationMessages returns one bounded page of an issue conversation,
+// oldest first within the page, and whether older messages match.
+func (s *Store) ConversationMessages(ctx context.Context, q collmodel.ConversationQuery) ([]collmodel.ConversationMessage, bool, error) {
 	rows, err := s.db.QueryContext(ctx, visibleConversation+`
 		SELECT seq, from_username, to_username, body, created_at, attempt, request_id, from_name, from_harness, from_duty
 		FROM visible WHERE (? = 0 OR attempt = ?) AND (? = 0 OR seq < ?) ORDER BY seq DESC LIMIT ?`,
 		q.IssueUID, q.Attempt, q.Attempt, q.BeforeSeq, q.BeforeSeq, q.Limit+1)
 	if err != nil {
-		return collmodel.ConversationPage{}, err
+		return nil, false, err
 	}
 	var newestFirst []collmodel.ConversationMessage
 	for rows.Next() {
 		var m collmodel.ConversationMessage
-		if err := rows.Scan(&m.Seq, &m.From, &m.To, &m.Body, scanTime(&m.At), &m.Attempt, &m.RequestID,
+		if err := rows.Scan(&m.Seq, &m.From, &m.To, &m.Body, &m.At, &m.Attempt, &m.RequestID,
 			&m.FromName, &m.FromHarness, &m.FromDuty); err != nil {
-			return collmodel.ConversationPage{}, finishRows(rows, "close conversation messages", err)
+			return nil, false, finishRows(rows, "close conversation messages", err)
 		}
 		newestFirst = append(newestFirst, m)
 	}
 	if err := finishRows(rows, "close conversation messages", rows.Err()); err != nil {
-		return collmodel.ConversationPage{}, err
+		return nil, false, err
 	}
-	page := collmodel.ConversationPage{HasMore: len(newestFirst) > q.Limit}
-	if page.HasMore {
+	hasMore := len(newestFirst) > q.Limit
+	if hasMore {
 		newestFirst = newestFirst[:q.Limit]
 	}
-	page.Messages = make([]collmodel.ConversationMessage, len(newestFirst))
-	for i, m := range newestFirst {
-		page.Messages[len(newestFirst)-1-i] = m
+	slices.Reverse(newestFirst)
+	if err := s.attachDeliveries(ctx, newestFirst); err != nil {
+		return nil, false, err
 	}
-	if err := s.attachDeliveries(ctx, page.Messages); err != nil {
-		return collmodel.ConversationPage{}, err
-	}
-	return page, nil
+	return newestFirst, hasMore, nil
 }
 
 // attachDeliveries reads the delivery states of the page's messages in one
@@ -90,7 +89,9 @@ func (s *Store) attachDeliveries(ctx context.Context, messages []collmodel.Conve
 	return finishRows(rows, "close message deliveries", rows.Err())
 }
 
-// SaveMessageDeliveries implements store.Executions.
+// SaveMessageDeliveries records, in one transaction, the delivery state of
+// Director messages to their recipients. A recipient has one state per message;
+// a later call replaces it.
 func (s *Store) SaveMessageDeliveries(ctx context.Context, deliveries []collmodel.MessageDelivery) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		for _, d := range deliveries {
@@ -109,7 +110,7 @@ func (s *Store) SaveMessageDeliveries(ctx context.Context, deliveries []collmode
 	})
 }
 
-// ConversationAttempts implements store.Executions.
+// ConversationAttempts counts the conversation's messages per attempt.
 func (s *Store) ConversationAttempts(ctx context.Context, issueUID string) ([]collmodel.ConversationAttempt, error) {
 	rows, err := s.db.QueryContext(ctx, visibleConversation+`
 		SELECT attempt, count(*), max(seq) FROM visible GROUP BY attempt ORDER BY attempt`, issueUID)
