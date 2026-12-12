@@ -10,7 +10,7 @@ import (
 
 	"github.com/go-logr/logr"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"

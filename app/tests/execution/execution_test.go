@@ -16,9 +16,9 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/cmd"
 	"github.com/anvh2/agentic-engineering/app/config"
-	"github.com/anvh2/agentic-engineering/app/internal/models/working"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // These deliberate live scenarios launch at most one native turn per provider

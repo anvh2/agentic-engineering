@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracer"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
+	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )

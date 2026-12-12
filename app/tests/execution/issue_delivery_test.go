@@ -9,12 +9,12 @@ import (
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
-	"github.com/anvh2/agentic-engineering/app/internal/models/delivery"
-	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/deliveries"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
+	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
+	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 

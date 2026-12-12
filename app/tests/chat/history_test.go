@@ -13,10 +13,10 @@ import (
 	"github.com/go-logr/logr"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
-	model "github.com/anvh2/agentic-engineering/app/internal/models/chat"
-	"github.com/anvh2/agentic-engineering/app/internal/models/team"
-	"github.com/anvh2/agentic-engineering/app/internal/service/chat"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
+	model "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 

@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/github"
-	"github.com/anvh2/agentic-engineering/app/internal/models/team"
+	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 // KindRoles is the manifest kind of a role definition document.

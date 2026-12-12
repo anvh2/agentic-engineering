@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
+	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 

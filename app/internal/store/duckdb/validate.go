@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
+	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
 const maxBatchRows = 4096

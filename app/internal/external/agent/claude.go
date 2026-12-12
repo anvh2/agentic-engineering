@@ -17,7 +17,7 @@ import (
 	"strconv"
 	"strings"
 
-	team "github.com/anvh2/agentic-engineering/app/internal/models/team"
+	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 // ClaudeAdapter executes headless Claude Code sessions. Native tools, skills,

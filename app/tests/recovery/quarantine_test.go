@@ -9,10 +9,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/delivery"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
+	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"

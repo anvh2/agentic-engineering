@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
+	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
 const (

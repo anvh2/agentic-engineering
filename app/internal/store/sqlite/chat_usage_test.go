@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/chat"
+	chat "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
 )
 
 func pointer[T any](value T) *T { return &value }

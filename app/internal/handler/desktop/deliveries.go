@@ -3,8 +3,8 @@ package desktop
 import (
 	"context"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/deliveries"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
+	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 )
 
 // DeliveryService is the trusted delivery API available to the desktop.

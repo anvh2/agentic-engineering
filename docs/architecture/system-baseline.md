@@ -18,25 +18,29 @@ One Go process (Wails UI, services, SQLite, DuckDB, embedded MCP) plus one nativ
 Wails UI (React) ──bindings──▶ cmd ──▶ handler/desktop ──▶ service/* ──▶ store/sqlite (authoritative)
                                                     │                └──▶ store/duckdb (observability)
 native turn ──MCP (loopback, per-turn bearer)──▶ handler/mcp ──▶ service/core
-native turn ──OTLP (loopback, Claude only)──────▶ handler/otlp ──▶ service/tracing
-service/issues ──▶ external/agent (launch, observe, process tree) ──▶ claude -p / codex exec
-service/chat ───▶ external/acpclient (pooled ACP adapters) ──▶ Director chat
+native turn ──OTLP (loopback, Claude only)──────▶ handler/otlp ──▶ service/observability/tracing
+service/execution/workflow ──▶ external/agent (launch, observe, process tree) ──▶ claude -p / codex exec
+service/collaboration/chat ───▶ external/acpclient (pooled ACP adapters) ──▶ Director chat
 ```
 
 | Layer | Packages under `app/internal` | Owns |
 |---|---|---|
 | Entry | `app/main.go`, `cmd` | Composition, startup and shutdown, Wails bindings (6 objects, 68 methods), the process watcher mode |
 | Handlers | `handler/desktop`, `handler/mcp`, `handler/otlp` | Adapting Wails, MCP and OTLP to services; coalesced issue notifications |
-| Services | `service/issues` | The issue workflow: phases, attempts, runs, leases, checkpoints, recovery, budgets, review rounds, delivery hand-off |
-| | `service/core` | Objectives, participants, messages, reviews, turns, tokens, usage: the collaboration rules behind MCP |
-| | `service/collaboration` | Running one native turn: launch, stream, finish |
-| | `service/deliveries` | Delivery plans, the per-repository engine, gates, recovery |
-| | `service/chat`, `service/team`, `service/knowledge`, `service/doctor` | Director chat, the Team registry, knowledge selection and materialization, diagnostics |
-| | `service/tracing`, `service/tracer` | Recording and reading execution telemetry (DuckDB) |
+| Services (by module) | `service/execution/workflow` (Go package `issues`) | The issue workflow: phases, attempts, runs, leases, checkpoints, recovery, budgets, review rounds, delivery hand-off |
+| | `service/execution/runtime` (package `collaboration`), `runtime/model` (package `coordination`) | Running one native turn: launch, stream, finish; participants, sessions, turns |
+| | `service/core` | Objectives, participants, messages, reviews, turns, tokens, usage: the collaboration rules behind MCP. It still mixes three modules (runtime, collaboration, observability) and is split by the consolidation plan |
+| | `service/delivery` (package `deliveries`), `delivery/model` (package `delivery`) | Delivery plans, the per-repository engine, gates, recovery |
+| | `service/collaboration/chat`, `chat/model` | Director chat (ACP) and its history |
+| | `service/team`, `team/model`, `team/doctor` | The Team registry and roles, their records, native capability diagnostics |
+| | `service/knowledge` | Knowledge selection and materialization |
+| | `service/work/model` (package `working`) | Issue and project records; the board logic is still inside the workflow package |
+| | `service/observability/{tracing,tracer,model}` | Recording and reading execution telemetry (DuckDB) |
+| | `service/configuration/model` (package `discovery`) | Harness discovery records |
 | External | `external/agent`, `external/acpclient`, `external/acpadapter` | Native harness launch and stream decoding; ACP chat sessions |
 | | `external/workspace`, `external/remote`, `external/registry`, `external/github`, `external/discovery` | Git worktrees and publishing, the hosting provider, package checks, knowledge fetch, CLI discovery |
 | Store | `store`, `store/sqlite`, `store/duckdb` | Transaction contract, typed persistence, migrations |
-| Models, utilities | `models/*`, `pkg/*` | Shared records; error catalog, build info, telemetry helpers |
+| Utilities | `pkg/*` | Error catalog, build info, telemetry helpers. Business models live in their module (`service/<module>/model`), not in a global package |
 
 Dependencies point inward. Handlers use service contracts. Services decide transactions through the `store` contract without SQL. Stores and adapters use shared models only. `app/tools/dependencies_test.go` enforces the package rules in the normal race suite.
 

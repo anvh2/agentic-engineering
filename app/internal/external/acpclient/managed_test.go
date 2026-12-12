@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
-	model "github.com/anvh2/agentic-engineering/app/internal/models/discovery"
+	model "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 )
 
 // managedFixture serves a Claude-like adapter archive and counts handshakes.

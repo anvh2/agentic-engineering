@@ -7,8 +7,8 @@ import (
 	"github.com/go-logr/logr"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 )
 
 func New(t *testing.T, service *core.Service, mcpURL string, adapter collaboration.Adapter) (*collaboration.Runner, string) {

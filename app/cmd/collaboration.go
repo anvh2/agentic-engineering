@@ -14,8 +14,8 @@ import (
 	"github.com/anvh2/agentic-engineering/app/config"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )

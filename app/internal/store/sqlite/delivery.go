@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/delivery"
-	"github.com/anvh2/agentic-engineering/app/internal/models/working"
+	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
+	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 

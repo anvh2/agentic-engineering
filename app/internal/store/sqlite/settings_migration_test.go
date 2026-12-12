@@ -10,9 +10,9 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
-	"github.com/anvh2/agentic-engineering/app/internal/models/team"
-	"github.com/anvh2/agentic-engineering/app/internal/models/working"
+	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 

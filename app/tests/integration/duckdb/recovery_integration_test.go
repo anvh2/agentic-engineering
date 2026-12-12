@@ -14,7 +14,7 @@ import (
 	"time"
 
 	schema "github.com/anvh2/agentic-engineering/app/db"
-	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
+	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 	fixtures "github.com/anvh2/agentic-engineering/app/tests/fixtures/observability"
 )

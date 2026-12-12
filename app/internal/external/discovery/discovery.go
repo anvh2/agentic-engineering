@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	model "github.com/anvh2/agentic-engineering/app/internal/models/discovery"
+	model "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 )
 
 type Status = model.Status

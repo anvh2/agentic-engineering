@@ -4,7 +4,7 @@ package observability
 import (
 	"time"
 
-	models "github.com/anvh2/agentic-engineering/app/internal/models/observability"
+	models "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
 func Batch() models.Batch {

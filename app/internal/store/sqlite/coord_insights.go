@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"strings"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
+	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
 // ListTurns is a trusted desktop query. The MCP agent interface intentionally

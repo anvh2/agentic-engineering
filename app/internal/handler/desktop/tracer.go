@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracer"
+	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer"
 )
 
 // TraceService is the read-only trace API available to the desktop.

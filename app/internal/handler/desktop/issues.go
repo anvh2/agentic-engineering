@@ -5,13 +5,13 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/delivery"
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/models/team"
-	"github.com/anvh2/agentic-engineering/app/internal/models/working"
-	"github.com/anvh2/agentic-engineering/app/internal/service/deliveries"
-	"github.com/anvh2/agentic-engineering/app/internal/service/doctor"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
+	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
+	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	"github.com/anvh2/agentic-engineering/app/internal/service/team/doctor"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // IssueService is the trusted issue API available to the desktop.

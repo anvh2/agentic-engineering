@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
+	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
 // directorUsername is the sender of the Director's messages; the issue-wide

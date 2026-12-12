@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
+	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 )
 

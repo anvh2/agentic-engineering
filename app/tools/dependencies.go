@@ -52,7 +52,12 @@ func dependencyViolations(root string, dirs ...string) ([]string, error) {
 	return violations, nil
 }
 
+// layer names the production layer of a package. A business model package lives
+// in its owning module (service/<module>/model) and belongs to the models layer.
 func layer(pkg string) string {
+	if strings.HasPrefix(pkg, "service/") && strings.HasSuffix(pkg, "/model") {
+		return "models"
+	}
 	level, _, _ := strings.Cut(pkg, "/")
 	return level
 }
@@ -109,11 +114,11 @@ func allowed(source, importPath string) bool {
 
 func serviceOrder(pkg string) int {
 	switch pkg {
-	case "service/tracer":
+	case "service/observability/tracer":
 		return 4
-	case "service/issues":
+	case "service/execution/workflow":
 		return 3
-	case "service/chat", "service/collaboration":
+	case "service/collaboration/chat", "service/execution/runtime":
 		return 2
 	case "service/core", "service/team", "service/knowledge":
 		return 1

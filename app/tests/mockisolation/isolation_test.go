@@ -16,7 +16,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
-	"github.com/anvh2/agentic-engineering/app/internal/service/chat"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
 )
 
 // tripwire installs executables named like every native entry point. Running any

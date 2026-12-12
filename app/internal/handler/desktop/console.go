@@ -4,12 +4,12 @@ import (
 	"context"
 	"strings"
 
-	record "github.com/anvh2/agentic-engineering/app/internal/models/chat"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	record "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/chat"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 )
 

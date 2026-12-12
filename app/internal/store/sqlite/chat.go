@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/chat"
+	chat "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 

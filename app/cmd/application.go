@@ -23,14 +23,14 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/github"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/desktop"
-	discoveryModel "github.com/anvh2/agentic-engineering/app/internal/models/discovery"
-	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/chat"
-	"github.com/anvh2/agentic-engineering/app/internal/service/doctor"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
+	discoveryModel "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracer"
+	"github.com/anvh2/agentic-engineering/app/internal/service/team/doctor"
 )
 
 type desktopHandlers struct {

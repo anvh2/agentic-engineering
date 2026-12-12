@@ -30,7 +30,7 @@ export function loadModels(harness: Agent, force = false): Promise<void> {
 /** Forgets the cached list so the next request reads the CLI again. */
 export function forgetModels(harness: Agent): void { delete catalogs[harness]; }
 
-// Reasoning effort mirrors the runtime rules (models/team/effort.go): empty is
+// Reasoning effort mirrors the runtime rules (service/team/model/effort.go): empty is
 // the native default; Claude Code 2.1.59 documents low, medium and high; Codex
 // accepts an effort its model advertises, so only its identifier shape is checked.
 export const claudeEfforts = ["low", "medium", "high"] as const;

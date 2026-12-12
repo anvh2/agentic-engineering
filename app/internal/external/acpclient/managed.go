@@ -10,7 +10,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	model "github.com/anvh2/agentic-engineering/app/internal/models/discovery"
+	model "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 )
 
 // failedProbeTTL keeps a failed handshake from being retried on every status

@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"github.com/anvh2/agentic-engineering/app/internal/models/working"
+	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"path/filepath"
 	"testing"
 )

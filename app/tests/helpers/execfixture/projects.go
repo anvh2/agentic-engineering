@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/working"
+	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // Extra is a project seeded beside the fixture's own, sharing its Team.

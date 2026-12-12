@@ -8,9 +8,9 @@ import (
 
 	"github.com/go-logr/logr"
 
-	model "github.com/anvh2/agentic-engineering/app/internal/models/team"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	model "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	storage "github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 

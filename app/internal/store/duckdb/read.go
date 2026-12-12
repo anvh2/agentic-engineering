@@ -9,7 +9,7 @@ import (
 	"maps"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
+	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
 // Read bounds keep one query result finite. A list that reaches its bound is

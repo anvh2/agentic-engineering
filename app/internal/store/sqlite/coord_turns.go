@@ -11,7 +11,7 @@ import (
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
+	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
 func (s *Coordination) FindTurnParticipant(ctx context.Context, participantID string) (coordination.TurnParticipant, error) {

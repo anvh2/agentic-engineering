@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	team "github.com/anvh2/agentic-engineering/app/internal/models/team"
+	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 // CodexArgs preserves user instructions, tools, skills, apps, plugins and

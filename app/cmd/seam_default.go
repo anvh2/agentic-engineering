@@ -8,9 +8,9 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
-	"github.com/anvh2/agentic-engineering/app/internal/service/chat"
-	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
-	"github.com/anvh2/agentic-engineering/app/internal/service/deliveries"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
+	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
+	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 )
 
 // nativeAdapters are the production native adapters.

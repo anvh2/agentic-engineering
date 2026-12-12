@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
+	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
 func (s *Coordination) FindReview(ctx context.Context, id string) (coordination.Review, error) {

@@ -5,10 +5,10 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/doctor"
+	"github.com/anvh2/agentic-engineering/app/internal/service/team/doctor"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/discovery"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	discovery "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 )
 
 // AgentConnection exposes read-only native CLI diagnostics to the desktop.

@@ -13,7 +13,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/working"
+	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 func TestOpenMigratesOnceAndSetsPragmas(t *testing.T) {

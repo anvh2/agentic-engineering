@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/delivery"
+	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 )
 
 // Deliveries persists Delivery Management. Every method that changes state is

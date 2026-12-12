@@ -1,6 +1,6 @@
 package core
 
-import "github.com/anvh2/agentic-engineering/app/internal/models/coordination"
+import "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 
 type (
 	Principal         = coordination.Principal
