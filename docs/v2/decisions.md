@@ -78,7 +78,7 @@ The runtime gives each turn what it already holds, so the agent does not spend m
 - its `Native()` value is both what execution applies and what a preview shows;
 - its `Fingerprint()` is the session compatibility key, so a session is resumed only when its binary, fingerprint and bootstrap all match.
 
-The fingerprint lives in the existing `execution_runs.launch` JSON, so no migration is needed. The Environment Doctor (PR #152) owns discovery, role preferences and their storage, and plugs in through `issues.Config.RolePreferences`, which has the signature of its `Registry.RoleSkillPreferences`.
+The fingerprint lives in the existing `execution_runs.launch` JSON, so no migration is needed. The Environment Doctor (PR #152) owns discovery, role preferences and their storage, and plugs in through `issues.Config.RolePreferences`, which has the signature of its `Registry.RoleSkillPreferences`. Since ADR-018 the launch configuration belongs to `execution/runtime`, role preferences are passed to `runtime.NewLauncher`, and the fingerprint lives in `execution_turns.launch`.
 
 Alternatives considered and rejected:
 
@@ -129,7 +129,9 @@ Whatever the criterion says, a cited test, build, vet, lint or typecheck command
 
 Date: 2026-12-09. Status: accepted (implementation evidence only).
 
-Sources of instruction, highest first: runtime safety (sandbox, permissions, credentials, workspace isolation), runtime Git and delivery ownership, project policy, role guidance, the task, a Director message. The first two are binding: enforced by the native harness or the runtime, never lifted by a task or message. Project and role guidance may be narrowed by the task and refined by a later Director message (`issues.Overrides`).
+Sources of instruction, highest first: runtime safety (sandbox, permissions, credentials, workspace isolation), runtime Git and delivery ownership, project policy, role guidance, the task, a Director message. The first two are binding: enforced by the native harness or the runtime, never lifted by a task or message. Project and role guidance may be narrowed by the task and refined by a later Director message.
+
+Amendment, 2026-12-13: the ranking was also written as a function, `issues.Overrides`, that only tests called. It is removed. The order above is unchanged; it is stated to agents in the bootstrap and enforced by the native harness and the runtime.
 
 Git ownership: the runtime owns staging, snapshots, refs and delivery. An agent never needs to commit for its work to be captured and delivered, and `NO_COMMITS` is verified by the runtime after the turn.
 
@@ -241,3 +243,35 @@ Tests:
 - `internal/store/sqlite/working_override_test.go`: the AEP-28 case of an incomplete delivery, a result in review, refusals, and older history rows;
 - `tests/execution/manual_completion_test.go`: stop first, accept or withdraw after the override, a reopened accepted issue, and an optional reason;
 - `app/frontend/tests/done-override.test.mjs`: the warnings, the stop decision and the history lines.
+
+## ADR-018 — One Go application, organised by owning module
+
+Date: 2026-12-13. Status: implemented on PR #207. No Owner approval of decisions D1 to D7 of the [consolidation audit](evidence/architecture-consolidation-audit-2026-12-12.md) is recorded in the repository or on the PR; merging the PR is that approval.
+
+**Modules.** Code under `app/internal/service` is grouped by the module that owns it: `project`, `team`, `knowledge`, `work`, `collaboration`, `execution`, `delivery`, `observability` and `configuration`. A module keeps its models in `<module>/model`.
+
+- `execution/workflow` owns the lifecycle of an issue: attempts, state transitions, retry and fresh start, coordination of review and acceptance, delivery activation and recovery.
+- `execution/runtime` owns one native turn: environment, context and launch preparation, participants, sessions, turns and turn credentials.
+- `work` owns the board. The workflow only guards an edit against a running turn.
+- `observability` reads a narrow state of an issue and never the workflow.
+- `app/tools/dependencies.go` enforces the direction of imports in the normal test suite.
+
+**One SQLite package (D6).** Saving an execution writes the execution, its attempt, the delivery activation, the issue conversation, the issue status and its history in one transaction. Separate packages would need a shared transaction abstraction, and events cannot replace the transaction. Ownership is by file.
+
+**Schema (migrations 043 to 050).** `master` has 37 business tables; this has 22.
+
+| ID | Implemented | Audit recommendation |
+|---|---|---|
+| D1 | Delivery in two tables: `deliveries`, with `GROUP` and `REPOSITORY` rows, and `delivery_events`. Gates and operations are JSON on the repository row. | **Differs:** three tables. The group keeps its own row, so no group field is repeated on repository rows; the price is columns that stay empty for the other kind, held in place by a `CHECK` per kind. |
+| D2 | Turn credentials are held in memory | Same |
+| D3 | Chat transcripts are `messages` of kind `CHAT`; reviews and handoffs are kinds `REVIEW` and `HANDOFF` | Same |
+| D4 | The `objectives` table is gone. An objective is a generation of an execution: `executions.generation` is the current one and `accepted_at` closes it. Acceptance is one write. | Same |
+| D5 | The one-time browser import is retired | Same. Browser state that was never imported is no longer read. |
+| D6 | One store package | Same |
+| D7 | DuckDB duplicates are unchanged | Same |
+
+"Objective" stays the agent-facing name of a generation: the MCP tools, their fields and existing identifiers are unchanged.
+
+**Upgrade safety.** Migrations are forward-only and checksummed, so 043 to 050 are not edited again; a defect is fixed by a later migration. Migration 049 refuses, and rolls back, when a generation that ran turns has no execution or a review has no message. A backup is taken before the pending migrations.
+
+**Rollback.** A build from `master` refuses the upgraded database as newer than itself. Going back means restoring the backup taken before the upgrade, and losing what was recorded after it.
