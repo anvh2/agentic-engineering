@@ -23,11 +23,13 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -56,7 +58,7 @@ func (s *Service) PreviewExecutionContext(ctx context.Context, agentID, projectI
 	if !found {
 		return ExecutionContextPreview{}, ErrNotFound
 	}
-	var projectPtr *working.Project
+	var projectPtr *projectmodel.Project
 	var repoDirs []string
 	if strings.TrimSpace(projectID) != "" {
 		p, err := s.board.WorkingProject(ctx, projectID)
@@ -186,7 +188,7 @@ type Config struct {
 	// Tracer receives execution telemetry. Nil disables tracing.
 	Tracer *tracing.Recorder
 	// Settings reads the Director's budget for the trace's historical snapshot.
-	Settings func(context.Context) (team.DesktopSettings, error)
+	Settings func(context.Context) (configuration.DesktopSettings, error)
 	// Deliveries plans and runs the delivery of an accepted attempt. Nil keeps
 	// acceptance without delivery: the issue is Done as soon as it is accepted.
 	Deliveries Deliveries
@@ -220,7 +222,7 @@ type Service struct {
 	heartbeat      time.Duration
 	probeTimeout   time.Duration
 	tracer         *tracing.Recorder
-	settings       func(context.Context) (team.DesktopSettings, error)
+	settings       func(context.Context) (configuration.DesktopSettings, error)
 	preferences    RolePreferences
 	deliveries     Deliveries
 
@@ -293,18 +295,18 @@ type execution struct {
 	trees            []string     // captured tree per repository
 	pending          map[core.Duty][]pendingMessage
 	queued           []queuedComment // Director comments written before the objective existed
-	projectSnapshot  *working.Project
+	projectSnapshot  *projectmodel.Project
 	contextSnapshots map[core.Duty]ExecutionContextPreview
-	snapshotsUnsaved bool                  // contextSnapshots changed since the last checkpoint; guarded by Service.mu
-	requestID        string                // the Director action that began this attempt
-	requests         map[string]bool       // every accepted action; true for a fresh start
-	history          []string              // objectives abandoned by fresh starts
-	budgetDecisions  map[string]bool       // attempt/decision pairs already recorded
-	lastBudget       *team.DesktopSettings // the last budget settings this execution read successfully
-	lastReviewed     []string              // snapshot commits the reviewer last reviewed in this execution
-	rejection        *rejection            // the reviewer's latest request for changes in this attempt
-	summarized       string                // the outcome whose execution summary is recorded
-	priorRuns        int                   // runs recorded before the current worktrees
+	snapshotsUnsaved bool                           // contextSnapshots changed since the last checkpoint; guarded by Service.mu
+	requestID        string                         // the Director action that began this attempt
+	requests         map[string]bool                // every accepted action; true for a fresh start
+	history          []string                       // objectives abandoned by fresh starts
+	budgetDecisions  map[string]bool                // attempt/decision pairs already recorded
+	lastBudget       *configuration.DesktopSettings // the last budget settings this execution read successfully
+	lastReviewed     []string                       // snapshot commits the reviewer last reviewed in this execution
+	rejection        *rejection                     // the reviewer's latest request for changes in this attempt
+	summarized       string                         // the outcome whose execution summary is recorded
+	priorRuns        int                            // runs recorded before the current worktrees
 
 	// Tracing state, owned by the single worker of this attempt.
 	trace   *tracing.Attempt
@@ -624,7 +626,7 @@ func (s *Service) repeatedStartLocked(req StartRequest) (Execution, bool, error)
 // worktrees, a new objective and new native sessions. The earlier worktrees,
 // runs, usage and evidence stay. s.mu must be held.
 func (s *Service) freshExecution(previous *execution, req StartRequest,
-	assignee, reviewer team.Profile, project working.Project, issue working.Issue) (*execution, error) {
+	assignee, reviewer team.Profile, project projectmodel.Project, issue working.Issue) (*execution, error) {
 	if !previous.retryable() && !(previous.view.Phase == PhaseAccepted && issue.Status == working.Todo && !previous.view.SettlementPending) {
 		return nil, ErrAlreadyRunning
 	}
@@ -1455,7 +1457,7 @@ func (e *execution) escalatedSince(first int) int {
 
 // reconfigure replaces the setup of an execution whose preparation did not
 // finish. Bound worktrees are kept.
-func (e *execution) reconfigure(req StartRequest, assignee, reviewer team.Profile, project working.Project) {
+func (e *execution) reconfigure(req StartRequest, assignee, reviewer team.Profile, project projectmodel.Project) {
 	e.request = req
 	e.assignee.profile, e.reviewer.profile = assignee, reviewer
 	e.projectSnapshot = &project

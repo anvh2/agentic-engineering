@@ -5,18 +5,18 @@ import {working} from '../models';
 import {doctor} from '../models';
 import {team} from '../models';
 import {deliveries} from '../models';
+import {configuration} from '../models';
+import {project} from '../models';
 
 export function AcceptIssue(arg1:string,arg2:string):Promise<issues.Execution>;
 
 export function AcceptIssueWithDelivery(arg1:string,arg2:string,arg3:issues.DeliveryChoice):Promise<issues.Execution>;
 
-export function AcceptsBrowserImport():Promise<boolean>;
-
 export function CommentOnIssue(arg1:string,arg2:string,arg3:string):Promise<issues.CommentResult>;
 
 export function CompleteIssueManually(arg1:string,arg2:string,arg3:number):Promise<working.Issue>;
 
-export function ConfigureHarnessPaths(arg1:Record<string, string>,arg2:boolean):Promise<Record<string, string>>;
+export function ConfigureHarnessPaths(arg1:Record<string, string>):Promise<Record<string, string>>;
 
 export function DeleteTeamAgent(arg1:string):Promise<void>;
 
@@ -27,10 +27,6 @@ export function DiscoverSelectedWorkspaceMCP(arg1:string):Promise<doctor.MCPInve
 export function DiscoverSelectedWorkspaceSkills(arg1:string):Promise<doctor.Inventory>;
 
 export function GetIssueExecution(arg1:string):Promise<issues.Execution>;
-
-export function ImportTeam(arg1:Array<team.Profile>):Promise<Array<team.Profile>>;
-
-export function ImportWorkingIssues(arg1:Array<working.Issue>):Promise<Array<working.Issue>>;
 
 export function IssueConversation(arg1:string,arg2:string,arg3:number,arg4:number,arg5:number):Promise<issues.ConversationPage>;
 
@@ -66,16 +62,16 @@ export function StopIssue(arg1:string):Promise<issues.Execution>;
 
 export function TeamAgentActivity():Promise<Array<team.AgentActivity>>;
 
-export function WorkingDesktopSettings(arg1:team.DesktopSettings,arg2:boolean,arg3:boolean):Promise<team.DesktopSettings>;
+export function WorkingDesktopSettings(arg1:configuration.DesktopSettings,arg2:boolean):Promise<configuration.DesktopSettings>;
 
-export function WorkingGlobalKnowledge(arg1:string,arg2:Record<string, string>,arg3:boolean):Promise<Record<string, string>>;
+export function WorkingGlobalKnowledge(arg1:string,arg2:Record<string, string>):Promise<Record<string, string>>;
 
-export function WorkingKnowledgeSource(arg1:Record<string, string>,arg2:boolean):Promise<Record<string, string>>;
+export function WorkingKnowledgeSource(arg1:Record<string, string>):Promise<Record<string, string>>;
 
-export function WorkingProjects(arg1:Array<working.Project>,arg2:boolean):Promise<Array<working.Project>>;
+export function WorkingProjects(arg1:Array<project.Project>):Promise<Array<project.Project>>;
 
 export function WorkingRoleRecords():Promise<Array<team.RoleRecord>>;
 
 export function WorkingRoleSkillPreferences(arg1:string,arg2:string):Promise<Array<string>>;
 
-export function WorkingRoles(arg1:Record<string, string>,arg2:boolean):Promise<Record<string, string>>;
+export function WorkingRoles(arg1:Record<string, string>):Promise<Record<string, string>>;

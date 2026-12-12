@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 )
 
 func TestEnvironmentWarnings(t *testing.T) {
@@ -116,7 +116,7 @@ func TestEnvironmentPromptFollowsTheWorktree(t *testing.T) {
 
 func TestProjectToolsRequireGitAndOnlyWarnAboutTheRest(t *testing.T) {
 	empty := t.TempDir() // nothing is on this PATH
-	notes, err := checkProjectTools(map[string]working.ProjectTool{
+	notes, err := checkProjectTools(map[string]projectmodel.ProjectTool{
 		"docker": {Enabled: true}, "kubectl": {Enabled: true}, "gh": {Enabled: false}, "jira": {Enabled: true},
 	}, empty)
 	if err != nil {
@@ -130,7 +130,7 @@ func TestProjectToolsRequireGitAndOnlyWarnAboutTheRest(t *testing.T) {
 	if !slices.Equal(notes, want) {
 		t.Fatalf("notes = %q, want %q", notes, want)
 	}
-	_, err = checkProjectTools(map[string]working.ProjectTool{"git": {Enabled: true}}, empty)
+	_, err = checkProjectTools(map[string]projectmodel.ProjectTool{"git": {Enabled: true}}, empty)
 	failure := preflightFailure(err)
 	if failure == nil || failure.Code != codeToolMissing || failure.Key != "executable.git" || failure.Remediation == "" {
 		t.Fatalf("a missing required tool must be an actionable failure: %v", err)

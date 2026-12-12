@@ -5,9 +5,12 @@ import (
 	"os"
 	"path/filepath"
 
+	configsvc "github.com/anvh2/agentic-engineering/app/internal/service/configuration"
+	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team/doctor"
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
@@ -16,9 +19,8 @@ import (
 
 // IssueService is the trusted issue API available to the desktop.
 type IssueService interface {
-	Projects(context.Context, []working.Project, bool) ([]working.Project, error)
+	Projects(context.Context, []projectmodel.Project) ([]projectmodel.Project, error)
 	Board(context.Context) ([]working.Issue, error)
-	ImportBoard(context.Context, []working.Issue) ([]working.Issue, error)
 	SaveIssue(context.Context, working.Issue) (working.Issue, error)
 	CompleteManually(ctx context.Context, issueID, reason string, revision int64) (working.Issue, error)
 	Start(context.Context, issues.StartRequest) (issues.Execution, error)
@@ -39,20 +41,12 @@ type IssueRuntime struct {
 	session        *Session
 	ready          func() (IssueService, error)
 	readyTeam      func() (*team.Registry, error)
+	readySettings  func() (*configsvc.Service, error)
 	configurePaths func(map[string]string)
-	// browserImport allows the one-time import of earlier builds' browser
-	// records; false for an explicit data directory, which starts empty.
-	browserImport bool
 }
 
-func NewIssueRuntime(session *Session, ready func() (IssueService, error), readyTeam func() (*team.Registry, error), configurePaths func(map[string]string), browserImport bool) *IssueRuntime {
-	return &IssueRuntime{session: session, ready: ready, readyTeam: readyTeam, configurePaths: configurePaths, browserImport: browserImport}
-}
-
-// AcceptsBrowserImport reports whether this data directory takes the records
-// earlier builds kept in browser storage. The storage itself is never cleared.
-func (r *IssueRuntime) AcceptsBrowserImport() bool {
-	return r.browserImport
+func NewIssueRuntime(session *Session, ready func() (IssueService, error), readyTeam func() (*team.Registry, error), readySettings func() (*configsvc.Service, error), configurePaths func(map[string]string)) *IssueRuntime {
+	return &IssueRuntime{session: session, ready: ready, readyTeam: readyTeam, readySettings: readySettings, configurePaths: configurePaths}
 }
 
 func (r *IssueRuntime) current() (IssueService, context.Context, error) {
@@ -62,22 +56,6 @@ func (r *IssueRuntime) current() (IssueService, context.Context, error) {
 	}
 	service, err := r.ready()
 	return service, ctx, err
-}
-
-// ImportTeam loads the canonical registry, seeding it on first launch.
-func (r *IssueRuntime) ImportTeam(profiles []team.Profile) ([]team.Profile, error) {
-	ctx, err := r.session.get()
-	if err != nil {
-		return nil, err
-	}
-	registry, err := r.readyTeam()
-	if err != nil {
-		return nil, err
-	}
-	if !r.browserImport {
-		profiles = nil
-	}
-	return registry.Import(ctx, profiles)
 }
 
 func (r *IssueRuntime) ListTeamAgents() ([]team.Profile, error) {
@@ -163,28 +141,25 @@ func (r *IssueRuntime) SelectedProject(project string, save bool) (string, error
 	if err != nil {
 		return "", err
 	}
-	registry, err := r.readyTeam()
+	settings, err := r.readySettings()
 	if err != nil {
 		return "", err
 	}
-	return registry.SelectedProject(ctx, project, save)
+	return settings.SelectedProject(ctx, project, save)
 }
 
 // ConfigureHarnessPaths saves any given executable choices, applies the saved
 // ones to execution preflight and returns them.
-func (r *IssueRuntime) ConfigureHarnessPaths(paths map[string]string, importing bool) (map[string]string, error) {
+func (r *IssueRuntime) ConfigureHarnessPaths(paths map[string]string) (map[string]string, error) {
 	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err
 	}
-	registry, err := r.readyTeam()
+	settings, err := r.readySettings()
 	if err != nil {
 		return nil, err
 	}
-	if importing && !r.browserImport {
-		paths = nil
-	}
-	saved, err := registry.HarnessPaths(ctx, paths, importing)
+	saved, err := settings.HarnessPaths(ctx, paths)
 	if err != nil {
 		return nil, err
 	}
@@ -192,12 +167,12 @@ func (r *IssueRuntime) ConfigureHarnessPaths(paths map[string]string, importing 
 	return saved, nil
 }
 
-func (r *IssueRuntime) WorkingProjects(records []working.Project, importing bool) ([]working.Project, error) {
+func (r *IssueRuntime) WorkingProjects(records []projectmodel.Project) ([]projectmodel.Project, error) {
 	service, ctx, err := r.current()
 	if err != nil {
 		return nil, err
 	}
-	return service.Projects(ctx, records, importing)
+	return service.Projects(ctx, records)
 }
 
 func (r *IssueRuntime) ListWorkingIssues() ([]working.Issue, error) {
@@ -206,17 +181,6 @@ func (r *IssueRuntime) ListWorkingIssues() ([]working.Issue, error) {
 		return nil, err
 	}
 	return service.Board(ctx)
-}
-
-func (r *IssueRuntime) ImportWorkingIssues(records []working.Issue) ([]working.Issue, error) {
-	service, ctx, err := r.current()
-	if err != nil {
-		return nil, err
-	}
-	if !r.browserImport {
-		records = nil
-	}
-	return service.ImportBoard(ctx, records)
 }
 
 func (r *IssueRuntime) SaveWorkingIssue(record working.Issue) (working.Issue, error) {
@@ -344,7 +308,7 @@ func (r *IssueRuntime) ListIssueExecutions() ([]issues.Execution, error) {
 	return result, issues.PublicError(err)
 }
 
-func (r *IssueRuntime) WorkingRoles(records map[string]string, importing bool) (map[string]string, error) {
+func (r *IssueRuntime) WorkingRoles(records map[string]string) (map[string]string, error) {
 	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err
@@ -353,7 +317,7 @@ func (r *IssueRuntime) WorkingRoles(records map[string]string, importing bool) (
 	if err != nil {
 		return nil, err
 	}
-	return registry.Roles(ctx, records, importing)
+	return registry.Roles(ctx, records)
 }
 
 // WorkingRoleRecords lists the roles with their origin so the UI can show
@@ -370,7 +334,7 @@ func (r *IssueRuntime) WorkingRoleRecords() ([]teammodel.RoleRecord, error) {
 	return registry.RoleRecords(ctx)
 }
 
-func (r *IssueRuntime) WorkingGlobalKnowledge(kind string, records map[string]string, importing bool) (map[string]string, error) {
+func (r *IssueRuntime) WorkingGlobalKnowledge(kind string, records map[string]string) (map[string]string, error) {
 	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err
@@ -379,7 +343,7 @@ func (r *IssueRuntime) WorkingGlobalKnowledge(kind string, records map[string]st
 	if err != nil {
 		return nil, err
 	}
-	return registry.GlobalKnowledge(ctx, kind, records, importing)
+	return registry.GlobalKnowledge(ctx, kind, records)
 }
 
 // DeleteWorkingGlobalKnowledge removes one global record the Director no
@@ -396,7 +360,7 @@ func (r *IssueRuntime) DeleteWorkingGlobalKnowledge(kind, name string) (map[stri
 	return registry.DeleteGlobalKnowledge(ctx, kind, name)
 }
 
-func (r *IssueRuntime) WorkingKnowledgeSource(source map[string]string, importing bool) (map[string]string, error) {
+func (r *IssueRuntime) WorkingKnowledgeSource(source map[string]string) (map[string]string, error) {
 	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err
@@ -405,19 +369,19 @@ func (r *IssueRuntime) WorkingKnowledgeSource(source map[string]string, importin
 	if err != nil {
 		return nil, err
 	}
-	return registry.KnowledgeSource(ctx, source, importing)
+	return registry.KnowledgeSource(ctx, source)
 }
 
-func (r *IssueRuntime) WorkingDesktopSettings(settings team.DesktopSettings, importing, save bool) (team.DesktopSettings, error) {
+func (r *IssueRuntime) WorkingDesktopSettings(settings configuration.DesktopSettings, save bool) (configuration.DesktopSettings, error) {
 	ctx, err := r.session.get()
 	if err != nil {
-		return team.DesktopSettings{}, err
+		return configuration.DesktopSettings{}, err
 	}
-	registry, err := r.readyTeam()
+	service, err := r.readySettings()
 	if err != nil {
-		return team.DesktopSettings{}, err
+		return configuration.DesktopSettings{}, err
 	}
-	return registry.DesktopSettings(ctx, settings, importing, save)
+	return service.DesktopSettings(ctx, settings, save)
 }
 
 // PreviewExecutionContext composes the read-only execution context for an agent
@@ -496,7 +460,7 @@ func (r *IssueRuntime) DiscoverSelectedWorkspaceMCP(name string) doctor.MCPInven
 func (r *IssueRuntime) selectedDoctorWorkspace() string {
 	selected, err := r.SelectedProject("", false)
 	if err == nil && selected != "" {
-		projects, listErr := r.WorkingProjects(nil, false)
+		projects, listErr := r.WorkingProjects(nil)
 		if listErr == nil {
 			for _, project := range projects {
 				if project.ID != selected {

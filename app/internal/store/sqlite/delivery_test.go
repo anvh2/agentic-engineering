@@ -10,6 +10,7 @@ import (
 	"time"
 
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -39,15 +40,15 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 			t.Error(err)
 		}
 	})
-	project := working.Project{
+	project := projectmodel.Project{
 		ID:   "project-1",
 		Name: "Fixture",
-		Repositories: []working.Repository{
+		Repositories: []projectmodel.Repository{
 			{ID: "lib", Name: "lib", Path: "/work/lib"},
 			{ID: "api", Name: "api", Path: "/work/api"},
 		},
 	}
-	if err := db.SaveWorkingProjects(ctx, []working.Project{project}, false); err != nil {
+	if err := db.SaveWorkingProjects(ctx, []projectmodel.Project{project}); err != nil {
 		t.Fatal(err)
 	}
 	issue := working.Issue{

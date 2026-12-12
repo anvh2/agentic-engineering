@@ -93,7 +93,7 @@ func (a *app) close(t *testing.T) {
 
 func (a *app) sync(t *testing.T, root string) team.RoleSyncResult {
 	t.Helper()
-	_, result, err := a.registry.SyncKnowledgeSource(context.Background(), map[string]string{"root": root, "ref": "test"}, false)
+	_, result, err := a.registry.SyncKnowledgeSource(context.Background(), map[string]string{"root": root, "ref": "test"})
 	if err != nil {
 		t.Fatalf("sync: %v", err)
 	}
@@ -159,15 +159,15 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.registry.Roles(ctx, map[string]string{"Security Auditor": "Check threat models.", "Tester": "My own tester text."}, false); err != nil {
+	if _, err := a.registry.Roles(ctx, map[string]string{"Security Auditor": "Check threat models.", "Tester": "My own tester text."}); err != nil {
 		t.Fatal(err)
 	}
 
 	// Imported roles are read-only; custom roles stay editable.
-	if _, err := a.registry.Roles(ctx, map[string]string{"Developer": "tampered"}, false); !errors.Is(err, erp.Conflict) {
+	if _, err := a.registry.Roles(ctx, map[string]string{"Developer": "tampered"}); !errors.Is(err, erp.Conflict) {
 		t.Fatalf("editing an imported role: %v", err)
 	}
-	if _, err := a.registry.Roles(ctx, map[string]string{"Security Auditor": "Check threat models and secrets."}, false); err != nil {
+	if _, err := a.registry.Roles(ctx, map[string]string{"Security Auditor": "Check threat models and secrets."}); err != nil {
 		t.Fatalf("editing a custom role: %v", err)
 	}
 
@@ -217,14 +217,14 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 	if err := os.Remove(filepath.Join(broken, "knowledge", "roles", "developer", "ROLE.md")); err != nil {
 		t.Fatal(err)
 	}
-	selected, err := a.registry.KnowledgeSource(ctx, nil, false)
+	selected, err := a.registry.KnowledgeSource(ctx, nil)
 	if err != nil || selected["root"] != root {
 		t.Fatalf("selected source: %v %v", err, selected)
 	}
-	if _, _, err := a.registry.SyncKnowledgeSource(ctx, map[string]string{"root": broken}, false); !errors.Is(err, erp.KnowledgeFailed) {
+	if _, _, err := a.registry.SyncKnowledgeSource(ctx, map[string]string{"root": broken}); !errors.Is(err, erp.KnowledgeFailed) {
 		t.Fatalf("broken source: %v", err)
 	}
-	if kept, err := a.registry.KnowledgeSource(ctx, nil, false); err != nil || kept["root"] != root {
+	if kept, err := a.registry.KnowledgeSource(ctx, nil); err != nil || kept["root"] != root {
 		t.Fatalf("a failed sync replaced the previous source: %v %v", err, kept)
 	}
 	if got := a.records(t); got["Developer"].Version != "1.1.0" || len(got) != len(after) {

@@ -80,35 +80,13 @@ func (s *Coordination) readWorkingIssues(ctx context.Context, uid string) ([]wor
 	return issues, nil
 }
 
-// ImportWorkingIssues keeps existing server records, including newer edits.
-// The browser retains the original records for recovery.
-func (s *Coordination) ImportWorkingIssues(ctx context.Context, issues []working.Issue) error {
-	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, `INSERT INTO desktop_imports(source, imported_at)
-			VALUES ('WORKING_ISSUES', ?) ON CONFLICT(source) DO NOTHING`, utcNow())
-		if err != nil {
-			return err
-		}
-		n, err := result.RowsAffected()
-		if err != nil || n == 0 {
-			return err
-		}
-		for _, issue := range issues {
-			if err := writeWorkingIssue(ctx, tx, issue, true); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
 func (s *Coordination) SaveWorkingIssue(ctx context.Context, issue working.Issue) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		return writeWorkingIssue(ctx, tx, issue, false)
+		return writeWorkingIssue(ctx, tx, issue)
 	})
 }
 
-func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue, importing bool) error {
+func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue) error {
 	var (
 		id, revision int64
 		status       working.Status
@@ -117,22 +95,19 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue, imp
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if id != 0 && importing {
-		return nil
-	}
 	if revision != issue.Revision {
 		return store.ErrStale
 	}
 	// Reject dangling relationships instead of recording a JSON-only value that
 	// disagrees with the authoritative foreign-key columns.
 	var projectExists bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM working_projects WHERE project_id = ?)", issue.Project).Scan(&projectExists); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE id = ?)", issue.Project).Scan(&projectExists); err != nil {
 		return err
 	}
-	if !projectExists && !importing {
+	if !projectExists {
 		return store.ErrMissing
 	}
-	if issue.Repository != "" && !importing {
+	if issue.Repository != "" {
 		var repositoryLinked bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_repositories
 			WHERE project_id = ? AND repository_id = ?)`, issue.Project, issue.Repository).Scan(&repositoryLinked); err != nil {
@@ -142,7 +117,7 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue, imp
 			return store.ErrStale
 		}
 	}
-	if id == 0 && !importing {
+	if id == 0 {
 		if err := assignIssueKey(ctx, tx, &issue); err != nil {
 			return err
 		}
@@ -155,7 +130,7 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue, imp
 		return err
 	}
 	if id == 0 {
-		return insertWorkingIssue(ctx, tx, issue, string(record), importing)
+		return insertWorkingIssue(ctx, tx, issue, string(record))
 	}
 	if !status.Allows(issue.Status) {
 		return store.ErrStale
@@ -283,7 +258,7 @@ func assignIssueKey(ctx context.Context, tx *sql.Tx, issue *working.Issue) error
 	return nil
 }
 
-func insertWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue, record string, importing bool) error {
+func insertWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue, record string) error {
 	result, err := tx.ExecContext(ctx, `INSERT INTO issues(
 		uid, issue_key, project_id, title, description,
 		assignee_id, reviewer_id, repository_id, priority, status, created_at, updated_at, record, workspace_policy, commit_policy)
@@ -298,17 +273,6 @@ func insertWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue, re
 	id, err := result.LastInsertId()
 	if err != nil {
 		return err
-	}
-	if importing {
-		for i, comment := range issue.Comments {
-			if comment.At == "" {
-				comment.At = issue.CreatedAt
-			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO issue_comments(issue_id, seq, body, created_at)
-				VALUES (?, ?, ?, ?)`, id, i+1, comment.Body, comment.At); err != nil {
-				return err
-			}
-		}
 	}
 	return insertActivity(ctx, tx, id, working.ActorDirector, "CREATED", "Issue created")
 }

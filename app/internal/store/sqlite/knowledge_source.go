@@ -18,11 +18,8 @@ func (s *Coordination) KnowledgeSource(ctx context.Context) (map[string]string, 
 	return map[string]string{"root": root, "repository": repository, "ref": ref, "manifest": manifest}, nil
 }
 
-func (s *Coordination) SaveKnowledgeSource(ctx context.Context, source map[string]string, importing bool) error {
+func (s *Coordination) SaveKnowledgeSource(ctx context.Context, source map[string]string) error {
 	conflict := "ON CONFLICT(id) DO UPDATE SET root = excluded.root, repository = excluded.repository, ref = excluded.ref, manifest = excluded.manifest"
-	if importing {
-		conflict = "ON CONFLICT(id) DO NOTHING"
-	}
 	_, err := s.db.ExecContext(ctx, "INSERT INTO knowledge_source(id, root, repository, ref, manifest) VALUES (1, ?, ?, ?, ?) "+conflict,
 		source["root"], source["repository"], source["ref"], source["manifest"])
 	return err

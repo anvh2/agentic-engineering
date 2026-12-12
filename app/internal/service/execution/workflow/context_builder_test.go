@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	storage "github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 
@@ -40,7 +40,7 @@ func TestContextBuilderResolvesRoleInstructions(t *testing.T) {
 
 	if err := coord.SaveRoles(ctx, map[string]string{
 		"Developer": "# Developer\nVerify before delivering.",
-	}, false); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -81,7 +81,7 @@ func TestContextBuilderResolvesGlobalKnowledge(t *testing.T) {
 	if err := coord.SaveGlobalKnowledge(ctx, "DOCUMENT", map[string]string{
 		"Engineering principles": "Simplicity first.",
 		"Working methodology":    "Discover → verify.",
-	}, false); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -107,7 +107,7 @@ func TestContextBuilderResolvesKnowledgeRoot(t *testing.T) {
 	root := t.TempDir()
 	if err := coord.SaveKnowledgeSource(ctx, map[string]string{
 		"root": root, "repository": "https://example.com/knowledge", "ref": "main", "manifest": "",
-	}, false); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -127,10 +127,10 @@ func TestContextBuilderAppliesProjectConfiguration(t *testing.T) {
 	ctx := context.Background()
 	_, _, builder := openContextBuilderDB(t)
 
-	project := &working.Project{
+	project := &projectmodel.Project{
 		ID:   "project-1",
 		Name: "Agentic Engineering",
-		Profile: working.ProjectProfile{
+		Profile: projectmodel.ProjectProfile{
 			Application:  "desktop",
 			Instructions: "Follow repository AGENTS.md.",
 		},
@@ -168,13 +168,13 @@ func TestContextBuilderExcludesDrafts(t *testing.T) {
 
 	if err := coord.SaveGlobalKnowledge(ctx, "DOCUMENT", map[string]string{
 		"Approved rule": "This rule is approved.",
-	}, false); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	// Drafts are stored under the DRAFT kind and must NOT appear in DOCUMENT queries.
 	if err := coord.SaveGlobalKnowledge(ctx, "DRAFT", map[string]string{
 		"Unpublished draft": "This draft must not be injected.",
-	}, false); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -220,7 +220,7 @@ func TestContextBuilderPreviewIsDeterministic(t *testing.T) {
 	ctx := context.Background()
 	_, coord, builder := openContextBuilderDB(t)
 
-	if err := coord.SaveRoles(ctx, map[string]string{"Developer": "Build and verify."}, false); err != nil {
+	if err := coord.SaveRoles(ctx, map[string]string{"Developer": "Build and verify."}); err != nil {
 		t.Fatal(err)
 	}
 

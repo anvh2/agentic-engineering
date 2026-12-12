@@ -11,8 +11,8 @@ import (
 	"unicode/utf8"
 
 	chat "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -35,10 +35,10 @@ func TestChatHistorySurvivesReopenPerParticipantAndProject(t *testing.T) {
 		Role:     "Developer",
 		Harness:  "Codex",
 	}
-	if err := db.SaveTeamAgents(ctx, []team.Profile{agent}, false); err != nil {
+	if err := db.SaveTeamAgents(ctx, []team.Profile{agent}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.SaveWorkingProjects(ctx, []working.Project{{ID: "project-1", Name: "One"}}, false); err != nil {
+	if err := db.SaveWorkingProjects(ctx, []projectmodel.Project{{ID: "project-1", Name: "One"}}); err != nil {
 		t.Fatal(err)
 	}
 	scoped := chat.Key{AgentID: agent.ID, ProjectID: "project-1"}

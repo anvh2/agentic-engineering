@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
@@ -20,21 +21,21 @@ type Extra struct {
 // AddProject seeds a project with one repository per file set and a Todo issue
 // that uses the fixture's assignee and reviewer. tools replaces the project's
 // tool configuration.
-func (f *Fixture) AddProject(t *testing.T, key string, tools map[string]working.ProjectTool, repositories ...map[string]string) Extra {
+func (f *Fixture) AddProject(t *testing.T, key string, tools map[string]projectmodel.ProjectTool, repositories ...map[string]string) Extra {
 	t.Helper()
 	extra := Extra{Project: "project-" + uuid.NewString()}
-	project := working.Project{ID: extra.Project, Name: key, Tools: tools}
+	project := projectmodel.Project{ID: extra.Project, Name: key, Tools: tools}
 	for i, files := range repositories {
 		dir := filepath.Join(f.Dir, key+"-repo-"+string(rune('a'+i)))
 		InitRepository(t, dir, withIgnore(files))
 		extra.Repos = append(extra.Repos, dir)
 		id := "repo-" + key + "-" + string(rune('a'+i)) + "-" + extra.Project
-		project.Repositories = append(project.Repositories, working.Repository{ID: id, Name: key + "-" + string(rune('a'+i)), Path: dir})
+		project.Repositories = append(project.Repositories, projectmodel.Repository{ID: id, Name: key + "-" + string(rune('a'+i)), Path: dir})
 		if i == 0 {
 			project.DefaultRepository = id
 		}
 	}
-	must(t, "save project", f.DB.SaveWorkingProjects(context.Background(), []working.Project{project}, false))
+	must(t, "save project", f.DB.SaveWorkingProjects(context.Background(), []projectmodel.Project{project}))
 	extra.IssueID = f.AddIssue(t, extra.Project, key)
 	return extra
 }

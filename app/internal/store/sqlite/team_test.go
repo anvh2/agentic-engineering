@@ -37,7 +37,7 @@ func TestTeamEffortSurvivesReopenAndUpdates(t *testing.T) {
 		}
 		return got[0]
 	}
-	if err := db.SaveTeamAgents(t.Context(), []team.Profile{profile}, false); err != nil {
+	if err := db.SaveTeamAgents(t.Context(), []team.Profile{profile}); err != nil {
 		t.Fatal(err)
 	}
 	db = reopenTeam(t, path, db)
@@ -45,14 +45,14 @@ func TestTeamEffortSurvivesReopenAndUpdates(t *testing.T) {
 		t.Fatalf("reopened profile: %+v", got)
 	}
 	profile.Effort = "low"
-	if err := db.SaveTeamAgents(t.Context(), []team.Profile{profile}, false); err != nil {
+	if err := db.SaveTeamAgents(t.Context(), []team.Profile{profile}); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(); got.Effort != "low" {
 		t.Fatalf("updated effort: %q", got.Effort)
 	}
 	profile.Effort = ""
-	if err := db.SaveTeamAgents(t.Context(), []team.Profile{profile}, false); err != nil {
+	if err := db.SaveTeamAgents(t.Context(), []team.Profile{profile}); err != nil {
 		t.Fatal(err)
 	}
 	db = reopenTeam(t, path, db)
@@ -66,7 +66,7 @@ func TestTeamEffortSurvivesReopenAndUpdates(t *testing.T) {
 func TestTeamEffortToleratesOlderConfigurations(t *testing.T) {
 	db := reopenTeam(t, filepath.Join(t.TempDir(), "team.sqlite"), nil)
 	profile := team.Profile{ID: "00000000-0000-4000-8000-000000000002", Name: "Reviewer", Username: "reviewer", Role: "Reviewer", Harness: "Codex"}
-	if err := db.SaveTeamAgents(t.Context(), []team.Profile{profile}, false); err != nil {
+	if err := db.SaveTeamAgents(t.Context(), []team.Profile{profile}); err != nil {
 		t.Fatal(err)
 	}
 	for _, configuration := range []string{`{"id":"x"}`, `{"effort":3}`, `[]`} {

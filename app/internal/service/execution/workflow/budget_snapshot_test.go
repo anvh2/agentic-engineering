@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
+	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 type heldSink struct {
@@ -45,7 +45,7 @@ func TestRecurringBudgetDecisionResubmitsARefusedSnapshot(t *testing.T) {
 
 	service, e := &Service{}, &execution{view: Execution{Attempt: 1}}
 	decide := func() {
-		service.recordBudgetDecision(e, trace, nil, team.DesktopSettings{BudgetCents: 100}, budgetSpend{}, 1_000_000,
+		service.recordBudgetDecision(e, trace, nil, configuration.DesktopSettings{BudgetCents: 100}, budgetSpend{}, 1_000_000,
 			budgetVerdict{decision: budgetDecisionExceeded}, observability.CoverageStatusUnavailable)
 	}
 	decide()

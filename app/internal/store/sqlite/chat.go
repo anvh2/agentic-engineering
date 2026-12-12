@@ -172,23 +172,6 @@ func (s *Coordination) updateChatConversation(ctx context.Context, key chat.Key,
 	})
 }
 
-// SelectedProject returns the project the Director last selected, "" if none.
-func (s *Coordination) SelectedProject(ctx context.Context) (string, error) {
-	var value string
-	err := s.db.QueryRowContext(ctx, "SELECT value FROM desktop_preferences WHERE name = 'SELECTED_PROJECT'").Scan(&value)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return value, err
-}
-
-// SaveSelectedProject records the Director's project selection.
-func (s *Coordination) SaveSelectedProject(ctx context.Context, project string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO desktop_preferences(name, value) VALUES ('SELECTED_PROJECT', ?)
-		ON CONFLICT(name) DO UPDATE SET value = excluded.value`, project)
-	return err
-}
-
 // saveChatUsage stores what the harness reported for one reply, in the
 // reply's own transaction. The harness reports its session cost cumulatively,
 // so a reply's share is the difference to the previous reply of the same live

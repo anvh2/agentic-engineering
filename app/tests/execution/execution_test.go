@@ -17,6 +17,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/cmd"
 	"github.com/anvh2/agentic-engineering/app/config"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
@@ -114,12 +115,12 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 	if err := agents.Save(ctx, []team.Profile{assignee, reviewer}); err != nil {
 		t.Fatal(err)
 	}
-	project := working.Project{
+	project := projectmodel.Project{
 		ID:           "fixture",
 		Name:         "Acceptance fixture",
-		Repositories: []working.Repository{{ID: "fixture-repository", Name: "fixture", Path: fixture}},
+		Repositories: []projectmodel.Repository{{ID: "fixture-repository", Name: "fixture", Path: fixture}},
 	}
-	if _, err := service.Projects(ctx, []working.Project{project}, false); err != nil {
+	if _, err := service.Projects(ctx, []projectmodel.Project{project}); err != nil {
 		t.Fatal(err)
 	}
 	issue := working.Issue{

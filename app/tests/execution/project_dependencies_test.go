@@ -8,7 +8,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -17,11 +17,11 @@ import (
 func TestProjectSaveRefusesDependenciesThatCouldNeverDeliver(t *testing.T) {
 	ctx := context.Background()
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
-	projects, err := f.Service.Projects(ctx, nil, false)
+	projects, err := f.Service.Projects(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var project working.Project
+	var project projectmodel.Project
 	for _, p := range projects {
 		if len(p.Repositories) >= 2 {
 			project = p
@@ -36,7 +36,7 @@ func TestProjectSaveRefusesDependenciesThatCouldNeverDeliver(t *testing.T) {
 	}
 	saved := func() []delivery.Dependency {
 		t.Helper()
-		current, err := f.Service.Projects(ctx, nil, false)
+		current, err := f.Service.Projects(ctx, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -58,7 +58,7 @@ func TestProjectSaveRefusesDependenciesThatCouldNeverDeliver(t *testing.T) {
 	} {
 		submitted := project
 		submitted.DeliveryDependencies = c.declared
-		_, err := f.Service.Projects(ctx, []working.Project{submitted}, false)
+		_, err := f.Service.Projects(ctx, []projectmodel.Project{submitted})
 		if !errors.Is(err, erp.DeliveryInvalid) || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), project.Name) {
 			t.Errorf("%s: got %v, want DeliveryInvalid naming the project and %q", name, err, c.want)
 		}
@@ -69,7 +69,7 @@ func TestProjectSaveRefusesDependenciesThatCouldNeverDeliver(t *testing.T) {
 
 	valid := project
 	valid.DeliveryDependencies = []delivery.Dependency{edge(a, b)}
-	if _, err := f.Service.Projects(ctx, []working.Project{valid}, false); err != nil {
+	if _, err := f.Service.Projects(ctx, []projectmodel.Project{valid}); err != nil {
 		t.Fatalf("a valid dependency was refused: %v", err)
 	}
 	if got := saved(); len(got) != 1 || got[0].Upstream != a || got[0].Downstream != b {

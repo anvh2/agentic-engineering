@@ -13,6 +13,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -87,8 +88,8 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 		WorkspacePolicy: working.Isolated,
 		CommitPolicy:    working.NoCommits,
 	}
-	projects := []working.Project{{ID: issue.Project, Name: "Fixture"}}
-	if err := db.SaveWorkingProjects(ctx, projects, false); err != nil {
+	projects := []projectmodel.Project{{ID: issue.Project, Name: "Fixture"}}
+	if err := db.SaveWorkingProjects(ctx, projects); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.SaveWorkingIssue(ctx, issue); err != nil {

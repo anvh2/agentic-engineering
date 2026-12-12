@@ -463,6 +463,153 @@ export namespace chat {
 
 }
 
+export namespace configuration {
+	
+	export class DesktopSettings {
+	    budgetCents: number;
+	    currency: string;
+	    budgetEnforcement: string;
+	    nativeProfile: string;
+	    knowledgeLoading: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DesktopSettings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.budgetCents = source["budgetCents"];
+	        this.currency = source["currency"];
+	        this.budgetEnforcement = source["budgetEnforcement"];
+	        this.nativeProfile = source["nativeProfile"];
+	        this.knowledgeLoading = source["knowledgeLoading"];
+	    }
+	}
+	export class Layer {
+	    state: string;
+	    diagnostic: string;
+	    kind: string;
+	    retryable: boolean;
+	    version: string;
+	    done: number;
+	    total: number;
+	    action: string;
+	    notice: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Layer(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.state = source["state"];
+	        this.diagnostic = source["diagnostic"];
+	        this.kind = source["kind"];
+	        this.retryable = source["retryable"];
+	        this.version = source["version"];
+	        this.done = source["done"];
+	        this.total = source["total"];
+	        this.action = source["action"];
+	        this.notice = source["notice"];
+	    }
+	}
+	export class ModelOption {
+	    value: string;
+	    label: string;
+	    description: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ModelOption(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.value = source["value"];
+	        this.label = source["label"];
+	        this.description = source["description"];
+	    }
+	}
+	export class Runtime {
+	    ready: boolean;
+	    adapter: Layer;
+	    protocol: Layer;
+	    execution: Layer;
+	
+	    static createFrom(source: any = {}) {
+	        return new Runtime(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ready = source["ready"];
+	        this.adapter = this.convertValues(source["adapter"], Layer);
+	        this.protocol = this.convertValues(source["protocol"], Layer);
+	        this.execution = this.convertValues(source["execution"], Layer);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Status {
+	    name: string;
+	    path: string;
+	    version: string;
+	    authentication: string;
+	    state: string;
+	    diagnostic: string;
+	    runtime: Runtime;
+	
+	    static createFrom(source: any = {}) {
+	        return new Status(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.path = source["path"];
+	        this.version = source["version"];
+	        this.authentication = source["authentication"];
+	        this.state = source["state"];
+	        this.diagnostic = source["diagnostic"];
+	        this.runtime = this.convertValues(source["runtime"], Runtime);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace coordination {
 	
 	export class Review {
@@ -798,133 +945,6 @@ export namespace desktop {
 	        this.name = source["name"];
 	        this.path = source["path"];
 	    }
-	}
-
-}
-
-export namespace discovery {
-	
-	export class Layer {
-	    state: string;
-	    diagnostic: string;
-	    kind: string;
-	    retryable: boolean;
-	    version: string;
-	    done: number;
-	    total: number;
-	    action: string;
-	    notice: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new Layer(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.state = source["state"];
-	        this.diagnostic = source["diagnostic"];
-	        this.kind = source["kind"];
-	        this.retryable = source["retryable"];
-	        this.version = source["version"];
-	        this.done = source["done"];
-	        this.total = source["total"];
-	        this.action = source["action"];
-	        this.notice = source["notice"];
-	    }
-	}
-	export class ModelOption {
-	    value: string;
-	    label: string;
-	    description: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new ModelOption(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.value = source["value"];
-	        this.label = source["label"];
-	        this.description = source["description"];
-	    }
-	}
-	export class Runtime {
-	    ready: boolean;
-	    adapter: Layer;
-	    protocol: Layer;
-	    execution: Layer;
-	
-	    static createFrom(source: any = {}) {
-	        return new Runtime(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.ready = source["ready"];
-	        this.adapter = this.convertValues(source["adapter"], Layer);
-	        this.protocol = this.convertValues(source["protocol"], Layer);
-	        this.execution = this.convertValues(source["execution"], Layer);
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	export class Status {
-	    name: string;
-	    path: string;
-	    version: string;
-	    authentication: string;
-	    state: string;
-	    diagnostic: string;
-	    runtime: Runtime;
-	
-	    static createFrom(source: any = {}) {
-	        return new Status(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.name = source["name"];
-	        this.path = source["path"];
-	        this.version = source["version"];
-	        this.authentication = source["authentication"];
-	        this.state = source["state"];
-	        this.diagnostic = source["diagnostic"];
-	        this.runtime = this.convertValues(source["runtime"], Runtime);
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
 	}
 
 }
@@ -1722,11 +1742,11 @@ export namespace issues {
 	    availableDocuments: string[];
 	    projectId?: string;
 	    projectName?: string;
-	    projectProfile?: working.ProjectProfile;
-	    projectTools?: Record<string, working.ProjectTool>;
-	    projectEnvironments?: working.ProjectEnvironment[];
+	    projectProfile?: project.ProjectProfile;
+	    projectTools?: Record<string, project.ProjectTool>;
+	    projectEnvironments?: project.ProjectEnvironment[];
 	    projectSources?: Record<string, Array<string>>;
-	    projectRepositories?: working.Repository[];
+	    projectRepositories?: project.Repository[];
 	    projectKnowledge?: Record<string, string>;
 	    effectiveInstructions: string;
 	    contextDigest: string;
@@ -1758,11 +1778,11 @@ export namespace issues {
 	        this.availableDocuments = source["availableDocuments"];
 	        this.projectId = source["projectId"];
 	        this.projectName = source["projectName"];
-	        this.projectProfile = this.convertValues(source["projectProfile"], working.ProjectProfile);
-	        this.projectTools = this.convertValues(source["projectTools"], working.ProjectTool, true);
-	        this.projectEnvironments = this.convertValues(source["projectEnvironments"], working.ProjectEnvironment);
+	        this.projectProfile = this.convertValues(source["projectProfile"], project.ProjectProfile);
+	        this.projectTools = this.convertValues(source["projectTools"], project.ProjectTool, true);
+	        this.projectEnvironments = this.convertValues(source["projectEnvironments"], project.ProjectEnvironment);
 	        this.projectSources = source["projectSources"];
-	        this.projectRepositories = this.convertValues(source["projectRepositories"], working.Repository);
+	        this.projectRepositories = this.convertValues(source["projectRepositories"], project.Repository);
 	        this.projectKnowledge = source["projectKnowledge"];
 	        this.effectiveInstructions = source["effectiveInstructions"];
 	        this.contextDigest = source["contextDigest"];
@@ -2065,6 +2085,142 @@ export namespace knowledge {
 
 }
 
+export namespace project {
+	
+	export class Repository {
+	    id: string;
+	    name: string;
+	    path: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Repository(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.path = source["path"];
+	    }
+	}
+	export class ProjectEnvironment {
+	    name: string;
+	    access: string;
+	    target: string;
+	    tools: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProjectEnvironment(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.access = source["access"];
+	        this.target = source["target"];
+	        this.tools = source["tools"];
+	    }
+	}
+	export class ProjectTool {
+	    enabled: boolean;
+	    notes: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProjectTool(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.notes = source["notes"];
+	    }
+	}
+	export class ProjectProfile {
+	    application: string;
+	    architecture: string;
+	    languages: string;
+	    frameworks: string;
+	    storage: string;
+	    capabilities: string;
+	    exclude: string;
+	    instructions: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProjectProfile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.application = source["application"];
+	        this.architecture = source["architecture"];
+	        this.languages = source["languages"];
+	        this.frameworks = source["frameworks"];
+	        this.storage = source["storage"];
+	        this.capabilities = source["capabilities"];
+	        this.exclude = source["exclude"];
+	        this.instructions = source["instructions"];
+	    }
+	}
+	export class Project {
+	    id: string;
+	    name: string;
+	    description: string;
+	    issuePrefix: string;
+	    profile: ProjectProfile;
+	    sources: Record<string, Array<string>>;
+	    tools: Record<string, ProjectTool>;
+	    environments: ProjectEnvironment[];
+	    repositories: Repository[];
+	    defaultRepository: string;
+	    knowledge: Record<string, string>;
+	    deliveryPolicy: string;
+	    deliveryDependencies: delivery.Dependency[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Project(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.description = source["description"];
+	        this.issuePrefix = source["issuePrefix"];
+	        this.profile = this.convertValues(source["profile"], ProjectProfile);
+	        this.sources = source["sources"];
+	        this.tools = this.convertValues(source["tools"], ProjectTool, true);
+	        this.environments = this.convertValues(source["environments"], ProjectEnvironment);
+	        this.repositories = this.convertValues(source["repositories"], Repository);
+	        this.defaultRepository = source["defaultRepository"];
+	        this.knowledge = source["knowledge"];
+	        this.deliveryPolicy = source["deliveryPolicy"];
+	        this.deliveryDependencies = this.convertValues(source["deliveryDependencies"], delivery.Dependency);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
+	
+
+}
+
 export namespace team {
 	
 	export class AgentActivity {
@@ -2081,26 +2237,6 @@ export namespace team {
 	        this.agentId = source["agentId"];
 	        this.runs = source["runs"];
 	        this.lastActive = source["lastActive"];
-	    }
-	}
-	export class DesktopSettings {
-	    budgetCents: number;
-	    currency: string;
-	    budgetEnforcement: string;
-	    nativeProfile: string;
-	    knowledgeLoading: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new DesktopSettings(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.budgetCents = source["budgetCents"];
-	        this.currency = source["currency"];
-	        this.budgetEnforcement = source["budgetEnforcement"];
-	        this.nativeProfile = source["nativeProfile"];
-	        this.knowledgeLoading = source["knowledgeLoading"];
 	    }
 	}
 	export class Profile {
@@ -2820,138 +2956,6 @@ export namespace working {
 		    return a;
 		}
 	}
-	
-	export class Repository {
-	    id: string;
-	    name: string;
-	    path: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new Repository(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.name = source["name"];
-	        this.path = source["path"];
-	    }
-	}
-	export class ProjectEnvironment {
-	    name: string;
-	    access: string;
-	    target: string;
-	    tools: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new ProjectEnvironment(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.name = source["name"];
-	        this.access = source["access"];
-	        this.target = source["target"];
-	        this.tools = source["tools"];
-	    }
-	}
-	export class ProjectTool {
-	    enabled: boolean;
-	    notes: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new ProjectTool(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.enabled = source["enabled"];
-	        this.notes = source["notes"];
-	    }
-	}
-	export class ProjectProfile {
-	    application: string;
-	    architecture: string;
-	    languages: string;
-	    frameworks: string;
-	    storage: string;
-	    capabilities: string;
-	    exclude: string;
-	    instructions: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new ProjectProfile(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.application = source["application"];
-	        this.architecture = source["architecture"];
-	        this.languages = source["languages"];
-	        this.frameworks = source["frameworks"];
-	        this.storage = source["storage"];
-	        this.capabilities = source["capabilities"];
-	        this.exclude = source["exclude"];
-	        this.instructions = source["instructions"];
-	    }
-	}
-	export class Project {
-	    id: string;
-	    name: string;
-	    description: string;
-	    issuePrefix: string;
-	    profile: ProjectProfile;
-	    sources: Record<string, Array<string>>;
-	    tools: Record<string, ProjectTool>;
-	    environments: ProjectEnvironment[];
-	    repositories: Repository[];
-	    defaultRepository: string;
-	    knowledge: Record<string, string>;
-	    deliveryPolicy: string;
-	    deliveryDependencies: delivery.Dependency[];
-	
-	    static createFrom(source: any = {}) {
-	        return new Project(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.name = source["name"];
-	        this.description = source["description"];
-	        this.issuePrefix = source["issuePrefix"];
-	        this.profile = this.convertValues(source["profile"], ProjectProfile);
-	        this.sources = source["sources"];
-	        this.tools = this.convertValues(source["tools"], ProjectTool, true);
-	        this.environments = this.convertValues(source["environments"], ProjectEnvironment);
-	        this.repositories = this.convertValues(source["repositories"], Repository);
-	        this.defaultRepository = source["defaultRepository"];
-	        this.knowledge = source["knowledge"];
-	        this.deliveryPolicy = source["deliveryPolicy"];
-	        this.deliveryDependencies = this.convertValues(source["deliveryDependencies"], delivery.Dependency);
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	
-	
-	
 	
 
 }

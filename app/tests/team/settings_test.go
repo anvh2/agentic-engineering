@@ -9,8 +9,9 @@ import (
 	"github.com/go-logr/logr"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	configsvc "github.com/anvh2/agentic-engineering/app/internal/service/configuration"
+	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
-	model "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	storage "github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 
@@ -26,28 +27,29 @@ func TestBudgetValidationAndGlobalDocumentRemoval(t *testing.T) {
 		}
 	}()
 	registry := team.NewRegistry(storage.NewCoordination(db), logr.Discard())
+	settings := configsvc.New(storage.NewCoordination(db), logr.Discard())
 
-	saved, err := registry.DesktopSettings(ctx, model.DesktopSettings{BudgetCents: 250}, false, true)
-	if err != nil || saved != (model.DesktopSettings{BudgetCents: 250, Currency: model.CurrencyUSD, BudgetEnforcement: model.BudgetEnforcementWarn, NativeProfile: model.NativeProfileNative, KnowledgeLoading: model.KnowledgeManifestFirst}) {
+	saved, err := settings.DesktopSettings(ctx, configuration.DesktopSettings{BudgetCents: 250}, true)
+	if err != nil || saved != (configuration.DesktopSettings{BudgetCents: 250, Currency: configuration.CurrencyUSD, BudgetEnforcement: configuration.BudgetEnforcementWarn, NativeProfile: configuration.NativeProfileNative, KnowledgeLoading: configuration.KnowledgeManifestFirst}) {
 		t.Fatalf("saved = %+v, %v", saved, err)
 	}
-	for name, invalid := range map[string]model.DesktopSettings{
+	for name, invalid := range map[string]configuration.DesktopSettings{
 		"negative":            {BudgetCents: -1},
-		"too large":           {BudgetCents: model.MaxBudgetCents + 1},
+		"too large":           {BudgetCents: configuration.MaxBudgetCents + 1},
 		"other currency":      {BudgetCents: 1, Currency: "EUR"},
 		"unknown enforcement": {BudgetCents: 1, BudgetEnforcement: "STRICT"},
 		"unknown profile":     {BudgetCents: 1, NativeProfile: "MINIMAL"},
 		"unknown loading":     {BudgetCents: 1, KnowledgeLoading: "EVERYTHING"},
 	} {
-		if _, err := registry.DesktopSettings(ctx, invalid, false, true); !errors.Is(err, erp.IssueInvalid) {
+		if _, err := settings.DesktopSettings(ctx, invalid, true); !errors.Is(err, erp.IssueInvalid) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 
-	if _, err := registry.GlobalKnowledge(ctx, "DOCUMENT", map[string]string{"Keep": "a", "Drop": "b"}, false); err != nil {
+	if _, err := registry.GlobalKnowledge(ctx, "DOCUMENT", map[string]string{"Keep": "a", "Drop": "b"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := registry.GlobalKnowledge(ctx, "DRAFT", map[string]string{"Drop": "draft"}, false); err != nil {
+	if _, err := registry.GlobalKnowledge(ctx, "DRAFT", map[string]string{"Drop": "draft"}); err != nil {
 		t.Fatal(err)
 	}
 	// A repeated removal succeeds and returns the same records.
@@ -57,7 +59,7 @@ func TestBudgetValidationAndGlobalDocumentRemoval(t *testing.T) {
 			t.Fatalf("after removal = %v, %v", left, err)
 		}
 	}
-	drafts, err := registry.GlobalKnowledge(ctx, "DRAFT", nil, false)
+	drafts, err := registry.GlobalKnowledge(ctx, "DRAFT", nil)
 	if err != nil || drafts["Drop"] != "draft" {
 		t.Fatalf("removal crossed kinds: %v, %v", drafts, err)
 	}

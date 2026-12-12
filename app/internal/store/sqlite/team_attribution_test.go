@@ -40,7 +40,7 @@ func saveAgent(t *testing.T, s *Coordination, uid, username string) {
 	t.Helper()
 	profile := team.Profile{ID: uid, Name: username, Username: username, Role: "Developer", Harness: team.HarnessClaude,
 		Model: "sonnet", Effort: "high", Languages: []string{"go"}, Assigned: []string{}, AssignedGroups: []string{}}
-	if err := s.SaveTeamAgents(context.Background(), []team.Profile{profile}, false); err != nil {
+	if err := s.SaveTeamAgents(context.Background(), []team.Profile{profile}); err != nil {
 		t.Fatal(err)
 	}
 }

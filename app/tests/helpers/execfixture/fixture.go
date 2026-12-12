@@ -21,14 +21,15 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
+	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
 	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
@@ -64,7 +65,7 @@ type Options struct {
 	// Knowledge replaces the default one-document pack.
 	Knowledge []KnowledgeDoc
 	// Settings wraps the desktop settings reader, to inject read failures.
-	Settings func(next func(context.Context) (teammodel.DesktopSettings, error)) func(context.Context) (teammodel.DesktopSettings, error)
+	Settings func(next func(context.Context) (configuration.DesktopSettings, error)) func(context.Context) (configuration.DesktopSettings, error)
 	// Store wraps the issue-facing collaboration service for error-path tests.
 	Store func(issues.Store) issues.Store
 	// Durable wraps the execution checkpoint store, to inject write failures.
@@ -198,17 +199,17 @@ func Create(t *testing.T, dir string, options Options) Seed {
 	seed.Assignee = profile("Dev Agent", "dev", "Developer", options.AssigneeHarness)
 	seed.Reviewer = profile("Rev Agent", "rev", "Reviewer", options.ReviewerHarness)
 	seed.Assignee.Effort, seed.Reviewer.Effort = options.AssigneeEffort, options.ReviewerEffort
-	must(t, "save Team", db.SaveTeamAgents(ctx, []team.Profile{seed.Assignee, seed.Reviewer}, false))
-	project := working.Project{
+	must(t, "save Team", db.SaveTeamAgents(ctx, []team.Profile{seed.Assignee, seed.Reviewer}))
+	project := projectmodel.Project{
 		ID:   seed.Project,
 		Name: "Fixture",
-		Repositories: []working.Repository{
+		Repositories: []projectmodel.Repository{
 			{ID: "repo-primary-" + seed.Project, Name: "primary", Path: seed.Repos[0]},
 			{ID: "repo-secondary-" + seed.Project, Name: "secondary", Path: seed.Repos[1]},
 		},
 		DefaultRepository: "repo-primary-" + seed.Project,
 	}
-	must(t, "save project", db.SaveWorkingProjects(ctx, []working.Project{project}, false))
+	must(t, "save project", db.SaveWorkingProjects(ctx, []projectmodel.Project{project}))
 	issue := working.Issue{
 		ID:              seed.IssueID,
 		IssueKey:        "FIX",
@@ -343,7 +344,7 @@ func (f *Fixture) start(t *testing.T) {
 	f.open = true
 }
 
-func (f *Fixture) settingsReader() func(context.Context) (teammodel.DesktopSettings, error) {
+func (f *Fixture) settingsReader() func(context.Context) (configuration.DesktopSettings, error) {
 	if f.options.Settings == nil {
 		return f.DB.DesktopSettings
 	}
@@ -354,14 +355,14 @@ func (f *Fixture) settingsReader() func(context.Context) (teammodel.DesktopSetti
 func (f *Fixture) SetBudget(t *testing.T, cents int64, enforcement string) {
 	t.Helper()
 	must(t, "save budget", f.DB.SaveDesktopSettings(context.Background(),
-		teammodel.DesktopSettings{BudgetCents: cents, Currency: teammodel.CurrencyUSD, BudgetEnforcement: enforcement}, false))
+		configuration.DesktopSettings{BudgetCents: cents, Currency: configuration.CurrencyUSD, BudgetEnforcement: enforcement}))
 }
 
 // SetNativeProfile saves the native harness profile the way the settings screen does.
 func (f *Fixture) SetNativeProfile(t *testing.T, profile string) {
 	t.Helper()
 	must(t, "save native profile", f.DB.SaveDesktopSettings(context.Background(),
-		teammodel.DesktopSettings{Currency: teammodel.CurrencyUSD, NativeProfile: profile}, false))
+		configuration.DesktopSettings{Currency: configuration.CurrencyUSD, NativeProfile: profile}))
 }
 
 // SetResolver replaces the harness preflight.

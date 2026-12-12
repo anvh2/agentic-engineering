@@ -1,4 +1,4 @@
-package discovery
+package configuration
 
 // Status describes native executable discovery and login.
 type Status struct {

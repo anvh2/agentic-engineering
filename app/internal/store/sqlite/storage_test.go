@@ -13,7 +13,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 )
 
 func TestOpenMigratesOnceAndSetsPragmas(t *testing.T) {
@@ -260,22 +260,22 @@ func TestSampleRecordCleanupKeepsEditedAndUsedData(t *testing.T) {
 		"Working methodology":    "# Working Methodology\n\nMy own method.",
 		"Feedback & lessons":     "# Feedback & Lessons\n\nHuman-approved calibration only.",
 	}
-	if err := db.SaveGlobalKnowledge(ctx, "DOCUMENT", documents, false); err != nil {
+	if err := db.SaveGlobalKnowledge(ctx, "DOCUMENT", documents); err != nil {
 		t.Fatal(err)
 	}
-	sample := func(id, name, description string, paths ...string) working.Project {
-		project := working.Project{ID: id, Name: name, Description: description}
+	sample := func(id, name, description string, paths ...string) projectmodel.Project {
+		project := projectmodel.Project{ID: id, Name: name, Description: description}
 		for _, path := range paths {
-			project.Repositories = append(project.Repositories, working.Repository{ID: id + path, Name: path, Path: path})
+			project.Repositories = append(project.Repositories, projectmodel.Repository{ID: id + path, Name: path, Path: path})
 		}
 		return project
 	}
-	projects := []working.Project{
+	projects := []projectmodel.Project{
 		sample("p1", "Agentic Engineering", "Personal AI engineering environment", "~/dev/agentic-engineering", "~/dev/shared-go-kit"),
 		sample("p2", "Nexora OS", "AI-native operating system", "~/dev/nexora-os", "~/dev/shared-go-kit", "/work/real"),
 		sample("p3", "CloudFarm", "My real farm project", "~/dev/cloudfarm"),
 	}
-	if err := db.SaveWorkingProjects(ctx, projects, false); err != nil {
+	if err := db.SaveWorkingProjects(ctx, projects); err != nil {
 		t.Fatal(err)
 	}
 	migrations, err := loadMigrations()

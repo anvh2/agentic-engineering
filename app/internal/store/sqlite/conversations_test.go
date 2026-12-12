@@ -10,6 +10,7 @@ import (
 	"time"
 
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -40,7 +41,7 @@ func newConversationFixture(t *testing.T) *conversationFixture {
 		ID: conversationIssue, IssueKey: "TEST", Project: "test", Title: "Fixture", Status: working.Todo,
 		Priority: working.NoPriority, WorkspacePolicy: working.Isolated, CommitPolicy: working.NoCommits,
 	}
-	if err := db.SaveWorkingProjects(ctx, []working.Project{{ID: "test", Name: "Fixture"}}, false); err != nil {
+	if err := db.SaveWorkingProjects(ctx, []projectmodel.Project{{ID: "test", Name: "Fixture"}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.SaveWorkingIssue(ctx, issue); err != nil {

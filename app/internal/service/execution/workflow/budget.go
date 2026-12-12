@@ -7,9 +7,9 @@ import (
 	"strings"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 // softBudgetPercent is the share of the budget at which the Director is told
@@ -86,12 +86,12 @@ type budgetVerdict struct {
 	stop     bool
 }
 
-func decideBudget(settings team.DesktopSettings, spend budgetSpend) budgetVerdict {
+func decideBudget(settings configuration.DesktopSettings, spend budgetSpend) budgetVerdict {
 	if settings.BudgetCents <= 0 {
 		return budgetVerdict{}
 	}
 	limit := settings.BudgetCents * microUSDPerCent
-	hard := settings.Enforcement() == team.BudgetEnforcementHard
+	hard := settings.Enforcement() == configuration.BudgetEnforcementHard
 	switch {
 	case spend.micro >= limit && hard:
 		return budgetVerdict{decision: budgetDecisionHardStop, stop: true}
@@ -150,12 +150,12 @@ func (s *Service) budgetGate(ctx context.Context, e *execution, trace *tracing.A
 		s.mu.Unlock()
 		// The mode in force is unknown. Only a previously read, non-HARD budget
 		// lets the turn proceed; anything else could be a hard budget, so it stops.
-		if last != nil && last.Enforcement() != team.BudgetEnforcementHard {
+		if last != nil && last.Enforcement() != configuration.BudgetEnforcementHard {
 			s.recordBudgetDecision(e, trace, span, *last, budgetSpend{}, last.BudgetCents*microUSDPerCent, budgetVerdict{decision: budgetDecisionSettingsUnreadable}, observability.CoverageStatusUnavailable)
 			return 0, nil
 		}
 		verdict := budgetVerdict{decision: budgetDecisionSettingsUnreadable, stop: true}
-		unknown := team.DesktopSettings{}
+		unknown := configuration.DesktopSettings{}
 		s.recordBudgetDecision(e, trace, span, unknown, budgetSpend{}, 0, verdict, observability.CoverageStatusUnavailable)
 		return 0, fmt.Errorf("%w: the budget settings could not be read", erp.IssueBudgetUnverifiable)
 	}
@@ -166,7 +166,7 @@ func (s *Service) budgetGate(ctx context.Context, e *execution, trace *tracing.A
 		return 0, nil
 	}
 	limit := settings.BudgetCents * microUSDPerCent
-	hard := settings.Enforcement() == team.BudgetEnforcementHard
+	hard := settings.Enforcement() == configuration.BudgetEnforcementHard
 	spend, err := s.issueSpend(ctx, e)
 	if err != nil {
 		verdict := budgetVerdict{decision: budgetDecisionSpendUnreadable, stop: hard}
@@ -199,7 +199,7 @@ func (s *Service) budgetGate(ctx context.Context, e *execution, trace *tracing.A
 
 // recordBudgetDecision persists a decision once per attempt and decision kind:
 // an activity entry, a budget snapshot and a trace event.
-func (s *Service) recordBudgetDecision(e *execution, trace *tracing.Attempt, span *tracing.Span, settings team.DesktopSettings, spend budgetSpend, limit int64, v budgetVerdict, coverage observability.CoverageStatus) {
+func (s *Service) recordBudgetDecision(e *execution, trace *tracing.Attempt, span *tracing.Span, settings configuration.DesktopSettings, spend budgetSpend, limit int64, v budgetVerdict, coverage observability.CoverageStatus) {
 	key := fmt.Sprintf("%d/%s", e.view.Attempt, v.decision)
 	s.mu.Lock()
 	if e.budgetDecisions == nil {
@@ -216,7 +216,7 @@ func (s *Service) recordBudgetDecision(e *execution, trace *tracing.Attempt, spa
 		return
 	}
 	guarantee := guaranteeNotApplicable
-	if settings.BudgetCents > 0 && settings.Enforcement() == team.BudgetEnforcementHard {
+	if settings.BudgetCents > 0 && settings.Enforcement() == configuration.BudgetEnforcementHard {
 		if coverage == observability.CoverageStatusUnavailable {
 			guarantee = guaranteeNone
 		} else {
@@ -238,7 +238,7 @@ func (s *Service) recordBudgetDecision(e *execution, trace *tracing.Attempt, spa
 	trace.Budget(key, limitPtr, &known, coverage)
 }
 
-func budgetText(decision string, settings team.DesktopSettings, spend budgetSpend, limit int64) string {
+func budgetText(decision string, settings configuration.DesktopSettings, spend budgetSpend, limit int64) string {
 	figures := fmt.Sprintf("reported estimate $%.2f of $%.2f", float64(spend.micro)/1e6, float64(limit)/1e6)
 	switch decision {
 	case budgetDecisionHardStop:
@@ -252,12 +252,12 @@ func budgetText(decision string, settings team.DesktopSettings, spend budgetSpen
 	case budgetDecisionHarnessUnmeasurable:
 		return "Hard budget stopped before a Codex turn: this harness reports no cost and provides no native dollar cap. Use a cost-reporting harness or switch to warn only."
 	case budgetDecisionSettingsUnreadable:
-		if settings.BudgetCents > 0 && settings.Enforcement() != team.BudgetEnforcementHard {
+		if settings.BudgetCents > 0 && settings.Enforcement() != configuration.BudgetEnforcementHard {
 			return "Budget settings could not be read; continuing under the last known warn-only budget"
 		}
 		return "Budget settings could not be read, so a hard budget cannot be ruled out: execution stopped before the next turn. Retry once the settings can be read, or switch the budget to warn only."
 	case budgetDecisionSpendUnreadable:
-		if settings.Enforcement() == team.BudgetEnforcementHard {
+		if settings.Enforcement() == configuration.BudgetEnforcementHard {
 			return "Recorded spend could not be read: execution stopped before the next turn because a hard budget cannot be checked"
 		}
 		return "Recorded spend could not be read; the warn-only budget was not checked for this turn"

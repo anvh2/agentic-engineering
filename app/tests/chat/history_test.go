@@ -100,7 +100,7 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 		Role:     "Developer",
 		Harness:  "Claude",
 	}
-	if err := db.SaveTeamAgents(ctx, []team.Profile{profile}, false); err != nil {
+	if err := db.SaveTeamAgents(ctx, []team.Profile{profile}); err != nil {
 		t.Fatal(err)
 	}
 	started := filepath.Join(dir, "hanging")
@@ -247,7 +247,7 @@ func TestHarnessSessionIsResumedWithRecapOnlyAsFallback(t *testing.T) {
 		Role:     "Developer",
 		Harness:  "Claude",
 	}
-	if err := db.SaveTeamAgents(ctx, []team.Profile{profile}, false); err != nil {
+	if err := db.SaveTeamAgents(ctx, []team.Profile{profile}); err != nil {
 		t.Fatal(err)
 	}
 	binary, root := fakeClaude(t), knowledgePack(t)

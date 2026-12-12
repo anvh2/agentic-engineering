@@ -19,6 +19,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	teamSvc "github.com/anvh2/agentic-engineering/app/internal/service/team"
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
@@ -154,24 +155,24 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 	if err := coord.SaveRoles(ctx, map[string]string{
 		"Developer": "ROLE_DEV_RULE: Write clean Go code and run tests.",
 		"Reviewer":  "ROLE_REV_RULE: Verify acceptance criteria independently.",
-	}, false); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := coord.SaveGlobalKnowledge(ctx, "DOCUMENT", map[string]string{
 		"Approved Principle": "GLOBAL_APPROVED_DOC: Evidence over assumptions.",
-	}, false); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := coord.SaveGlobalKnowledge(ctx, "DRAFT", map[string]string{
 		"Unpublished Draft": "SECRET_UNPUBLISHED_DRAFT: Must never be injected.",
-	}, false); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 
 	knowledgeRoot := createMockKnowledgePack(t)
 	if err := coord.SaveKnowledgeSource(ctx, map[string]string{
 		"root": knowledgeRoot, "repository": "", "ref": "main", "manifest": "",
-	}, false); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -180,20 +181,20 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 	initGitRepo(t, repo1, map[string]string{".gitignore": ".worktrees/\n", "hello.txt": "before\n"})
 	initGitRepo(t, repo2, map[string]string{".gitignore": ".worktrees/\n", "lib.txt": "v1\n"})
 
-	project := working.Project{
+	project := projectmodel.Project{
 		ID:   "proj-e2e",
 		Name: "E2E Project",
-		Profile: working.ProjectProfile{
+		Profile: projectmodel.ProjectProfile{
 			Application:  "desktop",
 			Instructions: "PROJECT_PROFILE_INSTR: Keep changes minimal.",
 		},
-		Repositories: []working.Repository{
+		Repositories: []projectmodel.Repository{
 			{ID: "repo-1", Name: "primary", Path: repo1},
 			{ID: "repo-2", Name: "secondary", Path: repo2},
 		},
 		DefaultRepository: "repo-1",
 	}
-	if err := coord.SaveWorkingProjects(ctx, []working.Project{project}, false); err != nil {
+	if err := coord.SaveWorkingProjects(ctx, []projectmodel.Project{project}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -281,7 +282,7 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 			if err := coord.SaveRoles(ctx, map[string]string{
 				"Developer": "MUTATED_MID_RUN_ROLE",
 				"Reviewer":  "ROLE_REV_RULE: Verify acceptance criteria independently.",
-			}, false); err != nil {
+			}); err != nil {
 				return err
 			}
 			// Modify files in both linked worktrees (spec.Workdir and spec.AddDirs[0]).

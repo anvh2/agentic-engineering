@@ -8,13 +8,13 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
-	model "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 // profileLean is the profile that reduces Agentic Engineering's own overhead;
 // it changes no native capability (see agent.LaunchLean).
-const profileLean = model.NativeProfileLean
+const profileLean = configuration.NativeProfileLean
 
 // nativeProfile resolves the profile a turn will really run with. The Director's
 // choice applies where the harness can honour it, which is Claude and Codex
@@ -22,14 +22,14 @@ const profileLean = model.NativeProfileLean
 // pretending to be lean. An unreadable setting is NATIVE, the unchanged default.
 func (s *Service) nativeProfile(ctx context.Context, harness string) (applied string) {
 	if s.settings == nil {
-		return model.NativeProfileNative
+		return configuration.NativeProfileNative
 	}
 	settings, err := s.settings(ctx)
-	if err != nil || settings.Profile() != model.NativeProfileLean ||
+	if err != nil || settings.Profile() != configuration.NativeProfileLean ||
 		(!strings.EqualFold(harness, team.HarnessClaude) && !strings.EqualFold(harness, team.HarnessCodex)) {
-		return model.NativeProfileNative
+		return configuration.NativeProfileNative
 	}
-	return model.NativeProfileLean
+	return configuration.NativeProfileLean
 }
 
 // launchConfig resolves the effective launch configuration of the

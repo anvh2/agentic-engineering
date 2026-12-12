@@ -1,11 +1,11 @@
 import type { Agent } from "../types";
 import { ListAgentModels } from "../wailsjs/go/cmd/AgentConnection";
-import type { discovery } from "../wailsjs/go/models";
+import type { configuration } from "../wailsjs/go/models";
 import { configuredPath } from "./agent-connection";
 import { nativeRuntime } from "./issue-runtime";
 
 /** The models a harness's own CLI offers, the same list its /model command shows. */
-export interface ModelCatalog { state: "ready" | "error"; options: discovery.ModelOption[]; error: string }
+export interface ModelCatalog { state: "ready" | "error"; options: configuration.ModelOption[]; error: string }
 
 const catalogs: Partial<Record<Agent, ModelCatalog>> = {};
 const pending: Partial<Record<Agent, Promise<void>>> = {};

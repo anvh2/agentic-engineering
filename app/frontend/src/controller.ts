@@ -235,7 +235,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       try{
         const pack=isJSON?await importKnowledgeJSON(json):await syncKnowledge(url,selectedRef);
         await persistKnowledgeSource(pack);
-        await syncRoles(state,false,{});
+        await syncRoles(state,{});
         state.knowledgePack=pack;
         resetWorkspace();
         const valid=new Set(pack.entries.map(e=>e.id));
@@ -273,7 +273,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
     if(data.globalSave){
       const name=data.globalSave,content=el.closest("[data-global-document]")?.querySelector("textarea")?.value;
       if(content===undefined)return;
-      try { await syncGlobalKnowledge(state,"DOCUMENT",false,{[name]:content}); }
+      try { await syncGlobalKnowledge(state,"DOCUMENT",{[name]:content}); }
       catch(error) { window.alert(String(error)); return; }
       workspace.globalEdits.delete(name);invalidateExecutionContextPreview();render();return;
     }
@@ -288,7 +288,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       const pack=state.knowledgePack,id=workspace.active,content=workspace.edits.get(id);
       if(!pack||!pack.entries.some(e=>e.id===id)||content===undefined)return;
       const key=draftKey(pack,id);
-      try { await syncGlobalKnowledge(state,"DRAFT",false,{[key]:content}); }
+      try { await syncGlobalKnowledge(state,"DRAFT",{[key]:content}); }
       catch(error) { window.alert(String(error)); return; }
       state.knowledgeDrafts??={};
       state.knowledgeDrafts[key]=content;
@@ -401,7 +401,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       if(modal==="project"){state.projects.push({id,name,description:value("new-description"),repos:[],knowledge:{}});page="Projects";projectFilter=id;detail=id;}
       else if(modal==="repo"&&project){let repoID=value("new-repo");if(!repoID&&name){let repo=state.repos.find((r)=>r.path===name);if(!repo){repo={id,name:name.split("/").filter(Boolean).pop()||name,path:name};state.repos.push(repo)}repoID=repo.id;}if(repoID&&!project.repos.includes(repoID))project.repos.push(repoID);}
       else if(modal==="role"){if(Object.hasOwn(state.roles,name)){window.alert("Role already exists.");return;}
-      if(["__proto__","constructor","prototype"].includes(name)){window.alert("Invalid role name.");return;}try { const instructions=value("new-description"); await syncRoles(state,false,{[name]:instructions}); state.roles[name]=instructions; roleSelected=name; detail="role-detail"; } catch(error) { window.alert(String(error)); return; }}
+      if(["__proto__","constructor","prototype"].includes(name)){window.alert("Invalid role name.");return;}try { const instructions=value("new-description"); await syncRoles(state,{[name]:instructions}); state.roles[name]=instructions; roleSelected=name; detail="role-detail"; } catch(error) { window.alert(String(error)); return; }}
       if((modal==="project"||modal==="repo")&&!await persistProjects()){
         if(modal==="project") state.projects = state.projects.filter(project => project.id !== id);
         return;
@@ -409,10 +409,10 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       modal="";
     }
     else if(data.unlink&&project){project.repos=project.repos.filter((id)=>id!==data.unlink);for(const path of Object.keys(project.sources??{})){project.sources![path]=project.sources![path].filter(id=>id!==data.unlink);}if(project.defaultRepo===data.unlink)project.defaultRepo=project.repos[0];if(!await persistProjects())return;}
-    else if("saveRole" in data){if(roleReadOnly(state,roleSelected))return;try{const instructions=value("role-knowledge");await syncRoles(state,false,{[roleSelected]:instructions});state.roles[roleSelected]=instructions;}catch(error){window.alert(String(error));return;}}
-    else if("saveBudget" in data){try{await syncDesktopSettings(state,false,{budgetCents:budgetCentsFrom(value("budget")),budgetEnforcement:value("budget-enforcement")==="HARD"?"HARD":"WARN",nativeProfile:state.settings.nativeProfile??"NATIVE",knowledgeLoading:state.settings.knowledgeLoading??"MANIFEST_FIRST"},true);}catch(error){const field=document.getElementById("budget"),note=document.getElementById("budget-error");if(!field||!note){window.alert(String(error));return;}field.setAttribute("aria-invalid","true");note.textContent="Not saved. "+String(error).replace(/^Error:\s*/,"");note.hidden=false;field.focus();return;}}
-    else if("saveRuntime" in data){try{await syncDesktopSettings(state,false,{...state.settings,knowledgeLoading:value("knowledge-loading")==="FULL_BOOTSTRAP"?"FULL_BOOTSTRAP":"MANIFEST_FIRST"},true);}catch(error){window.alert(String(error));return;}}
-    else if("saveProfile" in data){try{await syncDesktopSettings(state,false,{...state.settings,nativeProfile:value("native-profile")==="LEAN"?"LEAN":"NATIVE"},true);}catch(error){window.alert(String(error));return;}}
+    else if("saveRole" in data){if(roleReadOnly(state,roleSelected))return;try{const instructions=value("role-knowledge");await syncRoles(state,{[roleSelected]:instructions});state.roles[roleSelected]=instructions;}catch(error){window.alert(String(error));return;}}
+    else if("saveBudget" in data){try{await syncDesktopSettings(state,{budgetCents:budgetCentsFrom(value("budget")),budgetEnforcement:value("budget-enforcement")==="HARD"?"HARD":"WARN",nativeProfile:state.settings.nativeProfile??"NATIVE",knowledgeLoading:state.settings.knowledgeLoading??"MANIFEST_FIRST"},true);}catch(error){const field=document.getElementById("budget"),note=document.getElementById("budget-error");if(!field||!note){window.alert(String(error));return;}field.setAttribute("aria-invalid","true");note.textContent="Not saved. "+String(error).replace(/^Error:\s*/,"");note.hidden=false;field.focus();return;}}
+    else if("saveRuntime" in data){try{await syncDesktopSettings(state,{...state.settings,knowledgeLoading:value("knowledge-loading")==="FULL_BOOTSTRAP"?"FULL_BOOTSTRAP":"MANIFEST_FIRST"},true);}catch(error){window.alert(String(error));return;}}
+    else if("saveProfile" in data){try{await syncDesktopSettings(state,{...state.settings,nativeProfile:value("native-profile")==="LEAN"?"LEAN":"NATIVE"},true);}catch(error){window.alert(String(error));return;}}
     else return;
     render();
   });

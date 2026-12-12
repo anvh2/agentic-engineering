@@ -7,21 +7,21 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	serviceteam "github.com/anvh2/agentic-engineering/app/internal/service/team"
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
 // failingAfter lets the first n settings reads through and fails every later one.
-func failingAfter(n int32) func(func(context.Context) (team.DesktopSettings, error)) func(context.Context) (team.DesktopSettings, error) {
+func failingAfter(n int32) func(func(context.Context) (configuration.DesktopSettings, error)) func(context.Context) (configuration.DesktopSettings, error) {
 	var reads atomic.Int32
-	return func(next func(context.Context) (team.DesktopSettings, error)) func(context.Context) (team.DesktopSettings, error) {
-		return func(ctx context.Context) (team.DesktopSettings, error) {
+	return func(next func(context.Context) (configuration.DesktopSettings, error)) func(context.Context) (configuration.DesktopSettings, error) {
+		return func(ctx context.Context) (configuration.DesktopSettings, error) {
 			if reads.Add(1) > n {
-				return team.DesktopSettings{}, errors.New("settings store unavailable")
+				return configuration.DesktopSettings{}, errors.New("settings store unavailable")
 			}
 			return next(ctx)
 		}
@@ -48,7 +48,7 @@ func TestUnreadableBudgetSettingsStopTheTurnInsteadOfFailingOpen(t *testing.T) {
 
 func TestHardBudgetRejectsHarnessWithoutCostOrNativeCapBeforeFirstTurn(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria, AssigneeHarness: serviceteam.HarnessCodex})
-	f.SetBudget(t, 400, team.BudgetEnforcementHard)
+	f.SetBudget(t, 400, configuration.BudgetEnforcementHard)
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)
 	stopped := f.Wait(t, issues.PhaseFailed)
@@ -65,7 +65,7 @@ func TestHardBudgetRejectsHarnessWithoutCostOrNativeCapBeforeFirstTurn(t *testin
 func TestUnreadableSettingsKeepRunningUnderAKnownWarnOnlyBudget(t *testing.T) {
 	// Reads: attempt trace start (1), first turn gate (2); the review gate fails.
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Settings: failingAfter(2)})
-	f.SetBudget(t, 4000, team.BudgetEnforcementWarn)
+	f.SetBudget(t, 4000, configuration.BudgetEnforcementWarn)
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)

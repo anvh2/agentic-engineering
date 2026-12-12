@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 type unavailableSpendStore struct{ Store }
@@ -17,8 +17,8 @@ func (unavailableSpendStore) ObjectiveSpend(context.Context, string) (core.Spend
 }
 
 func TestHardBudgetStopsWhenSpendPersistenceCannotBeRead(t *testing.T) {
-	s := &Service{store: unavailableSpendStore{}, settings: func(context.Context) (team.DesktopSettings, error) {
-		return team.DesktopSettings{BudgetCents: 100, BudgetEnforcement: team.BudgetEnforcementHard}, nil
+	s := &Service{store: unavailableSpendStore{}, settings: func(context.Context) (configuration.DesktopSettings, error) {
+		return configuration.DesktopSettings{BudgetCents: 100, BudgetEnforcement: configuration.BudgetEnforcementHard}, nil
 	}}
 	e := &execution{}
 	e.view.ObjectiveID = "objective"
@@ -32,13 +32,13 @@ func TestHardBudgetStopsWhenSpendPersistenceCannotBeRead(t *testing.T) {
 
 func TestDecideBudgetPolicy(t *testing.T) {
 	const cent = microUSDPerCent
-	warn := team.DesktopSettings{BudgetCents: 100, BudgetEnforcement: team.BudgetEnforcementWarn} // $1.00
-	hard := team.DesktopSettings{BudgetCents: 100, BudgetEnforcement: team.BudgetEnforcementHard}
-	none := team.DesktopSettings{BudgetEnforcement: team.BudgetEnforcementHard}
+	warn := configuration.DesktopSettings{BudgetCents: 100, BudgetEnforcement: configuration.BudgetEnforcementWarn} // $1.00
+	hard := configuration.DesktopSettings{BudgetCents: 100, BudgetEnforcement: configuration.BudgetEnforcementHard}
+	none := configuration.DesktopSettings{BudgetEnforcement: configuration.BudgetEnforcementHard}
 	complete := func(micro int64) budgetSpend { return budgetSpend{micro: micro, reported: 2} }
 	cases := []struct {
 		name     string
-		settings team.DesktopSettings
+		settings configuration.DesktopSettings
 		spend    budgetSpend
 		decision string
 		stop     bool
@@ -50,7 +50,7 @@ func TestDecideBudgetPolicy(t *testing.T) {
 		{"warn mode never stops", warn, complete(100 * cent), budgetDecisionExceeded, false},
 		{"hard mode stops exactly at the limit", hard, complete(100 * cent), budgetDecisionHardStop, true},
 		{"hard mode stops past the limit", hard, complete(250 * cent), budgetDecisionHardStop, true},
-		{"unset enforcement is warn", team.DesktopSettings{BudgetCents: 100}, complete(150 * cent), budgetDecisionExceeded, false},
+		{"unset enforcement is warn", configuration.DesktopSettings{BudgetCents: 100}, complete(150 * cent), budgetDecisionExceeded, false},
 		{"hard mode with no reported cost cannot promise a limit", hard, budgetSpend{unreported: 2}, budgetDecisionUnmeasurable, true},
 		{"hard mode with only unmeasured turns cannot promise a limit", hard, budgetSpend{unmeasured: 1}, budgetDecisionUnmeasurable, true},
 		{"warn mode with no reported cost is silent", warn, budgetSpend{unreported: 2}, "", false},

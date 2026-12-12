@@ -10,10 +10,10 @@ import (
 
 	"github.com/google/uuid"
 
+	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
-	model "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 // The engineering knowledge release verified for issue execution.
@@ -152,5 +152,5 @@ func (s *Service) manifestFirst(ctx context.Context) bool {
 		return true
 	}
 	settings, err := s.settings(ctx)
-	return err != nil || settings.Loading() == model.KnowledgeManifestFirst
+	return err != nil || settings.Loading() == configuration.KnowledgeManifestFirst
 }

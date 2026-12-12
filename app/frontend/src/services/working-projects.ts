@@ -1,5 +1,5 @@
 import { WorkingProjects } from "../wailsjs/go/cmd/IssueRuntime";
-import { working } from "../wailsjs/go/models";
+import { project as projectModel } from "../wailsjs/go/models";
 import type { AppState, DeliveryPolicyValue } from "../types";
 import { nativeRuntime } from "./issue-runtime";
 import { setProjectPrefixes } from "./work-board";
@@ -7,9 +7,9 @@ import { setProjectPrefixes } from "./work-board";
 const policies:DeliveryPolicyValue[]=["KEEP_ISOLATED","EXPORT_PATCHES","LOCAL_COMMITS","PULL_REQUESTS"];
 const policyOf=(value:string):DeliveryPolicyValue=>policies.find(p=>p===value)??"KEEP_ISOLATED";
 
-export async function syncWorkingProjects(state: AppState, options: {migrate?: boolean; save?: boolean}): Promise<void> {
+export async function syncWorkingProjects(state: AppState, options: {save?: boolean}): Promise<void> {
   if (!nativeRuntime()) return;
-  const input = options.save || options.migrate ? state.projects.map(project => working.Project.createFrom({
+  const input = options.save ? state.projects.map(project => projectModel.Project.createFrom({
     id: project.id,
     name: project.name,
     description: project.description,
@@ -24,14 +24,7 @@ export async function syncWorkingProjects(state: AppState, options: {migrate?: b
     deliveryPolicy: project.deliveryPolicy ?? "KEEP_ISOLATED",
     deliveryDependencies: project.deliveryDependencies ?? [],
   })) : [];
-  let rows: working.Project[];
-  try {
-    rows = await WorkingProjects(input, Boolean(options.migrate));
-  } catch (error) {
-    if (!options.migrate || String(error).includes("desktop is not ready")) throw error;
-    window.alert("Some projects could not be imported. The original projects are still on this desktop. " + String(error));
-    rows = await WorkingProjects([], false);
-  }
+  const rows: projectModel.Project[] = await WorkingProjects(input);
   state.projects = (rows ?? []).map(project => ({
     id: project.id,
     name: project.name,

@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // ExecutionContextSource is the backend configuration data needed to build an
@@ -33,7 +33,7 @@ type ExecutionContextSource struct {
 	// Loaded from the persisted knowledge source when Profile.KnowledgeRoot is empty.
 	KnowledgeRoot string
 	// Project is the globally selected project. Nil means no project is selected.
-	Project *working.Project
+	Project *projectmodel.Project
 	// RepositoryDirs are the resolved local paths for the project's repositories,
 	// used to auto-detect languages.
 	RepositoryDirs []string
@@ -88,15 +88,15 @@ type ExecutionContextPreview struct {
 	// ProjectName is the display name of the applied project.
 	ProjectName string `json:"projectName,omitempty"`
 	// ProjectProfile contains the project technology and instruction profile.
-	ProjectProfile *working.ProjectProfile `json:"projectProfile,omitempty"`
+	ProjectProfile *projectmodel.ProjectProfile `json:"projectProfile,omitempty"`
 	// ProjectTools contains enabled tools and non-secret usage notes.
-	ProjectTools map[string]working.ProjectTool `json:"projectTools,omitempty"`
+	ProjectTools map[string]projectmodel.ProjectTool `json:"projectTools,omitempty"`
 	// ProjectEnvironments contains non-secret environment references.
-	ProjectEnvironments []working.ProjectEnvironment `json:"projectEnvironments,omitempty"`
+	ProjectEnvironments []projectmodel.ProjectEnvironment `json:"projectEnvironments,omitempty"`
 	// ProjectSources contains repository discovery roots mapped to repo IDs.
 	ProjectSources map[string][]string `json:"projectSources,omitempty"`
 	// ProjectRepositories lists repositories linked to the project.
-	ProjectRepositories []working.Repository `json:"projectRepositories,omitempty"`
+	ProjectRepositories []projectmodel.Repository `json:"projectRepositories,omitempty"`
 	// ProjectKnowledge contains project-scoped document overrides.
 	ProjectKnowledge map[string]string `json:"projectKnowledge,omitempty"`
 	// EffectiveInstructions is the deterministic, composed configuration instructions
@@ -259,7 +259,7 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src Executio
 		p := src.Project
 		preview.ProjectID = p.ID
 		preview.ProjectName = p.Name
-		if p.Profile != (working.ProjectProfile{}) {
+		if p.Profile != (projectmodel.ProjectProfile{}) {
 			profile := p.Profile
 			preview.ProjectProfile = &profile
 		}
@@ -267,13 +267,13 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src Executio
 			preview.ProjectTools = p.Tools
 		}
 		if len(p.Environments) > 0 {
-			preview.ProjectEnvironments = append([]working.ProjectEnvironment(nil), p.Environments...)
+			preview.ProjectEnvironments = append([]projectmodel.ProjectEnvironment(nil), p.Environments...)
 		}
 		if len(p.Sources) > 0 {
 			preview.ProjectSources = p.Sources
 		}
 		if len(p.Repositories) > 0 {
-			preview.ProjectRepositories = append([]working.Repository(nil), p.Repositories...)
+			preview.ProjectRepositories = append([]projectmodel.Repository(nil), p.Repositories...)
 		}
 		if len(p.Knowledge) > 0 {
 			preview.ProjectKnowledge = p.Knowledge

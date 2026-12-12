@@ -12,6 +12,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -19,12 +20,11 @@ import (
 var issuePrefix = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,7}$`)
 
 type BoardStore interface {
-	WorkingProject(context.Context, string) (working.Project, error)
-	WorkingProjects(context.Context) ([]working.Project, error)
-	SaveWorkingProjects(context.Context, []working.Project, bool) error
+	WorkingProject(context.Context, string) (projectmodel.Project, error)
+	WorkingProjects(context.Context) ([]projectmodel.Project, error)
+	SaveWorkingProjects(context.Context, []projectmodel.Project) error
 	WorkingIssues(context.Context) ([]working.Issue, error)
 	WorkingIssue(context.Context, string) (working.Issue, error)
-	ImportWorkingIssues(context.Context, []working.Issue) error
 	SaveWorkingIssue(context.Context, working.Issue) error
 	CompleteIssueManually(ctx context.Context, issueID string, revision int64, reason string) error
 	AppendIssueComment(context.Context, string, working.Comment) (working.Comment, error)
@@ -33,28 +33,6 @@ type BoardStore interface {
 func (s *Service) Board(ctx context.Context) ([]working.Issue, error) {
 	result, err := s.board.WorkingIssues(ctx)
 	return result, s.boardError(err)
-}
-
-func (s *Service) ImportBoard(ctx context.Context, records []working.Issue) ([]working.Issue, error) {
-	for i := range records {
-		record := &records[i]
-		record.Revision = 0
-		if record.WorkspacePolicy == "" {
-			record.WorkspacePolicy = working.Isolated
-		}
-		if record.CommitPolicy == "" {
-			record.CommitPolicy = working.AllowCommits
-		}
-		if record.ID == "" || len(record.ID) > 128 || !record.Status.Valid() || !record.Priority.Valid() || !record.WorkspacePolicy.Allows(record.CommitPolicy) {
-			return nil, ErrInvalidRequest
-		}
-	}
-	if len(records) > 0 {
-		if err := s.board.ImportWorkingIssues(ctx, records); err != nil {
-			return nil, s.boardError(err)
-		}
-	}
-	return s.Board(ctx)
 }
 
 func (s *Service) SaveIssue(ctx context.Context, issue working.Issue) (working.Issue, error) {
@@ -149,7 +127,7 @@ func (s *Service) boardError(err error) error {
 // checkNewRepositories applies Start's repository rule to the links a save
 // adds. Links already stored are left alone: a checkout that has since moved
 // must not block saving the Director's projects.
-func (s *Service) checkNewRepositories(ctx context.Context, projects []working.Project) error {
+func (s *Service) checkNewRepositories(ctx context.Context, projects []projectmodel.Project) error {
 	if len(projects) == 0 {
 		return nil
 	}
@@ -176,7 +154,7 @@ func (s *Service) checkNewRepositories(ctx context.Context, projects []working.P
 	return nil
 }
 
-func (s *Service) Projects(ctx context.Context, projects []working.Project, importing bool) ([]working.Project, error) {
+func (s *Service) Projects(ctx context.Context, projects []projectmodel.Project) ([]projectmodel.Project, error) {
 	for _, p := range projects {
 		if p.ID == "" || strings.TrimSpace(p.Name) == "" || len(p.Repositories) > maxRepositories {
 			return nil, ErrInvalidRequest
@@ -188,22 +166,15 @@ func (s *Service) Projects(ctx context.Context, projects []working.Project, impo
 			}
 			linked = append(linked, r.ID)
 		}
-		// A one-time import keeps what the desktop held; delivery refuses an
-		// invalid declaration later with the same reason.
-		if importing {
-			continue
-		}
 		if err := delivery.ValidateDependencies(p.DeliveryDependencies, linked); err != nil {
 			return nil, fmt.Errorf("%w: project %q: %s", erp.DeliveryInvalid, p.Name, strings.TrimPrefix(err.Error(), delivery.ErrInvalidPlan.Error()+": "))
 		}
 	}
-	if !importing {
-		if err := s.checkNewRepositories(ctx, projects); err != nil {
-			return nil, err
-		}
+	if err := s.checkNewRepositories(ctx, projects); err != nil {
+		return nil, err
 	}
 	if len(projects) > 0 {
-		if err := s.board.SaveWorkingProjects(ctx, projects, importing); err != nil {
+		if err := s.board.SaveWorkingProjects(ctx, projects); err != nil {
 			return nil, s.boardError(err)
 		}
 	}

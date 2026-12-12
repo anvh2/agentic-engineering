@@ -1,4 +1,4 @@
-import {ImportWorkingIssues, ListWorkingIssues, SaveWorkingIssue} from "../wailsjs/go/cmd/IssueRuntime";
+import {ListWorkingIssues, SaveWorkingIssue} from "../wailsjs/go/cmd/IssueRuntime";
 import {working} from "../wailsjs/go/models";
 
 export const statuses = ["BACKLOG", "TODO", "IN_PROGRESS", "IN_REVIEW", "DONE"] as const;
@@ -13,7 +13,6 @@ export type Issue = Omit<working.Issue, "status" | "priority" | "comments" | "co
 export {manualDone as manualCompletion} from "./done-override";
 
 export const enumLabel = (value: string) => value.toLowerCase().split("_").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
-const legacyKey = "ae-work-board-v1";
 let records: Issue[] = [];
 let projectPrefixes = new Map<string,string>();
 
@@ -35,28 +34,9 @@ function asIssue(record: working.Issue): Issue {
 
 export function issues(): readonly Issue[] { return records; }
 
-export async function loadBoard(migrate = false): Promise<void> {
+export async function loadBoard(): Promise<void> {
   if (!isDesktop()) return;
-  let result: working.Issue[];
-  if (migrate) {
-    try {
-      const source = JSON.parse(localStorage.getItem(legacyKey) || "[]");
-      const old = Array.isArray(source) ? source : [];
-      const normalize = (value: string) => value.trim().toUpperCase().replace(/\s+/g, "_");
-      // Forward legacy fields to the Go import decoder before generated models discard them.
-      result = await ImportWorkingIssues(old.map(issue => ({
-        ...issue,
-        status: normalize(issue.status || "BACKLOG"),
-        priority: normalize(issue.priority || "NO_PRIORITY"),
-      } as working.Issue)));
-    } catch (error) {
-      if (String(error).includes("desktop is not ready")) throw error;
-      window.alert("Some Working issues could not be imported. The original issues are still on this desktop. " + String(error));
-      result = await ListWorkingIssues();
-    }
-  } else {
-    result = await ListWorkingIssues();
-  }
+  const result: working.Issue[] = await ListWorkingIssues();
   records = (result ?? []).map(asIssue);
 }
 

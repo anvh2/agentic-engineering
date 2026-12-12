@@ -15,8 +15,9 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
+	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // toolMarkers map a project file to the command its checks need.
@@ -217,7 +218,7 @@ var requiredProjectTools = map[string]bool{"git": true}
 // checkProjectTools applies the project's enabled tools to searchPath. A
 // missing required tool fails; a missing optional one, or an integration the
 // native harness owns, is returned as a note for the Execution Log.
-func checkProjectTools(tools map[string]working.ProjectTool, searchPath string) (notes []string, err error) {
+func checkProjectTools(tools map[string]projectmodel.ProjectTool, searchPath string) (notes []string, err error) {
 	names := make([]string, 0, len(tools))
 	for name, tool := range tools {
 		if tool.Enabled {
@@ -286,7 +287,7 @@ func (s *Service) preflightParticipant(ctx context.Context, e *execution, p *par
 	// agent works, instead of at that role's first turn. Whether an override
 	// is enforceable does not depend on the runtime profile, so the settings
 	// are not read again here.
-	if _, err := s.launchConfig(ctx, p, harnessKind(p.profile.Harness), team.NativeProfileNative); err != nil {
+	if _, err := s.launchConfig(ctx, p, harnessKind(p.profile.Harness), configuration.NativeProfileNative); err != nil {
 		return err
 	}
 	searchPath, probeErr := agent.HarnessSearchPath(ctx, harnessKind(p.profile.Harness), s.probeTimeout)

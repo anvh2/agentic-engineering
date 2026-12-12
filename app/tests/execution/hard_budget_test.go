@@ -6,10 +6,10 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	serviceteam "github.com/anvh2/agentic-engineering/app/internal/service/team"
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -27,7 +27,7 @@ func budgetEntries(view issues.Execution) []string {
 // and a retry after the Director raises the budget continues the same issue.
 func TestHardBudgetStopsBeforeTheNextTurnAndResumesAfterARaise(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria, ReviewerHarness: serviceteam.HarnessClaude})
-	f.SetBudget(t, 4, team.BudgetEnforcementHard) // $0.04
+	f.SetBudget(t, 4, configuration.BudgetEnforcementHard) // $0.04
 	assignee := kindOf(f.Harnesses.AssigneeHarness)
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(assignee, 100, 10, ptr(0.05))))
 	f.Start(t)
@@ -46,7 +46,7 @@ func TestHardBudgetStopsBeforeTheNextTurnAndResumesAfterARaise(t *testing.T) {
 		t.Fatalf("the stop must be recorded once with its reason: %v", entries)
 	}
 
-	f.SetBudget(t, 1000, team.BudgetEnforcementHard)
+	f.SetBudget(t, 1000, configuration.BudgetEnforcementHard)
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)
@@ -60,7 +60,7 @@ func TestHardBudgetStopsBeforeTheNextTurnAndResumesAfterARaise(t *testing.T) {
 // reported and nothing stops.
 func TestWarnBudgetReportsAndNeverStops(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
-	f.SetBudget(t, 4, team.BudgetEnforcementWarn)
+	f.SetBudget(t, 4, configuration.BudgetEnforcementWarn)
 	assignee := kindOf(f.Harnesses.AssigneeHarness)
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(assignee, 100, 10, ptr(0.05))))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
@@ -75,7 +75,7 @@ func TestWarnBudgetReportsAndNeverStops(t *testing.T) {
 // next turn is not started; the stop says why and a retry on warn only runs.
 func TestHardBudgetWithoutReportedCostStopsInsteadOfPretendingToProtect(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
-	f.SetBudget(t, 4, team.BudgetEnforcementHard)
+	f.SetBudget(t, 4, configuration.BudgetEnforcementHard)
 	assignee := kindOf(f.Harnesses.AssigneeHarness)
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(assignee, 100, 10, nil)))
 	f.Start(t)
@@ -89,7 +89,7 @@ func TestHardBudgetWithoutReportedCostStopsInsteadOfPretendingToProtect(t *testi
 	if entries := budgetEntries(stopped); len(entries) != 1 || !strings.Contains(entries[0], "cannot be measured") {
 		t.Fatalf("unmeasurable spend must be said, not silently ignored: %v", entries)
 	}
-	f.SetBudget(t, 4, team.BudgetEnforcementWarn)
+	f.SetBudget(t, 4, configuration.BudgetEnforcementWarn)
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)
@@ -110,7 +110,7 @@ func TestBudgetCapInsideATurnIsReportedAsTheBudget(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := execfixture.New(t, execfixture.Options{ReviewerHarness: serviceteam.HarnessClaude})
-			f.SetBudget(t, 4, team.BudgetEnforcementHard)
+			f.SetBudget(t, 4, configuration.BudgetEnforcementHard)
 			turn := f.Implement(change, cumulativeUsage(kindOf(f.Harnesses.AssigneeHarness), 100, 10, ptr(0.03)))
 			turn.Result.NativeError, turn.Result.ExitCode = tc.native, 1
 			f.AssigneeAdapter().Queue(turn)

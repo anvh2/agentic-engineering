@@ -19,18 +19,15 @@ import (
 const (
 	HarnessClaude = model.HarnessClaude
 	HarnessCodex  = model.HarnessCodex
-
-	maxExecutablePath = 4096
 )
 
 var usernamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
 
 type Profile = model.Profile
-type DesktopSettings = model.DesktopSettings
 
 type Repository interface {
 	TeamAgents(context.Context) ([]Profile, error)
-	SaveTeamAgents(context.Context, []Profile, bool) error
+	SaveTeamAgents(context.Context, []Profile) error
 }
 
 type Registry struct {
@@ -60,18 +57,6 @@ func (r *Registry) List(ctx context.Context) ([]Profile, error) {
 		return nil, erp.IssueExecutionFailed
 	}
 	return agents, nil
-}
-
-// Import seeds the registry exactly once from the desktop's previous local
-// profiles. The adapter checks the marker and inserts in the same transaction.
-func (r *Registry) Import(ctx context.Context, profiles []Profile) ([]Profile, error) {
-	if len(profiles) == 0 {
-		return r.List(ctx)
-	}
-	if err := r.save(ctx, profiles, true); err != nil {
-		return nil, err
-	}
-	return r.List(ctx)
 }
 
 type lifecycleRepository interface {
@@ -154,10 +139,6 @@ func (r *Registry) lifecycleError(err error, action string) error {
 }
 
 func (r *Registry) Save(ctx context.Context, profiles []Profile) error {
-	return r.save(ctx, profiles, false)
-}
-
-func (r *Registry) save(ctx context.Context, profiles []Profile, importing bool) error {
 	for _, p := range profiles {
 		if err := validate(p); err != nil {
 			return err
@@ -166,7 +147,7 @@ func (r *Registry) save(ctx context.Context, profiles []Profile, importing bool)
 			return erp.AgentEffortUnsupported
 		}
 	}
-	err := r.repository.SaveTeamAgents(ctx, profiles, importing)
+	err := r.repository.SaveTeamAgents(ctx, profiles)
 	if errors.Is(err, store.ErrUsernameTaken) {
 		return erp.AgentUsernameTaken
 	}
@@ -201,10 +182,10 @@ func validate(p Profile) error {
 
 type roleRepository interface {
 	Roles(context.Context) (map[string]string, error)
-	SaveRoles(context.Context, map[string]string, bool) error
+	SaveRoles(context.Context, map[string]string) error
 }
 
-func (r *Registry) Roles(ctx context.Context, records map[string]string, importing bool) (map[string]string, error) {
+func (r *Registry) Roles(ctx context.Context, records map[string]string) (map[string]string, error) {
 	repository, ok := r.repository.(roleRepository)
 	if !ok {
 		return nil, erp.IssueExecutionFailed
@@ -215,7 +196,7 @@ func (r *Registry) Roles(ctx context.Context, records map[string]string, importi
 		}
 	}
 	if len(records) > 0 {
-		if err := repository.SaveRoles(ctx, records, importing); err != nil {
+		if err := repository.SaveRoles(ctx, records); err != nil {
 			if errors.Is(err, model.ErrRoleReadOnly) {
 				return nil, erp.Conflict
 			}
@@ -228,11 +209,11 @@ func (r *Registry) Roles(ctx context.Context, records map[string]string, importi
 
 type globalKnowledgeRepository interface {
 	GlobalKnowledge(context.Context, string) (map[string]string, error)
-	SaveGlobalKnowledge(context.Context, string, map[string]string, bool) error
+	SaveGlobalKnowledge(context.Context, string, map[string]string) error
 	DeleteGlobalKnowledge(context.Context, string, string) error
 }
 
-func (r *Registry) GlobalKnowledge(ctx context.Context, kind string, records map[string]string, importing bool) (map[string]string, error) {
+func (r *Registry) GlobalKnowledge(ctx context.Context, kind string, records map[string]string) (map[string]string, error) {
 	repository, ok := r.repository.(globalKnowledgeRepository)
 	if !ok {
 		return nil, erp.IssueExecutionFailed
@@ -246,7 +227,7 @@ func (r *Registry) GlobalKnowledge(ctx context.Context, kind string, records map
 		}
 	}
 	if len(records) > 0 {
-		if err := repository.SaveGlobalKnowledge(ctx, kind, records, importing); err != nil {
+		if err := repository.SaveGlobalKnowledge(ctx, kind, records); err != nil {
 			r.log.Error(err, "save global knowledge")
 			return nil, erp.IssueExecutionFailed
 		}
@@ -278,25 +259,25 @@ func (r *Registry) DeleteGlobalKnowledge(ctx context.Context, kind, name string)
 
 type knowledgeSourceRepository interface {
 	KnowledgeSource(context.Context) (map[string]string, error)
-	SaveKnowledgeSource(context.Context, map[string]string, bool) error
+	SaveKnowledgeSource(context.Context, map[string]string) error
 }
 
 // KnowledgeSource stores the selected knowledge source and, in the same
 // transaction, reconciles the roles its manifest defines.
-func (r *Registry) KnowledgeSource(ctx context.Context, source map[string]string, importing bool) (map[string]string, error) {
-	saved, _, err := r.SyncKnowledgeSource(ctx, source, importing)
+func (r *Registry) KnowledgeSource(ctx context.Context, source map[string]string) (map[string]string, error) {
+	saved, _, err := r.SyncKnowledgeSource(ctx, source)
 	return saved, err
 }
 
 type roleSyncRepository interface {
-	SaveKnowledgeSourceAndRoles(context.Context, map[string]string, bool, model.RoleSource, []model.RoleDefinition) (model.RoleSyncResult, error)
+	SaveKnowledgeSourceAndRoles(context.Context, map[string]string, model.RoleSource, []model.RoleDefinition) (model.RoleSyncResult, error)
 	RoleRecords(context.Context) ([]model.RoleRecord, error)
 }
 
 // SyncKnowledgeSource is KnowledgeSource that also reports what the role
 // import changed. The manifest is read before anything is written, so an
 // unreadable or invalid pack leaves the previous source and roles in place.
-func (r *Registry) SyncKnowledgeSource(ctx context.Context, source map[string]string, importing bool) (map[string]string, model.RoleSyncResult, error) {
+func (r *Registry) SyncKnowledgeSource(ctx context.Context, source map[string]string) (map[string]string, model.RoleSyncResult, error) {
 	var result model.RoleSyncResult
 	repository, ok := r.repository.(knowledgeSourceRepository)
 	if !ok {
@@ -312,12 +293,12 @@ func (r *Registry) SyncKnowledgeSource(ctx context.Context, source map[string]st
 				r.log.Error(err, "read knowledge roles", "root", source["root"])
 				return nil, result, erp.KnowledgeFailed
 			}
-			result, err = syncer.SaveKnowledgeSourceAndRoles(ctx, source, importing, from, definitions)
+			result, err = syncer.SaveKnowledgeSourceAndRoles(ctx, source, from, definitions)
 			if err != nil {
 				r.log.Error(err, "save knowledge source and roles")
 				return nil, result, erp.IssueExecutionFailed
 			}
-		} else if err := repository.SaveKnowledgeSource(ctx, source, importing); err != nil {
+		} else if err := repository.SaveKnowledgeSource(ctx, source); err != nil {
 			r.log.Error(err, "save knowledge source")
 			return nil, result, erp.IssueExecutionFailed
 		}
@@ -339,113 +320,6 @@ func (r *Registry) RoleRecords(ctx context.Context) ([]model.RoleRecord, error) 
 		return nil, erp.IssueExecutionFailed
 	}
 	return records, nil
-}
-
-type desktopSettingsRepository interface {
-	DesktopSettings(context.Context) (model.DesktopSettings, error)
-	SaveDesktopSettings(context.Context, model.DesktopSettings, bool) error
-}
-
-func (r *Registry) DesktopSettings(ctx context.Context, settings model.DesktopSettings, importing bool, save bool) (model.DesktopSettings, error) {
-	repository, ok := r.repository.(desktopSettingsRepository)
-	if !ok {
-		return model.DesktopSettings{}, erp.IssueExecutionFailed
-	}
-	if save {
-		if settings.Currency == "" {
-			settings.Currency = model.CurrencyUSD
-		}
-		if settings.BudgetEnforcement == "" {
-			settings.BudgetEnforcement = model.BudgetEnforcementWarn
-		}
-		if settings.NativeProfile == "" {
-			settings.NativeProfile = model.NativeProfileNative
-		}
-		if settings.KnowledgeLoading == "" {
-			settings.KnowledgeLoading = model.KnowledgeManifestFirst
-		}
-		if settings.KnowledgeLoading != model.KnowledgeManifestFirst && settings.KnowledgeLoading != model.KnowledgeFullBootstrap {
-			return model.DesktopSettings{}, erp.Invalid(erp.SettingInvalid)
-		}
-		if settings.NativeProfile != model.NativeProfileNative && settings.NativeProfile != model.NativeProfileLean {
-			return model.DesktopSettings{}, erp.Invalid(erp.SettingInvalid)
-		}
-		if settings.BudgetEnforcement != model.BudgetEnforcementWarn && settings.BudgetEnforcement != model.BudgetEnforcementHard {
-			return model.DesktopSettings{}, erp.Invalid(erp.SettingInvalid)
-		}
-		if settings.Currency != model.CurrencyUSD {
-			return model.DesktopSettings{}, erp.Invalid(erp.SettingInvalid)
-		}
-		if settings.BudgetCents < 0 || settings.BudgetCents > model.MaxBudgetCents {
-			return model.DesktopSettings{}, erp.Invalid(erp.BudgetInvalid)
-		}
-		if err := repository.SaveDesktopSettings(ctx, settings, importing); err != nil {
-			r.log.Error(err, "save desktop settings")
-			return model.DesktopSettings{}, erp.IssueExecutionFailed
-		}
-	}
-	return repository.DesktopSettings(ctx)
-}
-
-type harnessSettingsRepository interface {
-	HarnessPaths(context.Context) (map[string]string, error)
-	SaveHarnessPaths(context.Context, map[string]string, bool) error
-}
-
-// HarnessPaths saves any given executable choices and returns all of them.
-func (r *Registry) HarnessPaths(ctx context.Context, paths map[string]string, importing bool) (map[string]string, error) {
-	repository, ok := r.repository.(harnessSettingsRepository)
-	if !ok {
-		return nil, erp.IssueExecutionFailed
-	}
-	for harness, path := range paths {
-		known := harness == HarnessClaude || harness == HarnessCodex
-		usable := path == "" || filepath.IsAbs(path) || strings.HasPrefix(path, "~/")
-		if !known || !usable || len(path) > maxExecutablePath {
-			return nil, erp.Invalid(erp.HarnessPathInvalid)
-		}
-	}
-	if len(paths) > 0 {
-		if err := repository.SaveHarnessPaths(ctx, paths, importing); err != nil {
-			r.log.Error(err, "save harness settings")
-			return nil, erp.IssueExecutionFailed
-		}
-	}
-	saved, err := repository.HarnessPaths(ctx)
-	if err != nil {
-		r.log.Error(err, "read harness settings")
-		return nil, erp.IssueExecutionFailed
-	}
-	return saved, nil
-}
-
-type preferenceRepository interface {
-	SelectedProject(context.Context) (string, error)
-	SaveSelectedProject(context.Context, string) error
-}
-
-// SelectedProject saves the Director's project selection when asked, and
-// returns the stored one.
-func (r *Registry) SelectedProject(ctx context.Context, project string, save bool) (string, error) {
-	repository, ok := r.repository.(preferenceRepository)
-	if !ok {
-		return "", erp.IssueExecutionFailed
-	}
-	if save {
-		if project == "" || len(project) > 128 {
-			return "", erp.IssueInvalid
-		}
-		if err := repository.SaveSelectedProject(ctx, project); err != nil {
-			r.log.Error(err, "save selected project")
-			return "", erp.IssueExecutionFailed
-		}
-	}
-	saved, err := repository.SelectedProject(ctx)
-	if err != nil {
-		r.log.Error(err, "read selected project")
-		return "", erp.IssueExecutionFailed
-	}
-	return saved, nil
 }
 
 type roleSkillRepository interface {

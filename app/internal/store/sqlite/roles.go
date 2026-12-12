@@ -53,27 +53,13 @@ func scanRoleRecords(rows *sql.Rows) ([]team.RoleRecord, error) {
 
 // SaveRoles stores Director-managed roles. A role owned by a knowledge source
 // is read-only and makes the whole batch fail with team.ErrRoleReadOnly.
-func (s *Coordination) SaveRoles(ctx context.Context, roles map[string]string, importing bool) error {
+func (s *Coordination) SaveRoles(ctx context.Context, roles map[string]string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		conflict := "ON CONFLICT(name) DO UPDATE SET instructions = excluded.instructions"
-		if importing {
-			result, err := tx.ExecContext(ctx, "INSERT INTO desktop_imports(source, imported_at) VALUES ('WORKING_ROLES', ?) ON CONFLICT(source) DO NOTHING", utcNow())
-			if err != nil {
-				return err
-			}
-			n, err := result.RowsAffected()
-			if err != nil || n == 0 {
-				return err
-			}
-			conflict = "ON CONFLICT(name) DO NOTHING"
-		}
 		for name, instructions := range roles {
 			var origin string
 			err := tx.QueryRowContext(ctx, "SELECT origin FROM roles WHERE name = ?", name).Scan(&origin)
 			if err == nil && origin == team.RoleImported {
-				if importing {
-					continue
-				}
 				return fmt.Errorf("%w: %s", team.ErrRoleReadOnly, name)
 			}
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -95,14 +81,11 @@ func (s *Coordination) SaveRoles(ctx context.Context, roles map[string]string, i
 // updates the stored role in place and agents keep their reference. A custom
 // role with the same name is never overwritten. A role the source no longer
 // lists is removed unless an agent uses it; then it is kept and marked retired.
-func (s *Coordination) SaveKnowledgeSourceAndRoles(ctx context.Context, source map[string]string, importing bool, from team.RoleSource, definitions []team.RoleDefinition) (team.RoleSyncResult, error) {
+func (s *Coordination) SaveKnowledgeSourceAndRoles(ctx context.Context, source map[string]string, from team.RoleSource, definitions []team.RoleDefinition) (team.RoleSyncResult, error) {
 	result := team.RoleSyncResult{Conflicts: []string{}}
 	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		result = team.RoleSyncResult{Conflicts: []string{}}
 		conflict := "ON CONFLICT(id) DO UPDATE SET root = excluded.root, repository = excluded.repository, ref = excluded.ref, manifest = excluded.manifest"
-		if importing {
-			conflict = "ON CONFLICT(id) DO NOTHING"
-		}
 		if _, err := tx.ExecContext(ctx, "INSERT INTO knowledge_source(id, root, repository, ref, manifest) VALUES (1, ?, ?, ?, ?) "+conflict,
 			source["root"], source["repository"], source["ref"], source["manifest"]); err != nil {
 			return err

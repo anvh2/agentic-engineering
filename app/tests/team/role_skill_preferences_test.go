@@ -33,7 +33,7 @@ func TestRoleSkillPreferencesPersistAcrossReopen(t *testing.T) {
 		}
 	}
 	registry, closeDB := open()
-	if _, err := registry.Roles(ctx, map[string]string{"Developer": "Builds", "Reviewer": "Reviews"}, false); err != nil {
+	if _, err := registry.Roles(ctx, map[string]string{"Developer": "Builds", "Reviewer": "Reviews"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := registry.SaveRoleSkillPreferences(ctx, "Developer", "CLAUDE", []string{"ui-ux-pro-max", "comfy", "comfy"}); err != nil {
@@ -80,7 +80,7 @@ func TestRoleSkillPreferencesValidation(t *testing.T) {
 		}
 	}()
 	registry := team.NewRegistry(storage.NewCoordination(db), logr.Discard())
-	if _, err := registry.Roles(ctx, map[string]string{"Developer": "Builds"}, false); err != nil {
+	if _, err := registry.Roles(ctx, map[string]string{"Developer": "Builds"}); err != nil {
 		t.Fatal(err)
 	}
 	for name, save := range map[string]func() error{
@@ -124,7 +124,7 @@ func TestCodexExclusionsCanOnlyBeRemoved(t *testing.T) {
 	}()
 	store := storage.NewCoordination(db)
 	registry := team.NewRegistry(store, logr.Discard())
-	if _, err := registry.Roles(ctx, map[string]string{"Reviewer": "Reviews", "Developer": "Builds"}, false); err != nil {
+	if _, err := registry.Roles(ctx, map[string]string{"Reviewer": "Reviews", "Developer": "Builds"}); err != nil {
 		t.Fatal(err)
 	}
 	// Exclusions saved before Codex Exclude was disabled: written to the store

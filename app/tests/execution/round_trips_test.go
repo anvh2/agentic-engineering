@@ -9,9 +9,9 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -148,7 +148,7 @@ func TestProfileChangeBetweenTurnsStartsANewSession(t *testing.T) {
 		if err := review(ctx, spec); err != nil {
 			return err
 		}
-		f.SetNativeProfile(t, team.NativeProfileLean)
+		f.SetNativeProfile(t, configuration.NativeProfileLean)
 		return nil
 	}
 	f.ReviewerAdapter().Queue(rejected)

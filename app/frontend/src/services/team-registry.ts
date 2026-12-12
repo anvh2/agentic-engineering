@@ -1,4 +1,4 @@
-import {DeleteTeamAgent, ImportTeam, ListInactiveTeamAgents, ListTeamAgents, SaveTeamAgents, SetTeamAgentActive, TeamAgentActivity} from "../wailsjs/go/cmd/IssueRuntime";
+import {DeleteTeamAgent, ListInactiveTeamAgents, ListTeamAgents, SaveTeamAgents, SetTeamAgentActive, TeamAgentActivity} from "../wailsjs/go/cmd/IssueRuntime";
 import {team} from "../wailsjs/go/models";
 import type {AppState} from "../types";
 import {nativeRuntime} from "./issue-runtime";
@@ -45,20 +45,9 @@ function teamProfiles(state: AppState, ids: string[]): team.Profile[] {
   });
 }
 
-export async function loadTeam(state: AppState, migrate = false): Promise<void> {
+export async function loadTeam(state: AppState): Promise<void> {
   if (!nativeRuntime()) return;
-  let registered: team.Profile[];
-  if (migrate) {
-    try {
-      registered = await ImportTeam(teamProfiles(state, Object.keys(state.agentProfiles ?? {})));
-    } catch (error) {
-      if (String(error).includes("desktop is not ready")) throw error;
-      window.alert("Some saved Team profiles could not be imported. The original records are still on this desktop. " + String(error));
-      registered = await ListTeamAgents();
-    }
-  } else {
-    registered = await ListTeamAgents();
-  }
+  const registered = await ListTeamAgents();
   try {
     inactive = (await ListInactiveTeamAgents()) ?? [];
   } catch (error) {

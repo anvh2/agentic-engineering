@@ -58,21 +58,10 @@ func (s *Coordination) teamAgents(ctx context.Context, status string) ([]team.Pr
 	return profiles, finishRows(rows, "close Team rows", rows.Err())
 }
 
-func (s *Coordination) SaveTeamAgents(ctx context.Context, profiles []team.Profile, importing bool) error {
+func (s *Coordination) SaveTeamAgents(ctx context.Context, profiles []team.Profile) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		if importing {
-			result, err := tx.ExecContext(ctx, `INSERT INTO desktop_imports(source, imported_at)
-				VALUES ('WORKING_TEAM', ?) ON CONFLICT(source) DO NOTHING`, utcNow())
-			if err != nil {
-				return err
-			}
-			n, err := result.RowsAffected()
-			if err != nil || n == 0 {
-				return err
-			}
-		}
 		for _, profile := range profiles {
-			if err := saveTeamAgent(ctx, tx, profile, importing); err != nil {
+			if err := saveTeamAgent(ctx, tx, profile); err != nil {
 				return err
 			}
 		}
@@ -80,11 +69,11 @@ func (s *Coordination) SaveTeamAgents(ctx context.Context, profiles []team.Profi
 	})
 }
 
-func saveTeamAgent(ctx context.Context, tx *sql.Tx, profile team.Profile, importing bool) error {
+func saveTeamAgent(ctx context.Context, tx *sql.Tx, profile team.Profile) error {
 	profile.Languages = append([]string{}, profile.Languages...)
 	profile.Assigned = append([]string{}, profile.Assigned...)
 	profile.AssignedGroups = append([]string{}, profile.AssignedGroups...)
-	if !importing && !validUID(profile.ID) {
+	if !validUID(profile.ID) {
 		var existing int64
 		if err := tx.QueryRowContext(ctx, "SELECT id FROM agents WHERE uid = ?", profile.ID).Scan(&existing); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
@@ -109,14 +98,10 @@ func saveTeamAgent(ctx context.Context, tx *sql.Tx, profile team.Profile, import
 	if err != nil {
 		return err
 	}
-	// An imported profile never overwrites an agent already recorded in SQLite.
 	conflict := `ON CONFLICT(uid) DO UPDATE SET username=excluded.username, name=excluded.name,
 		role=excluded.role, harness=excluded.harness, model=excluded.model, knowledge_root=excluded.knowledge_root,
 		languages=excluded.languages, assigned=excluded.assigned, assigned_groups=excluded.assigned_groups,
 		configuration=excluded.configuration, updated_at=excluded.updated_at`
-	if importing {
-		conflict = "ON CONFLICT(uid) DO NOTHING"
-	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO agents(uid, username, name, role, harness,
 		model, knowledge_root, languages, assigned, assigned_groups, configuration, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) `+conflict, profile.ID, profile.Username, profile.Name,

@@ -10,10 +10,6 @@ export function AcceptIssueWithDelivery(arg1, arg2, arg3) {
   return window['go']['cmd']['IssueRuntime']['AcceptIssueWithDelivery'](arg1, arg2, arg3);
 }
 
-export function AcceptsBrowserImport() {
-  return window['go']['cmd']['IssueRuntime']['AcceptsBrowserImport']();
-}
-
 export function CommentOnIssue(arg1, arg2, arg3) {
   return window['go']['cmd']['IssueRuntime']['CommentOnIssue'](arg1, arg2, arg3);
 }
@@ -22,8 +18,8 @@ export function CompleteIssueManually(arg1, arg2, arg3) {
   return window['go']['cmd']['IssueRuntime']['CompleteIssueManually'](arg1, arg2, arg3);
 }
 
-export function ConfigureHarnessPaths(arg1, arg2) {
-  return window['go']['cmd']['IssueRuntime']['ConfigureHarnessPaths'](arg1, arg2);
+export function ConfigureHarnessPaths(arg1) {
+  return window['go']['cmd']['IssueRuntime']['ConfigureHarnessPaths'](arg1);
 }
 
 export function DeleteTeamAgent(arg1) {
@@ -44,14 +40,6 @@ export function DiscoverSelectedWorkspaceSkills(arg1) {
 
 export function GetIssueExecution(arg1) {
   return window['go']['cmd']['IssueRuntime']['GetIssueExecution'](arg1);
-}
-
-export function ImportTeam(arg1) {
-  return window['go']['cmd']['IssueRuntime']['ImportTeam'](arg1);
-}
-
-export function ImportWorkingIssues(arg1) {
-  return window['go']['cmd']['IssueRuntime']['ImportWorkingIssues'](arg1);
 }
 
 export function IssueConversation(arg1, arg2, arg3, arg4, arg5) {
@@ -122,20 +110,20 @@ export function TeamAgentActivity() {
   return window['go']['cmd']['IssueRuntime']['TeamAgentActivity']();
 }
 
-export function WorkingDesktopSettings(arg1, arg2, arg3) {
-  return window['go']['cmd']['IssueRuntime']['WorkingDesktopSettings'](arg1, arg2, arg3);
+export function WorkingDesktopSettings(arg1, arg2) {
+  return window['go']['cmd']['IssueRuntime']['WorkingDesktopSettings'](arg1, arg2);
 }
 
-export function WorkingGlobalKnowledge(arg1, arg2, arg3) {
-  return window['go']['cmd']['IssueRuntime']['WorkingGlobalKnowledge'](arg1, arg2, arg3);
+export function WorkingGlobalKnowledge(arg1, arg2) {
+  return window['go']['cmd']['IssueRuntime']['WorkingGlobalKnowledge'](arg1, arg2);
 }
 
-export function WorkingKnowledgeSource(arg1, arg2) {
-  return window['go']['cmd']['IssueRuntime']['WorkingKnowledgeSource'](arg1, arg2);
+export function WorkingKnowledgeSource(arg1) {
+  return window['go']['cmd']['IssueRuntime']['WorkingKnowledgeSource'](arg1);
 }
 
-export function WorkingProjects(arg1, arg2) {
-  return window['go']['cmd']['IssueRuntime']['WorkingProjects'](arg1, arg2);
+export function WorkingProjects(arg1) {
+  return window['go']['cmd']['IssueRuntime']['WorkingProjects'](arg1);
 }
 
 export function WorkingRoleRecords() {
@@ -146,6 +134,6 @@ export function WorkingRoleSkillPreferences(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['WorkingRoleSkillPreferences'](arg1, arg2);
 }
 
-export function WorkingRoles(arg1, arg2) {
-  return window['go']['cmd']['IssueRuntime']['WorkingRoles'](arg1, arg2);
+export function WorkingRoles(arg1) {
+  return window['go']['cmd']['IssueRuntime']['WorkingRoles'](arg1);
 }

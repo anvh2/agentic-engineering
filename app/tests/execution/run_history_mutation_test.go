@@ -78,7 +78,7 @@ func TestRunHistoryKeepsItsConfigurationWhenTheAgentChanges(t *testing.T) {
 	ctx := context.Background()
 	assignee, reviewer := f.Assignee, f.Reviewer
 	assignee.Model = "sonnet"
-	if err := f.DB.SaveTeamAgents(ctx, []team.Profile{assignee}, false); err != nil {
+	if err := f.DB.SaveTeamAgents(ctx, []team.Profile{assignee}); err != nil {
 		t.Fatal(err)
 	}
 	view := runToReview(t, f)
@@ -101,7 +101,7 @@ func TestRunHistoryKeepsItsConfigurationWhenTheAgentChanges(t *testing.T) {
 		p.Model, p.Effort, p.Languages, p.AssignedGroups = "opus", "low", []string{"typescript"}, []string{}
 	}
 	assignee.Harness, reviewer.Harness = team.HarnessCodex, team.HarnessClaude
-	if err := f.DB.SaveTeamAgents(ctx, []team.Profile{assignee, reviewer}, false); err != nil {
+	if err := f.DB.SaveTeamAgents(ctx, []team.Profile{assignee, reviewer}); err != nil {
 		t.Fatal(err)
 	}
 	for _, stage := range []string{"after the agents changed", "after restart"} {

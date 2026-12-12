@@ -13,6 +13,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/registry"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/desktop"
+	"github.com/anvh2/agentic-engineering/app/internal/service/configuration"
 	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
@@ -23,6 +24,7 @@ type issueRuntime struct {
 	service       *issues.Service
 	deliveries    *deliveries.Service
 	agents        *team.Registry
+	settings      *configuration.Service
 	collaboration *collaborationRuntime
 	stopEvents    func()
 }
@@ -41,7 +43,8 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		notify = notification[0]
 	}
 	agents := team.NewRegistry(collaboration.store, log.WithName("team")).WithRoleLoader(knowledge.LoadRoles)
-	paths, err := agents.HarnessPaths(ctx, nil, false)
+	settings := configuration.New(collaboration.store, log.WithName("configuration"))
+	paths, err := settings.HarnessPaths(ctx, nil)
 	if err != nil {
 		stopEvents()
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
@@ -115,7 +118,7 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		}
 		cancel()
 	}
-	return &issueRuntime{service: service, deliveries: delivering, agents: agents, collaboration: collaboration, stopEvents: stopEvents}, nil
+	return &issueRuntime{service: service, deliveries: delivering, agents: agents, settings: settings, collaboration: collaboration, stopEvents: stopEvents}, nil
 }
 
 func (r *issueRuntime) close(ctx context.Context, timeout time.Duration, log logr.Logger) {

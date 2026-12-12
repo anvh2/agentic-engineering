@@ -1,6 +1,6 @@
-package working
+package project
 
-import "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
+import delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 
 type Repository struct {
 	ID   string `json:"id"`

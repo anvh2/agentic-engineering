@@ -7,28 +7,16 @@ import (
 	"strings"
 
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func (s *Coordination) SaveWorkingProjects(ctx context.Context, projects []working.Project, importing bool) error {
+// SaveWorkingProjects stores the submitted projects, their repositories and
+// links, and their configuration, in one transaction.
+func (s *Coordination) SaveWorkingProjects(ctx context.Context, projects []projectmodel.Project) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		if importing && len(projects) > 0 {
-			result, err := tx.ExecContext(ctx, `INSERT INTO desktop_imports(source, imported_at)
-				VALUES ('WORKING_PROJECTS', ?) ON CONFLICT(source) DO NOTHING`, utcNow())
-			if err != nil {
-				return err
-			}
-			affected, err := result.RowsAffected()
-			if err != nil {
-				return err
-			}
-			if affected == 0 {
-				return recoverProjectConfiguration(ctx, tx, projects)
-			}
-		}
 		for _, project := range projects {
-			if err := saveWorkingProject(ctx, tx, project, importing); err != nil {
+			if err := saveWorkingProject(ctx, tx, project); err != nil {
 				return err
 			}
 		}
@@ -36,83 +24,9 @@ func (s *Coordination) SaveWorkingProjects(ctx context.Context, projects []worki
 	})
 }
 
-// recoverProjectConfiguration imports only missing migration-012 fields.
-// Existing repository links and nondefault database values remain authoritative.
-func recoverProjectConfiguration(ctx context.Context, tx *sql.Tx, projects []working.Project) error {
-	result, err := tx.ExecContext(ctx, `INSERT INTO desktop_imports(source, imported_at)
-		VALUES ('WORKING_PROJECT_CONFIGURATION_012', ?) ON CONFLICT(source) DO NOTHING`, utcNow())
-	if err != nil {
-		return err
-	}
-	affected, err := result.RowsAffected()
-	if err != nil || affected == 0 {
-		return err
-	}
-	for _, project := range projects {
-		profile, err := marshalProjectField(project.Profile, working.ProjectProfile{})
-		if err != nil {
-			return err
-		}
-		tools, err := marshalProjectField(project.Tools, map[string]working.ProjectTool{})
-		if err != nil {
-			return err
-		}
-		environments, err := marshalProjectField(project.Environments, []working.ProjectEnvironment{})
-		if err != nil {
-			return err
-		}
-		sources := make(map[string][]string)
-		for root, ids := range project.Sources {
-			for _, repo := range project.Repositories {
-				for _, id := range ids {
-					if id != repo.ID {
-						continue
-					}
-					var canonical string
-					err := tx.QueryRowContext(ctx, `SELECT r.id FROM repositories r
-						JOIN project_repositories l ON l.repository_id = r.id
-						WHERE l.project_id = ? AND r.canonical_id = ?`, project.ID, repo.Path).Scan(&canonical)
-					if err == sql.ErrNoRows {
-						continue
-					}
-					if err != nil {
-						return err
-					}
-					sources[root] = append(sources[root], canonical)
-				}
-			}
-		}
-		sourceJSON, err := marshalProjectField(sources, map[string][]string{})
-		if err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE working_projects SET
-			issue_prefix = CASE WHEN issue_prefix = '' THEN ? ELSE issue_prefix END,
-			profile = CASE WHEN profile = '{}' THEN ? ELSE profile END,
-			sources = CASE WHEN sources = '{}' THEN ? ELSE sources END,
-			tools = CASE WHEN tools = '{}' THEN ? ELSE tools END,
-			environments = CASE WHEN environments = '[]' THEN ? ELSE environments END
-			WHERE project_id = ?`, project.IssuePrefix, profile, sourceJSON, tools, environments, project.ID)
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func saveWorkingProject(ctx context.Context, tx *sql.Tx, project working.Project, importing bool) error {
-	if importing {
-		var exists bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM working_projects WHERE project_id = ?)", project.ID).Scan(&exists); err != nil || exists {
-			return err
-		}
-	}
-	projectConflict := "ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description"
-	if importing {
-		// An imported browser snapshot must never overwrite a newer SQLite project.
-		projectConflict = "ON CONFLICT(id) DO NOTHING"
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO projects(id,name,description,created_at) VALUES (?,?,?,?) `+projectConflict,
+func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectmodel.Project) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO projects(id,name,description,created_at) VALUES (?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description`,
 		project.ID, project.Name, project.Description, utcNow()); err != nil {
 		return err
 	}
@@ -150,7 +64,7 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project working.Project
 	if err != nil {
 		return err
 	}
-	profile, err := marshalProjectField(project.Profile, working.ProjectProfile{})
+	profile, err := marshalProjectField(project.Profile, projectmodel.ProjectProfile{})
 	if err != nil {
 		return err
 	}
@@ -172,11 +86,11 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project working.Project
 	if err != nil {
 		return err
 	}
-	tools, err := marshalProjectField(project.Tools, map[string]working.ProjectTool{})
+	tools, err := marshalProjectField(project.Tools, map[string]projectmodel.ProjectTool{})
 	if err != nil {
 		return err
 	}
-	environments, err := marshalProjectField(project.Environments, []working.ProjectEnvironment{})
+	environments, err := marshalProjectField(project.Environments, []projectmodel.ProjectEnvironment{})
 	if err != nil {
 		return err
 	}
@@ -188,14 +102,10 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project working.Project
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO working_projects(
-		project_id,default_repository_id,knowledge,issue_prefix,profile,sources,tools,environments,delivery_policy,delivery_dependencies)
-		VALUES (?,nullif(?,''),?,?,?,?,?,?,?,?) ON CONFLICT(project_id) DO UPDATE SET
-		default_repository_id = excluded.default_repository_id, knowledge = excluded.knowledge,
-		issue_prefix = excluded.issue_prefix, profile = excluded.profile, sources = excluded.sources,
-		tools = excluded.tools, environments = excluded.environments,
-		delivery_policy = excluded.delivery_policy, delivery_dependencies = excluded.delivery_dependencies`, project.ID, primary, knowledge,
-		project.IssuePrefix, profile, sources, tools, environments, policy, dependencies)
+	_, err = tx.ExecContext(ctx, `UPDATE projects SET default_repository_id = nullif(?,''), knowledge = ?,
+		issue_prefix = ?, profile = ?, sources = ?, tools = ?, environments = ?,
+		delivery_policy = ?, delivery_dependencies = ? WHERE id = ?`, primary, knowledge,
+		project.IssuePrefix, profile, sources, tools, environments, policy, dependencies, project.ID)
 	return err
 }
 
@@ -245,35 +155,35 @@ func marshalProjectField[T any](value, fallback T) (string, error) {
 	return string(data), err
 }
 
-func (s *Coordination) WorkingProjects(ctx context.Context) ([]working.Project, error) {
+func (s *Coordination) WorkingProjects(ctx context.Context) ([]projectmodel.Project, error) {
 	return s.readWorkingProjects(ctx, "")
 }
 
-func (s *Coordination) WorkingProject(ctx context.Context, id string) (working.Project, error) {
+func (s *Coordination) WorkingProject(ctx context.Context, id string) (projectmodel.Project, error) {
 	projects, err := s.readWorkingProjects(ctx, id)
 	if err != nil {
-		return working.Project{}, err
+		return projectmodel.Project{}, err
 	}
 	if len(projects) != 1 {
-		return working.Project{}, store.ErrMissing
+		return projectmodel.Project{}, store.ErrMissing
 	}
 	return projects[0], nil
 }
 
-func (s *Coordination) readWorkingProjects(ctx context.Context, id string) ([]working.Project, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT p.id,p.name,p.description,coalesce(w.default_repository_id,''),w.knowledge,
-		w.issue_prefix,w.profile,w.sources,w.tools,w.environments,w.delivery_policy,w.delivery_dependencies,
+func (s *Coordination) readWorkingProjects(ctx context.Context, id string) ([]projectmodel.Project, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT p.id,p.name,p.description,coalesce(p.default_repository_id,''),p.knowledge,
+		p.issue_prefix,p.profile,p.sources,p.tools,p.environments,p.delivery_policy,p.delivery_dependencies,
 		(SELECT json_group_array(json_object('id',id,'name',name,'path',local_path))
 		 FROM (SELECT r.id,r.name,r.local_path FROM project_repositories l
 		 JOIN repositories r ON r.id=l.repository_id WHERE l.project_id=p.id ORDER BY r.id))
-		FROM working_projects w JOIN projects p ON p.id=w.project_id WHERE ?='' OR p.id=? ORDER BY p.id`, id, id)
+		FROM projects p WHERE ?='' OR p.id=? ORDER BY p.id`, id, id)
 	if err != nil {
 		return nil, err
 	}
-	projects := []working.Project{}
+	projects := []projectmodel.Project{}
 	for rows.Next() {
 		var (
-			project                                                                      working.Project
+			project                                                                      projectmodel.Project
 			knowledge, profile, sources, tools, environments, dependencies, repositories string
 		)
 		if err := rows.Scan(&project.ID, &project.Name, &project.Description, &project.DefaultRepository, &knowledge,

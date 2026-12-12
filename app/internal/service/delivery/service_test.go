@@ -17,6 +17,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
@@ -379,13 +380,13 @@ func newBed(t *testing.T, ids ...string) *bed {
 		git: newFaultGit(), provider: newFakeProvider(), registry: newFakeRegistry(),
 		clock: &clock{now: time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)},
 	}
-	var linked []working.Repository
+	var linked []projectmodel.Repository
 	for _, id := range ids {
 		repository := b.repository(id)
-		linked = append(linked, working.Repository{ID: id, Name: id, Path: repository.dir})
+		linked = append(linked, projectmodel.Repository{ID: id, Name: id, Path: repository.dir})
 	}
-	project := working.Project{ID: "project-1", Name: "Fixture", Repositories: linked}
-	if err := db.SaveWorkingProjects(ctx, []working.Project{project}, false); err != nil {
+	project := projectmodel.Project{ID: "project-1", Name: "Fixture", Repositories: linked}
+	if err := db.SaveWorkingProjects(ctx, []projectmodel.Project{project}); err != nil {
 		t.Fatal(err)
 	}
 	issue := working.Issue{

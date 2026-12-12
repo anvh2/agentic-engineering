@@ -13,8 +13,8 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -151,10 +151,10 @@ func TestRunningExecutionKeepsItsScopeWhenTheDirectorSwitches(t *testing.T) {
 	queueSuccess(f, map[string]string{"0/b.txt": "after\n"})
 	f.StartIssue(t, b.IssueID, false)
 	f.WaitIssue(t, b.IssueID, issues.PhaseInReview)
-	repointed := working.Project{
-		ID: f.Project, Name: "Fixture", Repositories: []working.Repository{{ID: "other", Name: "other", Path: b.Repos[0]}}, DefaultRepository: "other",
+	repointed := projectmodel.Project{
+		ID: f.Project, Name: "Fixture", Repositories: []projectmodel.Repository{{ID: "other", Name: "other", Path: b.Repos[0]}}, DefaultRepository: "other",
 	}
-	if err := f.DB.SaveWorkingProjects(context.Background(), []working.Project{repointed}, false); err != nil {
+	if err := f.DB.SaveWorkingProjects(context.Background(), []projectmodel.Project{repointed}); err != nil {
 		t.Fatal(err)
 	}
 

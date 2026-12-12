@@ -13,8 +13,8 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -84,7 +84,7 @@ type ExecutionCheckpoint struct {
 	Queued          []queuedComment                `json:"queued"`
 	CommentsSeen    map[string]bool                `json:"commentsSeen"`
 	Receipts        map[string]commentReceipt      `json:"receipts,omitempty"`
-	ProjectSnapshot *working.Project               `json:"projectSnapshot,omitempty"`
+	ProjectSnapshot *projectmodel.Project          `json:"projectSnapshot,omitempty"`
 	RequestID       string                         `json:"requestId,omitempty"`
 	Requests        map[string]bool                `json:"requests,omitempty"`
 	History         []string                       `json:"history,omitempty"`

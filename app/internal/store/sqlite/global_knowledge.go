@@ -21,20 +21,9 @@ func (s *Coordination) GlobalKnowledge(ctx context.Context, kind string) (map[st
 	return records, finishRows(rows, "close global knowledge rows", rows.Err())
 }
 
-func (s *Coordination) SaveGlobalKnowledge(ctx context.Context, kind string, records map[string]string, importing bool) error {
+func (s *Coordination) SaveGlobalKnowledge(ctx context.Context, kind string, records map[string]string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		conflict := "ON CONFLICT(kind, name) DO UPDATE SET content = excluded.content"
-		if importing {
-			result, err := tx.ExecContext(ctx, "INSERT INTO desktop_imports(source, imported_at) VALUES (?, ?) ON CONFLICT(source) DO NOTHING", "GLOBAL_KNOWLEDGE_"+kind, utcNow())
-			if err != nil {
-				return err
-			}
-			n, err := result.RowsAffected()
-			if err != nil || n == 0 {
-				return err
-			}
-			conflict = "ON CONFLICT(kind, name) DO NOTHING"
-		}
 		for name, content := range records {
 			if _, err := tx.ExecContext(ctx, "INSERT INTO global_knowledge(kind, name, content) VALUES (?, ?, ?) "+conflict, kind, name, content); err != nil {
 				return err

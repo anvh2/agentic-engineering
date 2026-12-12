@@ -44,7 +44,7 @@ func TestReassignmentKeepsTheFirstAgentsHistoryAndSpend(t *testing.T) {
 	// The Director reassigns the issue to a second agent on the same harness.
 	second := first
 	second.ID, second.Name, second.Username = uuid.NewString(), "Second Dev", "dev2"
-	if err := f.DB.SaveTeamAgents(ctx, []team.Profile{second}, false); err != nil {
+	if err := f.DB.SaveTeamAgents(ctx, []team.Profile{second}); err != nil {
 		t.Fatal(err)
 	}
 	issue, err := f.DB.WorkingIssue(ctx, f.IssueID)

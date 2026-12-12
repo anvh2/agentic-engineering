@@ -9,25 +9,25 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
 func TestSavingAProjectRefusesAnUnusableNewRepositoryPath(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{})
 	ctx := context.Background()
-	stored := func() []working.Project {
+	stored := func() []projectmodel.Project {
 		t.Helper()
-		projects, err := f.Service.Projects(ctx, nil, false)
+		projects, err := f.Service.Projects(ctx, nil)
 		if err != nil || len(projects) == 0 {
 			t.Fatalf("projects = %+v, %v", projects, err)
 		}
 		return projects
 	}
 	before := stored()
-	adding := func(path string) []working.Project {
+	adding := func(path string) []projectmodel.Project {
 		changed := stored()
-		changed[0].Repositories = append(slices.Clone(changed[0].Repositories), working.Repository{ID: "added", Name: "added", Path: path})
+		changed[0].Repositories = append(slices.Clone(changed[0].Repositories), projectmodel.Repository{ID: "added", Name: "added", Path: path})
 		return changed
 	}
 
@@ -39,7 +39,7 @@ func TestSavingAProjectRefusesAnUnusableNewRepositoryPath(t *testing.T) {
 	for name, path := range map[string]string{
 		"nonexistent": filepath.Join(plain, "missing"), "plain directory": plain, "file": file, "relative": "relative/path",
 	} {
-		if _, err := f.Service.Projects(ctx, adding(path), false); !errors.Is(err, erp.RepositoryPathInvalid) {
+		if _, err := f.Service.Projects(ctx, adding(path)); !errors.Is(err, erp.RepositoryPathInvalid) {
 			t.Fatalf("%s path: %v", name, err)
 		}
 		if got := stored(); len(got[0].Repositories) != len(before[0].Repositories) {
@@ -49,7 +49,7 @@ func TestSavingAProjectRefusesAnUnusableNewRepositoryPath(t *testing.T) {
 
 	added := t.TempDir()
 	execfixture.Git(t, added, "init", "-q")
-	saved, err := f.Service.Projects(ctx, adding(added), false)
+	saved, err := f.Service.Projects(ctx, adding(added))
 	if err != nil || len(saved[0].Repositories) != len(before[0].Repositories)+1 {
 		t.Fatalf("a Git root: %+v, %v", saved, err)
 	}
@@ -60,7 +60,7 @@ func TestSavingAProjectRefusesAnUnusableNewRepositoryPath(t *testing.T) {
 	}
 	renamed := stored()
 	renamed[0].Name = "Renamed"
-	saved, err = f.Service.Projects(ctx, renamed, false)
+	saved, err = f.Service.Projects(ctx, renamed)
 	if err != nil || saved[0].Name != "Renamed" {
 		t.Fatalf("save beside a missing stored checkout: %v", err)
 	}

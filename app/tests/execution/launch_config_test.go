@@ -9,9 +9,9 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -48,7 +48,7 @@ func rejectAndApprove(f *execfixture.Fixture) {
 // with native defaults: no skill, plugin, app, memory or connector is turned
 // off by the runtime.
 func TestBothProfilesKeepNativeDefaultsWithoutOwnerOverrides(t *testing.T) {
-	for _, profile := range []string{team.NativeProfileNative, team.NativeProfileLean} {
+	for _, profile := range []string{configuration.NativeProfileNative, configuration.NativeProfileLean} {
 		t.Run(profile, func(t *testing.T) {
 			preferences := &rolePreferences{excluded: map[string][]string{}}
 			f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Description: testCriteria, RolePreferences: preferences.read})
@@ -58,7 +58,7 @@ func TestBothProfilesKeepNativeDefaultsWithoutOwnerOverrides(t *testing.T) {
 			f.Start(t)
 			f.Wait(t, issues.PhaseInReview)
 			for _, spec := range append(f.AssigneeAdapter().Specs(), f.ReviewerAdapter().Specs()...) {
-				if len(spec.Launch.ExcludedSkills) != 0 || spec.Launch.Lean() != (profile == team.NativeProfileLean) {
+				if len(spec.Launch.ExcludedSkills) != 0 || spec.Launch.Lean() != (profile == configuration.NativeProfileLean) {
 					t.Fatalf("launch %+v under %s", spec.Launch, profile)
 				}
 				if native := spec.Launch.Native(); len(native.SkillOverrides) != 0 || len(native.CodexConfig) != 0 {
@@ -163,7 +163,7 @@ func TestUnenforceableOverrideIsRefusedNotDropped(t *testing.T) {
 // the preview of a role's exclusions has the fingerprint and native settings
 // of the turn that role then runs, and a Codex exclusion previews as refused.
 func TestLaunchPreviewMatchesExecution(t *testing.T) {
-	for _, profile := range []string{team.NativeProfileNative, team.NativeProfileLean} {
+	for _, profile := range []string{configuration.NativeProfileNative, configuration.NativeProfileLean} {
 		t.Run(profile, func(t *testing.T) {
 			preferences := &rolePreferences{excluded: map[string][]string{}}
 			preferences.set("Developer", "CLAUDE", "ui-ux-pro-max")

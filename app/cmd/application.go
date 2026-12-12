@@ -25,6 +25,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/handler/desktop"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
+	"github.com/anvh2/agentic-engineering/app/internal/service/configuration"
 	discoveryModel "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
@@ -96,7 +97,7 @@ func Run() error {
 		}, discovery.ListModels, managed.Install), app.environmentHealth, cfg.DataDir, cfg.CacheDir),
 		Knowledge:  desktop.NewKnowledgeSource(app.session, source, log),
 		Console:    desktop.NewHarnessConsole(app.session, app.chat, workspace.Current, workspace.Resolve),
-		Issues:     desktop.NewIssueRuntime(app.session, app.readyIssues, app.readyTeam, app.team.configure, cfg.BrowserImport),
+		Issues:     desktop.NewIssueRuntime(app.session, app.readyIssues, app.readyTeam, app.readySettings, app.team.configure),
 		Deliveries: desktop.NewDeliveryRuntime(app.session, app.readyDeliveries),
 		Tracer:     desktop.NewExecutionTracer(app.session, app.readyTracer),
 	}
@@ -183,6 +184,15 @@ func (a *application) readyTeam() (*team.Registry, error) {
 		return nil, erp.NotReady
 	}
 	return a.issues.agents, nil
+}
+
+func (a *application) readySettings() (*configuration.Service, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.issues == nil {
+		return nil, erp.NotReady
+	}
+	return a.issues.settings, nil
 }
 
 func (a *application) stop(ctx context.Context) {

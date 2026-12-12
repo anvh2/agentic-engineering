@@ -10,9 +10,9 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -33,12 +33,12 @@ func TestDesktopSettingsTypedPersistenceAcrossReopen(t *testing.T) {
 		t.Fatalf("unexpected initial settings: %+v", initial)
 	}
 
-	want := team.DesktopSettings{BudgetCents: 1234, Currency: "USD", BudgetEnforcement: team.BudgetEnforcementHard, NativeProfile: team.NativeProfileLean, KnowledgeLoading: team.KnowledgeFullBootstrap}
-	if err := coord.SaveDesktopSettings(ctx, want, false); err != nil {
+	want := configuration.DesktopSettings{BudgetCents: 1234, Currency: "USD", BudgetEnforcement: configuration.BudgetEnforcementHard, NativeProfile: configuration.NativeProfileLean, KnowledgeLoading: configuration.KnowledgeFullBootstrap}
+	if err := coord.SaveDesktopSettings(ctx, want); err != nil {
 		t.Fatal(err)
 	}
 	// Importing must not overwrite existing persisted settings.
-	if err := coord.SaveDesktopSettings(ctx, team.DesktopSettings{BudgetCents: 9999, Currency: "USD"}, true); err != nil {
+	if err := coord.SaveDesktopSettings(ctx, configuration.DesktopSettings{BudgetCents: 9999, Currency: "USD"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
@@ -160,13 +160,13 @@ func TestTransactionRollbackOnMultiEntityFailure(t *testing.T) {
 	}
 	// Note: Coordination.Transaction binds tx to s.queries, whereas Roles uses s.db directly;
 	// verify SaveWorkingProjects rolls back atomically on invalid default repository.
-	badProject := working.Project{
+	badProject := projectmodel.Project{
 		ID:                "p-bad",
 		Name:              "Bad Project",
 		DefaultRepository: "nonexistent-repo",
-		Repositories:      []working.Repository{{ID: "r1", Name: "repo", Path: t.TempDir()}},
+		Repositories:      []projectmodel.Repository{{ID: "r1", Name: "repo", Path: t.TempDir()}},
 	}
-	if err := coord.SaveWorkingProjects(ctx, []working.Project{badProject}, false); !errors.Is(err, store.ErrStale) {
+	if err := coord.SaveWorkingProjects(ctx, []projectmodel.Project{badProject}); !errors.Is(err, store.ErrStale) {
 		t.Fatalf("expected ErrStale for invalid default repository, got %v", err)
 	}
 	projects, err := coord.WorkingProjects(ctx)
