@@ -3,8 +3,13 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"strconv"
 	"strings"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 )
@@ -20,37 +25,38 @@ const (
 	harnessSettingSuffix     = ".executable_path"
 )
 
+// replaceSetting makes a create overwrite the value of an existing setting.
+var replaceSetting = clause.OnConflict{
+	Columns:   []clause.Column{{Name: "key"}},
+	DoUpdates: clause.AssignmentColumns([]string{"value", "updated_at"}),
+}
+
 // DesktopSettings returns the stored settings; an installation that saved
 // nothing gets the defaults.
 func (s *Store) DesktopSettings(ctx context.Context) (configuration.DesktopSettings, error) {
 	settings := configuration.DefaultDesktopSettings()
-	rows, err := s.db.QueryContext(ctx, `SELECT key, value FROM settings WHERE key IN (?, ?, ?, ?)`,
-		settingBudgetCents, settingBudgetEnforcement, settingNativeProfile, settingKnowledgeLoading)
+	var rows []configuration.Setting
+	err := configuration.NewSettingQuerySet(ctx, s.orm).
+		KeyIn(settingBudgetCents, settingBudgetEnforcement, settingNativeProfile, settingKnowledgeLoading).
+		All(&rows)
 	if err != nil {
 		return configuration.DesktopSettings{}, err
 	}
-	for rows.Next() {
-		var key, value string
-		if err := rows.Scan(&key, &value); err != nil {
-			return configuration.DesktopSettings{}, finishRows(rows, "read settings", err)
-		}
-		switch key {
+	for _, row := range rows {
+		switch row.Key {
 		case settingBudgetCents:
-			cents, err := strconv.ParseInt(value, 10, 64)
+			cents, err := strconv.ParseInt(row.Value, 10, 64)
 			if err != nil {
-				return configuration.DesktopSettings{}, finishRows(rows, "read budget setting", err)
+				return configuration.DesktopSettings{}, fmt.Errorf("read budget setting: %w", err)
 			}
 			settings.BudgetCents = cents
 		case settingBudgetEnforcement:
-			settings.BudgetEnforcement = value
+			settings.BudgetEnforcement = row.Value
 		case settingNativeProfile:
-			settings.NativeProfile = value
+			settings.NativeProfile = row.Value
 		case settingKnowledgeLoading:
-			settings.KnowledgeLoading = value
+			settings.KnowledgeLoading = row.Value
 		}
-	}
-	if err := finishRows(rows, "close settings", rows.Err()); err != nil {
-		return configuration.DesktopSettings{}, err
 	}
 	return settings, nil
 }
@@ -58,13 +64,14 @@ func (s *Store) DesktopSettings(ctx context.Context) (configuration.DesktopSetti
 // SaveDesktopSettings stores all four values in one transaction.
 func (s *Store) SaveDesktopSettings(ctx context.Context, settings configuration.DesktopSettings) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		db := bind(tx).WithContext(ctx)
 		for key, value := range map[string]string{
 			settingBudgetCents:       strconv.FormatInt(settings.BudgetCents, 10),
 			settingBudgetEnforcement: settings.Enforcement(),
 			settingNativeProfile:     settings.Profile(),
 			settingKnowledgeLoading:  settings.Loading(),
 		} {
-			if err := putSetting(ctx, tx, key, value); err != nil {
+			if err := putSetting(db, key, value); err != nil {
 				return err
 			}
 		}
@@ -74,26 +81,23 @@ func (s *Store) SaveDesktopSettings(ctx context.Context, settings configuration.
 
 // HarnessPaths returns the configured native executables by harness name.
 func (s *Store) HarnessPaths(ctx context.Context) (map[string]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT key, value FROM settings WHERE key LIKE 'harness.%' ORDER BY key`)
-	if err != nil {
+	var rows []configuration.Setting
+	if err := configuration.NewSettingQuerySet(ctx, s.orm).KeyLike(harnessSettingPrefix + "%").OrderAscByKey().All(&rows); err != nil {
 		return nil, err
 	}
-	paths := make(map[string]string)
-	for rows.Next() {
-		var key, path string
-		if err := rows.Scan(&key, &path); err != nil {
-			return nil, finishRows(rows, "read harness settings", err)
-		}
-		paths[strings.TrimSuffix(strings.TrimPrefix(key, harnessSettingPrefix), harnessSettingSuffix)] = path
+	paths := make(map[string]string, len(rows))
+	for _, row := range rows {
+		paths[strings.TrimSuffix(strings.TrimPrefix(row.Key, harnessSettingPrefix), harnessSettingSuffix)] = row.Value
 	}
-	return paths, finishRows(rows, "close harness settings", rows.Err())
+	return paths, nil
 }
 
 // SaveHarnessPaths stores the given harnesses in one transaction.
 func (s *Store) SaveHarnessPaths(ctx context.Context, paths map[string]string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		db := bind(tx).WithContext(ctx)
 		for harness, path := range paths {
-			if err := putSetting(ctx, tx, harnessSettingPrefix+harness+harnessSettingSuffix, path); err != nil {
+			if err := putSetting(db, harnessSettingPrefix+harness+harnessSettingSuffix, path); err != nil {
 				return err
 			}
 		}
@@ -103,25 +107,20 @@ func (s *Store) SaveHarnessPaths(ctx context.Context, paths map[string]string) e
 
 // SelectedProject returns the project the Director last selected, or "".
 func (s *Store) SelectedProject(ctx context.Context) (string, error) {
-	var value string
-	err := s.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, settingSelectedProject).Scan(&value)
-	if err == sql.ErrNoRows {
+	var row configuration.Setting
+	err := configuration.NewSettingQuerySet(ctx, s.orm).KeyEq(settingSelectedProject).One(&row)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return "", nil
 	}
-	return value, err
+	return row.Value, err
 }
 
 // SaveSelectedProject records the Director's project selection.
 func (s *Store) SaveSelectedProject(ctx context.Context, project string) error {
-	return putSetting(ctx, s.db, settingSelectedProject, project)
+	return putSetting(s.orm.WithContext(ctx), settingSelectedProject, project)
 }
 
-type execer interface {
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
-}
-
-func putSetting(ctx context.Context, db execer, key, value string) error {
-	_, err := db.ExecContext(ctx, `INSERT INTO settings(key, value, updated_at) VALUES (?, ?, ?)
-		ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, key, value, utcNow())
-	return err
+func putSetting(db *gorm.DB, key, value string) error {
+	setting := configuration.Setting{Key: key, Value: value, UpdatedAt: utcNow()}
+	return setting.Create(db.Clauses(replaceSetting))
 }
