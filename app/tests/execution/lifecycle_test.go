@@ -417,14 +417,13 @@ func TestIncompleteHandoffAndReviewGates(t *testing.T) {
 			runs: 1,
 		},
 		{
-			name: "no verdict after a reminder",
+			name: "a review without a verdict",
 			queue: func(f *execfixture.Fixture) {
 				f.AssigneeAdapter().Queue(f.Implement(change))
 				f.ReviewerAdapter().Queue(f.Idle())
-				f.ReviewerAdapter().Queue(f.Idle())
 			},
 			want: erp.IssueReviewMissing,
-			runs: 3,
+			runs: 2,
 		},
 		{
 			name: "review rounds exhausted",

@@ -32,7 +32,6 @@ const (
 	purposeImplement = "implement"
 	purposeRevise    = "revise"
 	purposeReview    = "review"
-	purposeVerdict   = "complete verdict"
 	purposeRespond   = "respond to Director"
 )
 
@@ -682,12 +681,8 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 		e.lastReviewed = commits
 		s.mu.Unlock()
 	}
-	if verdict == nil && !answering {
-		verdict, err = s.reviewTurn(ctx, e, PhaseReviewing, purposeVerdict, verdictPrompt(), "")
-		if err != nil {
-			return err
-		}
-	}
+	// A review that ends without a verdict fails; the Director's Retry continues
+	// the reviewer's session. A reminder turn is not spent on it.
 	if verdict == nil && !answering {
 		return fmt.Errorf("%w: %s", erp.IssueReviewMissing, e.reviewer.profile.Name)
 	}
@@ -1624,10 +1619,6 @@ const (
 // back unchanged, so the handoff is what to judge.
 const unchangedReviewNote = "\n\nThe content is unchanged since your last request for changes: judge the assignee's new handoff first, " +
 	"including any dispute and any new verification evidence it cites. Raise no requirement beyond the issue description and the applicable standards."
-
-func verdictPrompt() string {
-	return `You have not recorded a verdict. Finish your review and call submit_review with "APPROVED" or "CHANGES_REQUESTED", a summary and your verification.`
-}
 
 // respondPrompt asks for the answer to a Director message.
 const respondPrompt = `The Director sent you a message; it is in your context. Handle the request within your duty and the runtime rules, and reply with send_message to "human".`
