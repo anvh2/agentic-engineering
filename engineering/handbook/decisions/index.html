@@ -1,1 +1,71 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Architecture decision history | Antra Engineering Handbook</title><link rel="stylesheet" href="../assets/handbook.css"></head><body><nav aria-label="Handbook"><a href="../index.html">Antra / Handbook</a><a href="../vision/index.html">Purpose & principles</a><a href="../market/index.html">Market & positioning</a><a href="../architecture/index.html">Architecture & boundaries</a><a href="../decisions/index.html">Architecture decision history</a><a href="../native/index.html">Native findings & lessons</a><a href="../benchmark/index.html">Benchmark & evidence</a><a href="../roadmap/index.html">Roadmap</a></nav><main><header><small>ENGINEERING HANDBOOK · 2026-12-12</small><h1>Architecture decision history</h1><p class="lead">What changed, why, and what remains to prove.</p></header><p>Historical decisions are not current requirements. Later ADRs supersede earlier mechanisms where they conflict.</p><div class="timeline"><article><small>ADR 001–007</small><h3>From Mastra to embedded Go</h3><p>Native-first desktop, transactional SQLite, scoped authentication, independent acceptance and honest telemetry. V1 is historical.</p></article><article><small>ADR 008</small><h3>Effective launch configuration</h3><p>Runtime supplies bounded context and shares one launch resolver; rejected silent native capability removal.</p></article><article><small>ADR 009</small><h3>Reconcile native records</h3><p>Codex stream omissions require bounded rollout reconciliation; interrupted Claude usage is partial, not zero. Watcher handles crash descendants.</p></article><article><small>ADR 010</small><h3>Typed acceptance criteria → removed</h3><p>Keyword gates caused false failures; typed criteria were tried then removed by owner scope change. Do not restore obsolete criterion gates.</p></article><article><small>ADR 011</small><h3>Runtime owns Git</h3><p>Codex sandbox denies Git metadata writes; runtime captures and delivers without weakening permissions.</p></article><article><small>ADR 012</small><h3>Two worktrees → one</h3><p>Reduce duplicated dependencies and synchronization; exact snapshot checks preserve review integrity. Ignored files remain a residual risk.</p></article><article><small>ADR 013–014</small><h3>Explicit handoff and Task → final response and Issue</h3><p>Remove extra completion turn and duplicate task state. Objective remains authorization scope.</p></article><article><small>ADR 015</small><h3>Persistent processes → native resume</h3><p>Remove retained process pool, automatic wakes and verdict reminder. Missing verdict fails visibly; retry resumes.</p></article><article><small>ADR 016</small><h3>Escalation ≠ failure</h3><p>Director decision required; preserve sessions, spend and rounds without consuming failure retry allowance.</p></article><article><small>ADR 017</small><h3>Board status independent of execution</h3><p>Director can override Done after stopping active work; execution and delivery facts remain unchanged.</p></article></div><p><a href="https://github.com/anvh2/agentic-engineering/blob/master/docs/v2/decisions.md">Full ADR register</a>. Implementation evidence is not current authenticated native acceptance.</p><footer>Living documentation · Historical measurements are revision-specific · Review before public publication.</footer></main></body></html>
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Architecture decision history | Antra Engineering Handbook</title><link rel="stylesheet" href="../assets/handbook.css">
+</head>
+<body>
+<nav aria-label="Handbook">
+  <a href="../index.html">Handbook</a>
+  <a href="../vision/index.html">Purpose &amp; principles</a>
+  <a href="../market/index.html">Market &amp; positioning</a>
+  <a href="../architecture/index.html">Architecture</a>
+  <a href="../decisions/index.html" aria-current="page">Decision history</a>
+  <a href="../learnings/index.html">Engineering Learnings</a>
+  <a href="../native/index.html">Native findings</a>
+  <a href="../benchmark/index.html">Benchmarks</a>
+  <a href="../roadmap/index.html">Roadmap</a>
+</nav>
+<main>
+<header><small class="edition">Handbook v1.0 · 12 December 2026 · Internal</small>
+<h1>Architecture decision history</h1>
+<p class="lead">What changed, why, and what remains to prove.</p>
+</header>
+<p>Historical decisions are not current requirements. Later ADRs supersede earlier mechanisms where they conflict.</p>
+<div class="timeline">
+<article><small>ADR 001–007 · Historical origins</small>
+<h3>From Mastra to embedded Go</h3>
+<p>ADR-001 records the desktop direction and ADR-005 confirms the native-first principle. ADR-002–004 and 006–007 were proposals at entry. The current runtime uses transactional SQLite and per-turn authentication. The reviewer supplies a verdict and the Director accepts.</p>
+</article>
+<article><small>ADR 008 · Current</small>
+<h3>Effective launch configuration</h3>
+<p>Runtime supplies bounded context and shares one launch resolver; rejected silent native capability removal.</p>
+</article>
+<article><small>ADR 009 · Current</small>
+<h3>Reconcile native records</h3>
+<p>Codex stream omissions require bounded rollout reconciliation; interrupted Claude usage is partial, not zero. Watcher handles crash descendants.</p>
+</article>
+<article><small>ADR 010 · Superseded</small>
+<h3>Typed acceptance criteria → removed</h3>
+<p>Keyword gates caused false failures; typed criteria were tried then removed by owner scope change. Do not restore obsolete criterion gates.</p>
+</article>
+<article><small>ADR 011 · Current</small>
+<h3>Runtime owns Git</h3>
+<p>Codex sandbox denies Git metadata writes; runtime captures and delivers without weakening permissions.</p>
+</article>
+<article><small>ADR 012 · Current</small>
+<h3>Two worktrees → one</h3>
+<p>Reduce duplicated dependencies and synchronization; exact snapshot checks preserve review integrity. Ignored files remain a residual risk.</p>
+</article>
+<article><small>ADR 013–014 · Current handoff · superseded Task</small>
+<h3>Explicit handoff and Task → final response and Issue</h3>
+<p>Remove extra completion turn and duplicate task state. Objective remains authorization scope.</p>
+</article>
+<article><small>ADR 015 · Current</small>
+<h3>Persistent processes → native resume</h3>
+<p>Remove retained process pool, automatic wakes and verdict reminder. Missing verdict fails visibly; retry resumes.</p>
+</article>
+<article><small>ADR 016 · Current</small>
+<h3>Escalation ≠ failure</h3>
+<p>Director decision required; preserve sessions, spend and rounds without consuming failure retry allowance.</p>
+</article>
+<article><small>ADR 017 · Current</small>
+<h3>Board status independent of execution</h3>
+<p>Director can override Done after stopping active work; execution and delivery facts remain unchanged.</p>
+</article>
+</div>
+<p><a href="https://github.com/anvh2/agentic-engineering/blob/49ce21fa083b25c654367ec8c07eaa19a459b4ed/docs/v2/decisions.md">Full ADR register</a>. Implementation evidence is not current authenticated native acceptance.</p>
+<footer><a href="../index.html#classification">Knowledge classifications</a> · <a href="../index.html#audience">Publication scope</a>
+</footer>
+</main>
+</body>
+</html>

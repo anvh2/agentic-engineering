@@ -1,1 +1,79 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Antra Engineering Handbook | Antra</title><link rel="stylesheet" href="assets/handbook.css"></head><body><nav><a href="index.html">Antra / Handbook</a><a href="vision/index.html">Purpose & principles</a><a href="market/index.html">Market & positioning</a><a href="architecture/index.html">Architecture & boundaries</a><a href="decisions/index.html">Architecture decisions</a><a href="native/index.html">Native findings</a><a href="benchmark/index.html">Benchmark & evidence</a><a href="roadmap/index.html">Roadmap & issue inventory</a></nav><main><small>ENGINEERING HANDBOOK · 2026-12-12</small><h1>Antra Engineering Handbook</h1><p class="lead">The engineering behind human-directed, native-agent delivery.</p><div class="grid"><article><h2><a href="vision/index.html">Purpose & principles</a></h2></article><article><h2><a href="market/index.html">Market & positioning</a></h2></article><article><h2><a href="architecture/index.html">Architecture & boundaries</a></h2></article><article><h2><a href="decisions/index.html">Architecture decisions</a></h2></article><article><h2><a href="native/index.html">Native findings</a></h2></article><article><h2><a href="benchmark/index.html">Benchmark & evidence</a></h2></article><article><h2><a href="roadmap/index.html">Roadmap & issue inventory</a></h2></article></div><h2>Reading guide</h2><p>Start with purpose and architecture, then follow the decision history and native findings. Benchmark evidence is historical; the roadmap distinguishes open issues from confirmed missing functionality. Market positioning is a hypothesis. This is a reconstructed handbook, not a recovered transcript. Canonical technical sources remain AGENTS.md, docs/architecture/system-baseline.md, docs/v2/decisions.md, benchmark records and GitHub issues. Keep these authoritative sources separate from the public narrative.</p><footer>Living documentation · Review before publication.</footer></main></body></html>
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Antra Engineering Handbook | Antra</title><link rel="stylesheet" href="assets/handbook.css">
+</head>
+<body>
+<nav aria-label="Handbook">
+  <a href="index.html" aria-current="page">Handbook</a>
+  <a href="vision/index.html">Purpose &amp; principles</a>
+  <a href="market/index.html">Market &amp; positioning</a>
+  <a href="architecture/index.html">Architecture</a>
+  <a href="decisions/index.html">Decision history</a>
+  <a href="learnings/index.html">Engineering Learnings</a>
+  <a href="native/index.html">Native findings</a>
+  <a href="benchmark/index.html">Benchmarks</a>
+  <a href="roadmap/index.html">Roadmap</a>
+</nav>
+<main><small class="edition">Handbook v1.0 · 12 December 2026 · Internal</small>
+<h1>Antra Engineering Handbook</h1>
+<p class="lead">The engineering behind human-directed, native-agent delivery.</p>
+<div class="grid">
+<article>
+<h2><a href="vision/index.html">Purpose & principles</a>
+</h2>
+</article>
+<article>
+<h2><a href="market/index.html">Market & positioning</a>
+</h2>
+</article>
+<article>
+<h2><a href="architecture/index.html">Architecture & boundaries</a>
+</h2>
+</article>
+<article>
+<h2><a href="decisions/index.html">Architecture decisions</a>
+</h2>
+</article>
+<article>
+<h2><a href="learnings/index.html">Engineering Learnings</a>
+</h2>
+</article>
+<article>
+<h2><a href="native/index.html">Native findings</a>
+</h2>
+</article>
+<article>
+<h2><a href="benchmark/index.html">Benchmark & evidence</a>
+</h2>
+</article>
+<article>
+<h2><a href="roadmap/index.html">Roadmap & issue inventory</a>
+</h2>
+</article>
+</div>
+<h2 id="classification">How to use this handbook as engineering context</h2>
+<p>Start with the current decision, check its implementation at the cited revision, then read the evidence for the exact behavior you intend to rely on. A design can be current and implemented while its native acceptance is pending. GitHub tracks the discussion and administrative state of an issue.</p>
+<dl>
+<dt>Current</dt>
+<dd>The governing design at the cited revision. Follow it when making a change.</dd>
+<dt>Implemented</dt>
+<dd>A source path at that revision implements the behavior.</dd>
+<dt>Verified</dt>
+<dd>A cited check or observation established the specific claim. Keep its revision, workload and evidence type with the claim.</dd>
+<dt>Superseded</dt>
+<dd>A later decision replaced the named mechanism. Follow the replacement and retain any requirements it preserves.</dd>
+<dt>Historical</dt>
+<dd>A dated observation, experiment or earlier goal. Use it to understand the decision.</dd>
+<dt>Proposed</dt>
+<dd>A hypothesis or design awaiting approval.</dd>
+<dt>Pending validation</dt>
+<dd>An implementation exists, but a named check is still needed to establish the claim.</dd>
+</dl>
+<h2 id="audience">Selecting material for public use</h2>
+<p><strong>Public candidate</strong> marks material suitable for editorial selection for a landing page or technical article. Preserve the classification, revision, sample size and limitations with each excerpt. <strong>Internal</strong> marks operational guidance, issue inventories and unvalidated positioning. A section label takes precedence over its page label.</p>
+<p>This edition reconstructs the design from the repository. Decisions and code describe the application at <code>49ce21fa</code>. The draft M1 audit is cited at its own revision. <a href="https://github.com/anvh2/agentic-engineering/blob/49ce21fa083b25c654367ec8c07eaa19a459b4ed/docs/architecture/system-baseline.md">System baseline</a> · <a href="https://github.com/anvh2/agentic-engineering/blob/49ce21fa083b25c654367ec8c07eaa19a459b4ed/docs/v2/decisions.md">ADR register</a> · <a href="https://github.com/anvh2/agentic-engineering/blob/49ce21fa083b25c654367ec8c07eaa19a459b4ed/AGENTS.md">Engineering rules</a>.</p>
+<footer><a href="index.html#classification">Knowledge classifications</a> · <a href="index.html#audience">Publication scope</a>
+</footer>
+</main>
+</body>
+</html>
