@@ -4,6 +4,7 @@ import React,{useCallback,useState} from "react";
 import {ChevronRight, Activity, RotateCw, Play, Check, Square, GitBranch, Terminal, FileText, AlertTriangle, LoaderCircle, CircleCheck, ArrowLeftRight} from "lucide-react";
 import {commentIssue,acceptIssue,acceptIssueWithDelivery,nativeRuntime,budgetStatus,cacheShare,cumulativeNote,money,nonCacheReadTokens,startIssue,stopIssue,tokens,totals,type Execution} from "../services/issue-runtime";
 import {manualCompletion,type Issue} from "../services/work-board";
+import {historyLine} from "../services/done-override";
 import type {AppState} from "../types";
 import {DeliveryAccept,type DeliveryPolicy} from "./delivery";
 import {previewDelivery} from "../services/delivery";
@@ -27,8 +28,8 @@ export function ExecutionStatus({issue,run,state,notice,onInspectEvidence}:{issu
  const attempt=totals((run?.runs??[]).filter(r=>r.current));
  const summary=(run?.activity??[]).filter(a=>a.kind==="summary").at(-1);
  const phase=run?.phase??"";
- // Done without an accepted execution is the Director's manual completion; nothing retries until it is reopened.
- const manual=manualCompletion(issue,phase);
+ // Done by the Director's override; the execution keeps its own phase and nothing retries until the issue is reopened.
+ const manual=manualCompletion(issue);
  const retry=issue.status!=="DONE"&&(phase==="FAILED"||phase==="STOPPED"||phase==="INTERRUPTED");
  const reopened=phase==="ACCEPTED"&&issue.status==="TODO";
  const idle=(!run&&!retry&&(issue.status==="IN_PROGRESS"||issue.status==="TODO"))||reopened;
@@ -46,7 +47,7 @@ export function ExecutionStatus({issue,run,state,notice,onInspectEvidence}:{issu
   <div style={{border:"1px solid "+tone+"55",background:tone.startsWith("#")?tone+"0d":"transparent",borderRadius:7,padding:11,minHeight:67,display:"grid",gap:8}}>
    <div style={{display:"flex",alignItems:"flex-start",gap:8}}><Icon size={15} style={{color:tone,flexShrink:0}}/><div style={{minWidth:0}}><strong>{exhausted?"Review rounds exhausted ("+run.reviewRounds+"/"+run.maxReviewRounds+")":phase==="FAILED"?(run.cause==="ESCALATION"?"Waiting for your decision":"Execution failed"):phase==="IN_REVIEW"?"Independent review complete":phase==="ACCEPTED"?"Execution accepted":phaseLabel(phase)}</strong>{(run.error||run.detail)&&<p style={{margin:"6px 0 0",overflowWrap:"anywhere",lineHeight:1.5}}>{run.error||run.detail}</p>}</div></div>
   </div></>:<p className="wk-unavailable">{issue.status==="DONE"?"No execution is recorded for this issue.":"Start execution to run the assigned agents."}</p>}
-  {manual&&<div role="note" data-manual-completion><strong>Completed manually by you</strong><p style={{margin:"4px 0",overflowWrap:"anywhere"}}>{manual.reason}</p><small>{time(manual.at)} · {phase?"The execution stays "+phaseLabel(phase).toLowerCase():"No execution ran"}; nothing was accepted or delivered.</small></div>}
+  {manual&&<div role="note" data-manual-completion><strong>Moved to Done by your override</strong>{manual.reason&&<p style={{margin:"4px 0",overflowWrap:"anywhere"}}>{manual.reason}</p>}<small>{time(manual.at)} · {phase?"The execution stays "+phaseLabel(phase).toLowerCase():"No execution ran"}; the override accepted, delivered and merged nothing.</small></div>}
   {phase==="INTERRUPTED"&&<p className="wk-unavailable">The previous app session ended while this execution was active.</p>}
   {run?.settlementPending&&<p className="wk-error">Objective settlement is incomplete. {run.phase==="ACCEPTED"?"Retry Accept or restart the application":"Restart the application"} to reconcile its sessions.</p>}
   {Boolean(run?.pendingComments)&&<small>{run!.pendingComments} comment(s) waiting for delivery</small>}
@@ -195,8 +196,9 @@ export function Timeline({issue,run,tab}:{issue:Issue;run?:Execution;tab:string}
  const activity:Item[]=(run?.activity??[]).filter(a=>a.kind!=="comment").map(a=>({at:a.at,key:"a"+a.seq,actor:a.actor,text:a.text,block:false}));
  const message=(m:Execution["messages"][number]):Item=>({at:m.at,key:"m"+m.seq,actor:`${name(m.from)} → ${m.to?name(m.to):"everyone"}`,text:m.body,block:true,review:parseReviewMessage(m.body)});
  const messages=run?.messages??[];
- const completions:Item[]=(issue.completions??[]).map((c,i)=>({at:c.at,key:"done"+i,actor:"You",text:"completed this issue manually: "+c.reason,block:false}));
- activity.push(...completions);
+ // The status history: who moved the issue, from what, and any override reason.
+ const history:Item[]=(issue.history??[]).map((change,i)=>({at:change.at,key:"status"+i,...historyLine(change),block:false}));
+ activity.push(...history);
  let items:Item[];
  if(tab==="Activity")items=[created,...activity];
  else if(tab==="Comments")items=[...comments,...messages.filter(m=>m.to==="human").map(message)];
