@@ -72,7 +72,6 @@ type Turns interface {
 	InsertSession(context.Context, coordination.TurnSession) error
 	RetireIdleSession(context.Context, string, time.Time) error
 	InsertTurn(context.Context, coordination.TurnStart) error
-	CaptureTurnAgent(context.Context, string) error
 	LinkExecutionRun(ctx context.Context, uid string, attempt int, turnID string, launch []byte) error
 	InsertTurnToken(ctx context.Context, turnID, digest string, deadline time.Time) error
 	LiveTurnExpiration(context.Context, coordination.Principal) (time.Time, error)

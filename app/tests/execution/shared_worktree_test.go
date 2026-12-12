@@ -257,7 +257,7 @@ func storeTwoWorktrees(t *testing.T, path string, phase issues.Phase, reviewer [
 	}
 	execute(`UPDATE participants SET workdir=? WHERE duty='REVIEWER'`, reviewer[0])
 	execute(`UPDATE sessions SET workdir=? WHERE participant_id IN (SELECT id FROM participants WHERE duty='REVIEWER')`, reviewer[0])
-	// The database goes back to before migration 039; 040 and 041 run again too.
+	// The database goes back to before migration 039; 040 to 042 run again too.
 	for _, statement := range execfixture.BeforeTaskRemoval {
 		execute(statement)
 	}

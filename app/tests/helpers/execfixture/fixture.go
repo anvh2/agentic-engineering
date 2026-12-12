@@ -488,17 +488,23 @@ func (f *Fixture) IssueStatus(t *testing.T) working.Status {
 	return issue.Status
 }
 
-// RunSnapshot is the immutable agent configuration recorded for a native run.
-func (f *Fixture) RunSnapshot(t *testing.T, turnID string) map[string]any {
+// RunConfiguration is the agent configuration a native run launched with,
+// read from the records that hold it: the participant, its session and the
+// execution run.
+func (f *Fixture) RunConfiguration(t *testing.T, turnID string) map[string]any {
 	t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(f.Dir, "runtime.sqlite"))
-	must(t, "open snapshot reader", err)
-	defer func() { must(t, "close snapshot reader", db.Close()) }()
+	must(t, "open configuration reader", err)
+	defer func() { must(t, "close configuration reader", db.Close()) }()
 	var raw string
-	must(t, "read run snapshot", db.QueryRow("SELECT configuration FROM agent_run_snapshots WHERE run_id = ?", turnID).Scan(&raw))
-	var snapshot map[string]any
-	must(t, "decode run snapshot", json.Unmarshal([]byte(raw), &snapshot))
-	return snapshot
+	must(t, "read run configuration", db.QueryRow(`SELECT json_object('agentId', p.agent_id, 'username', p.username,
+		'harness', p.agent, 'model', json_extract(er.launch, '$.model'), 'instructionsDigest', se.context_digest,
+		'assignedGroups', json(coalesce(json_extract(er.launch, '$.assignedGroups'), '[]')))
+		FROM turns t JOIN sessions se ON se.id = t.session_id JOIN participants p ON p.id = se.participant_id
+		JOIN execution_runs er ON er.turn_id = t.id WHERE t.id = ?`, turnID).Scan(&raw))
+	var configuration map[string]any
+	must(t, "decode run configuration", json.Unmarshal([]byte(raw), &configuration))
+	return configuration
 }
 
 // Lifecycle is the stored state of an objective and of its sessions.
@@ -544,10 +550,12 @@ func (f *Fixture) ReopenObjective(t *testing.T, objectiveID string) {
 	must(t, "reopen objective", err)
 }
 
-// BeforeTaskRemoval undoes migrations 041 and 040: it moves the context
+// BeforeTaskRemoval undoes migrations 042, 041 and 040: it moves the context
 // snapshots back into the checkpoint and recreates the tables they drop, so a
-// test that rewinds the migration history below 040 can apply both again.
+// test that rewinds the migration history below 040 can apply them again.
 var BeforeTaskRemoval = []string{
+	`CREATE TABLE agent_run_snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES turns(id),
+		agent_id INTEGER NOT NULL REFERENCES agents(id), configuration TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE (run_id, agent_id))`,
 	`UPDATE executions SET checkpoint=json_set(checkpoint,'$.contextSnapshots',json(context_snapshots)) WHERE context_snapshots<>''`,
 	`ALTER TABLE executions DROP COLUMN context_snapshots`,
 	`CREATE TABLE issue_conversation_objectives (issue_id INTEGER NOT NULL REFERENCES issue_conversations(issue_id) ON DELETE CASCADE,

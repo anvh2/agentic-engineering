@@ -125,9 +125,6 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 				return err
 			}
 		}
-		if err := tx.CaptureTurnAgent(ctx, l.TurnID); err != nil {
-			return err
-		}
 		return tx.InsertTurnToken(ctx, l.TurnID, sha256Hex(token), now.Add(MaxTurnDuration))
 	})
 	if err != nil {

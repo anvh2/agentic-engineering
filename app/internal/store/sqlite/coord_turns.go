@@ -58,25 +58,6 @@ func (s *Coordination) InsertTurn(ctx context.Context, in coordination.TurnStart
 	return err
 }
 
-// CaptureTurnAgent records the assigned profile, not the registry's latest
-// mutable configuration. Older standalone objectives may lack a Team agent.
-func (s *Coordination) CaptureTurnAgent(ctx context.Context, turnID string) error {
-	_, err := s.queries.ExecContext(ctx, `INSERT INTO agent_run_snapshots(run_id, agent_id, configuration, created_at)
-		SELECT t.id, a.id, json_object('id', p.agent_id, 'username', p.username, 'name', p.agent_name,
-			'role', p.role, 'harness', p.agent, 'model', coalesce(
-				(SELECT json_extract(er.launch, '$.model') FROM execution_runs er WHERE er.turn_id = t.id), p.model),
-			'knowledgeRoot', p.knowledge_root,
-			'languages', json(p.languages), 'assigned', json(p.assigned),
-			'assignedGroups', json(coalesce((SELECT json_extract(er.launch, '$.assignedGroups')
-				FROM execution_runs er WHERE er.turn_id = t.id), '[]')),
-			'binaryPath', se.binary_path, 'binaryVersion', se.binary_version,
-			'workdir', se.workdir, 'instructionsDigest', se.context_digest), t.started_at
-		FROM turns t JOIN sessions se ON se.id = t.session_id
-		JOIN participants p ON p.id = se.participant_id JOIN agents a ON a.uid = p.agent_id
-		WHERE t.id = ?`, turnID)
-	return err
-}
-
 func (s *Coordination) InsertTurnToken(ctx context.Context, turnID, digest string, deadline time.Time) error {
 	_, err := s.queries.ExecContext(ctx, `INSERT INTO turn_tokens(token_sha256, turn_id, expires_at) VALUES (?, ?, ?)`,
 		digest, turnID, deadline.Format(time.RFC3339Nano))

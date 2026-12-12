@@ -1,27 +1,27 @@
 # SQLite architecture and table inventory
 
-Status: 2026-12-12, schema version 41. SQLite and DuckDB stay separate stores; this document covers SQLite. DuckDB (observability) work is deferred, and its findings are in section 7 for the record.
+Status: 2026-12-12, schema version 42. SQLite and DuckDB stay separate stores; this document covers SQLite. DuckDB (observability) work is deferred, and its findings are in section 7 for the record.
 
 ## Sources and method
 
-- **Database copies.** Measurements come from a `.backup` copy of the owner's `collaboration.sqlite` at version 40, and from the same copy migrated to 41 by `sqlite.Open`. The owner's database was only read.
+- **Database copies.** Measurements come from a `.backup` copy of the owner's `collaboration.sqlite` at version 40, and from the same copy migrated to 41 and to 42 by `sqlite.Open`. The owner's database was only read.
 - **Row counts and sizes.** These come from `dbstat`.
 - **Consumers.** These are the SQL statements in non-test Go code under `app/internal` (paths below are relative to it).
 - **Derivability.** Each "derivable" claim was checked row by row with SQL on the copy.
 
 ## 1. Totals
 
-| | Version 40 (before) | Version 41 (after) |
+| | Version 40 (before) | Version 42 (after) |
 |---|---:|---:|
-| Tables | 41: 39 domain, `schema_migrations`, `sqlite_sequence` | **40** |
-| Indexes | 65: 18 declared, 47 automatic | **63**: 18 declared, 45 automatic |
+| Tables | 41: 39 domain, `schema_migrations`, `sqlite_sequence` | **39** |
+| Indexes | 65: 18 declared, 47 automatic | **62**: 18 declared, 44 automatic |
 | Views / triggers | 0 / 0 | 0 / 0 |
 | Execution checkpoint JSON, total | 6.37 MB | **3.52 MB**; the 2.85 MB of context snapshots moved to `executions.context_snapshots`, unchanged |
 | Checkpoint, average / largest | 114 KiB / 838 KiB | **63 KiB / 782 KiB** |
 | Checkpoint writes while a turn makes progress | one every 5 s | **one every 30 s** |
 | WAL after a checkpoint | keeps its peak size (15.7 MiB observed) | **truncated to at most 4 MiB** (`journal_size_limit`) |
 | File | 15.0 MiB (freed pages are reused, not returned) | 15.0 MiB |
-| Open time | 41 ms; +4 MiB RSS | unchanged (migration 041 itself: 215 ms, once) |
+| Open time | 41 ms; +4 MiB RSS | unchanged; migrations 041 and 042 run once, 185 ms together |
 
 Bytes written for each minute in which a turn makes progress:
 
@@ -53,7 +53,6 @@ erDiagram
     sessions ||--o{ turns : "turns"
     turns ||--|| turn_tokens : "MCP credential"
     turns ||--o{ usage_records : "usage"
-    turns ||--|| agent_run_snapshots : "agent configuration"
     objectives ||--o{ messages : "messages"
     objectives ||--o{ reviews : "verdicts"
     issues ||--o| issue_conversations : "conversation"
@@ -86,7 +85,7 @@ erDiagram
 | Exact bootstrap of a session | `sessions.context_text` | None |
 | Inputs of the bootstrap | `executions.context_snapshots` | None since migration 041; the checkpoint copy was removed |
 | Turn, usage | `turns`, `usage_records` | Checkpoint `view.runs` (display); DuckDB `usage_records` (deferred) |
-| Agent configuration of a turn | `participants`, `sessions`, `execution_runs.launch` | `agent_run_snapshots`, which can be derived for 198 of 198 rows (section 5) |
+| Agent configuration of a turn | `participants`, `sessions`, `execution_runs.launch` | None since migration 042; `agent_run_snapshots` was removed (section 5) |
 | Issue-to-objective links | `executions.objective_id` plus the checkpoint history | `issue_conversation_objectives`, removed by migration 041 (67 of 67 rows derivable) |
 
 ## 4. Table inventory
@@ -107,7 +106,7 @@ Rows and sizes are from the version-40 copy. Paths are under `app/internal/store
 | `turns` | 198 | 0.9 MiB | W `coord_turns.go`; R `team.go`, `coord_insights.go`, `coord_turns.go`, `coord_objectives.go` | **KEEP** | The evidence of each turn |
 | `turn_tokens` | 198 | 56 KiB | W/R `coord_turns.go` | **KEEP** | The digest of each per-turn MCP credential. Expired rows could be pruned, but the saving is too small to justify it. |
 | `usage_records` | 187 | 84 KiB | W/R `coord_turns.go`; R `coord_insights.go` | **KEEP** | The authoritative usage, used for budget enforcement |
-| `agent_run_snapshots` | 198 | 168 KiB | W `coord_turns.go:63` (`CaptureTurnAgent`); R `team.go:174` (delete guard), `team.go:216` (`TeamAgentActivity`) | **MERGE (needs approval)** | See section 5 |
+| `agent_run_snapshots` | 198 | 168 KiB | W `CaptureTurnAgent` (removed); R the agent delete guard and `TeamAgentActivity` in `team.go`, which now read `participants` | **MERGE (done, 042)** | See section 5 |
 | `messages` | 219 | 424 KiB | W `coord_messages.go`; R `coord_reviews.go`, `integrity.go`, `coord_messages.go`, `conversations.go` | **KEEP** | Agent and Director messages, including the handoff |
 | `reviews` | 95 | 236 KiB | W/R `coord_reviews.go` | **KEEP** | Independent verdicts; the acceptance gate reads the latest one |
 | `message_deliveries` | 17 | 8 KiB | W/R `conversations.go` | **KEEP** | Delivery state of Director messages to agents |
@@ -141,26 +140,39 @@ Rows and sizes are from the version-40 copy. Paths are under `app/internal/store
 - KEEP: 38, counting `projects` and `working_projects` separately and `sqlite_sequence` as one.
 - OPTIMIZE: 1 (done).
 - REMOVE: 1 (done).
-- MERGE: 1 (pending approval).
+- MERGE: 1 (done).
 
-## 5. `agent_run_snapshots`: the case for merging
+## 5. `agent_run_snapshots`: merged (migration 042)
 
-- **What it holds.** It is written once per turn inside `BeginTurn`, by `CaptureTurnAgent` (`coord_turns.go:63`). The JSON configuration comes from `participants`, `sessions` and `execution_runs.launch` through a single SELECT.
-- **Derivability.** The same SELECT, run on the copy today, reproduces all 198 rows:
-  - 194 rows match byte for byte.
-  - 4 rows from 2026-12-02 differ only in the case of `harness` (`claude`, then `CLAUDE`), which a later migration normalised in `participants`.
-- **Mutability of the sources.**
-  - Neither `participants` nor `execution_runs` is updated in production; only `participants.read_seq` changes.
-  - Migration 039 rewrote the `workdir` of reviewer participants, but the snapshot takes its `workdir` from `sessions`, which no update touches.
-- **Readers.** Two:
-  - `TeamAgentActivity` counts runs per agent.
-  - The agent delete guard refuses to delete an agent with run history.
-- **The merge.** Both readers would join `turns → sessions → participants → agents` by the agent's UID, and a migration would drop the table.
-- **Saving.** One table, one index, one write per turn, and 168 KiB.
-- **Risks.**
-  - The delete guard would rely on a UID join instead of the `ON DELETE RESTRICT` foreign key.
-  - A Team agent deleted before 2026-12-02 cannot be matched by UID. None exists in this database: every row has a matching agent.
-- **Decision needed.** This changes the authoritative store of an active record, so it waits for the owner's approval.
+The owner approved the merge on 2026-12-12 on condition that the following held. Each was checked on a copy of the owner's database at version 40, with 198 snapshots.
+
+- **Semantic equivalence, field by field.** `CaptureTurnAgent` wrote the snapshot inside `BeginTurn`, after `LinkExecutionRun`, in one transaction. It was a single SELECT over `participants`, `sessions` and `execution_runs`. The same SELECT over today's rows was compared per field:
+  - 13 of 14 fields match in all 198 rows: `id`, `username`, `name`, `role`, `model`, `knowledgeRoot`, `languages`, `assigned`, `assignedGroups`, `binaryPath`, `binaryVersion`, `workdir`, `instructionsDigest`.
+  - `harness` differs in 4 rows from 2026-12-02 only by case (`claude` against `CLAUDE`), because migration 026 normalized the enum in `participants`.
+  - No stored key is missing from the reconstruction; `created_at` equals `turns.started_at` in all rows.
+- **Immutability.** No production statement deletes participants, sessions, turns or execution runs. The only updates are `participants.read_seq` and the session state, end time and native session ID, none of which the snapshot held. Updating, deactivating or reassigning an agent changes `agents` or the issue, never an earlier participant, so attribution and configuration of past runs stay as they were. Migrations 026 and 039 rewrote participant columns (enum case, reviewer `workdir`); the snapshot took `workdir` from `sessions`, which no migration rewrote.
+- **Readers.** Nothing read the configuration JSON. The two readers needed only which agent ran a turn:
+  - `TeamAgentActivity` now joins `turns → sessions → participants → agents` by UID. On the copy its result is identical before and after: 14 agents with the same counts and times.
+  - The delete guard now counts `participants` with the agent's UID. This is stricter than before: an agent assigned to an objective that never ran is refused as well. The count and the delete share one `BEGIN IMMEDIATE` transaction, and participants are never deleted, so no race reopens. The foreign key never protected the race of a deletion before the first turn: `CaptureTurnAgent` then inserted nothing.
+- **Imported legacy runs.** A participant imported from the first desktop build (migration 005) has no agent ID; only its snapshot named the agent. Migration 042 copies that attribution to the participant. The original profiles stay in `desktop_agent_snapshots`. The owner's database has no such participant.
+- **Refusal instead of loss.** If any snapshot names another agent than its participant, migration 042 fails and changes nothing: the version stays 41, and the snapshots and the backup stay. A test covers this.
+- **Query plans and latency.** Measured over 2,000 runs on the copy:
+
+  | Query | Before | After |
+  |---|---|---|
+  | `TeamAgentActivity` | scan of the covering autoindex: 115 µs | scan of `turns` with three index lookups: 145 µs |
+  | Delete guard | scan of the covering autoindex: 7 µs | scan of `participants`: 9 µs |
+
+  No index was added. Both remain linear in history and far below 1 ms.
+- **Savings.**
+  - Storage: 168 KiB, the table and its unique index.
+  - Writes per turn: one fewer row (668 B of JSON on average), one index entry and a `sqlite_sequence` update, which is 12 KiB of WAL per turn and 25 KiB on a page split, measured alone.
+  - Code: `CaptureTurnAgent` and its interface method.
+- **Migration on the copy.**
+  - 041 and 042 ran together in 185 ms, and the reopen took 2 ms.
+  - `integrity_check` returned ok, and `foreign_key_check` returned no rows.
+  - The row counts of 13 history tables did not change.
+  - Tables went from 41 to 39 and indexes from 65 to 62. The pages in use went from 14.77 MB to 14.59 MB.
 
 ## 6. Not changed, with reasons
 

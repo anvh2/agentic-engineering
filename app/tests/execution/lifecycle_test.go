@@ -138,12 +138,13 @@ func TestReworkAcceptanceAndRestartInBothDirections(t *testing.T) {
 
 			// Each run keeps the configuration it launched with.
 			for _, run := range view.Runs {
-				snapshot := f.RunSnapshot(t, run.TurnID)
-				if snapshot["harness"] != strings.ToUpper(run.Harness) || snapshot["username"] == "" || snapshot["instructionsDigest"] == "" {
-					t.Fatalf("snapshot = %v", snapshot)
+				configuration := f.RunConfiguration(t, run.TurnID)
+				if configuration["harness"] != strings.ToUpper(run.Harness) || configuration["agentId"] != run.AgentID ||
+					configuration["username"] == "" || configuration["instructionsDigest"] == "" || configuration["model"] == nil {
+					t.Fatalf("run configuration = %v", configuration)
 				}
-				if _, ok := snapshot["assignedGroups"].([]any); !ok {
-					t.Fatalf("snapshot lacks group assignments: %v", snapshot)
+				if _, ok := configuration["assignedGroups"].([]any); !ok {
+					t.Fatalf("run configuration lacks group assignments: %v", configuration)
 				}
 			}
 			// The retry context is much smaller than the role bootstrap it reuses.
