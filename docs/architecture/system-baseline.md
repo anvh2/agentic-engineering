@@ -126,8 +126,8 @@ Baseline `fbdb641` (before Task removal) against this revision. Lines exclude ge
 
 | Measure | Before | After |
 |---|---:|---:|
-| Go production lines | 45,429 | 39,709 (−12.6%) |
-| Go test lines | 39,835 | 36,055 |
+| Go production lines | 45,429 | 39,665 (−12.7%) |
+| Go test lines | 39,835 | 36,036 |
 | TypeScript production / test lines | 4,689 / 546 | 4,695 / 546 |
 | SQL migration lines | 1,419 | 1,471 |
 | SQLite tables / indexes, owner copy at version 40 → 41 | 41 / 65 | 40 / 63 |
