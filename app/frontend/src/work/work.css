@@ -165,3 +165,22 @@ details[open]>summary>.wk-disclosure{transform:rotate(90deg)}
 .wk-delivery-sidebar .wk-delivery-history-body,.wk-delivery-sidebar .wk-execution-body{min-width:0}
 .wk-completion-modal .wk-modal-body{display:grid;gap:var(--space-10)}.wk-completion-modal .wk-modal-body p,.wk-completion-modal .wk-modal-body ul{margin:0}.wk-completion-modal label{display:grid;gap:var(--space-6)}.wk-completion-modal textarea{width:100%;box-sizing:border-box;resize:vertical;padding:9px;border:var(--border-default);border-radius:var(--radius-control);background:var(--raised)}.wk-completion-modal button:disabled{opacity:.45;cursor:not-allowed}
 
+
+
+/* Keep every issue-detail control inside the resizable sidebar. */
+.wk-detail>aside.wk-properties{overflow-x:hidden}
+.wk-properties .wk-run-status{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.wk-run-status>*,.wk-run-status>div{min-width:0}
+.wk-run-status .wk-run-heading{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.wk-run-status .wk-run-heading .wk-phase-badge{margin-left:auto;max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:left}
+.wk-run-status .wk-run-metrics{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:4px 10px;min-width:0}
+.wk-run-status .wk-run-metrics small{min-width:0}
+.wk-run-status .wk-run-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px!important;min-width:0}
+.wk-shell .wk-run-status .wk-run-actions>button{min-width:0;width:100%;height:auto;min-height:34px;white-space:normal;overflow-wrap:anywhere;text-align:center;justify-content:center;padding:7px 8px;line-height:1.3}
+.wk-run-status .wk-run-actions>button:first-child:nth-last-child(3){grid-column:1/-1}
+.wk-run-status .wk-run-actions>button:only-child{grid-column:1/-1}
+.wk-run-status .wk-run-actions>button svg{flex-shrink:0}
+.wk-shell .wk-run-status>button{width:100%;justify-content:center;white-space:normal;text-align:center;min-height:32px}
+.wk-properties .wk-detail-tabs{width:100%;min-width:0}
+.wk-shell .wk-detail-tabs button{flex:1 1 0;min-width:0;padding-inline:3px}
+@media(max-width:380px){.wk-run-status .wk-run-actions{grid-template-columns:minmax(0,1fr)}.wk-run-status .wk-run-actions>button:first-child:nth-last-child(3){grid-column:auto}}
