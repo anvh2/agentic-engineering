@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -291,5 +292,66 @@ func TestStatusHistoryAttributesRuntimeOnlyChangesOfOlderRows(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("history = %+v\nwant %+v", got, want)
+	}
+}
+
+// A save keeps the issue's first key, stores an unknown assignee as nobody and
+// counts revisions; a repeated comment is recorded once.
+func TestSaveWorkingIssueAssignsAgentsAndKeepsTheKey(t *testing.T) {
+	ctx := context.Background()
+	db := reopenTeam(t, filepath.Join(t.TempDir(), "issues.sqlite"), nil)
+	const agent = "00000000-0000-4000-8000-000000000001"
+	saveAgent(t, db, agent, "andrew")
+	if err := db.SaveWorkingProjects(ctx, []projectmodel.Project{{ID: "p", Name: "Project"}}); err != nil {
+		t.Fatal(err)
+	}
+	issue := workmodel.Issue{
+		ID:              "00000000-0000-4000-8000-000000000002",
+		IssueKey:        "PRO",
+		Project:         "p",
+		Title:           "Title",
+		Assignee:        agent,
+		Reviewer:        "nobody",
+		Priority:        workmodel.NoPriority,
+		Status:          workmodel.Todo,
+		WorkspacePolicy: workmodel.Isolated,
+		CommitPolicy:    workmodel.AllowCommits,
+	}
+	if err := db.SaveWorkingIssue(ctx, issue); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := db.WorkingIssue(ctx, issue.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.IssueKey != "PRO-01" || saved.Assignee != agent || saved.Reviewer != "" || saved.Revision != 1 {
+		t.Fatalf("created issue = %+v", saved)
+	}
+	saved.IssueKey, saved.Title, saved.Assignee = "OTHER-09", "Changed", ""
+	if err := db.SaveWorkingIssue(ctx, saved); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveWorkingIssue(ctx, saved); !errors.Is(err, store.ErrStale) {
+		t.Fatalf("a save of an old revision: %v", err)
+	}
+	comment := workmodel.Comment{
+		ID:   "request-1",
+		Body: "please verify",
+	}
+	first, err := db.AppendIssueComment(ctx, issue.ID, comment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := db.AppendIssueComment(ctx, issue.ID, comment)
+	if err != nil || again.At != first.At {
+		t.Fatalf("a repeated comment = %+v, %v; first %+v", again, err, first)
+	}
+	updated, err := db.WorkingIssue(ctx, issue.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.IssueKey != "PRO-01" || updated.Title != "Changed" || updated.Assignee != "" || updated.Revision != 2 ||
+		len(updated.Comments) != 1 {
+		t.Fatalf("updated issue = %+v", updated)
 	}
 }

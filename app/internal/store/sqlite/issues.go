@@ -8,6 +8,9 @@ import (
 	"fmt"
 	"strings"
 
+	"gorm.io/gorm"
+
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -87,33 +90,33 @@ func (s *Store) SaveWorkingIssue(ctx context.Context, issue workmodel.Issue) err
 }
 
 func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue workmodel.Issue) error {
-	var (
-		id, revision int64
-		status       workmodel.Status
-	)
-	err := tx.QueryRowContext(ctx, "SELECT id, revision, status FROM issues WHERE uid = ?", issue.ID).Scan(&id, &revision, &status)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	db := bind(tx)
+	// A new issue has no row, so its current revision is zero.
+	var current workmodel.IssueRow
+	err := workmodel.NewIssueRowQuerySet(ctx, db).UIDEq(issue.ID).One(&current)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
 	}
-	if revision != issue.Revision {
+	if current.Revision != issue.Revision {
 		return store.ErrStale
 	}
+	id, status := current.ID, current.Status
 	// Reject dangling relationships instead of recording a JSON-only value that
 	// disagrees with the authoritative foreign-key columns.
-	var projectExists bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE id = ?)", issue.Project).Scan(&projectExists); err != nil {
+	projects, err := projectmodel.NewProjectRecordQuerySet(ctx, db).IDEq(issue.Project).Count()
+	if err != nil {
 		return err
 	}
-	if !projectExists {
+	if projects == 0 {
 		return store.ErrMissing
 	}
 	if issue.Repository != "" {
-		var repositoryLinked bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_repositories
-			WHERE project_id = ? AND repository_id = ?)`, issue.Project, issue.Repository).Scan(&repositoryLinked); err != nil {
+		links, err := projectmodel.NewRepositoryLinkQuerySet(ctx, db).ProjectIDEq(issue.Project).
+			RepositoryIDEq(issue.Repository).Count()
+		if err != nil {
 			return err
 		}
-		if !repositoryLinked {
+		if links == 0 {
 			return store.ErrStale
 		}
 	}
@@ -153,15 +156,21 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue workmodel.Issue) e
 		issue.Status == workmodel.InReview || issue.Status == workmodel.Done {
 		return store.ErrStale
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE issues SET title = ?, description = ?,
-		project_id = (SELECT id FROM projects WHERE id = ?),
-		repository_id = CASE WHEN ? = '' THEN NULL
-			ELSE (SELECT id FROM repositories WHERE id = ?) END,
-		assignee_id = (SELECT id FROM agents WHERE uid = ?), reviewer_id = (SELECT id FROM agents WHERE uid = ?),
-		priority = ?, status = ?, issue_key = CASE WHEN issue_key = '' THEN ? ELSE issue_key END,
-		revision = revision + 1, updated_at = ?, record = ?, workspace_policy = ?, commit_policy = ? WHERE id = ?`,
-		issue.Title, issue.Description, issue.Project, issue.Repository, issue.Repository, issue.Assignee, issue.Reviewer,
-		issue.Priority, issue.Status, issue.IssueKey, utcNow(), string(record), issue.WorkspacePolicy, issue.CommitPolicy, id)
+	assignee, reviewer, err := issueAgents(ctx, db, issue)
+	if err != nil {
+		return err
+	}
+	// The key of an issue never changes once it has one.
+	key := current.IssueKey
+	if key == "" {
+		key = issue.IssueKey
+	}
+	err = workmodel.NewIssueRowQuerySet(ctx, db).IDEq(id).GetUpdater().
+		SetTitle(issue.Title).SetDescription(issue.Description).SetProjectID(&issue.Project).
+		SetRepositoryID(optional(issue.Repository)).SetAssigneeID(assignee).SetReviewerID(reviewer).
+		SetPriority(issue.Priority).SetStatus(issue.Status).SetIssueKey(key).SetRevision(current.Revision + 1).
+		SetUpdatedAt(utcNow()).SetRecord(string(record)).SetWorkspacePolicy(issue.WorkspacePolicy).
+		SetCommitPolicy(issue.CommitPolicy).Update()
 	if err != nil {
 		return err
 	}
@@ -263,23 +272,54 @@ func assignIssueKey(ctx context.Context, tx *sql.Tx, issue *workmodel.Issue) err
 	return nil
 }
 
+// issueAgents returns the internal keys of an issue's assignee and reviewer. A
+// UID no agent has is stored as unassigned.
+func issueAgents(ctx context.Context, db *gorm.DB, issue workmodel.Issue) (assignee, reviewer *int64, err error) {
+	keys := make([]*int64, 2)
+	for i, uid := range []string{issue.Assignee, issue.Reviewer} {
+		if uid == "" {
+			continue
+		}
+		id, err := agentKey(ctx, db, uid)
+		if errors.Is(err, store.ErrMissing) {
+			continue
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		keys[i] = &id
+	}
+	return keys[0], keys[1], nil
+}
+
 func insertWorkingIssue(ctx context.Context, tx *sql.Tx, issue workmodel.Issue, record string) error {
-	result, err := tx.ExecContext(ctx, `INSERT INTO issues(
-		uid, issue_key, project_id, title, description,
-		assignee_id, reviewer_id, repository_id, priority, status, created_at, updated_at, record, workspace_policy, commit_policy)
-		VALUES (?, ?, (SELECT id FROM projects WHERE id = ?), ?, ?,
-			(SELECT id FROM agents WHERE uid = ?), (SELECT id FROM agents WHERE uid = ?),
-			(SELECT id FROM repositories WHERE id = ?), ?, ?, ?, ?, ?, ?, ?)`,
-		issue.ID, issue.IssueKey, issue.Project, issue.Title, issue.Description,
-		issue.Assignee, issue.Reviewer, issue.Repository, issue.Priority, issue.Status, issue.CreatedAt, utcNow(), record, issue.WorkspacePolicy, issue.CommitPolicy)
+	db := bind(tx)
+	assignee, reviewer, err := issueAgents(ctx, db, issue)
 	if err != nil {
 		return err
 	}
-	id, err := result.LastInsertId()
-	if err != nil {
+	row := workmodel.IssueRow{
+		UID:             issue.ID,
+		IssueKey:        issue.IssueKey,
+		ProjectID:       &issue.Project,
+		Title:           issue.Title,
+		Description:     issue.Description,
+		AssigneeID:      assignee,
+		ReviewerID:      reviewer,
+		RepositoryID:    optional(issue.Repository),
+		Priority:        issue.Priority,
+		Status:          issue.Status,
+		CreatedAt:       issue.CreatedAt,
+		UpdatedAt:       utcNow(),
+		Record:          record,
+		WorkspacePolicy: issue.WorkspacePolicy,
+		CommitPolicy:    issue.CommitPolicy,
+	}
+	// A new issue takes the table's first revision.
+	if err := row.Create(db.WithContext(ctx).Omit("revision")); err != nil {
 		return err
 	}
-	return insertActivity(ctx, tx, id, workmodel.ActorDirector, "CREATED", "Issue created")
+	return insertActivity(ctx, tx, row.ID, workmodel.ActorDirector, "CREATED", "Issue created")
 }
 
 func insertActivity(ctx context.Context, tx *sql.Tx, id int64, actor, kind, summary string) error {
@@ -291,10 +331,12 @@ func insertActivity(ctx context.Context, tx *sql.Tx, id int64, actor, kind, summ
 
 func (s *Store) AppendIssueComment(ctx context.Context, uid string, comment workmodel.Comment) (workmodel.Comment, error) {
 	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		var id int64
-		if err := tx.QueryRowContext(ctx, "SELECT id FROM issues WHERE uid = ?", uid).Scan(&id); err != nil {
+		db := bind(tx)
+		var issue workmodel.IssueRow
+		if err := workmodel.NewIssueRowQuerySet(ctx, db).UIDEq(uid).One(&issue); err != nil {
 			return missing(err)
 		}
+		id := issue.ID
 		at := utcNow()
 		result, err := tx.ExecContext(ctx, `INSERT INTO issue_comments(issue_id, seq, body, created_at, request_uid)
 			VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM issue_comments WHERE issue_id = ?), ?, ?, ?)
@@ -311,13 +353,13 @@ func (s *Store) AppendIssueComment(ctx context.Context, uid string, comment work
 			comment.At = at
 			return insertActivity(ctx, tx, id, workmodel.ActorDirector, "COMMENTED", "Director posted a comment")
 		}
-		var existing string
-		err = tx.QueryRowContext(ctx, "SELECT body, created_at FROM issue_comments WHERE issue_id = ? AND request_uid = ?", id, comment.ID).
-			Scan(&existing, &comment.At)
+		var existing workmodel.IssueCommentRow
+		err = workmodel.NewIssueCommentRowQuerySet(ctx, db).IssueIDEq(id).RequestUIDEq(comment.ID).One(&existing)
 		if err != nil {
 			return fmt.Errorf("read existing comment: %w", err)
 		}
-		if existing != strings.TrimSpace(comment.Body) {
+		comment.At = existing.CreatedAt
+		if existing.Body != strings.TrimSpace(comment.Body) {
 			return store.ErrStale
 		}
 		return nil
