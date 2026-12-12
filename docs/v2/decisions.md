@@ -246,7 +246,7 @@ Tests:
 
 ## ADR-018 — One Go application, organised by owning module
 
-Date: 2026-12-13. Status: implemented on PR #207. No Owner approval of decisions D1 to D7 of the [consolidation audit](evidence/architecture-consolidation-audit-2026-12-12.md) is recorded in the repository or on the PR; merging the PR is that approval.
+Date: 2026-12-13. Status: implemented on PR #207. The Owner approved decisions D1 to D7 of the [consolidation audit](evidence/architecture-consolidation-audit-2026-12-12.md) on 2026-12-13, including delivery in two tables.
 
 **Modules.** Code under `app/internal/service` is grouped by the module that owns it: `project`, `team`, `knowledge`, `work`, `collaboration`, `execution`, `delivery`, `observability` and `configuration`. A domain may hold more than one module (`execution/workflow`, `execution/runtime`, `collaboration/chat`, `observability/tracer`, `team/doctor`).
 
@@ -284,6 +284,8 @@ The execution checkpoint document stays private to `workflow`, although it is pe
 
 "Objective" stays the agent-facing name of a generation: the MCP tools, their fields and existing identifiers are unchanged.
 
-**Upgrade safety.** Migrations are forward-only and checksummed, so 043 to 050 are not edited again; a defect is fixed by a later migration. Migration 049 refuses, and rolls back, when a generation that ran turns has no execution or a review has no message. A backup is taken before the pending migrations.
+**Upgrade safety.** The pending migrations run in one transaction, after an integrity and foreign key check and a verified backup. A failed or interrupted upgrade leaves the database at its old version. Migrations are forward-only and checksummed: once 043 to 050 are merged they are not edited, and a defect is fixed by a later migration.
+
+**History from before executions** (Owner decision, 2026-12-13). Turns, messages, reviews and usage recorded before the database had executions have no owner in the schema. They are removed by migration 049 and kept in the pre-upgrade backup, and an upgrade report counts them with their token and cost totals. Only what can be identified exactly is removed: no execution names the generation, it predates migration 008, and no message of it belongs to an issue or an attempt. No legacy table and no optional execution link was added. Every other orphan stops the upgrade. See [sqlite-architecture](sqlite-architecture.md).
 
 **Rollback.** A build from `master` refuses the upgraded database as newer than itself. Going back means restoring the backup taken before the upgrade, and losing what was recorded after it.

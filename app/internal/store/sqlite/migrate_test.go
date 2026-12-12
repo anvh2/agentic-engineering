@@ -4,8 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -30,7 +33,7 @@ func upgradeFrom(t *testing.T, version int, seeds ...string) *sql.DB {
 	if err := ensureMigrationTable(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	if err := applyMigrations(ctx, db, migrations[:version], 0); err != nil {
+	if err := applyMigrations(ctx, db, migrations[:version], nil); err != nil {
 		t.Fatalf("build version %d: %v", version, err)
 	}
 	for _, seed := range seeds {
@@ -68,11 +71,7 @@ func openThrough(ctx context.Context, path string, version int) (*sql.DB, error)
 	if err := ensureMigrationTable(ctx, db); err != nil {
 		return nil, err
 	}
-	var current int
-	if err := db.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&current); err != nil {
-		return nil, err
-	}
-	if err := applyMigrations(ctx, db, migrations[:version], current); err != nil {
+	if err := applyMigrations(ctx, db, migrations[:version], nil); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrate through %d: %w", version, err)
 	}
@@ -156,27 +155,73 @@ func TestUpgradeFromV37KeepsWorkAndItsHistory(t *testing.T) {
 	}
 }
 
-// Migration 049 refuses to run rather than drop run history or review evidence,
-// and a refused migration leaves every row where it was.
+// Migration 049 removes only what it can identify as history from before
+// executions existed. Anything else no execution owns, or evidence that would
+// be dropped, stops the upgrade and leaves the database as it was.
 func TestRuntimeConsolidationRefusesToLoseData(t *testing.T) {
-	cases := map[string][]string{
+	participant := `INSERT INTO participants(id, objective_id, username, agent, role, workdir, created_at, duty)
+		VALUES ('par_lost', 'obj_lost', 'dev', 'CLAUDE', 'Developer', '/w', '2026-12-01T03:00:00Z', 'ASSIGNEE')`
+	objective := func(created string) string {
+		return `INSERT INTO objectives(id, project_id, title, status, wake_budget, created_at, updated_at)
+			VALUES ('obj_lost', 'p1', 'lost', 'ACTIVE', 5, '` + created + `', '` + created + `')`
+	}
+	cases := map[string]struct {
+		breakage []string
+		refusal  string
+	}{
 		"a generation with turns and no execution": {
-			`INSERT INTO objectives(id, project_id, title, status, wake_budget, created_at, updated_at)
-				VALUES ('obj_lost', 'p1', 'lost', 'ACTIVE', 5, '2026-12-01T03:00:00Z', '2026-12-01T03:00:00Z')`,
-			`INSERT INTO participants(id, objective_id, username, agent, role, workdir, created_at, duty)
-				VALUES ('par_lost', 'obj_lost', 'dev', 'CLAUDE', 'Developer', '/w', '2026-12-01T03:00:00Z', 'ASSIGNEE')`,
-			`INSERT INTO sessions(id, participant_id, workdir, state, created_at)
-				VALUES ('ses_lost', 'par_lost', '/w', 'CLOSED', '2026-12-01T03:00:00Z')`,
-			`INSERT INTO turns(id, session_id, seq, trigger, prompt, state, started_at)
-				VALUES ('trn_lost', 'ses_lost', 1, 'START', 'p', 'SUCCEEDED', '2026-12-01T03:00:00Z')`,
+			breakage: []string{
+				objective("2026-12-01T03:00:00Z"),
+				participant,
+				`INSERT INTO sessions(id, participant_id, workdir, state, created_at)
+					VALUES ('ses_lost', 'par_lost', '/w', 'CLOSED', '2026-12-01T03:00:00Z')`,
+				`INSERT INTO turns(id, session_id, seq, trigger, prompt, state, started_at)
+					VALUES ('trn_lost', 'ses_lost', 1, 'START', 'p', 'SUCCEEDED', '2026-12-01T03:00:00Z')`,
+			},
+			refusal: "generations_no_execution_owns",
+		},
+		"an empty generation and no execution": {
+			breakage: []string{objective("2026-12-01T03:00:00Z"), participant},
+			refusal:  "generations_no_execution_owns",
+		},
+		"a message in a generation with no execution": {
+			breakage: []string{
+				objective("2026-12-01T03:00:00Z"),
+				`INSERT INTO messages(id, objective_id, from_username, body, body_sha256, idempotency_key, created_at)
+					VALUES ('msg_lost', 'obj_lost', 'human', 'hello', 'h', 'lost-1', '2026-12-01T03:00:00Z')`,
+			},
+			refusal: "generations_no_execution_owns",
+		},
+		"old history that belongs to an issue": {
+			breakage: []string{
+				objective("2026-11-10T00:00:00Z"),
+				`INSERT INTO messages(id, objective_id, from_username, body, body_sha256, idempotency_key, created_at, issue_id)
+					VALUES ('msg_lost', 'obj_lost', 'human', 'hello', 'h', 'lost-1', '2026-11-10T00:00:00Z', 1)`,
+			},
+			refusal: "generations_no_execution_owns",
+		},
+		"a generation two executions claim": {
+			breakage: []string{
+				`INSERT INTO executions(id, uid, issue_id, objective_id, phase, version, checkpoint, created_at, updated_at)
+					VALUES (2, 'e2', 2, NULL, 'STOPPED', 1, '{"history":["obj_old"]}', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`,
+			},
+			refusal: "generations_claimed_twice",
 		},
 		// The notice message of the seeded review is re-keyed, so the review no
 		// longer has one.
 		"a review without its message": {
-			`UPDATE messages SET idempotency_key = 'unrelated' WHERE id = 'msg_review'`,
+			breakage: []string{`UPDATE messages SET idempotency_key = 'unrelated' WHERE id = 'msg_review'`},
+			refusal:  "reviews_without_a_message",
+		},
+		"a row that references a missing one": {
+			breakage: []string{`PRAGMA foreign_keys = OFF;
+				INSERT INTO message_deliveries(message_seq, recipient_username, status, created_at, updated_at)
+					VALUES (999, 'rev', 'QUEUED', '2026-12-01T03:00:00Z', '2026-12-01T03:00:00Z');
+				PRAGMA foreign_keys = ON`},
+			refusal: "foreign key violations: 1 in message_deliveries",
 		},
 	}
-	for name, breakage := range cases {
+	for name, test := range cases {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			path := filepath.Join(t.TempDir(), "refused.sqlite")
@@ -184,19 +229,23 @@ func TestRuntimeConsolidationRefusesToLoseData(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, statement := range append(append([]string{}, seedRuntimeV43...), breakage...) {
+			for _, statement := range append(append([]string{}, seedRuntimeV43...), test.breakage...) {
 				if _, err := old.ExecContext(ctx, statement); err != nil {
 					t.Fatalf("seed %.60q: %v", statement, err)
 				}
 			}
-			before := rewrittenCounts(t, old)
+			before := databaseState(t, old)
 			if err := old.Close(); err != nil {
 				t.Fatal(err)
 			}
 
-			if db, err := Open(ctx, path); err == nil {
+			db, err := Open(ctx, path)
+			if err == nil {
 				_ = db.Close()
 				t.Fatal("the migration ran over data it would have dropped")
+			}
+			if !strings.Contains(err.Error(), test.refusal) {
+				t.Fatalf("refused with %v, want %q", err, test.refusal)
 			}
 
 			after, err := sql.Open("sqlite", "file:"+path)
@@ -208,36 +257,40 @@ func TestRuntimeConsolidationRefusesToLoseData(t *testing.T) {
 					t.Error(err)
 				}
 			}()
-			var version int
-			if err := after.QueryRow(`SELECT max(version) FROM schema_migrations`).Scan(&version); err != nil || version != 48 {
-				t.Fatalf("schema version = %d, want 48: every earlier migration is kept and 049 is not (%v)", version, err)
-			}
-			for table, rows := range rewrittenCounts(t, after) {
-				if rows != before[table] {
-					t.Errorf("%s has %d rows, had %d", table, rows, before[table])
-				}
-			}
-			var objectives, orphans int
-			if err := after.QueryRow(`SELECT (SELECT count(*) FROM objectives), (SELECT count(*) FROM execution_participants WHERE objective_id = 'obj_orphan')`).Scan(&objectives, &orphans); err != nil || objectives < 3 || orphans != 1 {
-				t.Fatalf("objectives = %d, leftover participants = %d: the refused migration was not rolled back (%v)", objectives, orphans, err)
-			}
-			// The database itself and the snapshot taken before migrating it.
-			files, err := filepath.Glob(path + "*")
-			if err != nil || len(files) < 2 {
-				t.Fatalf("no snapshot was kept from before the migration: %v %v", files, err)
+			if got := databaseState(t, after); !maps.Equal(got, before) {
+				t.Fatalf("the refused upgrade changed the database:\n%v\nwant\n%v", got, before)
 			}
 		})
 	}
 }
 
-// rewrittenCounts counts the rows of the tables that 049 reads and rewrites.
-func rewrittenCounts(t *testing.T, db *sql.DB) map[string]int {
+// databaseState is every schema object and the number of rows of every table.
+func databaseState(t *testing.T, db *sql.DB) map[string]string {
 	t.Helper()
-	counts := map[string]int{}
-	for _, table := range []string{"objectives", "executions", "messages", "reviews", "message_deliveries", "usage_records", "chat_messages", "chat_usage", "issue_conversations"} {
-		counts[table] = count(t, db, "SELECT COUNT(*) FROM "+table)
+	sizes, err := tableSizes(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return counts
+	state := map[string]string{"version": strconv.Itoa(count(t, db, `SELECT MAX(version) FROM schema_migrations`))}
+	for table, rows := range sizes {
+		state["rows "+table] = strconv.Itoa(rows)
+	}
+	rows, err := db.Query(`SELECT type || ' ' || name, sql FROM sqlite_master WHERE sql IS NOT NULL`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var object, definition string
+		if err := rows.Scan(&object, &definition); err != nil {
+			t.Fatal(err)
+		}
+		state[object] = definition
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return state
 }
 
 // Migration 040 removes the tasks table without losing execution history: the

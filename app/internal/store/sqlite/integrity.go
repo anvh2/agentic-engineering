@@ -103,7 +103,7 @@ type schemaShape struct {
 	objects []string
 }
 
-func readShape(ctx context.Context, db *sql.DB) (schemaShape, error) {
+func readShape(ctx context.Context, db querier) (schemaShape, error) {
 	shape := schemaShape{columns: map[string][]string{}}
 	rows, err := db.QueryContext(ctx, `SELECT m.name, p.name FROM sqlite_master m JOIN pragma_table_info(m.name) p
 		WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%'`)
@@ -177,7 +177,7 @@ var referenceShape = sync.OnceValues(func() (schemaShape, error) {
 	if err := ensureMigrationTable(ctx, db); err != nil {
 		return schemaShape{}, err
 	}
-	if err := applyMigrations(ctx, db, ms, 0); err != nil {
+	if err := applyMigrations(ctx, db, ms, nil); err != nil {
 		return schemaShape{}, fmt.Errorf("build reference schema: %w", err)
 	}
 	return readShape(ctx, db)
@@ -185,7 +185,7 @@ var referenceShape = sync.OnceValues(func() (schemaShape, error) {
 
 // verifySchema refuses a database that lacks part of the schema its migration
 // history creates.
-func verifySchema(ctx context.Context, db *sql.DB, path string) error {
+func verifySchema(ctx context.Context, db querier, path string) error {
 	reference, err := referenceShape()
 	if err != nil {
 		return err

@@ -4,9 +4,9 @@ Status: 2026-12-13, schema version 50. SQLite and DuckDB stay separate stores; t
 
 ## Sources and method
 
-- **Schema.** A clean database has exactly the 22 business tables below, plus `schema_migrations` and `sqlite_sequence` (`table_inventory_test.go`, for a clean install and an upgrade from version 43).
+- **Schema.** A clean database has exactly the 22 business tables below, plus `schema_migrations` and `sqlite_sequence` (`app/internal/store/sqlite/migrate_test.go`, for a clean install and an upgrade from version 43).
 - **Consumers.** The writers and readers are the SQL statements in non-test Go code under `app/internal/store/sqlite/`.
-- **Upgrade evidence.** Migration tests use synthetic databases in temporary directories. No migration was run against the owner's database.
+- **Upgrade evidence.** Migration tests use synthetic databases in temporary directories. The upgrade to version 50 was also run on a copy of the owner's database; the owner's database itself was not touched.
 - **Earlier measurements.** Sizes, row counts and the checks behind migrations 041 and 042 were taken on copies of the owner's database at versions 40 to 42. The full version-42 inventory is in git history.
 
 ## 1. Totals
@@ -101,11 +101,22 @@ The package is one Go package on purpose: saving an execution writes the executi
 | 049 | `objectives` into `executions`; one `conversations` and one `messages` table; `usage` replaces `usage_records` and `chat_usage`; `reviews` into `messages` |
 | 050 | `delivery_groups`, `repository_deliveries`, `delivery_gates`, `delivery_operations` into `deliveries` |
 
-Upgrade safety:
+### Upgrade safety
 
-- Migrations are forward-only and checksummed, a backup is taken before the pending ones, and a build refuses a newer schema.
-- Migration 049 refuses, and rolls back, when a generation that ran turns has no execution or a review has no message. A generation with no owner and no turn, left by a start that stopped before it was recorded, is dropped.
-- `consolidation_paths_test.go` upgrades a version-37 database with its history and checks both refusals. The other `consolidation_*_test.go` files check field-level results from version 43.
+`upgrade.go` runs every pending migration in one transaction, so an upgrade is complete or has not happened:
+
+1. The existing database must pass `integrity_check` and `foreign_key_check`. A row that references a missing one stops the upgrade, because a migration that joins it would drop it.
+2. A snapshot is written beside the database (`<name>.v<version>-*.bak`) and verified: it opens, passes its integrity check and holds as many rows in every table.
+3. The pending migrations run with foreign keys off; foreign keys and the schema shape are checked before the commit.
+4. If anything fails, or the process dies, the database is still at the old version and the older build can open it.
+
+**What the upgrade removes.** History from before the database had executions (migration 008) has no execution to belong to. Migration 049 removes a generation only when all of this holds: no execution names it, it was created before migration 008 was applied, and none of its messages belongs to an issue or an attempt. It also removes the copy of a Director message that a fresh start replayed, when the same issue already holds it. The counts, with the token and cost totals of the removed usage, are written to `<name>.v<version>-*.report.json` beside the backup.
+
+**What stops the upgrade.** Any other generation no execution owns (even an empty one), a generation two executions claim, a review without its message, or a row that references a missing one.
+
+**Restoring.** Quit the application, replace `collaboration.sqlite` with the `.bak` file and delete `collaboration.sqlite-wal` and `collaboration.sqlite-shm`. What was recorded after the upgrade is lost.
+
+Migrations are forward-only and checksummed, and a build refuses a newer schema. `migrate_test.go`, `generations_test.go` and `upgrade_test.go` cover the refusals, the removal and its report, a failed step, and a process killed before the commit.
 
 ## 5. `agent_run_snapshots`: merged (migration 042)
 

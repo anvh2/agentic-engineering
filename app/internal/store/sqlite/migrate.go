@@ -8,12 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	_ "modernc.org/sqlite" // pure-Go driver: no extra cgo or system library in the DMG
 
@@ -103,12 +100,7 @@ func migrate(ctx context.Context, db *sql.DB, path string) error {
 		return err
 	}
 	if current < len(ms) {
-		if current > 0 {
-			if err := backupSchema(ctx, db, path, current); err != nil {
-				return err
-			}
-		}
-		if err := applyMigrations(ctx, db, ms, current); err != nil {
+		if err := upgradeDatabase(ctx, db, path, ms, current); err != nil {
 			return err
 		}
 	}
@@ -116,73 +108,6 @@ func migrate(ctx context.Context, db *sql.DB, path string) error {
 		return err
 	}
 	return recordChecksums(ctx, db, ms)
-}
-
-// applyMigrations applies ms[from:] in order, each in its own transaction.
-func applyMigrations(ctx context.Context, db *sql.DB, ms []migration, from int) error {
-	for _, m := range ms[from:] {
-		if strings.HasPrefix(m.sql, foreignKeysOffDirective) {
-			if err := applyWithForeignKeysOff(ctx, db, m); err != nil {
-				return fmt.Errorf("apply %s: %w", m.name, err)
-			}
-			continue
-		}
-		err := withTransaction(ctx, db, func(tx *sql.Tx) error {
-			// Another desktop process may have upgraded between discovery
-			// and the acquisition of this write lock.
-			var applied int
-			err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_migrations WHERE version = ?", m.version).Scan(&applied)
-			if err != nil || applied != 0 {
-				return err
-			}
-			if m.legacyImport {
-				legacy, err := hasLegacyDesktopRecords(ctx, tx)
-				if err != nil {
-					return err
-				}
-				if legacy {
-					if _, err := tx.ExecContext(ctx, ms[3].sql); err != nil {
-						return fmt.Errorf("create normalized desktop schema for legacy import: %w", err)
-					}
-					if _, err := tx.ExecContext(ctx, m.sql); err != nil {
-						return err
-					}
-				}
-			} else if m.repair {
-				if err := repairIssueConversationMessages(ctx, tx, ms, m.sql); err != nil {
-					return err
-				}
-			} else if _, err := tx.ExecContext(ctx, m.sql); err != nil {
-				return err
-			}
-			_, err = tx.ExecContext(ctx, `INSERT INTO schema_migrations(version, name, applied_at, checksum) VALUES (?, ?, ?, ?)`,
-				m.version, m.name, time.Now().UTC().Format(time.RFC3339Nano), checksum(m))
-			return err
-		})
-		if err != nil {
-			return fmt.Errorf("apply %s: %w", m.name, err)
-		}
-	}
-	return nil
-}
-
-func backupSchema(ctx context.Context, db *sql.DB, path string, version int) (err error) {
-	target, err := os.CreateTemp(filepath.Dir(path), fmt.Sprintf("%s.v%d-*.bak", filepath.Base(path), version))
-	if err != nil {
-		return fmt.Errorf("reserve schema backup: %w", err)
-	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, os.Remove(target.Name()))
-		}
-	}()
-	if err := target.Close(); err != nil {
-		return fmt.Errorf("close empty schema backup: %w", err)
-	}
-	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", target.Name()); err != nil {
-		return fmt.Errorf("snapshot before migration: %w", err)
-	}
-	return nil
 }
 
 func hasLegacyDesktopRecords(ctx context.Context, tx *sql.Tx) (bool, error) {
@@ -199,58 +124,4 @@ func hasLegacyDesktopRecords(ctx context.Context, tx *sql.Tx) (bool, error) {
 		return false, errors.New("legacy desktop schema is incomplete; expected all three desktop tables")
 	}
 	return true, nil
-}
-
-// foreignKeysOffDirective marks a migration that rebuilds tables. SQLite can
-// only change a CHECK constraint by creating a new table, which needs foreign
-// keys off; the pragma cannot change inside a transaction, so the migration runs
-// on one pinned connection. Before commit, foreign_key_check must report nothing.
-const foreignKeysOffDirective = "-- migrate: foreign-keys-off"
-
-func applyWithForeignKeysOff(ctx context.Context, db *sql.DB, m migration) (err error) {
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, conn.Close()) }()
-	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
-		return err
-	}
-	// Whatever happens, the connection returns to the pool with enforcement on.
-	defer func() {
-		if _, restoreErr := conn.ExecContext(context.WithoutCancel(ctx), "PRAGMA foreign_keys = ON"); restoreErr != nil {
-			err = errors.Join(err, fmt.Errorf("restore foreign keys: %w", restoreErr))
-		}
-	}()
-	tx, err := conn.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin SQLite transaction: %w", err)
-	}
-	defer func() { err = rollbackOnReturn(tx, err) }()
-	var applied int
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_migrations WHERE version = ?", m.version).Scan(&applied); err != nil || applied != 0 {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, m.sql); err != nil {
-		return err
-	}
-	rows, err := tx.QueryContext(ctx, "PRAGMA foreign_key_check")
-	if err != nil {
-		return err
-	}
-	violations := 0
-	for rows.Next() {
-		violations++
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return err
-	}
-	if violations > 0 {
-		return fmt.Errorf("%d foreign key violations after the rebuild; the migration was rolled back", violations)
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations(version, name, applied_at, checksum) VALUES (?, ?, ?, ?)`,
-		m.version, m.name, time.Now().UTC().Format(time.RFC3339Nano), checksum(m)); err != nil {
-		return err
-	}
-	return tx.Commit()
 }

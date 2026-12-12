@@ -1,4 +1,3 @@
--- migrate: foreign-keys-off
 -- Execution generation, collaboration and observability.
 --
 -- An objective is the generation of an execution: a fresh start creates a new
@@ -14,53 +13,103 @@
 -- and chat reply usage share one table.
 
 -- 1. Which execution owns each generation.
-CREATE TABLE generation_owner (
-  generation   TEXT PRIMARY KEY,
-  execution_id INTEGER NOT NULL
-);
-INSERT OR IGNORE INTO generation_owner(generation, execution_id)
-  SELECT objective_id, id FROM executions WHERE objective_id IS NOT NULL;
-INSERT OR IGNORE INTO generation_owner(generation, execution_id)
+CREATE TEMP TABLE generation_claim AS
+  SELECT objective_id AS generation, id AS execution_id FROM executions WHERE objective_id IS NOT NULL
+  UNION
   SELECT h.value, e.id FROM executions e, json_each(e.checkpoint, '$.history') h
-  WHERE EXISTS (SELECT 1 FROM objectives o WHERE o.id = h.value);
-INSERT OR IGNORE INTO generation_owner(generation, execution_id)
+  WHERE EXISTS (SELECT 1 FROM objectives o WHERE o.id = h.value)
+  UNION
   SELECT p.objective_id, a.execution_id
   FROM execution_participants p
   JOIN execution_sessions s ON s.participant_id = p.id
   JOIN execution_turns t ON t.session_id = s.id
   JOIN execution_attempts a ON a.id = t.attempt_id;
 
--- A generation that ran turns must have an owner; the migration refuses
--- otherwise instead of dropping run history.
 CREATE TABLE migration_guard (
-  generations_with_turns_and_no_execution INTEGER NOT NULL CHECK (generations_with_turns_and_no_execution = 0)
+  generations_claimed_twice INTEGER NOT NULL CHECK (generations_claimed_twice = 0)
+);
+INSERT INTO migration_guard
+  SELECT count(*) FROM (SELECT generation FROM generation_claim GROUP BY generation HAVING count(*) > 1);
+DROP TABLE migration_guard;
+
+CREATE TABLE generation_owner (
+  generation   TEXT PRIMARY KEY,
+  execution_id INTEGER NOT NULL
+);
+INSERT INTO generation_owner(generation, execution_id) SELECT generation, execution_id FROM generation_claim;
+DROP TABLE generation_claim;
+
+-- History from before the database had executions (migration 008): no
+-- execution owns it and none of its messages belongs to an issue or an attempt.
+-- The schema has no place for it, so it is removed; the backup taken before the
+-- upgrade keeps it and the upgrade report counts it (ADR-018). Nothing else
+-- that no execution owns may be removed: it stops the upgrade.
+CREATE TEMP TABLE legacy_generation AS
+  SELECT o.id AS generation FROM objectives o
+  WHERE o.id NOT IN (SELECT generation FROM generation_owner)
+    AND julianday(o.created_at) < julianday((SELECT applied_at FROM schema_migrations WHERE version = 8))
+    AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.objective_id = o.id
+                    AND (m.issue_id IS NOT NULL OR m.execution_attempt_id IS NOT NULL));
+
+CREATE TABLE migration_guard (
+  generations_no_execution_owns INTEGER NOT NULL CHECK (generations_no_execution_owns = 0)
 );
 INSERT INTO migration_guard
   SELECT count(*) FROM objectives o
-  WHERE NOT EXISTS (SELECT 1 FROM generation_owner g WHERE g.generation = o.id)
-    AND EXISTS (SELECT 1 FROM execution_participants p JOIN execution_sessions s ON s.participant_id = p.id
-                JOIN execution_turns t ON t.session_id = s.id WHERE p.objective_id = o.id);
+  WHERE o.id NOT IN (SELECT generation FROM generation_owner)
+    AND o.id NOT IN (SELECT generation FROM legacy_generation);
 DROP TABLE migration_guard;
 
--- A generation with no owner and no turn is the leftover of a start that
--- stopped before it was recorded; nothing ran in it.
-DELETE FROM message_deliveries WHERE message_seq IN (
-  SELECT seq FROM messages WHERE objective_id NOT IN (SELECT generation FROM generation_owner));
-DELETE FROM reviews WHERE objective_id NOT IN (SELECT generation FROM generation_owner);
-DELETE FROM messages WHERE objective_id NOT IN (SELECT generation FROM generation_owner);
-DELETE FROM execution_sessions WHERE participant_id IN (
-  SELECT id FROM execution_participants WHERE objective_id NOT IN (SELECT generation FROM generation_owner));
-DELETE FROM execution_participants WHERE objective_id NOT IN (SELECT generation FROM generation_owner);
+CREATE TEMP TABLE legacy_participant AS
+  SELECT id FROM execution_participants WHERE objective_id IN (SELECT generation FROM legacy_generation);
+CREATE TEMP TABLE legacy_turn AS
+  SELECT t.id FROM execution_turns t JOIN execution_sessions s ON s.id = t.session_id
+  WHERE s.participant_id IN (SELECT id FROM legacy_participant);
+CREATE TEMP TABLE legacy_message AS
+  SELECT seq FROM messages WHERE objective_id IN (SELECT generation FROM legacy_generation);
 
--- A Director message that a fresh start replayed into the next objective is a
--- copy of one the issue conversation already holds (same request key and text).
--- A conversation keeps one message per Director request, so the copy goes.
-DELETE FROM message_deliveries WHERE message_seq IN (SELECT seq FROM messages WHERE issue_id IS NULL
-  AND from_username = 'human' AND EXISTS (SELECT 1 FROM messages o WHERE o.issue_id IS NOT NULL AND o.from_username = 'human'
-    AND o.idempotency_key = messages.idempotency_key AND o.body = messages.body));
-DELETE FROM messages WHERE issue_id IS NULL AND from_username = 'human' AND EXISTS (
-  SELECT 1 FROM messages o WHERE o.issue_id IS NOT NULL AND o.from_username = 'human'
-    AND o.idempotency_key = messages.idempotency_key AND o.body = messages.body);
+-- A Director message that a fresh start replayed into a later objective is a
+-- copy of one the same issue already holds (same request key and text). A
+-- conversation keeps one message per Director request, so the copy goes.
+CREATE TEMP TABLE replayed_message AS
+  SELECT m.seq FROM messages m
+  JOIN generation_owner g ON g.generation = m.objective_id
+  JOIN executions e ON e.id = g.execution_id
+  WHERE m.issue_id IS NULL AND m.from_username = 'human' AND EXISTS (
+    SELECT 1 FROM messages o WHERE o.issue_id = e.issue_id AND o.from_username = 'human'
+      AND o.idempotency_key = m.idempotency_key AND o.body = m.body);
+
+-- What is removed, read by the application for the upgrade report.
+CREATE TEMP TABLE upgrade_removed (item TEXT PRIMARY KEY, amount REAL NOT NULL);
+INSERT INTO upgrade_removed
+  SELECT 'preExecutionGenerations', count(*) FROM legacy_generation
+  UNION ALL SELECT 'preExecutionParticipants', count(*) FROM legacy_participant
+  UNION ALL SELECT 'preExecutionSessions', count(*) FROM execution_sessions WHERE participant_id IN (SELECT id FROM legacy_participant)
+  UNION ALL SELECT 'preExecutionTurns', count(*) FROM legacy_turn
+  UNION ALL SELECT 'preExecutionMessages', count(*) FROM legacy_message
+  UNION ALL SELECT 'preExecutionReviews', count(*) FROM reviews WHERE objective_id IN (SELECT generation FROM legacy_generation)
+  UNION ALL SELECT 'preExecutionMessageDeliveries', count(*) FROM message_deliveries WHERE message_seq IN (SELECT seq FROM legacy_message)
+  UNION ALL SELECT 'preExecutionUsageRecords', count(*) FROM usage_records WHERE turn_id IN (SELECT id FROM legacy_turn)
+  UNION ALL SELECT 'preExecutionUsageRecordsWithoutCost', count(*) FROM usage_records WHERE turn_id IN (SELECT id FROM legacy_turn) AND cost_usd_estimate IS NULL
+  UNION ALL SELECT 'preExecutionCostUsdEstimate', coalesce(sum(cost_usd_estimate), 0) FROM usage_records WHERE turn_id IN (SELECT id FROM legacy_turn)
+  UNION ALL SELECT 'preExecutionUncachedInputTokens', coalesce(sum(uncached_input), 0) FROM usage_records WHERE turn_id IN (SELECT id FROM legacy_turn)
+  UNION ALL SELECT 'preExecutionCacheReadTokens', coalesce(sum(cache_read), 0) FROM usage_records WHERE turn_id IN (SELECT id FROM legacy_turn)
+  UNION ALL SELECT 'preExecutionCacheWriteTokens', coalesce(sum(cache_write), 0) FROM usage_records WHERE turn_id IN (SELECT id FROM legacy_turn)
+  UNION ALL SELECT 'preExecutionOutputTokens', coalesce(sum(output), 0) FROM usage_records WHERE turn_id IN (SELECT id FROM legacy_turn)
+  UNION ALL SELECT 'replayedDirectorMessages', count(*) FROM replayed_message;
+
+DELETE FROM usage_records WHERE turn_id IN (SELECT id FROM legacy_turn);
+DELETE FROM message_deliveries WHERE message_seq IN (SELECT seq FROM legacy_message UNION SELECT seq FROM replayed_message);
+DELETE FROM reviews WHERE objective_id IN (SELECT generation FROM legacy_generation);
+DELETE FROM messages WHERE seq IN (SELECT seq FROM legacy_message UNION SELECT seq FROM replayed_message);
+DELETE FROM execution_turns WHERE id IN (SELECT id FROM legacy_turn);
+DELETE FROM execution_sessions WHERE participant_id IN (SELECT id FROM legacy_participant);
+DELETE FROM execution_participants WHERE id IN (SELECT id FROM legacy_participant);
+DROP TABLE legacy_generation;
+DROP TABLE legacy_participant;
+DROP TABLE legacy_turn;
+DROP TABLE legacy_message;
+DROP TABLE replayed_message;
 
 -- 2. executions: objective_id becomes generation, without the objectives key.
 CREATE TABLE executions_rebuilt (

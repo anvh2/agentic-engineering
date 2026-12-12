@@ -74,7 +74,7 @@ func TestCriteriaMigrationFailureRollsBackAllWrites(t *testing.T) {
 	db := buildAt(t, path, 37, map[int]string{34: ""})
 	exec(t, db, `INSERT INTO issues(uid,description,acceptance_criteria,created_at,updated_at,record) VALUES ('i','before','requirements','now','now','{"description":"before","criteria":"requirements"}')`)
 	exec(t, db, `INSERT INTO projects(id,name,created_at) VALUES ('p','Project','now')`)
-	exec(t, db, `INSERT INTO objectives(id,project_id,title,description,acceptance_criteria,status,wake_budget,created_at,updated_at) VALUES ('o','p','Title','frozen','requirements','ACTIVE',0,'now','now')`)
+	exec(t, db, `INSERT INTO objectives(id,project_id,title,description,acceptance_criteria,status,wake_budget,created_at,updated_at) VALUES ('o','p','Title','frozen','requirements','ACTIVE',0,'2026-11-01T00:00:00Z','2026-11-01T00:00:00Z')`)
 	exec(t, db, `CREATE TRIGGER fail_criteria_migration BEFORE UPDATE ON objectives BEGIN SELECT RAISE(ABORT,'injected migration failure'); END`)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)

@@ -1,4 +1,3 @@
--- migrate: foreign-keys-off
 -- Execution runtime module. A run is exactly one turn (every turn has one run
 -- and the reverse), so the run's attempt and launch metadata move onto the
 -- turn. Execution events are keyed by the turn. Turn tokens are runtime

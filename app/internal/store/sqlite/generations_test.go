@@ -5,8 +5,10 @@ import (
 )
 
 // seedRuntimeV43 builds one execution with two generations (the first
-// abandoned), a review, mail, a handoff, a chat conversation and both usage kinds.
+// abandoned), a review, mail, a handoff, a chat conversation, both usage kinds
+// and an empty objective from before the database had executions.
 var seedRuntimeV43 = []string{
+	`UPDATE schema_migrations SET applied_at = '2026-11-15T00:00:00Z' WHERE version = 8`,
 	`INSERT INTO projects(id, name, created_at) VALUES ('p1', 'P', '2026-12-01T00:00:00Z')`,
 	`INSERT INTO agents(id, uid, username, name, role, harness, configuration, updated_at)
 		VALUES (1, 'a1', 'dev', 'Dev', 'Developer', 'Claude', '{}', '2026-12-01T00:00:00Z'),
@@ -18,7 +20,7 @@ var seedRuntimeV43 = []string{
 	`INSERT INTO objectives(id, project_id, title, status, wake_budget, created_at, updated_at) VALUES
 		('obj_old', 'p1', 'old', 'CANCELLED', 5, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z'),
 		('obj_new', 'p1', 'new', 'ACTIVE', 5, '2026-12-01T01:00:00Z', '2026-12-01T01:00:00Z'),
-		('obj_orphan', 'p1', 'orphan', 'ACTIVE', 5, '2026-12-01T02:00:00Z', '2026-12-01T02:00:00Z')`,
+		('obj_orphan', 'p1', 'orphan', 'ACTIVE', 5, '2026-11-10T00:00:00Z', '2026-11-10T00:00:00Z')`,
 	`INSERT INTO executions(id, uid, issue_id, objective_id, phase, version, checkpoint, created_at, updated_at)
 		VALUES (1, 'e1', 1, 'obj_new', 'IMPLEMENTING', 3, '{"history":["obj_old"]}', '2026-12-01T00:00:00Z', '2026-12-01T01:00:00Z')`,
 	`INSERT INTO execution_attempts(id, execution_id, number, status, started_at, updated_at)
@@ -72,7 +74,7 @@ func TestRuntimeMigrationKeepsGenerationsConversationsAndUsage(t *testing.T) {
 		t.Fatalf("execution generation = %d", got)
 	}
 	if got := count(`SELECT count(*) FROM execution_participants WHERE execution_id = 1`); got != 3 {
-		t.Fatalf("participants kept = %d, want 3 (the leftover generation is dropped)", got)
+		t.Fatalf("participants kept = %d, want 3 (the generation from before executions is dropped)", got)
 	}
 	if got := count(`SELECT count(*) FROM execution_participants WHERE generation = 'obj_orphan'`); got != 0 {
 		t.Fatalf("orphan participants = %d", got)

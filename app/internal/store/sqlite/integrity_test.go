@@ -92,6 +92,12 @@ func seedConversation(t *testing.T, db *sql.DB, firstVersion bool) {
 	exec(t, db, `INSERT INTO execution_attempts(id, execution_id, number, status, started_at, updated_at)
 		VALUES (10, 1, 1, 'FAILED', '2026-12-06T08:00:00Z', '2026-12-06T08:00:00Z'),
 		       (11, 1, 2, 'IN_REVIEW', '2026-12-06T08:10:00Z', '2026-12-06T08:10:00Z')`)
+	exec(t, db, `INSERT INTO participants(id, objective_id, username, agent, role, workdir, created_at)
+		VALUES ('par_dev', 'obj_2', 'dev', 'CLAUDE', 'Developer', '/w', '2026-12-06T08:00:00Z')`)
+	exec(t, db, `INSERT INTO sessions(id, participant_id, workdir, state, created_at)
+		VALUES ('ses_dev', 'par_dev', '/w', 'CLOSED', '2026-12-06T08:00:00Z')`)
+	exec(t, db, `INSERT INTO turns(id, session_id, seq, trigger, prompt, state, started_at)
+		VALUES ('trn_dev', 'ses_dev', 1, 'START', 'p', 'SUCCEEDED', '2026-12-06T08:00:00Z')`)
 	exec(t, db, `INSERT INTO execution_runs(attempt_id, turn_id, launch) VALUES (11, 'trn_dev', '{}')`)
 	message := func(seq int, objective, from, turn, key, body string) {
 		var fromTurn any
