@@ -45,10 +45,19 @@ func (s *Store) RetireIdleSession(ctx context.Context, id string, at time.Time) 
 }
 
 func (s *Store) InsertSession(ctx context.Context, in runtimemodel.TurnSession) error {
-	_, err := s.queries.ExecContext(ctx, `INSERT INTO execution_sessions(id, participant_id, native_session_id, binary_path, binary_version, workdir, context_text, context_digest, state, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)`, in.ID, in.ParticipantID, in.NativeID, in.BinaryPath, in.BinaryVersion, in.Workdir,
-		in.Instructions, in.InstructionsDigest, in.CreatedAt.Format(time.RFC3339Nano))
-	return err
+	row := runtimemodel.SessionRow{
+		ID:              in.ID,
+		ParticipantID:   in.ParticipantID,
+		NativeSessionID: in.NativeID,
+		BinaryPath:      in.BinaryPath,
+		BinaryVersion:   in.BinaryVersion,
+		Workdir:         in.Workdir,
+		ContextText:     in.Instructions,
+		ContextDigest:   in.InstructionsDigest,
+		State:           "ACTIVE",
+		CreatedAt:       in.CreatedAt.Format(time.RFC3339Nano),
+	}
+	return row.Create(s.orm.WithContext(ctx))
 }
 
 func (s *Store) InsertTurn(ctx context.Context, in runtimemodel.TurnStart) error {
@@ -91,9 +100,18 @@ func (s *Store) UpdateNativeSession(ctx context.Context, turnID, nativeID string
 }
 
 func (s *Store) FinishTurn(ctx context.Context, result runtimemodel.TurnFinish) error {
-	return singleWrite(s.queries.ExecContext(ctx, `UPDATE execution_turns SET state = ?, exit_code = ?, tool_failures = ?, native_error = ?, final_text = ?, log_path = ?, log_sha256 = ?, ended_at = ?
-        WHERE id = ? AND state = 'RUNNING'`, result.State, result.ExitCode, result.ToolFailures, result.NativeError,
-		result.FinalText, result.LogPath, result.LogSHA256, result.EndedAt.Format(time.RFC3339Nano), result.ID))
+	ended := result.EndedAt.Format(time.RFC3339Nano)
+	updated, err := runtimemodel.NewTurnRowQuerySet(ctx, s.orm).IDEq(result.ID).StateEq("RUNNING").GetUpdater().
+		SetState(result.State).SetExitCode(&result.ExitCode).SetToolFailures(result.ToolFailures).
+		SetNativeError(result.NativeError).SetFinalText(result.FinalText).SetLogPath(result.LogPath).
+		SetLogSHA256(result.LogSHA256).SetEndedAt(&ended).UpdateNum()
+	if err != nil {
+		return err
+	}
+	if updated != 1 {
+		return store.ErrStale
+	}
+	return nil
 }
 
 func (s *Store) FailTurnSession(ctx context.Context, turnID string, endedAt time.Time) error {

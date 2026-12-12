@@ -16,9 +16,14 @@ import (
 const directorUsername = "human"
 
 func (s *Store) RequireRecipient(ctx context.Context, objectiveID, username string) error {
-	var one int
-	return missing(s.queries.QueryRowContext(ctx, `SELECT 1 FROM execution_participants WHERE generation = ? AND username = ?`,
-		objectiveID, username).Scan(&one))
+	found, err := runtimemodel.NewParticipantRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).UsernameEq(username).Count()
+	if err != nil {
+		return err
+	}
+	if found == 0 {
+		return store.ErrMissing
+	}
+	return nil
 }
 
 func (s *Store) FindMessageReplay(ctx context.Context, objectiveID, from, key string) (collmodel.Message, string, error) {
@@ -100,9 +105,9 @@ func (s *Store) InsertMessage(ctx context.Context, input collmodel.MessageInsert
 }
 
 func (s *Store) ReadCursor(ctx context.Context, participantID string) (int64, error) {
-	var seq int64
-	err := s.queries.QueryRowContext(ctx, `SELECT read_seq FROM execution_participants WHERE id = ?`, participantID).Scan(&seq)
-	return seq, missing(err)
+	var row runtimemodel.ParticipantRow
+	err := runtimemodel.NewParticipantRowQuerySet(ctx, s.orm).IDEq(participantID).One(&row)
+	return row.ReadSeq, missing(err)
 }
 
 func (s *Store) AdvanceReadCursor(ctx context.Context, participantID string, seq int64) error {

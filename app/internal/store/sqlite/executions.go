@@ -88,22 +88,30 @@ func (s *Store) SaveExecution(ctx context.Context, cp wfmodel.ExecutionCheckpoin
 			return err
 		}
 		attemptStatus, issueNext := executionStatuses(cp.Phase, issueStatus)
+		db := bind(tx)
 		// The request identity is written once, with the attempt it began; the
 		// unique index rejects its reuse for any other attempt.
-		if _, err := tx.ExecContext(ctx, `INSERT INTO execution_attempts(execution_id, number, status, request_id, started_at, updated_at)
-			VALUES (?, ?, ?, nullif(?, ''), ?, ?) ON CONFLICT(execution_id, number) DO UPDATE SET status = excluded.status,
-			updated_at = excluded.updated_at`, executionID, cp.Attempt, attemptStatus, cp.RequestID, utcNow(), utcNow()); err != nil {
+		at := utcNow()
+		attempt := wfmodel.ExecutionAttemptRow{
+			ExecutionID: executionID,
+			Number:      cp.Attempt,
+			Status:      attemptStatus,
+			StartedAt:   at,
+			UpdatedAt:   at,
+			RequestID:   optional(cp.RequestID),
+		}
+		if err := attempt.Create(db.WithContext(ctx).Clauses(advanceAttempt)); err != nil {
 			return err
 		}
 		if cp.Phase == "ACCEPTED" {
 			// Acceptance activates the attempt's delivery group. With a group, the
 			// issue is Done only once the group's policy is satisfied.
-			var attemptID int64
-			if err := tx.QueryRowContext(ctx, `SELECT id FROM execution_attempts WHERE execution_id = ? AND number = ?`,
-				executionID, cp.Attempt).Scan(&attemptID); err != nil {
+			var accepted wfmodel.ExecutionAttemptRow
+			err := wfmodel.NewExecutionAttemptRowQuerySet(ctx, db).ExecutionIDEq(executionID).NumberEq(cp.Attempt).One(&accepted)
+			if err != nil {
 				return err
 			}
-			found, completed, err := activateDelivery(ctx, tx, attemptID)
+			found, completed, err := activateDelivery(ctx, tx, accepted.ID)
 			if err != nil {
 				return err
 			}
@@ -120,7 +128,7 @@ func (s *Store) SaveExecution(ctx context.Context, cp wfmodel.ExecutionCheckpoin
 			CreatedAt: now,
 			UpdatedAt: now,
 		}
-		if err := conversation.Create(bind(tx).WithContext(ctx).Clauses(oneIssueConversation).Omit("repository_dir", "last_session")); err != nil {
+		if err := conversation.Create(db.WithContext(ctx).Clauses(oneIssueConversation).Omit("repository_dir", "last_session")); err != nil {
 			return err
 		}
 		// A Done issue stays Done until the Director reopens it: after a manual
@@ -189,4 +197,10 @@ var oneIssueConversation = clause.OnConflict{
 	Columns:     []clause.Column{{Name: "issue_id"}},
 	TargetWhere: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "issue_id IS NOT NULL"}}},
 	DoNothing:   true,
+}
+
+// advanceAttempt keeps the start and the request of an attempt that exists.
+var advanceAttempt = clause.OnConflict{
+	Columns:   []clause.Column{{Name: "execution_id"}, {Name: "number"}},
+	DoUpdates: clause.AssignmentColumns([]string{"status", "updated_at"}),
 }

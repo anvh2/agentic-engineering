@@ -7,16 +7,18 @@ import (
 	"time"
 
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
 func (s *Store) SetGeneration(ctx context.Context, executionUID, generation string) error {
-	result, err := s.queries.ExecContext(ctx, `UPDATE executions SET generation = ?, accepted_at = NULL WHERE uid = ?`, generation, executionUID)
+	updated, err := wfmodel.NewExecutionRowQuerySet(ctx, s.orm).UIDEq(executionUID).GetUpdater().
+		SetGeneration(&generation).SetAcceptedAt(nil).UpdateNum()
 	if err != nil {
 		return err
 	}
-	if n, err := result.RowsAffected(); err != nil || n == 1 {
-		return err
+	if updated == 1 {
+		return nil
 	}
 	return fmt.Errorf("%w: the execution %q does not exist", store.ErrMissing, executionUID)
 }
@@ -61,21 +63,23 @@ func (s *Store) FindObjective(ctx context.Context, objectiveID string) (runtimem
 	return view, missing(err)
 }
 
-func (s *Store) ListObjectiveParticipants(ctx context.Context, objectiveID string) (_ []runtimemodel.Participant, err error) {
-	rows, err := s.queries.QueryContext(ctx, `SELECT username, agent, agent_id, agent_name, role, duty FROM execution_participants WHERE generation = ? ORDER BY username`, objectiveID)
+func (s *Store) ListObjectiveParticipants(ctx context.Context, objectiveID string) ([]runtimemodel.Participant, error) {
+	rows, err := s.participantRows(ctx, objectiveID)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { err = finishRows(rows, "close objective participant rows", err) }()
 	var participants []runtimemodel.Participant
-	for rows.Next() {
-		var p runtimemodel.Participant
-		if err := rows.Scan(&p.Username, &p.Agent, &p.AgentID, &p.Name, &p.Role, &p.Duty); err != nil {
-			return nil, err
-		}
-		participants = append(participants, p)
+	for _, row := range rows {
+		participants = append(participants, runtimemodel.Participant{
+			Username: row.Username,
+			Agent:    row.Agent,
+			AgentID:  row.AgentID,
+			Name:     row.AgentName,
+			Role:     row.Role,
+			Duty:     row.Duty,
+		})
 	}
-	return participants, rows.Err()
+	return participants, nil
 }
 
 func (s *Store) SettleObjective(ctx context.Context, objectiveID string, at time.Time) error {
@@ -94,7 +98,7 @@ func (s *Store) SettleObjective(ctx context.Context, objectiveID string, at time
 }
 
 func (s *Store) MarkObjectiveAccepted(ctx context.Context, objectiveID string, at time.Time) error {
-	_, err := s.queries.ExecContext(ctx, `UPDATE executions SET accepted_at = ? WHERE generation = ? AND accepted_at IS NULL`,
-		at.Format(time.RFC3339Nano), objectiveID)
-	return err
+	stamp := at.Format(time.RFC3339Nano)
+	return wfmodel.NewExecutionRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).AcceptedAtIsNull().
+		GetUpdater().SetAcceptedAt(&stamp).Update()
 }

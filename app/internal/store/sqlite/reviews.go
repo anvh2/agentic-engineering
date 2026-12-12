@@ -2,70 +2,86 @@ package sqlite
 
 import (
 	"context"
+	"strings"
 
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
 // A review is a REVIEW message: its structured evidence sits beside the notice
 // body the assignee reads, and its identifier is the suffix of the idempotency
 // key the notice was written with.
-const (
-	reviewKeyPrefix = "review-"
-	reviewColumns   = `substr(m.idempotency_key, 8), m.generation, m.from_username, coalesce(m.from_turn_id, ''), m.verdict, m.summary, m.verification, m.created_at`
-)
+const reviewKeyPrefix = "review-"
 
-func scanReview(row interface{ Scan(...any) error }) (collmodel.Review, error) {
-	var r collmodel.Review
-	err := row.Scan(&r.ID, &r.ObjectiveID, &r.Reviewer, &r.TurnID, &r.Verdict, &r.Summary, &r.Verification, &r.CreatedAt)
-	return r, err
+func reviewOf(row collmodel.MessageRow) collmodel.Review {
+	review := collmodel.Review{
+		ID:           strings.TrimPrefix(row.IdempotencyKey, reviewKeyPrefix),
+		Reviewer:     row.FromUsername,
+		Summary:      row.Summary,
+		Verification: row.Verification,
+		CreatedAt:    row.CreatedAt,
+	}
+	if row.Generation != nil {
+		review.ObjectiveID = *row.Generation
+	}
+	if row.FromTurnID != nil {
+		review.TurnID = *row.FromTurnID
+	}
+	if row.Verdict != nil {
+		review.Verdict = collmodel.Verdict(*row.Verdict)
+	}
+	return review
 }
 
 func (s *Store) FindReview(ctx context.Context, id string) (collmodel.Review, error) {
-	r, err := scanReview(s.queries.QueryRowContext(ctx, `SELECT `+reviewColumns+` FROM messages m
-        WHERE m.kind = 'REVIEW' AND m.idempotency_key = ?`, reviewKeyPrefix+id))
-	return r, missing(err)
+	var row collmodel.MessageRow
+	err := collmodel.NewMessageRowQuerySet(ctx, s.orm).KindEq(collmodel.MessageReview).
+		IdempotencyKeyEq(reviewKeyPrefix + id).One(&row)
+	if err != nil {
+		return collmodel.Review{}, missing(err)
+	}
+	return reviewOf(row), nil
 }
 
 func (s *Store) HasHandoff(ctx context.Context, objectiveID string) (bool, error) {
-	var found bool
-	err := s.queries.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM messages WHERE generation = ? AND kind = 'HANDOFF')`, objectiveID).Scan(&found)
-	return found, err
+	found, err := collmodel.NewMessageRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).
+		KindEq(collmodel.MessageHandoff).Count()
+	return found > 0, err
 }
 
 func (s *Store) FindAssignee(ctx context.Context, objectiveID string) (string, error) {
-	var username string
-	err := s.queries.QueryRowContext(ctx, `SELECT username FROM execution_participants WHERE generation = ? AND duty = 'ASSIGNEE'`, objectiveID).Scan(&username)
-	return username, missing(err)
+	var row runtimemodel.ParticipantRow
+	err := runtimemodel.NewParticipantRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).
+		DutyEq(runtimemodel.DutyAssignee).One(&row)
+	return row.Username, missing(err)
 }
 
-func (s *Store) ListReviews(ctx context.Context, objectiveID string) (_ []collmodel.Review, err error) {
-	rows, err := s.queries.QueryContext(ctx, `SELECT `+reviewColumns+` FROM messages m
-        WHERE m.generation = ? AND m.kind = 'REVIEW' ORDER BY m.seq`, objectiveID)
+func (s *Store) ListReviews(ctx context.Context, objectiveID string) ([]collmodel.Review, error) {
+	var rows []collmodel.MessageRow
+	err := collmodel.NewMessageRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).KindEq(collmodel.MessageReview).
+		OrderAscBySeq().All(&rows)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { err = finishRows(rows, "close review rows", err) }()
-	out := []collmodel.Review{}
-	for rows.Next() {
-		r, err := scanReview(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
+	reviews := make([]collmodel.Review, 0, len(rows))
+	for _, row := range rows {
+		reviews = append(reviews, reviewOf(row))
 	}
-	return out, rows.Err()
+	return reviews, nil
 }
 
 func (s *Store) CountReviewers(ctx context.Context, objectiveID string) (int, error) {
-	var count int
-	err := s.queries.QueryRowContext(ctx, `SELECT COUNT(*) FROM execution_participants WHERE generation = ? AND duty = 'REVIEWER'`,
-		objectiveID).Scan(&count)
-	return count, err
+	count, err := runtimemodel.NewParticipantRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).
+		DutyEq(runtimemodel.DutyReviewer).Count()
+	return int(count), err
 }
 
 func (s *Store) FindLatestVerdict(ctx context.Context, objectiveID string) (collmodel.Verdict, error) {
-	var verdict collmodel.Verdict
-	err := s.queries.QueryRowContext(ctx, `SELECT verdict FROM messages WHERE generation = ? AND kind = 'REVIEW' ORDER BY seq DESC LIMIT 1`,
-		objectiveID).Scan(&verdict)
-	return verdict, missing(err)
+	var row collmodel.MessageRow
+	err := collmodel.NewMessageRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).KindEq(collmodel.MessageReview).
+		OrderDescBySeq().One(&row)
+	if err != nil {
+		return "", missing(err)
+	}
+	return reviewOf(row).Verdict, nil
 }

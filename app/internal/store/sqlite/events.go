@@ -30,13 +30,12 @@ func writeExecutionEvent(ctx context.Context, tx *sql.Tx, event wfmodel.Executio
 	if err != nil || affected == 1 {
 		return err
 	}
-	var kind, payload string
-	err = tx.QueryRowContext(ctx, `SELECT kind, payload FROM execution_events WHERE turn_id = ? AND sequence = ?`,
-		event.TurnID, event.Sequence).Scan(&kind, &payload)
+	var stored wfmodel.ExecutionEventRow
+	err = wfmodel.NewExecutionEventRowQuerySet(ctx, bind(tx)).TurnIDEq(event.TurnID).SequenceEq(event.Sequence).One(&stored)
 	if err != nil {
 		return missing(err)
 	}
-	if event.Kind != kind || event.Payload != payload {
+	if event.Kind != stored.Kind || event.Payload != stored.Payload {
 		return store.ErrStale
 	}
 	return nil
