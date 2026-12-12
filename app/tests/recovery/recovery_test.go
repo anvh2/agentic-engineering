@@ -102,7 +102,7 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 		{ID: "secondary", AssigneeDir: "/fixture-secondary/.worktrees/secondary"},
 	}
 	view := issues.Execution{IssueID: issue.ID, Attempt: 2, Phase: issues.PhaseImplementing, Repositories: repos}
-	cp := issues.ExecutionCheckpoint{View: view, Request: issues.StartRequest{IssueID: issue.ID}}
+	cp := issues.CheckpointDocument{View: view, Request: issues.StartRequest{IssueID: issue.ID}}
 	body, err := json.Marshal(cp)
 	if err != nil {
 		t.Fatal(err)

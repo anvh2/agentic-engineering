@@ -69,7 +69,7 @@ func TestFreshStartTotalsOnlyTheCurrentAttempt(t *testing.T) {
 	if err != nil || len(records) != 1 {
 		t.Fatalf("load legacy seed: %v, %d records", err, len(records))
 	}
-	var checkpoint issues.ExecutionCheckpoint
+	var checkpoint issues.CheckpointDocument
 	if err := json.Unmarshal(records[0].Data, &checkpoint); err != nil {
 		t.Fatal(err)
 	}

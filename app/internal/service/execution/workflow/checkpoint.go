@@ -69,9 +69,9 @@ type commentReceipt struct {
 	Recipients []string `json:"recipients"`
 }
 
-// ExecutionCheckpoint is the JSON stored in store.ExecutionCheckpoint.Data and
+// CheckpointDocument is the JSON stored in the data of an execution checkpoint row and
 // restored by New. It is exported so recovery tests can seed a stored execution.
-type ExecutionCheckpoint struct {
+type CheckpointDocument struct {
 	View            Execution                              `json:"view"`
 	Request         StartRequest                           `json:"request"`
 	Assignee        participantCheckpoint                  `json:"assignee"`
@@ -154,7 +154,7 @@ func (e *execution) checkpoint() ([]byte, error) {
 	for i := range view.Repositories {
 		view.Repositories[i].Patch = ""
 	}
-	return json.Marshal(ExecutionCheckpoint{
+	return json.Marshal(CheckpointDocument{
 		View:            view,
 		Request:         e.request,
 		Assignee:        e.assignee.checkpoint(),
@@ -211,7 +211,7 @@ func (s *Service) restoreExecutions(ctx context.Context) error {
 // left open. The record is read completely before anything is written, so an
 // unreadable one is left exactly as it was.
 func (s *Service) restoreExecution(ctx context.Context, record wfmodel.ExecutionCheckpoint) (*execution, error) {
-	var cp ExecutionCheckpoint
+	var cp CheckpointDocument
 	if err := json.Unmarshal(record.Data, &cp); err != nil {
 		return nil, fmt.Errorf("%w: decode checkpoint: %w", errUnreadable, err)
 	}

@@ -334,7 +334,7 @@ func crashDuringImplementation(t *testing.T, f *execfixture.Fixture) issues.Exec
 		t.Fatalf("checkpoints = %d, %v", len(records), err)
 	}
 	record := records[0]
-	var checkpoint issues.ExecutionCheckpoint
+	var checkpoint issues.CheckpointDocument
 	if err := json.Unmarshal(record.Data, &checkpoint); err != nil {
 		t.Fatal(err)
 	}

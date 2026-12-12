@@ -42,7 +42,7 @@ func TestTheHeartbeatSavesEveryKindOfProgressOnce(t *testing.T) {
 				if err != nil || len(records) != 1 {
 					t.Fatalf("load checkpoints: %d, %v", len(records), err)
 				}
-				var checkpoint issues.ExecutionCheckpoint
+				var checkpoint issues.CheckpointDocument
 				if err := json.Unmarshal(records[0].Data, &checkpoint); err != nil {
 					t.Fatal(err)
 				}
