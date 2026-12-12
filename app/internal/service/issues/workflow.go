@@ -255,8 +255,6 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 		ProjectID:   projectID,
 		Title:       e.request.Title,
 		Description: e.request.Description,
-		// The service is the only driver: automatic wakes would race it.
-		WakeBudget: 0,
 	}
 	for _, p := range members {
 		input.Participants = append(input.Participants, core.ParticipantInput{

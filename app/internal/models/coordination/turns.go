@@ -8,8 +8,6 @@ type TurnParticipant struct {
 	Provider    string
 	Workdir     string
 	Status      string
-	WakeBudget  int
-	WakesUsed   int
 }
 
 type TurnSession struct {

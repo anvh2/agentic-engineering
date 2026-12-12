@@ -55,7 +55,6 @@ func newFixture(t *testing.T) *fixture {
 		Title:        "M1 slice",
 		Description:  "messages flow",
 		Participants: []core.ParticipantInput{{Agent: "claude", Role: "Reviewer", Workdir: wd}, {Agent: "codex", Role: "Developer", Workdir: wd}},
-		WakeBudget:   2,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -331,27 +330,6 @@ func TestSingleFlightResumeAndRecovery(t *testing.T) {
 	}
 	if err := f.svc.RecordNativeSessionID(ctx, l2.TurnID, "thread-2"); !errors.Is(err, erp.Conflict) {
 		t.Fatalf("native id must not be silently replaced: %v", err)
-	}
-}
-
-func TestWakeBudget(t *testing.T) {
-	f := newFixture(t)
-	ctx := context.Background()
-	for i := 0; i < 2; i++ {
-		l, err := f.svc.BeginTurn(ctx, f.claude, core.TriggerWake, "wake", "", agent.Binary{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := f.svc.FinishTurn(ctx, l.TurnID, core.TurnOutcome{}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := f.svc.BeginTurn(ctx, f.claude, core.TriggerWake, "wake", "", agent.Binary{}); !errors.Is(err, erp.WakeBudgetExhausted) {
-		t.Fatalf("want budget exhausted, got %v", err)
-	}
-	// Human-triggered turns are not automatic and do not consume the budget.
-	if _, err := f.svc.BeginTurn(ctx, f.claude, core.TriggerHuman, "director", "", agent.Binary{}); err != nil {
-		t.Fatal(err)
 	}
 }
 

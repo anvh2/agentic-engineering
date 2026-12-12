@@ -44,7 +44,6 @@ type Objectives interface {
 	GetParticipantRecord(context.Context, string) (coordination.ParticipantRecord, error)
 	ListParticipantRecords(context.Context, string) ([]coordination.ParticipantRecord, error)
 	ListObjectiveParticipants(context.Context, string) ([]coordination.Participant, error)
-	PendingWakeParticipants(context.Context, int) ([]coordination.ParticipantRecord, error)
 	// SettleObjective ends an ACTIVE objective as DONE or CANCELLED and closes
 	// the sessions of its participants. It refuses with ErrStale while a turn of
 	// the objective runs, and does nothing for an objective already settled.
@@ -69,7 +68,6 @@ type Messages interface {
 
 type Turns interface {
 	FindTurnParticipant(context.Context, string) (coordination.TurnParticipant, error)
-	CountWake(context.Context, string) error
 	FindActiveSession(context.Context, string) (coordination.TurnSession, error)
 	InsertSession(context.Context, coordination.TurnSession) error
 	RetireIdleSession(context.Context, string, time.Time) error
@@ -77,7 +75,6 @@ type Turns interface {
 	CaptureTurnAgent(context.Context, string) error
 	LinkExecutionRun(ctx context.Context, uid string, attempt int, turnID string, launch []byte) error
 	InsertTurnToken(ctx context.Context, turnID, digest string, deadline time.Time) error
-	RecordWakeCursor(context.Context, string) error
 	LiveTurnExpiration(context.Context, coordination.Principal) (time.Time, error)
 	UpdateNativeSession(ctx context.Context, turnID, nativeID string) error
 	FinishTurn(context.Context, coordination.TurnFinish) error

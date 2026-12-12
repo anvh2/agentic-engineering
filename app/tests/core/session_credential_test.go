@@ -44,7 +44,7 @@ func TestSessionCredentialAuthenticatesOnlyWhileATurnRuns(t *testing.T) {
 		t.Fatalf("between turns the credential must be refused: %v", err)
 	}
 
-	next, err := f.svc.BeginTurn(ctx, f.claude, core.TriggerWake, "read_messages", "", agent.Binary{Kind: agent.Claude})
+	next, err := f.svc.BeginTurn(ctx, f.claude, core.TriggerHuman, "read_messages", "", agent.Binary{Kind: agent.Claude})
 	if err != nil {
 		t.Fatal(err)
 	}

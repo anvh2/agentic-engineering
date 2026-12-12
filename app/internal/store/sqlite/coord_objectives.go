@@ -23,8 +23,8 @@ func (s *Coordination) RequireProject(ctx context.Context, projectID string) err
 func (s *Coordination) InsertObjective(ctx context.Context, record coordination.Objective, createdAt time.Time) error {
 	stamp := createdAt.Format(time.RFC3339Nano)
 	_, err := s.queries.ExecContext(ctx, `INSERT INTO objectives(id, project_id, title, description, status, wake_budget, created_at, updated_at)
-        VALUES (?, ?, ?, ?, 'ACTIVE', ?, ?, ?)`, record.ID, record.ProjectID, record.Title, record.Description,
-		record.WakeBudget, stamp, stamp)
+        VALUES (?, ?, ?, ?, 'ACTIVE', 0, ?, ?)`, record.ID, record.ProjectID, record.Title, record.Description,
+		stamp, stamp)
 	return err
 }
 

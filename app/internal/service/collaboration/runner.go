@@ -18,7 +18,6 @@ import (
 	"github.com/go-logr/logr"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
 	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
@@ -35,7 +34,6 @@ type TurnStore interface {
 	BeginTurn(context.Context, string, core.Trigger, string, string, agent.Binary, ...coordination.RunBinding) (core.TurnLease, error)
 	FinishTurn(context.Context, string, core.TurnOutcome) error
 	RecordNativeSessionID(context.Context, string, string) error
-	PendingWakeParticipants(context.Context, int) ([]core.ParticipantRecord, error)
 }
 
 type Adapter interface {
@@ -85,8 +83,6 @@ type Runner struct {
 	persistent      Adapter
 	persistentCodex Adapter
 	log             logr.Logger
-	wakeSignal      chan struct{}
-	wakeCancel      context.CancelFunc
 
 	mu      sync.Mutex
 	active  map[string]context.CancelFunc
@@ -165,7 +161,7 @@ type TurnRequest struct {
 	Persistent bool
 }
 
-// Start initializes the independent runner and starts its managed wake loop.
+// Start initializes the independent runner.
 // Transport and database ownership stay with the composition root.
 func Start(ctx context.Context, cfg Config) (*Runner, error) {
 	if !filepath.IsAbs(cfg.EvidenceDir) || cfg.Service == nil || cfg.MCPURL == "" {
@@ -191,13 +187,8 @@ func Start(ctx context.Context, cfg Config) (*Runner, error) {
 		persistentCodex:     cfg.PersistentCodex,
 		log:                 cfg.Log,
 		active:              make(map[string]context.CancelFunc),
-		wakeSignal:          make(chan struct{}, 1),
 		agents:              adapters,
 	}
-	wakeCtx, cancel := context.WithCancel(ctx)
-	r.wakeCancel = cancel
-	r.wg.Add(1)
-	go r.wakeLoop(wakeCtx)
 	return r, nil
 }
 
@@ -215,17 +206,12 @@ func (r *Runner) NotifyMessage(objectiveID string) {
 	if observe != nil {
 		observe(objectiveID)
 	}
-	select {
-	case r.wakeSignal <- struct{}{}:
-	default:
-	}
 }
 
 // Close stops intake, cancels turns, and waits for them to revoke their leases.
 func (r *Runner) Close() {
 	r.mu.Lock()
 	r.closing = true
-	r.wakeCancel()
 	for _, cancel := range r.active {
 		cancel()
 	}
@@ -543,50 +529,6 @@ func (r *Runner) execute(ctx context.Context, adapter Adapter, spec agent.TurnSp
 		return result, path, "", fmt.Errorf("write evidence: %w", errors.Join(writeErr, runErr))
 	}
 	return result, path, hex.EncodeToString(digest.Sum(nil)), runErr
-}
-
-func (r *Runner) wakeLoop(ctx context.Context) {
-	defer r.wg.Done()
-	ticker := time.NewTicker(15 * time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-r.wakeSignal:
-		case <-ticker.C:
-		}
-		pending, err := r.service.PendingWakeParticipants(ctx, 8)
-		if err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			// The coordination service owns errors from its queries.
-			continue
-		}
-		for _, p := range pending {
-			if ctx.Err() != nil {
-				return
-			}
-			name := "Claude"
-			if p.Agent == string(agent.Codex) {
-				name = "Codex"
-			}
-			status := discovery.Scan(ctx, name, "")
-			if status.State != "Connected" {
-				continue
-			}
-			_, err := r.RunTurn(ctx, TurnRequest{
-				ParticipantID: p.ID,
-				Trigger:       core.TriggerWake,
-				Prompt:        "You have a collaboration message. Read messages and your objective through authenticated MCP, then act only within native permissions.",
-				Binary:        agent.Binary{Kind: agent.Kind(p.Agent), Path: status.Path, Version: status.Version},
-			})
-			if err != nil && ctx.Err() == nil {
-				r.log.Error(err, "wake turn failed", "participant_id", p.ID)
-			}
-		}
-	}
 }
 
 // nativeModel maps the Team UI's "Default" to the harness default model.

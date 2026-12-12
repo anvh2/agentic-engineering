@@ -13,5 +13,4 @@ type Objective struct {
 	ProjectID   string
 	Title       string
 	Description string
-	WakeBudget  int
 }

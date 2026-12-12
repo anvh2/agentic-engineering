@@ -16,7 +16,6 @@ const (
 	Conflict
 	InvalidArgument
 	Forbidden
-	WakeBudgetExhausted
 	IssueInvalid
 	IssueNotFound
 	IssueRunning
@@ -102,7 +101,6 @@ var messages = [end]string{
 	Conflict:                  "conflict",
 	InvalidArgument:           "invalid argument",
 	Forbidden:                 "forbidden",
-	WakeBudgetExhausted:       "wake budget exhausted",
 	IssueInvalid:              "invalid issue execution request",
 	IssueNotFound:             "issue has no execution",
 	IssueRunning:              "issue is already being executed",

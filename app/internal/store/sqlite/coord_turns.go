@@ -16,15 +16,10 @@ import (
 
 func (s *Coordination) FindTurnParticipant(ctx context.Context, participantID string) (coordination.TurnParticipant, error) {
 	var p coordination.TurnParticipant
-	err := s.queries.QueryRowContext(ctx, `SELECT p.objective_id, p.username, p.agent, p.workdir, o.status, o.wake_budget, o.wakes_used
+	err := s.queries.QueryRowContext(ctx, `SELECT p.objective_id, p.username, p.agent, p.workdir, o.status
         FROM participants p JOIN objectives o ON o.id = p.objective_id WHERE p.id = ?`, participantID).
-		Scan(&p.ObjectiveID, &p.Username, &p.Provider, &p.Workdir, &p.Status, &p.WakeBudget, &p.WakesUsed)
+		Scan(&p.ObjectiveID, &p.Username, &p.Provider, &p.Workdir, &p.Status)
 	return p, missing(err)
-}
-
-func (s *Coordination) CountWake(ctx context.Context, objectiveID string) error {
-	return singleWrite(s.queries.ExecContext(ctx, `UPDATE objectives SET wakes_used = wakes_used + 1
-        WHERE id = ? AND wakes_used < wake_budget`, objectiveID))
 }
 
 func (s *Coordination) FindActiveSession(ctx context.Context, participantID string) (coordination.TurnSession, error) {
@@ -85,14 +80,6 @@ func (s *Coordination) CaptureTurnAgent(ctx context.Context, turnID string) erro
 func (s *Coordination) InsertTurnToken(ctx context.Context, turnID, digest string, deadline time.Time) error {
 	_, err := s.queries.ExecContext(ctx, `INSERT INTO turn_tokens(token_sha256, turn_id, expires_at) VALUES (?, ?, ?)`,
 		digest, turnID, deadline.Format(time.RFC3339Nano))
-	return err
-}
-
-func (s *Coordination) RecordWakeCursor(ctx context.Context, participantID string) error {
-	_, err := s.queries.ExecContext(ctx, `UPDATE participants SET notified_seq = MAX(notified_seq, COALESCE((
-        SELECT MAX(m.seq) FROM messages m WHERE m.objective_id = participants.objective_id
-        AND m.from_username <> participants.username AND (m.to_username = '' OR m.to_username = participants.username)), 0))
-        WHERE id = ?`, participantID)
 	return err
 }
 

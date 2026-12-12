@@ -94,7 +94,7 @@ func (s *Service) translate(_ context.Context, operation string, err error) erro
 		return erp.Conflict
 	}
 	for _, expected := range []error{erp.Unauthenticated, erp.NotFound, erp.Conflict, erp.InvalidArgument,
-		erp.Forbidden, erp.WakeBudgetExhausted, context.Canceled, context.DeadlineExceeded} {
+		erp.Forbidden, context.Canceled, context.DeadlineExceeded} {
 		if errors.Is(err, expected) {
 			return err
 		}

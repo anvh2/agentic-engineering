@@ -25,7 +25,6 @@ type Trigger string
 
 const (
 	TriggerStart Trigger = "START"
-	TriggerWake  Trigger = "WAKE"
 	TriggerHuman Trigger = "HUMAN"
 )
 
@@ -53,7 +52,7 @@ type TurnLease struct {
 // BeginTurn records the intent to run a turn before any process starts,
 // creating the participant's session if it has none, and mints the turn's
 // credential. It fails with ErrConflict while another turn of the same
-// session runs, and with ErrWakeBudgetExhausted for an over-budget wake.
+// session runs.
 //
 // instructions is used only when a new session is created; the caller builds
 // it from knowledge (see BuildBootstrap) and core stores it with its digest.
@@ -74,14 +73,6 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 		l.ObjectiveID, l.Username, l.Agent, l.Workdir = p.ObjectiveID, p.Username, agent.Kind(p.Provider), p.Workdir
 		if p.Status != "ACTIVE" {
 			return conflict("objective is %s", p.Status)
-		}
-		if trigger == TriggerWake {
-			if p.WakesUsed >= p.WakeBudget {
-				return erp.WakeBudgetExhausted
-			}
-			if err := tx.CountWake(ctx, l.ObjectiveID); err != nil {
-				return err
-			}
 		}
 		now := s.now()
 		session, err := tx.FindActiveSession(ctx, participantID)
@@ -137,15 +128,7 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 		if err := tx.CaptureTurnAgent(ctx, l.TurnID); err != nil {
 			return err
 		}
-		if err := tx.InsertTurnToken(ctx, l.TurnID, sha256Hex(token), now.Add(MaxTurnDuration)); err != nil {
-			return err
-		}
-		if trigger == TriggerWake {
-			// Reserving the notification cursor and the wake budget with the turn
-			// leaves the read cursor unchanged until the participant fetches mail.
-			return tx.RecordWakeCursor(ctx, participantID)
-		}
-		return nil
+		return tx.InsertTurnToken(ctx, l.TurnID, sha256Hex(token), now.Add(MaxTurnDuration))
 	})
 	if err != nil {
 		return TurnLease{}, s.translate(ctx, "begin turn", err)

@@ -53,11 +53,6 @@ type ObjectiveInput struct {
 	Title        string
 	Description  string
 	Participants []ParticipantInput
-	// WakeBudget is how many automatic wakes (a message waking an idle agent)
-	// the Director authorizes for this objective. Zero disables automatic
-	// wakes: agents then run only when the Director starts a turn. The budget
-	// is what stops two agents from looping on each other unattended.
-	WakeBudget int
 }
 
 // ObjectiveRecord is the trusted view returned on creation.
@@ -74,10 +69,6 @@ func (s *Service) CreateObjective(ctx context.Context, in ObjectiveInput) (Objec
 	if len(in.Participants) == 0 {
 		return ObjectiveRecord{}, invalid("at least one participant is required")
 	}
-	budget := in.WakeBudget
-	if budget < 0 {
-		return ObjectiveRecord{}, invalid("wake budget must not be negative")
-	}
 	objectiveID, err := newID("obj")
 	if err != nil {
 		return ObjectiveRecord{}, err
@@ -92,7 +83,6 @@ func (s *Service) CreateObjective(ctx context.Context, in ObjectiveInput) (Objec
 		ProjectID:   in.ProjectID,
 		Title:       in.Title,
 		Description: in.Description,
-		WakeBudget:  budget,
 	}
 	err = s.tx(ctx, func(tx store.Coordination) error {
 		if err := tx.RequireProject(ctx, in.ProjectID); err != nil {
