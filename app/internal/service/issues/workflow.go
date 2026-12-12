@@ -255,10 +255,6 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 		ProjectID:   projectID,
 		Title:       e.request.Title,
 		Description: e.request.Description,
-		Tasks: []core.TaskInput{{
-			Title:       e.request.Title,
-			Description: "Implement the issue and hand it off for independent review.",
-		}},
 		// The service is the only driver: automatic wakes would race it.
 		WakeBudget: 0,
 	}
@@ -438,17 +434,13 @@ func (s *Service) implement(ctx context.Context, e *execution) error {
 	s.mu.Lock()
 	revising := e.verdict == core.VerdictChangesRequested
 	s.mu.Unlock()
-	task, err := s.assigneeTask(ctx, e)
-	if err != nil {
-		return fmt.Errorf("assign the task to %s: %w", e.assignee.profile.Name, err)
-	}
-	purpose, phase, prompt := purposeImplement, PhaseImplementing, implementPrompt(e, task)
+	purpose, phase, prompt := purposeImplement, PhaseImplementing, implementPrompt(e)
 	if revising {
 		findings, err := s.reviewFindings(ctx, e)
 		if err != nil {
 			return err
 		}
-		purpose, phase, prompt = purposeRevise, PhaseRevising, revisePrompt(e, findings, task)
+		purpose, phase, prompt = purposeRevise, PhaseRevising, revisePrompt(e, findings)
 	}
 	s.mu.Lock()
 	trees := slices.Clone(e.trees)
@@ -502,10 +494,13 @@ func (s *Service) withdrawIfChanged(e *execution, reviewed []string) bool {
 }
 
 // handOff makes the assignee's final response the handoff of exactly the
-// captured snapshot: the runtime submits the task and sends the reviewer the
-// message, once. Only a turn that succeeded reaches it, and only a captured
-// change is handed off.
+// captured snapshot: the runtime sends the reviewer the message, once. Only a
+// turn that succeeded reaches it, and only a captured change is handed off. A
+// response that reports a blocker hands nothing over.
 func (s *Service) handOff(ctx context.Context, e *execution, report collaboration.TurnReport) error {
+	if reason, blocked := blocker(report.FinalText); blocked {
+		return fmt.Errorf("%w: %s: %s", erp.IssueHandoffIncomplete, e.assignee.profile.Name, quote(reason, maxBlockerBytes))
+	}
 	s.mu.Lock()
 	var snapshots []string
 	changed := false
@@ -519,28 +514,43 @@ func (s *Service) handOff(ctx context.Context, e *execution, report collaboratio
 	if !changed {
 		return fmt.Errorf("%w: %s", erp.IssueNoChange, e.assignee.profile.Name)
 	}
-	task, err := s.objectiveTask(ctx, e)
-	if err != nil {
-		return err
-	}
 	text := handoffText(report.FinalText)
-	task, err = s.store.HandOff(ctx, task.ID, core.HandoffInput{
+	err := s.store.HandOff(ctx, core.HandoffInput{
 		ObjectiveID: e.view.ObjectiveID, TurnID: report.TurnID, Reviewer: e.reviewer.profile.Username,
-		Body:    "Handoff: snapshot " + strings.Join(snapshots, ", ") + "\n\n" + text,
-		Summary: quote(text, core.MaxSummaryBytes-len("…")),
+		Body: "Handoff: snapshot " + strings.Join(snapshots, ", ") + "\n\n" + text,
 	})
-	if errors.Is(err, erp.Conflict) {
-		return fmt.Errorf("%w: %s: %w", erp.IssueHandoffIncomplete, e.assignee.profile.Name, err)
-	}
 	if err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e.submitted, e.verdict, e.view.ApprovedReview = true, "", ""
-	e.submittedRevision = task.Revision
+	e.view.Submission = quote(text, core.MaxSummaryBytes-len("…"))
 	s.recordLocked(e, "handoff", e.assignee.profile.Name, "Handed off the implementation to @"+e.reviewer.profile.Username)
 	return s.persistLocked(e)
+}
+
+// blockerMarker starts the final response of a turn that could not finish.
+const (
+	blockerMarker   = "BLOCKED:"
+	maxBlockerBytes = 1 << 10
+)
+
+// blocker reports whether a final response reports a blocker: its first line
+// that is not empty starts with blockerMarker. The reason is what follows it.
+func blocker(final string) (string, bool) {
+	for _, line := range strings.Split(final, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if !strings.HasPrefix(line, blockerMarker) {
+			return "", false
+		}
+		_, rest, _ := strings.Cut(final, blockerMarker)
+		return strings.TrimSpace(rest), true
+	}
+	return "", false
 }
 
 // handoffText bounds a final response for the reviewer's context. The full
@@ -1435,7 +1445,7 @@ func instructions(e *execution, p *participant, k Knowledge, snap ExecutionConte
 	fmt.Fprintf(&base, `You are %s (@%s), a Team agent with the role %s. On this objective your duty is %s.
 Your teammate is %s (@%s), the %s. "human" is the Director, who alone accepts work.
 
-Collaborate only through the agentic_engineering MCP tools (get_objective, read_messages, send_message, update_task, submit_review). Each turn's prompt gives you what the runtime already holds: the objective when your session does not have it yet, your task and its revision, and your unread messages. Call get_objective or read_messages only for something it did not give you.
+Collaborate only through the agentic_engineering MCP tools (get_objective, read_messages, send_message, submit_review). Each turn's prompt gives you what the runtime already holds: the objective when your session does not have it yet and your unread messages. Call get_objective or read_messages only for something it did not give you.
 
 Repositories of this objective. You and your teammate share these exact worktrees and take turns in them:
 %s
@@ -1513,28 +1523,28 @@ func handoffRule(e *execution) string {
 }
 
 // finishStep is the closing step of a turn that implements. It needs no tool
-// call; update_task is there for work that cannot be finished.
-func finishStep(e *execution, task core.Task) string {
-	return fmt.Sprintf(`End your turn when the work is done; %s Only when something outside your control keeps you from finishing, call update_task for task %q with expected_revision %d, status "BLOCKED" and what is missing as the summary: then nothing is handed over.`,
-		handoffRule(e), task.ID, task.Revision)
+// call, also not to report a blocker.
+func finishStep(e *execution) string {
+	return fmt.Sprintf(`End your turn when the work is done; %s Only when something outside your control keeps you from finishing, start your final response with a line "%s" followed by what is missing: then nothing is handed over.`,
+		handoffRule(e), blockerMarker)
 }
 
 // verifyStep asks for verification that honours the issue's constraints, which
 // take precedence over generic "run the tests" guidance (AEP-09 finding B4).
 const verifyStep = "Verify it with the checks the issue description and the repository call for. When the issue restricts checks, follow the issue and say what you did not run."
 
-func implementPrompt(e *execution, task core.Task) string {
+func implementPrompt(e *execution) string {
 	return fmt.Sprintf(`Implement the issue now. The objective and your unread messages are in your context.
 1. Make the change in your worktrees, in every repository the issue requires.
 2. %s
-3. %s`, verifyStep, finishStep(e, task))
+3. %s`, verifyStep, finishStep(e))
 }
 
-func revisePrompt(e *execution, findings string, task core.Task) string {
+func revisePrompt(e *execution, findings string) string {
 	return actionableRevision(findings) + `The independent reviewer requested changes. Preserve existing workspace changes.
 1. Address each finding: fix it, or dispute it. ` + selfCheckRule + ` You need not change code only to satisfy a preference. To dispute a finding, add a line to your handoff that starts with "DISPUTE:", names the finding, and gives your reasoning and evidence (the commands you ran and their results).
 2. ` + verifyStep + `
-3. ` + finishStep(e, task)
+3. ` + finishStep(e)
 }
 
 func reviewPrompt(e *execution, commits []string) string {

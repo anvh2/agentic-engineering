@@ -15,24 +15,16 @@ type HandoffInput struct {
 	TurnID      string
 	Reviewer    string // participant handle
 	Body        string // the message to the reviewer
-	Summary     string // the task summary
 }
 
-// HandOff is a trusted operation: it submits the assignee's task and sends the
-// reviewer the handoff message, atomically and once per turn. Repeating it for
-// the same turn changes nothing. A task the assignee blocked or released is a
-// conflict: it said that the work is not finished.
-func (s *Service) HandOff(ctx context.Context, taskID string, in HandoffInput) (Task, error) {
+// HandOff is a trusted operation: it sends the reviewer the message that hands
+// the assignee's turn over, once per turn. Repeating it for the same turn
+// changes nothing. The message is what lets the reviewer submit a review.
+func (s *Service) HandOff(ctx context.Context, in HandoffInput) error {
 	if err := validateBody(in.Body, MaxMessageBytes, "handoff"); err != nil {
-		return Task{}, err
+		return err
 	}
-	if err := validateBody(in.Summary, MaxSummaryBytes, "handoff summary"); err != nil {
-		return Task{}, err
-	}
-	var (
-		t       Task
-		created bool
-	)
+	var created bool
 	err := s.tx(ctx, func(tx store.Coordination) error {
 		created = false // retries of the callback start over
 		assignee, err := tx.FindAssignee(ctx, in.ObjectiveID)
@@ -42,10 +34,7 @@ func (s *Service) HandOff(ctx context.Context, taskID string, in HandoffInput) (
 		if err != nil {
 			return err
 		}
-		if t, err = tx.FindTask(ctx, in.ObjectiveID, taskID); err != nil {
-			return err
-		}
-		key := "handoff-" + in.TurnID
+		key := coordination.HandoffKeyPrefix + in.TurnID
 		if _, _, err = tx.FindMessageReplay(ctx, in.ObjectiveID, assignee, key); err == nil {
 			return nil
 		}
@@ -53,13 +42,6 @@ func (s *Service) HandOff(ctx context.Context, taskID string, in HandoffInput) (
 			return err
 		}
 		if err := tx.RequireRecipient(ctx, in.ObjectiveID, in.Reviewer); err != nil {
-			return err
-		}
-		if t.Owner != assignee || t.Status != TaskInProgress && t.Status != TaskSubmitted {
-			return conflict("task is %s, owned by %q", t.Status, t.Owner)
-		}
-		t.Status, t.Summary = TaskSubmitted, in.Summary
-		if err := s.writeTask(ctx, tx, &t); err != nil {
 			return err
 		}
 		id, err := newID("msg")
@@ -85,5 +67,41 @@ func (s *Service) HandOff(ctx context.Context, taskID string, in HandoffInput) (
 	if err == nil && created {
 		s.notifyMessage(in.ObjectiveID)
 	}
-	return t, s.translate(ctx, "hand off", err)
+	return s.translate(ctx, "hand off", err)
+}
+
+// AcceptObjective is the trusted record of the Director's acceptance. In one
+// transaction it requires that approved is the objective's latest review and an
+// approval, and settles the objective as DONE, which closes its sessions. The
+// settled objective is what recovery reads when the application stopped during
+// an acceptance. While a turn of the objective runs it is refused, because an
+// agent is still working. Accepting an objective already DONE changes nothing.
+func (s *Service) AcceptObjective(ctx context.Context, objectiveID, approved string) error {
+	err := s.tx(ctx, func(tx store.Coordination) error {
+		view, err := tx.FindObjective(ctx, objectiveID)
+		if err != nil {
+			return err
+		}
+		if view.Status == ObjectiveDone {
+			return nil
+		}
+		if err := requireReviewApproval(ctx, tx, objectiveID); err != nil {
+			return err
+		}
+		reviews, err := tx.ListReviews(ctx, objectiveID)
+		if err != nil {
+			return err
+		}
+		if len(reviews) == 0 || reviews[len(reviews)-1].ID != approved {
+			return conflict("the latest review changed")
+		}
+		return tx.SettleObjective(ctx, objectiveID, ObjectiveDone, s.now())
+	})
+	return s.translate(ctx, "accept objective", err)
+}
+
+// ObjectiveStatus returns ACTIVE, DONE or CANCELLED.
+func (s *Service) ObjectiveStatus(ctx context.Context, objectiveID string) (string, error) {
+	view, err := s.store.FindObjective(ctx, objectiveID)
+	return view.Status, s.translate(ctx, "read objective", err)
 }

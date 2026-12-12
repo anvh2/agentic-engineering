@@ -565,6 +565,14 @@ func (f *Fixture) ReopenObjective(t *testing.T, objectiveID string) {
 	must(t, "reopen objective", err)
 }
 
+// BeforeTaskRemoval recreates the tasks table that migration 040 drops, so a
+// test that rewinds the migration history below 040 can apply it again.
+var BeforeTaskRemoval = []string{
+	`CREATE TABLE tasks (id TEXT PRIMARY KEY, objective_id TEXT NOT NULL REFERENCES objectives(id),
+		status TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)`,
+	`CREATE INDEX idx_tasks_objective_id ON tasks(objective_id)`,
+}
+
 // InitRepository creates a Git repository with one commit.
 func InitRepository(t *testing.T, dir string, files map[string]string) {
 	t.Helper()

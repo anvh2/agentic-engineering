@@ -55,44 +55,18 @@ type Participant struct {
 
 // ObjectiveView is the scoped objective an agent may read.
 type ObjectiveView struct {
-	ID              string        `json:"id"`
-	Title           string        `json:"title"`
-	Description     string        `json:"description"`
-	Status          string        `json:"status"`
-	You             Participant   `json:"you"`
-	Participants    []Participant `json:"participants"`
-	Tasks           []Task        `json:"tasks"`
-	TasksHasMore    bool          `json:"tasks_has_more,omitempty"`
-	TasksNextOffset int           `json:"tasks_next_offset,omitempty"`
+	ID           string        `json:"id"`
+	Title        string        `json:"title"`
+	Description  string        `json:"description"`
+	Status       string        `json:"status"`
+	You          Participant   `json:"you"`
+	Participants []Participant `json:"participants"`
 }
 
-// TaskStatus values. Agents may set Open (release), InProgress, Blocked and
-// Submitted. Accepted and Rejected are set only by trusted callers after
-// verification and review.
-type TaskStatus string
-
-const (
-	TaskOpen       TaskStatus = "OPEN"
-	TaskInProgress TaskStatus = "IN_PROGRESS"
-	TaskBlocked    TaskStatus = "BLOCKED"
-	TaskSubmitted  TaskStatus = "SUBMITTED"
-	TaskAccepted   TaskStatus = "ACCEPTED"
-	TaskRejected   TaskStatus = "REJECTED"
-)
-
-// Task is a unit of owned work inside an objective. Revision increments on
-// every change and is the compare-and-swap token for claims and updates.
-type Task struct {
-	ID          string     `json:"id"`
-	ObjectiveID string     `json:"objective_id"`
-	Title       string     `json:"title"`
-	Description string     `json:"description,omitempty"`
-	Status      TaskStatus `json:"status"`
-	Owner       string     `json:"owner,omitempty"` // participant handle
-	Summary     string     `json:"summary,omitempty"`
-	Revision    int64      `json:"revision"`
-	UpdatedAt   time.Time  `json:"updated_at"`
-}
+// HandoffKeyPrefix starts the idempotency key of the message that hands an
+// assignee's turn to the reviewer. Only the runtime writes it; an agent's key
+// may not start with it.
+const HandoffKeyPrefix = "handoff-"
 
 // MessageInsert carries the audit identity and replay information for a new message.
 type MessageInsert struct {

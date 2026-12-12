@@ -5,6 +5,7 @@ import (
 
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	c "github.com/anvh2/agentic-engineering/app/internal/models/coordination"
@@ -35,8 +36,6 @@ type Collaboration struct {
 	objectives    map[string]objectiveRecord
 	participants  map[string]participantRecord
 	messages      []c.MessageInsert
-	tasks         map[string]c.Task
-	taskCreated   map[string]time.Time
 	reviews       []c.Review
 	coordProjects map[string]c.Project
 }
@@ -46,8 +45,6 @@ func NewCollaboration() *Collaboration {
 		Knowledge:     NewKnowledge(),
 		objectives:    make(map[string]objectiveRecord),
 		participants:  make(map[string]participantRecord),
-		tasks:         make(map[string]c.Task),
-		taskCreated:   make(map[string]time.Time),
 		coordProjects: make(map[string]c.Project),
 	}
 }
@@ -55,7 +52,6 @@ func NewCollaboration() *Collaboration {
 var (
 	_ store.Executions = (*Collaboration)(nil)
 	_ store.Messages   = (*Collaboration)(nil)
-	_ store.Tasks      = (*Collaboration)(nil)
 	_ store.Reviews    = (*Collaboration)(nil)
 )
 
@@ -208,6 +204,20 @@ func (s *Collaboration) RequireRecipient(ctx context.Context, id, handle string)
 // directorUsername is the sender of the Director's messages.
 const directorUsername = "human"
 
+func (s *Collaboration) HasHandoff(ctx context.Context, id string) (bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	for _, m := range s.messages {
+		if m.Message.ObjectiveID == id && strings.HasPrefix(m.Key, c.HandoffKeyPrefix) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (s *Collaboration) FindMessageReplay(ctx context.Context, id, from, key string) (c.Message, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -336,88 +346,6 @@ func (s *Collaboration) listMessages(ctx context.Context, id string, after int64
 		}
 	}
 	return out, nil
-}
-
-func (s *Collaboration) ListTasks(ctx context.Context, id string) ([]c.Task, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	out := []c.Task{}
-	for _, t := range s.tasks {
-		if t.ObjectiveID == id {
-			out = append(out, t)
-		}
-	}
-	sort.Slice(out, func(i, j int) bool {
-		a, b := s.taskCreated[out[i].ID], s.taskCreated[out[j].ID]
-		if a.Equal(b) {
-			return out[i].ID < out[j].ID
-		}
-		return a.Before(b)
-	})
-	return out, nil
-}
-
-func (s *Collaboration) FindTask(ctx context.Context, id, taskID string) (c.Task, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if err := ctx.Err(); err != nil {
-		return c.Task{}, err
-	}
-	t, ok := s.tasks[taskID]
-	if !ok || t.ObjectiveID != id {
-		return c.Task{}, store.ErrMissing
-	}
-	return t, nil
-}
-
-func (s *Collaboration) InsertTask(ctx context.Context, t c.Task) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if _, ok := s.objectives[t.ObjectiveID]; !ok {
-		return store.ErrMissing
-	}
-	if _, ok := s.tasks[t.ID]; ok {
-		return store.ErrStale
-	}
-	t.Revision, t.Owner, t.Summary = 1, "", ""
-	s.tasks[t.ID], s.taskCreated[t.ID] = t, t.UpdatedAt
-	return nil
-}
-
-func (s *Collaboration) UpdateTask(ctx context.Context, t c.Task) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	old, ok := s.tasks[t.ID]
-	if !ok || old.Revision != t.Revision {
-		return store.ErrStale
-	}
-	old.Status, old.Owner, old.Summary, old.UpdatedAt = t.Status, t.Owner, t.Summary, t.UpdatedAt
-	old.Revision++
-	s.tasks[t.ID] = old
-	return nil
-}
-
-func (s *Collaboration) CountSubmittedTasks(ctx context.Context, id string) (int, error) {
-	tasks, err := s.ListTasks(ctx, id)
-	if err != nil {
-		return 0, err
-	}
-	n := 0
-	for _, t := range tasks {
-		if t.Status == c.TaskSubmitted {
-			n++
-		}
-	}
-	return n, nil
 }
 
 func (s *Collaboration) FindAssignee(ctx context.Context, id string) (string, error) {

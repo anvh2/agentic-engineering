@@ -305,11 +305,12 @@ type Execution struct {
 	Activity        []Activity        `json:"activity"`
 	Messages        []Message         `json:"messages"`
 	Reviews         []core.Review     `json:"reviews"`
-	Tasks           []core.Task       `json:"tasks"`
-	ApprovedReview  string            `json:"approvedReview"`
-	AcceptedAt      string            `json:"acceptedAt"`
-	AcceptNote      string            `json:"acceptNote"`
-	UpdatedAt       string            `json:"updatedAt"`
+	// Submission is the assignee's latest handoff, as the reviewer received it.
+	Submission     string `json:"submission,omitempty"`
+	ApprovedReview string `json:"approvedReview"`
+	AcceptedAt     string `json:"acceptedAt"`
+	AcceptNote     string `json:"acceptNote"`
+	UpdatedAt      string `json:"updatedAt"`
 }
 
 // CommentResult tells the Director what happens to a comment.

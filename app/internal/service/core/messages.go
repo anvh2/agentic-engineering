@@ -24,6 +24,9 @@ func (s *Service) SendMessage(ctx context.Context, p Principal, in SendMessageIn
 	if in.IdempotencyKey == "" || len(in.IdempotencyKey) > MaxIdempotencyKeyBytes {
 		return Message{}, invalid("idempotency_key is required and at most %d bytes", MaxIdempotencyKeyBytes)
 	}
+	if strings.HasPrefix(in.IdempotencyKey, coordination.HandoffKeyPrefix) {
+		return Message{}, invalid("an idempotency_key may not start with %q", coordination.HandoffKeyPrefix)
+	}
 	if in.To == p.Username {
 		return Message{}, invalid("cannot send a message to yourself")
 	}

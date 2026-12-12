@@ -24,7 +24,6 @@ import (
 // operations a native agent reaches through MCP.
 type Collaborator interface {
 	Objective(context.Context) (core.ObjectiveView, error)
-	Update(ctx context.Context, taskID string, revision int64, status core.TaskStatus, summary string) error
 	Send(ctx context.Context, to, body, key string) error
 	Review(ctx context.Context, verdict core.Verdict, summary, verification string) error
 	// Messages reads the bodies of every message addressed to the agent.
@@ -71,17 +70,6 @@ type direct struct {
 
 func (d *direct) Objective(ctx context.Context) (core.ObjectiveView, error) {
 	return d.service.GetObjective(ctx, d.principal)
-}
-
-func (d *direct) Update(ctx context.Context, taskID string, revision int64, status core.TaskStatus, summary string) error {
-	input := core.UpdateTaskInput{
-		TaskID:           taskID,
-		ExpectedRevision: revision,
-		Status:           status,
-		Summary:          summary,
-	}
-	_, err := d.service.UpdateTask(ctx, d.principal, input)
-	return err
 }
 
 func (d *direct) Send(ctx context.Context, to, body, key string) error {
@@ -144,16 +132,6 @@ func (r *remote) Objective(ctx context.Context) (core.ObjectiveView, error) {
 	var view core.ObjectiveView
 	err := r.call(ctx, "get_objective", map[string]any{}, &view)
 	return view, err
-}
-
-func (r *remote) Update(ctx context.Context, taskID string, revision int64, status core.TaskStatus, summary string) error {
-	arguments := map[string]any{
-		"task_id":           taskID,
-		"expected_revision": revision,
-		"status":            status,
-		"summary":           summary,
-	}
-	return r.call(ctx, "update_task", arguments, nil)
 }
 
 func (r *remote) Send(ctx context.Context, to, body, key string) error {

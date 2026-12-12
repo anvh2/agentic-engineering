@@ -58,7 +58,6 @@ func New(t testing.TB) *Fixture {
 		Title:        "fixture objective",
 		Description:  "messages flow",
 		Participants: []core.ParticipantInput{{Agent: "claude", Role: "Reviewer", Workdir: wd}, {Agent: "codex", Role: "Developer", Workdir: wd}},
-		Tasks:        []core.TaskInput{{Title: "first"}, {Title: "second"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +66,6 @@ func New(t testing.TB) *Fixture {
 		ProjectID:    prj.ID,
 		Title:        "unrelated objective",
 		Participants: []core.ParticipantInput{{Agent: "claude", Role: "Developer", Workdir: wd}},
-		Tasks:        []core.TaskInput{{Title: "foreign"}},
 	})
 	if err != nil {
 		t.Fatal(err)

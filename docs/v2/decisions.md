@@ -162,8 +162,21 @@ Date: 2026-12-12. Status: accepted (owner decision). It follows the principle th
 - **An empty response** still hands the change over and says that nobody described it. The diff is the evidence, not the text.
 - **The text stays data.** It is redacted like every native output, bounded to 8 KiB in the message and 4 KiB in the task summary, and quoted to the Reviewer as content from another participant. `DISPUTE:` lines beyond the bound are kept. The run keeps the full text.
 
-Tools that stay: `get_objective` and `read_messages` return what the runtime had to cut from a prompt, `send_message` answers the Director and the teammate during a turn, `update_task` is the only way to report a blocker, and `submit_review` records the verdict.
+Tools that stay: `get_objective` and `read_messages` return what the runtime had to cut from a prompt, `send_message` answers the Director and the teammate during a turn, `update_task` is the only way to report a blocker, and `submit_review` records the verdict. (ADR-014 later removed the task and `update_task`.)
 
 The Execution Report page is removed as well. The Execution tab shows its unique content: the attempt's tokens and estimated cost with how many runs reported them, the budget comparison and the persisted summary.
 
 Stored executions, messages, reviews and traces are unchanged and stay readable; runs recorded as "complete handoff" keep that purpose.
+
+## ADR-014 — No Task entity: the issue holds the work, the execution its lifecycle
+
+Date: 2026-12-12. Status: accepted (owner decision). It supersedes the task parts of ADR-013.
+
+Each objective had exactly one task, and the task repeated what the issue and the execution already own: requirements and assignment (the issue), lifecycle (the execution and its attempts). The task, its owner, status, revision and summary are removed, with `update_task`, `AssignTask`, `SetTaskVerdict` and the `tasks` table. No replacement abstraction and no subtasks are introduced.
+
+- **Blocker.** A Developer whose final response starts with a line `BLOCKED:` reports what is missing. Nothing is handed over and the execution fails with `IssueHandoffIncomplete` and the quoted reason (at most 1 KiB). A retry continues the session as before.
+- **Handoff.** `core.HandOff` sends the Reviewer the final response once per turn, under the idempotency key `handoff-<turn>`. The `handoff-` prefix is reserved: an agent's `send_message` with that key is refused, so an agent cannot open the review gate itself. The review gate is "a handoff exists" (`HasHandoff`). The execution view keeps the bounded final response as `submission`.
+- **Acceptance.** `core.AcceptObjective` checks, in one transaction, that the review the Director accepts is the latest and approved, then settles the objective `DONE` and closes its sessions; it is refused while a turn runs. Accepting twice is a no-op. Recovery in `ACCEPTING` reads the objective status. Snapshot integrity is the approved review ID plus the unchanged worktree trees, as before; the task revision is no longer compared.
+- **Objective stays.** The objective remains the collaboration and authorization scope: principal tokens, participants, sessions, messages, reviews, wakes and the issue conversation are keyed by it. Moving those keys to the attempt would touch every MCP call and the session pool for no behavioural gain, so it is not done here.
+
+Migration 040 copies each task summary into the execution view as `submission`, removes `submittedRevision` from checkpoints, settles an objective whose task was accepted but which was left open, and drops the `tasks` table. Executions, messages, reviews, sessions and traces are unchanged.

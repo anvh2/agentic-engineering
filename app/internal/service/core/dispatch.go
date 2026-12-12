@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"errors"
 
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -12,35 +11,6 @@ import (
 // runtime already holds (M1 round-trip reduction). Each one does what the
 // equivalent agent tool does, with the same checks and transitions, and leaves
 // the same durable record. None of them judges the work.
-
-// AssignTask puts the objective's task in progress, owned by its assignee,
-// before the assignee implements, revises or retries. A task that already is
-// stays unchanged, so repeating it changes nothing. A task another participant
-// owns, or one that cannot move to IN_PROGRESS, is a conflict and is left alone.
-func (s *Service) AssignTask(ctx context.Context, objectiveID, taskID string) (Task, error) {
-	var t Task
-	err := s.tx(ctx, func(tx store.Coordination) error {
-		assignee, err := tx.FindAssignee(ctx, objectiveID)
-		if errors.Is(err, store.ErrMissing) {
-			return conflict("objective has no assignee")
-		}
-		if err != nil {
-			return err
-		}
-		if t, err = tx.FindTask(ctx, objectiveID, taskID); err != nil {
-			return err
-		}
-		if t.Owner == assignee && t.Status == TaskInProgress {
-			return nil
-		}
-		if t.Status != TaskOpen && t.Owner != assignee || !t.CanTransition(TaskInProgress) {
-			return conflict("task is %s, owned by %q", t.Status, t.Owner)
-		}
-		t.Status, t.Owner = TaskInProgress, assignee
-		return s.writeTask(ctx, tx, &t)
-	})
-	return t, s.translate(ctx, "assign task", err)
-}
 
 // UnreadMessages returns the participant's messages after its read cursor, in
 // sequence order, as read_messages without after would: from others, to the

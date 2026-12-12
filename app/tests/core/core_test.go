@@ -55,7 +55,6 @@ func newFixture(t *testing.T) *fixture {
 		Title:        "M1 slice",
 		Description:  "messages flow",
 		Participants: []core.ParticipantInput{{Agent: "claude", Role: "Reviewer", Workdir: wd}, {Agent: "codex", Role: "Developer", Workdir: wd}},
-		Tasks:        []core.TaskInput{{Title: "storage"}, {Title: "mcp"}},
 		WakeBudget:   2,
 	})
 	if err != nil {
@@ -65,7 +64,6 @@ func newFixture(t *testing.T) *fixture {
 		ProjectID:    prj.ID,
 		Title:        "unrelated",
 		Participants: []core.ParticipantInput{{Agent: "claude", Role: "Developer", Workdir: wd}},
-		Tasks:        []core.TaskInput{{Title: "secret"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -90,17 +88,6 @@ func (f *fixture) principal(participantID string) (core.Principal, core.TurnLeas
 	return p, l
 }
 
-// own puts a task in progress for a participant of an objective without duties,
-// where the runtime has no assignee to assign it to.
-func (f *fixture) own(task core.Task, username string) core.Task {
-	f.t.Helper()
-	if _, err := f.db.Exec(`UPDATE tasks SET status = 'IN_PROGRESS', owner_username = ?, revision = revision + 1 WHERE id = ?`, username, task.ID); err != nil {
-		f.t.Fatal(err)
-	}
-	task.Status, task.Owner, task.Revision = core.TaskInProgress, username, task.Revision+1
-	return task
-}
-
 func TestParticipantHandlesAndObjectiveView(t *testing.T) {
 	f := newFixture(t)
 	p, _ := f.principal(f.codex)
@@ -108,7 +95,7 @@ func TestParticipantHandlesAndObjectiveView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.You.Username != "codex-developer" || len(v.Participants) != 2 || len(v.Tasks) != 2 || v.ID != f.obj.ID {
+	if v.You.Username != "codex-developer" || len(v.Participants) != 2 || v.ID != f.obj.ID {
 		t.Fatalf("unexpected view: %+v", v)
 	}
 }
@@ -274,56 +261,6 @@ func TestReadMessagesBoundsOutputWithoutAdvancingPastUnread(t *testing.T) {
 	second, err := f.svc.ReadMessages(ctx, px, core.AfterUnread, 10)
 	if err != nil || len(second.Messages) != 2 || second.HasMore || second.Messages[0].Seq <= first.NextAfter {
 		t.Fatalf("second=%+v err=%v", second, err)
-	}
-}
-
-func TestTaskOwnershipRules(t *testing.T) {
-	f := newFixture(t)
-	ctx := context.Background()
-	pc, _ := f.principal(f.claude)
-	px, _ := f.principal(f.codex)
-	task := f.obj.Tasks[1]
-	f.own(task, "codex-developer")
-	if _, err := f.svc.UpdateTask(ctx, pc, core.UpdateTaskInput{TaskID: task.ID, ExpectedRevision: 2, Status: core.TaskBlocked}); !errors.Is(err, erp.Conflict) {
-		t.Fatalf("non-owner update: %v", err)
-	}
-	if _, err := f.svc.UpdateTask(ctx, px, core.UpdateTaskInput{TaskID: task.ID, ExpectedRevision: 1, Status: core.TaskBlocked}); !errors.Is(err, erp.Conflict) {
-		t.Fatalf("stale revision: %v", err)
-	}
-	if _, err := f.svc.UpdateTask(ctx, px, core.UpdateTaskInput{TaskID: task.ID, ExpectedRevision: 2, Status: core.TaskAccepted}); !errors.Is(err, erp.Forbidden) {
-		t.Fatalf("agent accept: %v", err)
-	}
-	sub, err := f.svc.UpdateTask(ctx, px, core.UpdateTaskInput{
-		TaskID:           task.ID,
-		ExpectedRevision: 2,
-		Status:           core.TaskSubmitted,
-		Summary:          "done, see branch",
-	})
-	if err != nil || sub.Revision != 3 {
-		t.Fatalf("submit: %v %+v", err, sub)
-	}
-	acc, err := f.svc.SetTaskVerdict(ctx, f.obj.ID, task.ID, 3, true, "verified")
-	if err != nil || acc.Status != core.TaskAccepted {
-		t.Fatalf("verdict: %v %+v", err, acc)
-	}
-	if _, err := f.svc.UpdateTask(ctx, px, core.UpdateTaskInput{TaskID: task.ID, ExpectedRevision: 4, Status: core.TaskInProgress}); !errors.Is(err, erp.Conflict) {
-		t.Fatalf("accepted is terminal: %v", err)
-	}
-	// Release returns a task to the pool.
-	t0 := f.obj.Tasks[0]
-	f.own(t0, "claude-reviewer")
-	rel, err := f.svc.UpdateTask(ctx, pc, core.UpdateTaskInput{TaskID: t0.ID, ExpectedRevision: 2, Status: core.TaskOpen})
-	if err != nil || rel.Owner != "" || rel.Status != core.TaskOpen {
-		t.Fatalf("release: %v %+v", err, rel)
-	}
-}
-
-func TestForeignObjectiveTaskIsNotFound(t *testing.T) {
-	f := newFixture(t)
-	p, _ := f.principal(f.claude)
-	foreign := f.other.Tasks[0]
-	if _, err := f.svc.UpdateTask(context.Background(), p, core.UpdateTaskInput{TaskID: foreign.ID, ExpectedRevision: 1, Status: core.TaskBlocked}); !errors.Is(err, erp.NotFound) {
-		t.Fatalf("want not found, got %v", err)
 	}
 }
 
@@ -631,7 +568,6 @@ func TestMutationsRevalidateTheLiveTurn(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	p, l := f.principal(f.codex)
-	task := f.obj.Tasks[0]
 	if err := f.svc.FinishTurn(ctx, l.TurnID, core.TurnOutcome{Result: agent.TurnResult{Interrupted: true}}); err != nil {
 		t.Fatal(err)
 	}
@@ -639,7 +575,6 @@ func TestMutationsRevalidateTheLiveTurn(t *testing.T) {
 	_, checks["send"] = f.svc.SendMessage(ctx, p, core.SendMessageInput{To: "claude-reviewer", Body: "late", IdempotencyKey: "late"})
 	_, checks["read"] = f.svc.ReadMessages(ctx, p, core.AfterUnread, 10)
 	_, checks["objective"] = f.svc.GetObjective(ctx, p)
-	_, checks["update"] = f.svc.UpdateTask(ctx, p, core.UpdateTaskInput{TaskID: task.ID, ExpectedRevision: 1, Status: core.TaskBlocked})
 	for name, err := range checks {
 		if !errors.Is(err, erp.Unauthenticated) {
 			t.Errorf("%s after turn end: want erp.Unauthenticated, got %v", name, err)

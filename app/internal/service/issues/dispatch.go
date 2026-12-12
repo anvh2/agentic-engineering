@@ -17,29 +17,6 @@ const (
 	maxInjectedMessageBytes  = 16 << 10
 )
 
-// objectiveTask returns the one task of the execution's objective.
-func (s *Service) objectiveTask(ctx context.Context, e *execution) (core.Task, error) {
-	tasks, err := s.store.ListTasks(ctx, e.view.ObjectiveID)
-	if err != nil {
-		return core.Task{}, err
-	}
-	if len(tasks) != 1 {
-		return core.Task{}, fmt.Errorf("an execution objective has one task, found %d", len(tasks))
-	}
-	return tasks[0], nil
-}
-
-// assigneeTask returns the objective's task, assigned to the assignee. The
-// runtime holds the authoritative assignment, so the agent does not spend a
-// request on it.
-func (s *Service) assigneeTask(ctx context.Context, e *execution) (core.Task, error) {
-	task, err := s.objectiveTask(ctx, e)
-	if err != nil {
-		return core.Task{}, err
-	}
-	return s.store.AssignTask(ctx, e.view.ObjectiveID, task.ID)
-}
-
 // resumesSession reports whether the participant's next turn will resume its
 // native session, by the rule BeginTurn applies. A failed check answers false:
 // the full context is correct for any session.

@@ -1,5 +1,14 @@
 > **Current review contract — issue #188 (owner scope change 2026-12-11).** Acceptance Criteria is removed as a separate field and runtime feature. The issue description carries all requirements. The independent reviewer chooses its checks and records APPROVED or CHANGES_REQUESTED with free-text verification; the runtime does not parse or match that text. Snapshot identity, stale worktree detection, authorization, attempt isolation, review/turn limits, budgets, delivery checks and Director acceptance remain enforced. A second rejection of unchanged content escalates to the Director. Migration 038 preserves old criteria verbatim in descriptions, including frozen requests and objectives of resumable executions; review records and historical evidence remain unchanged. See [the removal contract](acceptance-criteria-removal.md). Older entries below describe their dated implementation state.
 
+> **Task entity removed — 2026-12-12 (PR #168, ADR-014).** Hermetic tests only; no native inference was run.
+>
+> - **Removed:** the one task per objective, with its owner, status, revision and summary, the `update_task` tool, `AssignTask`, `SetTaskVerdict` and the `tasks` table. The issue holds requirements and assignment; the execution and its attempts hold lifecycle.
+> - **Kept, with tests:** blocker reporting (a final response starting `BLOCKED:`), the automatic handoff (once per turn, reserved `handoff-` key), the independent review gate, snapshot integrity (approved review ID and unchanged trees), authorization and Director acceptance (`AcceptObjective`, one transaction with settlement).
+> - **Kept on purpose:** the objective, which scopes collaboration and authorization.
+> - **Migration 040** keeps execution history: the task summary becomes the execution's `submission`; an objective whose task was accepted is settled. It was checked on a copy of the owner database: 56 executions, 219 messages and 95 reviews unchanged, integrity and foreign-key checks clean.
+>
+---
+
 > **M1 benchmark-driven hardening — 2026-12-12 (PR #168, issues #185 to #191).** Hermetic tests only; no native inference was run for these changes.
 >
 > - **Simplified (owner decisions):** one worktree per issue and repository, shared by Developer and Reviewer (ADR-012); the Developer's final response is the handoff, without `claim_task` or a handoff turn (ADR-013); the Execution Report page is merged into the Execution tab; Acceptance Criteria is removed (#188).

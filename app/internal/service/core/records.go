@@ -8,8 +8,6 @@ type (
 	MessagePage       = coordination.MessagePage
 	Participant       = coordination.Participant
 	ObjectiveView     = coordination.ObjectiveView
-	TaskStatus        = coordination.TaskStatus
-	Task              = coordination.Task
 	Project           = coordination.Project
 	ParticipantRecord = coordination.ParticipantRecord
 	Duty              = coordination.Duty
@@ -21,12 +19,6 @@ type (
 )
 
 const (
-	TaskOpen                = coordination.TaskOpen
-	TaskInProgress          = coordination.TaskInProgress
-	TaskBlocked             = coordination.TaskBlocked
-	TaskSubmitted           = coordination.TaskSubmitted
-	TaskAccepted            = coordination.TaskAccepted
-	TaskRejected            = coordination.TaskRejected
 	DutyAssignee            = coordination.DutyAssignee
 	DutyReviewer            = coordination.DutyReviewer
 	VerdictApproved         = coordination.VerdictApproved

@@ -344,7 +344,7 @@ func TestAgentsCannotCompleteAnIssueOverMCP(t *testing.T) {
 	for _, tool := range listed.Tools {
 		names = append(names, tool.Name)
 	}
-	want := []string{"get_objective", "read_messages", "send_message", "submit_review", "update_task"}
+	want := []string{"get_objective", "read_messages", "send_message", "submit_review"}
 	if slices.Sort(names); !slices.Equal(names, want) {
 		t.Fatalf("agent tools = %v, want %v", names, want)
 	}
@@ -353,21 +353,6 @@ func TestAgentsCannotCompleteAnIssueOverMCP(t *testing.T) {
 		if result, err := session.CallTool(ctx, &sdk.CallToolParams{Name: name, Arguments: arguments}); err == nil && !result.IsError {
 			t.Fatalf("%s was accepted", name)
 		}
-	}
-	var objective core.ObjectiveView
-	if err := f.WithCollaborator(ctx, spec, func(c execfixture.Collaborator) error {
-		if objective, err = c.Objective(ctx); err != nil {
-			return err
-		}
-		task := objective.Tasks[0]
-		for _, status := range []core.TaskStatus{"ACCEPTED", "DONE"} {
-			if err := c.Update(ctx, task.ID, task.Revision, status, "done"); err == nil {
-				t.Errorf("an agent set the task to %s", status)
-			}
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
 	}
 	if got := boardIssue(t, f); got.Status != before.Status || len(got.Completions) != 0 {
 		t.Fatalf("an agent changed the issue: %s %+v", got.Status, got.Completions)

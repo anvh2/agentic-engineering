@@ -67,11 +67,11 @@ func (s *Service) SubmitReview(ctx context.Context, p Principal, in SubmitReview
 		if !errors.Is(err, store.ErrMissing) {
 			return err
 		}
-		submitted, err := tx.CountSubmittedTasks(ctx, p.ObjectiveID)
+		submitted, err := tx.HasHandoff(ctx, p.ObjectiveID)
 		if err != nil {
 			return err
 		}
-		if submitted == 0 {
+		if !submitted {
 			return conflict("no submitted work to review")
 		}
 		assignee, err := tx.FindAssignee(ctx, p.ObjectiveID)

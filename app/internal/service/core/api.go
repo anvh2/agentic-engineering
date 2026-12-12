@@ -29,11 +29,3 @@ type SendMessageInput struct {
 	Body           string
 	IdempotencyKey string // required; same key + same content returns the original message, different content is ErrConflict
 }
-
-// UpdateTaskInput changes a task the caller owns.
-type UpdateTaskInput struct {
-	TaskID           string
-	ExpectedRevision int64
-	Status           TaskStatus
-	Summary          string
-}

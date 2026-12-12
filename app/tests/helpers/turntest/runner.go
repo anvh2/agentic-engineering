@@ -40,7 +40,6 @@ func New(t *testing.T, service *core.Service, mcpURL string, adapter collaborati
 		Title:        "M1 real socket",
 		Description:  "durable evidence",
 		Participants: []core.ParticipantInput{{Agent: string(adapter.Kind()), Role: role, Workdir: t.TempDir()}},
-		Tasks:        []core.TaskInput{{Title: "complete test task"}},
 	})
 	if err != nil {
 		t.Fatal(err)

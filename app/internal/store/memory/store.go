@@ -33,8 +33,6 @@ func (s *Store) Transaction(ctx context.Context, fn func(store.Coordination) err
 	tx.objectives = maps.Clone(s.objectives)
 	tx.participants = maps.Clone(s.participants)
 	tx.messages = slices.Clone(s.messages)
-	tx.tasks = maps.Clone(s.tasks)
-	tx.taskCreated = maps.Clone(s.taskCreated)
 	tx.reviews = slices.Clone(s.reviews)
 	tx.sessions = maps.Clone(s.sessions)
 	tx.turns = maps.Clone(s.turns)
@@ -53,7 +51,7 @@ func (s *Store) Transaction(ctx context.Context, fn func(store.Coordination) err
 		return err
 	}
 	s.coordProjects, s.objectives, s.participants = tx.coordProjects, tx.objectives, tx.participants
-	s.messages, s.tasks, s.taskCreated, s.reviews = tx.messages, tx.tasks, tx.taskCreated, tx.reviews
+	s.messages, s.reviews = tx.messages, tx.reviews
 	s.sessions, s.turns, s.turnOrder, s.tokens = tx.sessions, tx.turns, tx.turnOrder, tx.tokens
 	s.usage, s.snapshots, s.runs = tx.usage, tx.snapshots, tx.runs
 	s.origins, s.deliveries = tx.origins, tx.deliveries

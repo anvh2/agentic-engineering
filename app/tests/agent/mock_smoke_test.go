@@ -307,12 +307,12 @@ func TestCodexMockObserverRoundTrip(t *testing.T) {
 	mk.Queue(agentmock.Response{
 		Events: []agent.Event{
 			agentmock.CollaborationMCPEvent(1, "read_messages"),
-			agentmock.CollaborationMCPEvent(2, "update_task"),
+			agentmock.CollaborationMCPEvent(2, "get_objective"),
 			agentmock.CollaborationMCPFailedEvent(3, "send_message"),
 		},
 		Result: agent.TurnResult{
 			NativeSessionID: "codex-obs-sess",
-			FinalText:       "task updated",
+			FinalText:       "objective read",
 			ToolFailures:    1,
 		},
 	})

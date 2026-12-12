@@ -26,7 +26,6 @@ var (
 type Coordination interface {
 	Objectives
 	Messages
-	Tasks
 	Turns
 	Reviews
 }
@@ -63,14 +62,9 @@ type Messages interface {
 	AdvanceReadCursor(context.Context, string, int64) error
 	ListInbox(context.Context, coordination.Principal, int64, int) ([]coordination.Message, error)
 	ListMessages(context.Context, string, int64, int) ([]coordination.Message, error)
-}
-
-type Tasks interface {
-	ListTasks(context.Context, string) ([]coordination.Task, error)
-	FindTask(ctx context.Context, objectiveID, taskID string) (coordination.Task, error)
-	InsertTask(context.Context, coordination.Task) error
-	UpdateTask(context.Context, coordination.Task) error
-	CountSubmittedTasks(context.Context, string) (int, error)
+	// HasHandoff reports whether the runtime handed an assignee's work to the
+	// reviewer in the objective.
+	HasHandoff(ctx context.Context, objectiveID string) (bool, error)
 }
 
 type Turns interface {

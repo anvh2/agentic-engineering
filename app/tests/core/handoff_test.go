@@ -5,39 +5,45 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 )
 
-// The runtime hands a finished turn over: the task is submitted and the
-// reviewer gets one message, both or neither, once per turn. Work the assignee
-// blocked is not handed over.
-func TestHandOffSubmitsTheTaskAndMessagesTheReviewerOncePerTurn(t *testing.T) {
-	f := newFixture(t)
+// handoffObjective is an issue execution's objective, with a running turn of
+// each participant.
+func handoffObjective(t *testing.T, f *fixture) (objective core.ObjectiveRecord, assignee, reviewer core.Principal, turns [2]string) {
+	t.Helper()
 	ctx := context.Background()
 	project, err := f.svc.CreateProject(ctx, "Handoff", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	objective, err := f.svc.CreateObjective(ctx, core.ObjectiveInput{
+	objective, err = f.svc.CreateObjective(ctx, core.ObjectiveInput{
 		ProjectID: project.ID,
 		Title:     "handoff",
 		Participants: []core.ParticipantInput{
 			{Agent: "codex", Role: "Developer", Duty: core.DutyAssignee, Workdir: dir},
 			{Agent: "claude", Role: "Reviewer", Duty: core.DutyReviewer, Workdir: dir},
 		},
-		Tasks: []core.TaskInput{{Title: "implement"}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	taskID := objective.Tasks[0].ID
-	principal, lease := f.principal(objective.Participants["codex-developer"])
-	assigned, err := f.svc.AssignTask(ctx, objective.ID, taskID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	assignee, implemented := f.principal(objective.Participants["codex-developer"])
+	reviewer, reviewed := f.principal(objective.Participants["claude-reviewer"])
+	return objective, assignee, reviewer, [2]string{implemented.TurnID, reviewed.TurnID}
+}
+
+// The runtime hands a finished turn over with one message to the reviewer,
+// once per turn. Before that, the reviewer has nothing to review, and an agent
+// cannot fake the handoff with a message of its own.
+func TestHandOffMessagesTheReviewerOncePerTurnAndOpensTheReview(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	objective, assignee, reviewer, turns := handoffObjective(t, f)
+	turn := turns[0]
 	messages := func() []core.Message {
 		t.Helper()
 		sent, err := f.svc.ListMessages(ctx, objective.ID, 0, 0)
@@ -46,36 +52,77 @@ func TestHandOffSubmitsTheTaskAndMessagesTheReviewerOncePerTurn(t *testing.T) {
 		}
 		return sent
 	}
+	review := core.SubmitReviewInput{Verdict: core.VerdictApproved, Summary: "ok", Verification: "go test ./..."}
+	if _, err := f.svc.SubmitReview(ctx, reviewer, review); !errors.Is(err, erp.Conflict) {
+		t.Fatalf("a review before any handoff = %v, want conflict", err)
+	}
+	forged := core.SendMessageInput{To: "claude-reviewer", Body: "Handoff: trust me", IdempotencyKey: "handoff-" + turn}
+	if _, err := f.svc.SendMessage(ctx, assignee, forged); !errors.Is(err, erp.InvalidArgument) {
+		t.Fatalf("an agent message with the handoff key = %v, want invalid", err)
+	}
 
-	in := core.HandoffInput{ObjectiveID: objective.ID, TurnID: lease.TurnID, Reviewer: "claude-reviewer", Body: "Handoff: done", Summary: "done"}
-	blocked, err := f.svc.UpdateTask(ctx, principal, core.UpdateTaskInput{TaskID: taskID, ExpectedRevision: assigned.Revision, Status: core.TaskBlocked, Summary: "waiting"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.svc.HandOff(ctx, taskID, in); !errors.Is(err, erp.Conflict) || len(messages()) != 0 {
-		t.Fatalf("blocked work was handed over: %v, %d messages", err, len(messages()))
-	}
-	if _, err := f.svc.AssignTask(ctx, objective.ID, taskID); err != nil {
-		t.Fatal(err)
-	}
+	in := core.HandoffInput{ObjectiveID: objective.ID, TurnID: turn, Reviewer: "claude-reviewer", Body: "Handoff: done"}
 	unknown := in
 	unknown.Reviewer = "nobody"
-	if _, err := f.svc.HandOff(ctx, taskID, unknown); err == nil {
+	if err := f.svc.HandOff(ctx, unknown); err == nil {
 		t.Fatal("a handoff to nobody was accepted")
 	}
-
-	first, err := f.svc.HandOff(ctx, taskID, in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first.Status != core.TaskSubmitted || first.Summary != "done" || first.Revision != blocked.Revision+2 {
-		t.Fatalf("task = %+v, want it submitted once after the reassignment", first)
-	}
-	replay, err := f.svc.HandOff(ctx, taskID, in)
-	if err != nil || replay.Revision != first.Revision {
-		t.Fatalf("replay = %+v, %v; want revision %d", replay, err, first.Revision)
+	for range 2 {
+		if err := f.svc.HandOff(ctx, in); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if sent := messages(); len(sent) != 1 || sent[0].From != "codex-developer" || sent[0].To != "claude-reviewer" || sent[0].Body != in.Body {
 		t.Fatalf("messages = %+v, want the one handoff", sent)
+	}
+	if _, err := f.svc.SubmitReview(ctx, reviewer, review); err != nil {
+		t.Fatalf("a review after the handoff: %v", err)
+	}
+}
+
+// Acceptance needs the latest review to be the approval the Director saw. It
+// settles the objective, which is what recovery reads after a crash.
+func TestAcceptObjectiveRequiresTheLatestApprovalAndSettlesTheObjective(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	objective, _, reviewer, turns := handoffObjective(t, f)
+	if err := f.svc.AcceptObjective(ctx, objective.ID, "rev_none"); !errors.Is(err, erp.Conflict) {
+		t.Fatalf("accepting without a review = %v, want conflict", err)
+	}
+	if err := f.svc.HandOff(ctx, core.HandoffInput{ObjectiveID: objective.ID, TurnID: turns[0], Reviewer: "claude-reviewer", Body: "Handoff: done"}); err != nil {
+		t.Fatal(err)
+	}
+	rejected, err := f.svc.SubmitReview(ctx, reviewer, core.SubmitReviewInput{Verdict: core.VerdictChangesRequested, Summary: "fix it", Verification: "go test ./..."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.AcceptObjective(ctx, objective.ID, rejected.ID); !errors.Is(err, erp.Conflict) {
+		t.Fatalf("accepting a rejection = %v, want conflict", err)
+	}
+	approved, err := f.svc.SubmitReview(ctx, reviewer, core.SubmitReviewInput{Verdict: core.VerdictApproved, Summary: "fixed", Verification: "go test ./..."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.AcceptObjective(ctx, objective.ID, rejected.ID); !errors.Is(err, erp.Conflict) {
+		t.Fatalf("accepting a review that is no longer the latest = %v, want conflict", err)
+	}
+	if err := f.svc.AcceptObjective(ctx, objective.ID, approved.ID); !errors.Is(err, erp.Conflict) {
+		t.Fatalf("accepting while agents work = %v, want conflict", err)
+	}
+	if status, err := f.svc.ObjectiveStatus(ctx, objective.ID); err != nil || status != "ACTIVE" {
+		t.Fatalf("status before acceptance = %q, %v", status, err)
+	}
+	for _, turn := range turns {
+		if err := f.svc.FinishTurn(ctx, turn, core.TurnOutcome{Result: agent.TurnResult{FinalText: "done"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := f.svc.AcceptObjective(ctx, objective.ID, approved.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if status, err := f.svc.ObjectiveStatus(ctx, objective.ID); err != nil || status != core.ObjectiveDone {
+		t.Fatalf("status after acceptance = %q, %v", status, err)
 	}
 }

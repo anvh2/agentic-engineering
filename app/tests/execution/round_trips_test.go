@@ -34,7 +34,7 @@ func before(f *execfixture.Fixture, check func(context.Context, agent.TurnSpec, 
 	return turn
 }
 
-// M1 round-trip reduction: the runtime assigns the task and gives a new
+// M1 round-trip reduction: the runtime gives a new
 // session the objective and its unread messages, so the agent needs no
 // get_objective or read_messages call; a resumed session gets only
 // the delta, and the review notice whose findings the revise prompt quotes is
@@ -47,17 +47,15 @@ func TestRuntimeProvidesTheObjectiveTaskAndMessagesWithoutAgentRoundTrips(t *tes
 		return nil
 	}
 	f.AssigneeAdapter().Queue(before(f, func(ctx context.Context, spec agent.TurnSpec, c execfixture.Collaborator) error {
-		view, err := c.Objective(ctx)
-		if err != nil {
+		if _, err := c.Objective(ctx); err != nil {
 			return err
 		}
-		task := view.Tasks[0]
-		// Created at revision 1, then exactly one claim: the runtime's.
-		if task.Status != core.TaskInProgress || task.Owner != f.Assignee.Username || task.Revision != 2 {
-			return record("first turn found the task %+v, want it assigned once to %s", task, f.Assignee.Username)
-		}
-		if want := fmt.Sprintf("update_task for task %q with expected_revision %d, status \"BLOCKED\"", task.ID, task.Revision); !strings.Contains(spec.Prompt, want) {
+		// No tool call reports a blocker: the final response does.
+		if want := `start your final response with a line "BLOCKED:"`; !strings.Contains(spec.Prompt, want) {
 			return record("implement prompt lacks %q", want)
+		}
+		if strings.Contains(spec.Prompt, "update_task") {
+			return record("implement prompt still names update_task")
 		}
 		return nil
 	}, f.Implement(change)))

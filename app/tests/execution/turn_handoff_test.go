@@ -52,8 +52,8 @@ func TestTheFinalResponseIsTheHandoffOfTheCapturedSnapshot(t *testing.T) {
 				t.Fatalf("the handoff does not name snapshot %q: %s", repository.SnapshotCommit, sent[0].Body)
 			}
 		}
-		if task := view.Tasks[0]; task.Status != core.TaskSubmitted || task.Summary != "Changed the greeting; go test ./... passed." {
-			t.Fatalf("task = %+v", task)
+		if view.Submission != "Changed the greeting; go test ./... passed." {
+			t.Fatalf("submission = %q", view.Submission)
 		}
 	}
 	check(view)
@@ -91,8 +91,8 @@ func TestAFailedTurnIsNeverAHandoff(t *testing.T) {
 	f.AssigneeAdapter().Queue(failed)
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseFailed)
-	if len(handoffs(view)) != 0 || len(f.ReviewerAdapter().Specs()) != 0 || view.Tasks[0].Status != core.TaskInProgress {
-		t.Fatalf("a failed turn was handed over: %+v, task %s", view.Messages, view.Tasks[0].Status)
+	if len(handoffs(view)) != 0 || len(f.ReviewerAdapter().Specs()) != 0 || view.Submission != "" {
+		t.Fatalf("a failed turn was handed over: %+v, submission %q", view.Messages, view.Submission)
 	}
 
 	f.AssigneeAdapter().Queue(finished(change, "Finished on the retry."))
@@ -111,7 +111,7 @@ func TestAHandoffCarriesNoCredential(t *testing.T) {
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), nil))
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseInReview)
-	if sent := handoffs(view); len(sent) != 1 || strings.Contains(sent[0].Body, key) || strings.Contains(view.Tasks[0].Summary, key) {
+	if sent := handoffs(view); len(sent) != 1 || strings.Contains(sent[0].Body, key) || strings.Contains(view.Submission, key) {
 		t.Fatalf("the credential was handed over: %+v", sent)
 	}
 	if strings.Contains(f.ReviewerAdapter().Specs()[0].Prompt, key) {

@@ -183,7 +183,7 @@ func TestReworkAcceptanceAndRestartInBothDirections(t *testing.T) {
 				}
 			}
 			f.Restart(t)
-			if final := f.View(t); final.Phase != issues.PhaseAccepted || final.AcceptNote != "verified" || final.Tasks[0].Status != core.TaskAccepted {
+			if final := f.View(t); final.Phase != issues.PhaseAccepted || final.AcceptNote != "verified" {
 				t.Fatalf("acceptance lost: %+v", final)
 			}
 		})
@@ -401,18 +401,9 @@ func TestIncompleteHandoffAndReviewGates(t *testing.T) {
 		{
 			name: "the assignee reports that it is blocked",
 			queue: func(f *execfixture.Fixture) {
-				f.AssigneeAdapter().Queue(agentmock.Response{Do: func(ctx context.Context, spec agent.TurnSpec) error {
-					if err := execfixture.WriteFiles(spec, change); err != nil {
-						return err
-					}
-					return f.WithCollaborator(ctx, spec, func(c execfixture.Collaborator) error {
-						view, err := c.Objective(ctx)
-						if err != nil {
-							return err
-						}
-						return c.Update(ctx, view.Tasks[0].ID, view.Tasks[0].Revision, core.TaskBlocked, "the registry is unreachable")
-					})
-				}})
+				blocked := f.Implement(change)
+				blocked.Result.FinalText = "\nBLOCKED: the registry is unreachable\nThe files are written but not checked."
+				f.AssigneeAdapter().Queue(blocked)
 			},
 			want: erp.IssueHandoffIncomplete,
 			runs: 1,

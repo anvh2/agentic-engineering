@@ -45,7 +45,6 @@ func (s *Service) quarantine(ctx context.Context, record store.ExecutionCheckpoi
 		Activity:     []Activity{},
 		Messages:     []Message{},
 		Reviews:      []core.Review{},
-		Tasks:        []core.Task{},
 	}
 	return nil
 }

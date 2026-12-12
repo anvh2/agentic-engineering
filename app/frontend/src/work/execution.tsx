@@ -138,7 +138,7 @@ export function Evidence({run}:{run?:Execution}){
  const selected=selection.issueId===run?.issueId?turns.find(t=>t.turnId===selection.turnId):undefined;
  const repositories=run?.repositories??[],reviews=run?.reviews??[];
  const commands=(run?.commands??[]).filter(c=>!selected||c.turnId===selected.turnId);
- const summary=run?.tasks?.[0]?.summary;
+ const summary=run?.submission;
  return <section className="wk-evidence"><h3>Evidence</h3>
   {!run?<p className="wk-unavailable">Git diff and test evidence appear after the first run.</p>:<div className="wk-evidence-body">
    <select aria-label="Filter evidence by turn" style={{width:"100%",minWidth:0}} value={selected?.turnId??""} onChange={event=>setSelection({issueId:run.issueId,turnId:event.target.value})}>

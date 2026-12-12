@@ -116,7 +116,6 @@ type Store interface {
 	// per client request, attributed to the attempt it names.
 	PostIssueMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string, binding coordination.MessageBinding) (core.Message, error)
 	ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]core.Message, error)
-	ListTasks(ctx context.Context, objectiveID string) ([]core.Task, error)
 	ListReviews(ctx context.Context, objectiveID string) ([]core.Review, error)
 	ListTurns(ctx context.Context, objectiveID string, limit int) ([]core.TurnSummary, error)
 	ObjectiveSpend(ctx context.Context, objectiveID string) (core.SpendTotals, error)
@@ -124,16 +123,18 @@ type Store interface {
 	// RecordLostTurnUsage stores the usage of an interrupted turn read from the
 	// harness's record; see core.Service.RecordLostTurnUsage.
 	RecordLostTurnUsage(ctx context.Context, turnID string, report []agent.Usage) error
-	// AssignTask, HandOff, UnreadMessages and MarkFetched let the runtime do and
-	// supply what it already holds instead of the agent calling for it; see core.
-	AssignTask(ctx context.Context, objectiveID, taskID string) (core.Task, error)
-	HandOff(ctx context.Context, taskID string, in core.HandoffInput) (core.Task, error)
+	// HandOff, UnreadMessages and MarkFetched let the runtime do and supply what
+	// it already holds instead of the agent calling for it; see core.
+	HandOff(ctx context.Context, in core.HandoffInput) error
 	UnreadMessages(ctx context.Context, participantID string, maxBytes int) (core.MessagePage, error)
 	MarkFetched(ctx context.Context, participantID string, seq int64) error
 	// SettleObjective ends an objective for good and closes its sessions; see
 	// core.Service.SettleObjective.
 	SettleObjective(ctx context.Context, objectiveID, status string) error
-	SetTaskVerdict(ctx context.Context, objectiveID, taskID string, expectedRevision int64, accepted bool, summary string, expectedReview ...string) (core.Task, error)
+	// AcceptObjective records the Director's acceptance of an approved review;
+	// ObjectiveStatus reads it back after a restart. See core.
+	AcceptObjective(ctx context.Context, objectiveID, approvedReview string) error
+	ObjectiveStatus(ctx context.Context, objectiveID string) (string, error)
 }
 
 // Knowledge is the engineering knowledge selected for one agent.
@@ -284,24 +285,23 @@ type execution struct {
 	// work in them, one turn at a time.
 	checkouts []workspace.Checkout
 
-	prepared          bool
-	submittedRevision int64
-	submitted         bool         // the assignee handed off the captured snapshot
-	verdict           core.Verdict // reviewer's verdict on that snapshot
-	trees             []string     // captured tree per repository
-	pending           map[core.Duty][]pendingMessage
-	queued            []queuedComment // Director comments written before the objective existed
-	projectSnapshot   *working.Project
-	contextSnapshots  map[core.Duty]ExecutionContextPreview
-	requestID         string                // the Director action that began this attempt
-	requests          map[string]bool       // every accepted action; true for a fresh start
-	history           []string              // objectives abandoned by fresh starts
-	budgetDecisions   map[string]bool       // attempt/decision pairs already recorded
-	lastBudget        *team.DesktopSettings // the last budget settings this execution read successfully
-	lastReviewed      []string              // snapshot commits the reviewer last reviewed in this execution
-	rejection         *rejection            // the reviewer's latest request for changes in this attempt
-	summarized        string                // the outcome whose execution summary is recorded
-	priorRuns         int                   // runs recorded before the current worktrees
+	prepared         bool
+	submitted        bool         // the assignee handed off the captured snapshot
+	verdict          core.Verdict // reviewer's verdict on that snapshot
+	trees            []string     // captured tree per repository
+	pending          map[core.Duty][]pendingMessage
+	queued           []queuedComment // Director comments written before the objective existed
+	projectSnapshot  *working.Project
+	contextSnapshots map[core.Duty]ExecutionContextPreview
+	requestID        string                // the Director action that began this attempt
+	requests         map[string]bool       // every accepted action; true for a fresh start
+	history          []string              // objectives abandoned by fresh starts
+	budgetDecisions  map[string]bool       // attempt/decision pairs already recorded
+	lastBudget       *team.DesktopSettings // the last budget settings this execution read successfully
+	lastReviewed     []string              // snapshot commits the reviewer last reviewed in this execution
+	rejection        *rejection            // the reviewer's latest request for changes in this attempt
+	summarized       string                // the outcome whose execution summary is recorded
+	priorRuns        int                   // runs recorded before the current worktrees
 
 	// Tracing state, owned by the single worker of this attempt.
 	trace   *tracing.Attempt
@@ -1003,15 +1003,10 @@ func (s *Service) accept(ctx context.Context, e *execution, note string) (result
 	s.mu.Lock()
 	objectiveID, approved := e.view.ObjectiveID, e.view.ApprovedReview
 	trees := slices.Clone(e.trees)
-	commits := make([]string, 0, len(e.view.Repositories))
-	for _, r := range e.view.Repositories {
-		commits = append(commits, r.Name+"@"+r.SnapshotCommit)
-	}
 	s.mu.Unlock()
 
 	reviews, err := s.store.ListReviews(ctx, objectiveID)
 	if err != nil {
-
 		return err
 	}
 	if len(reviews) == 0 || reviews[len(reviews)-1].ID != approved || reviews[len(reviews)-1].Verdict != core.VerdictApproved {
@@ -1020,32 +1015,16 @@ func (s *Service) accept(ctx context.Context, e *execution, note string) (result
 	if err := s.verifyUnchanged(ctx, e, trees); err != nil {
 		return err
 	}
-	tasks, err := s.store.ListTasks(ctx, objectiveID)
-	if err != nil {
-
-		return err
-	}
-	if len(tasks) != 1 || e.submittedRevision == 0 || tasks[0].Revision != e.submittedRevision {
-		return fmt.Errorf("%w: submitted task revision changed", ErrNotInReview)
-	}
-	summary := fmt.Sprintf("Director accepted. Approved review %s of %s.", approved, strings.Join(commits, ", "))
-
-	if note != "" {
-		summary += " Note: " + note
-	}
-	if len(summary) > core.MaxSummaryBytes {
-		summary = strings.ToValidUTF8(summary[:core.MaxSummaryBytes], "")
-	}
 	deliveries := s.assessDelivery(ctx, e)
-	if _, err := s.store.SetTaskVerdict(ctx, objectiveID, tasks[0].ID, e.submittedRevision, true, summary, approved); err != nil {
-
+	// One transaction records the acceptance and settles the objective, closing
+	// its sessions: nothing resumes them again.
+	if err := s.store.AcceptObjective(ctx, objectiveID, approved); err != nil {
 		return err
 	}
-	// The Director accepted: nothing resumes this objective's sessions again.
-	if err := s.settleAccepted(context.WithoutCancel(ctx), e); err != nil {
+	if err := s.settleAccepted(e); err != nil {
 		s.mu.Lock()
 		e.view.SettlementPending = true
-		s.recordLocked(e, "lifecycle", "Runtime", "Acceptance recorded; objective settlement or knowledge cleanup needs reconciliation")
+		s.recordLocked(e, "lifecycle", "Runtime", "Acceptance recorded; knowledge cleanup needs reconciliation")
 		s.mu.Unlock()
 	}
 	s.mu.Lock()
@@ -1054,12 +1033,10 @@ func (s *Service) accept(ctx context.Context, e *execution, note string) (result
 	return nil
 }
 
-// settleAccepted is retry-safe. The accepted task and its evidence are already
-// durable; a failed close is exposed and retried by Accept or recovery.
-func (s *Service) settleAccepted(ctx context.Context, e *execution) error {
-	if err := s.settleObjectives(ctx, core.ObjectiveDone, e.view.ObjectiveID); err != nil {
-		return err
-	}
+// settleAccepted is retry-safe. The acceptance and the settled objective are
+// already durable; a failed cleanup is exposed and retried by Accept or
+// recovery.
+func (s *Service) settleAccepted(e *execution) error {
 	return s.releaseKnowledgeGeneration(e, e.firstAttempt())
 }
 
@@ -1071,7 +1048,18 @@ func (s *Service) reconcileSettlement(ctx context.Context, e *execution) error {
 		return err
 	}
 	if e.view.Phase == PhaseAccepted {
-		return s.settleAccepted(ctx, e)
+		// Acceptance settles its objective in the same transaction; an objective
+		// an earlier version left open is settled here. Settling is idempotent.
+		status, err := s.store.ObjectiveStatus(ctx, e.view.ObjectiveID)
+		if err != nil {
+			return err
+		}
+		if status != core.ObjectiveDone {
+			if err := s.settleObjectives(ctx, core.ObjectiveDone, e.view.ObjectiveID); err != nil {
+				return err
+			}
+		}
+		return s.settleAccepted(e)
 	}
 	return nil
 }
@@ -1208,10 +1196,6 @@ func (s *Service) hydrate(ctx context.Context, view Execution, history []string,
 		}
 	}
 	if view.Reviews, err = s.store.ListReviews(ctx, view.ObjectiveID); err != nil {
-
-		return view, err
-	}
-	if view.Tasks, err = s.store.ListTasks(ctx, view.ObjectiveID); err != nil {
 
 		return view, err
 	}
@@ -1415,7 +1399,6 @@ func (s *Service) newExecution(req StartRequest, assignee, reviewer team.Profile
 			Activity:        []Activity{},
 			Messages:        []Message{},
 			Reviews:         []core.Review{},
-			Tasks:           []core.Task{},
 		},
 	}
 	e.view.Repositories = repositoryStates(req.Repositories)
@@ -1739,7 +1722,6 @@ func (s *Service) cloneLocked(e *execution) Execution {
 	view.Activity = slices.Clone(view.Activity)
 	view.Messages = slices.Clone(view.Messages)
 	view.Reviews = slices.Clone(view.Reviews)
-	view.Tasks = slices.Clone(view.Tasks)
 	return view
 }
 

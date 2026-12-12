@@ -136,7 +136,9 @@ func TestSettleRefusesARunningTurn(t *testing.T) {
 	f.Wait(t, issues.PhaseStopped)
 }
 
-func TestAcceptExposesSettlementFailureAndRecoveryCompletesIt(t *testing.T) {
+// Acceptance and settlement are one transaction: a separate settle path that
+// fails cannot leave an accepted objective open.
+func TestAcceptSettlesTheObjectiveInTheSameTransaction(t *testing.T) {
 	var fail atomic.Bool
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Store: func(s issues.Store) issues.Store {
 		return settlementFailureStore{Store: s, fail: &fail}
@@ -144,22 +146,15 @@ func TestAcceptExposesSettlementFailureAndRecoveryCompletesIt(t *testing.T) {
 	view := approvedRun(t, f)
 	fail.Store(true)
 	accepted, err := f.Service.Accept(context.Background(), f.IssueID, "")
-	if !errors.Is(err, erp.IssueSettlementPending) || accepted.Phase != issues.PhaseAccepted || !accepted.SettlementPending {
-		t.Fatalf("Accept must expose incomplete settlement: phase=%s pending=%v err=%v", accepted.Phase, accepted.SettlementPending, err)
+	if err != nil || accepted.Phase != issues.PhaseAccepted || accepted.SettlementPending {
+		t.Fatalf("accept: phase=%s pending=%v err=%v", accepted.Phase, accepted.SettlementPending, err)
 	}
-	if got := f.ObjectiveLifecycle(t, view.ObjectiveID); got.Status != "ACTIVE" || got.Sessions["ACTIVE"] != 2 {
-		t.Fatalf("injected failure did not leave an open objective: %+v", got)
+	if got := f.ObjectiveLifecycle(t, view.ObjectiveID); got.Status != "DONE" || got.Sessions["CLOSED"] != 2 || got.Sessions["ACTIVE"] != 0 {
+		t.Fatalf("accepted objective: %+v", got)
 	}
-	if _, err := f.Service.Accept(context.Background(), f.IssueID, ""); !errors.Is(err, erp.IssueSettlementPending) {
-		t.Fatalf("repeat Accept hid pending settlement: %v", err)
-	}
-	fail.Store(false)
 	f.Restart(t)
 	if recovered := f.View(t); recovered.SettlementPending || recovered.Phase != issues.PhaseAccepted {
-		t.Fatalf("recovery did not clear settlement obligation: %+v", recovered)
-	}
-	if got := f.ObjectiveLifecycle(t, view.ObjectiveID); got.Status != "DONE" || got.Sessions["CLOSED"] != 2 {
-		t.Fatalf("recovery did not close sessions: %+v", got)
+		t.Fatalf("after a restart: %+v", recovered)
 	}
 }
 

@@ -2,104 +2,13 @@ package core_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
-	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 )
-
-// The runtime assigns the task to the assignee, once: repeating it, also at the
-// same time, is a no-op, and it never takes a task from another owner.
-func TestAssignTaskIsIdempotentAndTakesNothingFromAnotherOwner(t *testing.T) {
-	f := newFixture(t)
-	ctx := context.Background()
-	if _, err := f.svc.AssignTask(ctx, f.obj.ID, "any"); !errors.Is(err, erp.Conflict) {
-		t.Fatalf("assigning without an assignee = %v, want conflict", err)
-	}
-	prj, err := f.svc.CreateProject(ctx, "Dispatch", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	wd := t.TempDir()
-	obj, err := f.svc.CreateObjective(ctx, core.ObjectiveInput{
-		ProjectID: prj.ID,
-		Title:     "issue execution",
-		Participants: []core.ParticipantInput{
-			{Agent: "codex", Role: "Developer", Duty: core.DutyAssignee, Workdir: wd},
-			{Agent: "claude", Role: "Reviewer", Duty: core.DutyReviewer, Workdir: wd},
-		},
-		Tasks: []core.TaskInput{{Title: "implement"}, {Title: "other"}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	tasks, err := f.svc.ListTasks(ctx, obj.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	open := tasks[0]
-	var wg sync.WaitGroup
-	for range 8 {
-		wg.Go(func() {
-			if _, err := f.svc.AssignTask(ctx, obj.ID, open.ID); err != nil {
-				t.Errorf("concurrent assignment: %v", err)
-			}
-		})
-	}
-	wg.Wait()
-	assigned, err := f.svc.AssignTask(ctx, obj.ID, open.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if assigned.Status != core.TaskInProgress || assigned.Owner != "codex-developer" || assigned.Revision != open.Revision+1 {
-		t.Fatalf("assigned = %+v", assigned)
-	}
-	again, err := f.svc.AssignTask(ctx, obj.ID, open.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if again.Revision != assigned.Revision || again.Owner != assigned.Owner || again.Status != assigned.Status {
-		t.Fatalf("repeated assignment changed the task: %+v -> %+v", assigned, again)
-	}
-
-	// A task the assignee blocked goes on when the Director retries.
-	p, _ := f.principal(obj.Participants["codex-developer"])
-	blocked, err := f.svc.UpdateTask(ctx, p, core.UpdateTaskInput{TaskID: open.ID, ExpectedRevision: assigned.Revision, Status: core.TaskBlocked, Summary: "waiting"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resumed, err := f.svc.AssignTask(ctx, obj.ID, open.ID); err != nil || resumed.Status != core.TaskInProgress || resumed.Revision != blocked.Revision+1 {
-		t.Fatalf("blocked task after a retry = %+v, %v", resumed, err)
-	}
-
-	other := tasks[1]
-	if _, err := f.db.Exec(`UPDATE tasks SET status = 'IN_PROGRESS', owner_username = 'someone-else', revision = revision + 1 WHERE id = ?`, other.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.svc.AssignTask(ctx, obj.ID, other.ID); !errors.Is(err, erp.Conflict) {
-		t.Fatalf("assigning another owner's task = %v, want conflict", err)
-	}
-	after, err := f.svc.ListTasks(ctx, obj.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if after[1].Owner != "someone-else" {
-		t.Fatalf("conflicting assignment changed the owner: %+v", after[1])
-	}
-
-	foreign, err := f.svc.ListTasks(ctx, f.other.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.svc.AssignTask(ctx, obj.ID, foreign[0].ID); !errors.Is(err, erp.NotFound) {
-		t.Fatalf("assigning another objective's task = %v, want not found", err)
-	}
-}
 
 // UnreadMessages reads what read_messages without a cursor would, bounded,
 // and leaves the cursor alone; MarkFetched advances it monotonically.

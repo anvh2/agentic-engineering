@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"strings"
 
 	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
 )
@@ -14,10 +15,11 @@ func (s *Coordination) FindReview(ctx context.Context, id string) (coordination.
 	return r, missing(err)
 }
 
-func (s *Coordination) CountSubmittedTasks(ctx context.Context, objectiveID string) (int, error) {
-	var count int
-	err := s.queries.QueryRowContext(ctx, `SELECT COUNT(*) FROM tasks WHERE objective_id = ? AND status = 'SUBMITTED'`, objectiveID).Scan(&count)
-	return count, err
+func (s *Coordination) HasHandoff(ctx context.Context, objectiveID string) (bool, error) {
+	var found bool
+	err := s.queries.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM messages WHERE objective_id = ? AND idempotency_key LIKE ? ESCAPE '\')`,
+		objectiveID, strings.ReplaceAll(coordination.HandoffKeyPrefix, "_", `\_`)+"%").Scan(&found)
+	return found, err
 }
 
 func (s *Coordination) FindAssignee(ctx context.Context, objectiveID string) (string, error) {
