@@ -45,11 +45,12 @@ type Options struct {
 	ReviewerHarness string
 	AssigneeEffort  string
 	ReviewerEffort  string
-	Criteria        string
 	Policy          working.WorkspacePolicy
 	// MCP serves the real loopback MCP endpoint and makes mock agents use it.
 	MCP       bool
 	Heartbeat time.Duration
+	// Limits bound each native turn; zero fields keep the defaults.
+	Limits issues.TurnLimits
 	// WriteEvents replaces the event persistence, to inject failures.
 	WriteEvents func(context.Context, []store.ExecutionEvent) error
 	// Tracer records execution telemetry; nil leaves tracing off.
@@ -68,11 +69,6 @@ type Options struct {
 	Store func(issues.Store) issues.Store
 	// Durable wraps the execution checkpoint store, to inject write failures.
 	Durable func(store.Executions) store.Executions
-	// Persistent installs the runner's persistent Claude transport, built around
-	// the mock Claude adapter it should fall back to.
-	Persistent func(inner collaboration.Adapter) collaboration.Adapter
-	// PersistentCodex installs a scripted app-server transport for Codex flows.
-	PersistentCodex func(inner collaboration.Adapter) collaboration.Adapter
 	// Delivery turns on Delivery Management with these boundaries. Nil leaves
 	// acceptance without delivery.
 	Delivery *Delivery
@@ -219,7 +215,6 @@ func Create(t *testing.T, dir string, options Options) Seed {
 		Project:         seed.Project,
 		Title:           cmpOr(options.Title, "Update greeting"),
 		Description:     cmpOr(options.Description, "Update hello.txt and lib.txt."),
-		Criteria:        options.Criteria,
 		Assignee:        seed.Assignee.ID,
 		Reviewer:        seed.Reviewer.ID,
 		Priority:        working.High,
@@ -276,22 +271,12 @@ func (f *Fixture) start(t *testing.T) {
 	}
 	f.events, err = store.StartEventWriter(ctx, store.DefaultEventConfig(), write)
 	must(t, "start event writer", err)
-	var persistent collaboration.Adapter
-	if f.options.Persistent != nil {
-		persistent = f.options.Persistent(f.Claude)
-	}
-	var persistentCodex collaboration.Adapter
-	if f.options.PersistentCodex != nil {
-		persistentCodex = f.options.PersistentCodex(f.Codex)
-	}
 	f.runner, err = collaboration.Start(ctx, collaboration.Config{
-		PersistentClaude: persistent,
-		PersistentCodex:  persistentCodex,
-		Service:          f.Core,
-		MCPURL:           url,
-		EvidenceDir:      filepath.Join(f.Dir, "evidence"),
-		Adapters:         []collaboration.Adapter{f.Claude, f.Codex},
-		Log:              log,
+		Service:     f.Core,
+		MCPURL:      url,
+		EvidenceDir: filepath.Join(f.Dir, "evidence"),
+		Adapters:    []collaboration.Adapter{f.Claude, f.Codex},
+		Log:         log,
 	})
 	must(t, "start turn runner", err)
 	f.Core.SetMessageNotifier(f.runner.NotifyMessage)
@@ -340,6 +325,7 @@ func (f *Fixture) start(t *testing.T) {
 		},
 		EvidenceDir: filepath.Join(f.Dir, "evidence"),
 		Heartbeat:   f.options.Heartbeat,
+		Limits:      f.options.Limits,
 		Log:         log,
 		Tracer:      f.options.Tracer,
 		Settings:    f.settingsReader(),
@@ -351,6 +337,7 @@ func (f *Fixture) start(t *testing.T) {
 	// (cmd/issues.go); tests must run the same wiring.
 	f.runner.OnMessage(f.Service.ObjectiveChanged)
 	if f.Deliveries != nil {
+		f.Deliveries.Hold(f.Service.Quarantined()...)
 		must(t, "start delivery service", f.Deliveries.Start())
 	}
 	f.open = true
@@ -368,12 +355,6 @@ func (f *Fixture) SetBudget(t *testing.T, cents int64, enforcement string) {
 	t.Helper()
 	must(t, "save budget", f.DB.SaveDesktopSettings(context.Background(),
 		teammodel.DesktopSettings{BudgetCents: cents, Currency: teammodel.CurrencyUSD, BudgetEnforcement: enforcement}, false))
-}
-
-// SetSettings saves the whole desktop settings record.
-func (f *Fixture) SetSettings(t *testing.T, settings teammodel.DesktopSettings) {
-	t.Helper()
-	must(t, "save settings", f.DB.SaveDesktopSettings(context.Background(), settings, false))
 }
 
 // SetNativeProfile saves the native harness profile the way the settings screen does.
@@ -507,17 +488,23 @@ func (f *Fixture) IssueStatus(t *testing.T) working.Status {
 	return issue.Status
 }
 
-// RunSnapshot is the immutable agent configuration recorded for a native run.
-func (f *Fixture) RunSnapshot(t *testing.T, turnID string) map[string]any {
+// RunConfiguration is the agent configuration a native run launched with,
+// read from the records that hold it: the participant, its session and the
+// execution run.
+func (f *Fixture) RunConfiguration(t *testing.T, turnID string) map[string]any {
 	t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(f.Dir, "runtime.sqlite"))
-	must(t, "open snapshot reader", err)
-	defer func() { must(t, "close snapshot reader", db.Close()) }()
+	must(t, "open configuration reader", err)
+	defer func() { must(t, "close configuration reader", db.Close()) }()
 	var raw string
-	must(t, "read run snapshot", db.QueryRow("SELECT configuration FROM agent_run_snapshots WHERE run_id = ?", turnID).Scan(&raw))
-	var snapshot map[string]any
-	must(t, "decode run snapshot", json.Unmarshal([]byte(raw), &snapshot))
-	return snapshot
+	must(t, "read run configuration", db.QueryRow(`SELECT json_object('agentId', p.agent_id, 'username', p.username,
+		'harness', p.agent, 'model', json_extract(er.launch, '$.model'), 'instructionsDigest', se.context_digest,
+		'assignedGroups', json(coalesce(json_extract(er.launch, '$.assignedGroups'), '[]')))
+		FROM turns t JOIN sessions se ON se.id = t.session_id JOIN participants p ON p.id = se.participant_id
+		JOIN execution_runs er ON er.turn_id = t.id WHERE t.id = ?`, turnID).Scan(&raw))
+	var configuration map[string]any
+	must(t, "decode run configuration", json.Unmarshal([]byte(raw), &configuration))
+	return configuration
 }
 
 // Lifecycle is the stored state of an objective and of its sessions.
@@ -561,6 +548,23 @@ func (f *Fixture) ReopenObjective(t *testing.T, objectiveID string) {
 	must(t, "reopen sessions", err)
 	_, err = db.Exec(`UPDATE objectives SET status = 'ACTIVE' WHERE id = ?`, objectiveID)
 	must(t, "reopen objective", err)
+}
+
+// BeforeTaskRemoval undoes migrations 042, 041 and 040: it moves the context
+// snapshots back into the checkpoint and recreates the tables they drop, so a
+// test that rewinds the migration history below 040 can apply them again.
+var BeforeTaskRemoval = []string{
+	`CREATE TABLE agent_run_snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES turns(id),
+		agent_id INTEGER NOT NULL REFERENCES agents(id), configuration TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE (run_id, agent_id))`,
+	`UPDATE executions SET checkpoint=json_set(checkpoint,'$.contextSnapshots',json(context_snapshots)) WHERE context_snapshots<>''`,
+	`ALTER TABLE executions DROP COLUMN context_snapshots`,
+	`CREATE TABLE issue_conversation_objectives (issue_id INTEGER NOT NULL REFERENCES issue_conversations(issue_id) ON DELETE CASCADE,
+		objective_id TEXT NOT NULL UNIQUE REFERENCES objectives(id), PRIMARY KEY (issue_id, objective_id))`,
+	`INSERT INTO issue_conversation_objectives(issue_id, objective_id)
+		SELECT issue_id, objective_id FROM executions WHERE objective_id IS NOT NULL AND objective_id<>''`,
+	`CREATE TABLE tasks (id TEXT PRIMARY KEY, objective_id TEXT NOT NULL REFERENCES objectives(id),
+		status TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)`,
+	`CREATE INDEX idx_tasks_objective_id ON tasks(objective_id)`,
 }
 
 // InitRepository creates a Git repository with one commit.

@@ -35,15 +35,12 @@ const (
 // resubmit is an assignee turn that leaves the content as it is (rewriting the
 // same files) and hands it off with the given text. Events are the commands
 // the harness reported.
-func resubmit(f *execfixture.Fixture, handoff string, events []agent.Event) agentmock.Response {
+func resubmit(handoff string, events []agent.Event) agentmock.Response {
 	return agentmock.Response{
 		Events: events,
-		Result: agent.TurnResult{FinalText: "Handed off."},
-		Do: func(ctx context.Context, spec agent.TurnSpec) error {
-			if err := execfixture.WriteFiles(spec, change); err != nil {
-				return err
-			}
-			return f.Submit(ctx, spec, handoff)
+		Result: agent.TurnResult{FinalText: handoff},
+		Do: func(_ context.Context, spec agent.TurnSpec) error {
+			return execfixture.WriteFiles(spec, change)
 		},
 	}
 }
@@ -79,11 +76,11 @@ func requireContains(t *testing.T, text string, wants ...string) {
 // S1: the assignee disputes a finding with evidence instead of changing code;
 // the reviewer weighs it and withdraws the finding.
 func TestS1DisputeTheReviewerAcceptsEndsInApproval(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewer := kindOf(f.Harnesses.ReviewerHarness)
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
-	f.AssigneeAdapter().Queue(resubmit(f, disputeHandoff, nil))
+	f.AssigneeAdapter().Queue(resubmit(disputeHandoff, nil))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(reviewer)))
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseInReview)
@@ -100,7 +97,7 @@ func TestS1DisputeTheReviewerAcceptsEndsInApproval(t *testing.T) {
 	if review := f.ReviewerAdapter().Specs()[1].Prompt; !strings.Contains(review, unchangedNote) || !strings.Contains(review, "withdraw the finding") {
 		t.Fatalf("the reviewer must be told to weigh the dispute: %s", review)
 	}
-	requireContains(t, onlySummary(t, view), "Outcome: IN_REVIEW", "Review rounds: 2 of 3", "passed AC-1, AC-2",
+	requireContains(t, onlySummary(t, view), "Outcome: IN_REVIEW", "Review rounds: 2 of 3",
 		"Director: review the approved change, then accept it or comment with guidance")
 }
 
@@ -108,11 +105,11 @@ func TestS1DisputeTheReviewerAcceptsEndsInApproval(t *testing.T) {
 // exchange is enough: the runtime escalates with both positions instead of
 // sending the assignee back to argue.
 func TestS2DisputeTheReviewerKeepsEscalatesAfterOneExchange(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewer := kindOf(f.Harnesses.ReviewerHarness)
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
-	f.AssigneeAdapter().Queue(resubmit(f, disputeHandoff, nil))
+	f.AssigneeAdapter().Queue(resubmit(disputeHandoff, nil))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseFailed)
@@ -124,14 +121,13 @@ func TestS2DisputeTheReviewerKeepsEscalatesAfterOneExchange(t *testing.T) {
 		t.Fatalf("no further turn may continue the argument: %v", got)
 	}
 	if !slices.ContainsFunc(view.Activity, func(a issues.Activity) bool {
-		return strings.HasPrefix(a.Text, "Escalated to the Director: the assignee disputed the findings on AC-1")
+		return strings.HasPrefix(a.Text, "Escalated to the Director: the assignee disputed the findings")
 	}) {
 		t.Fatalf("the escalation must be logged: %+v", view.Activity)
 	}
 	requireContains(t, onlySummary(t, view),
 		"Outcome: FAILED: "+erp.IssueReviewUnresolved.Error(), "Review rounds: 2 of 3",
 		"Completed: 4 turns (implement 1, review 2, revise 1)", "changed 1 files: hello.txt",
-		"passed AC-2; unresolved AC-1 FAILED (lib.txt still holds the old version)",
 		"Unresolved findings (latest review requesting changes): Findings for CHANGES_REQUESTED.",
 		"Disagreement. Assignee: DISPUTE: AC-1 lib.txt already holds v2",
 		"Reviewer, keeping its findings after weighing the dispute: Findings for CHANGES_REQUESTED.",
@@ -141,11 +137,11 @@ func TestS2DisputeTheReviewerKeepsEscalatesAfterOneExchange(t *testing.T) {
 // S3: an unchanged resubmission without a dispute is no progress, not a
 // disagreement: it is escalated, and the summary does not invent a dispute.
 func TestS3UnchangedResubmissionWithoutADisputeIsNoProgress(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewer := kindOf(f.Harnesses.ReviewerHarness)
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
-	f.AssigneeAdapter().Queue(resubmit(f, "Resubmitted.", nil))
+	f.AssigneeAdapter().Queue(resubmit("Resubmitted.", nil))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseFailed)
@@ -154,7 +150,7 @@ func TestS3UnchangedResubmissionWithoutADisputeIsNoProgress(t *testing.T) {
 		t.Fatalf("error=%q runs=%d", view.Error, len(view.Runs))
 	}
 	summary := onlySummary(t, view)
-	requireContains(t, summary, "No progress: the content is unchanged", "disputes no finding", "Assignee's latest handoff: Handoff: Resubmitted.")
+	requireContains(t, summary, "No progress: the content is unchanged", "disputes no finding", "Assignee's latest handoff: Handoff: snapshot ", "Resubmitted.")
 	if strings.Contains(summary, "Disagreement") {
 		t.Fatalf("no dispute was written, so none may be reported: %s", summary)
 	}
@@ -162,38 +158,38 @@ func TestS3UnchangedResubmissionWithoutADisputeIsNoProgress(t *testing.T) {
 
 // S4: a reviewer that raises a new actionable finding on unchanged content
 // keeps the loop going: the assignee can act on it.
-func TestS4NewFindingOnUnchangedContentStillRevises(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+func TestS4NewFindingOnUnchangedContentEscalates(t *testing.T) {
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewer := kindOf(f.Harnesses.ReviewerHarness)
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
-	f.AssigneeAdapter().Queue(resubmit(f, "Resubmitted.", nil))
+	f.AssigneeAdapter().Queue(resubmit("Resubmitted.", nil))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, bothFailed, nil))
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "fixed\n"}))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(reviewer)))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, issues.PhaseFailed)
 
-	if got := purposesOf(view); !slices.Equal(got, []string{"implement", "review", "revise", "review", "revise", "review"}) {
+	if got := purposesOf(view); !slices.Equal(got, []string{"implement", "review", "revise", "review"}) {
 		t.Fatalf("a new finding must go back to the assignee: %v", got)
 	}
 }
 
 // New verification evidence without a code change resolves a criterion: that
 // is progress, so the loop continues.
-func TestNewEvidenceWithoutACodeChangeThatResolvesACriterionContinues(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+func TestNewEvidenceWithoutACodeChangeStillEscalates(t *testing.T) {
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewer, assignee := kindOf(f.Harnesses.ReviewerHarness), kindOf(f.Harnesses.AssigneeHarness)
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac2MissingEvidence, nil))
-	f.AssigneeAdapter().Queue(resubmit(f, "Ran go test ./...: ok.", passingTests(assignee)))
+	f.AssigneeAdapter().Queue(resubmit("Ran go test ./...: ok.", passingTests(assignee)))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "fixed\n"}))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(reviewer)))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, issues.PhaseFailed)
 
-	if got := purposesOf(view); !slices.Equal(got, []string{"implement", "review", "revise", "review", "revise", "review"}) {
+	if got := purposesOf(view); !slices.Equal(got, []string{"implement", "review", "revise", "review"}) {
 		t.Fatalf("resolved evidence is progress: %v", got)
 	}
 }
@@ -201,11 +197,11 @@ func TestNewEvidenceWithoutACodeChangeThatResolvesACriterionContinues(t *testing
 // New verification evidence that resolves nothing is reported as such, and the
 // rejection is still escalated as no progress, not as a dispute.
 func TestNewEvidenceThatResolvesNothingIsReportedAndEscalated(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewer, assignee := kindOf(f.Harnesses.ReviewerHarness), kindOf(f.Harnesses.AssigneeHarness)
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
-	f.AssigneeAdapter().Queue(resubmit(f, "Ran go test ./...: ok.", passingTests(assignee)))
+	f.AssigneeAdapter().Queue(resubmit("Ran go test ./...: ok.", passingTests(assignee)))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseFailed)
@@ -213,13 +209,13 @@ func TestNewEvidenceThatResolvesNothingIsReportedAndEscalated(t *testing.T) {
 	if view.Error != erp.IssueReviewUnresolved.Error() {
 		t.Fatalf("error = %q", view.Error)
 	}
-	requireContains(t, onlySummary(t, view), "No progress", "The assignee ran 1 passing test commands without changing the code; they did not resolve the criteria.")
+	requireContains(t, onlySummary(t, view), "No progress", "The assignee ran 1 passing test commands without changing the code; the reviewer still requested changes.")
 }
 
 // S5: the round limit is a guardrail, and reaching it still ends with an
 // actionable report of what is unresolved.
 func TestS5ExhaustedRoundsEndWithAnActionableSummary(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewer := kindOf(f.Harnesses.ReviewerHarness)
 	for _, content := range []string{"one\n", "two\n", "three\n"} {
 		f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": content}))
@@ -231,7 +227,7 @@ func TestS5ExhaustedRoundsEndWithAnActionableSummary(t *testing.T) {
 	if view.Error != erp.IssueReviewRounds.Error() {
 		t.Fatalf("error = %q", view.Error)
 	}
-	requireContains(t, onlySummary(t, view), "Review rounds: 3 of 3", "unresolved AC-1 FAILED",
+	requireContains(t, onlySummary(t, view), "Review rounds: 3 of 3",
 		"Unresolved findings (latest review requesting changes): Findings for CHANGES_REQUESTED.",
 		"Director: "+erp.IssueReviewRounds.Error())
 }
@@ -239,18 +235,8 @@ func TestS5ExhaustedRoundsEndWithAnActionableSummary(t *testing.T) {
 // S6: a pause for the Director's own evidence and a budget stop explain
 // themselves the same way, with usage and its coverage.
 func TestS6PausesAndBudgetStopsEndWithASummary(t *testing.T) {
-	t.Run("owner verification", func(t *testing.T) {
-		f := execfixture.New(t, execfixture.Options{Criteria: ownerCriteria})
-		kind := kindOf(f.Harnesses.ReviewerHarness)
-		f.AssigneeAdapter().Queue(f.Implement(change))
-		f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, "["+artifactPassed()+","+ownerPendingEntry+"]", passingTests(kind)))
-		f.Start(t)
-		view := f.Wait(t, issues.PhaseFailed)
-		requireContains(t, onlySummary(t, view), "Review rounds: 0 of 3", "left to the Director's own verification AC-3",
-			"Director: "+erp.IssueOwnerVerification.Error())
-	})
 	t.Run("hard budget", func(t *testing.T) {
-		f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+		f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 		f.SetBudget(t, 4, "HARD")
 		f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(kindOf(f.Harnesses.AssigneeHarness), 100, 10, ptr(0.05))))
 		f.Start(t)
@@ -258,25 +244,25 @@ func TestS6PausesAndBudgetStopsEndWithASummary(t *testing.T) {
 		if view.Error != erp.IssueBudgetReached.Error() {
 			t.Fatalf("error = %q, want the budget code", view.Error)
 		}
-		requireContains(t, onlySummary(t, view), "Acceptance criteria: no review verdict was recorded",
+		requireContains(t, onlySummary(t, view),
 			"Director: "+erp.IssueBudgetReached.Error(), "input 100 tokens", "reported by 1 of 1 turns.")
 	})
 }
 
-// A retry after an escalation starts without the earlier rejection: the
-// Director's guidance is new input, so the same content gets a normal round.
-// Each outcome has its own summary.
-func TestRetryAfterEscalationIsNotJudgedByTheStaleRejection(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+// A retry after no progress starts without the earlier rejection: the
+// Director's retry is new input, so the same content gets a normal round in a
+// new round budget. Each outcome has its own summary.
+func TestRetryAfterNoProgressIsNotJudgedByTheStaleRejection(t *testing.T) {
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewer := kindOf(f.Harnesses.ReviewerHarness)
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
-	f.AssigneeAdapter().Queue(resubmit(f, disputeHandoff, nil))
+	f.AssigneeAdapter().Queue(resubmit("Resubmitted.", nil))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
 	f.Start(t)
 	f.Wait(t, issues.PhaseFailed)
 
-	f.AssigneeAdapter().Queue(resubmit(f, "Resubmitted after the Director's guidance.", nil))
+	f.AssigneeAdapter().Queue(resubmit("Resubmitted after the Director's guidance.", nil))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "fixed\n"}))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(reviewer)))
@@ -292,11 +278,47 @@ func TestRetryAfterEscalationIsNotJudgedByTheStaleRejection(t *testing.T) {
 	}
 }
 
+// A disputed finding escalates to the Director. Resumed with the Director's
+// decision, the same content is not judged by the stale rejection either, but
+// the escalation gets no new round budget: the rounds already used still
+// count, so the next rejection exhausts them instead of escalating again.
+func TestEscalationResumeKeepsItsRoundsAndDropsTheStaleRejection(t *testing.T) {
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
+	reviewer := kindOf(f.Harnesses.ReviewerHarness)
+	f.AssigneeAdapter().Queue(f.Implement(change))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
+	f.AssigneeAdapter().Queue(resubmit(disputeHandoff, nil))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
+	f.Start(t)
+	if view := f.Wait(t, issues.PhaseFailed); view.Cause != issues.CauseEscalation || view.ReviewRounds != 2 {
+		t.Fatalf("cause %q, rounds %d", view.Cause, view.ReviewRounds)
+	}
+
+	if _, err := f.Service.Comment(context.Background(), f.IssueID, uuid.NewString(), "@dev explain why lib.txt is right, with the command output"); err != nil {
+		t.Fatal(err)
+	}
+	f.AssigneeAdapter().Queue(resubmit("Resubmitted after the Director's guidance.", nil))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
+	f.Start(t)
+	view := f.Wait(t, issues.PhaseFailed)
+
+	if got := purposesOf(view)[4:]; view.Attempt != 2 || !slices.Equal(got, []string{"revise", "review"}) {
+		t.Fatalf("attempt=%d runs after the resume=%v", view.Attempt, got)
+	}
+	if view.Error != erp.IssueReviewRounds.Error() || view.ReviewRounds != 3 || view.Cause != "" {
+		t.Fatalf("error %q, rounds %d, cause %q", view.Error, view.ReviewRounds, view.Cause)
+	}
+	got := summaries(view)
+	if len(got) != 2 || !strings.Contains(got[0], "attempt 1. Outcome: FAILED") || !strings.Contains(got[1], "attempt 2. Outcome: FAILED") {
+		t.Fatalf("one summary per outcome: %q", got)
+	}
+}
+
 // S7 part: the summary is written once per outcome. Answering the Director
 // without changing the approved result, and recovering after a restart, do
 // not repeat it.
 func TestSummaryIsNotRepeatedByAnAnswerOrARecovery(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	runToReview(t, f)
 	f.AssigneeAdapter().Queue(f.Reply("It only changes the greeting."))
 	if _, err := f.Service.Comment(context.Background(), f.IssueID, uuid.NewString(), "@dev what does this change?"); err != nil {
@@ -318,7 +340,7 @@ func TestSummaryIsNotRepeatedByAnAnswerOrARecovery(t *testing.T) {
 // fix the runtime read reviews from its in-memory view, which never holds
 // them, so both were empty.
 func TestRuntimeReadsStoredFindingsForTheRevisionAndTheSummary(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewer := kindOf(f.Harnesses.ReviewerHarness)
 	for _, content := range []string{"one\n", "two\n", "three\n"} {
 		f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": content}))
@@ -329,23 +351,20 @@ func TestRuntimeReadsStoredFindingsForTheRevisionAndTheSummary(t *testing.T) {
 
 	for _, spec := range f.AssigneeAdapter().Specs()[1:] {
 		requireContains(t, spec.Prompt, "Latest independent review findings", "Findings for CHANGES_REQUESTED",
-			"- AC-1 FAILED: lib.txt still holds the old version")
-		if strings.Contains(spec.Prompt, "AC-2") {
-			t.Fatalf("a passed criterion is not a finding: %s", spec.Prompt)
-		}
+			"Reviewer verification:", ac1Failed)
+
 	}
-	requireContains(t, onlySummary(t, view), "Unresolved findings (latest review requesting changes): Findings for CHANGES_REQUESTED.",
-		"unresolved AC-1 FAILED (lib.txt still holds the old version)")
+	requireContains(t, onlySummary(t, view), "Unresolved findings (latest review requesting changes): Findings for CHANGES_REQUESTED.")
 }
 
 // Both agents are asked to settle a disagreement from evidence, pulling only
 // the knowledge that applies, before keeping a disputed position.
 func TestBothAgentsAreAskedToCheckTheirOwnPositionFirst(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewer := kindOf(f.Harnesses.ReviewerHarness)
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
-	f.AssigneeAdapter().Queue(resubmit(f, disputeHandoff, nil))
+	f.AssigneeAdapter().Queue(resubmit(disputeHandoff, nil))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(reviewer)))
 	f.Start(t)
 	f.Wait(t, issues.PhaseInReview)

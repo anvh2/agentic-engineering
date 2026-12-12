@@ -48,7 +48,7 @@ type Provider interface {
 	CreateDraft(ctx context.Context, request remote.CreateRequest) (remote.PullRequest, error)
 	Status(ctx context.Context, repository remote.Repository, number int) (remote.Status, error)
 	MarkReady(ctx context.Context, repository remote.Repository, number int) error
-	Merge(ctx context.Context, repository remote.Repository, number int, expectedHead string) (string, error)
+	Merge(ctx context.Context, repository remote.Repository, number int, expectedHead string) (remote.PullRequest, error)
 }
 
 // Registry answers whether a downstream repository can resolve a module version.
@@ -97,9 +97,10 @@ type Service struct {
 
 	mu      sync.Mutex
 	closed  bool
-	running map[string]bool        // group UID: a driver is active
-	rerun   map[string]bool        // group UID: another pass was requested while one ran
-	locks   map[string]*sync.Mutex // repository UID: serializes its state machine
+	running map[string]bool            // group UID: a driver is active
+	rerun   map[string]bool            // group UID: another pass was requested while one ran
+	locks   map[string]*repositoryLock // entries exist while held or awaited
+	held    map[string]bool            // issue UID: no delivery may proceed
 }
 
 // New returns a Service whose drivers and poller live within ctx until Close.
@@ -120,7 +121,8 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 		now:         cfg.Now,
 		running:     make(map[string]bool),
 		rerun:       make(map[string]bool),
-		locks:       make(map[string]*sync.Mutex),
+		locks:       make(map[string]*repositoryLock),
+		held:        make(map[string]bool),
 	}
 	if s.interval <= 0 {
 		s.interval = DefaultCheckInterval
@@ -172,6 +174,23 @@ func (s *Service) Close(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// Hold stops every delivery step of the issues for the life of this service.
+// Their records stay as they are. It is for issues whose execution cannot be
+// read: what was reviewed and accepted can then not be confirmed.
+func (s *Service) Hold(issueUIDs ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, uid := range issueUIDs {
+		s.held[uid] = true
+	}
+}
+
+func (s *Service) isHeld(issueUID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.held[issueUID]
 }
 
 // poll reads due pull requests until the service closes.
@@ -247,13 +266,31 @@ func (s *Service) Recover(ctx context.Context) error {
 	return nil
 }
 
-// lock returns the repository's mutex. Its state machine is serialized so the
-// poller, a merge and a retry never interleave their transitions.
-func (s *Service) lock(repositoryUID string) *sync.Mutex {
+// repositoryLock serializes one repository's state machine. users counts both
+// the holder and any waiters, under Service.mu.
+type repositoryLock struct {
+	mu    sync.Mutex
+	users int
+}
+
+func (s *Service) lockRepository(uid string) func() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.locks[repositoryUID] == nil {
-		s.locks[repositoryUID] = &sync.Mutex{}
+	entry := s.locks[uid]
+	if entry == nil {
+		entry = &repositoryLock{}
+		s.locks[uid] = entry
 	}
-	return s.locks[repositoryUID]
+	entry.users++
+	s.mu.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		entry.users--
+		if entry.users == 0 {
+			delete(s.locks, uid)
+		}
+	}
 }

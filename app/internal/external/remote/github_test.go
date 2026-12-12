@@ -135,11 +135,11 @@ func TestMapStatus(t *testing.T) {
 }
 
 func TestMergeBindsTheExactHead(t *testing.T) {
-	merged := `{"number":4,"headRefOid":"` + head + `","state":"MERGED","mergeCommit":{"oid":"deadbeef"}}`
+	merged := `{"number":4,"headRefOid":"` + head + `","baseRefName":"main","state":"MERGED","mergeCommit":{"oid":"deadbeef"}}`
 	s := &script{t: t, replies: []string{"", merged}}
-	commit, err := NewGitHubWithRunner(s.run).Merge(context.Background(), repository, 4, head)
-	if err != nil || commit != "deadbeef" {
-		t.Fatalf("Merge() = %q, %v", commit, err)
+	pr, err := NewGitHubWithRunner(s.run).Merge(context.Background(), repository, 4, head)
+	if err != nil || pr.MergeCommit != "deadbeef" || pr.BaseBranch != "main" || pr.Head != head {
+		t.Fatalf("Merge() = %+v, %v", pr, err)
 	}
 	args := strings.Join(s.calls[0].args, " ")
 	if !strings.Contains(args, "--match-head-commit "+head) || !strings.Contains(args, "--merge") || strings.Contains(args, "--admin") || strings.Contains(args, "--auto") {

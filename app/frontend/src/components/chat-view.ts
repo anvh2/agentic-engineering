@@ -2,12 +2,11 @@ import {escapeHTML} from "./primitives";
 import type {ChatMessage,ChatBlock} from "../services/chat-conversation";
 import {renderMarkdown} from "../services/markdown";
 import {messageTime,messageTimeTitle} from "../services/message-time";
-import {outcomeTone,parseReviewMessage,verdictLabel,type ParsedReview} from "../work/reviewMessage";
+import {parseReviewMessage,verdictLabel,type ParsedReview} from "../work/reviewMessage";
 import type {Agent} from "../types";
 // A reviewer's verdict is shown as the same evidence table as in the issue's activity.
 function renderReview(review:ParsedReview){
- const rows=review.criteria.map(c=>'<tr><td>'+escapeHTML(c.id)+'</td><td><span class="pill" data-status="'+outcomeTone(c.status)+'">'+escapeHTML(c.status)+'</span></td><td>'+escapeHTML(c.evidence)+(c.command?' <code>'+escapeHTML(c.command)+'</code>':'')+'</td></tr>').join("");
- return '<div class="group-body wk-review" data-review-evidence><p><span class="pill" data-status="'+(review.verdict.toUpperCase()==="APPROVED"?"Accepted":"Failed")+'">'+escapeHTML(verdictLabel(review.verdict))+'</span></p>'+(review.findings?'<div class="markdown">'+renderMarkdown(review.findings)+'</div>':'')+'<table class="wk-review-table"><thead><tr><th>Criterion</th><th>Result</th><th>Evidence</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+ return '<div class="group-body wk-review" data-review-evidence><p>'+escapeHTML(verdictLabel(review.verdict))+'</p><div class="markdown">'+renderMarkdown(review.findings)+'</div><small>Reviewer verification</small><pre>'+escapeHTML(review.verification)+'</pre></div>';
 }
 function renderBlocks(body:string,blocks:ChatBlock[]=[],markdown=false){
  // Only stored issue messages use Markdown; direct chat text stays as written.

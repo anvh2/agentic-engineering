@@ -364,13 +364,7 @@ func (r *Registry) DesktopSettings(ctx context.Context, settings model.DesktopSe
 		if settings.KnowledgeLoading == "" {
 			settings.KnowledgeLoading = model.KnowledgeManifestFirst
 		}
-		if settings.PersistentSessions == "" {
-			settings.PersistentSessions = model.PersistentSessionsOff
-		}
 		if settings.KnowledgeLoading != model.KnowledgeManifestFirst && settings.KnowledgeLoading != model.KnowledgeFullBootstrap {
-			return model.DesktopSettings{}, erp.Invalid(erp.SettingInvalid)
-		}
-		if settings.PersistentSessions != model.PersistentSessionsOff && settings.PersistentSessions != model.PersistentSessionsOn {
 			return model.DesktopSettings{}, erp.Invalid(erp.SettingInvalid)
 		}
 		if settings.NativeProfile != model.NativeProfileNative && settings.NativeProfile != model.NativeProfileLean {

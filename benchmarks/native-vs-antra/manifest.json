@@ -1,0 +1,671 @@
+{
+  "benchmark": "Antra Engineering Benchmark V1",
+  "branch": "bench/native-vs-antra-v1",
+  "baseline": {
+    "repository": "anvh2/agentic-engineering",
+    "branch": "qa/m1-stabilization",
+    "pull_request": 168,
+    "revision": "ace7ee324e13cefc8afe1f319ebb7ad197f0ee9f",
+    "gates": "Complete race suite and every tagged suite passed locally on this exact head, run by the stabilization session and read from its log (logs/baseline-gates-ace7ee3.log). macOS CI did not run: no runner."
+  },
+  "antra": {
+    "bridge_sha256": "9ddfe3b57d534e7db2854ccf5c069e7fce4f5dd7a58add938f30625b29c35fee",
+    "production_sha256": "cf5e259ae9eadf29a1d5da16b92c54aed415ab8d9459139a3e8c79210bc79c94",
+    "mock_sha256": "8ce1b8303e19aa7df1cdcc93a2f06a21bb6e943b2c086f6238a669c1f6bf1957",
+    "note": "Runs use bridge.app: the same sources and optimization as production.app plus Wails' dev tag, which adds the loopback bridge the interface is driven through. mock.app is used only for offline checks."
+  },
+  "environment": {
+    "machine": "MacBook Pro, Apple M2, 8 cores, 16 GB",
+    "macos": "15.7.9",
+    "go_installed": "go1.25.10",
+    "go_toolchain": "go1.26.11",
+    "node": "v22.23.2",
+    "claude_code": "2.1.332 (Claude Code)",
+    "codex": "codex-cli 0.174.0",
+    "plans": {
+      "claude": "Pro subscription",
+      "codex": "ChatGPT Plus subscription"
+    }
+  },
+  "knowledge": {
+    "revision": "4a278a7f1ee2d0ec195b18419e8b12e7e23eda75",
+    "note": "The revision the owner's project uses. The engineering-knowledge checkout has a newer one, which is not used."
+  },
+  "reference_project": {
+    "name": "Agentic Engineering",
+    "id": "p1",
+    "settings": {
+      "budgetCents": 300,
+      "currency": "USD",
+      "budgetEnforcement": "WARN",
+      "nativeProfile": "NATIVE",
+      "knowledgeLoading": "MANIFEST_FIRST",
+      "persistentSessions": "OFF"
+    },
+    "roles": {
+      "Architect": {
+        "origin": "IMPORTED",
+        "version": "1.0.0",
+        "revision": "4a278a7f1ee2d0ec195b18419e8b12e7e23eda75",
+        "sha256": "c8c5f55d3a4650cf7e8292fc85f6fac76346f01eeeede5b61c57bb6a0012fa79"
+      },
+      "Developer": {
+        "origin": "IMPORTED",
+        "version": "1.0.0",
+        "revision": "4a278a7f1ee2d0ec195b18419e8b12e7e23eda75",
+        "sha256": "653ce56dea1fc9946250f112c5572f1de55e2323310969d958d38b26ae77f05f"
+      },
+      "Lead": {
+        "origin": "IMPORTED",
+        "version": "1.0.0",
+        "revision": "4a278a7f1ee2d0ec195b18419e8b12e7e23eda75",
+        "sha256": "23f13cb89bd7960ea3ac6364e428ad90ff680c58c498cc6e539eff9accce46cd"
+      },
+      "Reviewer": {
+        "origin": "IMPORTED",
+        "version": "1.0.0",
+        "revision": "4a278a7f1ee2d0ec195b18419e8b12e7e23eda75",
+        "sha256": "9ec9d1d13c8c8ee16e4aecc218f8cde3325ad0026273b91800968ab32a57b7b0"
+      }
+    },
+    "skill_exclusions": {
+      "Developer": {
+        "CLAUDE": [
+          "comfy",
+          "comfy-build",
+          "comfy-custom-nodes",
+          "comfy-debug",
+          "comfy-deploy",
+          "comfy-director",
+          "comfy-relay",
+          "ui-ux-pro-max"
+        ]
+      },
+      "Lead": {
+        "CLAUDE": [
+          "comfy",
+          "comfy-build",
+          "comfy-custom-nodes",
+          "comfy-debug",
+          "comfy-deploy",
+          "comfy-director",
+          "comfy-relay",
+          "ui-ux-pro-max"
+        ]
+      },
+      "Reviewer": {
+        "CLAUDE": [
+          "comfy",
+          "comfy-build",
+          "comfy-custom-nodes",
+          "comfy-debug",
+          "comfy-deploy",
+          "comfy-director",
+          "comfy-relay",
+          "ui-ux-pro-max"
+        ]
+      }
+    },
+    "note": "No project is named exactly 'Agentic Engineering - AE'. This one holds the AEP issues and this repository. Its configuration is imported into an empty data directory for each run; the owner's database is only read."
+  },
+  "configurations": {
+    "A1": {
+      "kind": "native",
+      "assignee": {
+        "agent": "andrew",
+        "role": "Developer",
+        "harness": "Claude",
+        "model": "claude-sonnet-5-5",
+        "effort": "medium",
+        "reference_model": "sonnet",
+        "reference_effort": "medium"
+      }
+    },
+    "B1": {
+      "kind": "native",
+      "assignee": {
+        "agent": "henry",
+        "role": "Developer",
+        "harness": "Codex",
+        "model": "gpt-6.2-astra",
+        "effort": "medium",
+        "reference_model": "gpt-6.1-sol",
+        "reference_effort": "medium"
+      }
+    },
+    "A2": {
+      "kind": "native",
+      "assignee": {
+        "agent": "andrew",
+        "role": "Developer",
+        "harness": "Claude",
+        "model": "claude-sonnet-5-5",
+        "effort": "medium",
+        "reference_model": "sonnet",
+        "reference_effort": "medium"
+      },
+      "reviewer": {
+        "agent": "edward",
+        "role": "Reviewer",
+        "harness": "Claude",
+        "model": "claude-sonnet-5-5",
+        "effort": "medium",
+        "reference_model": "sonnet",
+        "reference_effort": "medium"
+      },
+      "review_rounds": 3
+    },
+    "B2": {
+      "kind": "native",
+      "assignee": {
+        "agent": "henry",
+        "role": "Developer",
+        "harness": "Codex",
+        "model": "gpt-6.2-astra",
+        "effort": "medium",
+        "reference_model": "gpt-6.1-sol",
+        "reference_effort": "medium"
+      },
+      "reviewer": {
+        "agent": "matthew",
+        "role": "Reviewer",
+        "harness": "Codex",
+        "model": "gpt-6.2-astra",
+        "effort": "medium",
+        "reference_model": "gpt-5.6-luna",
+        "reference_effort": "high"
+      },
+      "review_rounds": 3
+    },
+    "A3": {
+      "kind": "native",
+      "assignee": {
+        "agent": "andrew",
+        "role": "Developer",
+        "harness": "Claude",
+        "model": "claude-sonnet-5-5",
+        "effort": "medium",
+        "reference_model": "sonnet",
+        "reference_effort": "medium"
+      },
+      "reviewer": {
+        "agent": "matthew",
+        "role": "Reviewer",
+        "harness": "Codex",
+        "model": "gpt-6.2-astra",
+        "effort": "medium",
+        "reference_model": "gpt-5.6-luna",
+        "reference_effort": "high"
+      },
+      "review_rounds": 3
+    },
+    "C1": {
+      "kind": "antra",
+      "assignee": {
+        "agent": "andrew",
+        "role": "Developer",
+        "harness": "Claude",
+        "model": "claude-sonnet-5-5",
+        "effort": "medium",
+        "reference_model": "sonnet",
+        "reference_effort": "medium"
+      },
+      "reviewer": {
+        "agent": "edward",
+        "role": "Reviewer",
+        "harness": "Claude",
+        "model": "claude-sonnet-5-5",
+        "effort": "medium",
+        "reference_model": "sonnet",
+        "reference_effort": "medium"
+      }
+    },
+    "C2": {
+      "kind": "antra",
+      "assignee": {
+        "agent": "henry",
+        "role": "Developer",
+        "harness": "Codex",
+        "model": "gpt-6.2-astra",
+        "effort": "medium",
+        "reference_model": "gpt-6.1-sol",
+        "reference_effort": "medium"
+      },
+      "reviewer": {
+        "agent": "matthew",
+        "role": "Reviewer",
+        "harness": "Codex",
+        "model": "gpt-6.2-astra",
+        "effort": "medium",
+        "reference_model": "gpt-5.6-luna",
+        "reference_effort": "high"
+      }
+    },
+    "C3": {
+      "kind": "antra",
+      "assignee": {
+        "agent": "andrew",
+        "role": "Developer",
+        "harness": "Claude",
+        "model": "claude-sonnet-5-5",
+        "effort": "medium",
+        "reference_model": "sonnet",
+        "reference_effort": "medium"
+      },
+      "reviewer": {
+        "agent": "matthew",
+        "role": "Reviewer",
+        "harness": "Codex",
+        "model": "gpt-6.2-astra",
+        "effort": "medium",
+        "reference_model": "gpt-5.6-luna",
+        "reference_effort": "high"
+      }
+    }
+  },
+  "fixtures": {
+    "T01": {
+      "commit": "1bf1b97a840806562c82b1f14b540b84acb94ffa",
+      "tree": "8c5530cbd2580974c43f87cde15d93c44cfc232c",
+      "files": 726,
+      "source_revision": "ace7ee324e13cefc8afe1f319ebb7ad197f0ee9f",
+      "commits": 1,
+      "remotes": "",
+      "leaks": [],
+      "reproducible": true
+    },
+    "T02": {
+      "commit": "bb6336f56f53fc11f5d8a846df662779d0e06a72",
+      "tree": "b77043c2825a65d4525c02fd5a7a17ec5cdab56a",
+      "files": 700,
+      "source_revision": "96b50f1cb801ebd9d22397dc092db5d99ad1b525",
+      "commits": 1,
+      "remotes": "",
+      "leaks": [],
+      "reproducible": true
+    },
+    "T03": {
+      "commit": "e2e6e6b083fd7d3d3207547d71f5e74343a58446",
+      "tree": "b2b02d7794b919e27855bf12cd17d2b0327946af",
+      "files": 725,
+      "source_revision": "aaf473035dd68d18f28ccc3216218f5898ad8e63",
+      "commits": 1,
+      "remotes": "",
+      "leaks": [],
+      "reproducible": true
+    },
+    "T04": {
+      "commit": "58c3a04057d47c9923ba511f836f9f093f47d744",
+      "tree": "14fa8f6fef1bd4fe4b83379425bac4f92896b27b",
+      "files": 700,
+      "source_revision": "04cb3947baf4260d3699489abf96f6fc9658b303",
+      "commits": 1,
+      "remotes": "",
+      "leaks": [],
+      "reproducible": true
+    },
+    "T05": {
+      "commit": "df981c9d4cb351800f5eb44f273fed0ef2470058",
+      "tree": "ec763784943d409348dd4967571ded5c97c98f9e",
+      "files": 9,
+      "source_revision": "synthetic",
+      "commits": 1,
+      "remotes": "",
+      "leaks": [],
+      "reproducible": true
+    }
+  },
+  "order": [
+    [
+      "B1",
+      "gate",
+      "C1"
+    ],
+    [
+      "B1",
+      "gate",
+      "C2"
+    ],
+    [
+      "B1",
+      "T05",
+      "C1"
+    ],
+    [
+      "B1",
+      "T05",
+      "C2"
+    ],
+    [
+      "B2",
+      "T01",
+      "A1"
+    ],
+    [
+      "B2",
+      "T01",
+      "C2"
+    ],
+    [
+      "B2",
+      "T01",
+      "B1"
+    ],
+    [
+      "B2",
+      "T01",
+      "C1"
+    ],
+    [
+      "B3",
+      "T02",
+      "C1"
+    ],
+    [
+      "B3",
+      "T02",
+      "B1"
+    ],
+    [
+      "B3",
+      "T02",
+      "C2"
+    ],
+    [
+      "B3",
+      "T02",
+      "A1"
+    ],
+    [
+      "B4",
+      "T03",
+      "C2"
+    ],
+    [
+      "B4",
+      "T03",
+      "A1"
+    ],
+    [
+      "B4",
+      "T03",
+      "C1"
+    ],
+    [
+      "B4",
+      "T03",
+      "B1"
+    ],
+    [
+      "B5",
+      "T05",
+      "A2"
+    ],
+    [
+      "B5",
+      "T05",
+      "C3"
+    ],
+    [
+      "B5",
+      "T05",
+      "B2"
+    ],
+    [
+      "B5",
+      "T05",
+      "A3"
+    ]
+  ],
+  "limits": {
+    "warn_tokens": 500000,
+    "stop_tokens": 4000000,
+    "run_timeout_seconds": 5400,
+    "idle_seconds": 10,
+    "automatic_retries": 0,
+    "program": {
+      "claude_reported_usd": 20.0,
+      "claude_processed_tokens": 25000000,
+      "codex_processed_tokens": 40000000,
+      "codex_weekly_percent": 85
+    },
+    "codex_five_hour_start_percent": 60
+  },
+  "estimate": {
+    "basis": "Judgement from the owner's recorded sessions: median processed tokens per turn are about 157,000 for claude-sonnet-5-5 and 347,000 for Codex; the largest are over ten times that. The expected figure assumes larger turns for T01 and T03. The high figure is 2.5 times the expected one.",
+    "executions": 20,
+    "expected": {
+      "claude_processed_tokens": 8500000,
+      "claude_reported_usd": 7,
+      "codex_processed_tokens": 14500000,
+      "codex_weekly_percent": 30,
+      "hours": 7
+    },
+    "high": {
+      "claude_processed_tokens": 21000000,
+      "claude_reported_usd": 17,
+      "codex_processed_tokens": 36000000,
+      "codex_weekly_percent": 75,
+      "hours": 14
+    },
+    "codex_cost": "Not reported by Codex and therefore not estimated."
+  },
+  "gate": {
+    "status": "GO",
+    "by": "owner, waiver of one failed check",
+    "at": "2026-12-11",
+    "evidence": "results/gate.md",
+    "controller_verdict": "NO-GO",
+    "note": "The owner accepted the failed check of GATE-C2 (finding F1) and approved the 16 remaining runs on this revision within the approved limits. The defect counts as behaviour of the product."
+  },
+  "instructions": {
+    "T01-andrew": {
+      "bytes": 11281,
+      "protocol_bytes_left_out": 1958,
+      "application_prompt_bytes": 3622,
+      "listed_documents": 8,
+      "sha256": "7cee4089f4d3ec4227eede632ad15f18aec23026ca291442f43ad99194a4c202"
+    },
+    "T01-edward": {
+      "bytes": 10963,
+      "protocol_bytes_left_out": 1940,
+      "application_prompt_bytes": 5126,
+      "listed_documents": 8,
+      "sha256": "9557daf5655c816e6c97de47d8072881e4949eefd370c966f3c66c2d01cbda3b"
+    },
+    "T01-matthew": {
+      "bytes": 12348,
+      "protocol_bytes_left_out": 1938,
+      "application_prompt_bytes": 5124,
+      "listed_documents": 13,
+      "sha256": "c37cf1310cd53548ea21e0ba1e8349c8bb73e2eaf820a75dcb9ec01f01606f95"
+    },
+    "T01-henry": {
+      "bytes": 10192,
+      "protocol_bytes_left_out": 2330,
+      "application_prompt_bytes": 3623,
+      "listed_documents": 4,
+      "sha256": "2e02269148b5ac6c4849b48e3c22b58668a5d469f5a2d471064412c0752a3d53"
+    },
+    "T02-edward": {
+      "bytes": 10963,
+      "protocol_bytes_left_out": 1940,
+      "application_prompt_bytes": 4231,
+      "listed_documents": 8,
+      "sha256": "9557daf5655c816e6c97de47d8072881e4949eefd370c966f3c66c2d01cbda3b"
+    },
+    "T02-andrew": {
+      "bytes": 11281,
+      "protocol_bytes_left_out": 1958,
+      "application_prompt_bytes": 2727,
+      "listed_documents": 8,
+      "sha256": "7cee4089f4d3ec4227eede632ad15f18aec23026ca291442f43ad99194a4c202"
+    },
+    "T02-henry": {
+      "bytes": 10192,
+      "protocol_bytes_left_out": 2330,
+      "application_prompt_bytes": 2728,
+      "listed_documents": 4,
+      "sha256": "2e02269148b5ac6c4849b48e3c22b58668a5d469f5a2d471064412c0752a3d53"
+    },
+    "T02-matthew": {
+      "bytes": 12348,
+      "protocol_bytes_left_out": 1937,
+      "application_prompt_bytes": 4228,
+      "listed_documents": 13,
+      "sha256": "c37cf1310cd53548ea21e0ba1e8349c8bb73e2eaf820a75dcb9ec01f01606f95"
+    },
+    "T03-andrew": {
+      "bytes": 11554,
+      "protocol_bytes_left_out": 1958,
+      "application_prompt_bytes": 3094,
+      "listed_documents": 9,
+      "sha256": "d97d8ae8ec3897bb9a8e9d704e7b60e287b2c9c44b655c429a211a184e6e4cba"
+    },
+    "T03-edward": {
+      "bytes": 11236,
+      "protocol_bytes_left_out": 1940,
+      "application_prompt_bytes": 4598,
+      "listed_documents": 9,
+      "sha256": "fe0a59d6b6da3539c3068d00fdbca0973194eab85631373ede22d1f7f205c665"
+    },
+    "T03-henry": {
+      "bytes": 10465,
+      "protocol_bytes_left_out": 2331,
+      "application_prompt_bytes": 3095,
+      "listed_documents": 5,
+      "sha256": "8f0a22e3dfa7d84e0f6469f809542327689562176ec00257e412ae52814d261c"
+    },
+    "T03-matthew": {
+      "bytes": 12621,
+      "protocol_bytes_left_out": 1938,
+      "application_prompt_bytes": 4596,
+      "listed_documents": 14,
+      "sha256": "175acf20e02ff66f3c414f4ffb1727d0563277eb22e28c3949c64f9041d5e8af"
+    },
+    "T04-edward": {
+      "bytes": 10963,
+      "protocol_bytes_left_out": 1940,
+      "application_prompt_bytes": 4489,
+      "listed_documents": 8,
+      "sha256": "9557daf5655c816e6c97de47d8072881e4949eefd370c966f3c66c2d01cbda3b"
+    },
+    "T04-andrew": {
+      "bytes": 11281,
+      "protocol_bytes_left_out": 1957,
+      "application_prompt_bytes": 2985,
+      "listed_documents": 8,
+      "sha256": "7cee4089f4d3ec4227eede632ad15f18aec23026ca291442f43ad99194a4c202"
+    },
+    "T04-matthew": {
+      "bytes": 12348,
+      "protocol_bytes_left_out": 1938,
+      "application_prompt_bytes": 4487,
+      "listed_documents": 13,
+      "sha256": "c37cf1310cd53548ea21e0ba1e8349c8bb73e2eaf820a75dcb9ec01f01606f95"
+    },
+    "T04-henry": {
+      "bytes": 10192,
+      "protocol_bytes_left_out": 2331,
+      "application_prompt_bytes": 2986,
+      "listed_documents": 4,
+      "sha256": "2e02269148b5ac6c4849b48e3c22b58668a5d469f5a2d471064412c0752a3d53"
+    },
+    "T05-edward": {
+      "bytes": 10963,
+      "protocol_bytes_left_out": 1940,
+      "application_prompt_bytes": 5024,
+      "listed_documents": 8,
+      "sha256": "9557daf5655c816e6c97de47d8072881e4949eefd370c966f3c66c2d01cbda3b"
+    },
+    "T05-andrew": {
+      "bytes": 11043,
+      "protocol_bytes_left_out": 1958,
+      "application_prompt_bytes": 3520,
+      "listed_documents": 7,
+      "sha256": "4fc68ca0a19ba93dc04d3db4238b1efd224b066feca75f8dcc4035cfd18d20f7"
+    },
+    "T05-matthew": {
+      "bytes": 12110,
+      "protocol_bytes_left_out": 1937,
+      "application_prompt_bytes": 5021,
+      "listed_documents": 12,
+      "sha256": "5cbf94915e252712f64bb52dc52296ca5117a6796a230ac3fc1ec268578adc4d"
+    },
+    "T05-henry": {
+      "bytes": 10192,
+      "protocol_bytes_left_out": 2331,
+      "application_prompt_bytes": 3521,
+      "listed_documents": 4,
+      "sha256": "2e02269148b5ac6c4849b48e3c22b58668a5d469f5a2d471064412c0752a3d53"
+    }
+  },
+  "layout": {
+    "controller": "~/.ae-bench/v1 (application, knowledge, fixtures, evidence)",
+    "participants": "~/ws/<hash of the run>/{repo,data|go-cache,knowledge}, moved away after each run",
+    "tooling": "benchmarks/native-vs-antra in the worktree .worktrees/benchmark-lead"
+  },
+  "approval": {
+    "status": "APPROVED",
+    "by": "owner",
+    "at": "2026-12-11T07:40:00+07:00",
+    "scope": "The 20 executions in `order`, on the owner's Claude Pro and ChatGPT Plus subscriptions, within `limits`. Per-run stop raised from the provisional 1M to 4M processed tokens. T04 not scheduled."
+  },
+  "application": {
+    "normal_runs": "the owner's running application and data directory, project 'Agentic Engineering - Benchmark'",
+    "crash_drills": "isolated data directories with bridge.app",
+    "authorized": "owner, 2026-12-11",
+    "backup": "~/.ae-bench/v1/owner-backup/2026-12-11-before-benchmark",
+    "history_before": {
+      "kind": "the owner's running application",
+      "build": {
+        "checkout_head": "ace7ee324e13cefc8afe1f319ebb7ad197f0ee9f",
+        "app_tree": "a311fb83ae3c3652d6fb0f20c03fba28cb842db2",
+        "binary_sha256": "9d178e9bcbfbed04e983658c5a732ca154bedece66c298b2a927726f0de97324",
+        "build": "wails dev (tags dev, devtools)"
+      },
+      "up_seconds": 32687,
+      "history": {
+        "rows": {
+          "projects": 8,
+          "issues": 54,
+          "executions": 47,
+          "turns": 167,
+          "execution_events": 5345,
+          "usage_records": 156,
+          "messages": 186
+        },
+        "bytes": {
+          "collaboration.sqlite": 10563584,
+          "collaboration.sqlite-wal": 4185952,
+          "observability.duckdb": 43790336,
+          "observability.duckdb.wal": 1700708
+        },
+        "evidence_files": 516,
+        "evidence_bytes": 11741932
+      }
+    }
+  },
+  "deferred": {
+    "runs": [
+      [
+        "B2",
+        "T01",
+        "C2"
+      ],
+      [
+        "B2",
+        "T01",
+        "B1"
+      ],
+      [
+        "B2",
+        "T01",
+        "C1"
+      ]
+    ],
+    "by": "owner",
+    "at": "2026-12-11",
+    "reason": "T01-A1 reached the 4M stop while still reading, so the limit was set too low for this task. The other T01 runs wait for a decision after T02, T03 and T05. The order inside each task is unchanged."
+  }
+}

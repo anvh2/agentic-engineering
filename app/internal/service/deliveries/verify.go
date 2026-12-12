@@ -25,6 +25,39 @@ func evidenceChanged(r delivery.RepositoryDelivery, status remote.Status) bool {
 	return r.PullRequest.Head != status.Head || r.CI != status.CI || r.Approvals != status.Approvals || r.Protection != status.Protection
 }
 
+// mismatch explains why a pull request is not the delivery the Director
+// reviewed: it holds another commit or targets another branch. Nil means it is.
+func mismatch(r delivery.RepositoryDelivery, pr remote.PullRequest) *delivery.Recovery {
+	merged := pr.State == remote.Merged
+	switch {
+	case pr.Head != r.DeliveryCommit && merged:
+		return &delivery.Recovery{
+			Class:      delivery.RecoveryReviewRequired,
+			Reason:     fmt.Sprintf("Pull request #%d was merged at %s, not at the reviewed commit %s.", r.PullRequest.Number, shortID(pr.Head), shortID(r.DeliveryCommit)),
+			NextAction: "The merged content was not reviewed. Inspect what was merged, then run the issue again so it is reviewed.",
+		}
+	case pr.Head != r.DeliveryCommit:
+		return &delivery.Recovery{
+			Class:      delivery.RecoveryReviewRequired,
+			Reason:     fmt.Sprintf("The pull request head changed to %s after review. The reviewed commit is %s.", shortID(pr.Head), shortID(r.DeliveryCommit)),
+			NextAction: "The content changed after review. Run the issue again so it is reviewed.",
+		}
+	case pr.BaseBranch != r.TargetBranch && merged:
+		return &delivery.Recovery{
+			Class:      delivery.RecoveryReviewRequired,
+			Reason:     fmt.Sprintf("Pull request #%d was merged into %q, not into the approved branch %q.", r.PullRequest.Number, pr.BaseBranch, r.TargetBranch),
+			NextAction: "Run the issue again to deliver it to the approved branch.",
+		}
+	case pr.BaseBranch != r.TargetBranch:
+		return &delivery.Recovery{
+			Class:      delivery.RecoveryRetryable,
+			Reason:     fmt.Sprintf("Pull request #%d now targets %q, not the approved branch %q.", r.PullRequest.Number, pr.BaseBranch, r.TargetBranch),
+			NextAction: "Change the pull request back to the approved branch, then retry.",
+		}
+	}
+	return nil
+}
+
 // verify reads CI, approvals and branch protection for the pull request's
 // exact head and decides whether the repository may be merged. A provider
 // outage is not a delivery failure: the repository goes back to waiting and
@@ -60,16 +93,17 @@ func (s *Service) verify(ctx context.Context, g delivery.Group, r delivery.Repos
 		Protection:  pointer(status.Protection),
 		NextCheckAt: s.nextCheck(s.interval),
 	}
+	foreign := mismatch(r, status.PullRequest)
 	switch {
+	case status.State == remote.Closed:
+		return s.block(ctx, g, r, delivery.RecoveryReviewRequired, fmt.Sprintf("Pull request #%d was closed without merging.", r.PullRequest.Number), "Open a new delivery from a new review.")
+	case foreign != nil:
+		return s.block(ctx, g, r, foreign.Class, foreign.Reason, foreign.NextAction)
 	case status.State == remote.Merged:
 		evidence.MergedCommit = pointer(status.MergeCommit)
 		evidence.Recovery = &delivery.Recovery{Class: delivery.RecoveryNone}
 		_, err := s.move(ctx, g, r, delivery.Completed, evidence, delivery.Event{Kind: "MERGED", Actor: delivery.ActorProvider, Summary: fmt.Sprintf("Pull request #%d was merged.", r.PullRequest.Number)})
 		return stepResult{moved: true}, err
-	case status.State == remote.Closed:
-		return s.block(ctx, g, r, delivery.RecoveryReviewRequired, fmt.Sprintf("Pull request #%d was closed without merging.", r.PullRequest.Number), "Open a new delivery from a new review.")
-	case status.Head != r.DeliveryCommit:
-		return s.block(ctx, g, r, delivery.RecoveryReviewRequired, fmt.Sprintf("The pull request head changed to %s after review. The reviewed commit is %s.", shortID(status.Head), shortID(r.DeliveryCommit)), "The content changed after review. Run the issue again so it is reviewed.")
 	case status.CI == remote.CIFailed:
 		return s.blockWithEvidence(ctx, g, r, evidence, "The checks failed for the exact pull request head.", "Fix or re-run the failing checks. A new commit needs a new review. Then retry.")
 	case status.Approvals == remote.ChangesRequested:
@@ -130,10 +164,14 @@ func (s *Service) merge(ctx context.Context, g delivery.Group, r delivery.Reposi
 		logger.Error(err, "Provider.Status")
 		return s.failOperation(ctx, g, r, delivery.Merge, err)
 	}
+	// The authorized head is the reviewed commit, checked above.
+	if foreign := mismatch(r, status.PullRequest); foreign != nil {
+		return s.refuseOperation(ctx, g, r, delivery.Merge, *foreign)
+	}
 	if status.State == remote.Merged {
 		return s.mergeDone(ctx, g, r, status.MergeCommit)
 	}
-	if status.State != remote.Open || status.Head != authorized {
+	if status.State != remote.Open {
 		return s.failOperation(ctx, g, r, delivery.Merge, fmt.Errorf("the pull request is %s at head %s, not open at the authorized head %s", status.State, shortID(status.Head), shortID(authorized)))
 	}
 	if status.CI != remote.CIPassed || status.Approvals != remote.Satisfied || !gatesPassed(r) {
@@ -148,16 +186,23 @@ func (s *Service) merge(ctx context.Context, g delivery.Group, r delivery.Reposi
 			logger.Error(err, "Provider.Status")
 			return s.failOperation(ctx, g, r, delivery.Merge, err)
 		}
-		if status.Head != authorized || status.Protection != remote.Satisfied {
+		if foreign := mismatch(r, status.PullRequest); foreign != nil {
+			return s.refuseOperation(ctx, g, r, delivery.Merge, *foreign)
+		}
+		if status.Protection != remote.Satisfied {
 			return s.failOperation(ctx, g, r, delivery.Merge, fmt.Errorf("the pull request cannot be merged once ready: protection %s", status.Protection))
 		}
 	}
-	commit, err := s.provider.Merge(ctx, repository, r.PullRequest.Number, authorized)
+	merged, err := s.provider.Merge(ctx, repository, r.PullRequest.Number, authorized)
 	if err != nil {
 		logger.Error(err, "Provider.Merge")
 		return s.failOperation(ctx, g, r, delivery.Merge, err)
 	}
-	return s.mergeDone(ctx, g, r, commit)
+	// The target branch can change between the check above and the merge.
+	if foreign := mismatch(r, merged); foreign != nil {
+		return s.refuseOperation(ctx, g, r, delivery.Merge, *foreign)
+	}
+	return s.mergeDone(ctx, g, r, merged.MergeCommit)
 }
 
 func (s *Service) mergeDone(ctx context.Context, g delivery.Group, r delivery.RepositoryDelivery, commit string) (stepResult, error) {

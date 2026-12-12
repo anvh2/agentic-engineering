@@ -21,10 +21,9 @@ import (
 const checkpointTimeout = 10 * time.Second
 
 type participantCheckpoint struct {
-	Profile   team.Profile         `json:"profile"`
-	Model     string               `json:"model"`
-	ID        string               `json:"id"`
-	Checkouts []workspace.Checkout `json:"checkouts"`
+	Profile team.Profile `json:"profile"`
+	Model   string       `json:"model"`
+	ID      string       `json:"id"`
 }
 
 type queuedComment struct {
@@ -72,62 +71,33 @@ type commentReceipt struct {
 // ExecutionCheckpoint is the JSON stored in store.ExecutionCheckpoint.Data and
 // restored by New. It is exported so recovery tests can seed a stored execution.
 type ExecutionCheckpoint struct {
-	View              Execution                             `json:"view"`
-	Request           StartRequest                          `json:"request"`
-	Assignee          participantCheckpoint                 `json:"assignee"`
-	Reviewer          participantCheckpoint                 `json:"reviewer"`
-	Prepared          bool                                  `json:"prepared"`
-	SubmittedRevision int64                                 `json:"submittedRevision"`
-	Submitted         bool                                  `json:"submitted"`
-	Verdict           core.Verdict                          `json:"verdict"`
-	Trees             []string                              `json:"trees"`
-	Pending           map[core.Duty][]pendingMessage        `json:"pending"`
-	Queued            []queuedComment                       `json:"queued"`
-	CommentsSeen      map[string]bool                       `json:"commentsSeen"`
-	Receipts          map[string]commentReceipt             `json:"receipts,omitempty"`
-	ProjectSnapshot   *working.Project                      `json:"projectSnapshot,omitempty"`
-	ContextSnapshots  map[core.Duty]ExecutionContextPreview `json:"contextSnapshots,omitempty"`
-	RequestID         string                                `json:"requestId,omitempty"`
-	Requests          map[string]bool                       `json:"requests,omitempty"`
-	History           []string                              `json:"history,omitempty"`
-	PriorRuns         int                                   `json:"priorRuns,omitempty"`
-	Rejection         *rejection                            `json:"rejection,omitempty"`
-	Summarized        string                                `json:"summarized,omitempty"`
+	View            Execution                      `json:"view"`
+	Request         StartRequest                   `json:"request"`
+	Assignee        participantCheckpoint          `json:"assignee"`
+	Reviewer        participantCheckpoint          `json:"reviewer"`
+	Checkouts       []workspace.Checkout           `json:"checkouts"`
+	Prepared        bool                           `json:"prepared"`
+	Submitted       bool                           `json:"submitted"`
+	Verdict         core.Verdict                   `json:"verdict"`
+	Trees           []string                       `json:"trees"`
+	Pending         map[core.Duty][]pendingMessage `json:"pending"`
+	Queued          []queuedComment                `json:"queued"`
+	CommentsSeen    map[string]bool                `json:"commentsSeen"`
+	Receipts        map[string]commentReceipt      `json:"receipts,omitempty"`
+	ProjectSnapshot *working.Project               `json:"projectSnapshot,omitempty"`
+	RequestID       string                         `json:"requestId,omitempty"`
+	Requests        map[string]bool                `json:"requests,omitempty"`
+	History         []string                       `json:"history,omitempty"`
+	PriorRuns       int                            `json:"priorRuns,omitempty"`
+	Rejection       *rejection                     `json:"rejection,omitempty"`
+	Summarized      string                         `json:"summarized,omitempty"`
 }
 
 func (s *Service) persistLocked(e *execution) error {
 	e.view.UpdatedAt = now()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(s.ctx), checkpointTimeout)
 	defer cancel()
-	view := e.view
-	view.Repositories = slices.Clone(view.Repositories)
-	for i := range view.Repositories {
-		view.Repositories[i].Patch = ""
-	}
-	checkpoint := ExecutionCheckpoint{
-		View:              view,
-		Request:           e.request,
-		Assignee:          e.assignee.checkpoint(),
-		Reviewer:          e.reviewer.checkpoint(),
-		Prepared:          e.prepared,
-		Submitted:         e.submitted,
-		SubmittedRevision: e.submittedRevision,
-		Verdict:           e.verdict,
-		Trees:             e.trees,
-		Pending:           e.pending,
-		Queued:            e.queued,
-		CommentsSeen:      e.commentsSeen,
-		Receipts:          e.receipts,
-		ProjectSnapshot:   e.projectSnapshot,
-		ContextSnapshots:  e.contextSnapshots,
-		RequestID:         e.requestID,
-		Requests:          e.requests,
-		History:           e.history,
-		PriorRuns:         e.priorRuns,
-		Rejection:         e.rejection,
-		Summarized:        e.summarized,
-	}
-	data, err := json.Marshal(checkpoint)
+	data, err := e.checkpoint()
 	if err == nil {
 		record := store.ExecutionCheckpoint{
 			UID:         e.uid,
@@ -139,11 +109,20 @@ func (s *Service) persistLocked(e *execution) error {
 			Version:     e.version,
 			Data:        data,
 		}
-		err = s.durable.SaveExecution(ctx, record)
+		if e.snapshotsUnsaved {
+			record.ContextSnapshots, err = json.Marshal(e.contextSnapshots)
+		}
+		if err == nil {
+			err = s.durable.SaveExecution(ctx, record)
+		}
 	}
 	if err != nil {
 		s.log.Error(err, "commit execution checkpoint", "issue_id", e.view.IssueID)
 		e.persistErr = err
+		if e.running {
+			// The first cause stays: later successful saves do not clear it.
+			e.setCauseLocked(CauseCheckpoint)
+		}
 		if e.cancel != nil {
 			e.cancel()
 		}
@@ -151,16 +130,58 @@ func (s *Service) persistLocked(e *execution) error {
 	}
 	e.version++
 	e.persistErr = nil
+	e.unsaved, e.snapshotsUnsaved = false, false
 	s.notify(e.view.IssueID)
 	return nil
 }
 
+// persistChangedLocked saves the execution only when a running turn changed it
+// since its last checkpoint. A long conversation makes a checkpoint of hundreds
+// of kilobytes, and an agent that is thinking changes nothing for many
+// heartbeats, so an unchanged one is not even encoded.
+func (s *Service) persistChangedLocked(e *execution) error {
+	if e.persistErr == nil && !e.unsaved {
+		return nil
+	}
+	return s.persistLocked(e)
+}
+
+// checkpoint encodes the execution's durable state. Callers hold Service.mu.
+func (e *execution) checkpoint() ([]byte, error) {
+	view := e.view
+	view.Repositories = slices.Clone(view.Repositories)
+	for i := range view.Repositories {
+		view.Repositories[i].Patch = ""
+	}
+	return json.Marshal(ExecutionCheckpoint{
+		View:            view,
+		Request:         e.request,
+		Assignee:        e.assignee.checkpoint(),
+		Reviewer:        e.reviewer.checkpoint(),
+		Checkouts:       e.checkouts,
+		Prepared:        e.prepared,
+		Submitted:       e.submitted,
+		Verdict:         e.verdict,
+		Trees:           e.trees,
+		Pending:         e.pending,
+		Queued:          e.queued,
+		CommentsSeen:    e.commentsSeen,
+		Receipts:        e.receipts,
+		ProjectSnapshot: e.projectSnapshot,
+		RequestID:       e.requestID,
+		Requests:        e.requests,
+		History:         e.history,
+		PriorRuns:       e.priorRuns,
+		Rejection:       e.rejection,
+		Summarized:      e.summarized,
+	})
+}
+
 func (p participant) checkpoint() participantCheckpoint {
 	return participantCheckpoint{
-		Profile:   p.profile,
-		Model:     p.model,
-		ID:        p.id,
-		Checkouts: p.checkouts,
+		Profile: p.profile,
+		Model:   p.model,
+		ID:      p.id,
 	}
 }
 
@@ -170,77 +191,98 @@ func (s *Service) restoreExecutions(ctx context.Context) error {
 		return fmt.Errorf("load execution history: %w", err)
 	}
 	for _, record := range records {
-		var cp ExecutionCheckpoint
-		if err := json.Unmarshal(record.Data, &cp); err != nil {
-			return fmt.Errorf("decode checkpoint for %s: %w", record.UID, err)
-		}
-		if cp.View.IssueID != record.IssueUID || cp.View.Attempt != record.Attempt || cp.View.Phase != Phase(record.Phase) ||
-			cp.View.ObjectiveID != record.ObjectiveID || cp.Request.IssueID != record.IssueUID {
-			return errors.New("execution checkpoint does not match durable identity or phase")
-		}
-		e := &execution{
-			uid:               record.UID,
-			version:           record.Version,
-			view:              cp.View,
-			request:           cp.Request,
-			assignee:          restoreParticipant(cp.Assignee, core.DutyAssignee),
-			reviewer:          restoreParticipant(cp.Reviewer, core.DutyReviewer),
-			prepared:          cp.Prepared,
-			submitted:         cp.Submitted,
-			submittedRevision: cp.SubmittedRevision,
-			verdict:           cp.Verdict,
-			trees:             cp.Trees,
-			pending:           cp.Pending,
-			queued:            cp.Queued,
-			commentsSeen:      cp.CommentsSeen,
-			receipts:          cp.Receipts,
-			projectSnapshot:   cp.ProjectSnapshot,
-			contextSnapshots:  cp.ContextSnapshots,
-			requestID:         cp.RequestID,
-			requests:          cp.Requests,
-			history:           cp.History,
-			priorRuns:         cp.PriorRuns,
-			rejection:         cp.Rejection,
-			summarized:        cp.Summarized,
-		}
-		attempts, err := s.durable.ExecutionRunAttempts(ctx, e.uid)
-		if err != nil {
-			return fmt.Errorf("load attempt provenance for %s: %w", e.uid, err)
-		}
-		attributeLegacyRuns(&e.view, attempts)
-		if e.requests == nil {
-			e.requests = map[string]bool{}
-		}
-		if e.pending == nil {
-			e.pending = map[core.Duty][]pendingMessage{}
-		}
-		if e.commentsSeen == nil {
-			e.commentsSeen = map[string]bool{}
-		}
-		if e.receipts == nil {
-			e.receipts = map[string]commentReceipt{}
-		}
-		if err := s.restoreObservations(ctx, e); err != nil {
-			return err
-		}
-		if err := s.reconcile(ctx, e); err != nil {
-			return err
-		}
-		if err := s.reconcileLostTurns(ctx, e); err != nil {
-			return err
-		}
-		// Reconcile accepted tasks even when the previous process stopped during
-		// Accept. Keep a visible obligation if the store or cleanup is unavailable.
-		settleErr := s.reconcileSettlement(ctx, e)
-		if settleErr != nil || e.view.SettlementPending {
-			e.view.SettlementPending = settleErr != nil
-			if err := s.persistLocked(e); err != nil {
+		e, err := s.restoreExecution(ctx, record)
+		if errors.Is(err, errUnreadable) {
+			if err := s.quarantine(ctx, record, err); err != nil {
 				return err
 			}
+			continue
+		}
+		if err != nil {
+			return err
 		}
 		s.executions[e.view.IssueID] = e
 	}
 	return nil
+}
+
+// restoreExecution rebuilds one execution and settles what the previous process
+// left open. The record is read completely before anything is written, so an
+// unreadable one is left exactly as it was.
+func (s *Service) restoreExecution(ctx context.Context, record store.ExecutionCheckpoint) (*execution, error) {
+	var cp ExecutionCheckpoint
+	if err := json.Unmarshal(record.Data, &cp); err != nil {
+		return nil, fmt.Errorf("%w: decode checkpoint: %w", errUnreadable, err)
+	}
+	if cp.View.IssueID != record.IssueUID || cp.View.Attempt != record.Attempt || cp.View.Phase != Phase(record.Phase) ||
+		cp.View.ObjectiveID != record.ObjectiveID || cp.Request.IssueID != record.IssueUID {
+		return nil, fmt.Errorf("%w: the checkpoint does not match its durable identity or phase", errUnreadable)
+	}
+	e := &execution{
+		uid:             record.UID,
+		version:         record.Version,
+		view:            cp.View,
+		request:         cp.Request,
+		assignee:        restoreParticipant(cp.Assignee, core.DutyAssignee),
+		reviewer:        restoreParticipant(cp.Reviewer, core.DutyReviewer),
+		checkouts:       cp.Checkouts,
+		prepared:        cp.Prepared,
+		submitted:       cp.Submitted,
+		verdict:         cp.Verdict,
+		trees:           cp.Trees,
+		pending:         cp.Pending,
+		queued:          cp.Queued,
+		commentsSeen:    cp.CommentsSeen,
+		receipts:        cp.Receipts,
+		projectSnapshot: cp.ProjectSnapshot,
+		requestID:       cp.RequestID,
+		requests:        cp.Requests,
+		history:         cp.History,
+		priorRuns:       cp.PriorRuns,
+		rejection:       cp.Rejection,
+		summarized:      cp.Summarized,
+	}
+	if len(record.ContextSnapshots) > 0 {
+		if err := json.Unmarshal(record.ContextSnapshots, &e.contextSnapshots); err != nil {
+			return nil, fmt.Errorf("%w: decode context snapshots: %w", errUnreadable, err)
+		}
+	}
+	attempts, err := s.durable.ExecutionRunAttempts(ctx, e.uid)
+	if err != nil {
+		return nil, fmt.Errorf("load attempt provenance for %s: %w", e.uid, err)
+	}
+	attributeLegacyRuns(&e.view, attempts)
+	if e.requests == nil {
+		e.requests = map[string]bool{}
+	}
+	if e.pending == nil {
+		e.pending = map[core.Duty][]pendingMessage{}
+	}
+	if e.commentsSeen == nil {
+		e.commentsSeen = map[string]bool{}
+	}
+	if e.receipts == nil {
+		e.receipts = map[string]commentReceipt{}
+	}
+	if err := s.restoreObservations(ctx, e); err != nil {
+		return nil, err
+	}
+	if err := s.reconcile(ctx, e); err != nil {
+		return nil, err
+	}
+	if err := s.reconcileLostTurns(ctx, e); err != nil {
+		return nil, err
+	}
+	// Reconcile accepted objectives even when the previous process stopped during
+	// Accept. Keep a visible obligation if the store or cleanup is unavailable.
+	settleErr := s.reconcileSettlement(ctx, e)
+	if settleErr != nil || e.view.SettlementPending {
+		e.view.SettlementPending = settleErr != nil
+		if err := s.persistLocked(e); err != nil {
+			return nil, err
+		}
+	}
+	return e, nil
 }
 
 func (s *Service) restoreObservations(ctx context.Context, e *execution) error {
@@ -259,7 +301,7 @@ func (s *Service) restoreObservations(ctx context.Context, e *execution) error {
 		}
 		var observations []agent.Observation
 		if err := json.Unmarshal([]byte(event.Payload), &observations); err != nil {
-			return fmt.Errorf("decode stored run event: %w", err)
+			return fmt.Errorf("%w: decode stored run event: %w", errUnreadable, err)
 		}
 		p := &e.assignee
 		if duty == core.DutyReviewer {
@@ -272,21 +314,20 @@ func (s *Service) restoreObservations(ctx context.Context, e *execution) error {
 
 func restoreParticipant(cp participantCheckpoint, duty core.Duty) participant {
 	return participant{
-		profile:   cp.Profile,
-		model:     cp.Model,
-		duty:      duty,
-		id:        cp.ID,
-		checkouts: cp.Checkouts,
+		profile: cp.Profile,
+		model:   cp.Model,
+		duty:    duty,
+		id:      cp.ID,
 	}
 }
 
 func (s *Service) reconcile(ctx context.Context, e *execution) error {
 	if e.view.Phase == PhaseAccepting {
-		tasks, err := s.store.ListTasks(ctx, e.view.ObjectiveID)
+		status, err := s.store.ObjectiveStatus(ctx, e.view.ObjectiveID)
 		if err != nil {
 			return err
 		}
-		if len(tasks) == 1 && tasks[0].Status == core.TaskAccepted {
+		if status == core.ObjectiveDone {
 			e.transition(PhaseAccepted, "Recovered the Director's recorded acceptance")
 			e.view.AcceptedAt = now()
 		} else {
@@ -297,6 +338,7 @@ func (s *Service) reconcile(ctx context.Context, e *execution) error {
 	if !e.view.Phase.canTransition(PhaseInterrupted) {
 		return nil
 	}
+	e.view.Cause = ""
 	e.transition(PhaseInterrupted, "Application stopped during execution")
 	e.view.ApprovedReview = ""
 	e.verdict = ""
@@ -308,6 +350,7 @@ func cloneAttempt(e *execution) *execution {
 	out := *e
 	out.trace, out.runSpan, out.span, out.turnSeq = nil, nil, nil, 0 // a retry is a new trace
 	out.view.Activity = slices.Clone(e.view.Activity)
+	out.view.EscalatedAttempts = slices.Clone(e.view.EscalatedAttempts)
 	out.pending = maps.Clone(e.pending)
 	out.commentsSeen = maps.Clone(e.commentsSeen)
 	out.receipts = maps.Clone(e.receipts)
@@ -315,8 +358,35 @@ func cloneAttempt(e *execution) *execution {
 	return &out
 }
 
-// reconcileLostTurns reads the Codex session record of each Codex turn the
-// application lost, once, and adds the commands its stream never reported. The
+// recoverClaudeUsage records the usage of the Claude turns the application lost,
+// read from Claude Code's own transcript. A turn that has usage is left alone,
+// so a second start changes nothing; one without a readable transcript keeps
+// its usage unknown. A failure does not fail the restart.
+func (s *Service) recoverClaudeUsage(ctx context.Context, turns []core.TurnSummary) {
+	for _, turn := range turns {
+		if turn.Agent != string(agent.Claude) || turn.State != "INTERRUPTED" || len(turn.Usage) != 0 || turn.NativeSessionID == "" {
+			continue
+		}
+		var next time.Time // the session's following turn has its own requests
+		for _, other := range turns {
+			if other.NativeSessionID == turn.NativeSessionID && other.StartedAt.After(turn.StartedAt) && (next.IsZero() || other.StartedAt.Before(next)) {
+				next = other.StartedAt
+			}
+		}
+		usage := agent.InterruptedClaudeUsage(agent.ClaudeHomes(), turn.NativeSessionID, turn.StartedAt, next)
+		if len(usage) == 0 {
+			continue
+		}
+		if err := s.store.RecordLostTurnUsage(ctx, turn.TurnID, usage); err != nil {
+			s.log.Error(err, "Store.RecordLostTurnUsage", "turn", turn.TurnID)
+		}
+	}
+}
+
+// reconcileLostTurns recovers what the harness's own record knows about the
+// turns the application lost: the tokens of a Claude turn, and the tokens and
+// commands of a Codex turn. It reads the session record of each lost Codex
+// turn, once, and adds the commands its stream never reported. The
 // turn's own process may have run on for seconds after the application died,
 // and a batched call's commands never reach the stream, so without this the
 // Evidence of an interrupted turn would silently omit them. A record that
@@ -324,12 +394,14 @@ func cloneAttempt(e *execution) *execution {
 // never invents a command. A failed lookup does not fail the restart.
 func (s *Service) reconcileLostTurns(ctx context.Context, e *execution) error {
 	var lost []int
+	claude := false
 	for i, run := range e.view.Runs {
 		if run.Harness == string(team.HarnessCodex) && run.CommandTelemetry == "" {
 			lost = append(lost, i)
 		}
+		claude = claude || run.Harness == string(team.HarnessClaude) && len(run.Usage) == 0
 	}
-	if len(lost) == 0 {
+	if len(lost) == 0 && !claude {
 		return nil
 	}
 	turns, err := s.store.ListTurns(ctx, e.view.ObjectiveID, maxRecoveredTurns)
@@ -340,6 +412,9 @@ func (s *Service) reconcileLostTurns(ctx context.Context, e *execution) error {
 	records := make(map[string]core.TurnSummary, len(turns))
 	for _, turn := range turns {
 		records[turn.TurnID] = turn
+	}
+	if claude {
+		s.recoverClaudeUsage(ctx, turns)
 	}
 	changed := false
 	for _, i := range lost {
@@ -369,7 +444,7 @@ func (s *Service) reconcileLostTurns(ctx context.Context, e *execution) error {
 		}
 		s.appendObservations(e, p, run.TurnID, run.Events+1, at, observations)
 		if result.Usage != nil && len(record.Usage) == 0 {
-			if err := s.store.RecordLostTurnUsage(ctx, run.TurnID, *result.Usage); err != nil {
+			if err := s.store.RecordLostTurnUsage(ctx, run.TurnID, []agent.Usage{*result.Usage}); err != nil {
 				s.log.Error(err, "Store.RecordLostTurnUsage", "issue", e.view.IssueKey, "turn", run.TurnID)
 			}
 		}

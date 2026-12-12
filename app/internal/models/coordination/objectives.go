@@ -9,10 +9,8 @@ type Project struct {
 
 // Objective is the record created for a collaboration assignment.
 type Objective struct {
-	ID                 string
-	ProjectID          string
-	Title              string
-	Description        string
-	AcceptanceCriteria string
-	WakeBudget         int
+	ID          string
+	ProjectID   string
+	Title       string
+	Description string
 }

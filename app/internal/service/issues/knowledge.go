@@ -126,7 +126,7 @@ func (s *Service) turnKnowledge(ctx context.Context, e *execution, p *participan
 	}
 	preview, err := s.contextBuilder.BuildExecutionContext(ctx, ExecutionContextSource{
 		Profile: p.profile, Project: e.projectSnapshot, RepositoryDirs: dirs,
-		Task:  e.request.Title + " " + e.request.Description + " " + e.request.AcceptanceCriteria,
+		Task:  e.request.Title + " " + e.request.Description,
 		Phase: phase, KnowledgeDirectory: knowledgeDir, ManifestFirst: s.manifestFirst(ctx),
 	})
 	if err != nil {

@@ -89,7 +89,7 @@ func NormalizeModel(name string) string {
 }
 
 // ParseModel resolves a normalized name to a family and version. ok is false for
-// an alias (family only, version unknown is reported by IsAlias), an unknown
+// an alias (family only, version unknown), an unknown
 // format, or anything else that is not a concrete identifier.
 func ParseModel(name string) (ModelIdentity, bool) {
 	name = NormalizeModel(name)
@@ -117,9 +117,6 @@ func atoi(text string) int {
 	}
 	return n
 }
-
-// IsAlias reports whether name is a bare family alias such as "haiku".
-func IsAlias(name string) bool { return modelFamilies[NormalizeModel(name)] }
 
 // CheckModel compares a requested model with the one the harness reported.
 //

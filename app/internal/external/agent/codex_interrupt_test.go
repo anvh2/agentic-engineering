@@ -206,27 +206,6 @@ func TestResumedTurnAfterAStopDoesNotRepeatTheStoppedTurnsCommands(t *testing.T)
 	}
 }
 
-func TestInterruptedSessionTurnRecoversRefusedCommandsAndGuardsTheTurn(t *testing.T) {
-	start := time.Date(2026, 12, 9, 16, 50, 22, 0, time.UTC)
-	record := rolloutTurnStart(start.Add(time.Second), "turn-1") +
-		rolloutShell(start.Add(5*time.Second), "c2", "git commit -m probe", 128, indexLock, true) +
-		rolloutTurnEnd(start.Add(7*time.Second), "turn_aborted", "turn-1")
-	var events []Event
-	state := newCodexTurnState(interruptThread, func(e Event) { events = append(events, e) })
-	state.started = start
-	state.result.Interrupted = true
-	state.reconcileCommands([]string{homeWithRecord(t, record)})
-	if state.result.CommandTelemetry != CommandTelemetryReconciled || len(events) != 1 {
-		t.Fatalf("telemetry = %s with %d events, want RECONCILED with the refused commit", state.result.CommandTelemetry, len(events))
-	}
-	// A lost turn (neither completed nor interrupted) is still not assessed.
-	lost := newCodexTurnState(interruptThread, nil)
-	lost.reconcileCommands([]string{homeWithRecord(t, record)})
-	if lost.result.CommandTelemetry != "" {
-		t.Fatalf("a lost turn must not claim a telemetry state, got %s", lost.result.CommandTelemetry)
-	}
-}
-
 func rolloutTokens(at time.Time, input, cached, output int64) string {
 	return rolloutRecord(at, "event_msg", map[string]any{"type": "token_count", "info": map[string]any{"total_token_usage": map[string]any{
 		"input_tokens": input, "cached_input_tokens": cached, "cache_write_input_tokens": 0, "output_tokens": output, "reasoning_output_tokens": 0}}})

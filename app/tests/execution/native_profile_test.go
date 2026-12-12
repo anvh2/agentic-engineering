@@ -13,7 +13,7 @@ import (
 // The lean profile reaches both harnesses, it is recorded per run, and the
 // default leaves every turn exactly as before.
 func TestLeanProfileAppliesToBothHarnessesAndIsRecordedPerRun(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Description: testCriteria})
 	f.SetNativeProfile(t, team.NativeProfileLean)
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
@@ -29,7 +29,7 @@ func TestLeanProfileAppliesToBothHarnessesAndIsRecordedPerRun(t *testing.T) {
 }
 
 func TestDefaultProfileLeavesEveryTurnNative(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Description: testCriteria})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)

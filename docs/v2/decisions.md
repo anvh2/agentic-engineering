@@ -59,7 +59,9 @@ Headless native editing permissions, compaction survival and live cancellation r
 
 ## ADR-008 — Runtime-provided turn context and the effective launch configuration (M1)
 
-Status: implemented on `fix/m0.2-native-telemetry` (PR #153, revised 2026-12-09 after review). Integrated with the Environment Doctor on `fix/m0.1-usage-reliability` (PR #147, 2026-12-09), where Working, preview and direct Chat share the resolver. Native benchmark pending. Evidence: [m1-runtime-efficiency.md](m1-runtime-efficiency.md).
+Amended 2026-12-12 by ADR-013: `claim_task` is removed and the runtime also submits and hands off.
+
+Status: implemented on `fix/m0.2-native-telemetry` (PR #153, revised 2026-12-09 after review). Integrated with the Environment Doctor on `fix/m0.1-usage-reliability` (PR #147, 2026-12-09), where Working, preview and direct Chat share the resolver. Native benchmark pending. Evidence: [m1-runtime-efficiency.md](evidence/m1-runtime-efficiency.md).
 
 The runtime gives each turn what it already holds, so the agent does not spend model round-trips fetching it:
 
@@ -102,12 +104,13 @@ Decision:
 - Each turn records `STREAM_COMPLETE`, `RECONCILED`, `PARTIAL` or `UNAVAILABLE`. A missing rollout is `UNAVAILABLE`, never "complete". A lost turn (no completion and no interruption) is not assessed.
 - Amendment 2026-12-10 (found by the BM-3 Stop and Retry exercise on AEP-15): a **stopped** turn is assessed too. Codex had run `git add` and `git commit` (both exit 128) before the owner pressed Stop; the turn was not reconciled, and the Retry resumed the same thread and read only its own turn, so the two refusals never reached Evidence while the Developer's report cited them. An interrupted run is now reconciled from the turn Codex recorded **starting after the run began** (two seconds of clock skew allowed). Without such a turn (the stop came before Codex wrote the new one, or the latest turn is an earlier Stop's) the state is `UNAVAILABLE` and nothing is attributed. A turn whose record shows no stop is `PARTIAL`, and a call still in flight at the stop has no recorded result and is never reported or given an exit code.
 - Amendment 2026-12-10 (found by the BPDT-02 crash exercise): a turn the **application lost** (killed, crashed, power cut) is assessed on the next start, once, by the same rules. The Codex child outlives its parent by seconds and may run more calls after the last event the app stored, so the restart reads the thread's record for the turn that began after the lost turn did, adds the commands the stored stream lacks (source `codex-rollout`), and sets the run's command telemetry (`RECONCILED`, `PARTIAL` when the record shows no stop, `UNAVAILABLE` when no record or no owned turn exists). It reads the default Codex homes only: a turn that ran under a private CODEX_HOME reads as `UNAVAILABLE`. A lost turn's **tokens** are taken the same way: the record's running total for the turn becomes a `PARTIAL` usage row (a lower bound, because a request in flight is not counted), and, being a thread total, the baseline the next turn is measured against, so a Retry no longer carries the lost turn's tokens. A stopped turn gets the same row from the record. The turn's `ended_at` and the crashed trace's end are the last activity the application recorded, not the restart time, so downtime is never turn time.
+- Amendment 2026-12-12 (#189): the **tokens of a lost Claude turn** are read on the next start from Claude Code's own transcript (`projects/*/<session>.jsonl` under `CLAUDE_CONFIG_DIR` or `~/.claude`). Each main-thread request recorded between the turn's start and the session's next turn counts once, with its last counters. The result is a `PARTIAL` row per model without a cost: a request in flight and subagents are not in it. It is never a baseline, and a turn that has usage is not read again. A missing, ambiguous or unreadable transcript, or one in an unknown shape, leaves the usage unknown, not zero. A `PARTIAL` row no longer prevents the next turn from confirming its session totals, because the confirmation is an exact match that fails when the totals hold the lost turn. The processes a crash leaves behind are ended without a restart by a watcher process ([option B](evidence/proposals/crash-process-containment.md), approved by the owner on 2026-12-12).
 
 Alternatives rejected: trusting the stream (the AEP-12 defect), parsing the rollout for every item (duplicates the stream and doubles risk), and failing the turn when the rollout is unreadable (telemetry is observability, not a gate on the work).
 
-## ADR-010 — Acceptance criteria declare how they are established
+## ADR-010 — Acceptance criteria declare how they are established (superseded)
 
-Date: 2026-12-09. Status: accepted (implementation evidence only).
+Date: 2026-12-09. Status: superseded by the owner scope change in #188 on 2026-12-11; the criteria feature is removed. See [current contract](evidence/acceptance-criteria-removal.md). The following records the previous decision.
 
 The reviewer gate treated any criterion whose text contained `test`, `build`, `typecheck`, `lint`, `vet` or `race` as needing a passing test run. A docs-only criterion that mentioned those checks conditionally was downgraded in AEP-12, and a criterion without such a word could be passed with a test run that never happened.
 
@@ -133,3 +136,108 @@ Git ownership: the runtime owns staging, snapshots, refs and delivery. An agent 
 For a Codex Developer the sandbox's refusal of `git add` and `git commit` is binding; "do not try them" is advice. A task or Director may ask for the attempt as a probe, because a refused attempt widens nothing, and the agent reports the refusal exactly. A request for anything the binding rules forbid is answered once, with the nearest allowed alternative. Every bootstrap states this so the outcome no longer depends on which message the agent weighed last (AEP-12: complied once, declined twice).
 
 The sandbox is not weakened. Granting Git metadata would expose the canonical repository's refs and every other worktree.
+
+## ADR-012 — One worktree per issue and repository
+
+Date: 2026-12-12. Status: accepted (owner decision).
+
+The Developer and the Reviewer of an issue share one worktree per linked repository, in every round and retry. Under the CURRENT policy that is the Director's own checkout. Turns stay sequential, and each participant keeps its own native session. Different issues never share a worktree.
+
+- The runtime still captures each handoff as a snapshot commit with a patch and an evidence ref. The reviewer is given the diff of that snapshot.
+- The content must equal the captured tree before a review starts, when it ends and at acceptance. HEAD and branch must not move during a review. Otherwise the verdict is discarded, and the Execution Log names the changed files and the snapshot that was under review.
+- The runtime never resets or deletes changed files. On a retry the Developer is told which files differ from its last captured turn and decides about them; the result is a new snapshot with a new review.
+- Migration 039 moves open executions to the former assignee worktree. The former reviewer worktree stays on disk, unused, until someone removes it. The reviewer starts a new native session, because the old one is bound to the old directory.
+
+Limits: files Git ignores are visible to the reviewer but not part of the snapshot, so a change that works only because of one is caught by the reviewer or by CI, no longer by a clean checkout. With persistent sessions (opt-in), background work that a finished turn left running can still write; a write during a review is detected and discards the verdict, a write during a Developer turn is captured as part of that turn.
+
+Alternative rejected: a second worktree for the reviewer, kept equal to the snapshot. It doubled disk use, dependency installs and caches, and added a synchronization step that the comparison with the captured tree already covers.
+
+## ADR-013 — The Developer's final response is the handoff
+
+Date: 2026-12-12. Status: accepted (owner decision). It follows the principle that agents own engineering judgment and the runtime owns orchestration, isolation, governance, observability and delivery.
+
+- **Assignment.** The runtime assigns the task before a turn that implements, as it already did. The `claim_task` tool is removed. A session that still calls it gets an unknown tool error and changes nothing.
+- **Handoff.** When a Developer turn succeeds and changed files, the runtime captures the snapshot, submits the task and sends the Reviewer the turn's final response, in one transaction, once per turn (`core.HandOff`). The message names the snapshot commit of every repository. The second "complete handoff" turn is gone.
+- **What is not a handoff.** A failed or stopped turn, a turn that changed nothing (`IssueNoChange`), and a task the Developer set to `BLOCKED` with `update_task` (`IssueHandoffIncomplete`). A retry puts a blocked task back in progress.
+- **An empty response** still hands the change over and says that nobody described it. The diff is the evidence, not the text.
+- **The text stays data.** It is redacted like every native output, bounded to 8 KiB in the message and 4 KiB in the task summary, and quoted to the Reviewer as content from another participant. `DISPUTE:` lines beyond the bound are kept. The run keeps the full text.
+
+Tools that stay: `get_objective` and `read_messages` return what the runtime had to cut from a prompt, `send_message` answers the Director and the teammate during a turn, `update_task` is the only way to report a blocker, and `submit_review` records the verdict. (ADR-014 later removed the task and `update_task`.)
+
+The Execution Report page is removed as well. The Execution tab shows its unique content: the attempt's tokens and estimated cost with how many runs reported them, the budget comparison and the persisted summary.
+
+Stored executions, messages, reviews and traces are unchanged and stay readable; runs recorded as "complete handoff" keep that purpose.
+
+## ADR-014 — No Task entity: the issue holds the work, the execution its lifecycle
+
+Date: 2026-12-12. Status: accepted (owner decision). It supersedes the task parts of ADR-013.
+
+Each objective had exactly one task, and the task repeated what the issue and the execution already own: requirements and assignment (the issue), lifecycle (the execution and its attempts). The task, its owner, status, revision and summary are removed, with `update_task`, `AssignTask`, `SetTaskVerdict` and the `tasks` table. No replacement abstraction and no subtasks are introduced.
+
+- **Blocker.** A Developer whose final response starts with a line `BLOCKED:` reports what is missing. Nothing is handed over and the execution fails with `IssueHandoffIncomplete` and the quoted reason (at most 1 KiB). A retry continues the session as before.
+- **Handoff.** `core.HandOff` sends the Reviewer the final response once per turn, under the idempotency key `handoff-<turn>`. The `handoff-` prefix is reserved: an agent's `send_message` with that key is refused, so an agent cannot open the review gate itself. The review gate is "a handoff exists" (`HasHandoff`). The execution view keeps the bounded final response as `submission`.
+- **Acceptance.** `core.AcceptObjective` checks, in one transaction, that the review the Director accepts is the latest and approved, then settles the objective `DONE` and closes its sessions; it is refused while a turn runs. Accepting twice is a no-op. Recovery in `ACCEPTING` reads the objective status. Snapshot integrity is the approved review ID plus the unchanged worktree trees, as before; the task revision is no longer compared.
+- **Objective stays.** The objective remains the collaboration and authorization scope: principal tokens, participants, sessions, messages, reviews, wakes and the issue conversation are keyed by it. Moving those keys to the attempt would touch every MCP call and the session pool for no behavioural gain, so it is not done here.
+
+Migration 040 copies each task summary into the execution view as `submission`, removes `submittedRevision` from checkpoints, settles an objective whose task was accepted but which was left open, and drops the `tasks` table. Executions, messages, reviews, sessions and traces are unchanged.
+
+## ADR-015 — One native process per turn; no automatic wakes or verdict reminder
+
+Date: 2026-12-12. Status: accepted (owner decision). It supersedes the persistent-session parts of earlier entries.
+
+The runtime ran three mechanisms that added processes, turns and state without a behaviour the owner relied on. They are removed; no replacement abstraction is introduced.
+
+- **Persistent native processes.** The opt-in that kept a Claude (stream-json) or Codex (app-server) process alive between turns is removed, with the session pool, the process credential (`aes_`), the execution's retained worktree leases and the `persistentSessions` setting. Every turn starts one native process, which resumes the native session by its ID, so the conversation, its bootstrap and its knowledge paths continue exactly as before. A run takes its worktree leases and closes them when it ends; a lease still held afterwards belongs to a surviving process and is refused (`verifyIdle`). Runs recorded as `PERSISTENT` or `FALLBACK` keep those fields for display. The `desktop_settings.persistent_sessions` column is no longer read.
+- **Automatic agent wakes.** Messages no longer start turns on their own, and the objective's wake budget is gone. The execution's fixed order (Developer, handoff, Reviewer) already starts every turn the workflow needs; the Director starts the rest.
+- **Verdict reminder turn.** A review turn that records no verdict fails the review with `IssueReviewMissing` instead of buying a second turn to ask for one. Retry continues the reviewer's session.
+
+The offline verification executor and other code with no production caller were removed in the same series (dead-code pass, no ADR needed).
+
+## ADR-016 — An escalation waits for the Director without using up an attempt
+
+Date: 2026-12-12. Status: accepted (Director decision on the [M1 extensibility hardening proposal](m1-extensibility-hardening.md), H1).
+
+Before this change, an agent's request for a decision ended the attempt as a failure, used one of the three attempts of a worktree, and was reported as a failure. Three escalations forced a fresh start, which loses the native sessions.
+
+- **What escalates** (`CauseEscalation`):
+  - a `BLOCKED:` handoff, which reports something outside the assignee's control;
+  - a reviewer who keeps a finding the assignee disputed on unchanged content.
+- **What stays a failure:**
+  - an unchanged resubmission without a dispute (no progress);
+  - exhausted review rounds;
+  - runtime and native errors;
+  - limits, budgets and checkpoint failures.
+- **Persisted model unchanged.** The phase stays `FAILED` and the attempt row stays `FAILED`; no migration. The cause is part of the checkpoint view, and the escalated attempts are listed in `escalatedAttempts`. A `WAITING` phase is deferred to M2 #196.
+- **Retry limit.** The retry limit counts the attempts of the current worktrees minus the escalated ones.
+- **Resuming.**
+  - **Authorization.** Resuming an escalation needs the Director's decision: a comment addressed to an agent, waiting for delivery. Without one, `Start` returns `IssueEscalationNeedsDecision` and nothing runs. Nothing resumes an escalation automatically. A fresh start is the Director's other choice and needs no comment.
+  - **What a resume keeps.** It continues the same worktree and native sessions. It keeps the review rounds already used, so it gets no new round budget, and it keeps the cumulative spend and the history. It drops the stale rejection, as every retry does, because the Director's decision is new input.
+- **Reporting.** The cause and `escalatedAttempts` are on the issue view. The run span carries `cause=ESCALATION`. The Execution panel reads "Waiting for your decision" instead of "Execution failed".
+
+Tests: `tests/execution/escalation_test.go` covers:
+
+- an escalation loop past the attempt limit, with a restart;
+- mixed failures and escalations;
+- which outcomes escalate;
+- a fresh start after an escalation.
+
+`TestEscalationResumeKeepsItsRoundsAndDropsTheStaleRejection` covers the resume after a dispute.
+
+## ADR-017 — Issue status is the Director's; Done is reachable from any status by override
+
+Date: 2026-12-12. Status: accepted (Director request on PR #168).
+
+The issue status is the Director's board status. Execution, review and delivery keep their own recorded results and no longer gate the move to Done.
+
+- **Override.** The Director moves an issue to Done from any status (`CompleteManually`), whatever its execution reached: never run, failed, stopped, interrupted, a result in review, or accepted with a delivery that is blocked or whose pull request was closed. The reason is optional, at most 2000 bytes.
+- **Nothing races a turn.** The override is refused while a turn or an acceptance runs (`IssueCompletionNotAllowed`). The desktop confirms, stops the execution, waits until it has stopped, then moves the issue. An acceptance in progress cannot be stopped; the dialog waits for it.
+- **Results stay as recorded.** The override writes only the issue and its activity history. Nothing is marked accepted, completed or merged; nothing is committed, pushed or delivered. Unfinished review or delivery is shown as a warning, never as a refusal.
+- **Done stays Done.** An execution checkpoint no longer moves a Done issue; before, it was refused as stale. A result in review can still be accepted after the override, or withdrawn with Stop so that the issue can be reopened. A delivery that completes later records its own completion and leaves the issue alone. Reopening (Done to Todo) keeps its existing rule.
+- **History.** Every status change records the previous and the new status, the actor (`Director` or `Runtime`) and the time; an override also records its reason. The issue view carries it as `history`. Rows written before actors were recorded named the Director for every change. They are read as the runtime's when the change could only be the runtime's: into or out of In Review, or to Done without an override.
+- **Automated workflow unchanged.** Start, review, acceptance and delivery move the issue as before.
+
+Tests:
+
+- `internal/store/sqlite/working_override_test.go`: the AEP-28 case of an incomplete delivery, a result in review, refusals, and older history rows;
+- `tests/execution/manual_completion_test.go`: stop first, accept or withdraw after the override, a reopened accepted issue, and an optional reason;
+- `app/frontend/tests/done-override.test.mjs`: the warnings, the stop decision and the history lines.

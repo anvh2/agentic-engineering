@@ -111,7 +111,7 @@ func TestSwitchingProjectsNeverReusesTheEarlierScope(t *testing.T) {
 				t.Fatalf("%s: repository %d = %+v, want %s", name, i, repository, repos[i])
 			}
 			for _, other := range foreign {
-				if strings.HasPrefix(repository.AssigneeDir, other) || strings.HasPrefix(repository.ReviewerDir, other) {
+				if strings.HasPrefix(repository.AssigneeDir, other) {
 					t.Fatalf("%s: workspace %s belongs to another project", name, repository.AssigneeDir)
 				}
 			}
@@ -211,7 +211,7 @@ func TestFailedPreflightDiagnosesLeavesNothingAndRetries(t *testing.T) {
 	if worktreeCount(t, p.Repos[0]) != 1 {
 		t.Fatalf("the failed preflight left worktrees behind: %d", worktreeCount(t, p.Repos[0]))
 	}
-	if len(failed.Repositories) != 1 || failed.Repositories[0].AssigneeDir != "" || failed.Repositories[0].ReviewerDir != "" {
+	if len(failed.Repositories) != 1 || failed.Repositories[0].AssigneeDir != "" {
 		t.Fatalf("the view still points at removed worktrees: %+v", failed.Repositories)
 	}
 
@@ -231,13 +231,14 @@ func TestFreshWorktreeWithNestedFrontendAndCachedToolchainRuns(t *testing.T) {
 	fakeToolchain(t)()
 	f := execfixture.New(t, execfixture.Options{})
 	p := f.AddProject(t, "MONO", nil, map[string]string{
-		"app/go.mod":                "module example.com/x\n\ngo 1.26.11\n",
-		"app/frontend/package.json": `{"engines":{"node":">=22"},"devDependencies":{"typescript":"5.7.3"}}`,
+		"app/go.mod":                     "module example.com/x\n\ngo 1.26.11\n",
+		"app/frontend/package.json":      `{"engines":{"node":">=22"},"devDependencies":{"typescript":"5.7.3"}}`,
+		"app/frontend/package-lock.json": `{}`,
 	})
 	queueSuccess(f, map[string]string{"0/hello.txt": "after\n"})
 	f.StartIssue(t, p.IssueID, false)
 	view := f.WaitIssue(t, p.IssueID, issues.PhaseInReview)
-	if warning := activityText(view, "preflight"); !strings.Contains(warning, "app/frontend/package.json has no installed node_modules; run npm ci") {
+	if warning := activityText(view, "preflight"); !strings.Contains(warning, "app/frontend/package.json has no installed node_modules; run npm ci in app/frontend") {
 		t.Fatalf("the missing install must be a warning with a remedy:\n%s", warning)
 	}
 }

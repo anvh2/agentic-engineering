@@ -16,7 +16,7 @@ import (
 // is refused with the reason, and nothing of it is persisted.
 func TestProjectSaveRefusesDependenciesThatCouldNeverDeliver(t *testing.T) {
 	ctx := context.Background()
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	projects, err := f.Service.Projects(ctx, nil, false)
 	if err != nil {
 		t.Fatal(err)

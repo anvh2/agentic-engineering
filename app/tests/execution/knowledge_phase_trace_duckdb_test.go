@@ -26,7 +26,7 @@ func TestRevisionKnowledgeSelectionUsesCurrentTurnInLogAndTraceDuckDB(t *testing
 		t.Fatal(err)
 	}
 	defer func() { _ = recorder.Close(context.Background()) }()
-	options := knowledgeSessionOptions(&persistentSpy{})
+	options := knowledgeSessionOptions()
 	options.Tracer = recorder
 	f := execfixture.New(t, options)
 	f.AssigneeAdapter().Queue(f.Implement(change))

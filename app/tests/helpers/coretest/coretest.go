@@ -10,7 +10,6 @@ import (
 
 	"github.com/go-logr/logr"
 
-	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	storage "github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
@@ -54,11 +53,10 @@ func New(t testing.TB) *Fixture {
 	}
 	wd := t.TempDir()
 	main, err := svc.CreateObjective(ctx, core.ObjectiveInput{
-		ProjectID:          prj.ID,
-		Title:              "fixture objective",
-		AcceptanceCriteria: "messages flow",
-		Participants:       []core.ParticipantInput{{Agent: "claude", Role: "Reviewer", Workdir: wd}, {Agent: "codex", Role: "Developer", Workdir: wd}},
-		Tasks:              []core.TaskInput{{Title: "first"}, {Title: "second"}},
+		ProjectID:    prj.ID,
+		Title:        "fixture objective",
+		Description:  "messages flow",
+		Participants: []core.ParticipantInput{{Agent: "claude", Role: "Reviewer", Workdir: wd}, {Agent: "codex", Role: "Developer", Workdir: wd}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +65,6 @@ func New(t testing.TB) *Fixture {
 		ProjectID:    prj.ID,
 		Title:        "unrelated objective",
 		Participants: []core.ParticipantInput{{Agent: "claude", Role: "Developer", Workdir: wd}},
-		Tasks:        []core.TaskInput{{Title: "foreign"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -79,24 +76,5 @@ func New(t testing.TB) *Fixture {
 		Claude:   main.Participants[ClaudeHandle],
 		Codex:    main.Participants[CodexHandle],
 		Outsider: other.Participants["claude-developer"],
-	}
-}
-
-// StartTurn begins a running turn for a participant and returns its lease;
-// lease.Token is a valid bearer token until EndTurn.
-func (f *Fixture) StartTurn(t testing.TB, participantID string) core.TurnLease {
-	t.Helper()
-	l, err := f.Service.BeginTurn(context.Background(), participantID, core.TriggerHuman, "test turn", "test bootstrap", agent.Binary{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return l
-}
-
-// EndTurn finishes the turn, which revokes its token.
-func (f *Fixture) EndTurn(t testing.TB, l core.TurnLease) {
-	t.Helper()
-	if err := f.Service.FinishTurn(context.Background(), l.TurnID, core.TurnOutcome{}); err != nil {
-		t.Fatal(err)
 	}
 }

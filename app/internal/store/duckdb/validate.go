@@ -48,6 +48,7 @@ var allowedAttributeKeys = map[string]struct{}{
 	"is_error": {}, "result_bytes": {}, "result_sha256_8": {}, "large_result": {}, "latency_ms": {},
 	"request_granularity": {}, "requests_observed": {}, "max_prompt_tokens": {}, "cache_breaks": {},
 	"large_tool_results": {}, "first_request_cache_state": {}, "resume_cache_cold": {}, "native_id_dedup": {}, "reconciled": {},
+	"output_evidence": {},
 	// Configured, requested and effective model and reasoning effort.
 	"requested_model": {}, "effective_model": {}, "check": {}, "binary_version": {},
 	"configured_effort": {}, "requested_effort": {}, "effective_effort": {}, "model_check": {}, "effort_check": {},

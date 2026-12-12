@@ -60,6 +60,24 @@ func ensureChatConversation(ctx context.Context, tx *sql.Tx, key chat.Key) (int6
 
 // ChatConversation returns the stored conversation, empty when nothing was said.
 func (s *Coordination) ChatConversation(ctx context.Context, key chat.Key) (chat.Conversation, error) {
+	return s.chatConversation(ctx, key, `SELECT role, author, body, blocks, error, created_at FROM (
+		SELECT seq, role, author, body, blocks, error, created_at FROM chat_messages
+		WHERE conversation_id = ? ORDER BY seq DESC LIMIT ?) ORDER BY seq`, maxChatMessages)
+}
+
+// ChatRecollection returns the stored conversation as an agent is reminded of
+// it: each text without the space around it and cut to bodyLimit characters,
+// and no tool output. A conversation can hold megabytes of output, and a
+// reminder uses none of it.
+func (s *Coordination) ChatRecollection(ctx context.Context, key chat.Key, bodyLimit int) (chat.Conversation, error) {
+	return s.chatConversation(ctx, key, `SELECT role, author, body, '[]', error, created_at FROM (
+		SELECT seq, role, author, substr(trim(body, ' ' || char(9, 10, 13)), 1, ?3) AS body, error, created_at FROM chat_messages
+		WHERE conversation_id = ?1 ORDER BY seq DESC LIMIT ?2) ORDER BY seq`, maxChatMessages, bodyLimit)
+}
+
+// chatConversation reads a conversation with the given query of its messages,
+// whose first argument is the conversation's id.
+func (s *Coordination) chatConversation(ctx context.Context, key chat.Key, query string, args ...any) (chat.Conversation, error) {
 	conversation := chat.Conversation{
 		Key:         key,
 		LastSession: json.RawMessage("{}"),
@@ -79,9 +97,7 @@ func (s *Coordination) ChatConversation(ctx context.Context, key chat.Key) (chat
 		return conversation, err
 	}
 	conversation.LastSession = json.RawMessage(session)
-	rows, err := s.db.QueryContext(ctx, `SELECT role, author, body, blocks, error, created_at FROM (
-		SELECT seq, role, author, body, blocks, error, created_at FROM chat_messages
-		WHERE conversation_id = ? ORDER BY seq DESC LIMIT ?) ORDER BY seq`, id, maxChatMessages)
+	rows, err := s.db.QueryContext(ctx, query, append([]any{id}, args...)...)
 	if err != nil {
 		return conversation, err
 	}

@@ -5,7 +5,7 @@ import {AcceptIssue,AcceptIssueWithDelivery,CommentOnIssue,CompleteIssueManually
 import {issues as model} from "../wailsjs/go/models";
 import {EventsOn} from "../wailsjs/runtime/runtime";
 import type {AppState} from "../types";
-import {completablePhases,issues,loadBoard,saveIssue,type Issue} from "./work-board";
+import {issues,loadBoard,saveIssue,type Issue} from "./work-board";
 import {initDelivery,loadDelivery} from "./delivery";
 import {refreshIssueConversation} from "./issue-conversation";
 import {totals} from "./usage-totals";
@@ -86,15 +86,12 @@ export async function moveIssue(issueId:string,next:Issue["status"],state:AppSta
  if(!issue||issue.status===next){publish();return;}
  const current=executions.get(issueId);
  const agentWork=assigned(issue.assignee)||assigned(issue.reviewer);
+ // Done from any status is the Director's override, confirmed in a dialog
+ // that stops a running execution first. It accepts, delivers and merges nothing.
+ if(next==="DONE"){notices.delete(issueId);completion=issueId;publish();return;}
  if(current?.active)return tell(issueId,"Stop the execution before moving this issue.");
  if(issue.status==="DONE"&&next==="TODO"){await reopenIssue(issueId);return;}
  if(next==="IN_REVIEW")return tell(issueId,"In Review is set by the runtime after implementation and independent review.");
- // Without an accepted execution an issue reaches Done only through the
- // Director's confirmed override; a reviewed result keeps its acceptance gate.
- if(next==="DONE"&&completablePhases.includes(current?.phase??"")){
-  notices.delete(issueId);completion=issueId;publish();return;
- }
- if(next==="DONE")return tell(issueId,current?.phase==="IN_REVIEW"?"Use Accept in the issue to move it to Done.":"Done requires an independent review and your acceptance.");
  if(current?.phase==="IN_REVIEW")return tell(issueId,"This result waits for you: Accept it, @mention an agent to request changes, or Stop it.");
  notices.delete(issueId);
  if(next==="IN_PROGRESS"&&agentWork){void startIssue(issueId,state);return;}
@@ -110,11 +107,35 @@ export const completionRequest=()=>completion;
 export const completionCancellations=()=>cancelled;
 export function cancelCompletion(){completion="";cancelled++;publish();}
 
-/** Records the confirmed override. Returns the reason it was refused, if it was. */
-export async function completeManually(issueId:string,reason:string):Promise<string>{
- const issue=issues().find(x=>x.id===issueId);
- if(!issue)return "The issue no longer exists.";
+const stopPollMs=500,stopWaitMs=120_000;
+/** Waits until the execution has stopped: the override never races a turn. */
+async function stopped(issueId:string){
+ for(const deadline=Date.now()+stopWaitMs;Date.now()<deadline;await new Promise(r=>setTimeout(r,stopPollMs))){
+  const next=await GetIssueExecution(issueId);
+  if(next.phase)store(next);
+  publish();
+  if(!next.active)return;
+ }
+ throw new Error("The execution is still stopping. Wait until it has stopped, then move the issue to Done again.");
+}
+
+/**
+ * Records the confirmed override, stopping a running execution first and
+ * waiting until it has stopped. Returns the reason it was refused, if it was.
+ */
+export async function completeManually(issueId:string,reason:string,progress:(text:string)=>void=()=>{}):Promise<string>{
+ if(!issues().some(x=>x.id===issueId))return "The issue no longer exists.";
  try{
+  if(executions.get(issueId)?.active){
+   progress("Stopping the execution…");
+   store(await StopIssue(issueId));
+   publish();
+   await stopped(issueId);
+   await loadBoard();
+  }
+  const issue=issues().find(x=>x.id===issueId);
+  if(!issue)return "The issue no longer exists.";
+  progress("Moving to Done…");
   await CompleteIssueManually(issueId,reason,issue.revision);
   completion="";
   notices.delete(issueId);
@@ -188,7 +209,7 @@ export async function commentIssue(issueId:string,body:string,requestId:string=c
  }
 }
 
-export {cacheShare,money,tokens,totals,type Totals} from "./usage-totals";
+export {cacheShare,cumulativeNote,money,nonCacheReadTokens,tokens,totals,type Totals} from "./usage-totals";
 
 export interface Budget {limit:number;spent:number;costRuns:number;runs:number;exceeded:boolean}
 /**

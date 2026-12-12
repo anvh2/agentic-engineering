@@ -11,17 +11,21 @@ import (
 
 func (s *Coordination) LoadExecutions(ctx context.Context) ([]store.ExecutionCheckpoint, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT e.uid, i.uid, coalesce(e.objective_id,''), e.phase,
-		(SELECT max(number) FROM execution_attempts WHERE execution_id = e.id), e.version, e.checkpoint
-		FROM executions e JOIN issues i ON i.id = e.issue_id ORDER BY e.id`)
+		(SELECT max(number) FROM execution_attempts WHERE execution_id = e.id), e.version, e.checkpoint,
+		e.context_snapshots FROM executions e JOIN issues i ON i.id = e.issue_id ORDER BY e.id`)
 	if err != nil {
 		return nil, err
 	}
 	var result []store.ExecutionCheckpoint
 	for rows.Next() {
 		var checkpoint store.ExecutionCheckpoint
+		var snapshots string
 		if err := rows.Scan(&checkpoint.UID, &checkpoint.IssueUID, &checkpoint.ObjectiveID, &checkpoint.Phase,
-			&checkpoint.Attempt, &checkpoint.Version, &checkpoint.Data); err != nil {
+			&checkpoint.Attempt, &checkpoint.Version, &checkpoint.Data, &snapshots); err != nil {
 			return nil, finishRows(rows, "close execution checkpoints", err)
+		}
+		if snapshots != "" {
+			checkpoint.ContextSnapshots = []byte(snapshots)
 		}
 		result = append(result, checkpoint)
 	}
@@ -48,19 +52,24 @@ func (s *Coordination) ExecutionRunAttempts(ctx context.Context, uid string) (ma
 }
 
 func (s *Coordination) SaveExecution(ctx context.Context, cp store.ExecutionCheckpoint) error {
+	var snapshots any // NULL keeps the stored snapshots
+	if cp.ContextSnapshots != nil {
+		snapshots = string(cp.ContextSnapshots)
+	}
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		if cp.Version == 0 {
 			err := singleWrite(tx.ExecContext(ctx, `INSERT INTO executions(uid, issue_id, objective_id, phase, version,
-				checkpoint, created_at, updated_at)
-				SELECT ?, id, nullif(?, ''), ?, 1, ?, ?, ? FROM issues WHERE uid = ?
-				ON CONFLICT(issue_id) DO NOTHING`, cp.UID, cp.ObjectiveID, cp.Phase, string(cp.Data), utcNow(), utcNow(), cp.IssueUID))
+				checkpoint, context_snapshots, created_at, updated_at)
+				SELECT ?, id, nullif(?, ''), ?, 1, ?, coalesce(?, ''), ?, ? FROM issues WHERE uid = ?
+				ON CONFLICT(issue_id) DO NOTHING`, cp.UID, cp.ObjectiveID, cp.Phase, string(cp.Data), snapshots, utcNow(), utcNow(), cp.IssueUID))
 			if err != nil {
 				return err
 			}
 		} else {
 			err := singleWrite(tx.ExecContext(ctx, `UPDATE executions SET objective_id = nullif(?, ''),
-				phase = ?, version = version + 1, checkpoint = ?, updated_at = ? WHERE uid = ? AND version = ?`,
-				cp.ObjectiveID, cp.Phase, string(cp.Data), utcNow(), cp.UID, cp.Version))
+				phase = ?, version = version + 1, checkpoint = ?, context_snapshots = coalesce(?, context_snapshots),
+				updated_at = ? WHERE uid = ? AND version = ?`,
+				cp.ObjectiveID, cp.Phase, string(cp.Data), snapshots, utcNow(), cp.UID, cp.Version))
 			if err != nil {
 				return err
 			}
@@ -103,19 +112,15 @@ func (s *Coordination) SaveExecution(ctx context.Context, cp store.ExecutionChec
 			VALUES (?, ?, ?) ON CONFLICT(issue_id) DO NOTHING`, issueID, cp.IssueUID, utcNow()); err != nil {
 			return err
 		}
-		if cp.ObjectiveID != "" {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO issue_conversation_objectives(issue_id, objective_id)
-				VALUES (?, ?) ON CONFLICT(issue_id, objective_id) DO NOTHING`, issueID, cp.ObjectiveID); err != nil {
-				return err
-			}
-		}
-		if issueNext == issueStatus {
+		// A Done issue stays Done until the Director reopens it: after a manual
+		// override the execution keeps its own phase without moving the issue.
+		if issueNext == issueStatus || issueStatus == working.Done {
 			return nil
 		}
 		if !issueStatus.Allows(issueNext) {
 			return store.ErrStale
 		}
-		if err := updateIssueLifecycle(ctx, tx, issueID, issueStatus, issueNext); err != nil {
+		if err := updateIssueLifecycle(ctx, tx, issueID, issueStatus, issueNext, working.ActorRuntime); err != nil {
 			return err
 		}
 		return nil
@@ -140,14 +145,14 @@ func executionStatuses(phase string, current working.Status) (string, working.St
 	}
 }
 
-func updateIssueLifecycle(ctx context.Context, tx *sql.Tx, id int64, before, after working.Status) error {
+func updateIssueLifecycle(ctx context.Context, tx *sql.Tx, id int64, before, after working.Status, actor string) error {
 	err := singleWrite(tx.ExecContext(ctx, `UPDATE issues SET status = ?, revision = revision + 1,
 		updated_at = ?, record = json_set(record, '$.status', ?) WHERE id = ? AND status = ?`,
 		after, utcNow(), after, id, before))
 	if err != nil {
 		return err
 	}
-	return insertActivity(ctx, tx, id, "STATUS_CHANGED", string(before)+" -> "+string(after))
+	return insertActivity(ctx, tx, id, actor, statusChanged, string(before)+statusArrow+string(after))
 }
 
 func (s *Coordination) LinkExecutionRun(ctx context.Context, uid string, attempt int, turnID string, launch []byte) error {

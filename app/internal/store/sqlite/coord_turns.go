@@ -16,15 +16,10 @@ import (
 
 func (s *Coordination) FindTurnParticipant(ctx context.Context, participantID string) (coordination.TurnParticipant, error) {
 	var p coordination.TurnParticipant
-	err := s.queries.QueryRowContext(ctx, `SELECT p.objective_id, p.username, p.agent, p.workdir, o.status, o.wake_budget, o.wakes_used
+	err := s.queries.QueryRowContext(ctx, `SELECT p.objective_id, p.username, p.agent, p.workdir, o.status
         FROM participants p JOIN objectives o ON o.id = p.objective_id WHERE p.id = ?`, participantID).
-		Scan(&p.ObjectiveID, &p.Username, &p.Provider, &p.Workdir, &p.Status, &p.WakeBudget, &p.WakesUsed)
+		Scan(&p.ObjectiveID, &p.Username, &p.Provider, &p.Workdir, &p.Status)
 	return p, missing(err)
-}
-
-func (s *Coordination) CountWake(ctx context.Context, objectiveID string) error {
-	return singleWrite(s.queries.ExecContext(ctx, `UPDATE objectives SET wakes_used = wakes_used + 1
-        WHERE id = ? AND wakes_used < wake_budget`, objectiveID))
 }
 
 func (s *Coordination) FindActiveSession(ctx context.Context, participantID string) (coordination.TurnSession, error) {
@@ -63,36 +58,9 @@ func (s *Coordination) InsertTurn(ctx context.Context, in coordination.TurnStart
 	return err
 }
 
-// CaptureTurnAgent records the assigned profile, not the registry's latest
-// mutable configuration. Older standalone objectives may lack a Team agent.
-func (s *Coordination) CaptureTurnAgent(ctx context.Context, turnID string) error {
-	_, err := s.queries.ExecContext(ctx, `INSERT INTO agent_run_snapshots(run_id, agent_id, configuration, created_at)
-		SELECT t.id, a.id, json_object('id', p.agent_id, 'username', p.username, 'name', p.agent_name,
-			'role', p.role, 'harness', p.agent, 'model', coalesce(
-				(SELECT json_extract(er.launch, '$.model') FROM execution_runs er WHERE er.turn_id = t.id), p.model),
-			'knowledgeRoot', p.knowledge_root,
-			'languages', json(p.languages), 'assigned', json(p.assigned),
-			'assignedGroups', json(coalesce((SELECT json_extract(er.launch, '$.assignedGroups')
-				FROM execution_runs er WHERE er.turn_id = t.id), '[]')),
-			'binaryPath', se.binary_path, 'binaryVersion', se.binary_version,
-			'workdir', se.workdir, 'instructionsDigest', se.context_digest), t.started_at
-		FROM turns t JOIN sessions se ON se.id = t.session_id
-		JOIN participants p ON p.id = se.participant_id JOIN agents a ON a.uid = p.agent_id
-		WHERE t.id = ?`, turnID)
-	return err
-}
-
 func (s *Coordination) InsertTurnToken(ctx context.Context, turnID, digest string, deadline time.Time) error {
 	_, err := s.queries.ExecContext(ctx, `INSERT INTO turn_tokens(token_sha256, turn_id, expires_at) VALUES (?, ?, ?)`,
 		digest, turnID, deadline.Format(time.RFC3339Nano))
-	return err
-}
-
-func (s *Coordination) RecordWakeCursor(ctx context.Context, participantID string) error {
-	_, err := s.queries.ExecContext(ctx, `UPDATE participants SET notified_seq = MAX(notified_seq, COALESCE((
-        SELECT MAX(m.seq) FROM messages m WHERE m.objective_id = participants.objective_id
-        AND m.from_username <> participants.username AND (m.to_username = '' OR m.to_username = participants.username)), 0))
-        WHERE id = ?`, participantID)
 	return err
 }
 
@@ -165,23 +133,6 @@ func (s *Coordination) FindTurnToken(ctx context.Context, digest string) (coordi
         JOIN objectives o ON o.id = pa.objective_id
         WHERE k.token_sha256 = ? AND k.revoked_at IS NULL AND t.state = 'RUNNING' AND se.state = 'ACTIVE' AND o.status = 'ACTIVE'`,
 		digest).Scan(&p.TurnID, &p.SessionID, &p.ParticipantID, &p.Username, &p.Agent, &p.AgentID, &p.AgentName, &p.Role,
-		&p.Duty, &p.ObjectiveID, &p.ProjectID, scanTime(&expires))
-	return p, expires, missing(err)
-}
-
-// FindSessionTurn is FindTurnToken for a process that outlives its turn: the
-// session's one running turn, with its live credential row, or nothing.
-func (s *Coordination) FindSessionTurn(ctx context.Context, sessionID string) (coordination.Principal, time.Time, error) {
-	var p coordination.Principal
-	var expires time.Time
-	err := s.queries.QueryRowContext(ctx, `SELECT t.id, se.id, pa.id, pa.username, pa.agent, pa.agent_id, pa.agent_name, pa.role, pa.duty, o.id, o.project_id, k.expires_at
-        FROM turns t
-        JOIN turn_tokens k ON k.turn_id = t.id
-        JOIN sessions se ON se.id = t.session_id
-        JOIN participants pa ON pa.id = se.participant_id
-        JOIN objectives o ON o.id = pa.objective_id
-        WHERE se.id = ? AND k.revoked_at IS NULL AND t.state = 'RUNNING' AND se.state = 'ACTIVE' AND o.status = 'ACTIVE'`,
-		sessionID).Scan(&p.TurnID, &p.SessionID, &p.ParticipantID, &p.Username, &p.Agent, &p.AgentID, &p.AgentName, &p.Role,
 		&p.Duty, &p.ObjectiveID, &p.ProjectID, scanTime(&expires))
 	return p, expires, missing(err)
 }

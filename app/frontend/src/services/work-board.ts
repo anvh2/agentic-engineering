@@ -9,11 +9,8 @@ export type Issue = Omit<working.Issue, "status" | "priority" | "comments" | "co
   comments: {id?: string; body: string; at: string}[];
 };
 
-/** Execution states the Director may complete by hand; "" is an issue that never ran. */
-export const completablePhases: readonly string[] = ["", "FAILED", "STOPPED", "INTERRUPTED"];
-/** The manual completion that put an issue in Done, when no accepted execution did. */
-export const manualCompletion = (issue: Issue, phase = "") =>
-  issue.status === "DONE" && completablePhases.includes(phase) ? issue.completions?.at(-1) : undefined;
+/** The Director's override that put an issue in Done, if one did. */
+export {manualDone as manualCompletion} from "./done-override";
 
 export const enumLabel = (value: string) => value.toLowerCase().split("_").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 const legacyKey = "ae-work-board-v1";
@@ -46,11 +43,12 @@ export async function loadBoard(migrate = false): Promise<void> {
       const source = JSON.parse(localStorage.getItem(legacyKey) || "[]");
       const old = Array.isArray(source) ? source : [];
       const normalize = (value: string) => value.trim().toUpperCase().replace(/\s+/g, "_");
-      result = await ImportWorkingIssues(old.map(issue => working.Issue.createFrom({
+      // Forward legacy fields to the Go import decoder before generated models discard them.
+      result = await ImportWorkingIssues(old.map(issue => ({
         ...issue,
         status: normalize(issue.status || "BACKLOG"),
         priority: normalize(issue.priority || "NO_PRIORITY"),
-      })));
+      } as working.Issue)));
     } catch (error) {
       if (String(error).includes("desktop is not ready")) throw error;
       window.alert("Some Working issues could not be imported. The original issues are still on this desktop. " + String(error));
@@ -83,7 +81,6 @@ export function boardContext(project: string) {
       status: issue.status,
       assignee: issue.assignee,
       description: issue.description.slice(0, 240),
-      criteria: issue.criteria.slice(0, 160),
       repository: issue.repository,
     })),
     truncated: all.length > 20,

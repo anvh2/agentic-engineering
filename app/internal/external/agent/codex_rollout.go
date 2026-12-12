@@ -3,6 +3,7 @@ package agent
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
@@ -37,8 +38,9 @@ const (
 	CommandTelemetryUnavailable = "UNAVAILABLE"
 )
 
-// CommandSourceStream and CommandSourceRollout say where an observed command
-// came from, so evidence never presents a reconciled command as a stream event.
+// CommandSourceStream and CommandSourceRollout say where an observed command,
+// or a request's usage, came from, so evidence never presents a reconciled
+// figure as a stream event.
 const (
 	CommandSourceStream  = "stream"
 	CommandSourceRollout = "codex-rollout"
@@ -98,6 +100,47 @@ type RolloutScan struct {
 	// nil when the turn recorded none. Tokens of a request still in flight are
 	// not in it, so it is a lower bound for a turn that did not finish.
 	Usage json.RawMessage
+	// Requests are the model responses of the latest top-level turn, in order,
+	// each with the usage Codex recorded for it (token_usage_record). Empty when
+	// the record holds none, as older Codex versions write none.
+	Requests []RolloutRequest
+	// RequestsComplete says that Requests account for the whole turn: every
+	// record advanced the turn's total by exactly its own usage, and no nested
+	// turn recorded a request of its own.
+	RequestsComplete bool
+}
+
+// RolloutRequest is one model response as Codex recorded it. Input includes
+// the cached and cache-write tokens and Output the reasoning tokens, as Codex
+// reports them; the request ledger normalizes them.
+type RolloutRequest struct {
+	ResponseID string
+	Model      string
+	Usage      rolloutCounters
+	// ToolCalls are the native tool calls the response asked for: the calls
+	// Codex recorded after the previous response and before this one's usage.
+	ToolCalls int
+	// Reconciled says the turn's recorded total advanced by exactly this
+	// request's usage.
+	Reconciled bool
+}
+
+// rolloutCounters are the token counters of a Codex usage object.
+type rolloutCounters struct {
+	Input      int64 `json:"input_tokens"`
+	Cached     int64 `json:"cached_input_tokens"`
+	CacheWrite int64 `json:"cache_write_input_tokens"`
+	Output     int64 `json:"output_tokens"`
+	Reasoning  int64 `json:"reasoning_output_tokens"`
+}
+
+func (c rolloutCounters) plus(o rolloutCounters) rolloutCounters {
+	return rolloutCounters{Input: c.Input + o.Input, Cached: c.Cached + o.Cached, CacheWrite: c.CacheWrite + o.CacheWrite,
+		Output: c.Output + o.Output, Reasoning: c.Reasoning + o.Reasoning}
+}
+
+func (c rolloutCounters) valid() bool {
+	return c.Input >= 0 && c.Cached >= 0 && c.CacheWrite >= 0 && c.Output >= 0 && c.Reasoning >= 0 && c.Cached+c.CacheWrite <= c.Input
 }
 
 var threadIDPattern = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z-]{7,63}$`)
@@ -177,7 +220,44 @@ type rolloutLine struct {
 		Info struct {
 			TotalTokenUsage json.RawMessage `json:"total_token_usage"`
 		} `json:"info"`
+		// A token_usage_record carries one response's own usage and the turn's
+		// running total after it.
+		ResponseID     string           `json:"response_id"`
+		Usage          *rolloutCounters `json:"usage"`
+		TurnTokenUsage *rolloutCounters `json:"turn_token_usage"`
 	} `json:"payload"`
+}
+
+// requestRecords collects the per-response usage records of one top-level
+// turn and checks that they chain into the turn's running total.
+type requestRecords struct {
+	turnID   string
+	requests []RolloutRequest
+	total    rolloutCounters
+	tools    int  // tool calls recorded since the previous response
+	broken   bool // a record did not chain, was malformed or belongs to a nested turn
+}
+
+func (r *requestRecords) add(entry rolloutLine) {
+	p := entry.Payload
+	if p.TurnID != r.turnID {
+		// A nested turn's requests are not in this turn's total; the records
+		// then no longer account for the turn exactly.
+		r.broken = true
+		return
+	}
+	if p.ResponseID == "" || p.Usage == nil || !p.Usage.valid() {
+		r.broken = true
+		return
+	}
+	reconciled := p.TurnTokenUsage != nil && *p.TurnTokenUsage == r.total.plus(*p.Usage)
+	if p.TurnTokenUsage != nil {
+		r.total = *p.TurnTokenUsage
+	}
+	r.broken = r.broken || !reconciled
+	r.requests = append(r.requests, RolloutRequest{ResponseID: p.ResponseID, Model: p.Model, Usage: *p.Usage,
+		ToolCalls: r.tools, Reconciled: reconciled})
+	r.tools = 0
 }
 
 // scanRollout parses rollout JSONL. Calls and results are matched by call ID,
@@ -191,6 +271,7 @@ func scanRollout(r io.Reader) RolloutScan {
 	calls := map[string]string{} // call ID to the script
 	var order []string
 	results := map[string]json.RawMessage{}
+	var records requestRecords
 	reader := bufio.NewReaderSize(r, 1<<20)
 	for {
 		line, err := readBoundedLine(reader)
@@ -201,6 +282,7 @@ func scanRollout(r io.Reader) RolloutScan {
 				// A thread's record holds every turn, and a resumed turn appends to it.
 				// Only the latest top-level turn belongs to the turn being reconciled.
 				calls, order, results = map[string]string{}, nil, map[string]json.RawMessage{}
+				records = requestRecords{turnID: entry.Payload.TurnID}
 				model, effort, usage = "", "", nil
 				aborted = false
 				started, _ = time.Parse(time.RFC3339Nano, entry.Timestamp)
@@ -217,6 +299,12 @@ func scanRollout(r io.Reader) RolloutScan {
 				len(entry.Payload.Info.TotalTokenUsage) > 0 && string(entry.Payload.Info.TotalTokenUsage) != "null" {
 				usage = append(json.RawMessage(nil), entry.Payload.Info.TotalTokenUsage...)
 			}
+		} else if len(line) > 0 && bytes.Contains(line, []byte(`"token_usage_record"`)) {
+			var entry rolloutLine
+			if json.Unmarshal(line, &entry) == nil && entry.Type == "token_usage_record" && records.turnID != "" &&
+				(entry.Payload.RootTurnID == "" || entry.Payload.RootTurnID == records.turnID) {
+				records.add(entry)
+			}
 		} else if len(line) > 0 && bytes.Contains(line, []byte(`"turn_context"`)) {
 			var entry rolloutLine
 			if json.Unmarshal(line, &entry) == nil && entry.Type == "turn_context" &&
@@ -228,6 +316,7 @@ func scanRollout(r io.Reader) RolloutScan {
 			if json.Unmarshal(line, &entry) == nil && entry.Type == "response_item" {
 				switch entry.Payload.Type {
 				case "custom_tool_call":
+					records.tools++
 					if entry.Payload.Name == codeModeToolName && entry.Payload.CallID != "" {
 						if _, seen := calls[entry.Payload.CallID]; !seen {
 							order = append(order, entry.Payload.CallID)
@@ -238,6 +327,13 @@ func scanRollout(r io.Reader) RolloutScan {
 					results[entry.Payload.CallID] = entry.Payload.Output
 				}
 			}
+		} else if len(line) > 0 && bytes.Contains(line, []byte(`"response_item"`)) && bytes.Contains(line, []byte(`_call"`)) {
+			// Any other native tool call (function_call, local_shell_call, ...)
+			// is asked for by the response whose usage is recorded next.
+			var entry rolloutLine
+			if json.Unmarshal(line, &entry) == nil && entry.Type == "response_item" && strings.HasSuffix(entry.Payload.Type, "_call") {
+				records.tools++
+			}
 		}
 		if err != nil {
 			break
@@ -245,6 +341,7 @@ func scanRollout(r io.Reader) RolloutScan {
 	}
 	scan.Model, scan.Effort = model, effort
 	scan.TurnStarted, scan.Aborted, scan.Usage = started, aborted, usage
+	scan.Requests, scan.RequestsComplete = records.requests, len(records.requests) > 0 && !records.broken
 	for _, id := range order {
 		scan.Batches++
 		commands, reason := resolveBatch(id, calls[id], results[id])
@@ -519,6 +616,10 @@ type commandReconciliation struct {
 	State   string
 	// Reason explains PARTIAL and UNAVAILABLE.
 	Reason string
+	// Requests and RequestsComplete are the turn's per-response usage records
+	// (see RolloutScan).
+	Requests         []RolloutRequest
+	RequestsComplete bool
 }
 
 // turnScope says which turn of a thread's record belongs to the run being
@@ -564,7 +665,8 @@ func reconcileRollout(homes []string, threadID string, streamed []string, scope 
 	for i := range missing {
 		missing[i].Output = boundedText(missing[i].Output, maxReconciledOutput)
 	}
-	out := commandReconciliation{Missing: missing, State: CommandTelemetryState(scan, len(missing)), Model: scan.Model, Effort: scan.Effort}
+	out := commandReconciliation{Missing: missing, State: CommandTelemetryState(scan, len(missing)), Model: scan.Model, Effort: scan.Effort,
+		Requests: scan.Requests, RequestsComplete: scan.RequestsComplete}
 	if scope.Interrupted {
 		out.Usage = interruptedUsage(scan)
 	}
@@ -671,6 +773,7 @@ func (s *codexStream) reconcileCommands(scope turnScope) {
 			}
 		}
 	}
+	s.reportRequests(r, scope)
 	for _, command := range r.Missing {
 		raw, err := json.Marshal(command.eventBody())
 		if err != nil {
@@ -683,6 +786,35 @@ func (s *codexStream) reconcileCommands(scope turnScope) {
 		}
 	}
 	r.apply(&s.result)
+}
+
+// reportRequests reports each response the turn's record holds as a
+// request.observed event, the per-request evidence the exec stream lacks. When
+// the records account for the whole turn they also give the turn's peak
+// request context; otherwise it stays unknown.
+func (s *codexStream) reportRequests(r commandReconciliation, scope turnScope) {
+	var peak int64
+	for i, request := range r.Requests {
+		peak = max(peak, request.Usage.Input)
+		raw, err := json.Marshal(map[string]any{
+			"type": "request.observed", "source": CommandSourceRollout, "id": request.ResponseID, "ordinal": i + 1,
+			"model": cmp.Or(request.Model, r.Model), "input": request.Usage.Input, "cached": request.Usage.Cached,
+			"cache_write": request.Usage.CacheWrite, "output": request.Usage.Output, "reasoning": request.Usage.Reasoning,
+			"reconciled": request.Reconciled, "tool_calls": request.ToolCalls,
+		})
+		if err != nil {
+			continue
+		}
+		s.seq++
+		if s.emit != nil {
+			s.emit(Event{Seq: s.seq, Type: "request.observed", NativeID: s.result.NativeSessionID, Raw: raw})
+		}
+	}
+	if !r.RequestsComplete || scope.Interrupted || len(s.result.Usage) != 1 {
+		return
+	}
+	// Input includes cached and cache-write tokens, so it is the whole prompt.
+	s.result.Usage[0].PeakContext = &peak
 }
 
 func boundedText(text string, limit int) string {

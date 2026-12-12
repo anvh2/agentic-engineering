@@ -18,7 +18,6 @@ import (
 	"github.com/go-logr/logr"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
 	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
@@ -35,7 +34,6 @@ type TurnStore interface {
 	BeginTurn(context.Context, string, core.Trigger, string, string, agent.Binary, ...coordination.RunBinding) (core.TurnLease, error)
 	FinishTurn(context.Context, string, core.TurnOutcome) error
 	RecordNativeSessionID(context.Context, string, string) error
-	PendingWakeParticipants(context.Context, int) ([]core.ParticipantRecord, error)
 }
 
 type Adapter interface {
@@ -47,7 +45,6 @@ type Adapter interface {
 // member means that provider gets no telemetry configuration.
 type TelemetryTargets struct {
 	Claude *agent.ClaudeTelemetry
-	Codex  *agent.CodexTelemetryTarget
 }
 
 type Config struct {
@@ -63,15 +60,7 @@ type Config struct {
 	Lease               *os.File
 	NativeTurnLimit     int
 	Adapters            []Adapter
-	// PersistentClaude, when set, runs Claude turns that ask for it through a
-	// process that outlives the turn. It is opt-in per turn (TurnRequest.Persistent)
-	// and falls back to the ordinary adapter itself. If it has a Close method the
-	// runner calls it on shutdown.
-	PersistentClaude Adapter
-	// PersistentCodex uses the native app-server protocol when opted in.
-	// It remains disabled when nil and is closed with the runner.
-	PersistentCodex Adapter
-	Log             logr.Logger
+	Log                 logr.Logger
 }
 
 type Runner struct {
@@ -82,11 +71,7 @@ type Runner struct {
 	nativeTurnLimit int
 	launched        map[agent.Kind]int
 	agents          map[agent.Kind]Adapter
-	persistent      Adapter
-	persistentCodex Adapter
 	log             logr.Logger
-	wakeSignal      chan struct{}
-	wakeCancel      context.CancelFunc
 
 	mu      sync.Mutex
 	active  map[string]context.CancelFunc
@@ -110,14 +95,9 @@ type TurnReport struct {
 	NativeSessionID string `json:"nativeSessionId"`
 	ToolFailures    int    `json:"toolFailures"`
 	ModelRejected   bool   `json:"modelRejected"`
-	// Transport is how the turn reached the harness (agent.Transport*); empty for
-	// an adapter with no persistent mode. FallbackReason explains a fallback.
-	Transport       string `json:"transport,omitempty"`
-	FallbackReason  string `json:"fallbackReason,omitempty"`
-	UsageUnverified bool   `json:"usageUnverified,omitempty"`
-	// ProcessReused: a persistent turn ran in a live process kept from an
-	// earlier turn rather than a process started for it.
-	ProcessReused bool `json:"processReused,omitempty"`
+	BudgetReached   bool   `json:"budgetReached"`
+	// Transport is how the turn reached the harness (agent.TransportProcess).
+	Transport string `json:"transport,omitempty"`
 	// CommandTelemetry says how completely the turn's commands were observed
 	// (agent.CommandTelemetry*); empty when it was not assessed.
 	// CommandsReconciled counts commands recovered from the Codex session record.
@@ -159,12 +139,9 @@ type TurnRequest struct {
 	// Launch is the turn's effective launch configuration (agent.ResolveLaunch).
 	// The zero value launches the harness exactly as configured.
 	Launch agent.LaunchConfig
-	// Persistent asks for a process that outlives the turn where the harness
-	// supports it. The turn still succeeds on the per-turn path when it cannot.
-	Persistent bool
 }
 
-// Start initializes the independent runner and starts its managed wake loop.
+// Start initializes the independent runner.
 // Transport and database ownership stay with the composition root.
 func Start(ctx context.Context, cfg Config) (*Runner, error) {
 	if !filepath.IsAbs(cfg.EvidenceDir) || cfg.Service == nil || cfg.MCPURL == "" {
@@ -186,17 +163,10 @@ func Start(ctx context.Context, cfg Config) (*Runner, error) {
 		lease:               cfg.Lease,
 		nativeTurnLimit:     cfg.NativeTurnLimit,
 		launched:            make(map[agent.Kind]int),
-		persistent:          cfg.PersistentClaude,
-		persistentCodex:     cfg.PersistentCodex,
 		log:                 cfg.Log,
 		active:              make(map[string]context.CancelFunc),
-		wakeSignal:          make(chan struct{}, 1),
 		agents:              adapters,
 	}
-	wakeCtx, cancel := context.WithCancel(ctx)
-	r.wakeCancel = cancel
-	r.wg.Add(1)
-	go r.wakeLoop(wakeCtx)
 	return r, nil
 }
 
@@ -214,41 +184,17 @@ func (r *Runner) NotifyMessage(objectiveID string) {
 	if observe != nil {
 		observe(objectiveID)
 	}
-	select {
-	case r.wakeSignal <- struct{}{}:
-	default:
-	}
 }
 
 // Close stops intake, cancels turns, and waits for them to revoke their leases.
 func (r *Runner) Close() {
 	r.mu.Lock()
 	r.closing = true
-	r.wakeCancel()
 	for _, cancel := range r.active {
 		cancel()
 	}
 	r.mu.Unlock()
 	r.wg.Wait()
-	if closer, ok := r.persistent.(interface{ Close() }); ok {
-		closer.Close()
-	}
-	if closer, ok := r.persistentCodex.(interface{ Close() }); ok {
-		closer.Close()
-	}
-}
-
-// ReleaseSessions stops the persistent native processes of the given runtime
-// sessions and revokes their credentials. Sessions without a process are left
-// alone, and the native sessions stay resumable.
-func (r *Runner) ReleaseSessions(ids ...string) {
-	for _, adapter := range []Adapter{r.persistent, r.persistentCodex} {
-		if evictor, ok := adapter.(interface{ Evict(string) }); ok {
-			for _, id := range ids {
-				evictor.Evict(id)
-			}
-		}
-	}
 }
 
 func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, error) {
@@ -282,11 +228,6 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	adapter := r.agents[kind]
 	if adapter == nil {
 		return TurnReport{}, errors.New("unsupported agent provider")
-	}
-	if req.Persistent && kind == agent.Claude && r.persistent != nil {
-		adapter = r.persistent
-	} else if req.Persistent && kind == agent.Codex && r.persistentCodex != nil {
-		adapter = r.persistentCodex
 	}
 
 	var binding []coordination.RunBinding
@@ -342,12 +283,8 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 		SessionID:           lease.SessionID,
 	}
 	if r.telemetry != nil {
-		targets := r.telemetry()
-		switch kind {
-		case agent.Claude:
-			spec.Telemetry = targets.Claude
-		case agent.Codex:
-			spec.CodexTelemetry = targets.Codex
+		if kind == agent.Claude {
+			spec.Telemetry = r.telemetry().Claude
 		}
 	}
 	if lease.NewSession && kind == agent.Claude {
@@ -402,18 +339,13 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 		Resumed:  !lease.NewSession,
 		StartErr: err,
 		// Only runtime evidence that the turn never reached a native process
-		// (not dispatched, process not started, persistent session busy) keeps
+		// (not dispatched, process not started) keeps
 		// the native session resumable. Zero events is not such evidence: a
 		// process can start, act and die before writing anything.
 		HarnessNotStarted: err != nil && !lease.NewSession && lease.NativeSessionID != "" &&
-			(!dispatched || errors.Is(err, agent.ErrNotStarted) || errors.Is(err, agent.ErrSessionBusy)),
+			(!dispatched || errors.Is(err, agent.ErrNotStarted)),
 		LogPath:   logPath,
 		LogSHA256: logDigest,
-	}
-	if result.UsageUnverified {
-		// The raw native events remain in the turn evidence. Unknown persistent
-		// usage scope must not enter per-turn totals or HARD budget accounting.
-		outcome.Result.Usage = nil
 	}
 	// Finishing must revoke the credential even if the invoking UI operation
 	// was cancelled. A bounded shutdown context is intentionally detached.
@@ -436,8 +368,8 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	report.NativeSessionID = result.NativeSessionID
 	report.ToolFailures = result.ToolFailures
 	report.ModelRejected = agent.ModelRejected(result.NativeError)
-	report.Transport, report.FallbackReason, report.UsageUnverified = result.Transport, result.FallbackReason, result.UsageUnverified
-	report.ProcessReused = result.ProcessReused
+	report.BudgetReached = result.NativeError == agent.ErrBudgetReached
+	report.Transport = result.Transport
 	report.CommandTelemetry, report.CommandTelemetryReason = result.CommandTelemetry, result.CommandTelemetryReason
 	report.CommandsReconciled = result.CommandsReconciled
 	report.EvidencePath = logPath
@@ -450,7 +382,7 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	} else if result.ExitCode == 0 && result.NativeError == "" {
 		report.State = "SUCCEEDED"
 	} else {
-		if result.NativeError == agent.ErrCollaborationUnavailable {
+		if agent.RuntimeVerdict(result.NativeError) {
 			report.Error = result.NativeError
 		} else {
 			report.Error = fmt.Sprintf("native turn failed (exit code %d)", result.ExitCode)
@@ -541,50 +473,6 @@ func (r *Runner) execute(ctx context.Context, adapter Adapter, spec agent.TurnSp
 		return result, path, "", fmt.Errorf("write evidence: %w", errors.Join(writeErr, runErr))
 	}
 	return result, path, hex.EncodeToString(digest.Sum(nil)), runErr
-}
-
-func (r *Runner) wakeLoop(ctx context.Context) {
-	defer r.wg.Done()
-	ticker := time.NewTicker(15 * time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-r.wakeSignal:
-		case <-ticker.C:
-		}
-		pending, err := r.service.PendingWakeParticipants(ctx, 8)
-		if err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			// The coordination service owns errors from its queries.
-			continue
-		}
-		for _, p := range pending {
-			if ctx.Err() != nil {
-				return
-			}
-			name := "Claude"
-			if p.Agent == string(agent.Codex) {
-				name = "Codex"
-			}
-			status := discovery.Scan(ctx, name, "")
-			if status.State != "Connected" {
-				continue
-			}
-			_, err := r.RunTurn(ctx, TurnRequest{
-				ParticipantID: p.ID,
-				Trigger:       core.TriggerWake,
-				Prompt:        "You have a collaboration message. Read messages and your objective through authenticated MCP, then act only within native permissions.",
-				Binary:        agent.Binary{Kind: agent.Kind(p.Agent), Path: status.Path, Version: status.Version},
-			})
-			if err != nil && ctx.Err() == nil {
-				r.log.Error(err, "wake turn failed", "participant_id", p.ID)
-			}
-		}
-	}
 }
 
 // nativeModel maps the Team UI's "Default" to the harness default model.

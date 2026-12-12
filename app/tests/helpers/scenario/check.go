@@ -26,8 +26,8 @@ type Expect struct {
 	Bootstrap    string     `json:"bootstrap,omitempty"`
 	Instructions TextExpect `json:"instructions,omitempty"`
 	Prompt       TextExpect `json:"prompt,omitempty"`
-	// Criteria are substrings of the acceptance criteria pulled with get_objective.
-	Criteria []string `json:"criteria,omitempty"`
+	// Description expectations are substrings of the requirements pulled with get_objective.
+	Description []string `json:"description,omitempty"`
 	// Messages constrain the unread messages pulled with read_messages.
 	Messages TextExpect `json:"messages,omitempty"`
 	// Discoverable and NotDiscoverable are knowledge document ids in the
@@ -48,7 +48,7 @@ type Observed struct {
 	NewSession   bool
 	Instructions string
 	Prompt       string
-	Criteria     string
+	Description  string
 	Messages     []string
 	// Present lists the Evidence paths that exist in the turn's worktrees.
 	Present []string
@@ -111,9 +111,9 @@ func Check(expect Expect, got Observed) []Violation {
 	text("instructions", got.Instructions, expect.Instructions)
 	text("prompt", got.Prompt, expect.Prompt)
 	text("messages", strings.Join(got.Messages, "\n"), expect.Messages)
-	for _, want := range expect.Criteria {
-		if !strings.Contains(got.Criteria, want) {
-			add(MissingContext, "acceptance criteria lack %q", want)
+	for _, want := range expect.Description {
+		if !strings.Contains(got.Description, want) {
+			add(MissingContext, "issue description lacks %q", want)
 		}
 	}
 	index := got.Instructions + "\n" + got.Prompt

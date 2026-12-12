@@ -170,15 +170,16 @@ type pullRequest struct {
 
 // fakeProvider is the mocked remote provider boundary.
 type fakeProvider struct {
-	mu        sync.Mutex
-	byBranch  map[string]*pullRequest
-	next      int
-	merges    []string
-	creates   int
-	ready     int
-	crashNew  func() // runs after a pull request was created, before the caller sees it
-	failMerge error
-	unreach   bool
+	mu         sync.Mutex
+	byBranch   map[string]*pullRequest
+	next       int
+	merges     []string
+	creates    int
+	ready      int
+	crashNew   func() // runs after a pull request was created, before the caller sees it
+	retargetTo string // the target branch is changed while the merge runs
+	failMerge  error
+	unreach    bool
 	// afterMerge runs once after a merge took effect, before the caller sees it.
 	afterMerge func()
 	// headOf reports the commit a pushed branch holds, as the provider sees it.
@@ -265,11 +266,11 @@ func (p *fakeProvider) MarkReady(_ context.Context, _ remote.Repository, number 
 	return nil
 }
 
-func (p *fakeProvider) Merge(_ context.Context, _ remote.Repository, number int, expectedHead string) (string, error) {
+func (p *fakeProvider) Merge(_ context.Context, _ remote.Repository, number int, expectedHead string) (remote.PullRequest, error) {
 	p.mu.Lock()
 	if p.failMerge != nil {
 		p.mu.Unlock()
-		return "", p.failMerge
+		return remote.PullRequest{}, p.failMerge
 	}
 	for _, pr := range p.byBranch {
 		if pr.Number != number {
@@ -277,21 +278,24 @@ func (p *fakeProvider) Merge(_ context.Context, _ remote.Repository, number int,
 		}
 		if pr.Head != expectedHead {
 			p.mu.Unlock()
-			return "", errors.New("the head does not match")
+			return remote.PullRequest{}, errors.New("the head does not match")
 		}
 		pr.State, pr.MergeCommit = remote.Merged, "merge-"+expectedHead[:8]
+		if p.retargetTo != "" {
+			pr.BaseBranch = p.retargetTo
+		}
 		p.merges = append(p.merges, expectedHead)
-		commit, hook := pr.MergeCommit, p.afterMerge
+		merged, hook := pr.PullRequest, p.afterMerge
 		p.afterMerge = nil
 		p.mu.Unlock()
 		if hook != nil {
 			hook()
-			return "", context.Canceled
+			return remote.PullRequest{}, context.Canceled
 		}
-		return commit, nil
+		return merged, nil
 	}
 	p.mu.Unlock()
-	return "", errors.New("no such pull request")
+	return remote.PullRequest{}, errors.New("no such pull request")
 }
 
 // fakeRegistry is the mocked package registry boundary.

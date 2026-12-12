@@ -50,7 +50,7 @@ func TestE2E14NativeFaults(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			f := execfixture.New(t, execfixture.Options{Criteria: healthCriteria, MCP: true})
+			f := execfixture.New(t, execfixture.Options{Description: healthCriteria, MCP: true})
 			tc.queue(f)
 			f.Start(t)
 			view := f.Wait(t, issues.PhaseFailed)
@@ -86,7 +86,7 @@ func TestE2E14NativeFaults(t *testing.T) {
 // An unavailable harness is refused before any native turn runs, and the
 // Director can fix it and start again.
 func TestE2E14UnavailableHarnessRunsNoTurn(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: healthCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: healthCriteria})
 	f.SetResolver(func(string, string) (string, error) { return "", errors.New("claude binary was not found") })
 	view, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: f.IssueID})
 	if err == nil && view.Phase != issues.PhaseFailed {

@@ -417,12 +417,21 @@ func (t *requestTracer) emitRequest(r agent.RequestRecord) {
 		"cache_creation_tokens": strconv.FormatInt(r.CacheWrite, 10), "output_tokens": strconv.FormatInt(r.Output, 10),
 		"prompt_tokens": strconv.FormatInt(r.Prompt, 10), "prompt_growth_tokens": strconv.FormatInt(r.Growth, 10),
 		"cache_state": r.CacheState, "tool_calls": strconv.Itoa(r.ToolCalls), "evidence": "OBSERVED", "cache_state_evidence": "DERIVED",
-		"reconciled": strconv.FormatBool(r.Reconciled),
+		"reconciled": strconv.FormatBool(r.Reconciled), "output_evidence": outputEvidence(r),
 	}
 	if r.Reasoning > 0 {
 		attrs["reasoning_tokens"] = strconv.FormatInt(r.Reasoning, 10)
 	}
 	t.emit("model.request", r.MessageID, attrs)
+}
+
+// outputEvidence says whether a request's output count is its final one or
+// the count a stream event carried so far, which only bounds it from below.
+func outputEvidence(r agent.RequestRecord) string {
+	if r.OutputFinal {
+		return "FINAL"
+	}
+	return "STREAM_LOWER_BOUND"
 }
 
 // toolCorrelation says how a tool call relates to a model request. Claude
@@ -512,34 +521,6 @@ func modelKey(value string) string {
 	return value
 }
 
-// traceVerification records each criterion verdict observed in a review.
-func (s *Service) traceVerification(e *execution, results []CriterionResult, approved bool) {
-	trace := e.trace
-	if trace == nil {
-		return
-	}
-	parent := e.span
-	if parent == nil {
-		parent = e.runSpan
-	}
-	span := trace.Start(parent, "VERIFICATION", "acceptance.verify", observability.SourceAeRuntime, "", nil)
-	for _, r := range results {
-		verdict := observability.AcceptanceVerdictUnverified
-		switch r.Status {
-		case "PASSED", StatusNotApplicable:
-			verdict = observability.AcceptanceVerdictPassed
-		case "FAILED":
-			verdict = observability.AcceptanceVerdictFailed
-		}
-		trace.Acceptance(span, r.ID, verdict, "")
-	}
-	status := observability.SpanStatusSucceeded
-	if !approved {
-		status = observability.SpanStatusFailed
-	}
-	span.End(status, nil)
-}
-
 // traceDelivery records the per-repository delivery assessment.
 func (s *Service) traceDelivery(e *execution) {
 	trace := e.trace
@@ -578,6 +559,10 @@ func (s *Service) traceRunEnd(e *execution, err error) {
 	attrs := map[string]string{"phase": string(e.view.Phase)}
 	for k, v := range errorAttributes(err) {
 		attrs[k] = v
+	}
+	if e.view.Cause != "" {
+		// Escalations are reported apart from failures.
+		attrs["cause"] = string(e.view.Cause)
 	}
 	status := spanStatus(err)
 	if e.view.Phase == PhaseStopped {
@@ -651,6 +636,9 @@ func (s *Service) TraceResolver(ctx context.Context) tracing.Resolver {
 		view, err := s.Get(ctx, t.IssueUID)
 		if err != nil || view.Phase == "" {
 			return "", false
+		}
+		if view.Phase == PhaseQuarantined {
+			return "", false // how it ended is not known
 		}
 		if view.Attempt > t.Attempt {
 			return observability.TraceStatusStopped, true

@@ -275,6 +275,26 @@ func TestChangedAppliedMigrationIsRefused(t *testing.T) {
 	}
 }
 
+func TestOpenRefusesMissingMigrationLedgerEntry(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "missing-migration.sqlite")
+	db, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, db, "DELETE FROM schema_migrations WHERE version = 31")
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(ctx, path)
+	if reopened != nil {
+		defer reopened.Close()
+	}
+	if !errors.Is(err, ErrSchemaDrift) {
+		t.Fatalf("Open with a missing migration record returned %v, want ErrSchemaDrift", err)
+	}
+}
+
 // Drift no forward migration repairs is reported with what is missing.
 func TestSchemaMissingPartOfItsHistoryIsRefused(t *testing.T) {
 	ctx := context.Background()

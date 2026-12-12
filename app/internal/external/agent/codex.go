@@ -111,13 +111,13 @@ func (s *codexStream) line(line []byte) {
 		} `json:"item"`
 	}
 	if err := json.Unmarshal(line, &ev); err != nil || ev.Type == "" {
-		s.result.NativeError = "invalid native event stream"
+		s.result.NativeError = errCodexStream
 		return
 	}
 	s.seq++
 	if ev.Type == "thread.started" {
 		if ev.ThreadID == "" || (s.result.NativeSessionID != "" && s.result.NativeSessionID != ev.ThreadID) {
-			s.result.NativeError = "native session identity mismatch"
+			s.result.NativeError = errCodexIdentity
 		} else {
 			s.result.NativeSessionID = ev.ThreadID
 		}
@@ -160,7 +160,7 @@ func (s *codexStream) line(line []byte) {
 	case "turn.completed":
 		if s.completed {
 			if !bytes.Equal(s.completion, ev.Usage) {
-				s.result.NativeError = "conflicting terminal usage events"
+				s.result.NativeError = errCodexTerminalEvents
 			}
 			return
 		}
@@ -169,7 +169,7 @@ func (s *codexStream) line(line []byte) {
 		if len(ev.Usage) > 0 && string(ev.Usage) != "null" {
 			usage, err := codexUsage(ev.Usage)
 			if err != nil {
-				s.result.NativeError = "invalid native usage"
+				s.result.NativeError = errCodexUsage
 				return
 			}
 			s.result.Usage = []Usage{usage}

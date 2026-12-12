@@ -21,6 +21,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
 	model "github.com/anvh2/agentic-engineering/app/internal/models/chat"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 )
 
@@ -102,14 +103,14 @@ func consoleTarget(ctx context.Context, name, path, dir string) (string, string,
 	}
 	info, err := os.Stat(dir)
 	if err != nil {
-		return "", "", fmt.Errorf("inspect working directory: %w", err)
+		return "", "", fmt.Errorf("%w: inspect working directory: %w", erp.WorkingFolderUnavailable, err)
 	}
 	if !info.IsDir() {
-		return "", "", errors.New("working directory is not a directory")
+		return "", "", fmt.Errorf("%w: working directory is not a directory", erp.WorkingFolderUnavailable)
 	}
 	status := discovery.Scan(ctx, name, path)
 	if status.State != "Connected" {
-		return "", "", errors.New("native authentication not verified")
+		return "", "", fmt.Errorf("%w: native CLI is %s", erp.HarnessLoginUnverified, status.State)
 	}
 	return status.Path, dir, nil
 }
@@ -337,8 +338,13 @@ func (h *Service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 	return result
 }
 
+// failure tells the owner which operation failed, and why when the error names
+// a public reason. Any other cause stays in the application log.
 func (h *Service) failure(err error, operation string) Result {
 	h.log.Error(err, "chat operation failed", "operation", operation)
+	if reason := erp.Public(err); reason != erp.Internal {
+		return Result{Error: "Unable to " + operation + ": " + reason.Error()}
+	}
 	return Result{Error: "Unable to " + operation}
 }
 

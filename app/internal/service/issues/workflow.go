@@ -31,10 +31,7 @@ const (
 
 	purposeImplement = "implement"
 	purposeRevise    = "revise"
-	purposeHandoff   = "complete handoff"
 	purposeReview    = "review"
-	purposeVerdict   = "complete verdict"
-	purposeVerify    = "complete verification"
 	purposeRespond   = "respond to Director"
 )
 
@@ -64,18 +61,19 @@ func (s *Service) execute(ctx context.Context, e *execution) (resultErr error) {
 			return err
 		}
 	}
-	leases, err := s.acquireLeases(ctx, e)
+	leases, err := leaseWorkspaces(ctx, e)
 	if err != nil {
 		return err
 	}
-	// Idle persistent processes inherit these leases and outlive this run, so
-	// the execution keeps them for its next run; work closes them when the
-	// execution's processes are released.
-	defer s.retainLeases(e, leases)
+	defer func() {
+		if err := closeLeases(leases); err != nil && resultErr == nil {
+			resultErr = fmt.Errorf("release workspace lease: %w", err)
+		}
+	}()
 	e.leases = leases
 	defer func() { e.leases = nil }()
 	if e.request.WorkspacePolicy == working.Current && len(e.view.Runs) == e.priorRuns {
-		for _, checkout := range e.assignee.checkouts {
+		for _, checkout := range e.checkouts {
 			if err := checkout.VerifyClean(ctx); err != nil {
 				return fmt.Errorf("%w: %w", erp.IssueWorkspaceDirty, err)
 			}
@@ -153,8 +151,8 @@ func (s *Service) next(e *execution) (step, error) {
 	return stepDone, nil
 }
 
-// prepare verifies both agents can run, creates their worktrees for every
-// linked repository and records the objective.
+// prepare verifies both agents can run, creates the worktree they share for
+// every linked repository and records the objective.
 func (s *Service) prepare(ctx context.Context, e *execution) error {
 	logger := s.log.WithName("Service.prepare").WithValues("issue_id", e.request.IssueID)
 	members := []*participant{&e.assignee, &e.reviewer}
@@ -209,7 +207,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 				Profile:            p.profile,
 				Project:            e.projectSnapshot,
 				RepositoryDirs:     dirs,
-				Task:               e.request.Title + " " + e.request.Description + " " + e.request.AcceptanceCriteria,
+				Task:               e.request.Title + " " + e.request.Description,
 				Phase:              initialPurpose(p),
 				KnowledgeDirectory: knowledgeDir,
 			})
@@ -223,7 +221,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 		}
 	}
 	s.mu.Lock()
-	e.contextSnapshots = snapshots
+	e.contextSnapshots, e.snapshotsUnsaved = snapshots, true
 	s.mu.Unlock()
 	s.endStep(e, build, buildParent, nil)
 
@@ -231,7 +229,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 		return err
 	}
 	bind, bindParent := s.startStep(e, "WORKSPACE", "workspace.bind", map[string]string{"repository_count": strconv.Itoa(len(e.request.Repositories))})
-	bound := [2]int{len(e.assignee.checkouts), len(e.reviewer.checkouts)}
+	bound := len(e.checkouts)
 	err := s.createWorktrees(ctx, e)
 	s.endStep(e, bind, bindParent, err)
 	if err != nil {
@@ -254,16 +252,9 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 		projectID = project.ID
 	}
 	input := core.ObjectiveInput{
-		ProjectID:          projectID,
-		Title:              e.request.Title,
-		Description:        e.request.Description,
-		AcceptanceCriteria: e.request.AcceptanceCriteria,
-		Tasks: []core.TaskInput{{
-			Title:       e.request.Title,
-			Description: "Implement the issue and hand it off for independent review.",
-		}},
-		// The service is the only driver: automatic wakes would race it.
-		WakeBudget: 0,
+		ProjectID:   projectID,
+		Title:       e.request.Title,
+		Description: e.request.Description,
 	}
 	for _, p := range members {
 		input.Participants = append(input.Participants, core.ParticipantInput{
@@ -277,7 +268,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 			KnowledgeRoot: p.profile.KnowledgeRoot,
 			Languages:     p.profile.Languages,
 			Assigned:      p.profile.Assigned,
-			Workdir:       p.checkouts[0].Dir,
+			Workdir:       e.checkouts[0].Dir,
 		})
 	}
 	objective, err := s.store.CreateObjective(ctx, input)
@@ -299,8 +290,8 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 // behind and a retry starts from the repository. Worktrees from earlier
 // attempts, the Director's current checkout, and any worktree git reports as
 // holding changes are kept: removal is refused for those, and the refusal is
-// only logged. bound is how many checkouts each participant already held.
-func (s *Service) discardUnusedWorktrees(ctx context.Context, e *execution, bound [2]int) {
+// only logged. bound is how many checkouts the execution already held.
+func (s *Service) discardUnusedWorktrees(ctx context.Context, e *execution, bound int) {
 	logger := s.log.WithName("Service.discardUnusedWorktrees").WithValues("issue_id", e.request.IssueID)
 	// The caller's context may be the reason preparation failed.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
@@ -310,28 +301,21 @@ func (s *Service) discardUnusedWorktrees(ctx context.Context, e *execution, boun
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	removed := 0
-	for i, p := range []*participant{&e.assignee, &e.reviewer} {
-		for len(p.checkouts) > bound[i] {
-			last := p.checkouts[len(p.checkouts)-1]
-			if last.Dir == last.Repository.Path {
-				break // the Director's own checkout is never removed
-			}
-			if err := workspace.Discard(ctx, last); err != nil {
-				logger.Error(err, "workspace.Discard", "repository", last.Repository.Name)
-				s.recordLocked(e, "lifecycle", "Runtime", "Kept the "+string(p.duty)+" worktree of "+last.Repository.Name+" because it could not be removed safely")
-				break
-			}
-			p.checkouts = p.checkouts[:len(p.checkouts)-1]
-			removed++
-			index := len(p.checkouts)
-			if index < len(e.view.Repositories) {
-				state := &e.view.Repositories[index]
-				if p.duty == core.DutyAssignee {
-					state.AssigneeDir, state.BaseCommit = "", ""
-				} else {
-					state.ReviewerDir = ""
-				}
-			}
+	for len(e.checkouts) > bound {
+		last := e.checkouts[len(e.checkouts)-1]
+		if last.Dir == last.Repository.Path {
+			break // the Director's own checkout is never removed
+		}
+		if err := workspace.Discard(ctx, last); err != nil {
+			logger.Error(err, "workspace.Discard", "repository", last.Repository.Name)
+			s.recordLocked(e, "lifecycle", "Runtime", "Kept the worktree of "+last.Repository.Name+" because it could not be removed safely")
+			break
+		}
+		e.checkouts = e.checkouts[:len(e.checkouts)-1]
+		removed++
+		if index := len(e.checkouts); index < len(e.view.Repositories) {
+			state := &e.view.Repositories[index]
+			state.AssigneeDir, state.BaseCommit = "", ""
 		}
 	}
 	if removed > 0 {
@@ -349,46 +333,37 @@ func (s *Service) createWorktrees(ctx context.Context, e *execution) error {
 	if label == "" || len(label) > 24 {
 		label = "issue"
 	}
-	for _, p := range []*participant{&e.assignee, &e.reviewer} {
-		for i, repository := range e.request.Repositories {
-			if i < len(p.checkouts) {
-				if err := p.checkouts[i].VerifyBinding(ctx); err != nil {
-					return fmt.Errorf("%w: %w", erp.IssueWorkspaceChanged, err)
-				}
-				continue
+	for i, repository := range e.request.Repositories {
+		if i < len(e.checkouts) {
+			if err := e.checkouts[i].VerifyBinding(ctx); err != nil {
+				return fmt.Errorf("%w: %w", erp.IssueWorkspaceChanged, err)
 			}
-			name := "ae-" + label + "-" + strings.ToLower(string(p.duty))
-			var (
-				checkout workspace.Checkout
-				err      error
-			)
-			if p.duty == core.DutyReviewer {
-				checkout, err = workspace.CreateAt(ctx, repository, name, e.assignee.checkouts[i].Base)
-			} else if e.request.WorkspacePolicy == working.Current {
-				checkout, err = workspace.BindCurrent(ctx, repository)
-				if errors.Is(err, workspace.ErrDirty) {
-					err = fmt.Errorf("%w: %w", erp.IssueWorkspaceDirty, err)
-				}
-			} else {
-				checkout, err = workspace.Create(ctx, repository, name)
+			continue
+		}
+		var (
+			checkout workspace.Checkout
+			err      error
+		)
+		if e.request.WorkspacePolicy == working.Current {
+			checkout, err = workspace.BindCurrent(ctx, repository)
+			if errors.Is(err, workspace.ErrDirty) {
+				err = fmt.Errorf("%w: %w", erp.IssueWorkspaceDirty, err)
 			}
-			if err != nil {
-				logger.Error(err, "workspace.Create", "repository", repository.Name)
-				return err
-			}
-			s.mu.Lock()
-			p.checkouts = append(p.checkouts, checkout)
-			state := &e.view.Repositories[i]
-			if p.duty == core.DutyAssignee {
-				state.BaseCommit, state.AssigneeDir = checkout.Base, checkout.Dir
-			} else {
-				state.ReviewerDir = checkout.Dir
-			}
-			err = s.persistLocked(e)
-			s.mu.Unlock()
-			if err != nil {
-				return err
-			}
+		} else {
+			checkout, err = workspace.Create(ctx, repository, "ae-"+label)
+		}
+		if err != nil {
+			logger.Error(err, "workspace.Create", "repository", repository.Name)
+			return err
+		}
+		s.mu.Lock()
+		e.checkouts = append(e.checkouts, checkout)
+		state := &e.view.Repositories[i]
+		state.BaseCommit, state.AssigneeDir = checkout.Base, checkout.Dir
+		err = s.persistLocked(e)
+		s.mu.Unlock()
+		if err != nil {
+			return err
 		}
 	}
 	return nil
@@ -452,63 +427,53 @@ func (s *Service) deliverQueued(ctx context.Context, e *execution) error {
 	}
 }
 
-// implement runs the assignee until the change is submitted, handed off and
-// captured.
+// implement runs the assignee on the change, captures it and hands it off.
 func (s *Service) implement(ctx context.Context, e *execution) error {
 	s.mu.Lock()
 	revising := e.verdict == core.VerdictChangesRequested
 	s.mu.Unlock()
-	task, err := s.assigneeTask(ctx, e)
-	if err != nil {
-		return fmt.Errorf("assign the task to %s: %w", e.assignee.profile.Name, err)
-	}
-	purpose, phase, prompt := purposeImplement, PhaseImplementing, implementPrompt(e, task)
+	purpose, phase, prompt := purposeImplement, PhaseImplementing, implementPrompt(e)
 	if revising {
 		findings, err := s.reviewFindings(ctx, e)
 		if err != nil {
 			return err
 		}
-		purpose, phase, prompt = purposeRevise, PhaseRevising, revisePrompt(e, findings, task)
+		purpose, phase, prompt = purposeRevise, PhaseRevising, revisePrompt(e, findings)
 	}
-	before, err := s.lastMessage(ctx, e)
+	s.mu.Lock()
+	trees := slices.Clone(e.trees)
+	s.mu.Unlock()
+	changed, err := changedSince(ctx, e.checkouts, trees)
 	if err != nil {
 		return err
 	}
-	if _, err := s.turn(ctx, e, &e.assignee, phase, purpose, prompt, ""); err != nil {
+	if changed != "" {
+		prompt += "\n\nThese files changed after the runtime captured your last turn, for example during a review or by an interrupted turn: " + changed +
+			". Inspect them and keep or undo each change deliberately. What you leave is captured as your work and reviewed again."
+	}
+	report, err := s.turn(ctx, e, &e.assignee, phase, purpose, prompt, "")
+	if err != nil {
 		return err
 	}
-	return s.requireHandoff(ctx, e, before)
+	return s.handOff(ctx, e, report)
 }
 
 // answer lets the assignee respond to the Director. A change to the code
 // withdraws the approval and needs a new handoff.
 func (s *Service) answer(ctx context.Context, e *execution) error {
-	before, err := s.lastMessage(ctx, e)
-	if err != nil {
-		return err
-	}
 	s.mu.Lock()
 	reviewed := slices.Clone(e.trees)
-	submitted := e.submitted
 	s.mu.Unlock()
-	resubmit := ""
-	if submitted {
-		// The task is already the assignee's, so this changes nothing; it
-		// supplies the revision the resubmitting update_task must name.
-		task, err := s.assigneeTask(ctx, e)
-		if err != nil {
-			return fmt.Errorf("assign the task to %s: %w", e.assignee.profile.Name, err)
-		}
-		resubmit = submitStep(e, task, "a summary of what changed and the exact commands you ran with their results")
-	}
-	if _, err := s.turn(ctx, e, &e.assignee, PhaseResponding, purposeRespond, respondPrompt(resubmit), ""); err != nil {
+	prompt := respondPrompt + "\nIf answering changes files in your worktree, the change is reviewed again, and " + handoffRule(e)
+	report, err := s.turn(ctx, e, &e.assignee, PhaseResponding, purposeRespond, prompt, "")
+	if err != nil {
 		s.withdrawIfChanged(e, reviewed)
 		return err
 	}
 	if !s.withdrawIfChanged(e, reviewed) {
 		return nil
 	}
-	return s.requireHandoff(ctx, e, before)
+	return s.handOff(ctx, e, report)
 }
 
 // withdrawIfChanged drops the handoff and approval when the captured content
@@ -526,71 +491,93 @@ func (s *Service) withdrawIfChanged(e *execution, reviewed []string) bool {
 	return true
 }
 
-// requireHandoff verifies, from durable records, that the assignee submitted
-// the task and messaged the reviewer after the given message. One reminder turn
-// is allowed.
-func (s *Service) requireHandoff(ctx context.Context, e *execution, before int64) error {
-	missing, submittedRevision, err := s.missingHandoff(ctx, e, before)
-	if err != nil {
-		return err
-	}
-	if missing != "" {
-		task, err := s.assigneeTask(ctx, e)
-		if err != nil {
-			return fmt.Errorf("assign the task to %s: %w", e.assignee.profile.Name, err)
-		}
-		if _, err := s.turn(ctx, e, &e.assignee, PhaseImplementing, purposeHandoff, handoffPrompt(e, missing, task), ""); err != nil {
-			return err
-		}
-		if missing, submittedRevision, err = s.missingHandoff(ctx, e, before); err != nil {
-			return err
-		}
-	}
-	if missing != "" {
-		return fmt.Errorf("%w: %s: %s", erp.IssueHandoffIncomplete, e.assignee.profile.Name, missing)
+// handOff makes the assignee's final response the handoff of exactly the
+// captured snapshot: the runtime sends the reviewer the message, once. Only a
+// turn that succeeded reaches it, and only a captured change is handed off. A
+// response that reports a blocker hands nothing over.
+func (s *Service) handOff(ctx context.Context, e *execution, report collaboration.TurnReport) error {
+	if reason, blocked := blocker(report.FinalText); blocked {
+		return escalation{fmt.Errorf("%w: %s: %s", erp.IssueHandoffIncomplete, e.assignee.profile.Name, quote(reason, maxBlockerBytes))}
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	var snapshots []string
 	changed := false
 	for _, r := range e.view.Repositories {
 		changed = changed || len(r.Files) > 0
+		if r.SnapshotCommit != "" {
+			snapshots = append(snapshots, r.Name+" "+r.SnapshotCommit)
+		}
 	}
+	s.mu.Unlock()
 	if !changed {
 		return fmt.Errorf("%w: %s", erp.IssueNoChange, e.assignee.profile.Name)
 	}
+	text := handoffText(report.FinalText)
+	err := s.store.HandOff(ctx, core.HandoffInput{
+		ObjectiveID: e.view.ObjectiveID, TurnID: report.TurnID, Reviewer: e.reviewer.profile.Username,
+		Body: "Handoff: snapshot " + strings.Join(snapshots, ", ") + "\n\n" + text,
+	})
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	e.submitted, e.verdict, e.view.ApprovedReview = true, "", ""
-	e.submittedRevision = submittedRevision
-	s.recordLocked(e, "handoff", e.assignee.profile.Name, "Submitted the implementation and sent a handoff to @"+e.reviewer.profile.Username)
+	e.view.Submission = quote(text, core.MaxSummaryBytes-len("…"))
+	s.recordLocked(e, "handoff", e.assignee.profile.Name, "Handed off the implementation to @"+e.reviewer.profile.Username)
 	return s.persistLocked(e)
 }
 
-func (s *Service) missingHandoff(ctx context.Context, e *execution, before int64) (string, int64, error) {
-	tasks, err := s.store.ListTasks(ctx, e.view.ObjectiveID)
-	if err != nil {
+// escalation marks the error that ends an attempt to ask the Director for a
+// decision (CauseEscalation).
+type escalation struct{ error }
 
-		return "", 0, err
-	}
-	var (
-		missing  []string
-		revision int64
-	)
-	if len(tasks) != 1 || tasks[0].Status != core.TaskSubmitted || tasks[0].Owner != e.assignee.profile.Username || tasks[0].Revision <= e.submittedRevision {
-		missing = append(missing, "the latest revision was not submitted by you with update_task")
-	} else {
-		revision = tasks[0].Revision
-	}
-	messages, err := s.store.ListMessages(ctx, e.view.ObjectiveID, before, 0)
-	if err != nil {
+func (e escalation) Unwrap() error { return e.error }
 
-		return "", 0, err
+// blockerMarker starts the final response of a turn that could not finish.
+const (
+	blockerMarker   = "BLOCKED:"
+	maxBlockerBytes = 1 << 10
+)
+
+// blocker reports whether a final response reports a blocker: its first line
+// that is not empty starts with blockerMarker. The reason is what follows it.
+func blocker(final string) (string, bool) {
+	for _, line := range strings.Split(final, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if !strings.HasPrefix(line, blockerMarker) {
+			return "", false
+		}
+		_, rest, _ := strings.Cut(final, blockerMarker)
+		return strings.TrimSpace(rest), true
 	}
-	sent := slices.ContainsFunc(messages, func(m core.Message) bool {
-		return m.From == e.assignee.profile.Username && (m.To == e.reviewer.profile.Username || m.To == "")
-	})
-	if !sent {
-		missing = append(missing, "no handoff message to @"+e.reviewer.profile.Username+" was sent with send_message")
+	return "", false
+}
+
+// handoffText bounds a final response for the reviewer's context. The full
+// text stays with the run. Disputes beyond the bound are kept, because the
+// reviewer has to weigh each one.
+func handoffText(final string) string {
+	final = strings.TrimSpace(strings.ToValidUTF8(final, ""))
+	if final == "" {
+		return "The assignee gave no description of this change."
 	}
-	return strings.Join(missing, "; "), revision, nil
+	if len(final) <= maxHandoffBytes {
+		return final
+	}
+	head := strings.ToValidUTF8(final[:maxHandoffBytes], "")
+	if line := strings.LastIndexByte(head, '\n'); line > 0 {
+		head = head[:line] // a dispute is never cut in two
+	}
+	disputes := disputeLines(final[len(head):])
+	text := head + "\n[cut by the runtime]"
+	if len(disputes) > 0 {
+		text += "\n" + strings.Join(disputes[:min(len(disputes), maxQuotedLines)], "\n")
+	}
+	return text
 }
 
 // reviewFindings reads the latest blocking review from the store, the record
@@ -626,7 +613,6 @@ func (s *Service) assigneeHandoff(ctx context.Context, objectiveID, assignee str
 
 // review runs the independent reviewer on the captured snapshot.
 func (s *Service) review(ctx context.Context, e *execution) error {
-	logger := s.log.WithName("Service.review").WithValues("issue_id", e.request.IssueID)
 	s.mu.Lock()
 	commits := make([]string, len(e.view.Repositories))
 	for i, r := range e.view.Repositories {
@@ -643,6 +629,19 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	}
 	lastRejection := e.rejection
 	s.mu.Unlock()
+	// A review that was cut short, or the Director, can leave other content than
+	// the assignee handed off. It is never reviewed as the assignee's work.
+	changed, err := changedSince(ctx, e.checkouts, trees)
+	if err != nil {
+		return err
+	}
+	if changed != "" {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		e.submitted, e.verdict, e.view.ApprovedReview = false, "", ""
+		s.recordLocked(e, "review", "Runtime", "The worktree changed after the handoff, so it returns to "+e.assignee.profile.Name+" before a review. "+changed)
+		return s.persistLocked(e)
+	}
 	// The assignee's answer to the last request for changes. A dispute in it is
 	// what the reviewer must weigh; it is read once, before the review turn.
 	var dispute []string
@@ -652,11 +651,9 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 			return err
 		}
 	}
-	for i, checkout := range e.reviewer.checkouts {
-		if err := checkout.Show(ctx, commits[i]); err != nil {
-			logger.Error(err, "workspace.Show", "repository", checkout.Repository.Name)
-			return fmt.Errorf("%w: %w", erp.IssueWorkspaceChanged, err)
-		}
+	heads, err := s.heads(ctx, e)
+	if err != nil {
+		return err
 	}
 	changes := reviewChanges(e, previous, commits)
 	var findings string
@@ -669,7 +666,7 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	purpose, phase := purposeReview, PhaseReviewing
 	prompt, continued := reviewPrompt(e, commits)+reviewDelta(changes, findings), reReviewPrompt(e, changes)
 	if answering {
-		purpose, phase, prompt, continued = purposeRespond, PhaseResponding, respondPrompt(""), ""
+		purpose, phase, prompt, continued = purposeRespond, PhaseResponding, respondPrompt, ""
 	}
 	var note string
 	if rejected != nil {
@@ -682,10 +679,6 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	if continued != "" {
 		continued += note
 	}
-	prompt += verificationInstructions(e.request.AcceptanceCriteria)
-	if continued != "" {
-		continued += verificationInstructions(e.request.AcceptanceCriteria)
-	}
 	verdict, err := s.reviewTurn(ctx, e, phase, purpose, prompt, continued)
 	if err != nil {
 		return err
@@ -695,56 +688,13 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 		e.lastReviewed = commits
 		s.mu.Unlock()
 	}
-	if verdict == nil && !answering {
-		verdict, err = s.reviewTurn(ctx, e, PhaseReviewing, purposeVerdict, verdictPrompt()+verificationInstructions(e.request.AcceptanceCriteria), "")
-		if err != nil {
-			return err
-		}
-	}
+	// A review that ends without a verdict fails; the Director's Retry continues
+	// the reviewer's session. A reminder turn is not spent on it.
 	if verdict == nil && !answering {
 		return fmt.Errorf("%w: %s", erp.IssueReviewMissing, e.reviewer.profile.Name)
 	}
-	// An approval that leaves criteria unestablished is not accepted, and it is
-	// not dropped either: the reviewer is asked once, in the same session, to
-	// run the checks it skipped and record them (product finding from the first
-	// native run, where a Reviewer approved but cited several commands in one
-	// field). A second incomplete approval still fails the issue as before.
-	// Criteria left to the Director are not sent back: the reviewer cannot
-	// reach their evidence, so another turn could not establish them (AEP-08
-	// Attempt 2 spent a turn on exactly that).
-	for attempt := 0; verdict != nil && verdict.Verdict == core.VerdictApproved && attempt < maxVerificationFollowUps; attempt++ {
-		s.mu.Lock()
-		results, established := verifyCriteria(e.view, e.request.AcceptanceCriteria, *verdict)
-		s.mu.Unlock()
-		if established || onlyOwnerPending(results) {
-			break
-		}
-		s.mu.Lock()
-		s.recordLocked(e, "review", e.reviewer.profile.Name, "Approval left criteria unestablished; asking the reviewer to complete the verification")
-		s.mu.Unlock()
-		next, err := s.reviewTurn(ctx, e, PhaseReviewing, purposeVerify, verificationFollowUpPrompt(e.request.AcceptanceCriteria, results), "")
-		if err != nil {
-			return err
-		}
-		if next == nil {
-			break
-		}
-		verdict = next
-	}
-	for i, checkout := range e.reviewer.checkouts {
-		if err := checkout.VerifyReview(ctx, commits[i]); err != nil {
-			logger.Error(err, "verify review snapshot", "repository", checkout.Repository.Name)
-			s.mu.Lock()
-			e.verdict, e.view.ApprovedReview = "", ""
-			s.mu.Unlock()
-			return ErrStale
-		}
-	}
-	if err := s.verifyUnchanged(ctx, e, trees); err != nil {
-		s.mu.Lock()
-		e.submitted, e.verdict, e.view.ApprovedReview = false, "", ""
-		s.mu.Unlock()
-		return fmt.Errorf("verdict discarded: %w", err)
+	if err := s.verifyReviewed(ctx, e, trees, commits, heads); err != nil {
+		return err
 	}
 	if verdict == nil {
 		return nil
@@ -761,81 +711,35 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	results, passed := verifyCriteria(e.view, e.request.AcceptanceCriteria, *verdict)
-	if class := classifyRejection(results); class.pauses() && verdict.Verdict == core.VerdictChangesRequested {
-		// An obstacle, not a defect: no round is used, no revision is requested,
-		// and the submitted change stays awaiting review, so a retry re-reviews it.
-		// An earlier rejection no longer describes what blocks the execution.
-		e.verdict, e.rejection = "", nil
-		e.view.Verification = results
-		s.traceVerification(e, results, false)
-		e.trace.Root().Event("review.blocked", map[string]string{
-			"classification": class.Kind, "criteria": strings.Join(class.Criteria, ","), "rounds_used": strconv.Itoa(e.view.ReviewRounds),
-			"evidence": "REVIEWER_REPORTED",
-		})
-		code, action := erp.IssueReviewBlocked, "fix the environment, then retry to review the same change"
-		switch class.Kind {
-		case BlockerAmbiguity:
-			code, action = erp.IssueRequirementAmbiguous, "clarify the acceptance criterion, then retry to review the same change"
-		case BlockerOwner:
-			code, action = erp.IssueOwnerVerification, "verify those criteria yourself, then retry to review the same change or comment with guidance"
-		}
-		s.recordLocked(e, "review", e.reviewer.profile.Name, fmt.Sprintf(
-			"Review blocked, not a defect (%s): %s could not be verified. No review round used and no revision requested; %s",
-			class.Kind, strings.Join(class.Criteria, ", "), action))
-		return errors.Join(code, s.persistLocked(e))
-	}
-	if classes := blockedClasses(results); classes != "" {
-		// The assignee can act on these, so the rejection is ordinary; the
-		// classes stay on the trace so the Director can see why.
-		e.trace.Root().Event("review.blocked", map[string]string{
-			"classification": "ACTIONABLE", "blocker_classes": classes, "evidence": "REVIEWER_REPORTED",
-		})
-	}
 	e.view.ReviewRounds++
 	e.verdict = verdict.Verdict
-	e.view.Verification = results
-	s.traceVerification(e, results, verdict.Verdict == core.VerdictApproved && passed)
 	if verdict.Verdict == core.VerdictApproved {
-		owner := ownerPending(results)
-		if !passed && !onlyOwnerPending(results) {
-			e.verdict, e.view.ApprovedReview = "", ""
-			s.recordLocked(e, "review", e.reviewer.profile.Name, "Approval not accepted: the review did not establish "+
-				strings.Join(unresolvedCriteria(results), ", ")+". See the verification for each reason")
-			return errors.Join(erp.IssueUnverified, s.persistLocked(e))
-		}
 		e.view.ApprovedReview = verdict.ID
 		e.rejection = nil
 		e.recordDelivery(deliveries)
-		if len(owner) > 0 {
-			// The approval covers what the reviewer could verify. The rest stays
-			// BLOCKED in the verification and is never counted as passed: only
-			// the Director's own acceptance can stand for it.
-			e.trace.Root().Event("review.owner_verification", map[string]string{
-				"criteria": strings.Join(owner, ","), "evidence": "REVIEWER_REPORTED",
-			})
-			s.recordLocked(e, "review", e.reviewer.profile.Name, fmt.Sprintf(
-				"Approved the submitted change. %s need the Director's own verification before acceptance; the reviewer could not access their evidence",
-				strings.Join(owner, ", ")))
-			return s.persistLocked(e)
-		}
 		s.recordLocked(e, "review", e.reviewer.profile.Name, "Approved the submitted change")
 		return s.persistLocked(e)
 	}
 	e.submitted, e.view.ApprovedReview = false, ""
-	current := rejection{Trees: trees, Unresolved: unresolvedCriteria(results), Message: lastMessage, Runs: len(e.view.Runs)}
+	current := rejection{Trees: trees, Message: lastMessage, Runs: len(e.view.Runs)}
 	if rejected != nil {
-		current.Escalated = repeatedRejection(rejected.Unresolved, current.Unresolved, len(dispute) > 0)
+		current.Escalated = repeatedRejection(len(dispute) > 0)
 	}
 	if current.Escalated != "" {
 		current.Since, current.Evidence = rejected.Message, assigneeEvidence(e.view, rejected.Runs)
 		e.rejection = &current
 		e.trace.Root().Event("review.escalated", map[string]string{
-			"classification": current.Escalated, "criteria": strings.Join(current.Unresolved, ","),
-			"rounds_used": strconv.Itoa(e.view.ReviewRounds), "evidence": "REVIEWER_REPORTED",
+			"classification": current.Escalated,
+			"rounds_used":    strconv.Itoa(e.view.ReviewRounds), "evidence": "REVIEWER_REPORTED",
 		})
 		s.recordLocked(e, "review", e.reviewer.profile.Name, escalationText(current))
-		return errors.Join(erp.IssueReviewUnresolved, s.persistLocked(e))
+		err := errors.Join(erp.IssueReviewUnresolved, s.persistLocked(e))
+		if current.Escalated == EscalationDisputed {
+			// A disagreement only the Director can settle. An unchanged
+			// resubmission without a dispute is no progress: a failure.
+			return escalation{err}
+		}
+		return err
 	}
 	e.rejection = &current
 	s.recordLocked(e, "review", e.reviewer.profile.Name, "Requested changes")
@@ -846,22 +750,6 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 		return fmt.Errorf("%w after %d rounds", erp.IssueReviewRounds, e.view.ReviewRounds)
 	}
 	return nil
-}
-
-// Process routes of a persistent turn.
-const (
-	ProcessReused  = "REUSED"
-	ProcessStarted = "STARTED"
-)
-
-func processRoute(report collaboration.TurnReport) string {
-	switch {
-	case report.Transport != agent.TransportPersistent:
-		return ""
-	case report.ProcessReused:
-		return ProcessReused
-	}
-	return ProcessStarted
 }
 
 // reviewTurn runs one reviewer turn and returns the verdict that turn
@@ -884,24 +772,86 @@ func (s *Service) reviewTurn(ctx context.Context, e *execution, phase Phase, pur
 	return nil, nil
 }
 
-// verifyUnchanged refuses a verdict or acceptance when the assignee's
-// worktrees no longer hold the captured content.
+// verifyUnchanged refuses a verdict or acceptance when the worktrees no longer
+// hold the captured content.
 func (s *Service) verifyUnchanged(ctx context.Context, e *execution, trees []string) error {
 	logger := s.log.WithName("Service.verifyUnchanged").WithValues("issue_id", e.request.IssueID)
-	if len(trees) != len(e.assignee.checkouts) {
+	if len(trees) != len(e.checkouts) {
 		return ErrStale
 	}
-	for i, checkout := range e.assignee.checkouts {
-		tree, err := checkout.Tree(ctx)
-		if err != nil {
-			logger.Error(err, "workspace.Tree", "repository", checkout.Repository.Name)
-			return err
-		}
-		if tree != trees[i] {
-			return fmt.Errorf("%w in %s", ErrStale, checkout.Repository.Name)
-		}
+	changed, err := changedSince(ctx, e.checkouts, trees)
+	if err != nil {
+		logger.Error(err, "workspace.ChangedSince")
+		return err
+	}
+	if changed != "" {
+		return fmt.Errorf("%w: %s", ErrStale, changed)
 	}
 	return nil
+}
+
+// verifyReviewed refuses the verdict of a review during which the worktrees
+// changed, whoever changed them. Nothing is reset or deleted: the Developer
+// decides about the changed files on a retry, and the result is reviewed as a
+// new snapshot.
+func (s *Service) verifyReviewed(ctx context.Context, e *execution, trees, commits, heads []string) error {
+	err := s.verifyUnchanged(ctx, e, trees)
+	if err == nil {
+		after, headErr := s.heads(ctx, e)
+		if headErr != nil {
+			return headErr
+		}
+		if slices.Equal(after, heads) {
+			return nil
+		}
+		err = fmt.Errorf("%w: HEAD or branch moved from %s to %s", ErrStale, strings.Join(heads, ", "), strings.Join(after, ", "))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e.submitted, e.verdict, e.view.ApprovedReview = false, "", ""
+	s.recordLocked(e, "review", "Runtime", fmt.Sprintf("Verdict discarded. The snapshot under review was %s. %s", strings.Join(commits, ", "), err))
+	return err
+}
+
+func (s *Service) heads(ctx context.Context, e *execution) ([]string, error) {
+	heads := make([]string, len(e.checkouts))
+	for i, checkout := range e.checkouts {
+		if e.request.CommitPolicy == working.NoCommits {
+			if err := checkout.VerifyNoCommits(ctx); err != nil {
+				return nil, fmt.Errorf("%w: %w", erp.IssueCommitPolicy, err)
+			}
+		}
+		head, err := checkout.Head(ctx)
+		if err != nil {
+			return nil, err
+		}
+		heads[i] = head
+	}
+	return heads, nil
+}
+
+// changedSince names the files that differ from the captured trees, per
+// repository, or is empty when every worktree still holds what was captured.
+func changedSince(ctx context.Context, checkouts []workspace.Checkout, trees []string) (string, error) {
+	var changed []string
+	for i, checkout := range checkouts {
+		if i >= len(trees) || trees[i] == "" {
+			continue
+		}
+		files, err := checkout.ChangedSince(ctx, trees[i])
+		if err != nil {
+			return "", fmt.Errorf("inspect %s: %w", checkout.Repository.Name, err)
+		}
+		if len(files) == 0 {
+			continue
+		}
+		names := strings.Join(files[:min(len(files), maxRecoveryFiles)], ", ")
+		if more := len(files) - maxRecoveryFiles; more > 0 {
+			names += fmt.Sprintf(" and %d more", more)
+		}
+		changed = append(changed, checkout.Repository.Name+": "+names)
+	}
+	return strings.Join(changed, "; "), nil
 }
 
 func (s *Service) lastMessage(ctx context.Context, e *execution) (int64, error) {
@@ -921,10 +871,9 @@ func (s *Service) lastMessage(ctx context.Context, e *execution) (int64, error) 
 
 // turn runs one native turn of a participant. Pending Director comments for the
 // participant travel in the prompt and are restored when the turn fails. After
-// every assignee turn the actual worktree change is captured.
-// turn runs one native turn with prompt. continued, when not empty, is a shorter
-// prompt that relies on the participant's native session; it replaces prompt only
-// when that session will be resumed.
+// every assignee turn the actual worktree change is captured. continued, when
+// not empty, is a shorter prompt that relies on the participant's native
+// session; it replaces prompt only when that session will be resumed.
 func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase Phase, purpose, prompt, continued string) (result collaboration.TurnReport, resultErr error) {
 	logger := s.log.WithName("Service.turn").WithValues("issue_id", e.request.IssueID, "agent_id", p.profile.ID, "purpose", purpose)
 	var none collaboration.TurnReport
@@ -962,8 +911,8 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	}
 	simulated := binary.Simulated()
 	agentSnapshot := trace.Agent(p.profile.ID, p.profile.Role, p.profile.Harness)
-	dirs := make([]string, 0, len(p.checkouts))
-	for _, c := range p.checkouts {
+	dirs := make([]string, 0, len(e.checkouts))
+	for _, c := range e.checkouts {
 		if err := c.VerifyBinding(ctx); err != nil {
 			return none, fmt.Errorf("%w: %w", erp.IssueWorkspaceChanged, err)
 		}
@@ -1021,13 +970,16 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		appendPart("discovery_index_update", "the knowledge index changed since the session bootstrap", "\n\nCurrent on-demand discovery index (read only relevant documents):\n"+knowledge.Index)
 	}
 	if !resumes {
-		appendPart("objective_context", "the objective, for a native session that does not hold it yet", objectiveContext(e, !criteriaInPrompt(p, purpose)))
+		appendPart("objective_context", "the objective, for a native session that does not hold it yet", objectiveContext(e))
+	}
+	if text := environmentPrompt(p, e.checkouts, e.request); text != "" {
+		appendPart("environment_limits", "what the worktrees lack for their checks", text)
 	}
 	if profile == profileLean {
 		appendPart("lean_read_guidance", "scoped reads", "\n\nUse filtered CLI searches and scoped file ranges. Open only relevant on-demand knowledge.")
 	}
 	if e.view.Attempt > e.firstAttempt() {
-		appendPart("recovery_checkpoint", "retry in existing worktrees: changed files and verified criteria only", recoveryPrompt(e))
+		appendPart("recovery_checkpoint", "retry in existing worktrees: changed files and reviewed state only", recoveryPrompt(e))
 	}
 	if len(comments) > 0 {
 		bodies := make([]string, len(comments))
@@ -1063,9 +1015,9 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		"requested_effort":  identifierOr(p.profile.Effort, "default"),
 		"effective_effort":  "UNAVAILABLE", "evidence": "AE_RUNTIME",
 	})
-	persistent, declined := s.persistentTurn(ctx, p.profile.Harness, budgetCap)
 	stopHeartbeat := s.startHeartbeat(ctx, e)
-	report, err := s.turns.RunTurn(ctx, collaboration.TurnRequest{
+	turnCtx, guard := guardTurn(ctx, agent.Kind(strings.ToUpper(p.profile.Harness)), s.limits)
+	report, err := s.turns.RunTurn(turnCtx, collaboration.TurnRequest{
 		ParticipantID: p.id,
 		Trigger:       core.TriggerHuman,
 		Prompt:        prompt,
@@ -1079,7 +1031,6 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		MaxBudgetUSD:  budgetCap,
 		Effort:        p.profile.Effort,
 		Launch:        launch,
-		Persistent:    persistent,
 		Binding: coordination.RunBinding{
 			ExecutionUID:      e.uid,
 			Attempt:           e.view.Attempt,
@@ -1094,30 +1045,26 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 			turnID = id
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			if sessionID != "" && !slices.Contains(e.sessions, sessionID) {
-				e.sessions = append(e.sessions, sessionID)
-			}
 			e.view.Runs = append(e.view.Runs, Run{
-				TurnID:             id,
-				Attempt:            e.view.Attempt,
-				Context:            meter.Metrics,
-				VerificationParent: verificationParent(e.view.Runs, purpose),
-				Duty:               p.duty,
-				AgentID:            p.profile.ID,
-				AgentName:          p.profile.Name,
-				Harness:            p.profile.Harness,
-				Purpose:            purpose,
-				RequestedModel:     model,
-				ConfiguredEffort:   p.profile.Effort,
-				RequestedEffort:    p.profile.Effort,
-				EffortCheck:        agent.ModelUnavailable,
-				NativeProfile:      profile,
-				BinaryVersion:      binary.Version,
-				State:              "RUNNING",
-				StartedAt:          now(),
-				Usage:              []Usage{},
-				KnowledgeVersion:   knowledge.Version,
-				KnowledgeRevision:  knowledge.Revision,
+				TurnID:            id,
+				Attempt:           e.view.Attempt,
+				Context:           meter.Metrics,
+				Duty:              p.duty,
+				AgentID:           p.profile.ID,
+				AgentName:         p.profile.Name,
+				Harness:           p.profile.Harness,
+				Purpose:           purpose,
+				RequestedModel:    model,
+				ConfiguredEffort:  p.profile.Effort,
+				RequestedEffort:   p.profile.Effort,
+				EffortCheck:       agent.ModelUnavailable,
+				NativeProfile:     profile,
+				BinaryVersion:     binary.Version,
+				State:             "RUNNING",
+				StartedAt:         now(),
+				Usage:             []Usage{},
+				KnowledgeVersion:  knowledge.Version,
+				KnowledgeRevision: knowledge.Revision,
 			})
 			s.recordLocked(e, "run", p.profile.Name, fmt.Sprintf("Started %s run on %s", purpose, p.profile.Harness))
 			return s.persistLocked(e)
@@ -1155,11 +1102,13 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 					e.view.Runs[i].Context = meter.Metrics
 				}
 			}
+			e.unsaved = true // counters move, and the model or effort may be new
 			s.mu.Unlock()
 			if event.Type == "context.launch" {
 				return nil
 			}
 			observations := observer.Observe(event)
+			guard.observe(event, observations)
 			payload, err := json.Marshal(append([]agent.Observation{}, observations...))
 			if err != nil {
 				return err
@@ -1180,13 +1129,16 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		BeforeFinish: s.events.Flush,
 	})
 	stopHeartbeat()
+	stopped := guard.end()
 	if err != nil {
 		logger.Error(err, "Turns.RunTurn")
 	}
-	if declined != "" && report.Transport == "" {
-		// The Director asked for a persistent session and the runtime declined
-		// it before dispatch: the turn is a fallback with a recorded reason.
-		report.Transport, report.FallbackReason = agent.TransportFallback, declined
+	if report.State == "SUCCEEDED" || ctx.Err() != nil {
+		stopped = nil // the turn finished first, or the Director stopped it
+	}
+	if stopped != nil {
+		report.Error = stopped.Error()
+		turnSpan.Event("turn.limit", map[string]string{"limit": stopped.limit, "detail": stopped.detail, "evidence": "AE_RUNTIME"})
 	}
 	err = errors.Join(err, s.finishRun(e, p, turnID, report, err))
 	turnState := report.State
@@ -1203,10 +1155,16 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		defer cancel()
 		captureErr = s.capture(captureCtx, e)
 	}
+	if stopped != nil {
+		err = errors.Join(stopped, err)
+	}
 	if err == nil && report.State != "SUCCEEDED" {
 		failure := erp.IssueNativeRunFailed
-		if report.ModelRejected {
+		switch {
+		case report.ModelRejected:
 			failure = erp.IssueModelUnavailable
+		case report.BudgetReached:
+			failure = erp.TurnBudgetReached
 		}
 		err = fmt.Errorf("%w: %s", failure, report.Error)
 	}
@@ -1294,6 +1252,7 @@ func (s *Service) appendObservations(e *execution, p *participant, turnID string
 				return false
 			}
 			e.view.Runs[i].Events = sequence
+			e.unsaved = true
 		}
 	}
 	for _, o := range observations {
@@ -1343,16 +1302,9 @@ func (s *Service) finishRun(e *execution, p *participant, turnID string, report 
 		run.FinalText, run.ToolFailures = report.FinalText, report.ToolFailures
 		run.EvidencePath, run.EvidenceSHA256 = report.EvidencePath, report.EvidenceSHA256
 		run.NativeSessionID = report.NativeSessionID
-		run.Transport, run.TransportReason, run.UsageUnverified = report.Transport, report.FallbackReason, report.UsageUnverified
-		run.ProcessRoute = processRoute(report)
+		run.Transport = report.Transport
 		run.CommandTelemetry, run.CommandTelemetryReason = report.CommandTelemetry, report.CommandTelemetryReason
 		run.CommandsReconciled = report.CommandsReconciled
-	}
-	switch route := processRoute(report); {
-	case report.Transport == agent.TransportFallback:
-		s.recordLocked(e, "session", "Runtime", fmt.Sprintf("%s ran per-turn instead of in a persistent session (%s)", p.profile.Name, report.FallbackReason))
-	case route != "":
-		s.recordLocked(e, "session", "Runtime", fmt.Sprintf("%s's turn %s a persistent native process for session %s", p.profile.Name, strings.ToLower(route), report.NativeSessionID))
 	}
 	if note := commandTelemetryNote(p.profile.Name, report); note != "" {
 		s.recordLocked(e, "telemetry", "Runtime", note)
@@ -1368,21 +1320,21 @@ func (s *Service) finishRun(e *execution, p *participant, turnID string, report 
 // capture records the assignee's actual change in every linked repository.
 func (s *Service) capture(ctx context.Context, e *execution) error {
 	logger := s.log.WithName("Service.capture").WithValues("issue_id", e.request.IssueID)
-	snapshots := make([]workspace.Snapshot, len(e.assignee.checkouts))
-	paths := make([]string, len(e.assignee.checkouts))
+	snapshots := make([]workspace.Snapshot, len(e.checkouts))
+	paths := make([]string, len(e.checkouts))
 	// A snapshot commit records a tree at one moment, so capturing the same tree
 	// again would name a different commit that no reviewer has seen. A turn that
 	// changed nothing, such as an answer to the Director, keeps the snapshot the
 	// reviewer approved.
-	unchanged := make([]bool, len(e.assignee.checkouts))
+	unchanged := make([]bool, len(e.checkouts))
 	s.mu.Lock()
 	recorded := slices.Clone(e.trees)
-	hasSnapshot := make([]bool, len(e.assignee.checkouts))
+	hasSnapshot := make([]bool, len(e.checkouts))
 	for i := range hasSnapshot {
 		hasSnapshot[i] = i < len(e.view.Repositories) && e.view.Repositories[i].SnapshotCommit != ""
 	}
 	s.mu.Unlock()
-	for i, checkout := range e.assignee.checkouts {
+	for i, checkout := range e.checkouts {
 		if e.request.CommitPolicy == working.NoCommits {
 			if err := checkout.VerifyNoCommits(ctx); err != nil {
 				return fmt.Errorf("%w: %w", erp.IssueCommitPolicy, err)
@@ -1459,19 +1411,19 @@ func instructions(e *execution, p *participant, k Knowledge, snap ExecutionConte
 		peer, duty, peerDuty = &e.assignee, "INDEPENDENT REVIEWER", "assignee"
 	}
 	var repositories strings.Builder
-	for _, c := range p.checkouts {
+	for _, c := range e.checkouts {
 		fmt.Fprintf(&repositories, "- %s: %s (base commit %s)\n", c.Repository.Name, c.Dir, c.Base)
 	}
 	var base strings.Builder
 	fmt.Fprintf(&base, `You are %s (@%s), a Team agent with the role %s. On this objective your duty is %s.
 Your teammate is %s (@%s), the %s. "human" is the Director, who alone accepts work.
 
-Collaborate only through the agentic_engineering MCP tools (get_objective, read_messages, send_message, claim_task, update_task, submit_review). Each turn's prompt gives you what the runtime already holds: the objective when your session does not have it yet, your task and its revision, and your unread messages. Call get_objective or read_messages only for something it did not give you.
+Collaborate only through the agentic_engineering MCP tools (get_objective, read_messages, send_message, submit_review). Each turn's prompt gives you what the runtime already holds: the objective when your session does not have it yet and your unread messages. Call get_objective or read_messages only for something it did not give you.
 
-Repositories of this objective. These are the exact worktrees assigned to you:
+Repositories of this objective. You and your teammate share these exact worktrees and take turns in them:
 %s
 Rules:
-- Work only inside these worktrees. Do not push, merge, rebase or switch branches. The commit policy is %s; leave HEAD unchanged under NO_COMMITS. The reviewer must leave the review worktree unchanged.
+- Work only inside these worktrees. Do not push, merge, rebase or switch branches. The commit policy is %s; leave HEAD unchanged under NO_COMMITS. The reviewer must leave the files, HEAD and branch unchanged: a change discards the review.
 - Your harness already loaded the AGENTS.md or CLAUDE.md of your working directory; do not read it again. Before working in another of these repositories, read its AGENTS.md or CLAUDE.md when present and not already in your context.
 - The issue's constraints take precedence over generic steps here and in your role guidance: when the issue limits which checks to run, follow the issue and report what you did not run and why.
 - Never bypass native permissions or sandboxes. If a command is refused, use a simpler command (one command per call) or report the limitation.
@@ -1510,8 +1462,7 @@ On-demand knowledge index (read a document only when relevant):
 const codexGitMetadataRule = "- Your Codex sandbox cannot write Git metadata: `git add` and `git commit` are refused whatever the commit policy says. You never need them: the runtime captures and delivers your worktree changes; inspect them with `git diff` and `git status`. Attempt them only when the task or the Director asks you to probe them, then report the refusal exactly and never work around it.\n"
 
 const (
-	maxRecoveryFiles    = 24
-	maxRecoveryEvidence = 200
+	maxRecoveryFiles = 24
 )
 
 // recoveryPrompt is the compact checkpoint of a retry: what changed, what was
@@ -1530,58 +1481,53 @@ func recoveryPrompt(e *execution) string {
 			remaining--
 		}
 	}
-	for _, result := range e.view.Verification {
-		evidence := result.Evidence
-		if len(evidence) > maxRecoveryEvidence {
-			evidence = strings.ToValidUTF8(evidence[:maxRecoveryEvidence], "") + "…"
-		}
-		fmt.Fprintf(&prompt, "- %s %s: %s\n", result.ID, result.Status, evidence)
-	}
 	if e.verdict == core.VerdictChangesRequested {
 		prompt.WriteString("- The reviewer requested changes. Read the findings with read_messages.\n")
 	}
 	return prompt.String()
 }
 
-// submitStep is the closing step of every assignee prompt. The two calls are
-// independent, so the agent can make them in one model request.
-func submitStep(e *execution, task core.Task, evidence string) string {
-	return fmt.Sprintf(`Finish with two calls in the same step: update_task for task %q with expected_revision %d, status "SUBMITTED" and %s; and send_message to %q with a handoff: what changed, where, and how to verify it.`,
-		task.ID, task.Revision, evidence, e.reviewer.profile.Username)
+// maxHandoffBytes keeps a handoff within the messages one prompt carries.
+const maxHandoffBytes = 8 << 10
+
+// handoffRule says what the assignee's final response is for.
+func handoffRule(e *execution) string {
+	return fmt.Sprintf("your final response is the handoff to %q, the runtime delivers it with the captured change: state what changed and where, the exact commands you ran with their results, and known gaps.", e.reviewer.profile.Username)
+}
+
+// finishStep is the closing step of a turn that implements. It needs no tool
+// call, also not to report a blocker.
+func finishStep(e *execution) string {
+	return fmt.Sprintf(`End your turn when the work is done; %s Only when something outside your control keeps you from finishing, start your final response with a line "%s" followed by what is missing: then nothing is handed over.`,
+		handoffRule(e), blockerMarker)
 }
 
 // verifyStep asks for verification that honours the issue's constraints, which
 // take precedence over generic "run the tests" guidance (AEP-09 finding B4).
-const verifyStep = "Verify it with the checks the acceptance criteria and the repository call for. When the issue restricts checks, follow the issue and say what you did not run."
+const verifyStep = "Verify it with the checks the issue description and the repository call for. When the issue restricts checks, follow the issue and say what you did not run."
 
-func implementPrompt(e *execution, task core.Task) string {
-	return fmt.Sprintf(`Implement the issue now. The runtime has claimed task %q for you (status %s, revision %d); the objective and your unread messages are in your context.
+func implementPrompt(e *execution) string {
+	return fmt.Sprintf(`Implement the issue now. The objective and your unread messages are in your context.
 1. Make the change in your worktrees, in every repository the issue requires.
 2. %s
-3. %s`, task.ID, task.Status, task.Revision, verifyStep,
-		submitStep(e, task, "a summary listing changed files, the exact commands you ran with their results, and known gaps"))
+3. %s`, verifyStep, finishStep(e))
 }
 
-func revisePrompt(e *execution, findings string, task core.Task) string {
+func revisePrompt(e *execution, findings string) string {
 	return actionableRevision(findings) + `The independent reviewer requested changes. Preserve existing workspace changes.
 1. Address each finding: fix it, or dispute it. ` + selfCheckRule + ` You need not change code only to satisfy a preference. To dispute a finding, add a line to your handoff that starts with "DISPUTE:", names the finding, and gives your reasoning and evidence (the commands you ran and their results).
 2. ` + verifyStep + `
-3. ` + submitStep(e, task, "new evidence")
-}
-
-func handoffPrompt(e *execution, missing string, task core.Task) string {
-	return fmt.Sprintf(`Your handoff is incomplete: %s.
-Do not redo finished work. %s`, missing, submitStep(e, task, "your verification evidence"))
+3. ` + finishStep(e)
 }
 
 func reviewPrompt(e *execution, commits []string) string {
 	var changes strings.Builder
-	for i, c := range e.reviewer.checkouts {
+	for i, c := range e.checkouts {
 		fmt.Fprintf(&changes, "- %s: in %s run `git diff %s %s`\n", c.Repository.Name, c.Dir, c.Base, commits[i])
 	}
 	return fmt.Sprintf(`Independently review the change submitted by "%s". The objective and the assignee's handoff are in your context.
-1. The exact submitted change is checked out in your worktrees:
-%s2. Check it against the acceptance criteria and look for defects. `+reviewVerifyStep+` Do not modify the implementation.
+1. The exact submitted change is in the worktrees you share with the assignee, who does not work while you review. It can be uncommitted there, which is expected:
+%s2. Check it against the issue description and look for defects. `+reviewVerifyStep+` Do not modify the implementation.
 3. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results in verification. `+blockingRule,
 		e.assignee.profile.Username, changes.String())
 }
@@ -1590,11 +1536,11 @@ func reviewPrompt(e *execution, commits []string) string {
 // review of this execution. Empty when there was no earlier review or nothing
 // changed.
 func reviewChanges(e *execution, previous, commits []string) string {
-	if len(previous) != len(commits) || len(commits) != len(e.reviewer.checkouts) {
+	if len(previous) != len(commits) || len(commits) != len(e.checkouts) {
 		return ""
 	}
 	var changes strings.Builder
-	for i, c := range e.reviewer.checkouts {
+	for i, c := range e.checkouts {
 		if previous[i] != "" && previous[i] != commits[i] {
 			fmt.Fprintf(&changes, "- %s: since the previous review run `git diff %s %s`\n", c.Repository.Name, previous[i], commits[i])
 		}
@@ -1611,7 +1557,7 @@ func reviewDelta(changes, findings string) string {
 	}
 	return "\n\nAn earlier snapshot of this change was reviewed. " + findings +
 		"What changed since that review:\n" + changes +
-		"Re-check those findings against that difference first, then review the whole change against every acceptance criterion."
+		"Re-check those findings against that difference first, then review the whole change against the issue description."
 }
 
 // reReviewPrompt continues the reviewer's own native session after a revision.
@@ -1624,97 +1570,35 @@ func reReviewPrompt(e *execution, changes string) string {
 	}
 	return fmt.Sprintf(`"%s" revised the change you reviewed. The new handoff is in your context.
 1. What changed since your previous review:
-%s2. Re-check each finding you raised against that difference first, then confirm every acceptance criterion still holds. `+reviewVerifyStep+` Do not modify the implementation.
+%s2. Re-check each finding you raised against that difference first, then confirm the issue requirements still hold. `+reviewVerifyStep+` Do not modify the implementation.
 3. Finish by calling submit_review once: verdict "APPROVED" or "CHANGES_REQUESTED", your findings in summary, and the commands you ran with their results in verification. `+blockingRule,
 		e.assignee.profile.Username, changes)
 }
 
 // reviewVerifyStep asks the reviewer for its own verification within the
-// issue's constraints. Steps the issue gives the assignee for its own worktree
-// say nothing about a committed snapshot (AEP-09: the reviewer ran an
-// uncommitted git diff of README.md, which was empty in its snapshot).
-const reviewVerifyStep = "Verify it yourself with the checks the criteria and the repository call for, within the issue's constraints. " +
-	"Steps the issue gives the assignee for its own worktree, such as an uncommitted diff, do not apply to this snapshot: use the diff above."
+// issue's constraints. An uncommitted git diff leaves out new files, and a
+// shared worktree also holds files Git ignores, which no delivery carries.
+const reviewVerifyStep = "Verify it yourself with the checks the issue description and the repository call for, within the issue's constraints. " +
+	"Review the diff above, not an uncommitted `git diff`, which leaves out new files. Files that Git ignores are not part of the change: one that works only because of them is a defect."
 
 // Review rules shared by the review prompts. The reviewer judges the change
 // against the issue, and weighs a dispute instead of repeating a finding.
 const (
-	blockingRule = "Request changes only for blocking defects against the acceptance criteria or the applicable standards; label anything else as non-blocking and do not request changes for it."
+	blockingRule = "Request changes only for blocking defects against the issue description or the applicable standards; label anything else as non-blocking and do not request changes for it."
 	// disputeRule is sent to the reviewer only when the handoff disputes a
 	// finding, so a review without a dispute pays nothing for it.
 	disputeRule = `For each line starting with "DISPUTE:", weigh its reasoning and evidence: withdraw the finding and say so in your summary if the dispute holds, or keep it with your justification and evidence. ` + selfCheckRule
 	// selfCheckRule asks either agent to settle a disagreement from evidence
 	// before keeping its position. Knowledge is pulled on demand, never in bulk.
-	selfCheckRule = "Before you keep a disputed technical position, check the relevant acceptance criteria, the engineering knowledge that applies " +
+	selfCheckRule = "Before you keep a disputed technical position, check the relevant issue description, the engineering knowledge that applies " +
 		"(open only the on-demand documents relevant to the finding; do not reread what is already in your context), the implementation and the available evidence. " +
-		"Correct your own position when the evidence supports it; if the disagreement remains, state the remaining conflict with references to the criteria, standards or evidence."
+		"Correct your own position when the evidence supports it; if the disagreement remains, state the remaining conflict with references to the requirements, standards or evidence."
 )
 
 // unchangedReviewNote tells the reviewer that the content it rejected comes
 // back unchanged, so the handoff is what to judge.
 const unchangedReviewNote = "\n\nThe content is unchanged since your last request for changes: judge the assignee's new handoff first, " +
-	"including any dispute and any new verification evidence it cites. Raise no requirement beyond the acceptance criteria and the applicable standards."
+	"including any dispute and any new verification evidence it cites. Raise no requirement beyond the issue description and the applicable standards."
 
-// maxVerificationFollowUps bounds how often one review is sent back for
-// incomplete verification.
-const maxVerificationFollowUps = 1
-
-// verificationFollowUpPrompt names each criterion that was not established and
-// the exact reason, so the reviewer fixes only that. The reason follows how the
-// criterion is established, not a generic "run the check" for every kind.
-func verificationFollowUpPrompt(acceptance string, results []CriterionResult) string {
-	criteria := criteriaOf(acceptance)
-	var b strings.Builder
-	b.WriteString("Your approval did not establish every acceptance criterion, so it cannot be accepted yet. ")
-	b.WriteString("Criteria that are not established:\n")
-	for i, r := range results {
-		if satisfied(r.Status) || r.Status == "BLOCKED" && r.Blocker == BlockerOwner {
-			continue // the Director's own criteria are never sent back
-		}
-		text := ""
-		if i < len(criteria) {
-			text = criteria[i]
-		}
-		fmt.Fprintf(&b, "- %s (%s): %s\n", r.ID, r.Status, followUpReason(criterionSpecOf(text), r))
-	}
-	b.WriteString("Fix only the criteria listed; run any check yourself in this turn, one command per tool call. Retain evidence for previously passed criteria; submit the complete verification as a JSON array of criterion id, status, evidence and, where a command applies, one exact command in submit_review.verification. If a criterion truly fails, use CHANGES_REQUESTED instead. If its evidence is outside your access, mark it BLOCKED with OWNER_VERIFICATION and keep your verdict; do not search for it.")
-	return b.String()
-}
-
-// followUpReason says why one criterion was not established and what would
-// establish it.
-func followUpReason(spec criterionSpec, r CriterionResult) string {
-	command := strings.TrimSpace(r.Command)
-	switch {
-	case strings.HasPrefix(r.Evidence, r.ID+" is not an acceptance criterion"):
-		return "this id is not an acceptance criterion of this issue; report only the issue's criteria, numbered as given"
-	case !criterionID.MatchString(r.ID):
-		return "an additional check you reported did not pass; fix your verification or request changes"
-	case strings.ContainsAny(r.Command, ";|&\n"):
-		return "its command field holds several commands; give one entry per command, repeating the id, each with exactly one command"
-	case r.Status == "FAILED" || r.Status == "BLOCKED":
-		return "you reported it " + strings.ToLower(r.Status) + "; if the change is at fault request changes, otherwise say what stopped you with a blocker class"
-	case command == "" && spec.needsObservedCommand():
-		return "it is established by a check you run: run it in this turn and cite the one exact command"
-	case command != "" && isVerificationCommand(command):
-		return "the cited command was not observed to succeed in this turn; run it again now and cite it exactly as you ran it"
-	case strings.TrimSpace(r.Evidence) == "":
-		return "no evidence was recorded; state what you inspected, or run the check it asks for and cite the one exact command"
-	}
-	return "it was not established; state what you inspected and what you found"
-}
-
-func verdictPrompt() string {
-	return `You have not recorded a verdict. Finish your review and call submit_review with "APPROVED" or "CHANGES_REQUESTED", a summary and your verification.`
-}
-
-// respondPrompt answers a Director message. After a handoff, an answer that
-// changes the code has to be reviewed again; resubmit is the submit step for
-// that case, and without it a separate reminder turn is needed to ask for it.
-func respondPrompt(resubmit string) string {
-	prompt := `The Director sent you a message; it is in your context. Handle the request within your duty and the runtime rules, and reply with send_message to "human".`
-	if resubmit == "" {
-		return prompt
-	}
-	return prompt + "\nIf answering changes files in your worktree, the change is reviewed again, so also hand it off: " + resubmit
-}
+// respondPrompt asks for the answer to a Director message.
+const respondPrompt = `The Director sent you a message; it is in your context. Handle the request within your duty and the runtime rules, and reply with send_message to "human".`

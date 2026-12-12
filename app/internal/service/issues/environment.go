@@ -7,12 +7,15 @@ import (
 	"errors"
 	"fmt"
 	"go/version"
+	"io"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
@@ -26,6 +29,12 @@ import (
 // node_modules) are reported by environmentWarnings instead.
 func environmentCheck(ctx context.Context, directory, searchPath string, timeout time.Duration) error {
 	roots := []string{directory}
+	worktree, err := os.OpenRoot(directory)
+	if err != nil {
+		return newPreflightError(roots, codeWorkspaceNotWritten, "workspace.readable", "a readable worktree", "",
+			"the worktree cannot be opened: "+err.Error(), "Check that the worktree exists and is readable, then retry.")
+	}
+	defer func() { _ = worktree.Close() }() // Read only: nothing is lost when closing fails.
 	for _, relative := range manifestDirectories(directory) {
 		base := filepath.Join(directory, relative)
 		manifest := filepath.ToSlash(relative)
@@ -37,10 +46,10 @@ func environmentCheck(ctx context.Context, directory, searchPath string, timeout
 					"Install "+marker.tool+" or add its directory to the PATH the application starts with (a desktop app does not read shell profiles), then retry.")
 			}
 		}
-		if err := checkGoModule(ctx, roots, base, manifest, searchPath, timeout); err != nil {
+		if err := checkGoModule(ctx, roots, worktree, base, manifest, searchPath, timeout); err != nil {
 			return err
 		}
-		if err := checkNodePackage(ctx, roots, base, manifest, searchPath, timeout); err != nil {
+		if err := checkNodePackage(ctx, roots, worktree, base, manifest, searchPath, timeout); err != nil {
 			return err
 		}
 	}
@@ -64,19 +73,46 @@ func environmentCheck(ctx context.Context, directory, searchPath string, timeout
 	return errors.Join(probe.Close(), os.Remove(name))
 }
 
+// maxManifestBytes is far above any real manifest.
+const maxManifestBytes = 4 << 20
+
+// readManifest reads a manifest of a worktree. The repository decides what is
+// at that path, so a link may not lead out of the worktree, and a pipe, a device
+// or an endless file must not block or exhaust the application.
+func readManifest(worktree *os.Root, name string) ([]byte, error) {
+	// Without O_NONBLOCK, opening a pipe waits for a writer.
+	file, err := worktree.OpenFile(filepath.FromSlash(name), os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = file.Close() }() // Read only: nothing is lost when closing fails.
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("it is not a regular file")
+	}
+	raw, err := io.ReadAll(io.LimitReader(file, maxManifestBytes+1))
+	if err == nil && len(raw) > maxManifestBytes {
+		return nil, fmt.Errorf("it is larger than %d bytes", maxManifestBytes)
+	}
+	return raw, err
+}
+
 // checkGoModule verifies the Go toolchain the agent would actually get in the
 // module. It does not force GOTOOLCHAIN=local: Go's own selection decides, so
 // an already cached toolchain for the go.mod version counts. Downloads are
 // switched off (GOPROXY=off), so a toolchain that is not cached is reported
 // instead of fetched.
-func checkGoModule(ctx context.Context, roots []string, base, manifest, searchPath string, timeout time.Duration) error {
-	raw, err := os.ReadFile(filepath.Join(base, "go.mod"))
+func checkGoModule(ctx context.Context, roots []string, worktree *os.Root, base, manifest, searchPath string, timeout time.Duration) error {
+	raw, err := readManifest(worktree, path.Join(manifest, "go.mod"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return newPreflightError(roots, codeManifestUnreadable, "manifest.go", "a readable go.mod", manifest,
-			"go.mod cannot be read: "+err.Error(), "Fix the permissions of go.mod, then retry.")
+			"go.mod cannot be read: "+err.Error(), "Make go.mod a readable regular file inside the repository, then retry.")
 	}
 	required := ""
 	if match := goDirective.FindStringSubmatch(string(raw)); len(match) > 1 && version.IsValid("go"+match[1]) {
@@ -122,14 +158,14 @@ func checkGoModule(ctx context.Context, roots []string, base, manifest, searchPa
 // checkNodePackage verifies the Node requirements a package.json declares. A
 // missing node_modules is not a failure: a fresh worktree never has one and
 // the agent can install dependencies itself.
-func checkNodePackage(ctx context.Context, roots []string, base, manifest, searchPath string, timeout time.Duration) error {
-	raw, err := os.ReadFile(filepath.Join(base, "package.json"))
+func checkNodePackage(ctx context.Context, roots []string, worktree *os.Root, base, manifest, searchPath string, timeout time.Duration) error {
+	raw, err := readManifest(worktree, path.Join(manifest, "package.json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return newPreflightError(roots, codeManifestUnreadable, "manifest.node", "a readable package.json", manifest,
-			"package.json cannot be read: "+err.Error(), "Fix the permissions of package.json, then retry.")
+			"package.json cannot be read: "+err.Error(), "Make package.json a readable regular file inside the repository, then retry.")
 	}
 	var pkg struct {
 		Engines map[string]string `json:"engines"`
@@ -164,14 +200,14 @@ func checkNodePackage(ctx context.Context, roots []string, base, manifest, searc
 		}
 	}
 	for _, filename := range []string{".node-version", ".nvmrc"} {
-		versionFile, readErr := os.ReadFile(filepath.Join(base, filename))
+		versionFile, readErr := readManifest(worktree, path.Join(manifest, filename))
 		if readErr == nil {
 			if err := checkNodeEngine(actual, strings.TrimSpace(string(versionFile))); err != nil {
 				return unmet(strings.TrimSpace(string(versionFile)) + " (" + filename + ")")
 			}
 		} else if !errors.Is(readErr, os.ErrNotExist) {
 			return newPreflightError(roots, codeManifestUnreadable, "manifest.node", "a readable "+filename, manifest,
-				filename+" cannot be read: "+readErr.Error(), "Fix its permissions, then retry.")
+				filename+" cannot be read: "+readErr.Error(), "Make it a readable regular file inside the repository, then retry.")
 		}
 	}
 	if expression := pkg.Engines["node"]; expression != "" {

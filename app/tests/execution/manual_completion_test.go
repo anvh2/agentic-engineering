@@ -28,7 +28,7 @@ const completionReason = "Verified by hand; the reviewer could not run in this e
 // messages: the reviewer ends its turn without recording a verdict.
 func failedReview(t *testing.T) *execfixture.Fixture {
 	t.Helper()
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Claude, 100, 10, ptr(0.02))))
 	f.ReviewerAdapter().Queue(f.Idle())
 	f.Start(t)
@@ -86,6 +86,10 @@ func TestDirectorCompletesAFailedIssueWithoutChangingItsExecution(t *testing.T) 
 	if done.Status != working.Done || len(done.Completions) != 1 || done.Completions[0].Reason != completionReason || done.Completions[0].At == "" {
 		t.Fatalf("completed issue = %s %+v", done.Status, done.Completions)
 	}
+	if last := done.History[len(done.History)-1]; last.From != working.InProgress || last.To != working.Done ||
+		last.Actor != working.ActorDirector || !last.Override || last.Reason != completionReason || last.At == "" {
+		t.Fatalf("history = %+v", done.History)
+	}
 	unchanged("manual completion")
 
 	f.Restart(t)
@@ -114,14 +118,12 @@ func TestDirectorCompletesAFailedIssueWithoutChangingItsExecution(t *testing.T) 
 	}
 }
 
-func TestManualCompletionIsRefusedWithoutAReasonOrARecordedFailure(t *testing.T) {
+func TestManualCompletionReasonIsOptionalAndBounded(t *testing.T) {
 	f := failedReview(t)
 	ctx := context.Background()
 	issue := boardIssue(t, f)
-	for name, reason := range map[string]string{"empty": "", "blank": " \n\t ", "oversized": strings.Repeat("a", 2001)} {
-		if _, err := f.Service.CompleteManually(ctx, f.IssueID, reason, issue.Revision); !errors.Is(err, erp.IssueCompletionReason) {
-			t.Fatalf("%s reason: %v", name, err)
-		}
+	if _, err := f.Service.CompleteManually(ctx, f.IssueID, strings.Repeat("a", 2001), issue.Revision); !errors.Is(err, erp.IssueCompletionReason) {
+		t.Fatalf("oversized reason: %v", err)
 	}
 	if _, err := f.Service.CompleteManually(ctx, f.IssueID, completionReason, issue.Revision-1); !errors.Is(err, erp.Conflict) {
 		t.Fatalf("stale revision: %v", err)
@@ -138,49 +140,113 @@ func TestManualCompletionIsRefusedWithoutAReasonOrARecordedFailure(t *testing.T)
 	if got := boardIssue(t, f); got.Status != working.InProgress || len(got.Completions) != 0 {
 		t.Fatalf("refusals changed the issue: %s %+v", got.Status, got.Completions)
 	}
+	done, err := f.Service.CompleteManually(ctx, f.IssueID, " \n\t ", issue.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := done.History[len(done.History)-1]; done.Status != working.Done || !last.Override || last.Reason != "" {
+		t.Fatalf("completed without a reason = %s %+v", done.Status, done.History)
+	}
 }
 
-func TestManualCompletionIsRefusedWhileActiveReviewedOrAccepted(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+// A running execution is stopped first: the override never races a turn.
+func TestManualCompletionWaitsUntilTheExecutionHasStopped(t *testing.T) {
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	ctx := context.Background()
-	refused := func(stage string, want error) {
-		t.Helper()
-		before := boardIssue(t, f)
-		if _, err := f.Service.CompleteManually(ctx, f.IssueID, completionReason, before.Revision); !errors.Is(err, want) {
-			t.Fatalf("%s: %v", stage, err)
-		}
-		if got := boardIssue(t, f); got.Status != before.Status || len(got.Completions) != 0 {
-			t.Fatalf("%s changed the issue: %s", stage, got.Status)
-		}
-	}
-
 	started := make(chan agent.TurnSpec, 1)
 	f.AssigneeAdapter().Queue(f.Hang(change, started))
 	f.Start(t)
 	<-started
-	refused("active execution", erp.IssueRunning)
+	before := boardIssue(t, f)
+	if _, err := f.Service.CompleteManually(ctx, f.IssueID, completionReason, before.Revision); !errors.Is(err, erp.IssueCompletionNotAllowed) {
+		t.Fatalf("override of a running execution: %v", err)
+	}
+	if got := boardIssue(t, f); got.Status != before.Status || len(got.Completions) != 0 {
+		t.Fatalf("refusal changed the issue: %s", got.Status)
+	}
 	if _, err := f.Service.Stop(f.IssueID); err != nil {
 		t.Fatal(err)
 	}
 	f.Wait(t, issues.PhaseStopped)
+	completesAndReopens(t, f, f.IssueID)
+}
 
+// reviewedResult runs an execution to an approved result that waits for the
+// Director.
+func reviewedResult(t *testing.T) *execfixture.Fixture {
+	t.Helper()
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
 	f.Wait(t, issues.PhaseInReview)
-	refused("result in review", erp.IssueCompletionNotAllowed)
+	return f
+}
 
+// Done does not accept: the reviewed result keeps its phase and approval, and
+// the Director can still accept it or withdraw it.
+func TestManualCompletionOfAResultInReviewNeitherAcceptsNorDiscardsIt(t *testing.T) {
+	ctx := context.Background()
+	complete := func(t *testing.T, f *execfixture.Fixture) {
+		t.Helper()
+		if _, err := f.Service.CompleteManually(ctx, f.IssueID, completionReason, boardIssue(t, f).Revision); err != nil {
+			t.Fatal(err)
+		}
+		view := f.View(t)
+		if view.Phase != issues.PhaseInReview || view.ApprovedReview == "" || view.AcceptedAt != "" {
+			t.Fatalf("the override changed the result: %s, approved %q", view.Phase, view.ApprovedReview)
+		}
+	}
+	t.Run("accept later", func(t *testing.T) {
+		f := reviewedResult(t)
+		complete(t, f)
+		history := len(boardIssue(t, f).History)
+		if view, err := f.Service.Accept(ctx, f.IssueID, ""); err != nil || view.Phase != issues.PhaseAccepted {
+			t.Fatalf("Accept() = %s, %v", view.Phase, err)
+		}
+		if got := boardIssue(t, f); got.Status != working.Done || len(got.History) != history {
+			t.Fatalf("acceptance after the override: %s %+v", got.Status, got.History)
+		}
+	})
+	t.Run("withdraw and reopen", func(t *testing.T) {
+		f := reviewedResult(t)
+		complete(t, f)
+		reopen := boardIssue(t, f)
+		reopen.Status = working.Todo
+		if _, err := f.Service.SaveIssue(ctx, reopen); err == nil {
+			t.Fatal("reopened beside a result that waits for the Director")
+		}
+		if view, err := f.Service.Stop(f.IssueID); err != nil || view.Phase != issues.PhaseStopped {
+			t.Fatalf("Stop() = %s, %v", view.Phase, err)
+		}
+		if got := boardIssue(t, f); got.Status != working.Done {
+			t.Fatalf("withdrawing moved the issue to %s", got.Status)
+		}
+		reopen = boardIssue(t, f)
+		reopen.Status = working.Todo
+		if got, err := f.Service.SaveIssue(ctx, reopen); err != nil || got.Status != working.Todo {
+			t.Fatalf("reopen = %s, %v", got.Status, err)
+		}
+	})
+}
+
+// An accepted execution stays accepted when a reopened issue is moved to Done
+// again by hand.
+func TestManualCompletionOfAReopenedAcceptedIssue(t *testing.T) {
+	f := reviewedResult(t)
+	ctx := context.Background()
 	if _, err := f.Service.Accept(ctx, f.IssueID, ""); err != nil {
 		t.Fatal(err)
 	}
-	refused("accepted issue", erp.IssueCompletionNotAllowed)
-	// A reopened accepted issue has an accepted execution, not an eligible one.
 	reopened := boardIssue(t, f)
 	reopened.Status = working.Todo
 	if _, err := f.Service.SaveIssue(ctx, reopened); err != nil {
 		t.Fatal(err)
 	}
-	refused("reopened accepted issue", erp.IssueCompletionNotAllowed)
+	completesAndReopens(t, f, f.IssueID)
+	if view := f.View(t); view.Phase != issues.PhaseAccepted {
+		t.Fatalf("execution = %s", view.Phase)
+	}
 }
 
 // completesAndReopens checks the override on an eligible issue: Done with the
@@ -229,7 +295,7 @@ func completesAndReopens(t *testing.T, f *execfixture.Fixture, issueID string) {
 func TestManualCompletionOfAnIssueThatNeverRan(t *testing.T) {
 	for _, status := range []working.Status{working.Backlog, working.Todo} {
 		t.Run(string(status), func(t *testing.T) {
-			f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+			f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 			issue := boardIssue(t, f)
 			if issue.Status != status {
 				issue.Status = status
@@ -243,7 +309,7 @@ func TestManualCompletionOfAnIssueThatNeverRan(t *testing.T) {
 }
 
 func TestManualCompletionOfAStoppedExecution(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	started := make(chan agent.TurnSpec, 1)
 	f.AssigneeAdapter().Queue(f.Hang(change, started))
 	f.Start(t)
@@ -289,7 +355,7 @@ func crashDuringImplementation(t *testing.T, f *execfixture.Fixture) issues.Exec
 }
 
 func TestManualCompletionOfAnInterruptedExecutionWaitsForSurvivingProcesses(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	view := crashDuringImplementation(t, f)
 
 	// A native process that outlived the application still holds the lease.
@@ -314,7 +380,7 @@ func TestManualCompletionOfAnInterruptedExecutionWaitsForSurvivingProcesses(t *t
 // An agent reaches the application only through MCP. Nothing there completes
 // an issue, and its task tools cannot stand in for the Director.
 func TestAgentsCannotCompleteAnIssueOverMCP(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, MCP: true})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, MCP: true})
 	ctx := context.Background()
 	started := make(chan agent.TurnSpec, 1)
 	f.AssigneeAdapter().Queue(f.Hang(change, started))
@@ -344,7 +410,7 @@ func TestAgentsCannotCompleteAnIssueOverMCP(t *testing.T) {
 	for _, tool := range listed.Tools {
 		names = append(names, tool.Name)
 	}
-	want := []string{"claim_task", "get_objective", "read_messages", "send_message", "submit_review", "update_task"}
+	want := []string{"get_objective", "read_messages", "send_message", "submit_review"}
 	if slices.Sort(names); !slices.Equal(names, want) {
 		t.Fatalf("agent tools = %v, want %v", names, want)
 	}
@@ -353,21 +419,6 @@ func TestAgentsCannotCompleteAnIssueOverMCP(t *testing.T) {
 		if result, err := session.CallTool(ctx, &sdk.CallToolParams{Name: name, Arguments: arguments}); err == nil && !result.IsError {
 			t.Fatalf("%s was accepted", name)
 		}
-	}
-	var objective core.ObjectiveView
-	if err := f.WithCollaborator(ctx, spec, func(c execfixture.Collaborator) error {
-		if objective, err = c.Objective(ctx); err != nil {
-			return err
-		}
-		task := objective.Tasks[0]
-		for _, status := range []core.TaskStatus{"ACCEPTED", "DONE"} {
-			if err := c.Update(ctx, task.ID, task.Revision, status, "done"); err == nil {
-				t.Errorf("an agent set the task to %s", status)
-			}
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
 	}
 	if got := boardIssue(t, f); got.Status != before.Status || len(got.Completions) != 0 {
 		t.Fatalf("an agent changed the issue: %s %+v", got.Status, got.Completions)

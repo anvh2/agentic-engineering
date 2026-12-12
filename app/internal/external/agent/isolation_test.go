@@ -1,13 +1,11 @@
 package agent
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -100,8 +98,8 @@ func TestLeanPreservesNativeCapabilitiesOnBothHarnesses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(nativeArgs, leanArgs) || !slices.Equal(codexServerArgs(native), codexServerArgs(lean)) {
-		t.Fatalf("LEAN must launch Codex exactly as NATIVE on exec and app-server:\nnative %q\n  lean %q", nativeArgs, leanArgs)
+	if !slices.Equal(nativeArgs, leanArgs) {
+		t.Fatalf("LEAN must launch Codex exactly as NATIVE:\nnative %q\n  lean %q", nativeArgs, leanArgs)
 	}
 	for _, arg := range leanArgs {
 		if strings.HasPrefix(arg, "features.") || strings.Contains(arg, "network_access") {
@@ -200,47 +198,5 @@ func TestLaunchFingerprintCoversTheEffectiveConfiguration(t *testing.T) {
 			t.Fatalf("%+v and %+v share fingerprint %s", config, other, config.Fingerprint())
 		}
 		seen[config.Fingerprint()] = config
-	}
-	spec, other := goldenSpec(Claude), goldenSpec(Claude)
-	other.Launch = a
-	if sessionFingerprint(spec) == sessionFingerprint(other) {
-		t.Fatal("a turn with other overrides must never reuse a process")
-	}
-}
-
-func TestPersistentClaudeRestartsWhenTheLaunchConfigChanges(t *testing.T) {
-	h := newSessionHarness(t, false)
-	spec := h.spec("a")
-	previous, err := h.pool.Run(context.Background(), spec, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i, launch := range []LaunchConfig{mustLaunch(t, Claude, true), mustLaunch(t, Claude, true, "comfy")} {
-		next := spec
-		next.Prompt, next.Launch = "b"+strconv.Itoa(i), launch
-		next.NativeSessionID, next.NewSessionID = "native-1", ""
-		result, err := h.pool.Run(context.Background(), next, nil)
-		if err != nil || pidOf(t, result) == pidOf(t, previous) || result.ProcessReused {
-			t.Fatalf("launch %s needs a new process: %+v %v", launch.Fingerprint(), result, err)
-		}
-		previous, spec = result, next
-	}
-}
-
-// G6: the persistent path reports a rejected telemetry configuration exactly as
-// the per-turn path does, on every turn of the process.
-func TestPersistentClaudeReportsInvalidTelemetry(t *testing.T) {
-	h := newSessionHarness(t, false)
-	spec := h.spec("a")
-	spec.Telemetry = &ClaudeTelemetry{Endpoint: "http://203.0.113.9:4318", Token: strings.Repeat("ab", 32)}
-	for _, prompt := range []string{"a", "b"} {
-		spec.Prompt = prompt
-		result, err := h.pool.Run(context.Background(), spec, nil)
-		if err != nil || result.Transport != TransportPersistent {
-			t.Fatalf("turn %s: %+v %v", prompt, result, err)
-		}
-		if result.TelemetryDegraded != TelemetryInvalidConfiguration {
-			t.Fatalf("turn %s must report the skipped telemetry: %q", prompt, result.TelemetryDegraded)
-		}
 	}
 }

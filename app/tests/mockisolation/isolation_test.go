@@ -57,7 +57,6 @@ func TestEveryLaunchPathRefusesInMockBuilds(t *testing.T) {
 			NewSessionID: "00000000-0000-4000-8000-000000000001",
 		}
 	}
-	credential := func(string) (string, error) { return "credential", nil }
 	discard := func(agent.Event) {}
 	pool := acpclient.New(time.Minute, logr.Discard())
 	t.Cleanup(func() {
@@ -78,16 +77,6 @@ func TestEveryLaunchPathRefusesInMockBuilds(t *testing.T) {
 		},
 		"codex turn": func() error {
 			_, err := agent.CodexAdapter{}.Run(ctx, spec(agent.Codex, "codex"), discard)
-			return err
-		},
-		"persistent claude": func() error {
-			adapter := &agent.PersistentClaude{Credential: credential}
-			_, err := adapter.Run(ctx, spec(agent.Claude, "claude"), discard)
-			return err
-		},
-		"persistent codex": func() error {
-			adapter := &agent.PersistentCodex{Credential: credential}
-			_, err := adapter.Run(ctx, spec(agent.Codex, "codex"), discard)
 			return err
 		},
 		"direct chat over the production pool": func() error {

@@ -11,7 +11,7 @@
         "bootstrap": "sent",
         "instructions": {"must": ["ASSIGNEE (implementation)", "Never bypass native permissions", "Verify everything"]},
         "prompt": {"must": ["Implement the issue now"], "mustNot": ["requested changes"]},
-        "criteria": ["Both files are updated", "The test command passes"]
+        "description": ["Both files are updated", "The test command passes"]
       },
       "files": {"0/hello.txt": "HELLO\n", "1/lib.txt": "v2\n"},
       "commands": [{"command": "go test ./...", "ok": true}],
@@ -20,12 +20,12 @@
     },
     {
       "id": "rev-1", "duty": "REVIEWER", "phase": "review",
-      "decision": "The greeting is capitalised; the acceptance criteria describe the lower case greeting, so this is a defect.",
+      "decision": "The greeting is capitalised; the issue requirements describe the lower case greeting, so this is a defect.",
       "expect": {
         "bootstrap": "sent",
         "instructions": {"must": ["INDEPENDENT REVIEWER"], "mustNot": ["ASSIGNEE (implementation)"]},
         "prompt": {"must": ["Independently review the change", "git diff"]},
-        "criteria": ["Both files are updated"],
+        "description": ["Both files are updated"],
         "messages": {"must": ["Handoff:"], "mustNot": ["[simulated decision summary]"]},
         "evidence": ["0/hello.txt", "1/lib.txt"],
         "maxMessageBytes": 600
@@ -61,7 +61,7 @@
       "decision": "The finding is resolved and nothing else changed, so the criteria hold.",
       "expect": {
         "bootstrap": "reused",
-        "prompt": {"must": ["revised the change you reviewed", "since your previous review", "acceptance criterion"], "mustNot": ["Independently review the change"]},
+        "prompt": {"must": ["revised the change you reviewed", "since your previous review", "issue requirements"], "mustNot": ["Independently review the change"]},
         "messages": {"must": ["Handoff:", "lower case greeting"], "mustNot": ["[simulated decision summary]"]},
         "evidence": ["0/hello.txt"]
       },

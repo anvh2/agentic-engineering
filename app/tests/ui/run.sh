@@ -45,6 +45,8 @@ cd "$APP/tests/ui"
 REPOS="$W/repos" KNOWLEDGE="$K" node cdp.mjs "http://localhost:$PORT" seed.mjs
 # Select the project, then run the scenarios.
 scenarios=("$@"); [ ${#scenarios[@]} -gt 0 ] || scenarios=(ui-e2e.mjs walk.mjs)
+# A failed scenario does not stop the later ones, but the run reports it.
+failed=0
 for scenario in "${scenarios[@]}"; do
   # --restart closes the application and starts it again over the same data.
   if [ "$scenario" = --restart ]; then echo "== restart"; stop_app; start_app; continue; fi
@@ -56,5 +58,6 @@ for scenario in "${scenarios[@]}"; do
     done
     stop_app; start_app; continue
   fi
-  echo "== $scenario"; DIR="$W/shots" W="$W" node cdp.mjs "http://localhost:$PORT" "$scenario"
+  echo "== $scenario"; DIR="$W/shots" W="$W" node cdp.mjs "http://localhost:$PORT" "$scenario" || failed=1
 done
+exit $failed

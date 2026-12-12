@@ -28,8 +28,6 @@ type Core interface {
 	SendMessage(context.Context, core.Principal, core.SendMessageInput) (core.Message, error)
 	ReadMessages(context.Context, core.Principal, int64, int) (core.MessagePage, error)
 	GetObjective(context.Context, core.Principal) (core.ObjectiveView, error)
-	ClaimTask(context.Context, core.Principal, string, int64) (core.Task, error)
-	UpdateTask(context.Context, core.Principal, core.UpdateTaskInput) (core.Task, error)
 	SubmitReview(context.Context, core.Principal, core.SubmitReviewInput) (core.Review, error)
 }
 
@@ -175,16 +173,9 @@ type reviewInput struct {
 	Summary      string       `json:"summary" jsonschema:"Findings, at most 4 KiB"`
 	Verification string       `json:"verification" jsonschema:"Commands you ran and their observed results, at most 4 KiB"`
 }
-type claimInput struct {
-	TaskID           string `json:"task_id"`
-	ExpectedRevision int64  `json:"expected_revision"`
-}
-type updateInput struct {
-	TaskID           string          `json:"task_id"`
-	ExpectedRevision int64           `json:"expected_revision"`
-	Status           core.TaskStatus `json:"status" jsonschema:"One of OPEN, IN_PROGRESS, BLOCKED, SUBMITTED (lower case is accepted); submission is not acceptance"`
-	Summary          string          `json:"summary" jsonschema:"Evidence summary, at most 4 KiB"`
-}
+
+// objectiveInput takes no arguments: an agent reads only its own objective.
+type objectiveInput struct{}
 
 // Receipts are what a mutation tool returns: the identifiers, state and
 // revision the caller needs for its next decision, without echoing the content
@@ -196,13 +187,6 @@ type (
 		ID        string    `json:"id"`
 		To        string    `json:"to,omitempty"`
 		CreatedAt time.Time `json:"created_at"`
-	}
-	taskReceipt struct {
-		ID        string          `json:"id"`
-		Status    core.TaskStatus `json:"status"`
-		Owner     string          `json:"owner,omitempty"`
-		Revision  int64           `json:"revision"`
-		UpdatedAt time.Time       `json:"updated_at"`
 	}
 	// inboxMessage is a message as read_messages returns it: the objective is
 	// always the caller's own, so it is not repeated on every message.
@@ -240,9 +224,6 @@ var (
 	messageReceiptOf = receiptOf(func(m core.Message) messageReceipt {
 		return messageReceipt{Seq: m.Seq, ID: m.ID, To: m.To, CreatedAt: m.CreatedAt}
 	})
-	taskReceiptOf = receiptOf(func(t core.Task) taskReceipt {
-		return taskReceipt{ID: t.ID, Status: t.Status, Owner: t.Owner, Revision: t.Revision, UpdatedAt: t.UpdatedAt}
-	})
 	inboxPageOf = receiptOf(func(page core.MessagePage) inboxPage {
 		out := inboxPage{Messages: make([]inboxMessage, len(page.Messages)), NextAfter: page.NextAfter, HasMore: page.HasMore}
 		for i, m := range page.Messages {
@@ -272,34 +253,8 @@ func registerTools(s *sdk.Server, c Core, log logr.Logger) {
 		}
 		return inboxPageOf(c.ReadMessages(ctx, p, after, in.Limit))
 	})
-	tool(s, log, "get_objective", "Read your objective, acceptance criteria, participants and task revisions.", func(ctx context.Context, p core.Principal, in objectiveInput) (core.ObjectiveView, error) {
-		view, err := c.GetObjective(ctx, p)
-		if err != nil {
-			return core.ObjectiveView{}, err
-		}
-		return projectObjective(view, in)
-	})
-	tool(s, log, "claim_task", "Atomically claim an open task at the expected revision; conflicting claims fail. Returns the task's new state and revision.", func(ctx context.Context, p core.Principal, in claimInput) (taskReceipt, error) {
-		if in.TaskID == "" || len(in.TaskID) > 128 || in.ExpectedRevision < 0 {
-			return taskReceipt{}, erp.InvalidArgument
-		}
-		return taskReceiptOf(c.ClaimTask(ctx, p, in.TaskID, in.ExpectedRevision))
-	})
-	tool(s, log, "update_task", "Update a task you own at the expected revision. Agents cannot accept or verify work. Returns the task's new state and revision without the summary.", func(ctx context.Context, p core.Principal, in updateInput) (taskReceipt, error) {
-		if in.TaskID == "" || len(in.TaskID) > 128 || in.ExpectedRevision < 0 || len(in.Summary) > core.MaxSummaryBytes {
-			return taskReceipt{}, erp.InvalidArgument
-		}
-		switch in.Status {
-		case core.TaskOpen, core.TaskInProgress, core.TaskBlocked, core.TaskSubmitted:
-		default:
-			return taskReceipt{}, erp.Forbidden
-		}
-		return taskReceiptOf(c.UpdateTask(ctx, p, core.UpdateTaskInput{
-			TaskID:           in.TaskID,
-			ExpectedRevision: in.ExpectedRevision,
-			Status:           in.Status,
-			Summary:          in.Summary,
-		}))
+	tool(s, log, "get_objective", "Read your objective and its participants.", func(ctx context.Context, p core.Principal, _ objectiveInput) (core.ObjectiveView, error) {
+		return c.GetObjective(ctx, p)
 	})
 	tool(s, log, "submit_review", "Reviewer only: record your independent verdict on the submitted work and send it to the assignee. Returns a receipt without the findings.", func(ctx context.Context, p core.Principal, in reviewInput) (reviewReceipt, error) {
 		if in.Summary == "" || in.Verification == "" {
@@ -322,7 +277,6 @@ func registerTools(s *sdk.Server, c Core, log logr.Logger) {
 type Endpoint struct {
 	URL       string
 	server    *http.Server
-	done      chan error
 	serveDone chan struct{}
 	mu        sync.Mutex
 	serveErr  error
@@ -343,7 +297,6 @@ func Start(ctx context.Context, service Core, log logr.Logger) (*Endpoint, error
 	}
 	e := &Endpoint{
 		URL:       "http://" + listener.Addr().String() + "/mcp",
-		done:      make(chan error, 1),
 		serveDone: make(chan struct{}),
 	}
 	e.server = &http.Server{
@@ -364,7 +317,6 @@ func Start(ctx context.Context, service Core, log logr.Logger) (*Endpoint, error
 		e.serveErr = err
 		close(e.serveDone)
 		e.mu.Unlock()
-		e.done <- err
 	}()
 	return e, nil
 }
@@ -384,6 +336,3 @@ func (e *Endpoint) Close(ctx context.Context) error {
 	}
 	return err
 }
-
-// Done reports an unexpected serving failure or normal closure once.
-func (e *Endpoint) Done() <-chan error { return e.done }

@@ -26,7 +26,6 @@ var (
 type Coordination interface {
 	Objectives
 	Messages
-	Tasks
 	Turns
 	Reviews
 }
@@ -45,7 +44,6 @@ type Objectives interface {
 	GetParticipantRecord(context.Context, string) (coordination.ParticipantRecord, error)
 	ListParticipantRecords(context.Context, string) ([]coordination.ParticipantRecord, error)
 	ListObjectiveParticipants(context.Context, string) ([]coordination.Participant, error)
-	PendingWakeParticipants(context.Context, int) ([]coordination.ParticipantRecord, error)
 	// SettleObjective ends an ACTIVE objective as DONE or CANCELLED and closes
 	// the sessions of its participants. It refuses with ErrStale while a turn of
 	// the objective runs, and does nothing for an objective already settled.
@@ -63,27 +61,19 @@ type Messages interface {
 	AdvanceReadCursor(context.Context, string, int64) error
 	ListInbox(context.Context, coordination.Principal, int64, int) ([]coordination.Message, error)
 	ListMessages(context.Context, string, int64, int) ([]coordination.Message, error)
-}
-
-type Tasks interface {
-	ListTasks(context.Context, string) ([]coordination.Task, error)
-	FindTask(ctx context.Context, objectiveID, taskID string) (coordination.Task, error)
-	InsertTask(context.Context, coordination.Task) error
-	UpdateTask(context.Context, coordination.Task) error
-	CountSubmittedTasks(context.Context, string) (int, error)
+	// HasHandoff reports whether the runtime handed an assignee's work to the
+	// reviewer in the objective.
+	HasHandoff(ctx context.Context, objectiveID string) (bool, error)
 }
 
 type Turns interface {
 	FindTurnParticipant(context.Context, string) (coordination.TurnParticipant, error)
-	CountWake(context.Context, string) error
 	FindActiveSession(context.Context, string) (coordination.TurnSession, error)
 	InsertSession(context.Context, coordination.TurnSession) error
 	RetireIdleSession(context.Context, string, time.Time) error
 	InsertTurn(context.Context, coordination.TurnStart) error
-	CaptureTurnAgent(context.Context, string) error
 	LinkExecutionRun(ctx context.Context, uid string, attempt int, turnID string, launch []byte) error
 	InsertTurnToken(ctx context.Context, turnID, digest string, deadline time.Time) error
-	RecordWakeCursor(context.Context, string) error
 	LiveTurnExpiration(context.Context, coordination.Principal) (time.Time, error)
 	UpdateNativeSession(ctx context.Context, turnID, nativeID string) error
 	FinishTurn(context.Context, coordination.TurnFinish) error
@@ -92,9 +82,6 @@ type Turns interface {
 	RevokeInterruptedTokens(context.Context, time.Time) error
 	InterruptRunningTurns(context.Context, time.Time) (int64, error)
 	FindTurnToken(context.Context, string) (coordination.Principal, time.Time, error)
-	// FindSessionTurn resolves a session to the principal of its currently
-	// running turn, and to nothing between turns.
-	FindSessionTurn(context.Context, string) (coordination.Principal, time.Time, error)
 	FindPreviousUsage(ctx context.Context, turnID, provider, model string) (string, error)
 	// ListSessionUsage returns the usage rows of one provider model recorded by
 	// the earlier turns of the turn's session, oldest first.

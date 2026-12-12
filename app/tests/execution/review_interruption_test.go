@@ -27,7 +27,7 @@ func TestStopOrRestartDuringReviewKeepsTheChangeForRetry(t *testing.T) {
 		{name: "restart", restart: true, halted: issues.PhaseStopped},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, Heartbeat: 10 * time.Millisecond})
+			f := execfixture.New(t, execfixture.Options{Description: testCriteria, Heartbeat: 10 * time.Millisecond})
 			started := make(chan agent.TurnSpec, 1)
 			f.AssigneeAdapter().Queue(f.Implement(change))
 			f.ReviewerAdapter().Queue(f.Hang(nil, started))

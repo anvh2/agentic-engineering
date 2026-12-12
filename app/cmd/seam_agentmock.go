@@ -11,7 +11,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
 	"github.com/anvh2/agentic-engineering/app/internal/service/chat"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	"github.com/anvh2/agentic-engineering/app/internal/service/deliveries"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 )
@@ -50,13 +49,6 @@ func (refusedChat) Run(context.Context, acpclient.Prompt, func(acpclient.Update)
 
 func (refusedChat) Close() error { return nil }
 
-// persistentClaude and persistentCodex are absent in mock builds: the mock
-// adapters stand in for the whole native transport, so there is no process to
-// keep alive.
-func persistentClaude(*core.Service) collaboration.Adapter { return nil }
-
-func persistentCodex(*core.Service) collaboration.Adapter { return nil }
-
 func harnessResolver(*nativeTeam) func(context.Context, string, string) (agent.Binary, string, error) {
 	return func(_ context.Context, harness, model string) (agent.Binary, string, error) {
 		kind := agent.Claude
@@ -91,8 +83,8 @@ func (refusedProvider) MarkReady(context.Context, remote.Repository, int) error 
 	return errMockProvider
 }
 
-func (refusedProvider) Merge(context.Context, remote.Repository, int, string) (string, error) {
-	return "", errMockProvider
+func (refusedProvider) Merge(context.Context, remote.Repository, int, string) (remote.PullRequest, error) {
+	return remote.PullRequest{}, errMockProvider
 }
 
 func deliveryProvider() deliveries.Provider { return refusedProvider{} }

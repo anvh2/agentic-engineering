@@ -31,7 +31,7 @@ func failingAfter(n int32) func(func(context.Context) (team.DesktopSettings, err
 // A budget that cannot be read may be a hard budget. The turn must not start,
 // the reason must be recorded, and nothing may be reported as measured.
 func TestUnreadableBudgetSettingsStopTheTurnInsteadOfFailingOpen(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, Settings: failingAfter(0)})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Settings: failingAfter(0)})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)
 	stopped := f.Wait(t, issues.PhaseFailed)
@@ -47,7 +47,7 @@ func TestUnreadableBudgetSettingsStopTheTurnInsteadOfFailingOpen(t *testing.T) {
 }
 
 func TestHardBudgetRejectsHarnessWithoutCostOrNativeCapBeforeFirstTurn(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, AssigneeHarness: serviceteam.HarnessCodex})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, AssigneeHarness: serviceteam.HarnessCodex})
 	f.SetBudget(t, 400, team.BudgetEnforcementHard)
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)
@@ -64,7 +64,7 @@ func TestHardBudgetRejectsHarnessWithoutCostOrNativeCapBeforeFirstTurn(t *testin
 // turn it into a hard one, so it keeps running and says the budget was not read.
 func TestUnreadableSettingsKeepRunningUnderAKnownWarnOnlyBudget(t *testing.T) {
 	// Reads: attempt trace start (1), first turn gate (2); the review gate fails.
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, Settings: failingAfter(2)})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Settings: failingAfter(2)})
 	f.SetBudget(t, 4000, team.BudgetEnforcementWarn)
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
@@ -83,7 +83,7 @@ func TestBudgetPolicyIsRecordedForEveryAttemptEvenWithoutABudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, Tracer: recorder})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Tracer: recorder})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)

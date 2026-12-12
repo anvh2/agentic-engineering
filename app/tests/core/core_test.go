@@ -9,7 +9,6 @@ import (
 	"math"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -52,12 +51,10 @@ func newFixture(t *testing.T) *fixture {
 	}
 	wd := t.TempDir()
 	f.obj, err = f.svc.CreateObjective(ctx, core.ObjectiveInput{
-		ProjectID:          prj.ID,
-		Title:              "M1 slice",
-		AcceptanceCriteria: "messages flow",
-		Participants:       []core.ParticipantInput{{Agent: "claude", Role: "Reviewer", Workdir: wd}, {Agent: "codex", Role: "Developer", Workdir: wd}},
-		Tasks:              []core.TaskInput{{Title: "storage"}, {Title: "mcp"}},
-		WakeBudget:         2,
+		ProjectID:    prj.ID,
+		Title:        "M1 slice",
+		Description:  "messages flow",
+		Participants: []core.ParticipantInput{{Agent: "claude", Role: "Reviewer", Workdir: wd}, {Agent: "codex", Role: "Developer", Workdir: wd}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +63,6 @@ func newFixture(t *testing.T) *fixture {
 		ProjectID:    prj.ID,
 		Title:        "unrelated",
 		Participants: []core.ParticipantInput{{Agent: "claude", Role: "Developer", Workdir: wd}},
-		Tasks:        []core.TaskInput{{Title: "secret"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -98,7 +94,7 @@ func TestParticipantHandlesAndObjectiveView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.You.Username != "codex-developer" || len(v.Participants) != 2 || len(v.Tasks) != 2 || v.ID != f.obj.ID {
+	if v.You.Username != "codex-developer" || len(v.Participants) != 2 || v.ID != f.obj.ID {
 		t.Fatalf("unexpected view: %+v", v)
 	}
 }
@@ -267,97 +263,6 @@ func TestReadMessagesBoundsOutputWithoutAdvancingPastUnread(t *testing.T) {
 	}
 }
 
-func TestConcurrentClaimsHaveExactlyOneWinner(t *testing.T) {
-	f := newFixture(t)
-	ctx := context.Background()
-	pc, _ := f.principal(f.claude)
-	px, _ := f.principal(f.codex)
-	task := f.obj.Tasks[0]
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	wins, conflicts := map[string]int{}, 0
-	for i := 0; i < 16; i++ {
-		p := pc
-		if i%2 == 1 {
-			p = px
-		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			got, err := f.svc.ClaimTask(ctx, p, task.ID, task.Revision)
-			mu.Lock()
-			defer mu.Unlock()
-			switch {
-			case err == nil:
-				wins[got.Owner]++
-			case errors.Is(err, erp.Conflict):
-				conflicts++
-			default:
-				t.Errorf("unexpected error: %v", err)
-			}
-		}()
-	}
-	wg.Wait()
-	if len(wins) != 1 || conflicts != 15 {
-		t.Fatalf("wins=%v conflicts=%d", wins, conflicts)
-	}
-}
-
-func TestTaskOwnershipRules(t *testing.T) {
-	f := newFixture(t)
-	ctx := context.Background()
-	pc, _ := f.principal(f.claude)
-	px, _ := f.principal(f.codex)
-	task := f.obj.Tasks[1]
-	claimed, err := f.svc.ClaimTask(ctx, px, task.ID, 1)
-	if err != nil || claimed.Revision != 2 || claimed.Status != core.TaskInProgress || claimed.Owner != "codex-developer" {
-		t.Fatalf("claim: %v %+v", err, claimed)
-	}
-	if _, err := f.svc.UpdateTask(ctx, pc, core.UpdateTaskInput{TaskID: task.ID, ExpectedRevision: 2, Status: core.TaskBlocked}); !errors.Is(err, erp.Conflict) {
-		t.Fatalf("non-owner update: %v", err)
-	}
-	if _, err := f.svc.UpdateTask(ctx, px, core.UpdateTaskInput{TaskID: task.ID, ExpectedRevision: 1, Status: core.TaskBlocked}); !errors.Is(err, erp.Conflict) {
-		t.Fatalf("stale revision: %v", err)
-	}
-	if _, err := f.svc.UpdateTask(ctx, px, core.UpdateTaskInput{TaskID: task.ID, ExpectedRevision: 2, Status: core.TaskAccepted}); !errors.Is(err, erp.Forbidden) {
-		t.Fatalf("agent accept: %v", err)
-	}
-	sub, err := f.svc.UpdateTask(ctx, px, core.UpdateTaskInput{
-		TaskID:           task.ID,
-		ExpectedRevision: 2,
-		Status:           core.TaskSubmitted,
-		Summary:          "done, see branch",
-	})
-	if err != nil || sub.Revision != 3 {
-		t.Fatalf("submit: %v %+v", err, sub)
-	}
-	acc, err := f.svc.SetTaskVerdict(ctx, f.obj.ID, task.ID, 3, true, "verified")
-	if err != nil || acc.Status != core.TaskAccepted {
-		t.Fatalf("verdict: %v %+v", err, acc)
-	}
-	if _, err := f.svc.UpdateTask(ctx, px, core.UpdateTaskInput{TaskID: task.ID, ExpectedRevision: 4, Status: core.TaskInProgress}); !errors.Is(err, erp.Conflict) {
-		t.Fatalf("accepted is terminal: %v", err)
-	}
-	// Release returns a task to the pool.
-	t0 := f.obj.Tasks[0]
-	if _, err := f.svc.ClaimTask(ctx, pc, t0.ID, 1); err != nil {
-		t.Fatal(err)
-	}
-	rel, err := f.svc.UpdateTask(ctx, pc, core.UpdateTaskInput{TaskID: t0.ID, ExpectedRevision: 2, Status: core.TaskOpen})
-	if err != nil || rel.Owner != "" || rel.Status != core.TaskOpen {
-		t.Fatalf("release: %v %+v", err, rel)
-	}
-}
-
-func TestForeignObjectiveTaskIsNotFound(t *testing.T) {
-	f := newFixture(t)
-	p, _ := f.principal(f.claude)
-	foreign := f.other.Tasks[0]
-	if _, err := f.svc.ClaimTask(context.Background(), p, foreign.ID, 1); !errors.Is(err, erp.NotFound) {
-		t.Fatalf("want not found, got %v", err)
-	}
-}
-
 func TestTokenLifecycle(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -425,27 +330,6 @@ func TestSingleFlightResumeAndRecovery(t *testing.T) {
 	}
 	if err := f.svc.RecordNativeSessionID(ctx, l2.TurnID, "thread-2"); !errors.Is(err, erp.Conflict) {
 		t.Fatalf("native id must not be silently replaced: %v", err)
-	}
-}
-
-func TestWakeBudget(t *testing.T) {
-	f := newFixture(t)
-	ctx := context.Background()
-	for i := 0; i < 2; i++ {
-		l, err := f.svc.BeginTurn(ctx, f.claude, core.TriggerWake, "wake", "", agent.Binary{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := f.svc.FinishTurn(ctx, l.TurnID, core.TurnOutcome{}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := f.svc.BeginTurn(ctx, f.claude, core.TriggerWake, "wake", "", agent.Binary{}); !errors.Is(err, erp.WakeBudgetExhausted) {
-		t.Fatalf("want budget exhausted, got %v", err)
-	}
-	// Human-triggered turns are not automatic and do not consume the budget.
-	if _, err := f.svc.BeginTurn(ctx, f.claude, core.TriggerHuman, "director", "", agent.Binary{}); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -543,6 +427,67 @@ func TestResumedClaudeSessionTotalsAreStoredPerTurn(t *testing.T) {
 	}
 }
 
+// A turn the application lost leaves a lower bound read from Claude's own
+// transcript. The killed process never saved those tokens in its session, so
+// the next turn's totals still hold exactly the completed turns: the retry
+// keeps its cost, and the lost tokens are not taken from it.
+func TestLostClaudeTurnDoesNotUnsettleTheNextTurn(t *testing.T) {
+	ctx := context.Background()
+	i := func(v int64) *int64 { return &v }
+	c := func(v float64) *float64 { return &v }
+	for name, tc := range map[string]struct {
+		total    agent.Usage // the session total the retry reports
+		coverage string
+		cost     any
+	}{
+		"totals without the lost turn": {total: agent.Usage{UncachedInput: i(30), CacheRead: i(300), CacheWrite: i(60), Output: i(90), CostUSDEstimate: c(0.03)}, coverage: "COMPLETE", cost: 0.02},
+		"totals with the lost turn":    {total: agent.Usage{UncachedInput: i(35), CacheRead: i(350), CacheWrite: i(65), Output: i(95), CostUSDEstimate: c(0.04)}, coverage: "PARTIAL", cost: nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			report := func(u agent.Usage) agent.Usage {
+				u.Provider, u.Model, u.NormalizationVersion = agent.Claude, "claude-haiku-5-5", agent.NormalizationVersion
+				return u
+			}
+			_, first := f.principal(f.claude)
+			done := report(agent.Usage{UncachedInput: i(10), CacheRead: i(100), CacheWrite: i(20), Output: i(30), CostUSDEstimate: c(0.01), SessionCumulative: true, SessionStart: true})
+			if err := f.svc.FinishTurn(ctx, first.TurnID, core.TurnOutcome{Result: agent.TurnResult{Usage: []agent.Usage{done}, NativeSessionID: first.NativeSessionID}}); err != nil {
+				t.Fatal(err)
+			}
+			lost, err := f.svc.BeginTurn(ctx, f.claude, core.TriggerHuman, "lost", "", agent.Binary{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n, err := f.svc.RecoverInterrupted(ctx); err != nil || n != 1 {
+				t.Fatalf("recovered %d turns: %v", n, err)
+			}
+			bound := report(agent.Usage{UncachedInput: i(5), CacheRead: i(50), CacheWrite: i(5), Output: i(5), Partial: true})
+			if err := f.svc.RecordLostTurnUsage(ctx, lost.TurnID, []agent.Usage{bound}); err != nil {
+				t.Fatal(err)
+			}
+			retry, err := f.svc.BeginTurn(ctx, f.claude, core.TriggerHuman, "retry", "", agent.Binary{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			total := report(tc.total)
+			total.SessionCumulative = true
+			total.Turn = &agent.TurnTokens{UncachedInput: 20, CacheRead: 200, CacheWrite: 40, Output: 60}
+			if err := f.svc.FinishTurn(ctx, retry.TurnID, core.TurnOutcome{Result: agent.TurnResult{Usage: []agent.Usage{total}, NativeSessionID: retry.NativeSessionID}}); err != nil {
+				t.Fatal(err)
+			}
+			var input, output int64
+			var coverage string
+			var cost any
+			if err := f.db.QueryRow(`SELECT uncached_input, output, coverage, ROUND(cost_usd_estimate, 6) FROM usage_records WHERE turn_id = ?`, retry.TurnID).Scan(&input, &output, &coverage, &cost); err != nil {
+				t.Fatal(err)
+			}
+			if input != 20 || output != 60 || coverage != tc.coverage || cost != tc.cost {
+				t.Fatalf("retry = %d in, %d out, %s, cost %v; want 20, 60, %s, %v", input, output, coverage, cost, tc.coverage, tc.cost)
+			}
+		})
+	}
+}
+
 func TestReopenPreservesOrderingAndCursor(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -601,7 +546,6 @@ func TestMutationsRevalidateTheLiveTurn(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	p, l := f.principal(f.codex)
-	task := f.obj.Tasks[0]
 	if err := f.svc.FinishTurn(ctx, l.TurnID, core.TurnOutcome{Result: agent.TurnResult{Interrupted: true}}); err != nil {
 		t.Fatal(err)
 	}
@@ -609,8 +553,6 @@ func TestMutationsRevalidateTheLiveTurn(t *testing.T) {
 	_, checks["send"] = f.svc.SendMessage(ctx, p, core.SendMessageInput{To: "claude-reviewer", Body: "late", IdempotencyKey: "late"})
 	_, checks["read"] = f.svc.ReadMessages(ctx, p, core.AfterUnread, 10)
 	_, checks["objective"] = f.svc.GetObjective(ctx, p)
-	_, checks["claim"] = f.svc.ClaimTask(ctx, p, task.ID, task.Revision)
-	_, checks["update"] = f.svc.UpdateTask(ctx, p, core.UpdateTaskInput{TaskID: task.ID, ExpectedRevision: 1, Status: core.TaskBlocked})
 	for name, err := range checks {
 		if !errors.Is(err, erp.Unauthenticated) {
 			t.Errorf("%s after turn end: want erp.Unauthenticated, got %v", name, err)

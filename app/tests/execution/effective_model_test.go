@@ -25,7 +25,7 @@ func initObserver(model string) func(context.Context, agent.TurnSpec) ([]agent.E
 func TestEffortEvidenceSeparatesRequestedFromObserved(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
 		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex,
-		AssigneeEffort: "high", ReviewerEffort: "xhigh", Criteria: testCriteria,
+		AssigneeEffort: "high", ReviewerEffort: "xhigh", Description: testCriteria,
 	})
 	implement := f.Implement(change)
 	implement.Observe = func(_ context.Context, spec agent.TurnSpec) ([]agent.Event, error) {
@@ -60,7 +60,7 @@ func TestEffortEvidenceSeparatesRequestedFromObserved(t *testing.T) {
 // in a Team profile that looked correct (audit finding F-04).
 func TestEffectiveModelIsRecordedAndAMismatchIsReported(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, Criteria: testCriteria,
+		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, Description: testCriteria,
 	})
 	f.SetResolver(func(harness, _ string) (string, error) {
 		if harness == team.HarnessClaude {
@@ -97,7 +97,7 @@ func TestEffectiveModelIsRecordedAndAMismatchIsReported(t *testing.T) {
 }
 
 func TestEffectiveModelThatAgreesRaisesNoWarning(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, Description: testCriteria})
 	f.SetResolver(func(harness, _ string) (string, error) {
 		if harness == team.HarnessClaude {
 			return "haiku", nil
@@ -127,7 +127,7 @@ func TestEffectiveModelThatAgreesRaisesNoWarning(t *testing.T) {
 // and dispatches no native turn.
 func TestUnsupportedEffortFailsPreflightBeforeDispatch(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, AssigneeEffort: "xhigh", Criteria: testCriteria,
+		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, AssigneeEffort: "xhigh", Description: testCriteria,
 	})
 	queueSuccess(f, change)
 	f.Start(t)

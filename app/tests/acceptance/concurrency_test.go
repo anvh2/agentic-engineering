@@ -27,8 +27,8 @@ import (
 func TestE2E11ConcurrentExecutions(t *testing.T) {
 	const issueCount = 4
 	f := execfixture.New(t, execfixture.Options{
-		Criteria: "Both files are updated.\nThe test command passes.",
-		MCP:      true,
+		Description: "Both files are updated.\nThe test command passes.",
+		MCP:         true,
 	})
 	ctx := context.Background()
 	original, err := f.DB.WorkingIssue(ctx, f.IssueID)

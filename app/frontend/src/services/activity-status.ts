@@ -7,7 +7,7 @@ export interface TurnRef {state:string;attempt:number}
 
 const capital=(text:string)=>text.charAt(0).toUpperCase()+text.slice(1);
 const outcomes:Record<string,string>={
- ACCEPTED:"accepted",IN_REVIEW:"ready for review",FAILED:"failed",STOPPED:"stopped",INTERRUPTED:"interrupted by restart",
+ ACCEPTED:"accepted",IN_REVIEW:"ready for review",FAILED:"failed",STOPPED:"stopped",INTERRUPTED:"interrupted by restart",QUARANTINED:"set aside: record unreadable",
 };
 
 /** How one turn ended, in the execution's words: a turn cut short by Stop reads "Stopped". */

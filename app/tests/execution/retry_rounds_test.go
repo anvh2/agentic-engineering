@@ -12,7 +12,7 @@ import (
 // Before the fix the counter survived the retry, so the first rejection of the
 // new attempt failed the execution immediately (audit finding F-01).
 func TestRetryAfterExhaustedReviewRoundsGetsFreshRounds(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	for _, content := range []string{"one\n", "two\n", "three\n"} {
 		f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": content}))
 		f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, `[]`, nil))

@@ -34,7 +34,7 @@ func within(t *testing.T, what string, call func() error) {
 // the application's wiring (runner.OnMessage(service.ObjectiveChanged)).
 func TestCommentOnAnExecutedIssueNeverBlocksTheService(t *testing.T) {
 	ctx := context.Background()
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	view := runToReview(t, f)
 	issue, err := f.DB.WorkingIssue(ctx, f.IssueID)
 	if err != nil {

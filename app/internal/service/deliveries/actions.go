@@ -15,6 +15,9 @@ import (
 // current loads the issue's latest delivery group and one of its repositories.
 func (s *Service) current(ctx context.Context, issueUID, path string) (delivery.Group, delivery.RepositoryDelivery, error) {
 	logger := s.log.WithName("Service.current").WithValues("issue", issueUID)
+	if s.isHeld(issueUID) {
+		return delivery.Group{}, delivery.RepositoryDelivery{}, erp.IssueRecordUnreadable
+	}
 	group, err := s.store.IssueDelivery(ctx, issueUID, 0)
 	if errors.Is(err, store.ErrMissing) {
 		return delivery.Group{}, delivery.RepositoryDelivery{}, erp.DeliveryNotFound
@@ -41,9 +44,8 @@ func (s *Service) Merge(ctx context.Context, issueUID, path, head string) error 
 	if err != nil {
 		return err
 	}
-	lock := s.lock(repository.UID)
-	lock.Lock()
-	defer lock.Unlock()
+	unlock := s.lockRepository(repository.UID)
+	defer unlock()
 	// Reload under the lock: the poller may have moved the repository.
 	if group, repository, err = s.current(ctx, issueUID, path); err != nil {
 		return err
@@ -63,7 +65,7 @@ func (s *Service) Merge(ctx context.Context, issueUID, path, head string) error 
 		logger.Error(err, "Provider.Status", "pullRequest", repository.PullRequest.Number)
 		return erp.DeliveryFailed
 	}
-	if status.State != remote.Open || status.Head != head || status.CI != remote.CIPassed || status.Approvals != remote.Satisfied || status.Protection != remote.Satisfied || !gatesPassed(repository) {
+	if status.State != remote.Open || mismatch(repository, status.PullRequest) != nil || status.CI != remote.CIPassed || status.Approvals != remote.Satisfied || status.Protection != remote.Satisfied || !gatesPassed(repository) {
 		logger.Info("the merge was refused", "ci", status.CI, "approvals", status.Approvals, "protection", status.Protection, "head", shortID(status.Head))
 		return erp.DeliveryNotMergeable
 	}
@@ -102,9 +104,8 @@ func (s *Service) Retry(ctx context.Context, issueUID, path, revision string) er
 	if err != nil {
 		return err
 	}
-	lock := s.lock(repository.UID)
-	lock.Lock()
-	defer lock.Unlock()
+	unlock := s.lockRepository(repository.UID)
+	defer unlock()
 	if group, repository, err = s.current(ctx, issueUID, path); err != nil {
 		return err
 	}
@@ -134,6 +135,9 @@ func (s *Service) Retry(ctx context.Context, issueUID, path, revision string) er
 // scheduled check, and settles whatever that unblocks.
 func (s *Service) Refresh(ctx context.Context, issueUID string) error {
 	logger := s.log.WithName("Service.Refresh").WithValues("issue", issueUID)
+	if s.isHeld(issueUID) {
+		return erp.IssueRecordUnreadable
+	}
 	group, err := s.store.IssueDelivery(ctx, issueUID, 0)
 	if errors.Is(err, store.ErrMissing) {
 		return erp.DeliveryNotFound
@@ -146,10 +150,9 @@ func (s *Service) Refresh(ctx context.Context, issueUID string) error {
 		if repository.Status != delivery.PROpen && repository.Status != delivery.ReadyToMerge {
 			continue
 		}
-		lock := s.lock(repository.UID)
-		lock.Lock()
+		unlock := s.lockRepository(repository.UID)
 		_, err := s.move(ctx, group, repository, repository.Status, delivery.Fields{NextCheckAt: pointer(s.now())}, delivery.Event{})
-		lock.Unlock()
+		unlock()
 		if err != nil {
 			return err
 		}

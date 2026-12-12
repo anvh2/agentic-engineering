@@ -26,11 +26,7 @@ type Service struct {
 	log        logr.Logger
 	now        func() time.Time
 	notifierMu sync.RWMutex
-	onMessage  func(objectiveID string) // set by the wake coordinator; must not block
-
-	credentialsMu    sync.Mutex
-	credentials      map[string]string // sha256(process credential) -> session id
-	credentialTokens map[string]string // sha256(process credential) -> credential, memory only
+	onMessage  func(objectiveID string) // set by the message observer; must not block
 }
 
 // New returns a Service over an opened, migrated database.
@@ -68,7 +64,7 @@ func (s *Service) SetMessageNotifier(notify func(objectiveID string)) {
 	s.onMessage = notify
 }
 
-// notifyMessage tells the wake coordinator, if any, that an objective has new
+// notifyMessage tells the message observer, if any, that an objective has new
 // mail. It never blocks the caller.
 func (s *Service) notifyMessage(objectiveID string) {
 	s.notifierMu.RLock()
@@ -94,7 +90,7 @@ func (s *Service) translate(_ context.Context, operation string, err error) erro
 		return erp.Conflict
 	}
 	for _, expected := range []error{erp.Unauthenticated, erp.NotFound, erp.Conflict, erp.InvalidArgument,
-		erp.Forbidden, erp.WakeBudgetExhausted, context.Canceled, context.DeadlineExceeded} {
+		erp.Forbidden, context.Canceled, context.DeadlineExceeded} {
 		if errors.Is(err, expected) {
 			return err
 		}

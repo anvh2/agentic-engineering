@@ -18,6 +18,9 @@ type ExecutionCheckpoint struct {
 	RequestID string
 	Version   int64
 	Data      []byte
+	// ContextSnapshots is written only when it is not nil; a nil value keeps
+	// the stored one. It changes far less often than Data.
+	ContextSnapshots []byte
 }
 
 type Executions interface {

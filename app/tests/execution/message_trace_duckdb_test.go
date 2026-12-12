@@ -27,7 +27,7 @@ func TestDirectorMessageAfterReviewKeepsTelemetryCompleteDuckDB(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = recorder.Close(context.Background()) }()
-	options := execfixture.Options{Criteria: testCriteria}
+	options := execfixture.Options{Description: testCriteria}
 	options.Tracer = recorder
 	f := execfixture.New(t, options)
 	reviewed := runToReview(t, f)

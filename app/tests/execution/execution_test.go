@@ -127,8 +127,7 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 		IssueKey:        "LIVE",
 		Project:         "fixture",
 		Title:           "Adjust greeting",
-		Description:     "Edit greet.sh to print hello-m1 instead of hello. Run sh test.sh and report the result. Leave the commit and other files unchanged.",
-		Criteria:        "greet.sh prints exactly hello-m1.",
+		Description:     "Edit greet.sh to print hello-m1 instead of hello. Run sh test.sh and report the result. Leave the commit and other files unchanged. Afterwards greet.sh prints exactly hello-m1.",
 		Assignee:        assignee.ID,
 		Reviewer:        reviewer.ID,
 		Priority:        working.NoPriority,
@@ -157,7 +156,7 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 			if view.Active {
 				continue
 			}
-			t.Logf("phase=%s error=%q runs=%d reviews=%d commands=%d messages=%d criteria=%v", view.Phase, view.Error, len(view.Runs), len(view.Reviews), len(view.Commands), len(view.Messages), view.Verification)
+			t.Logf("phase=%s error=%q runs=%d reviews=%d commands=%d messages=%d", view.Phase, view.Error, len(view.Runs), len(view.Reviews), len(view.Commands), len(view.Messages))
 			for _, activity := range view.Activity {
 				if activity.Kind == "preflight" {
 					t.Log(activity.Text)

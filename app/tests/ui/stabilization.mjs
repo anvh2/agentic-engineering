@@ -203,4 +203,5 @@ export default async ({ evaluate, screenshot, sleep, send: cdp, errors, click, t
   check("PAGE", "no page errors during the run", errors.filter((e) => !/Send issue message|Save budget/i.test(e)).length === 0, js(errors.slice(0, 5)));
   writeFileSync(`${dir}/stabilization-results.json`, js({ results, expected: { issue: FAILS, reason: REASON }, execution: before, errors }, null, 2));
   console.log(`SUMMARY ${results.filter((r) => r.ok).length}/${results.length} passed`);
+  if (results.some((r) => !r.ok)) process.exitCode = 1;
 };

@@ -2,6 +2,7 @@ package issues
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
+	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/models/team"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 )
@@ -24,6 +26,12 @@ var toolMarkers = []struct{ file, tool string }{
 	{"Cargo.toml", "cargo"},
 	{"pyproject.toml", "python3"},
 }
+
+// linter is the one check tool that no manifest reveals; its configuration
+// files do.
+const linter = "golangci-lint"
+
+var linterConfigs = []string{".golangci.yml", ".golangci.yaml", ".golangci.toml", ".golangci.json"}
 
 const (
 	// maxManifestDepth bounds how far below the checkout root a nested module
@@ -86,7 +94,11 @@ func manifestDirectories(root string) []string {
 func environmentWarnings(directory, searchPath string) []string {
 	var warnings []string
 	missing := map[string]bool{}
-	for _, relative := range manifestDirectories(directory) {
+	directories := manifestDirectories(directory)
+	if !onPath(linter, searchPath) && configuresLinter(directory, append([]string{"."}, directories...)) {
+		warnings = append(warnings, missingTool(linter))
+	}
+	for _, relative := range directories {
 		base := filepath.Join(directory, relative)
 		for _, marker := range toolMarkers {
 			if _, err := os.Stat(filepath.Join(base, marker.file)); err != nil {
@@ -94,15 +106,97 @@ func environmentWarnings(directory, searchPath string) []string {
 			}
 			if !onPath(marker.tool, searchPath) && !missing[marker.tool] {
 				missing[marker.tool] = true
-				warnings = append(warnings, fmt.Sprintf("%s was not found on the agent PATH", marker.tool))
+				warnings = append(warnings, missingTool(marker.tool))
 			}
-			if marker.tool == "npm" && !dependenciesInstalled(base) {
-				warnings = append(warnings, fmt.Sprintf("%s has no installed node_modules; run npm ci there before frontend checks (needs the npm cache or network access)",
-					filepath.ToSlash(filepath.Join(relative, "package.json"))))
+			if marker.tool == "npm" && declaresDependencies(base) && !dependenciesInstalled(base) {
+				warnings = append(warnings, installAdvice(directory, relative))
 			}
 		}
 	}
 	return warnings
+}
+
+// declaresDependencies reports whether a package needs an install at all. A
+// package.json that cannot be read is reported by the environment check.
+func declaresDependencies(dir string) bool {
+	raw, err := os.ReadFile(filepath.Join(dir, "package.json"))
+	if err != nil {
+		return false
+	}
+	var manifest struct {
+		Dependencies         map[string]any `json:"dependencies"`
+		DevDependencies      map[string]any `json:"devDependencies"`
+		OptionalDependencies map[string]any `json:"optionalDependencies"`
+		PeerDependencies     map[string]any `json:"peerDependencies"`
+	}
+	if json.Unmarshal(raw, &manifest) != nil {
+		return false
+	}
+	return len(manifest.Dependencies)+len(manifest.DevDependencies)+len(manifest.OptionalDependencies)+len(manifest.PeerDependencies) > 0
+}
+
+// installAdvice names an install command that can succeed: npm ci always fails
+// without a lockfile, and an npm workspace keeps its lockfile in a directory
+// above the package (Benchmark V1, finding F1).
+func installAdvice(root, relative string) string {
+	advice := filepath.ToSlash(filepath.Join(relative, "package.json")) + " has no installed node_modules; "
+	for dir := relative; ; dir = filepath.Dir(dir) {
+		for _, lock := range []string{"package-lock.json", "npm-shrinkwrap.json"} {
+			if _, err := os.Stat(filepath.Join(root, dir, lock)); err == nil {
+				return advice + "run npm ci in " + filepath.ToSlash(dir) + " before its checks (needs the npm cache or network access)"
+			}
+		}
+		if dir == "." {
+			return advice + "no npm lockfile exists, so npm ci cannot work: install with the package manager the repository names, or with npm install --no-package-lock, and add no lockfile"
+		}
+	}
+}
+
+func configuresLinter(root string, directories []string) bool {
+	for _, relative := range directories {
+		for _, name := range linterConfigs {
+			if _, err := os.Stat(filepath.Join(root, relative, name)); err == nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func missingTool(tool string) string { return tool + " was not found on the agent PATH" }
+
+// environmentPrompt tells an agent what its worktrees lack, so it does not
+// spend requests on finding it out. It looks again for every turn, because an
+// earlier turn may have installed something. It is empty when nothing is
+// missing.
+func environmentPrompt(p *participant, checkouts []workspace.Checkout, request StartRequest) string {
+	if p.searchPath == "" {
+		return "" // never checked, so nothing is known to be missing
+	}
+	var limits []string
+	add := func(limit string) {
+		if !slices.Contains(limits, limit) {
+			limits = append(limits, limit)
+		}
+	}
+	for _, text := range []string{request.Title, request.Description} {
+		if strings.Contains(text, linter) && !onPath(linter, p.searchPath) {
+			add(missingTool(linter))
+		}
+	}
+	for _, checkout := range checkouts {
+		for _, warning := range environmentWarnings(checkout.Dir, p.searchPath) {
+			if len(checkouts) > 1 {
+				warning = checkout.Repository.Name + ": " + warning
+			}
+			add(warning)
+		}
+	}
+	if len(limits) == 0 {
+		return ""
+	}
+	return "\n\nThe runtime checked your environment before this turn and found:\n- " + strings.Join(limits, "\n- ") +
+		"\nDo not search for another copy of a missing tool or repeat a command that needs it. Run the checks you can, and report each check that could not run and why."
 }
 
 func onPath(tool, searchPath string) bool {
@@ -150,7 +244,7 @@ func checkProjectTools(tools map[string]working.ProjectTool, searchPath string) 
 	return notes, nil
 }
 
-// preflightTools verifies the environment of every assignee and reviewer worktree. A
+// preflightTools verifies the environment each participant finds in the worktrees. A
 // failed requirement returns a *PreflightError naming the repository; what
 // merely may get in the way is recorded as a warning.
 func (s *Service) preflightTools(ctx context.Context, e *execution) error {
@@ -209,7 +303,7 @@ func (s *Service) preflightParticipant(ctx context.Context, e *execution, p *par
 		failure.Agent = sanitizeDiagnostic(label)
 		return failure
 	}
-	for _, checkout := range p.checkouts {
+	for _, checkout := range e.checkouts {
 		if err := environmentCheck(ctx, checkout.Dir, searchPath, s.probeTimeout); err != nil {
 			if failure := preflightFailure(err); failure != nil {
 				if failure.Repository == "" {
@@ -231,6 +325,7 @@ func (s *Service) preflightParticipant(ctx context.Context, e *execution, p *par
 		s.recordLocked(e, "preflight", "Runtime", label+": "+checkout.Repository.Name+": "+strings.Join(warnings, "; "))
 		s.mu.Unlock()
 	}
+	p.searchPath = searchPath
 	return nil
 }
 

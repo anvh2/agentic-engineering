@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -35,6 +36,75 @@ func TestEnvironmentPreflightRejectsUnsupportedNodeBeforeInference(t *testing.T)
 	files, err := filepath.Glob(filepath.Join(dir, ".ae-preflight-*"))
 	if err != nil || len(files) != 0 {
 		t.Fatalf("probe leaked: %v %v", files, err)
+	}
+}
+
+// The repository decides what is at the path of a manifest, so reading one must
+// not leave the worktree, block, or read without end.
+func TestManifestsAreReadOnlyFromRegularFilesOfTheWorktree(t *testing.T) {
+	tools := t.TempDir()
+	for name, body := range map[string]string{"go": "echo go version go1.26.0 darwin/arm64", "node": "echo v22.14.0", "npm": "exit 0"} {
+		if err := os.WriteFile(filepath.Join(tools, name), []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	outside := filepath.Join(t.TempDir(), "private")
+	if err := os.WriteFile(outside, []byte("99"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []struct {
+		name  string
+		ok    bool
+		place func(dir, path string) error
+	}{
+		{"pipe", false, func(_, path string) error { return syscall.Mkfifo(path, 0o600) }},
+		{"directory", false, func(_, path string) error { return os.Mkdir(path, 0o700) }},
+		{"link out of the worktree", false, func(_, path string) error { return os.Symlink(outside, path) }},
+		{"oversized", false, func(_, path string) error {
+			if err := os.WriteFile(path, nil, 0o600); err != nil {
+				return err
+			}
+			return os.Truncate(path, maxManifestBytes+1)
+		}},
+		{"link inside the worktree", true, func(dir, path string) error {
+			if err := os.WriteFile(filepath.Join(dir, "shared"), []byte("{}"), 0o600); err != nil {
+				return err
+			}
+			return os.Symlink("shared", path)
+		}},
+	} {
+		for _, manifest := range []string{"go.mod", "package.json", ".nvmrc"} {
+			if kind.ok && manifest == ".nvmrc" {
+				continue // its content would have to be a version
+			}
+			t.Run(kind.name+"/"+manifest, func(t *testing.T) {
+				dir := t.TempDir()
+				if manifest == ".nvmrc" {
+					if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte("{}"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := kind.place(dir, filepath.Join(dir, manifest)); err != nil {
+					t.Fatal(err)
+				}
+				done := make(chan error, 1)
+				go func() { done <- environmentCheck(context.Background(), dir, tools, 10*time.Second) }()
+				select {
+				case err := <-done:
+					if kind.ok {
+						if err != nil {
+							t.Fatal(err)
+						}
+						return
+					}
+					if failure := preflightFailure(err); failure == nil || failure.Code != codeManifestUnreadable {
+						t.Fatalf("environmentCheck = %v, want an unreadable manifest", err)
+					}
+				case <-time.After(20 * time.Second):
+					t.Fatal("reading the manifest blocked")
+				}
+			})
+		}
 	}
 }
 
@@ -90,7 +160,7 @@ func TestDependenciesAreFoundInTheRepositoryAboveAnIsolatedWorktree(t *testing.T
 	if err := environmentCheck(context.Background(), worktree, tools, 10*time.Second); err != nil {
 		t.Fatalf("missing dependencies must not fail preflight: %v", err)
 	}
-	if got := environmentWarnings(worktree, tools); len(got) != 1 || !strings.Contains(got[0], "npm ci") {
+	if got := environmentWarnings(worktree, tools); len(got) != 1 || !strings.Contains(got[0], "npm install --no-package-lock") {
 		t.Fatalf("missing dependencies must be reported with a remedy: %q", got)
 	}
 }

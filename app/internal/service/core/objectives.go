@@ -47,33 +47,18 @@ type ParticipantInput struct {
 
 var participantHandlePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
 
-// TaskInput seeds a task. Agents may add none in M1; tasks come from the
-// Director or a planning turn through trusted calls.
-type TaskInput struct {
-	Title       string
-	Description string
-}
-
 // ObjectiveInput is what the Director submits.
 type ObjectiveInput struct {
-	ProjectID          string
-	Title              string
-	Description        string
-	AcceptanceCriteria string
-	Participants       []ParticipantInput
-	Tasks              []TaskInput
-	// WakeBudget is how many automatic wakes (a message waking an idle agent)
-	// the Director authorizes for this objective. Zero disables automatic
-	// wakes: agents then run only when the Director starts a turn. The budget
-	// is what stops two agents from looping on each other unattended.
-	WakeBudget int
+	ProjectID    string
+	Title        string
+	Description  string
+	Participants []ParticipantInput
 }
 
 // ObjectiveRecord is the trusted view returned on creation.
 type ObjectiveRecord struct {
 	ID           string
 	Participants map[string]string // handle -> participant id
-	Tasks        []Task
 }
 
 // CreateObjective is a trusted (desktop) operation.
@@ -83,10 +68,6 @@ func (s *Service) CreateObjective(ctx context.Context, in ObjectiveInput) (Objec
 	}
 	if len(in.Participants) == 0 {
 		return ObjectiveRecord{}, invalid("at least one participant is required")
-	}
-	budget := in.WakeBudget
-	if budget < 0 {
-		return ObjectiveRecord{}, invalid("wake budget must not be negative")
 	}
 	objectiveID, err := newID("obj")
 	if err != nil {
@@ -98,12 +79,10 @@ func (s *Service) CreateObjective(ctx context.Context, in ObjectiveInput) (Objec
 		return ObjectiveRecord{}, err
 	}
 	objective := coordination.Objective{
-		ID:                 rec.ID,
-		ProjectID:          in.ProjectID,
-		Title:              in.Title,
-		Description:        in.Description,
-		AcceptanceCriteria: in.AcceptanceCriteria,
-		WakeBudget:         budget,
+		ID:          rec.ID,
+		ProjectID:   in.ProjectID,
+		Title:       in.Title,
+		Description: in.Description,
 	}
 	err = s.tx(ctx, func(tx store.Coordination) error {
 		if err := tx.RequireProject(ctx, in.ProjectID); err != nil {
@@ -170,28 +149,6 @@ func (s *Service) CreateObjective(ctx context.Context, in ObjectiveInput) (Objec
 				return err
 			}
 		}
-		for _, t := range in.Tasks {
-			if strings.TrimSpace(t.Title) == "" {
-				return invalid("task title is required")
-			}
-			taskID, err := newID("tsk")
-			if err != nil {
-				return err
-			}
-			task := Task{
-				ID:          taskID,
-				ObjectiveID: rec.ID,
-				Title:       t.Title,
-				Description: t.Description,
-				Status:      TaskOpen,
-				Revision:    1,
-				UpdatedAt:   now,
-			}
-			if err := tx.InsertTask(ctx, task); err != nil {
-				return err
-			}
-			rec.Tasks = append(rec.Tasks, task)
-		}
 		return nil
 	})
 	if err != nil {
@@ -200,7 +157,7 @@ func (s *Service) CreateObjective(ctx context.Context, in ObjectiveInput) (Objec
 	return rec, nil
 }
 
-// GetObjective returns the caller's objective with participants and tasks.
+// GetObjective returns the caller's objective with its participants.
 func (s *Service) GetObjective(ctx context.Context, p Principal) (ObjectiveView, error) {
 	var view ObjectiveView
 	err := s.tx(ctx, func(tx store.Coordination) error {
@@ -221,10 +178,6 @@ func (s *Service) GetObjective(ctx context.Context, p Principal) (ObjectiveView,
 			Duty:     p.Duty,
 		}
 		view.Participants, err = tx.ListObjectiveParticipants(ctx, p.ObjectiveID)
-		if err != nil {
-			return err
-		}
-		view.Tasks, err = tx.ListTasks(ctx, p.ObjectiveID)
 		return err
 	})
 	// Deprecated alias for agents written before DB-19.

@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -143,11 +144,15 @@ func (a *Agent) Run(ctx context.Context, spec agent.TurnSpec, emit func(agent.Ev
 	if err != nil {
 		return agent.TurnResult{NativeSessionID: session}, err
 	}
+	final := "Implemented and tested; ready for independent review."
+	if view.You.Duty == coordination.DutyReviewer {
+		final = "Recorded the verdict."
+	}
 	in, out, cache := int64(1200), int64(340), int64(0)
 	cost := 0.0042
 	return agent.TurnResult{
 		NativeSessionID: session,
-		FinalText:       "Done.",
+		FinalText:       final,
 		Usage: []agent.Usage{{
 			Provider: a.KindValue, Model: "agentmock", UncachedInput: &in, CacheRead: &cache, CacheWrite: &cache,
 			Output: &out, CostUSDEstimate: &cost, NormalizationVersion: agent.NormalizationVersion,
@@ -187,17 +192,16 @@ func isHealth(view coordination.ObjectiveView) bool {
 }
 
 func (a *Agent) develop(ctx context.Context, spec agent.TurnSpec, mcp *client, view coordination.ObjectiveView, say func(string), command func(string, bool)) error {
-	task := view.Tasks[0]
 	status := "ok"
-	revision := task.Status == coordination.TaskSubmitted
+	bodies, err := mcp.messages(ctx)
+	if err != nil {
+		return err
+	}
+	revision := slices.ContainsFunc(bodies, func(body string) bool { return strings.Contains(body, string(coordination.VerdictChangesRequested)) })
 	if strings.Contains(view.Title, "[defect]") && !revision {
 		status = "OK" // a self-consistent defect that its own tests do not catch
 	}
 	if revision {
-		bodies, err := mcp.messages(ctx)
-		if err != nil {
-			return err
-		}
 		say("Read the reviewer's findings: " + strings.Join(bodies, " | "))
 	}
 	if isHealth(view) {
@@ -227,51 +231,15 @@ func (a *Agent) develop(ctx context.Context, spec agent.TurnSpec, mcp *client, v
 			return err
 		}
 	}
-	if task.Status == coordination.TaskOpen {
-		if err := mcp.call(ctx, "claim_task", map[string]any{"task_id": task.ID, "expected_revision": task.Revision}, nil); err != nil {
-			return err
-		}
-		task.Revision++
-	} else if task.Status == coordination.TaskSubmitted {
-		if err := mcp.call(ctx, "update_task", map[string]any{"task_id": task.ID, "expected_revision": task.Revision, "status": coordination.TaskInProgress, "summary": "revising"}, nil); err != nil {
-			return err
-		}
-		task.Revision++
-	}
-	if err := mcp.call(ctx, "update_task", map[string]any{"task_id": task.ID, "expected_revision": task.Revision, "status": coordination.TaskSubmitted, "summary": "Implemented and tested; ready for independent review."}, nil); err != nil {
-		return err
-	}
-	for _, p := range view.Participants {
-		if p.Duty == coordination.DutyReviewer {
-			key := fmt.Sprintf("handoff-%s-%d", task.ID, task.Revision)
-			return mcp.call(ctx, "send_message", map[string]any{"to": p.Username, "body": "Handoff: implemented and tested, please review the submitted snapshot.", "idempotency_key": key}, nil)
-		}
-	}
-	return fmt.Errorf("no reviewer on the objective")
+	return nil // the runtime hands the final response to the reviewer
 }
 
 func (a *Agent) review(ctx context.Context, spec agent.TurnSpec, mcp *client, view coordination.ObjectiveView, say func(string), command func(string, bool)) error {
 	if strings.Contains(view.Title, "[fail]") {
 		return nil // ends the turn without a verdict, which fails the execution
 	}
-	criteria := 0
-	for _, line := range strings.Split(view.AcceptanceCriteria, "\n") {
-		if strings.TrimSpace(line) != "" {
-			criteria++
-		}
-	}
-	criteria = max(criteria, 1)
-	type result struct {
-		ID       string `json:"id"`
-		Status   string `json:"status"`
-		Evidence string `json:"evidence"`
-		Command  string `json:"command,omitempty"`
-	}
-	results := make([]result, criteria)
-	for i := range results {
-		results[i] = result{ID: fmt.Sprintf("AC-%d", i+1), Status: "PASSED", Evidence: "Inspected the submitted snapshot."}
-	}
-	verdict, summary := coordination.VerdictApproved, "All criteria hold on the submitted snapshot."
+	verification := "Inspected the submitted snapshot against the issue description."
+	verdict, summary := coordination.VerdictApproved, "The submitted snapshot implements the issue."
 	if isHealth(view) {
 		backend, frontend := directories(spec)
 		goOK, nodeOK := run(backend, "go", "test", "./..."), run(frontend, "node", "--test")
@@ -282,17 +250,10 @@ func (a *Agent) review(ctx context.Context, spec agent.TurnSpec, mcp *client, vi
 			return err
 		}
 		say("Ran both suites in the review worktrees and read server.go.")
-		if criteria >= 5 {
-			results[3].Command, results[4].Command = healthfix.GoTest, healthfix.NodeTest
-		}
+		verification = fmt.Sprintf("%s: success=%t\n%s: success=%t\nRead server.go.", healthfix.GoTest, goOK, healthfix.NodeTest, nodeOK)
 		if !okContract.Match(source) || !goOK || !nodeOK {
 			verdict, summary = coordination.VerdictChangesRequested, `Change the status value to lower case: the contract is {"status":"ok"}.`
-			results[0].Status, results[0].Evidence = "FAILED", `server.go does not return {"status":"ok"}.`
 		}
 	}
-	raw, err := json.Marshal(results)
-	if err != nil {
-		return err
-	}
-	return mcp.call(ctx, "submit_review", map[string]any{"verdict": verdict, "summary": summary, "verification": string(raw)}, nil)
+	return mcp.call(ctx, "submit_review", map[string]any{"verdict": verdict, "summary": summary, "verification": verification}, nil)
 }

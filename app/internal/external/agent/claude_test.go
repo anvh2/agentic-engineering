@@ -12,7 +12,7 @@ import (
 )
 
 func TestClaudePerTurnCrashKeepsObservedRequests(t *testing.T) {
-	h := newSessionHarness(t, false)
+	h := newFakeClaude(t)
 	result, err := (ClaudeAdapter{}).Run(context.Background(), h.spec("CRASH_WITH_USAGE"), nil)
 	if err != nil || result.ExitCode != 3 {
 		t.Fatalf("crashed turn: result=%+v err=%v", result, err)
@@ -23,7 +23,7 @@ func TestClaudePerTurnCrashKeepsObservedRequests(t *testing.T) {
 // #125: every per-turn process is started for its turn, so a Claude Code 2.1.59
 // report is the turn's whole usage.
 func TestClaudePerTurnChargesTheInvocationsTotals(t *testing.T) {
-	h := newSessionHarness(t, false)
+	h := newFakeClaude(t)
 	result, err := (ClaudeAdapter{}).Run(context.Background(), h.spec("INVOCATION"), nil)
 	if err != nil || result.NativeError != "" {
 		t.Fatalf("per-turn: result=%+v err=%v", result, err)

@@ -129,7 +129,7 @@ func TestUpgradeFromVersion024KeepsParticipantsAndSingleFlight(t *testing.T) {
 		languages != `["go"]` || assigned != `["standards.go.STANDARD.md"]` {
 		t.Fatalf("participant after upgrade: %q %q %v", languages, assigned, err)
 	}
-	for _, name := range []string{"uq_sessions_participant_id_active", "uq_turns_session_id_running", "idx_messages_objective_id_seq", "idx_tasks_objective_id", "idx_reviews_objective_id"} {
+	for _, name := range []string{"uq_sessions_participant_id_active", "uq_turns_session_id_running", "idx_messages_objective_id_seq", "idx_reviews_objective_id"} {
 		var found int
 		if err := upgraded.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name = ?", name).Scan(&found); err != nil || found != 1 {
 			t.Fatalf("index %s missing after upgrade: %v", name, err)
@@ -218,7 +218,6 @@ func TestUpgradeFromVersion025ConvertsEnumsAndUsernamesWithoutLosingHistory(t *t
 		"SELECT agent||'/'||duty||'/'||username FROM participants WHERE id='rev'": "CODEX/REVIEWER/taylor",
 		"SELECT state FROM sessions WHERE id='s'":                                 "CLOSED",
 		"SELECT trigger||'/'||state FROM turns WHERE id='t1'":                     "START/SUCCEEDED",
-		"SELECT status||'/'||owner_username FROM tasks WHERE id='k'":              "SUBMITTED/andrew",
 		"SELECT from_username||'>'||to_username FROM messages WHERE id='m'":       "andrew>taylor",
 		"SELECT verdict FROM reviews WHERE id='r'":                                "CHANGES_REQUESTED",
 		"SELECT provider||'/'||cost_kind FROM usage_records":                      "CLAUDE/PROVIDER_API_EQUIVALENT_ESTIMATE",

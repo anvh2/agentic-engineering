@@ -24,7 +24,7 @@ const (
 	ErrAwaitingDirector = erp.IssueAwaitingDirector
 	// ErrNotInReview means there is no reviewed result to accept.
 	ErrNotInReview = erp.IssueNotInReview
-	// ErrStale means the work changed after it was approved.
+	// ErrStale means the work changed during or after its review.
 	ErrStale = erp.IssueStale
 )
 
@@ -44,21 +44,48 @@ const (
 	PhaseStopped      Phase = "STOPPED"
 	PhaseInterrupted  Phase = "INTERRUPTED"
 	PhaseFailed       Phase = "FAILED"
+	// PhaseQuarantined is shown for an execution whose record cannot be read.
+	// It is never stored.
+	PhaseQuarantined Phase = "QUARANTINED"
+)
+
+// Cause says why a run ended. The first cause stays recorded: a later event, such
+// as a successful save after a failed one, never replaces it.
+type Cause string
+
+const (
+	// CauseOwnerStop means the Director pressed Stop.
+	CauseOwnerStop Cause = "OWNER_STOP"
+	// CauseShutdown means the application was closed while the run was active.
+	CauseShutdown Cause = "APPLICATION_SHUTDOWN"
+	// CauseLimit means a turn reached a runtime limit (time, silence, repeated
+	// failures or tool calls).
+	CauseLimit Cause = "TURN_LIMIT"
+	// CauseBudget means the Director's budget stopped a turn or kept the next
+	// one from starting.
+	CauseBudget Cause = "BUDGET"
+	// CauseCheckpoint means the execution's progress could not be saved.
+	CauseCheckpoint Cause = "CHECKPOINT_FAILURE"
+	// CauseEscalation means the agents asked the Director for a decision: the
+	// assignee reported a blocker outside its control, or the reviewer kept a
+	// finding the assignee disputed. It is not an execution failure: the
+	// attempt does not count toward the retry limit, and it resumes only with
+	// the Director's decision.
+	CauseEscalation Cause = "ESCALATION"
 )
 
 // StartRequest is what the Director's board knows about an issue.
 type StartRequest struct {
-	IssueID            string                  `json:"issueId"`
-	IssueKey           string                  `json:"issueKey"`
-	ProjectID          string                  `json:"projectId"`
-	ProjectName        string                  `json:"projectName"`
-	Title              string                  `json:"title"`
-	Description        string                  `json:"description"`
-	AcceptanceCriteria string                  `json:"acceptanceCriteria"`
-	AssigneeID         string                  `json:"assigneeId"`
-	ReviewerID         string                  `json:"reviewerId"`
-	WorkspacePolicy    working.WorkspacePolicy `json:"workspacePolicy"`
-	CommitPolicy       working.CommitPolicy    `json:"commitPolicy"`
+	IssueID         string                  `json:"issueId"`
+	IssueKey        string                  `json:"issueKey"`
+	ProjectID       string                  `json:"projectId"`
+	ProjectName     string                  `json:"projectName"`
+	Title           string                  `json:"title"`
+	Description     string                  `json:"description"`
+	AssigneeID      string                  `json:"assigneeId"`
+	ReviewerID      string                  `json:"reviewerId"`
+	WorkspacePolicy working.WorkspacePolicy `json:"workspacePolicy"`
+	CommitPolicy    working.CommitPolicy    `json:"commitPolicy"`
 	// Repositories are every repository linked to the project; the first is the
 	// primary working directory.
 	Repositories []workspace.Repository `json:"repositories"`
@@ -85,12 +112,13 @@ type AgentRef struct {
 
 // RepositoryState is one linked repository's workspace and captured change.
 type RepositoryState struct {
-	ID             string           `json:"id"`
-	Name           string           `json:"name"`
-	Path           string           `json:"path"`
-	BaseCommit     string           `json:"baseCommit"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Path       string `json:"path"`
+	BaseCommit string `json:"baseCommit"`
+	// AssigneeDir is the worktree both participants share. The name is the one
+	// stored executions use.
 	AssigneeDir    string           `json:"assigneeDir"`
-	ReviewerDir    string           `json:"reviewerDir"`
 	SnapshotCommit string           `json:"snapshotCommit"`
 	Files          []workspace.File `json:"files"`
 	Patch          string           `json:"patch"`
@@ -127,14 +155,13 @@ type Run struct {
 	TurnID string `json:"turnId"`
 	// Attempt is the execution attempt the turn ran in; Current says it is the
 	// view's current one. Earlier attempts' runs stay as history.
-	Attempt            int                  `json:"attempt"`
-	Current            bool                 `json:"current"`
-	Context            agent.ContextMetrics `json:"context"`
-	VerificationParent string               `json:"verificationParent,omitempty"`
-	Duty               core.Duty            `json:"duty"`
-	AgentID            string               `json:"agentId"`
-	AgentName          string               `json:"agentName"`
-	Harness            string               `json:"harness"`
+	Attempt   int                  `json:"attempt"`
+	Current   bool                 `json:"current"`
+	Context   agent.ContextMetrics `json:"context"`
+	Duty      core.Duty            `json:"duty"`
+	AgentID   string               `json:"agentId"`
+	AgentName string               `json:"agentName"`
+	Harness   string               `json:"harness"`
 	// RequestedModel is what the runtime asked the harness for; empty means it
 	// delegated to the harness default. EffectiveModel is what the native stream
 	// reported it ran, and ModelCheck how the two agree (see agent.CheckModel).
@@ -149,19 +176,15 @@ type Run struct {
 	BinaryVersion    string `json:"binaryVersion,omitempty"`
 	// NativeProfile is the profile the turn really ran with (NATIVE or LEAN).
 	NativeProfile string `json:"nativeProfile,omitempty"`
-	// Transport is how the turn reached the harness: PROCESS (one process per
-	// turn), PERSISTENT (a process that outlives the turn) or FALLBACK (persistent
-	// was requested and the turn ran per-turn; TransportReason says why).
+	// Transport is how the turn reached the harness. Every turn now runs as
+	// PROCESS (one process per turn). Runs recorded before persistent sessions
+	// were removed may hold PERSISTENT or FALLBACK, with TransportReason,
+	// UsageUnverified and ProcessRoute; they are kept to display that history
+	// and are no longer written.
 	Transport       string `json:"transport,omitempty"`
 	TransportReason string `json:"transportReason,omitempty"`
-	// UsageUnverified marks usage from a persistent process whose reporting
-	// scope could not be established for this turn.
-	UsageUnverified bool `json:"usageUnverified,omitempty"`
-	// ProcessRoute says, for a PERSISTENT turn, whether it REUSED a live
-	// process or STARTED one (to create or resume the native session). The
-	// native session ID says whether the session continued; this says whether
-	// the process did. Empty for other transports.
-	ProcessRoute string `json:"processRoute,omitempty"`
+	UsageUnverified bool   `json:"usageUnverified,omitempty"`
+	ProcessRoute    string `json:"processRoute,omitempty"`
 	// CommandTelemetry is how completely the turn's commands were observed:
 	// STREAM_COMPLETE, RECONCILED (commands the native stream missed were added
 	// from Codex's own session record), PARTIAL or UNAVAILABLE. Empty means not
@@ -260,13 +283,19 @@ type Execution struct {
 	Active    bool   `json:"active"`
 	Detail    string `json:"detail"`
 	Error     string `json:"error"`
-	Attempt   int    `json:"attempt"`
+	// Cause is the first reason the last run ended; empty while one runs or
+	// when no cause was recorded.
+	Cause   Cause `json:"cause,omitempty"`
+	Attempt int   `json:"attempt"`
 	// SettlementPending means the accepted task is durable but its objective,
 	// sessions or temporary knowledge cleanup still need reconciliation.
 	SettlementPending bool `json:"settlementPending"`
 	// FirstAttempt is the attempt that began the current worktrees; the retry
 	// limit counts from it.
 	FirstAttempt int `json:"firstAttempt"`
+	// EscalatedAttempts are the attempts that ended in an escalation to the
+	// Director, in order. The retry limit does not count them.
+	EscalatedAttempts []int `json:"escalatedAttempts,omitempty"`
 	// Metrics totals the runs of the current attempt apart from earlier ones.
 	Metrics         Metrics           `json:"metrics"`
 	ReviewRounds    int               `json:"reviewRounds"`
@@ -281,12 +310,12 @@ type Execution struct {
 	Activity        []Activity        `json:"activity"`
 	Messages        []Message         `json:"messages"`
 	Reviews         []core.Review     `json:"reviews"`
-	Tasks           []core.Task       `json:"tasks"`
-	Verification    []CriterionResult `json:"verification"`
-	ApprovedReview  string            `json:"approvedReview"`
-	AcceptedAt      string            `json:"acceptedAt"`
-	AcceptNote      string            `json:"acceptNote"`
-	UpdatedAt       string            `json:"updatedAt"`
+	// Submission is the assignee's latest handoff, as the reviewer received it.
+	Submission     string `json:"submission,omitempty"`
+	ApprovedReview string `json:"approvedReview"`
+	AcceptedAt     string `json:"acceptedAt"`
+	AcceptNote     string `json:"acceptNote"`
+	UpdatedAt      string `json:"updatedAt"`
 }
 
 // CommentResult tells the Director what happens to a comment.

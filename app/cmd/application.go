@@ -18,6 +18,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/frontend"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
 	"github.com/anvh2/agentic-engineering/app/internal/external/github"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
@@ -55,6 +56,9 @@ type application struct {
 }
 
 func Run() error {
+	if len(os.Args) == 3 && os.Args[1] == agent.WatchProcessesArg {
+		return watchProcesses(os.Args[2])
+	}
 	log := logr.FromSlogHandler(slog.NewTextHandler(os.Stderr, nil))
 	build := buildinfo.Current()
 	log.Info("starting", "revision", build.Label(), "vcsStamped", build.Known, "go", build.GoVersion)

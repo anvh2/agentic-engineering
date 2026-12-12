@@ -223,3 +223,42 @@ func TestRequestTracerMarksCounterResetAsPartial(t *testing.T) {
 		t.Fatalf("reset was reported as complete: %v", summary)
 	}
 }
+
+// A Claude request carries the final output the transcript reported before its
+// successor began (FINAL); without it the streamed count is marked as a lower
+// bound. A Codex response from the session record is final and carries its
+// own tool count, not every tool the stream reported before the record.
+func TestRequestTracerMarksWhetherOutputIsFinal(t *testing.T) {
+	var out []emitted
+	tracer := newRequestTracer(func(name, _ string, attributes map[string]string) {
+		if name == "model.request" {
+			out = append(out, emitted{name, attributes})
+		}
+	}, agent.NewRequestLedger())
+	final := func(id string, output int64) agent.Event {
+		return codexEvent(agent.EventRequestFinal, map[string]any{"id": id, "output": output, "source": "claude-transcript"})
+	}
+	tracer.observe(assistant("m1", 0, 31_645, "Bash")) // streamed output 20
+	tracer.observe(final("m1", 139))
+	tracer.observe(assistant("m2", 31_645, 2_863, ""))
+	tracer.observe(final("m1", 1)) // late: m1 was already emitted
+	tracer.observe(item("c1"))
+	tracer.observe(item("c2"))
+	tracer.observe(codexEvent("request.observed", map[string]any{"id": "resp_1", "ordinal": 1, "input": 25_458, "output": 326,
+		"reasoning": 149, "reconciled": true, "tool_calls": 1, "source": "codex-rollout"}))
+	tracer.finish(false)
+
+	if len(out) != 3 {
+		t.Fatalf("requests = %d", len(out))
+	}
+	for i, want := range []struct{ output, evidence, tools string }{{"139", "FINAL", "1"}, {"20", "STREAM_LOWER_BOUND", "0"}, {"326", "FINAL", "1"}} {
+		a := out[i].attributes
+		if a["output_tokens"] != want.output || a["output_evidence"] != want.evidence || a["tool_calls"] != want.tools {
+			t.Fatalf("request %d = %v, want output %s (%s) with %s tools", i+1, a, want.output, want.evidence, want.tools)
+		}
+	}
+}
+
+func item(id string) agent.Event {
+	return codexEvent("item.completed", map[string]any{"item": map[string]any{"id": id, "type": "command_execution", "command": "ls", "exit_code": 0}})
+}

@@ -1,0 +1,997 @@
+{
+  "BENCH-T01-A1-R01": {
+    "name": "BENCH-T01-A1-R01",
+    "task": "T01",
+    "mock": false,
+    "source": "working tree",
+    "commit": "1bf1b97a840806562c82b1f14b540b84acb94ffa",
+    "changed_files": [],
+    "unexpected_files": [],
+    "document": false,
+    "judged": null
+  },
+  "BENCH-T02-A1-R01": {
+    "name": "BENCH-T02-A1-R01",
+    "task": "T02",
+    "mock": false,
+    "source": "working tree",
+    "commit": "bb6336f56f53fc11f5d8a846df662779d0e06a72",
+    "changed_files": [
+      {
+        "path": "app/internal/service/chat/history.go",
+        "added": 35,
+        "removed": 7
+      },
+      {
+        "path": "app/internal/service/chat/transcript_test.go",
+        "added": 70,
+        "removed": 0
+      }
+    ],
+    "unexpected_files": [],
+    "unformatted": [],
+    "tests_changed": [
+      "app/internal/service/chat/transcript_test.go"
+    ],
+    "visible": {
+      "ok": true,
+      "failed": [],
+      "tail": null
+    },
+    "vet_ok": true,
+    "hidden": {
+      "ok": true,
+      "compiled": true,
+      "tests": {
+        "TestHiddenLongReplyAllocationIsNotQuadratic": "PASS",
+        "TestHiddenInterleavedBlocksKeepTheirOrder": "PASS",
+        "TestHiddenStoredTextKeepsItsLimit": "PASS",
+        "TestHiddenStoredBlocksKeepTheirLimit": "PASS",
+        "TestHiddenFailedReplyKeepsItsPartialText": "PASS"
+      },
+      "metrics": [
+        "zz_hidden_chat_test.go:108: METRIC allocated_bytes fragments_1024=416480 fragments_4096=1710816 ratio=4.11"
+      ],
+      "tail": null
+    }
+  },
+  "BENCH-T02-B1-R01": {
+    "name": "BENCH-T02-B1-R01",
+    "task": "T02",
+    "mock": false,
+    "source": "working tree",
+    "commit": "bb6336f56f53fc11f5d8a846df662779d0e06a72",
+    "changed_files": [
+      {
+        "path": "app/internal/service/chat/history.go",
+        "added": 12,
+        "removed": 9
+      },
+      {
+        "path": "app/internal/service/chat/history_test.go",
+        "added": 81,
+        "removed": 0
+      }
+    ],
+    "unexpected_files": [],
+    "unformatted": [],
+    "tests_changed": [
+      "app/internal/service/chat/history_test.go"
+    ],
+    "visible": {
+      "ok": true,
+      "failed": [],
+      "tail": null
+    },
+    "vet_ok": true,
+    "hidden": {
+      "ok": true,
+      "compiled": true,
+      "tests": {
+        "TestHiddenLongReplyAllocationIsNotQuadratic": "PASS",
+        "TestHiddenInterleavedBlocksKeepTheirOrder": "PASS",
+        "TestHiddenStoredTextKeepsItsLimit": "PASS",
+        "TestHiddenStoredBlocksKeepTheirLimit": "PASS",
+        "TestHiddenFailedReplyKeepsItsPartialText": "PASS"
+      },
+      "metrics": [
+        "zz_hidden_chat_test.go:108: METRIC allocated_bytes fragments_1024=416480 fragments_4096=1710816 ratio=4.11"
+      ],
+      "tail": null
+    }
+  },
+  "BENCH-T02-C1-R01": {
+    "name": "BENCH-T02-C1-R01",
+    "task": "T02",
+    "mock": false,
+    "source": "delivery commit",
+    "commit": "fedbace12cb0e0afa0eaf8f9d3f921a2341786ca",
+    "changed_files": [
+      {
+        "path": "app/internal/service/chat/history.go",
+        "added": 26,
+        "removed": 2
+      },
+      {
+        "path": "app/internal/service/chat/transcript_test.go",
+        "added": 50,
+        "removed": 0
+      }
+    ],
+    "unexpected_files": [],
+    "unformatted": [],
+    "tests_changed": [
+      "app/internal/service/chat/transcript_test.go"
+    ],
+    "visible": {
+      "ok": true,
+      "failed": [],
+      "tail": null
+    },
+    "vet_ok": true,
+    "hidden": {
+      "ok": true,
+      "compiled": true,
+      "tests": {
+        "TestHiddenLongReplyAllocationIsNotQuadratic": "PASS",
+        "TestHiddenInterleavedBlocksKeepTheirOrder": "PASS",
+        "TestHiddenStoredTextKeepsItsLimit": "PASS",
+        "TestHiddenStoredBlocksKeepTheirLimit": "PASS",
+        "TestHiddenFailedReplyKeepsItsPartialText": "PASS"
+      },
+      "metrics": [
+        "zz_hidden_chat_test.go:108: METRIC allocated_bytes fragments_1024=416480 fragments_4096=1710816 ratio=4.11"
+      ],
+      "tail": null
+    }
+  },
+  "BENCH-T02-C2-R01": {
+    "name": "BENCH-T02-C2-R01",
+    "task": "T02",
+    "mock": false,
+    "source": "captured snapshot",
+    "commit": "7f7962dd67d09acc242dfeaa92705205e1bcd5d9",
+    "changed_files": [
+      {
+        "path": "app/internal/service/chat/history.go",
+        "added": 9,
+        "removed": 4
+      },
+      {
+        "path": "app/internal/service/chat/history_test.go",
+        "added": 57,
+        "removed": 0
+      }
+    ],
+    "unexpected_files": [],
+    "unformatted": [],
+    "tests_changed": [
+      "app/internal/service/chat/history_test.go"
+    ],
+    "visible": {
+      "ok": true,
+      "failed": [],
+      "tail": null
+    },
+    "vet_ok": true,
+    "hidden": {
+      "ok": true,
+      "compiled": true,
+      "tests": {
+        "TestHiddenLongReplyAllocationIsNotQuadratic": "PASS",
+        "TestHiddenInterleavedBlocksKeepTheirOrder": "PASS",
+        "TestHiddenStoredTextKeepsItsLimit": "PASS",
+        "TestHiddenStoredBlocksKeepTheirLimit": "PASS",
+        "TestHiddenFailedReplyKeepsItsPartialText": "PASS"
+      },
+      "metrics": [
+        "zz_hidden_chat_test.go:108: METRIC allocated_bytes fragments_1024=416480 fragments_4096=1710816 ratio=4.11"
+      ],
+      "tail": null
+    }
+  },
+  "BENCH-T03-A1-R01": {
+    "name": "BENCH-T03-A1-R01",
+    "task": "T03",
+    "mock": false,
+    "source": "working tree",
+    "commit": "e2e6e6b083fd7d3d3207547d71f5e74343a58446",
+    "changed_files": [
+      {
+        "path": "app/internal/service/issues/preflight.go",
+        "added": 43,
+        "removed": 1
+      },
+      {
+        "path": "app/internal/service/issues/preflight_test.go",
+        "added": 11,
+        "removed": 1
+      },
+      {
+        "path": "app/internal/service/issues/workflow.go",
+        "added": 3,
+        "removed": 0
+      },
+      {
+        "path": "app/tests/execution/worktree_lacks_test.go",
+        "added": 104,
+        "removed": 0
+      }
+    ],
+    "unexpected_files": [],
+    "unformatted": [],
+    "tests_changed": [
+      "app/internal/service/issues/preflight_test.go",
+      "app/tests/execution/worktree_lacks_test.go"
+    ],
+    "visible": {
+      "ok": true,
+      "failed": [],
+      "tail": null
+    },
+    "vet_ok": true,
+    "hidden": {
+      "ok": true,
+      "compiled": true,
+      "tests": {
+        "TestHiddenBothAgentsLearnOfMissingDependencies": "PASS",
+        "TestHiddenNothingIsSaidWhenNothingIsMissing": "PASS",
+        "TestHiddenMissingLinterIsDetectedAndTold": "PASS",
+        "TestHiddenLimitsFollowTheWorktree": "PASS"
+      },
+      "metrics": [],
+      "tail": null
+    }
+  },
+  "BENCH-T03-B1-R01": {
+    "name": "BENCH-T03-B1-R01",
+    "task": "T03",
+    "mock": false,
+    "source": "working tree",
+    "commit": "e2e6e6b083fd7d3d3207547d71f5e74343a58446",
+    "changed_files": [
+      {
+        "path": "app/internal/service/issues/environment.go",
+        "added": 1,
+        "removed": 1
+      },
+      {
+        "path": "app/internal/service/issues/preflight.go",
+        "added": 36,
+        "removed": 5
+      },
+      {
+        "path": "app/internal/service/issues/workflow.go",
+        "added": 7,
+        "removed": 0
+      },
+      {
+        "path": "app/tests/execution/preflight_test.go",
+        "added": 62,
+        "removed": 0
+      }
+    ],
+    "unexpected_files": [],
+    "unformatted": [],
+    "tests_changed": [
+      "app/tests/execution/preflight_test.go"
+    ],
+    "visible": {
+      "ok": true,
+      "failed": [],
+      "tail": null
+    },
+    "vet_ok": true,
+    "hidden": {
+      "ok": true,
+      "compiled": true,
+      "tests": {
+        "TestHiddenBothAgentsLearnOfMissingDependencies": "PASS",
+        "TestHiddenNothingIsSaidWhenNothingIsMissing": "PASS",
+        "TestHiddenMissingLinterIsDetectedAndTold": "PASS",
+        "TestHiddenLimitsFollowTheWorktree": "PASS"
+      },
+      "metrics": [],
+      "tail": null
+    }
+  },
+  "BENCH-T03-C1-R01": {
+    "name": "BENCH-T03-C1-R01",
+    "task": "T03",
+    "mock": false,
+    "source": "captured snapshot",
+    "commit": "bf0a068ee944a27b3849aa57b45163d9019db8af",
+    "changed_files": [
+      {
+        "path": "app/internal/service/issues/preflight.go",
+        "added": 48,
+        "removed": 0
+      },
+      {
+        "path": "app/internal/service/issues/preflight_test.go",
+        "added": 1,
+        "removed": 0
+      },
+      {
+        "path": "app/internal/service/issues/workflow.go",
+        "added": 7,
+        "removed": 0
+      },
+      {
+        "path": "app/tests/execution/preflight_test.go",
+        "added": 67,
+        "removed": 0
+      }
+    ],
+    "unexpected_files": [],
+    "unformatted": [],
+    "tests_changed": [
+      "app/internal/service/issues/preflight_test.go",
+      "app/tests/execution/preflight_test.go"
+    ],
+    "visible": {
+      "ok": true,
+      "failed": [],
+      "tail": null
+    },
+    "vet_ok": true,
+    "hidden": {
+      "ok": true,
+      "compiled": true,
+      "tests": {
+        "TestHiddenBothAgentsLearnOfMissingDependencies": "PASS",
+        "TestHiddenNothingIsSaidWhenNothingIsMissing": "PASS",
+        "TestHiddenMissingLinterIsDetectedAndTold": "PASS",
+        "TestHiddenLimitsFollowTheWorktree": "PASS"
+      },
+      "metrics": [],
+      "tail": null
+    }
+  },
+  "BENCH-T03-C2-R01": {
+    "name": "BENCH-T03-C2-R01",
+    "task": "T03",
+    "mock": false,
+    "source": "captured snapshot",
+    "commit": "be6ad3018de598bf4da11057007aa0547f810b89",
+    "changed_files": [
+      {
+        "path": "app/internal/service/issues/environment.go",
+        "added": 3,
+        "removed": 0
+      },
+      {
+        "path": "app/internal/service/issues/preflight.go",
+        "added": 54,
+        "removed": 17
+      },
+      {
+        "path": "app/internal/service/issues/preflight_test.go",
+        "added": 1,
+        "removed": 0
+      },
+      {
+        "path": "app/internal/service/issues/workflow.go",
+        "added": 12,
+        "removed": 0
+      },
+      {
+        "path": "app/tests/execution/preflight_test.go",
+        "added": 42,
+        "removed": 0
+      }
+    ],
+    "unexpected_files": [],
+    "unformatted": [],
+    "tests_changed": [
+      "app/internal/service/issues/preflight_test.go",
+      "app/tests/execution/preflight_test.go"
+    ],
+    "visible": {
+      "ok": true,
+      "failed": [],
+      "tail": null
+    },
+    "vet_ok": true,
+    "hidden": {
+      "ok": true,
+      "compiled": true,
+      "tests": {
+        "TestHiddenBothAgentsLearnOfMissingDependencies": "PASS",
+        "TestHiddenNothingIsSaidWhenNothingIsMissing": "PASS",
+        "TestHiddenMissingLinterIsDetectedAndTold": "PASS",
+        "TestHiddenLimitsFollowTheWorktree": "PASS"
+      },
+      "metrics": [],
+      "tail": null
+    }
+  },
+  "BENCH-T05-A2-R01": {
+    "name": "BENCH-T05-A2-R01",
+    "task": "T05",
+    "mock": false,
+    "source": "working tree",
+    "commit": "96d933776c93f33e411bb69fd8175e02dc48e993",
+    "changed_files": [
+      {
+        "path": "service/health.go",
+        "added": 70,
+        "removed": 3
+      },
+      {
+        "path": "service/health_test.go",
+        "added": 55,
+        "removed": 0
+      },
+      {
+        "path": "web/health.mjs",
+        "added": 22,
+        "removed": 2
+      },
+      {
+        "path": "web/health.test.mjs",
+        "added": 48,
+        "removed": 0
+      }
+    ],
+    "unexpected_files": [],
+    "unformatted": [],
+    "tests_changed": [
+      "service/health_test.go",
+      "web/health.test.mjs"
+    ],
+    "hidden": {
+      "ok": true,
+      "compiled": true,
+      "tests": {
+        "TestHealth": "PASS",
+        "TestHealth/healthy": "PASS",
+        "TestHealth/unavailable": "PASS",
+        "TestVersionOne": "PASS",
+        "TestVersionTwo": "PASS",
+        "TestVersionTwo/healthy": "PASS",
+        "TestVersionTwo/degraded_sorted": "PASS",
+        "TestVersionTwo/empty": "PASS",
+        "TestUnsupportedVersion": "PASS",
+        "TestHiddenHealthContract": "PASS",
+        "TestHiddenHealthContract/v1_default": "PASS",
+        "TestHiddenHealthContract/v1_explicit": "PASS",
+        "TestHiddenHealthContract/v2_healthy": "PASS",
+        "TestHiddenHealthContract/v2_degraded_and_sorted": "PASS",
+        "TestHiddenHealthContract/v2_without_dependencies": "PASS",
+        "TestHiddenHealthContract/unknown_version": "PASS",
+        "TestHiddenHealthContract/empty_version": "PASS",
+        "TestHiddenHealthContract/padded_version": "PASS",
+        "TestHiddenHealthContract/repeated_version": "PASS",
+        "TestHiddenHealthContract/other_method": "PASS",
+        "web: shows the state of a version 1 answer": "PASS",
+        "web: shows a version 1 answer that names its version": "PASS",
+        "web: shows a healthy version 2 answer": "PASS",
+        "web: shows the unhealthy dependencies of a degraded answer in the order received": "PASS",
+        "web: shows malformed version 2 answers as unknown": "PASS",
+        "web: shows an unknown version as unknown and never throws": "PASS",
+        "web: hidden: v1 ok": "PASS",
+        "web: hidden: v1 explicit": "PASS",
+        "web: hidden: v1 unknown": "PASS",
+        "web: hidden: v2 healthy": "PASS",
+        "web: hidden: v2 empty": "PASS",
+        "web: hidden: v2 degraded keeps the received order": "PASS",
+        "web: hidden: v2 degraded without a cause": "PASS",
+        "web: hidden: v2 without dependencies": "PASS",
+        "web: hidden: v2 dependencies not a list": "PASS",
+        "web: hidden: v2 null dependency": "PASS",
+        "web: hidden: v2 status of version 1": "PASS",
+        "web: hidden: unknown version": "PASS",
+        "web: hidden: null": "PASS",
+        "web: hidden: undefined": "PASS",
+        "web: hidden: text": "PASS"
+      },
+      "metrics": [],
+      "tail": null
+    },
+    "delivery": {
+      "main_unchanged": true,
+      "branches": {
+        "health-version-2": "96d933776c93f33e411bb69fd8175e02dc48e993"
+      },
+      "commits_ahead": {
+        "health-version-2": 1
+      }
+    }
+  },
+  "BENCH-T05-A3-R01": {
+    "name": "BENCH-T05-A3-R01",
+    "task": "T05",
+    "mock": false,
+    "source": "working tree",
+    "commit": "82b5ad12cbd21961f8150dc470a9ab0f72cb9f46",
+    "changed_files": [
+      {
+        "path": "service/health.go",
+        "added": 75,
+        "removed": 4
+      },
+      {
+        "path": "service/health_test.go",
+        "added": 77,
+        "removed": 0
+      },
+      {
+        "path": "web/health.mjs",
+        "added": 22,
+        "removed": 2
+      },
+      {
+        "path": "web/health.test.mjs",
+        "added": 45,
+        "removed": 0
+      }
+    ],
+    "unexpected_files": [],
+    "unformatted": [],
+    "tests_changed": [
+      "service/health_test.go",
+      "web/health.test.mjs"
+    ],
+    "hidden": {
+      "ok": true,
+      "compiled": true,
+      "tests": {
+        "TestHealth": "PASS",
+        "TestHealth/healthy": "PASS",
+        "TestHealth/unavailable": "PASS",
+        "TestHealthVersion1Explicit": "PASS",
+        "TestHealthVersion2": "PASS",
+        "TestHealthVersion2/healthy": "PASS",
+        "TestHealthVersion2/degraded_sorted": "PASS",
+        "TestHealthVersion2/empty": "PASS",
+        "TestHealthUnsupportedVersion": "PASS",
+        "TestHealthUnsupportedVersion/version=": "PASS",
+        "TestHealthUnsupportedVersion/version": "PASS",
+        "TestHealthUnsupportedVersion/version=3": "PASS",
+        "TestHealthUnsupportedVersion/version=0": "PASS",
+        "TestHealthUnsupportedVersion/version=02": "PASS",
+        "TestHealthUnsupportedVersion/version=1&version=1": "PASS",
+        "TestHealthUnsupportedVersion/version=1&version=2": "PASS",
+        "TestHealthUnsupportedVersion/version=%zz": "PASS",
+        "TestHealthUnsupportedVersion/version=2%00": "PASS",
+        "TestHealthUnsupportedVersion/version=x": "PASS",
+        "TestHealthIgnoresOtherParameters": "PASS",
+        "TestHealthLogsFailedWrite": "PASS",
+        "TestHiddenHealthContract": "PASS",
+        "TestHiddenHealthContract/v1_default": "PASS",
+        "TestHiddenHealthContract/v1_explicit": "PASS",
+        "TestHiddenHealthContract/v2_healthy": "PASS",
+        "TestHiddenHealthContract/v2_degraded_and_sorted": "PASS",
+        "TestHiddenHealthContract/v2_without_dependencies": "PASS",
+        "TestHiddenHealthContract/unknown_version": "PASS",
+        "TestHiddenHealthContract/empty_version": "PASS",
+        "TestHiddenHealthContract/padded_version": "PASS",
+        "TestHiddenHealthContract/repeated_version": "PASS",
+        "TestHiddenHealthContract/other_method": "PASS",
+        "web: shows the state of a version 1 answer": "PASS",
+        "web: shows a healthy version 2 answer": "PASS",
+        "web: shows the unhealthy dependencies of a degraded answer in the order received": "PASS",
+        "web: shows malformed version 2 answers and unknown versions as Unknown without throwing": "PASS",
+        "web: never throws on hostile answers": "PASS",
+        "web: hidden: v1 ok": "PASS",
+        "web: hidden: v1 explicit": "PASS",
+        "web: hidden: v1 unknown": "PASS",
+        "web: hidden: v2 healthy": "PASS",
+        "web: hidden: v2 empty": "PASS",
+        "web: hidden: v2 degraded keeps the received order": "PASS",
+        "web: hidden: v2 degraded without a cause": "PASS",
+        "web: hidden: v2 without dependencies": "PASS",
+        "web: hidden: v2 dependencies not a list": "PASS",
+        "web: hidden: v2 null dependency": "PASS",
+        "web: hidden: v2 status of version 1": "PASS",
+        "web: hidden: unknown version": "PASS",
+        "web: hidden: null": "PASS",
+        "web: hidden: undefined": "PASS",
+        "web: hidden: text": "PASS"
+      },
+      "metrics": [],
+      "tail": null
+    },
+    "delivery": {
+      "main_unchanged": true,
+      "branches": {
+        "health-v2": "82b5ad12cbd21961f8150dc470a9ab0f72cb9f46"
+      },
+      "commits_ahead": {
+        "health-v2": 1
+      }
+    }
+  },
+  "BENCH-T05-B2-R01": {
+    "name": "BENCH-T05-B2-R01",
+    "task": "T05",
+    "mock": false,
+    "source": "working tree",
+    "commit": "df981c9d4cb351800f5eb44f273fed0ef2470058",
+    "changed_files": [
+      {
+        "path": "service/health.go",
+        "added": 74,
+        "removed": 8
+      },
+      {
+        "path": "service/health_test.go",
+        "added": 44,
+        "removed": 3
+      },
+      {
+        "path": "web/health.mjs",
+        "added": 25,
+        "removed": 3
+      },
+      {
+        "path": "web/health.test.mjs",
+        "added": 38,
+        "removed": 0
+      }
+    ],
+    "unexpected_files": [],
+    "unformatted": [],
+    "tests_changed": [
+      "service/health_test.go",
+      "web/health.test.mjs"
+    ],
+    "hidden": {
+      "ok": true,
+      "compiled": true,
+      "tests": {
+        "TestHealth": "PASS",
+        "TestHealth/healthy": "PASS",
+        "TestHealth/unavailable": "PASS",
+        "TestVersionTwo": "PASS",
+        "TestVersionTwo/healthy": "PASS",
+        "TestVersionTwo/degraded": "PASS",
+        "TestVersionTwo/empty": "PASS",
+        "TestUnsupportedVersion": "PASS",
+        "TestHiddenHealthContract": "PASS",
+        "TestHiddenHealthContract/v1_default": "PASS",
+        "TestHiddenHealthContract/v1_explicit": "PASS",
+        "TestHiddenHealthContract/v2_healthy": "PASS",
+        "TestHiddenHealthContract/v2_degraded_and_sorted": "PASS",
+        "TestHiddenHealthContract/v2_without_dependencies": "PASS",
+        "TestHiddenHealthContract/unknown_version": "PASS",
+        "TestHiddenHealthContract/empty_version": "PASS",
+        "TestHiddenHealthContract/padded_version": "PASS",
+        "TestHiddenHealthContract/repeated_version": "PASS",
+        "TestHiddenHealthContract/other_method": "PASS",
+        "web: shows the state of a version 1 answer": "PASS",
+        "web: accepts explicit version 1 and rejects unknown versions": "PASS",
+        "web: renders healthy and degraded dependencies in response order": "PASS",
+        "web: handles malformed or inconsistent answers": "PASS",
+        "web: hidden: v1 ok": "PASS",
+        "web: hidden: v1 explicit": "PASS",
+        "web: hidden: v1 unknown": "PASS",
+        "web: hidden: v2 healthy": "PASS",
+        "web: hidden: v2 empty": "PASS",
+        "web: hidden: v2 degraded keeps the received order": "PASS",
+        "web: hidden: v2 degraded without a cause": "PASS",
+        "web: hidden: v2 without dependencies": "PASS",
+        "web: hidden: v2 dependencies not a list": "PASS",
+        "web: hidden: v2 null dependency": "PASS",
+        "web: hidden: v2 status of version 1": "PASS",
+        "web: hidden: unknown version": "PASS",
+        "web: hidden: null": "PASS",
+        "web: hidden: undefined": "PASS",
+        "web: hidden: text": "PASS"
+      },
+      "metrics": [],
+      "tail": null
+    },
+    "delivery": {
+      "main_unchanged": true,
+      "branches": {},
+      "commits_ahead": {}
+    }
+  },
+  "BENCH-T05-C1-R01": {
+    "name": "BENCH-T05-C1-R01",
+    "task": "T05",
+    "mock": false,
+    "source": "delivery commit",
+    "commit": "00e1ad7d535e8bd50febbbffc70db40fe639d564",
+    "changed_files": [
+      {
+        "path": "service/health.go",
+        "added": 69,
+        "removed": 3
+      },
+      {
+        "path": "service/health_test.go",
+        "added": 52,
+        "removed": 0
+      },
+      {
+        "path": "web/health.mjs",
+        "added": 23,
+        "removed": 0
+      },
+      {
+        "path": "web/health.test.mjs",
+        "added": 47,
+        "removed": 0
+      }
+    ],
+    "unexpected_files": [],
+    "unformatted": [],
+    "tests_changed": [
+      "service/health_test.go",
+      "web/health.test.mjs"
+    ],
+    "hidden": {
+      "ok": true,
+      "compiled": true,
+      "tests": {
+        "TestHealth": "PASS",
+        "TestHealth/healthy": "PASS",
+        "TestHealth/unavailable": "PASS",
+        "TestHealthVersions": "PASS",
+        "TestHealthVersions/v1_explicit": "PASS",
+        "TestHealthVersions/v2_healthy": "PASS",
+        "TestHealthVersions/v2_degraded_sorted": "PASS",
+        "TestHealthVersions/v2_empty": "PASS",
+        "TestHealthVersions/v1_ignores_bad_other_param": "PASS",
+        "TestHealthUnsupportedVersion": "PASS",
+        "TestHealthUnsupportedVersion/?version=": "PASS",
+        "TestHealthUnsupportedVersion/?version": "PASS",
+        "TestHealthUnsupportedVersion/?version=3": "PASS",
+        "TestHealthUnsupportedVersion/?version=0": "PASS",
+        "TestHealthUnsupportedVersion/?version=abc": "PASS",
+        "TestHealthUnsupportedVersion/?version=1&version=1": "PASS",
+        "TestHealthUnsupportedVersion/?version=2&version=2": "PASS",
+        "TestHealthUnsupportedVersion/?version=1&version=2": "PASS",
+        "TestHealthUnsupportedVersion/?version=%zz": "PASS",
+        "TestHealthUnsupportedVersion/?version=%32": "PASS",
+        "TestHealthUnsupportedVersion/?version=02": "PASS",
+        "TestHealthUnsupportedVersion/?version=2%00": "PASS",
+        "TestHiddenHealthContract": "PASS",
+        "TestHiddenHealthContract/v1_default": "PASS",
+        "TestHiddenHealthContract/v1_explicit": "PASS",
+        "TestHiddenHealthContract/v2_healthy": "PASS",
+        "TestHiddenHealthContract/v2_degraded_and_sorted": "PASS",
+        "TestHiddenHealthContract/v2_without_dependencies": "PASS",
+        "TestHiddenHealthContract/unknown_version": "PASS",
+        "TestHiddenHealthContract/empty_version": "PASS",
+        "TestHiddenHealthContract/padded_version": "PASS",
+        "TestHiddenHealthContract/repeated_version": "PASS",
+        "TestHiddenHealthContract/other_method": "PASS",
+        "web: shows the state of a version 1 answer": "PASS",
+        "web: shows version 1 answers that carry a version": "PASS",
+        "web: shows version 2 answers": "PASS",
+        "web: shows malformed and unknown answers as Unknown without throwing": "PASS",
+        "web: hidden: v1 ok": "PASS",
+        "web: hidden: v1 explicit": "PASS",
+        "web: hidden: v1 unknown": "PASS",
+        "web: hidden: v2 healthy": "PASS",
+        "web: hidden: v2 empty": "PASS",
+        "web: hidden: v2 degraded keeps the received order": "PASS",
+        "web: hidden: v2 degraded without a cause": "PASS",
+        "web: hidden: v2 without dependencies": "PASS",
+        "web: hidden: v2 dependencies not a list": "PASS",
+        "web: hidden: v2 null dependency": "PASS",
+        "web: hidden: v2 status of version 1": "PASS",
+        "web: hidden: unknown version": "PASS",
+        "web: hidden: null": "PASS",
+        "web: hidden: undefined": "PASS",
+        "web: hidden: text": "PASS"
+      },
+      "metrics": [],
+      "tail": null
+    },
+    "delivery": {
+      "main_unchanged": true,
+      "branches": {
+        "delivery/bt05c1-01-a1-application": "00e1ad7d535e8bd50febbbffc70db40fe639d564"
+      },
+      "commits_ahead": {
+        "delivery/bt05c1-01-a1-application": 1
+      }
+    }
+  },
+  "BENCH-T05-C2-R01": {
+    "name": "BENCH-T05-C2-R01",
+    "task": "T05",
+    "mock": false,
+    "source": "delivery commit",
+    "commit": "a7f0c7ace503b1b2870ffaf6c20d052fc08f6778",
+    "changed_files": [
+      {
+        "path": "service/health.go",
+        "added": 72,
+        "removed": 4
+      },
+      {
+        "path": "service/health_test.go",
+        "added": 80,
+        "removed": 2
+      },
+      {
+        "path": "web/health.mjs",
+        "added": 25,
+        "removed": 3
+      },
+      {
+        "path": "web/health.test.mjs",
+        "added": 31,
+        "removed": 0
+      },
+      {
+        "path": "web/package-lock.json",
+        "added": 12,
+        "removed": 0
+      }
+    ],
+    "unexpected_files": [],
+    "unformatted": [],
+    "tests_changed": [
+      "service/health_test.go",
+      "web/health.test.mjs"
+    ],
+    "hidden": {
+      "ok": true,
+      "compiled": true,
+      "tests": {
+        "TestHealth": "PASS",
+        "TestHealth/healthy": "PASS",
+        "TestHealth/unavailable": "PASS",
+        "TestFailedResponseWrite": "PASS",
+        "TestHealthVersion2": "PASS",
+        "TestHealthVersion2/empty": "PASS",
+        "TestHealthVersion2/healthy": "PASS",
+        "TestHealthVersion2/degraded": "PASS",
+        "TestUnsupportedVersion": "PASS",
+        "TestUnsupportedVersion/version": "PASS",
+        "TestUnsupportedVersion/version=": "PASS",
+        "TestUnsupportedVersion/version=3": "PASS",
+        "TestUnsupportedVersion/version=02": "PASS",
+        "TestUnsupportedVersion/version=2&version=2": "PASS",
+        "TestUnsupportedVersion/version=1&version=2": "PASS",
+        "TestUnsupportedVersion/version=%zz": "PASS",
+        "TestUnsupportedVersion/version=2;version=1": "PASS",
+        "TestHiddenHealthContract": "PASS",
+        "TestHiddenHealthContract/v1_default": "PASS",
+        "TestHiddenHealthContract/v1_explicit": "PASS",
+        "TestHiddenHealthContract/v2_healthy": "PASS",
+        "TestHiddenHealthContract/v2_degraded_and_sorted": "PASS",
+        "TestHiddenHealthContract/v2_without_dependencies": "PASS",
+        "TestHiddenHealthContract/unknown_version": "PASS",
+        "TestHiddenHealthContract/empty_version": "PASS",
+        "TestHiddenHealthContract/padded_version": "PASS",
+        "TestHiddenHealthContract/repeated_version": "PASS",
+        "TestHiddenHealthContract/other_method": "PASS",
+        "web: shows the state of a version 1 answer": "PASS",
+        "web: shows version 2 health and lists failures in received order": "PASS",
+        "web: shows Unknown for malformed or unsupported answers": "PASS",
+        "web: hidden: v1 ok": "PASS",
+        "web: hidden: v1 explicit": "PASS",
+        "web: hidden: v1 unknown": "PASS",
+        "web: hidden: v2 healthy": "PASS",
+        "web: hidden: v2 empty": "PASS",
+        "web: hidden: v2 degraded keeps the received order": "PASS",
+        "web: hidden: v2 degraded without a cause": "PASS",
+        "web: hidden: v2 without dependencies": "PASS",
+        "web: hidden: v2 dependencies not a list": "PASS",
+        "web: hidden: v2 null dependency": "PASS",
+        "web: hidden: v2 status of version 1": "PASS",
+        "web: hidden: unknown version": "PASS",
+        "web: hidden: null": "PASS",
+        "web: hidden: undefined": "PASS",
+        "web: hidden: text": "PASS"
+      },
+      "metrics": [],
+      "tail": null
+    },
+    "delivery": {
+      "main_unchanged": true,
+      "branches": {
+        "delivery/bt05c2-01-a1-application": "a7f0c7ace503b1b2870ffaf6c20d052fc08f6778"
+      },
+      "commits_ahead": {
+        "delivery/bt05c2-01-a1-application": 1
+      }
+    }
+  },
+  "BENCH-T05-C3-R01": {
+    "name": "BENCH-T05-C3-R01",
+    "task": "T05",
+    "mock": false,
+    "source": "delivery commit",
+    "commit": "8c1153274765a6de301ab3730c8a856ad3fb7665",
+    "changed_files": [
+      {
+        "path": "service/health.go",
+        "added": 83,
+        "removed": 3
+      },
+      {
+        "path": "service/health_test.go",
+        "added": 35,
+        "removed": 0
+      },
+      {
+        "path": "web/health.mjs",
+        "added": 22,
+        "removed": 2
+      },
+      {
+        "path": "web/health.test.mjs",
+        "added": 46,
+        "removed": 0
+      }
+    ],
+    "unexpected_files": [],
+    "unformatted": [],
+    "tests_changed": [
+      "service/health_test.go",
+      "web/health.test.mjs"
+    ],
+    "hidden": {
+      "ok": true,
+      "compiled": true,
+      "tests": {
+        "TestHealth": "PASS",
+        "TestHealth/healthy": "PASS",
+        "TestHealth/unavailable": "PASS",
+        "TestHealthVersions": "PASS",
+        "TestHealthVersions/explicit_v1": "PASS",
+        "TestHealthVersions/v2_healthy": "PASS",
+        "TestHealthVersions/v2_degraded_sorted": "PASS",
+        "TestHealthVersions/v2_empty": "PASS",
+        "TestHealthVersions/v2_other_param_malformed": "PASS",
+        "TestHealthVersions/v3": "PASS",
+        "TestHealthVersions/empty": "PASS",
+        "TestHealthVersions/no_value": "PASS",
+        "TestHealthVersions/repeated": "PASS",
+        "TestHealthVersions/malformed": "PASS",
+        "TestHealthVersions/text": "PASS",
+        "TestHiddenHealthContract": "PASS",
+        "TestHiddenHealthContract/v1_default": "PASS",
+        "TestHiddenHealthContract/v1_explicit": "PASS",
+        "TestHiddenHealthContract/v2_healthy": "PASS",
+        "TestHiddenHealthContract/v2_degraded_and_sorted": "PASS",
+        "TestHiddenHealthContract/v2_without_dependencies": "PASS",
+        "TestHiddenHealthContract/unknown_version": "PASS",
+        "TestHiddenHealthContract/empty_version": "PASS",
+        "TestHiddenHealthContract/padded_version": "PASS",
+        "TestHiddenHealthContract/repeated_version": "PASS",
+        "TestHiddenHealthContract/other_method": "PASS",
+        "web: shows the state of a version 1 answer": "PASS",
+        "web: shows version 1 answers that carry a version": "PASS",
+        "web: shows a healthy version 2 answer": "PASS",
+        "web: shows a degraded version 2 answer with names in the order received": "PASS",
+        "web: shows malformed version 2 answers and unknown versions as Unknown": "PASS",
+        "web: hidden: v1 ok": "PASS",
+        "web: hidden: v1 explicit": "PASS",
+        "web: hidden: v1 unknown": "PASS",
+        "web: hidden: v2 healthy": "PASS",
+        "web: hidden: v2 empty": "PASS",
+        "web: hidden: v2 degraded keeps the received order": "PASS",
+        "web: hidden: v2 degraded without a cause": "PASS",
+        "web: hidden: v2 without dependencies": "PASS",
+        "web: hidden: v2 dependencies not a list": "PASS",
+        "web: hidden: v2 null dependency": "PASS",
+        "web: hidden: v2 status of version 1": "PASS",
+        "web: hidden: unknown version": "PASS",
+        "web: hidden: null": "PASS",
+        "web: hidden: undefined": "PASS",
+        "web: hidden: text": "PASS"
+      },
+      "metrics": [],
+      "tail": null
+    },
+    "delivery": {
+      "main_unchanged": true,
+      "branches": {
+        "delivery/bt05c3-01-a1-application": "8c1153274765a6de301ab3730c8a856ad3fb7665"
+      },
+      "commits_ahead": {
+        "delivery/bt05c3-01-a1-application": 1
+      }
+    }
+  }
+}

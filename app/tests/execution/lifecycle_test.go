@@ -82,7 +82,7 @@ func TestReworkAcceptanceAndRestartInBothDirections(t *testing.T) {
 			f := execfixture.New(t, execfixture.Options{
 				AssigneeHarness: tc.assignee,
 				ReviewerHarness: tc.reviewer,
-				Criteria:        testCriteria,
+				Description:     testCriteria,
 			})
 			assignee, reviewer := kindOf(tc.assignee), kindOf(tc.reviewer)
 			f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "draft\n"}, cumulativeUsage(assignee, 100, 10, ptr(0.01))))
@@ -124,9 +124,6 @@ func TestReworkAcceptanceAndRestartInBothDirections(t *testing.T) {
 			if view.Runs[1].Usage[0].CostUSD != nil {
 				t.Fatal("an unreported cost must stay unavailable")
 			}
-			if len(view.Verification) != 2 || view.Verification[0].Status != "PASSED" || view.Verification[1].Status != "PASSED" {
-				t.Fatalf("verification = %+v", view.Verification)
-			}
 			if len(view.Commands) != 1 || !view.Commands[0].Succeeded || !view.Commands[0].Test {
 				t.Fatalf("observed commands = %+v", view.Commands)
 			}
@@ -141,12 +138,13 @@ func TestReworkAcceptanceAndRestartInBothDirections(t *testing.T) {
 
 			// Each run keeps the configuration it launched with.
 			for _, run := range view.Runs {
-				snapshot := f.RunSnapshot(t, run.TurnID)
-				if snapshot["harness"] != strings.ToUpper(run.Harness) || snapshot["username"] == "" || snapshot["instructionsDigest"] == "" {
-					t.Fatalf("snapshot = %v", snapshot)
+				configuration := f.RunConfiguration(t, run.TurnID)
+				if configuration["harness"] != strings.ToUpper(run.Harness) || configuration["agentId"] != run.AgentID ||
+					configuration["username"] == "" || configuration["instructionsDigest"] == "" || configuration["model"] == nil {
+					t.Fatalf("run configuration = %v", configuration)
 				}
-				if _, ok := snapshot["assignedGroups"].([]any); !ok {
-					t.Fatalf("snapshot lacks group assignments: %v", snapshot)
+				if _, ok := configuration["assignedGroups"].([]any); !ok {
+					t.Fatalf("run configuration lacks group assignments: %v", configuration)
 				}
 			}
 			// The retry context is much smaller than the role bootstrap it reuses.
@@ -186,7 +184,7 @@ func TestReworkAcceptanceAndRestartInBothDirections(t *testing.T) {
 				}
 			}
 			f.Restart(t)
-			if final := f.View(t); final.Phase != issues.PhaseAccepted || final.AcceptNote != "verified" || final.Tasks[0].Status != core.TaskAccepted {
+			if final := f.View(t); final.Phase != issues.PhaseAccepted || final.AcceptNote != "verified" {
 				t.Fatalf("acceptance lost: %+v", final)
 			}
 		})
@@ -194,24 +192,25 @@ func TestReworkAcceptanceAndRestartInBothDirections(t *testing.T) {
 }
 
 func TestStopKeepsPartialWorkAndRetryResumes(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, Heartbeat: 10 * time.Millisecond})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Heartbeat: 10 * time.Millisecond})
 	started := make(chan agent.TurnSpec, 1)
-	f.AssigneeAdapter().Queue(f.Hang(map[string]string{"0/hello.txt": "partial\n"}, started))
+	turn := f.Hang(map[string]string{"0/hello.txt": "partial\n"}, started)
+	turn.Events = agentmock.CommandEvents(f.AssigneeAdapter().Kind(), 1, "go vet ./partial", true)
+	f.AssigneeAdapter().Queue(turn)
 	f.Start(t)
 	first := <-started
 
-	version := func() int64 {
+	// What the turn has done so far is durable while it still runs.
+	saved := func() bool {
 		records, err := f.DB.LoadExecutions(context.Background())
 		if err != nil || len(records) != 1 {
 			t.Fatalf("load checkpoints: %v", err)
 		}
-		return records[0].Version
+		return strings.Contains(string(records[0].Data), "go vet ./partial")
 	}
-	before := version()
-	deadline := time.Now().Add(10 * time.Second)
-	for version() < before+2 {
+	for deadline := time.Now().Add(10 * time.Second); !saved(); {
 		if time.Now().After(deadline) {
-			t.Fatal("a running turn was not checkpointed")
+			t.Fatal("the progress of a running turn was not checkpointed")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -246,7 +245,7 @@ func TestStopKeepsPartialWorkAndRetryResumes(t *testing.T) {
 
 func TestUnavailableModelCanBeReplaced(t *testing.T) {
 	t.Run("before any native run", func(t *testing.T) {
-		f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+		f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 		f.SetResolver(func(harness, model string) (string, error) {
 			if harness == team.HarnessCodex && model != "listed-model" {
 				return "", errors.Join(erp.IssueModelUnavailable, &discovery.ModelUnavailableError{Requested: model, Available: []string{"listed-model"}})
@@ -288,7 +287,7 @@ func TestUnavailableModelCanBeReplaced(t *testing.T) {
 	})
 
 	t.Run("rejected by the provider during a turn", func(t *testing.T) {
-		f := execfixture.New(t, execfixture.Options{AssigneeHarness: team.HarnessCodex, ReviewerHarness: team.HarnessClaude, Criteria: testCriteria})
+		f := execfixture.New(t, execfixture.Options{AssigneeHarness: team.HarnessCodex, ReviewerHarness: team.HarnessClaude, Description: testCriteria})
 		f.AssigneeAdapter().Queue(agentmock.Response{
 			Events: []agent.Event{agentmock.SessionEvent("thread-1")},
 			Result: agent.TurnResult{NativeSessionID: "thread-1", NativeError: `Codex turn failed: {"code":"model_not_in_accessible_catalog"}`},
@@ -313,7 +312,7 @@ func TestUnavailableModelCanBeReplaced(t *testing.T) {
 }
 
 func TestRetryKeepsScopeAndIsBounded(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
 	if view := f.Wait(t, issues.PhaseFailed); view.Error != erp.IssueNativeRunFailed.Error() {
@@ -325,15 +324,15 @@ func TestRetryKeepsScopeAndIsBounded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	original := issue.Criteria
-	issue.Criteria = "A different scope."
+	original := issue.Description
+	issue.Description = "A different scope."
 	if issue, err = f.Service.SaveIssue(ctx, issue); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.Service.Start(ctx, issues.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueRetryChanged) {
 		t.Fatalf("changed scope: %v", err)
 	}
-	issue.Criteria = original
+	issue.Description = original
 	if _, err = f.Service.SaveIssue(ctx, issue); err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +350,7 @@ func TestRetryKeepsScopeAndIsBounded(t *testing.T) {
 }
 
 func TestConcurrentStartsRunOnce(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	started := make(chan agent.TurnSpec, 8)
 	f.AssigneeAdapter().Queue(f.Hang(nil, started))
 
@@ -401,16 +400,17 @@ func TestIncompleteHandoffAndReviewGates(t *testing.T) {
 		retried bool
 	}{
 		{
-			name: "no handoff after a reminder",
+			name: "the assignee reports that it is blocked",
 			queue: func(f *execfixture.Fixture) {
-				f.AssigneeAdapter().Queue(f.Idle())
-				f.AssigneeAdapter().Queue(f.Idle())
+				blocked := f.Implement(change)
+				blocked.Result.FinalText = "\nBLOCKED: the registry is unreachable\nThe files are written but not checked."
+				f.AssigneeAdapter().Queue(blocked)
 			},
 			want: erp.IssueHandoffIncomplete,
-			runs: 2,
+			runs: 1,
 		},
 		{
-			name: "submitted without any change",
+			name: "a turn that ends without any change",
 			queue: func(f *execfixture.Fixture) {
 				f.AssigneeAdapter().Queue(f.Implement(nil))
 			},
@@ -418,35 +418,13 @@ func TestIncompleteHandoffAndReviewGates(t *testing.T) {
 			runs: 1,
 		},
 		{
-			name: "no verdict after a reminder",
+			name: "a review without a verdict",
 			queue: func(f *execfixture.Fixture) {
 				f.AssigneeAdapter().Queue(f.Implement(change))
-				f.ReviewerAdapter().Queue(f.Idle())
 				f.ReviewerAdapter().Queue(f.Idle())
 			},
 			want: erp.IssueReviewMissing,
-			runs: 3,
-		},
-		{
-			name: "approval citing a command that never ran",
-			queue: func(f *execfixture.Fixture) {
-				f.AssigneeAdapter().Queue(f.Implement(change))
-				f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), nil))
-			},
-			want:   erp.IssueUnverified,
-			runs:   3, // implement, review, and one follow-up that records no better verdict
-			rounds: 1,
-		},
-		{
-			name: "approval citing a failed command",
-			queue: func(f *execfixture.Fixture) {
-				f.AssigneeAdapter().Queue(f.Implement(change))
-				f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(),
-					agentmock.CommandEvents(agent.Codex, 1, "go test ./...", false)))
-			},
-			want:   erp.IssueUnverified,
-			runs:   3, // implement, review, and one follow-up that records no better verdict
-			rounds: 1,
+			runs: 2,
 		},
 		{
 			name: "review rounds exhausted",
@@ -463,7 +441,7 @@ func TestIncompleteHandoffAndReviewGates(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+			f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 			tc.queue(f)
 			f.Start(t)
 			view := f.Wait(t, issues.PhaseFailed)
@@ -482,7 +460,7 @@ func TestIncompleteHandoffAndReviewGates(t *testing.T) {
 
 func TestDirectorCommentsAndStaleApproval(t *testing.T) {
 	ctx := context.Background()
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewed := runToReview(t, f)
 
 	// A question answered without a code change keeps the approval.
@@ -530,7 +508,7 @@ func TestDirectorCommentsAndStaleApproval(t *testing.T) {
 }
 
 func TestChangedNativeSessionIsReplacedOnRetry(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().QueueNativeError("rate limited")
 	// QueueNativeError reports "mock-session", not the preassigned id, which is
 	// what a harness does after it silently starts another session.
@@ -552,7 +530,7 @@ func TestChangedNativeSessionIsReplacedOnRetry(t *testing.T) {
 }
 
 func TestSuccessFromAnotherSessionIsNotAccepted(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	response := f.Implement(change)
 	response.Result.NativeSessionID = "someone-elses-session"
 	f.AssigneeAdapter().Queue(response)
@@ -564,7 +542,7 @@ func TestSuccessFromAnotherSessionIsNotAccepted(t *testing.T) {
 }
 
 func TestCurrentCheckoutDeliveryPolicy(t *testing.T) {
-	options := execfixture.Options{Criteria: testCriteria, Policy: working.Current}
+	options := execfixture.Options{Description: testCriteria, Policy: working.Current}
 
 	t.Run("delivers in place without commits", func(t *testing.T) {
 		f := execfixture.New(t, options)
@@ -618,7 +596,7 @@ func TestCurrentCheckoutDeliveryPolicy(t *testing.T) {
 }
 
 func TestDeliveryReportsConflicts(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.AssigneeAdapter().Queue(f.Idle())
@@ -645,22 +623,8 @@ func TestDeliveryReportsConflicts(t *testing.T) {
 	}
 }
 
-func TestIssueWithoutCriteriaCanBeReviewed(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{})
-	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, execfixture.Passed(""), nil))
-	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
-	if len(view.Verification) != 1 || view.Verification[0].Status != "PASSED" {
-		t.Fatalf("verification = %+v", view.Verification)
-	}
-	if !strings.Contains(f.ReviewerAdapter().Specs()[0].Prompt, "AC-1 The change implements the issue as described.") {
-		t.Fatal("the reviewer was not told what to verify")
-	}
-}
-
 func TestMissingWorktreeBlocksRetry(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
 	failed := f.Wait(t, issues.PhaseFailed)
@@ -678,7 +642,7 @@ func TestMissingWorktreeBlocksRetry(t *testing.T) {
 }
 
 func TestShutdownStopsTheRunningTurn(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	started := make(chan agent.TurnSpec, 1)
 	f.AssigneeAdapter().Queue(f.Hang(map[string]string{"0/hello.txt": "partial\n"}, started))
 	f.Start(t)
@@ -696,7 +660,7 @@ func TestShutdownStopsTheRunningTurn(t *testing.T) {
 
 func TestEventPersistenceFailureFailsTheExecution(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
-		Criteria:    testCriteria,
+		Description: testCriteria,
 		WriteEvents: func(context.Context, []store.ExecutionEvent) error { return errors.New("disk full") },
 	})
 	f.AssigneeAdapter().Queue(f.Implement(change))
@@ -711,51 +675,8 @@ func TestEventPersistenceFailureFailsTheExecution(t *testing.T) {
 // criterion unestablished. The runtime sends the review back once, in the same
 // session, and accepts the completed verification; a second incomplete approval
 // still fails the issue. Found in the first native run of this product.
-func TestApprovalWithUnestablishedCriteriaIsSentBackOnce(t *testing.T) {
-	incomplete := execfixture.Passed("", "go test ./...; go vet ./...")
-	t.Run("completed on the follow-up", func(t *testing.T) {
-		f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
-		kind := kindOf(f.Harnesses.ReviewerHarness)
-		f.AssigneeAdapter().Queue(f.Implement(change))
-		f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, incomplete, passingTests(kind)))
-		f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kind)))
-		f.Start(t)
-		view := f.Wait(t, issues.PhaseInReview)
-		var purposes []string
-		for _, run := range view.Runs {
-			purposes = append(purposes, run.Purpose)
-		}
-		if !slices.Equal(purposes, []string{"implement", "review", "complete verification"}) {
-			t.Fatalf("runs = %v", purposes)
-		}
-		if view.Runs[1].NativeSessionID != view.Runs[2].NativeSessionID {
-			t.Fatalf("the follow-up must resume the reviewer's session: %+v", view.Runs)
-		}
-		for _, v := range view.Verification {
-			if v.Status != "PASSED" {
-				t.Fatalf("criterion %s is %s", v.ID, v.Status)
-			}
-		}
-		if view.ApprovedReview == "" || f.IssueStatus(t) != working.InReview {
-			t.Fatalf("approved=%q status=%s", view.ApprovedReview, f.IssueStatus(t))
-		}
-	})
-	t.Run("still incomplete after one follow-up", func(t *testing.T) {
-		f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
-		kind := kindOf(f.Harnesses.ReviewerHarness)
-		f.AssigneeAdapter().Queue(f.Implement(change))
-		f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, incomplete, passingTests(kind)))
-		f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, incomplete, passingTests(kind)))
-		f.Start(t)
-		view := f.Wait(t, issues.PhaseFailed)
-		if view.Error != erp.IssueUnverified.Error() || len(view.Runs) != 3 || f.IssueStatus(t) == working.Done {
-			t.Fatalf("error=%q runs=%d status=%s", view.Error, len(view.Runs), f.IssueStatus(t))
-		}
-	})
-}
-
 func TestClaudeIncreasingInvocationUsageSurvivesResume(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, Description: testCriteria})
 	first := cumulativeUsage(agent.Claude, 100, 10, ptr(0.01))
 	first.SessionCumulative = false
 	second := cumulativeUsage(agent.Claude, 250, 30, ptr(0.03))

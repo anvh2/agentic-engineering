@@ -112,7 +112,7 @@ Prepare two disposable repositories with one commit each and `.worktrees/` in `.
 
 1. **Team:** connect the knowledge source. Create a Claude agent and a Codex agent with different usernames. Open each profile and check **Execution Context Preview**.
 2. **Projects:** link both repositories and pick a default.
-3. **Working:** create an issue that needs a change in both repositories, with one acceptance criterion that requires a test command. Assign Claude as assignee and Codex as reviewer (M1-20). Move it to In Progress.
+3. **Working:** create an issue that needs a change in both repositories, with the requirements and a test command in its description. Assign Claude as assignee and Codex as reviewer (M1-20). Move it to In Progress.
 4. **Realtime (M1-22):** while the assignee runs, watch the Activity and Collaboration tabs update without reloading. Post `@<username> ...` and confirm the delivery notice and the reply.
 5. **Rework:** ask the reviewer by comment to require one more change. Confirm a new handoff, a new verdict and, in Changes & evidence, the observed test command.
 6. **Stop and retry:** repeat on a second issue, press **Stop** during the assignee turn, then **Retry**. The run log must show the same native session and the same worktree, with the partial edit preserved.
@@ -120,10 +120,10 @@ Prepare two disposable repositories with one commit each and `.worktrees/` in `.
 8. **Budget and global documents:** set a budget below the cost of a finished Claude run in **Settings** and reopen that issue; it must warn without stopping anything. Under **Engineering DNA > Global documents**, edit or delete a document and confirm the change in the agent's Execution Context Preview.
 9. **Restart and crash (M1-23):** quit the app during a turn and start it again; then repeat with `kill -9` on the app process. The issue must show Interrupted or Stopped, keep its history and usage, and start nothing by itself. If the native CLI is still running, the app must refuse a second writer until it exits.
 10. **Chat history:** send a message on the Chat page, quit and reopen. The transcript and the selected project must still be there. Then ask about something said before the restart. The activity line should say the previous native session was resumed (or report the restored messages if it could not be), and the agent should answer from it. Agent chat needs the ACP adapters: `npm install -g @agentclientprotocol/claude-agent-acp @agentclientprotocol/codex-acp`.
-11. **Acceptance:** read the diff, the criteria table, the usage and the delivery status, then **Accept**. The issue moves to Done. In isolated mode apply the shown `git cherry-pick`.
+11. **Acceptance:** read the diff, the reviewer’s verification text, the observed commands, the usage and the delivery status, then **Accept**. The issue moves to Done. In isolated mode apply the shown `git cherry-pick`.
 12. Repeat steps 3 and 11 with Codex as assignee and Claude as reviewer (M1-21).
 
-Expected failure messages are specific: unavailable model, unverified login, dirty current checkout, changed or busy workspace, incomplete handoff, missing verdict, unverified criteria, exhausted review rounds or retries.
+Expected failure messages are specific: unavailable model, unverified login, dirty current checkout, changed or busy workspace, incomplete handoff, missing verdict, exhausted review rounds or retries.
 
 ## Evidence report template
 

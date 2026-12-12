@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	_ "modernc.org/sqlite" // pure-Go driver: no extra cgo or system library in the DMG
 
 	schema "github.com/anvh2/agentic-engineering/app/db"
@@ -68,7 +69,11 @@ func OpenWithConfig(ctx context.Context, path string, config Config) (*sql.DB, e
 	q.Add("_pragma", "journal_mode(WAL)")
 	q.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", config.BusyTimeout.Milliseconds()))
 	q.Add("_pragma", "synchronous(FULL)") // acknowledged critical writes survive a power loss
-	q.Set("_txlock", "immediate")         // writers take the lock at BEGIN, so CAS reads cannot go stale
+	// Without a limit the WAL keeps its largest size forever (15.7 MiB beside a
+	// 15 MiB database on the owner's machine); this truncates it after a
+	// checkpoint.
+	q.Add("_pragma", "journal_size_limit(4194304)")
+	q.Set("_txlock", "immediate") // writers take the lock at BEGIN, so CAS reads cannot go stale
 	dsn := url.URL{Scheme: "file", Path: path, RawQuery: q.Encode()}
 	db, err := sql.Open("sqlite", dsn.String())
 	if err != nil {
@@ -174,12 +179,17 @@ func migrate(ctx context.Context, db *sql.DB, path string) error {
 	if err := ensureMigrationTable(ctx, db); err != nil {
 		return err
 	}
-	var current int
-	if err := db.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&current); err != nil {
+	var first, current, count int
+	if err := db.QueryRowContext(ctx, `SELECT COALESCE(MIN(version), 1), COALESCE(MAX(version), 0), COUNT(*) FROM schema_migrations`).Scan(&first, &current, &count); err != nil {
 		return err
 	}
 	if current > len(ms) {
 		return fmt.Errorf("%w: database at version %d, application knows %d", ErrNewerSchema, current, len(ms))
+	}
+	// Versions are unique integer keys, so these bounds and the row count prove
+	// the ledger contains exactly 1 through current, including an empty ledger.
+	if first != 1 || count != current {
+		return fmt.Errorf("%w: migration history must contain every version from 1 to %d (first %d, %d records)", ErrSchemaDrift, current, first, count)
 	}
 	if err := verifyChecksums(ctx, db, ms); err != nil {
 		return err
@@ -335,4 +345,13 @@ func applyWithForeignKeysOff(ctx context.Context, db *sql.DB, m migration) (err 
 		return err
 	}
 	return tx.Commit()
+}
+
+func utcNow() string {
+	return time.Now().UTC().Format(time.RFC3339Nano)
+}
+
+func validUID(value string) bool {
+	id, err := uuid.Parse(value)
+	return err == nil && id.String() == value && id.Variant() == uuid.RFC4122 && (id.Version() == 4 || id.Version() == 7)
 }

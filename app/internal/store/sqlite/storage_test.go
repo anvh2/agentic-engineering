@@ -3,7 +3,6 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"maps"
 	"os"
@@ -25,7 +24,7 @@ func TestOpenMigratesOnceAndSetsPragmas(t *testing.T) {
 		t.Fatal(err)
 	}
 	var mode string
-	var fk, v, durability int
+	var fk, v, durability, walLimit int
 	if err := db.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err != nil {
 		t.Fatal(err)
 	}
@@ -35,14 +34,17 @@ func TestOpenMigratesOnceAndSetsPragmas(t *testing.T) {
 	if err := db.QueryRow(`PRAGMA synchronous`).Scan(&durability); err != nil {
 		t.Fatal(err)
 	}
+	if err := db.QueryRow(`PRAGMA journal_size_limit`).Scan(&walLimit); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&v); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if mode != "wal" || fk != 1 || v != LatestVersion() || v < 1 || durability != 2 {
-		t.Fatalf("mode=%s fk=%d version=%d latest=%d synchronous=%d", mode, fk, v, LatestVersion(), durability)
+	if mode != "wal" || fk != 1 || v != LatestVersion() || v < 1 || durability != 2 || walLimit != 4<<20 {
+		t.Fatalf("mode=%s fk=%d version=%d latest=%d synchronous=%d journal_size_limit=%d", mode, fk, v, LatestVersion(), durability, walLimit)
 	}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -217,27 +219,12 @@ func TestMigrationFromReleasedSchema(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	store := NewDesktopStore(db)
-	agents, err := store.Agents(ctx)
-	if err != nil || len(agents) != 1 {
-		t.Fatalf("new registry: %s %v", agents, err)
+	var username, status, priority string
+	if err := db.QueryRowContext(ctx, `SELECT username FROM agents`).Scan(&username); err != nil || username != "emma" {
+		t.Fatalf("legacy username migration: %q, %v", username, err)
 	}
-	var importedProfile struct {
-		Username string `json:"username"`
-	}
-	if err := json.Unmarshal(agents[0], &importedProfile); err != nil || importedProfile.Username != "emma" {
-		t.Fatalf("legacy username migration: %s, %v", agents[0], err)
-	}
-	issues, err := store.Issues(ctx)
-	if err != nil || len(issues) != 1 {
-		t.Fatalf("imported issues: %s %v", issues, err)
-	}
-	var importedIssue struct {
-		Status   string `json:"status"`
-		Priority string `json:"priority"`
-	}
-	if err := json.Unmarshal(issues[0], &importedIssue); err != nil || importedIssue.Status != "IN_PROGRESS" || importedIssue.Priority != "NO_PRIORITY" {
-		t.Fatalf("legacy enum migration: %s, %v", issues[0], err)
+	if err := db.QueryRowContext(ctx, `SELECT status, priority FROM issues`).Scan(&status, &priority); err != nil || status != "IN_PROGRESS" || priority != "NO_PRIORITY" {
+		t.Fatalf("legacy enum migration: %s %s, %v", status, priority, err)
 	}
 	var count int
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM desktop_agents").Scan(&count); err != nil || count != 1 {
@@ -246,8 +233,14 @@ func TestMigrationFromReleasedSchema(t *testing.T) {
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM issue_comments").Scan(&count); err != nil || count != 1 {
 		t.Fatalf("legacy comments not imported: count=%d err=%v", count, err)
 	}
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM agent_run_snapshots WHERE run_id = 'legacy-run'").Scan(&count); err != nil || count != 1 {
-		t.Fatalf("legacy agent snapshot not imported: count=%d err=%v", count, err)
+	// The legacy run's agent, named only by its snapshot, stays attributed
+	// after migration 042 drops the snapshots; the original profile stays.
+	var agentID string
+	if err := db.QueryRowContext(ctx, "SELECT agent_id FROM participants WHERE id = 'legacy-participant'").Scan(&agentID); err != nil || agentID != "00000000-0000-4000-8000-000000000011" {
+		t.Fatalf("legacy run attribution: %q, %v", agentID, err)
+	}
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM desktop_agent_snapshots WHERE run_id = 'legacy-run'").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("legacy agent snapshot evidence missing: count=%d err=%v", count, err)
 	}
 }
 

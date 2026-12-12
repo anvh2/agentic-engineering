@@ -34,30 +34,28 @@ func before(f *execfixture.Fixture, check func(context.Context, agent.TurnSpec, 
 	return turn
 }
 
-// M1 round-trip reduction: the runtime assigns the task and gives a new
+// M1 round-trip reduction: the runtime gives a new
 // session the objective and its unread messages, so the agent needs no
-// get_objective, read_messages or claim_task call; a resumed session gets only
+// get_objective or read_messages call; a resumed session gets only
 // the delta, and the review notice whose findings the revise prompt quotes is
 // not repeated in full.
 func TestRuntimeProvidesTheObjectiveTaskAndMessagesWithoutAgentRoundTrips(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	var checks []string
 	record := func(format string, args ...any) error {
 		checks = append(checks, fmt.Sprintf(format, args...))
 		return nil
 	}
 	f.AssigneeAdapter().Queue(before(f, func(ctx context.Context, spec agent.TurnSpec, c execfixture.Collaborator) error {
-		view, err := c.Objective(ctx)
-		if err != nil {
+		if _, err := c.Objective(ctx); err != nil {
 			return err
 		}
-		task := view.Tasks[0]
-		// Created at revision 1, then exactly one claim: the runtime's.
-		if task.Status != core.TaskInProgress || task.Owner != f.Assignee.Username || task.Revision != 2 {
-			return record("first turn found the task %+v, want it assigned once to %s", task, f.Assignee.Username)
-		}
-		if want := fmt.Sprintf("update_task for task %q with expected_revision %d", task.ID, task.Revision); !strings.Contains(spec.Prompt, want) {
+		// No tool call reports a blocker: the final response does.
+		if want := `start your final response with a line "BLOCKED:"`; !strings.Contains(spec.Prompt, want) {
 			return record("implement prompt lacks %q", want)
+		}
+		if strings.Contains(spec.Prompt, "update_task") {
+			return record("implement prompt still names update_task")
 		}
 		return nil
 	}, f.Implement(change)))
@@ -96,8 +94,8 @@ func TestRuntimeProvidesTheObjectiveTaskAndMessagesWithoutAgentRoundTrips(t *tes
 		if strings.Contains(prompt, "call get_objective") && !strings.Contains(prompt, "cut by the runtime") {
 			t.Fatalf("%s prompt still asks for get_objective", name)
 		}
-		if strings.Contains(prompt, "call read_messages") || strings.Contains(prompt, "claim_task") {
-			t.Fatalf("%s prompt still asks for read_messages or claim_task:\n%s", name, prompt)
+		if strings.Contains(prompt, "call read_messages") || strings.Contains(prompt, "SUBMITTED") {
+			t.Fatalf("%s prompt still asks for read_messages or a submission call:\n%s", name, prompt)
 		}
 	}
 	if !strings.Contains(review.Prompt, "Unread messages for you") || !strings.Contains(review.Prompt, "Handoff:") {
@@ -112,7 +110,7 @@ func TestRuntimeProvidesTheObjectiveTaskAndMessagesWithoutAgentRoundTrips(t *tes
 // Messages injected into a turn that fails stay unread: the cursor moves only
 // after the turn succeeded, so nothing the agent never saw is lost.
 func TestInjectedMessagesStayUnreadWhenTheTurnFails(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	var reviewer string
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(agentmock.Response{Do: func(ctx context.Context, spec agent.TurnSpec) error {
@@ -142,7 +140,7 @@ func TestInjectedMessagesStayUnreadWhenTheTurnFails(t *testing.T) {
 // A session created under one launch profile is never resumed under another:
 // the native process was configured for the first (§3, G4).
 func TestProfileChangeBetweenTurnsStartsANewSession(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	rejected := f.Review(core.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil)
 	review := rejected.Do

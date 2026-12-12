@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/url"
 	"os"
@@ -50,28 +51,17 @@ type claudeSandboxFilesystem struct {
 
 func (ClaudeAdapter) Kind() Kind { return Claude }
 
+// ClaudeArgs builds the argument list of one per-turn Claude process.
 func ClaudeArgs(spec TurnSpec, mcpConfigPath string) ([]string, error) {
-	return claudeArgs(spec, mcpConfigPath, false)
-}
-
-// claudeArgs builds the argument list. A persistent process reads its prompts
-// from standard input as they arrive, so it needs no first prompt and no
-// per-invocation budget cap: --max-budget-usd bounds one invocation, and a
-// persistent process is one invocation for its whole life.
-func claudeArgs(spec TurnSpec, mcpConfigPath string, persistent bool) ([]string, error) {
 	if spec.Binary.Kind != Claude || !filepath.IsAbs(spec.Binary.Path) ||
-		!filepath.IsAbs(spec.Workdir) || (spec.Prompt == "" && !persistent) || spec.Token == "" ||
+		!filepath.IsAbs(spec.Workdir) || spec.Prompt == "" || spec.Token == "" ||
 		!filepath.IsAbs(mcpConfigPath) {
 		return nil, errors.New("invalid Claude turn specification")
 	}
 	if err := validateMCPURL(spec.MCPURL); err != nil {
 		return nil, err
 	}
-	args := []string{"-p", "--output-format", "stream-json"}
-	if persistent {
-		args = append(args, "--input-format", "stream-json")
-	}
-	args = append(args, "--verbose", "--mcp-config", mcpConfigPath, "--allowedTools")
+	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--mcp-config", mcpConfigPath, "--allowedTools"}
 	for _, tool := range CollaborationTools {
 		args = append(args, "mcp__"+MCPServerName+"__"+tool)
 	}
@@ -112,7 +102,7 @@ func claudeArgs(spec TurnSpec, mcpConfigPath string, persistent bool) ([]string,
 		}
 		args = append(args, "--effort", spec.Effort)
 	}
-	if spec.MaxBudgetUSD > 0 && !persistent {
+	if spec.MaxBudgetUSD > 0 {
 		// Rounded up to a cent so a sub-cent remainder never becomes "0".
 		args = append(args, "--max-budget-usd", strconv.FormatFloat(math.Ceil(spec.MaxBudgetUSD*100)/100, 'f', 2, 64))
 	}
@@ -211,7 +201,8 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 		}
 	}
 	defer func() { turnResult.TelemetryDegraded = telemetryDegraded }()
-	stream := &claudeStream{token: spec.Token, emit: emit, resumed: spec.NativeSessionID != "", fresh: true}
+	stream := &claudeStream{token: spec.Token, emit: emit, resumed: spec.NativeSessionID != "", fresh: true,
+		transcript: newClaudeTranscript(ClaudeHomes())}
 	result, err := RunProcess(ctx, ProcessSpec{
 		LeaseFiles: spec.LeaseFiles,
 		Path:       spec.Binary.Path,
@@ -220,7 +211,12 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 		Env:        TurnEnv(spec, env),
 		Stdin:      []byte(spec.Prompt),
 		OnLine:     stream.line,
+		Finished:   func() bool { return stream.completed },
 	})
+	// The transcript now holds every finished request. The last one finished
+	// only if the turn reached its result; a cut-off request keeps its streamed
+	// count, a lower bound.
+	stream.reportFinalOutputs(stream.completed)
 	if err != nil {
 		if ctx.Err() != nil {
 			stream.result.Interrupted = true
@@ -246,13 +242,26 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 }
 
 type claudeStream struct {
-	result     TurnResult
-	token      string
-	emit       func(Event)
-	seq        int
-	completed  bool
-	completion []byte
-	resumed    bool
+	result TurnResult
+	token  string
+	emit   func(Event)
+	seq    int
+	// completed: the latest result is the end of the turn so far. A harness
+	// that a background command or a wake-up calls back works on in the same
+	// process and reports another result, so new work clears it (#185).
+	completed bool
+	// results are the distinct results of the turn, in order, and lines their
+	// raw form, which identifies a replay. reopened and worked say that the
+	// harness started again, or sent a new model request, since the last one.
+	results          []claudeEvent
+	lines            [][]byte
+	reopened, worked bool
+	// reported is the usage the results so far account for, and reportedOwn
+	// that it is this turn's alone. unreported are the requests since.
+	reported    []Usage
+	reportedOwn bool
+	unreported  map[string]bool
+	resumed     bool
 	// fresh: the process was started for this turn, so its invocation is the
 	// turn. version is the Claude Code version its init event reported.
 	// invocation records that scope() took the report as this invocation's
@@ -270,6 +279,11 @@ type claudeStream struct {
 	models      map[string]string // model of each main-thread request, by message id
 	resultInput *inputCounters
 	modelInputs []inputCounters // per-model input counters of the terminal event
+	// transcript follows Claude Code's session record for each request's final
+	// output count, which stream events do not carry; nil reads none.
+	// unsettled are the main-thread requests whose final count is not reported.
+	transcript *claudeTranscript
+	unsettled  []string
 }
 
 // inputCounters are the input-side counters a Claude request reports. Output
@@ -280,6 +294,14 @@ type inputCounters struct {
 	CacheWrite int64 `json:"cache_creation_input_tokens"`
 }
 
+func (c *inputCounters) add(o inputCounters) {
+	c.Input += o.Input
+	c.CacheRead += o.CacheRead
+	c.CacheWrite += o.CacheWrite
+}
+
+func (c inputCounters) total() int64 { return c.Input + c.CacheRead + c.CacheWrite }
+
 type claudeAssistant struct {
 	ParentToolUseID *string `json:"parent_tool_use_id"`
 	Message         struct {
@@ -289,77 +311,112 @@ type claudeAssistant struct {
 	} `json:"message"`
 }
 
-// trackRequest records a main-thread request's input counters. A message is
-// streamed as several events with the same id and usage; the last one wins.
-func (s *claudeStream) trackRequest(line []byte) {
+// mainThreadRequest reads an assistant event of a main-thread request; nil for
+// a subagent's request or an event without usage.
+func mainThreadRequest(line []byte) *claudeAssistant {
 	var event claudeAssistant
 	if json.Unmarshal(line, &event) != nil || event.ParentToolUseID != nil || event.Message.ID == "" || event.Message.Usage == nil {
-		return
+		return nil
 	}
+	return &event
+}
+
+// trackRequest records a main-thread request's input counters. A message is
+// streamed as several events with the same id and usage; the last one wins.
+func (s *claudeStream) trackRequest(event claudeAssistant) {
 	if s.requests == nil {
-		s.requests, s.models = map[string]inputCounters{}, map[string]string{}
+		s.requests, s.models, s.unreported = map[string]inputCounters{}, map[string]string{}, map[string]bool{}
+	}
+	if _, known := s.requests[event.Message.ID]; !known {
+		s.unreported[event.Message.ID] = true
+		s.worked, s.completed = true, false
+		s.unsettled = append(s.unsettled, event.Message.ID)
 	}
 	s.requests[event.Message.ID] = *event.Message.Usage
 	s.models[event.Message.ID] = event.Message.Model
 }
 
-// turnProven reports whether the turn's own requests prove its usage: the
-// terminal report is exactly theirs (turnScoped), the main model carries their
-// proven counters beside a session total (scope), or the usage is the partial
-// sum of the requests of a turn that ended without a terminal report.
-func (s *claudeStream) turnProven() bool {
-	if s.turnScoped() || s.invocation {
-		return true
+// reportFinalOutputs reports, as request.final events, the final output count
+// the transcript holds for each request whose count is not reported yet. It is
+// called only when those requests have ended: before the first event of the
+// next request is passed on, and after the process exited, where the last
+// request counts only when the turn finished (includeLast). A request the
+// transcript does not hold keeps its streamed count, a lower bound.
+func (s *claudeStream) reportFinalOutputs(includeLast bool) {
+	if s.transcript == nil || len(s.unsettled) == 0 || s.result.NativeSessionID == "" {
+		return
 	}
-	if len(s.result.Usage) == 0 {
-		return false
-	}
-	partial := true
-	for _, u := range s.result.Usage {
-		if u.Turn != nil {
-			return true
+	outputs := s.transcript.finalOutputs(s.result.NativeSessionID)
+	pending := s.unsettled[:0]
+	for i, id := range s.unsettled {
+		output, ok := outputs[id]
+		if !ok || !includeLast && i == len(s.unsettled)-1 {
+			pending = append(pending, id)
+			continue
 		}
-		partial = partial && u.Partial
+		delete(outputs, id)
+		raw, err := json.Marshal(map[string]any{"type": EventRequestFinal, "id": id, "output": output, "source": "claude-transcript"})
+		if err != nil || s.emit == nil {
+			continue
+		}
+		s.seq++
+		s.emit(Event{Seq: s.seq, Type: EventRequestFinal, NativeID: s.result.NativeSessionID, Raw: raw})
 	}
-	return partial
+	s.unsettled = pending
 }
 
 // keepObservedRequests records, for a turn that ended before its terminal
 // report, the input counters of the main-thread requests it streamed. They are
 // exact per request (the last event of a message wins), so their sum is a lower
 // bound of the turn's usage and is marked partial. Streamed output counts are
-// incomplete and the cost is not reported, so both stay unknown.
+// incomplete and the cost is not reported, so both stay unknown, except for
+// what a result reported before the harness continued and was cut off.
 func (s *claudeStream) keepObservedRequests() {
-	if s.completed || len(s.result.Usage) > 0 || len(s.requests) == 0 {
+	if s.completed || len(s.requests) == 0 || len(s.results) == 0 && len(s.result.Usage) > 0 {
 		return
 	}
 	byModel := map[string]*inputCounters{}
 	var peak int64
 	for id, r := range s.requests {
+		peak = max(peak, r.total())
+		if s.reportedOwn && !s.unreported[id] {
+			continue // the reported usage holds it
+		}
 		sum := byModel[s.models[id]]
 		if sum == nil {
 			sum = &inputCounters{}
 			byModel[s.models[id]] = sum
 		}
-		sum.Input += r.Input
-		sum.CacheRead += r.CacheRead
-		sum.CacheWrite += r.CacheWrite
-		peak = max(peak, r.Input+r.CacheRead+r.CacheWrite)
+		sum.add(r)
 	}
-	models := make([]string, 0, len(byModel))
-	for model := range byModel {
-		models = append(models, model)
+	var kept []Usage
+	if s.reportedOwn {
+		for _, u := range s.reported {
+			u.Partial, u.SessionCumulative, u.SessionStart = true, false, false
+			if sum := byModel[u.Model]; sum != nil {
+				sum.add(inputCounters{Input: value(u.UncachedInput), CacheRead: value(u.CacheRead), CacheWrite: value(u.CacheWrite)})
+				u.UncachedInput, u.CacheRead, u.CacheWrite, u.PeakContext = &sum.Input, &sum.CacheRead, &sum.CacheWrite, &peak
+				delete(byModel, u.Model)
+			}
+			kept = append(kept, u)
+		}
 	}
-	sort.Strings(models)
-	for _, model := range models {
-		sum := byModel[model]
-		input, read, write, top := sum.Input, sum.CacheRead, sum.CacheWrite, peak
-		s.result.Usage = append(s.result.Usage, Usage{
+	for _, model := range slices.Sorted(maps.Keys(byModel)) {
+		sum, top := byModel[model], peak
+		u := Usage{
 			Provider: Claude, Model: model, NormalizationVersion: NormalizationVersion,
-			UncachedInput: &input, CacheRead: &read, CacheWrite: &write,
+			UncachedInput: &sum.Input, CacheRead: &sum.CacheRead, CacheWrite: &sum.CacheWrite,
 			PeakContext: &top, Partial: true, Raw: json.RawMessage(`null`),
-		})
+		}
+		for _, r := range s.reported {
+			if r.Model == model && r.Turn != nil {
+				output := r.Turn.Output
+				u.Output = &output
+			}
+		}
+		kept = append(kept, u)
 	}
+	s.result.Usage = kept
 }
 
 // mainThreadModel is the one model the turn's main-thread requests used, or ""
@@ -422,17 +479,27 @@ func (s *claudeStream) line(line []byte) {
 	line = redactLine(line, s.token)
 	var event claudeEvent
 	if err := json.Unmarshal(line, &event); err != nil || event.Type == "" {
-		s.result.NativeError = "invalid Claude event stream"
+		s.result.NativeError = errClaudeStream
 		return
 	}
-	s.seq++
 	if event.SessionID != "" {
 		if s.result.NativeSessionID != "" && s.result.NativeSessionID != event.SessionID {
-			s.result.NativeError = "Claude session identity mismatch"
+			s.result.NativeError = errClaudeIdentity
 		} else {
 			s.result.NativeSessionID = event.SessionID
 		}
 	}
+	var request *claudeAssistant
+	if event.Type == "assistant" {
+		if request = mainThreadRequest(line); request != nil {
+			if _, known := s.requests[request.Message.ID]; !known {
+				// The requests before this one have ended, so Claude Code has written
+				// their final usage: report it before this event settles them.
+				s.reportFinalOutputs(true)
+			}
+		}
+	}
+	s.seq++
 	if s.emit != nil {
 		s.emit(Event{
 			Seq:      s.seq,
@@ -441,53 +508,180 @@ func (s *claudeStream) line(line []byte) {
 			Raw:      append(json.RawMessage(nil), line...),
 		})
 	}
-	if event.Type == "system" && event.Subtype == "init" && s.version == "" {
-		s.version = event.Version
+	if event.Type == "system" && event.Subtype == "init" {
+		s.version = cmp.Or(s.version, event.Version)
+		if len(s.results) > 0 {
+			s.reopened, s.completed = true, false
+		}
 	}
 	if event.Type == "assistant" || event.Type == "user" {
 		s.trackCollaboration(line)
 	}
-	if event.Type == "assistant" {
-		s.trackRequest(line)
+	if request != nil {
+		s.trackRequest(*request)
 	}
 	if event.Type != "result" {
 		return
 	}
-	if s.completed {
-		if bytes.Equal(s.completion, line) {
-			return
-		}
-		s.result.NativeError = "duplicate Claude terminal event"
+	s.finishResult(line, event)
+}
+
+// finishResult reads one result. The first one ends the turn; a later one ends
+// a continuation of it when the harness worked again in between. A replay of a
+// known result changes nothing, and a different one without any work between is
+// an error: the two contradict each other.
+func (s *claudeStream) finishResult(line []byte, event claudeEvent) {
+	if slices.ContainsFunc(s.lines, func(known []byte) bool { return bytes.Equal(known, line) }) {
+		s.completed = !s.worked // a replayed start is undone by its replayed end
 		return
 	}
-	s.completed = true
-	s.completion = append([]byte(nil), line...)
-	s.result.FinalText = event.Result
-	if event.IsError || event.Subtype != "success" {
+	if len(s.results) > 0 && !s.reopened && !s.worked {
+		s.result.NativeError = errDuplicateResult
+		return
+	}
+	s.completed, s.reopened, s.worked = true, false, false
+	s.results, s.lines = append(s.results, event), append(s.lines, bytes.Clone(line))
+	s.result.FinalText = cmp.Or(event.Result, s.result.FinalText)
+	switch {
+	case event.Subtype == "error_max_budget_usd":
+		s.result.NativeError = ErrBudgetReached // this result carries no text of its own
+	case event.IsError || event.Subtype != "success":
 		s.result.NativeError = nativeError("Claude turn failed", event.Result)
 	}
-	if len(event.Usage) > 0 && string(event.Usage) != "null" {
+
+	// The report of the whole turn replaces the one of the results before.
+	whole := s.mergedReport()
+	s.resultInput, s.modelInputs, s.invocation = nil, nil, false
+	if len(whole.Usage) > 0 && string(whole.Usage) != "null" {
 		var counters inputCounters
-		if json.Unmarshal(event.Usage, &counters) == nil {
+		if json.Unmarshal(whole.Usage, &counters) == nil {
 			s.resultInput = &counters
 		}
 	}
-	for _, raw := range event.ModelUsage {
-		var m struct {
-			Input      int64 `json:"inputTokens"`
-			CacheRead  int64 `json:"cacheReadInputTokens"`
-			CacheWrite int64 `json:"cacheCreationInputTokens"`
-		}
-		if json.Unmarshal(raw, &m) == nil {
-			s.modelInputs = append(s.modelInputs, inputCounters{Input: m.Input, CacheRead: m.CacheRead, CacheWrite: m.CacheWrite})
+	for _, raw := range whole.ModelUsage {
+		if m, ok := modelInput(raw); ok {
+			s.modelInputs = append(s.modelInputs, m)
 		}
 	}
-	usage, err := claudeUsage(event, s.resumed)
+	usage, err := claudeUsage(whole, s.resumed)
 	if err != nil {
-		s.result.NativeError = "invalid Claude usage evidence"
+		s.result.NativeError = errClaudeUsage
 		return
 	}
-	s.result.Usage = s.scope(usage, event)
+	s.result.Usage = s.scope(usage, whole)
+	s.reported, s.reportedOwn = s.result.Usage, s.turnScoped() || s.invocation
+	clear(s.unreported)
+}
+
+// modelInput reads the input counters of one modelUsage entry.
+func modelInput(raw json.RawMessage) (inputCounters, bool) {
+	var m struct {
+		Input      int64 `json:"inputTokens"`
+		CacheRead  int64 `json:"cacheReadInputTokens"`
+		CacheWrite int64 `json:"cacheCreationInputTokens"`
+	}
+	err := json.Unmarshal(raw, &m)
+	return inputCounters{Input: m.Input, CacheRead: m.CacheRead, CacheWrite: m.CacheWrite}, err == nil
+}
+
+// mergedReport combines the results of the turn into one report. Each result's
+// usage covers only the work since the one before, so usage is added up. Its
+// modelUsage and cost are running totals of the process (recorded with Claude
+// Code 2.1.332: #185), so the last one stands for all. A version that reports
+// them per result instead is recognised when they shrink, or when only their
+// sum matches the turn's own requests; they are then added up too.
+func (s *claudeStream) mergedReport() claudeEvent {
+	last := s.results[len(s.results)-1]
+	if len(s.results) == 1 {
+		return last
+	}
+	type totals struct {
+		inputCounters
+		Output int64 `json:"output_tokens"`
+	}
+	var (
+		usage     totals
+		complete  = true
+		running   = true
+		added     = map[string]claudeCounters{}
+		cost      float64
+		costKnown = true
+	)
+	for i, result := range s.results {
+		var one totals
+		if len(result.Usage) == 0 || string(result.Usage) == "null" || json.Unmarshal(result.Usage, &one) != nil {
+			complete = false
+		}
+		usage.add(one.inputCounters)
+		usage.Output += one.Output
+		if result.TotalCost == nil {
+			costKnown = false
+		} else {
+			cost += *result.TotalCost
+		}
+		for model, raw := range result.ModelUsage {
+			var c claudeCounters
+			if json.Unmarshal(raw, &c) != nil {
+				return last // claudeUsage reports what is wrong with it
+			}
+			added[model] = added[model].plus(c)
+		}
+		if i > 0 {
+			running = running && runningTotals(s.results[i-1], result)
+		}
+	}
+	whole := last
+	whole.Usage = nil
+	if complete {
+		whole.Usage, _ = json.Marshal(usage) // plain numbers always encode
+	}
+	if running && !s.onlySumMatches(last.ModelUsage, added) {
+		return whole
+	}
+	whole.ModelUsage, whole.TotalCost = map[string]json.RawMessage{}, nil
+	for model, c := range added {
+		whole.ModelUsage[model], _ = json.Marshal(c)
+	}
+	if costKnown {
+		whole.TotalCost = &cost
+	}
+	return whole
+}
+
+// runningTotals reports whether no counter of the earlier report is missing
+// from, or larger than in, the later one.
+func runningTotals(earlier, later claudeEvent) bool {
+	if earlier.TotalCost != nil && later.TotalCost != nil && *later.TotalCost < *earlier.TotalCost {
+		return false
+	}
+	for model, raw := range earlier.ModelUsage {
+		before, ok := modelInput(raw)
+		after, found := modelInput(later.ModelUsage[model])
+		if !ok || !found || after.Input < before.Input || after.CacheRead < before.CacheRead || after.CacheWrite < before.CacheWrite {
+			return false
+		}
+	}
+	return true
+}
+
+// onlySumMatches reports whether the turn's own requests equal one model's
+// added-up reports and no model's last report.
+func (s *claudeStream) onlySumMatches(last map[string]json.RawMessage, added map[string]claudeCounters) bool {
+	var own inputCounters
+	for _, r := range s.requests {
+		own.add(r)
+	}
+	for _, raw := range last {
+		if m, ok := modelInput(raw); ok && m == own {
+			return false
+		}
+	}
+	for _, c := range added {
+		if (inputCounters{Input: value(c.Input), CacheRead: value(c.CacheRead), CacheWrite: value(c.CacheWrite)}) == own {
+			return true
+		}
+	}
+	return false
 }
 
 // claudeInvocationTotals are the Claude Code versions whose modelUsage never
@@ -635,6 +829,24 @@ type claudeCounters struct {
 	Output     *int64   `json:"outputTokens"`
 	Reasoning  *int64   `json:"thinkingTokens"`
 	Cost       *float64 `json:"costUSD"`
+}
+
+// plus adds two reports. A counter neither reports stays unknown.
+func (c claudeCounters) plus(o claudeCounters) claudeCounters {
+	c.Input, c.CacheRead, c.CacheWrite = addCounts(c.Input, o.Input), addCounts(c.CacheRead, o.CacheRead), addCounts(c.CacheWrite, o.CacheWrite)
+	c.Output, c.Reasoning, c.Cost = addCounts(c.Output, o.Output), addCounts(c.Reasoning, o.Reasoning), addCounts(c.Cost, o.Cost)
+	return c
+}
+
+func addCounts[N int64 | float64](a, b *N) *N {
+	if a == nil {
+		return b
+	}
+	if b == nil {
+		return a
+	}
+	n := *a + *b
+	return &n
 }
 
 // claudeUsage preserves the harness's per-model counters without assigning

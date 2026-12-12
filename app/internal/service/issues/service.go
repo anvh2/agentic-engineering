@@ -100,7 +100,11 @@ const (
 	maxCommands            = 500
 	maxAttempts            = 3
 	maxRequestIDBytes      = 64
-	defaultHeartbeat       = 5 * time.Second
+	// defaultHeartbeat bounds how stale a running turn's saved counters can be.
+	// Commands and activity do not depend on it: recovery rebuilds them from the
+	// event journal (TestAbruptTerminationRecovery runs without a heartbeat),
+	// and the end of every turn saves the whole execution.
+	defaultHeartbeat = 30 * time.Second
 )
 
 // Turns runs native turns.
@@ -116,23 +120,25 @@ type Store interface {
 	// per client request, attributed to the attempt it names.
 	PostIssueMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string, binding coordination.MessageBinding) (core.Message, error)
 	ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]core.Message, error)
-	ListTasks(ctx context.Context, objectiveID string) ([]core.Task, error)
 	ListReviews(ctx context.Context, objectiveID string) ([]core.Review, error)
 	ListTurns(ctx context.Context, objectiveID string, limit int) ([]core.TurnSummary, error)
 	ObjectiveSpend(ctx context.Context, objectiveID string) (core.SpendTotals, error)
 	ResumesSession(ctx context.Context, participantID string, launch core.SessionLaunch) (bool, error)
 	// RecordLostTurnUsage stores the usage of an interrupted turn read from the
 	// harness's record; see core.Service.RecordLostTurnUsage.
-	RecordLostTurnUsage(ctx context.Context, turnID string, usage agent.Usage) error
-	// AssignTask, UnreadMessages and MarkFetched let the runtime hand a turn
-	// what it already holds instead of the agent fetching it; see core.
-	AssignTask(ctx context.Context, objectiveID, taskID string) (core.Task, error)
+	RecordLostTurnUsage(ctx context.Context, turnID string, report []agent.Usage) error
+	// HandOff, UnreadMessages and MarkFetched let the runtime do and supply what
+	// it already holds instead of the agent calling for it; see core.
+	HandOff(ctx context.Context, in core.HandoffInput) error
 	UnreadMessages(ctx context.Context, participantID string, maxBytes int) (core.MessagePage, error)
 	MarkFetched(ctx context.Context, participantID string, seq int64) error
 	// SettleObjective ends an objective for good and closes its sessions; see
 	// core.Service.SettleObjective.
 	SettleObjective(ctx context.Context, objectiveID, status string) error
-	SetTaskVerdict(ctx context.Context, objectiveID, taskID string, expectedRevision int64, accepted bool, summary string, expectedReview ...string) (core.Task, error)
+	// AcceptObjective records the Director's acceptance of an approved review;
+	// ObjectiveStatus reads it back after a restart. See core.
+	AcceptObjective(ctx context.Context, objectiveID, approvedReview string) error
+	ObjectiveStatus(ctx context.Context, objectiveID string) (string, error)
 }
 
 // Knowledge is the engineering knowledge selected for one agent.
@@ -175,6 +181,8 @@ type Config struct {
 	Notify          func(issueID string)
 	Log             logr.Logger
 	MaxReviewRounds int
+	// Limits bound every native turn. Zero fields select DefaultTurnLimits.
+	Limits TurnLimits
 	// Tracer receives execution telemetry. Nil disables tracing.
 	Tracer *tracing.Recorder
 	// Settings reads the Director's budget for the trace's historical snapshot.
@@ -208,6 +216,7 @@ type Service struct {
 	notify         func(string)
 	log            logr.Logger
 	maxRounds      int
+	limits         TurnLimits
 	heartbeat      time.Duration
 	probeTimeout   time.Duration
 	tracer         *tracing.Recorder
@@ -227,7 +236,10 @@ type Service struct {
 
 	mu         sync.Mutex
 	executions map[string]*execution
-	closing    bool
+	// quarantined holds what is shown for executions set aside at startup, by
+	// issue. It does not change after New returns.
+	quarantined map[string]Execution
+	closing     bool
 
 	// changedMu guards changedObjectives. ObjectiveChanged runs on the
 	// goroutine that committed a message, which may already hold s.mu, so it
@@ -241,50 +253,58 @@ type participant struct {
 	profile team.Profile // configured Team profile captured for this execution
 	// model is the preflight-resolved model override; empty delegates to the
 	// harness default.
-	model     string
-	duty      core.Duty
-	id        string // collaboration participant id
-	checkouts []workspace.Checkout
+	model string
+	duty  core.Duty
+	id    string // collaboration participant id
+	// searchPath is where the participant's harness finds tools, as this run's
+	// preflight resolved it. It is not stored: every run resolves it again.
+	searchPath string
 }
 
 // execution is one issue's state. Service.mu guards every field except the
-// participants' checkouts and ids, which the single worker writes during
+// checkouts and the participants' ids, which the single worker writes during
 // preparation before prepared is set.
 type execution struct {
 	uid        string
 	version    int64
 	persistErr error
+	// unsaved is set by everything that changes durable state while a turn runs
+	// and does not save it at once: native events, recordLocked and
+	// changedLocked. The heartbeat saves such a change; every other step saves
+	// its own, and the end of a turn always saves.
+	unsaved bool
 	// restartRounds asks the next run to restart the round budget after it
 	// holds its workspace. Guarded by Service.mu; not persisted.
 	restartRounds bool
 	commentsSeen  map[string]bool
 	receipts      map[string]commentReceipt // result of each Director request, by request ID
 	leases        []*os.File
-	retained      []*os.File // leases kept while idle native processes hold them; guarded by Service.mu
-	sessions      []string   // runtime session IDs that ran a turn; guarded by Service.mu
 	view          Execution
 	request       StartRequest
 	assignee      participant
 	reviewer      participant
+	// checkouts are the issue's worktrees, one per repository. Both participants
+	// work in them, one turn at a time.
+	checkouts []workspace.Checkout
 
-	prepared          bool
-	submittedRevision int64
-	submitted         bool         // the assignee handed off the captured snapshot
-	verdict           core.Verdict // reviewer's verdict on that snapshot
-	trees             []string     // captured tree per repository
-	pending           map[core.Duty][]pendingMessage
-	queued            []queuedComment // Director comments written before the objective existed
-	projectSnapshot   *working.Project
-	contextSnapshots  map[core.Duty]ExecutionContextPreview
-	requestID         string                // the Director action that began this attempt
-	requests          map[string]bool       // every accepted action; true for a fresh start
-	history           []string              // objectives abandoned by fresh starts
-	budgetDecisions   map[string]bool       // attempt/decision pairs already recorded
-	lastBudget        *team.DesktopSettings // the last budget settings this execution read successfully
-	lastReviewed      []string              // snapshot commits the reviewer last reviewed in this execution
-	rejection         *rejection            // the reviewer's latest request for changes in this attempt
-	summarized        string                // the outcome whose execution summary is recorded
-	priorRuns         int                   // runs recorded before the current worktrees
+	prepared         bool
+	submitted        bool         // the assignee handed off the captured snapshot
+	verdict          core.Verdict // reviewer's verdict on that snapshot
+	trees            []string     // captured tree per repository
+	pending          map[core.Duty][]pendingMessage
+	queued           []queuedComment // Director comments written before the objective existed
+	projectSnapshot  *working.Project
+	contextSnapshots map[core.Duty]ExecutionContextPreview
+	snapshotsUnsaved bool                  // contextSnapshots changed since the last checkpoint; guarded by Service.mu
+	requestID        string                // the Director action that began this attempt
+	requests         map[string]bool       // every accepted action; true for a fresh start
+	history          []string              // objectives abandoned by fresh starts
+	budgetDecisions  map[string]bool       // attempt/decision pairs already recorded
+	lastBudget       *team.DesktopSettings // the last budget settings this execution read successfully
+	lastReviewed     []string              // snapshot commits the reviewer last reviewed in this execution
+	rejection        *rejection            // the reviewer's latest request for changes in this attempt
+	summarized       string                // the outcome whose execution summary is recorded
+	priorRuns        int                   // runs recorded before the current worktrees
 
 	// Tracing state, owned by the single worker of this attempt.
 	trace   *tracing.Attempt
@@ -339,9 +359,11 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 		notify:         cfg.Notify,
 		log:            cfg.Log,
 		maxRounds:      cfg.MaxReviewRounds,
+		limits:         cfg.Limits.withDefaults(),
 		heartbeat:      cfg.Heartbeat,
 		probeTimeout:   cfg.ProbeTimeout,
 		executions:     map[string]*execution{},
+		quarantined:    map[string]Execution{},
 		done:           make(chan struct{}),
 
 		changedObjectives: map[string]struct{}{},
@@ -363,18 +385,17 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 func (s *Service) Close(ctx context.Context) error {
 	s.mu.Lock()
 	s.closing = true
+	for _, e := range s.executions {
+		if e.running {
+			e.setCauseLocked(CauseShutdown)
+		}
+	}
 	s.cancel()
 	s.closeDoneLocked()
 	s.mu.Unlock()
 	select {
 	case <-s.done:
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		var err error
-		for _, e := range s.executions {
-			err = errors.Join(err, s.closeRetainedLocked(e))
-		}
-		return err
+		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -396,6 +417,9 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 	if len(req.RequestID) > maxRequestIDBytes {
 		return Execution{}, fmt.Errorf("%w: request ID is too long", ErrInvalidRequest)
 	}
+	if err := s.readable(req.IssueID); err != nil {
+		return Execution{}, err
+	}
 	// A repeated action is answered before the board checks: the first call may
 	// already have moved the issue on.
 	s.mu.Lock()
@@ -412,7 +436,7 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 		return Execution{}, ErrInvalidRequest
 	}
 	req.IssueKey, req.ProjectID, req.Title = issue.IssueKey, issue.Project, issue.Title
-	req.Description, req.AcceptanceCriteria = issue.Description, issue.Criteria
+	req.Description = issue.Description
 	req.WorkspacePolicy, req.CommitPolicy = issue.WorkspacePolicy, issue.CommitPolicy
 	req.AssigneeID, req.ReviewerID = issue.Assignee, issue.Reviewer
 	assignee, reviewer, err := s.assignment(ctx, req)
@@ -482,7 +506,12 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 		// A repeated rejection is judged within one attempt: the Director's
 		// decision between attempts is new input, not a stale rejection.
 		e.rejection = nil
-		if used := e.view.ReviewRounds; used > 0 {
+		resumed := previous.view.Cause == CauseEscalation
+		if used := e.view.ReviewRounds; used > 0 && resumed {
+			// An escalation does not count as an attempt, so it does not get
+			// a new round budget either: the rounds already used still count.
+			s.recordLocked(e, "lifecycle", "Runtime", fmt.Sprintf("Review rounds continue for attempt %d (%d used)", e.view.Attempt, used))
+		} else if used > 0 {
 			// Rounds are budgeted per attempt. Earlier reviews stay in the
 			// execution history; only the counter that ends an attempt restarts.
 			e.view.ReviewRounds = 0
@@ -495,7 +524,11 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 		} else {
 			e.useModels(assignee.Model, reviewer.Model)
 		}
-		s.recordLocked(e, "lifecycle", "Director", fmt.Sprintf("Retry requested (attempt %d)", e.view.Attempt))
+		if resumed {
+			s.recordLocked(e, "lifecycle", "Director", fmt.Sprintf("Escalation resumed with the Director's decision (attempt %d)", e.view.Attempt))
+		} else {
+			s.recordLocked(e, "lifecycle", "Director", fmt.Sprintf("Retry requested (attempt %d)", e.view.Attempt))
+		}
 	} else {
 		uid, err := uuid.NewRandom()
 		if err != nil {
@@ -597,9 +630,6 @@ func (s *Service) freshExecution(previous *execution, req StartRequest,
 	}
 	// A surviving native process still holds the lease of its worktree; it
 	// must exit before a second writer starts anywhere.
-	if err := s.closeRetainedLocked(previous); err != nil {
-		return nil, fmt.Errorf("release workspace lease: %w", err)
-	}
 	if err := verifyIdle(previous); err != nil {
 		return nil, err
 	}
@@ -609,6 +639,7 @@ func (s *Service) freshExecution(previous *execution, req StartRequest,
 	e.view.Runs = slices.Clone(previous.view.Runs)
 	e.view.Commands = slices.Clone(previous.view.Commands)
 	e.view.Activity = slices.Clone(previous.view.Activity)
+	e.view.EscalatedAttempts = slices.Clone(previous.view.EscalatedAttempts)
 	e.priorRuns = len(e.view.Runs)
 	e.history = slices.Clone(previous.history)
 	if previous.view.ObjectiveID != "" {
@@ -623,15 +654,14 @@ func (s *Service) freshExecution(previous *execution, req StartRequest,
 		e.requests = map[string]bool{}
 	}
 	e.projectSnapshot = &project
+	e.snapshotsUnsaved = true // the earlier attempt's context does not carry over
 	e.queueBoardComments(issue)
 	for i := range e.queued {
 		e.queued[i].Carried = true
 	}
 	s.recordLocked(e, "lifecycle", "Director", fmt.Sprintf("Fresh execution started (attempt %d)", e.view.Attempt))
-	for _, p := range []participant{previous.assignee, previous.reviewer} {
-		for _, checkout := range p.checkouts {
-			s.recordLocked(e, "lifecycle", "Runtime", "Kept the earlier "+string(p.duty)+" worktree "+checkout.Dir)
-		}
+	for _, checkout := range previous.checkouts {
+		s.recordLocked(e, "lifecycle", "Runtime", "Kept the earlier worktree "+checkout.Dir)
 	}
 	return e, nil
 }
@@ -660,6 +690,9 @@ func (e *execution) firstAttempt() int {
 // Stop interrupts an active execution, or withdraws a result that waits for
 // the Director. Stopping a stopped execution has no effect.
 func (s *Service) Stop(issueID string) (Execution, error) {
+	if err := s.readable(issueID); err != nil {
+		return Execution{}, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e := s.executions[issueID]
@@ -674,6 +707,7 @@ func (s *Service) Stop(issueID string) (Execution, error) {
 			return Execution{}, ErrAlreadyRunning
 		}
 		if e.view.Phase != PhaseStopping {
+			e.setCauseLocked(CauseOwnerStop)
 			e.transition(PhaseStopping, "Interrupting the native turn")
 			s.recordLocked(e, "lifecycle", "Director", "Stop requested")
 			e.cancel()
@@ -684,20 +718,17 @@ func (s *Service) Stop(issueID string) (Execution, error) {
 		return s.cloneLocked(e), nil
 	}
 	if e.view.Phase == PhaseInReview || e.view.Phase == PhaseFailed || e.view.Phase == PhaseInterrupted {
-		// A manually completed issue keeps its failed execution as it was.
+		// A manually completed issue keeps its failed execution as it was. A
+		// result still in review may be withdrawn, so that the issue can be
+		// reopened without accepting it.
 		issue, err := s.board.WorkingIssue(s.ctx, issueID)
 		if err != nil && !errors.Is(err, store.ErrMissing) {
 			return Execution{}, s.boardError(err)
 		}
-		if err == nil && issue.Status == working.Done {
+		if err == nil && issue.Status == working.Done && e.view.Phase != PhaseInReview {
 			return Execution{}, fmt.Errorf("%w: reopen the issue before stopping its execution", ErrInvalidRequest)
 		}
-		// A stopped result needs a fresh independent verdict. Its idle native
-		// processes stop first, while the execution is still not retryable.
-		s.releaseLocked(e)
-		if err := s.closeRetainedLocked(e); err != nil {
-			return Execution{}, fmt.Errorf("release workspace lease: %w", err)
-		}
+		// A stopped result needs a fresh independent verdict.
 		e.transition(PhaseStopped, "Stopped by the Director")
 		e.view.ApprovedReview = ""
 		e.verdict = ""
@@ -725,6 +756,9 @@ func (s *Service) SendConversationMessage(ctx context.Context, issueID, requestI
 
 func (s *Service) comment(ctx context.Context, issueID, requestID, body string, attempt int, agentIDs []string) (CommentResult, error) {
 	logger := s.log.WithName("Service.comment").WithValues("issue_id", issueID)
+	if err := s.readable(issueID); err != nil {
+		return CommentResult{}, err
+	}
 	body = strings.TrimSpace(body)
 	if body == "" || len(body) > core.MaxMessageBytes {
 		return CommentResult{}, erp.Invalid(erp.CommentLengthInvalid)
@@ -873,6 +907,9 @@ func commentDigest(body string, attempt int, agentIDs []string) string {
 // result. It is refused while work is running, without a current approval, or
 // when the implementation differs from what was approved.
 func (s *Service) Accept(ctx context.Context, issueID, note string) (Execution, error) {
+	if err := s.readable(issueID); err != nil {
+		return Execution{}, err
+	}
 	note = strings.TrimSpace(note)
 	if len(note) > core.MaxSummaryBytes/2 {
 		return Execution{}, erp.Invalid(erp.AcceptNoteTooLong)
@@ -954,73 +991,40 @@ func (s *Service) Accept(ctx context.Context, issueID, note string) (Execution, 
 }
 
 func (s *Service) accept(ctx context.Context, e *execution, note string) (resultErr error) {
-	leases, err := s.acquireLeases(ctx, e)
+	leases, err := leaseWorkspaces(ctx, e)
 	if err != nil {
 		return err
 	}
 	defer func() {
-		if resultErr == nil {
-			resultErr = closeLeases(leases) // accepted: nothing continues
-			return
+		if err := closeLeases(leases); err != nil && resultErr == nil {
+			resultErr = fmt.Errorf("release workspace lease: %w", err)
 		}
-		s.retainLeases(e, leases) // still in review: a continuation may follow
 	}()
 	s.mu.Lock()
 	objectiveID, approved := e.view.ObjectiveID, e.view.ApprovedReview
-	owner := ownerPending(e.view.Verification)
 	trees := slices.Clone(e.trees)
-	commits := make([]string, 0, len(e.view.Repositories))
-	for _, r := range e.view.Repositories {
-		commits = append(commits, r.Name+"@"+r.SnapshotCommit)
-	}
 	s.mu.Unlock()
 
 	reviews, err := s.store.ListReviews(ctx, objectiveID)
 	if err != nil {
-
 		return err
 	}
 	if len(reviews) == 0 || reviews[len(reviews)-1].ID != approved || reviews[len(reviews)-1].Verdict != core.VerdictApproved {
 		return ErrNotInReview
 	}
-	for i, checkout := range e.reviewer.checkouts {
-		if err := checkout.VerifyReview(ctx, e.view.Repositories[i].SnapshotCommit); err != nil {
-			return ErrStale
-		}
-	}
 	if err := s.verifyUnchanged(ctx, e, trees); err != nil {
 		return err
 	}
-	tasks, err := s.store.ListTasks(ctx, objectiveID)
-	if err != nil {
-
-		return err
-	}
-	if len(tasks) != 1 || e.submittedRevision == 0 || tasks[0].Revision != e.submittedRevision {
-		return fmt.Errorf("%w: submitted task revision changed", ErrNotInReview)
-	}
-	summary := fmt.Sprintf("Director accepted. Approved review %s of %s.", approved, strings.Join(commits, ", "))
-	if len(owner) > 0 {
-		// The review could not establish these; the Director's acceptance is
-		// the only verification they have, and the record says so.
-		summary += " Verified by the Director, not the reviewer: " + strings.Join(owner, ", ") + "."
-	}
-	if note != "" {
-		summary += " Note: " + note
-	}
-	if len(summary) > core.MaxSummaryBytes {
-		summary = strings.ToValidUTF8(summary[:core.MaxSummaryBytes], "")
-	}
 	deliveries := s.assessDelivery(ctx, e)
-	if _, err := s.store.SetTaskVerdict(ctx, objectiveID, tasks[0].ID, e.submittedRevision, true, summary, approved); err != nil {
-
+	// One transaction records the acceptance and settles the objective, closing
+	// its sessions: nothing resumes them again.
+	if err := s.store.AcceptObjective(ctx, objectiveID, approved); err != nil {
 		return err
 	}
-	// The Director accepted: nothing resumes this objective's sessions again.
-	if err := s.settleAccepted(context.WithoutCancel(ctx), e); err != nil {
+	if err := s.settleAccepted(e); err != nil {
 		s.mu.Lock()
 		e.view.SettlementPending = true
-		s.recordLocked(e, "lifecycle", "Runtime", "Acceptance recorded; objective settlement or knowledge cleanup needs reconciliation")
+		s.recordLocked(e, "lifecycle", "Runtime", "Acceptance recorded; knowledge cleanup needs reconciliation")
 		s.mu.Unlock()
 	}
 	s.mu.Lock()
@@ -1029,12 +1033,10 @@ func (s *Service) accept(ctx context.Context, e *execution, note string) (result
 	return nil
 }
 
-// settleAccepted is retry-safe. The accepted task and its evidence are already
-// durable; a failed close is exposed and retried by Accept or recovery.
-func (s *Service) settleAccepted(ctx context.Context, e *execution) error {
-	if err := s.settleObjectives(ctx, core.ObjectiveDone, e.view.ObjectiveID); err != nil {
-		return err
-	}
+// settleAccepted is retry-safe. The acceptance and the settled objective are
+// already durable; a failed cleanup is exposed and retried by Accept or
+// recovery.
+func (s *Service) settleAccepted(e *execution) error {
 	return s.releaseKnowledgeGeneration(e, e.firstAttempt())
 }
 
@@ -1046,7 +1048,18 @@ func (s *Service) reconcileSettlement(ctx context.Context, e *execution) error {
 		return err
 	}
 	if e.view.Phase == PhaseAccepted {
-		return s.settleAccepted(ctx, e)
+		// Acceptance settles its objective in the same transaction; an objective
+		// an earlier version left open is settled here. Settling is idempotent.
+		status, err := s.store.ObjectiveStatus(ctx, e.view.ObjectiveID)
+		if err != nil {
+			return err
+		}
+		if status != core.ObjectiveDone {
+			if err := s.settleObjectives(ctx, core.ObjectiveDone, e.view.ObjectiveID); err != nil {
+				return err
+			}
+		}
+		return s.settleAccepted(e)
 	}
 	return nil
 }
@@ -1054,6 +1067,9 @@ func (s *Service) reconcileSettlement(ctx context.Context, e *execution) error {
 // Get returns the issue's full view. An issue never executed in this app
 // session has an empty view with no phase.
 func (s *Service) Get(ctx context.Context, issueID string) (Execution, error) {
+	if view, aside := s.quarantined[issueID]; aside {
+		return view, nil
+	}
 	s.mu.Lock()
 	e := s.executions[issueID]
 	if e == nil {
@@ -1085,8 +1101,14 @@ func (s *Service) List(ctx context.Context) ([]Execution, error) {
 		views = append(views, view)
 	}
 	s.mu.Unlock()
+	for _, view := range s.quarantined {
+		views = append(views, view)
+	}
 	sort.Slice(views, func(i, j int) bool { return views[i].IssueKey < views[j].IssueKey })
 	for i := range views {
+		if views[i].Phase == PhaseQuarantined {
+			continue // there is nothing readable to add
+		}
 		full, err := s.hydrate(ctx, views[i], histories[views[i].IssueID], false)
 		if err != nil {
 			return nil, err
@@ -1174,10 +1196,6 @@ func (s *Service) hydrate(ctx context.Context, view Execution, history []string,
 		}
 	}
 	if view.Reviews, err = s.store.ListReviews(ctx, view.ObjectiveID); err != nil {
-
-		return view, err
-	}
-	if view.Tasks, err = s.store.ListTasks(ctx, view.ObjectiveID); err != nil {
 
 		return view, err
 	}
@@ -1288,7 +1306,7 @@ func (s *Service) assignment(ctx context.Context, req StartRequest) (team.Profil
 	if req.IssueID == "" || strings.TrimSpace(req.Title) == "" {
 		return none, none, invalid("issue ID and title are required")
 	}
-	if len(req.Title)+len(req.Description)+len(req.AcceptanceCriteria) > core.MaxMessageBytes*4 {
+	if len(req.Title)+len(req.Description) > core.MaxMessageBytes*4 {
 		return none, none, invalid("issue text is too long")
 	}
 	if len(req.Comments) > 50 {
@@ -1381,7 +1399,6 @@ func (s *Service) newExecution(req StartRequest, assignee, reviewer team.Profile
 			Activity:        []Activity{},
 			Messages:        []Message{},
 			Reviews:         []core.Review{},
-			Tasks:           []core.Task{},
 		},
 	}
 	e.view.Repositories = repositoryStates(req.Repositories)
@@ -1395,10 +1412,15 @@ func (e *execution) retryError(req StartRequest, assignee, reviewer team.Profile
 	if !e.retryable() {
 		return ErrAlreadyRunning
 	}
-	bound := len(e.assignee.checkouts) > 0 || len(e.reviewer.checkouts) > 0
+	bound := len(e.checkouts) > 0
 	if bound && (!slices.Equal(e.request.Repositories, req.Repositories) ||
 		e.request.WorkspacePolicy != req.WorkspacePolicy || e.request.CommitPolicy != req.CommitPolicy) {
 		return erp.IssueRetryChanged
+	}
+	if e.view.Cause == CauseEscalation && e.pendingCount() == 0 {
+		// An escalation asks for a decision. Resuming it without one would
+		// put the same question to the agents again.
+		return erp.IssueEscalationNeedsDecision
 	}
 	if !e.prepared {
 		// Preparation failures start no native turn and stay retryable.
@@ -1411,14 +1433,24 @@ func (e *execution) retryError(req StartRequest, assignee, reviewer team.Profile
 			slices.Equal(a.AssignedGroups, b.AssignedGroups)
 	}
 	if !same(e.assignee.profile, assignee) || !same(e.reviewer.profile, reviewer) ||
-		e.request.Title != req.Title || e.request.Description != req.Description ||
-		e.request.AcceptanceCriteria != req.AcceptanceCriteria {
+		e.request.Title != req.Title || e.request.Description != req.Description {
 		return erp.IssueRetryChanged
 	}
-	if e.view.Attempt-e.firstAttempt()+1 >= maxAttempts {
+	if e.view.Attempt-e.firstAttempt()+1-e.escalatedSince(e.firstAttempt()) >= maxAttempts {
 		return erp.IssueAttemptsExhausted
 	}
 	return nil
+}
+
+// escalatedSince counts the attempts from first on that ended in an escalation.
+func (e *execution) escalatedSince(first int) int {
+	n := 0
+	for _, attempt := range e.view.EscalatedAttempts {
+		if attempt >= first {
+			n++
+		}
+	}
+	return n
 }
 
 // reconfigure replaces the setup of an execution whose preparation did not
@@ -1429,7 +1461,7 @@ func (e *execution) reconfigure(req StartRequest, assignee, reviewer team.Profil
 	e.projectSnapshot = &project
 	e.view.Title = req.Title
 	e.view.Assignee, e.view.Reviewer = ref(assignee, core.DutyAssignee), ref(reviewer, core.DutyReviewer)
-	if len(e.assignee.checkouts) > 0 || len(e.reviewer.checkouts) > 0 {
+	if len(e.checkouts) > 0 {
 		return
 	}
 	e.view.Repositories = repositoryStates(req.Repositories)
@@ -1494,11 +1526,11 @@ func (s *Service) launchLocked(e *execution, phase Phase) error {
 // admitLocked moves e into phase and makes it durable. On failure e is left in
 // its previous phase and nothing runs.
 func (s *Service) admitLocked(e *execution, phase Phase) error {
-	previousPhase, previousDetail := e.view.Phase, e.view.Detail
+	previousPhase, previousDetail, previousCause := e.view.Phase, e.view.Detail, e.view.Cause
 	e.transition(phase, "Starting")
-	e.view.Error = ""
+	e.view.Error, e.view.Cause = "", ""
 	if err := s.persistLocked(e); err != nil {
-		e.view.Phase, e.view.Detail = previousPhase, previousDetail
+		e.view.Phase, e.view.Detail, e.view.Cause = previousPhase, previousDetail, previousCause
 		return err
 	}
 	return nil
@@ -1523,17 +1555,6 @@ func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 		e.span = e.runSpan
 	}
 	err := s.execute(ctx, e)
-	if err != nil || ctx.Err() != nil {
-		// Stop the idle native processes before the phase turns retryable, so a
-		// Start fresh never sees a lease they still hold. e.running is still
-		// set, which keeps the execution protected until this returns.
-		s.releaseSessions(e)
-		s.mu.Lock()
-		if closeErr := s.closeRetainedLocked(e); closeErr != nil && err == nil {
-			err = fmt.Errorf("release workspace lease: %w", closeErr)
-		}
-		s.mu.Unlock()
-	}
 	summary := s.readSummaryInputs(ctx, e)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1544,16 +1565,38 @@ func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 	e.running = false
 	// A result that already reached review survives a concurrent shutdown.
 	completed := err == nil && e.view.Phase == PhaseInReview
-	if e.persistErr != nil {
-		e.transition(PhaseFailed, "Persistence failed")
-		e.view.Error = ErrExecutionFailed.Error()
+	// The first cause that ended the run decides its outcome. A later
+	// successful save must not turn a failed one into an owner stop.
+	if e.view.Cause == CauseCheckpoint {
+		e.transition(PhaseFailed, "Progress could not be saved")
+		e.view.Error = erp.IssueCheckpointFailed.Error()
+		s.recordLocked(e, "lifecycle", "Runtime", "Execution failed: "+e.view.Error)
 	} else if ctx.Err() != nil && !completed {
-		e.transition(PhaseStopped, "Stopped before completion")
-		s.recordLocked(e, "lifecycle", "Runtime", "Execution stopped")
+		switch e.view.Cause {
+		case CauseOwnerStop:
+			e.transition(PhaseStopped, "Stopped by the Director")
+			s.recordLocked(e, "lifecycle", "Runtime", "Execution stopped by the Director")
+		case CauseShutdown:
+			e.transition(PhaseStopped, "Stopped by application shutdown")
+			s.recordLocked(e, "lifecycle", "Runtime", "Execution stopped because the application shut down")
+		default:
+			// Nothing recorded an owner stop or a shutdown: do not blame the Director.
+			e.transition(PhaseStopped, "Stopped before completion")
+			s.recordLocked(e, "lifecycle", "Runtime", "Execution stopped without a recorded cause")
+		}
 	} else if err != nil {
 		e.transition(PhaseFailed, "Execution failed")
 		e.view.Error = executionError(err).Error()
-		s.recordLocked(e, "lifecycle", "Runtime", "Execution failed: "+e.view.Error)
+		e.setCauseLocked(failureCause(err))
+		if e.view.Cause == CauseEscalation {
+			if !slices.Contains(e.view.EscalatedAttempts, e.view.Attempt) {
+				e.view.EscalatedAttempts = append(e.view.EscalatedAttempts, e.view.Attempt)
+			}
+			s.recordLocked(e, "lifecycle", "Runtime", "Waiting for the Director's decision: "+e.view.Error+
+				". The attempt does not count toward the retry limit")
+		} else {
+			s.recordLocked(e, "lifecycle", "Runtime", "Execution failed: "+e.view.Error)
+		}
 		if failure := preflightFailure(err); failure != nil {
 			s.recordLocked(e, "preflight", "Runtime", failure.Report())
 		}
@@ -1580,27 +1623,31 @@ func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 	}
 }
 
-// releaseSessions stops the persistent native processes of an execution and
-// returns once they have exited and their credentials are revoked. A pooled
-// process inherits the worktree leases, so one left idle would block Start
-// fresh until its idle timer expired. Native sessions stay resumable: the next
-// turn starts a new process. It must be called without s.mu.
-func (s *Service) releaseSessions(e *execution) {
-	s.mu.Lock()
-	ids := slices.Clone(e.sessions)
-	s.mu.Unlock()
-	s.releaseIDs(ids)
-}
-
-func (s *Service) releaseIDs(ids []string) {
-	if releaser, ok := s.turns.(interface{ ReleaseSessions(ids ...string) }); ok && len(ids) > 0 {
-		releaser.ReleaseSessions(ids...)
+// setCauseLocked records why the run ended unless an earlier cause is already
+// recorded. s.mu must be held.
+func (e *execution) setCauseLocked(cause Cause) {
+	if e.view.Cause == "" {
+		e.view.Cause = cause
 	}
 }
 
-// releaseLocked is releaseSessions with s.mu held. Eviction is synchronous and
-// bounded by the harness grace period; it takes no Service lock.
-func (s *Service) releaseLocked(e *execution) { s.releaseIDs(slices.Clone(e.sessions)) }
+// failureCause names the cause of a failed run when it is an escalation, a turn
+// limit or the budget; other failures have no named cause.
+func failureCause(err error) Cause {
+	var (
+		stop      *turnStop
+		escalated escalation
+	)
+	switch {
+	case errors.As(err, &escalated):
+		return CauseEscalation
+	case errors.As(err, &stop):
+		return CauseLimit
+	case errors.Is(err, erp.IssueBudgetReached), errors.Is(err, erp.TurnBudgetReached), errors.Is(err, erp.IssueBudgetUnverifiable):
+		return CauseBudget
+	}
+	return ""
+}
 
 func (s *Service) finishWorker() {
 	s.mu.Lock()
@@ -1622,6 +1669,7 @@ func (s *Service) recordLocked(e *execution, kind, actor, text string) {
 		Actor: actor,
 		Text:  text,
 	})
+	e.unsaved = true
 	if over := len(e.view.Activity) - maxActivity; over > 0 {
 		e.view.Activity = slices.Delete(e.view.Activity, 0, over)
 	}
@@ -1631,6 +1679,7 @@ func (s *Service) recordLocked(e *execution, kind, actor, text string) {
 // notifier never blocks.
 func (s *Service) changedLocked(e *execution) {
 	e.view.UpdatedAt = now()
+	e.unsaved = true
 	s.notify(e.view.IssueID)
 }
 
@@ -1639,6 +1688,7 @@ func (s *Service) cloneLocked(e *execution) Execution {
 	view := e.view
 	view.Active = e.running
 	view.PendingComments = e.pendingCount()
+	view.EscalatedAttempts = slices.Clone(view.EscalatedAttempts)
 	view.Repositories = slices.Clone(view.Repositories)
 	for i := range view.Repositories {
 		view.Repositories[i].Files = slices.Clone(view.Repositories[i].Files)
@@ -1669,8 +1719,6 @@ func (s *Service) cloneLocked(e *execution) Execution {
 	view.Activity = slices.Clone(view.Activity)
 	view.Messages = slices.Clone(view.Messages)
 	view.Reviews = slices.Clone(view.Reviews)
-	view.Tasks = slices.Clone(view.Tasks)
-	view.Verification = slices.Clone(view.Verification)
 	return view
 }
 

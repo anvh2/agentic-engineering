@@ -4,12 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -26,7 +23,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
 	teamSvc "github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
-	"github.com/anvh2/agentic-engineering/app/internal/store/memory"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 )
@@ -112,7 +108,7 @@ func createMockKnowledgePack(t *testing.T) string {
 }
 
 // scriptableMockAdapter wraps agentmock.Adapter with a hook so each mock turn
-// can perform real core MCP operations (update_task, send_message, submit_review)
+// can perform real core MCP operations (submit_review)
 // and filesystem edits in the assigned worktrees.
 type scriptableMockAdapter struct {
 	*agentmock.Adapter
@@ -128,48 +124,20 @@ func (s *scriptableMockAdapter) Run(ctx context.Context, spec agent.TurnSpec, em
 	return s.Adapter.Run(ctx, spec, emit)
 }
 
-type mockRuntimeStore interface {
-	store.TransactionalCoordination
-	store.Executions
-	issues.BoardStore
-	teamSvc.Repository
-	Roles(context.Context) (map[string]string, error)
-	SaveRoles(context.Context, map[string]string, bool) error
-	GlobalKnowledge(context.Context, string) (map[string]string, error)
-	SaveGlobalKnowledge(context.Context, string, map[string]string, bool) error
-	KnowledgeSource(context.Context) (map[string]string, error)
-	SaveKnowledgeSource(context.Context, map[string]string, bool) error
-	WriteExecutionEvents(context.Context, []store.ExecutionEvent) error
-}
-
 func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
-	for _, backend := range []string{"sqlite", "memory"} {
-		t.Run(backend, func(t *testing.T) {
-			testAgentMockFullHappyPath(t, backend)
-		})
-	}
-}
-
-func testAgentMockFullHappyPath(t *testing.T, backend string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	dir := t.TempDir()
-	var coord mockRuntimeStore
-	if backend == "memory" {
-		coord = memory.New()
-	} else {
-		db, err := sqlite.OpenCoordination(ctx, filepath.Join(dir, "runtime.sqlite"), sqlite.DefaultConfig())
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() {
-			if err := db.Close(); err != nil {
-				t.Error(err)
-			}
-		}()
-		coord = db
+	coord, err := sqlite.OpenCoordination(ctx, filepath.Join(dir, "runtime.sqlite"), sqlite.DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer func() {
+		if err := coord.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 
 	coreSvc := core.New(coord, logr.Discard())
 	events, err := store.StartEventWriter(ctx, store.DefaultEventConfig(), coord.WriteExecutionEvents)
@@ -256,7 +224,6 @@ func testAgentMockFullHappyPath(t *testing.T, backend string) {
 		Project:         project.ID,
 		Title:           "Update greeting in both repos",
 		Description:     "Update hello.txt and lib.txt.",
-		Criteria:        "Both files updated.",
 		Assignee:        assignee.ID,
 		Reviewer:        reviewer.ID,
 		Priority:        working.High,
@@ -297,7 +264,6 @@ func testAgentMockFullHappyPath(t *testing.T, backend string) {
 				return errors.New("missing preassigned Claude session ID")
 			}
 			claudeBase.Queue(agentmock.Response{
-				Events: []agent.Event{agentmock.CollaborationMCPEvent(1, "send_message")},
 				Result: agent.TurnResult{
 					NativeSessionID: spec.NewSessionID,
 					FinalText:       "Implemented changes in both repositories.",
@@ -329,34 +295,7 @@ func testAgentMockFullHappyPath(t *testing.T, backend string) {
 					}
 				}
 			}
-			principal, err := coreSvc.Authenticate(ctx, spec.Token)
-			if err != nil {
-				return err
-			}
-			// The runtime claimed the task and names it with its revision in the
-			// prompt, so the agent needs neither get_objective nor claim_task.
-			task := submitStep.FindStringSubmatch(spec.Prompt)
-			if task == nil {
-				return fmt.Errorf("the prompt does not name the claimed task: %q", spec.Prompt)
-			}
-			revision, err := strconv.ParseInt(task[2], 10, 64)
-			if err != nil {
-				return err
-			}
-			if _, err := coreSvc.UpdateTask(ctx, principal, core.UpdateTaskInput{
-				TaskID:           task[1],
-				ExpectedRevision: revision,
-				Status:           core.TaskSubmitted,
-				Summary:          "Updated hello.txt and lib.txt; verified.",
-			}); err != nil {
-				return err
-			}
-			_, err = coreSvc.SendMessage(ctx, principal, core.SendMessageInput{
-				To:             "rev",
-				Body:           "Handoff: updated both repos.",
-				IdempotencyKey: "handoff-1",
-			})
-			return err
+			return nil // the runtime submits the task and sends the handoff
 		},
 	}
 	codexAdapter := &scriptableMockAdapter{
@@ -506,6 +445,3 @@ func testAgentMockFullHappyPath(t *testing.T, backend string) {
 		t.Fatalf("expected working issue DONE, got %s", boardIssue.Status)
 	}
 }
-
-// submitStep reads the task and revision an assignee prompt tells the agent to submit.
-var submitStep = regexp.MustCompile(`update_task for task "([^"]+)" with expected_revision (\d+)`)

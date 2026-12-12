@@ -47,7 +47,7 @@ func (f failingSettlement) SettleObjective(ctx context.Context, id, status strin
 func TestFreshStartThatCannotBePersistedAbandonsNothing(t *testing.T) {
 	var armed atomic.Bool
 	f := execfixture.New(t, execfixture.Options{
-		Criteria: testCriteria,
+		Description: testCriteria,
 		Durable: func(next store.Executions) store.Executions {
 			return failingCheckpoints{Executions: next, armed: &armed}
 		},
@@ -92,8 +92,8 @@ func TestFreshStartThatCannotBePersistedAbandonsNothing(t *testing.T) {
 func TestFreshStartThatCannotSettleItsPredecessorRestoresIt(t *testing.T) {
 	var armed atomic.Bool
 	f := execfixture.New(t, execfixture.Options{
-		Criteria: testCriteria,
-		Store:    func(next issues.Store) issues.Store { return failingSettlement{Store: next, armed: &armed} },
+		Description: testCriteria,
+		Store:       func(next issues.Store) issues.Store { return failingSettlement{Store: next, armed: &armed} },
 	})
 	started := make(chan agent.TurnSpec, 1)
 	f.AssigneeAdapter().Queue(f.Hang(map[string]string{"0/hello.txt": "partial\n"}, started))

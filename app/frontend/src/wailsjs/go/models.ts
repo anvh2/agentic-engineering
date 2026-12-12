@@ -431,53 +431,6 @@ export namespace coordination {
 	        this.created_at = source["created_at"];
 	    }
 	}
-	export class Task {
-	    id: string;
-	    objective_id: string;
-	    title: string;
-	    description?: string;
-	    status: string;
-	    owner?: string;
-	    summary?: string;
-	    revision: number;
-	    // Go type: time
-	    updated_at: any;
-	
-	    static createFrom(source: any = {}) {
-	        return new Task(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.objective_id = source["objective_id"];
-	        this.title = source["title"];
-	        this.description = source["description"];
-	        this.status = source["status"];
-	        this.owner = source["owner"];
-	        this.summary = source["summary"];
-	        this.revision = source["revision"];
-	        this.updated_at = this.convertValues(source["updated_at"], null);
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
 
 }
 
@@ -1362,26 +1315,6 @@ export namespace issues {
 		    return a;
 		}
 	}
-	export class CriterionResult {
-	    id: string;
-	    status: string;
-	    evidence: string;
-	    command: string;
-	    blocker?: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new CriterionResult(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.status = source["status"];
-	        this.evidence = source["evidence"];
-	        this.command = source["command"];
-	        this.blocker = source["blocker"];
-	    }
-	}
 	export class DeliveryChoice {
 	    policy: string;
 	    planRevision: string;
@@ -1437,7 +1370,6 @@ export namespace issues {
 	    attempt: number;
 	    current: boolean;
 	    context: agent.ContextMetrics;
-	    verificationParent?: string;
 	    duty: string;
 	    agentId: string;
 	    agentName: string;
@@ -1483,7 +1415,6 @@ export namespace issues {
 	        this.attempt = source["attempt"];
 	        this.current = source["current"];
 	        this.context = this.convertValues(source["context"], agent.ContextMetrics);
-	        this.verificationParent = source["verificationParent"];
 	        this.duty = source["duty"];
 	        this.agentId = source["agentId"];
 	        this.agentName = source["agentName"];
@@ -1544,7 +1475,6 @@ export namespace issues {
 	    path: string;
 	    baseCommit: string;
 	    assigneeDir: string;
-	    reviewerDir: string;
 	    snapshotCommit: string;
 	    files: workspace.File[];
 	    patch: string;
@@ -1564,7 +1494,6 @@ export namespace issues {
 	        this.path = source["path"];
 	        this.baseCommit = source["baseCommit"];
 	        this.assigneeDir = source["assigneeDir"];
-	        this.reviewerDir = source["reviewerDir"];
 	        this.snapshotCommit = source["snapshotCommit"];
 	        this.files = this.convertValues(source["files"], workspace.File);
 	        this.patch = source["patch"];
@@ -1633,9 +1562,11 @@ export namespace issues {
 	    active: boolean;
 	    detail: string;
 	    error: string;
+	    cause?: string;
 	    attempt: number;
 	    settlementPending: boolean;
 	    firstAttempt: number;
+	    escalatedAttempts?: number[];
 	    metrics: Metrics;
 	    reviewRounds: number;
 	    maxReviewRounds: number;
@@ -1649,8 +1580,7 @@ export namespace issues {
 	    activity: Activity[];
 	    messages: Message[];
 	    reviews: coordination.Review[];
-	    tasks: coordination.Task[];
-	    verification: CriterionResult[];
+	    submission?: string;
 	    approvedReview: string;
 	    acceptedAt: string;
 	    acceptNote: string;
@@ -1670,9 +1600,11 @@ export namespace issues {
 	        this.active = source["active"];
 	        this.detail = source["detail"];
 	        this.error = source["error"];
+	        this.cause = source["cause"];
 	        this.attempt = source["attempt"];
 	        this.settlementPending = source["settlementPending"];
 	        this.firstAttempt = source["firstAttempt"];
+	        this.escalatedAttempts = source["escalatedAttempts"];
 	        this.metrics = this.convertValues(source["metrics"], Metrics);
 	        this.reviewRounds = source["reviewRounds"];
 	        this.maxReviewRounds = source["maxReviewRounds"];
@@ -1686,8 +1618,7 @@ export namespace issues {
 	        this.activity = this.convertValues(source["activity"], Activity);
 	        this.messages = this.convertValues(source["messages"], Message);
 	        this.reviews = this.convertValues(source["reviews"], coordination.Review);
-	        this.tasks = this.convertValues(source["tasks"], coordination.Task);
-	        this.verification = this.convertValues(source["verification"], CriterionResult);
+	        this.submission = source["submission"];
 	        this.approvedReview = source["approvedReview"];
 	        this.acceptedAt = source["acceptedAt"];
 	        this.acceptNote = source["acceptNote"];
@@ -1847,7 +1778,6 @@ export namespace issues {
 	    projectName: string;
 	    title: string;
 	    description: string;
-	    acceptanceCriteria: string;
 	    assigneeId: string;
 	    reviewerId: string;
 	    workspacePolicy: string;
@@ -1869,7 +1799,6 @@ export namespace issues {
 	        this.projectName = source["projectName"];
 	        this.title = source["title"];
 	        this.description = source["description"];
-	        this.acceptanceCriteria = source["acceptanceCriteria"];
 	        this.assigneeId = source["assigneeId"];
 	        this.reviewerId = source["reviewerId"];
 	        this.workspacePolicy = source["workspacePolicy"];
@@ -2100,7 +2029,6 @@ export namespace team {
 	    budgetEnforcement: string;
 	    nativeProfile: string;
 	    knowledgeLoading: string;
-	    persistentSessions: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new DesktopSettings(source);
@@ -2113,7 +2041,6 @@ export namespace team {
 	        this.budgetEnforcement = source["budgetEnforcement"];
 	        this.nativeProfile = source["nativeProfile"];
 	        this.knowledgeLoading = source["knowledgeLoading"];
-	        this.persistentSessions = source["persistentSessions"];
 	    }
 	}
 	export class Profile {
@@ -2735,6 +2662,28 @@ export namespace working {
 	        this.at = source["at"];
 	    }
 	}
+	export class StatusChange {
+	    from: string;
+	    to: string;
+	    actor: string;
+	    at: string;
+	    override?: boolean;
+	    reason?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new StatusChange(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.from = source["from"];
+	        this.to = source["to"];
+	        this.actor = source["actor"];
+	        this.at = source["at"];
+	        this.override = source["override"];
+	        this.reason = source["reason"];
+	    }
+	}
 	export class ManualCompletion {
 	    reason: string;
 	    at: string;
@@ -2755,7 +2704,6 @@ export namespace working {
 	    project: string;
 	    title: string;
 	    description: string;
-	    criteria: string;
 	    assignee: string;
 	    reviewer: string;
 	    repository: string;
@@ -2767,6 +2715,7 @@ export namespace working {
 	    commitPolicy: string;
 	    comments: Comment[];
 	    completions?: ManualCompletion[];
+	    history?: StatusChange[];
 	
 	    static createFrom(source: any = {}) {
 	        return new Issue(source);
@@ -2779,7 +2728,6 @@ export namespace working {
 	        this.project = source["project"];
 	        this.title = source["title"];
 	        this.description = source["description"];
-	        this.criteria = source["criteria"];
 	        this.assignee = source["assignee"];
 	        this.reviewer = source["reviewer"];
 	        this.repository = source["repository"];
@@ -2791,6 +2739,7 @@ export namespace working {
 	        this.commitPolicy = source["commitPolicy"];
 	        this.comments = this.convertValues(source["comments"], Comment);
 	        this.completions = this.convertValues(source["completions"], ManualCompletion);
+	        this.history = this.convertValues(source["history"], StatusChange);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -2940,6 +2889,7 @@ export namespace working {
 		    return a;
 		}
 	}
+	
 	
 	
 	

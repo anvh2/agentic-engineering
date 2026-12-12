@@ -41,7 +41,7 @@ func TestExecutionTraceThroughTheRealOrchestrationInDuckDB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := execfixture.New(t, execfixture.Options{Criteria: testCriteria, Tracer: recorder})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Tracer: recorder})
 	assignee, reviewer := kindOf(f.Harnesses.AssigneeHarness), kindOf(f.Harnesses.ReviewerHarness)
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "draft\n"}, cumulativeUsage(assignee, 100, 10, ptr(0.01))))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested,
@@ -86,14 +86,14 @@ func TestExecutionTraceThroughTheRealOrchestrationInDuckDB(t *testing.T) {
 		}
 	}
 	for kind, want := range map[string]int{"EXECUTION": 1, "RUN": 1, "PREPARATION": 1, "CONTEXT": 3, "PREFLIGHT": 1,
-		"AGENT": 4, "REVIEW": 2, "REVISION": 1, "IMPLEMENTATION": 1, "VERIFICATION": 2, "DELIVERY": 1, "MODEL": 4} {
+		"AGENT": 4, "REVIEW": 2, "REVISION": 1, "IMPLEMENTATION": 1, "DELIVERY": 1, "MODEL": 4} {
 		if kinds[kind] != want {
 			t.Errorf("span kind %s = %d, want %d (all: %v)", kind, kinds[kind], want, kinds)
 		}
 	}
-	if len(detail.Turns) != 4 || len(detail.Agents) != 2 || len(detail.Context) == 0 || len(detail.Acceptance) == 0 || len(detail.Delivery) == 0 {
-		t.Fatalf("evidence incomplete: turns=%d agents=%d context=%d acceptance=%d delivery=%d",
-			len(detail.Turns), len(detail.Agents), len(detail.Context), len(detail.Acceptance), len(detail.Delivery))
+	if len(detail.Turns) != 4 || len(detail.Agents) != 2 || len(detail.Context) == 0 || len(detail.Delivery) == 0 {
+		t.Fatalf("evidence incomplete: turns=%d agents=%d context=%d delivery=%d",
+			len(detail.Turns), len(detail.Agents), len(detail.Context), len(detail.Delivery))
 	}
 
 	// Usage reconciles with the authoritative SQLite view and is flagged as simulated.
