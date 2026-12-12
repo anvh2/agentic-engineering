@@ -19,15 +19,11 @@ type Principal struct {
 // attempts of a participant, so mail survives a replacement session.
 type Participant struct {
 	Username string `json:"username"`
-	// Handle is the deprecated name of Username, kept so agents and clients
-	// written before DB-19 still read the participant list. It is removed in a
-	// later release; new code reads Username.
-	Handle  string `json:"handle,omitempty"`
-	Agent   string `json:"agent"` // native harness
-	AgentID string `json:"agentId,omitempty"`
-	Name    string `json:"name,omitempty"`
-	Role    string `json:"role"`
-	Duty    Duty   `json:"duty,omitempty"` // ASSIGNEE or REVIEWER on this objective
+	Agent    string `json:"agent"` // native harness
+	AgentID  string `json:"agentId,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Role     string `json:"role"`
+	Duty     Duty   `json:"duty,omitempty"` // ASSIGNEE or REVIEWER on this objective
 }
 
 // ObjectiveView is the scoped objective an agent may read.

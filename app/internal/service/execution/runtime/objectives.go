@@ -160,11 +160,6 @@ func (s *Service) GetObjective(ctx context.Context, p coordination.Principal) (c
 		view.Participants, err = tx.ListObjectiveParticipants(ctx, p.ObjectiveID)
 		return err
 	})
-	// Deprecated alias for agents written before DB-19.
-	view.You.Handle = view.You.Username
-	for i := range view.Participants {
-		view.Participants[i].Handle = view.Participants[i].Username
-	}
 	return view, s.translate(ctx, "get objective", err)
 }
 

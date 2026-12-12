@@ -8,33 +8,6 @@ import (
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
-func TestOverridesIsADeterministicHierarchy(t *testing.T) {
-	levels := []Authority{AuthorityRuntimeSafety, AuthorityRuntimeGit, AuthorityProject, AuthorityRole, AuthorityTask, AuthorityDirector}
-	for _, source := range levels {
-		for _, target := range levels {
-			got := Overrides(source, target)
-			switch {
-			case target.Binding():
-				if got {
-					t.Errorf("%d must never override the binding level %d", source, target)
-				}
-			case source == AuthorityDirector && target != AuthorityDirector, source == AuthorityTask && (target == AuthorityProject || target == AuthorityRole):
-				if !got {
-					t.Errorf("%d must override the guidance level %d", source, target)
-				}
-			default:
-				if got {
-					t.Errorf("%d must not override %d", source, target)
-				}
-			}
-		}
-	}
-	// The AEP-12 case, stated directly.
-	if Overrides(AuthorityTask, AuthorityRuntimeGit) || Overrides(AuthorityDirector, AuthorityRuntimeSafety) {
-		t.Fatal("neither a task nor a Director message may lift a runtime rule")
-	}
-}
-
 func TestEveryBootstrapStatesWhichRulesNoMessageLifts(t *testing.T) {
 	for _, harness := range []string{team.HarnessCodex, team.HarnessClaude} {
 		for _, duty := range []coordination.Duty{coordination.DutyAssignee, coordination.DutyReviewer} {

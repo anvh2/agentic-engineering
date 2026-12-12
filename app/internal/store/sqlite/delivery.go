@@ -417,17 +417,6 @@ func (s *Coordination) ChangeGate(ctx context.Context, change delivery.GateChang
 	})
 }
 
-// AppendDeliveryEvent records a group-wide event.
-func (s *Coordination) AppendDeliveryEvent(ctx context.Context, groupUID string, event delivery.Event) error {
-	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		var groupID int64
-		if err := tx.QueryRowContext(ctx, "SELECT id FROM deliveries WHERE kind = 'GROUP' AND uid = ?", groupUID).Scan(&groupID); err != nil {
-			return missing(err)
-		}
-		return insertDeliveryEvent(ctx, tx, groupID, 0, event)
-	})
-}
-
 // readOperations decodes the operations of a repository delivery.
 func readOperations(ctx context.Context, tx *sql.Tx, repositoryUID string) (id int64, operations map[string]storedOperation, err error) {
 	var encoded string
