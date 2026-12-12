@@ -24,6 +24,7 @@ Dated audits, acceptance reports, build records and approved designs. Each descr
 | [runtime-optimization-plan.md](runtime-optimization-plan.md), [m1-runtime-efficiency.md](m1-runtime-efficiency.md), [performance-engineering.md](performance-engineering.md) | Runtime optimization plan, results and performance report |
 | [aep-28-usage-accounting-2026-12-12.md](aep-28-usage-accounting-2026-12-12.md) | AEP-28 token totals reconciled with native evidence; per-request Claude output and Codex request evidence |
 | [m2-readiness-audit-2026-12-12.md](m2-readiness-audit-2026-12-12.md) | Runtime stability and M2 (#192 to #197) extensibility readiness matrix |
+| [architecture-consolidation-audit-2026-12-12.md](architecture-consolidation-audit-2026-12-12.md) | Phase A audit of the SQLite consolidation (38 tables to 22 to 23) and the service module structure; stops at the architecture review gate |
 | [database-audit-2026-12-12.md](database-audit-2026-12-12.md) | Read-only audit of the SQLite and DuckDB databases (superseded by the SQLite architecture document) |
 | [benchmark-readiness.md](benchmark-readiness.md), [experiment-2-readiness.md](experiment-2-readiness.md) | Benchmark preparation (not run) |
 | [bootstrap-manifest-first-developer-go.txt](bootstrap-manifest-first-developer-go.txt), [bootstrap-payload-audit-2026-12-04.json](bootstrap-payload-audit-2026-12-04.json) | Raw bootstrap payload samples |
