@@ -111,6 +111,15 @@ func (h *HarnessConsole) ChatHistory(key record.Key) (record.Conversation, error
 	return h.service.Conversation(ctx, key)
 }
 
+// ChatUsage totals the usage of Director Chat replies, apart from issue spend.
+func (h *HarnessConsole) ChatUsage() (record.UsageSummary, error) {
+	ctx, err := h.session.get()
+	if err != nil {
+		return record.UsageSummary{}, err
+	}
+	return h.service.Usage(ctx)
+}
+
 // RecordChatNote stores an exchange the application answered itself.
 func (h *HarnessConsole) RecordChatNote(key record.Key, prompt, reply string) error {
 	ctx, err := h.session.get()

@@ -27,6 +27,8 @@ type History interface {
 	AppendChatMessages(context.Context, model.Key, ...model.Message) error
 	SaveChatSession(context.Context, model.Key, json.RawMessage) error
 	SaveChatRepository(context.Context, model.Key, string) error
+	// ChatUsage totals the stored usage of Director Chat replies.
+	ChatUsage(context.Context) (model.UsageSummary, error)
 }
 
 // UseHistory installs the store once it is open. Prompts are refused before.
@@ -163,6 +165,7 @@ func (h *Service) recorded(ctx context.Context, key model.Key, author, prompt st
 		Body:   bounded(result.Output),
 		Blocks: transcript.blocks,
 		Error:  result.Error,
+		Usage:  replyUsage(result),
 	}
 	err = write(func(ctx context.Context) error {
 		if err := history.AppendChatMessages(ctx, key, reply); err != nil {
@@ -257,4 +260,66 @@ func (t *transcript) append(block model.Block) {
 	if len(t.blocks) < maxStoredBlocks {
 		t.blocks = append(t.blocks, block)
 	}
+}
+
+// Usage totals the usage of Director Chat replies, apart from issue spend.
+func (h *Service) Usage(ctx context.Context) (model.UsageSummary, error) {
+	h.mu.Lock()
+	history := h.history
+	h.mu.Unlock()
+	if history == nil {
+		return model.UsageSummary{}, erp.Internal
+	}
+	summary, err := history.ChatUsage(ctx)
+	if err != nil {
+		h.log.Error(err, "total chat usage")
+		return model.UsageSummary{}, erp.Internal
+	}
+	return summary, nil
+}
+
+// replyUsage is what the harness reported for a reply, nil when it reported
+// nothing. A count the harness did not send stays nil: it is never zero.
+func replyUsage(result Result) *model.Usage {
+	if result.harness != "Claude" && result.harness != "Codex" {
+		return nil
+	}
+	usage := &model.Usage{Provider: result.harness, SessionReused: result.SessionReused}
+	reported := false
+	count := func(value int) *int64 {
+		converted := int64(value)
+		return &converted
+	}
+	optional := func(value *int) *int64 {
+		if value == nil {
+			return nil
+		}
+		return count(*value)
+	}
+	switch {
+	case result.ACPUsage != nil || result.ACPContext != nil:
+		usage.Source = model.SourceACP
+		if u := result.ACPUsage; u != nil && (u.InputTokens != 0 || u.OutputTokens != 0 || u.TotalTokens != 0) {
+			usage.Input, usage.Output = count(u.InputTokens), count(u.OutputTokens)
+			usage.CacheRead, usage.CacheWrite = optional(u.CachedReadTokens), optional(u.CachedWriteTokens)
+			reported = true
+		}
+		if c := result.ACPContext; c != nil && c.Cost != nil && c.Cost.Currency == "USD" && c.Cost.Amount >= 0 {
+			cost := c.Cost.Amount
+			usage.SessionCost = &cost
+			reported = true
+		}
+	case result.Usage != nil:
+		u := result.Usage
+		usage.Source = model.SourceNativeCLI
+		if u.InputTokens != 0 || u.OutputTokens != 0 || u.CacheReadTokens != 0 || u.CacheWriteTokens != 0 {
+			usage.Input, usage.Output = &u.InputTokens, &u.OutputTokens
+			usage.CacheRead, usage.CacheWrite = &u.CacheReadTokens, &u.CacheWriteTokens
+			reported = true
+		}
+	}
+	if !reported {
+		return nil
+	}
+	return usage
 }

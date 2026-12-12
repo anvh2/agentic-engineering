@@ -41,6 +41,10 @@ func (m *memoryHistory) AppendChatMessages(ctx context.Context, _ model.Key, mes
 	return nil
 }
 
+func (m *memoryHistory) ChatUsage(context.Context) (model.UsageSummary, error) {
+	return model.UsageSummary{}, nil
+}
+
 func (m *memoryHistory) SaveChatSession(_ context.Context, _ model.Key, session json.RawMessage) error {
 	m.session = session
 	return nil

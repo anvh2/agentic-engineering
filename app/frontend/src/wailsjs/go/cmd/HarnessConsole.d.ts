@@ -8,6 +8,8 @@ export function BrowseRepository():Promise<string>;
 
 export function ChatHistory(arg1:chat.Key):Promise<chat.Conversation>;
 
+export function ChatUsage():Promise<chat.UsageSummary>;
+
 export function CurrentRepository():Promise<string>;
 
 export function DetectProjectTools():Promise<Array<desktop.MachineTool>>;

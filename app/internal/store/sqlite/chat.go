@@ -129,9 +129,20 @@ func (s *Coordination) AppendChatMessages(ctx context.Context, key chat.Key, mes
 			if err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO chat_messages(conversation_id, seq, role, author, body, blocks, error, created_at)
+			inserted, err := tx.ExecContext(ctx, `INSERT INTO chat_messages(conversation_id, seq, role, author, body, blocks, error, created_at)
 				VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM chat_messages WHERE conversation_id = ?), ?, ?, ?, ?, ?, ?)`,
-				id, id, message.Role, message.Author, message.Body, string(blocks), message.Error, utcNow()); err != nil {
+				id, id, message.Role, message.Author, message.Body, string(blocks), message.Error, utcNow())
+			if err != nil {
+				return err
+			}
+			if message.Usage == nil {
+				continue
+			}
+			messageID, err := inserted.LastInsertId()
+			if err != nil {
+				return err
+			}
+			if err := saveChatUsage(ctx, tx, id, messageID, *message.Usage); err != nil {
 				return err
 			}
 		}
@@ -176,4 +187,65 @@ func (s *Coordination) SaveSelectedProject(ctx context.Context, project string) 
 	_, err := s.db.ExecContext(ctx, `INSERT INTO desktop_preferences(name, value) VALUES ('SELECTED_PROJECT', ?)
 		ON CONFLICT(name) DO UPDATE SET value = excluded.value`, project)
 	return err
+}
+
+// saveChatUsage stores what the harness reported for one reply, in the
+// reply's own transaction. The harness reports its session cost cumulatively,
+// so a reply's share is the difference to the previous reply of the same live
+// session. When no earlier figure exists, or the counter went down, the share
+// is unknown and stays NULL: it is never guessed and never zero.
+func saveChatUsage(ctx context.Context, tx *sql.Tx, conversationID, messageID int64, usage chat.Usage) error {
+	var share *float64
+	if usage.SessionCost != nil {
+		if !usage.SessionReused {
+			share = usage.SessionCost
+		} else {
+			var previous sql.NullFloat64
+			err := tx.QueryRowContext(ctx, `SELECT u.cost_cumulative FROM chat_usage u
+				JOIN chat_messages m ON m.id = u.message_id
+				WHERE m.conversation_id = ? AND u.cost_cumulative IS NOT NULL
+				ORDER BY m.seq DESC LIMIT 1`, conversationID).Scan(&previous)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if previous.Valid && *usage.SessionCost >= previous.Float64 {
+				difference := *usage.SessionCost - previous.Float64
+				share = &difference
+			}
+		}
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO chat_usage(message_id, provider, source, input_tokens, cache_read, cache_write,
+		output_tokens, cost_cumulative, cost_usd_estimate, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		messageID, usage.Provider, usage.Source, usage.Input, usage.CacheRead, usage.CacheWrite, usage.Output,
+		usage.SessionCost, share, utcNow())
+	return err
+}
+
+// ChatUsage totals the stored usage of Director Chat replies per harness. It
+// counts each reply once, because a reply has at most one usage row, and it
+// never includes issue conversations, which are core turns with their own usage.
+func (s *Coordination) ChatUsage(ctx context.Context) (chat.UsageSummary, error) {
+	summary := chat.UsageSummary{Providers: []chat.ProviderUsage{}}
+	rows, err := s.db.QueryContext(ctx, `SELECT provider, count(*),
+		coalesce(sum(input_tokens), 0), coalesce(sum(cache_read), 0), coalesce(sum(cache_write), 0), coalesce(sum(output_tokens), 0),
+		count(cost_usd_estimate), coalesce(sum(cost_usd_estimate), 0)
+		FROM chat_usage GROUP BY provider ORDER BY provider`)
+	if err != nil {
+		return summary, fmt.Errorf("total chat usage: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var row chat.ProviderUsage
+		if err := rows.Scan(&row.Provider, &row.Replies, &row.Input, &row.CacheRead, &row.CacheWrite, &row.Output,
+			&row.CostReplies, &row.CostUSD); err != nil {
+			return summary, err
+		}
+		summary.Providers = append(summary.Providers, row)
+	}
+	if err := rows.Err(); err != nil {
+		return summary, err
+	}
+	err = s.db.QueryRowContext(ctx, `SELECT count(*) FROM chat_messages m
+		WHERE m.role = 'AGENT' AND NOT EXISTS (SELECT 1 FROM chat_usage u WHERE u.message_id = m.id)`).Scan(&summary.Unrecorded)
+	return summary, err
 }

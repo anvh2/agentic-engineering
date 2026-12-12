@@ -42,6 +42,8 @@ type Result struct {
 	ACPContext             *acpclient.ContextUsage         `json:"acpContext,omitempty"`
 	// scope identifies the configuration a native session was created for.
 	scope string
+	// harness is the harness that answered, Claude or Codex.
+	harness string
 }
 
 type ACP interface {
@@ -201,7 +203,14 @@ type runParams struct {
 	onStart      func(acpclient.Start)
 }
 
+// runPrompt runs one prompt and names the harness that answered it.
 func (h *Service) runPrompt(ctx context.Context, req runParams, emit func(string, string, string)) Result {
+	result := h.runHarness(ctx, req, emit)
+	result.harness = req.Harness
+	return result
+}
+
+func (h *Service) runHarness(ctx context.Context, req runParams, emit func(string, string, string)) Result {
 	name, path, dir, prompt := req.Harness, req.BinaryPath, req.Directory, req.Text
 	model, knowledgeDir := req.model, req.knowledgeDir
 	if strings.TrimSpace(prompt) == "" || len(prompt) > nativePromptLimit {

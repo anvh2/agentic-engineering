@@ -46,6 +46,54 @@ type Message struct {
 	// Error is why a reply did not finish; empty for a completed message.
 	Error string `json:"error"`
 	At    string `json:"at"`
+	// Usage is what the harness reported for this reply, stored beside it. It is
+	// never sent to the frontend with the message.
+	Usage *Usage `json:"-"`
+}
+
+// Where a reply's usage figures come from.
+const (
+	SourceACP       = "ACP"
+	SourceNativeCLI = "NATIVE_CLI"
+)
+
+// Usage is what the harness reported for one reply. A nil figure was not
+// reported; it is never stored as zero.
+type Usage struct {
+	// Provider is the harness that answered, Claude or Codex.
+	Provider string
+	// Source is SourceACP or SourceNativeCLI.
+	Source                               string
+	Input, CacheRead, CacheWrite, Output *int64
+	// SessionCost is the harness's cumulative session cost in USD, nil when not
+	// reported. A reply's own cost is derived from it by the store.
+	SessionCost *float64
+	// SessionReused says the cumulative cost continues the previous reply's
+	// live session; otherwise the counter started with this reply.
+	SessionReused bool
+}
+
+// ProviderUsage totals the stored usage of one harness's Chat replies.
+type ProviderUsage struct {
+	Provider string `json:"provider"`
+	// Replies is how many replies have a usage record.
+	Replies    int   `json:"replies"`
+	Input      int64 `json:"inputTokens"`
+	CacheRead  int64 `json:"cacheReadTokens"`
+	CacheWrite int64 `json:"cacheWriteTokens"`
+	Output     int64 `json:"outputTokens"`
+	// CostReplies is how many of those replies have a cost; the others report
+	// none, which is not a cost of zero.
+	CostReplies int     `json:"costReplies"`
+	CostUSD     float64 `json:"costUsd"`
+}
+
+// UsageSummary totals Director Chat usage, apart from issue spend.
+type UsageSummary struct {
+	Providers []ProviderUsage `json:"providers"`
+	// Unrecorded counts agent replies with no usage record: sent before usage
+	// was kept, failed before a report, or reported none.
+	Unrecorded int `json:"unrecorded"`
 }
 
 // Conversation is a stored conversation with its latest messages.
