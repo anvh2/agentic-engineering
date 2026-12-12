@@ -1,4 +1,4 @@
-package deliveries
+package delivery
 
 import (
 	"context"
@@ -8,49 +8,14 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/google/uuid"
-
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	deliveryapi "github.com/anvh2/agentic-engineering/app/internal/service/delivery/api"
+	"github.com/google/uuid"
+
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 )
-
-// ChangedRepository is one repository an execution attempt changed, with the
-// exact reviewed identity of its change. Unchanged repositories are not listed.
-type ChangedRepository struct {
-	ID             string
-	Name           string
-	Path           string
-	BaseCommit     string
-	SnapshotCommit string
-	PatchSHA256    string
-}
-
-// PlanInput is what the issue service knows about an accepted attempt.
-type PlanInput struct {
-	IssueUID     string
-	IssueKey     string
-	Title        string
-	ProjectID    string
-	Attempt      int
-	Repositories []ChangedRepository
-	// Linked are the project's repository keys; Dependencies are its declared
-	// repository dependencies.
-	Linked       []string
-	Dependencies []delivery.Dependency
-}
-
-// Choice is what the Director decided in the acceptance dialog.
-type Choice struct {
-	Policy delivery.Policy
-	Note   string
-	// PlanRevision is the revision of the plan the Director reviewed.
-	PlanRevision string
-	// RemoteAuthorized allows the push and draft pull requests, not merges.
-	RemoteAuthorized    bool
-	DependencyConfirmed bool
-}
 
 const maxSubject = 120
 
@@ -77,7 +42,7 @@ func deliveryBranch(issueKey string, attempt int, name string) string {
 	return fmt.Sprintf("delivery/%s-a%d-%s", key, attempt, repository)
 }
 
-func subject(in PlanInput) string {
+func subject(in deliveryapi.PlanInput) string {
 	title := strings.TrimSpace(in.Title)
 	if len(title) > maxSubject {
 		title = strings.ToValidUTF8(title[:maxSubject], "")
@@ -88,7 +53,7 @@ func subject(in PlanInput) string {
 // build computes the plan of an attempt and the blockers that would make a
 // delivery under the policy fail: a changed snapshot, an unknown target
 // branch, an unsupported remote. Everything it reads is read-only.
-func (s *Service) build(ctx context.Context, in PlanInput, policy delivery.Policy) (delivery.Plan, []string, error) {
+func (s *Service) build(ctx context.Context, in deliveryapi.PlanInput, policy delivery.Policy) (delivery.Plan, []string, error) {
 	logger := s.log.WithName("Service.build")
 	repositories := make([]delivery.Repository, 0, len(in.Repositories))
 	var blockers []string
@@ -128,7 +93,7 @@ func (s *Service) build(ctx context.Context, in PlanInput, policy delivery.Polic
 
 // integrityBlockers verifies that the repository still holds exactly the
 // reviewed change.
-func (s *Service) integrityBlockers(ctx context.Context, changed ChangedRepository) []string {
+func (s *Service) integrityBlockers(ctx context.Context, changed deliveryapi.ChangedRepository) []string {
 	logger := s.log.WithName("Service.integrityBlockers")
 	_, err := s.git.VerifySnapshot(ctx, changed.Path, reviewed(changed.BaseCommit, changed.SnapshotCommit, changed.PatchSHA256))
 	if errors.Is(err, workspace.ErrSnapshotChanged) {
@@ -142,7 +107,7 @@ func (s *Service) integrityBlockers(ctx context.Context, changed ChangedReposito
 }
 
 // remoteBlockers checks that a pull request can be opened for the repository.
-func (s *Service) remoteBlockers(ctx context.Context, changed ChangedRepository, target string) []string {
+func (s *Service) remoteBlockers(ctx context.Context, changed deliveryapi.ChangedRepository, target string) []string {
 	logger := s.log.WithName("Service.remoteBlockers")
 	origin, err := s.git.ResolveRemote(ctx, changed.Path, target)
 	if err != nil {
@@ -162,13 +127,13 @@ func reviewed(base, snapshot, patchSHA256 string) workspace.Reviewed {
 
 // Preview returns the plan the Director reviews before accepting, with every
 // blocker that would stop the delivery.
-func (s *Service) Preview(ctx context.Context, in PlanInput, policy delivery.Policy) (PlanView, error) {
+func (s *Service) Preview(ctx context.Context, in deliveryapi.PlanInput, policy delivery.Policy) (deliveryapi.PlanView, error) {
 	if !policy.Valid() {
-		return PlanView{}, erp.DeliveryInvalid
+		return deliveryapi.PlanView{}, erp.DeliveryInvalid
 	}
 	plan, blockers, err := s.build(ctx, in, policy)
 	if err != nil {
-		return PlanView{}, err
+		return deliveryapi.PlanView{}, err
 	}
 	return planView(plan, blockers), nil
 }
@@ -178,7 +143,7 @@ func (s *Service) Preview(ctx context.Context, in PlanInput, policy delivery.Pol
 // in the same transaction. It refuses a plan that differs from the one the
 // Director reviewed, a remote policy without explicit remote authorization,
 // and any blocker.
-func (s *Service) Prepare(ctx context.Context, in PlanInput, choice Choice) error {
+func (s *Service) Prepare(ctx context.Context, in deliveryapi.PlanInput, choice deliveryapi.Choice) error {
 	logger := s.log.WithName("Service.Prepare")
 	if !choice.Policy.Valid() {
 		return erp.DeliveryInvalid

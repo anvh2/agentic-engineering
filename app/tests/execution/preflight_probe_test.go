@@ -6,7 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -25,7 +26,7 @@ func TestUnprobeableHarnessPathFailsPreflightInsteadOfFallingBack(t *testing.T) 
 	t.Setenv("SHELL", broken) // after AddProject: only the Codex harness probes it
 	queueSuccess(f, map[string]string{"0/hello.txt": "after\n"})
 	f.StartIssue(t, p.IssueID, false)
-	failed := f.WaitIssue(t, p.IssueID, workflow.PhaseFailed)
+	failed := f.WaitIssue(t, p.IssueID, workflowapi.PhaseFailed)
 	if len(failed.Runs) != 0 {
 		t.Fatalf("an agent was dispatched although the reviewer's environment was never verified: %d runs", len(failed.Runs))
 	}

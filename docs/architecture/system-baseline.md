@@ -40,9 +40,9 @@ service/collaboration/chat ──▶ external/acpclient (pooled ACP adapters) �
 | External | `external/agent`, `external/acpclient`, `external/acpadapter` | Native harness launch and stream decoding; ACP chat sessions |
 | | `external/workspace`, `external/remote`, `external/registry`, `external/github`, `external/discovery` | Git worktrees and publishing, the hosting provider, package checks, knowledge fetch, CLI discovery |
 | Store | `store`, `store/sqlite`, `store/duckdb` | Transaction contract, typed persistence, migrations |
-| Shared | `models/apperr`, `pkg/*` | Error type, error catalog, IDs, build info. Business models live in their module (`service/<module>/model`) |
+| Shared | `pkg/*` | Error type, error catalog, IDs, build info. Contracts live in `service/<module>/api`, persisted models in `service/<module>/model`; a service reaches another domain only through them ([ADR-018](../v2/decisions.md)) |
 
-Dependencies point inward. Handlers use service contracts. Services decide transactions through the `store` contract without SQL. Stores and adapters use shared models only. Between services the direction is fixed: workflow above runtime and chat, those above collaboration, observability, team and knowledge, and the rest at the bottom. `app/tools/dependencies_test.go` enforces these rules in the normal test suite. Modules and their reasons: [ADR-018](../v2/decisions.md).
+Dependencies point inward. Handlers use service contracts. Services decide transactions through the `store` contract without SQL. Stores and adapters use shared models only. A service imports another domain only through its `api` and `model` packages, apart from `observability/tracing` and `observability/budget`; within a domain the direction is fixed (workflow above runtime, tracer above budget). `app/tools/dependencies_test.go` enforces these rules in the normal test suite. Modules and their reasons: [ADR-018](../v2/decisions.md).
 
 ## 3. Processes and background work
 
@@ -135,16 +135,16 @@ Boundaries that stay enforced:
 
 | Measure | `master` | PR #207 |
 |---|---:|---:|
-| Go production / test lines | 42,839 / 34,828 | 43,154 / 35,097 |
+| Go production / test lines | 42,850 / 34,828 | 43,460 / 35,313 |
 | Largest Go production file, lines | 1,761 | 924 |
-| Packages under `internal` / imports between them | 34 / 81 | 43 / 137 |
+| Packages under `internal` / imports between them | 34 / 81 | 54 / 168 |
 | Methods on `store` interfaces | 66 | 56 |
 | SQLite business tables | 37 | 22 |
 | SQLite declared / total indexes | 18 / 62 | 22 / 47 |
 | SQL migration lines | 1,238 | 1,828 |
 | Wails bound methods | 68 | 66 |
 
-The schema and the store contract got smaller. The Go code did not: splitting modules added packages, the import lines that connect them and about 300 production lines.
+The schema and the store contract got smaller. The Go code did not: splitting modules, then their `api` packages, added packages, the import lines that connect them and about 600 production lines.
 
 Earlier measurements (processes, checkpoint size, idle wakeups) are unchanged by this PR; see git history of this file.
 

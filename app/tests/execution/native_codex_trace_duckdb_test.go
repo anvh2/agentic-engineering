@@ -9,10 +9,13 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
+
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -51,7 +54,7 @@ func TestCodexRequestsPersistAndAcceptanceFinalizesTheTraceInDuckDB(t *testing.T
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(review)
 	f.Start(t)
-	view := f.Wait(t, workflow.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 	var observed *int
 	for _, run := range view.Runs {
 		if run.Harness == team.HarnessCodex {

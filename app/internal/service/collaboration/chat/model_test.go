@@ -11,6 +11,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
+	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 )
 
 type scriptedACP struct {
@@ -27,7 +28,7 @@ func (s *scriptedACP) Close() error { return nil }
 
 func TestRunACPPassesTheConfiguredModel(t *testing.T) {
 	pool := &scriptedACP{}
-	service := New(Config{}, logr.Discard(), pool)
+	service := New(Config{}, logr.Discard(), pool, knowledge.BuildKnowledgeContext)
 	result := service.runACP(context.Background(), acpclient.Prompt{Harness: "Codex", Model: "gpt-5-codex"}, &chatStream{name: "Codex"}, nil)
 	if result.Error != "" || pool.got.Model != "gpt-5-codex" {
 		t.Fatalf("model %q, error %q", pool.got.Model, result.Error)
@@ -38,7 +39,7 @@ func TestRunACPReportsModelFailuresActionably(t *testing.T) {
 	for _, cause := range []error{acpclient.ErrModelUnsupported, acpclient.ErrModelSelectionUnavailable, acpclient.ErrModelNotApplied} {
 		modelErr := &acpclient.ModelError{Harness: "Claude", Requested: "gpt-9", Available: []string{"Sonnet", "Opus"}, Err: cause}
 		pool := &scriptedACP{err: fmt.Errorf("start session: %w", modelErr)}
-		service := New(Config{}, logr.Discard(), pool)
+		service := New(Config{}, logr.Discard(), pool, knowledge.BuildKnowledgeContext)
 		result := service.runACP(context.Background(), acpclient.Prompt{Harness: "Claude", Model: "gpt-9"}, &chatStream{name: "Claude"}, nil)
 		for _, want := range []string{"gpt-9", cause.Error(), "Sonnet, Opus", "Default"} {
 			if !strings.Contains(result.Error, want) {
@@ -52,7 +53,7 @@ func TestRunACPReportsModelFailuresActionably(t *testing.T) {
 }
 
 func TestRunACPKeepsAdapterFailuresGeneric(t *testing.T) {
-	service := New(Config{}, logr.Discard(), &scriptedACP{err: errors.New("token sk-secret rejected")})
+	service := New(Config{}, logr.Discard(), &scriptedACP{err: errors.New("token sk-secret rejected")}, knowledge.BuildKnowledgeContext)
 	result := service.runACP(context.Background(), acpclient.Prompt{Harness: "Claude", Model: "opus"}, &chatStream{name: "Claude"}, nil)
 	if !strings.Contains(result.Error, "ACP request failed") || strings.Contains(result.Error, "sk-secret") {
 		t.Fatalf("error %q", result.Error)
@@ -67,7 +68,7 @@ func TestRunACPClassifiesAdapterInstallationFailures(t *testing.T) {
 		acpadapter.KindProtocol:     "ACP handshake",
 	} {
 		cause := acpadapter.NewError("Claude", kind, errors.New("token sk-secret rejected"))
-		service := New(Config{}, logr.Discard(), &scriptedACP{err: fmt.Errorf("start: %w", cause)})
+		service := New(Config{}, logr.Discard(), &scriptedACP{err: fmt.Errorf("start: %w", cause)}, knowledge.BuildKnowledgeContext)
 		// Only process failures carry text from the adapter; the others are
 		// written by the installer and name versions and hosts, not secrets.
 		foreign := kind == acpadapter.KindProtocol || kind == acpadapter.KindStart

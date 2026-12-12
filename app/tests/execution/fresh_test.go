@@ -10,8 +10,10 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -27,13 +29,13 @@ func exhaustRetries(t *testing.T, f *execfixture.Fixture) agent.TurnSpec {
 	if _, err := f.Service.Stop(f.IssueID); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, workflow.PhaseStopped)
+	f.Wait(t, workflowapi.PhaseStopped)
 	for range 2 {
 		f.AssigneeAdapter().QueueNativeError("provider unavailable")
 		f.Start(t)
-		f.Wait(t, workflow.PhaseFailed)
+		f.Wait(t, workflowapi.PhaseFailed)
 	}
-	if _, err := f.Service.Start(context.Background(), workflow.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueAttemptsExhausted) {
+	if _, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueAttemptsExhausted) {
 		t.Fatalf("fourth attempt: %v", err)
 	}
 	return first
@@ -57,10 +59,10 @@ func TestFreshStartContinuesAnExhaustedIssue(t *testing.T) {
 
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Claude, 100, 10, ptr(0.02))))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
-	if _, err := f.Service.Start(ctx, workflow.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
+	if _, err := f.Service.Start(ctx, workflowapi.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
 		t.Fatal(err)
 	}
-	view := f.Wait(t, workflow.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 
 	launch := f.AssigneeAdapter().Specs()[3]
 	if view.Attempt != 4 || view.FirstAttempt != 4 {
@@ -89,7 +91,7 @@ func TestFreshStartContinuesAnExhaustedIssue(t *testing.T) {
 	// The earlier cycle survives a restart, and acceptance still works.
 	f.Restart(t)
 	restored := f.View(t)
-	if restored.Phase != workflow.PhaseInReview || len(restored.Runs) != len(view.Runs) || restored.FirstAttempt != 4 {
+	if restored.Phase != workflowapi.PhaseInReview || len(restored.Runs) != len(view.Runs) || restored.FirstAttempt != 4 {
 		t.Fatalf("after restart: %s, %d runs, first %d", restored.Phase, len(restored.Runs), restored.FirstAttempt)
 	}
 	listed, err := f.Service.List(ctx)
@@ -108,14 +110,14 @@ func TestFreshStartWaitsForASurvivingProcess(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
-	failed := f.Wait(t, workflow.PhaseFailed)
+	failed := f.Wait(t, workflowapi.PhaseFailed)
 
 	gitDir := strings.TrimSpace(execfixture.Git(t, failed.Repositories[0].AssigneeDir, "rev-parse", "--absolute-git-dir"))
 	lease, err := agent.OpenLease(filepath.Join(gitDir, "agentic-engineering.lock"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := workflow.StartRequest{IssueID: f.IssueID, Fresh: true}
+	request := workflowapi.StartRequest{IssueID: f.IssueID, Fresh: true}
 	if _, err := f.Service.Start(context.Background(), request); !errors.Is(err, erp.IssueWorkspaceBusy) {
 		t.Fatalf("fresh start beside a live writer: %v", err)
 	}
@@ -132,7 +134,7 @@ func TestFreshStartWaitsForASurvivingProcess(t *testing.T) {
 	if _, err := f.Service.Start(context.Background(), request); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, workflow.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 }
 
 func TestFreshStartRefusesADirtyCurrentCheckout(t *testing.T) {
@@ -144,12 +146,12 @@ func TestFreshStartRefusesADirtyCurrentCheckout(t *testing.T) {
 	if _, err := f.Service.Stop(f.IssueID); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, workflow.PhaseStopped)
+	f.Wait(t, workflowapi.PhaseStopped)
 
-	if _, err := f.Service.Start(context.Background(), workflow.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
+	if _, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
 		t.Fatal(err)
 	}
-	view := f.Wait(t, workflow.PhaseFailed)
+	view := f.Wait(t, workflowapi.PhaseFailed)
 	if view.Error != erp.IssueWorkspaceDirty.Error() || len(f.AssigneeAdapter().Specs()) != 1 {
 		t.Fatalf("error = %q, native turns = %d", view.Error, len(f.AssigneeAdapter().Specs()))
 	}
@@ -161,19 +163,19 @@ func TestFreshStartRefusesADirtyCurrentCheckout(t *testing.T) {
 func TestRepeatedStartRequestRunsOnce(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	ctx := context.Background()
-	request := workflow.StartRequest{IssueID: f.IssueID, RequestID: "request-1"}
+	request := workflowapi.StartRequest{IssueID: f.IssueID, RequestID: "request-1"}
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	if _, err := f.Service.Start(ctx, request); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, workflow.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 
 	// The issue has moved to In Review; the repeat still returns its result.
 	repeated := func() {
 		t.Helper()
 		got, err := f.Service.Start(ctx, request)
-		if err != nil || got.Phase != workflow.PhaseInReview || got.Attempt != 1 {
+		if err != nil || got.Phase != workflowapi.PhaseInReview || got.Attempt != 1 {
 			t.Fatalf("repeat: %v, %s attempt %d", err, got.Phase, got.Attempt)
 		}
 	}
@@ -181,7 +183,7 @@ func TestRepeatedStartRequestRunsOnce(t *testing.T) {
 	f.Restart(t)
 	repeated()
 
-	for name, other := range map[string]workflow.StartRequest{
+	for name, other := range map[string]workflowapi.StartRequest{
 		"another intent": {IssueID: f.IssueID, RequestID: "request-1", Fresh: true},
 		"another issue":  {IssueID: "another-issue", RequestID: "request-1"},
 	} {
@@ -189,7 +191,7 @@ func TestRepeatedStartRequestRunsOnce(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, err := f.Service.Start(ctx, workflow.StartRequest{IssueID: f.IssueID, RequestID: strings.Repeat("x", 65)}); !errors.Is(err, erp.IssueInvalid) {
+	if _, err := f.Service.Start(ctx, workflowapi.StartRequest{IssueID: f.IssueID, RequestID: strings.Repeat("x", 65)}); !errors.Is(err, erp.IssueInvalid) {
 		t.Errorf("long request ID: %v", err)
 	}
 	if got := len(f.AssigneeAdapter().Specs()); got != 1 {

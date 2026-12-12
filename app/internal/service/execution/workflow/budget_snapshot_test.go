@@ -6,8 +6,11 @@ import (
 	"testing"
 	"time"
 
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/budget"
+
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 )
@@ -44,7 +47,7 @@ func TestRecurringBudgetDecisionResubmitsARefusedSnapshot(t *testing.T) {
 	}
 	trace.Configuration("filler", nil)
 
-	service, e := &Service{}, &execution{view: Execution{Attempt: 1}}
+	service, e := &Service{}, &execution{view: workflowapi.Execution{Attempt: 1}}
 	decide := func() {
 		service.recordBudgetDecision(e, trace, nil, configuration.DesktopSettings{BudgetCents: 100}, budget.Spend{}, 1_000_000,
 			budget.Verdict{Decision: budget.DecisionExceeded}, observability.CoverageStatusUnavailable)

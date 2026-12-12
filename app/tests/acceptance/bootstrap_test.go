@@ -9,11 +9,11 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-
-	"github.com/go-logr/logr"
-
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	"github.com/go-logr/logr"
+
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -135,7 +135,7 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	context1 := func(a *instance) string {
-		preview, err := runtime.NewContextBuilder(a.db).BuildExecutionContext(ctx, runtime.ExecutionContextSource{Profile: profiles[0]})
+		preview, err := runtime.NewContextBuilder(a.db, knowledge.BuildKnowledgeContext).BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{Profile: profiles[0]})
 		if err != nil {
 			t.Fatal(err)
 		}

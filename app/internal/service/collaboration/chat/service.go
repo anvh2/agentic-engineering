@@ -14,36 +14,19 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-logr/logr"
-
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
+	"github.com/go-logr/logr"
+
 	model "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 )
 
 const nativePromptLimit = 256 << 10
-
-type Result struct {
-	Output                 string                          `json:"output"`
-	Error                  string                          `json:"error"`
-	RunID                  string                          `json:"runId,omitempty"`
-	EstimatedContextTokens int64                           `json:"estimatedContextTokens,omitempty"`
-	KnowledgeEvents        []knowledge.KnowledgeTraceEvent `json:"knowledgeEvents,omitempty"`
-	SessionID              string                          `json:"sessionId,omitempty"`
-	SessionReused          bool                            `json:"sessionReused,omitempty"`
-	SessionResumed         bool                            `json:"sessionResumed,omitempty"`
-	Commands               []acpclient.Command             `json:"commands"`
-	ACPUsage               *acpclient.Usage                `json:"acpUsage,omitempty"`
-	ACPContext             *acpclient.ContextUsage         `json:"acpContext,omitempty"`
-	// scope identifies the configuration a native session was created for.
-	scope string
-	// harness is the harness that answered, Claude or Codex.
-	harness string
-}
 
 type ACP interface {
 	Run(context.Context, acpclient.Prompt, func(acpclient.Update), func(acpclient.Start)) (acpclient.Result, error)
@@ -55,30 +38,23 @@ type Config struct {
 	CacheDir string
 }
 
-type Events struct {
-	Chat      func(name, kind, body string)
-	Knowledge func(knowledge.KnowledgeTraceEvent)
-}
-
-// RolePreferences reads the owner's explicit skill exclusions for a role and
-// harness (CLAUDE or CODEX): the store Working turns read.
-type RolePreferences func(ctx context.Context, role, harness string) ([]string, error)
-
 type Service struct {
 	log logr.Logger
 	cfg Config
 	acp ACP
+	// knowledge selects what an agent's conversation starts with.
+	knowledge knowledgeapi.Loader
 
 	mu          sync.Mutex
 	history     History
-	preferences RolePreferences
+	preferences chatapi.RolePreferences
 	active      map[string]context.CancelFunc
 	closed      bool
 	runs        sync.WaitGroup
 }
 
-func New(cfg Config, logger logr.Logger, pool ACP) *Service {
-	return &Service{log: logger, cfg: cfg, acp: pool, active: make(map[string]context.CancelFunc)}
+func New(cfg Config, logger logr.Logger, pool ACP, load knowledgeapi.Loader) *Service {
+	return &Service{log: logger, cfg: cfg, acp: pool, knowledge: load, active: make(map[string]context.CancelFunc)}
 }
 
 func (h *Service) removeTemporaryDirectory(path string) {
@@ -115,25 +91,18 @@ func consoleTarget(ctx context.Context, name, path, dir string) (string, string,
 	return status.Path, dir, nil
 }
 
-type Prompt struct {
-	Harness    string
-	BinaryPath string
-	Directory  string
-	Text       string
-}
-
-func (h *Service) RunPrompt(ctx context.Context, req Prompt, events Events) Result {
+func (h *Service) RunPrompt(ctx context.Context, req chatapi.Prompt, events chatapi.Events) chatapi.Result {
 	ctx, finish, err := h.beginRun(ctx, req.Harness)
 	if err != nil {
-		return Result{Error: err.Error()}
+		return chatapi.Result{Error: err.Error()}
 	}
 	defer finish()
 	if strings.TrimSpace(req.Text) == "" || len(req.Text) > nativePromptLimit {
-		return Result{Error: "prompt is empty or too long"}
+		return chatapi.Result{Error: "prompt is empty or too long"}
 	}
 	key := model.Key{Harness: req.Harness}
 	// Console prompts are independent, so they carry no earlier conversation.
-	return h.recorded(ctx, key, req.Harness, req.Text, events, func(events Events, _ model.Conversation) Result {
+	return h.recorded(ctx, key, req.Harness, req.Text, events, func(events chatapi.Events, _ model.Conversation) runResult {
 		params := runParams{Prompt: req, conversation: "console"}
 		return h.runPrompt(ctx, params, events.Chat)
 	})
@@ -160,19 +129,8 @@ func (h *Service) beginRun(ctx context.Context, name string) (context.Context, f
 	return ctx, end, nil
 }
 
-// sessionReport is the part of a result kept for the conversation.
-type sessionReport struct {
-	SessionID string `json:"sessionId"`
-	// Scope guards a resume: the harness, directory, knowledge and role must
-	// still be the ones the session was created for.
-	Scope      string                  `json:"scope,omitempty"`
-	Commands   []acpclient.Command     `json:"commands"`
-	ACPUsage   *acpclient.Usage        `json:"acpUsage,omitempty"`
-	ACPContext *acpclient.ContextUsage `json:"acpContext,omitempty"`
-}
-
 type runParams struct {
-	Prompt
+	chatapi.Prompt
 	launch       agent.LaunchConfig
 	model        string
 	knowledgeDir string
@@ -183,17 +141,15 @@ type runParams struct {
 }
 
 // runPrompt runs one prompt and names the harness that answered it.
-func (h *Service) runPrompt(ctx context.Context, req runParams, emit func(string, string, string)) Result {
-	result := h.runHarness(ctx, req, emit)
-	result.harness = req.Harness
-	return result
+func (h *Service) runPrompt(ctx context.Context, req runParams, emit func(string, string, string)) runResult {
+	return runResult{Result: h.runHarness(ctx, req, emit), harness: req.Harness}
 }
 
-func (h *Service) runHarness(ctx context.Context, req runParams, emit func(string, string, string)) Result {
+func (h *Service) runHarness(ctx context.Context, req runParams, emit func(string, string, string)) chatapi.Result {
 	name, path, dir, prompt := req.Harness, req.BinaryPath, req.Directory, req.Text
 	model, knowledgeDir := req.model, req.knowledgeDir
 	if strings.TrimSpace(prompt) == "" || len(prompt) > nativePromptLimit {
-		return Result{Error: "prompt is empty or too long"}
+		return chatapi.Result{Error: "prompt is empty or too long"}
 	}
 	var err error
 	standalone := strings.TrimSpace(dir) == ""
@@ -228,7 +184,7 @@ func (h *Service) runHarness(ctx context.Context, req runParams, emit func(strin
 	return h.runACP(ctx, acpPrompt, stream, req.onStart)
 }
 
-func (h *Service) runACP(ctx context.Context, req acpclient.Prompt, stream *chatStream, onStart func(acpclient.Start)) Result {
+func (h *Service) runACP(ctx context.Context, req acpclient.Prompt, stream *chatStream, onStart func(acpclient.Start)) chatapi.Result {
 	stream.activity("Connecting to " + req.Harness + " ACP…")
 	updates := func(update acpclient.Update) {
 		stream.text(update.Text)
@@ -258,7 +214,7 @@ func (h *Service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 		}
 	}
 	outcome, err := h.acp.Run(ctx, req, updates, started)
-	result := Result{
+	result := chatapi.Result{
 		Output:         stream.answer.String(),
 		SessionID:      outcome.SessionID,
 		SessionReused:  outcome.SessionReused,
@@ -292,12 +248,12 @@ func (h *Service) runACP(ctx context.Context, req acpclient.Prompt, stream *chat
 
 // failure tells the owner which operation failed, and why when the error names
 // a public reason. Any other cause stays in the application log.
-func (h *Service) failure(err error, operation string) Result {
+func (h *Service) failure(err error, operation string) chatapi.Result {
 	h.log.Error(err, "chat operation failed", "operation", operation)
 	if reason := erp.Public(err); reason != erp.Internal {
-		return Result{Error: "Unable to " + operation + ": " + reason.Error()}
+		return chatapi.Result{Error: "Unable to " + operation + ": " + reason.Error()}
 	}
-	return Result{Error: "Unable to " + operation}
+	return chatapi.Result{Error: "Unable to " + operation}
 }
 
 func (h *Service) StopPrompt(name string) {
@@ -344,24 +300,14 @@ func (h *Service) OpenTerminal(ctx context.Context, name, path, dir string) erro
 	).Run()
 }
 
-type AgentPrompt struct {
-	Harness    string
-	BinaryPath string
-	Model      string
-	ProjectID  string // empty outside any project
-	Author     string // the agent's display name
-	Knowledge  knowledge.KnowledgeContextRequest
-	Text       string
-}
-
-func (h *Service) RunAgentPrompt(ctx context.Context, req AgentPrompt, events Events) Result {
+func (h *Service) RunAgentPrompt(ctx context.Context, req chatapi.AgentPrompt, events chatapi.Events) chatapi.Result {
 	ctx, finish, err := h.beginRun(ctx, req.Harness)
 	if err != nil {
-		return Result{Error: err.Error()}
+		return chatapi.Result{Error: err.Error()}
 	}
 	defer finish()
 	if strings.TrimSpace(req.Text) == "" || len(req.Text) > nativePromptLimit {
-		return Result{Error: "prompt is empty or too long"}
+		return chatapi.Result{Error: "prompt is empty or too long"}
 	}
 	key := model.Key{AgentID: req.Knowledge.AgentID, ProjectID: req.ProjectID}
 	// The native session is scoped the same way as the stored conversation.
@@ -373,29 +319,29 @@ func (h *Service) RunAgentPrompt(ctx context.Context, req AgentPrompt, events Ev
 	if err != nil {
 		return h.failure(err, "identify the conversation")
 	}
-	return h.recorded(ctx, key, req.Author, req.Text, events, func(events Events, earlier model.Conversation) Result {
+	return h.recorded(ctx, key, req.Author, req.Text, events, func(events chatapi.Events, earlier model.Conversation) runResult {
 		return h.runAgentPrompt(ctx, req, string(identity), earlier, events)
 	})
 }
 
-func (h *Service) runAgentPrompt(ctx context.Context, req AgentPrompt, conversationKey string, earlier model.Conversation, events Events) Result {
+func (h *Service) runAgentPrompt(ctx context.Context, req chatapi.AgentPrompt, conversationKey string, earlier model.Conversation, events chatapi.Events) runResult {
 	name, path, modelName, request, prompt := req.Harness, req.BinaryPath, req.Model, req.Knowledge, req.Text
 	launch, err := h.launch(ctx, name, request.Role)
 	if errors.Is(err, agent.ErrLaunchOverrideUnsupported) {
 		h.log.Error(err, "refuse chat prompt", "harness", name)
-		return Result{Error: "This role has skill exclusions that " + name + " cannot enforce. Remove them in the role's native capabilities, or chat through Claude."}
+		return runResult{Result: chatapi.Result{Error: "This role has skill exclusions that " + name + " cannot enforce. Remove them in the role's native capabilities, or chat through Claude."}}
 	} else if err != nil {
-		return h.failure(err, "resolve the role's launch configuration")
+		return runResult{Result: h.failure(err, "resolve the role's launch configuration")}
 	}
-	selected, err := knowledge.BuildKnowledgeContext(ctx, request)
+	selected, err := h.knowledge(ctx, request)
 	if err != nil {
-		return h.failure(err, "load engineering knowledge")
+		return runResult{Result: h.failure(err, "load engineering knowledge")}
 	}
 	if selected.Directory != "" {
 		defer h.removeTemporaryDirectory(selected.Directory)
 	}
 	runID := fmt.Sprintf("%d", time.Now().UnixNano())
-	record := func(event knowledge.KnowledgeTraceEvent) {
+	record := func(event knowledgeapi.KnowledgeTraceEvent) {
 		event.RunID = runID
 		event.AgentID = request.AgentID
 		event.At = time.Now().UTC().Format(time.RFC3339Nano)
@@ -434,7 +380,7 @@ func (h *Service) runAgentPrompt(ctx context.Context, req AgentPrompt, conversat
 	if selected.Directory == "" {
 		selected.Directory, err = os.MkdirTemp("", "ae-knowledge-run-*")
 		if err != nil {
-			return h.failure(err, "create a temporary knowledge directory")
+			return runResult{Result: h.failure(err, "create a temporary knowledge directory")}
 		}
 		defer h.removeTemporaryDirectory(selected.Directory)
 	}
@@ -444,7 +390,7 @@ func (h *Service) runAgentPrompt(ctx context.Context, req AgentPrompt, conversat
 		digest := sha256.Sum256([]byte(name + "\x00" + conversationKey))
 		request.RepositoryDir = filepath.Join(h.cfg.CacheDir, "acp-chat", fmt.Sprintf("%x", digest[:12]))
 		if mkdirErr := os.MkdirAll(request.RepositoryDir, 0700); mkdirErr != nil {
-			return h.failure(mkdirErr, "create a conversation directory")
+			return runResult{Result: h.failure(mkdirErr, "create a conversation directory")}
 		}
 	}
 	var followUp strings.Builder
@@ -494,10 +440,10 @@ func (h *Service) runAgentPrompt(ctx context.Context, req AgentPrompt, conversat
 				events.Chat(name, "activity", fmt.Sprintf("Restored %d earlier messages (about %d tokens)", remembered, (len(memory)+3)/4))
 			}
 		}
-		record(knowledge.KnowledgeTraceEvent{Kind: "execution.started"})
+		record(knowledgeapi.KnowledgeTraceEvent{Kind: "execution.started"})
 	}
 	params := runParams{
-		Prompt: Prompt{
+		Prompt: chatapi.Prompt{
 			Harness:    name,
 			BinaryPath: path,
 			Directory:  request.RepositoryDir,
@@ -523,7 +469,7 @@ func (h *Service) runAgentPrompt(ctx context.Context, req AgentPrompt, conversat
 	if result.Error != "" {
 		outcome = "execution.failed"
 	}
-	record(knowledge.KnowledgeTraceEvent{Kind: outcome})
+	record(knowledgeapi.KnowledgeTraceEvent{Kind: outcome})
 	result.KnowledgeEvents = selected.Events
 	return result
 }

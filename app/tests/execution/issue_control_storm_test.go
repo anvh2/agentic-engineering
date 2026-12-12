@@ -9,7 +9,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 	"github.com/google/uuid"
 )
@@ -27,7 +27,7 @@ func TestConcurrentControlsLaunchOneTurn(t *testing.T) {
 	if _, err := f.Service.Stop(f.IssueID); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, workflow.PhaseStopped)
+	f.Wait(t, workflowapi.PhaseStopped)
 	launched := len(f.AssigneeAdapter().Specs())
 	for range 8 {
 		f.AssigneeAdapter().Queue(f.Hang(nil, started))
@@ -51,11 +51,11 @@ func TestConcurrentControlsLaunchOneTurn(t *testing.T) {
 	}
 	for range 3 {
 		control(func() error {
-			_, err := f.Service.Start(context.Background(), workflow.StartRequest{IssueID: f.IssueID})
+			_, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: f.IssueID})
 			return err
 		})
 		control(func() error {
-			_, err := f.Service.Start(context.Background(), workflow.StartRequest{IssueID: f.IssueID, Fresh: true})
+			_, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: f.IssueID, Fresh: true})
 			return err
 		})
 	}
@@ -86,5 +86,5 @@ func TestConcurrentControlsLaunchOneTurn(t *testing.T) {
 	if _, err := f.Service.Stop(f.IssueID); err != nil {
 		t.Fatalf("stop after the storm: %v", err)
 	}
-	f.Wait(t, workflow.PhaseStopped)
+	f.Wait(t, workflowapi.PhaseStopped)
 }

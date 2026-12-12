@@ -9,9 +9,11 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -62,7 +64,7 @@ func TestKnowledgePathsAndAccessStayStableAcrossTurnsAndRecovery(t *testing.T) {
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Claude)))
 	f.Start(t)
-	view := f.Wait(t, workflow.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 	specs := specsWithAccess(f.ReviewerAdapter().Specs(), agent.AccessReview)
 	if len(specs) != 2 {
 		t.Fatalf("reviewer turns = %d", len(specs))
@@ -111,10 +113,10 @@ func TestKnowledgeDirectorySurvivesRetryAndIsReplacedByFreshStart(t *testing.T) 
 	}
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Claude)))
-	if _, err := f.Service.Start(context.Background(), workflow.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
+	if _, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, workflow.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 	if _, err := os.Stat(oldDir); !os.IsNotExist(err) {
 		t.Fatalf("fresh start retained the abandoned knowledge directory: %v", err)
 	}

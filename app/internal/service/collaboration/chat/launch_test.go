@@ -7,10 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-logr/logr"
-
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
+	"github.com/go-logr/logr"
 )
 
 // preferenceStore stands in for the role preference store Working turns
@@ -24,7 +25,7 @@ func (p preferenceStore) read(_ context.Context, role, harness string) ([]string
 // Chat resolves an agent's launch from the same role preferences and
 // agent.ResolveLaunch as a Working turn, under the NATIVE profile.
 func TestChatLaunchResolvesRolePreferences(t *testing.T) {
-	service := New(Config{}, logr.Discard(), &scriptedACP{})
+	service := New(Config{}, logr.Discard(), &scriptedACP{}, knowledge.BuildKnowledgeContext)
 	if launch, err := service.launch(context.Background(), "Claude", "Developer"); err != nil || launch.Fingerprint() != agent.LaunchNative {
 		t.Fatalf("without a store every native default is inherited: %+v %v", launch, err)
 	}
@@ -47,13 +48,13 @@ func TestChatLaunchResolvesRolePreferences(t *testing.T) {
 // knowledge is built and no adapter is asked.
 func TestChatRefusesUnenforceableExclusions(t *testing.T) {
 	pool := &scriptedACP{}
-	service := New(Config{Timeout: 5e9}, logr.Discard(), pool)
+	service := New(Config{Timeout: 5e9}, logr.Discard(), pool, knowledge.BuildKnowledgeContext)
 	service.UseHistory(&memoryHistory{})
 	service.UsePreferences(preferenceStore{"Developer/CODEX": {"comfy"}}.read)
-	result := service.RunAgentPrompt(context.Background(), AgentPrompt{
+	result := service.RunAgentPrompt(context.Background(), chatapi.AgentPrompt{
 		Harness: "Codex", Author: "Dev", Text: "hello",
-		Knowledge: knowledge.KnowledgeContextRequest{AgentID: "agent-1", Role: "Developer"},
-	}, Events{})
+		Knowledge: knowledgeapi.KnowledgeContextRequest{AgentID: "agent-1", Role: "Developer"},
+	}, chatapi.Events{})
 	if !strings.Contains(result.Error, "cannot enforce") || pool.got.Harness != "" {
 		t.Fatalf("result %+v, adapter asked %+v", result, pool.got)
 	}

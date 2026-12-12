@@ -7,7 +7,9 @@ import (
 	"slices"
 	"strings"
 
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
@@ -33,21 +35,6 @@ const (
 	// the runtime reads.
 	disputeMarker = "DISPUTE:"
 )
-
-// rejection is the runtime's judgement of the reviewer's latest request for
-// changes in the current attempt: which content it rejected. A second rejection
-// of the same content is escalated. It is persisted with the checkpoint; the review and
-// message text stay in the store and are read from there.
-type rejection struct {
-	Trees   []string `json:"trees"`   // the content rejected, per repository
-	Message int64    `json:"message"` // last collaboration message once recorded
-	Runs    int      `json:"runs"`    // runs recorded once the review finished
-
-	// Set only when the rejection was escalated.
-	Escalated string `json:"escalated,omitempty"` // EscalationDisputed or EscalationStalled
-	Since     int64  `json:"since,omitempty"`     // the assignee's answer follows this message
-	Evidence  int    `json:"evidence,omitempty"`  // passing test commands the assignee ran since the previous rejection
-}
 
 // summaryInputs is what the execution summary reads from the store: the review
 // and message text are not kept in memory.
@@ -80,7 +67,7 @@ func disputeLines(body string) []string {
 
 // assigneeEvidence counts the passing test commands the assignee's turns ran
 // after the given number of runs.
-func assigneeEvidence(view Execution, since int) int {
+func assigneeEvidence(view workflowapi.Execution, since int) int {
 	turns := map[string]bool{}
 	for _, run := range view.Runs[min(since, len(view.Runs)):] {
 		if run.Duty == runtimemodel.DutyAssignee {
@@ -132,7 +119,7 @@ func (s *Service) summarizeLocked(e *execution, in summaryInputs) {
 // answer. A read that fails leaves its part marked unavailable.
 func (s *Service) readSummaryInputs(ctx context.Context, e *execution) summaryInputs {
 	s.mu.Lock()
-	view := Execution{Attempt: e.view.Attempt, Runs: slices.Clone(e.view.Runs)}
+	view := workflowapi.Execution{Attempt: e.view.Attempt, Runs: slices.Clone(e.view.Runs)}
 	objectives := append(slices.Clone(e.history), e.view.ObjectiveID)
 	assignee := e.assignee.profile.Username
 	var escalated *rejection
@@ -163,14 +150,14 @@ func (s *Service) readSummaryInputs(ctx context.Context, e *execution) summaryIn
 }
 
 // recordedUsage totals the provider usage the turn store holds for the runs.
-func (s *Service) recordedUsage(ctx context.Context, view Execution, objectives []string) string {
+func (s *Service) recordedUsage(ctx context.Context, view workflowapi.Execution, objectives []string) string {
 	known := make(map[string]bool, len(view.Runs))
 	for _, run := range view.Runs {
 		known[run.TurnID] = true
 	}
 	var turns []runtimemodel.TurnSummary
 	for _, objectiveID := range objectives {
-		recorded, err := s.runtime.ListTurns(ctx, objectiveID, collaboration.MaxReadLimit)
+		recorded, err := s.runtime.ListTurns(ctx, objectiveID, collaborationapi.MaxReadLimit)
 		if err != nil {
 			return "Usage: unavailable, the recorded usage could not be read."
 		}
@@ -187,20 +174,20 @@ func (s *Service) recordedUsage(ctx context.Context, view Execution, objectives 
 // executionSummary explains an outcome from persisted execution data only: no
 // model writes it. The Activity view shows it on one line, so its parts are
 // sentences.
-func executionSummary(view Execution, last *rejection, maxRounds int, in summaryInputs) string {
+func executionSummary(view workflowapi.Execution, last *rejection, maxRounds int, in summaryInputs) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Execution summary, attempt %d. ", view.Attempt)
 	switch view.Phase {
-	case PhaseInReview:
+	case workflowapi.PhaseInReview:
 		b.WriteString("Outcome: IN_REVIEW, the implementation was independently approved. ")
-	case PhaseStopped:
+	case workflowapi.PhaseStopped:
 		b.WriteString(stoppedOutcome(view.Cause))
 	default:
 		fmt.Fprintf(&b, "Outcome: %s: %s. ", view.Phase, cmp.Or(view.Error, "no reason was recorded"))
 	}
 	fmt.Fprintf(&b, "Review rounds: %d of %d. ", view.ReviewRounds, maxRounds)
 	b.WriteString(completedWork(view))
-	if view.Phase != PhaseInReview && in.findings != "" {
+	if view.Phase != workflowapi.PhaseInReview && in.findings != "" {
 		fmt.Fprintf(&b, "Unresolved findings (latest review requesting changes): %s ", sentence(in.findings))
 	}
 	if last != nil {
@@ -213,17 +200,17 @@ func executionSummary(view Execution, last *rejection, maxRounds int, in summary
 
 // stoppedOutcome describes a STOPPED run by its recorded cause. Only an
 // owner stop is attributed to the Director.
-func stoppedOutcome(cause Cause) string {
+func stoppedOutcome(cause workflowapi.Cause) string {
 	switch cause {
-	case CauseOwnerStop:
+	case workflowapi.CauseOwnerStop:
 		return "Outcome: STOPPED by the Director before completion. "
-	case CauseShutdown:
+	case workflowapi.CauseShutdown:
 		return "Outcome: STOPPED because the application shut down before completion. "
 	}
 	return "Outcome: STOPPED before completion; no owner stop was recorded. "
 }
 
-func completedWork(view Execution) string {
+func completedWork(view workflowapi.Execution) string {
 	var b strings.Builder
 	var purposes []string
 	counts := map[string]int{}
@@ -299,11 +286,11 @@ func latestHandoff(handoff string) string {
 	return fmt.Sprintf("Assignee's latest handoff: %s ", sentence(handoff))
 }
 
-func nextAction(view Execution) string {
+func nextAction(view workflowapi.Execution) string {
 	switch view.Phase {
-	case PhaseInReview:
+	case workflowapi.PhaseInReview:
 		return "review the approved change, then accept it or comment with guidance"
-	case PhaseStopped:
+	case workflowapi.PhaseStopped:
 		return "retry to resume the work, or start fresh"
 	}
 	return cmp.Or(view.Error, "read the Execution Log, then retry or start fresh")
@@ -311,7 +298,7 @@ func nextAction(view Execution) string {
 
 // usageSummary totals the provider-reported usage of the runs. Runs without a
 // report are not estimated: the totals are then a lower bound and say so.
-func usageSummary(runs []Run) string {
+func usageSummary(runs []workflowapi.Run) string {
 	a := aggregate(runs)
 	if a.Reported == 0 && a.Partial == 0 {
 		return fmt.Sprintf("Usage: no turn reported usage (0 of %d).", a.Finished)

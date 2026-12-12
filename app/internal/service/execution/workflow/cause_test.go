@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/go-logr/logr"
 )
 
@@ -25,27 +25,27 @@ func TestAFailedSaveKeepsItsCauseAfterLaterSavesSucceed(t *testing.T) {
 	if err := s.persistLocked(e); err != nil || e.persistErr != nil {
 		t.Fatalf("save: %v, %v", err, e.persistErr)
 	}
-	if e.view.Cause != CauseCheckpoint {
-		t.Fatalf("cause = %q, want %q", e.view.Cause, CauseCheckpoint)
+	if e.view.Cause != workflowapi.CauseCheckpoint {
+		t.Fatalf("cause = %q, want %q", e.view.Cause, workflowapi.CauseCheckpoint)
 	}
-	e.setCauseLocked(CauseOwnerStop)
-	if e.view.Cause != CauseCheckpoint {
+	e.setCauseLocked(workflowapi.CauseOwnerStop)
+	if e.view.Cause != workflowapi.CauseCheckpoint {
 		t.Fatalf("cause = %q after a later stop", e.view.Cause)
 	}
 }
 
 func TestOnlyAnOwnerStopIsDescribedAsStoppedByTheDirector(t *testing.T) {
-	for cause, want := range map[Cause]string{
-		CauseOwnerStop: "STOPPED by the Director",
-		CauseShutdown:  "application shut down",
-		"":             "no owner stop was recorded",
+	for cause, want := range map[workflowapi.Cause]string{
+		workflowapi.CauseOwnerStop: "STOPPED by the Director",
+		workflowapi.CauseShutdown:  "application shut down",
+		"":                         "no owner stop was recorded",
 	} {
-		view := Execution{Phase: PhaseStopped, Attempt: 1, Cause: cause}
+		view := workflowapi.Execution{Phase: workflowapi.PhaseStopped, Attempt: 1, Cause: cause}
 		summary := executionSummary(view, nil, 3, summaryInputs{})
 		if !strings.Contains(summary, want) {
 			t.Fatalf("cause %q: %s", cause, summary)
 		}
-		if cause != CauseOwnerStop && strings.Contains(summary, "by the Director before") {
+		if cause != workflowapi.CauseOwnerStop && strings.Contains(summary, "by the Director before") {
 			t.Fatalf("cause %q is blamed on the Director: %s", cause, summary)
 		}
 	}

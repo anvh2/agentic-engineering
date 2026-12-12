@@ -7,9 +7,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
+	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/go-logr/logr"
 
-	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	model "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
 )
 
@@ -55,7 +57,7 @@ func (m *memoryHistory) SaveChatRepository(context.Context, model.Key, string) e
 func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
 	key := model.Key{Harness: "Claude"}
 	service := func(history History) *Service {
-		s := New(Config{}, logr.Discard(), nil)
+		s := New(Config{}, logr.Discard(), nil, knowledge.BuildKnowledgeContext)
 		if history != nil {
 			s.UseHistory(history)
 		}
@@ -66,8 +68,8 @@ func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
 		history := &memoryHistory{}
 		ctx, cancel := context.WithCancel(context.Background())
 		var forwarded int
-		events := Events{Chat: func(string, string, string) { forwarded++ }}
-		result := service(history).recorded(ctx, key, "Claude", "hello", events, func(events Events, earlier model.Conversation) Result {
+		events := chatapi.Events{Chat: func(string, string, string) { forwarded++ }}
+		result := service(history).recorded(ctx, key, "Claude", "hello", events, func(events chatapi.Events, earlier model.Conversation) runResult {
 			if len(earlier.Messages) != 0 {
 				t.Fatalf("nothing came before this prompt: %+v", earlier)
 			}
@@ -80,7 +82,7 @@ func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
 			events.Chat("Claude", "tool", `{"id":"t1","label":"","status":"completed","output":"ok"}`)
 			events.Chat("Claude", "activity", "Thinking…")
 			cancel() // The Director stops the run.
-			return Result{Output: "partial", Error: "prompt cancelled or timed out", SessionID: "s-1"}
+			return runResult{Result: chatapi.Result{Output: "partial", Error: "prompt cancelled or timed out", SessionID: "s-1"}}
 		})
 		if len(history.messages) != 2 || forwarded != 5 || result.Error != "prompt cancelled or timed out" {
 			t.Fatalf("messages=%+v forwarded=%d result=%+v", history.messages, forwarded, result)
@@ -101,9 +103,9 @@ func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
 
 	t.Run("nothing is sent when the prompt cannot be stored", func(t *testing.T) {
 		for _, history := range []History{nil, &memoryHistory{failAfter: 1}} {
-			result := service(history).recorded(context.Background(), key, "Claude", "hello", Events{}, func(Events, model.Conversation) Result {
+			result := service(history).recorded(context.Background(), key, "Claude", "hello", chatapi.Events{}, func(chatapi.Events, model.Conversation) runResult {
 				t.Fatal("must not run an unrecorded prompt")
-				return Result{}
+				return runResult{Result: chatapi.Result{}}
 			})
 			if result.Error == "" {
 				t.Fatal("expected an error")
@@ -113,8 +115,8 @@ func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
 
 	t.Run("a lost reply is reported", func(t *testing.T) {
 		history := &memoryHistory{failAfter: 2}
-		result := service(history).recorded(context.Background(), key, "Claude", "hello", Events{}, func(Events, model.Conversation) Result {
-			return Result{Output: "answer"}
+		result := service(history).recorded(context.Background(), key, "Claude", "hello", chatapi.Events{}, func(chatapi.Events, model.Conversation) runResult {
+			return runResult{Result: chatapi.Result{Output: "answer"}}
 		})
 		if result.Output != "answer" || result.Error != "the reply could not be saved" {
 			t.Fatalf("result = %+v", result)
@@ -180,13 +182,13 @@ func TestConversationHistoryReadOnlyForAgentRecap(t *testing.T) {
 		{model.Key{AgentID: "engineer"}, 1},
 	} {
 		history := &memoryHistory{messages: []model.Message{{Role: model.Director, Body: "earlier"}}}
-		service := New(Config{}, logr.Discard(), nil)
+		service := New(Config{}, logr.Discard(), nil, knowledge.BuildKnowledgeContext)
 		service.UseHistory(history)
-		result := service.recorded(context.Background(), tc.key, "Codex", "continue", Events{}, func(_ Events, earlier model.Conversation) Result {
+		result := service.recorded(context.Background(), tc.key, "Codex", "continue", chatapi.Events{}, func(_ chatapi.Events, earlier model.Conversation) runResult {
 			if len(earlier.Messages) != tc.reads {
 				t.Errorf("key %+v got %d prior messages", tc.key, len(earlier.Messages))
 			}
-			return Result{Output: "done"}
+			return runResult{Result: chatapi.Result{Output: "done"}}
 		})
 		if result.Error != "" || history.reads != tc.reads || len(history.messages) != 3 {
 			t.Fatalf("key %+v: %d history reads, %d saved messages, error %q", tc.key, history.reads, len(history.messages), result.Error)

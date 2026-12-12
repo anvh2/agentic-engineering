@@ -11,10 +11,10 @@ import (
 	"strings"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	model "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
+	configurationapi "github.com/anvh2/agentic-engineering/app/internal/service/configuration/api"
 )
 
-type Status = model.Status
+type Status = configurationapi.Status
 
 func candidates(name, home string) ([]string, error) {
 	paths := []string{}

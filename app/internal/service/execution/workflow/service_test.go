@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 )
 
@@ -13,11 +15,11 @@ func TestCloneLockedDoesNotShareMutableViewData(t *testing.T) {
 	exitCode := 0
 	service := &Service{}
 	execution := &execution{
-		view: Execution{
-			Repositories: []RepositoryState{{Files: []workspace.File{{Path: "main.go"}}}},
-			Runs:         []Run{{Usage: []Usage{{InputTokens: &inputTokens}}}},
-			Commands:     []Command{{ExitCode: &exitCode}},
-			Activity:     []Activity{{Text: "started"}},
+		view: workflowapi.Execution{
+			Repositories: []workflowapi.RepositoryState{{Files: []workspace.File{{Path: "main.go"}}}},
+			Runs:         []workflowapi.Run{{Usage: []workflowapi.Usage{{InputTokens: &inputTokens}}}},
+			Commands:     []workflowapi.Command{{ExitCode: &exitCode}},
+			Activity:     []workflowapi.Activity{{Text: "started"}},
 			Messages:     []collmodel.ConversationMessage{{Body: "hello"}},
 		},
 	}

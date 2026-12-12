@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -27,12 +29,12 @@ func TestFreshStartTotalsOnlyTheCurrentAttempt(t *testing.T) {
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Claude, 100, 10, ptr(0.02))))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	ctx := context.Background()
-	if _, err := f.Service.Start(ctx, workflow.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
+	if _, err := f.Service.Start(ctx, workflowapi.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
 		t.Fatal(err)
 	}
-	view := f.Wait(t, workflow.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 
-	check := func(name string, v workflow.Execution) {
+	check := func(name string, v workflowapi.Execution) {
 		t.Helper()
 		if v.Metrics.Current.Turns != 2 || v.Metrics.Current.Finished != 2 {
 			t.Fatalf("%s: current = %+v, want 2 finished turns", name, v.Metrics.Current)
@@ -97,8 +99,8 @@ func TestFreshStartTotalsOnlyTheCurrentAttempt(t *testing.T) {
 	check("list", listed[0])
 }
 
-func currentRunsOf(v workflow.Execution) []workflow.Run {
-	var runs []workflow.Run
+func currentRunsOf(v workflowapi.Execution) []workflowapi.Run {
+	var runs []workflowapi.Run
 	for _, r := range v.Runs {
 		if r.Current {
 			runs = append(runs, r)

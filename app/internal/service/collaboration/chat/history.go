@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
+
 	model "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
 )
 
@@ -41,7 +43,7 @@ func (h *Service) UseHistory(history History) {
 // UsePreferences installs the role preference store Working turns read, so
 // an agent's Chat launches with the same explicit skill exclusions. Without
 // one every native default is inherited.
-func (h *Service) UsePreferences(read RolePreferences) {
+func (h *Service) UsePreferences(read chatapi.RolePreferences) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.preferences = read
@@ -119,11 +121,11 @@ func (h *Service) ChooseRepository(ctx context.Context, key model.Key, directory
 // Director's message before anything starts, and the reply however the run
 // ends, including a stop or a failure. An agent's run receives the conversation
 // as stored before this prompt; a console prompt is independent and gets none.
-func (h *Service) recorded(ctx context.Context, key model.Key, author, prompt string, events Events,
-	run func(Events, model.Conversation) Result) Result {
+func (h *Service) recorded(ctx context.Context, key model.Key, author, prompt string, events chatapi.Events,
+	run func(chatapi.Events, model.Conversation) runResult) chatapi.Result {
 	history, err := h.store(key)
 	if err != nil {
-		return Result{Error: "Chat history is unavailable"}
+		return chatapi.Result{Error: "Chat history is unavailable"}
 	}
 	write := func(work func(context.Context) error) error {
 		// A stopped run still has to be saved.
@@ -145,7 +147,7 @@ func (h *Service) recorded(ctx context.Context, key model.Key, author, prompt st
 	}
 	if err := write(func(ctx context.Context) error { return history.AppendChatMessages(ctx, key, question) }); err != nil {
 		h.log.Error(err, "save chat prompt")
-		return Result{Error: "The message could not be saved, so it was not sent"}
+		return chatapi.Result{Error: "The message could not be saved, so it was not sent"}
 	}
 
 	transcript := &transcript{}
@@ -194,7 +196,7 @@ func (h *Service) recorded(ctx context.Context, key model.Key, author, prompt st
 		h.log.Error(err, "save chat reply")
 		result.Error = errors.Join(errors.New("the reply could not be saved"), errorOf(result.Error)).Error()
 	}
-	return result
+	return result.Result
 }
 
 func errorOf(message string) error {
@@ -280,7 +282,7 @@ func (h *Service) Usage(ctx context.Context) (model.UsageSummary, error) {
 
 // replyUsage is what the harness reported for a reply, nil when it reported
 // nothing. A count the harness did not send stays nil: it is never zero.
-func replyUsage(result Result) *model.Usage {
+func replyUsage(result runResult) *model.Usage {
 	if result.harness != "Claude" && result.harness != "Codex" {
 		return nil
 	}

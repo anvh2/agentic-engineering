@@ -4,38 +4,33 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/ident"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
-
-// SubmitReviewInput is what a reviewer may choose.
-type SubmitReviewInput struct {
-	Verdict      collmodel.Verdict
-	Summary      string
-	Verification string // what the reviewer checked and the observed results
-}
 
 // SubmitReview records the verdict of the objective's reviewer and delivers it
 // to the assignee as a message, atomically. Only a live turn of the reviewer
 // may call it, and only while submitted work exists. A verdict is never
 // acceptance: that stays with the Director.
-func (s *Service) SubmitReview(ctx context.Context, p runtimemodel.Principal, in SubmitReviewInput) (collmodel.Review, error) {
+func (s *Service) SubmitReview(ctx context.Context, p runtimemodel.Principal, in collaborationapi.SubmitReviewInput) (collmodel.Review, error) {
 	// Agents and older callers wrote lower case; the canonical form is UPPER_SNAKE_CASE (DB-20).
 	in.Verdict = collmodel.Verdict(strings.ToUpper(strings.TrimSpace(string(in.Verdict))))
 	if in.Verdict != collmodel.VerdictApproved && in.Verdict != collmodel.VerdictChangesRequested {
 		return collmodel.Review{}, erp.Invalidf("verdict must be %q or %q", collmodel.VerdictApproved, collmodel.VerdictChangesRequested)
 	}
-	if err := validateBody(in.Summary, MaxSummaryBytes, "review summary"); err != nil {
+	if err := validateBody(in.Summary, collaborationapi.MaxSummaryBytes, "review summary"); err != nil {
 		return collmodel.Review{}, err
 	}
-	if err := validateBody(in.Verification, MaxSummaryBytes, "review verification"); err != nil {
+	if err := validateBody(in.Verification, collaborationapi.MaxSummaryBytes, "review verification"); err != nil {
 		return collmodel.Review{}, err
 	}
 	if p.Duty != runtimemodel.DutyReviewer {
@@ -85,7 +80,7 @@ func (s *Service) SubmitReview(ctx context.Context, p runtimemodel.Principal, in
 		}
 		now := s.now()
 		review.CreatedAt = now.Format(time.RFC3339Nano)
-		body := ReviewNotice(in.Verdict, in.Summary, in.Verification)
+		body := collaborationapi.ReviewNotice(in.Verdict, in.Summary, in.Verification)
 		messageID, err := ident.New("msg")
 		if err != nil {
 			return err
@@ -117,35 +112,8 @@ func (s *Service) SubmitReview(ctx context.Context, p runtimemodel.Principal, in
 	return review, nil
 }
 
-// ReviewNotice is the message body submit_review sends the assignee.
-func ReviewNotice(verdict collmodel.Verdict, summary, verification string) string {
-	return fmt.Sprintf("Review verdict: %s\n\nFindings:\n%s\n\nVerification:\n%s", verdict, summary, verification)
-}
-
 // ListReviews is a trusted desktop read in submission order.
 func (s *Service) ListReviews(ctx context.Context, objectiveID string) ([]collmodel.Review, error) {
 	out, err := s.store.ListReviews(ctx, objectiveID)
 	return out, s.translate(ctx, "list reviews", err)
-}
-
-// RequireReviewApproval enforces independent approval before acceptance.
-func RequireReviewApproval(ctx context.Context, tx store.Tx, objectiveID string) error {
-	reviewers, err := tx.CountReviewers(ctx, objectiveID)
-	if err != nil {
-		return err
-	}
-	if reviewers == 0 {
-		return nil
-	}
-	verdict, err := tx.FindLatestVerdict(ctx, objectiveID)
-	if errors.Is(err, store.ErrMissing) {
-		return erp.Conflictf("independent review is missing")
-	}
-	if err != nil {
-		return err
-	}
-	if verdict != collmodel.VerdictApproved {
-		return erp.Conflictf("independent review requested changes")
-	}
-	return nil
 }

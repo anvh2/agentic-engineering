@@ -5,12 +5,12 @@ import (
 	"strings"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	record "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
-
-	"github.com/wailsapp/wails/v2/pkg/runtime"
+	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
 
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
-	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	record "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 type HarnessConsole struct {
@@ -54,14 +54,14 @@ func (h *HarnessConsole) CurrentRepository() string {
 	return strings.TrimSpace(path)
 }
 
-func (h *HarnessConsole) RunPrompt(name, path, dir, prompt string) chat.Result {
-	return h.prompt(chat.Prompt{Harness: name, BinaryPath: path, Directory: dir, Text: prompt})
+func (h *HarnessConsole) RunPrompt(name, path, dir, prompt string) chatapi.Result {
+	return h.prompt(chatapi.Prompt{Harness: name, BinaryPath: path, Directory: dir, Text: prompt})
 }
 
-func (h *HarnessConsole) prompt(input chat.Prompt) chat.Result {
+func (h *HarnessConsole) prompt(input chatapi.Prompt) chatapi.Result {
 	ctx, err := h.session.get()
 	if err != nil {
-		return chat.Result{Error: err.Error()}
+		return chatapi.Result{Error: err.Error()}
 	}
 	return h.service.RunPrompt(ctx, input, chatEvents(ctx))
 }
@@ -85,12 +85,12 @@ func (h *HarnessConsole) OpenTerminal(name, path, dir string) error {
 }
 
 // RunAgentContextChat sends one message to a Team agent and stores both sides.
-func (h *HarnessConsole) RunAgentContextChat(name, path, model, projectID, author string, request knowledge.KnowledgeContextRequest, prompt string) chat.Result {
+func (h *HarnessConsole) RunAgentContextChat(name, path, model, projectID, author string, request knowledgeapi.KnowledgeContextRequest, prompt string) chatapi.Result {
 	ctx, err := h.session.get()
 	if err != nil {
-		return chat.Result{Error: err.Error()}
+		return chatapi.Result{Error: err.Error()}
 	}
-	input := chat.AgentPrompt{
+	input := chatapi.AgentPrompt{
 		Harness:    name,
 		BinaryPath: path,
 		Model:      model,
@@ -138,12 +138,12 @@ func (h *HarnessConsole) SaveChatRepository(key record.Key, directory string) er
 	return h.service.ChooseRepository(ctx, key, directory)
 }
 
-func chatEvents(ctx context.Context) chat.Events {
-	return chat.Events{
+func chatEvents(ctx context.Context) chatapi.Events {
+	return chatapi.Events{
 		Chat: func(name, kind, body string) {
 			runtime.EventsEmit(ctx, "native-chat", map[string]string{"name": name, "kind": kind, "body": body})
 		},
-		Knowledge: func(event knowledge.KnowledgeTraceEvent) {
+		Knowledge: func(event knowledgeapi.KnowledgeTraceEvent) {
 			runtime.EventsEmit(ctx, "native-knowledge", event)
 		},
 	}

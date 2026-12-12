@@ -7,16 +7,22 @@ import (
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
+
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 // Get returns the issue's full view. An issue never executed in this app
 // session has an empty view with no phase.
-func (s *Service) Get(ctx context.Context, issueID string) (Execution, error) {
+func (s *Service) Get(ctx context.Context, issueID string) (workflowapi.Execution, error) {
 	if view, aside := s.quarantined[issueID]; aside {
 		return view, nil
 	}
@@ -24,7 +30,7 @@ func (s *Service) Get(ctx context.Context, issueID string) (Execution, error) {
 	e := s.executions[issueID]
 	if e == nil {
 		s.mu.Unlock()
-		return Execution{}, nil
+		return workflowapi.Execution{}, nil
 	}
 	view := s.cloneLocked(e)
 	history := slices.Clone(e.history)
@@ -36,7 +42,7 @@ func (s *Service) Get(ctx context.Context, issueID string) (Execution, error) {
 }
 
 // IssueState reports the live lifecycle state the Tracer reads traces against.
-func (s *Service) IssueState(issueID string) observability.IssueState {
+func (s *Service) IssueState(issueID string) observabilityapi.IssueState {
 	if view, aside := s.quarantined[issueID]; aside {
 		return issueState(view)
 	}
@@ -44,31 +50,31 @@ func (s *Service) IssueState(issueID string) observability.IssueState {
 	defer s.mu.Unlock()
 	e := s.executions[issueID]
 	if e == nil {
-		return observability.IssueState{}
+		return observabilityapi.IssueState{}
 	}
 	state := issueState(e.view)
 	state.Active = e.running
 	return state
 }
 
-func issueState(view Execution) observability.IssueState {
-	return observability.IssueState{
+func issueState(view workflowapi.Execution) observabilityapi.IssueState {
+	return observabilityapi.IssueState{
 		Key: view.IssueKey, Title: view.Title, Phase: string(view.Phase), Active: view.Active,
-		AwaitingReview: view.Phase == PhaseInReview, Attempt: view.Attempt,
+		AwaitingReview: view.Phase == workflowapi.PhaseInReview, Attempt: view.Attempt,
 		Assignee: view.Assignee.Harness, Reviewer: view.Reviewer.Harness, Repositories: len(view.Repositories),
 	}
 }
 
 // List returns every execution with runs and usage but without patches,
 // commands, activity or messages.
-func (s *Service) List(ctx context.Context) ([]Execution, error) {
+func (s *Service) List(ctx context.Context) ([]workflowapi.Execution, error) {
 	s.mu.Lock()
-	views := make([]Execution, 0, len(s.executions))
+	views := make([]workflowapi.Execution, 0, len(s.executions))
 	histories := make(map[string][]string, len(s.executions))
 	for issueID, e := range s.executions {
 		histories[issueID] = slices.Clone(e.history)
 		view := s.cloneLocked(e)
-		view.Activity, view.Commands = []Activity{}, []Command{}
+		view.Activity, view.Commands = []workflowapi.Activity{}, []workflowapi.Command{}
 		for i := range view.Repositories {
 			view.Repositories[i].Patch = ""
 		}
@@ -80,7 +86,7 @@ func (s *Service) List(ctx context.Context) ([]Execution, error) {
 	}
 	sort.Slice(views, func(i, j int) bool { return views[i].IssueKey < views[j].IssueKey })
 	for i := range views {
-		if views[i].Phase == PhaseQuarantined {
+		if views[i].Phase == workflowapi.PhaseQuarantined {
 			continue // there is nothing readable to add
 		}
 		full, err := s.hydrate(ctx, views[i], histories[views[i].IssueID], false)
@@ -139,10 +145,10 @@ func (s *Service) refreshObjectives() {
 // only current objective messages, tasks and reviews; the conversation across
 // objectives is read on demand with Conversation, never embedded here. A
 // listing skips messages: it does not show them.
-func (s *Service) hydrate(ctx context.Context, view Execution, history []string, withMessages bool) (Execution, error) {
+func (s *Service) hydrate(ctx context.Context, view workflowapi.Execution, history []string, withMessages bool) (workflowapi.Execution, error) {
 	var earlier []runtimemodel.TurnSummary
 	for _, objectiveID := range history {
-		turns, err := s.runtime.ListTurns(ctx, objectiveID, collaboration.MaxReadLimit)
+		turns, err := s.runtime.ListTurns(ctx, objectiveID, collaborationapi.MaxReadLimit)
 		if err != nil {
 			return view, err
 		}
@@ -173,7 +179,7 @@ func (s *Service) hydrate(ctx context.Context, view Execution, history []string,
 
 		return view, err
 	}
-	turns, err := s.runtime.ListTurns(ctx, view.ObjectiveID, collaboration.MaxReadLimit)
+	turns, err := s.runtime.ListTurns(ctx, view.ObjectiveID, collaborationapi.MaxReadLimit)
 	if err != nil {
 		return view, err
 	}
@@ -183,9 +189,9 @@ func (s *Service) hydrate(ctx context.Context, view Execution, history []string,
 }
 
 // applyTurns completes the view's runs from their durable turn records.
-func applyTurns(view *Execution, turns []runtimemodel.TurnSummary) {
+func applyTurns(view *workflowapi.Execution, turns []runtimemodel.TurnSummary) {
 	byTurn := make(map[string]runtimemodel.TurnSummary, len(turns))
-	usage := make(map[string][]Usage, len(turns))
+	usage := make(map[string][]workflowapi.Usage, len(turns))
 	for _, turn := range turns {
 		byTurn[turn.TurnID] = turn
 		for _, u := range turn.Usage {
@@ -204,7 +210,7 @@ func applyTurns(view *Execution, turns []runtimemodel.TurnSummary) {
 		if assigned.ID != turn.AgentID {
 			assigned = view.Reviewer
 		}
-		run := Run{
+		run := workflowapi.Run{
 			TurnID:       turn.TurnID,
 			Attempt:      view.Attempt,
 			Duty:         assigned.Duty,
@@ -233,8 +239,8 @@ func applyTurns(view *Execution, turns []runtimemodel.TurnSummary) {
 	}
 }
 
-func usageView(u observability.TurnUsageSummary) Usage {
-	out := Usage{
+func usageView(u observability.TurnUsageSummary) workflowapi.Usage {
+	out := workflowapi.Usage{
 		Model:         u.Model,
 		UncachedInput: u.UncachedInput,
 		Reasoning:     u.Reasoning,
@@ -261,7 +267,7 @@ func usageView(u observability.TurnUsageSummary) Usage {
 }
 
 // cloneLocked returns a copy that shares no memory with the execution.
-func (s *Service) cloneLocked(e *execution) Execution {
+func (s *Service) cloneLocked(e *execution) workflowapi.Execution {
 	view := e.view
 	view.Active = e.running
 	view.PendingComments = e.pendingCount()
@@ -323,8 +329,8 @@ func cloneFloat64(value *float64) *float64 {
 	return &copy
 }
 
-func ref(p teammodel.Profile, duty runtimemodel.Duty) AgentRef {
-	return AgentRef{
+func ref(p teammodel.Profile, duty runtimemodel.Duty) workflowapi.AgentRef {
+	return workflowapi.AgentRef{
 		ID:       p.ID,
 		Name:     p.Name,
 		Username: p.Username,

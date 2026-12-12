@@ -6,12 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/uuid"
-
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
+	"github.com/google/uuid"
 )
 
 // Each rejected comment and issue edit answers with its own message (F07).
@@ -24,7 +23,7 @@ func TestEachInvalidCommentAndIssueEditHasItsOwnMessage(t *testing.T) {
 		return err
 	}
 	_, wrongAttempt := f.Service.SendConversationMessage(ctx, f.IssueID, uuid.NewString(), "hello", view.Attempt+1, []string{view.Assignee.ID})
-	_, longNote := f.Service.Accept(ctx, f.IssueID, strings.Repeat("n", collaboration.MaxSummaryBytes))
+	_, longNote := f.Service.Accept(ctx, f.IssueID, strings.Repeat("n", collaborationapi.MaxSummaryBytes))
 	untitled := boardIssue(t, f)
 	untitled.Title = " "
 	_, noTitle := f.Work.Save(ctx, untitled)

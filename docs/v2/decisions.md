@@ -248,13 +248,23 @@ Tests:
 
 Date: 2026-12-13. Status: implemented on PR #207. No Owner approval of decisions D1 to D7 of the [consolidation audit](evidence/architecture-consolidation-audit-2026-12-12.md) is recorded in the repository or on the PR; merging the PR is that approval.
 
-**Modules.** Code under `app/internal/service` is grouped by the module that owns it: `project`, `team`, `knowledge`, `work`, `collaboration`, `execution`, `delivery`, `observability` and `configuration`. A module keeps its models in `<module>/model`.
+**Modules.** Code under `app/internal/service` is grouped by the module that owns it: `project`, `team`, `knowledge`, `work`, `collaboration`, `execution`, `delivery`, `observability` and `configuration`. A domain may hold more than one module (`execution/workflow`, `execution/runtime`, `collaboration/chat`, `observability/tracer`, `team/doctor`).
 
 - `execution/workflow` owns the lifecycle of an issue: attempts, state transitions, retry and fresh start, coordination of review and acceptance, delivery activation and recovery.
 - `execution/runtime` owns one native turn: environment, context and launch preparation, participants, sessions, turns and turn credentials.
 - `work` owns the board. The workflow only guards an edit against a running turn.
 - `observability` reads a narrow state of an issue and never the workflow.
 - `app/tools/dependencies.go` enforces the direction of imports in the normal test suite.
+
+**Where a type lives.** Owner convention, 2026-12-13.
+
+- `<module>/api` holds what modules and interfaces exchange: requests, responses, views and function contracts. It may use `model`, `api` and native harness types. The Go package name is the module name, because Wails derives the TypeScript namespace from it.
+- `<module>/model` holds only what the database stores. It imports no `api` package and no service.
+- Everything else is declared, preferably unexported, in the package that uses it; structs shared by several files sit in `types.go`.
+- A service imports another domain only through its `api` and `model` packages. Behaviour that crosses a domain is passed in by `cmd`: the knowledge loader into `runtime` and `chat`, and the usage ledger into `runtime`, which still runs inside the turn's transaction. The two exceptions are `observability/tracing` (instrumentation) and `observability/budget` (pure policy).
+- Inside the Execution domain, `workflow` may call `runtime` and `runtime/environment` directly.
+
+The execution checkpoint document stays private to `workflow`, although it is persisted: it embeds `api` types, so `model` cannot hold it without depending on `api`. The store sees it as bytes.
 
 **One SQLite package (D6).** Saving an execution writes the execution, its attempt, the delivery activation, the issue conversation, the issue status and its history in one transaction. Separate packages would need a shared transaction abstraction, and events cannot replace the transaction. Ownership is by file.
 

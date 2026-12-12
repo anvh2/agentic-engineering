@@ -7,11 +7,12 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/google/uuid"
 
-	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -54,7 +55,7 @@ func TestDirectorMessageAfterReviewKeepsTelemetryCompleteDuckDB(t *testing.T) {
 		if _, err := f.Service.SendConversationMessage(t.Context(), f.IssueID, uuid.NewString(), "please confirm", 1, []string{message.agentID}); err != nil {
 			t.Fatal(err)
 		}
-		f.Wait(t, workflow.PhaseInReview)
+		f.Wait(t, workflowapi.PhaseInReview)
 		if err := recorder.Flush(t.Context()); err != nil {
 			t.Errorf("after a message to %s: %v (%s)", message.agentID, err, recorder.Stats().LastError)
 		}

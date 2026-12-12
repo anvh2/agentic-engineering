@@ -7,8 +7,9 @@ import (
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -21,10 +22,10 @@ func TestStopOrRestartDuringReviewKeepsTheChangeForRetry(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		restart bool
-		halted  workflow.Phase
+		halted  workflowapi.Phase
 	}{
-		{name: "stop", halted: workflow.PhaseStopped},
-		{name: "restart", restart: true, halted: workflow.PhaseStopped},
+		{name: "stop", halted: workflowapi.PhaseStopped},
+		{name: "restart", restart: true, halted: workflowapi.PhaseStopped},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := execfixture.New(t, execfixture.Options{Description: testCriteria, Heartbeat: 10 * time.Millisecond})
@@ -52,7 +53,7 @@ func TestStopOrRestartDuringReviewKeepsTheChangeForRetry(t *testing.T) {
 			// assignee is not asked to implement it again.
 			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 			f.Start(t)
-			view := f.Wait(t, workflow.PhaseInReview)
+			view := f.Wait(t, workflowapi.PhaseInReview)
 			reviews := f.ReviewerAdapter().Specs()
 			if view.Attempt != 2 || len(f.AssigneeAdapter().Specs()) != 1 || len(reviews) != 2 || reviews[1].Workdir != reviews[0].Workdir {
 				t.Fatalf("retry: attempt=%d assignee turns=%d reviewer turns=%d", view.Attempt, len(f.AssigneeAdapter().Specs()), len(reviews))

@@ -9,9 +9,11 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
+
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -51,7 +53,7 @@ func TestRequestToolCompactionAndEffortEvidencePersistInDuckDB(t *testing.T) {
 	f.AssigneeAdapter().Queue(implement)
 	f.ReviewerAdapter().Queue(review)
 	f.Start(t)
-	f.Wait(t, workflow.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatalf("telemetry persistence: %v (%s)", err, recorder.Stats().LastError)
 	}

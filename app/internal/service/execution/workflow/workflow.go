@@ -8,8 +8,12 @@ import (
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
@@ -119,7 +123,7 @@ func (s *Service) execute(ctx context.Context, e *execution) (resultErr error) {
 func (s *Service) next(e *execution) (step, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if e.view.Phase == PhaseStopping {
+	if e.view.Phase == workflowapi.PhaseStopping {
 		return stepStopped, nil
 	}
 	if !e.submitted {
@@ -131,7 +135,7 @@ func (s *Service) next(e *execution) (step, error) {
 	if e.verdict != collmodel.VerdictApproved || len(e.pending[runtimemodel.DutyReviewer]) > 0 {
 		return stepReview, nil
 	}
-	e.transition(PhaseInReview, "Waiting for the Director")
+	e.transition(workflowapi.PhaseInReview, "Waiting for the Director")
 	s.recordLocked(e, "lifecycle", "Runtime", "Implementation and independent review complete; waiting for the Director")
 	if err := s.persistLocked(e); err != nil {
 		return stepDone, err
@@ -144,13 +148,13 @@ func (s *Service) implement(ctx context.Context, e *execution) error {
 	s.mu.Lock()
 	revising := e.verdict == collmodel.VerdictChangesRequested
 	s.mu.Unlock()
-	purpose, phase, prompt := purposeImplement, PhaseImplementing, implementPrompt(e)
+	purpose, phase, prompt := purposeImplement, workflowapi.PhaseImplementing, implementPrompt(e)
 	if revising {
 		findings, err := s.reviewFindings(ctx, e)
 		if err != nil {
 			return err
 		}
-		purpose, phase, prompt = purposeRevise, PhaseRevising, revisePrompt(e, findings)
+		purpose, phase, prompt = purposeRevise, workflowapi.PhaseRevising, revisePrompt(e, findings)
 	}
 	s.mu.Lock()
 	trees := slices.Clone(e.trees)
@@ -177,7 +181,7 @@ func (s *Service) answer(ctx context.Context, e *execution) error {
 	reviewed := slices.Clone(e.trees)
 	s.mu.Unlock()
 	prompt := respondPrompt + "\nIf answering changes files in your worktree, the change is reviewed again, and " + handoffRule(e)
-	report, err := s.turn(ctx, e, &e.assignee, PhaseResponding, purposeRespond, prompt, "")
+	report, err := s.turn(ctx, e, &e.assignee, workflowapi.PhaseResponding, purposeRespond, prompt, "")
 	if err != nil {
 		s.withdrawIfChanged(e, reviewed)
 		return err
@@ -203,10 +207,10 @@ func (s *Service) withdrawIfChanged(e *execution, reviewed []string) bool {
 	return true
 }
 
-func (s *Service) progress(e *execution, phase Phase, detail string) error {
+func (s *Service) progress(e *execution, phase workflowapi.Phase, detail string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if e.view.Phase == PhaseStopping {
+	if e.view.Phase == workflowapi.PhaseStopping {
 		return context.Canceled
 	}
 	e.transition(phase, detail)

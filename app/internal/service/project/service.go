@@ -7,17 +7,16 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/go-logr/logr"
-
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+	"github.com/go-logr/logr"
+
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
+
 	model "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
-
-// MaxRepositories bounds the repositories one project links.
-const MaxRepositories = 16
 
 // Store is the part of the persistent store the project module uses.
 type Store interface {
@@ -50,7 +49,7 @@ func (s *Service) List(ctx context.Context) ([]model.Project, error) {
 // replaces the stored one with the same ID.
 func (s *Service) Save(ctx context.Context, projects []model.Project) ([]model.Project, error) {
 	for _, p := range projects {
-		if p.ID == "" || strings.TrimSpace(p.Name) == "" || len(p.Repositories) > MaxRepositories {
+		if p.ID == "" || strings.TrimSpace(p.Name) == "" || len(p.Repositories) > projectapi.MaxRepositories {
 			return nil, erp.IssueInvalid
 		}
 		linked := make([]string, 0, len(p.Repositories))

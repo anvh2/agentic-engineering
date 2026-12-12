@@ -9,8 +9,11 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/environment"
+
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
@@ -46,9 +49,9 @@ func (s *Service) preflightParticipant(ctx context.Context, e *execution, p *par
 	// An unsupported configuration is refused before any native process starts,
 	// with the values the harness accepts, never left to fail inside a turn.
 	if err := team.ValidateEffort(p.profile.Harness, p.profile.Effort); err != nil {
-		failure := environment.NewPreflightError(nil, environment.CodeUnsupportedEffort, "agent.effort", "a reasoning effort "+p.profile.Harness+" accepts", "",
+		failure := runtimeapi.NewPreflightError(nil, runtimeapi.CodeUnsupportedEffort, "agent.effort", "a reasoning effort "+p.profile.Harness+" accepts", "",
 			err.Error(), "Change the agent's reasoning effort in Team, or clear it to use the native default, then retry.")
-		failure.Agent = environment.Sanitize(label)
+		failure.Agent = runtimeapi.Sanitize(label)
 		return failure
 	}
 	// The role's saved launch preferences are resolved as its turns resolve
@@ -67,19 +70,19 @@ func (s *Service) preflightParticipant(ctx context.Context, e *execution, p *par
 		// The application PATH says nothing about the environment this harness
 		// resolves tools in (AEP-07), so a failed probe is a failed check, not a
 		// reason to approve the worktree against a different PATH.
-		failure := environment.NewPreflightError(nil, environment.CodeHarnessPathUnknown, "harness.path", "a verified tool search path for "+p.profile.Harness, "",
+		failure := runtimeapi.NewPreflightError(nil, runtimeapi.CodeHarnessPathUnknown, "harness.path", "a verified tool search path for "+p.profile.Harness, "",
 			"the "+p.profile.Harness+" harness PATH could not be probed: "+probeErr.Error(),
 			"Fix the login shell so it starts cleanly, or retry; the application PATH is not accepted as evidence for this harness.")
-		failure.Agent = environment.Sanitize(label)
+		failure.Agent = runtimeapi.Sanitize(label)
 		return failure
 	}
 	for _, checkout := range e.checkouts {
 		if err := environment.Check(ctx, checkout.Dir, searchPath, s.probeTimeout); err != nil {
-			if failure := environment.AsPreflightError(err); failure != nil {
+			if failure := runtimeapi.AsPreflightError(err); failure != nil {
 				if failure.Repository == "" {
-					failure.Repository = environment.Sanitize(checkout.Repository.Name)
+					failure.Repository = runtimeapi.Sanitize(checkout.Repository.Name)
 				}
-				failure.Agent = environment.Sanitize(label)
+				failure.Agent = runtimeapi.Sanitize(label)
 			}
 			return err
 		}

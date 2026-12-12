@@ -10,50 +10,53 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/google/uuid"
 
-	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // Comment delivers a Director comment. Mentioned agents receive it in their
 // next turn; on a result in review, a mention starts that turn immediately.
-func (s *Service) Comment(ctx context.Context, issueID, requestID, body string) (CommentResult, error) {
+func (s *Service) Comment(ctx context.Context, issueID, requestID, body string) (workflowapi.CommentResult, error) {
 	return s.comment(ctx, issueID, requestID, body, 0, nil)
 }
 
 // SendConversationMessage targets participants in the current execution attempt.
-func (s *Service) SendConversationMessage(ctx context.Context, issueID, requestID, body string, attempt int, agentIDs []string) (CommentResult, error) {
+func (s *Service) SendConversationMessage(ctx context.Context, issueID, requestID, body string, attempt int, agentIDs []string) (workflowapi.CommentResult, error) {
 	if attempt < 1 {
-		return CommentResult{}, erp.IssueInvalid
+		return workflowapi.CommentResult{}, erp.IssueInvalid
 	}
 	return s.comment(ctx, issueID, requestID, body, attempt, agentIDs)
 }
 
-func (s *Service) comment(ctx context.Context, issueID, requestID, body string, attempt int, agentIDs []string) (CommentResult, error) {
+func (s *Service) comment(ctx context.Context, issueID, requestID, body string, attempt int, agentIDs []string) (workflowapi.CommentResult, error) {
 	logger := s.log.WithName("Service.comment").WithValues("issue_id", issueID)
 	if err := s.readable(issueID); err != nil {
-		return CommentResult{}, err
+		return workflowapi.CommentResult{}, err
 	}
 	body = strings.TrimSpace(body)
-	if body == "" || len(body) > collaboration.MaxMessageBytes {
-		return CommentResult{}, erp.Invalid(erp.CommentLengthInvalid)
+	if body == "" || len(body) > collaborationapi.MaxMessageBytes {
+		return workflowapi.CommentResult{}, erp.Invalid(erp.CommentLengthInvalid)
 	}
 	if id, err := uuid.Parse(requestID); err != nil || id.String() != requestID {
-		return CommentResult{}, erp.Invalid(erp.CommentRequestInvalid)
+		return workflowapi.CommentResult{}, erp.Invalid(erp.CommentRequestInvalid)
 	}
 	s.mu.Lock()
 	issue, err := s.board.WorkingIssue(ctx, issueID)
 	if err != nil {
 		s.mu.Unlock()
-		return CommentResult{}, s.boardError(err)
+		return workflowapi.CommentResult{}, s.boardError(err)
 	}
 	if issue.Status == workmodel.Done {
 		s.mu.Unlock()
-		return CommentResult{}, erp.Invalid(erp.CommentNeedsReopen)
+		return workflowapi.CommentResult{}, erp.Invalid(erp.CommentNeedsReopen)
 	}
 	e := s.executions[issueID]
 	digest := commentDigest(body, attempt, agentIDs)
@@ -63,40 +66,40 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 		receipt, known := e.receipts[requestID]
 		s.mu.Unlock()
 		if !known {
-			return CommentResult{Delivery: "recorded", Recipients: []string{}}, nil
+			return workflowapi.CommentResult{Delivery: "recorded", Recipients: []string{}}, nil
 		}
 		if receipt.Digest != digest {
-			return CommentResult{}, erp.Conflict
+			return workflowapi.CommentResult{}, erp.Conflict
 		}
-		return CommentResult{Delivery: receipt.Delivery, Recipients: slices.Clone(receipt.Recipients)}, nil
+		return workflowapi.CommentResult{Delivery: receipt.Delivery, Recipients: slices.Clone(receipt.Recipients)}, nil
 	}
 	var targets []participant
 	if attempt > 0 {
 		if e == nil || e.view.Attempt != attempt {
 			s.mu.Unlock()
-			return CommentResult{}, erp.Invalid(erp.CommentTargetInvalid)
+			return workflowapi.CommentResult{}, erp.Invalid(erp.CommentTargetInvalid)
 		}
 		targets = e.participantsByID(agentIDs)
 		if len(targets) != len(agentIDs) {
 			s.mu.Unlock()
-			return CommentResult{}, erp.Invalid(erp.CommentTargetInvalid)
+			return workflowapi.CommentResult{}, erp.Invalid(erp.CommentTargetInvalid)
 		}
 	} else if e != nil {
 		targets = e.mentioned(body)
 	}
-	if e != nil && (e.view.Phase == PhaseAccepting || e.view.Phase == PhaseAccepted) {
+	if e != nil && (e.view.Phase == workflowapi.PhaseAccepting || e.view.Phase == workflowapi.PhaseAccepted) {
 		s.mu.Unlock()
-		return CommentResult{}, erp.Invalid(erp.CommentNotAccepted)
+		return workflowapi.CommentResult{}, erp.Invalid(erp.CommentNotAccepted)
 	}
 	if _, err := s.board.AppendIssueComment(ctx, issueID, workmodel.Comment{ID: requestID, Body: body}); err != nil {
 		s.mu.Unlock()
-		return CommentResult{}, s.boardError(err)
+		return workflowapi.CommentResult{}, s.boardError(err)
 	}
 	if e == nil {
 		s.mu.Unlock()
-		return CommentResult{Delivery: "recorded", Recipients: []string{}}, nil
+		return workflowapi.CommentResult{Delivery: "recorded", Recipients: []string{}}, nil
 	}
-	result := CommentResult{Delivery: "recorded", Recipients: []string{}}
+	result := workflowapi.CommentResult{Delivery: "recorded", Recipients: []string{}}
 	for _, p := range targets {
 		result.Recipients = append(result.Recipients, p.profile.Username)
 	}
@@ -133,11 +136,11 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 		collmodel.MessageBinding{IssueUID: issueID, Attempt: e.view.Attempt})
 	if err != nil {
 		logger.Error(err, "Store.PostIssueMessage")
-		return CommentResult{}, fmt.Errorf("record comment: %w", err)
+		return workflowapi.CommentResult{}, fmt.Errorf("record comment: %w", err)
 	}
 	if err := s.queueDeliveries(ctx, message.Seq, targets); err != nil {
 		logger.Error(err, "Durable.SaveMessageDeliveries")
-		return CommentResult{}, fmt.Errorf("record delivery: %w", err)
+		return workflowapi.CommentResult{}, fmt.Errorf("record delivery: %w", err)
 	}
 
 	e.commentsSeen[requestID] = true
@@ -146,7 +149,7 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 	remember := func() {
 		e.receipts[requestID] = commentReceipt{Digest: digest, Delivery: result.Delivery, Recipients: slices.Clone(result.Recipients)}
 	}
-	if s.executions[issueID] != e || e.view.Phase == PhaseAccepting || e.view.Phase == PhaseAccepted || len(targets) == 0 {
+	if s.executions[issueID] != e || e.view.Phase == workflowapi.PhaseAccepting || e.view.Phase == workflowapi.PhaseAccepted || len(targets) == 0 {
 		remember()
 		return result, s.persistLocked(e)
 	}
@@ -159,14 +162,14 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 		remember()
 		return result, s.persistLocked(e)
 	}
-	if e.view.Phase == PhaseInReview && !s.closing {
+	if e.view.Phase == workflowapi.PhaseInReview && !s.closing {
 		result.Delivery = "started"
 		remember()
 		// The Director's new input restarts the round budget once the
 		// continuation holds its workspace; a continuation that never
 		// starts must not erase the rounds already used.
 		e.restartRounds = true
-		return result, s.launchLocked(e, PhaseResponding)
+		return result, s.launchLocked(e, workflowapi.PhaseResponding)
 	}
 	result.Delivery = "on_retry"
 	remember()

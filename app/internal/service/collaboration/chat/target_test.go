@@ -8,9 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-logr/logr"
-
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
+	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	"github.com/go-logr/logr"
 )
 
 // A project can outlive its repository folder. The owner must read that the
@@ -25,8 +26,8 @@ func TestChatNamesAnUnavailableWorkingFolder(t *testing.T) {
 		"not a folder":   file,
 	} {
 		t.Run(name, func(t *testing.T) {
-			service := New(Config{Timeout: time.Minute}, logr.Discard(), nil)
-			params := runParams{Prompt: Prompt{Harness: "Claude", Directory: dir, Text: "hello"}}
+			service := New(Config{Timeout: time.Minute}, logr.Discard(), nil, knowledge.BuildKnowledgeContext)
+			params := runParams{Prompt: chatapi.Prompt{Harness: "Claude", Directory: dir, Text: "hello"}}
 			result := service.runPrompt(context.Background(), params, nil)
 			if !strings.Contains(result.Error, erp.WorkingFolderUnavailable.Error()) {
 				t.Fatalf("error = %q, want the unavailable folder named", result.Error)

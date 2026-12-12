@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-logr/logr"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -20,11 +21,20 @@ type Service struct {
 	log         logr.Logger
 	now         func() time.Time
 	credentials credentialRegistry
+	usage       UsageLedger
+}
+
+// UsageLedger stores the usage of a turn inside the transaction that records
+// the turn, so the two never disagree.
+type UsageLedger struct {
+	Report func(ctx context.Context, tx store.Tx, turnID string, report []agent.Usage, now time.Time) error
+	Lost   func(ctx context.Context, tx store.Tx, turnID string, report []agent.Usage, now time.Time) error
 }
 
 // New returns a Service over an opened, migrated database.
-func New(store store.TxStore, log logr.Logger) *Service {
+func New(store store.TxStore, log logr.Logger, usage UsageLedger) *Service {
 	return &Service{
+		usage:       usage,
 		store:       store,
 		log:         log,
 		now:         func() time.Time { return time.Now().UTC() },

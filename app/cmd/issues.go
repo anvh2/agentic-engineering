@@ -15,7 +15,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/handler/desktop"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/configuration"
-	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
+	"github.com/anvh2/agentic-engineering/app/internal/service/delivery"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
@@ -28,7 +28,7 @@ type issueRuntime struct {
 	service       *workflow.Service
 	projects      *project.Service
 	board         *work.Service
-	deliveries    *deliveries.Service
+	deliveries    *delivery.Service
 	agents        *team.Registry
 	settings      *configuration.Service
 	library       *knowledge.Library
@@ -64,7 +64,7 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 	}
 	native.configure(paths)
 	evidenceDir := filepath.Join(cfg.DataDir, "evidence")
-	delivering, err := deliveries.New(ctx, deliveries.Config{
+	delivering, err := delivery.New(ctx, delivery.Config{
 		Store:    engine.store,
 		Git:      workspace.Git{},
 		Provider: deliveryProvider(),
@@ -79,7 +79,7 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		defer cancel()
 		return nil, errors.Join(fmt.Errorf("create delivery service: %w", err), engine.close(cleanup))
 	}
-	builder := runtime.NewContextBuilder(engine.store)
+	builder := runtime.NewContextBuilder(engine.store, knowledge.BuildKnowledgeContext)
 	serviceConfig := workflow.Config{
 		Deliveries:   delivering,
 		Turns:        engine.runner,
@@ -98,7 +98,7 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		Agents:          agents,
 		RolePreferences: agents.RoleSkillPreferences,
 		Context:         builder,
-		Knowledge:       runtime.LoadAgentKnowledge,
+		Knowledge:       builder.LoadAgentKnowledge,
 		Harness:         harnessResolver(native),
 		EvidenceDir:     evidenceDir,
 		Notify:          notify,
@@ -170,7 +170,7 @@ func (r *issueRuntime) close(ctx context.Context, timeout time.Duration, log log
 
 // closeDeliveries stops delivery drivers and joins them. Delivery records are
 // durable, so an interrupted operation is reconciled at the next start.
-func closeDeliveries(ctx context.Context, service *deliveries.Service, timeout time.Duration, log logr.Logger) {
+func closeDeliveries(ctx context.Context, service *delivery.Service, timeout time.Duration, log logr.Logger) {
 	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
 	if err := service.Close(shutdown); err != nil {

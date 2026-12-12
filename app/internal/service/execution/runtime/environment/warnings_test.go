@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 )
 
@@ -131,8 +133,8 @@ func TestProjectToolsRequireGitAndOnlyWarnAboutTheRest(t *testing.T) {
 		t.Fatalf("notes = %q, want %q", notes, want)
 	}
 	_, err = CheckProjectTools(map[string]projectmodel.ProjectTool{"git": {Enabled: true}}, empty)
-	failure := AsPreflightError(err)
-	if failure == nil || failure.Code != CodeToolMissing || failure.Key != "executable.git" || failure.Remediation == "" {
+	failure := runtimeapi.AsPreflightError(err)
+	if failure == nil || failure.Code != runtimeapi.CodeToolMissing || failure.Key != "executable.git" || failure.Remediation == "" {
 		t.Fatalf("a missing required tool must be an actionable failure: %v", err)
 	}
 	if !errors.Is(err, errors.Unwrap(failure)) {

@@ -5,13 +5,14 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 )
 
 func TestRecoveredCommandKeepsItsSourceAndBatchPosition(t *testing.T) {
 	exit := 128
 	s := &Service{}
-	e := &execution{view: Execution{Runs: []Run{{TurnID: "turn-1"}}}}
+	e := &execution{view: workflowapi.Execution{Runs: []workflowapi.Run{{TurnID: "turn-1"}}}}
 	p := &participant{}
 	recovered := agent.Observation{
 		Kind: agent.ObservedCommand, Tool: "shell", Command: "git add -- probe.txt", ExitCode: &exit, Failed: true,
@@ -32,7 +33,7 @@ func TestRecoveredCommandKeepsItsSourceAndBatchPosition(t *testing.T) {
 func TestNativeStreamCommandCarriesNoRecoveredSource(t *testing.T) {
 	zero := 0
 	s := &Service{}
-	e := &execution{view: Execution{Runs: []Run{{TurnID: "turn-1"}}}}
+	e := &execution{view: workflowapi.Execution{Runs: []workflowapi.Run{{TurnID: "turn-1"}}}}
 	s.appendObservations(e, &participant{}, "turn-1", 1, "now", []agent.Observation{
 		{Kind: agent.ObservedCommand, Command: "go test ./...", ExitCode: &zero, Succeeded: true}})
 	if got := e.view.Commands[0]; got.Source != "" || got.BatchSize != 0 {
@@ -43,14 +44,14 @@ func TestNativeStreamCommandCarriesNoRecoveredSource(t *testing.T) {
 func TestCommandTelemetryNoteSaysWhatIsAndIsNotKnown(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		report execruntime.TurnReport
+		report runtimeapi.TurnReport
 		want   string
 	}{
-		{"complete stream needs no note", execruntime.TurnReport{CommandTelemetry: agent.CommandTelemetryStream}, ""},
-		{"not assessed needs no note", execruntime.TurnReport{}, ""},
-		{"recovered", execruntime.TurnReport{CommandTelemetry: agent.CommandTelemetryReconciled, CommandsReconciled: 2}, "2 command(s)"},
-		{"partial", execruntime.TurnReport{CommandTelemetry: agent.CommandTelemetryPartial, CommandTelemetryReason: "script unreadable"}, "partial: script unreadable"},
-		{"unavailable is never presented as complete", execruntime.TurnReport{CommandTelemetry: agent.CommandTelemetryUnavailable, CommandTelemetryReason: "no record"}, "cannot be ruled out"},
+		{"complete stream needs no note", runtimeapi.TurnReport{CommandTelemetry: agent.CommandTelemetryStream}, ""},
+		{"not assessed needs no note", runtimeapi.TurnReport{}, ""},
+		{"recovered", runtimeapi.TurnReport{CommandTelemetry: agent.CommandTelemetryReconciled, CommandsReconciled: 2}, "2 command(s)"},
+		{"partial", runtimeapi.TurnReport{CommandTelemetry: agent.CommandTelemetryPartial, CommandTelemetryReason: "script unreadable"}, "partial: script unreadable"},
+		{"unavailable is never presented as complete", runtimeapi.TurnReport{CommandTelemetry: agent.CommandTelemetryUnavailable, CommandTelemetryReason: "no record"}, "cannot be ruled out"},
 	} {
 		got := commandTelemetryNote("Dev", tc.report)
 		if (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {

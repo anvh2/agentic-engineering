@@ -11,23 +11,14 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	doctorapi "github.com/anvh2/agentic-engineering/app/internal/service/team/doctor/api"
 )
-
-type MCPServer struct {
-	Name   string `json:"name"`
-	Source string `json:"source"`
-	Scope  string `json:"scope"`
-}
-
-type MCPInventory struct {
-	Servers  []MCPServer `json:"servers"`
-	Warnings []string    `json:"warnings"`
-}
 
 // DiscoverClaudeMCP reads declarations only. It never returns command arguments,
 // environment variables, URLs, tokens or other server configuration values.
-func DiscoverClaudeMCP(home, project string) MCPInventory {
-	result := MCPInventory{Servers: []MCPServer{}, Warnings: []string{}}
+func DiscoverClaudeMCP(home, project string) doctorapi.MCPInventory {
+	result := doctorapi.MCPInventory{Servers: []doctorapi.MCPServer{}, Warnings: []string{}}
 	read := func(path, source, scope string) {
 		file, err := os.Open(path)
 		if os.IsNotExist(err) {
@@ -53,12 +44,12 @@ func DiscoverClaudeMCP(home, project string) MCPInventory {
 		if source == "User" && project != "" {
 			if entry, ok := config.Projects[filepath.Clean(project)]; ok {
 				for name := range entry.Servers {
-					result.Servers = append(result.Servers, MCPServer{Name: name, Source: "User project configuration", Scope: "Local"})
+					result.Servers = append(result.Servers, doctorapi.MCPServer{Name: name, Source: "User project configuration", Scope: "Local"})
 				}
 			}
 		}
 		for name := range config.Servers {
-			result.Servers = append(result.Servers, MCPServer{Name: name, Source: source, Scope: scope})
+			result.Servers = append(result.Servers, doctorapi.MCPServer{Name: name, Source: source, Scope: scope})
 		}
 	}
 	if home != "" {
@@ -72,7 +63,7 @@ func DiscoverClaudeMCP(home, project string) MCPInventory {
 	return result
 }
 
-func sortServers(servers []MCPServer) {
+func sortServers(servers []doctorapi.MCPServer) {
 	sort.Slice(servers, func(i, j int) bool {
 		if servers[i].Name == servers[j].Name {
 			return servers[i].Scope < servers[j].Scope
@@ -91,8 +82,8 @@ var (
 // DiscoverCodexMCP reads Codex declarations from codexHome/config.toml and the
 // project's .codex/config.toml. Like DiscoverClaudeMCP it returns names only:
 // never commands, arguments, environment variables, URLs, headers or tokens.
-func DiscoverCodexMCP(codexHome, project string) MCPInventory {
-	result := MCPInventory{Servers: []MCPServer{}, Warnings: []string{}}
+func DiscoverCodexMCP(codexHome, project string) doctorapi.MCPInventory {
+	result := doctorapi.MCPInventory{Servers: []doctorapi.MCPServer{}, Warnings: []string{}}
 	read := func(path, source, scope string) {
 		file, err := os.Open(path)
 		if os.IsNotExist(err) {
@@ -137,7 +128,7 @@ func DiscoverCodexMCP(codexHome, project string) MCPInventory {
 				continue
 			}
 			seen[name] = true
-			result.Servers = append(result.Servers, MCPServer{Name: name, Source: source, Scope: scope})
+			result.Servers = append(result.Servers, doctorapi.MCPServer{Name: name, Source: source, Scope: scope})
 		}
 		if lines.Err() != nil {
 			result.Warnings = append(result.Warnings, "Invalid or oversized "+source+" MCP configuration")

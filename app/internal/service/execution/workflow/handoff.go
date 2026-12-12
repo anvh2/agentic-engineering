@@ -6,15 +6,15 @@ import (
 	"strings"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
-	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 )
 
 // handOff makes the assignee's final response the handoff of exactly the
 // captured snapshot: the runtime sends the reviewer the message, once. Only a
 // turn that succeeded reaches it, and only a captured change is handed off. A
 // response that reports a blocker hands nothing over.
-func (s *Service) handOff(ctx context.Context, e *execution, report execruntime.TurnReport) error {
+func (s *Service) handOff(ctx context.Context, e *execution, report runtimeapi.TurnReport) error {
 	if reason, blocked := blocker(report.FinalText); blocked {
 		return escalation{fmt.Errorf("%w: %s: %s", erp.IssueHandoffIncomplete, e.assignee.profile.Name, quote(reason, maxBlockerBytes))}
 	}
@@ -32,7 +32,7 @@ func (s *Service) handOff(ctx context.Context, e *execution, report execruntime.
 		return fmt.Errorf("%w: %s", erp.IssueNoChange, e.assignee.profile.Name)
 	}
 	text := handoffText(report.FinalText)
-	err := s.mailbox.HandOff(ctx, collaboration.HandoffInput{
+	err := s.mailbox.HandOff(ctx, collaborationapi.HandoffInput{
 		ObjectiveID: e.view.ObjectiveID, TurnID: report.TurnID, Reviewer: e.reviewer.profile.Username,
 		Body: "Handoff: snapshot " + strings.Join(snapshots, ", ") + "\n\n" + text,
 	})
@@ -42,7 +42,7 @@ func (s *Service) handOff(ctx context.Context, e *execution, report execruntime.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e.submitted, e.verdict, e.view.ApprovedReview = true, "", ""
-	e.view.Submission = quote(text, collaboration.MaxSummaryBytes-len("…"))
+	e.view.Submission = quote(text, collaborationapi.MaxSummaryBytes-len("…"))
 	s.recordLocked(e, "handoff", e.assignee.profile.Name, "Handed off the implementation to @"+e.reviewer.profile.Username)
 	return s.persistLocked(e)
 }

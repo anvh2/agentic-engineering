@@ -11,8 +11,9 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -31,13 +32,13 @@ func TestParticipantsShareOneWorktreePerRepository(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{})
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
-	f.Wait(t, workflow.PhaseFailed)
+	f.Wait(t, workflowapi.PhaseFailed)
 
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, "read", nil))
 	queueSuccess(f, map[string]string{"0/hello.txt": "second\n"})
 	f.Start(t)
-	view := f.Wait(t, workflow.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 	specs := slices.Concat(f.AssigneeAdapter().Specs(), f.ReviewerAdapter().Specs())
 	if len(specs) != 5 {
 		t.Fatalf("%d turns, want 5", len(specs))
@@ -56,7 +57,7 @@ func TestParticipantsShareOneWorktreePerRepository(t *testing.T) {
 	second := f.AddIssue(t, f.Project, "FIX2")
 	queueSuccess(f, change)
 	f.StartIssue(t, second, false)
-	if other := f.WaitIssue(t, second, workflow.PhaseInReview); other.Repositories[0].AssigneeDir == view.Repositories[0].AssigneeDir {
+	if other := f.WaitIssue(t, second, workflowapi.PhaseInReview); other.Repositories[0].AssigneeDir == view.Repositories[0].AssigneeDir {
 		t.Fatal("two issues share a worktree")
 	}
 }
@@ -81,7 +82,7 @@ func TestChangeDuringReviewDiscardsTheVerdict(t *testing.T) {
 			f.AssigneeAdapter().Queue(f.Implement(change))
 			f.ReviewerAdapter().Queue(reviewDoing(f, func(spec agent.TurnSpec) error { return tc.work(spec.Workdir) }))
 			f.Start(t)
-			failed := f.Wait(t, workflow.PhaseFailed)
+			failed := f.Wait(t, workflowapi.PhaseFailed)
 			if failed.Error != erp.IssueStale.Error() || failed.ApprovedReview != "" || failed.ReviewRounds != 0 {
 				t.Fatalf("error=%q approved=%q rounds=%d", failed.Error, failed.ApprovedReview, failed.ReviewRounds)
 			}
@@ -99,7 +100,7 @@ func TestChangeDuringReviewDiscardsTheVerdict(t *testing.T) {
 
 			queueSuccess(f, map[string]string{"0/hello.txt": "decided\n"})
 			f.Start(t)
-			view := f.Wait(t, workflow.PhaseInReview)
+			view := f.Wait(t, workflowapi.PhaseInReview)
 			specs := f.AssigneeAdapter().Specs()
 			if len(specs) != 2 || !strings.Contains(specs[1].Prompt, "changed after the runtime captured your last turn") || !strings.Contains(specs[1].Prompt, tc.file) {
 				t.Fatalf("the Developer was not told about the change: %d turns", len(specs))
@@ -119,7 +120,7 @@ func TestCommitDuringReviewIsRefused(t *testing.T) {
 		return nil
 	}))
 	f.Start(t)
-	if failed := f.Wait(t, workflow.PhaseFailed); failed.Error != erp.IssueCommitPolicy.Error() || failed.ApprovedReview != "" {
+	if failed := f.Wait(t, workflowapi.PhaseFailed); failed.Error != erp.IssueCommitPolicy.Error() || failed.ApprovedReview != "" {
 		t.Fatalf("error=%q approved=%q", failed.Error, failed.ApprovedReview)
 	}
 }
@@ -136,11 +137,11 @@ func TestStoppedReviewThatChangedFilesReturnsToTheDeveloper(t *testing.T) {
 	if _, err := f.Service.Stop(f.IssueID); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, workflow.PhaseStopped)
+	f.Wait(t, workflowapi.PhaseStopped)
 
 	queueSuccess(f, map[string]string{"0/hello.txt": "decided\n"})
 	f.Start(t)
-	f.Wait(t, workflow.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 	if specs := f.AssigneeAdapter().Specs(); len(specs) != 2 || !strings.Contains(specs[1].Prompt, ": hello.txt") {
 		t.Fatalf("the changed content was not returned to the Developer: %d turns", len(specs))
 	}

@@ -9,15 +9,20 @@ import (
 	"slices"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
+
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
+
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
@@ -74,8 +79,8 @@ type commentReceipt struct {
 // CheckpointDocument is the JSON stored in the data of an execution checkpoint row and
 // restored by New. It is exported so recovery tests can seed a stored execution.
 type CheckpointDocument struct {
-	View            Execution                              `json:"view"`
-	Request         StartRequest                           `json:"request"`
+	View            workflowapi.Execution                  `json:"view"`
+	Request         workflowapi.StartRequest               `json:"request"`
 	Assignee        participantCheckpoint                  `json:"assignee"`
 	Reviewer        participantCheckpoint                  `json:"reviewer"`
 	Checkouts       []workspace.Checkout                   `json:"checkouts"`
@@ -124,7 +129,7 @@ func (s *Service) persistLocked(e *execution) error {
 		e.persistErr = err
 		if e.running {
 			// The first cause stays: later successful saves do not clear it.
-			e.setCauseLocked(CauseCheckpoint)
+			e.setCauseLocked(workflowapi.CauseCheckpoint)
 		}
 		if e.cancel != nil {
 			e.cancel()
@@ -217,7 +222,7 @@ func (s *Service) restoreExecution(ctx context.Context, record wfmodel.Execution
 	if err := json.Unmarshal(record.Data, &cp); err != nil {
 		return nil, fmt.Errorf("%w: decode checkpoint: %w", errUnreadable, err)
 	}
-	if cp.View.IssueID != record.IssueUID || cp.View.Attempt != record.Attempt || cp.View.Phase != Phase(record.Phase) ||
+	if cp.View.IssueID != record.IssueUID || cp.View.Attempt != record.Attempt || cp.View.Phase != workflowapi.Phase(record.Phase) ||
 		cp.View.ObjectiveID != record.ObjectiveID || cp.Request.IssueID != record.IssueUID {
 		return nil, fmt.Errorf("%w: the checkpoint does not match its durable identity or phase", errUnreadable)
 	}
@@ -325,24 +330,24 @@ func restoreParticipant(cp participantCheckpoint, duty runtimemodel.Duty) partic
 }
 
 func (s *Service) reconcile(ctx context.Context, e *execution) error {
-	if e.view.Phase == PhaseAccepting {
+	if e.view.Phase == workflowapi.PhaseAccepting {
 		status, err := s.runtime.ObjectiveStatus(ctx, e.view.ObjectiveID)
 		if err != nil {
 			return err
 		}
-		if status == execruntime.ObjectiveDone {
-			e.transition(PhaseAccepted, "Recovered the Director's recorded acceptance")
+		if status == runtimeapi.ObjectiveDone {
+			e.transition(workflowapi.PhaseAccepted, "Recovered the Director's recorded acceptance")
 			e.view.AcceptedAt = now()
 		} else {
-			e.transition(PhaseInReview, "Waiting for the Director")
+			e.transition(workflowapi.PhaseInReview, "Waiting for the Director")
 		}
 		return s.persistLocked(e)
 	}
-	if !e.view.Phase.canTransition(PhaseInterrupted) {
+	if !canTransition(e.view.Phase, workflowapi.PhaseInterrupted) {
 		return nil
 	}
 	e.view.Cause = ""
-	e.transition(PhaseInterrupted, "Application stopped during execution")
+	e.transition(workflowapi.PhaseInterrupted, "Application stopped during execution")
 	e.view.ApprovedReview = ""
 	e.verdict = ""
 	s.recordLocked(e, "lifecycle", "Runtime", "Recovered interrupted execution. Recent native activity may require reconciliation.")
@@ -452,7 +457,7 @@ func (s *Service) reconcileLostTurns(ctx context.Context, e *execution) error {
 			}
 		}
 		run.CommandTelemetry, run.CommandTelemetryReason, run.CommandsReconciled = result.State, result.Reason, len(result.Missing)
-		report := execruntime.TurnReport{CommandTelemetry: result.State, CommandTelemetryReason: result.Reason, CommandsReconciled: len(result.Missing)}
+		report := runtimeapi.TurnReport{CommandTelemetry: result.State, CommandTelemetryReason: result.Reason, CommandsReconciled: len(result.Missing)}
 		if note := commandTelemetryNote(p.profile.Name, report); note != "" {
 			s.recordLocked(e, "telemetry", "Runtime", note)
 		}

@@ -9,7 +9,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
-	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
+	"github.com/anvh2/agentic-engineering/app/internal/service/delivery"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 )
 
@@ -27,4 +27,4 @@ func harnessResolver(native *nativeTeam) func(context.Context, string, string) (
 }
 
 // deliveryProvider drives the Director's own GitHub login through the gh CLI.
-func deliveryProvider() deliveries.Provider { return remote.NewGitHub(0) }
+func deliveryProvider() delivery.Provider { return remote.NewGitHub(0) }

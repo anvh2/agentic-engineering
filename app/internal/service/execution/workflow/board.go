@@ -5,7 +5,10 @@ import (
 	"errors"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
+
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -25,7 +28,7 @@ type BoardStore interface {
 func (s *Service) WhileEditable(issueID string, edit func() error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if e := s.executions[issueID]; e != nil && (e.running || e.view.Phase == PhaseInReview) {
+	if e := s.executions[issueID]; e != nil && (e.running || e.view.Phase == workflowapi.PhaseInReview) {
 		return erp.IssueRunning
 	}
 	return edit()

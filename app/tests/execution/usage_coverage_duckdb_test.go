@@ -9,9 +9,11 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
+
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -38,9 +40,9 @@ func TestPartialUsageAgreesBetweenSQLiteAndDuckDB(t *testing.T) {
 	f.AssigneeAdapter().Queue(f.Implement(change, complete))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Claude), partial))
 	f.Start(t)
-	view := f.Wait(t, workflow.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 
-	sqlite := map[bool]workflow.Usage{}
+	sqlite := map[bool]workflowapi.Usage{}
 	for _, run := range view.Runs {
 		if len(run.Usage) != 1 {
 			t.Fatalf("run %s usage: %+v", run.Purpose, run.Usage)

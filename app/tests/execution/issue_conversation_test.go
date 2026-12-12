@@ -8,12 +8,12 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/google/uuid"
 
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -45,7 +45,7 @@ func TestConversationAttributesMessagesToAttemptsAndSurvivesRestart(t *testing.T
 	// Attempt 1 fails after the objective exists; the Director writes to it.
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
-	f.Wait(t, workflow.PhaseFailed)
+	f.Wait(t, workflowapi.PhaseFailed)
 	first := uuid.NewString()
 	if result, err := f.Service.Comment(ctx, f.IssueID, first, "@dev first note"); err != nil || result.Delivery != "on_retry" {
 		t.Fatalf("comment on a failed attempt: %+v %v", result, err)
@@ -55,7 +55,7 @@ func TestConversationAttributesMessagesToAttemptsAndSurvivesRestart(t *testing.T
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
-	view := f.Wait(t, workflow.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 	if view.Attempt != 2 {
 		t.Fatalf("attempt = %d", view.Attempt)
 	}
@@ -64,7 +64,7 @@ func TestConversationAttributesMessagesToAttemptsAndSurvivesRestart(t *testing.T
 	if _, err := f.Service.SendConversationMessage(ctx, f.IssueID, second, "second note", 2, []string{view.Assignee.ID}); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, workflow.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 
 	check := func(label string) []collmodel.ConversationMessage {
 		t.Helper()
@@ -128,7 +128,7 @@ func TestConversationQueryIsBoundedPagedAndProjectScoped(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
-	f.Wait(t, workflow.PhaseFailed)
+	f.Wait(t, workflowapi.PhaseFailed)
 	for i := range 5 {
 		if _, err := f.Service.Comment(ctx, f.IssueID, uuid.NewString(), "note "+strings.Repeat("x", i)); err != nil {
 			t.Fatal(err)
@@ -137,7 +137,7 @@ func TestConversationQueryIsBoundedPagedAndProjectScoped(t *testing.T) {
 	// Attempt 2 fails too, and the Director writes once more.
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
-	f.Wait(t, workflow.PhaseFailed)
+	f.Wait(t, workflowapi.PhaseFailed)
 	if _, err := f.Service.Comment(ctx, f.IssueID, uuid.NewString(), "note in attempt two"); err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestFreshStartKeepsOneConversationWithoutDuplicates(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
-	failed := f.Wait(t, workflow.PhaseFailed)
+	failed := f.Wait(t, workflowapi.PhaseFailed)
 	note := uuid.NewString()
 	if _, err := f.Service.Comment(ctx, f.IssueID, note, "@dev keep the greeting"); err != nil {
 		t.Fatal(err)
@@ -206,7 +206,7 @@ func TestFreshStartKeepsOneConversationWithoutDuplicates(t *testing.T) {
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.StartIssue(t, f.IssueID, true)
-	view := f.Wait(t, workflow.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 	if view.ObjectiveID == failed.ObjectiveID || view.Attempt != 2 {
 		t.Fatalf("fresh start: objective %q attempt %d", view.ObjectiveID, view.Attempt)
 	}

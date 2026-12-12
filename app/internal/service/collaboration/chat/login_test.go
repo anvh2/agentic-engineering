@@ -9,16 +9,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-logr/logr"
-
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
+	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	"github.com/go-logr/logr"
 )
 
 // The scripted harness of a mock build is always connected, so only a native
 // build can meet an unverified login.
 func TestChatNamesAnUnverifiedHarness(t *testing.T) {
-	service := New(Config{Timeout: time.Minute}, logr.Discard(), nil)
-	params := runParams{Prompt: Prompt{
+	service := New(Config{Timeout: time.Minute}, logr.Discard(), nil, knowledge.BuildKnowledgeContext)
+	params := runParams{Prompt: chatapi.Prompt{
 		Harness:    "Claude",
 		BinaryPath: filepath.Join(t.TempDir(), "missing-cli"),
 		Directory:  t.TempDir(),

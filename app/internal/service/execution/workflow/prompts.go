@@ -5,12 +5,14 @@ import (
 	"strings"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
-func instructions(e *execution, p *participant, k runtime.Knowledge, snap runtime.ExecutionContextPreview) string {
+func instructions(e *execution, p *participant, k runtimeapi.Knowledge, snap runtimeapi.ExecutionContextPreview) string {
 	peer, duty, peerDuty := &e.reviewer, "ASSIGNEE (implementation)", "independent reviewer"
 	if p.duty == runtimemodel.DutyReviewer {
 		peer, duty, peerDuty = &e.assignee, "INDEPENDENT REVIEWER", "assignee"

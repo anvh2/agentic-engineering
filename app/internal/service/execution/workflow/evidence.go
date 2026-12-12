@@ -9,10 +9,10 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 )
 
 const maxActivityCommandBytes = 200
@@ -100,7 +100,7 @@ func writePatch(path, patch string) (resultErr error) {
 	return os.Rename(file.Name(), path)
 }
 
-func (s *Service) restorePatchPreview(repository *RepositoryState) {
+func (s *Service) restorePatchPreview(repository *workflowapi.RepositoryState) {
 	path := repository.PatchPath
 	if repository.Patch != "" || path == "" || filepath.Dir(path) != s.evidenceDir {
 		return
@@ -124,7 +124,7 @@ func (s *Service) restorePatchPreview(repository *RepositoryState) {
 // commandTelemetryNote tells the reader when a turn's command evidence is not
 // simply the native stream: commands were recovered, or could not be ruled out.
 // A complete stream needs no note.
-func commandTelemetryNote(agentName string, report execruntime.TurnReport) string {
+func commandTelemetryNote(agentName string, report runtimeapi.TurnReport) string {
 	switch report.CommandTelemetry {
 	case agent.CommandTelemetryReconciled:
 		return fmt.Sprintf("%s's native stream omitted %d command(s) that ran inside batched calls; they were recovered from the Codex session record", agentName, report.CommandsReconciled)

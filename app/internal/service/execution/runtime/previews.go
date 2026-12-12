@@ -6,10 +6,12 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 	"github.com/go-logr/logr"
 
-	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
+
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -41,20 +43,20 @@ func NewPreviews(agents Agents, projects Projects, builder *ContextBuilder, log 
 
 // Context returns the execution context of an agent within an optional project.
 // A project that no longer exists applies no project configuration.
-func (p *Previews) Context(ctx context.Context, agentID, projectID string) (ExecutionContextPreview, error) {
+func (p *Previews) Context(ctx context.Context, agentID, projectID string) (runtimeapi.ExecutionContextPreview, error) {
 	logger := p.log.WithName("Previews.Context").WithValues("agent_id", agentID)
 	if strings.TrimSpace(agentID) == "" {
-		return ExecutionContextPreview{}, erp.IssueInvalid
+		return runtimeapi.ExecutionContextPreview{}, erp.IssueInvalid
 	}
 	agents, err := p.agents.List(ctx)
 	if err != nil {
-		return ExecutionContextPreview{}, err
+		return runtimeapi.ExecutionContextPreview{}, err
 	}
 	index := slices.IndexFunc(agents, func(a teammodel.Profile) bool { return a.ID == agentID })
 	if index < 0 {
-		return ExecutionContextPreview{}, erp.IssueNotFound
+		return runtimeapi.ExecutionContextPreview{}, erp.IssueNotFound
 	}
-	source := ExecutionContextSource{Profile: agents[index]}
+	source := runtimeapi.ExecutionContextSource{Profile: agents[index]}
 	if strings.TrimSpace(projectID) != "" {
 		project, err := p.projects.WorkingProject(ctx, projectID)
 		found := true
@@ -63,7 +65,7 @@ func (p *Previews) Context(ctx context.Context, agentID, projectID string) (Exec
 		}
 		if err != nil {
 			logger.Error(err, "Projects.WorkingProject")
-			return ExecutionContextPreview{}, erp.IssueExecutionFailed
+			return runtimeapi.ExecutionContextPreview{}, erp.IssueExecutionFailed
 		}
 		if found {
 			source.Project = &project
@@ -77,7 +79,7 @@ func (p *Previews) Context(ctx context.Context, agentID, projectID string) (Exec
 	preview, err := p.builder.BuildExecutionContext(ctx, source)
 	if err != nil {
 		logger.Error(err, "BuildExecutionContext")
-		return ExecutionContextPreview{}, erp.IssueExecutionFailed
+		return runtimeapi.ExecutionContextPreview{}, erp.IssueExecutionFailed
 	}
 	if preview.KnowledgeProblem != nil {
 		logger.Error(preview.KnowledgeProblem, "BuildKnowledgeContext")

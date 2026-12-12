@@ -12,7 +12,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/turntest"
 )
@@ -52,7 +52,7 @@ func TestCancellationRevokesTurn(t *testing.T) {
 	}
 	r, participant := turntest.New(t, fixture, "http://127.0.0.1:1/mcp", probe)
 	type outcome struct {
-		report execruntime.TurnReport
+		report runtimeapi.TurnReport
 		err    error
 	}
 	finished := make(chan outcome, 1)
@@ -133,7 +133,7 @@ func TestSessionSurvivesFailuresBeforeTheHarnessRanButNotRejectedResumes(t *test
 	}}
 	r, participant := turntest.New(t, fixture, "http://127.0.0.1:1/mcp", adapter)
 	binary := agent.Binary{Kind: agent.Claude, Path: "/bin/true", Version: "fixture"}
-	run := func(prompt string) execruntime.TurnReport {
+	run := func(prompt string) runtimeapi.TurnReport {
 		report, _ := r.RunTurn(ctx, turntest.Request(participant, prompt, "bootstrap", binary))
 		return report
 	}
@@ -177,8 +177,8 @@ func TestResumesSessionFollowsTheTurnRule(t *testing.T) {
 	}}
 	r, participant := turntest.New(t, fixture, "http://127.0.0.1:1/mcp", adapter)
 	binary := agent.Binary{Kind: agent.Claude, Path: "/bin/true", Version: "fixture"}
-	native := execruntime.SessionLaunch{Binary: binary, Instructions: "bootstrap"}
-	check := func(launch execruntime.SessionLaunch, want bool, when string) {
+	native := runtimeapi.SessionLaunch{Binary: binary, Instructions: "bootstrap"}
+	check := func(launch runtimeapi.SessionLaunch, want bool, when string) {
 		t.Helper()
 		got, err := service.ResumesSession(ctx, participant, launch)
 		if err != nil || got != want {
@@ -190,8 +190,8 @@ func TestResumesSessionFollowsTheTurnRule(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(native, true, "after a confirmed turn")
-	check(execruntime.SessionLaunch{Binary: binary, Fingerprint: agent.LaunchNative, Instructions: "bootstrap"}, true, "the default profile is NATIVE")
-	check(execruntime.SessionLaunch{Binary: binary}, true, "a caller without a bootstrap only checks the launch")
+	check(runtimeapi.SessionLaunch{Binary: binary, Fingerprint: agent.LaunchNative, Instructions: "bootstrap"}, true, "the default profile is NATIVE")
+	check(runtimeapi.SessionLaunch{Binary: binary}, true, "a caller without a bootstrap only checks the launch")
 	upgraded := native
 	upgraded.Binary.Version = "upgraded"
 	check(upgraded, false, "after a binary upgrade")

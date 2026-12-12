@@ -11,14 +11,15 @@ import (
 	"sync"
 	"testing"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
 	"github.com/go-logr/logr"
-
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
@@ -54,17 +55,17 @@ func (f *fakeCore) record(p runtimemodel.Principal) error {
 	}
 	return f.err
 }
-func (f *fakeCore) SendMessage(_ context.Context, p runtimemodel.Principal, in collaboration.SendMessageInput) (collmodel.Message, error) {
+func (f *fakeCore) SendMessage(_ context.Context, p runtimemodel.Principal, in collaborationapi.SendMessageInput) (collmodel.Message, error) {
 	return collmodel.Message{Seq: 7, ID: p.ObjectiveID + "-message", From: p.Username, To: in.To, Body: in.Body, ObjectiveID: p.ObjectiveID}, f.record(p)
 }
-func (f *fakeCore) ReadMessages(_ context.Context, p runtimemodel.Principal, after int64, limit int) (collmodel.MessagePage, error) {
+func (f *fakeCore) ReadMessages(_ context.Context, p runtimemodel.Principal, after int64, limit int) (collaborationapi.MessagePage, error) {
 	messages := []collmodel.Message{{Seq: after + 1, ID: "m1", ObjectiveID: p.ObjectiveID, From: "bob", Body: "hello"}}
-	return collmodel.MessagePage{Messages: messages, NextAfter: after + 1}, f.record(p)
+	return collaborationapi.MessagePage{Messages: messages, NextAfter: after + 1}, f.record(p)
 }
 func (f *fakeCore) GetObjective(_ context.Context, p runtimemodel.Principal) (runtimemodel.ObjectiveView, error) {
 	return runtimemodel.ObjectiveView{ID: p.ObjectiveID}, f.record(p)
 }
-func (f *fakeCore) SubmitReview(_ context.Context, p runtimemodel.Principal, in collaboration.SubmitReviewInput) (collmodel.Review, error) {
+func (f *fakeCore) SubmitReview(_ context.Context, p runtimemodel.Principal, in collaborationapi.SubmitReviewInput) (collmodel.Review, error) {
 	return collmodel.Review{ID: p.ObjectiveID + "-review", ObjectiveID: p.ObjectiveID, Verdict: in.Verdict, Summary: in.Summary,
 		Verification: in.Verification}, f.record(p)
 }
@@ -136,7 +137,7 @@ func TestRejectsForgedIdentityAndInvalidArguments(t *testing.T) {
 		},
 		{
 			"send_message",
-			map[string]any{"body": strings.Repeat("x", collaboration.MaxMessageBytes+1), "idempotency_key": "k"},
+			map[string]any{"body": strings.Repeat("x", collaborationapi.MaxMessageBytes+1), "idempotency_key": "k"},
 		},
 		{"read_messages", map[string]any{"after": -1}},
 		{"read_messages", map[string]any{"after": 0, "limit": 201}},
@@ -323,13 +324,13 @@ func TestOversizedReviewNamesTheLimitWithoutEchoingContent(t *testing.T) {
 	for _, field := range []string{"summary", "verification"} {
 		t.Run(field, func(t *testing.T) {
 			args := map[string]any{"verdict": "APPROVED", "summary": "ok", "verification": "[]"}
-			args[field] = strings.Repeat("Z", collaboration.MaxSummaryBytes+1)
+			args[field] = strings.Repeat("Z", collaborationapi.MaxSummaryBytes+1)
 			f := &fakeCore{}
 			body := call(t, handler(t, f), "alpha", "submit_review", args).Body.String()
 			if f.calls != 0 || !strings.Contains(body, "isError") {
 				t.Fatalf("an oversized review must be refused before core: %s", body)
 			}
-			want := fmt.Sprintf("%s is %d bytes; the limit is %d bytes", field, collaboration.MaxSummaryBytes+1, collaboration.MaxSummaryBytes)
+			want := fmt.Sprintf("%s is %d bytes; the limit is %d bytes", field, collaborationapi.MaxSummaryBytes+1, collaborationapi.MaxSummaryBytes)
 			if !strings.Contains(body, want) || strings.Contains(body, "ZZZZ") {
 				t.Fatalf("the refusal must name the limit and never echo content: %s", body)
 			}

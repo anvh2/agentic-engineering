@@ -12,12 +12,17 @@ import (
 	"testing"
 	"time"
 
+	tracerapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer/api"
+
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
+
 	logs "go.opentelemetry.io/proto/otlp/collector/logs/v1"
+
 	common "go.opentelemetry.io/proto/otlp/common/v1"
+
 	logsdata "go.opentelemetry.io/proto/otlp/logs/v1"
 )
 
@@ -102,7 +107,7 @@ func TestProviderTelemetryPersistsThroughTheStoreAndLossReadsAsPartial(t *testin
 	if err != nil || got.Attempt == nil {
 		t.Fatalf("%v %+v", err, got)
 	}
-	if c := got.Attempt.Completeness; c.Status != tracer.CompletenessPartial || len(c.Reasons) == 0 {
+	if c := got.Attempt.Completeness; c.Status != tracerapi.CompletenessPartial || len(c.Reasons) == 0 {
 		t.Fatalf("the Tracer must show a trace with a lost fragment as PARTIAL with a reason: %+v", c)
 	}
 }

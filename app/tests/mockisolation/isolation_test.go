@@ -17,6 +17,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
+	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 )
 
 // tripwire installs executables named like every native entry point. Running any
@@ -64,7 +65,7 @@ func TestEveryLaunchPathRefusesInMockBuilds(t *testing.T) {
 			t.Errorf("close pool: %v", err)
 		}
 	})
-	console := chat.New(chat.Config{Timeout: 10 * time.Second, CacheDir: t.TempDir()}, logr.Discard(), pool)
+	console := chat.New(chat.Config{Timeout: 10 * time.Second, CacheDir: t.TempDir()}, logr.Discard(), pool, knowledge.BuildKnowledgeContext)
 
 	cases := map[string]func() error{
 		"process runner": func() error {

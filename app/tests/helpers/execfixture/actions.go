@@ -13,11 +13,13 @@ import (
 	"strconv"
 	"strings"
 
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
@@ -76,12 +78,12 @@ func (d *direct) Objective(ctx context.Context) (runtimemodel.ObjectiveView, err
 }
 
 func (d *direct) Send(ctx context.Context, to, body, key string) error {
-	_, err := d.service.SendMessage(ctx, d.principal, collaboration.SendMessageInput{To: to, Body: body, IdempotencyKey: key})
+	_, err := d.service.SendMessage(ctx, d.principal, collaborationapi.SendMessageInput{To: to, Body: body, IdempotencyKey: key})
 	return err
 }
 
 func (d *direct) Review(ctx context.Context, verdict collmodel.Verdict, summary, verification string) error {
-	_, err := d.service.SubmitReview(ctx, d.principal, collaboration.SubmitReviewInput{Verdict: verdict, Summary: summary, Verification: verification})
+	_, err := d.service.SubmitReview(ctx, d.principal, collaborationapi.SubmitReviewInput{Verdict: verdict, Summary: summary, Verification: verification})
 	return err
 }
 
@@ -98,7 +100,7 @@ func (d *direct) Messages(ctx context.Context) ([]string, error) {
 }
 
 func (d *direct) Unread(ctx context.Context) ([]string, error) {
-	page, err := d.service.ReadMessages(ctx, d.principal, collaboration.AfterUnread, 0)
+	page, err := d.service.ReadMessages(ctx, d.principal, collaborationapi.AfterUnread, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +148,7 @@ func (r *remote) Review(ctx context.Context, verdict collmodel.Verdict, summary,
 }
 
 func (r *remote) Messages(ctx context.Context) ([]string, error) {
-	var page collmodel.MessagePage
+	var page collaborationapi.MessagePage
 	if err := r.call(ctx, "read_messages", map[string]any{"after": 0}, &page); err != nil {
 		return nil, err
 	}
@@ -158,7 +160,7 @@ func (r *remote) Messages(ctx context.Context) ([]string, error) {
 }
 
 func (r *remote) Unread(ctx context.Context) ([]string, error) {
-	var page collmodel.MessagePage
+	var page collaborationapi.MessagePage
 	if err := r.call(ctx, "read_messages", map[string]any{}, &page); err != nil {
 		return nil, err
 	}

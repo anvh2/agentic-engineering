@@ -15,9 +15,10 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/buildinfo"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/environment"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/budget"
+
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 )
@@ -122,7 +123,7 @@ func (s *Service) endStep(e *execution, span, parent *tracing.Span, err error) {
 	if span == nil {
 		return
 	}
-	if failure := environment.AsPreflightError(err); failure != nil {
+	if failure := runtimeapi.AsPreflightError(err); failure != nil {
 		// Event names are text, not identifiers: they carry what the
 		// attributes cannot, already sanitized and bounded.
 		span.Event("Failure: "+failure.Detail, nil)
@@ -159,12 +160,12 @@ func errorAttributes(err error) map[string]string {
 	if isCancellation(err) {
 		return map[string]string{"error_code": "CANCELED"}
 	}
-	if failure := environment.AsPreflightError(err); failure != nil {
+	if failure := runtimeapi.AsPreflightError(err); failure != nil {
 		attributes := map[string]string{
-			"error_code": failure.Code, "failed_phase": environment.Phase, "requirement": failure.Key,
+			"error_code": failure.Code, "failed_phase": runtimeapi.Phase, "requirement": failure.Key,
 		}
 		if failure.Repository != "" {
-			attributes["repository"] = environment.Identifier(failure.Repository)
+			attributes["repository"] = runtimeapi.Identifier(failure.Repository)
 		}
 		return attributes
 	}
@@ -173,7 +174,7 @@ func errorAttributes(err error) map[string]string {
 
 // traceContext records planned selection and availability. Actual injection
 // versus reuse is recorded on the turn after native session identity is known.
-func traceContext(trace *tracing.Attempt, span *tracing.Span, snap runtime.ExecutionContextPreview, m agent.ContextMetrics, bootstrapKnown bool) []string {
+func traceContext(trace *tracing.Attempt, span *tracing.Span, snap runtimeapi.ExecutionContextPreview, m agent.ContextMetrics, bootstrapKnown bool) []string {
 	if trace == nil {
 		return nil
 	}
@@ -221,7 +222,7 @@ func sanitizeVersion(value string) string {
 // traceTurnOutcome records measured context counters on the turn and, when the
 // harness reported usage, one MODEL span per model with that usage.
 func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tracing.Attempt, turn, knowledge *tracing.Span, turnKey, turnID string,
-	agentSnapshot, phase string, simulated bool, started time.Time, meter *agent.ContextMeter, requests *requestTracer, state string, tc turnContext, selected, bootstrap runtime.ExecutionContextPreview) {
+	agentSnapshot, phase string, simulated bool, started time.Time, meter *agent.ContextMeter, requests *requestTracer, state string, tc turnContext, selected, bootstrap runtimeapi.ExecutionContextPreview) {
 	if trace == nil {
 		return
 	}
@@ -567,17 +568,17 @@ func (s *Service) traceRunEnd(e *execution, err error) {
 		attrs["cause"] = string(e.view.Cause)
 	}
 	status := spanStatus(err)
-	if e.view.Phase == PhaseStopped {
+	if e.view.Phase == workflowapi.PhaseStopped {
 		status = observability.SpanStatusStopped
 	}
 	e.runSpan.End(status, attrs)
 	e.runSpan, e.span = nil, nil
 	switch e.view.Phase {
-	case PhaseFailed:
+	case workflowapi.PhaseFailed:
 		trace.Finish(observability.TraceStatusFailed)
-	case PhaseStopped:
+	case workflowapi.PhaseStopped:
 		trace.Finish(observability.TraceStatusStopped)
-	case PhaseInterrupted:
+	case workflowapi.PhaseInterrupted:
 		trace.Finish(observability.TraceStatusInterrupted)
 	}
 }
@@ -597,7 +598,7 @@ func (s *Service) traceAccepted(e *execution) {
 
 // traceAgentContext records one participant's selected context under the
 // context-building span.
-func (s *Service) traceAgentContext(e *execution, build *tracing.Span, p *participant, snap runtime.ExecutionContextPreview) {
+func (s *Service) traceAgentContext(e *execution, build *tracing.Span, p *participant, snap runtimeapi.ExecutionContextPreview) {
 	trace := e.trace
 	if trace == nil || build == nil {
 		return
@@ -611,7 +612,7 @@ func (s *Service) traceAgentContext(e *execution, build *tracing.Span, p *partic
 // runIdentity is a turn's configured, requested and effective model and
 // reasoning effort with how each pair agrees. An effective value is present
 // only when the native harness reported it; otherwise it reads UNAVAILABLE.
-func runIdentity(run Run) map[string]string {
+func runIdentity(run workflowapi.Run) map[string]string {
 	return map[string]string{
 		"requested_model":   identifierOr(run.RequestedModel, "default"),
 		"effective_model":   identifierOr(run.EffectiveModel, "UNAVAILABLE"),
@@ -639,20 +640,20 @@ func (s *Service) TraceResolver(ctx context.Context) tracing.Resolver {
 		if err != nil || view.Phase == "" {
 			return "", false
 		}
-		if view.Phase == PhaseQuarantined {
+		if view.Phase == workflowapi.PhaseQuarantined {
 			return "", false // how it ended is not known
 		}
 		if view.Attempt > t.Attempt {
 			return observability.TraceStatusStopped, true
 		}
 		switch view.Phase {
-		case PhaseInReview:
+		case workflowapi.PhaseInReview:
 			return "", false
-		case PhaseAccepted:
+		case workflowapi.PhaseAccepted:
 			return observability.TraceStatusSucceeded, true
-		case PhaseFailed:
+		case workflowapi.PhaseFailed:
 			return observability.TraceStatusFailed, true
-		case PhaseStopped:
+		case workflowapi.PhaseStopped:
 			return observability.TraceStatusStopped, true
 		default:
 			return observability.TraceStatusInterrupted, true
@@ -704,23 +705,9 @@ func (s *Service) traceBudget(ctx context.Context, trace *tracing.Attempt) {
 	trace.Root().Event(budget.EventPolicy, attributes)
 }
 
-// promptPart is one measured piece of a turn's phase prompt. Only its size and
-// digest are kept: the text itself is never persisted by the application.
-type promptPart struct {
-	key, reason string
-	bytes       int64
-	sha256      string
-}
-
 func newPromptPart(key, reason, text string) promptPart {
 	sum := sha256.Sum256([]byte(text))
 	return promptPart{key: key, reason: reason, bytes: int64(len(text)), sha256: hex.EncodeToString(sum[:])}
-}
-
-// turnContext is what the application itself put in front of the native agent.
-type turnContext struct {
-	parts       []promptPart
-	fingerprint string
 }
 
 // contextFingerprint identifies the exact effective context of a turn without
@@ -735,7 +722,7 @@ func contextFingerprint(instructions, prompt string) string {
 // each part of the phase prompt with its size, digest and token estimate.
 // Application-controlled context only: what the native harness adds around
 // this is not observable and is never claimed.
-func traceTurnContext(trace *tracing.Attempt, span *tracing.Span, m agent.ContextMetrics, tc turnContext, snap runtime.ExecutionContextPreview) {
+func traceTurnContext(trace *tracing.Attempt, span *tracing.Span, m agent.ContextMetrics, tc turnContext, snap runtimeapi.ExecutionContextPreview) {
 	if trace == nil {
 		return
 	}

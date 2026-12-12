@@ -9,12 +9,12 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/go-logr/logr"
-
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/otlp"
+	tracerapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer/api"
+	"github.com/go-logr/logr"
+
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 )
@@ -121,18 +121,18 @@ func (r *observabilityRuntime) targets() execruntime.TelemetryTargets {
 	return execruntime.TelemetryTargets{Claude: &agent.ClaudeTelemetry{Endpoint: r.receiver.Endpoint(), Token: r.receiver.Token()}}
 }
 
-func (r *observabilityRuntime) health(traceUID string) (tracer.Persistence, bool) {
+func (r *observabilityRuntime) health(traceUID string) (tracerapi.Persistence, bool) {
 	if r == nil || r.recorder == nil {
-		return tracer.Persistence{}, false
+		return tracerapi.Persistence{}, false
 	}
 	h, known := r.recorder.Health(traceUID)
-	return tracer.Persistence{Dropped: h.Dropped, Failed: h.Failed, Abandoned: h.Abandoned, Pending: h.Pending}, known
+	return tracerapi.Persistence{Dropped: h.Dropped, Failed: h.Failed, Abandoned: h.Abandoned, Pending: h.Pending}, known
 }
 
 // pipeline describes the telemetry pipeline for the Tracer.
-func (r *observabilityRuntime) pipeline() tracer.Observability {
+func (r *observabilityRuntime) pipeline() tracerapi.Observability {
 	if r == nil {
-		return tracer.Observability{State: pipelineUnavailable, Reasons: []string{"observability_not_started"}, Providers: map[string]string{}}
+		return tracerapi.Observability{State: pipelineUnavailable, Reasons: []string{"observability_not_started"}, Providers: map[string]string{}}
 	}
 	r.mu.Lock()
 	reasons := make([]string, 0, len(r.degraded)+2)
@@ -141,7 +141,7 @@ func (r *observabilityRuntime) pipeline() tracer.Observability {
 	}
 	unavailable := r.unavailable
 	r.mu.Unlock()
-	out := tracer.Observability{Providers: map[string]string{"CLAUDE": "NOT_CONFIGURED", "CODEX": "NOT_CONFIGURED"}}
+	out := tracerapi.Observability{Providers: map[string]string{"CLAUDE": "NOT_CONFIGURED", "CODEX": "NOT_CONFIGURED"}}
 	if unavailable != "" {
 		out.State, out.Reasons = pipelineUnavailable, []string{unavailable}
 		return out

@@ -2,69 +2,40 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"regexp"
 	"strings"
 
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/ident"
-	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-// ParticipantInput assigns an agent in a role. Workdir is the worktree the
-// participant's sessions run in; it must be absolute.
-type ParticipantInput struct {
-	Agent    string // native harness: claude or codex
-	AgentID  string
-	Name     string
-	Username string
-	Role     string
-	// Duty assigns implementation or independent review. An objective with a
-	// reviewer needs exactly one assignee and cannot be accepted without that
-	// reviewer's approval.
-	Duty          runtimemodel.Duty
-	Model         string
-	KnowledgeRoot string
-	Languages     []string
-	Assigned      []string
-	Workdir       string
-}
-
 var participantHandlePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
 
-// ObjectiveInput is what the Director submits.
-type ObjectiveInput struct {
-	// ExecutionUID names the execution the new generation belongs to. The
-	// execution must be stored.
-	ExecutionUID string
-	Participants []ParticipantInput
-}
-
-// ObjectiveRecord is the trusted view returned on creation.
-type ObjectiveRecord struct {
-	ID           string
-	Participants map[string]string // handle -> participant id
-}
-
 // CreateObjective is a trusted (desktop) operation.
-func (s *Service) CreateObjective(ctx context.Context, in ObjectiveInput) (ObjectiveRecord, error) {
+func (s *Service) CreateObjective(ctx context.Context, in runtimeapi.ObjectiveInput) (runtimeapi.ObjectiveRecord, error) {
 	if strings.TrimSpace(in.ExecutionUID) == "" {
-		return ObjectiveRecord{}, erp.Invalidf("an execution is required")
+		return runtimeapi.ObjectiveRecord{}, erp.Invalidf("an execution is required")
 	}
 	if len(in.Participants) == 0 {
-		return ObjectiveRecord{}, erp.Invalidf("at least one participant is required")
+		return runtimeapi.ObjectiveRecord{}, erp.Invalidf("at least one participant is required")
 	}
 	objectiveID, err := ident.New("obj")
 	if err != nil {
-		return ObjectiveRecord{}, err
+		return runtimeapi.ObjectiveRecord{}, err
 	}
-	rec := ObjectiveRecord{ID: objectiveID, Participants: map[string]string{}}
+	rec := runtimeapi.ObjectiveRecord{ID: objectiveID, Participants: map[string]string{}}
 	now := s.now()
 	if err := validateDuties(in.Participants); err != nil {
-		return ObjectiveRecord{}, err
+		return runtimeapi.ObjectiveRecord{}, err
 	}
 	err = s.tx(ctx, func(tx store.Tx) error {
 		if err := tx.SetGeneration(ctx, in.ExecutionUID, rec.ID); err != nil {
@@ -132,7 +103,7 @@ func (s *Service) CreateObjective(ctx context.Context, in ObjectiveInput) (Objec
 		return nil
 	})
 	if err != nil {
-		return ObjectiveRecord{}, s.translate(ctx, "create objective", err)
+		return runtimeapi.ObjectiveRecord{}, s.translate(ctx, "create objective", err)
 	}
 	return rec, nil
 }
@@ -163,7 +134,7 @@ func (s *Service) GetObjective(ctx context.Context, p runtimemodel.Principal) (r
 	return view, s.translate(ctx, "get objective", err)
 }
 
-func validateDuties(participants []ParticipantInput) error {
+func validateDuties(participants []runtimeapi.ParticipantInput) error {
 	counts := map[runtimemodel.Duty]int{}
 	for _, p := range participants {
 		if p.Duty != "" && p.Duty != runtimemodel.DutyAssignee && p.Duty != runtimemodel.DutyReviewer {
@@ -179,15 +150,6 @@ func validateDuties(participants []ParticipantInput) error {
 	}
 	return nil
 }
-
-// Objective statuses derived from the execution: ACTIVE while the generation
-// is the execution's current one and not accepted, DONE once the Director
-// accepted it, CANCELLED when a fresh start replaced it.
-const (
-	ObjectiveActive    = "ACTIVE"
-	ObjectiveDone      = "DONE"
-	ObjectiveCancelled = "CANCELLED"
-)
 
 // SettleObjective closes the sessions of a generation whose execution is over
 // for good, so no turn can resume them; the turns, usage, messages and reviews
@@ -213,10 +175,10 @@ func (s *Service) AcceptObjective(ctx context.Context, objectiveID, approved str
 		if err != nil {
 			return err
 		}
-		if view.Status == ObjectiveDone {
+		if view.Status == runtimeapi.ObjectiveDone {
 			return nil
 		}
-		if err := collaboration.RequireReviewApproval(ctx, tx, objectiveID); err != nil {
+		if err := requireReviewApproval(ctx, tx, objectiveID); err != nil {
 			return err
 		}
 		reviews, err := tx.ListReviews(ctx, objectiveID)
@@ -255,4 +217,26 @@ func (s *Service) SettleAccepted(ctx context.Context, objectiveID string) error 
 		return tx.MarkObjectiveAccepted(ctx, objectiveID, now)
 	})
 	return s.translate(ctx, "settle accepted objective", err)
+}
+
+// requireReviewApproval enforces independent approval before acceptance.
+func requireReviewApproval(ctx context.Context, tx store.Tx, objectiveID string) error {
+	reviewers, err := tx.CountReviewers(ctx, objectiveID)
+	if err != nil {
+		return err
+	}
+	if reviewers == 0 {
+		return nil
+	}
+	verdict, err := tx.FindLatestVerdict(ctx, objectiveID)
+	if errors.Is(err, store.ErrMissing) {
+		return erp.Conflictf("independent review is missing")
+	}
+	if err != nil {
+		return err
+	}
+	if verdict != collmodel.VerdictApproved {
+		return erp.Conflictf("independent review requested changes")
+	}
+	return nil
 }

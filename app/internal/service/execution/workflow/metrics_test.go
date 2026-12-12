@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
@@ -11,23 +13,23 @@ func tokenCount(n int64) *int64 { return &n }
 
 // attemptHistory is the AEP-08 shape: attempt 1 ran one turn, attempt 2 seven
 // (four with usage) and attempt 3 two, both with usage.
-func attemptHistory() Execution {
-	usage := func(in, out int64) []Usage {
-		return []Usage{{InputTokens: tokenCount(in), CacheRead: tokenCount(in / 2), Output: tokenCount(out)}}
+func attemptHistory() workflowapi.Execution {
+	usage := func(in, out int64) []workflowapi.Usage {
+		return []workflowapi.Usage{{InputTokens: tokenCount(in), CacheRead: tokenCount(in / 2), Output: tokenCount(out)}}
 	}
-	runs := []Run{{TurnID: "a1", Attempt: 1, Purpose: purposeImplement, State: "SUCCEEDED"}}
+	runs := []workflowapi.Run{{TurnID: "a1", Attempt: 1, Purpose: purposeImplement, State: "SUCCEEDED"}}
 	for i, purpose := range []string{purposeImplement, purposeReview, "complete verification", "revise", purposeReview, "revise", purposeReview} {
-		run := Run{TurnID: "a2-" + string(rune('a'+i)), Attempt: 2, Purpose: purpose, State: "SUCCEEDED"}
+		run := workflowapi.Run{TurnID: "a2-" + string(rune('a'+i)), Attempt: 2, Purpose: purpose, State: "SUCCEEDED"}
 		if purpose == purposeReview || purpose == "complete verification" {
 			run.Usage = usage(1000, 100)
 		}
 		runs = append(runs, run)
 	}
 	runs = append(runs,
-		Run{TurnID: "a3-1", Attempt: 3, Purpose: purposeImplement, State: "SUCCEEDED", Usage: usage(300, 10)},
-		Run{TurnID: "a3-2", Attempt: 3, Purpose: purposeReview, State: "SUCCEEDED", Usage: usage(900, 20)},
+		workflowapi.Run{TurnID: "a3-1", Attempt: 3, Purpose: purposeImplement, State: "SUCCEEDED", Usage: usage(300, 10)},
+		workflowapi.Run{TurnID: "a3-2", Attempt: 3, Purpose: purposeReview, State: "SUCCEEDED", Usage: usage(900, 20)},
 	)
-	return Execution{Attempt: 3, FirstAttempt: 3, Phase: PhaseInReview, ReviewRounds: 1, Runs: runs}
+	return workflowapi.Execution{Attempt: 3, FirstAttempt: 3, Phase: workflowapi.PhaseInReview, ReviewRounds: 1, Runs: runs}
 }
 
 func TestAttemptMetricsDoNotAccumulateEarlierAttempts(t *testing.T) {
@@ -69,9 +71,9 @@ func TestSummaryCountsOnlyTheCurrentAttempt(t *testing.T) {
 // The persisted execution_runs relation distinguishes attempts even across
 // retries and fresh starts. Missing evidence remains unknown.
 func TestLegacyRunsUseDurableAttemptProvenance(t *testing.T) {
-	view := Execution{Attempt: 3, FirstAttempt: 3}
+	view := workflowapi.Execution{Attempt: 3, FirstAttempt: 3}
 	for i := 0; i < 10; i++ {
-		view.Runs = append(view.Runs, Run{TurnID: string(rune('a' + i)), Purpose: purposeReview, Duty: runtimemodel.DutyReviewer})
+		view.Runs = append(view.Runs, workflowapi.Run{TurnID: string(rune('a' + i)), Purpose: purposeReview, Duty: runtimemodel.DutyReviewer})
 	}
 	attempts := map[string]int{}
 	for i := 0; i < 9; i++ {
@@ -100,7 +102,7 @@ func TestLegacyRunsUseDurableAttemptProvenance(t *testing.T) {
 }
 
 func TestRetryWithinWorktreesScopesTheNewAttempt(t *testing.T) {
-	view := Execution{Attempt: 2, FirstAttempt: 1, Runs: []Run{
+	view := workflowapi.Execution{Attempt: 2, FirstAttempt: 1, Runs: []workflowapi.Run{
 		{TurnID: "t1", Attempt: 1, Purpose: purposeImplement, State: "SUCCEEDED"},
 		{TurnID: "t2", Attempt: 2, Purpose: purposeImplement, State: "RUNNING"},
 	}}
@@ -114,9 +116,9 @@ func TestRetryWithinWorktreesScopesTheNewAttempt(t *testing.T) {
 // tokens still enter the totals, which then say they are a lower bound.
 func TestUsageSummaryCountsPartialTurnsSeparately(t *testing.T) {
 	n := func(v int64) *int64 { return &v }
-	runs := []Run{
-		{State: "SUCCEEDED", Usage: []Usage{{InputTokens: n(100), Output: n(10)}}},
-		{State: "INTERRUPTED", Usage: []Usage{{InputTokens: n(50), Partial: true}}},
+	runs := []workflowapi.Run{
+		{State: "SUCCEEDED", Usage: []workflowapi.Usage{{InputTokens: n(100), Output: n(10)}}},
+		{State: "INTERRUPTED", Usage: []workflowapi.Usage{{InputTokens: n(50), Partial: true}}},
 		{State: "SUCCEEDED"},
 	}
 	a := aggregate(runs)

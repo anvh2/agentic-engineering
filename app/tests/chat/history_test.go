@@ -10,12 +10,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-logr/logr"
-
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
-	model "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
+	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
+	"github.com/go-logr/logr"
+
+	model "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
+
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
@@ -79,7 +82,7 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		service := chat.New(chat.Config{Timeout: 30 * time.Second, CacheDir: dir}, logr.Discard(), scriptedACP{started: filepath.Join(dir, "hanging")})
+		service := chat.New(chat.Config{Timeout: 30 * time.Second, CacheDir: dir}, logr.Discard(), scriptedACP{started: filepath.Join(dir, "hanging")}, knowledge.BuildKnowledgeContext)
 		service.UseHistory(db)
 		return db, service
 	}
@@ -106,21 +109,21 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 	started := filepath.Join(dir, "hanging")
 	binary := fakeClaude(t)
 	root := knowledgePack(t)
-	ask := func(service *chat.Service, text string) chat.Result {
-		request := knowledge.KnowledgeContextRequest{AgentID: agentID, Root: root, Role: "Developer"}
-		return service.RunAgentPrompt(ctx, chat.AgentPrompt{
+	ask := func(service *chat.Service, text string) chatapi.Result {
+		request := knowledgeapi.KnowledgeContextRequest{AgentID: agentID, Root: root, Role: "Developer"}
+		return service.RunAgentPrompt(ctx, chatapi.AgentPrompt{
 			Harness:    "Claude",
 			BinaryPath: binary,
 			Author:     "Emma",
 			Knowledge:  request,
 			Text:       text,
-		}, chat.Events{})
+		}, chatapi.Events{})
 	}
 	if result := ask(service, "first question"); result.Error != "" || result.Output != "Looking." {
 		t.Fatalf("result = %+v", result)
 	}
 
-	stopped := make(chan chat.Result, 1)
+	stopped := make(chan chatapi.Result, 1)
 	go func() { stopped <- ask(service, "HANG please") }()
 	for {
 		if _, err := os.Stat(started); err == nil {
@@ -137,7 +140,7 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 		t.Fatal("a stopped prompt must report why")
 	}
 
-	console := service.RunPrompt(ctx, chat.Prompt{Harness: "Claude", BinaryPath: binary, Text: "console question"}, chat.Events{})
+	console := service.RunPrompt(ctx, chatapi.Prompt{Harness: "Claude", BinaryPath: binary, Text: "console question"}, chatapi.Events{})
 	if console.Error != "" {
 		t.Fatalf("console = %+v", console)
 	}
@@ -254,18 +257,18 @@ func TestHarnessSessionIsResumedWithRecapOnlyAsFallback(t *testing.T) {
 	role := "Developer"
 	var activity []string
 	// Every call uses a new service over the same database, and the given pool.
-	ask := func(pool *recordingACP, text string) chat.Result {
+	ask := func(pool *recordingACP, text string) chatapi.Result {
 		t.Helper()
-		service := chat.New(chat.Config{Timeout: 30 * time.Second, CacheDir: dir}, logr.Discard(), pool)
+		service := chat.New(chat.Config{Timeout: 30 * time.Second, CacheDir: dir}, logr.Discard(), pool, knowledge.BuildKnowledgeContext)
 		service.UseHistory(db)
-		request := knowledge.KnowledgeContextRequest{AgentID: agentID, Root: root, Role: role}
-		return service.RunAgentPrompt(ctx, chat.AgentPrompt{
+		request := knowledgeapi.KnowledgeContextRequest{AgentID: agentID, Root: root, Role: role}
+		return service.RunAgentPrompt(ctx, chatapi.AgentPrompt{
 			Harness:    "Claude",
 			BinaryPath: binary,
 			Author:     "Emma",
 			Knowledge:  request,
 			Text:       text,
-		}, chat.Events{Chat: func(_, kind, body string) {
+		}, chatapi.Events{Chat: func(_, kind, body string) {
 			if kind == "activity" {
 				activity = append(activity, body)
 			}

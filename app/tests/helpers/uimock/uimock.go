@@ -19,10 +19,13 @@ import (
 	"strings"
 	"time"
 
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/healthfix"
@@ -80,7 +83,7 @@ func (c *client) call(ctx context.Context, name string, args map[string]any, out
 }
 
 func (c *client) messages(ctx context.Context) ([]string, error) {
-	var page collmodel.MessagePage
+	var page collaborationapi.MessagePage
 	if err := c.call(ctx, "read_messages", map[string]any{"after": 0}, &page); err != nil {
 		return nil, err
 	}

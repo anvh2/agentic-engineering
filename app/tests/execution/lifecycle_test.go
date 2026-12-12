@@ -11,16 +11,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+	"github.com/google/uuid"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
+
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -60,12 +63,12 @@ func kindOf(harness string) agent.Kind {
 func verification() string { return execfixture.Passed("", "go test ./...") }
 
 // runToReview queues one successful implementation and approval.
-func runToReview(t *testing.T, f *execfixture.Fixture) workflow.Execution {
+func runToReview(t *testing.T, f *execfixture.Fixture) workflowapi.Execution {
 	t.Helper()
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
-	return f.Wait(t, workflow.PhaseInReview)
+	return f.Wait(t, workflowapi.PhaseInReview)
 }
 
 func TestReworkAcceptanceAndRestartInBothDirections(t *testing.T) {
@@ -92,7 +95,7 @@ func TestReworkAcceptanceAndRestartInBothDirections(t *testing.T) {
 			f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(assignee, 250, 30, ptr(0.03))))
 			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(reviewer), cumulativeUsage(reviewer, 90, 9, nil)))
 			f.Start(t)
-			view := f.Wait(t, workflow.PhaseInReview)
+			view := f.Wait(t, workflowapi.PhaseInReview)
 
 			if view.ReviewRounds != 2 || len(view.Reviews) != 2 || view.Reviews[0].Verdict != collmodel.VerdictChangesRequested {
 				t.Fatalf("rework not recorded: rounds=%d reviews=%+v", view.ReviewRounds, view.Reviews)
@@ -154,18 +157,18 @@ func TestReworkAcceptanceAndRestartInBothDirections(t *testing.T) {
 
 			f.Restart(t)
 			restored := f.View(t)
-			if restored.Phase != workflow.PhaseInReview || len(restored.Runs) != 4 || len(restored.Messages) != len(view.Messages) ||
+			if restored.Phase != workflowapi.PhaseInReview || len(restored.Runs) != 4 || len(restored.Messages) != len(view.Messages) ||
 				len(restored.Reviews) != 2 || len(restored.Activity) < len(view.Activity) || len(restored.Commands) != 1 {
 				t.Fatalf("history lost on restart: %+v", restored)
 			}
 			if restored.Repositories[0].Patch == "" || restored.Runs[2].Usage[0].InputTokens == nil || *restored.Runs[2].Usage[0].InputTokens != 150 {
 				t.Fatal("evidence or usage lost on restart")
 			}
-			if _, err := f.Service.Start(context.Background(), workflow.StartRequest{IssueID: f.IssueID}); err == nil {
+			if _, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: f.IssueID}); err == nil {
 				t.Fatal("a result in review must not start again")
 			}
 			accepted, err := f.Service.Accept(context.Background(), f.IssueID, "verified")
-			if err != nil || accepted.Phase != workflow.PhaseAccepted {
+			if err != nil || accepted.Phase != workflowapi.PhaseAccepted {
 				t.Fatalf("accept after restart: %v %s", err, accepted.Phase)
 			}
 			if f.IssueStatus(t) != workmodel.Done {
@@ -178,13 +181,13 @@ func TestReworkAcceptanceAndRestartInBothDirections(t *testing.T) {
 					f.Restart(t)
 				}
 				repeated, err := f.Service.Accept(context.Background(), f.IssueID, "second click")
-				if err != nil || repeated.Phase != workflow.PhaseAccepted || repeated.AcceptNote != "verified" ||
+				if err != nil || repeated.Phase != workflowapi.PhaseAccepted || repeated.AcceptNote != "verified" ||
 					repeated.AcceptedAt != accepted.AcceptedAt || len(repeated.Activity) != len(accepted.Activity) {
 					t.Fatalf("repeated accept (restart=%v): %v %+v", restart, err, repeated)
 				}
 			}
 			f.Restart(t)
-			if final := f.View(t); final.Phase != workflow.PhaseAccepted || final.AcceptNote != "verified" {
+			if final := f.View(t); final.Phase != workflowapi.PhaseAccepted || final.AcceptNote != "verified" {
 				t.Fatalf("acceptance lost: %+v", final)
 			}
 		})
@@ -218,7 +221,7 @@ func TestStopKeepsPartialWorkAndRetryResumes(t *testing.T) {
 	if _, err := f.Service.Stop(f.IssueID); err != nil {
 		t.Fatal(err)
 	}
-	stopped := f.Wait(t, workflow.PhaseStopped)
+	stopped := f.Wait(t, workflowapi.PhaseStopped)
 	if len(stopped.Runs) != 1 || stopped.Runs[0].State != "INTERRUPTED" {
 		t.Fatalf("runs = %+v", stopped.Runs)
 	}
@@ -233,7 +236,7 @@ func TestStopKeepsPartialWorkAndRetryResumes(t *testing.T) {
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
-	view := f.Wait(t, workflow.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 	resumed := f.AssigneeAdapter().Specs()[1]
 	if view.Attempt != 2 || resumed.Workdir != first.Workdir || resumed.NativeSessionID != first.NewSessionID || resumed.NewSessionID != "" {
 		t.Fatalf("retry did not resume: attempt=%d workdir=%s session=%q first=%q", view.Attempt, resumed.Workdir, resumed.NativeSessionID, first.NewSessionID)
@@ -255,12 +258,12 @@ func TestUnavailableModelCanBeReplaced(t *testing.T) {
 		// Preflight failures start no native turn, so they never exhaust retries.
 		for attempt := 1; attempt <= 4; attempt++ {
 			f.Start(t)
-			view := f.Wait(t, workflow.PhaseFailed)
+			view := f.Wait(t, workflowapi.PhaseFailed)
 			if view.Error != erp.IssueModelUnavailable.Error() || len(view.Runs) != 0 || view.Attempt != attempt {
 				t.Fatalf("attempt %d: %q runs=%d", view.Attempt, view.Error, len(view.Runs))
 			}
 		}
-		listed := slices.ContainsFunc(f.View(t).Activity, func(a workflow.Activity) bool {
+		listed := slices.ContainsFunc(f.View(t).Activity, func(a workflowapi.Activity) bool {
 			return a.Kind == "preflight" && strings.Contains(a.Text, "available: listed-model")
 		})
 		if !listed {
@@ -293,7 +296,7 @@ func TestUnavailableModelCanBeReplaced(t *testing.T) {
 			Result: agent.TurnResult{NativeSessionID: "thread-1", NativeError: `Codex turn failed: {"code":"model_not_in_accessible_catalog"}`},
 		})
 		f.Start(t)
-		failed := f.Wait(t, workflow.PhaseFailed)
+		failed := f.Wait(t, workflowapi.PhaseFailed)
 		if failed.Error != erp.IssueModelUnavailable.Error() {
 			t.Fatalf("error = %q", failed.Error)
 		}
@@ -315,7 +318,7 @@ func TestRetryKeepsScopeAndIsBounded(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
-	if view := f.Wait(t, workflow.PhaseFailed); view.Error != erp.IssueNativeRunFailed.Error() {
+	if view := f.Wait(t, workflowapi.PhaseFailed); view.Error != erp.IssueNativeRunFailed.Error() {
 		t.Fatalf("error = %q", view.Error)
 	}
 
@@ -329,7 +332,7 @@ func TestRetryKeepsScopeAndIsBounded(t *testing.T) {
 	if issue, err = f.Work.Save(ctx, issue); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.Service.Start(ctx, workflow.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueRetryChanged) {
+	if _, err := f.Service.Start(ctx, workflowapi.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueRetryChanged) {
 		t.Fatalf("changed scope: %v", err)
 	}
 	issue.Description = original
@@ -339,9 +342,9 @@ func TestRetryKeepsScopeAndIsBounded(t *testing.T) {
 	for range 2 {
 		f.AssigneeAdapter().QueueNativeError("provider unavailable")
 		f.Start(t)
-		f.Wait(t, workflow.PhaseFailed)
+		f.Wait(t, workflowapi.PhaseFailed)
 	}
-	if _, err := f.Service.Start(ctx, workflow.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueAttemptsExhausted) {
+	if _, err := f.Service.Start(ctx, workflowapi.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueAttemptsExhausted) {
 		t.Fatalf("fourth attempt: %v", err)
 	}
 	if got := len(f.AssigneeAdapter().Specs()); got != 3 {
@@ -364,7 +367,7 @@ func TestConcurrentStartsRunOnce(t *testing.T) {
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
-			_, err := f.Service.Start(context.Background(), workflow.StartRequest{IssueID: f.IssueID})
+			_, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: f.IssueID})
 			mu.Lock()
 			defer mu.Unlock()
 			if err == nil {
@@ -384,7 +387,7 @@ func TestConcurrentStartsRunOnce(t *testing.T) {
 	if _, err := f.Service.Stop(f.IssueID); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, workflow.PhaseStopped)
+	f.Wait(t, workflowapi.PhaseStopped)
 	if len(f.AssigneeAdapter().Specs()) != 1 {
 		t.Fatalf("native turns = %d", len(f.AssigneeAdapter().Specs()))
 	}
@@ -444,7 +447,7 @@ func TestIncompleteHandoffAndReviewGates(t *testing.T) {
 			f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 			tc.queue(f)
 			f.Start(t)
-			view := f.Wait(t, workflow.PhaseFailed)
+			view := f.Wait(t, workflowapi.PhaseFailed)
 			if view.Error != tc.want.Error() || len(view.Runs) != tc.runs || view.ReviewRounds != tc.rounds || view.ApprovedReview != "" {
 				t.Fatalf("error=%q runs=%d rounds=%d", view.Error, len(view.Runs), view.ReviewRounds)
 			}
@@ -470,7 +473,7 @@ func TestDirectorCommentsAndStaleApproval(t *testing.T) {
 	if err != nil || result.Delivery != "started" || !slices.Equal(result.Recipients, []string{"dev"}) {
 		t.Fatalf("comment: %+v %v", result, err)
 	}
-	view := f.Wait(t, workflow.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 	if view.ApprovedReview != reviewed.ApprovedReview || len(view.Runs) != 3 {
 		t.Fatalf("approval changed: runs=%d", len(view.Runs))
 	}
@@ -490,7 +493,7 @@ func TestDirectorCommentsAndStaleApproval(t *testing.T) {
 	if _, err := f.Service.Comment(ctx, f.IssueID, uuid.NewString(), "@dev say it again"); err != nil {
 		t.Fatal(err)
 	}
-	view = f.Wait(t, workflow.PhaseInReview)
+	view = f.Wait(t, workflowapi.PhaseInReview)
 	if view.ApprovedReview == reviewed.ApprovedReview || view.ApprovedReview == "" || len(view.Reviews) != 2 {
 		t.Fatalf("the changed code needs a new review: %+v", view.Reviews)
 	}
@@ -502,7 +505,7 @@ func TestDirectorCommentsAndStaleApproval(t *testing.T) {
 	if _, err := f.Service.Accept(ctx, f.IssueID, ""); !errors.Is(err, erp.IssueStale) {
 		t.Fatalf("stale acceptance: %v", err)
 	}
-	if after := f.View(t); after.Phase != workflow.PhaseFailed || after.ApprovedReview != "" || f.IssueStatus(t) != workmodel.InProgress {
+	if after := f.View(t); after.Phase != workflowapi.PhaseFailed || after.ApprovedReview != "" || f.IssueStatus(t) != workmodel.InProgress {
 		t.Fatalf("stale state: %s %s", after.Phase, f.IssueStatus(t))
 	}
 }
@@ -513,7 +516,7 @@ func TestChangedNativeSessionIsReplacedOnRetry(t *testing.T) {
 	// QueueNativeError reports "mock-session", not the preassigned id, which is
 	// what a harness does after it silently starts another session.
 	f.Start(t)
-	f.Wait(t, workflow.PhaseFailed)
+	f.Wait(t, workflowapi.PhaseFailed)
 	first := f.AssigneeAdapter().Specs()[0]
 
 	view := runToReview(t, f)
@@ -535,7 +538,7 @@ func TestSuccessFromAnotherSessionIsNotAccepted(t *testing.T) {
 	response.Result.NativeSessionID = "someone-elses-session"
 	f.AssigneeAdapter().Queue(response)
 	f.Start(t)
-	view := f.Wait(t, workflow.PhaseFailed)
+	view := f.Wait(t, workflowapi.PhaseFailed)
 	if len(view.Runs) != 1 || view.Runs[0].State != "FAILED" || view.Error != erp.IssueNativeRunFailed.Error() {
 		t.Fatalf("error=%q runs=%+v", view.Error, view.Runs)
 	}
@@ -569,7 +572,7 @@ func TestCurrentCheckoutDeliveryPolicy(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.Start(t)
-		view := f.Wait(t, workflow.PhaseFailed)
+		view := f.Wait(t, workflowapi.PhaseFailed)
 		if view.Error != erp.IssueWorkspaceDirty.Error() || len(view.Runs) != 0 {
 			t.Fatalf("error = %q", view.Error)
 		}
@@ -588,7 +591,7 @@ func TestCurrentCheckoutDeliveryPolicy(t *testing.T) {
 			return nil
 		}})
 		f.Start(t)
-		view := f.Wait(t, workflow.PhaseFailed)
+		view := f.Wait(t, workflowapi.PhaseFailed)
 		if view.Error != erp.IssueCommitPolicy.Error() {
 			t.Fatalf("error = %q", view.Error)
 		}
@@ -601,7 +604,7 @@ func TestDeliveryReportsConflicts(t *testing.T) {
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.AssigneeAdapter().Queue(f.Idle())
 	f.Start(t)
-	f.Wait(t, workflow.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 
 	// The Director keeps working in the selected checkouts before accepting.
 	if err := os.WriteFile(filepath.Join(f.Repos[0], "hello.txt"), []byte("other\n"), 0o600); err != nil {
@@ -627,12 +630,12 @@ func TestMissingWorktreeBlocksRetry(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
-	failed := f.Wait(t, workflow.PhaseFailed)
+	failed := f.Wait(t, workflowapi.PhaseFailed)
 	if err := os.RemoveAll(failed.Repositories[0].AssigneeDir); err != nil {
 		t.Fatal(err)
 	}
 	f.Start(t)
-	view := f.Wait(t, workflow.PhaseFailed)
+	view := f.Wait(t, workflowapi.PhaseFailed)
 	if view.Error != erp.IssueWorkspaceChanged.Error() || view.Repositories[0].AssigneeDir != failed.Repositories[0].AssigneeDir {
 		t.Fatalf("error = %q", view.Error)
 	}
@@ -649,7 +652,7 @@ func TestShutdownStopsTheRunningTurn(t *testing.T) {
 	first := <-started
 	f.Restart(t)
 	view := f.View(t)
-	if view.Phase != workflow.PhaseStopped || view.Active || len(view.Runs) != 1 || view.Runs[0].State != "INTERRUPTED" {
+	if view.Phase != workflowapi.PhaseStopped || view.Active || len(view.Runs) != 1 || view.Runs[0].State != "INTERRUPTED" {
 		t.Fatalf("after shutdown: %s %+v", view.Phase, view.Runs)
 	}
 	runToReview(t, f)
@@ -665,7 +668,7 @@ func TestEventPersistenceFailureFailsTheExecution(t *testing.T) {
 	})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)
-	view := f.Wait(t, workflow.PhaseFailed)
+	view := f.Wait(t, workflowapi.PhaseFailed)
 	if len(view.Runs) != 1 || view.Runs[0].State == "SUCCEEDED" {
 		t.Fatalf("a run with lost evidence must not succeed: %+v", view.Runs)
 	}
@@ -686,7 +689,7 @@ func TestClaudeIncreasingInvocationUsageSurvivesResume(t *testing.T) {
 	f.AssigneeAdapter().Queue(f.Implement(change, second))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
-	view := f.Wait(t, workflow.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 	if len(view.Runs) != 4 || len(view.Runs[2].Usage) != 1 {
 		t.Fatalf("runs %+v", view.Runs)
 	}

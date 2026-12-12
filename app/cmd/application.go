@@ -7,14 +7,6 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/anvh2/agentic-engineering/app/internal/pkg/buildinfo"
-
-	"github.com/go-logr/logr"
-	"github.com/wailsapp/wails/v2"
-	"github.com/wailsapp/wails/v2/pkg/options"
-	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
-	"github.com/wailsapp/wails/v2/pkg/options/mac"
-
 	"github.com/anvh2/agentic-engineering/app/config"
 	"github.com/anvh2/agentic-engineering/app/frontend"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
@@ -24,19 +16,24 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/github"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/desktop"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/buildinfo"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
 	"github.com/anvh2/agentic-engineering/app/internal/service/configuration"
-	discoveryModel "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
+	configurationapi "github.com/anvh2/agentic-engineering/app/internal/service/configuration/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer"
 	"github.com/anvh2/agentic-engineering/app/internal/service/project"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team/doctor"
+	doctorapi "github.com/anvh2/agentic-engineering/app/internal/service/team/doctor/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/work"
+	"github.com/go-logr/logr"
+	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/options"
+	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/mac"
 )
 
 type desktopHandlers struct {
@@ -85,7 +82,7 @@ func Run() error {
 		cfg:      cfg,
 		log:      log,
 		session:  &desktop.Session{},
-		chat:     chat.New(chatConfig, log, transport),
+		chat:     chat.New(chatConfig, log, transport, knowledge.BuildKnowledgeContext),
 		adapters: adapters,
 		team:     &nativeTeam{},
 	}
@@ -95,7 +92,7 @@ func Run() error {
 	git := github.New(cache, cfg.GitTimeout, cfg.GitRefsTimeout).WithMaxBytes(cfg.KnowledgeMaxBytes)
 	source := knowledge.NewSource(cache, git)
 	handlers := desktopHandlers{
-		Connection: desktop.WithEnvironmentHealth(desktop.NewAgentConnection(app.session, func(ctx context.Context, name, path string) discoveryModel.Status {
+		Connection: desktop.WithEnvironmentHealth(desktop.NewAgentConnection(app.session, func(ctx context.Context, name, path string) configurationapi.Status {
 			status := discovery.Scan(ctx, name, path)
 			managed.Decorate(ctx, &status)
 			return status
@@ -245,7 +242,7 @@ func (a *application) readyTracer() (desktop.TraceService, error) {
 		}
 		return nil, erp.NotReady
 	}
-	var reader observability.Reader
+	var reader tracer.Reader
 	telemetry := a.issues.collaboration.observability
 	if store := telemetry.reader(); store != nil {
 		reader = store
@@ -296,20 +293,20 @@ func (a *application) stop(ctx context.Context) {
 }
 
 // environmentHealth reports observed startup state without opening another store.
-func (a *application) environmentHealth() []doctor.Check {
+func (a *application) environmentHealth() []doctorapi.Check {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	if a.issues == nil {
 		if a.startFailed {
-			return []doctor.Check{{Name: "SQLite migrations", State: "Not verified", Detail: "Application runtime startup failed; migration failure is not established", Action: "Inspect application startup diagnostics"}}
+			return []doctorapi.Check{{Name: "SQLite migrations", State: "Not verified", Detail: "Application runtime startup failed; migration failure is not established", Action: "Inspect application startup diagnostics"}}
 		}
 		return nil
 	}
-	checks := []doctor.Check{{Name: "SQLite migrations", State: "Runtime ready", Detail: "Application runtime opened its store; integrity check not performed"}}
+	checks := []doctorapi.Check{{Name: "SQLite migrations", State: "Runtime ready", Detail: "Application runtime opened its store; integrity check not performed"}}
 	if a.issues.collaboration.observability.reader() != nil {
-		checks = append(checks, doctor.Check{Name: "DuckDB", State: "Reader available", Detail: "Telemetry reader initialized; integrity and write health not tested"})
+		checks = append(checks, doctorapi.Check{Name: "DuckDB", State: "Reader available", Detail: "Telemetry reader initialized; integrity and write health not tested"})
 	} else {
-		checks = append(checks, doctor.Check{Name: "DuckDB", State: "Unavailable", Detail: "Telemetry reader is not available", Action: "Inspect observability startup diagnostics"})
+		checks = append(checks, doctorapi.Check{Name: "DuckDB", State: "Unavailable", Detail: "Telemetry reader is not available", Action: "Inspect observability startup diagnostics"})
 	}
 	return checks
 }

@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 )
 
@@ -229,7 +231,7 @@ func CheckProjectTools(tools map[string]projectmodel.ProjectTool, searchPath str
 				continue
 			}
 			if requiredProjectTools[name] {
-				return notes, NewPreflightError(nil, CodeToolMissing, "executable."+name, "executable "+name+" on the agent PATH", "",
+				return notes, runtimeapi.NewPreflightError(nil, runtimeapi.CodeToolMissing, "executable."+name, "executable "+name+" on the agent PATH", "",
 					"the project enables "+name+" but it is not on the agent PATH ("+searchPath+")",
 					"Install "+name+" or add its directory to the PATH the application starts with, then retry.")
 			}

@@ -10,12 +10,13 @@ import (
 	"strings"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/github"
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
 )
 
 // BuildKnowledgeContext selects applicable knowledge without invoking an agent.
 // The caller owns cleanup of the optional per-run document directory.
-func BuildKnowledgeContext(ctx context.Context, request KnowledgeContextRequest) (KnowledgeContext, error) {
-	var result KnowledgeContext
+func BuildKnowledgeContext(ctx context.Context, request knowledgeapi.KnowledgeContextRequest) (knowledgeapi.KnowledgeContext, error) {
+	var result knowledgeapi.KnowledgeContext
 	if strings.TrimSpace(request.Root) == "" {
 		return result, errors.New("knowledge root required")
 	}
@@ -34,6 +35,9 @@ func BuildKnowledgeContext(ctx context.Context, request KnowledgeContextRequest)
 	if request.RepositoryDir != "" {
 		request.Languages = repositoryLanguages(request.RepositoryDir, request.Languages)
 	}
+	for _, dir := range request.LanguageDirs {
+		request.Languages = repositoryLanguages(dir, request.Languages)
+	}
 	entries, err := selectKnowledge(pack, request)
 	if err != nil {
 		return result, err
@@ -50,11 +54,11 @@ func BuildKnowledgeContext(ctx context.Context, request KnowledgeContextRequest)
 	onDemand := make([]selectedKnowledge, 0, len(docs))
 	inBootstrap, err := fitBootstrap(docs, request.ManifestFirst)
 	if err != nil {
-		return KnowledgeContext{}, err
+		return knowledgeapi.KnowledgeContext{}, err
 	}
 	for _, doc := range docs {
 		entry := doc.entry
-		event := KnowledgeTraceEvent{
+		event := knowledgeapi.KnowledgeTraceEvent{
 			DocumentID:      entry.ID,
 			Status:          entry.Status,
 			SHA256:          doc.hash,
@@ -89,7 +93,7 @@ func BuildKnowledgeContext(ctx context.Context, request KnowledgeContextRequest)
 			err = materializeKnowledgeAt(ctx, result.Directory, onDemand)
 		}
 		if err != nil {
-			return KnowledgeContext{}, err
+			return knowledgeapi.KnowledgeContext{}, err
 		}
 		// The index names the resolved file of each document so an agent opens it
 		// directly instead of listing and searching the directory.
@@ -98,9 +102,9 @@ func BuildKnowledgeContext(ctx context.Context, request KnowledgeContextRequest)
 			rel, err := safeKnowledgeRelativePath(entry.Path)
 			if err != nil {
 				if request.MaterializeDir == "" {
-					return KnowledgeContext{}, errors.Join(fmt.Errorf("document %s: %w", entry.ID, err), os.RemoveAll(result.Directory))
+					return knowledgeapi.KnowledgeContext{}, errors.Join(fmt.Errorf("document %s: %w", entry.ID, err), os.RemoveAll(result.Directory))
 				}
-				return KnowledgeContext{}, fmt.Errorf("document %s: %w", entry.ID, err)
+				return knowledgeapi.KnowledgeContext{}, fmt.Errorf("document %s: %w", entry.ID, err)
 			}
 			fmt.Fprintf(&index, "- %s | %s | %s | %s | %s | %s\n", entry.ID, entry.Title, entry.Kind, entry.Description, entry.Status, filepath.Join(result.Directory, rel))
 		}
@@ -117,7 +121,7 @@ const (
 
 // bootstrapPriority orders bootstrap documents for the size budget: Engineering
 // DNA first, then the role, then approved rules, then the remaining standards.
-func bootstrapPriority(entry KnowledgeEntry) int {
+func bootstrapPriority(entry knowledgeapi.KnowledgeEntry) int {
 	switch {
 	case entry.Kind == "engineering":
 		return 0
@@ -191,9 +195,4 @@ func repositoryLanguages(root string, configured []string) []string {
 		}
 	}
 	return languages
-}
-
-// RepositoryLanguages supplements configured languages with repository markers.
-func RepositoryLanguages(root string, configured []string) []string {
-	return repositoryLanguages(root, configured)
 }

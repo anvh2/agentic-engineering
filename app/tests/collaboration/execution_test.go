@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -74,7 +76,7 @@ func TestWorkflowOverRealMCPInBothDirections(t *testing.T) {
 				t.Fatalf("message not visible while the turn runs: %+v", live.Messages)
 			}
 			close(release)
-			view := f.Wait(t, workflow.PhaseInReview)
+			view := f.Wait(t, workflowapi.PhaseInReview)
 			if view.ReviewRounds != 2 || len(view.Runs) != 4 || len(view.Messages) < 5 {
 				t.Fatalf("rounds=%d runs=%d messages=%d", view.ReviewRounds, len(view.Runs), len(view.Messages))
 			}
@@ -88,7 +90,7 @@ func TestWorkflowOverRealMCPInBothDirections(t *testing.T) {
 				t.Fatal("a finished turn's token must be refused by the endpoint")
 			}
 			accepted, err := f.Service.Accept(context.Background(), f.IssueID, "")
-			if err != nil || accepted.Phase != workflow.PhaseAccepted {
+			if err != nil || accepted.Phase != workflowapi.PhaseAccepted {
 				t.Fatalf("accept: %v %s", err, accepted.Phase)
 			}
 		})

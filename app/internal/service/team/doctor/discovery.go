@@ -5,27 +5,15 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+
+	doctorapi "github.com/anvh2/agentic-engineering/app/internal/service/team/doctor/api"
 )
-
-// Skill describes a filesystem candidate, not a verified native capability.
-type Skill struct {
-	Name   string `json:"name"`
-	Source string `json:"source"`
-	Scope  string `json:"scope"`
-	Path   string `json:"path"`
-}
-
-// Inventory explicitly distinguishes incomplete discovery from an empty inventory.
-type Inventory struct {
-	Skills   []Skill  `json:"skills"`
-	Warnings []string `json:"warnings"`
-}
 
 // DiscoverSkills enumerates conventional skill directories without reading
 // skill bodies, executing commands, or modifying native settings.
 // Project roots must be supplied by the trusted workspace resolver.
-func DiscoverSkills(home, project, harness string) Inventory {
-	result := Inventory{Skills: []Skill{}, Warnings: []string{}}
+func DiscoverSkills(home, project, harness string) doctorapi.Inventory {
+	result := doctorapi.Inventory{Skills: []doctorapi.Skill{}, Warnings: []string{}}
 	type root struct {
 		path, source, scope string
 	}
@@ -65,7 +53,7 @@ func DiscoverSkills(home, project, harness string) Inventory {
 			path := filepath.Join(r.path, entry.Name(), "SKILL.md")
 			info, err := os.Lstat(path)
 			if err == nil && info.Mode().IsRegular() {
-				result.Skills = append(result.Skills, Skill{Name: entry.Name(), Source: r.source, Scope: r.scope, Path: path})
+				result.Skills = append(result.Skills, doctorapi.Skill{Name: entry.Name(), Source: r.source, Scope: r.scope, Path: path})
 			}
 		}
 	}

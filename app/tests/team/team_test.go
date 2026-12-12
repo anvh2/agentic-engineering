@@ -8,11 +8,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/go-logr/logr"
-
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	"github.com/go-logr/logr"
+
 	storage "github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
@@ -46,9 +46,9 @@ func TestTeamAgentsShareHarnessWithDistinctIdentity(t *testing.T) {
 	svc := coretest.NewServices(storage.NewStore(db), logr.Discard())
 	knowledge := t.TempDir()
 	workspace := t.TempDir()
-	created, err := svc.CreateObjective(ctx, execruntime.ObjectiveInput{
+	created, err := svc.CreateObjective(ctx, runtimeapi.ObjectiveInput{
 		ExecutionUID: coretest.SeedExecution(t, db),
-		Participants: []execruntime.ParticipantInput{
+		Participants: []runtimeapi.ParticipantInput{
 			{
 				Agent:         "codex",
 				AgentID:       "agent-dev",
@@ -109,7 +109,7 @@ func TestTeamAgentsShareHarnessWithDistinctIdentity(t *testing.T) {
 	if exposed["role"] != "Developer" || exposed["agentId"] != "agent-dev" {
 		t.Fatalf("incorrect UI JSON contract: %s", encoded)
 	}
-	lease, err := svc.BeginTurn(ctx, created.Participants["alex"], execruntime.TriggerHuman, "test", "bootstrap",
+	lease, err := svc.BeginTurn(ctx, created.Participants["alex"], runtimeapi.TriggerHuman, "test", "bootstrap",
 		agent.Binary{Kind: agent.Codex, Path: "/bin/true"})
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +129,7 @@ func TestTeamAgentsShareHarnessWithDistinctIdentity(t *testing.T) {
 	if view.You.AgentID != "agent-dev" || view.You.Name != "Alex" || len(view.Participants) != 2 {
 		t.Fatalf("objective identity lost: %+v", view)
 	}
-	if err := svc.FinishTurn(ctx, lease.TurnID, execruntime.TurnOutcome{}); err != nil {
+	if err := svc.FinishTurn(ctx, lease.TurnID, runtimeapi.TurnOutcome{}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -148,7 +148,7 @@ func TestTeamAgentAssignmentsRejectDuplicates(t *testing.T) {
 	svc := coretest.NewServices(storage.NewStore(db), logr.Discard())
 	registerAgents(t, db, "team-1", "team-2")
 	knowledge := t.TempDir()
-	base := execruntime.ParticipantInput{
+	base := runtimeapi.ParticipantInput{
 		Agent:         "claude",
 		AgentID:       "team-1",
 		Name:          "One",
@@ -157,7 +157,7 @@ func TestTeamAgentAssignmentsRejectDuplicates(t *testing.T) {
 		KnowledgeRoot: knowledge,
 		Workdir:       t.TempDir(),
 	}
-	for _, other := range []execruntime.ParticipantInput{
+	for _, other := range []runtimeapi.ParticipantInput{
 		{
 			Agent:         "codex",
 			AgentID:       "team-1",
@@ -186,9 +186,9 @@ func TestTeamAgentAssignmentsRejectDuplicates(t *testing.T) {
 			Workdir:       t.TempDir(),
 		},
 	} {
-		_, err := svc.CreateObjective(ctx, execruntime.ObjectiveInput{
+		_, err := svc.CreateObjective(ctx, runtimeapi.ObjectiveInput{
 			ExecutionUID: coretest.SeedExecution(t, db),
-			Participants: []execruntime.ParticipantInput{base, other},
+			Participants: []runtimeapi.ParticipantInput{base, other},
 		})
 		if !errors.Is(err, erp.InvalidArgument) {
 			t.Fatalf("expected rejected identity/handle: %v", err)

@@ -1,4 +1,4 @@
-package environment
+package runtime
 
 import (
 	"errors"
@@ -16,18 +16,18 @@ const Phase = "environment.preflight"
 // Stable preflight codes. They are identifiers, safe for telemetry.
 const (
 	CodeToolMissing         = "PREFLIGHT_TOOL_MISSING"
-	codeGoVersion           = "PREFLIGHT_GO_VERSION"
-	codeGoToolchainMissing  = "PREFLIGHT_GO_TOOLCHAIN_UNAVAILABLE"
-	codeNodeVersion         = "PREFLIGHT_NODE_VERSION"
-	codeManifestUnreadable  = "PREFLIGHT_MANIFEST_UNREADABLE"
-	codeWorkspaceNotWritten = "PREFLIGHT_WORKSPACE_NOT_WRITABLE"
-	codeProbeFailed         = "PREFLIGHT_PROBE_FAILED"
+	CodeGoVersion           = "PREFLIGHT_GO_VERSION"
+	CodeGoToolchainMissing  = "PREFLIGHT_GO_TOOLCHAIN_UNAVAILABLE"
+	CodeNodeVersion         = "PREFLIGHT_NODE_VERSION"
+	CodeManifestUnreadable  = "PREFLIGHT_MANIFEST_UNREADABLE"
+	CodeWorkspaceNotWritten = "PREFLIGHT_WORKSPACE_NOT_WRITABLE"
+	CodeProbeFailed         = "PREFLIGHT_PROBE_FAILED"
 	CodeHarnessPathUnknown  = "PREFLIGHT_HARNESS_PATH_UNVERIFIED"
 	CodeUnsupportedEffort   = "PREFLIGHT_EFFORT_UNSUPPORTED"
 	CodeSkillExclusion      = "PREFLIGHT_SKILL_EXCLUSION_UNSUPPORTED"
 )
 
-const maxDiagnosticRunes = 400
+const MaxDiagnosticRunes = 400
 
 // PreflightError is a failed environment requirement. Its fields are already
 // sanitized: they may be persisted and shown to the Director. The public
@@ -117,8 +117,8 @@ func Sanitize(text string, roots ...string) string {
 		return r
 	}, text)
 	text = strings.Join(strings.Fields(text), " ")
-	if runes := []rune(text); len(runes) > maxDiagnosticRunes {
-		text = string(runes[:maxDiagnosticRunes-1]) + "…"
+	if runes := []rune(text); len(runes) > MaxDiagnosticRunes {
+		text = string(runes[:MaxDiagnosticRunes-1]) + "…"
 	}
 	return text
 }

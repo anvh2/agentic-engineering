@@ -762,8 +762,28 @@ export namespace configuration {
 
 }
 
-export namespace deliveries {
+export namespace delivery {
 	
+	export class Dependency {
+	    upstream: string;
+	    downstream: string;
+	    kinds: string[];
+	    module: string;
+	    version: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Dependency(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.upstream = source["upstream"];
+	        this.downstream = source["downstream"];
+	        this.kinds = source["kinds"];
+	        this.module = source["module"];
+	        this.version = source["version"];
+	    }
+	}
 	export class EventView {
 	    id: string;
 	    text: string;
@@ -1009,31 +1029,6 @@ export namespace deliveries {
 		}
 	}
 	
-
-}
-
-export namespace delivery {
-	
-	export class Dependency {
-	    upstream: string;
-	    downstream: string;
-	    kinds: string[];
-	    module: string;
-	    version: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new Dependency(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.upstream = source["upstream"];
-	        this.downstream = source["downstream"];
-	        this.kinds = source["kinds"];
-	        this.module = source["module"];
-	        this.version = source["version"];
-	    }
-	}
 
 }
 

@@ -15,10 +15,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-logr/logr"
-
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	"github.com/go-logr/logr"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
@@ -30,8 +31,8 @@ const (
 // TurnStore is the collaboration policy used by the native runner.
 type TurnStore interface {
 	GetParticipantRecord(context.Context, string) (runtimemodel.ParticipantRecord, error)
-	BeginTurn(context.Context, string, Trigger, string, string, agent.Binary, ...runtimemodel.RunBinding) (TurnLease, error)
-	FinishTurn(context.Context, string, TurnOutcome) error
+	BeginTurn(context.Context, string, runtimeapi.Trigger, string, string, agent.Binary, ...runtimemodel.RunBinding) (runtimeapi.TurnLease, error)
+	FinishTurn(context.Context, string, runtimeapi.TurnOutcome) error
 	RecordNativeSessionID(context.Context, string, string) error
 }
 
@@ -80,64 +81,6 @@ type Runner struct {
 
 	telemetry           func() TelemetryTargets
 	onTelemetryDegraded func(agent.Kind, string)
-}
-
-// TurnReport is the outcome of one native turn. Usage is read from core, which
-// converts the harness's session totals into per-turn values.
-type TurnReport struct {
-	TurnID          string `json:"turnId"`
-	SessionID       string `json:"sessionId"`
-	Participant     string `json:"participant"`
-	Provider        string `json:"provider"`
-	State           string `json:"state"`
-	FinalText       string `json:"finalText"`
-	NativeSessionID string `json:"nativeSessionId"`
-	ToolFailures    int    `json:"toolFailures"`
-	ModelRejected   bool   `json:"modelRejected"`
-	BudgetReached   bool   `json:"budgetReached"`
-	// Transport is how the turn reached the harness (agent.TransportProcess).
-	Transport string `json:"transport,omitempty"`
-	// CommandTelemetry says how completely the turn's commands were observed
-	// (agent.CommandTelemetry*); empty when it was not assessed.
-	// CommandsReconciled counts commands recovered from the Codex session record.
-	CommandTelemetry       string `json:"commandTelemetry,omitempty"`
-	CommandTelemetryReason string `json:"commandTelemetryReason,omitempty"`
-	CommandsReconciled     int    `json:"commandsReconciled,omitempty"`
-	EvidencePath           string `json:"evidencePath"`
-	EvidenceSHA256         string `json:"evidenceSha256"`
-	Error                  string `json:"error,omitempty"`
-}
-
-// TurnRequest describes one turn the trusted desktop runtime wants to run.
-type TurnRequest struct {
-	ParticipantID string
-	Trigger       Trigger
-	Prompt        string
-	// Instructions is applied only when the turn creates a native session.
-	Instructions string
-	Binary       agent.Binary
-	Access       agent.Access
-	AddDirs      []string
-	// OnStart runs once the turn is durable, before the native process starts.
-	OnStart func(turnID, sessionID string) error
-	// OnEvent receives native events in order, synchronously.
-	OnEvent      func(agent.Event) error
-	BeforeFinish func(context.Context) error
-	Binding      runtimemodel.RunBinding
-	LeaseFiles   []*os.File
-	// Traceparent is the W3C trace context handed to the native process.
-	Traceparent string
-	// OnSession reports the native session ID as soon as the runtime knows it:
-	// before launch for a resumed session or a Claude session the runtime
-	// names, and never for a new Codex thread, whose ID arrives on an event.
-	OnSession func(nativeSessionID string)
-	// MaxBudgetUSD is the most this turn may spend where the harness can cap
-	// it. Zero means no native cap.
-	MaxBudgetUSD float64
-	Effort       string
-	// Launch is the turn's effective launch configuration (agent.ResolveLaunch).
-	// The zero value launches the harness exactly as configured.
-	Launch agent.LaunchConfig
 }
 
 // Start initializes the independent runner.
@@ -196,14 +139,14 @@ func (r *Runner) Close() {
 	r.wg.Wait()
 }
 
-func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, error) {
+func (r *Runner) RunTurn(ctx context.Context, req runtimeapi.TurnRequest) (runtimeapi.TurnReport, error) {
 	participantID, binary := req.ParticipantID, req.Binary
 	ctx, cancel := context.WithTimeout(ctx, turnDeadline)
 	r.mu.Lock()
 	if r.closing || r.active[participantID] != nil {
 		r.mu.Unlock()
 		cancel()
-		return TurnReport{}, errors.New("collaboration runtime closed or participant busy")
+		return runtimeapi.TurnReport{}, errors.New("collaboration runtime closed or participant busy")
 	}
 	r.active[participantID] = cancel
 	r.wg.Add(1)
@@ -218,15 +161,15 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 
 	p, err := r.service.GetParticipantRecord(ctx, participantID)
 	if err != nil {
-		return TurnReport{}, err
+		return runtimeapi.TurnReport{}, err
 	}
 	kind := agent.Kind(p.Agent)
 	if kind != binary.Kind || !filepath.IsAbs(binary.Path) {
-		return TurnReport{}, errors.New("authenticated provider executable does not match participant")
+		return runtimeapi.TurnReport{}, errors.New("authenticated provider executable does not match participant")
 	}
 	adapter := r.agents[kind]
 	if adapter == nil {
-		return TurnReport{}, errors.New("unsupported agent provider")
+		return runtimeapi.TurnReport{}, errors.New("unsupported agent provider")
 	}
 
 	var binding []runtimemodel.RunBinding
@@ -240,9 +183,9 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	}
 	lease, err := r.service.BeginTurn(ctx, participantID, req.Trigger, req.Prompt, req.Instructions, binary, binding...)
 	if err != nil {
-		return TurnReport{}, err
+		return runtimeapi.TurnReport{}, err
 	}
-	report := TurnReport{
+	report := runtimeapi.TurnReport{
 		TurnID:      lease.TurnID,
 		SessionID:   lease.SessionID,
 		Participant: lease.Username,
@@ -333,7 +276,7 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	if result.TelemetryDegraded != "" && r.onTelemetryDegraded != nil {
 		r.onTelemetryDegraded(kind, result.TelemetryDegraded)
 	}
-	outcome := TurnOutcome{
+	outcome := runtimeapi.TurnOutcome{
 		Result:   result,
 		Resumed:  !lease.NewSession,
 		StartErr: err,

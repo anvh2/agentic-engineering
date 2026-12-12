@@ -16,14 +16,6 @@ type Message struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
-// MessagePage is a bounded, ordered read. Reading advances the caller's read
-// cursor: it records "fetched", never "acted upon".
-type MessagePage struct {
-	Messages  []Message `json:"messages"`
-	NextAfter int64     `json:"next_after"`
-	HasMore   bool      `json:"has_more"`
-}
-
 // HandoffKeyPrefix starts the idempotency key of the message that hands an
 // assignee's turn to the reviewer. Only the runtime writes it; an agent's key
 // may not start with it.

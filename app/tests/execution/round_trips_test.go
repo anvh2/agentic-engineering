@@ -9,9 +9,11 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -74,7 +76,7 @@ func TestRuntimeProvidesTheObjectiveTaskAndMessagesWithoutAgentRoundTrips(t *tes
 		return nil
 	}, f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness)))))
 	f.Start(t)
-	f.Wait(t, workflow.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 	if len(checks) > 0 {
 		t.Fatal(strings.Join(checks, "\n"))
 	}
@@ -122,7 +124,7 @@ func TestInjectedMessagesStayUnreadWhenTheTurnFails(t *testing.T) {
 		return errors.New("native turn failed")
 	}})
 	f.Start(t)
-	f.Wait(t, workflow.PhaseFailed)
+	f.Wait(t, workflowapi.PhaseFailed)
 
 	review := f.ReviewerAdapter().Specs()[0]
 	if !strings.Contains(review.Prompt, "Handoff:") {
@@ -155,7 +157,7 @@ func TestProfileChangeBetweenTurnsStartsANewSession(t *testing.T) {
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
-	f.Wait(t, workflow.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 
 	for name, specs := range map[string][]agent.TurnSpec{"assignee": f.AssigneeAdapter().Specs(), "reviewer": f.ReviewerAdapter().Specs()} {
 		if len(specs) != 2 {

@@ -13,9 +13,12 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -154,7 +157,7 @@ func TestE2E06HealthServiceLifecycle(t *testing.T) {
 	f.AssigneeAdapter().Queue(h.develop("ok"))
 	f.ReviewerAdapter().Queue(h.review(agent.Codex))
 	f.Start(t)
-	view := f.Wait(t, workflow.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 
 	purposes := []string{}
 	for _, r := range view.Runs {
@@ -194,7 +197,7 @@ func TestE2E06HealthServiceLifecycle(t *testing.T) {
 	// The Director accepts; the issue is Done and a second click changes nothing.
 	f.Restart(t)
 	accepted, err := f.Service.Accept(context.Background(), f.IssueID, "Reviewed the diff and both test runs.")
-	if err != nil || accepted.Phase != workflow.PhaseAccepted || f.IssueStatus(t) != workmodel.Done {
+	if err != nil || accepted.Phase != workflowapi.PhaseAccepted || f.IssueStatus(t) != workmodel.Done {
 		t.Fatalf("accept: %v %s", err, accepted.Phase)
 	}
 
@@ -235,7 +238,7 @@ func TestE2E07ReviewFindsDefectAndRevisionIsAutonomous(t *testing.T) {
 	f.AssigneeAdapter().Queue(h.revise(&feedback))
 	f.ReviewerAdapter().Queue(h.review(agent.Codex))
 	f.Start(t) // the only Director action until review is complete
-	view := f.Wait(t, workflow.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 
 	purposes := []string{}
 	for _, r := range view.Runs {
@@ -264,7 +267,7 @@ func TestE2E07ReviewFindsDefectAndRevisionIsAutonomous(t *testing.T) {
 		t.Fatalf("Developer read %q", feedback)
 	}
 	// Nothing finished by itself: the issue waits in review for the Director.
-	if f.IssueStatus(t) != workmodel.InReview || view.Phase == workflow.PhaseAccepted {
+	if f.IssueStatus(t) != workmodel.InReview || view.Phase == workflowapi.PhaseAccepted {
 		t.Fatalf("board status = %s", f.IssueStatus(t))
 	}
 	// Review history survives a restart and is not overwritten.

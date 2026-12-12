@@ -11,10 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-logr/logr"
-
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
+	"github.com/go-logr/logr"
 )
 
 func knowledgePack(t *testing.T) string {
@@ -50,16 +51,16 @@ func TestChatLaunchMatchesWorkingForTheRole(t *testing.T) {
 	pack := knowledgePack(t)
 	preferences := preferenceStore{}
 	pool := &scriptedACP{}
-	service := New(Config{Timeout: 10 * time.Second, CacheDir: t.TempDir()}, logr.Discard(), pool)
+	service := New(Config{Timeout: 10 * time.Second, CacheDir: t.TempDir()}, logr.Discard(), pool, knowledge.BuildKnowledgeContext)
 	service.UseHistory(&memoryHistory{})
 	service.UsePreferences(preferences.read)
 	ask := func(role string) {
 		t.Helper()
 		pool.got.Conversation = ""
-		result := service.RunAgentPrompt(context.Background(), AgentPrompt{
+		result := service.RunAgentPrompt(context.Background(), chatapi.AgentPrompt{
 			Harness: "Claude", BinaryPath: "/mock/claude", Author: "Dev", Text: "hello",
-			Knowledge: knowledge.KnowledgeContextRequest{AgentID: "agent-1", Root: pack, Role: role},
-		}, Events{})
+			Knowledge: knowledgeapi.KnowledgeContextRequest{AgentID: "agent-1", Root: pack, Role: role},
+		}, chatapi.Events{})
 		if result.Error != "" {
 			t.Fatalf("chat failed: %s", result.Error)
 		}

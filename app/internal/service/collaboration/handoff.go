@@ -6,24 +6,17 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/ident"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-// HandoffInput is one finished assignee turn. The runtime builds the text from
-// the turn's final response; the agent makes no call for it.
-type HandoffInput struct {
-	ObjectiveID string
-	TurnID      string
-	Reviewer    string // participant handle
-	Body        string // the message to the reviewer
-}
-
 // HandOff is a trusted operation: it sends the reviewer the message that hands
 // the assignee's turn over, once per turn. Repeating it for the same turn
 // changes nothing. The message is what lets the reviewer submit a review.
-func (s *Service) HandOff(ctx context.Context, in HandoffInput) error {
-	if err := validateBody(in.Body, MaxMessageBytes, "handoff"); err != nil {
+func (s *Service) HandOff(ctx context.Context, in collaborationapi.HandoffInput) error {
+	if err := validateBody(in.Body, collaborationapi.MaxMessageBytes, "handoff"); err != nil {
 		return err
 	}
 	var created bool

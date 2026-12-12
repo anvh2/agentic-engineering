@@ -6,24 +6,19 @@ import (
 	"strings"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
+	deliveryapi "github.com/anvh2/agentic-engineering/app/internal/service/delivery/api"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
+
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // Deliveries is the part of Delivery Management that acceptance uses.
 type Deliveries interface {
-	Preview(ctx context.Context, in deliveries.PlanInput, policy delivery.Policy) (deliveries.PlanView, error)
-	Prepare(ctx context.Context, in deliveries.PlanInput, choice deliveries.Choice) error
+	Preview(ctx context.Context, in deliveryapi.PlanInput, policy delivery.Policy) (deliveryapi.PlanView, error)
+	Prepare(ctx context.Context, in deliveryapi.PlanInput, choice deliveryapi.Choice) error
 	Resume(ctx context.Context, issueUID string) error
-}
-
-// DeliveryChoice is what the Director decided in the acceptance dialog.
-type DeliveryChoice struct {
-	Policy              delivery.Policy `json:"policy"`
-	PlanRevision        string          `json:"planRevision"`
-	RemoteAuthorized    bool            `json:"remoteAuthorized"`
-	DependencyConfirmed bool            `json:"dependencyConfirmed"`
 }
 
 const isolatedOnly = "Delivery needs isolated workspaces. This issue ran in the selected checkout, so only Keep isolated applies."
@@ -31,7 +26,7 @@ const isolatedOnly = "Delivery needs isolated workspaces. This issue ran in the 
 // deliveryInput describes the execution's changed repositories for planning.
 // Only repositories with a captured change take part; unchanged ones are
 // excluded. inPlace says the change was made in the Director's own checkout.
-func (s *Service) deliveryInput(ctx context.Context, issueID string) (in deliveries.PlanInput, inPlace, accepted bool, err error) {
+func (s *Service) deliveryInput(ctx context.Context, issueID string) (in deliveryapi.PlanInput, inPlace, accepted bool, err error) {
 	if err := s.readable(issueID); err != nil {
 		return in, false, false, err
 	}
@@ -42,7 +37,7 @@ func (s *Service) deliveryInput(ctx context.Context, issueID string) (in deliver
 		return in, false, false, erp.IssueNotFound
 	}
 	phase := e.view.Phase
-	in = deliveries.PlanInput{
+	in = deliveryapi.PlanInput{
 		IssueUID:  e.view.IssueID,
 		IssueKey:  e.view.IssueKey,
 		Title:     e.view.Title,
@@ -54,7 +49,7 @@ func (s *Service) deliveryInput(ctx context.Context, issueID string) (in deliver
 		if len(repository.Files) == 0 {
 			continue
 		}
-		in.Repositories = append(in.Repositories, deliveries.ChangedRepository{
+		in.Repositories = append(in.Repositories, deliveryapi.ChangedRepository{
 			ID:             repository.ID,
 			Name:           repository.Name,
 			Path:           repository.Path,
@@ -64,10 +59,10 @@ func (s *Service) deliveryInput(ctx context.Context, issueID string) (in deliver
 		})
 	}
 	s.mu.Unlock()
-	if phase == PhaseAccepted {
+	if phase == workflowapi.PhaseAccepted {
 		return in, inPlace, true, nil
 	}
-	if phase != PhaseInReview {
+	if phase != workflowapi.PhaseInReview {
 		return in, inPlace, false, erp.IssueNotInReview
 	}
 	logger := s.log.WithName("Service.deliveryInput")
@@ -85,20 +80,20 @@ func (s *Service) deliveryInput(ctx context.Context, issueID string) (in deliver
 
 // PreviewDelivery returns the plan the Director reviews before accepting under
 // a policy, with every blocker that would stop the delivery. It only reads.
-func (s *Service) PreviewDelivery(ctx context.Context, issueID string, policy delivery.Policy) (deliveries.PlanView, error) {
+func (s *Service) PreviewDelivery(ctx context.Context, issueID string, policy delivery.Policy) (deliveryapi.PlanView, error) {
 	if s.deliveries == nil {
-		return deliveries.PlanView{}, erp.DeliveryInvalid
+		return deliveryapi.PlanView{}, erp.DeliveryInvalid
 	}
 	in, inPlace, accepted, err := s.deliveryInput(ctx, issueID)
 	if err != nil {
-		return deliveries.PlanView{}, err
+		return deliveryapi.PlanView{}, err
 	}
 	if accepted {
-		return deliveries.PlanView{}, erp.IssueNotInReview
+		return deliveryapi.PlanView{}, erp.IssueNotInReview
 	}
 	view, err := s.deliveries.Preview(ctx, in, policy)
 	if err != nil {
-		return deliveries.PlanView{}, err
+		return deliveryapi.PlanView{}, err
 	}
 	if inPlace && policy != delivery.KeepIsolated {
 		view.Blockers = append(view.Blockers, isolatedOnly)
@@ -110,30 +105,30 @@ func (s *Service) PreviewDelivery(ctx context.Context, issueID string, policy de
 // chosen policy. The plan is stored first and activated by the acceptance
 // itself, so a refused acceptance delivers nothing, and a repeated one returns
 // the first result.
-func (s *Service) AcceptWithDelivery(ctx context.Context, issueID, note string, choice DeliveryChoice) (Execution, error) {
+func (s *Service) AcceptWithDelivery(ctx context.Context, issueID, note string, choice workflowapi.DeliveryChoice) (workflowapi.Execution, error) {
 	if s.deliveries == nil {
 		if choice.Policy == delivery.KeepIsolated {
 			return s.Accept(ctx, issueID, note)
 		}
-		return Execution{}, erp.DeliveryInvalid
+		return workflowapi.Execution{}, erp.DeliveryInvalid
 	}
 	if !choice.Policy.Valid() {
-		return Execution{}, erp.DeliveryInvalid
+		return workflowapi.Execution{}, erp.DeliveryInvalid
 	}
 	in, inPlace, accepted, err := s.deliveryInput(ctx, issueID)
 	if errors.Is(err, erp.IssueNotFound) || errors.Is(err, erp.IssueNotInReview) {
 		return s.Accept(ctx, issueID, note)
 	}
 	if err != nil {
-		return Execution{}, err
+		return workflowapi.Execution{}, err
 	}
 	if accepted {
 		return s.Accept(ctx, issueID, note)
 	}
 	if inPlace && choice.Policy != delivery.KeepIsolated {
-		return Execution{}, errors.Join(erp.DeliveryInvalid, errors.New(isolatedOnly))
+		return workflowapi.Execution{}, errors.Join(erp.DeliveryInvalid, errors.New(isolatedOnly))
 	}
-	err = s.deliveries.Prepare(ctx, in, deliveries.Choice{
+	err = s.deliveries.Prepare(ctx, in, deliveryapi.Choice{
 		Policy:              choice.Policy,
 		Note:                strings.TrimSpace(note),
 		PlanRevision:        choice.PlanRevision,
@@ -141,10 +136,10 @@ func (s *Service) AcceptWithDelivery(ctx context.Context, issueID, note string, 
 		DependencyConfirmed: choice.DependencyConfirmed,
 	})
 	if err != nil {
-		return Execution{}, err
+		return workflowapi.Execution{}, err
 	}
 	result, err := s.Accept(ctx, issueID, note)
-	if result.Phase != PhaseAccepted {
+	if result.Phase != workflowapi.PhaseAccepted {
 		return result, err
 	}
 	logger := s.log.WithName("Service.AcceptWithDelivery")

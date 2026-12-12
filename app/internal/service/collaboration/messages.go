@@ -8,24 +8,23 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/ident"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-// AfterUnread as the after argument of ReadMessages reads from the caller's
-// own read cursor, returning only messages not fetched before.
-const AfterUnread int64 = -1
-
 // SendMessage stores a message from the caller to another participant, the
 // human Director ("human") or everyone (""). Replaying the same idempotency
 // key with the same recipient and body returns the original message.
-func (s *Service) SendMessage(ctx context.Context, p runtimemodel.Principal, in SendMessageInput) (collmodel.Message, error) {
-	if err := validateBody(in.Body, MaxMessageBytes, "message body"); err != nil {
+func (s *Service) SendMessage(ctx context.Context, p runtimemodel.Principal, in collaborationapi.SendMessageInput) (collmodel.Message, error) {
+	if err := validateBody(in.Body, collaborationapi.MaxMessageBytes, "message body"); err != nil {
 		return collmodel.Message{}, err
 	}
-	if in.IdempotencyKey == "" || len(in.IdempotencyKey) > MaxIdempotencyKeyBytes {
-		return collmodel.Message{}, erp.Invalidf("idempotency_key is required and at most %d bytes", MaxIdempotencyKeyBytes)
+	if in.IdempotencyKey == "" || len(in.IdempotencyKey) > collaborationapi.MaxIdempotencyKeyBytes {
+		return collmodel.Message{}, erp.Invalidf("idempotency_key is required and at most %d bytes", collaborationapi.MaxIdempotencyKeyBytes)
 	}
 	if strings.HasPrefix(in.IdempotencyKey, collmodel.HandoffKeyPrefix) {
 		return collmodel.Message{}, erp.Invalidf("an idempotency_key may not start with %q", collmodel.HandoffKeyPrefix)
@@ -56,7 +55,7 @@ func (s *Service) PostIssueMessage(ctx context.Context, objectiveID, to, body, i
 }
 
 func (s *Service) postHumanMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string, binding *collmodel.MessageBinding) (collmodel.Message, error) {
-	if err := validateBody(body, MaxMessageBytes, "message body"); err != nil {
+	if err := validateBody(body, collaborationapi.MaxMessageBytes, "message body"); err != nil {
 		return collmodel.Message{}, err
 	}
 	if idempotencyKey == "" {
@@ -66,7 +65,7 @@ func (s *Service) postHumanMessage(ctx context.Context, objectiveID, to, body, i
 			return collmodel.Message{}, err
 		}
 	}
-	m, created, err := s.insertMessage(ctx, objectiveID, runtimemodel.UsernameHuman, nil, binding, SendMessageInput{To: to, Body: body, IdempotencyKey: idempotencyKey})
+	m, created, err := s.insertMessage(ctx, objectiveID, runtimemodel.UsernameHuman, nil, binding, collaborationapi.SendMessageInput{To: to, Body: body, IdempotencyKey: idempotencyKey})
 	if err == nil && created {
 		s.notifyMessage(objectiveID)
 	}
@@ -86,7 +85,7 @@ func validateBody(v string, max int, what string) error {
 	return nil
 }
 
-func (s *Service) insertMessage(ctx context.Context, objectiveID, from string, author *runtimemodel.Principal, binding *collmodel.MessageBinding, in SendMessageInput) (collmodel.Message, bool, error) {
+func (s *Service) insertMessage(ctx context.Context, objectiveID, from string, author *runtimemodel.Principal, binding *collmodel.MessageBinding, in collaborationapi.SendMessageInput) (collmodel.Message, bool, error) {
 	digest := ident.SHA256(in.To + "\x00" + in.Body)
 	var out collmodel.Message
 	var created bool
@@ -158,22 +157,22 @@ func (s *Service) insertMessage(ctx context.Context, objectiveID, from string, a
 // ReadMessages returns messages addressed to the caller or to everyone, from
 // others, in sequence order. It advances the caller's read cursor to the last
 // returned message; this records that messages were fetched, not acted upon.
-func (s *Service) ReadMessages(ctx context.Context, p runtimemodel.Principal, after int64, limit int) (collmodel.MessagePage, error) {
+func (s *Service) ReadMessages(ctx context.Context, p runtimemodel.Principal, after int64, limit int) (collaborationapi.MessagePage, error) {
 	if limit <= 0 {
-		limit = DefaultReadLimit
+		limit = collaborationapi.DefaultReadLimit
 	}
-	if limit > MaxReadLimit {
-		limit = MaxReadLimit
+	if limit > collaborationapi.MaxReadLimit {
+		limit = collaborationapi.MaxReadLimit
 	}
-	if after < AfterUnread {
-		return collmodel.MessagePage{}, erp.Invalidf("after must be >= -1")
+	if after < collaborationapi.AfterUnread {
+		return collaborationapi.MessagePage{}, erp.Invalidf("after must be >= -1")
 	}
-	page := collmodel.MessagePage{Messages: []collmodel.Message{}}
+	page := collaborationapi.MessagePage{Messages: []collmodel.Message{}}
 	err := s.tx(ctx, func(tx store.Tx) error {
 		if err := s.live.RequireLiveTurn(ctx, tx, p); err != nil {
 			return err
 		}
-		if after == AfterUnread {
+		if after == collaborationapi.AfterUnread {
 			var err error
 			after, err = tx.ReadCursor(ctx, p.ParticipantID)
 			if err != nil {
@@ -193,7 +192,7 @@ func (s *Service) ReadMessages(ctx context.Context, p runtimemodel.Principal, af
 		// the returned prefix. A single message is already capped at 16 KiB.
 		bytes := 0
 		for i, message := range messages {
-			if bytes+len(message.Body) > MaxReadPageBytes {
+			if bytes+len(message.Body) > collaborationapi.MaxReadPageBytes {
 				messages = messages[:i]
 				page.HasMore = true
 				break

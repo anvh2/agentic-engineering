@@ -11,13 +11,17 @@ import (
 	"strings"
 	"testing"
 
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
+
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -32,7 +36,7 @@ func failedReview(t *testing.T) *execfixture.Fixture {
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Claude, 100, 10, ptr(0.02))))
 	f.ReviewerAdapter().Queue(f.Idle())
 	f.Start(t)
-	f.Wait(t, workflow.PhaseFailed)
+	f.Wait(t, workflowapi.PhaseFailed)
 	return f
 }
 
@@ -100,7 +104,7 @@ func TestDirectorCompletesAFailedIssueWithoutChangingItsExecution(t *testing.T) 
 	unchanged("restart")
 
 	// Nothing runs or rewrites a Done issue until the Director reopens it.
-	if _, err := f.Service.Start(ctx, workflow.StartRequest{IssueID: f.IssueID}); err == nil {
+	if _, err := f.Service.Start(ctx, workflowapi.StartRequest{IssueID: f.IssueID}); err == nil {
 		t.Fatal("started a manually completed issue")
 	}
 	if _, err := f.Service.Stop(f.IssueID); !errors.Is(err, erp.IssueInvalid) {
@@ -167,7 +171,7 @@ func TestManualCompletionWaitsUntilTheExecutionHasStopped(t *testing.T) {
 	if _, err := f.Service.Stop(f.IssueID); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, workflow.PhaseStopped)
+	f.Wait(t, workflowapi.PhaseStopped)
 	completesAndReopens(t, f, f.IssueID)
 }
 
@@ -179,7 +183,7 @@ func reviewedResult(t *testing.T) *execfixture.Fixture {
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
-	f.Wait(t, workflow.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 	return f
 }
 
@@ -193,7 +197,7 @@ func TestManualCompletionOfAResultInReviewNeitherAcceptsNorDiscardsIt(t *testing
 			t.Fatal(err)
 		}
 		view := f.View(t)
-		if view.Phase != workflow.PhaseInReview || view.ApprovedReview == "" || view.AcceptedAt != "" {
+		if view.Phase != workflowapi.PhaseInReview || view.ApprovedReview == "" || view.AcceptedAt != "" {
 			t.Fatalf("the override changed the result: %s, approved %q", view.Phase, view.ApprovedReview)
 		}
 	}
@@ -201,7 +205,7 @@ func TestManualCompletionOfAResultInReviewNeitherAcceptsNorDiscardsIt(t *testing
 		f := reviewedResult(t)
 		complete(t, f)
 		history := len(boardIssue(t, f).History)
-		if view, err := f.Service.Accept(ctx, f.IssueID, ""); err != nil || view.Phase != workflow.PhaseAccepted {
+		if view, err := f.Service.Accept(ctx, f.IssueID, ""); err != nil || view.Phase != workflowapi.PhaseAccepted {
 			t.Fatalf("Accept() = %s, %v", view.Phase, err)
 		}
 		if got := boardIssue(t, f); got.Status != workmodel.Done || len(got.History) != history {
@@ -216,7 +220,7 @@ func TestManualCompletionOfAResultInReviewNeitherAcceptsNorDiscardsIt(t *testing
 		if _, err := f.Work.Save(ctx, reopen); err == nil {
 			t.Fatal("reopened beside a result that waits for the Director")
 		}
-		if view, err := f.Service.Stop(f.IssueID); err != nil || view.Phase != workflow.PhaseStopped {
+		if view, err := f.Service.Stop(f.IssueID); err != nil || view.Phase != workflowapi.PhaseStopped {
 			t.Fatalf("Stop() = %s, %v", view.Phase, err)
 		}
 		if got := boardIssue(t, f); got.Status != workmodel.Done {
@@ -244,7 +248,7 @@ func TestManualCompletionOfAReopenedAcceptedIssue(t *testing.T) {
 		t.Fatal(err)
 	}
 	completesAndReopens(t, f, f.IssueID)
-	if view := f.View(t); view.Phase != workflow.PhaseAccepted {
+	if view := f.View(t); view.Phase != workflowapi.PhaseAccepted {
 		t.Fatalf("execution = %s", view.Phase)
 	}
 }
@@ -317,18 +321,18 @@ func TestManualCompletionOfAStoppedExecution(t *testing.T) {
 	if _, err := f.Service.Stop(f.IssueID); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, workflow.PhaseStopped)
+	f.Wait(t, workflowapi.PhaseStopped)
 	completesAndReopens(t, f, f.IssueID)
 }
 
 // crashDuringImplementation rewrites the stored execution to what a process
 // that died mid-turn leaves, and restarts so recovery marks it interrupted.
-func crashDuringImplementation(t *testing.T, f *execfixture.Fixture) workflow.Execution {
+func crashDuringImplementation(t *testing.T, f *execfixture.Fixture) workflowapi.Execution {
 	t.Helper()
 	ctx := context.Background()
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
-	f.Wait(t, workflow.PhaseFailed)
+	f.Wait(t, workflowapi.PhaseFailed)
 	records, err := f.DB.LoadExecutions(ctx)
 	if err != nil || len(records) != 1 {
 		t.Fatalf("checkpoints = %d, %v", len(records), err)
@@ -338,17 +342,17 @@ func crashDuringImplementation(t *testing.T, f *execfixture.Fixture) workflow.Ex
 	if err := json.Unmarshal(record.Data, &checkpoint); err != nil {
 		t.Fatal(err)
 	}
-	checkpoint.View.Phase = workflow.PhaseImplementing
+	checkpoint.View.Phase = workflowapi.PhaseImplementing
 	if record.Data, err = json.Marshal(checkpoint); err != nil {
 		t.Fatal(err)
 	}
-	record.Phase = string(workflow.PhaseImplementing)
+	record.Phase = string(workflowapi.PhaseImplementing)
 	if err := f.DB.SaveExecution(ctx, record); err != nil {
 		t.Fatal(err)
 	}
 	f.Restart(t)
 	view := f.View(t)
-	if view.Phase != workflow.PhaseInterrupted {
+	if view.Phase != workflowapi.PhaseInterrupted {
 		t.Fatalf("recovered phase = %s", view.Phase)
 	}
 	return view
@@ -426,7 +430,7 @@ func TestAgentsCannotCompleteAnIssueOverMCP(t *testing.T) {
 	if _, err := f.Service.Stop(f.IssueID); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, workflow.PhaseStopped)
+	f.Wait(t, workflowapi.PhaseStopped)
 }
 
 type bearerToken string

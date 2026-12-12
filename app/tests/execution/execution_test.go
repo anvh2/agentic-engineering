@@ -11,14 +11,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anvh2/agentic-engineering/app/cmd"
+	"github.com/anvh2/agentic-engineering/app/config"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/go-logr/logr"
 	"github.com/google/uuid"
 
-	"github.com/anvh2/agentic-engineering/app/cmd"
-	"github.com/anvh2/agentic-engineering/app/config"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
+
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
@@ -139,7 +141,7 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 	if _, err := board.Issues.Save(ctx, issue); err != nil {
 		t.Fatal(err)
 	}
-	req := workflow.StartRequest{IssueID: issue.ID}
+	req := workflowapi.StartRequest{IssueID: issue.ID}
 	if _, err := service.Start(ctx, req); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +168,7 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 			for _, run := range view.Runs {
 				t.Logf("harness=%s purpose=%s state=%s usage_rows=%d evidence_sha256=%s", run.Harness, run.Purpose, run.State, len(run.Usage), run.EvidenceSHA256)
 			}
-			if view.Phase != workflow.PhaseInReview || len(view.Runs) != 2 {
+			if view.Phase != workflowapi.PhaseInReview || len(view.Runs) != 2 {
 				t.Fatalf("native acceptance did not reach Director review: %s", view.Error)
 			}
 			if git("rev-parse", "HEAD") != base || !strings.Contains(git("diff", "--", "greet.sh"), "+printf '%s\\n' hello-m1") {

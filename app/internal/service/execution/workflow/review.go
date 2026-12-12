@@ -11,7 +11,10 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
@@ -67,10 +70,10 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 			return err
 		}
 	}
-	purpose, phase := purposeReview, PhaseReviewing
+	purpose, phase := purposeReview, workflowapi.PhaseReviewing
 	prompt, continued := reviewPrompt(e, commits)+reviewDelta(changes, findings), reReviewPrompt(e, changes)
 	if answering {
-		purpose, phase, prompt, continued = purposeRespond, PhaseResponding, respondPrompt, ""
+		purpose, phase, prompt, continued = purposeRespond, workflowapi.PhaseResponding, respondPrompt, ""
 	}
 	var note string
 	if rejected != nil {
@@ -158,7 +161,7 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 
 // reviewTurn runs one reviewer turn and returns the verdict that turn
 // recorded, or nil when it recorded none.
-func (s *Service) reviewTurn(ctx context.Context, e *execution, phase Phase, purpose, prompt, continued string) (*collmodel.Review, error) {
+func (s *Service) reviewTurn(ctx context.Context, e *execution, phase workflowapi.Phase, purpose, prompt, continued string) (*collmodel.Review, error) {
 	report, err := s.turn(ctx, e, &e.reviewer, phase, purpose, prompt, continued)
 	if err != nil {
 		return nil, err

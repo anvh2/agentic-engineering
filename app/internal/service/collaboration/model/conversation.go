@@ -51,21 +51,6 @@ type ConversationMessage struct {
 	Deliveries []MessageDelivery `json:"deliveries,omitempty"`
 }
 
-// ConversationPage is one bounded page of an issue conversation. It carries
-// the per-attempt counts so a client can offer attempt filters without reading
-// the transcript.
-type ConversationPage struct {
-	IssueID string `json:"issueId"`
-	// Attempt is the attempt the page is limited to; zero means every attempt.
-	Attempt  int                   `json:"attempt"`
-	Attempts []ConversationAttempt `json:"attempts"`
-	// Messages are oldest first.
-	Messages []ConversationMessage `json:"messages"`
-	// HasMore reports that older messages match; pass the first message's
-	// sequence as beforeSeq to read them.
-	HasMore bool `json:"hasMore"`
-}
-
 // ConversationAttempt summarizes the messages attributed to one attempt.
 type ConversationAttempt struct {
 	Attempt  int   `json:"attempt"`

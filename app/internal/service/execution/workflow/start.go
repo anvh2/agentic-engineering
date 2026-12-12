@@ -9,28 +9,33 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/google/uuid"
-
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
+	"github.com/google/uuid"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/project"
+
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
+
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // Start begins executing an issue, or resumes one that failed or was stopped.
 // Exactly one execution of an issue can be active: concurrent calls get
 // erp.IssueRunning.
-func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error) {
+func (s *Service) Start(ctx context.Context, req workflowapi.StartRequest) (workflowapi.Execution, error) {
 	if len(req.RequestID) > maxRequestIDBytes {
-		return Execution{}, fmt.Errorf("%w: request ID is too long", erp.IssueInvalid)
+		return workflowapi.Execution{}, fmt.Errorf("%w: request ID is too long", erp.IssueInvalid)
 	}
 	if err := s.readable(req.IssueID); err != nil {
-		return Execution{}, err
+		return workflowapi.Execution{}, err
 	}
 	// A repeated action is answered before the board checks: the first call may
 	// already have moved the issue on.
@@ -42,10 +47,10 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 	}
 	issue, err := s.board.WorkingIssue(ctx, req.IssueID)
 	if err != nil {
-		return Execution{}, s.boardError(err)
+		return workflowapi.Execution{}, s.boardError(err)
 	}
 	if issue.Status != workmodel.Todo && issue.Status != workmodel.InProgress {
-		return Execution{}, erp.IssueInvalid
+		return workflowapi.Execution{}, erp.IssueInvalid
 	}
 	req.IssueKey, req.ProjectID, req.Title = issue.IssueKey, issue.Project, issue.Title
 	req.Description = issue.Description
@@ -53,11 +58,11 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 	req.AssigneeID, req.ReviewerID = issue.Assignee, issue.Reviewer
 	assignee, reviewer, err := s.assignment(ctx, req)
 	if err != nil {
-		return Execution{}, err
+		return workflowapi.Execution{}, err
 	}
 	project, err := s.board.WorkingProject(ctx, issue.Project)
 	if err != nil {
-		return Execution{}, s.boardError(err)
+		return workflowapi.Execution{}, s.boardError(err)
 	}
 	req.ProjectName = project.Name
 	req.Repositories = nil
@@ -71,7 +76,7 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 	}
 	repositories, err := s.resolveRepositories(ctx, req.Repositories)
 	if err != nil {
-		return Execution{}, err
+		return workflowapi.Execution{}, err
 	}
 	req.Repositories = repositories
 	req.Comments = slices.Clone(req.Comments)
@@ -79,38 +84,38 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closing {
-		return Execution{}, errors.New("application is shutting down")
+		return workflowapi.Execution{}, errors.New("application is shutting down")
 	}
 	if original, repeated, err := s.repeatedStartLocked(req); err != nil || repeated {
 		return original, err
 	}
 	latest, err := s.board.WorkingIssue(ctx, req.IssueID)
 	if err != nil {
-		return Execution{}, s.boardError(err)
+		return workflowapi.Execution{}, s.boardError(err)
 	}
 	if latest.Revision != issue.Revision {
-		return Execution{}, erp.Conflict
+		return workflowapi.Execution{}, erp.Conflict
 	}
 	previous := s.executions[req.IssueID]
 	if previous != nil && previous.running {
-		return Execution{}, erp.IssueRunning
+		return workflowapi.Execution{}, erp.IssueRunning
 	}
-	if previous != nil && previous.view.Phase == PhaseInReview {
-		return Execution{}, erp.IssueAwaitingDirector
+	if previous != nil && previous.view.Phase == workflowapi.PhaseInReview {
+		return workflowapi.Execution{}, erp.IssueAwaitingDirector
 	}
 	requestedFresh := req.Fresh
 	var e *execution
-	if previous != nil && previous.view.Phase == PhaseAccepted {
+	if previous != nil && previous.view.Phase == workflowapi.PhaseAccepted {
 		// A reopened issue starts a new objective, never resumes accepted sessions.
 		req.Fresh = true
 	}
 	if previous != nil && req.Fresh {
 		if e, err = s.freshExecution(previous, req, assignee, reviewer, project, latest); err != nil {
-			return Execution{}, err
+			return workflowapi.Execution{}, err
 		}
 	} else if previous != nil {
 		if err := previous.retryError(req, assignee, reviewer); err != nil {
-			return Execution{}, err
+			return workflowapi.Execution{}, err
 		}
 		e = cloneAttempt(previous)
 		e.view.Attempt++
@@ -118,7 +123,7 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 		// A repeated rejection is judged within one attempt: the Director's
 		// decision between attempts is new input, not a stale rejection.
 		e.rejection = nil
-		resumed := previous.view.Cause == CauseEscalation
+		resumed := previous.view.Cause == workflowapi.CauseEscalation
 		if used := e.view.ReviewRounds; used > 0 && resumed {
 			// An escalation does not count as an attempt, so it does not get
 			// a new round budget either: the rounds already used still count.
@@ -144,7 +149,7 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 	} else {
 		uid, err := uuid.NewRandom()
 		if err != nil {
-			return Execution{}, fmt.Errorf("create execution identity: %w", err)
+			return workflowapi.Execution{}, fmt.Errorf("create execution identity: %w", err)
 		}
 		e = s.newExecution(req, assignee, reviewer, 1)
 		e.uid = uid.String()
@@ -160,12 +165,12 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 	// The replacement is made durable before anything is abandoned: a checkpoint
 	// that cannot be written fails the request with the previous execution
 	// untouched and still retryable on its own objective and sessions.
-	if err := s.admitLocked(e, PhasePreparing); err != nil {
-		return Execution{}, err
+	if err := s.admitLocked(e, workflowapi.PhasePreparing); err != nil {
+		return workflowapi.Execution{}, err
 	}
 	if previous != nil && req.Fresh {
 		if err := s.abandonLocked(ctx, previous, e); err != nil {
-			return Execution{}, err
+			return workflowapi.Execution{}, err
 		}
 	}
 	s.startWorkerLocked(e)
@@ -182,7 +187,7 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 // over its reopened issue, so the fresh start goes on. s.mu must be held.
 func (s *Service) abandonLocked(ctx context.Context, previous, replacement *execution) error {
 	err := s.settleObjectives(context.WithoutCancel(ctx), replacement.history...)
-	if err != nil && previous.view.Phase != PhaseAccepted {
+	if err != nil && previous.view.Phase != workflowapi.PhaseAccepted {
 		// The replacement row replaced the previous one at the replacement's version.
 		previous.version = replacement.version
 		if restoreErr := s.persistLocked(previous); restoreErr != nil {
@@ -217,9 +222,9 @@ func (s *Service) settleObjectives(ctx context.Context, objectiveIDs ...string) 
 
 // repeatedStartLocked reports whether req repeats an accepted Director action.
 // The same ID for another issue or intent is rejected. s.mu must be held.
-func (s *Service) repeatedStartLocked(req StartRequest) (Execution, bool, error) {
+func (s *Service) repeatedStartLocked(req workflowapi.StartRequest) (workflowapi.Execution, bool, error) {
 	if req.RequestID == "" {
-		return Execution{}, false, nil
+		return workflowapi.Execution{}, false, nil
 	}
 	for issueID, e := range s.executions {
 		fresh, seen := e.requests[req.RequestID]
@@ -227,19 +232,19 @@ func (s *Service) repeatedStartLocked(req StartRequest) (Execution, bool, error)
 			continue
 		}
 		if issueID != req.IssueID || fresh != req.Fresh {
-			return Execution{}, false, erp.Conflict
+			return workflowapi.Execution{}, false, erp.Conflict
 		}
 		return s.cloneLocked(e), true, nil
 	}
-	return Execution{}, false, nil
+	return workflowapi.Execution{}, false, nil
 }
 
 // freshExecution replaces a failed, stopped or interrupted execution with new
 // worktrees, a new objective and new native sessions. The earlier worktrees,
 // runs, usage and evidence stay. s.mu must be held.
-func (s *Service) freshExecution(previous *execution, req StartRequest,
+func (s *Service) freshExecution(previous *execution, req workflowapi.StartRequest,
 	assignee, reviewer teammodel.Profile, project projectmodel.Project, issue workmodel.Issue) (*execution, error) {
-	if !previous.retryable() && !(previous.view.Phase == PhaseAccepted && issue.Status == workmodel.Todo && !previous.view.SettlementPending) {
+	if !previous.retryable() && !(previous.view.Phase == workflowapi.PhaseAccepted && issue.Status == workmodel.Todo && !previous.view.SettlementPending) {
 		return nil, erp.IssueRunning
 	}
 	// A surviving native process still holds the lease of its worktree; it
@@ -292,7 +297,7 @@ func (e *execution) queueBoardComments(issue workmodel.Issue) {
 }
 
 func (e *execution) retryable() bool {
-	return e.view.Phase == PhaseFailed || e.view.Phase == PhaseStopped || e.view.Phase == PhaseInterrupted
+	return e.view.Phase == workflowapi.PhaseFailed || e.view.Phase == workflowapi.PhaseStopped || e.view.Phase == workflowapi.PhaseInterrupted
 }
 
 // firstAttempt is the attempt that began the current worktrees. Checkpoints
@@ -301,7 +306,7 @@ func (e *execution) firstAttempt() int {
 	return max(e.view.FirstAttempt, 1)
 }
 
-func (s *Service) assignment(ctx context.Context, req StartRequest) (teammodel.Profile, teammodel.Profile, error) {
+func (s *Service) assignment(ctx context.Context, req workflowapi.StartRequest) (teammodel.Profile, teammodel.Profile, error) {
 	var none teammodel.Profile
 	invalid := func(format string, a ...any) error {
 		return fmt.Errorf("%w: %s", erp.IssueInvalid, fmt.Sprintf(format, a...))
@@ -309,7 +314,7 @@ func (s *Service) assignment(ctx context.Context, req StartRequest) (teammodel.P
 	if req.IssueID == "" || strings.TrimSpace(req.Title) == "" {
 		return none, none, invalid("issue ID and title are required")
 	}
-	if len(req.Title)+len(req.Description) > collaboration.MaxMessageBytes*4 {
+	if len(req.Title)+len(req.Description) > collaborationapi.MaxMessageBytes*4 {
 		return none, none, invalid("issue text is too long")
 	}
 	if len(req.Comments) > 50 {
@@ -352,8 +357,8 @@ func (s *Service) assignment(ctx context.Context, req StartRequest) (teammodel.P
 }
 
 func (s *Service) resolveRepositories(ctx context.Context, repositories []workspace.Repository) ([]workspace.Repository, error) {
-	if len(repositories) == 0 || len(repositories) > project.MaxRepositories {
-		return nil, fmt.Errorf("%w: link 1 to %d repositories", erp.IssueRepositoryRequired, project.MaxRepositories)
+	if len(repositories) == 0 || len(repositories) > projectapi.MaxRepositories {
+		return nil, fmt.Errorf("%w: link 1 to %d repositories", erp.IssueRepositoryRequired, projectapi.MaxRepositories)
 	}
 	out := make([]workspace.Repository, 0, len(repositories))
 	seen := map[string]bool{}
@@ -375,7 +380,7 @@ func (s *Service) resolveRepositories(ctx context.Context, repositories []worksp
 	return out, nil
 }
 
-func (s *Service) newExecution(req StartRequest, assignee, reviewer teammodel.Profile, attempt int) *execution {
+func (s *Service) newExecution(req workflowapi.StartRequest, assignee, reviewer teammodel.Profile, attempt int) *execution {
 	e := &execution{
 		request:      req,
 		assignee:     participant{profile: assignee, duty: runtimemodel.DutyAssignee},
@@ -385,7 +390,7 @@ func (s *Service) newExecution(req StartRequest, assignee, reviewer teammodel.Pr
 		receipts:     map[string]commentReceipt{},
 		requests:     map[string]bool{},
 
-		view: Execution{
+		view: workflowapi.Execution{
 			IssueID:         req.IssueID,
 			IssueKey:        req.IssueKey,
 			ProjectID:       req.ProjectID,
@@ -395,9 +400,9 @@ func (s *Service) newExecution(req StartRequest, assignee, reviewer teammodel.Pr
 			MaxReviewRounds: s.maxRounds,
 			Assignee:        ref(assignee, runtimemodel.DutyAssignee),
 			Reviewer:        ref(reviewer, runtimemodel.DutyReviewer),
-			Runs:            []Run{},
-			Commands:        []Command{},
-			Activity:        []Activity{},
+			Runs:            []workflowapi.Run{},
+			Commands:        []workflowapi.Command{},
+			Activity:        []workflowapi.Activity{},
 			Messages:        []collmodel.ConversationMessage{},
 			Reviews:         []collmodel.Review{},
 		},
@@ -409,7 +414,7 @@ func (s *Service) newExecution(req StartRequest, assignee, reviewer teammodel.Pr
 // retryError reports why a retry cannot continue this execution. Worktrees and
 // native sessions are reused, so what they were built from must be unchanged.
 // The model may change: it is chosen again for every turn.
-func (e *execution) retryError(req StartRequest, assignee, reviewer teammodel.Profile) error {
+func (e *execution) retryError(req workflowapi.StartRequest, assignee, reviewer teammodel.Profile) error {
 	if !e.retryable() {
 		return erp.IssueRunning
 	}
@@ -418,7 +423,7 @@ func (e *execution) retryError(req StartRequest, assignee, reviewer teammodel.Pr
 		e.request.WorkspacePolicy != req.WorkspacePolicy || e.request.CommitPolicy != req.CommitPolicy) {
 		return erp.IssueRetryChanged
 	}
-	if e.view.Cause == CauseEscalation && e.pendingCount() == 0 {
+	if e.view.Cause == workflowapi.CauseEscalation && e.pendingCount() == 0 {
 		// An escalation asks for a decision. Resuming it without one would
 		// put the same question to the agents again.
 		return erp.IssueEscalationNeedsDecision
@@ -456,7 +461,7 @@ func (e *execution) escalatedSince(first int) int {
 
 // reconfigure replaces the setup of an execution whose preparation did not
 // finish. Bound worktrees are kept.
-func (e *execution) reconfigure(req StartRequest, assignee, reviewer teammodel.Profile, project projectmodel.Project) {
+func (e *execution) reconfigure(req workflowapi.StartRequest, assignee, reviewer teammodel.Profile, project projectmodel.Project) {
 	e.request = req
 	e.assignee.profile, e.reviewer.profile = assignee, reviewer
 	e.projectSnapshot = &project
@@ -474,10 +479,10 @@ func (e *execution) useModels(assignee, reviewer string) {
 	e.view.Assignee.Model, e.view.Reviewer.Model = assignee, reviewer
 }
 
-func repositoryStates(repositories []workspace.Repository) []RepositoryState {
-	out := make([]RepositoryState, 0, len(repositories))
+func repositoryStates(repositories []workspace.Repository) []workflowapi.RepositoryState {
+	out := make([]workflowapi.RepositoryState, 0, len(repositories))
 	for _, r := range repositories {
-		out = append(out, RepositoryState{ID: r.ID, Name: r.Name, Path: r.Path})
+		out = append(out, workflowapi.RepositoryState{ID: r.ID, Name: r.Name, Path: r.Path})
 	}
 	return out
 }

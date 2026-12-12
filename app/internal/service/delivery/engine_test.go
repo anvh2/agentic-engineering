@@ -1,4 +1,4 @@
-package deliveries
+package delivery
 
 import (
 	"crypto/sha256"
@@ -11,7 +11,10 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	deliveryapi "github.com/anvh2/agentic-engineering/app/internal/service/delivery/api"
+
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
+
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
@@ -116,10 +119,10 @@ func TestPrepareRefusesChangedContentAndStalePlans(t *testing.T) {
 	if err != nil || len(preview.Blockers) != 0 {
 		t.Fatalf("Preview() = %+v, %v", preview, err)
 	}
-	if err := b.service.Prepare(b.ctx, in, Choice{Policy: delivery.LocalCommits, PlanRevision: "not-the-reviewed-plan"}); !errors.Is(err, erp.DeliveryPlanChanged) {
+	if err := b.service.Prepare(b.ctx, in, deliveryapi.Choice{Policy: delivery.LocalCommits, PlanRevision: "not-the-reviewed-plan"}); !errors.Is(err, erp.DeliveryPlanChanged) {
 		t.Fatalf("a plan the Director did not review was accepted: %v", err)
 	}
-	if err := b.service.Prepare(b.ctx, in, Choice{Policy: "FORCE_PUSH", PlanRevision: preview.Revision}); !errors.Is(err, erp.DeliveryInvalid) {
+	if err := b.service.Prepare(b.ctx, in, deliveryapi.Choice{Policy: "FORCE_PUSH", PlanRevision: preview.Revision}); !errors.Is(err, erp.DeliveryInvalid) {
 		t.Fatalf("an unknown policy was accepted: %v", err)
 	}
 	tampered := b.input(1)
@@ -128,7 +131,7 @@ func TestPrepareRefusesChangedContentAndStalePlans(t *testing.T) {
 	if err != nil || len(view.Blockers) != 1 || !strings.Contains(view.Blockers[0], "reviewed snapshot changed") {
 		t.Fatalf("Preview() of changed content = %+v, %v", view, err)
 	}
-	if err := b.service.Prepare(b.ctx, tampered, Choice{Policy: delivery.LocalCommits, PlanRevision: view.Revision}); !errors.Is(err, erp.DeliveryInvalid) {
+	if err := b.service.Prepare(b.ctx, tampered, deliveryapi.Choice{Policy: delivery.LocalCommits, PlanRevision: view.Revision}); !errors.Is(err, erp.DeliveryInvalid) {
 		t.Fatalf("changed reviewed content was accepted for delivery: %v", err)
 	}
 	if _, err := b.db.IssueDelivery(b.ctx, issueUID, 0); err == nil {

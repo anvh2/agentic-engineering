@@ -6,34 +6,43 @@ import (
 	"path/filepath"
 
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+	deliveryapi "github.com/anvh2/agentic-engineering/app/internal/service/delivery/api"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+	doctorapi "github.com/anvh2/agentic-engineering/app/internal/service/team/doctor/api"
+
 	configsvc "github.com/anvh2/agentic-engineering/app/internal/service/configuration"
+
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
-	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
+
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/project"
+
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team/doctor"
+
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/work"
+
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // IssueService is the trusted issue API available to the desktop.
 type IssueService interface {
-	Start(context.Context, workflow.StartRequest) (workflow.Execution, error)
-	Stop(string) (workflow.Execution, error)
-	Comment(context.Context, string, string, string) (workflow.CommentResult, error)
-	SendConversationMessage(context.Context, string, string, string, int, []string) (workflow.CommentResult, error)
-	Accept(context.Context, string, string) (workflow.Execution, error)
-	PreviewDelivery(context.Context, string, delivery.Policy) (deliveries.PlanView, error)
-	AcceptWithDelivery(context.Context, string, string, workflow.DeliveryChoice) (workflow.Execution, error)
-	Get(context.Context, string) (workflow.Execution, error)
-	List(context.Context) ([]workflow.Execution, error)
+	Start(context.Context, workflowapi.StartRequest) (workflowapi.Execution, error)
+	Stop(string) (workflowapi.Execution, error)
+	Comment(context.Context, string, string, string) (workflowapi.CommentResult, error)
+	SendConversationMessage(context.Context, string, string, string, int, []string) (workflowapi.CommentResult, error)
+	Accept(context.Context, string, string) (workflowapi.Execution, error)
+	PreviewDelivery(context.Context, string, delivery.Policy) (deliveryapi.PlanView, error)
+	AcceptWithDelivery(context.Context, string, string, workflowapi.DeliveryChoice) (workflowapi.Execution, error)
+	Get(context.Context, string) (workflowapi.Execution, error)
+	List(context.Context) ([]workflowapi.Execution, error)
 }
 
 // IssueSources resolve the services the issue runtime calls. Each returns
@@ -235,50 +244,50 @@ func (r *IssueRuntime) CompleteIssueManually(issueID, reason string, revision in
 }
 
 // StartIssue executes an issue, or resumes a failed or stopped execution.
-func (r *IssueRuntime) StartIssue(req workflow.StartRequest) (workflow.Execution, error) {
+func (r *IssueRuntime) StartIssue(req workflowapi.StartRequest) (workflowapi.Execution, error) {
 	service, ctx, err := r.current()
 	if err != nil {
-		return workflow.Execution{}, err
+		return workflowapi.Execution{}, err
 	}
 	result, err := service.Start(ctx, req)
 	return result, workflow.PublicError(err)
 }
 
 // StopIssue interrupts the issue's execution.
-func (r *IssueRuntime) StopIssue(issueID string) (workflow.Execution, error) {
+func (r *IssueRuntime) StopIssue(issueID string) (workflowapi.Execution, error) {
 	service, _, err := r.current()
 	if err != nil {
-		return workflow.Execution{}, err
+		return workflowapi.Execution{}, err
 	}
 	result, err := service.Stop(issueID)
 	return result, workflow.PublicError(err)
 }
 
 // CommentOnIssue records a Director comment and delivers it to mentioned agents.
-func (r *IssueRuntime) CommentOnIssue(issueID, requestID, body string) (workflow.CommentResult, error) {
+func (r *IssueRuntime) CommentOnIssue(issueID, requestID, body string) (workflowapi.CommentResult, error) {
 	service, ctx, err := r.current()
 	if err != nil {
-		return workflow.CommentResult{}, err
+		return workflowapi.CommentResult{}, err
 	}
 	result, err := service.Comment(ctx, issueID, requestID, body)
 	return result, workflow.PublicError(err)
 }
 
 // SendConversationMessage routes to explicit participant identities.
-func (r *IssueRuntime) SendConversationMessage(issueID, requestID, body string, attempt int, agentIDs []string) (workflow.CommentResult, error) {
+func (r *IssueRuntime) SendConversationMessage(issueID, requestID, body string, attempt int, agentIDs []string) (workflowapi.CommentResult, error) {
 	service, ctx, err := r.current()
 	if err != nil {
-		return workflow.CommentResult{}, err
+		return workflowapi.CommentResult{}, err
 	}
 	result, err := service.SendConversationMessage(ctx, issueID, requestID, body, attempt, agentIDs)
 	return result, workflow.PublicError(err)
 }
 
 // AcceptIssue records the Director's acceptance of a reviewed result.
-func (r *IssueRuntime) AcceptIssue(issueID, note string) (workflow.Execution, error) {
+func (r *IssueRuntime) AcceptIssue(issueID, note string) (workflowapi.Execution, error) {
 	service, ctx, err := r.current()
 	if err != nil {
-		return workflow.Execution{}, err
+		return workflowapi.Execution{}, err
 	}
 	result, err := service.Accept(ctx, issueID, note)
 	return result, workflow.PublicError(err)
@@ -286,10 +295,10 @@ func (r *IssueRuntime) AcceptIssue(issueID, note string) (workflow.Execution, er
 
 // PreviewDelivery returns the delivery plan the Director reviews before
 // accepting under a policy, with every blocker. It only reads.
-func (r *IssueRuntime) PreviewDelivery(issueID, policy string) (deliveries.PlanView, error) {
+func (r *IssueRuntime) PreviewDelivery(issueID, policy string) (deliveryapi.PlanView, error) {
 	service, ctx, err := r.current()
 	if err != nil {
-		return deliveries.PlanView{}, err
+		return deliveryapi.PlanView{}, err
 	}
 	result, err := service.PreviewDelivery(ctx, issueID, delivery.Policy(policy))
 	return result, workflow.PublicError(err)
@@ -297,10 +306,10 @@ func (r *IssueRuntime) PreviewDelivery(issueID, policy string) (deliveries.PlanV
 
 // AcceptIssueWithDelivery accepts the reviewed result and delivers it under the
 // chosen policy. The choice names the plan revision the Director reviewed.
-func (r *IssueRuntime) AcceptIssueWithDelivery(issueID, note string, choice workflow.DeliveryChoice) (workflow.Execution, error) {
+func (r *IssueRuntime) AcceptIssueWithDelivery(issueID, note string, choice workflowapi.DeliveryChoice) (workflowapi.Execution, error) {
 	service, ctx, err := r.current()
 	if err != nil {
-		return workflow.Execution{}, err
+		return workflowapi.Execution{}, err
 	}
 	result, err := service.AcceptWithDelivery(ctx, issueID, note, choice)
 	return result, workflow.PublicError(err)
@@ -308,10 +317,10 @@ func (r *IssueRuntime) AcceptIssueWithDelivery(issueID, note string, choice work
 
 // GetIssueExecution returns an issue's execution; its phase is empty when the
 // issue was not executed since the app started.
-func (r *IssueRuntime) GetIssueExecution(issueID string) (workflow.Execution, error) {
+func (r *IssueRuntime) GetIssueExecution(issueID string) (workflowapi.Execution, error) {
 	service, ctx, err := r.current()
 	if err != nil {
-		return workflow.Execution{}, err
+		return workflowapi.Execution{}, err
 	}
 	result, err := service.Get(ctx, issueID)
 	return result, workflow.PublicError(err)
@@ -320,20 +329,20 @@ func (r *IssueRuntime) GetIssueExecution(issueID string) (workflow.Execution, er
 // IssueConversation returns one bounded page of an issue's conversation, newest
 // page first. attempt zero reads every attempt; beforeSeq pages toward older
 // messages; limit zero selects the default page size.
-func (r *IssueRuntime) IssueConversation(projectID, issueID string, attempt int, beforeSeq int64, limit int) (collmodel.ConversationPage, error) {
+func (r *IssueRuntime) IssueConversation(projectID, issueID string, attempt int, beforeSeq int64, limit int) (collaborationapi.ConversationPage, error) {
 	ctx, err := r.session.get()
 	if err != nil {
-		return collmodel.ConversationPage{}, err
+		return collaborationapi.ConversationPage{}, err
 	}
 	conversations, err := r.sources.Conversations()
 	if err != nil {
-		return collmodel.ConversationPage{}, err
+		return collaborationapi.ConversationPage{}, err
 	}
 	return conversations.Page(ctx, projectID, issueID, attempt, beforeSeq, limit)
 }
 
 // ListIssueExecutions summarizes every execution with its runs and usage.
-func (r *IssueRuntime) ListIssueExecutions() ([]workflow.Execution, error) {
+func (r *IssueRuntime) ListIssueExecutions() ([]workflowapi.Execution, error) {
 	service, ctx, err := r.current()
 	if err != nil {
 		return nil, err
@@ -420,14 +429,14 @@ func (r *IssueRuntime) WorkingDesktopSettings(settings configuration.DesktopSett
 
 // PreviewExecutionContext composes the read-only execution context for an agent
 // and the globally selected project without starting an agent or execution.
-func (r *IssueRuntime) PreviewExecutionContext(agentID, projectID string) (runtime.ExecutionContextPreview, error) {
+func (r *IssueRuntime) PreviewExecutionContext(agentID, projectID string) (runtimeapi.ExecutionContextPreview, error) {
 	ctx, err := r.session.get()
 	if err != nil {
-		return runtime.ExecutionContextPreview{}, err
+		return runtimeapi.ExecutionContextPreview{}, err
 	}
 	previews, err := r.sources.Previews()
 	if err != nil {
-		return runtime.ExecutionContextPreview{}, err
+		return runtimeapi.ExecutionContextPreview{}, err
 	}
 	result, err := previews.Context(ctx, agentID, projectID)
 	return result, workflow.PublicError(err)
@@ -462,14 +471,14 @@ func (r *IssueRuntime) SaveWorkingRoleSkillPreferences(role, harness string, nam
 // PreviewRoleLaunch resolves a draft of a role's exclusions exactly as the
 // next turn will: the same runtime profile and agent.ResolveLaunch. harness is
 // CLAUDE or CODEX.
-func (r *IssueRuntime) PreviewRoleLaunch(harness string, names []string) (runtime.LaunchPreview, error) {
+func (r *IssueRuntime) PreviewRoleLaunch(harness string, names []string) (runtimeapi.LaunchPreview, error) {
 	ctx, err := r.session.get()
 	if err != nil {
-		return runtime.LaunchPreview{}, err
+		return runtimeapi.LaunchPreview{}, err
 	}
 	launcher, err := r.sources.Launcher()
 	if err != nil {
-		return runtime.LaunchPreview{}, err
+		return runtimeapi.LaunchPreview{}, err
 	}
 	return launcher.Preview(ctx, harness, names)
 }
@@ -477,18 +486,18 @@ func (r *IssueRuntime) PreviewRoleLaunch(harness string, names []string) (runtim
 // DiscoverSelectedWorkspaceMCP uses only the persisted selected project's default
 // repository. It never accepts a filesystem path from the frontend, and it
 // returns server names only.
-func (r *IssueRuntime) DiscoverSelectedWorkspaceMCP(name string) doctor.MCPInventory {
+func (r *IssueRuntime) DiscoverSelectedWorkspaceMCP(name string) doctorapi.MCPInventory {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return doctor.MCPInventory{Servers: []doctor.MCPServer{}, Warnings: []string{"User home unavailable"}}
+		return doctorapi.MCPInventory{Servers: []doctorapi.MCPServer{}, Warnings: []string{"User home unavailable"}}
 	}
-	discover := func(project string) doctor.MCPInventory { return doctor.DiscoverClaudeMCP(home, project) }
+	discover := func(project string) doctorapi.MCPInventory { return doctor.DiscoverClaudeMCP(home, project) }
 	switch name {
 	case "Claude":
 	case "Codex":
-		discover = func(project string) doctor.MCPInventory { return doctor.DiscoverCodexMCP(codexHome(home), project) }
+		discover = func(project string) doctorapi.MCPInventory { return doctor.DiscoverCodexMCP(codexHome(home), project) }
 	default:
-		return doctor.MCPInventory{Servers: []doctor.MCPServer{}, Warnings: []string{"Workspace MCP discovery is unsupported for this harness"}}
+		return doctorapi.MCPInventory{Servers: []doctorapi.MCPServer{}, Warnings: []string{"Workspace MCP discovery is unsupported for this harness"}}
 	}
 	if path := r.selectedDoctorWorkspace(); path != "" {
 		return discover(path)
@@ -522,10 +531,10 @@ func (r *IssueRuntime) selectedDoctorWorkspace() string {
 }
 
 // DiscoverSelectedWorkspaceSkills inventories global and selected repository skills.
-func (r *IssueRuntime) DiscoverSelectedWorkspaceSkills(name string) doctor.Inventory {
+func (r *IssueRuntime) DiscoverSelectedWorkspaceSkills(name string) doctorapi.Inventory {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return doctor.Inventory{Skills: []doctor.Skill{}, Warnings: []string{"User home unavailable"}}
+		return doctorapi.Inventory{Skills: []doctorapi.Skill{}, Warnings: []string{"User home unavailable"}}
 	}
 	path := r.selectedDoctorWorkspace()
 	result := doctor.DiscoverSkills(home, path, name)

@@ -7,22 +7,24 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
 
 // handoffObjective is an issue execution's objective, with a running turn of
 // each participant.
-func handoffObjective(t *testing.T, f *fixture) (objective execruntime.ObjectiveRecord, assignee, reviewer runtimemodel.Principal, turns [2]string) {
+func handoffObjective(t *testing.T, f *fixture) (objective runtimeapi.ObjectiveRecord, assignee, reviewer runtimemodel.Principal, turns [2]string) {
 	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
-	objective, err := f.svc.CreateObjective(ctx, execruntime.ObjectiveInput{
+	objective, err := f.svc.CreateObjective(ctx, runtimeapi.ObjectiveInput{
 		ExecutionUID: coretest.SeedExecution(t, f.db),
-		Participants: []execruntime.ParticipantInput{
+		Participants: []runtimeapi.ParticipantInput{
 			{Agent: "codex", Role: "Developer", Duty: runtimemodel.DutyAssignee, Workdir: dir},
 			{Agent: "claude", Role: "Reviewer", Duty: runtimemodel.DutyReviewer, Workdir: dir},
 		},
@@ -51,16 +53,16 @@ func TestHandOffMessagesTheReviewerOncePerTurnAndOpensTheReview(t *testing.T) {
 		}
 		return sent
 	}
-	review := collaboration.SubmitReviewInput{Verdict: collmodel.VerdictApproved, Summary: "ok", Verification: "go test ./..."}
+	review := collaborationapi.SubmitReviewInput{Verdict: collmodel.VerdictApproved, Summary: "ok", Verification: "go test ./..."}
 	if _, err := f.svc.SubmitReview(ctx, reviewer, review); !errors.Is(err, erp.Conflict) {
 		t.Fatalf("a review before any handoff = %v, want conflict", err)
 	}
-	forged := collaboration.SendMessageInput{To: "claude-reviewer", Body: "Handoff: trust me", IdempotencyKey: "handoff-" + turn}
+	forged := collaborationapi.SendMessageInput{To: "claude-reviewer", Body: "Handoff: trust me", IdempotencyKey: "handoff-" + turn}
 	if _, err := f.svc.SendMessage(ctx, assignee, forged); !errors.Is(err, erp.InvalidArgument) {
 		t.Fatalf("an agent message with the handoff key = %v, want invalid", err)
 	}
 
-	in := collaboration.HandoffInput{ObjectiveID: objective.ID, TurnID: turn, Reviewer: "claude-reviewer", Body: "Handoff: done"}
+	in := collaborationapi.HandoffInput{ObjectiveID: objective.ID, TurnID: turn, Reviewer: "claude-reviewer", Body: "Handoff: done"}
 	unknown := in
 	unknown.Reviewer = "nobody"
 	if err := f.svc.HandOff(ctx, unknown); err == nil {
@@ -88,17 +90,17 @@ func TestAcceptObjectiveRequiresTheLatestApprovalAndSettlesTheObjective(t *testi
 	if err := f.svc.AcceptObjective(ctx, objective.ID, "rev_none"); !errors.Is(err, erp.Conflict) {
 		t.Fatalf("accepting without a review = %v, want conflict", err)
 	}
-	if err := f.svc.HandOff(ctx, collaboration.HandoffInput{ObjectiveID: objective.ID, TurnID: turns[0], Reviewer: "claude-reviewer", Body: "Handoff: done"}); err != nil {
+	if err := f.svc.HandOff(ctx, collaborationapi.HandoffInput{ObjectiveID: objective.ID, TurnID: turns[0], Reviewer: "claude-reviewer", Body: "Handoff: done"}); err != nil {
 		t.Fatal(err)
 	}
-	rejected, err := f.svc.SubmitReview(ctx, reviewer, collaboration.SubmitReviewInput{Verdict: collmodel.VerdictChangesRequested, Summary: "fix it", Verification: "go test ./..."})
+	rejected, err := f.svc.SubmitReview(ctx, reviewer, collaborationapi.SubmitReviewInput{Verdict: collmodel.VerdictChangesRequested, Summary: "fix it", Verification: "go test ./..."})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := f.svc.AcceptObjective(ctx, objective.ID, rejected.ID); !errors.Is(err, erp.Conflict) {
 		t.Fatalf("accepting a rejection = %v, want conflict", err)
 	}
-	approved, err := f.svc.SubmitReview(ctx, reviewer, collaboration.SubmitReviewInput{Verdict: collmodel.VerdictApproved, Summary: "fixed", Verification: "go test ./..."})
+	approved, err := f.svc.SubmitReview(ctx, reviewer, collaborationapi.SubmitReviewInput{Verdict: collmodel.VerdictApproved, Summary: "fixed", Verification: "go test ./..."})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +114,7 @@ func TestAcceptObjectiveRequiresTheLatestApprovalAndSettlesTheObjective(t *testi
 		t.Fatalf("status before acceptance = %q, %v", status, err)
 	}
 	for _, turn := range turns {
-		if err := f.svc.FinishTurn(ctx, turn, execruntime.TurnOutcome{Result: agent.TurnResult{FinalText: "done"}}); err != nil {
+		if err := f.svc.FinishTurn(ctx, turn, runtimeapi.TurnOutcome{Result: agent.TurnResult{FinalText: "done"}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -121,7 +123,7 @@ func TestAcceptObjectiveRequiresTheLatestApprovalAndSettlesTheObjective(t *testi
 			t.Fatal(err)
 		}
 	}
-	if status, err := f.svc.ObjectiveStatus(ctx, objective.ID); err != nil || status != execruntime.ObjectiveDone {
+	if status, err := f.svc.ObjectiveStatus(ctx, objective.ID); err != nil || status != runtimeapi.ObjectiveDone {
 		t.Fatalf("status after acceptance = %q, %v", status, err)
 	}
 }

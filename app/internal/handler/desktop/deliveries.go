@@ -3,15 +3,15 @@ package desktop
 import (
 	"context"
 
-	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
+	deliveryapi "github.com/anvh2/agentic-engineering/app/internal/service/delivery/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 )
 
 // DeliveryService is the trusted delivery API available to the desktop.
 type DeliveryService interface {
-	Current(ctx context.Context, projectID, issueUID string) (deliveries.GroupView, bool, error)
-	History(ctx context.Context, projectID, issueUID string, beforeAttempt, limit int) ([]deliveries.GroupView, error)
-	Project(ctx context.Context, projectID string) ([]deliveries.GroupView, error)
+	Current(ctx context.Context, projectID, issueUID string) (deliveryapi.GroupView, bool, error)
+	History(ctx context.Context, projectID, issueUID string, beforeAttempt, limit int) ([]deliveryapi.GroupView, error)
+	Project(ctx context.Context, projectID string) ([]deliveryapi.GroupView, error)
 	Merge(ctx context.Context, issueUID, path, head string) error
 	Retry(ctx context.Context, issueUID, path, revision string) error
 	Refresh(ctx context.Context, issueUID string) error
@@ -37,7 +37,7 @@ func (r *DeliveryRuntime) current() (DeliveryService, context.Context, error) {
 }
 
 // IssueDelivery returns the issue's latest delivery, or nil when it has none.
-func (r *DeliveryRuntime) IssueDelivery(projectID, issueID string) (*deliveries.GroupView, error) {
+func (r *DeliveryRuntime) IssueDelivery(projectID, issueID string) (*deliveryapi.GroupView, error) {
 	service, ctx, err := r.current()
 	if err != nil {
 		return nil, err
@@ -52,7 +52,7 @@ func (r *DeliveryRuntime) IssueDelivery(projectID, issueID string) (*deliveries.
 // IssueDeliveryHistory returns earlier attempts' deliveries, newest first, read
 // only and bounded. beforeAttempt continues a listing; zero starts below the
 // current attempt.
-func (r *DeliveryRuntime) IssueDeliveryHistory(projectID, issueID string, beforeAttempt, limit int) ([]deliveries.GroupView, error) {
+func (r *DeliveryRuntime) IssueDeliveryHistory(projectID, issueID string, beforeAttempt, limit int) ([]deliveryapi.GroupView, error) {
 	service, ctx, err := r.current()
 	if err != nil {
 		return nil, err
@@ -62,7 +62,7 @@ func (r *DeliveryRuntime) IssueDeliveryHistory(projectID, issueID string, before
 }
 
 // ProjectDeliveries returns the latest delivery of each issue of one project.
-func (r *DeliveryRuntime) ProjectDeliveries(projectID string) ([]deliveries.GroupView, error) {
+func (r *DeliveryRuntime) ProjectDeliveries(projectID string) ([]deliveryapi.GroupView, error) {
 	service, ctx, err := r.current()
 	if err != nil {
 		return nil, err

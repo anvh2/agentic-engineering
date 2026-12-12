@@ -8,31 +8,33 @@ import (
 	"strings"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 )
 
 // Accept records the Director's acceptance of an independently approved
 // result. It is refused while work is running, without a current approval, or
 // when the implementation differs from what was approved.
-func (s *Service) Accept(ctx context.Context, issueID, note string) (Execution, error) {
+func (s *Service) Accept(ctx context.Context, issueID, note string) (workflowapi.Execution, error) {
 	if err := s.readable(issueID); err != nil {
-		return Execution{}, err
+		return workflowapi.Execution{}, err
 	}
 	note = strings.TrimSpace(note)
-	if len(note) > collaboration.MaxSummaryBytes/2 {
-		return Execution{}, erp.Invalid(erp.AcceptNoteTooLong)
+	if len(note) > collaborationapi.MaxSummaryBytes/2 {
+		return workflowapi.Execution{}, erp.Invalid(erp.AcceptNoteTooLong)
 	}
 	s.mu.Lock()
 	e := s.executions[issueID]
 	if e == nil {
 		s.mu.Unlock()
-		return Execution{}, erp.IssueNotFound
+		return workflowapi.Execution{}, erp.IssueNotFound
 	}
 	// A repeated Accept of an accepted issue returns the first result and
 	// changes nothing (DB-05): no second delivery check, activity entry or note.
-	if !e.running && e.view.Phase == PhaseAccepted {
+	if !e.running && e.view.Phase == workflowapi.PhaseAccepted {
 		if e.view.SettlementPending {
 			if err := s.reconcileSettlement(context.WithoutCancel(ctx), e); err != nil {
 				view := s.cloneLocked(e)
@@ -42,24 +44,24 @@ func (s *Service) Accept(ctx context.Context, issueID, note string) (Execution, 
 			e.view.SettlementPending = false
 			if err := s.persistLocked(e); err != nil {
 				s.mu.Unlock()
-				return Execution{}, err
+				return workflowapi.Execution{}, err
 			}
 		}
 		view := s.cloneLocked(e)
 		s.mu.Unlock()
 		return view, nil
 	}
-	if e.running || e.view.Phase != PhaseInReview || e.verdict != collmodel.VerdictApproved || e.pendingCount() > 0 || s.closing {
+	if e.running || e.view.Phase != workflowapi.PhaseInReview || e.verdict != collmodel.VerdictApproved || e.pendingCount() > 0 || s.closing {
 		s.mu.Unlock()
-		return Execution{}, erp.IssueNotInReview
+		return workflowapi.Execution{}, erp.IssueNotInReview
 	}
 	e.running = true
-	e.transition(PhaseAccepting, "Verifying the approved change")
+	e.transition(workflowapi.PhaseAccepting, "Verifying the approved change")
 	e.view.AcceptNote = note
 	if err := s.persistLocked(e); err != nil {
 		e.running = false
 		s.mu.Unlock()
-		return Execution{}, err
+		return workflowapi.Execution{}, err
 	}
 	s.workers++
 	s.mu.Unlock()
@@ -76,17 +78,17 @@ func (s *Service) Accept(ctx context.Context, issueID, note string) (Execution, 
 	defer s.mu.Unlock()
 	e.running = false
 	if errors.Is(err, erp.IssueStale) {
-		e.transition(PhaseFailed, "Acceptance refused")
+		e.transition(workflowapi.PhaseFailed, "Acceptance refused")
 		e.view.Error, e.view.ApprovedReview = erp.IssueStale.Error(), ""
 		e.submitted, e.verdict = false, ""
 		s.recordLocked(e, "lifecycle", "Runtime", "Acceptance refused: "+err.Error())
 		return s.cloneLocked(e), errors.Join(err, s.persistLocked(e))
 	}
 	if err != nil {
-		e.transition(PhaseInReview, "Waiting for the Director")
+		e.transition(workflowapi.PhaseInReview, "Waiting for the Director")
 		return s.cloneLocked(e), errors.Join(err, s.persistLocked(e))
 	}
-	e.transition(PhaseAccepted, "Accepted by the Director")
+	e.transition(workflowapi.PhaseAccepted, "Accepted by the Director")
 	e.view.AcceptedAt, e.view.AcceptNote = now(), note
 	s.traceAccepted(e)
 	s.recordLocked(e, "lifecycle", "Director", "Accepted the reviewed change")
@@ -157,14 +159,14 @@ func (s *Service) reconcileSettlement(ctx context.Context, e *execution) error {
 	if err := s.releaseHistoricalKnowledge(e); err != nil {
 		return err
 	}
-	if e.view.Phase == PhaseAccepted {
+	if e.view.Phase == workflowapi.PhaseAccepted {
 		// Acceptance settles its objective in the same transaction; an objective
 		// an earlier version left open is settled here. Settling is idempotent.
 		status, err := s.runtime.ObjectiveStatus(ctx, e.view.ObjectiveID)
 		if err != nil {
 			return err
 		}
-		if status != execruntime.ObjectiveDone {
+		if status != runtimeapi.ObjectiveDone {
 			if err := s.runtime.SettleAccepted(ctx, e.view.ObjectiveID); err != nil {
 				s.log.Error(err, "settle accepted objective", "objective_id", e.view.ObjectiveID)
 				return err

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
 )
 
 // UnreadMessages reads what read_messages without a cursor would, bounded,
@@ -23,14 +23,14 @@ func TestUnreadMessagesAreBoundedAndOnlyMarkedFetchedExplicitly(t *testing.T) {
 		}
 		seqs = append(seqs, m.Seq)
 	}
-	bodies := func(page collmodel.MessagePage) []int64 {
+	bodies := func(page collaborationapi.MessagePage) []int64 {
 		var out []int64
 		for _, m := range page.Messages {
 			out = append(out, m.Seq)
 		}
 		return out
 	}
-	read := func(maxBytes int) collmodel.MessagePage {
+	read := func(maxBytes int) collaborationapi.MessagePage {
 		t.Helper()
 		page, err := f.svc.UnreadMessages(ctx, f.codex, maxBytes)
 		if err != nil {

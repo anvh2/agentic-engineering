@@ -6,9 +6,10 @@ import (
 	"strings"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 )
 
 // Bounds of the context the runtime gives a turn so the agent need not fetch
@@ -23,7 +24,7 @@ const (
 // native session, by the rule BeginTurn applies. A failed check answers false:
 // the full context is correct for any session.
 func (s *Service) resumesSession(ctx context.Context, p *participant, binary agent.Binary, launch agent.LaunchConfig, instructions string) bool {
-	resumes, err := s.runtime.ResumesSession(ctx, p.id, execruntime.SessionLaunch{
+	resumes, err := s.runtime.ResumesSession(ctx, p.id, runtimeapi.SessionLaunch{
 		Binary: binary, Fingerprint: launch.Fingerprint(), Instructions: instructions,
 	})
 	if err != nil {
@@ -49,7 +50,7 @@ func objectiveContext(e *execution) string {
 // (skip) are not repeated. A review notification whose findings the prompt
 // already quotes (quoted, by body) is condensed to one line. A message that
 // does not fit is left unread and the agent is told to read it.
-func unreadContext(page collmodel.MessagePage, skip map[int64]bool, quoted map[string]string) (string, int64) {
+func unreadContext(page collaborationapi.MessagePage, skip map[int64]bool, quoted map[string]string) (string, int64) {
 	var lines []string
 	for _, m := range page.Messages {
 		if skip[m.Seq] {
@@ -87,7 +88,7 @@ func reviewNotices(reviews []collmodel.Review) map[string]string {
 	if review == nil {
 		return nil
 	}
-	return map[string]string{collaboration.ReviewNotice(review.Verdict, review.Summary, review.Verification): string(review.Verdict)}
+	return map[string]string{collaborationapi.ReviewNotice(review.Verdict, review.Summary, review.Verification): string(review.Verdict)}
 }
 
 // unreadPart adds the participant's unread messages to its prompt and returns

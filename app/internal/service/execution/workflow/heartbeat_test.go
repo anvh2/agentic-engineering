@@ -8,11 +8,12 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/go-logr/logr"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 )
 
@@ -38,12 +39,12 @@ func (c *checkpointStore) SaveExecution(_ context.Context, cp wfmodel.ExecutionC
 
 // longExecution holds as much recorded activity as an execution keeps.
 func longExecution() *execution {
-	e := &execution{uid: "execution", view: Execution{IssueID: "issue", Phase: PhaseImplementing, Attempt: 1, Runs: []Run{{TurnID: "turn"}}}}
+	e := &execution{uid: "execution", view: workflowapi.Execution{IssueID: "issue", Phase: workflowapi.PhaseImplementing, Attempt: 1, Runs: []workflowapi.Run{{TurnID: "turn"}}}}
 	for i := range maxCommands {
-		e.view.Commands = append(e.view.Commands, Command{Command: fmt.Sprintf("go test ./package%d", i), Output: strings.Repeat("o", 1<<10)})
+		e.view.Commands = append(e.view.Commands, workflowapi.Command{Command: fmt.Sprintf("go test ./package%d", i), Output: strings.Repeat("o", 1<<10)})
 	}
 	for i := range maxActivity {
-		e.view.Activity = append(e.view.Activity, Activity{Text: fmt.Sprintf("activity %d %s", i, strings.Repeat("a", 160))})
+		e.view.Activity = append(e.view.Activity, workflowapi.Activity{Text: fmt.Sprintf("activity %d %s", i, strings.Repeat("a", 160))})
 	}
 	return e
 }
@@ -91,7 +92,7 @@ func TestContextSnapshotsAreWrittenOnlyWhenTheyChange(t *testing.T) {
 	durable := &checkpointStore{}
 	s := &Service{ctx: t.Context(), durable: durable, log: logr.Discard(), notify: func(string) {}}
 	e := longExecution()
-	e.contextSnapshots = map[runtimemodel.Duty]runtime.ExecutionContextPreview{runtimemodel.DutyAssignee: {AgentID: "a", BootstrapContent: strings.Repeat("b", 24<<10)}}
+	e.contextSnapshots = map[runtimemodel.Duty]runtimeapi.ExecutionContextPreview{runtimemodel.DutyAssignee: {AgentID: "a", BootstrapContent: strings.Repeat("b", 24<<10)}}
 	e.snapshotsUnsaved = true
 	for range 10 {
 		e.view.Runs[0].Context.PhasePromptBytes++

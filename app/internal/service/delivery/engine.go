@@ -1,4 +1,4 @@
-package deliveries
+package delivery
 
 import (
 	"context"
@@ -15,14 +15,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 )
-
-// stepResult says what one step of a repository's state machine did.
-type stepResult struct {
-	// moved is true when the repository changed status or evidence.
-	moved bool
-	// again asks for the next step right away.
-	again bool
-}
 
 var (
 	userinfo = regexp.MustCompile(`(?i)\b(https?|ssh)://[^/@\s]+@`)
@@ -395,10 +387,6 @@ type commitIntent struct {
 	Branch  string    `json:"branch"`
 	At      time.Time `json:"at"`
 	Message string    `json:"message"`
-}
-
-type commitResult struct {
-	Commit string `json:"commit"`
 }
 
 // commit creates the delivery commit. Its time and message are fixed by the

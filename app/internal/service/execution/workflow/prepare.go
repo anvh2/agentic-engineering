@@ -12,10 +12,13 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
@@ -29,7 +32,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 		dirs = append(dirs, r.Path)
 	}
 
-	if err := s.progress(e, PhasePreparing, "Verifying native harness logins"); err != nil {
+	if err := s.progress(e, workflowapi.PhasePreparing, "Verifying native harness logins"); err != nil {
 		return err
 	}
 	dispatch, dispatchParent := s.startStep(e, "DISPATCH", "agent.dispatch", nil)
@@ -46,10 +49,10 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 		s.mu.Unlock()
 	}
 	s.endStep(e, dispatch, dispatchParent, nil)
-	if err := s.progress(e, PhasePreparing, "Loading engineering knowledge"); err != nil {
+	if err := s.progress(e, workflowapi.PhasePreparing, "Loading engineering knowledge"); err != nil {
 		return err
 	}
-	snapshots := make(map[runtimemodel.Duty]runtime.ExecutionContextPreview, len(members))
+	snapshots := make(map[runtimemodel.Duty]runtimeapi.ExecutionContextPreview, len(members))
 	build, buildParent := s.startStep(e, "CONTEXT", "context.build", nil)
 	for _, p := range members {
 		knowledge, err := s.knowledge(ctx, p.profile, dirs)
@@ -71,7 +74,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 				s.endStep(e, build, buildParent, err)
 				return err
 			}
-			snap, err := s.contextBuilder.BuildExecutionContext(ctx, runtime.ExecutionContextSource{
+			snap, err := s.contextBuilder.BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{
 				Profile:            p.profile,
 				Project:            e.projectSnapshot,
 				RepositoryDirs:     dirs,
@@ -93,7 +96,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 	s.mu.Unlock()
 	s.endStep(e, build, buildParent, nil)
 
-	if err := s.progress(e, PhasePreparing, "Binding execution worktrees"); err != nil {
+	if err := s.progress(e, workflowapi.PhasePreparing, "Binding execution worktrees"); err != nil {
 		return err
 	}
 	bind, bindParent := s.startStep(e, "WORKSPACE", "workspace.bind", map[string]string{"repository_count": strconv.Itoa(len(e.request.Repositories))})
@@ -111,9 +114,9 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 		return err
 	}
 
-	input := execruntime.ObjectiveInput{ExecutionUID: e.uid}
+	input := runtimeapi.ObjectiveInput{ExecutionUID: e.uid}
 	for _, p := range members {
-		input.Participants = append(input.Participants, execruntime.ParticipantInput{
+		input.Participants = append(input.Participants, runtimeapi.ParticipantInput{
 			Agent:         strings.ToUpper(p.profile.Harness),
 			AgentID:       p.profile.ID,
 			Name:          p.profile.Name,

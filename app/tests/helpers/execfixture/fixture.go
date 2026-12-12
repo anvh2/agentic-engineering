@@ -15,25 +15,34 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-logr/logr/testr"
-	"github.com/google/uuid"
-
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	"github.com/go-logr/logr/testr"
+	"github.com/google/uuid"
+
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
-	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
+
+	"github.com/anvh2/agentic-engineering/app/internal/service/delivery"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/service/project"
+
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/work"
+
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
@@ -80,15 +89,15 @@ type Options struct {
 	Delivery *Delivery
 	// RolePreferences supplies explicit role launch overrides, as the
 	// Environment Doctor's role preferences would. Nil keeps native defaults.
-	RolePreferences runtime.RolePreferences
+	RolePreferences runtimeapi.RolePreferences
 }
 
 // Delivery names the boundaries of Delivery Management. A nil Git is the real
 // Git; the provider and registry are always supplied, never a real remote.
 type Delivery struct {
-	Git      deliveries.Git
-	Provider deliveries.Provider
-	Registry deliveries.Registry
+	Git      delivery.Git
+	Provider delivery.Provider
+	Registry delivery.Registry
 }
 
 // KnowledgeDoc is one document of a fixture knowledge pack.
@@ -128,7 +137,7 @@ type Fixture struct {
 	Projects *project.Service
 	Work     *work.Service
 	// Deliveries is nil unless Options.Delivery is set.
-	Deliveries *deliveries.Service
+	Deliveries *delivery.Service
 	Agents     *team.Registry
 	Claude     *agentmock.Adapter
 	Codex      *agentmock.Adapter
@@ -303,17 +312,18 @@ func (f *Fixture) start(t *testing.T) {
 	}
 	var delivering workflow.Deliveries
 	if d := f.options.Delivery; d != nil {
-		var git deliveries.Git = workspace.Git{}
+		var git delivery.Git = workspace.Git{}
 		if d.Git != nil {
 			git = d.Git
 		}
-		f.Deliveries, err = deliveries.New(ctx, deliveries.Config{
+		f.Deliveries, err = delivery.New(ctx, delivery.Config{
 			Store: f.DB, Git: git, Provider: d.Provider, Registry: d.Registry,
 			PatchDir: filepath.Join(f.Dir, "evidence"), Log: log,
 		})
 		must(t, "create delivery service", err)
 		delivering = f.Deliveries
 	}
+	builder := runtime.NewContextBuilder(f.DB, knowledge.BuildKnowledgeContext)
 	f.Service, err = workflow.New(ctx, workflow.Config{
 		Deliveries: delivering,
 		Turns:      f.runner,
@@ -323,8 +333,8 @@ func (f *Fixture) start(t *testing.T) {
 		Durable:    durable,
 		Events:     f.events,
 		Agents:     f.Agents,
-		Context:    runtime.NewContextBuilder(f.DB),
-		Knowledge:  runtime.LoadAgentKnowledge,
+		Context:    builder,
+		Knowledge:  builder.LoadAgentKnowledge,
 		Harness: func(_ context.Context, harness, model string) (agent.Binary, string, error) {
 			f.mu.Lock()
 			resolve := f.resolve
@@ -443,21 +453,21 @@ func (f *Fixture) adapter(harness string) *agentmock.Adapter {
 }
 
 // Start begins or retries the issue.
-func (f *Fixture) Start(t *testing.T) workflow.Execution {
+func (f *Fixture) Start(t *testing.T) workflowapi.Execution {
 	t.Helper()
-	view, err := f.Service.Start(context.Background(), workflow.StartRequest{IssueID: f.IssueID})
+	view, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: f.IssueID})
 	must(t, "start issue", err)
 	return view
 }
 
 // View returns the issue's current execution.
-func (f *Fixture) View(t *testing.T) workflow.Execution {
+func (f *Fixture) View(t *testing.T) workflowapi.Execution {
 	t.Helper()
 	return f.ViewIssue(t, f.IssueID)
 }
 
 // ViewIssue returns the current execution of any issue of the fixture.
-func (f *Fixture) ViewIssue(t *testing.T, issueID string) workflow.Execution {
+func (f *Fixture) ViewIssue(t *testing.T, issueID string) workflowapi.Execution {
 	t.Helper()
 	view, err := f.Service.Get(context.Background(), issueID)
 	must(t, "get execution", err)
@@ -465,21 +475,21 @@ func (f *Fixture) ViewIssue(t *testing.T, issueID string) workflow.Execution {
 }
 
 // StartIssue begins or retries any issue of the fixture.
-func (f *Fixture) StartIssue(t *testing.T, issueID string, fresh bool) workflow.Execution {
+func (f *Fixture) StartIssue(t *testing.T, issueID string, fresh bool) workflowapi.Execution {
 	t.Helper()
-	view, err := f.Service.Start(context.Background(), workflow.StartRequest{IssueID: issueID, Fresh: fresh})
+	view, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: issueID, Fresh: fresh})
 	must(t, "start issue", err)
 	return view
 }
 
 // Wait blocks until no worker runs the issue and checks the phase it ended in.
-func (f *Fixture) Wait(t *testing.T, want workflow.Phase) workflow.Execution {
+func (f *Fixture) Wait(t *testing.T, want workflowapi.Phase) workflowapi.Execution {
 	t.Helper()
 	return f.WaitIssue(t, f.IssueID, want)
 }
 
 // WaitIssue is Wait for any issue of the fixture.
-func (f *Fixture) WaitIssue(t *testing.T, issueID string, want workflow.Phase) workflow.Execution {
+func (f *Fixture) WaitIssue(t *testing.T, issueID string, want workflowapi.Phase) workflowapi.Execution {
 	t.Helper()
 	deadline := time.Now().Add(waitTimeout)
 	for {

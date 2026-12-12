@@ -14,42 +14,15 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/ident"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-	obsvc "github.com/anvh2/agentic-engineering/app/internal/service/observability"
+
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
 // MaxTurnDuration bounds a token's lifetime even if a turn is never finished.
 const MaxTurnDuration = 4 * time.Hour
-
-// Trigger is why a turn started.
-type Trigger string
-
-const (
-	TriggerStart Trigger = "START"
-	TriggerHuman Trigger = "HUMAN"
-)
-
-// TurnLease is everything needed to run one native turn. Token is the only
-// copy of the plaintext credential; it is never persisted.
-type TurnLease struct {
-	TurnID          string
-	SessionID       string
-	ObjectiveID     string
-	Username        string
-	Agent           agent.Kind
-	Workdir         string
-	NativeSessionID string // empty for a new Codex session; pre-assigned for a new Claude session
-	NewSession      bool
-	Instructions    string // bootstrap context; only meaningful when NewSession
-	// SessionInstructions is the bootstrap stored with an existing session.
-	// It is not new context: a harness that keeps the bootstrap in its own
-	// session never sees it again. It exists for a harness that holds it only
-	// in a process (Claude's --append-system-prompt), so a new process
-	// resuming the session gets the same system prompt as the one it replaces.
-	SessionInstructions string
-	Token               string `json:"-"`
-}
 
 // BeginTurn records the intent to run a turn before any process starts,
 // creating the participant's session if it has none, and mints the turn's
@@ -58,15 +31,15 @@ type TurnLease struct {
 //
 // instructions is used only when a new session is created; the caller builds
 // it from knowledge (see BuildBootstrap) and the runtime stores it with its digest.
-func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger Trigger, prompt, instructions string, bin agent.Binary, binding ...runtimemodel.RunBinding) (TurnLease, error) {
+func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger runtimeapi.Trigger, prompt, instructions string, bin agent.Binary, binding ...runtimemodel.RunBinding) (runtimeapi.TurnLease, error) {
 	if strings.TrimSpace(prompt) == "" {
-		return TurnLease{}, erp.Invalidf("prompt is required")
+		return runtimeapi.TurnLease{}, erp.Invalidf("prompt is required")
 	}
 	token, err := newToken()
 	if err != nil {
-		return TurnLease{}, err
+		return runtimeapi.TurnLease{}, err
 	}
-	var l TurnLease
+	var l runtimeapi.TurnLease
 	err = s.tx(ctx, func(tx store.Tx) error {
 		p, err := tx.FindTurnParticipant(ctx, participantID)
 		if err != nil {
@@ -78,7 +51,7 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 		}
 		now := s.now()
 		session, err := tx.FindActiveSession(ctx, participantID)
-		if err == nil && len(binding) > 0 && sessionStale(session, p, SessionLaunch{Binary: bin, Fingerprint: binding[0].LaunchFingerprint, Instructions: instructions}) {
+		if err == nil && len(binding) > 0 && sessionStale(session, p, runtimeapi.SessionLaunch{Binary: bin, Fingerprint: binding[0].LaunchFingerprint, Instructions: instructions}) {
 			if err := tx.RetireIdleSession(ctx, session.ID, now); err != nil {
 				return err
 			}
@@ -130,23 +103,13 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 		return nil
 	})
 	if err != nil {
-		return TurnLease{}, s.translate(ctx, "begin turn", err)
+		return runtimeapi.TurnLease{}, s.translate(ctx, "begin turn", err)
 	}
 	// The credential exists only after the turn is durable, so a retried
 	// transaction never leaves one behind.
 	s.credentials.issue(l.TurnID, ident.SHA256(token), s.now().Add(MaxTurnDuration))
 	l.Token = token
 	return l, nil
-}
-
-// SessionLaunch is what an issue run would launch a native session with.
-type SessionLaunch struct {
-	Binary agent.Binary
-	// Fingerprint identifies the run's effective launch configuration
-	// (agent.LaunchConfig.Fingerprint); empty means agent.LaunchNative.
-	Fingerprint string
-	// Instructions is the bootstrap a new session would be created with.
-	Instructions string
 }
 
 // sessionStale reports whether an issue run must start a new native session
@@ -162,7 +125,7 @@ type SessionLaunch struct {
 //   - it was created with the bootstrap this run would create it with. The
 //     bootstrap is the knowledge and role a session starts from; resuming one
 //     created from other knowledge would silently keep the stale text.
-func sessionStale(session runtimemodel.TurnSession, p runtimemodel.TurnParticipant, launch SessionLaunch) bool {
+func sessionStale(session runtimemodel.TurnSession, p runtimemodel.TurnParticipant, launch runtimeapi.SessionLaunch) bool {
 	return session.NativeID == "" || session.BinaryPath != launch.Binary.Path || session.BinaryVersion != launch.Binary.Version ||
 		session.Workdir != p.Workdir ||
 		cmp.Or(session.LaunchFingerprint, agent.LaunchNative) != cmp.Or(launch.Fingerprint, agent.LaunchNative) ||
@@ -173,7 +136,7 @@ func sessionStale(session runtimemodel.TurnSession, p runtimemodel.TurnParticipa
 // will resume its native session, by the rule BeginTurn applies. A caller uses
 // it to send a delta that relies on the session's memory only when that memory
 // exists.
-func (s *Service) ResumesSession(ctx context.Context, participantID string, launch SessionLaunch) (bool, error) {
+func (s *Service) ResumesSession(ctx context.Context, participantID string, launch runtimeapi.SessionLaunch) (bool, error) {
 	var resumes bool
 	err := s.tx(ctx, func(tx store.Tx) error {
 		resumes = false // retries of the callback start from the same value
@@ -197,7 +160,7 @@ func (s *Service) ResumesSession(ctx context.Context, participantID string, laun
 	return resumes, nil
 }
 
-func newSession(participantID string, lease TurnLease, instructions string, binary agent.Binary, now time.Time) (runtimemodel.TurnSession, error) {
+func newSession(participantID string, lease runtimeapi.TurnLease, instructions string, binary agent.Binary, now time.Time) (runtimemodel.TurnSession, error) {
 	id, err := ident.New("ses")
 	if err != nil {
 		return runtimemodel.TurnSession{}, err
@@ -250,23 +213,9 @@ func recordNativeSessionID(ctx context.Context, tx store.Tx, turnID, nativeID st
 	return err
 }
 
-// TurnOutcome is what the runner observed for a finished turn.
-type TurnOutcome struct {
-	Result agent.TurnResult
-	// Resumed marks a turn that continued an existing native session.
-	Resumed  bool
-	StartErr error // the process could not be started or its stream failed
-	// HarnessNotStarted marks a resumed turn that failed before the native
-	// harness produced any output. The failure is evidence about the runtime,
-	// not about the native session, so the session is kept for the next turn.
-	HarnessNotStarted bool
-	LogPath           string
-	LogSHA256         string
-}
-
 // FinishTurn records a turn's terminal state and usage and revokes its
 // credential. Usage rows are idempotent per turn, provider and model.
-func (s *Service) FinishTurn(ctx context.Context, turnID string, o TurnOutcome) error {
+func (s *Service) FinishTurn(ctx context.Context, turnID string, o runtimeapi.TurnOutcome) error {
 	r := o.Result
 	state := "SUCCEEDED"
 	switch {
@@ -319,7 +268,7 @@ func (s *Service) FinishTurn(ctx context.Context, turnID string, o TurnOutcome) 
 		if err != nil {
 			return err
 		}
-		if err := obsvc.RecordReport(ctx, tx, turnID, r.Usage, now); err != nil {
+		if err := s.usage.Report(ctx, tx, turnID, r.Usage, now); err != nil {
 			return err
 		}
 		// A failed turn without a confirmed session may never have created one, or
@@ -339,11 +288,11 @@ func (s *Service) FinishTurn(ctx context.Context, turnID string, o TurnOutcome) 
 }
 
 // RecordLostTurnUsage stores the usage of a turn the application lost, read
-// afterwards from the harness's own record; see obsvc.RecordLost.
+// afterwards from the harness's own record; see UsageLedger.
 func (s *Service) RecordLostTurnUsage(ctx context.Context, turnID string, report []agent.Usage) error {
 	now := s.now()
 	err := s.tx(ctx, func(tx store.Tx) error {
-		return obsvc.RecordLost(ctx, tx, turnID, report, now)
+		return s.usage.Lost(ctx, tx, turnID, report, now)
 	})
 	return s.translate(ctx, "record lost turn usage", err)
 }

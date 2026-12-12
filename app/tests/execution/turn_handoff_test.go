@@ -7,8 +7,9 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -21,7 +22,7 @@ func finished(files map[string]string, response string) agentmock.Response {
 	}
 }
 
-func handoffs(view workflow.Execution) []collmodel.ConversationMessage {
+func handoffs(view workflowapi.Execution) []collmodel.ConversationMessage {
 	var out []collmodel.ConversationMessage
 	for _, m := range view.Messages {
 		if strings.HasPrefix(m.Body, "Handoff:") {
@@ -39,9 +40,9 @@ func TestTheFinalResponseIsTheHandoffOfTheCapturedSnapshot(t *testing.T) {
 	f.AssigneeAdapter().Queue(finished(change, "Changed the greeting; go test ./... passed."))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), nil))
 	f.Start(t)
-	view := f.Wait(t, workflow.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 
-	check := func(view workflow.Execution) {
+	check := func(view workflowapi.Execution) {
 		t.Helper()
 		sent := handoffs(view)
 		if len(sent) != 1 || sent[0].From != f.Assignee.Username || sent[0].To != f.Reviewer.Username {
@@ -73,7 +74,7 @@ func TestAnEmptyResponseStillHandsTheChangeOver(t *testing.T) {
 	f.AssigneeAdapter().Queue(finished(change, ""))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), nil))
 	f.Start(t)
-	view := f.Wait(t, workflow.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 	if sent := handoffs(view); len(sent) != 1 || !strings.Contains(sent[0].Body, "gave no description") {
 		t.Fatalf("handoffs = %+v", sent)
 	}
@@ -90,7 +91,7 @@ func TestAFailedTurnIsNeverAHandoff(t *testing.T) {
 	}
 	f.AssigneeAdapter().Queue(failed)
 	f.Start(t)
-	view := f.Wait(t, workflow.PhaseFailed)
+	view := f.Wait(t, workflowapi.PhaseFailed)
 	if len(handoffs(view)) != 0 || len(f.ReviewerAdapter().Specs()) != 0 || view.Submission != "" {
 		t.Fatalf("a failed turn was handed over: %+v, submission %q", view.Messages, view.Submission)
 	}
@@ -98,7 +99,7 @@ func TestAFailedTurnIsNeverAHandoff(t *testing.T) {
 	f.AssigneeAdapter().Queue(finished(change, "Finished on the retry."))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), nil))
 	f.Start(t)
-	if sent := handoffs(f.Wait(t, workflow.PhaseInReview)); len(sent) != 1 || !strings.Contains(sent[0].Body, "Finished on the retry.") {
+	if sent := handoffs(f.Wait(t, workflowapi.PhaseInReview)); len(sent) != 1 || !strings.Contains(sent[0].Body, "Finished on the retry.") {
 		t.Fatalf("handoffs after the retry = %+v", sent)
 	}
 }
@@ -110,7 +111,7 @@ func TestAHandoffCarriesNoCredential(t *testing.T) {
 	f.AssigneeAdapter().Queue(finished(change, "Done with "+key+"."))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), nil))
 	f.Start(t)
-	view := f.Wait(t, workflow.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 	if sent := handoffs(view); len(sent) != 1 || strings.Contains(sent[0].Body, key) || strings.Contains(view.Submission, key) {
 		t.Fatalf("the credential was handed over: %+v", sent)
 	}

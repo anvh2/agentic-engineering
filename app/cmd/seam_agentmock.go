@@ -10,7 +10,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
-	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
+	"github.com/anvh2/agentic-engineering/app/internal/service/delivery"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
@@ -86,4 +86,4 @@ func (refusedProvider) Merge(context.Context, remote.Repository, int, string) (r
 	return remote.PullRequest{}, errMockProvider
 }
 
-func deliveryProvider() deliveries.Provider { return refusedProvider{} }
+func deliveryProvider() delivery.Provider { return refusedProvider{} }

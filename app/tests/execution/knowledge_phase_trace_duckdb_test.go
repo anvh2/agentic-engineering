@@ -8,9 +8,12 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -35,8 +38,8 @@ func TestRevisionKnowledgeSelectionUsesCurrentTurnInLogAndTraceDuckDB(t *testing
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Claude)))
 	f.Start(t)
-	view := f.Wait(t, workflow.PhaseInReview)
-	var assigneeRuns []workflow.Run
+	view := f.Wait(t, workflowapi.PhaseInReview)
+	var assigneeRuns []workflowapi.Run
 	for _, run := range view.Runs {
 		if run.Duty == runtimemodel.DutyAssignee {
 			assigneeRuns = append(assigneeRuns, run)

@@ -8,7 +8,10 @@ import (
 	"slices"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 )
 
@@ -29,20 +32,20 @@ func (s *Service) quarantine(ctx context.Context, record wfmodel.ExecutionCheckp
 	if err != nil {
 		return fmt.Errorf("read the issue of execution %s: %w", record.UID, err)
 	}
-	s.quarantined[record.IssueUID] = Execution{
+	s.quarantined[record.IssueUID] = workflowapi.Execution{
 		IssueID:      record.IssueUID,
 		IssueKey:     issue.IssueKey,
 		ProjectID:    issue.Project,
 		Title:        issue.Title,
-		Phase:        PhaseQuarantined,
+		Phase:        workflowapi.PhaseQuarantined,
 		Detail:       fmt.Sprintf("Set aside at startup. The stored record says %s, attempt %d.", record.Phase, record.Attempt),
 		Error:        erp.IssueRecordUnreadable.Error(),
 		Attempt:      record.Attempt,
 		ObjectiveID:  record.ObjectiveID,
-		Repositories: []RepositoryState{},
-		Runs:         []Run{},
-		Commands:     []Command{},
-		Activity:     []Activity{},
+		Repositories: []workflowapi.RepositoryState{},
+		Runs:         []workflowapi.Run{},
+		Commands:     []workflowapi.Command{},
+		Activity:     []workflowapi.Activity{},
 		Messages:     []collmodel.ConversationMessage{},
 		Reviews:      []collmodel.Review{},
 	}

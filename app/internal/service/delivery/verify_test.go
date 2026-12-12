@@ -1,4 +1,4 @@
-package deliveries
+package delivery
 
 import (
 	"errors"
@@ -9,7 +9,10 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	deliveryapi "github.com/anvh2/agentic-engineering/app/internal/service/delivery/api"
+
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
+
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
@@ -37,7 +40,7 @@ func TestPullRequestsNeedExplicitRemoteAuthorization(t *testing.T) {
 	if err != nil || len(preview.Blockers) != 0 {
 		t.Fatalf("Preview() = %+v, %v", preview, err)
 	}
-	err = b.service.Prepare(b.ctx, in, Choice{Policy: delivery.PullRequests, PlanRevision: preview.Revision})
+	err = b.service.Prepare(b.ctx, in, deliveryapi.Choice{Policy: delivery.PullRequests, PlanRevision: preview.Revision})
 	if !errors.Is(err, erp.DeliveryNotAuthorized) {
 		t.Fatalf("Prepare() without remote authorization = %v", err)
 	}

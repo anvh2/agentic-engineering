@@ -8,10 +8,11 @@ import (
 	"path/filepath"
 	"strconv"
 
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 	"github.com/google/uuid"
 
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
@@ -68,29 +69,29 @@ func (s *Service) releaseHistoricalKnowledge(e *execution) error {
 // turnKnowledge materializes exactly the task/phase selection advertised for this
 // turn. Native sessions retain the original bootstrap; only the on-demand index
 // and directory can expand between phases.
-func (s *Service) turnKnowledge(ctx context.Context, e *execution, p *participant, dirs []string, phase string) (runtime.Knowledge, error) {
+func (s *Service) turnKnowledge(ctx context.Context, e *execution, p *participant, dirs []string, phase string) (runtimeapi.Knowledge, error) {
 	if s.contextBuilder == nil {
 		return s.knowledge(ctx, p.profile, dirs)
 	}
 	knowledgeDir, err := s.knowledgeSessionDir(e, p.duty)
 	if err != nil {
-		return runtime.Knowledge{}, err
+		return runtimeapi.Knowledge{}, err
 	}
-	preview, err := s.contextBuilder.BuildExecutionContext(ctx, runtime.ExecutionContextSource{
+	preview, err := s.contextBuilder.BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{
 		Profile: p.profile, Project: e.projectSnapshot, RepositoryDirs: dirs,
 		Task:  e.request.Title + " " + e.request.Description,
 		Phase: phase, KnowledgeDirectory: knowledgeDir, ManifestFirst: s.manifestFirst(ctx),
 	})
 	if err != nil {
-		return runtime.Knowledge{}, err
+		return runtimeapi.Knowledge{}, err
 	}
 	if preview.KnowledgeRoot == "" {
 		return s.knowledge(ctx, p.profile, dirs)
 	}
 	if preview.KnowledgeProblem != nil {
-		return runtime.Knowledge{}, preview.KnowledgeProblem
+		return runtimeapi.Knowledge{}, preview.KnowledgeProblem
 	}
-	return runtime.Knowledge{Version: preview.KnowledgeVersion, Status: preview.KnowledgeStatus,
+	return runtimeapi.Knowledge{Version: preview.KnowledgeVersion, Status: preview.KnowledgeStatus,
 		Revision: preview.KnowledgeRevision, Bootstrap: preview.BootstrapContent,
 		Index: preview.KnowledgeIndex, Loaded: preview.LoadedDocuments, Available: preview.AvailableDocuments,
 		Directory: preview.Directory, Release: preview.Release}, nil

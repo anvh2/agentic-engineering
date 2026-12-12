@@ -3,7 +3,10 @@ package collaboration
 import (
 	"context"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -19,13 +22,13 @@ import (
 // participant or to everyone, at most DefaultReadLimit messages and maxBytes of
 // bodies (at most MaxReadPageBytes). It does not move the cursor; the caller
 // marks the messages fetched with MarkFetched once they reached the agent.
-func (s *Service) UnreadMessages(ctx context.Context, participantID string, maxBytes int) (collmodel.MessagePage, error) {
-	if maxBytes <= 0 || maxBytes > MaxReadPageBytes {
-		maxBytes = MaxReadPageBytes
+func (s *Service) UnreadMessages(ctx context.Context, participantID string, maxBytes int) (collaborationapi.MessagePage, error) {
+	if maxBytes <= 0 || maxBytes > collaborationapi.MaxReadPageBytes {
+		maxBytes = collaborationapi.MaxReadPageBytes
 	}
-	page := collmodel.MessagePage{Messages: []collmodel.Message{}}
+	page := collaborationapi.MessagePage{Messages: []collmodel.Message{}}
 	err := s.tx(ctx, func(tx store.Tx) error {
-		page = collmodel.MessagePage{Messages: []collmodel.Message{}} // retries of the callback start over
+		page = collaborationapi.MessagePage{Messages: []collmodel.Message{}} // retries of the callback start over
 		p, err := tx.FindTurnParticipant(ctx, participantID)
 		if err != nil {
 			return err
@@ -35,12 +38,12 @@ func (s *Service) UnreadMessages(ctx context.Context, participantID string, maxB
 			return err
 		}
 		messages, err := tx.ListInbox(ctx, runtimemodel.Principal{ParticipantID: participantID, ObjectiveID: p.ObjectiveID, Username: p.Username},
-			after, DefaultReadLimit+1)
+			after, collaborationapi.DefaultReadLimit+1)
 		if err != nil {
 			return err
 		}
-		if len(messages) > DefaultReadLimit {
-			messages, page.HasMore = messages[:DefaultReadLimit], true
+		if len(messages) > collaborationapi.DefaultReadLimit {
+			messages, page.HasMore = messages[:collaborationapi.DefaultReadLimit], true
 		}
 		bytes := 0
 		for i, message := range messages {

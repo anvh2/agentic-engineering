@@ -4,9 +4,10 @@ import (
 	"context"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 	"github.com/go-logr/logr"
 
-	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
@@ -32,9 +33,9 @@ func New(t *testing.T, fixture *coretest.Fixture, mcpURL string, adapter execrun
 	if adapter.Kind() == agent.Claude {
 		role = "Reviewer"
 	}
-	objective, err := service.CreateObjective(ctx, execruntime.ObjectiveInput{
+	objective, err := service.CreateObjective(ctx, runtimeapi.ObjectiveInput{
 		ExecutionUID: coretest.SeedExecution(t, fixture.DB),
-		Participants: []execruntime.ParticipantInput{{Agent: string(adapter.Kind()), Role: role, Workdir: t.TempDir()}},
+		Participants: []runtimeapi.ParticipantInput{{Agent: string(adapter.Kind()), Role: role, Workdir: t.TempDir()}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -46,10 +47,10 @@ func New(t *testing.T, fixture *coretest.Fixture, mcpURL string, adapter execrun
 	return nil, ""
 }
 
-func Request(participant, prompt, instructions string, binary agent.Binary) execruntime.TurnRequest {
-	return execruntime.TurnRequest{
+func Request(participant, prompt, instructions string, binary agent.Binary) runtimeapi.TurnRequest {
+	return runtimeapi.TurnRequest{
 		ParticipantID: participant,
-		Trigger:       execruntime.TriggerHuman,
+		Trigger:       runtimeapi.TriggerHuman,
 		Prompt:        prompt,
 		Instructions:  instructions,
 		Binary:        binary,

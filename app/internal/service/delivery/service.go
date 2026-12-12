@@ -1,9 +1,9 @@
-// Package deliveries runs Delivery Management: it plans the delivery of an
+// Package delivery runs Delivery Management: it plans the delivery of an
 // accepted execution attempt, runs each repository's deterministic operations,
 // enforces dependency gates and separate merge authorization, and recovers
 // interrupted work after a restart. It never starts an agent: a retry repeats
 // the delivery of the exact content the Director reviewed.
-package deliveries
+package delivery
 
 import (
 	"context"

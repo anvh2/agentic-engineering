@@ -11,10 +11,10 @@ import (
 	"sync"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	model "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
+	configurationapi "github.com/anvh2/agentic-engineering/app/internal/service/configuration/api"
 )
 
-type ModelOption = model.ModelOption
+type ModelOption = configurationapi.ModelOption
 
 const claudeInitializeRequest = "models"
 
@@ -33,7 +33,7 @@ func ListModels(ctx context.Context, harness, override string) ([]ModelOption, e
 	if err != nil {
 		return nil, fmt.Errorf("resolve %s executable: %w", harness, err)
 	}
-	options := []ModelOption{{Value: model.DefaultModel, Label: "Default", Description: "Let " + harness + " choose its default model"}}
+	options := []ModelOption{{Value: configurationapi.DefaultModel, Label: "Default", Description: "Let " + harness + " choose its default model"}}
 	var listed []ModelOption
 	switch harness {
 	case "Claude":

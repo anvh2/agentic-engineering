@@ -12,18 +12,25 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/go-logr/logr"
 	"github.com/google/uuid"
 
-	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
+
 	teamSvc "github.com/anvh2/agentic-engineering/app/internal/service/team"
+
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
@@ -321,7 +328,7 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 					return errors.New("review workspace does not contain the expected implementation")
 				}
 			}
-			_, err = coreSvc.SubmitReview(ctx, principal, collaboration.SubmitReviewInput{
+			_, err = coreSvc.SubmitReview(ctx, principal, collaborationapi.SubmitReviewInput{
 				Verdict:      collmodel.VerdictApproved,
 				Summary:      "Verified changes in both repositories.",
 				Verification: `[{"id":"AC-1","status":"PASSED","evidence":"Read hello.txt (after) and lib.txt (v2) in the independent review worktrees."}]`,
@@ -350,8 +357,8 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		Durable:     coord,
 		Events:      events,
 		Agents:      registry,
-		Context:     runtime.NewContextBuilder(coord),
-		Knowledge:   runtime.LoadAgentKnowledge,
+		Context:     runtime.NewContextBuilder(coord, knowledge.BuildKnowledgeContext),
+		Knowledge:   runtime.NewContextBuilder(coord, knowledge.BuildKnowledgeContext).LoadAgentKnowledge,
 		Harness:     mh.resolve,
 		EvidenceDir: filepath.Join(dir, "evidence"),
 		Log:         logr.Discard(),
@@ -366,7 +373,7 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 	}()
 
 	// 1. A context preview must be read-only and match runtime ContextBuilder.
-	previews := runtime.NewPreviews(registry, coord, runtime.NewContextBuilder(coord), logr.Discard())
+	previews := runtime.NewPreviews(registry, coord, runtime.NewContextBuilder(coord, knowledge.BuildKnowledgeContext), logr.Discard())
 	preview, err := previews.Context(ctx, assignee.ID, project.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -388,17 +395,17 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 	}
 
 	// 2. Start execution and wait for PhaseInReview.
-	if _, err := svc.Start(ctx, workflow.StartRequest{IssueID: issue.ID}); err != nil {
+	if _, err := svc.Start(ctx, workflowapi.StartRequest{IssueID: issue.ID}); err != nil {
 		t.Fatal(err)
 	}
 
-	var view workflow.Execution
+	var view workflowapi.Execution
 	for {
 		view, err = svc.Get(ctx, issue.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !view.Active && view.Phase != workflow.PhasePreparing {
+		if !view.Active && view.Phase != workflowapi.PhasePreparing {
 			break
 		}
 		select {
@@ -407,7 +414,7 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		case <-time.After(25 * time.Millisecond):
 		}
 	}
-	if view.Phase != workflow.PhaseInReview {
+	if view.Phase != workflowapi.PhaseInReview {
 		t.Fatalf("expected IN_REVIEW, got %s (error=%s); execution=%+v", view.Phase, view.Error, view)
 	}
 
@@ -440,7 +447,7 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if accepted.Phase != workflow.PhaseAccepted {
+	if accepted.Phase != workflowapi.PhaseAccepted {
 		t.Fatalf("expected ACCEPTED, got %s", accepted.Phase)
 	}
 	boardIssue, err := coord.WorkingIssue(ctx, issue.ID)

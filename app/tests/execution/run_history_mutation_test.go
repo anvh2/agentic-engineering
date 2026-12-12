@@ -7,8 +7,10 @@ import (
 	"reflect"
 	"testing"
 
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -57,7 +59,7 @@ func runRecords(t *testing.T, f *execfixture.Fixture) []string {
 
 // runIdentity is the attribution and configuration the execution view shows for
 // each run.
-func runIdentity(runs []workflow.Run) [][]string {
+func runIdentity(runs []workflowapi.Run) [][]string {
 	out := make([][]string, 0, len(runs))
 	for _, run := range runs {
 		out = append(out, []string{run.TurnID, string(run.Duty), run.AgentID, run.AgentName, run.Harness,
@@ -128,7 +130,7 @@ func TestRunHistoryKeepsItsConfigurationWhenTheAgentChanges(t *testing.T) {
 	if _, err := f.Service.Accept(ctx, f.IssueID, "verified"); err != nil {
 		t.Fatal(err)
 	}
-	if f.View(t).Phase != workflow.PhaseAccepted || f.View(t).Runs[0].Duty != runtimemodel.DutyAssignee {
+	if f.View(t).Phase != workflowapi.PhaseAccepted || f.View(t).Runs[0].Duty != runtimemodel.DutyAssignee {
 		t.Fatal("acceptance after the agents changed")
 	}
 }

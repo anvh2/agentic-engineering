@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 )
 
 // Check performs bounded, no-inference probes. It never executes
@@ -31,7 +32,7 @@ func Check(ctx context.Context, directory, searchPath string, timeout time.Durat
 	roots := []string{directory}
 	worktree, err := os.OpenRoot(directory)
 	if err != nil {
-		return NewPreflightError(roots, codeWorkspaceNotWritten, "workspace.readable", "a readable worktree", "",
+		return runtimeapi.NewPreflightError(roots, runtimeapi.CodeWorkspaceNotWritten, "workspace.readable", "a readable worktree", "",
 			"the worktree cannot be opened: "+err.Error(), "Check that the worktree exists and is readable, then retry.")
 	}
 	defer func() { _ = worktree.Close() }() // Read only: nothing is lost when closing fails.
@@ -40,7 +41,7 @@ func Check(ctx context.Context, directory, searchPath string, timeout time.Durat
 		manifest := filepath.ToSlash(relative)
 		for _, marker := range toolMarkers {
 			if _, err := os.Stat(filepath.Join(base, marker.file)); err == nil && !onPath(marker.tool, searchPath) {
-				return NewPreflightError(roots, CodeToolMissing, "executable."+marker.tool,
+				return runtimeapi.NewPreflightError(roots, runtimeapi.CodeToolMissing, "executable."+marker.tool,
 					"executable "+marker.tool+" on the agent PATH", manifest,
 					marker.tool+" is required by "+filepath.ToSlash(filepath.Join(relative, marker.file))+" but is not on the agent PATH ("+searchPath+")",
 					"Install "+marker.tool+" or add its directory to the PATH the application starts with (a desktop app does not read shell profiles), then retry.")
@@ -56,7 +57,7 @@ func Check(ctx context.Context, directory, searchPath string, timeout time.Durat
 	// Probe only an owned temporary file, never shared cache contents.
 	cacheProbe, err := os.CreateTemp(os.TempDir(), "ae-cache-preflight-*")
 	if err != nil {
-		return NewPreflightError(roots, codeWorkspaceNotWritten, "cache.writable", "a writable temporary directory", "",
+		return runtimeapi.NewPreflightError(roots, runtimeapi.CodeWorkspaceNotWritten, "cache.writable", "a writable temporary directory", "",
 			"the temporary cache root is not writable: "+err.Error(), "Free space or fix permissions on the system temporary directory, then retry.")
 	}
 	cacheName := cacheProbe.Name()
@@ -66,7 +67,7 @@ func Check(ctx context.Context, directory, searchPath string, timeout time.Durat
 	// Prove workspace writes without changing tracked files. Remove only our probe.
 	probe, err := os.CreateTemp(directory, ".ae-preflight-*")
 	if err != nil {
-		return NewPreflightError(roots, codeWorkspaceNotWritten, "workspace.writable", "a writable worktree", "",
+		return runtimeapi.NewPreflightError(roots, runtimeapi.CodeWorkspaceNotWritten, "workspace.writable", "a writable worktree", "",
 			"the worktree is not writable: "+err.Error(), "Fix the permissions or free the disk space of the worktree, then retry.")
 	}
 	name := probe.Name()
@@ -111,7 +112,7 @@ func checkGoModule(ctx context.Context, roots []string, worktree *os.Root, base,
 		return nil
 	}
 	if err != nil {
-		return NewPreflightError(roots, codeManifestUnreadable, "manifest.go", "a readable go.mod", manifest,
+		return runtimeapi.NewPreflightError(roots, runtimeapi.CodeManifestUnreadable, "manifest.go", "a readable go.mod", manifest,
 			"go.mod cannot be read: "+err.Error(), "Make go.mod a readable regular file inside the repository, then retry.")
 	}
 	required := ""
@@ -132,23 +133,23 @@ func checkGoModule(ctx context.Context, roots []string, worktree *os.Root, base,
 		if fields := strings.Fields(local); len(fields) >= 3 {
 			found = "Go " + strings.TrimPrefix(fields[2], "go")
 		}
-		code, detail, remediation := codeProbeFailed, "go version failed in the module: "+probeErr.Error(), "Run `go version` in the repository to see the error, then retry."
+		code, detail, remediation := runtimeapi.CodeProbeFailed, "go version failed in the module: "+probeErr.Error(), "Run `go version` in the repository to see the error, then retry."
 		if required != "" {
-			code = codeGoToolchainMissing
+			code = runtimeapi.CodeGoToolchainMissing
 			detail = "go.mod requires Go " + required + "; the PATH provides " + found + " and no cached go" + required +
 				" toolchain could be selected (downloads are disabled during preflight). " + probeErr.Error()
 			remediation = "Cache the toolchain once with `GOTOOLCHAIN=go" + required + " go version` in the repository, or install Go " +
 				required + " or newer on the PATH, then retry."
 		}
-		return NewPreflightError(roots, code, "go.toolchain", requirement, manifest, detail, remediation)
+		return runtimeapi.NewPreflightError(roots, code, "go.toolchain", requirement, manifest, detail, remediation)
 	}
 	fields := strings.Fields(output)
 	if len(fields) < 3 || !version.IsValid(fields[2]) {
-		return NewPreflightError(roots, codeProbeFailed, "go.version", requirement, manifest,
+		return runtimeapi.NewPreflightError(roots, runtimeapi.CodeProbeFailed, "go.version", requirement, manifest,
 			"the Go version output was not recognized: "+output, "Run `go version` in the repository to see what it prints, then retry.")
 	}
 	if required != "" && version.Compare(fields[2], "go"+required) < 0 {
-		return NewPreflightError(roots, codeGoVersion, "go.version", requirement, manifest,
+		return runtimeapi.NewPreflightError(roots, runtimeapi.CodeGoVersion, "go.version", requirement, manifest,
 			"Go "+strings.TrimPrefix(fields[2], "go")+" is selected for this module but go.mod requires "+required,
 			"Allow automatic toolchain selection (unset GOTOOLCHAIN=local) or install Go "+required+" or newer, then retry.")
 	}
@@ -164,7 +165,7 @@ func checkNodePackage(ctx context.Context, roots []string, worktree *os.Root, ba
 		return nil
 	}
 	if err != nil {
-		return NewPreflightError(roots, codeManifestUnreadable, "manifest.node", "a readable package.json", manifest,
+		return runtimeapi.NewPreflightError(roots, runtimeapi.CodeManifestUnreadable, "manifest.node", "a readable package.json", manifest,
 			"package.json cannot be read: "+err.Error(), "Make package.json a readable regular file inside the repository, then retry.")
 	}
 	var pkg struct {
@@ -172,7 +173,7 @@ func checkNodePackage(ctx context.Context, roots []string, worktree *os.Root, ba
 		Scripts map[string]string `json:"scripts"`
 	}
 	if err := json.Unmarshal(raw, &pkg); err != nil {
-		return NewPreflightError(roots, codeManifestUnreadable, "manifest.node", "a valid package.json", manifest,
+		return runtimeapi.NewPreflightError(roots, runtimeapi.CodeManifestUnreadable, "manifest.node", "a valid package.json", manifest,
 			"package.json is not valid JSON: "+err.Error(), "Fix package.json, then retry.")
 	}
 	output, err := probeVersion(ctx, base, searchPath, timeout, nil, "node", "--version")
@@ -180,17 +181,17 @@ func checkNodePackage(ctx context.Context, roots []string, worktree *os.Root, ba
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return NewPreflightError(roots, codeProbeFailed, "node.version", "a working Node.js", manifest,
+		return runtimeapi.NewPreflightError(roots, runtimeapi.CodeProbeFailed, "node.version", "a working Node.js", manifest,
 			err.Error(), "Run `node --version` in the repository to see the error, then retry.")
 	}
 	actual := strings.TrimSpace(output)
 	major, err := strconv.Atoi(strings.Split(strings.TrimPrefix(actual, "v"), ".")[0])
 	if err != nil {
-		return NewPreflightError(roots, codeNodeVersion, "node.version", "a recognizable Node.js version", manifest,
+		return runtimeapi.NewPreflightError(roots, runtimeapi.CodeNodeVersion, "node.version", "a recognizable Node.js version", manifest,
 			"node --version printed "+actual, "Run `node --version` in the repository to see what it prints, then retry.")
 	}
 	unmet := func(requirement string) error {
-		return NewPreflightError(roots, codeNodeVersion, "node.version", "Node.js "+requirement, manifest,
+		return runtimeapi.NewPreflightError(roots, runtimeapi.CodeNodeVersion, "node.version", "Node.js "+requirement, manifest,
 			"Node "+actual+" does not satisfy "+requirement,
 			"Install a Node.js version that satisfies "+requirement+" and put it on the PATH the application starts with, then retry.")
 	}
@@ -206,7 +207,7 @@ func checkNodePackage(ctx context.Context, roots []string, worktree *os.Root, ba
 				return unmet(strings.TrimSpace(string(versionFile)) + " (" + filename + ")")
 			}
 		} else if !errors.Is(readErr, os.ErrNotExist) {
-			return NewPreflightError(roots, codeManifestUnreadable, "manifest.node", "a readable "+filename, manifest,
+			return runtimeapi.NewPreflightError(roots, runtimeapi.CodeManifestUnreadable, "manifest.node", "a readable "+filename, manifest,
 				filename+" cannot be read: "+readErr.Error(), "Make it a readable regular file inside the repository, then retry.")
 		}
 	}

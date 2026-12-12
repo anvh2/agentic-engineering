@@ -16,6 +16,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
@@ -79,7 +80,7 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 			err = errors.Join(err, telemetry.close(cleanup))
 		}
 	}()
-	runtime := execruntime.New(database, log)
+	runtime := execruntime.New(database, log, execruntime.UsageLedger{Report: observability.RecordReport, Lost: observability.RecordLost})
 	mailbox := collaboration.New(database, runtime, log)
 	if _, err := runtime.RecoverInterrupted(ctx); err != nil {
 		return nil, fmt.Errorf("recover collaboration store: %w", err)

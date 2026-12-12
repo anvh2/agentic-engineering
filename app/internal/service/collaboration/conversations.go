@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
 	"github.com/go-logr/logr"
 
-	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -40,21 +42,21 @@ func NewConversations(store ConversationStore, log logr.Logger) *Conversations {
 // Page returns one page of an issue's conversation, newest page first. It is
 // scoped to a project: an issue of another project is not found. An issue that
 // never executed has no conversation and yields an empty page.
-func (c *Conversations) Page(ctx context.Context, projectID, issueID string, attempt int, beforeSeq int64, limit int) (collmodel.ConversationPage, error) {
+func (c *Conversations) Page(ctx context.Context, projectID, issueID string, attempt int, beforeSeq int64, limit int) (collaborationapi.ConversationPage, error) {
 	logger := c.log.WithName("Conversations.Page").WithValues("issue_id", issueID)
 	if attempt < 0 || beforeSeq < 0 || limit < 0 {
-		return collmodel.ConversationPage{}, erp.IssueInvalid
+		return collaborationapi.ConversationPage{}, erp.IssueInvalid
 	}
 	issue, err := c.store.WorkingIssue(ctx, issueID)
 	if errors.Is(err, store.ErrMissing) {
-		return collmodel.ConversationPage{}, erp.NotFound
+		return collaborationapi.ConversationPage{}, erp.NotFound
 	}
 	if err != nil {
 		logger.Error(err, "Store.WorkingIssue")
-		return collmodel.ConversationPage{}, erp.IssueExecutionFailed
+		return collaborationapi.ConversationPage{}, erp.IssueExecutionFailed
 	}
 	if issue.Project != projectID {
-		return collmodel.ConversationPage{}, erp.IssueNotFound
+		return collaborationapi.ConversationPage{}, erp.IssueNotFound
 	}
 	if limit == 0 {
 		limit = defaultConversationPage
@@ -62,15 +64,15 @@ func (c *Conversations) Page(ctx context.Context, projectID, issueID string, att
 	attempts, err := c.store.ConversationAttempts(ctx, issueID)
 	if err != nil {
 		logger.Error(err, "Store.ConversationAttempts")
-		return collmodel.ConversationPage{}, erp.IssueExecutionFailed
+		return collaborationapi.ConversationPage{}, erp.IssueExecutionFailed
 	}
 	query := collmodel.ConversationQuery{IssueUID: issueID, Attempt: attempt, BeforeSeq: beforeSeq, Limit: min(limit, maxConversationPage)}
 	messages, hasMore, err := c.store.ConversationMessages(ctx, query)
 	if err != nil {
 		logger.Error(err, "Store.ConversationMessages")
-		return collmodel.ConversationPage{}, erp.IssueExecutionFailed
+		return collaborationapi.ConversationPage{}, erp.IssueExecutionFailed
 	}
-	page := collmodel.ConversationPage{IssueID: issueID, Attempt: attempt, HasMore: hasMore,
+	page := collaborationapi.ConversationPage{IssueID: issueID, Attempt: attempt, HasMore: hasMore,
 		Attempts: append([]collmodel.ConversationAttempt{}, attempts...), Messages: append([]collmodel.ConversationMessage{}, messages...)}
 	return page, nil
 }

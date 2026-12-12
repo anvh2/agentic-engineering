@@ -1,40 +1,14 @@
 package workflow
 
-import "slices"
+import (
+	"slices"
 
-// Aggregate totals the runs of one scope of an execution. Tokens are what the
-// providers reported; Finished counts the turns that ended and Reported those of
-// them that carried a usage record, so a partial total says what it covers.
-type Aggregate struct {
-	Turns      int            `json:"turns"`
-	Purposes   []PurposeCount `json:"purposes"`
-	Finished   int            `json:"finished"`
-	Reported   int            `json:"reported"`    // finished turns with complete usage
-	Partial    int            `json:"partial"`     // finished turns with only part of their usage
-	Input      int64          `json:"inputTokens"` // includes cache reads and writes
-	CacheRead  int64          `json:"cacheRead"`
-	CacheWrite int64          `json:"cacheWrite"`
-	Output     int64          `json:"outputTokens"`
-}
-
-// PurposeCount is the number of turns that served one purpose, in first-seen order.
-type PurposeCount struct {
-	Purpose string `json:"purpose"`
-	Turns   int    `json:"turns"`
-}
-
-// Metrics separates the current attempt from the attempts before it. The runs,
-// commands and activity of earlier attempts stay in the view as evidence; only
-// the totals are scoped. The backend owns this definition so that every
-// projection (summary, sidebar, report) reports the same numbers.
-type Metrics struct {
-	Current    Aggregate `json:"current"`
-	Historical Aggregate `json:"historical"`
-}
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+)
 
 // attributeLegacyRuns uses the durable turn-to-attempt relation. A missing
 // relation stays unknown rather than assigning an invented historical label.
-func attributeLegacyRuns(view *Execution, attempts map[string]int) {
+func attributeLegacyRuns(view *workflowapi.Execution, attempts map[string]int) {
 	for i := range view.Runs {
 		if view.Runs[i].Attempt == 0 {
 			view.Runs[i].Attempt = attempts[view.Runs[i].TurnID]
@@ -44,18 +18,18 @@ func attributeLegacyRuns(view *Execution, attempts map[string]int) {
 
 // belongsToAttempt reports whether a run counts toward the view's current
 // attempt. An un-attributed run cannot be called current.
-func belongsToAttempt(run Run, attempt int) bool {
+func belongsToAttempt(run workflowapi.Run, attempt int) bool {
 	return run.Attempt == attempt
 }
 
 // currentRuns returns the runs of the view's current attempt.
-func currentRuns(view Execution) []Run {
-	return slices.DeleteFunc(slices.Clone(view.Runs), func(r Run) bool { return !belongsToAttempt(r, view.Attempt) })
+func currentRuns(view workflowapi.Execution) []workflowapi.Run {
+	return slices.DeleteFunc(slices.Clone(view.Runs), func(r workflowapi.Run) bool { return !belongsToAttempt(r, view.Attempt) })
 }
 
 // applyScope marks each run as current or historical and totals both scopes.
-func applyScope(view *Execution) {
-	var current, historical []Run
+func applyScope(view *workflowapi.Execution) {
+	var current, historical []workflowapi.Run
 	for i := range view.Runs {
 		run := &view.Runs[i]
 		run.Current = belongsToAttempt(*run, view.Attempt)
@@ -65,18 +39,18 @@ func applyScope(view *Execution) {
 			historical = append(historical, *run)
 		}
 	}
-	view.Metrics = Metrics{Current: aggregate(current), Historical: aggregate(historical)}
+	view.Metrics = workflowapi.Metrics{Current: aggregate(current), Historical: aggregate(historical)}
 }
 
-func aggregate(runs []Run) Aggregate {
-	a := Aggregate{Turns: len(runs), Purposes: []PurposeCount{}}
+func aggregate(runs []workflowapi.Run) workflowapi.Aggregate {
+	a := workflowapi.Aggregate{Turns: len(runs), Purposes: []workflowapi.PurposeCount{}}
 	index := map[string]int{}
 	for _, run := range runs {
 		i, seen := index[run.Purpose]
 		if !seen {
 			i = len(a.Purposes)
 			index[run.Purpose] = i
-			a.Purposes = append(a.Purposes, PurposeCount{Purpose: run.Purpose})
+			a.Purposes = append(a.Purposes, workflowapi.PurposeCount{Purpose: run.Purpose})
 		}
 		a.Purposes[i].Turns++
 		if run.State == "running" || run.State == "RUNNING" {

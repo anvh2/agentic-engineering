@@ -11,13 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-logr/logr"
-
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
-	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/turntest"
+	"github.com/go-logr/logr"
 )
 
 func TestRealSocketAuthenticationSingleFlightAndRevocation(t *testing.T) {
@@ -43,7 +42,7 @@ func TestRealSocketAuthenticationSingleFlightAndRevocation(t *testing.T) {
 	r, participant := turntest.New(t, fixture, endpoint.URL, probe)
 	binary := agent.Binary{Kind: agent.Codex, Path: "/bin/true", Version: "fixture"}
 	type outcome struct {
-		report execruntime.TurnReport
+		report runtimeapi.TurnReport
 		err    error
 	}
 	done := make(chan outcome, 1)

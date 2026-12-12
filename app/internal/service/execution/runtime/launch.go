@@ -8,26 +8,24 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/environment"
+
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
-
-// RolePreferences reads explicit owner overrides; it never discovers or stores
-// them (see agent.LaunchPreferences). harness is "CLAUDE" or "CODEX".
-type RolePreferences func(ctx context.Context, role, harness string) ([]string, error)
 
 // Launcher resolves how a native turn is launched: the runtime optimization
 // profile and the owner's preferences for the role. A nil setting or
 // preference reader inherits every native default.
 type Launcher struct {
 	settings    func(context.Context) (configuration.DesktopSettings, error)
-	preferences RolePreferences
+	preferences runtimeapi.RolePreferences
 }
 
 // NewLauncher returns a Launcher over the Director's settings and role
 // preferences.
-func NewLauncher(settings func(context.Context) (configuration.DesktopSettings, error), preferences RolePreferences) *Launcher {
+func NewLauncher(settings func(context.Context) (configuration.DesktopSettings, error), preferences runtimeapi.RolePreferences) *Launcher {
 	return &Launcher{settings: settings, preferences: preferences}
 }
 
@@ -71,45 +69,35 @@ func (l *Launcher) Config(ctx context.Context, p teammodel.Profile, kind agent.K
 
 // unenforceableExclusions reports saved skill exclusions the agent's harness
 // cannot enforce. Only the count is reported, never the skill names.
-func unenforceableExclusions(p teammodel.Profile, count int, cause error) *environment.PreflightError {
+func unenforceableExclusions(p teammodel.Profile, count int, cause error) *runtimeapi.PreflightError {
 	exclusions := fmt.Sprintf("%d skill exclusions", count)
 	if count == 1 {
 		exclusions = "1 skill exclusion"
 	}
-	failure := environment.NewPreflightError(nil, environment.CodeSkillExclusion, "agent.skills",
+	failure := runtimeapi.NewPreflightError(nil, runtimeapi.CodeSkillExclusion, "agent.skills",
 		"skill exclusions the "+p.Harness+" harness can enforce", "",
 		fmt.Sprintf("the %s role has %s saved for %s, which cannot enforce them (%v)", p.Role, exclusions, p.Harness, cause),
 		"Remove the role's "+p.Harness+" skill exclusions in Team, or run the role on a harness that enforces them, then retry.")
-	failure.Agent = environment.Sanitize(fmt.Sprintf("%s (%s, %s)", p.Name, p.Role, p.Harness))
+	failure.Agent = runtimeapi.Sanitize(fmt.Sprintf("%s (%s, %s)", p.Name, p.Role, p.Harness))
 	return failure
-}
-
-// LaunchPreview is the effective launch configuration a role's next Working
-// turn resolves for a set of exclusions, rendered for its harness, or the
-// reason the harness refuses it. Direct Chat applies the same skill overrides.
-type LaunchPreview struct {
-	Profile     string             `json:"profile"`
-	Fingerprint string             `json:"fingerprint,omitempty"`
-	Native      agent.NativeLaunch `json:"native"`
-	Refusal     string             `json:"refusal,omitempty"`
 }
 
 // Preview resolves exclusions exactly as a turn does: the same profile rule and
 // the same agent.ResolveLaunch, so a preview cannot drift from what execution
 // launches. harness is CLAUDE or CODEX.
-func (l *Launcher) Preview(ctx context.Context, harness string, excluded []string) (LaunchPreview, error) {
+func (l *Launcher) Preview(ctx context.Context, harness string, excluded []string) (runtimeapi.LaunchPreview, error) {
 	kind := agent.Kind(harness)
 	if kind != agent.Claude && kind != agent.Codex {
-		return LaunchPreview{}, erp.IssueInvalid
+		return runtimeapi.LaunchPreview{}, erp.IssueInvalid
 	}
 	lean := l.Profile(ctx, harness) == configuration.NativeProfileLean
 	launch, err := agent.ResolveLaunch(kind, lean, agent.LaunchPreferences{ExcludedSkills: excluded})
 	if errors.Is(err, agent.ErrLaunchOverrideUnsupported) {
-		return LaunchPreview{Profile: agent.LaunchProfileFor(lean),
+		return runtimeapi.LaunchPreview{Profile: agent.LaunchProfileFor(lean),
 			Refusal: "This harness cannot enforce skill exclusions. Working and Chat turns of this role are refused while any are saved."}, nil
 	}
 	if err != nil {
-		return LaunchPreview{}, erp.IssueInvalid
+		return runtimeapi.LaunchPreview{}, erp.IssueInvalid
 	}
-	return LaunchPreview{Profile: launch.Profile, Fingerprint: launch.Fingerprint(), Native: launch.Native()}, nil
+	return runtimeapi.LaunchPreview{Profile: launch.Profile, Fingerprint: launch.Fingerprint(), Native: launch.Native()}, nil
 }

@@ -4,8 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
@@ -19,7 +21,7 @@ func TestEveryBootstrapStatesWhichRulesNoMessageLifts(t *testing.T) {
 			}
 			p.duty = duty
 			p.profile = team.Profile{Name: "A", Username: "a", Role: "Developer", Harness: harness}
-			if !strings.Contains(instructions(e, p, runtime.Knowledge{}, runtime.ExecutionContextPreview{}), bindingNotice) {
+			if !strings.Contains(instructions(e, p, runtimeapi.Knowledge{}, runtimeapi.ExecutionContextPreview{}), bindingNotice) {
 				t.Errorf("%s %s bootstrap lacks the binding notice", harness, duty)
 			}
 		}

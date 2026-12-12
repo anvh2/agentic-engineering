@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/github"
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
+
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
@@ -29,7 +31,7 @@ func LoadRoles(ctx context.Context, root string) (team.RoleSource, []team.RoleDe
 // manifest `kind`, never from file names, so new roles need no code change.
 // The role name is the title-cased directory of the document, which is how
 // existing agents already reference an imported role.
-func ExtractRoles(ctx context.Context, pack KnowledgePack) (team.RoleSource, []team.RoleDefinition, error) {
+func ExtractRoles(ctx context.Context, pack knowledgeapi.KnowledgePack) (team.RoleSource, []team.RoleDefinition, error) {
 	source := team.RoleSource{ID: pack.ID, Version: pack.Version}
 	// A pack that is not a Git checkout has no revision; any other failure is real.
 	revision, err := github.Revision(ctx, pack.Root)
@@ -78,7 +80,7 @@ func ExtractRoles(ctx context.Context, pack KnowledgePack) (team.RoleSource, []t
 }
 
 // RoleName derives the role label from a role entry's directory.
-func RoleName(entry KnowledgeEntry) string {
+func RoleName(entry knowledgeapi.KnowledgeEntry) string {
 	dir := path.Base(path.Dir(entry.Path))
 	if dir == "." || dir == "/" || dir == "" {
 		dir = entry.ID

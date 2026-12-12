@@ -5,7 +5,7 @@ import {work} from '../models';
 import {doctor} from '../models';
 import {collaboration} from '../models';
 import {team} from '../models';
-import {deliveries} from '../models';
+import {delivery} from '../models';
 import {runtime} from '../models';
 import {configuration} from '../models';
 import {project} from '../models';
@@ -40,7 +40,7 @@ export function ListTeamAgents():Promise<Array<team.Profile>>;
 
 export function ListWorkingIssues():Promise<Array<work.Issue>>;
 
-export function PreviewDelivery(arg1:string,arg2:string):Promise<deliveries.PlanView>;
+export function PreviewDelivery(arg1:string,arg2:string):Promise<delivery.PlanView>;
 
 export function PreviewExecutionContext(arg1:string,arg2:string):Promise<runtime.ExecutionContextPreview>;
 

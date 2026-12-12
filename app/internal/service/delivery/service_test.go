@@ -1,4 +1,4 @@
-package deliveries
+package delivery
 
 import (
 	"context"
@@ -12,13 +12,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-logr/logr"
-
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
+	deliveryapi "github.com/anvh2/agentic-engineering/app/internal/service/delivery/api"
+	"github.com/go-logr/logr"
+
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
+
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
+
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
+
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
@@ -494,14 +498,14 @@ func (b *bed) checkpoint(phase string, attempt int) {
 	}
 }
 
-func (b *bed) input(attempt int, dependencies ...delivery.Dependency) PlanInput {
-	in := PlanInput{
+func (b *bed) input(attempt int, dependencies ...delivery.Dependency) deliveryapi.PlanInput {
+	in := deliveryapi.PlanInput{
 		IssueUID: issueUID, IssueKey: "DLV-01", Title: "Deliver the fixture", ProjectID: "project-1", Attempt: attempt,
 		Linked: b.order, Dependencies: dependencies,
 	}
 	for _, id := range b.order {
 		repository := b.repos[id]
-		in.Repositories = append(in.Repositories, ChangedRepository{
+		in.Repositories = append(in.Repositories, deliveryapi.ChangedRepository{
 			ID: id, Name: repository.name, Path: repository.dir, BaseCommit: repository.reviewed.Base,
 			SnapshotCommit: repository.reviewed.Snapshot, PatchSHA256: repository.reviewed.PatchSHA256,
 		})
@@ -518,7 +522,7 @@ func (b *bed) accept(policy delivery.Policy, remoteAuthorized bool, dependencies
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	choice := Choice{Policy: policy, PlanRevision: preview.Revision, RemoteAuthorized: remoteAuthorized, DependencyConfirmed: len(dependencies) > 0}
+	choice := deliveryapi.Choice{Policy: policy, PlanRevision: preview.Revision, RemoteAuthorized: remoteAuthorized, DependencyConfirmed: len(dependencies) > 0}
 	if err := b.service.Prepare(b.ctx, in, choice); err != nil {
 		b.t.Fatal(err)
 	}

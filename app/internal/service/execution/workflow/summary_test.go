@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
@@ -23,14 +25,14 @@ func TestOnlyMarkedLinesAreDisputes(t *testing.T) {
 
 func TestExecutionSummaryExplainsAnEscalatedDispute(t *testing.T) {
 	tokens := func(n int64) *int64 { return &n }
-	view := Execution{
-		Attempt: 1, Phase: PhaseFailed, ReviewRounds: 2,
+	view := workflowapi.Execution{
+		Attempt: 1, Phase: workflowapi.PhaseFailed, ReviewRounds: 2,
 		Error: "the reviewer rejected the same unchanged change again",
-		Runs: []Run{
-			{Attempt: 1, Purpose: purposeImplement, Duty: runtimemodel.DutyAssignee, State: "succeeded", Usage: []Usage{{InputTokens: tokens(100), CacheRead: tokens(60), CacheWrite: tokens(10), Output: tokens(5)}}},
+		Runs: []workflowapi.Run{
+			{Attempt: 1, Purpose: purposeImplement, Duty: runtimemodel.DutyAssignee, State: "succeeded", Usage: []workflowapi.Usage{{InputTokens: tokens(100), CacheRead: tokens(60), CacheWrite: tokens(10), Output: tokens(5)}}},
 			{Attempt: 1, Purpose: purposeReview, Duty: runtimemodel.DutyReviewer, State: "succeeded"},
 		},
-		Repositories: []RepositoryState{{Name: "app"}},
+		Repositories: []workflowapi.RepositoryState{{Name: "app"}},
 	}
 	last := &rejection{Escalated: EscalationDisputed}
 	in := summaryInputs{

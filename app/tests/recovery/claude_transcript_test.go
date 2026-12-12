@@ -8,9 +8,12 @@ import (
 	"testing"
 	"time"
 
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
+
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -56,7 +59,7 @@ func writeTranscript(t *testing.T, home, project, session, content string) {
 
 // recoveredClaudeRun kills the application in a Claude turn, lets write leave
 // the transcripts, and starts the application again.
-func recoveredClaudeRun(t *testing.T, write func(home, session string, now time.Time)) (workflow.Execution, *execfixture.Fixture) {
+func recoveredClaudeRun(t *testing.T, write func(home, session string, now time.Time)) (workflowapi.Execution, *execfixture.Fixture) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", home)
@@ -65,7 +68,7 @@ func recoveredClaudeRun(t *testing.T, write func(home, session string, now time.
 	options, _ := crashAppOptions(teammodel.HarnessClaude)
 	f := execfixture.Open(t, seed, options)
 	view := f.View(t)
-	if view.Phase != workflow.PhaseInterrupted || len(view.Runs) != 1 {
+	if view.Phase != workflowapi.PhaseInterrupted || len(view.Runs) != 1 {
 		t.Fatalf("recovered %s with %d runs", view.Phase, len(view.Runs))
 	}
 	return view, f
@@ -101,7 +104,7 @@ func TestRestartRecoversTheUsageOfALostClaudeTurn(t *testing.T) {
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "after\n"}))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, execfixture.Passed(""), nil))
 	f.Start(t)
-	f.Wait(t, workflow.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 	check()
 }
 

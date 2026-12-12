@@ -6,21 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+
+	doctorapi "github.com/anvh2/agentic-engineering/app/internal/service/team/doctor/api"
 )
 
-type Plugin struct {
-	Name  string `json:"name"`
-	Scope string `json:"scope"`
-}
-
-type PluginInventory struct {
-	Plugins  []Plugin `json:"plugins"`
-	Warnings []string `json:"warnings"`
-}
-
 // DiscoverClaudePlugins reports installed registry entries, not enabled state.
-func DiscoverClaudePlugins(home string) PluginInventory {
-	result := PluginInventory{Plugins: []Plugin{}, Warnings: []string{}}
+func DiscoverClaudePlugins(home string) doctorapi.PluginInventory {
+	result := doctorapi.PluginInventory{Plugins: []doctorapi.Plugin{}, Warnings: []string{}}
 	if home == "" {
 		result.Warnings = append(result.Warnings, "User home unavailable")
 		return result
@@ -53,7 +45,7 @@ func DiscoverClaudePlugins(home string) PluginInventory {
 				scope = "unknown"
 			}
 			if !seen[scope] {
-				result.Plugins = append(result.Plugins, Plugin{Name: name, Scope: scope})
+				result.Plugins = append(result.Plugins, doctorapi.Plugin{Name: name, Scope: scope})
 				seen[scope] = true
 			}
 		}

@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	doctorapi "github.com/anvh2/agentic-engineering/app/internal/service/team/doctor/api"
 )
 
 // fakeGit puts a git executable that records each run first on PATH and
@@ -21,7 +23,7 @@ func fakeGit(t *testing.T) string {
 	return marker
 }
 
-func checkNamed(t *testing.T, checks []Check, name string) Check {
+func checkNamed(t *testing.T, checks []doctorapi.Check, name string) doctorapi.Check {
 	t.Helper()
 	for _, check := range checks {
 		if check.Name == name {
@@ -29,7 +31,7 @@ func checkNamed(t *testing.T, checks []Check, name string) Check {
 		}
 	}
 	t.Fatalf("no %q check in %+v", name, checks)
-	return Check{}
+	return doctorapi.Check{}
 }
 
 func TestEnvironmentInspectsTheSuppliedLocations(t *testing.T) {

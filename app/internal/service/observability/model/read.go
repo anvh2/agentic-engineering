@@ -1,7 +1,5 @@
 package observability
 
-import "context"
-
 // ProviderAgentMock identifies simulated usage. It is never provider billing.
 const ProviderAgentMock = "AGENTMOCK"
 
@@ -45,15 +43,6 @@ type TraceDetail struct {
 	Configurations []ConfigurationSnapshot
 	Budgets        []BudgetSnapshot
 	Truncated      []string
-}
-
-// Reader is the storage-neutral query contract used by the application
-// service. Implementations return honest empty results, never synthetic data.
-type Reader interface {
-	// ListTraces returns attempts of one issue, oldest attempt first.
-	ListTraces(ctx context.Context, issueUID string, limit int) ([]TraceSummary, error)
-	// GetTrace returns ErrTraceNotFound when no telemetry exists.
-	GetTrace(ctx context.Context, executionUID string, attempt int) (TraceDetail, error)
 }
 
 // ResumePoint is what a new process needs to continue a persisted attempt

@@ -8,6 +8,8 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -25,12 +27,12 @@ func (s settlementFailureStore) SettleObjective(ctx context.Context, id string) 
 	return s.Runtime.SettleObjective(ctx, id)
 }
 
-func approvedRun(t *testing.T, f *execfixture.Fixture) workflow.Execution {
+func approvedRun(t *testing.T, f *execfixture.Fixture) workflowapi.Execution {
 	t.Helper()
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Claude, 100, 10, ptr(0.02))))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
-	return f.Wait(t, workflow.PhaseInReview)
+	return f.Wait(t, workflowapi.PhaseInReview)
 }
 
 // A resumable execution keeps its objective and native sessions: a stopped,
@@ -68,7 +70,7 @@ func TestAcceptSettlesTheObjectiveAndKeepsItsEvidence(t *testing.T) {
 	if again := f.ObjectiveLifecycle(t, view.ObjectiveID); again.Status != "DONE" || again.Sessions["CLOSED"] != 2 {
 		t.Fatalf("after restart: %+v", again)
 	}
-	if listed := f.View(t); len(listed.Runs) != len(view.Runs) || listed.Phase != workflow.PhaseAccepted {
+	if listed := f.View(t); len(listed.Runs) != len(view.Runs) || listed.Phase != workflowapi.PhaseAccepted {
 		t.Fatalf("history changed: %d runs, phase %s", len(listed.Runs), listed.Phase)
 	}
 }
@@ -100,10 +102,10 @@ func TestFreshStartCancelsTheAbandonedObjective(t *testing.T) {
 	}
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Claude, 100, 10, ptr(0.02))))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
-	if _, err := f.Service.Start(context.Background(), workflow.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
+	if _, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
 		t.Fatal(err)
 	}
-	view := f.Wait(t, workflow.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 	old := f.ObjectiveLifecycle(t, before.ObjectiveID)
 	if old.Status != "CANCELLED" || old.Sessions["ACTIVE"] != 0 || old.Turns != stopped.Turns {
 		t.Fatalf("abandoned objective: %+v, was %+v", old, stopped)
@@ -130,7 +132,7 @@ func TestSettleRefusesARunningTurn(t *testing.T) {
 	if _, err := f.Service.Stop(f.IssueID); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, workflow.PhaseStopped)
+	f.Wait(t, workflowapi.PhaseStopped)
 }
 
 // Acceptance and settlement are one transaction: a separate settle path that
@@ -143,14 +145,14 @@ func TestAcceptSettlesTheObjectiveInTheSameTransaction(t *testing.T) {
 	view := approvedRun(t, f)
 	fail.Store(true)
 	accepted, err := f.Service.Accept(context.Background(), f.IssueID, "")
-	if err != nil || accepted.Phase != workflow.PhaseAccepted || accepted.SettlementPending {
+	if err != nil || accepted.Phase != workflowapi.PhaseAccepted || accepted.SettlementPending {
 		t.Fatalf("accept: phase=%s pending=%v err=%v", accepted.Phase, accepted.SettlementPending, err)
 	}
 	if got := f.ObjectiveLifecycle(t, view.ObjectiveID); got.Status != "DONE" || got.Sessions["CLOSED"] != 2 || got.Sessions["ACTIVE"] != 0 {
 		t.Fatalf("accepted objective: %+v", got)
 	}
 	f.Restart(t)
-	if recovered := f.View(t); recovered.SettlementPending || recovered.Phase != workflow.PhaseAccepted {
+	if recovered := f.View(t); recovered.SettlementPending || recovered.Phase != workflowapi.PhaseAccepted {
 		t.Fatalf("after a restart: %+v", recovered)
 	}
 }
@@ -163,7 +165,7 @@ func TestFreshStartRefusesUnsettledOldObjective(t *testing.T) {
 	exhaustRetries(t, f)
 	before := f.View(t)
 	fail.Store(true)
-	if _, err := f.Service.Start(context.Background(), workflow.StartRequest{IssueID: f.IssueID, Fresh: true}); err == nil {
+	if _, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: f.IssueID, Fresh: true}); err == nil {
 		t.Fatal("fresh start succeeded without closing the old objective")
 	}
 	if got := f.View(t); got.Attempt != before.Attempt || got.ObjectiveID != before.ObjectiveID {
@@ -175,10 +177,10 @@ func TestFreshStartRefusesUnsettledOldObjective(t *testing.T) {
 	fail.Store(false)
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Claude, 100, 10, ptr(0.02))))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
-	if _, err := f.Service.Start(context.Background(), workflow.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
+	if _, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, workflow.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 	if got := f.ObjectiveLifecycle(t, before.ObjectiveID); got.Status != "CANCELLED" {
 		t.Fatalf("old objective was not cancelled: %+v", got)
 	}
@@ -192,16 +194,16 @@ func TestAcceptedRecoveryKeepsHistoricalSettlementPendingUntilReplayed(t *testin
 	exhaustRetries(t, f)
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
-	if _, err := f.Service.Start(context.Background(), workflow.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
+	if _, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, workflow.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 	if _, err := f.Service.Accept(context.Background(), f.IssueID, ""); err != nil {
 		t.Fatal(err)
 	}
 	fail.Store(true)
 	f.Restart(t)
-	if view := f.View(t); !view.SettlementPending || view.Phase != workflow.PhaseAccepted {
+	if view := f.View(t); !view.SettlementPending || view.Phase != workflowapi.PhaseAccepted {
 		t.Fatalf("historical reconciliation failure was hidden: %+v", view)
 	}
 	if _, err := f.Service.Accept(context.Background(), f.IssueID, ""); !errors.Is(err, erp.IssueSettlementPending) {

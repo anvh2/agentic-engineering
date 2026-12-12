@@ -3,7 +3,7 @@ package execution_test
 import (
 	"testing"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/scenario"
 )
@@ -21,7 +21,7 @@ func TestNegativeControlUndiscoverableStandardsStopTheExecution(t *testing.T) {
 		Knowledge: roundKnowledge})
 	run := scenario.Queue(f, sc)
 	f.Start(t)
-	f.Wait(t, workflow.PhaseFailed)
+	f.Wait(t, workflowapi.PhaseFailed)
 	var codes []string
 	for _, v := range run.Violations() {
 		codes = append(codes, v.Detail)

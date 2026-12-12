@@ -13,13 +13,15 @@ import (
 	"sync"
 	"time"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
 	"github.com/go-logr/logr"
 	"github.com/modelcontextprotocol/go-sdk/auth"
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
@@ -33,9 +35,9 @@ type Turns interface {
 
 // Mailbox is what a running turn may read and write of its conversation.
 type Mailbox interface {
-	SendMessage(context.Context, runtimemodel.Principal, collaboration.SendMessageInput) (collmodel.Message, error)
-	ReadMessages(context.Context, runtimemodel.Principal, int64, int) (collmodel.MessagePage, error)
-	SubmitReview(context.Context, runtimemodel.Principal, collaboration.SubmitReviewInput) (collmodel.Review, error)
+	SendMessage(context.Context, runtimemodel.Principal, collaborationapi.SendMessageInput) (collmodel.Message, error)
+	ReadMessages(context.Context, runtimemodel.Principal, int64, int) (collaborationapi.MessagePage, error)
+	SubmitReview(context.Context, runtimemodel.Principal, collaborationapi.SubmitReviewInput) (collmodel.Review, error)
 }
 
 const MaxRequestBytes = 64 << 10
@@ -231,7 +233,7 @@ var (
 	messageReceiptOf = receiptOf(func(m collmodel.Message) messageReceipt {
 		return messageReceipt{Seq: m.Seq, ID: m.ID, To: m.To, CreatedAt: m.CreatedAt}
 	})
-	inboxPageOf = receiptOf(func(page collmodel.MessagePage) inboxPage {
+	inboxPageOf = receiptOf(func(page collaborationapi.MessagePage) inboxPage {
 		out := inboxPage{Messages: make([]inboxMessage, len(page.Messages)), NextAfter: page.NextAfter, HasMore: page.HasMore}
 		for i, m := range page.Messages {
 			out.Messages[i] = inboxMessage{Seq: m.Seq, ID: m.ID, From: m.From, To: m.To, Body: m.Body, CreatedAt: m.CreatedAt}
@@ -245,17 +247,17 @@ var (
 
 func registerTools(s *sdk.Server, turns Turns, mailbox Mailbox, log logr.Logger) {
 	tool(s, log, "send_message", "Persist a scoped message. Delivery does not imply model attention or approval. Returns a receipt without the body.", func(ctx context.Context, p runtimemodel.Principal, in sendInput) (messageReceipt, error) {
-		if len(in.Body) == 0 || len(in.Body) > collaboration.MaxMessageBytes || len(in.IdempotencyKey) == 0 || len(in.IdempotencyKey) > collaboration.MaxIdempotencyKeyBytes || len(in.To) > 128 {
+		if len(in.Body) == 0 || len(in.Body) > collaborationapi.MaxMessageBytes || len(in.IdempotencyKey) == 0 || len(in.IdempotencyKey) > collaborationapi.MaxIdempotencyKeyBytes || len(in.To) > 128 {
 			return messageReceipt{}, erp.InvalidArgument
 		}
-		return messageReceiptOf(mailbox.SendMessage(ctx, p, collaboration.SendMessageInput{To: in.To, Body: in.Body, IdempotencyKey: in.IdempotencyKey}))
+		return messageReceiptOf(mailbox.SendMessage(ctx, p, collaborationapi.SendMessageInput{To: in.To, Body: in.Body, IdempotencyKey: in.IdempotencyKey}))
 	})
 	tool(s, log, "read_messages", "Read a bounded message page. Fetched is not acknowledged or acted upon; messages remain replayable.", func(ctx context.Context, p runtimemodel.Principal, in readInput) (inboxPage, error) {
-		after := collaboration.AfterUnread
+		after := collaborationapi.AfterUnread
 		if in.After != nil {
 			after = *in.After
 		}
-		if (in.After != nil && after < 0) || in.Limit < 0 || in.Limit > collaboration.MaxReadLimit {
+		if (in.After != nil && after < 0) || in.Limit < 0 || in.Limit > collaborationapi.MaxReadLimit {
 			return inboxPage{}, erp.InvalidArgument
 		}
 		return inboxPageOf(mailbox.ReadMessages(ctx, p, after, in.Limit))
@@ -267,16 +269,16 @@ func registerTools(s *sdk.Server, turns Turns, mailbox Mailbox, log logr.Logger)
 		if in.Summary == "" || in.Verification == "" {
 			return reviewReceipt{}, erp.InvalidArgument
 		}
-		if len(in.Summary) > collaboration.MaxSummaryBytes {
-			return reviewReceipt{}, limitError{field: "summary", size: len(in.Summary), limit: collaboration.MaxSummaryBytes}
+		if len(in.Summary) > collaborationapi.MaxSummaryBytes {
+			return reviewReceipt{}, limitError{field: "summary", size: len(in.Summary), limit: collaborationapi.MaxSummaryBytes}
 		}
-		if len(in.Verification) > collaboration.MaxSummaryBytes {
-			return reviewReceipt{}, limitError{field: "verification", size: len(in.Verification), limit: collaboration.MaxSummaryBytes}
+		if len(in.Verification) > collaborationapi.MaxSummaryBytes {
+			return reviewReceipt{}, limitError{field: "verification", size: len(in.Verification), limit: collaborationapi.MaxSummaryBytes}
 		}
 		if in.Verdict != collmodel.VerdictApproved && in.Verdict != collmodel.VerdictChangesRequested {
 			return reviewReceipt{}, erp.InvalidArgument
 		}
-		return reviewReceiptOf(mailbox.SubmitReview(ctx, p, collaboration.SubmitReviewInput{Verdict: in.Verdict, Summary: in.Summary, Verification: in.Verification}))
+		return reviewReceiptOf(mailbox.SubmitReview(ctx, p, collaborationapi.SubmitReviewInput{Verdict: in.Verdict, Summary: in.Summary, Verification: in.Verification}))
 	})
 }
 

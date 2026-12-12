@@ -4,9 +4,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
@@ -30,7 +34,7 @@ func TestCodexAssigneeIsToldItsSandboxCannotWriteGitMetadata(t *testing.T) {
 			{"Codex reviewer", team.HarnessCodex, runtimemodel.DutyReviewer, false},
 			{"Claude reviewer", team.HarnessClaude, runtimemodel.DutyReviewer, false},
 		} {
-			e := &execution{request: StartRequest{CommitPolicy: policy}}
+			e := &execution{request: workflowapi.StartRequest{CommitPolicy: policy}}
 			e.assignee.profile, e.reviewer.profile = profile(c.assignee, "Ann"), profile(team.HarnessClaude, "Rob")
 			p := &e.assignee
 			if c.duty == runtimemodel.DutyReviewer {
@@ -38,7 +42,7 @@ func TestCodexAssigneeIsToldItsSandboxCannotWriteGitMetadata(t *testing.T) {
 				p = &e.reviewer
 			}
 			p.duty = c.duty
-			got := strings.Contains(instructions(e, p, runtime.Knowledge{}, runtime.ExecutionContextPreview{}), codexGitMetadataRule)
+			got := strings.Contains(instructions(e, p, runtimeapi.Knowledge{}, runtimeapi.ExecutionContextPreview{}), codexGitMetadataRule)
 			if got != c.want {
 				t.Errorf("%s under %s: rule present = %v, want %v", c.name, policy, got, c.want)
 			}

@@ -9,7 +9,9 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
@@ -40,7 +42,7 @@ func TestBootstrapPayloadAudit(t *testing.T) {
 	for _, r := range roleDefs {
 		roles[r.Name] = r.Instructions
 	}
-	builder := runtime.NewContextBuilder(auditStore{roles: roles})
+	builder := runtime.NewContextBuilder(auditStore{roles: roles}, knowledge.BuildKnowledgeContext)
 	type row struct {
 		Mode, Role, Languages      string
 		RoleBytes, BootstrapBytes  int
@@ -53,7 +55,7 @@ func TestBootstrapPayloadAudit(t *testing.T) {
 	for _, manifestFirst := range []bool{false, true} {
 		for _, role := range []string{"Developer", "Reviewer"} {
 			for _, languages := range [][]string{{"go"}, {"go", "typescript"}} {
-				preview, err := builder.BuildExecutionContext(ctx, runtime.ExecutionContextSource{
+				preview, err := builder.BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{
 					Profile: team.Profile{ID: "audit", Name: "Audit", Role: role, Harness: "Claude", Languages: languages},
 					Task:    "Fix a failing Go test and update the TypeScript client", Phase: "implement", KnowledgeRoot: root,
 					ManifestFirst: manifestFirst,

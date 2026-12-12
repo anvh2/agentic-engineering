@@ -12,11 +12,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability"
 	"github.com/go-logr/logr"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
+
 	storage "github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 
@@ -36,7 +39,7 @@ type Services struct {
 
 // NewServices returns both services over an opened, migrated database.
 func NewServices(db store.TxStore, log logr.Logger) Services {
-	runtime := execruntime.New(db, log)
+	runtime := execruntime.New(db, log, execruntime.UsageLedger{Report: observability.RecordReport, Lost: observability.RecordLost})
 	return Services{Runtime: runtime, Mailbox: collaboration.New(db, runtime, log)}
 }
 
@@ -46,8 +49,8 @@ func NewServices(db store.TxStore, log logr.Logger) Services {
 type Fixture struct {
 	Service Services
 	DB      *sql.DB
-	Main    execruntime.ObjectiveRecord
-	Other   execruntime.ObjectiveRecord
+	Main    runtimeapi.ObjectiveRecord
+	Other   runtimeapi.ObjectiveRecord
 	// Participant ids in Main.
 	Claude, Codex string
 	// Participant id in Other.
@@ -75,16 +78,16 @@ func New(t testing.TB) *Fixture {
 	})
 	svc := NewServices(storage.NewStore(db), logr.Discard())
 	wd := t.TempDir()
-	main, err := svc.CreateObjective(ctx, execruntime.ObjectiveInput{
+	main, err := svc.CreateObjective(ctx, runtimeapi.ObjectiveInput{
 		ExecutionUID: SeedExecution(t, db),
-		Participants: []execruntime.ParticipantInput{{Agent: "claude", Role: "Reviewer", Workdir: wd}, {Agent: "codex", Role: "Developer", Workdir: wd}},
+		Participants: []runtimeapi.ParticipantInput{{Agent: "claude", Role: "Reviewer", Workdir: wd}, {Agent: "codex", Role: "Developer", Workdir: wd}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := svc.CreateObjective(ctx, execruntime.ObjectiveInput{
+	other, err := svc.CreateObjective(ctx, runtimeapi.ObjectiveInput{
 		ExecutionUID: SeedExecution(t, db),
-		Participants: []execruntime.ParticipantInput{{Agent: "claude", Role: "Developer", Workdir: wd}},
+		Participants: []runtimeapi.ParticipantInput{{Agent: "claude", Role: "Developer", Workdir: wd}},
 	})
 	if err != nil {
 		t.Fatal(err)

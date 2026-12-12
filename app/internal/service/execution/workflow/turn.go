@@ -12,14 +12,21 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
-	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/environment"
+
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
+
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
+
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
@@ -28,9 +35,9 @@ import (
 // every assignee turn the actual worktree change is captured. continued, when
 // not empty, is a shorter prompt that relies on the participant's native
 // session; it replaces prompt only when that session will be resumed.
-func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase Phase, purpose, prompt, continued string) (result execruntime.TurnReport, resultErr error) {
+func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase workflowapi.Phase, purpose, prompt, continued string) (result runtimeapi.TurnReport, resultErr error) {
 	logger := s.log.WithName("Service.turn").WithValues("issue_id", e.request.IssueID, "agent_id", p.profile.ID, "purpose", purpose)
-	var none execruntime.TurnReport
+	var none runtimeapi.TurnReport
 	if err := s.progress(e, phase, fmt.Sprintf("%s: %s", p.profile.Name, purpose)); err != nil {
 		return none, err
 	}
@@ -171,9 +178,9 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	})
 	stopHeartbeat := s.startHeartbeat(ctx, e)
 	turnCtx, guard := guardTurn(ctx, agent.Kind(strings.ToUpper(p.profile.Harness)), s.limits)
-	report, err := s.turns.RunTurn(turnCtx, execruntime.TurnRequest{
+	report, err := s.turns.RunTurn(turnCtx, runtimeapi.TurnRequest{
 		ParticipantID: p.id,
-		Trigger:       execruntime.TriggerHuman,
+		Trigger:       runtimeapi.TriggerHuman,
 		Prompt:        prompt,
 		Instructions:  instructionText,
 		Binary:        binary,
@@ -199,7 +206,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 			turnID = id
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			e.view.Runs = append(e.view.Runs, Run{
+			e.view.Runs = append(e.view.Runs, workflowapi.Run{
 				TurnID:            id,
 				Attempt:           e.view.Attempt,
 				Context:           meter.Metrics,
@@ -216,7 +223,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 				BinaryVersion:     binary.Version,
 				State:             "RUNNING",
 				StartedAt:         now(),
-				Usage:             []Usage{},
+				Usage:             []workflowapi.Usage{},
 				KnowledgeVersion:  knowledge.Version,
 				KnowledgeRevision: knowledge.Revision,
 			})
@@ -411,7 +418,7 @@ func (s *Service) appendObservations(e *execution, p *participant, turnID string
 	}
 	for _, o := range observations {
 		if o.Kind == agent.ObservedCommand || (o.Kind == agent.ObservedDenied && o.Command != "") {
-			e.view.Commands = append(e.view.Commands, Command{
+			e.view.Commands = append(e.view.Commands, workflowapi.Command{
 				TurnID:     turnID,
 				Duty:       p.duty,
 				AgentName:  p.profile.Name,
@@ -437,7 +444,7 @@ func (s *Service) appendObservations(e *execution, p *participant, turnID string
 	return len(observations) > 0
 }
 
-func (s *Service) finishRun(e *execution, p *participant, turnID string, report execruntime.TurnReport, runErr error) error {
+func (s *Service) finishRun(e *execution, p *participant, turnID string, report runtimeapi.TurnReport, runErr error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state, message := report.State, report.Error

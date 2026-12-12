@@ -7,6 +7,9 @@ import (
 	"testing"
 	"time"
 
+	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
+	tracerapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer/api"
+
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
@@ -26,9 +29,9 @@ func (f fakeReader) GetTrace(_ context.Context, _ string, attempt int) (observab
 	return observability.TraceDetail{}, observability.ErrTraceNotFound
 }
 
-type fakeIssues struct{ state observability.IssueState }
+type fakeIssues struct{ state observabilityapi.IssueState }
 
-func (f fakeIssues) IssueState(string) observability.IssueState { return f.state }
+func (f fakeIssues) IssueState(string) observabilityapi.IssueState { return f.state }
 
 var origin = time.Date(2026, 12, 3, 1, 0, 0, 0, time.UTC)
 
@@ -45,11 +48,11 @@ func summary(attempt int, finalized bool, usage observability.UsageTotals) obser
 
 func TestMissingStorageAndMissingTelemetryAreHonest(t *testing.T) {
 	view, err := New(nil, nil).GetExecutionTrace(t.Context(), "i", 0)
-	if err != nil || view.Available || view.Reason != ReasonUnavailable || view.Attempt != nil {
+	if err != nil || view.Available || view.Reason != tracerapi.ReasonUnavailable || view.Attempt != nil {
 		t.Fatalf("no storage: %v %+v", err, view)
 	}
 	view, err = New(fakeReader{}, nil).GetExecutionTrace(t.Context(), "i", 0)
-	if err != nil || view.Available || view.Reason != ReasonNoTelemetry || len(view.Attempts) != 0 {
+	if err != nil || view.Available || view.Reason != tracerapi.ReasonNoTelemetry || len(view.Attempts) != 0 {
 		t.Fatalf("no telemetry: %v %+v", err, view)
 	}
 }
@@ -68,7 +71,7 @@ func TestAttemptSelectionAndNullableTotals(t *testing.T) {
 			2: {Summary: summary(2, false, observability.UsageTotals{})},
 		},
 	}
-	service := New(reader, fakeIssues{state: observability.IssueState{Attempt: 2, AwaitingReview: true, Key: "AEP-9"}})
+	service := New(reader, fakeIssues{state: observabilityapi.IssueState{Attempt: 2, AwaitingReview: true, Key: "AEP-9"}})
 	view, err := service.GetExecutionTrace(t.Context(), "i", 0)
 	if err != nil || view.Attempt == nil || view.Attempt.Attempt != 2 || len(view.Attempts) != 2 || view.Attempts[0].Attempt != 1 {
 		t.Fatalf("latest attempt must be selected and attempts ordered: %v %+v", err, view)
@@ -90,7 +93,7 @@ func TestAttemptSelectionAndNullableTotals(t *testing.T) {
 		t.Fatalf("usage: %+v", u)
 	}
 	missing, err := service.GetExecutionTrace(t.Context(), "i", 9)
-	if err != nil || missing.Available || missing.Reason != ReasonNoAttempt || len(missing.Attempts) != 2 {
+	if err != nil || missing.Available || missing.Reason != tracerapi.ReasonNoAttempt || len(missing.Attempts) != 2 {
 		t.Fatalf("missing attempt: %v %+v", err, missing)
 	}
 }
@@ -119,35 +122,35 @@ func detail(events ...observability.Event) observability.TraceDetail {
 
 func TestCompletenessIsPartialWhenFragmentsWereLostOrAreStillPending(t *testing.T) {
 	complete := New(fakeReader{}, nil).completeness(detail())
-	if complete.Status != CompletenessComplete || len(complete.Reasons) != 0 {
+	if complete.Status != tracerapi.CompletenessComplete || len(complete.Reasons) != 0 {
 		t.Fatalf("a trace with no loss evidence is complete: %+v", complete)
 	}
 	marker := observability.Event{Name: lossEvent, Attributes: map[string]string{"dropped": "1", "failed": "2", "abandoned": "0"}}
 	later := observability.Event{Name: lossEvent, Attributes: map[string]string{"dropped": "1", "failed": "3", "abandoned": "0"}}
 	got := New(fakeReader{}, nil).completeness(detail(marker, later))
-	if got.Status != CompletenessPartial || len(got.Reasons) != 1 || !strings.Contains(got.Reasons[0], "1 dropped, 3 failed") {
+	if got.Status != tracerapi.CompletenessPartial || len(got.Reasons) != 1 || !strings.Contains(got.Reasons[0], "1 dropped, 3 failed") {
 		t.Fatalf("the persisted marker must make the trace partial with the latest counts: %+v", got)
 	}
-	live := New(fakeReader{}, nil).WithHealth(func(string) (Persistence, bool) { return Persistence{Pending: 4}, true }, nil)
-	if got := live.completeness(detail()); got.Status != CompletenessPartial || !strings.Contains(got.Reasons[0], "4 telemetry fragments") {
+	live := New(fakeReader{}, nil).WithHealth(func(string) (tracerapi.Persistence, bool) { return tracerapi.Persistence{Pending: 4}, true }, nil)
+	if got := live.completeness(detail()); got.Status != tracerapi.CompletenessPartial || !strings.Contains(got.Reasons[0], "4 telemetry fragments") {
 		t.Fatalf("pending persistence is not completeness: %+v", got)
 	}
-	unknown := New(fakeReader{}, nil).WithHealth(func(string) (Persistence, bool) { return Persistence{}, false }, nil)
-	if got := unknown.completeness(detail()); got.Status != CompletenessPartial {
+	unknown := New(fakeReader{}, nil).WithHealth(func(string) (tracerapi.Persistence, bool) { return tracerapi.Persistence{}, false }, nil)
+	if got := unknown.completeness(detail()); got.Status != tracerapi.CompletenessPartial {
 		t.Fatalf("an unvouched trace must not read as complete: %+v", got)
 	}
 	truncated := observability.TraceDetail{Summary: summary(1, true, observability.UsageTotals{}), Truncated: []string{"spans"}}
-	if got := New(fakeReader{}, nil).completeness(truncated); got.Status != CompletenessPartial {
+	if got := New(fakeReader{}, nil).completeness(truncated); got.Status != tracerapi.CompletenessPartial {
 		t.Fatalf("a truncated read is partial: %+v", got)
 	}
 }
 
 func TestPipelineStateIsSurfacedWithoutATrace(t *testing.T) {
-	service := New(nil, nil).WithHealth(nil, func() Observability {
-		return Observability{State: "DEGRADED", Reasons: []string{"OTLP receiver unavailable"}}
+	service := New(nil, nil).WithHealth(nil, func() tracerapi.Observability {
+		return tracerapi.Observability{State: "DEGRADED", Reasons: []string{"OTLP receiver unavailable"}}
 	})
 	view, err := service.GetExecutionTrace(t.Context(), "i", 0)
-	if err != nil || view.Pipeline == nil || view.Pipeline.State != "DEGRADED" || view.Reason != ReasonUnavailable {
+	if err != nil || view.Pipeline == nil || view.Pipeline.State != "DEGRADED" || view.Reason != tracerapi.ReasonUnavailable {
 		t.Fatalf("degraded observability must be visible even with no trace: %v %+v", err, view)
 	}
 }
@@ -178,26 +181,26 @@ func TestBudgetEnforcementFollowsTheRecordedPolicyNotAGuess(t *testing.T) {
 // turns with usage, including usage recorded on a span below the turn, and a
 // turn with several records counts once.
 func TestTokenCoverageCountsTurnsWithUsage(t *testing.T) {
-	var spans []Span
-	var turns []Turn
-	var usage []Usage
+	var spans []tracerapi.Span
+	var turns []tracerapi.Turn
+	var usage []tracerapi.Usage
 	for i := 1; i <= 7; i++ {
 		turn := fmt.Sprintf("turn-%d", i)
-		spans = append(spans, Span{ID: turn, ParentID: "root"}, Span{ID: turn + "-native", ParentID: turn})
-		turns = append(turns, Turn{ID: turn, SpanID: turn})
+		spans = append(spans, tracerapi.Span{ID: turn, ParentID: "root"}, tracerapi.Span{ID: turn + "-native", ParentID: turn})
+		turns = append(turns, tracerapi.Turn{ID: turn, SpanID: turn})
 		if i%2 == 0 || i == 7 { // the reviewer's turns 2, 4, 6 and 7
-			usage = append(usage, Usage{SpanID: turn + "-native"}, Usage{SpanID: turn})
+			usage = append(usage, tracerapi.Usage{SpanID: turn + "-native"}, tracerapi.Usage{SpanID: turn})
 		}
 	}
-	got := tokenCoverage(append(spans, Span{ID: "root"}), turns, usage)
-	if got != (TokenCoverage{Covered: 4, Turns: 7, Status: CompletenessPartial}) {
+	got := tokenCoverage(append(spans, tracerapi.Span{ID: "root"}), turns, usage)
+	if got != (tracerapi.TokenCoverage{Covered: 4, Turns: 7, Status: tracerapi.CompletenessPartial}) {
 		t.Fatalf("coverage = %+v", got)
 	}
-	if got := tokenCoverage(spans, turns, nil); got.Status != CompletenessUnavailable {
+	if got := tokenCoverage(spans, turns, nil); got.Status != tracerapi.CompletenessUnavailable {
 		t.Fatalf("no usage is unavailable, not zero: %+v", got)
 	}
-	all := append(usage, Usage{SpanID: "turn-1"}, Usage{SpanID: "turn-3-native"}, Usage{SpanID: "turn-5"})
-	if got := tokenCoverage(spans, turns, all); got.Status != CompletenessComplete || got.Covered != 7 {
+	all := append(usage, tracerapi.Usage{SpanID: "turn-1"}, tracerapi.Usage{SpanID: "turn-3-native"}, tracerapi.Usage{SpanID: "turn-5"})
+	if got := tokenCoverage(spans, turns, all); got.Status != tracerapi.CompletenessComplete || got.Covered != 7 {
 		t.Fatalf("all turns reported: %+v", got)
 	}
 }
@@ -206,17 +209,17 @@ func TestTokenCoverageCountsTurnsWithUsage(t *testing.T) {
 // unattributed usage) is not covered, even beside complete usage of the turn;
 // usage that is only partial still makes the coverage PARTIAL, not UNAVAILABLE.
 func TestTokenCoverageDoesNotCountPartialUsage(t *testing.T) {
-	spans := []Span{
+	spans := []tracerapi.Span{
 		{ID: "turn-1"}, {ID: "turn-1-model", ParentID: "turn-1"},
 		{ID: "turn-2"}, {ID: "turn-2-model", ParentID: "turn-2", Attributes: map[string]string{"granularity": "partial_turn"}},
 		{ID: "turn-2-aux", ParentID: "turn-2", Attributes: map[string]string{"granularity": "turn_total"}},
 	}
-	turns := []Turn{{ID: "turn-1", SpanID: "turn-1"}, {ID: "turn-2", SpanID: "turn-2"}}
-	usage := []Usage{{SpanID: "turn-1-model"}, {SpanID: "turn-2-model"}, {SpanID: "turn-2-aux"}}
-	if got := tokenCoverage(spans, turns, usage); got != (TokenCoverage{Covered: 1, Turns: 2, Status: CompletenessPartial}) {
+	turns := []tracerapi.Turn{{ID: "turn-1", SpanID: "turn-1"}, {ID: "turn-2", SpanID: "turn-2"}}
+	usage := []tracerapi.Usage{{SpanID: "turn-1-model"}, {SpanID: "turn-2-model"}, {SpanID: "turn-2-aux"}}
+	if got := tokenCoverage(spans, turns, usage); got != (tracerapi.TokenCoverage{Covered: 1, Turns: 2, Status: tracerapi.CompletenessPartial}) {
 		t.Fatalf("coverage = %+v", got)
 	}
-	if got := tokenCoverage(spans, turns[1:], usage[1:2]); got != (TokenCoverage{Covered: 0, Turns: 1, Status: CompletenessPartial}) {
+	if got := tokenCoverage(spans, turns[1:], usage[1:2]); got != (tracerapi.TokenCoverage{Covered: 0, Turns: 1, Status: tracerapi.CompletenessPartial}) {
 		t.Fatalf("partial-only usage is PARTIAL, not UNAVAILABLE: %+v", got)
 	}
 }
@@ -225,14 +228,14 @@ func TestOpenSpansDoNotReadAsRunningAfterTheAutonomousWorkEnded(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		stored  observability.SpanStatus
-		attempt AttemptSummary
+		attempt tracerapi.AttemptSummary
 		want    string
 	}{
-		{"live attempt", observability.SpanStatusRunning, AttemptSummary{Status: "RUNNING"}, "RUNNING"},
-		{"waiting for the Director", observability.SpanStatusRunning, AttemptSummary{Status: "AWAITING_REVIEW"}, "AWAITING_REVIEW"},
-		{"open without a live execution", observability.SpanStatusRunning, AttemptSummary{Status: "OPEN"}, "OPEN"},
-		{"finalized attempt keeps the store's reading", observability.SpanStatusRunning, AttemptSummary{Status: "FAILED", Finalized: true}, "RUNNING"},
-		{"recorded outcome", observability.SpanStatusSucceeded, AttemptSummary{Status: "AWAITING_REVIEW"}, "SUCCEEDED"},
+		{"live attempt", observability.SpanStatusRunning, tracerapi.AttemptSummary{Status: "RUNNING"}, "RUNNING"},
+		{"waiting for the Director", observability.SpanStatusRunning, tracerapi.AttemptSummary{Status: "AWAITING_REVIEW"}, "AWAITING_REVIEW"},
+		{"open without a live execution", observability.SpanStatusRunning, tracerapi.AttemptSummary{Status: "OPEN"}, "OPEN"},
+		{"finalized attempt keeps the store's reading", observability.SpanStatusRunning, tracerapi.AttemptSummary{Status: "FAILED", Finalized: true}, "RUNNING"},
+		{"recorded outcome", observability.SpanStatusSucceeded, tracerapi.AttemptSummary{Status: "AWAITING_REVIEW"}, "SUCCEEDED"},
 	} {
 		if got := spanStatus(tc.stored, tc.attempt); got != tc.want {
 			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)
