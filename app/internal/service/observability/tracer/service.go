@@ -14,6 +14,7 @@ import (
 	"time"
 
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/budget"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
@@ -586,7 +587,7 @@ func (s *Service) ListAttemptSummaries(ctx context.Context, issueID string) ([]A
 func budgetEnforcement(events []observability.Event) string {
 	mode := ""
 	for _, e := range events {
-		if e.Name == "budget.policy" || e.Name == "budget.decision" {
+		if e.Name == budget.EventPolicy || e.Name == budget.EventDecision {
 			if v := e.Attributes["enforcement"]; v != "" {
 				mode = v
 			}

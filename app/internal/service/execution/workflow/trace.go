@@ -13,11 +13,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/pkg/buildinfo"
-
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/buildinfo"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/environment"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/budget"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 )
@@ -689,7 +689,7 @@ func (s *Service) traceBudget(ctx context.Context, trace *tracing.Attempt) {
 			status, enforcement = budgetStatusDisabled, settings.Enforcement()
 		default:
 			status, enforcement = budgetStatusEnabled, settings.Enforcement()
-			value := settings.BudgetCents * microUSDPerCent
+			value := budget.Limit(settings)
 			limit = &value
 		}
 	}
@@ -701,7 +701,7 @@ func (s *Service) traceBudget(ctx context.Context, trace *tracing.Attempt) {
 	if limit != nil {
 		attributes["limit_micro_usd"] = strconv.FormatInt(*limit, 10)
 	}
-	trace.Root().Event(budgetPolicyEvent, attributes)
+	trace.Root().Event(budget.EventPolicy, attributes)
 }
 
 // promptPart is one measured piece of a turn's phase prompt. Only its size and

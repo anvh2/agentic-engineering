@@ -7,6 +7,7 @@ import (
 	"time"
 
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/budget"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 )
@@ -45,8 +46,8 @@ func TestRecurringBudgetDecisionResubmitsARefusedSnapshot(t *testing.T) {
 
 	service, e := &Service{}, &execution{view: Execution{Attempt: 1}}
 	decide := func() {
-		service.recordBudgetDecision(e, trace, nil, configuration.DesktopSettings{BudgetCents: 100}, budgetSpend{}, 1_000_000,
-			budgetVerdict{decision: budgetDecisionExceeded}, observability.CoverageStatusUnavailable)
+		service.recordBudgetDecision(e, trace, nil, configuration.DesktopSettings{BudgetCents: 100}, budget.Spend{}, 1_000_000,
+			budget.Verdict{Decision: budget.DecisionExceeded}, observability.CoverageStatusUnavailable)
 	}
 	decide()
 	if dropped := recorder.Stats().Dropped; dropped != 1 {
