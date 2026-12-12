@@ -77,6 +77,9 @@ Boundaries that stay enforced:
 - Agents receive a per-turn credential, scoped to the objective and revoked at the end of the turn.
 - A worktree has one holder. A run takes leases and releases them on exit, and a surviving process blocks reuse.
 - Budgets stop a turn. A second rejection of unchanged content escalates to the Director.
+- **Escalation is not failure (ADR-016).** An escalation still ends the attempt in phase `FAILED`, but its cause is `ESCALATION`. That covers a `BLOCKED:` handoff and a reviewer who keeps a finding the assignee disputed. Such an attempt is listed in `escalatedAttempts` and is not counted toward the three-attempt retry limit. It resumes only after the Director comments to an agent, and it resumes the same worktree and native sessions with the rounds, spend and history it already had. An unchanged resubmission without a dispute, exhausted rounds and runtime errors remain failures and count.
+- **Change notifications are hints.** `issues.Service` calls `Notify(issueID)` after the state is durable. The desktop coalesces the calls and emits at most one batch per 200 ms. A consumer re-reads the versioned checkpoint, so a lost, duplicated or reordered notification is harmless, and on start the consumer reconciles with `List`. A second consumer wraps `Notify` in the composition root. There is no event bus.
+- **Cost accounting.** Every turn of a core objective records its usage, or is counted as unreported; unknown usage is never zero. Lead planning and any work that belongs to a delivery must run on such an objective. The Director chat records no usage yet: this is accepted temporarily and tracked separately.
 
 ## 5. Storage
 
@@ -151,7 +154,8 @@ SQLite table counts include `schema_migrations` and `sqlite_sequence`.
 - **Tests.** Hermetic: the race suite, tagged suites (integration, agentmock, duckdbintegration) and frontend checks. No native inference was run for these changes.
 - **CI.** The exact-head CI result is recorded on PR #168.
 - **Open, needs the owner:**
-  - The retention policy: hot window, backup rule and first pruning ([retention policy](../v2/retention-policy.md)).
+  - Retention: the 30-day hot window and the backup rule are approved in principle. Before any pruning the policy requires crash-safe archiving, exact knowledge reproducibility and an approved dry run. Nothing is pruned on PR #168 ([retention policy](../v2/retention-policy.md)).
+  - Director chat usage persistence (accepted gap, [#199](https://github.com/anvh2/agentic-engineering/issues/199)).
   - The legacy chat runtime: remove after the ACP chat can read on-demand knowledge ([#198](https://github.com/anvh2/agentic-engineering/issues/198)).
   - Standards exception DB-15: the coordination tables use opaque text keys that agents see as public IDs; converting them rewrites every foreign key and issued token scope.
   - Go 1.26.12, which fixes the standard library findings of the vulnerability scan (separate branch).

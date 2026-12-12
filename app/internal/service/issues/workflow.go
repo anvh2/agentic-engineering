@@ -497,7 +497,7 @@ func (s *Service) withdrawIfChanged(e *execution, reviewed []string) bool {
 // response that reports a blocker hands nothing over.
 func (s *Service) handOff(ctx context.Context, e *execution, report collaboration.TurnReport) error {
 	if reason, blocked := blocker(report.FinalText); blocked {
-		return fmt.Errorf("%w: %s: %s", erp.IssueHandoffIncomplete, e.assignee.profile.Name, quote(reason, maxBlockerBytes))
+		return escalation{fmt.Errorf("%w: %s: %s", erp.IssueHandoffIncomplete, e.assignee.profile.Name, quote(reason, maxBlockerBytes))}
 	}
 	s.mu.Lock()
 	var snapshots []string
@@ -527,6 +527,12 @@ func (s *Service) handOff(ctx context.Context, e *execution, report collaboratio
 	s.recordLocked(e, "handoff", e.assignee.profile.Name, "Handed off the implementation to @"+e.reviewer.profile.Username)
 	return s.persistLocked(e)
 }
+
+// escalation marks the error that ends an attempt to ask the Director for a
+// decision (CauseEscalation).
+type escalation struct{ error }
+
+func (e escalation) Unwrap() error { return e.error }
 
 // blockerMarker starts the final response of a turn that could not finish.
 const (
@@ -727,7 +733,13 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 			"rounds_used":    strconv.Itoa(e.view.ReviewRounds), "evidence": "REVIEWER_REPORTED",
 		})
 		s.recordLocked(e, "review", e.reviewer.profile.Name, escalationText(current))
-		return errors.Join(erp.IssueReviewUnresolved, s.persistLocked(e))
+		err := errors.Join(erp.IssueReviewUnresolved, s.persistLocked(e))
+		if current.Escalated == EscalationDisputed {
+			// A disagreement only the Director can settle. An unchanged
+			// resubmission without a dispute is no progress: a failure.
+			return escalation{err}
+		}
+		return err
 	}
 	e.rejection = &current
 	s.recordLocked(e, "review", e.reviewer.profile.Name, "Requested changes")

@@ -506,7 +506,12 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 		// A repeated rejection is judged within one attempt: the Director's
 		// decision between attempts is new input, not a stale rejection.
 		e.rejection = nil
-		if used := e.view.ReviewRounds; used > 0 {
+		resumed := previous.view.Cause == CauseEscalation
+		if used := e.view.ReviewRounds; used > 0 && resumed {
+			// An escalation does not count as an attempt, so it does not get
+			// a new round budget either: the rounds already used still count.
+			s.recordLocked(e, "lifecycle", "Runtime", fmt.Sprintf("Review rounds continue for attempt %d (%d used)", e.view.Attempt, used))
+		} else if used > 0 {
 			// Rounds are budgeted per attempt. Earlier reviews stay in the
 			// execution history; only the counter that ends an attempt restarts.
 			e.view.ReviewRounds = 0
@@ -519,7 +524,11 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 		} else {
 			e.useModels(assignee.Model, reviewer.Model)
 		}
-		s.recordLocked(e, "lifecycle", "Director", fmt.Sprintf("Retry requested (attempt %d)", e.view.Attempt))
+		if resumed {
+			s.recordLocked(e, "lifecycle", "Director", fmt.Sprintf("Escalation resumed with the Director's decision (attempt %d)", e.view.Attempt))
+		} else {
+			s.recordLocked(e, "lifecycle", "Director", fmt.Sprintf("Retry requested (attempt %d)", e.view.Attempt))
+		}
 	} else {
 		uid, err := uuid.NewRandom()
 		if err != nil {
@@ -630,6 +639,7 @@ func (s *Service) freshExecution(previous *execution, req StartRequest,
 	e.view.Runs = slices.Clone(previous.view.Runs)
 	e.view.Commands = slices.Clone(previous.view.Commands)
 	e.view.Activity = slices.Clone(previous.view.Activity)
+	e.view.EscalatedAttempts = slices.Clone(previous.view.EscalatedAttempts)
 	e.priorRuns = len(e.view.Runs)
 	e.history = slices.Clone(previous.history)
 	if previous.view.ObjectiveID != "" {
@@ -1405,6 +1415,11 @@ func (e *execution) retryError(req StartRequest, assignee, reviewer team.Profile
 		e.request.WorkspacePolicy != req.WorkspacePolicy || e.request.CommitPolicy != req.CommitPolicy) {
 		return erp.IssueRetryChanged
 	}
+	if e.view.Cause == CauseEscalation && e.pendingCount() == 0 {
+		// An escalation asks for a decision. Resuming it without one would
+		// put the same question to the agents again.
+		return erp.IssueEscalationNeedsDecision
+	}
 	if !e.prepared {
 		// Preparation failures start no native turn and stay retryable.
 		return nil
@@ -1419,10 +1434,21 @@ func (e *execution) retryError(req StartRequest, assignee, reviewer team.Profile
 		e.request.Title != req.Title || e.request.Description != req.Description {
 		return erp.IssueRetryChanged
 	}
-	if e.view.Attempt-e.firstAttempt()+1 >= maxAttempts {
+	if e.view.Attempt-e.firstAttempt()+1-e.escalatedSince(e.firstAttempt()) >= maxAttempts {
 		return erp.IssueAttemptsExhausted
 	}
 	return nil
+}
+
+// escalatedSince counts the attempts from first on that ended in an escalation.
+func (e *execution) escalatedSince(first int) int {
+	n := 0
+	for _, attempt := range e.view.EscalatedAttempts {
+		if attempt >= first {
+			n++
+		}
+	}
+	return n
 }
 
 // reconfigure replaces the setup of an execution whose preparation did not
@@ -1560,7 +1586,15 @@ func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 		e.transition(PhaseFailed, "Execution failed")
 		e.view.Error = executionError(err).Error()
 		e.setCauseLocked(failureCause(err))
-		s.recordLocked(e, "lifecycle", "Runtime", "Execution failed: "+e.view.Error)
+		if e.view.Cause == CauseEscalation {
+			if !slices.Contains(e.view.EscalatedAttempts, e.view.Attempt) {
+				e.view.EscalatedAttempts = append(e.view.EscalatedAttempts, e.view.Attempt)
+			}
+			s.recordLocked(e, "lifecycle", "Runtime", "Waiting for the Director's decision: "+e.view.Error+
+				". The attempt does not count toward the retry limit")
+		} else {
+			s.recordLocked(e, "lifecycle", "Runtime", "Execution failed: "+e.view.Error)
+		}
 		if failure := preflightFailure(err); failure != nil {
 			s.recordLocked(e, "preflight", "Runtime", failure.Report())
 		}
@@ -1595,11 +1629,16 @@ func (e *execution) setCauseLocked(cause Cause) {
 	}
 }
 
-// failureCause names the cause of a failed run when it is a turn limit or the
-// budget; other failures have no named cause.
+// failureCause names the cause of a failed run when it is an escalation, a turn
+// limit or the budget; other failures have no named cause.
 func failureCause(err error) Cause {
-	var stop *turnStop
+	var (
+		stop      *turnStop
+		escalated escalation
+	)
 	switch {
+	case errors.As(err, &escalated):
+		return CauseEscalation
 	case errors.As(err, &stop):
 		return CauseLimit
 	case errors.Is(err, erp.IssueBudgetReached), errors.Is(err, erp.TurnBudgetReached), errors.Is(err, erp.IssueBudgetUnverifiable):
@@ -1647,6 +1686,7 @@ func (s *Service) cloneLocked(e *execution) Execution {
 	view := e.view
 	view.Active = e.running
 	view.PendingComments = e.pendingCount()
+	view.EscalatedAttempts = slices.Clone(view.EscalatedAttempts)
 	view.Repositories = slices.Clone(view.Repositories)
 	for i := range view.Repositories {
 		view.Repositories[i].Files = slices.Clone(view.Repositories[i].Files)

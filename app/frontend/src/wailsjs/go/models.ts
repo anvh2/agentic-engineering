@@ -1566,6 +1566,7 @@ export namespace issues {
 	    attempt: number;
 	    settlementPending: boolean;
 	    firstAttempt: number;
+	    escalatedAttempts?: number[];
 	    metrics: Metrics;
 	    reviewRounds: number;
 	    maxReviewRounds: number;
@@ -1603,6 +1604,7 @@ export namespace issues {
 	        this.attempt = source["attempt"];
 	        this.settlementPending = source["settlementPending"];
 	        this.firstAttempt = source["firstAttempt"];
+	        this.escalatedAttempts = source["escalatedAttempts"];
 	        this.metrics = this.convertValues(source["metrics"], Metrics);
 	        this.reviewRounds = source["reviewRounds"];
 	        this.maxReviewRounds = source["maxReviewRounds"];

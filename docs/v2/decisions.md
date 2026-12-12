@@ -192,3 +192,33 @@ The runtime ran three mechanisms that added processes, turns and state without a
 - **Verdict reminder turn.** A review turn that records no verdict fails the review with `IssueReviewMissing` instead of buying a second turn to ask for one. Retry continues the reviewer's session.
 
 The offline verification executor and other code with no production caller were removed in the same series (dead-code pass, no ADR needed).
+
+## ADR-016 — An escalation waits for the Director without using up an attempt
+
+Date: 2026-12-12. Status: accepted (Director decision on the [M1 extensibility hardening proposal](m1-extensibility-hardening.md), H1).
+
+Before this change, an agent's request for a decision ended the attempt as a failure, used one of the three attempts of a worktree, and was reported as a failure. Three escalations forced a fresh start, which loses the native sessions.
+
+- **What escalates** (`CauseEscalation`):
+  - a `BLOCKED:` handoff, which reports something outside the assignee's control;
+  - a reviewer who keeps a finding the assignee disputed on unchanged content.
+- **What stays a failure:**
+  - an unchanged resubmission without a dispute (no progress);
+  - exhausted review rounds;
+  - runtime and native errors;
+  - limits, budgets and checkpoint failures.
+- **Persisted model unchanged.** The phase stays `FAILED` and the attempt row stays `FAILED`; no migration. The cause is part of the checkpoint view, and the escalated attempts are listed in `escalatedAttempts`. A `WAITING` phase is deferred to M2 #196.
+- **Retry limit.** The retry limit counts the attempts of the current worktrees minus the escalated ones.
+- **Resuming.**
+  - **Authorization.** Resuming an escalation needs the Director's decision: a comment addressed to an agent, waiting for delivery. Without one, `Start` returns `IssueEscalationNeedsDecision` and nothing runs. Nothing resumes an escalation automatically. A fresh start is the Director's other choice and needs no comment.
+  - **What a resume keeps.** It continues the same worktree and native sessions. It keeps the review rounds already used, so it gets no new round budget, and it keeps the cumulative spend and the history. It drops the stale rejection, as every retry does, because the Director's decision is new input.
+- **Reporting.** The cause and `escalatedAttempts` are on the issue view. The run span carries `cause=ESCALATION`. The Execution panel reads "Waiting for your decision" instead of "Execution failed".
+
+Tests: `tests/execution/escalation_test.go` covers:
+
+- an escalation loop past the attempt limit, with a restart;
+- mixed failures and escalations;
+- which outcomes escalate;
+- a fresh start after an escalation.
+
+`TestEscalationResumeKeepsItsRoundsAndDropsTheStaleRejection` covers the resume after a dispute.

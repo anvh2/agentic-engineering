@@ -551,6 +551,10 @@ func (s *Service) traceRunEnd(e *execution, err error) {
 	for k, v := range errorAttributes(err) {
 		attrs[k] = v
 	}
+	if e.view.Cause != "" {
+		// Escalations are reported apart from failures.
+		attrs["cause"] = string(e.view.Cause)
+	}
 	status := spanStatus(err)
 	if e.view.Phase == PhaseStopped {
 		status = observability.SpanStatusStopped

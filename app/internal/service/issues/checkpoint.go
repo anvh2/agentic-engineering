@@ -350,6 +350,7 @@ func cloneAttempt(e *execution) *execution {
 	out := *e
 	out.trace, out.runSpan, out.span, out.turnSeq = nil, nil, nil, 0 // a retry is a new trace
 	out.view.Activity = slices.Clone(e.view.Activity)
+	out.view.EscalatedAttempts = slices.Clone(e.view.EscalatedAttempts)
 	out.pending = maps.Clone(e.pending)
 	out.commentsSeen = maps.Clone(e.commentsSeen)
 	out.receipts = maps.Clone(e.receipts)

@@ -66,6 +66,12 @@ const (
 	CauseBudget Cause = "BUDGET"
 	// CauseCheckpoint means the execution's progress could not be saved.
 	CauseCheckpoint Cause = "CHECKPOINT_FAILURE"
+	// CauseEscalation means the agents asked the Director for a decision: the
+	// assignee reported a blocker outside its control, or the reviewer kept a
+	// finding the assignee disputed. It is not an execution failure: the
+	// attempt does not count toward the retry limit, and it resumes only with
+	// the Director's decision.
+	CauseEscalation Cause = "ESCALATION"
 )
 
 // StartRequest is what the Director's board knows about an issue.
@@ -287,6 +293,9 @@ type Execution struct {
 	// FirstAttempt is the attempt that began the current worktrees; the retry
 	// limit counts from it.
 	FirstAttempt int `json:"firstAttempt"`
+	// EscalatedAttempts are the attempts that ended in an escalation to the
+	// Director, in order. The retry limit does not count them.
+	EscalatedAttempts []int `json:"escalatedAttempts,omitempty"`
 	// Metrics totals the runs of the current attempt apart from earlier ones.
 	Metrics         Metrics           `json:"metrics"`
 	ReviewRounds    int               `json:"reviewRounds"`

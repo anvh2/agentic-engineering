@@ -1,6 +1,13 @@
 # M1 runtime extensibility hardening: proposal
 
-Status: **proposal, awaiting the Director's decision.** Nothing here is implemented except the tests named as existing. Date: 2026-12-12, PR #168.
+Status: **decided on 2026-12-12.**
+
+- H1 was approved with conditions and is implemented ([ADR-016](decisions.md)).
+- H2 is accepted temporarily: chat usage persistence goes to a separate issue.
+- Selective review is deferred to M2 #195. Its verification policy (section 3) is **not approved**.
+- Module boundaries, the objective scope, the mutexes, the notification mechanism and the separate stores stay as they are.
+
+Date: 2026-12-12, PR #168.
 
 The [M2 readiness audit](evidence/m2-readiness-audit-2026-12-12.md) is the baseline and is not repeated here. This document covers the eight constraints the Director named. For each one it gives:
 

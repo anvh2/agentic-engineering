@@ -249,15 +249,15 @@ func TestS6PausesAndBudgetStopsEndWithASummary(t *testing.T) {
 	})
 }
 
-// A retry after an escalation starts without the earlier rejection: the
-// Director's guidance is new input, so the same content gets a normal round.
-// Each outcome has its own summary.
-func TestRetryAfterEscalationIsNotJudgedByTheStaleRejection(t *testing.T) {
+// A retry after no progress starts without the earlier rejection: the
+// Director's retry is new input, so the same content gets a normal round in a
+// new round budget. Each outcome has its own summary.
+func TestRetryAfterNoProgressIsNotJudgedByTheStaleRejection(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	reviewer := kindOf(f.Harnesses.ReviewerHarness)
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
-	f.AssigneeAdapter().Queue(resubmit(disputeHandoff, nil))
+	f.AssigneeAdapter().Queue(resubmit("Resubmitted.", nil))
 	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
 	f.Start(t)
 	f.Wait(t, issues.PhaseFailed)
@@ -274,6 +274,42 @@ func TestRetryAfterEscalationIsNotJudgedByTheStaleRejection(t *testing.T) {
 	}
 	got := summaries(view)
 	if len(got) != 2 || !strings.Contains(got[0], "attempt 1. Outcome: FAILED") || !strings.Contains(got[1], "attempt 2. Outcome: IN_REVIEW") {
+		t.Fatalf("one summary per outcome: %q", got)
+	}
+}
+
+// A disputed finding escalates to the Director. Resumed with the Director's
+// decision, the same content is not judged by the stale rejection either, but
+// the escalation gets no new round budget: the rounds already used still
+// count, so the next rejection exhausts them instead of escalating again.
+func TestEscalationResumeKeepsItsRoundsAndDropsTheStaleRejection(t *testing.T) {
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
+	reviewer := kindOf(f.Harnesses.ReviewerHarness)
+	f.AssigneeAdapter().Queue(f.Implement(change))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
+	f.AssigneeAdapter().Queue(resubmit(disputeHandoff, nil))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
+	f.Start(t)
+	if view := f.Wait(t, issues.PhaseFailed); view.Cause != issues.CauseEscalation || view.ReviewRounds != 2 {
+		t.Fatalf("cause %q, rounds %d", view.Cause, view.ReviewRounds)
+	}
+
+	if _, err := f.Service.Comment(context.Background(), f.IssueID, uuid.NewString(), "@dev explain why lib.txt is right, with the command output"); err != nil {
+		t.Fatal(err)
+	}
+	f.AssigneeAdapter().Queue(resubmit("Resubmitted after the Director's guidance.", nil))
+	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
+	f.Start(t)
+	view := f.Wait(t, issues.PhaseFailed)
+
+	if got := purposesOf(view)[4:]; view.Attempt != 2 || !slices.Equal(got, []string{"revise", "review"}) {
+		t.Fatalf("attempt=%d runs after the resume=%v", view.Attempt, got)
+	}
+	if view.Error != erp.IssueReviewRounds.Error() || view.ReviewRounds != 3 || view.Cause != "" {
+		t.Fatalf("error %q, rounds %d, cause %q", view.Error, view.ReviewRounds, view.Cause)
+	}
+	got := summaries(view)
+	if len(got) != 2 || !strings.Contains(got[0], "attempt 1. Outcome: FAILED") || !strings.Contains(got[1], "attempt 2. Outcome: FAILED") {
 		t.Fatalf("one summary per outcome: %q", got)
 	}
 }
