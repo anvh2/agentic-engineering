@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -39,7 +40,7 @@ func TestExecutionCheckpointAndIssueLifecycleCommitTogether(t *testing.T) {
 	if err := db.SaveWorkingIssue(ctx, issue); err != nil {
 		t.Fatal(err)
 	}
-	original := store.ExecutionCheckpoint{
+	original := wfmodel.ExecutionCheckpoint{
 		UID:      "00000000-0000-4000-8000-000000000002",
 		IssueUID: issue.ID,
 		Attempt:  1,

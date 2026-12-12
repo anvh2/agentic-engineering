@@ -10,9 +10,14 @@ import (
 )
 
 // Translate maps a store error to the public error a service returns. Public
-// errors and cancellation pass through; anything else is logged and hidden
+// errors (erp.Code) and cancellation pass through; anything else is logged and hidden
 // behind erp.Internal.
 func Translate(log logr.Logger, operation string, err error) error {
+	return TranslateAs(log, operation, err, erp.Internal)
+}
+
+// TranslateAs is Translate with the public error an unexpected failure becomes.
+func TranslateAs(log logr.Logger, operation string, err error, unexpected error) error {
 	if err == nil {
 		return nil
 	}
@@ -22,12 +27,10 @@ func Translate(log logr.Logger, operation string, err error) error {
 	if errors.Is(err, ErrStale) {
 		return erp.Conflict
 	}
-	for _, expected := range []error{erp.Unauthenticated, erp.NotFound, erp.Conflict, erp.InvalidArgument,
-		erp.Forbidden, context.Canceled, context.DeadlineExceeded} {
-		if errors.Is(err, expected) {
-			return err
-		}
+	var public erp.Code
+	if errors.As(err, &public) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
 	}
 	log.WithValues("operation", operation).Error(err, "operation failed")
-	return erp.Internal
+	return unexpected
 }

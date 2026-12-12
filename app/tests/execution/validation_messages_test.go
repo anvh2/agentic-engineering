@@ -27,7 +27,7 @@ func TestEachInvalidCommentAndIssueEditHasItsOwnMessage(t *testing.T) {
 	_, longNote := f.Service.Accept(ctx, f.IssueID, strings.Repeat("n", collaboration.MaxSummaryBytes))
 	untitled := boardIssue(t, f)
 	untitled.Title = " "
-	_, noTitle := f.Service.SaveIssue(ctx, untitled)
+	_, noTitle := f.Work.Save(ctx, untitled)
 
 	messages := map[string]string{}
 	for name, tc := range map[string]struct {

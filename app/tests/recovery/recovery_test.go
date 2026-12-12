@@ -12,6 +12,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
@@ -45,7 +46,7 @@ type brokenExecutions struct {
 	query string
 }
 
-func (b brokenExecutions) LoadExecutions(ctx context.Context) ([]store.ExecutionCheckpoint, error) {
+func (b brokenExecutions) LoadExecutions(ctx context.Context) ([]wfmodel.ExecutionCheckpoint, error) {
 	if b.query == "load" {
 		return nil, errDatabase
 	}
@@ -59,7 +60,7 @@ func (b brokenExecutions) ExecutionRunAttempts(ctx context.Context, uid string) 
 	return b.Executions.ExecutionRunAttempts(ctx, uid)
 }
 
-func (b brokenExecutions) RecentExecutionEvents(ctx context.Context, uid string, limit int) ([]store.ExecutionEvent, error) {
+func (b brokenExecutions) RecentExecutionEvents(ctx context.Context, uid string, limit int) ([]wfmodel.ExecutionEvent, error) {
 	if b.query == "events" {
 		return nil, errDatabase
 	}
@@ -105,7 +106,7 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := store.ExecutionCheckpoint{
+	record := wfmodel.ExecutionCheckpoint{
 		UID:      "00000000-0000-4000-8000-000000000002",
 		IssueUID: issue.ID,
 		Phase:    string(issues.PhaseImplementing),

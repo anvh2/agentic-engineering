@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -58,7 +59,7 @@ func TestStreamingLoadKeepsEveryEventInOrder(t *testing.T) {
 			latencies[i] = make([]time.Duration, 0, perStream)
 			for sequence := 1; sequence <= perStream; sequence++ {
 				begin := time.Now()
-				err := writer.Enqueue(ctx, store.ExecutionEvent{
+				err := writer.Enqueue(ctx, wfmodel.ExecutionEvent{
 					TurnID: streamTurn(i), Sequence: sequence, Kind: "item.completed",
 					Payload: `[{"Kind":"command","Command":"go test ./..."}]`, At: "2026-12-01T00:00:00Z",
 				})

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
+	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -71,7 +72,7 @@ func (f *deliveryFixture) checkpoint(phase string, attempt int) {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	cp := store.ExecutionCheckpoint{UID: executionUID, IssueUID: issueUID, Phase: phase, Attempt: attempt, Data: []byte("{}")}
+	cp := wfmodel.ExecutionCheckpoint{UID: executionUID, IssueUID: issueUID, Phase: phase, Attempt: attempt, Data: []byte("{}")}
 	if len(saved) == 1 {
 		cp.Version = saved[0].Version
 	}

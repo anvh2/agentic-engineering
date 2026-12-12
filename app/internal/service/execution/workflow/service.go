@@ -30,6 +30,7 @@ import (
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
+	"github.com/anvh2/agentic-engineering/app/internal/service/project"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
@@ -98,7 +99,6 @@ func (s *Service) PreviewExecutionContext(ctx context.Context, agentID, projectI
 
 const (
 	defaultMaxReviewRounds = 3
-	maxRepositories        = 16
 	maxActivity            = 1000
 	maxCommands            = 500
 	maxAttempts            = 3
@@ -1205,7 +1205,7 @@ func (s *Service) hydrate(ctx context.Context, view Execution, history []string,
 }
 
 // conversationMessage converts a durable conversation message to its view.
-func conversationMessage(m store.ConversationMessage) Message {
+func conversationMessage(m collmodel.ConversationMessage) Message {
 	out := Message{
 		Attempt: m.Attempt, Seq: m.Seq, From: m.From, To: m.To, Body: m.Body, At: m.At.Format(time.RFC3339Nano),
 		RequestID: m.RequestID, FromName: m.FromName, FromHarness: m.FromHarness, FromDuty: m.FromDuty,
@@ -1347,8 +1347,8 @@ func (s *Service) assignment(ctx context.Context, req StartRequest) (team.Profil
 }
 
 func (s *Service) resolveRepositories(ctx context.Context, repositories []workspace.Repository) ([]workspace.Repository, error) {
-	if len(repositories) == 0 || len(repositories) > maxRepositories {
-		return nil, fmt.Errorf("%w: link 1 to %d repositories", erp.IssueRepositoryRequired, maxRepositories)
+	if len(repositories) == 0 || len(repositories) > project.MaxRepositories {
+		return nil, fmt.Errorf("%w: link 1 to %d repositories", erp.IssueRepositoryRequired, project.MaxRepositories)
 	}
 	out := make([]workspace.Repository, 0, len(repositories))
 	seen := map[string]bool{}

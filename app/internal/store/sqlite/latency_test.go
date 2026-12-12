@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -44,7 +45,7 @@ func BenchmarkCriticalWriteUnderStreaming(b *testing.B) {
 				go func() {
 					defer wait.Done()
 					for sequence := 1; ; sequence++ {
-						event := store.ExecutionEvent{
+						event := wfmodel.ExecutionEvent{
 							TurnID:   streamTurn(i),
 							Sequence: sequence,
 							Kind:     "item.completed",

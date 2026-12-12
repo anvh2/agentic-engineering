@@ -87,7 +87,7 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 	}
 	cfg.DataDir, cfg.NativeTurnLimit = dir, 1
 	log := logr.Discard()
-	service, agents, stop, err := cmd.StartAcceptanceRuntime(ctx, cfg, log)
+	service, board, agents, stop, err := cmd.StartAcceptanceRuntime(ctx, cfg, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 		Name:         "Acceptance fixture",
 		Repositories: []projectmodel.Repository{{ID: "fixture-repository", Name: "fixture", Path: fixture}},
 	}
-	if _, err := service.Projects(ctx, []projectmodel.Project{project}); err != nil {
+	if _, err := board.Projects.Save(ctx, []projectmodel.Project{project}); err != nil {
 		t.Fatal(err)
 	}
 	issue := working.Issue{
@@ -136,7 +136,7 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 		WorkspacePolicy: working.Current,
 		CommitPolicy:    working.NoCommits,
 	}
-	if _, err := service.SaveIssue(ctx, issue); err != nil {
+	if _, err := board.Issues.Save(ctx, issue); err != nil {
 		t.Fatal(err)
 	}
 	req := issues.StartRequest{IssueID: issue.ID}

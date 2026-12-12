@@ -11,19 +11,17 @@ import (
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	"github.com/anvh2/agentic-engineering/app/internal/service/project"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team/doctor"
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/work"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // IssueService is the trusted issue API available to the desktop.
 type IssueService interface {
-	Projects(context.Context, []projectmodel.Project) ([]projectmodel.Project, error)
-	Board(context.Context) ([]working.Issue, error)
-	SaveIssue(context.Context, working.Issue) (working.Issue, error)
-	CompleteManually(ctx context.Context, issueID, reason string, revision int64) (working.Issue, error)
 	Start(context.Context, issues.StartRequest) (issues.Execution, error)
 	Stop(string) (issues.Execution, error)
 	Comment(context.Context, string, string, string) (issues.CommentResult, error)
@@ -38,17 +36,25 @@ type IssueService interface {
 	PreviewLaunch(context.Context, string, []string) (issues.LaunchPreview, error)
 }
 
-type IssueRuntime struct {
-	session        *Session
-	ready          func() (IssueService, error)
-	readyTeam      func() (*team.Registry, error)
-	readySettings  func() (*configsvc.Service, error)
-	readyLibrary   func() (*knowledge.Library, error)
-	configurePaths func(map[string]string)
+// IssueSources resolve the services the issue runtime calls. Each returns
+// erp.NotReady until the application finished starting.
+type IssueSources struct {
+	Issues         func() (IssueService, error)
+	Projects       func() (*project.Service, error)
+	Work           func() (*work.Service, error)
+	Team           func() (*team.Registry, error)
+	Settings       func() (*configsvc.Service, error)
+	Library        func() (*knowledge.Library, error)
+	ConfigurePaths func(map[string]string)
 }
 
-func NewIssueRuntime(session *Session, ready func() (IssueService, error), readyTeam func() (*team.Registry, error), readySettings func() (*configsvc.Service, error), readyLibrary func() (*knowledge.Library, error), configurePaths func(map[string]string)) *IssueRuntime {
-	return &IssueRuntime{session: session, ready: ready, readyTeam: readyTeam, readySettings: readySettings, readyLibrary: readyLibrary, configurePaths: configurePaths}
+type IssueRuntime struct {
+	session *Session
+	sources IssueSources
+}
+
+func NewIssueRuntime(session *Session, sources IssueSources) *IssueRuntime {
+	return &IssueRuntime{session: session, sources: sources}
 }
 
 func (r *IssueRuntime) current() (IssueService, context.Context, error) {
@@ -56,7 +62,7 @@ func (r *IssueRuntime) current() (IssueService, context.Context, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	service, err := r.ready()
+	service, err := r.sources.Issues()
 	return service, ctx, err
 }
 
@@ -65,7 +71,7 @@ func (r *IssueRuntime) ListTeamAgents() ([]team.Profile, error) {
 	if err != nil {
 		return nil, err
 	}
-	registry, err := r.readyTeam()
+	registry, err := r.sources.Team()
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +84,7 @@ func (r *IssueRuntime) TeamAgentActivity() ([]teammodel.AgentActivity, error) {
 	if err != nil {
 		return nil, err
 	}
-	registry, err := r.readyTeam()
+	registry, err := r.sources.Team()
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +97,7 @@ func (r *IssueRuntime) ListInactiveTeamAgents() ([]team.Profile, error) {
 	if err != nil {
 		return nil, err
 	}
-	registry, err := r.readyTeam()
+	registry, err := r.sources.Team()
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +110,7 @@ func (r *IssueRuntime) SetTeamAgentActive(id string, active bool) error {
 	if err != nil {
 		return err
 	}
-	registry, err := r.readyTeam()
+	registry, err := r.sources.Team()
 	if err != nil {
 		return err
 	}
@@ -117,7 +123,7 @@ func (r *IssueRuntime) DeleteTeamAgent(id string) error {
 	if err != nil {
 		return err
 	}
-	registry, err := r.readyTeam()
+	registry, err := r.sources.Team()
 	if err != nil {
 		return err
 	}
@@ -129,7 +135,7 @@ func (r *IssueRuntime) SaveTeamAgents(profiles []team.Profile) error {
 	if err != nil {
 		return err
 	}
-	registry, err := r.readyTeam()
+	registry, err := r.sources.Team()
 	if err != nil {
 		return err
 	}
@@ -143,7 +149,7 @@ func (r *IssueRuntime) SelectedProject(project string, save bool) (string, error
 	if err != nil {
 		return "", err
 	}
-	settings, err := r.readySettings()
+	settings, err := r.sources.Settings()
 	if err != nil {
 		return "", err
 	}
@@ -157,7 +163,7 @@ func (r *IssueRuntime) ConfigureHarnessPaths(paths map[string]string) (map[strin
 	if err != nil {
 		return nil, err
 	}
-	settings, err := r.readySettings()
+	settings, err := r.sources.Settings()
 	if err != nil {
 		return nil, err
 	}
@@ -165,43 +171,63 @@ func (r *IssueRuntime) ConfigureHarnessPaths(paths map[string]string) (map[strin
 	if err != nil {
 		return nil, err
 	}
-	r.configurePaths(saved)
+	r.sources.ConfigurePaths(saved)
 	return saved, nil
 }
 
+// WorkingProjects saves the given projects, if any, and returns every project.
 func (r *IssueRuntime) WorkingProjects(records []projectmodel.Project) ([]projectmodel.Project, error) {
-	service, ctx, err := r.current()
+	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err
 	}
-	return service.Projects(ctx, records)
+	projects, err := r.sources.Projects()
+	if err != nil {
+		return nil, err
+	}
+	if len(records) == 0 {
+		return projects.List(ctx)
+	}
+	return projects.Save(ctx, records)
 }
 
 func (r *IssueRuntime) ListWorkingIssues() ([]working.Issue, error) {
-	service, ctx, err := r.current()
+	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err
 	}
-	return service.Board(ctx)
+	board, err := r.sources.Work()
+	if err != nil {
+		return nil, err
+	}
+	return board.Board(ctx)
 }
 
 func (r *IssueRuntime) SaveWorkingIssue(record working.Issue) (working.Issue, error) {
-	service, ctx, err := r.current()
+	ctx, err := r.session.get()
 	if err != nil {
 		return working.Issue{}, err
 	}
-	return service.SaveIssue(ctx, record)
+	board, err := r.sources.Work()
+	if err != nil {
+		return working.Issue{}, err
+	}
+	return board.Save(ctx, record)
 }
 
 // CompleteIssueManually is the Director's confirmed override that moves an
 // issue without an accepted execution to Done, with the reason kept in its
 // activity history.
 func (r *IssueRuntime) CompleteIssueManually(issueID, reason string, revision int64) (working.Issue, error) {
-	service, ctx, err := r.current()
+	ctx, err := r.session.get()
 	if err != nil {
 		return working.Issue{}, err
 	}
-	result, err := service.CompleteManually(ctx, issueID, reason, revision)
+	board, err := r.sources.Work()
+	if err != nil {
+		return working.Issue{}, err
+	}
+	result, err := board.CompleteManually(ctx, issueID, reason, revision)
 	return result, issues.PublicError(err)
 }
 
@@ -315,7 +341,7 @@ func (r *IssueRuntime) WorkingRoles(records map[string]string) (map[string]strin
 	if err != nil {
 		return nil, err
 	}
-	registry, err := r.readyTeam()
+	registry, err := r.sources.Team()
 	if err != nil {
 		return nil, err
 	}
@@ -329,7 +355,7 @@ func (r *IssueRuntime) WorkingRoleRecords() ([]teammodel.RoleRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	registry, err := r.readyTeam()
+	registry, err := r.sources.Team()
 	if err != nil {
 		return nil, err
 	}
@@ -341,7 +367,7 @@ func (r *IssueRuntime) WorkingGlobalKnowledge(kind string, records map[string]st
 	if err != nil {
 		return nil, err
 	}
-	library, err := r.readyLibrary()
+	library, err := r.sources.Library()
 	if err != nil {
 		return nil, err
 	}
@@ -355,7 +381,7 @@ func (r *IssueRuntime) DeleteWorkingGlobalKnowledge(kind, name string) (map[stri
 	if err != nil {
 		return nil, err
 	}
-	library, err := r.readyLibrary()
+	library, err := r.sources.Library()
 	if err != nil {
 		return nil, err
 	}
@@ -367,7 +393,7 @@ func (r *IssueRuntime) WorkingKnowledgeSource(source map[string]string) (map[str
 	if err != nil {
 		return nil, err
 	}
-	library, err := r.readyLibrary()
+	library, err := r.sources.Library()
 	if err != nil {
 		return nil, err
 	}
@@ -379,7 +405,7 @@ func (r *IssueRuntime) WorkingDesktopSettings(settings configuration.DesktopSett
 	if err != nil {
 		return configuration.DesktopSettings{}, err
 	}
-	service, err := r.readySettings()
+	service, err := r.sources.Settings()
 	if err != nil {
 		return configuration.DesktopSettings{}, err
 	}
@@ -403,7 +429,7 @@ func (r *IssueRuntime) WorkingRoleSkillPreferences(role, harness string) ([]stri
 	if err != nil {
 		return nil, err
 	}
-	registry, err := r.readyTeam()
+	registry, err := r.sources.Team()
 	if err != nil {
 		return nil, err
 	}
@@ -416,7 +442,7 @@ func (r *IssueRuntime) SaveWorkingRoleSkillPreferences(role, harness string, nam
 	if err != nil {
 		return err
 	}
-	registry, err := r.readyTeam()
+	registry, err := r.sources.Team()
 	if err != nil {
 		return err
 	}

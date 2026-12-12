@@ -18,7 +18,7 @@ func TestSavingAProjectRefusesAnUnusableNewRepositoryPath(t *testing.T) {
 	ctx := context.Background()
 	stored := func() []projectmodel.Project {
 		t.Helper()
-		projects, err := f.Service.Projects(ctx, nil)
+		projects, err := f.Projects.List(ctx)
 		if err != nil || len(projects) == 0 {
 			t.Fatalf("projects = %+v, %v", projects, err)
 		}
@@ -39,7 +39,7 @@ func TestSavingAProjectRefusesAnUnusableNewRepositoryPath(t *testing.T) {
 	for name, path := range map[string]string{
 		"nonexistent": filepath.Join(plain, "missing"), "plain directory": plain, "file": file, "relative": "relative/path",
 	} {
-		if _, err := f.Service.Projects(ctx, adding(path)); !errors.Is(err, erp.RepositoryPathInvalid) {
+		if _, err := f.Projects.Save(ctx, adding(path)); !errors.Is(err, erp.RepositoryPathInvalid) {
 			t.Fatalf("%s path: %v", name, err)
 		}
 		if got := stored(); len(got[0].Repositories) != len(before[0].Repositories) {
@@ -49,7 +49,7 @@ func TestSavingAProjectRefusesAnUnusableNewRepositoryPath(t *testing.T) {
 
 	added := t.TempDir()
 	execfixture.Git(t, added, "init", "-q")
-	saved, err := f.Service.Projects(ctx, adding(added))
+	saved, err := f.Projects.Save(ctx, adding(added))
 	if err != nil || len(saved[0].Repositories) != len(before[0].Repositories)+1 {
 		t.Fatalf("a Git root: %+v, %v", saved, err)
 	}
@@ -60,7 +60,7 @@ func TestSavingAProjectRefusesAnUnusableNewRepositoryPath(t *testing.T) {
 	}
 	renamed := stored()
 	renamed[0].Name = "Renamed"
-	saved, err = f.Service.Projects(ctx, renamed)
+	saved, err = f.Projects.Save(ctx, renamed)
 	if err != nil || saved[0].Name != "Renamed" {
 		t.Fatalf("save beside a missing stored checkout: %v", err)
 	}

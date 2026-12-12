@@ -52,7 +52,7 @@ func TestReassignmentKeepsTheFirstAgentsHistoryAndSpend(t *testing.T) {
 		t.Fatal(err)
 	}
 	issue.Assignee = second.ID
-	if _, err := f.Service.SaveIssue(ctx, issue); err != nil {
+	if _, err := f.Work.Save(ctx, issue); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.Service.Start(ctx, issues.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueRetryChanged) {

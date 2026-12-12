@@ -7,8 +7,8 @@ import (
 
 	"github.com/google/uuid"
 
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
-	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -100,7 +100,7 @@ func assertDelivered(t *testing.T, f *execfixture.Fixture, requestID, recipient 
 		t.Fatalf("request %s stored %d times", requestID, len(found))
 	}
 	deliveries := found[0].Deliveries
-	if len(deliveries) != 1 || deliveries[0].Recipient != recipient || deliveries[0].Status != store.MessageDeliveryDelivered {
+	if len(deliveries) != 1 || deliveries[0].Recipient != recipient || deliveries[0].Status != collmodel.MessageDeliveryDelivered {
 		t.Fatalf("deliveries of %s = %+v, want one DELIVERED to %s", requestID, deliveries, recipient)
 	}
 }

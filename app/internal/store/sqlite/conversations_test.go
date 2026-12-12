@@ -11,6 +11,7 @@ import (
 
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -49,7 +50,7 @@ func newConversationFixture(t *testing.T) *conversationFixture {
 		t.Fatal(err)
 	}
 	f := &conversationFixture{db: db, ctx: ctx, at: time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC)}
-	cp := store.ExecutionCheckpoint{UID: conversationExecutionUID, IssueUID: issue.ID,
+	cp := wfmodel.ExecutionCheckpoint{UID: conversationExecutionUID, IssueUID: issue.ID,
 		ObjectiveID: "obj_1", Attempt: 1, Phase: "PREPARING", Data: []byte("{}")}
 	if err := db.SaveExecution(ctx, cp); err != nil {
 		t.Fatal(err)
@@ -106,7 +107,7 @@ func (f *conversationFixture) mustWrite(t *testing.T, objective, key, body strin
 	return seq
 }
 
-func bodies(messages []store.ConversationMessage) []string {
+func bodies(messages []collmodel.ConversationMessage) []string {
 	out := make([]string, len(messages))
 	for i, m := range messages {
 		out[i] = m.Body
@@ -139,7 +140,7 @@ func TestConversationPagesBoundedAttributedAndIdempotentAcrossObjectives(t *test
 	for _, body := range []string{"four", "five"} {
 		f.mustWrite(t, "obj_2", body, body, 2)
 	}
-	all, err := f.db.ConversationMessages(f.ctx, store.ConversationQuery{IssueUID: conversationIssue, Limit: 100})
+	all, err := f.db.ConversationMessages(f.ctx, collmodel.ConversationQuery{IssueUID: conversationIssue, Limit: 100})
 	if err != nil || all.HasMore {
 		t.Fatalf("all messages: %+v %v", all, err)
 	}
@@ -155,7 +156,7 @@ func TestConversationPagesBoundedAttributedAndIdempotentAcrossObjectives(t *test
 	var walked []string
 	var before int64
 	for pages := 0; ; pages++ {
-		page, err := f.db.ConversationMessages(f.ctx, store.ConversationQuery{IssueUID: conversationIssue, BeforeSeq: before, Limit: 2})
+		page, err := f.db.ConversationMessages(f.ctx, collmodel.ConversationQuery{IssueUID: conversationIssue, BeforeSeq: before, Limit: 2})
 		if err != nil || len(page.Messages) > 2 || pages > 3 {
 			t.Fatalf("page %d: %+v %v", pages, page, err)
 		}
@@ -169,7 +170,7 @@ func TestConversationPagesBoundedAttributedAndIdempotentAcrossObjectives(t *test
 		t.Fatalf("paged conversation = %v, want %v", walked, want)
 	}
 
-	second, err := f.db.ConversationMessages(f.ctx, store.ConversationQuery{IssueUID: conversationIssue, Attempt: 2, Limit: 100})
+	second, err := f.db.ConversationMessages(f.ctx, collmodel.ConversationQuery{IssueUID: conversationIssue, Attempt: 2, Limit: 100})
 	if err != nil || !slices.Equal(bodies(second.Messages), []string{"four", "five"}) {
 		t.Fatalf("attempt 2: %+v %v", second, err)
 	}
@@ -177,7 +178,7 @@ func TestConversationPagesBoundedAttributedAndIdempotentAcrossObjectives(t *test
 	if err != nil || len(attempts) != 2 || attempts[0].Messages != 3 || attempts[1].Messages != 2 || attempts[1].Attempt != 2 {
 		t.Fatalf("attempts: %+v %v", attempts, err)
 	}
-	other, err := f.db.ConversationMessages(f.ctx, store.ConversationQuery{IssueUID: "00000000-0000-4000-8000-0000000000ff", Limit: 100})
+	other, err := f.db.ConversationMessages(f.ctx, collmodel.ConversationQuery{IssueUID: "00000000-0000-4000-8000-0000000000ff", Limit: 100})
 	if err != nil || len(other.Messages) != 0 || other.HasMore {
 		t.Fatalf("unrelated conversation: %+v %v", other, err)
 	}
@@ -188,38 +189,38 @@ func TestConversationPageCarriesDeliveryStatePerRecipient(t *testing.T) {
 	first := f.mustWrite(t, "obj_1", "first", "first", 1)
 	second := f.mustWrite(t, "obj_1", "second", "second", 1)
 	f.mustWrite(t, "obj_1", "third", "no recipient", 1)
-	save := func(d ...store.MessageDelivery) {
+	save := func(d ...collmodel.MessageDelivery) {
 		t.Helper()
 		if err := f.db.SaveMessageDeliveries(f.ctx, d); err != nil {
 			t.Fatal(err)
 		}
 	}
-	save(store.MessageDelivery{MessageSeq: first, Recipient: "dev", Status: store.MessageDeliveryQueued},
-		store.MessageDelivery{MessageSeq: first, Recipient: "rev", Status: store.MessageDeliveryQueued},
-		store.MessageDelivery{MessageSeq: second, Recipient: "dev", Status: store.MessageDeliveryQueued})
+	save(collmodel.MessageDelivery{MessageSeq: first, Recipient: "dev", Status: collmodel.MessageDeliveryQueued},
+		collmodel.MessageDelivery{MessageSeq: first, Recipient: "rev", Status: collmodel.MessageDeliveryQueued},
+		collmodel.MessageDelivery{MessageSeq: second, Recipient: "dev", Status: collmodel.MessageDeliveryQueued})
 	// A later state replaces the earlier one for that recipient only.
-	save(store.MessageDelivery{MessageSeq: first, Recipient: "dev", Status: store.MessageDeliveryFailed, Error: "provider unavailable"})
-	save(store.MessageDelivery{MessageSeq: first, Recipient: "dev", Status: store.MessageDeliveryDelivered})
+	save(collmodel.MessageDelivery{MessageSeq: first, Recipient: "dev", Status: collmodel.MessageDeliveryFailed, Error: "provider unavailable"})
+	save(collmodel.MessageDelivery{MessageSeq: first, Recipient: "dev", Status: collmodel.MessageDeliveryDelivered})
 
-	page, err := f.db.ConversationMessages(f.ctx, store.ConversationQuery{IssueUID: conversationIssue, Limit: 10})
+	page, err := f.db.ConversationMessages(f.ctx, collmodel.ConversationQuery{IssueUID: conversationIssue, Limit: 10})
 	if err != nil || len(page.Messages) != 3 {
 		t.Fatalf("page: %+v %v", page, err)
 	}
 	got := page.Messages[0].Deliveries
-	if len(got) != 2 || got[0].Recipient != "dev" || got[0].Status != store.MessageDeliveryDelivered || got[0].Error != "" ||
-		got[1].Recipient != "rev" || got[1].Status != store.MessageDeliveryQueued {
+	if len(got) != 2 || got[0].Recipient != "dev" || got[0].Status != collmodel.MessageDeliveryDelivered || got[0].Error != "" ||
+		got[1].Recipient != "rev" || got[1].Status != collmodel.MessageDeliveryQueued {
 		t.Fatalf("first message deliveries = %+v", got)
 	}
-	if got := page.Messages[1].Deliveries; len(got) != 1 || got[0].Status != store.MessageDeliveryQueued {
+	if got := page.Messages[1].Deliveries; len(got) != 1 || got[0].Status != collmodel.MessageDeliveryQueued {
 		t.Fatalf("second message deliveries = %+v", got)
 	}
 	if got := page.Messages[2].Deliveries; len(got) != 0 {
 		t.Fatalf("a message with no recipient has deliveries %+v", got)
 	}
-	if err := f.db.SaveMessageDeliveries(f.ctx, []store.MessageDelivery{{MessageSeq: first + 1000, Recipient: "dev", Status: store.MessageDeliveryQueued}}); err == nil {
+	if err := f.db.SaveMessageDeliveries(f.ctx, []collmodel.MessageDelivery{{MessageSeq: first + 1000, Recipient: "dev", Status: collmodel.MessageDeliveryQueued}}); err == nil {
 		t.Fatal("a delivery for a message that does not exist was stored")
 	}
-	if err := f.db.SaveMessageDeliveries(f.ctx, []store.MessageDelivery{{MessageSeq: first, Recipient: "dev", Status: "SENT"}}); err == nil {
+	if err := f.db.SaveMessageDeliveries(f.ctx, []collmodel.MessageDelivery{{MessageSeq: first, Recipient: "dev", Status: "SENT"}}); err == nil {
 		t.Fatal("an unknown delivery status was stored")
 	}
 }

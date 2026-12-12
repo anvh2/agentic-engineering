@@ -17,8 +17,8 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
-	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -47,7 +47,7 @@ func boardIssue(t *testing.T, f *execfixture.Fixture) working.Issue {
 
 // recorded is everything the failed execution left: its durable checkpoint and
 // the view with runs, usage, messages, activity and delivery.
-func recorded(t *testing.T, f *execfixture.Fixture) (store.ExecutionCheckpoint, string) {
+func recorded(t *testing.T, f *execfixture.Fixture) (wfmodel.ExecutionCheckpoint, string) {
 	t.Helper()
 	checkpoints, err := f.DB.LoadExecutions(context.Background())
 	if err != nil || len(checkpoints) != 1 {
@@ -79,7 +79,7 @@ func TestDirectorCompletesAFailedIssueWithoutChangingItsExecution(t *testing.T) 
 		}
 	}
 
-	done, err := f.Service.CompleteManually(ctx, f.IssueID, "  "+completionReason+"  ", issue.Revision)
+	done, err := f.Work.CompleteManually(ctx, f.IssueID, "  "+completionReason+"  ", issue.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestDirectorCompletesAFailedIssueWithoutChangingItsExecution(t *testing.T) 
 	unchanged("refused actions")
 
 	restored.Status = working.Todo
-	reopened, err := f.Service.SaveIssue(ctx, restored)
+	reopened, err := f.Work.Save(ctx, restored)
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
@@ -122,16 +122,16 @@ func TestManualCompletionReasonIsOptionalAndBounded(t *testing.T) {
 	f := failedReview(t)
 	ctx := context.Background()
 	issue := boardIssue(t, f)
-	if _, err := f.Service.CompleteManually(ctx, f.IssueID, strings.Repeat("a", 2001), issue.Revision); !errors.Is(err, erp.IssueCompletionReason) {
+	if _, err := f.Work.CompleteManually(ctx, f.IssueID, strings.Repeat("a", 2001), issue.Revision); !errors.Is(err, erp.IssueCompletionReason) {
 		t.Fatalf("oversized reason: %v", err)
 	}
-	if _, err := f.Service.CompleteManually(ctx, f.IssueID, completionReason, issue.Revision-1); !errors.Is(err, erp.Conflict) {
+	if _, err := f.Work.CompleteManually(ctx, f.IssueID, completionReason, issue.Revision-1); !errors.Is(err, erp.Conflict) {
 		t.Fatalf("stale revision: %v", err)
 	}
 	// The ordinary routes to Done keep their gates.
 	forced := issue
 	forced.Status = working.Done
-	if _, err := f.Service.SaveIssue(ctx, forced); err == nil {
+	if _, err := f.Work.Save(ctx, forced); err == nil {
 		t.Fatal("a board save moved a failed issue to Done")
 	}
 	if _, err := f.Service.Accept(ctx, f.IssueID, ""); !errors.Is(err, erp.IssueNotInReview) {
@@ -140,7 +140,7 @@ func TestManualCompletionReasonIsOptionalAndBounded(t *testing.T) {
 	if got := boardIssue(t, f); got.Status != working.InProgress || len(got.Completions) != 0 {
 		t.Fatalf("refusals changed the issue: %s %+v", got.Status, got.Completions)
 	}
-	done, err := f.Service.CompleteManually(ctx, f.IssueID, " \n\t ", issue.Revision)
+	done, err := f.Work.CompleteManually(ctx, f.IssueID, " \n\t ", issue.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestManualCompletionWaitsUntilTheExecutionHasStopped(t *testing.T) {
 	f.Start(t)
 	<-started
 	before := boardIssue(t, f)
-	if _, err := f.Service.CompleteManually(ctx, f.IssueID, completionReason, before.Revision); !errors.Is(err, erp.IssueCompletionNotAllowed) {
+	if _, err := f.Work.CompleteManually(ctx, f.IssueID, completionReason, before.Revision); !errors.Is(err, erp.IssueCompletionNotAllowed) {
 		t.Fatalf("override of a running execution: %v", err)
 	}
 	if got := boardIssue(t, f); got.Status != before.Status || len(got.Completions) != 0 {
@@ -189,7 +189,7 @@ func TestManualCompletionOfAResultInReviewNeitherAcceptsNorDiscardsIt(t *testing
 	ctx := context.Background()
 	complete := func(t *testing.T, f *execfixture.Fixture) {
 		t.Helper()
-		if _, err := f.Service.CompleteManually(ctx, f.IssueID, completionReason, boardIssue(t, f).Revision); err != nil {
+		if _, err := f.Work.CompleteManually(ctx, f.IssueID, completionReason, boardIssue(t, f).Revision); err != nil {
 			t.Fatal(err)
 		}
 		view := f.View(t)
@@ -213,7 +213,7 @@ func TestManualCompletionOfAResultInReviewNeitherAcceptsNorDiscardsIt(t *testing
 		complete(t, f)
 		reopen := boardIssue(t, f)
 		reopen.Status = working.Todo
-		if _, err := f.Service.SaveIssue(ctx, reopen); err == nil {
+		if _, err := f.Work.Save(ctx, reopen); err == nil {
 			t.Fatal("reopened beside a result that waits for the Director")
 		}
 		if view, err := f.Service.Stop(f.IssueID); err != nil || view.Phase != issues.PhaseStopped {
@@ -224,7 +224,7 @@ func TestManualCompletionOfAResultInReviewNeitherAcceptsNorDiscardsIt(t *testing
 		}
 		reopen = boardIssue(t, f)
 		reopen.Status = working.Todo
-		if got, err := f.Service.SaveIssue(ctx, reopen); err != nil || got.Status != working.Todo {
+		if got, err := f.Work.Save(ctx, reopen); err != nil || got.Status != working.Todo {
 			t.Fatalf("reopen = %s, %v", got.Status, err)
 		}
 	})
@@ -240,7 +240,7 @@ func TestManualCompletionOfAReopenedAcceptedIssue(t *testing.T) {
 	}
 	reopened := boardIssue(t, f)
 	reopened.Status = working.Todo
-	if _, err := f.Service.SaveIssue(ctx, reopened); err != nil {
+	if _, err := f.Work.Save(ctx, reopened); err != nil {
 		t.Fatal(err)
 	}
 	completesAndReopens(t, f, f.IssueID)
@@ -262,7 +262,7 @@ func completesAndReopens(t *testing.T, f *execfixture.Fixture, issueID string) {
 		}
 		return issue
 	}
-	records := func() []store.ExecutionCheckpoint {
+	records := func() []wfmodel.ExecutionCheckpoint {
 		t.Helper()
 		got, err := f.DB.LoadExecutions(ctx)
 		if err != nil {
@@ -271,7 +271,7 @@ func completesAndReopens(t *testing.T, f *execfixture.Fixture, issueID string) {
 		return got
 	}
 	before := records()
-	done, err := f.Service.CompleteManually(ctx, issueID, completionReason, read().Revision)
+	done, err := f.Work.CompleteManually(ctx, issueID, completionReason, read().Revision)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +287,7 @@ func completesAndReopens(t *testing.T, f *execfixture.Fixture, issueID string) {
 	}
 	reopened := read()
 	reopened.Status = working.Todo
-	if got, err := f.Service.SaveIssue(ctx, reopened); err != nil || got.Status != working.Todo || len(got.Completions) != 1 {
+	if got, err := f.Work.Save(ctx, reopened); err != nil || got.Status != working.Todo || len(got.Completions) != 1 {
 		t.Fatalf("reopen = %+v, %v", got, err)
 	}
 }
@@ -299,7 +299,7 @@ func TestManualCompletionOfAnIssueThatNeverRan(t *testing.T) {
 			issue := boardIssue(t, f)
 			if issue.Status != status {
 				issue.Status = status
-				if _, err := f.Service.SaveIssue(context.Background(), issue); err != nil {
+				if _, err := f.Work.Save(context.Background(), issue); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -365,7 +365,7 @@ func TestManualCompletionOfAnInterruptedExecutionWaitsForSurvivingProcesses(t *t
 		t.Fatal(err)
 	}
 	before := boardIssue(t, f)
-	if _, err := f.Service.CompleteManually(context.Background(), f.IssueID, completionReason, before.Revision); !errors.Is(err, erp.IssueWorkspaceBusy) {
+	if _, err := f.Work.CompleteManually(context.Background(), f.IssueID, completionReason, before.Revision); !errors.Is(err, erp.IssueWorkspaceBusy) {
 		t.Fatalf("completion beside a live lease holder: %v", err)
 	}
 	if got := boardIssue(t, f); got.Status != before.Status || len(got.Completions) != 0 {

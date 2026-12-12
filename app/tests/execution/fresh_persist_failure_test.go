@@ -9,6 +9,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -19,7 +20,7 @@ type failingCheckpoints struct {
 	armed *atomic.Bool
 }
 
-func (f failingCheckpoints) SaveExecution(ctx context.Context, record store.ExecutionCheckpoint) error {
+func (f failingCheckpoints) SaveExecution(ctx context.Context, record wfmodel.ExecutionCheckpoint) error {
 	if f.armed.Load() {
 		return errors.New("injected checkpoint failure")
 	}

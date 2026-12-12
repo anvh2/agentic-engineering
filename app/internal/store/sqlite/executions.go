@@ -5,20 +5,21 @@ import (
 	"database/sql"
 	"errors"
 
+	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func (s *Coordination) LoadExecutions(ctx context.Context) ([]store.ExecutionCheckpoint, error) {
+func (s *Coordination) LoadExecutions(ctx context.Context) ([]wfmodel.ExecutionCheckpoint, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT e.uid, i.uid, coalesce(e.generation,''), e.phase,
 		(SELECT max(number) FROM execution_attempts WHERE execution_id = e.id), e.version, e.checkpoint,
 		e.context_snapshots FROM executions e JOIN issues i ON i.id = e.issue_id ORDER BY e.id`)
 	if err != nil {
 		return nil, err
 	}
-	var result []store.ExecutionCheckpoint
+	var result []wfmodel.ExecutionCheckpoint
 	for rows.Next() {
-		var checkpoint store.ExecutionCheckpoint
+		var checkpoint wfmodel.ExecutionCheckpoint
 		var snapshots string
 		if err := rows.Scan(&checkpoint.UID, &checkpoint.IssueUID, &checkpoint.ObjectiveID, &checkpoint.Phase,
 			&checkpoint.Attempt, &checkpoint.Version, &checkpoint.Data, &snapshots); err != nil {
@@ -51,7 +52,7 @@ func (s *Coordination) ExecutionRunAttempts(ctx context.Context, uid string) (ma
 	return result, finishRows(rows, "close execution run attempts", rows.Err())
 }
 
-func (s *Coordination) SaveExecution(ctx context.Context, cp store.ExecutionCheckpoint) error {
+func (s *Coordination) SaveExecution(ctx context.Context, cp wfmodel.ExecutionCheckpoint) error {
 	var snapshots any // NULL keeps the stored snapshots
 	if cp.ContextSnapshots != nil {
 		snapshots = string(cp.ContextSnapshots)

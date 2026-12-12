@@ -10,7 +10,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
-	"github.com/anvh2/agentic-engineering/app/internal/store"
+	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -37,7 +37,7 @@ func TestTheHeartbeatSavesEveryKindOfProgressOnce(t *testing.T) {
 			f.Start(t)
 			<-started
 
-			saved := func() (store.ExecutionCheckpoint, issues.Execution) {
+			saved := func() (wfmodel.ExecutionCheckpoint, issues.Execution) {
 				records, err := f.DB.LoadExecutions(context.Background())
 				if err != nil || len(records) != 1 {
 					t.Fatalf("load checkpoints: %d, %v", len(records), err)

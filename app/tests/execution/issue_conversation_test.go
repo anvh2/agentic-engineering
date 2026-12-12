@@ -12,14 +12,13 @@ import (
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
-	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
 // conversation reads the whole durable conversation of the fixture issue.
-func conversation(t *testing.T, f *execfixture.Fixture) []store.ConversationMessage {
+func conversation(t *testing.T, f *execfixture.Fixture) []collmodel.ConversationMessage {
 	t.Helper()
-	page, err := f.DB.ConversationMessages(context.Background(), store.ConversationQuery{IssueUID: f.IssueID, Limit: 500})
+	page, err := f.DB.ConversationMessages(context.Background(), collmodel.ConversationQuery{IssueUID: f.IssueID, Limit: 500})
 	if err != nil || page.HasMore {
 		t.Fatalf("conversation: %v more=%v", err, page.HasMore)
 	}
@@ -27,8 +26,8 @@ func conversation(t *testing.T, f *execfixture.Fixture) []store.ConversationMess
 }
 
 // fromDirector returns the Director messages that carry the request ID.
-func fromDirector(messages []store.ConversationMessage, requestID string) []store.ConversationMessage {
-	var found []store.ConversationMessage
+func fromDirector(messages []collmodel.ConversationMessage, requestID string) []collmodel.ConversationMessage {
+	var found []collmodel.ConversationMessage
 	for _, m := range messages {
 		if m.RequestID == requestID {
 			found = append(found, m)
@@ -65,7 +64,7 @@ func TestConversationAttributesMessagesToAttemptsAndSurvivesRestart(t *testing.T
 	}
 	f.Wait(t, issues.PhaseInReview)
 
-	check := func(label string) []store.ConversationMessage {
+	check := func(label string) []collmodel.ConversationMessage {
 		t.Helper()
 		messages := conversation(t, f)
 		if got := fromDirector(messages, first); len(got) != 1 || got[0].Attempt != 1 || got[0].From != coordination.UsernameHuman || got[0].Body != "@dev first note" {

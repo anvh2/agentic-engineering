@@ -20,10 +20,10 @@ import (
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
-	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
 const (
@@ -1103,7 +1103,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 				return err
 			}
 			s.observed(e, p, turnID, event.Seq, observations)
-			entry := store.ExecutionEvent{
+			entry := wfmodel.ExecutionEvent{
 				TurnID:   turnID,
 				Sequence: event.Seq,
 				Kind:     event.Type,
@@ -1161,7 +1161,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		// A turn the Director or a shutdown interrupted never failed the
 		// delivery: the messages stay queued for the next turn.
 		if ctx.Err() == nil && report.State != "INTERRUPTED" {
-			s.settleDeliveries(ctx, p, comments, store.MessageDeliveryFailed, turnID, PublicError(err).Error())
+			s.settleDeliveries(ctx, p, comments, collmodel.MessageDeliveryFailed, turnID, PublicError(err).Error())
 		}
 		return report, fmt.Errorf("%s %s run did not succeed: %w", p.profile.Name, purpose, err)
 	}
@@ -1176,7 +1176,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		}
 	}
 	if len(comments) > 0 {
-		s.settleDeliveries(ctx, p, comments, store.MessageDeliveryDelivered, turnID, "")
+		s.settleDeliveries(ctx, p, comments, collmodel.MessageDeliveryDelivered, turnID, "")
 		s.mu.Lock()
 		e.pending[p.duty] = e.pending[p.duty][len(comments):]
 		err = s.persistLocked(e)

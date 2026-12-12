@@ -259,7 +259,7 @@ func TestDeliveryResumesAfterARestartAndHistorySurvivesAFreshAttempt(t *testing.
 		t.Fatal(err)
 	}
 	issue.Status = working.Todo
-	if _, err := f.Service.SaveIssue(context.Background(), issue); err != nil {
+	if _, err := f.Work.Save(context.Background(), issue); err != nil {
 		t.Fatal(err)
 	}
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "again\n", "1/lib.txt": "v3\n"}))

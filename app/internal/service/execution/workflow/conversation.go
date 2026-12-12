@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/anvh2/agentic-engineering/app/internal/store"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 )
 
 const (
@@ -69,7 +69,7 @@ func (s *Service) Conversation(ctx context.Context, projectID, issueID string, a
 	for _, a := range attempts {
 		page.Attempts = append(page.Attempts, ConversationAttempt{Attempt: a.Attempt, Messages: a.Messages, LastSeq: a.LastSeq})
 	}
-	found, err := s.durable.ConversationMessages(ctx, store.ConversationQuery{IssueUID: issueID, Attempt: attempt, BeforeSeq: beforeSeq, Limit: limit})
+	found, err := s.durable.ConversationMessages(ctx, collmodel.ConversationQuery{IssueUID: issueID, Attempt: attempt, BeforeSeq: beforeSeq, Limit: limit})
 	if err != nil {
 		logger.Error(err, "Durable.ConversationMessages")
 		return ConversationPage{}, ErrExecutionFailed

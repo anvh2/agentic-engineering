@@ -9,7 +9,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/store"
+	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 )
 
 // errUnreadable marks a stored execution whose own content cannot be used. The
@@ -21,7 +21,7 @@ var errUnreadable = errors.New("unreadable execution record")
 // The record is not changed: nothing resumes, retries, stops, accepts or
 // delivers it, and a later start that can read it restores it as usual. Only
 // startup calls it, before the service is shared.
-func (s *Service) quarantine(ctx context.Context, record store.ExecutionCheckpoint, cause error) error {
+func (s *Service) quarantine(ctx context.Context, record wfmodel.ExecutionCheckpoint, cause error) error {
 	// The log names the record but never prints its content.
 	s.log.Error(cause, "execution set aside", "issue_id", record.IssueUID, "execution", record.UID, "phase", record.Phase,
 		"attempt", record.Attempt, "version", record.Version, "bytes", len(record.Data), "sha256", fmt.Sprintf("%x", sha256.Sum256(record.Data)))

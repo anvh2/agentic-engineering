@@ -19,9 +19,9 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
-	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -326,14 +326,14 @@ func TestRetryKeepsScopeAndIsBounded(t *testing.T) {
 	}
 	original := issue.Description
 	issue.Description = "A different scope."
-	if issue, err = f.Service.SaveIssue(ctx, issue); err != nil {
+	if issue, err = f.Work.Save(ctx, issue); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.Service.Start(ctx, issues.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueRetryChanged) {
 		t.Fatalf("changed scope: %v", err)
 	}
 	issue.Description = original
-	if _, err = f.Service.SaveIssue(ctx, issue); err != nil {
+	if _, err = f.Work.Save(ctx, issue); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
@@ -661,7 +661,7 @@ func TestShutdownStopsTheRunningTurn(t *testing.T) {
 func TestEventPersistenceFailureFailsTheExecution(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
 		Description: testCriteria,
-		WriteEvents: func(context.Context, []store.ExecutionEvent) error { return errors.New("disk full") },
+		WriteEvents: func(context.Context, []wfmodel.ExecutionEvent) error { return errors.New("disk full") },
 	})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)

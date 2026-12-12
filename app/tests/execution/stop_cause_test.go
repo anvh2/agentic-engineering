@@ -12,6 +12,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -25,7 +26,7 @@ type failOnceCheckpoints struct {
 	failed *atomic.Int32
 }
 
-func (f failOnceCheckpoints) SaveExecution(ctx context.Context, record store.ExecutionCheckpoint) error {
+func (f failOnceCheckpoints) SaveExecution(ctx context.Context, record wfmodel.ExecutionCheckpoint) error {
 	if f.armed.Load() && f.failed.CompareAndSwap(0, 1) {
 		return errors.New("injected save timeout in /private/var/secret-dir/app.db token=abc123")
 	}

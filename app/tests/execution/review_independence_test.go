@@ -26,7 +26,7 @@ func TestAssigneeAndReviewerMustBeDifferentAgents(t *testing.T) {
 
 	same := issue
 	same.Reviewer = issue.Assignee
-	if _, err := f.Service.SaveIssue(ctx, same); !errors.Is(err, erp.IssueAssignmentRequired) {
+	if _, err := f.Work.Save(ctx, same); !errors.Is(err, erp.IssueAssignmentRequired) {
 		t.Fatalf("save with one agent in both roles: %v", err)
 	}
 	stored, err := f.DB.WorkingIssue(ctx, f.IssueID)

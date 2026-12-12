@@ -25,9 +25,12 @@ import (
 	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
+	"github.com/anvh2/agentic-engineering/app/internal/service/project"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	"github.com/anvh2/agentic-engineering/app/internal/service/work"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
@@ -52,7 +55,7 @@ type Options struct {
 	// Limits bound each native turn; zero fields keep the defaults.
 	Limits issues.TurnLimits
 	// WriteEvents replaces the event persistence, to inject failures.
-	WriteEvents func(context.Context, []store.ExecutionEvent) error
+	WriteEvents func(context.Context, []wfmodel.ExecutionEvent) error
 	// Tracer records execution telemetry; nil leaves tracing off.
 	Tracer *tracing.Recorder
 	// Title and Description replace the default issue text. Knowledge
@@ -115,6 +118,9 @@ type Fixture struct {
 	DB      *sqlite.Coordination
 	Core    coretest.Services
 	Service *issues.Service
+	// Projects and Work are the board modules over the same store.
+	Projects *project.Service
+	Work     *work.Service
 	// Deliveries is nil unless Options.Delivery is set.
 	Deliveries *deliveries.Service
 	Agents     *team.Registry
@@ -333,6 +339,8 @@ func (f *Fixture) start(t *testing.T) {
 		RolePreferences: f.options.RolePreferences,
 	})
 	must(t, "start issue service", err)
+	f.Projects = project.New(f.DB, log)
+	f.Work = work.New(f.DB, f.Service, log)
 	// The application wires the runner's message observer to the issue service
 	// (cmd/issues.go); tests must run the same wiring.
 	f.runner.OnMessage(f.Service.ObjectiveChanged)

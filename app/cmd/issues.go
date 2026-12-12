@@ -17,11 +17,15 @@ import (
 	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	"github.com/anvh2/agentic-engineering/app/internal/service/project"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	"github.com/anvh2/agentic-engineering/app/internal/service/work"
 )
 
 type issueRuntime struct {
 	service       *issues.Service
+	projects      *project.Service
+	board         *work.Service
 	deliveries    *deliveries.Service
 	agents        *team.Registry
 	settings      *configuration.Service
@@ -120,7 +124,7 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		}
 		cancel()
 	}
-	return &issueRuntime{service: service, deliveries: delivering, agents: agents, settings: settings, library: library, collaboration: collaboration, stopEvents: stopEvents}, nil
+	return &issueRuntime{service: service, projects: project.New(collaboration.store, log), board: work.New(collaboration.store, service, log), deliveries: delivering, agents: agents, settings: settings, library: library, collaboration: collaboration, stopEvents: stopEvents}, nil
 }
 
 func (r *issueRuntime) close(ctx context.Context, timeout time.Duration, log logr.Logger) {

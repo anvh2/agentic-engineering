@@ -12,7 +12,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
-	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -213,7 +212,7 @@ func TestSteeringRefusesStaleTargetsClosedConversationsAndChangedRequests(t *tes
 }
 
 // deliveriesOf returns the delivery states the conversation shows for a request.
-func deliveriesOf(t *testing.T, f *execfixture.Fixture, requestID string) []store.MessageDelivery {
+func deliveriesOf(t *testing.T, f *execfixture.Fixture, requestID string) []collmodel.MessageDelivery {
 	t.Helper()
 	found := fromDirector(conversation(t, f), requestID)
 	if len(found) != 1 {
@@ -235,17 +234,17 @@ func TestMessageDeliveryStatusFollowsTheCarryingTurn(t *testing.T) {
 	if _, err := f.Service.SendConversationMessage(ctx, f.IssueID, first, "developer: keep the greeting", 1, []string{running.Assignee.ID}); err != nil {
 		t.Fatal(err)
 	}
-	want := func(label string, got []store.MessageDelivery, status string) {
+	want := func(label string, got []collmodel.MessageDelivery, status string) {
 		t.Helper()
 		if len(got) != 1 || got[0].Recipient != running.Assignee.Username || got[0].Status != status {
 			t.Fatalf("%s: deliveries = %+v, want %s for %s", label, got, status, running.Assignee.Username)
 		}
 	}
-	want("queued", deliveriesOf(t, f, first), store.MessageDeliveryQueued)
+	want("queued", deliveriesOf(t, f, first), collmodel.MessageDeliveryQueued)
 
 	// The queue is durable: the message is still queued after the application restarts.
 	f.Restart(t)
-	want("after restart", deliveriesOf(t, f, first), store.MessageDeliveryQueued)
+	want("after restart", deliveriesOf(t, f, first), collmodel.MessageDeliveryQueued)
 
 	// The turn that carries it fails, so the delivery fails with the reason and
 	// the message stays queued in the checkpoint.
@@ -253,7 +252,7 @@ func TestMessageDeliveryStatusFollowsTheCarryingTurn(t *testing.T) {
 	f.Start(t)
 	failed := f.Wait(t, issues.PhaseFailed)
 	got := deliveriesOf(t, f, first)
-	want("failed turn", got, store.MessageDeliveryFailed)
+	want("failed turn", got, collmodel.MessageDeliveryFailed)
 	if got[0].Error == "" || failed.PendingComments != 1 {
 		t.Fatalf("failure reason %q, pending %d", got[0].Error, failed.PendingComments)
 	}
@@ -264,7 +263,7 @@ func TestMessageDeliveryStatusFollowsTheCarryingTurn(t *testing.T) {
 	f.Start(t)
 	reviewed := f.Wait(t, issues.PhaseInReview)
 	got = deliveriesOf(t, f, first)
-	want("retried", got, store.MessageDeliveryDelivered)
+	want("retried", got, collmodel.MessageDeliveryDelivered)
 	if got[0].Error != "" || len(fromDirector(conversation(t, f), first)) != 1 {
 		t.Fatalf("a delivered message keeps a failure reason or was duplicated: %+v", got)
 	}
@@ -277,10 +276,10 @@ func TestMessageDeliveryStatusFollowsTheCarryingTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Wait(t, issues.PhaseInReview)
-	if d := deliveriesOf(t, f, second); len(d) != 1 || d[0].Recipient != reviewed.Reviewer.Username || d[0].Status != store.MessageDeliveryDelivered {
+	if d := deliveriesOf(t, f, second); len(d) != 1 || d[0].Recipient != reviewed.Reviewer.Username || d[0].Status != collmodel.MessageDeliveryDelivered {
 		t.Fatalf("reviewer delivery = %+v", d)
 	}
-	want("developer unchanged", deliveriesOf(t, f, first), store.MessageDeliveryDelivered)
+	want("developer unchanged", deliveriesOf(t, f, first), collmodel.MessageDeliveryDelivered)
 
 	// A message nobody is addressed in has no delivery to track.
 	note := uuid.NewString()

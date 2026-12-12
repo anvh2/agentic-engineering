@@ -10,6 +10,7 @@ import (
 	"github.com/go-logr/logr"
 
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -21,7 +22,7 @@ type checkpointStore struct {
 	err          error
 }
 
-func (c *checkpointStore) SaveExecution(_ context.Context, cp store.ExecutionCheckpoint) error {
+func (c *checkpointStore) SaveExecution(_ context.Context, cp wfmodel.ExecutionCheckpoint) error {
 	if c.err != nil {
 		return c.err
 	}

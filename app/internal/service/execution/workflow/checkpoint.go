@@ -14,9 +14,9 @@ import (
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
-	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
 const checkpointTimeout = 10 * time.Second
@@ -100,7 +100,7 @@ func (s *Service) persistLocked(e *execution) error {
 	defer cancel()
 	data, err := e.checkpoint()
 	if err == nil {
-		record := store.ExecutionCheckpoint{
+		record := wfmodel.ExecutionCheckpoint{
 			UID:         e.uid,
 			IssueUID:    e.view.IssueID,
 			ObjectiveID: e.view.ObjectiveID,
@@ -210,7 +210,7 @@ func (s *Service) restoreExecutions(ctx context.Context) error {
 // restoreExecution rebuilds one execution and settles what the previous process
 // left open. The record is read completely before anything is written, so an
 // unreadable one is left exactly as it was.
-func (s *Service) restoreExecution(ctx context.Context, record store.ExecutionCheckpoint) (*execution, error) {
+func (s *Service) restoreExecution(ctx context.Context, record wfmodel.ExecutionCheckpoint) (*execution, error) {
 	var cp ExecutionCheckpoint
 	if err := json.Unmarshal(record.Data, &cp); err != nil {
 		return nil, fmt.Errorf("%w: decode checkpoint: %w", errUnreadable, err)

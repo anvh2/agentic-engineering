@@ -13,13 +13,13 @@ import (
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
-	"github.com/anvh2/agentic-engineering/app/internal/store"
+	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
 // storedExecution returns one issue's record exactly as the database holds it.
-func storedExecution(t *testing.T, f *execfixture.Fixture, issueID string) store.ExecutionCheckpoint {
+func storedExecution(t *testing.T, f *execfixture.Fixture, issueID string) wfmodel.ExecutionCheckpoint {
 	t.Helper()
 	records, err := f.DB.LoadExecutions(context.Background())
 	if err != nil {
@@ -31,7 +31,7 @@ func storedExecution(t *testing.T, f *execfixture.Fixture, issueID string) store
 		}
 	}
 	t.Fatalf("issue %s has no stored execution", issueID)
-	return store.ExecutionCheckpoint{}
+	return wfmodel.ExecutionCheckpoint{}
 }
 
 // rewrite changes the fixture's database behind the application's back.
@@ -130,7 +130,7 @@ func TestAnUnreadableExecutionIsSetAsideAlone(t *testing.T) {
 					return err
 				},
 				"complete manually": func() error {
-					_, err := f.Service.CompleteManually(ctx, f.IssueID, "done elsewhere", issue.Revision)
+					_, err := f.Work.CompleteManually(ctx, f.IssueID, "done elsewhere", issue.Revision)
 					return err
 				},
 			} {

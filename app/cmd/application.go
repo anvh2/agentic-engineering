@@ -30,8 +30,10 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer"
+	"github.com/anvh2/agentic-engineering/app/internal/service/project"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team/doctor"
+	"github.com/anvh2/agentic-engineering/app/internal/service/work"
 )
 
 type desktopHandlers struct {
@@ -95,9 +97,17 @@ func Run() error {
 			managed.Decorate(ctx, &status)
 			return status
 		}, discovery.ListModels, managed.Install), app.environmentHealth, cfg.DataDir, cfg.CacheDir),
-		Knowledge:  desktop.NewKnowledgeSource(app.session, source, log),
-		Console:    desktop.NewHarnessConsole(app.session, app.chat, workspace.Current, workspace.Resolve),
-		Issues:     desktop.NewIssueRuntime(app.session, app.readyIssues, app.readyTeam, app.readySettings, app.readyLibrary, app.team.configure),
+		Knowledge: desktop.NewKnowledgeSource(app.session, source, log),
+		Console:   desktop.NewHarnessConsole(app.session, app.chat, workspace.Current, workspace.Resolve),
+		Issues: desktop.NewIssueRuntime(app.session, desktop.IssueSources{
+			Issues:         app.readyIssues,
+			Projects:       app.readyProjects,
+			Work:           app.readyWork,
+			Team:           app.readyTeam,
+			Settings:       app.readySettings,
+			Library:        app.readyLibrary,
+			ConfigurePaths: app.team.configure,
+		}),
 		Deliveries: desktop.NewDeliveryRuntime(app.session, app.readyDeliveries),
 		Tracer:     desktop.NewExecutionTracer(app.session, app.readyTracer),
 	}
@@ -139,6 +149,30 @@ func (a *application) readyIssues() (desktop.IssueService, error) {
 	defer a.mu.RUnlock()
 	if a.issues != nil {
 		return a.issues.service, nil
+	}
+	if a.startFailed {
+		return nil, erp.IssueExecutionFailed
+	}
+	return nil, erp.NotReady
+}
+
+func (a *application) readyProjects() (*project.Service, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.issues != nil {
+		return a.issues.projects, nil
+	}
+	if a.startFailed {
+		return nil, erp.IssueExecutionFailed
+	}
+	return nil, erp.NotReady
+}
+
+func (a *application) readyWork() (*work.Service, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.issues != nil {
+		return a.issues.board, nil
 	}
 	if a.startFailed {
 		return nil, erp.IssueExecutionFailed

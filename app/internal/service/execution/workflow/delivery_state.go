@@ -3,7 +3,7 @@ package issues
 import (
 	"context"
 
-	"github.com/anvh2/agentic-engineering/app/internal/store"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 )
 
 // queueDeliveries records that a Director message waits for each recipient's
@@ -12,9 +12,9 @@ func (s *Service) queueDeliveries(ctx context.Context, seq int64, targets []part
 	if len(targets) == 0 {
 		return nil
 	}
-	queued := make([]store.MessageDelivery, len(targets))
+	queued := make([]collmodel.MessageDelivery, len(targets))
 	for i, p := range targets {
-		queued[i] = store.MessageDelivery{MessageSeq: seq, Recipient: p.profile.Username, Status: store.MessageDeliveryQueued}
+		queued[i] = collmodel.MessageDelivery{MessageSeq: seq, Recipient: p.profile.Username, Status: collmodel.MessageDeliveryQueued}
 	}
 	return s.durable.SaveMessageDeliveries(ctx, queued)
 }
@@ -24,12 +24,12 @@ func (s *Service) queueDeliveries(ctx context.Context, seq int64, targets []part
 // the messages themselves stay queued in the checkpoint.
 func (s *Service) settleDeliveries(ctx context.Context, p *participant, messages []pendingMessage, status, turnID, reason string) {
 	logger := s.log.WithName("Service.settleDeliveries").WithValues("recipient", p.profile.Username)
-	var settled []store.MessageDelivery
+	var settled []collmodel.MessageDelivery
 	for _, m := range messages {
 		if m.Seq == 0 {
 			continue // checkpointed before deliveries were recorded
 		}
-		settled = append(settled, store.MessageDelivery{MessageSeq: m.Seq, Recipient: p.profile.Username, Status: status, TurnID: turnID, Error: reason})
+		settled = append(settled, collmodel.MessageDelivery{MessageSeq: m.Seq, Recipient: p.profile.Username, Status: status, TurnID: turnID, Error: reason})
 	}
 	if len(settled) == 0 {
 		return

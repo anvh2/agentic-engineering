@@ -17,7 +17,7 @@ import (
 func TestProjectSaveRefusesDependenciesThatCouldNeverDeliver(t *testing.T) {
 	ctx := context.Background()
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
-	projects, err := f.Service.Projects(ctx, nil)
+	projects, err := f.Projects.List(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestProjectSaveRefusesDependenciesThatCouldNeverDeliver(t *testing.T) {
 	}
 	saved := func() []delivery.Dependency {
 		t.Helper()
-		current, err := f.Service.Projects(ctx, nil)
+		current, err := f.Projects.List(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -58,7 +58,7 @@ func TestProjectSaveRefusesDependenciesThatCouldNeverDeliver(t *testing.T) {
 	} {
 		submitted := project
 		submitted.DeliveryDependencies = c.declared
-		_, err := f.Service.Projects(ctx, []projectmodel.Project{submitted})
+		_, err := f.Projects.Save(ctx, []projectmodel.Project{submitted})
 		if !errors.Is(err, erp.DeliveryInvalid) || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), project.Name) {
 			t.Errorf("%s: got %v, want DeliveryInvalid naming the project and %q", name, err, c.want)
 		}
@@ -69,7 +69,7 @@ func TestProjectSaveRefusesDependenciesThatCouldNeverDeliver(t *testing.T) {
 
 	valid := project
 	valid.DeliveryDependencies = []delivery.Dependency{edge(a, b)}
-	if _, err := f.Service.Projects(ctx, []projectmodel.Project{valid}); err != nil {
+	if _, err := f.Projects.Save(ctx, []projectmodel.Project{valid}); err != nil {
 		t.Fatalf("a valid dependency was refused: %v", err)
 	}
 	if got := saved(); len(got) != 1 || got[0].Upstream != a || got[0].Downstream != b {

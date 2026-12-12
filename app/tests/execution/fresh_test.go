@@ -51,7 +51,7 @@ func TestFreshStartContinuesAnExhaustedIssue(t *testing.T) {
 		t.Fatal(err)
 	}
 	issue.Description = "A clarified description."
-	if _, err := f.Service.SaveIssue(ctx, issue); err != nil {
+	if _, err := f.Work.Save(ctx, issue); err != nil {
 		t.Fatal(err)
 	}
 

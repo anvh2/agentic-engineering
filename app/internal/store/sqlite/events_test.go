@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/anvh2/agentic-engineering/app/internal/store"
+	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 )
 
 func BenchmarkExecutionEventPersistence(b *testing.B) {
@@ -38,9 +38,9 @@ func BenchmarkExecutionEventPersistence(b *testing.B) {
 					b.Fatal(err)
 				}
 			}
-			events := make([]store.ExecutionEvent, size)
+			events := make([]wfmodel.ExecutionEvent, size)
 			for i := range events {
-				events[i] = store.ExecutionEvent{
+				events[i] = wfmodel.ExecutionEvent{
 					TurnID:  "turn",
 					Kind:    "item.completed",
 					Payload: "[{\"Kind\":\"command\",\"Command\":\"go test ./...\"}]",

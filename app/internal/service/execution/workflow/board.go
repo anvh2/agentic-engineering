@@ -3,111 +3,62 @@ package issues
 import (
 	"context"
 	"errors"
-	"fmt"
-	"regexp"
-	"strings"
 
-	"github.com/google/uuid"
-
-	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-var issuePrefix = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,7}$`)
-
+// BoardStore is the part of the board the workflow reads; the project and work
+// modules own every change to projects and issues except the comments an
+// execution appends.
 type BoardStore interface {
 	WorkingProject(context.Context, string) (projectmodel.Project, error)
-	WorkingProjects(context.Context) ([]projectmodel.Project, error)
-	SaveWorkingProjects(context.Context, []projectmodel.Project) error
-	WorkingIssues(context.Context) ([]working.Issue, error)
 	WorkingIssue(context.Context, string) (working.Issue, error)
-	SaveWorkingIssue(context.Context, working.Issue) error
-	CompleteIssueManually(ctx context.Context, issueID string, revision int64, reason string) error
 	AppendIssueComment(context.Context, string, working.Comment) (working.Comment, error)
 }
 
-func (s *Service) Board(ctx context.Context) ([]working.Issue, error) {
-	result, err := s.board.WorkingIssues(ctx)
-	return result, s.boardError(err)
-}
-
-func (s *Service) SaveIssue(ctx context.Context, issue working.Issue) (working.Issue, error) {
-	issue.Title = strings.TrimSpace(issue.Title)
-	if issue.Title == "" {
-		return working.Issue{}, erp.Invalid(erp.IssueTitleRequired)
-	}
-	if issue.ID == "" || issue.Project == "" || !issue.Status.Valid() || !issue.Priority.Valid() || !issue.WorkspacePolicy.Allows(issue.CommitPolicy) {
-		return working.Issue{}, ErrInvalidRequest
-	}
-	if issue.Revision == 0 {
-		if _, err := uuid.Parse(issue.ID); err != nil || !issuePrefix.MatchString(issue.IssueKey) || (issue.Status != working.Backlog && issue.Status != working.Todo) {
-			return working.Issue{}, ErrInvalidRequest
-		}
-	}
-	if len(issue.Title)+len(issue.Description) > 4*1024*32 {
-		return working.Issue{}, erp.Invalid(erp.IssueTextTooLong)
-	}
-	// Review must be independent (D-06). Start refuses the same agent too, for
-	// records saved before this check or imported.
-	if issue.Assignee != "" && issue.Assignee == issue.Reviewer {
-		return working.Issue{}, erp.IssueAssignmentRequired
-	}
-	issue.Comments, issue.Completions = nil, nil
+// WhileEditable runs edit when no execution of the issue is running or waiting
+// for the Director. It holds the workflow's lock, so an execution cannot start
+// between the check and the write. The work module calls it.
+func (s *Service) WhileEditable(issueID string, edit func() error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if e := s.executions[issue.ID]; e != nil && (e.running || e.view.Phase == PhaseInReview) {
-		return working.Issue{}, ErrAlreadyRunning
+	if e := s.executions[issueID]; e != nil && (e.running || e.view.Phase == PhaseInReview) {
+		return ErrAlreadyRunning
 	}
-	if err := s.board.SaveWorkingIssue(ctx, issue); err != nil {
-		return working.Issue{}, s.boardError(err)
-	}
-	rec, err := s.board.WorkingIssue(ctx, issue.ID)
-	return rec, s.boardError(err)
+	return edit()
 }
 
-// maxCompletionReasonBytes bounds the reason kept in the activity history.
-const maxCompletionReasonBytes = 2000
-
-// CompleteManually is the Director's explicit override that moves an issue to
-// Done from any other status, whatever its execution, review or delivery
-// reached; the reason is optional. It is not an acceptance: the execution, its
-// reviews, delivery, telemetry and usage are left as recorded, and nothing is
-// accepted, delivered or merged. A running turn or acceptance must be stopped,
-// and have stopped, first. Only the desktop calls it; agents have no tool for it.
-func (s *Service) CompleteManually(ctx context.Context, issueID, reason string, revision int64) (working.Issue, error) {
-	reason = strings.TrimSpace(reason)
-	if len(reason) > maxCompletionReasonBytes {
-		return working.Issue{}, erp.IssueCompletionReason
-	}
+// WhileIdle runs complete when nothing works on the issue, then tells the
+// workflow's observers the issue changed. The work module calls it for the
+// Director's manual completion: a running turn or acceptance must have stopped,
+// and a workspace lease still held belongs to a process that survived, as after
+// an interrupted run.
+func (s *Service) WhileIdle(issueID string, complete func() error) error {
 	if err := s.readable(issueID); err != nil {
-		return working.Issue{}, err
+		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closing {
-		return working.Issue{}, ErrAlreadyRunning
+		return ErrAlreadyRunning
 	}
 	if e := s.executions[issueID]; e != nil {
 		if e.running {
-			return working.Issue{}, erp.IssueCompletionNotAllowed
+			return erp.IssueCompletionNotAllowed
 		}
-		// Nothing may still be working on a Done issue: a lease still held
-		// belongs to a process that survived, as after an interrupted run.
 		if err := verifyIdle(e); err != nil {
 			s.log.Error(err, "manual completion refused", "issue_id", issueID)
-			return working.Issue{}, err
+			return err
 		}
 	}
-	if err := s.board.CompleteIssueManually(ctx, issueID, revision, reason); err != nil {
-		return working.Issue{}, s.boardError(err)
+	if err := complete(); err != nil {
+		return err
 	}
 	s.notify(issueID)
-	rec, err := s.board.WorkingIssue(ctx, issueID)
-	return rec, s.boardError(err)
+	return nil
 }
 
 func (s *Service) boardError(err error) error {
@@ -122,62 +73,4 @@ func (s *Service) boardError(err error) error {
 	}
 	s.log.Error(err, "persist or read Working issue")
 	return ErrExecutionFailed
-}
-
-// checkNewRepositories applies Start's repository rule to the links a save
-// adds. Links already stored are left alone: a checkout that has since moved
-// must not block saving the Director's projects.
-func (s *Service) checkNewRepositories(ctx context.Context, projects []projectmodel.Project) error {
-	if len(projects) == 0 {
-		return nil
-	}
-	stored, err := s.board.WorkingProjects(ctx)
-	if err != nil {
-		return s.boardError(err)
-	}
-	linked := map[[2]string]bool{}
-	for _, p := range stored {
-		for _, r := range p.Repositories {
-			linked[[2]string{p.ID, r.Path}] = true
-		}
-	}
-	for _, p := range projects {
-		for _, r := range p.Repositories {
-			if linked[[2]string{p.ID, r.Path}] {
-				continue
-			}
-			if _, err := workspace.Resolve(ctx, r.Path); err != nil {
-				return fmt.Errorf("%w: project %q: %w", erp.RepositoryPathInvalid, p.Name, err)
-			}
-		}
-	}
-	return nil
-}
-
-func (s *Service) Projects(ctx context.Context, projects []projectmodel.Project) ([]projectmodel.Project, error) {
-	for _, p := range projects {
-		if p.ID == "" || strings.TrimSpace(p.Name) == "" || len(p.Repositories) > maxRepositories {
-			return nil, ErrInvalidRequest
-		}
-		linked := make([]string, 0, len(p.Repositories))
-		for _, r := range p.Repositories {
-			if r.ID == "" || strings.TrimSpace(r.Path) == "" {
-				return nil, ErrInvalidRequest
-			}
-			linked = append(linked, r.ID)
-		}
-		if err := delivery.ValidateDependencies(p.DeliveryDependencies, linked); err != nil {
-			return nil, fmt.Errorf("%w: project %q: %s", erp.DeliveryInvalid, p.Name, strings.TrimPrefix(err.Error(), delivery.ErrInvalidPlan.Error()+": "))
-		}
-	}
-	if err := s.checkNewRepositories(ctx, projects); err != nil {
-		return nil, err
-	}
-	if len(projects) > 0 {
-		if err := s.board.SaveWorkingProjects(ctx, projects); err != nil {
-			return nil, s.boardError(err)
-		}
-	}
-	current, err := s.board.WorkingProjects(ctx)
-	return current, s.boardError(err)
 }
