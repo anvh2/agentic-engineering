@@ -22,6 +22,7 @@ Dated audits, acceptance reports, build records and approved designs. Each descr
 | [m0.1-usage-reliability.md](m0.1-usage-reliability.md) | Usage measurement reliability (#125) |
 | [efficiency-reliability-observability.md](efficiency-reliability-observability.md), [m1-context-efficiency-and-tracer.md](m1-context-efficiency-and-tracer.md) | Context efficiency and the Execution Tracer |
 | [runtime-optimization-plan.md](runtime-optimization-plan.md), [m1-runtime-efficiency.md](m1-runtime-efficiency.md), [performance-engineering.md](performance-engineering.md) | Runtime optimization plan, results and performance report |
+| [m2-readiness-audit-2026-12-12.md](m2-readiness-audit-2026-12-12.md) | Runtime stability and M2 (#192 to #197) extensibility readiness matrix |
 | [database-audit-2026-12-12.md](database-audit-2026-12-12.md) | Read-only audit of the SQLite and DuckDB databases (superseded by the SQLite architecture document) |
 | [benchmark-readiness.md](benchmark-readiness.md), [experiment-2-readiness.md](experiment-2-readiness.md) | Benchmark preparation (not run) |
 | [bootstrap-manifest-first-developer-go.txt](bootstrap-manifest-first-developer-go.txt), [bootstrap-payload-audit-2026-12-04.json](bootstrap-payload-audit-2026-12-04.json) | Raw bootstrap payload samples |

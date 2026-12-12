@@ -10,7 +10,8 @@ Current architecture: [system baseline](../architecture/system-baseline.md). Dec
 > - **Removed:** the Codex telemetry profile path, never enabled in production, and with it the orphaned profile directories a failed cleanup could leave. Idle timers of the event writer, the tracing recorder and knowledge playback now stop when there is nothing to do.
 > - **Documentation:** V1 documents, superseded analyses and handoffs were removed (git history keeps them); dated reports moved to [evidence](evidence/README.md). The architecture as implemented is in [the system baseline](../architecture/system-baseline.md).
 > - **Later the same day:** migration 042 drops `agent_run_snapshots` after a field-level check against the owner database copy (owner-approved); runs are attributed through their participant. A [retention policy](retention-policy.md) is designed; nothing was deleted. The legacy chat runtime stays: the ACP chat does not yet give Claude the per-prompt knowledge directory that the legacy path passes with `--add-dir`.
-> - **Needs the owner:** approval of the retention policy; how to close the ACP chat knowledge gap before the legacy chat is removed.
+> - **M2 readiness:** [audit](evidence/m2-readiness-audit-2026-12-12.md) of #192 to #197. A Lead and delegation can sit above `issues.Service` without changing the execution; selective review, new verdicts and escalation without failure need bounded changes inside it. M1 is **not** complete: native acceptance of the simplified runtime and Benchmark V1.1 have not run.
+> - **Needs the owner:** approval of the retention policy; closing the ACP chat knowledge gap ([#198](https://github.com/anvh2/agentic-engineering/issues/198)) before the legacy chat is removed.
 >
 ---
 
