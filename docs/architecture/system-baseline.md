@@ -112,11 +112,11 @@ Boundaries that stay enforced:
 | REMOVED | `issue_conversation_objectives` | Write-only; 67 of 67 rows derivable (migration 041) |
 | SIMPLIFIED | Checkpoint: context snapshots in their own column, written when they change; heartbeat 5 s to 30 s | Migration 041; recovery from `execution_events` |
 | SIMPLIFIED | Event writer, tracing recorder and knowledge playback timers run only when they have work | Nine fewer application wakeups per second at idle |
-| SIMPLIFIED | Documentation: 158 Markdown files to 60, of which 13 are active, 42 are dated evidence and 5 are benchmark records; V1, superseded analyses and handoffs removed (git history keeps them); dated reports moved to `docs/v2/evidence/` | This document |
+| SIMPLIFIED | Documentation: 158 Markdown files to 61, of which 14 are active, 42 are dated evidence and 5 are benchmark records; V1, superseded analyses and handoffs removed (git history keeps them); dated reports moved to `docs/v2/evidence/` | This document |
 | MERGED | `agent_run_snapshots`: its readers join `turns`, `sessions`, `participants`, `agents` | Field-level equivalence on 198 of 198 rows; migration 042 refuses to change any attribution; [section 5](../v2/sqlite-architecture.md#5-agent_run_snapshots-merged-migration-042) |
 | KEEP | Delivery poll (15 s), Tracer refresh (3 s, open attempts only), ACP chat pool | Provider state has no push channel; user-facing |
 | KEEP | Unused columns `wake_budget`, `wakes_used`, `notified_seq`, `persistent_sessions` | Dropping them rebuilds referenced tables and saves nothing |
-| DEFER | `AE_CHAT_RUNTIME=legacy` chat path | A user-facing fallback; removing it needs the owner |
+| KEEP, parity not shown | `AE_CHAT_RUNTIME=legacy` chat path | Unused by any script, CI job or benchmark. The default ACP chat reuses a session across prompts, while on-demand knowledge is materialized in a temporary directory per prompt outside the session's working directory; the legacy path gives Claude that directory with `--add-dir` on each prompt. Closing the gap needs a stable per-conversation knowledge directory passed as `permissions.additionalDirectories` through the adapter settings, and one native check that Claude reads it. |
 | DEFER | DuckDB footprint (148 MiB RSS on open, 12.7 GiB default memory limit, duplicated usage) | Kept separate from SQLite by decision |
 | DESIGNED, needs approval | Retention of `execution_events`, raw streams, knowledge materializations and the 13 `*.bak` backups (71.7 MiB): archive, never delete, the evidence that attribution, cost and audit need | [Retention policy](../v2/retention-policy.md); nothing deleted |
 
@@ -126,10 +126,10 @@ Baseline `fbdb641` (before Task removal) against this revision. Lines exclude ge
 
 | Measure | Before | After |
 |---|---:|---:|
-| Go production lines | 45,429 | 39,665 (−12.7%) |
-| Go test lines | 39,835 | 36,036 |
+| Go production lines | 45,429 | 39,646 (−12.7%) |
+| Go test lines | 39,835 | 36,167 |
 | TypeScript production / test lines | 4,689 / 546 | 4,695 / 546 |
-| SQL migration lines | 1,419 | 1,471 |
+| SQL migration lines | 1,419 | 1,506 |
 | SQLite tables / indexes, owner copy at version 40 → 42 | 41 / 65 | 39 / 62 |
 | SQLite tables removed since the baseline | | `tasks` (040), `issue_conversation_objectives` (041), `agent_run_snapshots` (042) |
 | Execution entities with their own state | Issue, Execution, Attempt, Task, Objective, Session, Turn | Task removed |
@@ -140,7 +140,7 @@ Baseline `fbdb641` (before Task removal) against this revision. Lines exclude ge
 | Checkpoint writes per minute of progress, average / largest execution | 1.34 / 9.8 MiB | 0.12 / 1.5 MiB |
 | WAL after a checkpoint | Keeps its peak (15.7 MiB observed) | At most 4 MiB |
 | Idle timer wakeups per second: event writer and tracing recorder (Go) / knowledge playback (frontend) | 9 / 10 | 0 / 0 |
-| Markdown files / bytes | 158 / 1.79 MB | 60 / 0.83 MB |
+| Markdown files / bytes | 158 / 1.79 MB | 61 / 0.84 MB |
 
 SQLite table counts include `schema_migrations` and `sqlite_sequence`.
 
@@ -152,7 +152,7 @@ SQLite table counts include `schema_migrations` and `sqlite_sequence`.
 - **CI.** The exact-head CI result is recorded on PR #168.
 - **Open, needs the owner:**
   - The retention policy: hot window, backup rule and first pruning ([retention policy](../v2/retention-policy.md)).
-  - The legacy chat runtime.
+  - The legacy chat runtime: remove after the ACP chat can read on-demand knowledge (section 7).
   - Standards exception DB-15: the coordination tables use opaque text keys that agents see as public IDs; converting them rewrites every foreign key and issued token scope.
   - Go 1.26.12, which fixes the standard library findings of the vulnerability scan (separate branch).
   - Native verification of one-process-per-turn resume on an authenticated desktop (Benchmark V1.1, not started).

@@ -9,7 +9,8 @@ Current architecture: [system baseline](../architecture/system-baseline.md). Dec
 > - **SQLite:** migration 041 moves the context snapshots out of the execution checkpoint into their own column, written only when they change, and drops the write-only `issue_conversation_objectives`. The heartbeat checkpoints every 30 s instead of 5 s, and the WAL is truncated to 4 MiB after a checkpoint. Inventory of all tables and measurements: [SQLite architecture](sqlite-architecture.md).
 > - **Removed:** the Codex telemetry profile path, never enabled in production, and with it the orphaned profile directories a failed cleanup could leave. Idle timers of the event writer, the tracing recorder and knowledge playback now stop when there is nothing to do.
 > - **Documentation:** V1 documents, superseded analyses and handoffs were removed (git history keeps them); dated reports moved to [evidence](evidence/README.md). The architecture as implemented is in [the system baseline](../architecture/system-baseline.md).
-> - **Needs the owner:** merging `agent_run_snapshots`; retention of events, evidence and backups.
+> - **Later the same day:** migration 042 drops `agent_run_snapshots` after a field-level check against the owner database copy (owner-approved); runs are attributed through their participant. A [retention policy](retention-policy.md) is designed; nothing was deleted. The legacy chat runtime stays: the ACP chat does not yet give Claude the per-prompt knowledge directory that the legacy path passes with `--add-dir`.
+> - **Needs the owner:** approval of the retention policy; how to close the ACP chat knowledge gap before the legacy chat is removed.
 >
 ---
 
