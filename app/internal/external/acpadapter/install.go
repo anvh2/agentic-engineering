@@ -93,6 +93,8 @@ type Manager struct {
 	mu      sync.Mutex
 	flights map[string]*flight
 	failed  map[string]State
+	closed  bool
+	running sync.WaitGroup // installations in progress
 }
 
 type flight struct {
@@ -125,8 +127,15 @@ func New(o Options) (*Manager, error) {
 	}, nil
 }
 
-// Close stops installations in progress.
-func (m *Manager) Close() { m.cancel() }
+// Close cancels running installations and waits for them to end. No
+// installation starts afterwards.
+func (m *Manager) Close() {
+	m.mu.Lock()
+	m.closed = true
+	m.mu.Unlock()
+	m.cancel()
+	m.running.Wait()
+}
 
 func (m *Manager) adapter(harness string) (Adapter, error) {
 	a, ok := m.manifest.Adapters[harness]
@@ -279,7 +288,7 @@ func (m *Manager) Start(harness string, consent bool) State {
 		return m.State(harness)
 	}
 	m.mu.Lock()
-	if m.flights[harness] != nil {
+	if m.closed || m.flights[harness] != nil {
 		m.mu.Unlock()
 		return m.State(harness)
 	}
@@ -299,6 +308,7 @@ func (m *Manager) Start(harness string, consent bool) State {
 		LicenseNote: a.Adapter.LicenseNote,
 	})
 	m.flights[harness] = f
+	m.running.Add(1) // under mu, so Close cannot be waiting already
 	m.mu.Unlock()
 	go m.run(harness, a, f)
 	return m.State(harness)
@@ -332,6 +342,7 @@ func failureState(a Adapter, e *Error) State {
 }
 
 func (m *Manager) run(harness string, a Adapter, f *flight) {
+	defer m.running.Done()
 	err := m.install(m.ctx, harness, a, f)
 	m.mu.Lock()
 	delete(m.flights, harness)

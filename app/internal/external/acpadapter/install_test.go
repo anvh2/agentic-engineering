@@ -588,3 +588,35 @@ func TestConsentDoesNotChangeTheLicenceStatus(t *testing.T) {
 		t.Fatalf("consent must not approve the licence: %v", s.License)
 	}
 }
+
+// GO-06: Close returns only after the installation it started has ended, so the
+// application never exits while an adapter is still being written.
+func TestCloseStopsAndJoinsARunningInstallation(t *testing.T) {
+	f := newFixture(t)
+	requested := make(chan struct{})
+	f.handler = func(_ http.ResponseWriter, r *http.Request, _ []byte) bool {
+		close(requested)
+		<-r.Context().Done()
+		return true
+	}
+	m := f.manager(t, "")
+	if got := m.Start("Claude", false); got.Phase != PhaseInstalling {
+		t.Fatalf("start = %+v", got)
+	}
+	<-requested
+	m.mu.Lock()
+	running := m.flights["Claude"]
+	m.mu.Unlock()
+	m.Close()
+	select {
+	case <-running.done:
+	default:
+		t.Fatal("Close returned while the installation was still running")
+	}
+	if found := leftovers(t, m, "Claude"); len(found) != 0 {
+		t.Fatalf("an interrupted installation left %v behind", found)
+	}
+	if got := m.Start("Codex", false); got.Phase == PhaseInstalling {
+		t.Fatalf("a closed manager started an installation: %+v", got)
+	}
+}
