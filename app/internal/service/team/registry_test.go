@@ -2,16 +2,17 @@ package team
 
 import (
 	"errors"
+	"path/filepath"
 	"testing"
 
 	"github.com/go-logr/logr"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/store/memory"
+	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 
 func TestSaveRefusesUnsupportedEffortWithActionableError(t *testing.T) {
-	registry := NewRegistry(memory.NewAgents(), logr.Discard())
+	registry := NewRegistry(teamStore(t), logr.Discard())
 	profile := Profile{ID: "00000000-0000-4000-8000-000000000001", Name: "Dev", Username: "dev", Role: "Developer", Harness: HarnessClaude}
 	for _, effort := range []string{"", "low", "high"} {
 		profile.Effort = effort
@@ -31,4 +32,19 @@ func TestSaveRefusesUnsupportedEffortWithActionableError(t *testing.T) {
 	if err != nil || len(saved) != 1 || saved[0].Effort != "xhigh" {
 		t.Fatalf("saved: %+v %v", saved, err)
 	}
+}
+
+// teamStore is the SQLite Team store in a temporary database.
+func teamStore(t *testing.T) *sqlite.Coordination {
+	t.Helper()
+	db, err := sqlite.OpenCoordination(t.Context(), filepath.Join(t.TempDir(), "team.sqlite"), sqlite.DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return db
 }

@@ -54,7 +54,7 @@ func TestPrivateCodexTelemetryConfigRejectsInvalidInput(t *testing.T) {
 	}
 }
 
-func TestStageCodexTelemetryProfile(t *testing.T) {
+func TestStageLeasedCodexTelemetryProfile(t *testing.T) {
 	home := t.TempDir()
 	original := []byte("model = \"existing\"\n")
 	config := filepath.Join(home, "config.toml")
@@ -62,7 +62,7 @@ func TestStageCodexTelemetryProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := CodexTelemetry{Endpoint: "http://127.0.0.1:4318"}
-	name, cleanup, err := StageCodexTelemetryProfile(home, cfg, strings.Repeat("ab", 32))
+	name, cleanup, err := stageProfile(t, home, cfg, strings.Repeat("ab", 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,4 +86,14 @@ func TestStageCodexTelemetryProfile(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("profile remains after cleanup")
 	}
+}
+
+// stageProfile stages a leased profile and closes the lease when the test ends.
+func stageProfile(t *testing.T, home string, cfg CodexTelemetry, token string) (string, func() error, error) {
+	t.Helper()
+	name, lease, cleanup, err := StageLeasedCodexTelemetryProfile(home, cfg, token)
+	if lease != nil {
+		t.Cleanup(func() { _ = lease.Close() })
+	}
+	return name, cleanup, err
 }

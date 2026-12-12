@@ -49,17 +49,11 @@ func WriteCodexTelemetryConfig(cfg CodexTelemetry, token string) (string, func()
 	return path, cleanup, nil
 }
 
-// StageCodexTelemetryProfile creates a unique user-level profile, not a
-// replacement for config.toml. The caller must select the profile explicitly
-// and remove it after the managed process exits. Existing profiles are never
-// overwritten. The profile contains a short-lived receiver credential.
-func StageCodexTelemetryProfile(home string, cfg CodexTelemetry, token string) (string, func() error, error) {
-	name, _, cleanup, err := StageLeasedCodexTelemetryProfile(home, cfg, token)
-	return name, cleanup, err
-}
-
-// StageLeasedCodexTelemetryProfile exposes the owned descriptor for inheritance
-// by managed child processes. Cleanup remains the responsibility of the caller.
+// StageLeasedCodexTelemetryProfile creates a unique user-level profile, not a
+// replacement for config.toml, and exposes the owned descriptor for
+// inheritance by managed child processes. The caller must select the profile
+// explicitly and remove it after the managed process exits. Existing profiles
+// are never overwritten. The profile contains a short-lived receiver credential.
 func StageLeasedCodexTelemetryProfile(home string, cfg CodexTelemetry, token string) (string, *os.File, func() error, error) {
 	if !filepath.IsAbs(home) {
 		return "", nil, nil, errors.New("Codex home must be absolute")

@@ -10,14 +10,9 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 )
 
-// configureCodexProcess uses the adapter's documented CODEX_PATH hook to
+// configureLeasedCodexProcess uses the adapter's documented CODEX_PATH hook to
 // select a private launcher. The launcher applies startup configuration before
 // app-server starts, not after a thread is created.
-func configureCodexProcess(name, nativePath string, env map[string]string, target *agent.CodexTelemetryTarget) (func() error, error) {
-	_, cleanup, err := configureLeasedCodexProcess(name, nativePath, env, target)
-	return cleanup, err
-}
-
 func configureLeasedCodexProcess(name, nativePath string, env map[string]string, target *agent.CodexTelemetryTarget) (*os.File, func() error, error) {
 	if target == nil {
 		return nil, func() error { return nil }, nil

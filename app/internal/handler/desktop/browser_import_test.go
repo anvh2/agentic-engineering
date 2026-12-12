@@ -2,13 +2,14 @@ package desktop
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	"github.com/go-logr/logr"
 
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
-	"github.com/anvh2/agentic-engineering/app/internal/store/memory"
+	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 
 // importBoard records what reached the issue service's one-time import.
@@ -40,7 +41,7 @@ func TestBrowserRecordsImportOnlyIntoTheDefaultDataDirectory(t *testing.T) {
 			session := &Session{}
 			session.Set(t.Context())
 			board := &importBoard{}
-			registry := team.NewRegistry(memory.NewAgents(), logr.Discard())
+			registry := team.NewRegistry(teamStore(t), logr.Discard())
 			runtime := NewIssueRuntime(session,
 				func() (IssueService, error) { return board, nil },
 				func() (*team.Registry, error) { return registry, nil },
@@ -60,4 +61,19 @@ func TestBrowserRecordsImportOnlyIntoTheDefaultDataDirectory(t *testing.T) {
 			}
 		})
 	}
+}
+
+// teamStore is the SQLite Team store in a temporary database.
+func teamStore(t *testing.T) *sqlite.Coordination {
+	t.Helper()
+	db, err := sqlite.OpenCoordination(t.Context(), filepath.Join(t.TempDir(), "team.sqlite"), sqlite.DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return db
 }

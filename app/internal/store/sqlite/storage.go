@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	_ "modernc.org/sqlite" // pure-Go driver: no extra cgo or system library in the DMG
 
 	schema "github.com/anvh2/agentic-engineering/app/db"
@@ -340,4 +341,13 @@ func applyWithForeignKeysOff(ctx context.Context, db *sql.DB, m migration) (err 
 		return err
 	}
 	return tx.Commit()
+}
+
+func utcNow() string {
+	return time.Now().UTC().Format(time.RFC3339Nano)
+}
+
+func validUID(value string) bool {
+	id, err := uuid.Parse(value)
+	return err == nil && id.String() == value && id.Variant() == uuid.RFC4122 && (id.Version() == 4 || id.Version() == 7)
 }

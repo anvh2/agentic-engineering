@@ -3,7 +3,6 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"maps"
 	"os"
@@ -217,27 +216,12 @@ func TestMigrationFromReleasedSchema(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	store := NewDesktopStore(db)
-	agents, err := store.Agents(ctx)
-	if err != nil || len(agents) != 1 {
-		t.Fatalf("new registry: %s %v", agents, err)
+	var username, status, priority string
+	if err := db.QueryRowContext(ctx, `SELECT username FROM agents`).Scan(&username); err != nil || username != "emma" {
+		t.Fatalf("legacy username migration: %q, %v", username, err)
 	}
-	var importedProfile struct {
-		Username string `json:"username"`
-	}
-	if err := json.Unmarshal(agents[0], &importedProfile); err != nil || importedProfile.Username != "emma" {
-		t.Fatalf("legacy username migration: %s, %v", agents[0], err)
-	}
-	issues, err := store.Issues(ctx)
-	if err != nil || len(issues) != 1 {
-		t.Fatalf("imported issues: %s %v", issues, err)
-	}
-	var importedIssue struct {
-		Status   string `json:"status"`
-		Priority string `json:"priority"`
-	}
-	if err := json.Unmarshal(issues[0], &importedIssue); err != nil || importedIssue.Status != "IN_PROGRESS" || importedIssue.Priority != "NO_PRIORITY" {
-		t.Fatalf("legacy enum migration: %s, %v", issues[0], err)
+	if err := db.QueryRowContext(ctx, `SELECT status, priority FROM issues`).Scan(&status, &priority); err != nil || status != "IN_PROGRESS" || priority != "NO_PRIORITY" {
+		t.Fatalf("legacy enum migration: %s %s, %v", status, priority, err)
 	}
 	var count int
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM desktop_agents").Scan(&count); err != nil || count != 1 {

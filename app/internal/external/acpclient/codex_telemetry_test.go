@@ -22,7 +22,7 @@ func TestCodexACPLauncher(t *testing.T) {
 		Token:  strings.Repeat("ab", 32),
 	}
 	env := map[string]string{"PATH": "/usr/bin:/bin"}
-	cleanup, err := configureCodexProcess("Codex", native, env, &target)
+	cleanup, err := configureProcess(t, "Codex", native, env, &target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestCodexACPLauncher(t *testing.T) {
 
 func TestCodexACPLauncherDisabled(t *testing.T) {
 	env := map[string]string{"PATH": "/bin"}
-	cleanup, err := configureCodexProcess("Claude", "", env, nil)
+	cleanup, err := configureProcess(t, "Claude", "", env, nil)
 	if err != nil || len(env) != 1 || env["PATH"] != "/bin" {
 		t.Fatal("disabled telemetry changed environment")
 	}
@@ -107,7 +107,7 @@ func TestCodexACPLauncherRejectsInvalidInput(t *testing.T) {
 		cfg := target
 		cfg.Token = tc.token
 		env := map[string]string{}
-		cleanup, err := configureCodexProcess(tc.name, tc.path, env, &cfg)
+		cleanup, err := configureProcess(t, tc.name, tc.path, env, &cfg)
 		if err == nil || cleanup != nil || len(env) != 0 {
 			t.Fatal("invalid configuration accepted")
 		}
@@ -116,4 +116,14 @@ func TestCodexACPLauncherRejectsInvalidInput(t *testing.T) {
 	if err != nil || len(entries) != 1 {
 		t.Fatal("failed configuration left artifacts")
 	}
+}
+
+// configureProcess configures a leased launcher and closes the lease when the test ends.
+func configureProcess(t *testing.T, name, nativePath string, env map[string]string, target *agent.CodexTelemetryTarget) (func() error, error) {
+	t.Helper()
+	lease, cleanup, err := configureLeasedCodexProcess(name, nativePath, env, target)
+	if lease != nil {
+		t.Cleanup(func() { _ = lease.Close() })
+	}
+	return cleanup, err
 }

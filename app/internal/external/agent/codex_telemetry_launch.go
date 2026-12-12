@@ -7,13 +7,3 @@ type CodexTelemetryTarget struct {
 	Config CodexTelemetry
 	Token  string `json:"-"`
 }
-
-func prepareCodexTelemetryArgs(args []string, target CodexTelemetryTarget) ([]string, func() error, error) {
-	profile, cleanup, err := StageCodexTelemetryProfile(target.Home, target.Config, target.Token)
-	if err != nil {
-		return nil, nil, err
-	}
-	// Global options precede exec, including exec resume.
-	result := append([]string{"--profile", profile}, args...)
-	return result, cleanup, nil
-}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"path/filepath"
 	"testing"
@@ -103,46 +102,32 @@ func TestCriteriaMigrationFailureRollsBackAllWrites(t *testing.T) {
 	}
 }
 
-func TestCriteriaMigrationLegacyImportsUseTheSameMerge(t *testing.T) {
-	for _, desktop := range []bool{false, true} {
-		t.Run(fmt.Sprint(desktop), func(t *testing.T) {
-			db, err := Open(context.Background(), filepath.Join(t.TempDir(), "import.sqlite"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer db.Close()
-			raw := []byte(`{"id":"00000000-0000-4000-8000-000000000001","title":"Imported","description":"Details","criteria":"- 界\n  detail\n","status":"TODO","priority":"HIGH","workspacePolicy":"ISOLATED","commitPolicy":"NO_COMMITS"}`)
-			if desktop {
-				store := NewDesktopStore(db)
-				if err := store.SaveIssue(context.Background(), "00000000-0000-4000-8000-000000000001", raw); err != nil {
-					t.Fatal(err)
-				}
-				if err := store.SaveIssue(context.Background(), "00000000-0000-4000-8000-000000000001", raw); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				var issue working.Issue
-				if err := json.Unmarshal(raw, &issue); err != nil {
-					t.Fatal(err)
-				}
-				store := NewCoordination(db)
-				for range 2 {
-					if err := store.ImportWorkingIssues(context.Background(), []working.Issue{issue}); err != nil {
-						t.Fatal(err)
-					}
-				}
-			}
-			var description, record string
-			if err := db.QueryRow(`SELECT description,record FROM issues`).Scan(&description, &record); err != nil {
-				t.Fatal(err)
-			}
-			var payload map[string]any
-			if err := json.Unmarshal([]byte(record), &payload); err != nil {
-				t.Fatal(err)
-			}
-			if description != "Details\n\n## Acceptance criteria\n\n- 界\n  detail\n" || payload["description"] != description || payload["criteria"] != nil {
-				t.Fatalf("import: %q %s", description, record)
-			}
-		})
+func TestCriteriaMigrationLegacyImportMergesCriteria(t *testing.T) {
+	db, err := Open(context.Background(), filepath.Join(t.TempDir(), "import.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	raw := []byte(`{"id":"00000000-0000-4000-8000-000000000001","title":"Imported","description":"Details","criteria":"- 界\n  detail\n","status":"TODO","priority":"HIGH","workspacePolicy":"ISOLATED","commitPolicy":"NO_COMMITS"}`)
+	var issue working.Issue
+	if err := json.Unmarshal(raw, &issue); err != nil {
+		t.Fatal(err)
+	}
+	store := NewCoordination(db)
+	for range 2 {
+		if err := store.ImportWorkingIssues(context.Background(), []working.Issue{issue}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var description, record string
+	if err := db.QueryRow(`SELECT description,record FROM issues`).Scan(&description, &record); err != nil {
+		t.Fatal(err)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(record), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if description != "Details\n\n## Acceptance criteria\n\n- 界\n  detail\n" || payload["description"] != description || payload["criteria"] != nil {
+		t.Fatalf("import: %q %s", description, record)
 	}
 }

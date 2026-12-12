@@ -40,7 +40,7 @@ func TestCodexAuthenticatedTransport(t *testing.T) {
 	})
 	home := t.TempDir()
 	cfg := agent.CodexTelemetry{Endpoint: receiver.Endpoint()}
-	profile, cleanup, err := agent.StageCodexTelemetryProfile(home, cfg, receiver.Token())
+	profile, cleanup, err := stageProfile(t, home, cfg, receiver.Token())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,4 +102,14 @@ func TestCodexAuthenticatedTransport(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("credential profile remains")
 	}
+}
+
+// stageProfile stages a leased Codex profile and closes the lease when the test ends.
+func stageProfile(t *testing.T, home string, cfg agent.CodexTelemetry, token string) (string, func() error, error) {
+	t.Helper()
+	name, lease, cleanup, err := agent.StageLeasedCodexTelemetryProfile(home, cfg, token)
+	if lease != nil {
+		t.Cleanup(func() { _ = lease.Close() })
+	}
+	return name, cleanup, err
 }
