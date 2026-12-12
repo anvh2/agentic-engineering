@@ -222,3 +222,22 @@ Tests: `tests/execution/escalation_test.go` covers:
 - a fresh start after an escalation.
 
 `TestEscalationResumeKeepsItsRoundsAndDropsTheStaleRejection` covers the resume after a dispute.
+
+## ADR-017 — Issue status is the Director's; Done is reachable from any status by override
+
+Date: 2026-12-12. Status: accepted (Director request on PR #168).
+
+The issue status is the Director's board status. Execution, review and delivery keep their own recorded results and no longer gate the move to Done.
+
+- **Override.** The Director moves an issue to Done from any status (`CompleteManually`), whatever its execution reached: never run, failed, stopped, interrupted, a result in review, or accepted with a delivery that is blocked or whose pull request was closed. The reason is optional, at most 2000 bytes.
+- **Nothing races a turn.** The override is refused while a turn or an acceptance runs (`IssueCompletionNotAllowed`). The desktop confirms, stops the execution, waits until it has stopped, then moves the issue. An acceptance in progress cannot be stopped; the dialog waits for it.
+- **Results stay as recorded.** The override writes only the issue and its activity history. Nothing is marked accepted, completed or merged; nothing is committed, pushed or delivered. Unfinished review or delivery is shown as a warning, never as a refusal.
+- **Done stays Done.** An execution checkpoint no longer moves a Done issue; before, it was refused as stale. A result in review can still be accepted after the override, or withdrawn with Stop so that the issue can be reopened. A delivery that completes later records its own completion and leaves the issue alone. Reopening (Done to Todo) keeps its existing rule.
+- **History.** Every status change records the previous and the new status, the actor (`Director` or `Runtime`) and the time; an override also records its reason. The issue view carries it as `history`. Rows written before actors were recorded named the Director for every change. They are read as the runtime's when the change could only be the runtime's: into or out of In Review, or to Done without an override.
+- **Automated workflow unchanged.** Start, review, acceptance and delivery move the issue as before.
+
+Tests:
+
+- `internal/store/sqlite/working_override_test.go`: the AEP-28 case of an incomplete delivery, a result in review, refusals, and older history rows;
+- `tests/execution/manual_completion_test.go`: stop first, accept or withdraw after the override, a reopened accepted issue, and an optional reason;
+- `app/frontend/tests/done-override.test.mjs`: the warnings, the stop decision and the history lines.

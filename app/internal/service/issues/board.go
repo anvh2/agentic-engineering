@@ -94,14 +94,15 @@ func (s *Service) SaveIssue(ctx context.Context, issue working.Issue) (working.I
 // maxCompletionReasonBytes bounds the reason kept in the activity history.
 const maxCompletionReasonBytes = 2000
 
-// CompleteManually is the Director's explicit override that moves to Done an
-// issue that never ran, or whose execution failed, stopped or was interrupted.
-// It is not an acceptance: the execution, its reviews, telemetry and usage are
-// left as recorded, and nothing is delivered. A running or reviewed result keeps
-// its own gates. Only the desktop calls it; agents have no tool for it.
+// CompleteManually is the Director's explicit override that moves an issue to
+// Done from any other status, whatever its execution, review or delivery
+// reached; the reason is optional. It is not an acceptance: the execution, its
+// reviews, delivery, telemetry and usage are left as recorded, and nothing is
+// accepted, delivered or merged. A running turn or acceptance must be stopped,
+// and have stopped, first. Only the desktop calls it; agents have no tool for it.
 func (s *Service) CompleteManually(ctx context.Context, issueID, reason string, revision int64) (working.Issue, error) {
 	reason = strings.TrimSpace(reason)
-	if reason == "" || len(reason) > maxCompletionReasonBytes {
+	if len(reason) > maxCompletionReasonBytes {
 		return working.Issue{}, erp.IssueCompletionReason
 	}
 	if err := s.readable(issueID); err != nil {
@@ -114,9 +115,6 @@ func (s *Service) CompleteManually(ctx context.Context, issueID, reason string, 
 	}
 	if e := s.executions[issueID]; e != nil {
 		if e.running {
-			return working.Issue{}, ErrAlreadyRunning
-		}
-		if !e.retryable() {
 			return working.Issue{}, erp.IssueCompletionNotAllowed
 		}
 		// Nothing may still be working on a Done issue: a lease still held

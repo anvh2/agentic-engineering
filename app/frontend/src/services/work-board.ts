@@ -9,11 +9,8 @@ export type Issue = Omit<working.Issue, "status" | "priority" | "comments" | "co
   comments: {id?: string; body: string; at: string}[];
 };
 
-/** Execution states the Director may complete by hand; "" is an issue that never ran. */
-export const completablePhases: readonly string[] = ["", "FAILED", "STOPPED", "INTERRUPTED"];
-/** The manual completion that put an issue in Done, when no accepted execution did. */
-export const manualCompletion = (issue: Issue, phase = "") =>
-  issue.status === "DONE" && completablePhases.includes(phase) ? issue.completions?.at(-1) : undefined;
+/** The Director's override that put an issue in Done, if one did. */
+export {manualDone as manualCompletion} from "./done-override";
 
 export const enumLabel = (value: string) => value.toLowerCase().split("_").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 const legacyKey = "ae-work-board-v1";

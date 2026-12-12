@@ -44,20 +44,22 @@ func (s *Coordination) readWorkingIssues(ctx context.Context, uid string) ([]wor
 		(SELECT json_group_array(json_object('id', coalesce(request_uid, ''), 'body', body, 'at', created_at))
 		 FROM (SELECT request_uid, body, created_at FROM issue_comments WHERE issue_id = i.id ORDER BY seq)),
 		(SELECT json_group_array(json_object('reason', summary, 'at', created_at))
-		 FROM (SELECT summary, created_at FROM issue_activities WHERE issue_id = i.id AND kind = ? ORDER BY seq))
+		 FROM (SELECT summary, created_at FROM issue_activities WHERE issue_id = i.id AND kind = ? ORDER BY seq)),
+		(SELECT json_group_array(json_object('kind', kind, 'actor', actor, 'summary', summary, 'at', created_at))
+		 FROM (SELECT kind, actor, summary, created_at FROM issue_activities WHERE issue_id = i.id AND kind IN (?, ?) ORDER BY seq))
 		FROM issues i LEFT JOIN agents a ON a.id = i.assignee_id LEFT JOIN agents r ON r.id = i.reviewer_id
-		WHERE ? = '' OR i.uid = ? ORDER BY i.id`, completedManually, uid, uid)
+		WHERE ? = '' OR i.uid = ? ORDER BY i.id`, completedManually, statusChanged, completedManually, uid, uid)
 	if err != nil {
 		return nil, err
 	}
 	issues := []working.Issue{}
 	for rows.Next() {
 		var (
-			issue                 working.Issue
-			comments, completions string
+			issue                          working.Issue
+			comments, completions, history string
 		)
 		err := rows.Scan(&issue.ID, &issue.IssueKey, &issue.Project, &issue.Title, &issue.Description,
-			&issue.Assignee, &issue.Reviewer, &issue.Repository, &issue.Priority, &issue.Status, &issue.CreatedAt, &issue.Revision, &issue.WorkspacePolicy, &issue.CommitPolicy, &comments, &completions)
+			&issue.Assignee, &issue.Reviewer, &issue.Repository, &issue.Priority, &issue.Status, &issue.CreatedAt, &issue.Revision, &issue.WorkspacePolicy, &issue.CommitPolicy, &comments, &completions, &history)
 		if err != nil {
 			return nil, finishRows(rows, "close Working issue rows", err)
 		}
@@ -65,6 +67,9 @@ func (s *Coordination) readWorkingIssues(ctx context.Context, uid string) ([]wor
 			return nil, finishRows(rows, "close Working issue rows", err)
 		}
 		if err := json.Unmarshal([]byte(completions), &issue.Completions); err != nil {
+			return nil, finishRows(rows, "close Working issue rows", err)
+		}
+		if issue.History, err = statusHistory(history); err != nil {
 			return nil, finishRows(rows, "close Working issue rows", err)
 		}
 		issues = append(issues, issue)
@@ -167,7 +172,7 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue, imp
 		if pending {
 			return store.ErrStale
 		}
-		return updateIssueLifecycle(ctx, tx, id, status, working.Todo)
+		return updateIssueLifecycle(ctx, tx, id, status, working.Todo, working.ActorDirector)
 	}
 	if status == working.InReview || status == working.Done ||
 		issue.Status == working.InReview || issue.Status == working.Done {
@@ -188,36 +193,81 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue, imp
 	if status == issue.Status {
 		return nil
 	}
-	return insertActivity(ctx, tx, id, "STATUS_CHANGED", string(status)+" -> "+string(issue.Status))
+	return insertActivity(ctx, tx, id, working.ActorDirector, statusChanged, string(status)+statusArrow+string(issue.Status))
 }
 
-// completedManually is the activity kind that records a manual completion; its
-// summary is the Director's reason.
-const completedManually = "COMPLETED_MANUALLY"
+// Activity kinds of the status history. A status change's summary is
+// "BEFORE -> AFTER"; a manual completion's is the Director's reason, possibly
+// empty, and it directly precedes the status change it explains.
+const (
+	statusChanged     = "STATUS_CHANGED"
+	completedManually = "COMPLETED_MANUALLY"
+	statusArrow       = " -> "
+)
 
-// CompleteIssueManually moves an issue that never ran, or whose execution
-// failed, stopped or was interrupted, to Done and records the reason. It writes
-// only the issue and its activity history: the execution, reviews, delivery and
-// usage stay as they are.
+// statusHistory reads the status changes of one issue, in order, from the
+// activity rows of both kinds.
+func statusHistory(rows string) ([]working.StatusChange, error) {
+	var activities []struct {
+		Kind, Actor, Summary, At string
+	}
+	if err := json.Unmarshal([]byte(rows), &activities); err != nil {
+		return nil, err
+	}
+	var (
+		history []working.StatusChange
+		reason  *string
+	)
+	for _, a := range activities {
+		if a.Kind == completedManually {
+			reason = &a.Summary
+			continue
+		}
+		from, to, ok := strings.Cut(a.Summary, statusArrow)
+		change := working.StatusChange{From: working.Status(from), To: working.Status(to), Actor: a.Actor, At: a.At}
+		if reason != nil {
+			change.Override, change.Reason = true, *reason
+		}
+		reason = nil
+		// Rows written before actors were distinguished name the Director for
+		// every change. Only the runtime moves an issue into or out of In Review,
+		// or to Done without an override: a board save refuses both.
+		if !change.Override && (change.From == working.InReview || change.To == working.InReview || change.To == working.Done) {
+			change.Actor = working.ActorRuntime
+		}
+		// The history is shown, not enforced: a row this code did not write
+		// is left out rather than failing the board.
+		if ok && change.From.Valid() && change.To.Valid() {
+			history = append(history, change)
+		}
+	}
+	return history, nil
+}
+
+// CompleteIssueManually is the Director's override that moves an issue to Done
+// from any other status. It is refused while a turn or an acceptance runs: the
+// caller stops the execution first. It writes only the issue and its activity
+// history: the execution, reviews, delivery and usage stay as they are.
 func (s *Coordination) CompleteIssueManually(ctx context.Context, uid string, revision int64, reason string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		var (
 			id, current int64
 			status      working.Status
-			blocked     bool
+			active      bool
 		)
 		if err := tx.QueryRowContext(ctx, `SELECT i.id, i.revision, i.status,
-			EXISTS(SELECT 1 FROM executions e WHERE e.issue_id = i.id AND e.phase NOT IN ('FAILED', 'STOPPED', 'INTERRUPTED'))
-			FROM issues i WHERE i.uid = ?`, uid).Scan(&id, &current, &status, &blocked); err != nil {
+			EXISTS(SELECT 1 FROM executions e WHERE e.issue_id = i.id
+				AND e.phase NOT IN ('IN_REVIEW', 'ACCEPTED', 'FAILED', 'STOPPED', 'INTERRUPTED'))
+			FROM issues i WHERE i.uid = ?`, uid).Scan(&id, &current, &status, &active); err != nil {
 			return missing(err)
 		}
-		if current != revision || blocked || status == working.Done {
+		if current != revision || active || status == working.Done {
 			return store.ErrStale
 		}
-		if err := insertActivity(ctx, tx, id, completedManually, reason); err != nil {
+		if err := insertActivity(ctx, tx, id, working.ActorDirector, completedManually, reason); err != nil {
 			return err
 		}
-		return updateIssueLifecycle(ctx, tx, id, status, working.Done)
+		return updateIssueLifecycle(ctx, tx, id, status, working.Done, working.ActorDirector)
 	})
 }
 
@@ -260,13 +310,13 @@ func insertWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue, re
 			}
 		}
 	}
-	return insertActivity(ctx, tx, id, "CREATED", "Issue created")
+	return insertActivity(ctx, tx, id, working.ActorDirector, "CREATED", "Issue created")
 }
 
-func insertActivity(ctx context.Context, tx *sql.Tx, id int64, kind, summary string) error {
+func insertActivity(ctx context.Context, tx *sql.Tx, id int64, actor, kind, summary string) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO issue_activities(issue_id, seq, kind, actor, summary, created_at)
-		VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM issue_activities WHERE issue_id = ?), ?, 'Director', ?, ?)`,
-		id, id, kind, summary, utcNow())
+		VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM issue_activities WHERE issue_id = ?), ?, ?, ?, ?)`,
+		id, id, kind, actor, summary, utcNow())
 	return err
 }
 
@@ -290,7 +340,7 @@ func (s *Coordination) AppendIssueComment(ctx context.Context, uid string, comme
 		}
 		if n == 1 {
 			comment.At = at
-			return insertActivity(ctx, tx, id, "COMMENTED", "Director posted a comment")
+			return insertActivity(ctx, tx, id, working.ActorDirector, "COMMENTED", "Director posted a comment")
 		}
 		var existing string
 		err = tx.QueryRowContext(ctx, "SELECT body, created_at FROM issue_comments WHERE issue_id = ? AND request_uid = ?", id, comment.ID).

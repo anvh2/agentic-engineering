@@ -348,7 +348,7 @@ func settleGroup(ctx context.Context, tx *sql.Tx, groupID int64) error {
 	if issueStatus != working.InReview {
 		return nil
 	}
-	return updateIssueLifecycle(ctx, tx, issueID, working.InReview, working.Done)
+	return updateIssueLifecycle(ctx, tx, issueID, working.InReview, working.Done, working.ActorRuntime)
 }
 
 // ChangeGate updates one dependency gate.

@@ -80,15 +80,35 @@ type Issue struct {
 	WorkspacePolicy WorkspacePolicy `json:"workspacePolicy"`
 	CommitPolicy    CommitPolicy    `json:"commitPolicy"`
 	Comments        []Comment       `json:"comments"`
-	// Completions is read from the activity history and never written with the record.
+	// Completions and History are read from the activity history and never
+	// written with the record.
 	Completions []ManualCompletion `json:"completions,omitempty"`
+	History     []StatusChange     `json:"history,omitempty"`
 }
 
-// ManualCompletion is the Director moving an issue to Done without an accepted
-// execution. It records the decision, not a successful result.
+// ManualCompletion is the Director moving an issue to Done by override. It
+// records the decision, not a successful result.
 type ManualCompletion struct {
 	Reason string `json:"reason"`
 	At     string `json:"at"`
+}
+
+// Activity actors. Records written before actors were distinguished name the
+// Director for every status change.
+const (
+	ActorDirector = "Director"
+	ActorRuntime  = "Runtime"
+)
+
+// StatusChange is one entry of an issue's status history. Override marks the
+// Director's manual move to Done; Reason is the one given with it, if any.
+type StatusChange struct {
+	From     Status `json:"from"`
+	To       Status `json:"to"`
+	Actor    string `json:"actor"`
+	At       string `json:"at"`
+	Override bool   `json:"override,omitempty"`
+	Reason   string `json:"reason,omitempty"`
 }
 
 type Comment struct {

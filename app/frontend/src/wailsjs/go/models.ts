@@ -2662,6 +2662,28 @@ export namespace working {
 	        this.at = source["at"];
 	    }
 	}
+	export class StatusChange {
+	    from: string;
+	    to: string;
+	    actor: string;
+	    at: string;
+	    override?: boolean;
+	    reason?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new StatusChange(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.from = source["from"];
+	        this.to = source["to"];
+	        this.actor = source["actor"];
+	        this.at = source["at"];
+	        this.override = source["override"];
+	        this.reason = source["reason"];
+	    }
+	}
 	export class ManualCompletion {
 	    reason: string;
 	    at: string;
@@ -2693,6 +2715,7 @@ export namespace working {
 	    commitPolicy: string;
 	    comments: Comment[];
 	    completions?: ManualCompletion[];
+	    history?: StatusChange[];
 	
 	    static createFrom(source: any = {}) {
 	        return new Issue(source);
@@ -2716,6 +2739,7 @@ export namespace working {
 	        this.commitPolicy = source["commitPolicy"];
 	        this.comments = this.convertValues(source["comments"], Comment);
 	        this.completions = this.convertValues(source["completions"], ManualCompletion);
+	        this.history = this.convertValues(source["history"], StatusChange);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -2865,6 +2889,7 @@ export namespace working {
 		    return a;
 		}
 	}
+	
 	
 	
 	

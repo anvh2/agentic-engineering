@@ -112,13 +112,15 @@ func (s *Coordination) SaveExecution(ctx context.Context, cp store.ExecutionChec
 			VALUES (?, ?, ?) ON CONFLICT(issue_id) DO NOTHING`, issueID, cp.IssueUID, utcNow()); err != nil {
 			return err
 		}
-		if issueNext == issueStatus {
+		// A Done issue stays Done until the Director reopens it: after a manual
+		// override the execution keeps its own phase without moving the issue.
+		if issueNext == issueStatus || issueStatus == working.Done {
 			return nil
 		}
 		if !issueStatus.Allows(issueNext) {
 			return store.ErrStale
 		}
-		if err := updateIssueLifecycle(ctx, tx, issueID, issueStatus, issueNext); err != nil {
+		if err := updateIssueLifecycle(ctx, tx, issueID, issueStatus, issueNext, working.ActorRuntime); err != nil {
 			return err
 		}
 		return nil
@@ -143,14 +145,14 @@ func executionStatuses(phase string, current working.Status) (string, working.St
 	}
 }
 
-func updateIssueLifecycle(ctx context.Context, tx *sql.Tx, id int64, before, after working.Status) error {
+func updateIssueLifecycle(ctx context.Context, tx *sql.Tx, id int64, before, after working.Status, actor string) error {
 	err := singleWrite(tx.ExecContext(ctx, `UPDATE issues SET status = ?, revision = revision + 1,
 		updated_at = ?, record = json_set(record, '$.status', ?) WHERE id = ? AND status = ?`,
 		after, utcNow(), after, id, before))
 	if err != nil {
 		return err
 	}
-	return insertActivity(ctx, tx, id, "STATUS_CHANGED", string(before)+" -> "+string(after))
+	return insertActivity(ctx, tx, id, actor, statusChanged, string(before)+statusArrow+string(after))
 }
 
 func (s *Coordination) LinkExecutionRun(ctx context.Context, uid string, attempt int, turnID string, launch []byte) error {
