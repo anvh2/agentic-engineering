@@ -11,6 +11,9 @@ import (
 
 const DefaultACPIdle = 10 * time.Minute
 
+// maxSQLiteConns bounds the configured pool of the collaboration database.
+const maxSQLiteConns = 64
+
 type Config struct {
 	DataDir            string
 	CacheDir           string
@@ -37,6 +40,14 @@ type Config struct {
 	TurnToolCalls        int
 	// KnowledgeMaxBytes bounds a synced knowledge checkout, .git included.
 	KnowledgeMaxBytes int64
+	// SQLiteMaxOpenConns, SQLiteMaxIdleConns and SQLiteConnLifetime size the
+	// pool of the collaboration database. It is one local WAL file: eight
+	// connections serve concurrent reads beside its single writer, two stay
+	// warm between turns, and a connection never expires (0) because there is
+	// no server behind it to rebalance.
+	SQLiteMaxOpenConns int
+	SQLiteMaxIdleConns int
+	SQLiteConnLifetime time.Duration
 }
 
 func Load() (Config, error) {
@@ -57,6 +68,8 @@ func Load() (Config, error) {
 		TurnRepeatedFailures:    3,
 		TurnToolCalls:           200,
 		KnowledgeMaxBytes:       64 << 20,
+		SQLiteMaxOpenConns:      8,
+		SQLiteMaxIdleConns:      2,
 	}
 	if value := os.Getenv("AE_ACP_IDLE_TIMEOUT"); value != "" {
 		timeout, err := time.ParseDuration(value)
@@ -74,6 +87,8 @@ func Load() (Config, error) {
 		{"AE_EVENT_CAPACITY", &cfg.EventCapacity, 1, 65536},
 		{"AE_TURN_REPEATED_FAILURES", &cfg.TurnRepeatedFailures, 2, 100},
 		{"AE_TURN_TOOL_CALLS", &cfg.TurnToolCalls, 1, 10000},
+		{"AE_SQLITE_MAX_OPEN_CONNS", &cfg.SQLiteMaxOpenConns, 1, maxSQLiteConns},
+		{"AE_SQLITE_MAX_IDLE_CONNS", &cfg.SQLiteMaxIdleConns, 0, maxSQLiteConns},
 	} {
 		if value := os.Getenv(setting.env); value != "" {
 			n, err := strconv.Atoi(value)
@@ -85,6 +100,16 @@ func Load() (Config, error) {
 	}
 	if cfg.EventCapacity < cfg.EventBatchSize {
 		return Config{}, fmt.Errorf("AE_EVENT_CAPACITY must be at least AE_EVENT_BATCH_SIZE")
+	}
+	if cfg.SQLiteMaxIdleConns > cfg.SQLiteMaxOpenConns {
+		return Config{}, fmt.Errorf("AE_SQLITE_MAX_IDLE_CONNS must not exceed AE_SQLITE_MAX_OPEN_CONNS")
+	}
+	if value := os.Getenv("AE_SQLITE_CONN_LIFETIME"); value != "" {
+		lifetime, err := time.ParseDuration(value)
+		if err != nil || lifetime < 0 || lifetime > 24*time.Hour {
+			return Config{}, fmt.Errorf("AE_SQLITE_CONN_LIFETIME must be a duration between 0 and 24h")
+		}
+		cfg.SQLiteConnLifetime = lifetime
 	}
 	if value := os.Getenv("AE_EVENT_FLUSH_INTERVAL"); value != "" {
 		interval, err := time.ParseDuration(value)

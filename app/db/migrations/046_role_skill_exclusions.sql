@@ -1,6 +1,8 @@
 -- Team module: a role's saved skill exclusions are always read and replaced as
 -- a set per (role, harness), so they live on the role as {"CLAUDE":[...],"CODEX":[...]}
 -- instead of a row per skill.
+-- Skills the Director excluded for this role, per harness; keys CLAUDE and CODEX, values sorted skill names;
+-- example {"CLAUDE":["deploy"],"CODEX":[]}.
 ALTER TABLE roles ADD COLUMN skill_exclusions TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(skill_exclusions));
 
 UPDATE roles SET skill_exclusions = coalesce((

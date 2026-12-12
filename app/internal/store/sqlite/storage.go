@@ -30,7 +30,9 @@ type Config struct {
 	MaxConnLifetime time.Duration
 }
 
-// DefaultConfig returns desktop defaults for a local WAL database.
+// DefaultConfig returns desktop defaults for a local WAL database. The
+// application sizes its pool from its own configuration; these serve callers
+// without one, such as tests.
 func DefaultConfig() Config {
 	return Config{MaxOpenConns: 8, MaxIdleConns: 2, BusyTimeout: 10 * time.Second}
 }

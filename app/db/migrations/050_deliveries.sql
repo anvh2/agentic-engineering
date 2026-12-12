@@ -6,50 +6,52 @@
 -- the idempotent operations it ran are stored on its row as JSON, keyed by the
 -- upstream delivery and by operation kind, because they are read and written
 -- with the repository delivery and are never queried across deliveries.
+-- Example GROUP row {"kind":"GROUP","attempt_id":3,"policy":"LOCAL_COMMITS","status":"RUNNING"}; example
+-- REPOSITORY row {"kind":"REPOSITORY","group_id":1,"repository_id":"repo-1","status":"PR_OPEN"}.
 CREATE TABLE deliveries (
-  id                      INTEGER PRIMARY KEY AUTOINCREMENT,
-  uid                     VARCHAR(64) NOT NULL,
-  kind                    TEXT NOT NULL,
-  group_id                INTEGER REFERENCES deliveries(id) ON DELETE RESTRICT,
-  attempt_id              INTEGER REFERENCES execution_attempts(id) ON DELETE RESTRICT,
-  issue_id                INTEGER REFERENCES issues(id) ON DELETE RESTRICT,
-  repository_id           TEXT REFERENCES repositories(id) ON DELETE RESTRICT,
-  status                  TEXT NOT NULL,
-  version                 INTEGER NOT NULL DEFAULT 1,
-  policy                  TEXT,
-  plan_revision           TEXT,
-  plan                    TEXT,
-  remote_authorization    TEXT,
-  dependency_confirmed_at TEXT,
-  accept_note             TEXT,
-  accepted_at             TEXT,
-  path                    TEXT,
-  stage                   INTEGER,
-  base_commit             TEXT,
-  snapshot_commit         TEXT,
-  patch_sha256            TEXT,
-  target_branch           TEXT,
-  delivery_branch         TEXT,
-  recovery_class          TEXT,
-  recovery_revision       INTEGER,
-  failure_reason          TEXT,
-  next_action             TEXT,
-  patch_path              TEXT,
-  delivery_commit         TEXT,
-  pr_number               INTEGER,
-  pr_url                  TEXT,
-  pr_head                 TEXT,
-  ci_status               TEXT,
-  approval_status         TEXT,
-  protection_status       TEXT,
-  merge_authorized_head   TEXT,
-  merged_commit           TEXT,
-  next_check_at           TEXT,
-  gates                   TEXT NOT NULL DEFAULT '[]',
-  operations              TEXT NOT NULL DEFAULT '{}',
-  created_at              TEXT NOT NULL,
-  updated_at              TEXT NOT NULL,
-  completed_at            TEXT,
+  id                      INTEGER PRIMARY KEY AUTOINCREMENT, -- Internal key; example 1.
+  uid                     VARCHAR(64) NOT NULL, -- Public UUID; example '7b0c1f0e-6a6c-4a1e-9a55-6d1d6b4f2f10'.
+  kind                    TEXT NOT NULL, -- GROUP or REPOSITORY; it decides which columns are required.
+  group_id                INTEGER REFERENCES deliveries(id) ON DELETE RESTRICT, -- Owning GROUP row of a REPOSITORY row; NULL on a GROUP row; example 1.
+  attempt_id              INTEGER REFERENCES execution_attempts(id) ON DELETE RESTRICT, -- GROUP: execution attempt it delivers; example 3.
+  issue_id                INTEGER REFERENCES issues(id) ON DELETE RESTRICT, -- GROUP: issue of that attempt; example 12.
+  repository_id           TEXT REFERENCES repositories(id) ON DELETE RESTRICT, -- REPOSITORY: linked repository; example 'repo-1'.
+  status                  TEXT NOT NULL, -- Lifecycle of the row's kind, see the checks below; example 'READY_TO_MERGE'.
+  version                 INTEGER NOT NULL DEFAULT 1, -- Compare-and-swap version; example 4.
+  policy                  TEXT, -- GROUP: delivery policy chosen at acceptance; example 'EXPORT_PATCHES'.
+  plan_revision           TEXT, -- GROUP: SHA-256 of the reviewed plan the Director accepted; example '9f2c'.
+  plan                    TEXT, -- GROUP: reviewed plan snapshot with its stages by repository key; example {"stages":[["repo-1"],["repo-2"]]}.
+  remote_authorization    TEXT, -- GROUP: NONE, or PUSH_AND_DRAFT_PR when the Director authorized it; merge is never covered.
+  dependency_confirmed_at TEXT, -- GROUP: UTC time the Director confirmed the dependency plan; NULL when not confirmed.
+  accept_note             TEXT, -- GROUP: the Director's acceptance note, empty when none; example 'Ship it.'.
+  accepted_at             TEXT, -- GROUP: UTC time acceptance activated it; NULL while PLANNED.
+  path                    TEXT, -- REPOSITORY: checkout the delivery is made from; example '/work/api'.
+  stage                   INTEGER, -- REPOSITORY: zero-based dependency level in the plan; example 0.
+  base_commit             TEXT, -- REPOSITORY: commit the execution started from; example '8a1b'.
+  snapshot_commit         TEXT, -- REPOSITORY: reviewed snapshot commit, never rewritten; example '3f1a'.
+  patch_sha256            TEXT, -- REPOSITORY: SHA-256 of the reviewed patch, checked before every operation; example 'ab12'.
+  target_branch           TEXT, -- REPOSITORY: branch the change is meant for; example 'main'.
+  delivery_branch         TEXT, -- REPOSITORY: branch the reviewed change is committed to; example 'delivery/aep-12-a3-api'.
+  recovery_class          TEXT, -- REPOSITORY: what a FAILED or BLOCKED delivery needs, NONE, RETRYABLE, WAITING or REVIEW_REQUIRED.
+  recovery_revision       INTEGER, -- REPOSITORY: increases with each failure, block and retry; a retry names the current one; example 2.
+  failure_reason          TEXT, -- REPOSITORY: sanitized cause of FAILED or BLOCKED, empty otherwise; example 'The remote rejected the push.'.
+  next_action             TEXT, -- REPOSITORY: what the Director can do next, empty for nothing; example 'Retry after restoring network access.'.
+  patch_path              TEXT, -- REPOSITORY: exported patch file, empty until exported; example '/data/evidence/api.patch'.
+  delivery_commit         TEXT, -- REPOSITORY: commit on the delivery branch, empty until committed; example 'c7d2'.
+  pr_number               INTEGER, -- REPOSITORY: pull request number, 0 until opened; example 57.
+  pr_url                  TEXT, -- REPOSITORY: pull request URL, empty until opened; example 'https://github.com/example/api/pull/57'.
+  pr_head                 TEXT, -- REPOSITORY: exact pull request head last observed, empty until observed; example 'c7d2'.
+  ci_status               TEXT, -- REPOSITORY: checks reported for pr_head, PASSED, FAILED, PENDING, NONE or UNKNOWN.
+  approval_status         TEXT, -- REPOSITORY: review decision of the pull request; example 'APPROVED'.
+  protection_status       TEXT, -- REPOSITORY: whether branch protection allows the merge; example 'UNKNOWN'.
+  merge_authorized_head   TEXT, -- REPOSITORY: head the Director authorized to merge, empty until authorized; example 'c7d2'.
+  merged_commit           TEXT, -- REPOSITORY: merge commit, empty until merged; example 'e91a'.
+  next_check_at           TEXT, -- REPOSITORY: UTC time of the next pull request poll; NULL when not polled.
+  gates                   TEXT NOT NULL DEFAULT '[]', -- Dependency gates: upstream delivery uid, kind, status, module, version, detail, checkedAt; example [{"upstream":"0c5f","kind":"UPSTREAM_MERGE","status":"PENDING","module":"","version":"","detail":"","checkedAt":""}].
+  operations              TEXT NOT NULL DEFAULT '{}', -- Idempotent operations by kind: idempotencyKey, status, intent, result, error, attempts, createdAt, updatedAt; example {"PUSH":{"idempotencyKey":"k1","status":"SUCCEEDED","intent":{},"result":{},"error":"","attempts":1,"createdAt":"2026-12-12T09:00:00Z","updatedAt":"2026-12-12T09:00:01Z"}}.
+  created_at              TEXT NOT NULL, -- UTC RFC3339 creation time; example '2026-12-12T09:00:00Z'.
+  updated_at              TEXT NOT NULL, -- UTC time of the last change; example '2026-12-12T09:05:00Z'.
+  completed_at            TEXT, -- UTC time the policy was satisfied; NULL until then.
   CONSTRAINT uq_deliveries_uid UNIQUE (uid),
   CONSTRAINT chk_deliveries_version CHECK (version > 0),
   CONSTRAINT chk_deliveries_gates CHECK (json_valid(gates) AND json_type(gates) = 'array'),
@@ -68,11 +70,17 @@ CREATE TABLE deliveries (
     AND protection_status IS NOT NULL AND merge_authorized_head IS NOT NULL AND merged_commit IS NOT NULL)),
   CONSTRAINT chk_deliveries_kind CHECK (kind IN ('GROUP', 'REPOSITORY'))
 );
+-- One group per attempt; serves WHERE attempt_id = ? AND kind = 'GROUP'.
 CREATE UNIQUE INDEX uq_deliveries_attempt_id ON deliveries(attempt_id) WHERE kind = 'GROUP';
+-- An issue's groups, newest attempt first; serves WHERE issue_id = ? AND kind = 'GROUP' ORDER BY attempt_id DESC.
 CREATE INDEX idx_deliveries_issue_id_attempt_id ON deliveries(issue_id, attempt_id DESC) WHERE kind = 'GROUP';
+-- Groups to resume; serves WHERE kind = 'GROUP' AND status IN ('PENDING','RUNNING').
 CREATE INDEX idx_deliveries_group_status ON deliveries(status) WHERE kind = 'GROUP';
+-- One delivery per repository of a group; serves WHERE group_id = ? AND repository_id = ?.
 CREATE UNIQUE INDEX uq_deliveries_group_id_repository_id ON deliveries(group_id, repository_id) WHERE kind = 'REPOSITORY';
+-- A group's repositories in delivery order; serves WHERE group_id = ? AND kind = 'REPOSITORY' ORDER BY stage, path.
 CREATE INDEX idx_deliveries_group_id_stage_path ON deliveries(group_id, stage, path) WHERE kind = 'REPOSITORY';
+-- Pull requests due for a poll; serves WHERE next_check_at <= ?.
 CREATE INDEX idx_deliveries_next_check_at ON deliveries(next_check_at) WHERE next_check_at IS NOT NULL;
 
 INSERT INTO deliveries(uid, kind, attempt_id, issue_id, status, version, policy, plan_revision, plan, remote_authorization,
@@ -101,16 +109,18 @@ INSERT INTO deliveries(uid, kind, group_id, repository_id, status, version, path
     r.created_at, r.updated_at, r.completed_at
   FROM repository_deliveries r ORDER BY r.id;
 
+-- Append-only history of a delivery group (renamed to delivery_events below).
+-- Example {"group_id":1,"seq":4,"kind":"MERGE_AUTHORIZED","actor":"DIRECTOR"}.
 CREATE TABLE delivery_events_rebuilt (
-  id          INTEGER PRIMARY KEY AUTOINCREMENT,
-  group_id    INTEGER NOT NULL REFERENCES deliveries(id) ON DELETE RESTRICT,
-  delivery_id INTEGER REFERENCES deliveries(id) ON DELETE RESTRICT,
-  seq         INTEGER NOT NULL,
-  kind        TEXT NOT NULL,
-  status      TEXT NOT NULL DEFAULT '',
-  actor       TEXT NOT NULL,
-  summary     TEXT NOT NULL,
-  created_at  TEXT NOT NULL,
+  id          INTEGER PRIMARY KEY AUTOINCREMENT, -- Internal key; example 1.
+  group_id    INTEGER NOT NULL REFERENCES deliveries(id) ON DELETE RESTRICT, -- Owning GROUP row; example 1.
+  delivery_id INTEGER REFERENCES deliveries(id) ON DELETE RESTRICT, -- REPOSITORY row it concerns; NULL for group-wide events.
+  seq         INTEGER NOT NULL, -- Position in the group, from 1; example 4.
+  kind        TEXT NOT NULL, -- Event type; example 'MERGE_AUTHORIZED'.
+  status      TEXT NOT NULL DEFAULT '', -- Status the event moved to, empty when it moved none; example 'READY_TO_MERGE'.
+  actor       TEXT NOT NULL, -- DIRECTOR, RUNTIME or PROVIDER.
+  summary     TEXT NOT NULL, -- Sanitized description without secrets; example 'Authorized merge of head c7d2.'.
+  created_at  TEXT NOT NULL, -- UTC RFC3339 time; example '2026-12-12T09:07:00Z'.
   CONSTRAINT uq_delivery_events_group_id_seq UNIQUE (group_id, seq),
   CONSTRAINT chk_delivery_events_actor CHECK (actor IN ('DIRECTOR', 'RUNTIME', 'PROVIDER'))
 );

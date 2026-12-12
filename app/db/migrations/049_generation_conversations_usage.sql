@@ -112,18 +112,20 @@ DROP TABLE legacy_message;
 DROP TABLE replayed_message;
 
 -- 2. executions: objective_id becomes generation, without the objectives key.
+-- The durable run of one issue (renamed to executions below).
+-- Example {"uid":"00000000-0000-4000-8000-000000000001","issue_id":1,"phase":"IMPLEMENTING","version":5}.
 CREATE TABLE executions_rebuilt (
-  id               INTEGER PRIMARY KEY AUTOINCREMENT,
-  uid              VARCHAR(64) NOT NULL,
-  issue_id         INTEGER NOT NULL,
-  generation       TEXT,
-  phase            TEXT NOT NULL,
-  version          INTEGER NOT NULL,
-  checkpoint       TEXT NOT NULL,
-  context_snapshots TEXT NOT NULL DEFAULT '',
-  accepted_at      TEXT,
-  created_at       TEXT NOT NULL,
-  updated_at       TEXT NOT NULL,
+  id               INTEGER PRIMARY KEY AUTOINCREMENT, -- Internal key; example 1.
+  uid              VARCHAR(64) NOT NULL, -- Public UUID; example '00000000-0000-4000-8000-000000000001'.
+  issue_id         INTEGER NOT NULL, -- Issue that owns the execution; one execution per issue; example 1.
+  generation       TEXT, -- Key of the current generation; NULL before preparation and after a fresh start until prepared; example 'obj_1'.
+  phase            TEXT NOT NULL, -- Runtime phase; example 'IMPLEMENTING'.
+  version          INTEGER NOT NULL, -- Compare-and-swap checkpoint version; example 5.
+  checkpoint       TEXT NOT NULL, -- Typed recovery data: the frozen request, preparation flag and earlier generations; example {"request":{"issueId":"issue-1"},"prepared":false,"history":["obj_1"]}.
+  context_snapshots TEXT NOT NULL DEFAULT '', -- Context each duty was given, keyed ASSIGNEE and REVIEWER, or empty; example {"ASSIGNEE":{"agentId":"agent-1","harness":"Claude","role":"Developer"}}.
+  accepted_at      TEXT, -- UTC time the Director accepted the current generation; NULL until then; example '2026-12-12T10:00:00Z'.
+  created_at       TEXT NOT NULL, -- UTC RFC3339 creation time; example '2026-12-12T09:00:00Z'.
+  updated_at       TEXT NOT NULL, -- UTC time of the last durable transition; example '2026-12-12T09:05:00Z'.
   CONSTRAINT uq_executions_uid UNIQUE (uid),
   CONSTRAINT uq_executions_issue_id UNIQUE (issue_id),
   CONSTRAINT uq_executions_generation UNIQUE (generation),
@@ -153,23 +155,25 @@ ALTER TABLE executions_rebuilt RENAME TO executions;
 
 -- 3. execution_participants: execution and generation replace the objective;
 -- notified_seq was never read.
+-- One agent's place in one execution generation (renamed to execution_participants below).
+-- Example {"id":"ptc_1","execution_id":1,"generation":"obj_1","username":"dev","duty":"ASSIGNEE"}.
 CREATE TABLE participants_rebuilt (
-  id             TEXT PRIMARY KEY,
-  execution_id   INTEGER NOT NULL REFERENCES executions(id) ON DELETE RESTRICT,
-  generation     TEXT NOT NULL,
-  username       TEXT NOT NULL,
-  agent          TEXT NOT NULL,
-  role           TEXT NOT NULL,
-  workdir        TEXT NOT NULL,
-  read_seq       INTEGER NOT NULL DEFAULT 0,
-  created_at     TEXT NOT NULL,
-  agent_id       TEXT NOT NULL DEFAULT '',
-  agent_name     TEXT NOT NULL DEFAULT '',
-  model          TEXT NOT NULL DEFAULT '',
-  knowledge_root TEXT NOT NULL DEFAULT '',
-  languages      TEXT NOT NULL DEFAULT '[]',
-  assigned       TEXT NOT NULL DEFAULT '[]',
-  duty           TEXT NOT NULL DEFAULT '',
+  id             TEXT PRIMARY KEY, -- Opaque public key agents see; example 'ptc_1'.
+  execution_id   INTEGER NOT NULL REFERENCES executions(id) ON DELETE RESTRICT, -- Owning execution; example 1.
+  generation     TEXT NOT NULL, -- Generation the participant belongs to; example 'obj_1'.
+  username       TEXT NOT NULL, -- Name other participants mention, unique in the generation; example 'dev'.
+  agent          TEXT NOT NULL, -- Native harness, CLAUDE or CODEX; example 'CLAUDE'.
+  role           TEXT NOT NULL, -- Role label given at start; example 'Developer'.
+  workdir        TEXT NOT NULL, -- Directory its sessions run in; example '/work/api'.
+  read_seq       INTEGER NOT NULL DEFAULT 0, -- Highest message seq read_messages returned to it; 0 when none; example 12.
+  created_at     TEXT NOT NULL, -- UTC RFC3339 creation time; example '2026-12-12T09:00:00Z'.
+  agent_id       TEXT NOT NULL DEFAULT '', -- Public id of the configured agent; empty for participants recorded before agents existed; example 'agent-1'.
+  agent_name     TEXT NOT NULL DEFAULT '', -- Agent display name at start; example 'Ada'.
+  model          TEXT NOT NULL DEFAULT '', -- Model override, empty for the harness default; example ''.
+  knowledge_root TEXT NOT NULL DEFAULT '', -- Directory of its materialized knowledge; empty when none; example '/data/knowledge/obj_1/dev'.
+  languages      TEXT NOT NULL DEFAULT '[]', -- Languages used to select knowledge, a string array; example ["go"].
+  assigned       TEXT NOT NULL DEFAULT '[]', -- Knowledge document IDs assigned at start, a string array; example ["go.testing"].
+  duty           TEXT NOT NULL DEFAULT '', -- ASSIGNEE, REVIEWER or empty; example 'REVIEWER'.
   CONSTRAINT uq_execution_participants_generation_username UNIQUE (generation, username),
   CONSTRAINT chk_execution_participants_agent CHECK (agent IN ('CLAUDE', 'CODEX')),
   CONSTRAINT chk_execution_participants_duty CHECK (duty IN ('', 'ASSIGNEE', 'REVIEWER'))
@@ -181,20 +185,23 @@ INSERT INTO participants_rebuilt(id, execution_id, generation, username, agent, 
   FROM execution_participants p JOIN generation_owner g ON g.generation = p.objective_id;
 DROP TABLE execution_participants;
 ALTER TABLE participants_rebuilt RENAME TO execution_participants;
+-- Participants of one execution; serves WHERE execution_id = ?.
 CREATE INDEX idx_execution_participants_execution_id ON execution_participants(execution_id);
 
 -- 4. conversations
+-- One thread of messages: an issue's, or a Director chat with an agent or a harness.
+-- Example {"id":1,"kind":"ISSUE","issue_id":7}.
 CREATE TABLE conversations (
-  id             INTEGER PRIMARY KEY AUTOINCREMENT,
-  kind           TEXT NOT NULL,
-  issue_id       INTEGER REFERENCES issues(id) ON DELETE CASCADE,
-  agent_id       INTEGER REFERENCES agents(id) ON DELETE RESTRICT,
-  harness        TEXT,
-  project_id     TEXT REFERENCES projects(id) ON DELETE RESTRICT,
-  repository_dir TEXT NOT NULL DEFAULT '',
-  last_session   TEXT NOT NULL DEFAULT '{}',
-  created_at     TEXT NOT NULL,
-  updated_at     TEXT NOT NULL,
+  id             INTEGER PRIMARY KEY AUTOINCREMENT, -- Internal key; example 1.
+  kind           TEXT NOT NULL, -- ISSUE, AGENT or HARNESS; it decides which scope column is set; example 'ISSUE'.
+  issue_id       INTEGER REFERENCES issues(id) ON DELETE CASCADE, -- Issue of an ISSUE conversation, otherwise NULL; example 7.
+  agent_id       INTEGER REFERENCES agents(id) ON DELETE RESTRICT, -- Agent of an AGENT chat, otherwise NULL; example 2.
+  harness        TEXT, -- Harness of a HARNESS chat, 'Claude' or 'Codex', otherwise NULL.
+  project_id     TEXT REFERENCES projects(id) ON DELETE RESTRICT, -- Project a chat is scoped to; NULL when unscoped or for ISSUE; example 'project-1'.
+  repository_dir TEXT NOT NULL DEFAULT '', -- Working directory the chat runs in; empty until chosen; example '/work/api'.
+  last_session   TEXT NOT NULL DEFAULT '{}', -- Last native chat session: sessionId, scope digest that guards a resume, advertised commands and reported usage; example {"sessionId":"s-1","scope":"9f2c","commands":[]}.
+  created_at     TEXT NOT NULL, -- UTC RFC3339 creation time; example '2026-12-12T09:00:00Z'.
+  updated_at     TEXT NOT NULL, -- UTC time of the last change; example '2026-12-12T09:05:00Z'.
   CONSTRAINT chk_conversations_kind CHECK (kind IN ('ISSUE', 'AGENT', 'HARNESS')),
   CONSTRAINT chk_conversations_scope CHECK (
     (kind = 'ISSUE' AND issue_id IS NOT NULL AND agent_id IS NULL AND harness IS NULL AND project_id IS NULL) OR
@@ -202,7 +209,9 @@ CREATE TABLE conversations (
     (kind = 'HARNESS' AND issue_id IS NULL AND agent_id IS NULL AND harness IN ('Claude', 'Codex'))),
   CONSTRAINT chk_conversations_last_session CHECK (json_valid(last_session))
 );
+-- One conversation per issue; serves WHERE issue_id = ?.
 CREATE UNIQUE INDEX uq_conversations_issue_id ON conversations(issue_id) WHERE issue_id IS NOT NULL;
+-- One chat per agent or harness and project; serves WHERE ifnull(agent_id, 0) = ? AND ifnull(harness, '') = ? AND ifnull(project_id, '') = ?.
 CREATE UNIQUE INDEX uq_conversations_chat_scope
   ON conversations(ifnull(agent_id, 0), ifnull(harness, ''), ifnull(project_id, '')) WHERE kind <> 'ISSUE';
 
@@ -216,27 +225,29 @@ INSERT INTO conversations(kind, issue_id, created_at, updated_at)
   WHERE NOT EXISTS (SELECT 1 FROM conversations c WHERE c.issue_id = e.issue_id);
 
 -- 5. messages
+-- Mail between participants, handoffs, review evidence and chat transcripts (renamed to messages below).
+-- Example {"seq":1,"id":"msg_1","kind":"MAIL","from_username":"dev","to_username":"reviewer","body":"Ready."}.
 CREATE TABLE messages_rebuilt (
-  seq                  INTEGER PRIMARY KEY AUTOINCREMENT,
-  id                   TEXT NOT NULL,
-  conversation_id      INTEGER NOT NULL REFERENCES conversations(id) ON DELETE RESTRICT,
-  kind                 TEXT NOT NULL,
-  generation           TEXT,
-  execution_attempt_id INTEGER REFERENCES execution_attempts(id) ON DELETE RESTRICT,
-  from_username        TEXT NOT NULL DEFAULT '',
-  from_turn_id         TEXT REFERENCES execution_turns(id) ON DELETE RESTRICT,
-  to_username          TEXT NOT NULL DEFAULT '',
-  body                 TEXT NOT NULL,
-  body_sha256          TEXT NOT NULL DEFAULT '',
-  idempotency_key      TEXT NOT NULL DEFAULT '',
-  verdict              TEXT,
-  summary              TEXT NOT NULL DEFAULT '',
-  verification         TEXT NOT NULL DEFAULT '',
-  role                 TEXT,
-  author               TEXT NOT NULL DEFAULT '',
-  blocks               TEXT NOT NULL DEFAULT '[]',
-  error                TEXT NOT NULL DEFAULT '',
-  created_at           TEXT NOT NULL,
+  seq                  INTEGER PRIMARY KEY AUTOINCREMENT, -- Global order and internal key; example 42.
+  id                   TEXT NOT NULL, -- Opaque public key; example 'msg_1'.
+  conversation_id      INTEGER NOT NULL REFERENCES conversations(id) ON DELETE RESTRICT, -- Conversation it belongs to; example 1.
+  kind                 TEXT NOT NULL, -- MAIL, HANDOFF, REVIEW or CHAT; example 'MAIL'.
+  generation           TEXT, -- Generation that sent it; NULL for CHAT; example 'obj_1'.
+  execution_attempt_id INTEGER REFERENCES execution_attempts(id) ON DELETE RESTRICT, -- Attempt it was sent in; NULL for chat and for mail outside an attempt; example 3.
+  from_username        TEXT NOT NULL DEFAULT '', -- Sender; 'human' is the Director, empty for CHAT; example 'dev'.
+  from_turn_id         TEXT REFERENCES execution_turns(id) ON DELETE RESTRICT, -- Turn that sent it; NULL for Director and chat messages; example 'trn_1'.
+  to_username          TEXT NOT NULL DEFAULT '', -- Recipient, empty when addressed to nobody in particular; example 'reviewer'.
+  body                 TEXT NOT NULL, -- Message text; example 'Ready for review.'.
+  body_sha256          TEXT NOT NULL DEFAULT '', -- SHA-256 of the body, compared when a key is repeated; empty for CHAT.
+  idempotency_key      TEXT NOT NULL DEFAULT '', -- Sender's request key; a repeat returns the stored message; empty for CHAT; example 'handoff-trn_1'.
+  verdict              TEXT, -- APPROVED or CHANGES_REQUESTED on a REVIEW, otherwise NULL.
+  summary              TEXT NOT NULL DEFAULT '', -- Reviewer's summary, empty outside REVIEW; example 'Behavior is covered.'.
+  verification         TEXT NOT NULL DEFAULT '', -- What the reviewer ran, empty outside REVIEW; example 'go test ./... passed'.
+  role                 TEXT, -- Speaker of a CHAT line, DIRECTOR, AGENT or SYSTEM, otherwise NULL.
+  author               TEXT NOT NULL DEFAULT '', -- Display name of a CHAT speaker, empty otherwise; example 'Ada'.
+  blocks               TEXT NOT NULL DEFAULT '[]', -- Rendered parts of a reply, objects with kind, text, id, label, status, output; example [{"kind":"text","text":"Done."}].
+  error                TEXT NOT NULL DEFAULT '', -- Why a reply did not finish; empty for a completed message; example 'interrupted'.
+  created_at           TEXT NOT NULL, -- UTC RFC3339 time; example '2026-12-12T09:00:00Z'.
   CONSTRAINT uq_messages_id UNIQUE (id),
   CONSTRAINT chk_messages_kind CHECK (kind IN ('MAIL', 'HANDOFF', 'REVIEW', 'CHAT')),
   CONSTRAINT chk_messages_mail CHECK (kind = 'CHAT' OR
@@ -282,27 +293,29 @@ INSERT INTO chat_message_map(old_id, seq)
   SELECT cm.id, m.seq FROM chat_messages cm JOIN messages_rebuilt m ON m.id = 'chat_' || cm.id;
 
 -- 6. usage
+-- Reported tokens and estimated cost of one execution turn or one chat reply; unknown is NULL, never zero.
+-- Example {"turn_id":"trn_1","provider":"CLAUDE","uncached_input":1200,"output":80}.
 CREATE TABLE usage (
-  id                    INTEGER PRIMARY KEY AUTOINCREMENT,
-  turn_id               TEXT REFERENCES execution_turns(id) ON DELETE RESTRICT,
-  message_id            INTEGER REFERENCES messages(seq) ON DELETE CASCADE,
-  provider              TEXT NOT NULL,
-  model                 TEXT NOT NULL DEFAULT '',
-  uncached_input        INTEGER,
-  cache_read            INTEGER,
-  cache_write           INTEGER,
-  output                INTEGER,
-  reasoning             INTEGER,
-  cost_usd_estimate     REAL,
-  cost_kind             TEXT NOT NULL DEFAULT 'unknown',
-  normalization_version INTEGER NOT NULL,
-  raw                   TEXT NOT NULL,
-  cumulative            TEXT NOT NULL DEFAULT '',
-  session_cost          REAL,
-  source                TEXT,
-  peak_context          INTEGER,
-  coverage              TEXT NOT NULL DEFAULT 'COMPLETE',
-  created_at            TEXT NOT NULL,
+  id                    INTEGER PRIMARY KEY AUTOINCREMENT, -- Internal key; example 1.
+  turn_id               TEXT REFERENCES execution_turns(id) ON DELETE RESTRICT, -- Execution turn, NULL for a chat reply; example 'trn_1'.
+  message_id            INTEGER REFERENCES messages(seq) ON DELETE CASCADE, -- Chat reply, NULL for a turn; example 42.
+  provider              TEXT NOT NULL, -- Harness that reported it; CLAUDE or CODEX for turns, 'Claude' or 'Codex' for chat.
+  model                 TEXT NOT NULL DEFAULT '', -- Model the figures are for, empty when not reported; example 'claude-model'.
+  uncached_input        INTEGER, -- Input tokens not served from cache; NULL when not reported; example 1200.
+  cache_read            INTEGER, -- Cache read tokens; NULL when not reported; example 900.
+  cache_write           INTEGER, -- Cache write tokens; NULL when not reported; example 0.
+  output                INTEGER, -- Output tokens; NULL when not reported; example 80.
+  reasoning             INTEGER, -- Reasoning tokens; NULL when not reported; example 30.
+  cost_usd_estimate     REAL, -- This record's estimated cost in USD; NULL when it cannot be derived; example 0.0031.
+  cost_kind             TEXT NOT NULL DEFAULT 'unknown', -- What the estimate is, 'provider_api_equivalent_estimate' or 'unknown'.
+  normalization_version INTEGER NOT NULL, -- Version of the rules that split the figures; example 1.
+  raw                   TEXT NOT NULL, -- The harness's own usage object, '{}' when it sent none; example {"input_tokens":1200,"output_tokens":80}.
+  cumulative            TEXT NOT NULL DEFAULT '', -- Session counter this turn's figures were derived from, empty when not used; example {"input":5000,"output":300}.
+  session_cost          REAL, -- Chat only: the harness's cumulative session cost in USD at this reply; NULL when not reported; example 0.0123.
+  source                TEXT, -- Chat only: ACP or NATIVE_CLI.
+  peak_context          INTEGER, -- Largest context size seen in the turn, in tokens; NULL when not reported; example 45000.
+  coverage              TEXT NOT NULL DEFAULT 'COMPLETE', -- COMPLETE, or PARTIAL when the turn ended before its figures were final.
+  created_at            TEXT NOT NULL, -- UTC RFC3339 time; example '2026-12-12T09:00:00Z'.
   CONSTRAINT chk_usage_subject CHECK ((turn_id IS NULL) <> (message_id IS NULL)),
   CONSTRAINT chk_usage_peak_context CHECK (peak_context IS NULL OR peak_context >= 0),
   CONSTRAINT chk_usage_coverage CHECK (coverage IN ('COMPLETE', 'PARTIAL')),
@@ -313,7 +326,9 @@ CREATE TABLE usage (
     (cache_write IS NULL OR cache_write >= 0) AND (output IS NULL OR output >= 0) AND
     (cost_usd_estimate IS NULL OR cost_usd_estimate >= 0))
 );
+-- One record per turn, provider and model; serves WHERE turn_id = ?.
 CREATE UNIQUE INDEX uq_usage_turn_provider_model ON usage(turn_id, provider, model) WHERE turn_id IS NOT NULL;
+-- One record per chat reply; serves WHERE message_id = ?.
 CREATE UNIQUE INDEX uq_usage_message_id ON usage(message_id) WHERE message_id IS NOT NULL;
 
 INSERT INTO usage(turn_id, provider, model, uncached_input, cache_read, cache_write, output, reasoning, cost_usd_estimate,
@@ -341,9 +356,14 @@ DROP TABLE chat_message_map;
 DROP TABLE generation_owner;
 ALTER TABLE messages_rebuilt RENAME TO messages;
 
+-- A sender's request key is used once per generation; serves WHERE generation = ? AND from_username = ? AND idempotency_key = ?.
 CREATE UNIQUE INDEX uq_messages_generation_sender_key ON messages(generation, from_username, idempotency_key) WHERE kind <> 'CHAT';
+-- A Director request is stored once per conversation, across generations; serves WHERE conversation_id = ? AND idempotency_key = ?.
 CREATE UNIQUE INDEX uq_messages_conversation_human_key ON messages(conversation_id, idempotency_key)
   WHERE kind <> 'CHAT' AND from_username = 'human';
+-- A generation's mail in order; serves WHERE generation = ? AND seq > ? ORDER BY seq.
 CREATE INDEX idx_messages_generation_seq ON messages(generation, seq) WHERE generation IS NOT NULL;
+-- A conversation in order; serves WHERE conversation_id = ? ORDER BY seq DESC LIMIT ?.
 CREATE INDEX idx_messages_conversation_seq ON messages(conversation_id, seq);
+-- Messages of one attempt; serves WHERE execution_attempt_id = ?.
 CREATE INDEX idx_messages_execution_attempt_id ON messages(execution_attempt_id) WHERE execution_attempt_id IS NOT NULL;

@@ -60,7 +60,9 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 			err = errors.Join(err, lease.Close())
 		}
 	}()
-	database, err := sqlite.OpenStore(ctx, filepath.Join(cfg.DataDir, "collaboration.sqlite"), sqlite.DefaultConfig())
+	pool := sqlite.DefaultConfig()
+	pool.MaxOpenConns, pool.MaxIdleConns, pool.MaxConnLifetime = cfg.SQLiteMaxOpenConns, cfg.SQLiteMaxIdleConns, cfg.SQLiteConnLifetime
+	database, err := sqlite.OpenStore(ctx, filepath.Join(cfg.DataDir, "collaboration.sqlite"), pool)
 	if err != nil {
 		return nil, fmt.Errorf("open collaboration store: %w", err)
 	}

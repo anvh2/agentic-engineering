@@ -98,11 +98,12 @@ Boundaries that stay enforced:
 
 - **MCP tools (4):** `send_message`, `read_messages`, `get_objective`, `submit_review`. Streamable HTTP on loopback, stateless JSON, per-turn bearer.
 - **Wails bindings:** `AgentConnection`, `DeliveryRuntime`, `ExecutionTracer`, `HarnessConsole`, `IssueRuntime`, `KnowledgeSource`. A binding test fixes the set.
-- **Environment options (13,** `app/config/config.go`**):**
+- **Environment options (16,** `app/config/config.go`**):**
   - Paths and chat: `AE_DATA_DIR`, `AE_ACP_IDLE_TIMEOUT`.
   - Turn limits: `AE_TURN_TIMEOUT`, `AE_TURN_SILENCE`, `AE_TURN_TOOL_CALLS`, `AE_TURN_REPEATED_FAILURES`.
   - Event writer: `AE_EVENT_CAPACITY`, `AE_EVENT_BATCH_SIZE`, `AE_EVENT_FLUSH_INTERVAL`.
   - Deadlines and quotas: `AE_PROBE_TIMEOUT`, `AE_MODEL_CATALOG_TIMEOUT`, `AE_WORKSPACE_COMMAND_TIMEOUT`, `AE_KNOWLEDGE_MAX_BYTES`.
+  - SQLite pool: `AE_SQLITE_MAX_OPEN_CONNS`, `AE_SQLITE_MAX_IDLE_CONNS`, `AE_SQLITE_CONN_LIFETIME`. DuckDB keeps one writer connection, which its store enforces.
 - **Git:** worktrees per issue and repository (ADR-012). The merge check of an isolated change uses `git merge-tree` and needs Git 2.38 or later; with older Git the status is unknown.
 - **Desktop settings** live in SQLite and are edited in the UI. The `persistentSessions` setting was removed with ADR-015.
 
@@ -155,9 +156,8 @@ Earlier measurements (processes, checkpoint size, idle wakeups) are unchanged by
 
 - **Tests.** Hermetic: the unit and race suites, tagged suites (integration, agentmock, duckdbintegration) and frontend checks. No native inference was run.
 - **CI.** The exact-head CI result is recorded on PR #207.
+- **Settled:** the owner approved decisions D1 to D7 as implemented, and the removal of history from before executions, on 2026-12-13 ([ADR-018](../v2/decisions.md)). A trial upgrade of a copy of an existing database from version 37 passed, with rollback and restore checked ([upgrade safety](../v2/sqlite-architecture.md)).
 - **Open, needs the owner:**
-  - Approval of decisions D1 to D7 as implemented ([ADR-018](../v2/decisions.md)).
-  - A trial upgrade on a copy of an existing database. Migrations are tested on synthetic databases from versions 37 and 43.
   - Retention: the 30-day hot window and the backup rule are approved in principle. Before any pruning the policy requires crash-safe archiving, exact knowledge reproducibility and an approved dry run ([retention policy](../v2/retention-policy.md)).
   - Whether Claude reads on-demand knowledge in an ACP chat: a stable per-conversation directory passed as `permissions.additionalDirectories` and one native check ([#198](https://github.com/anvh2/agentic-engineering/issues/198)).
   - Standards exception DB-15: the collaboration and execution tables use opaque text keys that agents see as public IDs; converting them rewrites every foreign key.

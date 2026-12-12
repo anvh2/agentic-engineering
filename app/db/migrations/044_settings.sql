@@ -3,10 +3,12 @@
 -- ledger (desktop_imports) is retired with the importer it guarded.
 -- The key set is closed: a key outside it cannot be stored. Currency (always
 -- USD) and persistent_sessions (unused since ADR-015) are not carried over.
+-- One user setting per row; a key outside the closed set cannot be stored.
+-- Example {"key":"budget_cents","value":"500","updated_at":"2026-12-12T09:00:00Z"}.
 CREATE TABLE settings (
-  key        TEXT PRIMARY KEY,
-  value      TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
+  key        TEXT PRIMARY KEY, -- Setting name from the closed set below; example 'native_profile'.
+  value      TEXT NOT NULL, -- The setting as text; budget_cents is whole US cents, enumerated keys hold UPPER_SNAKE values; example 'LEAN'.
+  updated_at TEXT NOT NULL, -- UTC RFC3339 time of the last write; example '2026-12-12T09:00:00Z'.
   CONSTRAINT chk_settings_key CHECK (key IN (
     'budget_cents', 'budget_enforcement', 'native_profile', 'knowledge_loading', 'selected_project',
     'harness.Claude.executable_path', 'harness.Codex.executable_path')),
