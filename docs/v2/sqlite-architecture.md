@@ -131,6 +131,7 @@ Rows and sizes are from the version-40 copy. Paths are under `app/internal/store
 | `desktop_preferences` | 1 | W/R `chat.go` | **KEEP** | The selected project and UI preferences |
 | `desktop_imports` | 3 | W `team.go`, `roles.go`, `global_knowledge.go`, `working.go`, `working_projects.go` | **KEEP** | Write-only by design: `ON CONFLICT DO NOTHING` guards each one-time import of browser records |
 | `chat_conversations`, `chat_messages` | 9, 84 | W/R `chat.go`; R `team.go` | **KEEP** | Direct chat history |
+| `chat_usage` | 1 | W/R `chat.go` | **KEEP** | Usage of one Director Chat reply as the harness reported it (migration 043, #199); one row per reply, unknown is NULL; never holds issue-conversation usage |
 | `delivery_groups`, `repository_deliveries`, `delivery_operations`, `delivery_events`, `delivery_gates` | 17, 20, 16, 67, 0 | W/R `delivery.go` | **KEEP** | Delivery Management. Gates are a live path that no delivery has used yet. |
 | `schema_migrations` | 40 | W/R `storage.go`, `integrity.go` | **KEEP** | Migration ledger with checksums |
 | `sqlite_sequence` | 18 | SQLite | **KEEP** | Internal to AUTOINCREMENT |
