@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -16,6 +18,8 @@ import (
 type Store struct {
 	db      *sql.DB
 	queries queries
+	// orm builds statements on the same connection or transaction as queries.
+	orm *gorm.DB
 }
 
 var _ store.TxStore = (*Store)(nil)
@@ -27,14 +31,14 @@ type queries interface {
 }
 
 func NewStore(db *sql.DB) *Store {
-	return &Store{db: db, queries: db}
+	return &Store{db: db, queries: db, orm: bind(db)}
 }
 
 // Transaction takes SQLite's immediate write lock and releases it even if
 // the callback panics or the caller cancels during the transaction.
 func (s *Store) Transaction(ctx context.Context, work func(store.Tx) error) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		return work(&Store{queries: tx})
+		return work(&Store{queries: tx, orm: bind(tx)})
 	})
 }
 
@@ -58,7 +62,7 @@ func rollbackOnReturn(tx *sql.Tx, cause error) error {
 }
 
 func missing(err error) error {
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, gorm.ErrRecordNotFound) {
 		return store.ErrMissing
 	}
 	return err

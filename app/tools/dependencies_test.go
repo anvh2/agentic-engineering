@@ -28,6 +28,7 @@ func TestModuleBoundaries(t *testing.T) {
 		{"service/delivery/api", "store", false},
 		{"service/delivery/model", "service/delivery/api", false},
 		{"store/sqlite", "service/delivery/api", false},
+		{"store/sqlite", "service/delivery/model", true},
 	} {
 		if got := allowed(tc.source, internal+tc.target); got != tc.want {
 			t.Errorf("%s importing %s: allowed = %t, want %t", tc.source, tc.target, got, tc.want)

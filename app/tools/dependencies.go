@@ -83,6 +83,11 @@ func allowed(source, importPath string) bool {
 	switch {
 	case importPath == "database/sql" || strings.HasPrefix(importPath, "modernc.org/sqlite"):
 		return layer(source) == "store"
+	case strings.HasPrefix(importPath, "gorm.io/driver/"):
+		return layer(source) == "store"
+	case importPath == "gorm.io/gorm" || strings.HasPrefix(importPath, "gorm.io/gorm/"):
+		// Persisted models carry their generated query sets.
+		return layer(source) == "store" || layer(source) == "models"
 	case strings.HasPrefix(importPath, "github.com/wailsapp/wails/"):
 		return layer(source) == "handler" || source == "cmd"
 	case strings.HasPrefix(importPath, "github.com/modelcontextprotocol/go-sdk/"):

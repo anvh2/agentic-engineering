@@ -85,7 +85,7 @@ func (s *Store) SaveKnowledgeSourceAndRoles(ctx context.Context, source map[stri
 	result := team.RoleSyncResult{Conflicts: []string{}}
 	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		result = team.RoleSyncResult{Conflicts: []string{}}
-		if err := putKnowledgeSource(ctx, tx, source); err != nil {
+		if err := putKnowledgeSource(bind(tx).WithContext(ctx), source); err != nil {
 			return err
 		}
 		rows, err := tx.QueryContext(ctx, roleSelect+" WHERE origin = ? AND source_id = ?", team.RoleImported, from.ID)
