@@ -1,4 +1,4 @@
-package issues
+package workflow
 
 import (
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"

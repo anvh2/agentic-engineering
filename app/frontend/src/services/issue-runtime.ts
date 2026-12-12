@@ -2,7 +2,7 @@
 // state; this module mirrors it, applies board status rules and sends the
 // Director's actions.
 import {AcceptIssue,AcceptIssueWithDelivery,CommentOnIssue,CompleteIssueManually,SendConversationMessage,GetIssueExecution,ListIssueExecutions,StartIssue,StopIssue} from "../wailsjs/go/cmd/IssueRuntime";
-import {issues as model} from "../wailsjs/go/models";
+import {workflow as model} from "../wailsjs/go/models";
 import {EventsOn} from "../wailsjs/runtime/runtime";
 import type {AppState} from "../types";
 import {issues,loadBoard,saveIssue,type Issue} from "./work-board";

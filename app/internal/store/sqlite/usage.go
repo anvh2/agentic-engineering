@@ -6,11 +6,11 @@ import (
 	"strings"
 	"time"
 
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
-func (s *Store) turnUsage(ctx context.Context, turns []coordination.TurnSummary) (map[string][]observability.TurnUsageSummary, error) {
+func (s *Store) turnUsage(ctx context.Context, turns []runtimemodel.TurnSummary) (map[string][]observability.TurnUsageSummary, error) {
 	usage := make(map[string][]observability.TurnUsageSummary, len(turns))
 	if len(turns) == 0 {
 		return usage, nil

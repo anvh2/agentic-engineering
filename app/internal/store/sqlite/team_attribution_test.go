@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -44,9 +44,9 @@ func saveAgent(t *testing.T, s *Store, uid, username string) {
 
 func insertParticipant(s *Store, id, objective, username, agentID string) error {
 	return s.Transaction(context.Background(), func(tx store.Tx) error {
-		return tx.InsertParticipant(context.Background(), coordination.ParticipantRecord{
+		return tx.InsertParticipant(context.Background(), runtimemodel.ParticipantRecord{
 			ID: id, ObjectiveID: objective, ExecutionUID: "ex-" + objective, Username: username, Agent: "CLAUDE", AgentID: agentID, Name: username,
-			Role: "Developer", Duty: coordination.DutyAssignee, Model: "sonnet", Workdir: "/w",
+			Role: "Developer", Duty: runtimemodel.DutyAssignee, Model: "sonnet", Workdir: "/w",
 		}, time.Now())
 	})
 }

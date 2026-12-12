@@ -1,4 +1,4 @@
-package issues
+package workflow
 
 import (
 	"cmp"
@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
 // How a repeated rejection of unchanged content is escalated.
@@ -83,7 +83,7 @@ func disputeLines(body string) []string {
 func assigneeEvidence(view Execution, since int) int {
 	turns := map[string]bool{}
 	for _, run := range view.Runs[min(since, len(view.Runs)):] {
-		if run.Duty == coordination.DutyAssignee {
+		if run.Duty == runtimemodel.DutyAssignee {
 			turns[run.TurnID] = true
 		}
 	}
@@ -168,7 +168,7 @@ func (s *Service) recordedUsage(ctx context.Context, view Execution, objectives 
 	for _, run := range view.Runs {
 		known[run.TurnID] = true
 	}
-	var turns []coordination.TurnSummary
+	var turns []runtimemodel.TurnSummary
 	for _, objectiveID := range objectives {
 		recorded, err := s.runtime.ListTurns(ctx, objectiveID, collaboration.MaxReadLimit)
 		if err != nil {

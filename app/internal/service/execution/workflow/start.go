@@ -1,4 +1,4 @@
-package issues
+package workflow
 
 import (
 	"context"
@@ -15,11 +15,11 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/project"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // Start begins executing an issue, or resumes one that failed or was stopped.
@@ -44,7 +44,7 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 	if err != nil {
 		return Execution{}, s.boardError(err)
 	}
-	if issue.Status != working.Todo && issue.Status != working.InProgress {
+	if issue.Status != workmodel.Todo && issue.Status != workmodel.InProgress {
 		return Execution{}, ErrInvalidRequest
 	}
 	req.IssueKey, req.ProjectID, req.Title = issue.IssueKey, issue.Project, issue.Title
@@ -236,8 +236,8 @@ func (s *Service) repeatedStartLocked(req StartRequest) (Execution, bool, error)
 // worktrees, a new objective and new native sessions. The earlier worktrees,
 // runs, usage and evidence stay. s.mu must be held.
 func (s *Service) freshExecution(previous *execution, req StartRequest,
-	assignee, reviewer teammodel.Profile, project projectmodel.Project, issue working.Issue) (*execution, error) {
-	if !previous.retryable() && !(previous.view.Phase == PhaseAccepted && issue.Status == working.Todo && !previous.view.SettlementPending) {
+	assignee, reviewer teammodel.Profile, project projectmodel.Project, issue workmodel.Issue) (*execution, error) {
+	if !previous.retryable() && !(previous.view.Phase == PhaseAccepted && issue.Status == workmodel.Todo && !previous.view.SettlementPending) {
 		return nil, ErrAlreadyRunning
 	}
 	// A surviving native process still holds the lease of its worktree; it
@@ -278,7 +278,7 @@ func (s *Service) freshExecution(previous *execution, req StartRequest,
 	return e, nil
 }
 
-func (e *execution) queueBoardComments(issue working.Issue) {
+func (e *execution) queueBoardComments(issue workmodel.Issue) {
 	for i, comment := range issue.Comments {
 		id := comment.ID
 		if id == "" {
@@ -376,9 +376,9 @@ func (s *Service) resolveRepositories(ctx context.Context, repositories []worksp
 func (s *Service) newExecution(req StartRequest, assignee, reviewer teammodel.Profile, attempt int) *execution {
 	e := &execution{
 		request:      req,
-		assignee:     participant{profile: assignee, duty: coordination.DutyAssignee},
-		reviewer:     participant{profile: reviewer, duty: coordination.DutyReviewer},
-		pending:      map[coordination.Duty][]pendingMessage{},
+		assignee:     participant{profile: assignee, duty: runtimemodel.DutyAssignee},
+		reviewer:     participant{profile: reviewer, duty: runtimemodel.DutyReviewer},
+		pending:      map[runtimemodel.Duty][]pendingMessage{},
 		commentsSeen: map[string]bool{},
 		receipts:     map[string]commentReceipt{},
 		requests:     map[string]bool{},
@@ -391,8 +391,8 @@ func (s *Service) newExecution(req StartRequest, assignee, reviewer teammodel.Pr
 			Attempt:         attempt,
 			FirstAttempt:    1,
 			MaxReviewRounds: s.maxRounds,
-			Assignee:        ref(assignee, coordination.DutyAssignee),
-			Reviewer:        ref(reviewer, coordination.DutyReviewer),
+			Assignee:        ref(assignee, runtimemodel.DutyAssignee),
+			Reviewer:        ref(reviewer, runtimemodel.DutyReviewer),
 			Runs:            []Run{},
 			Commands:        []Command{},
 			Activity:        []Activity{},
@@ -459,7 +459,7 @@ func (e *execution) reconfigure(req StartRequest, assignee, reviewer teammodel.P
 	e.assignee.profile, e.reviewer.profile = assignee, reviewer
 	e.projectSnapshot = &project
 	e.view.Title = req.Title
-	e.view.Assignee, e.view.Reviewer = ref(assignee, coordination.DutyAssignee), ref(reviewer, coordination.DutyReviewer)
+	e.view.Assignee, e.view.Reviewer = ref(assignee, runtimemodel.DutyAssignee), ref(reviewer, runtimemodel.DutyReviewer)
 	if len(e.checkouts) > 0 {
 		return
 	}

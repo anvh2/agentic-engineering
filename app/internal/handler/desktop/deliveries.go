@@ -4,7 +4,7 @@ import (
 	"context"
 
 	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 )
 
 // DeliveryService is the trusted delivery API available to the desktop.
@@ -44,7 +44,7 @@ func (r *DeliveryRuntime) IssueDelivery(projectID, issueID string) (*deliveries.
 	}
 	view, ok, err := service.Current(ctx, projectID, issueID)
 	if err != nil || !ok {
-		return nil, issues.PublicError(err)
+		return nil, workflow.PublicError(err)
 	}
 	return &view, nil
 }
@@ -58,7 +58,7 @@ func (r *DeliveryRuntime) IssueDeliveryHistory(projectID, issueID string, before
 		return nil, err
 	}
 	result, err := service.History(ctx, projectID, issueID, beforeAttempt, limit)
-	return result, issues.PublicError(err)
+	return result, workflow.PublicError(err)
 }
 
 // ProjectDeliveries returns the latest delivery of each issue of one project.
@@ -68,7 +68,7 @@ func (r *DeliveryRuntime) ProjectDeliveries(projectID string) ([]deliveries.Grou
 		return nil, err
 	}
 	result, err := service.Project(ctx, projectID)
-	return result, issues.PublicError(err)
+	return result, workflow.PublicError(err)
 }
 
 // MergeDelivery authorizes and runs the merge of one repository's pull request
@@ -78,7 +78,7 @@ func (r *DeliveryRuntime) MergeDelivery(issueID, repositoryPath, head string) er
 	if err != nil {
 		return err
 	}
-	return issues.PublicError(service.Merge(ctx, issueID, repositoryPath, head))
+	return workflow.PublicError(service.Merge(ctx, issueID, repositoryPath, head))
 }
 
 // RetryDelivery retries one failed or blocked repository for the recovery
@@ -88,7 +88,7 @@ func (r *DeliveryRuntime) RetryDelivery(issueID, repositoryPath, revision string
 	if err != nil {
 		return err
 	}
-	return issues.PublicError(service.Retry(ctx, issueID, repositoryPath, revision))
+	return workflow.PublicError(service.Retry(ctx, issueID, repositoryPath, revision))
 }
 
 // RefreshDelivery reads the pull requests and package registries again now.
@@ -97,5 +97,5 @@ func (r *DeliveryRuntime) RefreshDelivery(issueID string) error {
 	if err != nil {
 		return err
 	}
-	return issues.PublicError(service.Refresh(ctx, issueID))
+	return workflow.PublicError(service.Refresh(ctx, issueID))
 }

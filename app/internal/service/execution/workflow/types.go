@@ -1,17 +1,17 @@
-// Package issues executes Working issues through the native collaboration
+// Package workflow executes Working issues through the native collaboration
 // runtime: the assignee implements, an independent reviewer judges, and only
 // the Director accepts. Execution checkpoints, native turns, messages, tasks, reviews and usage
 // stay in the collaboration store.
-package issues
+package workflow
 
 import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
 const (
@@ -77,16 +77,16 @@ const (
 
 // StartRequest is what the Director's board knows about an issue.
 type StartRequest struct {
-	IssueID         string                  `json:"issueId"`
-	IssueKey        string                  `json:"issueKey"`
-	ProjectID       string                  `json:"projectId"`
-	ProjectName     string                  `json:"projectName"`
-	Title           string                  `json:"title"`
-	Description     string                  `json:"description"`
-	AssigneeID      string                  `json:"assigneeId"`
-	ReviewerID      string                  `json:"reviewerId"`
-	WorkspacePolicy working.WorkspacePolicy `json:"workspacePolicy"`
-	CommitPolicy    working.CommitPolicy    `json:"commitPolicy"`
+	IssueID         string                    `json:"issueId"`
+	IssueKey        string                    `json:"issueKey"`
+	ProjectID       string                    `json:"projectId"`
+	ProjectName     string                    `json:"projectName"`
+	Title           string                    `json:"title"`
+	Description     string                    `json:"description"`
+	AssigneeID      string                    `json:"assigneeId"`
+	ReviewerID      string                    `json:"reviewerId"`
+	WorkspacePolicy workmodel.WorkspacePolicy `json:"workspacePolicy"`
+	CommitPolicy    workmodel.CommitPolicy    `json:"commitPolicy"`
 	// Repositories are every repository linked to the project; the first is the
 	// primary working directory.
 	Repositories []workspace.Repository `json:"repositories"`
@@ -108,7 +108,7 @@ type AgentRef struct {
 	Role     string            `json:"role"`
 	Harness  string            `json:"harness"`
 	Model    string            `json:"model"`
-	Duty     coordination.Duty `json:"duty"`
+	Duty     runtimemodel.Duty `json:"duty"`
 }
 
 // RepositoryState is one linked repository's workspace and captured change.
@@ -159,7 +159,7 @@ type Run struct {
 	Attempt   int                  `json:"attempt"`
 	Current   bool                 `json:"current"`
 	Context   agent.ContextMetrics `json:"context"`
-	Duty      coordination.Duty    `json:"duty"`
+	Duty      runtimemodel.Duty    `json:"duty"`
 	AgentID   string               `json:"agentId"`
 	AgentName string               `json:"agentName"`
 	Harness   string               `json:"harness"`
@@ -212,7 +212,7 @@ type Run struct {
 // Command is a shell command observed in a native event stream.
 type Command struct {
 	TurnID     string            `json:"turnId"`
-	Duty       coordination.Duty `json:"duty"`
+	Duty       runtimemodel.Duty `json:"duty"`
 	AgentName  string            `json:"agentName"`
 	Command    string            `json:"command"`
 	ExitCode   *int              `json:"exitCode"`

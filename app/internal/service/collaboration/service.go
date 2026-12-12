@@ -7,7 +7,7 @@ import (
 
 	"github.com/go-logr/logr"
 
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -15,7 +15,7 @@ import (
 // turn credentials; collaboration asks it on the same transaction as the
 // protected write, so a revoked or expired turn can never record a message.
 type Liveness interface {
-	RequireLiveTurn(ctx context.Context, tx store.Tx, p coordination.Principal) error
+	RequireLiveTurn(ctx context.Context, tx store.Tx, p runtimemodel.Principal) error
 }
 
 // Service owns the collaboration mailbox of an execution: messages between its

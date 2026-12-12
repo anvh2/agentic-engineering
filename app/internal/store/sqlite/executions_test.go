@@ -8,7 +8,7 @@ import (
 
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -23,15 +23,15 @@ func TestExecutionCheckpointAndIssueLifecycleCommitTogether(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	issue := working.Issue{
+	issue := workmodel.Issue{
 		ID:              "00000000-0000-4000-8000-000000000001",
 		IssueKey:        "TEST",
 		Project:         "test",
 		Title:           "Fixture",
-		Status:          working.Todo,
-		Priority:        working.NoPriority,
-		WorkspacePolicy: working.Isolated,
-		CommitPolicy:    working.NoCommits,
+		Status:          workmodel.Todo,
+		Priority:        workmodel.NoPriority,
+		WorkspacePolicy: workmodel.Isolated,
+		CommitPolicy:    workmodel.NoCommits,
 	}
 	projects := []projectmodel.Project{{ID: issue.Project, Name: "Fixture"}}
 	if err := db.SaveWorkingProjects(ctx, projects); err != nil {
@@ -62,7 +62,7 @@ func TestExecutionCheckpointAndIssueLifecycleCommitTogether(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if row.Status != working.InReview || row.IssueKey != "TEST-01" {
+	if row.Status != workmodel.InReview || row.IssueKey != "TEST-01" {
 		t.Fatalf("unexpected issue row: %+v", row)
 	}
 	history, err := db.LoadExecutions(ctx)

@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -18,7 +18,7 @@ func TestRetryAfterExhaustedReviewRoundsGetsFreshRounds(t *testing.T) {
 		f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, `[]`, nil))
 	}
 	f.Start(t)
-	exhausted := f.Wait(t, issues.PhaseFailed)
+	exhausted := f.Wait(t, workflow.PhaseFailed)
 	if exhausted.ReviewRounds != 3 {
 		t.Fatalf("rounds before retry = %d", exhausted.ReviewRounds)
 	}
@@ -29,7 +29,7 @@ func TestRetryAfterExhaustedReviewRoundsGetsFreshRounds(t *testing.T) {
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflow.PhaseInReview)
 	if view.Attempt != 2 || view.ReviewRounds != 2 {
 		t.Fatalf("attempt=%d rounds=%d", view.Attempt, view.ReviewRounds)
 	}

@@ -1,13 +1,13 @@
-package issues
+package workflow
 
 import (
 	"strings"
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // A Codex assignee's workspace-write sandbox refuses to stage or commit in an
@@ -18,22 +18,22 @@ func TestCodexAssigneeIsToldItsSandboxCannotWriteGitMetadata(t *testing.T) {
 	profile := func(harness, name string) team.Profile {
 		return team.Profile{Name: name, Username: strings.ToLower(name), Role: "Developer", Harness: harness}
 	}
-	for _, policy := range []working.CommitPolicy{working.AllowCommits, working.NoCommits} {
+	for _, policy := range []workmodel.CommitPolicy{workmodel.AllowCommits, workmodel.NoCommits} {
 		for _, c := range []struct {
 			name     string
 			assignee string
-			duty     coordination.Duty
+			duty     runtimemodel.Duty
 			want     bool
 		}{
-			{"Codex assignee", team.HarnessCodex, coordination.DutyAssignee, true},
-			{"Claude assignee", team.HarnessClaude, coordination.DutyAssignee, false},
-			{"Codex reviewer", team.HarnessCodex, coordination.DutyReviewer, false},
-			{"Claude reviewer", team.HarnessClaude, coordination.DutyReviewer, false},
+			{"Codex assignee", team.HarnessCodex, runtimemodel.DutyAssignee, true},
+			{"Claude assignee", team.HarnessClaude, runtimemodel.DutyAssignee, false},
+			{"Codex reviewer", team.HarnessCodex, runtimemodel.DutyReviewer, false},
+			{"Claude reviewer", team.HarnessClaude, runtimemodel.DutyReviewer, false},
 		} {
 			e := &execution{request: StartRequest{CommitPolicy: policy}}
 			e.assignee.profile, e.reviewer.profile = profile(c.assignee, "Ann"), profile(team.HarnessClaude, "Rob")
 			p := &e.assignee
-			if c.duty == coordination.DutyReviewer {
+			if c.duty == runtimemodel.DutyReviewer {
 				e.reviewer.profile, e.assignee.profile = profile(c.assignee, "Rob"), profile(team.HarnessClaude, "Ann")
 				p = &e.reviewer
 			}

@@ -1,4 +1,4 @@
-package issues
+package workflow
 
 import (
 	"context"
@@ -16,11 +16,11 @@ import (
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/environment"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // turn runs one native turn of a participant. Pending Director comments for the
@@ -70,7 +70,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		if err := c.VerifyBinding(ctx); err != nil {
 			return none, fmt.Errorf("%w: %w", erp.IssueWorkspaceChanged, err)
 		}
-		if p.duty == coordination.DutyAssignee && e.request.CommitPolicy == working.NoCommits {
+		if p.duty == runtimemodel.DutyAssignee && e.request.CommitPolicy == workmodel.NoCommits {
 			if err := c.VerifyNoCommits(ctx); err != nil {
 				return none, fmt.Errorf("%w: %w", erp.IssueCommitPolicy, err)
 			}
@@ -147,7 +147,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		return none, err
 	}
 	access := agent.AccessImplement
-	if p.duty == coordination.DutyReviewer {
+	if p.duty == runtimemodel.DutyReviewer {
 		access = agent.AccessReview
 	}
 
@@ -185,7 +185,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		MaxBudgetUSD:  budgetCap,
 		Effort:        p.profile.Effort,
 		Launch:        launch,
-		Binding: coordination.RunBinding{
+		Binding: runtimemodel.RunBinding{
 			ExecutionUID:      e.uid,
 			Attempt:           e.view.Attempt,
 			Purpose:           purpose,
@@ -303,7 +303,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		turnContext{parts: parts, fingerprint: contextFingerprint(instructionText, prompt)}, selected, snap)
 
 	var captureErr error
-	if p.duty == coordination.DutyAssignee {
+	if p.duty == runtimemodel.DutyAssignee {
 		// Capture partial work even when the turn was stopped or failed.
 		captureCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), captureTimeout)
 		defer cancel()

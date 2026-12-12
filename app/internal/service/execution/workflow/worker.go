@@ -1,4 +1,4 @@
-package issues
+package workflow
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/environment"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -52,7 +52,7 @@ func (s *Service) Stop(issueID string) (Execution, error) {
 		if err != nil && !errors.Is(err, store.ErrMissing) {
 			return Execution{}, s.boardError(err)
 		}
-		if err == nil && issue.Status == working.Done && e.view.Phase != PhaseInReview {
+		if err == nil && issue.Status == workmodel.Done && e.view.Phase != PhaseInReview {
 			return Execution{}, fmt.Errorf("%w: reopen the issue before stopping its execution", ErrInvalidRequest)
 		}
 		// A stopped result needs a fresh independent verdict.

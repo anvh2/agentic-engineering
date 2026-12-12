@@ -12,7 +12,7 @@ import (
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -52,9 +52,9 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	if err := db.SaveWorkingProjects(ctx, []projectmodel.Project{project}); err != nil {
 		t.Fatal(err)
 	}
-	issue := working.Issue{
-		ID: issueUID, IssueKey: "DLV", Project: project.ID, Title: "Fixture", Status: working.Todo,
-		Priority: working.NoPriority, WorkspacePolicy: working.Isolated, CommitPolicy: working.NoCommits,
+	issue := workmodel.Issue{
+		ID: issueUID, IssueKey: "DLV", Project: project.ID, Title: "Fixture", Status: workmodel.Todo,
+		Priority: workmodel.NoPriority, WorkspacePolicy: workmodel.Isolated, CommitPolicy: workmodel.NoCommits,
 	}
 	if err := db.SaveWorkingIssue(ctx, issue); err != nil {
 		t.Fatal(err)
@@ -121,7 +121,7 @@ func (f *deliveryFixture) accept(group delivery.Group) delivery.Group {
 	return stored
 }
 
-func (f *deliveryFixture) issueStatus() working.Status {
+func (f *deliveryFixture) issueStatus() workmodel.Status {
 	f.t.Helper()
 	issue, err := f.db.WorkingIssue(f.ctx, issueUID)
 	if err != nil {
@@ -143,7 +143,7 @@ func TestKeepIsolatedCompletesAtAcceptanceAndMarksTheIssueDone(t *testing.T) {
 	if err := f.db.SaveDeliveryPlan(f.ctx, issueUID, 1, group); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.issueStatus(); got != working.InReview {
+	if got := f.issueStatus(); got != workmodel.InReview {
 		t.Fatalf("a stored plan must not change the issue: %s", got)
 	}
 	stored := f.accept(group)
@@ -155,7 +155,7 @@ func TestKeepIsolatedCompletesAtAcceptanceAndMarksTheIssueDone(t *testing.T) {
 			t.Fatalf("repository %s = %+v", repository.Path, repository)
 		}
 	}
-	if got := f.issueStatus(); got != working.Done {
+	if got := f.issueStatus(); got != workmodel.Done {
 		t.Fatalf("issue = %s, want DONE", got)
 	}
 	events, err := f.db.DeliveryEvents(f.ctx, group.UID, 10)
@@ -167,7 +167,7 @@ func TestKeepIsolatedCompletesAtAcceptanceAndMarksTheIssueDone(t *testing.T) {
 func TestIssueBecomesDoneOnlyWhenEveryRepositoryCompletes(t *testing.T) {
 	f := newDeliveryFixture(t)
 	group := f.accept(f.plan(delivery.LocalCommits, 1))
-	if group.Status != delivery.GroupPending || f.issueStatus() != working.InReview {
+	if group.Status != delivery.GroupPending || f.issueStatus() != workmodel.InReview {
 		t.Fatalf("accepted with a pending delivery: group %s, issue %s", group.Status, f.issueStatus())
 	}
 	first, second := group.Repositories[0], group.Repositories[1]
@@ -181,7 +181,7 @@ func TestIssueBecomesDoneOnlyWhenEveryRepositoryCompletes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mid.Status != delivery.Running || f.issueStatus() != working.InReview {
+	if mid.Status != delivery.Running || f.issueStatus() != workmodel.InReview {
 		t.Fatalf("one repository done: group %s, issue %s", mid.Status, f.issueStatus())
 	}
 	if _, err := f.change(second.UID, delivery.Pending, delivery.Failed, delivery.Fields{Recovery: &delivery.Recovery{Class: delivery.RecoveryRetryable, Reason: "disk full"}}); err != nil {
@@ -191,7 +191,7 @@ func TestIssueBecomesDoneOnlyWhenEveryRepositoryCompletes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if failed.Status != delivery.PartialSuccess || f.issueStatus() != working.InReview {
+	if failed.Status != delivery.PartialSuccess || f.issueStatus() != workmodel.InReview {
 		t.Fatalf("partial success must keep the issue open: group %s, issue %s", failed.Status, f.issueStatus())
 	}
 	if completed := failed.Repositories[0]; completed.DeliveryCommit != "c1" {
@@ -206,7 +206,7 @@ func TestIssueBecomesDoneOnlyWhenEveryRepositoryCompletes(t *testing.T) {
 	if err != nil || done.Status != delivery.GroupCompleted || done.CompletedAt == "" {
 		t.Fatalf("group = %+v, %v", done, err)
 	}
-	if got := f.issueStatus(); got != working.Done {
+	if got := f.issueStatus(); got != workmodel.Done {
 		t.Fatalf("issue = %s, want DONE once the policy is satisfied", got)
 	}
 }
@@ -278,7 +278,7 @@ func TestPlannedGroupsAreInertUntilAcceptance(t *testing.T) {
 func TestAcceptanceWithoutAGroupStillMarksTheIssueDone(t *testing.T) {
 	f := newDeliveryFixture(t)
 	f.checkpoint("ACCEPTED", 1)
-	if got := f.issueStatus(); got != working.Done {
+	if got := f.issueStatus(); got != workmodel.Done {
 		t.Fatalf("an accepted attempt without a delivery plan keeps today's behaviour: issue %s", got)
 	}
 }

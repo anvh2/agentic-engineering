@@ -1,10 +1,10 @@
-package issues
+package workflow
 
 import (
 	"strings"
 	"testing"
 
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
 // The runtime reads progress from structured verification only: it never
@@ -27,8 +27,8 @@ func TestExecutionSummaryExplainsAnEscalatedDispute(t *testing.T) {
 		Attempt: 1, Phase: PhaseFailed, ReviewRounds: 2,
 		Error: "the reviewer rejected the same unchanged change again",
 		Runs: []Run{
-			{Attempt: 1, Purpose: purposeImplement, Duty: coordination.DutyAssignee, State: "succeeded", Usage: []Usage{{InputTokens: tokens(100), CacheRead: tokens(60), CacheWrite: tokens(10), Output: tokens(5)}}},
-			{Attempt: 1, Purpose: purposeReview, Duty: coordination.DutyReviewer, State: "succeeded"},
+			{Attempt: 1, Purpose: purposeImplement, Duty: runtimemodel.DutyAssignee, State: "succeeded", Usage: []Usage{{InputTokens: tokens(100), CacheRead: tokens(60), CacheWrite: tokens(10), Output: tokens(5)}}},
+			{Attempt: 1, Purpose: purposeReview, Duty: runtimemodel.DutyReviewer, State: "succeeded"},
 		},
 		Repositories: []RepositoryState{{Name: "app"}},
 	}

@@ -10,7 +10,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/ident"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -25,7 +25,7 @@ type ParticipantInput struct {
 	// Duty assigns implementation or independent review. An objective with a
 	// reviewer needs exactly one assignee and cannot be accepted without that
 	// reviewer's approval.
-	Duty          coordination.Duty
+	Duty          runtimemodel.Duty
 	Model         string
 	KnowledgeRoot string
 	Languages     []string
@@ -98,7 +98,7 @@ func (s *Service) CreateObjective(ctx context.Context, in ObjectiveInput) (Objec
 					return erp.Invalidf("Team agent knowledge source must be an absolute path")
 				}
 			}
-			if h == coordination.UsernameHuman || h == coordination.UsernameSystem {
+			if h == runtimemodel.UsernameHuman || h == runtimemodel.UsernameSystem {
 				return erp.Invalidf("reserved handle %q", h)
 			}
 			if _, dup := rec.Participants[h]; dup {
@@ -109,7 +109,7 @@ func (s *Service) CreateObjective(ctx context.Context, in ObjectiveInput) (Objec
 				return err
 			}
 			rec.Participants[h] = id
-			participant := coordination.ParticipantRecord{
+			participant := runtimemodel.ParticipantRecord{
 				ID:            id,
 				ObjectiveID:   rec.ID,
 				ExecutionUID:  in.ExecutionUID,
@@ -138,8 +138,8 @@ func (s *Service) CreateObjective(ctx context.Context, in ObjectiveInput) (Objec
 }
 
 // GetObjective returns the caller's objective with its participants.
-func (s *Service) GetObjective(ctx context.Context, p coordination.Principal) (coordination.ObjectiveView, error) {
-	var view coordination.ObjectiveView
+func (s *Service) GetObjective(ctx context.Context, p runtimemodel.Principal) (runtimemodel.ObjectiveView, error) {
+	var view runtimemodel.ObjectiveView
 	err := s.tx(ctx, func(tx store.Tx) error {
 		if err := s.RequireLiveTurn(ctx, tx, p); err != nil {
 			return err
@@ -149,7 +149,7 @@ func (s *Service) GetObjective(ctx context.Context, p coordination.Principal) (c
 		if err != nil {
 			return err
 		}
-		view.You = coordination.Participant{
+		view.You = runtimemodel.Participant{
 			Username: p.Username,
 			Agent:    p.Agent,
 			AgentID:  p.AgentID,
@@ -164,17 +164,17 @@ func (s *Service) GetObjective(ctx context.Context, p coordination.Principal) (c
 }
 
 func validateDuties(participants []ParticipantInput) error {
-	counts := map[coordination.Duty]int{}
+	counts := map[runtimemodel.Duty]int{}
 	for _, p := range participants {
-		if p.Duty != "" && p.Duty != coordination.DutyAssignee && p.Duty != coordination.DutyReviewer {
+		if p.Duty != "" && p.Duty != runtimemodel.DutyAssignee && p.Duty != runtimemodel.DutyReviewer {
 			return erp.Invalidf("unknown duty %q", p.Duty)
 		}
 		counts[p.Duty]++
 	}
-	if counts[coordination.DutyReviewer] > 1 || counts[coordination.DutyAssignee] > 1 {
+	if counts[runtimemodel.DutyReviewer] > 1 || counts[runtimemodel.DutyAssignee] > 1 {
 		return erp.Invalidf("an objective has at most one assignee and one reviewer")
 	}
-	if counts[coordination.DutyReviewer] == 1 && counts[coordination.DutyAssignee] == 0 {
+	if counts[runtimemodel.DutyReviewer] == 1 && counts[runtimemodel.DutyAssignee] == 0 {
 		return erp.Invalidf("a reviewer requires an independent assignee")
 	}
 	return nil

@@ -5,7 +5,7 @@ import (
 	"time"
 
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -28,7 +28,7 @@ func TestRequestAndToolEventsAreEmittedBeforeTheTurnEnds(t *testing.T) {
 	f.AssigneeAdapter().Queue(turn)
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests("CODEX")))
 	f.Start(t)
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, workflow.PhaseInReview)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatal(err)
 	}

@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -53,7 +53,7 @@ func TestE2E14NativeFaults(t *testing.T) {
 			f := execfixture.New(t, execfixture.Options{Description: healthCriteria, MCP: true})
 			tc.queue(f)
 			f.Start(t)
-			view := f.Wait(t, issues.PhaseFailed)
+			view := f.Wait(t, workflow.PhaseFailed)
 
 			if view.Error == "" {
 				t.Fatal("a failure must carry a reason")
@@ -65,7 +65,7 @@ func TestE2E14NativeFaults(t *testing.T) {
 			if !matched {
 				t.Fatalf("error %q gives the Director nothing to act on (want one of %v)", view.Error, tc.wantAny)
 			}
-			if f.IssueStatus(t) == working.Done || view.Phase == issues.PhaseAccepted || len(view.Reviews) != 0 {
+			if f.IssueStatus(t) == workmodel.Done || view.Phase == workflow.PhaseAccepted || len(view.Reviews) != 0 {
 				t.Fatalf("a failed turn was reported as progress: status=%s reviews=%d", f.IssueStatus(t), len(view.Reviews))
 			}
 			if calls := f.AssigneeAdapter().Calls(); calls < 1 || calls > 3 {
@@ -75,7 +75,7 @@ func TestE2E14NativeFaults(t *testing.T) {
 				t.Fatal("the Reviewer must not run on a failed implementation")
 			}
 			f.Restart(t)
-			if again := f.View(t); again.Phase != issues.PhaseFailed || again.Error == "" {
+			if again := f.View(t); again.Phase != workflow.PhaseFailed || again.Error == "" {
 				t.Fatalf("failure lost on restart: %+v", again)
 			}
 			assertNoSecret(t, f.Dir, leakedKey)
@@ -88,10 +88,10 @@ func TestE2E14NativeFaults(t *testing.T) {
 func TestE2E14UnavailableHarnessRunsNoTurn(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: healthCriteria})
 	f.SetResolver(func(string, string) (string, error) { return "", errors.New("claude binary was not found") })
-	view, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: f.IssueID})
-	if err == nil && view.Phase != issues.PhaseFailed {
+	view, err := f.Service.Start(context.Background(), workflow.StartRequest{IssueID: f.IssueID})
+	if err == nil && view.Phase != workflow.PhaseFailed {
 		// Preflight may report asynchronously.
-		view = f.Wait(t, issues.PhaseFailed)
+		view = f.Wait(t, workflow.PhaseFailed)
 	}
 	if f.AssigneeAdapter().Calls()+f.ReviewerAdapter().Calls() != 0 {
 		t.Fatal("no native turn may run when the harness is unavailable")
@@ -99,7 +99,7 @@ func TestE2E14UnavailableHarnessRunsNoTurn(t *testing.T) {
 	if err == nil && view.Error == "" {
 		t.Fatal("the Director must be told why the issue did not start")
 	}
-	if f.IssueStatus(t) == working.Done {
+	if f.IssueStatus(t) == workmodel.Done {
 		t.Fatal("issue moved to Done")
 	}
 }

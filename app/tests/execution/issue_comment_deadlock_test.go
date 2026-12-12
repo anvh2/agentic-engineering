@@ -8,7 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -74,7 +74,7 @@ func TestCommentOnAnExecutedIssueNeverBlocksTheService(t *testing.T) {
 		return err
 	})
 	reads("after a mention")
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, workflow.PhaseInReview)
 	assertDelivered(t, f, mention, view.Assignee.Username)
 
 	// The same holds after a restart over the same data.
@@ -86,7 +86,7 @@ func TestCommentOnAnExecutedIssueNeverBlocksTheService(t *testing.T) {
 		return err
 	})
 	reads("after a restart")
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, workflow.PhaseInReview)
 	assertDelivered(t, f, again, view.Assignee.Username)
 	if n := len(fromDirector(conversation(t, f), plain)); n != 1 {
 		t.Fatalf("plain comment stored %d times", n)

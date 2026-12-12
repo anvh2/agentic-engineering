@@ -8,7 +8,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 var libDependency = delivery.Dependency{
@@ -112,7 +112,7 @@ func TestUpstreamMergePackagePublicationAndVersionAvailabilityAreSeparateGates(t
 	if err := b.service.Merge(b.ctx, issueUID, api.Path, api.PullRequest.Head); err != nil {
 		t.Fatalf("Merge() error = %v", err)
 	}
-	if b.group().Status != delivery.GroupCompleted || b.issueStatus() != working.Done {
+	if b.group().Status != delivery.GroupCompleted || b.issueStatus() != workmodel.Done {
 		t.Fatalf("group %s, issue %s", b.group().Status, b.issueStatus())
 	}
 }

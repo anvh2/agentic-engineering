@@ -18,7 +18,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	storage "github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
@@ -69,7 +69,7 @@ func newFixture(t *testing.T) *fixture {
 }
 
 // principal starts a real turn and authenticates its token, the same path MCP uses.
-func (f *fixture) principal(participantID string) (coordination.Principal, execruntime.TurnLease) {
+func (f *fixture) principal(participantID string) (runtimemodel.Principal, execruntime.TurnLease) {
 	f.t.Helper()
 	ctx := context.Background()
 	l, err := f.svc.BeginTurn(ctx, participantID, execruntime.TriggerStart, "start", "bootstrap", agent.Binary{})

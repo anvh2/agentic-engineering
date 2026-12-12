@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
@@ -37,7 +37,7 @@ func TestRound2ContextEvidenceSurvivesRealDuckDBWithoutPromptText(t *testing.T) 
 	}
 	defer func() { _ = recorder.Close(t.Context()) }()
 
-	f, run := runScenario(t, "round2-revision", execfixture.Options{Description: testCriteria, Tracer: recorder}, issues.PhaseInReview)
+	f, run := runScenario(t, "round2-revision", execfixture.Options{Description: testCriteria, Tracer: recorder}, workflow.PhaseInReview)
 	requireNoViolations(t, run)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatalf("every fragment of a healthy run must be persisted: %v", err)

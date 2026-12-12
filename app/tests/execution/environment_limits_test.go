@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -19,7 +19,7 @@ func TestAgentsAreToldWhatTheirWorktreesLack(t *testing.T) {
 	run := func(issueID string, files map[string]string) map[string]string {
 		queueSuccess(f, files)
 		f.StartIssue(t, issueID, false)
-		f.WaitIssue(t, issueID, issues.PhaseInReview)
+		f.WaitIssue(t, issueID, workflow.PhaseInReview)
 		return map[string]string{"assignee": f.AssigneeAdapter().LastSpec().Prompt, "reviewer": f.ReviewerAdapter().LastSpec().Prompt}
 	}
 	for role, prompt := range run(web.IssueID, map[string]string{"0/index.js": "1\n"}) {

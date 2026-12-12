@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -21,7 +21,7 @@ func (s *Store) InsertGeneration(ctx context.Context, executionUID, generation s
 	return fmt.Errorf("%w: the execution %q does not exist", store.ErrMissing, executionUID)
 }
 
-func (s *Store) InsertParticipant(ctx context.Context, p coordination.ParticipantRecord, createdAt time.Time) error {
+func (s *Store) InsertParticipant(ctx context.Context, p runtimemodel.ParticipantRecord, createdAt time.Time) error {
 	languages, err := json.Marshal(p.Languages)
 	if err != nil {
 		return err
@@ -50,8 +50,8 @@ func (s *Store) InsertParticipant(ctx context.Context, p coordination.Participan
 	return fmt.Errorf("%w: the execution %q or the participant's Team agent %q does not exist", store.ErrMissing, p.ExecutionUID, p.AgentID)
 }
 
-func (s *Store) FindObjective(ctx context.Context, objectiveID string) (coordination.ObjectiveView, error) {
-	var view coordination.ObjectiveView
+func (s *Store) FindObjective(ctx context.Context, objectiveID string) (runtimemodel.ObjectiveView, error) {
+	var view runtimemodel.ObjectiveView
 	err := s.queries.QueryRowContext(ctx, `SELECT p.generation, i.title, i.description,
 		CASE WHEN e.generation <> p.generation OR e.generation IS NULL THEN 'CANCELLED'
 		     WHEN e.accepted_at IS NOT NULL THEN 'DONE' ELSE 'ACTIVE' END
@@ -61,15 +61,15 @@ func (s *Store) FindObjective(ctx context.Context, objectiveID string) (coordina
 	return view, missing(err)
 }
 
-func (s *Store) ListObjectiveParticipants(ctx context.Context, objectiveID string) (_ []coordination.Participant, err error) {
+func (s *Store) ListObjectiveParticipants(ctx context.Context, objectiveID string) (_ []runtimemodel.Participant, err error) {
 	rows, err := s.queries.QueryContext(ctx, `SELECT username, agent, agent_id, agent_name, role, duty FROM execution_participants WHERE generation = ? ORDER BY username`, objectiveID)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { err = finishRows(rows, "close objective participant rows", err) }()
-	var participants []coordination.Participant
+	var participants []runtimemodel.Participant
 	for rows.Next() {
-		var p coordination.Participant
+		var p runtimemodel.Participant
 		if err := rows.Scan(&p.Username, &p.Agent, &p.AgentID, &p.Name, &p.Role, &p.Duty); err != nil {
 			return nil, err
 		}

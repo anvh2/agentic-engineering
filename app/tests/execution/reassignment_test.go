@@ -12,7 +12,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -31,7 +31,7 @@ func TestReassignmentKeepsTheFirstAgentsHistoryAndSpend(t *testing.T) {
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Claude, 100, 10, ptr(0.02))))
 	f.ReviewerAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
-	failed := f.Wait(t, issues.PhaseFailed)
+	failed := f.Wait(t, workflow.PhaseFailed)
 	if len(failed.Runs) != 2 || failed.Runs[0].AgentID != first.ID {
 		t.Fatalf("first attempt runs = %+v", failed.Runs)
 	}
@@ -55,16 +55,16 @@ func TestReassignmentKeepsTheFirstAgentsHistoryAndSpend(t *testing.T) {
 	if _, err := f.Work.Save(ctx, issue); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.Service.Start(ctx, issues.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueRetryChanged) {
+	if _, err := f.Service.Start(ctx, workflow.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueRetryChanged) {
 		t.Fatalf("retry with another agent: %v", err)
 	}
 
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Claude, 200, 20, ptr(0.03))))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
-	if _, err := f.Service.Start(ctx, issues.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
+	if _, err := f.Service.Start(ctx, workflow.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
 		t.Fatal(err)
 	}
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflow.PhaseInReview)
 	if view.ObjectiveID == failed.ObjectiveID || len(view.Runs) != 4 {
 		t.Fatalf("objective %q, runs %+v", view.ObjectiveID, view.Runs)
 	}

@@ -4,9 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"path/filepath"
 	"testing"
+
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 func TestCriteriaMigrationMergeAndSecondStart(t *testing.T) {
@@ -55,7 +56,7 @@ func TestCriteriaMigrationMergeAndSecondStart(t *testing.T) {
 				}
 			}
 			// Both old import APIs merge the same payload, including exact whitespace.
-			var imported working.Issue
+			var imported workmodel.Issue
 			if err := json.Unmarshal(raw, &imported); err != nil || imported.Description != c.want {
 				t.Fatalf("legacy decode: %+v %v", imported, err)
 			}

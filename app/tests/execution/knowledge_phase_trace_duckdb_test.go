@@ -9,8 +9,8 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -35,10 +35,10 @@ func TestRevisionKnowledgeSelectionUsesCurrentTurnInLogAndTraceDuckDB(t *testing
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Claude)))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
-	var assigneeRuns []issues.Run
+	view := f.Wait(t, workflow.PhaseInReview)
+	var assigneeRuns []workflow.Run
 	for _, run := range view.Runs {
-		if run.Duty == coordination.DutyAssignee {
+		if run.Duty == runtimemodel.DutyAssignee {
 			assigneeRuns = append(assigneeRuns, run)
 		}
 	}

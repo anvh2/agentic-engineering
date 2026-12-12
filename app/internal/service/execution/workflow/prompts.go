@@ -1,4 +1,4 @@
-package issues
+package workflow
 
 import (
 	"fmt"
@@ -7,12 +7,12 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
 func instructions(e *execution, p *participant, k runtime.Knowledge, snap runtime.ExecutionContextPreview) string {
 	peer, duty, peerDuty := &e.reviewer, "ASSIGNEE (implementation)", "independent reviewer"
-	if p.duty == coordination.DutyReviewer {
+	if p.duty == runtimemodel.DutyReviewer {
 		peer, duty, peerDuty = &e.assignee, "INDEPENDENT REVIEWER", "assignee"
 	}
 	var repositories strings.Builder
@@ -38,7 +38,7 @@ Rules:
 		peer.profile.Name, peer.profile.Username, peerDuty,
 		repositories.String(), e.request.CommitPolicy, bindingNotice)
 
-	if p.duty == coordination.DutyAssignee && agent.Kind(strings.ToUpper(p.profile.Harness)) == agent.Codex {
+	if p.duty == runtimemodel.DutyAssignee && agent.Kind(strings.ToUpper(p.profile.Harness)) == agent.Codex {
 		base.WriteString(codexGitMetadataRule)
 	}
 	if snap.EffectiveInstructions != "" {

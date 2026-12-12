@@ -14,9 +14,9 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/healthfix"
@@ -154,7 +154,7 @@ func TestE2E06HealthServiceLifecycle(t *testing.T) {
 	f.AssigneeAdapter().Queue(h.develop("ok"))
 	f.ReviewerAdapter().Queue(h.review(agent.Codex))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflow.PhaseInReview)
 
 	purposes := []string{}
 	for _, r := range view.Runs {
@@ -165,7 +165,7 @@ func TestE2E06HealthServiceLifecycle(t *testing.T) {
 	}
 	observed := map[string]bool{}
 	for _, c := range view.Commands {
-		if c.Succeeded && c.Duty == coordination.DutyReviewer {
+		if c.Succeeded && c.Duty == runtimemodel.DutyReviewer {
 			observed[c.Command] = true
 		}
 	}
@@ -187,14 +187,14 @@ func TestE2E06HealthServiceLifecycle(t *testing.T) {
 			t.Fatalf("checkout %s changed before acceptance:\n%s", repo, status)
 		}
 	}
-	if f.IssueStatus(t) != working.InReview {
+	if f.IssueStatus(t) != workmodel.InReview {
 		t.Fatalf("board status = %s", f.IssueStatus(t))
 	}
 
 	// The Director accepts; the issue is Done and a second click changes nothing.
 	f.Restart(t)
 	accepted, err := f.Service.Accept(context.Background(), f.IssueID, "Reviewed the diff and both test runs.")
-	if err != nil || accepted.Phase != issues.PhaseAccepted || f.IssueStatus(t) != working.Done {
+	if err != nil || accepted.Phase != workflow.PhaseAccepted || f.IssueStatus(t) != workmodel.Done {
 		t.Fatalf("accept: %v %s", err, accepted.Phase)
 	}
 
@@ -235,7 +235,7 @@ func TestE2E07ReviewFindsDefectAndRevisionIsAutonomous(t *testing.T) {
 	f.AssigneeAdapter().Queue(h.revise(&feedback))
 	f.ReviewerAdapter().Queue(h.review(agent.Codex))
 	f.Start(t) // the only Director action until review is complete
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflow.PhaseInReview)
 
 	purposes := []string{}
 	for _, r := range view.Runs {
@@ -264,7 +264,7 @@ func TestE2E07ReviewFindsDefectAndRevisionIsAutonomous(t *testing.T) {
 		t.Fatalf("Developer read %q", feedback)
 	}
 	// Nothing finished by itself: the issue waits in review for the Director.
-	if f.IssueStatus(t) != working.InReview || view.Phase == issues.PhaseAccepted {
+	if f.IssueStatus(t) != workmodel.InReview || view.Phase == workflow.PhaseAccepted {
 		t.Fatalf("board status = %s", f.IssueStatus(t))
 	}
 	// Review history survives a restart and is not overwritten.

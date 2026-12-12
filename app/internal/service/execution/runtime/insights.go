@@ -3,12 +3,12 @@ package runtime
 import (
 	"context"
 
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
 // ListTurns is a trusted desktop query.
-func (s *Service) ListTurns(ctx context.Context, objectiveID string, limit int) ([]coordination.TurnSummary, error) {
+func (s *Service) ListTurns(ctx context.Context, objectiveID string, limit int) ([]runtimemodel.TurnSummary, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 100
 	}

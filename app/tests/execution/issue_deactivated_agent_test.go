@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -24,7 +24,7 @@ func TestDeactivatedAgentCannotStartAnExecution(t *testing.T) {
 		if err := f.DB.SetTeamAgentActive(ctx, agent, false); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.Service.Start(ctx, issues.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueAssignmentRequired) {
+		if _, err := f.Service.Start(ctx, workflow.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueAssignmentRequired) {
 			t.Fatalf("start with deactivated agent %s: %v", agent, err)
 		}
 		if n := len(f.AssigneeAdapter().Specs()) + len(f.ReviewerAdapter().Specs()); n != 0 {

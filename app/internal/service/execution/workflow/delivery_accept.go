@@ -1,4 +1,4 @@
-package issues
+package workflow
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // Deliveries is the part of Delivery Management that acceptance uses.
@@ -49,7 +49,7 @@ func (s *Service) deliveryInput(ctx context.Context, issueID string) (in deliver
 		ProjectID: e.request.ProjectID,
 		Attempt:   e.view.Attempt,
 	}
-	inPlace = e.request.WorkspacePolicy == working.Current
+	inPlace = e.request.WorkspacePolicy == workmodel.Current
 	for _, repository := range e.view.Repositories {
 		if len(repository.Files) == 0 {
 			continue

@@ -1,4 +1,4 @@
-package issues
+package workflow
 
 import (
 	"context"
@@ -6,7 +6,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -15,8 +15,8 @@ import (
 // execution appends.
 type BoardStore interface {
 	WorkingProject(context.Context, string) (projectmodel.Project, error)
-	WorkingIssue(context.Context, string) (working.Issue, error)
-	AppendIssueComment(context.Context, string, working.Comment) (working.Comment, error)
+	WorkingIssue(context.Context, string) (workmodel.Issue, error)
+	AppendIssueComment(context.Context, string, workmodel.Comment) (workmodel.Comment, error)
 }
 
 // WhileEditable runs edit when no execution of the issue is running or waiting

@@ -17,7 +17,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/configuration"
 	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/project"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
@@ -25,7 +25,7 @@ import (
 )
 
 type issueRuntime struct {
-	service       *issues.Service
+	service       *workflow.Service
 	projects      *project.Service
 	board         *work.Service
 	deliveries    *deliveries.Service
@@ -80,11 +80,11 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		return nil, errors.Join(fmt.Errorf("create delivery service: %w", err), engine.close(cleanup))
 	}
 	builder := runtime.NewContextBuilder(engine.store)
-	serviceConfig := issues.Config{
+	serviceConfig := workflow.Config{
 		Deliveries:   delivering,
 		Turns:        engine.runner,
 		ProbeTimeout: cfg.ProbeTimeout,
-		Limits: issues.TurnLimits{
+		Limits: workflow.TurnLimits{
 			Duration:         cfg.TurnTimeout,
 			Silence:          cfg.TurnSilence,
 			RepeatedFailures: cfg.TurnRepeatedFailures,
@@ -106,7 +106,7 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		Tracer:          engine.observability.tracer(),
 		Settings:        engine.store.DesktopSettings,
 	}
-	service, err := issues.New(ctx, serviceConfig)
+	service, err := workflow.New(ctx, serviceConfig)
 	if err != nil {
 		stopEvents()
 		closeDeliveries(ctx, delivering, cfg.ShutdownTimeout, log)

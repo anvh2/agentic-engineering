@@ -10,8 +10,8 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -62,7 +62,7 @@ func TestKnowledgePathsAndAccessStayStableAcrossTurnsAndRecovery(t *testing.T) {
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Claude)))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflow.PhaseInReview)
 	specs := specsWithAccess(f.ReviewerAdapter().Specs(), agent.AccessReview)
 	if len(specs) != 2 {
 		t.Fatalf("reviewer turns = %d", len(specs))
@@ -76,7 +76,7 @@ func TestKnowledgePathsAndAccessStayStableAcrossTurnsAndRecovery(t *testing.T) {
 	}
 	reviewerRuns := 0
 	for _, run := range view.Runs {
-		if run.Duty == coordination.DutyReviewer {
+		if run.Duty == runtimemodel.DutyReviewer {
 			reviewerRuns++
 		}
 	}
@@ -111,10 +111,10 @@ func TestKnowledgeDirectorySurvivesRetryAndIsReplacedByFreshStart(t *testing.T) 
 	}
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Claude)))
-	if _, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
+	if _, err := f.Service.Start(context.Background(), workflow.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, workflow.PhaseInReview)
 	if _, err := os.Stat(oldDir); !os.IsNotExist(err) {
 		t.Fatalf("fresh start retained the abandoned knowledge directory: %v", err)
 	}

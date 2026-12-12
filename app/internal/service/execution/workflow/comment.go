@@ -1,4 +1,4 @@
-package issues
+package workflow
 
 import (
 	"context"
@@ -15,8 +15,8 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // Comment delivers a Director comment. Mentioned agents receive it in their
@@ -51,7 +51,7 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 		s.mu.Unlock()
 		return CommentResult{}, s.boardError(err)
 	}
-	if issue.Status == working.Done {
+	if issue.Status == workmodel.Done {
 		s.mu.Unlock()
 		return CommentResult{}, erp.Invalid(erp.CommentNeedsReopen)
 	}
@@ -88,7 +88,7 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 		s.mu.Unlock()
 		return CommentResult{}, erp.Invalid(erp.CommentNotAccepted)
 	}
-	if _, err := s.board.AppendIssueComment(ctx, issueID, working.Comment{ID: requestID, Body: body}); err != nil {
+	if _, err := s.board.AppendIssueComment(ctx, issueID, workmodel.Comment{ID: requestID, Body: body}); err != nil {
 		s.mu.Unlock()
 		return CommentResult{}, s.boardError(err)
 	}
@@ -212,5 +212,5 @@ func (e *execution) mentioned(body string) []participant {
 }
 
 func (e *execution) pendingCount() int {
-	return len(e.pending[coordination.DutyAssignee]) + len(e.pending[coordination.DutyReviewer])
+	return len(e.pending[runtimemodel.DutyAssignee]) + len(e.pending[runtimemodel.DutyReviewer])
 }

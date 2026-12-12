@@ -26,7 +26,7 @@ import (
 	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/service/project"
@@ -34,7 +34,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/work"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
@@ -51,12 +51,12 @@ type Options struct {
 	ReviewerHarness string
 	AssigneeEffort  string
 	ReviewerEffort  string
-	Policy          working.WorkspacePolicy
+	Policy          workmodel.WorkspacePolicy
 	// MCP serves the real loopback MCP endpoint and makes mock agents use it.
 	MCP       bool
 	Heartbeat time.Duration
 	// Limits bound each native turn; zero fields keep the defaults.
-	Limits issues.TurnLimits
+	Limits workflow.TurnLimits
 	// WriteEvents replaces the event persistence, to inject failures.
 	WriteEvents func(context.Context, []wfmodel.ExecutionEvent) error
 	// Tracer records execution telemetry; nil leaves tracing off.
@@ -72,9 +72,9 @@ type Options struct {
 	// Settings wraps the desktop settings reader, to inject read failures.
 	Settings func(next func(context.Context) (configuration.DesktopSettings, error)) func(context.Context) (configuration.DesktopSettings, error)
 	// Store wraps the issue-facing collaboration service for error-path tests.
-	Runtime func(issues.Runtime) issues.Runtime
+	Runtime func(workflow.Runtime) workflow.Runtime
 	// Durable wraps the execution checkpoint store, to inject write failures.
-	Durable func(issues.Records) issues.Records
+	Durable func(workflow.Records) workflow.Records
 	// Delivery turns on Delivery Management with these boundaries. Nil leaves
 	// acceptance without delivery.
 	Delivery *Delivery
@@ -120,7 +120,7 @@ type Fixture struct {
 
 	DB            *sqlite.Store
 	Core          coretest.Services
-	Service       *issues.Service
+	Service       *workflow.Service
 	Conversations *collaboration.Conversations
 	// Launcher previews launches with the same settings and preferences.
 	Launcher *runtime.Launcher
@@ -176,7 +176,7 @@ func Create(t *testing.T, dir string, options Options) Seed {
 		options.ReviewerHarness = teammodel.HarnessCodex
 	}
 	if options.Policy == "" {
-		options.Policy = working.Isolated
+		options.Policy = workmodel.Isolated
 	}
 	seed := Seed{
 		Dir:       dir,
@@ -221,7 +221,7 @@ func Create(t *testing.T, dir string, options Options) Seed {
 		DefaultRepository: "repo-primary-" + seed.Project,
 	}
 	must(t, "save project", db.SaveWorkingProjects(ctx, []projectmodel.Project{project}))
-	issue := working.Issue{
+	issue := workmodel.Issue{
 		ID:              seed.IssueID,
 		IssueKey:        "FIX",
 		Project:         seed.Project,
@@ -229,10 +229,10 @@ func Create(t *testing.T, dir string, options Options) Seed {
 		Description:     cmpOr(options.Description, "Update hello.txt and lib.txt."),
 		Assignee:        seed.Assignee.ID,
 		Reviewer:        seed.Reviewer.ID,
-		Priority:        working.High,
-		Status:          working.Todo,
+		Priority:        workmodel.High,
+		Status:          workmodel.Todo,
 		WorkspacePolicy: options.Policy,
-		CommitPolicy:    working.NoCommits,
+		CommitPolicy:    workmodel.NoCommits,
 	}
 	must(t, "save issue", db.SaveWorkingIssue(ctx, issue))
 	return seed
@@ -293,15 +293,15 @@ func (f *Fixture) start(t *testing.T) {
 	must(t, "start turn runner", err)
 	f.Core.SetMessageNotifier(f.runner.NotifyMessage)
 	f.Agents = team.NewRegistry(f.DB, log)
-	turns := issues.Runtime(f.Core.Runtime)
+	turns := workflow.Runtime(f.Core.Runtime)
 	if f.options.Runtime != nil {
 		turns = f.options.Runtime(turns)
 	}
-	var durable issues.Records = f.DB
+	var durable workflow.Records = f.DB
 	if f.options.Durable != nil {
 		durable = f.options.Durable(durable)
 	}
-	var delivering issues.Deliveries
+	var delivering workflow.Deliveries
 	if d := f.options.Delivery; d != nil {
 		var git deliveries.Git = workspace.Git{}
 		if d.Git != nil {
@@ -314,7 +314,7 @@ func (f *Fixture) start(t *testing.T) {
 		must(t, "create delivery service", err)
 		delivering = f.Deliveries
 	}
-	f.Service, err = issues.New(ctx, issues.Config{
+	f.Service, err = workflow.New(ctx, workflow.Config{
 		Deliveries: delivering,
 		Turns:      f.runner,
 		Runtime:    turns,
@@ -443,21 +443,21 @@ func (f *Fixture) adapter(harness string) *agentmock.Adapter {
 }
 
 // Start begins or retries the issue.
-func (f *Fixture) Start(t *testing.T) issues.Execution {
+func (f *Fixture) Start(t *testing.T) workflow.Execution {
 	t.Helper()
-	view, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: f.IssueID})
+	view, err := f.Service.Start(context.Background(), workflow.StartRequest{IssueID: f.IssueID})
 	must(t, "start issue", err)
 	return view
 }
 
 // View returns the issue's current execution.
-func (f *Fixture) View(t *testing.T) issues.Execution {
+func (f *Fixture) View(t *testing.T) workflow.Execution {
 	t.Helper()
 	return f.ViewIssue(t, f.IssueID)
 }
 
 // ViewIssue returns the current execution of any issue of the fixture.
-func (f *Fixture) ViewIssue(t *testing.T, issueID string) issues.Execution {
+func (f *Fixture) ViewIssue(t *testing.T, issueID string) workflow.Execution {
 	t.Helper()
 	view, err := f.Service.Get(context.Background(), issueID)
 	must(t, "get execution", err)
@@ -465,21 +465,21 @@ func (f *Fixture) ViewIssue(t *testing.T, issueID string) issues.Execution {
 }
 
 // StartIssue begins or retries any issue of the fixture.
-func (f *Fixture) StartIssue(t *testing.T, issueID string, fresh bool) issues.Execution {
+func (f *Fixture) StartIssue(t *testing.T, issueID string, fresh bool) workflow.Execution {
 	t.Helper()
-	view, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: issueID, Fresh: fresh})
+	view, err := f.Service.Start(context.Background(), workflow.StartRequest{IssueID: issueID, Fresh: fresh})
 	must(t, "start issue", err)
 	return view
 }
 
 // Wait blocks until no worker runs the issue and checks the phase it ended in.
-func (f *Fixture) Wait(t *testing.T, want issues.Phase) issues.Execution {
+func (f *Fixture) Wait(t *testing.T, want workflow.Phase) workflow.Execution {
 	t.Helper()
 	return f.WaitIssue(t, f.IssueID, want)
 }
 
 // WaitIssue is Wait for any issue of the fixture.
-func (f *Fixture) WaitIssue(t *testing.T, issueID string, want issues.Phase) issues.Execution {
+func (f *Fixture) WaitIssue(t *testing.T, issueID string, want workflow.Phase) workflow.Execution {
 	t.Helper()
 	deadline := time.Now().Add(waitTimeout)
 	for {
@@ -498,7 +498,7 @@ func (f *Fixture) WaitIssue(t *testing.T, issueID string, want issues.Phase) iss
 }
 
 // IssueStatus is the board status of the fixture issue.
-func (f *Fixture) IssueStatus(t *testing.T) working.Status {
+func (f *Fixture) IssueStatus(t *testing.T) workmodel.Status {
 	t.Helper()
 	issue, err := f.DB.WorkingIssue(context.Background(), f.IssueID)
 	must(t, "read issue", err)

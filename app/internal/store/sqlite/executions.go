@@ -6,7 +6,7 @@ import (
 	"errors"
 
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -78,7 +78,7 @@ func (s *Store) SaveExecution(ctx context.Context, cp wfmodel.ExecutionCheckpoin
 		}
 		var (
 			executionID, issueID int64
-			issueStatus          working.Status
+			issueStatus          workmodel.Status
 		)
 		if err := tx.QueryRowContext(ctx, `SELECT e.id, i.id, i.status FROM executions e
 			JOIN issues i ON i.id = e.issue_id WHERE e.uid = ?`, cp.UID).Scan(&executionID, &issueID, &issueStatus); err != nil {
@@ -116,38 +116,38 @@ func (s *Store) SaveExecution(ctx context.Context, cp wfmodel.ExecutionCheckpoin
 		}
 		// A Done issue stays Done until the Director reopens it: after a manual
 		// override the execution keeps its own phase without moving the issue.
-		if issueNext == issueStatus || issueStatus == working.Done {
+		if issueNext == issueStatus || issueStatus == workmodel.Done {
 			return nil
 		}
 		if !issueStatus.Allows(issueNext) {
 			return store.ErrStale
 		}
-		if err := updateIssueLifecycle(ctx, tx, issueID, issueStatus, issueNext, working.ActorRuntime); err != nil {
+		if err := updateIssueLifecycle(ctx, tx, issueID, issueStatus, issueNext, workmodel.ActorRuntime); err != nil {
 			return err
 		}
 		return nil
 	})
 }
 
-func executionStatuses(phase string, current working.Status) (string, working.Status) {
+func executionStatuses(phase string, current workmodel.Status) (string, workmodel.Status) {
 	switch phase {
 	case "ACCEPTED":
-		return phase, working.Done
+		return phase, workmodel.Done
 	case "IN_REVIEW":
-		return phase, working.InReview
+		return phase, workmodel.InReview
 	case "ACCEPTING":
 		return "IN_REVIEW", current
 	case "FAILED", "STOPPED", "INTERRUPTED":
-		if current == working.InReview {
-			return phase, working.InProgress
+		if current == workmodel.InReview {
+			return phase, workmodel.InProgress
 		}
 		return phase, current
 	default:
-		return "IN_PROGRESS", working.InProgress
+		return "IN_PROGRESS", workmodel.InProgress
 	}
 }
 
-func updateIssueLifecycle(ctx context.Context, tx *sql.Tx, id int64, before, after working.Status, actor string) error {
+func updateIssueLifecycle(ctx context.Context, tx *sql.Tx, id int64, before, after workmodel.Status, actor string) error {
 	err := singleWrite(tx.ExecContext(ctx, `UPDATE issues SET status = ?, revision = revision + 1,
 		updated_at = ?, record = json_set(record, '$.status', ?) WHERE id = ? AND status = ?`,
 		after, utcNow(), after, id, before))

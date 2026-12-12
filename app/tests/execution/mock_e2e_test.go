@@ -20,11 +20,11 @@ import (
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	teamSvc "github.com/anvh2/agentic-engineering/app/internal/service/team"
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
@@ -222,7 +222,7 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	issue := working.Issue{
+	issue := workmodel.Issue{
 		ID:              uuid.NewString(),
 		IssueKey:        "E2E",
 		Project:         project.ID,
@@ -230,10 +230,10 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		Description:     "Update hello.txt and lib.txt.",
 		Assignee:        assignee.ID,
 		Reviewer:        reviewer.ID,
-		Priority:        working.High,
-		Status:          working.Todo,
-		WorkspacePolicy: working.Isolated,
-		CommitPolicy:    working.NoCommits,
+		Priority:        workmodel.High,
+		Status:          workmodel.Todo,
+		WorkspacePolicy: workmodel.Isolated,
+		CommitPolicy:    workmodel.NoCommits,
 	}
 	if err := coord.SaveWorkingIssue(ctx, issue); err != nil {
 		t.Fatal(err)
@@ -342,7 +342,7 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 	}
 	defer runner.Close()
 	mh := &mockHarness{}
-	svc, err := issues.New(ctx, issues.Config{
+	svc, err := workflow.New(ctx, workflow.Config{
 		Turns:       runner,
 		Runtime:     coreSvc.Runtime,
 		Mailbox:     coreSvc.Mailbox,
@@ -388,17 +388,17 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 	}
 
 	// 2. Start execution and wait for PhaseInReview.
-	if _, err := svc.Start(ctx, issues.StartRequest{IssueID: issue.ID}); err != nil {
+	if _, err := svc.Start(ctx, workflow.StartRequest{IssueID: issue.ID}); err != nil {
 		t.Fatal(err)
 	}
 
-	var view issues.Execution
+	var view workflow.Execution
 	for {
 		view, err = svc.Get(ctx, issue.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !view.Active && view.Phase != issues.PhasePreparing {
+		if !view.Active && view.Phase != workflow.PhasePreparing {
 			break
 		}
 		select {
@@ -407,7 +407,7 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		case <-time.After(25 * time.Millisecond):
 		}
 	}
-	if view.Phase != issues.PhaseInReview {
+	if view.Phase != workflow.PhaseInReview {
 		t.Fatalf("expected IN_REVIEW, got %s (error=%s); execution=%+v", view.Phase, view.Error, view)
 	}
 
@@ -440,14 +440,14 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if accepted.Phase != issues.PhaseAccepted {
+	if accepted.Phase != workflow.PhaseAccepted {
 		t.Fatalf("expected ACCEPTED, got %s", accepted.Phase)
 	}
 	boardIssue, err := coord.WorkingIssue(ctx, issue.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if boardIssue.Status != working.Done {
+	if boardIssue.Status != workmodel.Done {
 		t.Fatalf("expected working issue DONE, got %s", boardIssue.Status)
 	}
 }

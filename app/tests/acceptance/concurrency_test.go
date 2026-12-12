@@ -13,8 +13,8 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -64,13 +64,13 @@ func TestE2E11ConcurrentExecutions(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := f.Service.Start(ctx, issues.StartRequest{IssueID: id})
+			_, err := f.Service.Start(ctx, workflow.StartRequest{IssueID: id})
 			mu.Lock()
 			defer mu.Unlock()
 			switch {
 			case err == nil:
 				started[id]++
-			case errors.Is(err, issues.ErrAlreadyRunning) || errors.Is(err, erp.Conflict):
+			case errors.Is(err, workflow.ErrAlreadyRunning) || errors.Is(err, erp.Conflict):
 			default:
 				t.Errorf("start %s: %v", id, err)
 			}
@@ -83,7 +83,7 @@ func TestE2E11ConcurrentExecutions(t *testing.T) {
 		}
 	}
 
-	views := map[string]issues.Execution{}
+	views := map[string]workflow.Execution{}
 	deadline := time.Now().Add(90 * time.Second)
 	for len(views) < len(ids) {
 		for _, id := range ids {
@@ -109,7 +109,7 @@ func TestE2E11ConcurrentExecutions(t *testing.T) {
 	turns := map[string]bool{}
 	for _, id := range ids {
 		view := views[id]
-		if view.Phase != issues.PhaseInReview || view.Error != "" {
+		if view.Phase != workflow.PhaseInReview || view.Error != "" {
 			t.Fatalf("issue %s ended in %s: %q", id, view.Phase, view.Error)
 		}
 		purposes := make([]string, 0, len(view.Runs))
@@ -140,7 +140,7 @@ func TestE2E11ConcurrentExecutions(t *testing.T) {
 			t.Fatalf("issue %s reviews = %+v", id, view.Reviews)
 		}
 		status, err := f.DB.WorkingIssue(ctx, id)
-		if err != nil || status.Status != working.InReview {
+		if err != nil || status.Status != workmodel.InReview {
 			t.Fatalf("issue %s board status = %v %v", id, status.Status, err)
 		}
 	}
@@ -152,7 +152,7 @@ func TestE2E11ConcurrentExecutions(t *testing.T) {
 	f.Restart(t)
 	for _, id := range ids {
 		view, err := f.Service.Get(ctx, id)
-		if err != nil || view.Phase != issues.PhaseInReview || len(view.Runs) != 2 || view.ObjectiveID != views[id].ObjectiveID {
+		if err != nil || view.Phase != workflow.PhaseInReview || len(view.Runs) != 2 || view.ObjectiveID != views[id].ObjectiveID {
 			t.Fatalf("issue %s after restart: %v %+v", id, err, view)
 		}
 	}

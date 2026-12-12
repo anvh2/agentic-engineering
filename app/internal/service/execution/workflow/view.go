@@ -1,4 +1,4 @@
-package issues
+package workflow
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
@@ -140,7 +140,7 @@ func (s *Service) refreshObjectives() {
 // objectives is read on demand with Conversation, never embedded here. A
 // listing skips messages: it does not show them.
 func (s *Service) hydrate(ctx context.Context, view Execution, history []string, withMessages bool) (Execution, error) {
-	var earlier []coordination.TurnSummary
+	var earlier []runtimemodel.TurnSummary
 	for _, objectiveID := range history {
 		turns, err := s.runtime.ListTurns(ctx, objectiveID, collaboration.MaxReadLimit)
 		if err != nil {
@@ -183,8 +183,8 @@ func (s *Service) hydrate(ctx context.Context, view Execution, history []string,
 }
 
 // applyTurns completes the view's runs from their durable turn records.
-func applyTurns(view *Execution, turns []coordination.TurnSummary) {
-	byTurn := make(map[string]coordination.TurnSummary, len(turns))
+func applyTurns(view *Execution, turns []runtimemodel.TurnSummary) {
+	byTurn := make(map[string]runtimemodel.TurnSummary, len(turns))
 	usage := make(map[string][]Usage, len(turns))
 	for _, turn := range turns {
 		byTurn[turn.TurnID] = turn
@@ -323,7 +323,7 @@ func cloneFloat64(value *float64) *float64 {
 	return &copy
 }
 
-func ref(p teammodel.Profile, duty coordination.Duty) AgentRef {
+func ref(p teammodel.Profile, duty runtimemodel.Duty) AgentRef {
 	return AgentRef{
 		ID:       p.ID,
 		Name:     p.Name,

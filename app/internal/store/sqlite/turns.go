@@ -9,7 +9,7 @@ import (
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -17,8 +17,8 @@ import (
 // execution's current one and was not accepted: the generation turns may run in.
 const activeGeneration = `EXISTS (SELECT 1 FROM executions e WHERE e.id = pa.execution_id AND e.generation = pa.generation AND e.accepted_at IS NULL)`
 
-func (s *Store) FindTurnParticipant(ctx context.Context, participantID string) (coordination.TurnParticipant, error) {
-	var p coordination.TurnParticipant
+func (s *Store) FindTurnParticipant(ctx context.Context, participantID string) (runtimemodel.TurnParticipant, error) {
+	var p runtimemodel.TurnParticipant
 	err := s.queries.QueryRowContext(ctx, `SELECT pa.generation, pa.username, pa.agent, pa.workdir,
 		CASE WHEN `+activeGeneration+` THEN 'ACTIVE' ELSE 'SETTLED' END
         FROM execution_participants pa WHERE pa.id = ?`, participantID).
@@ -26,8 +26,8 @@ func (s *Store) FindTurnParticipant(ctx context.Context, participantID string) (
 	return p, missing(err)
 }
 
-func (s *Store) FindActiveSession(ctx context.Context, participantID string) (coordination.TurnSession, error) {
-	var session coordination.TurnSession
+func (s *Store) FindActiveSession(ctx context.Context, participantID string) (runtimemodel.TurnSession, error) {
+	var session runtimemodel.TurnSession
 	// The launch profile is read from the launch record of the session's latest
 	// issue run, so no column stores it twice.
 	err := s.queries.QueryRowContext(ctx, `SELECT s.id, s.native_session_id, s.binary_path, s.binary_version, s.workdir, s.context_text,
@@ -44,14 +44,14 @@ func (s *Store) RetireIdleSession(ctx context.Context, id string, at time.Time) 
 		at.Format(time.RFC3339Nano), id, id))
 }
 
-func (s *Store) InsertSession(ctx context.Context, in coordination.TurnSession) error {
+func (s *Store) InsertSession(ctx context.Context, in runtimemodel.TurnSession) error {
 	_, err := s.queries.ExecContext(ctx, `INSERT INTO execution_sessions(id, participant_id, native_session_id, binary_path, binary_version, workdir, context_text, context_digest, state, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)`, in.ID, in.ParticipantID, in.NativeID, in.BinaryPath, in.BinaryVersion, in.Workdir,
 		in.Instructions, in.InstructionsDigest, in.CreatedAt.Format(time.RFC3339Nano))
 	return err
 }
 
-func (s *Store) InsertTurn(ctx context.Context, in coordination.TurnStart) error {
+func (s *Store) InsertTurn(ctx context.Context, in runtimemodel.TurnStart) error {
 	_, err := s.queries.ExecContext(ctx, `INSERT INTO execution_turns(id, session_id, seq, trigger, prompt, state, started_at)
         VALUES (?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM execution_turns WHERE session_id = ?), ?, ?, 'RUNNING', ?)`,
 		in.ID, in.SessionID, in.SessionID, in.Trigger, in.Prompt, in.StartedAt.Format(time.RFC3339Nano))
@@ -62,7 +62,7 @@ func (s *Store) InsertTurn(ctx context.Context, in coordination.TurnStart) error
 	return err
 }
 
-func (s *Store) FindLiveTurn(ctx context.Context, p coordination.Principal) error {
+func (s *Store) FindLiveTurn(ctx context.Context, p runtimemodel.Principal) error {
 	var one int
 	err := s.queries.QueryRowContext(ctx, `SELECT 1 FROM execution_turns t
         JOIN execution_sessions se ON se.id = t.session_id JOIN execution_participants pa ON pa.id = se.participant_id
@@ -72,8 +72,8 @@ func (s *Store) FindLiveTurn(ctx context.Context, p coordination.Principal) erro
 	return missing(err)
 }
 
-func (s *Store) FindTurnPrincipal(ctx context.Context, turnID string) (coordination.Principal, error) {
-	var p coordination.Principal
+func (s *Store) FindTurnPrincipal(ctx context.Context, turnID string) (runtimemodel.Principal, error) {
+	var p runtimemodel.Principal
 	err := s.queries.QueryRowContext(ctx, `SELECT t.id, se.id, pa.id, pa.username, pa.agent, pa.agent_id, pa.agent_name, pa.role, pa.duty, pa.generation
         FROM execution_turns t
         JOIN execution_sessions se ON se.id = t.session_id
@@ -90,7 +90,7 @@ func (s *Store) UpdateNativeSession(ctx context.Context, turnID, nativeID string
         AND (native_session_id = '' OR native_session_id = ?)`, nativeID, turnID, nativeID))
 }
 
-func (s *Store) FinishTurn(ctx context.Context, result coordination.TurnFinish) error {
+func (s *Store) FinishTurn(ctx context.Context, result runtimemodel.TurnFinish) error {
 	return singleWrite(s.queries.ExecContext(ctx, `UPDATE execution_turns SET state = ?, exit_code = ?, tool_failures = ?, native_error = ?, final_text = ?, log_path = ?, log_sha256 = ?, ended_at = ?
         WHERE id = ? AND state = 'RUNNING'`, result.State, result.ExitCode, result.ToolFailures, result.NativeError,
 		result.FinalText, result.LogPath, result.LogSHA256, result.EndedAt.Format(time.RFC3339Nano), result.ID))
@@ -120,7 +120,7 @@ func (s *Store) InterruptRunningTurns(ctx context.Context, _ time.Time) (int64, 
 
 // ListTurns is a trusted desktop query. The MCP agent interface intentionally
 // offers no cross-session event or billing access.
-func (s *Store) ListTurns(ctx context.Context, objectiveID string, limit int) ([]coordination.TurnSummary, error) {
+func (s *Store) ListTurns(ctx context.Context, objectiveID string, limit int) ([]runtimemodel.TurnSummary, error) {
 	rows, err := s.queries.QueryContext(ctx, `SELECT t.id, t.session_id, p.id, p.username, p.agent, p.agent_id, p.agent_name, p.role,
 		t.trigger, t.state, t.started_at, t.ended_at, t.tool_failures, t.log_path, t.log_sha256,
 		t.native_error, t.final_text, se.native_session_id
@@ -131,10 +131,10 @@ func (s *Store) ListTurns(ctx context.Context, objectiveID string, limit int) ([
 	if err != nil {
 		return nil, err
 	}
-	out := []coordination.TurnSummary{}
+	out := []runtimemodel.TurnSummary{}
 	for rows.Next() {
 		var (
-			turn    coordination.TurnSummary
+			turn    runtimemodel.TurnSummary
 			started string
 			ended   sql.NullString
 		)

@@ -9,7 +9,7 @@ import type {ChatAvatar} from "../services/chat-conversation";
 import {renderChatComposer} from "../components/chat-composer";
 import {escapeHTML} from "../components/primitives";
 import {consoles} from "../services/harness-console";
-import type { collaboration as CollaborationModels, issues as IssueModels } from "../wailsjs/go/models";
+import type { collaboration as CollaborationModels, workflow as IssueModels } from "../wailsjs/go/models";
 import type { ViewContext } from "../view-context";
 import { renderConsole } from "../components/harness-console";
 export function renderSessionMonitor(ctx:ViewContext):string {

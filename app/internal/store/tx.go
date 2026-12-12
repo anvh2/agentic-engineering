@@ -10,7 +10,7 @@ import (
 	"time"
 
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
@@ -44,15 +44,15 @@ type Objectives interface {
 	// InsertGeneration makes a new generation the current one of the execution,
 	// not accepted. The execution's later checkpoints carry the same generation.
 	InsertGeneration(ctx context.Context, executionUID, generation string) error
-	InsertParticipant(context.Context, coordination.ParticipantRecord, time.Time) error
+	InsertParticipant(context.Context, runtimemodel.ParticipantRecord, time.Time) error
 	// FindObjective reads a generation of an execution. Its status is derived:
 	// ACTIVE while it is the execution's current generation and was not
 	// accepted, DONE once the Director accepted it, CANCELLED when a fresh start
 	// replaced it.
-	FindObjective(context.Context, string) (coordination.ObjectiveView, error)
-	GetParticipantRecord(context.Context, string) (coordination.ParticipantRecord, error)
-	ListParticipantRecords(context.Context, string) ([]coordination.ParticipantRecord, error)
-	ListObjectiveParticipants(context.Context, string) ([]coordination.Participant, error)
+	FindObjective(context.Context, string) (runtimemodel.ObjectiveView, error)
+	GetParticipantRecord(context.Context, string) (runtimemodel.ParticipantRecord, error)
+	ListParticipantRecords(context.Context, string) ([]runtimemodel.ParticipantRecord, error)
+	ListObjectiveParticipants(context.Context, string) ([]runtimemodel.Participant, error)
 	// SettleObjective closes the sessions of a generation whose execution is
 	// over for good. It refuses with ErrStale while a turn of the generation
 	// runs, and does nothing for a generation already settled.
@@ -71,7 +71,7 @@ type Messages interface {
 	InsertMessage(context.Context, collmodel.MessageInsert) (int64, error)
 	ReadCursor(context.Context, string) (int64, error)
 	AdvanceReadCursor(context.Context, string, int64) error
-	ListInbox(context.Context, coordination.Principal, int64, int) ([]collmodel.Message, error)
+	ListInbox(context.Context, runtimemodel.Principal, int64, int) ([]collmodel.Message, error)
 	ListMessages(context.Context, string, int64, int) ([]collmodel.Message, error)
 	// HasHandoff reports whether the runtime handed an assignee's work to the
 	// reviewer in the objective.
@@ -79,20 +79,20 @@ type Messages interface {
 }
 
 type Turns interface {
-	FindTurnParticipant(context.Context, string) (coordination.TurnParticipant, error)
-	FindActiveSession(context.Context, string) (coordination.TurnSession, error)
-	InsertSession(context.Context, coordination.TurnSession) error
+	FindTurnParticipant(context.Context, string) (runtimemodel.TurnParticipant, error)
+	FindActiveSession(context.Context, string) (runtimemodel.TurnSession, error)
+	InsertSession(context.Context, runtimemodel.TurnSession) error
 	RetireIdleSession(context.Context, string, time.Time) error
-	InsertTurn(context.Context, coordination.TurnStart) error
+	InsertTurn(context.Context, runtimemodel.TurnStart) error
 	LinkExecutionRun(ctx context.Context, uid string, attempt int, turnID string, launch []byte) error
 	// FindLiveTurn reports ErrMissing unless the principal's turn is running in
 	// an active session of an active generation.
-	FindLiveTurn(context.Context, coordination.Principal) error
+	FindLiveTurn(context.Context, runtimemodel.Principal) error
 	// FindTurnPrincipal resolves a running turn of an active session and
 	// generation to its scoped principal.
-	FindTurnPrincipal(context.Context, string) (coordination.Principal, error)
+	FindTurnPrincipal(context.Context, string) (runtimemodel.Principal, error)
 	UpdateNativeSession(ctx context.Context, turnID, nativeID string) error
-	FinishTurn(context.Context, coordination.TurnFinish) error
+	FinishTurn(context.Context, runtimemodel.TurnFinish) error
 	FailTurnSession(context.Context, string, time.Time) error
 	InterruptRunningTurns(context.Context, time.Time) (int64, error)
 	FindPreviousUsage(ctx context.Context, turnID, provider, model string) (string, error)
@@ -100,7 +100,7 @@ type Turns interface {
 	// the earlier turns of the turn's session, oldest first.
 	ListSessionUsage(ctx context.Context, turnID, provider, model string) ([]observability.UsageRecord, error)
 	InsertUsage(context.Context, observability.UsageRecord) error
-	ListTurns(context.Context, string, int) ([]coordination.TurnSummary, error)
+	ListTurns(context.Context, string, int) ([]runtimemodel.TurnSummary, error)
 	// ObjectiveSpend aggregates every recorded usage row of an objective.
 	ObjectiveSpend(context.Context, string) (observability.SpendTotals, error)
 }

@@ -13,8 +13,8 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -69,7 +69,7 @@ func writeCodexRecord(t *testing.T, home, thread, record string) {
 	}
 }
 
-func recoveredCodexRun(t *testing.T, home string, record func(thread string, started time.Time) string) (issues.Execution, *execfixture.Fixture) {
+func recoveredCodexRun(t *testing.T, home string, record func(thread string, started time.Time) string) (workflow.Execution, *execfixture.Fixture) {
 	t.Helper()
 	t.Setenv("CODEX_HOME", home)
 	seed, point := crashApplication(t, teammodel.HarnessCodex)
@@ -110,7 +110,7 @@ func TestRestartRecoversTheCommandsALostCodexTurnRan(t *testing.T) {
 	if recovered != 1 || streamed != 1 {
 		t.Fatalf("recovered=%d streamed=%d, want the refused commit once and the streamed command once: %+v", recovered, streamed, view.Commands)
 	}
-	if !slices.ContainsFunc(view.Activity, func(a issues.Activity) bool {
+	if !slices.ContainsFunc(view.Activity, func(a workflow.Activity) bool {
 		return strings.Contains(a.Text, "recovered from the Codex session record")
 	}) {
 		t.Fatalf("no telemetry note: %+v", view.Activity)
@@ -127,7 +127,7 @@ func TestRestartRecoversTheCommandsALostCodexTurnRan(t *testing.T) {
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "after\n"}, codexTotal(297076, 262016, 1672)))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, execfixture.Passed(""), nil))
 	f.Start(t)
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, workflow.PhaseInReview)
 	retry := ""
 	for _, turn := range listTurns(t, f, view.ObjectiveID) {
 		if turn.TurnID != run.TurnID && len(turn.Usage) == 1 && turn.Usage[0].Provider == string(agent.Codex) {
@@ -199,7 +199,7 @@ func codexTotal(input, cached, output int64) agent.Usage {
 	}
 }
 
-func listTurns(t *testing.T, f *execfixture.Fixture, objectiveID string) []coordination.TurnSummary {
+func listTurns(t *testing.T, f *execfixture.Fixture, objectiveID string) []runtimemodel.TurnSummary {
 	t.Helper()
 	turns, err := f.DB.ListTurns(context.Background(), objectiveID, 20)
 	if err != nil {

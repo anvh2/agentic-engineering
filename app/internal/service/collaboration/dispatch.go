@@ -4,7 +4,7 @@ import (
 	"context"
 
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -34,7 +34,7 @@ func (s *Service) UnreadMessages(ctx context.Context, participantID string, maxB
 		if err != nil {
 			return err
 		}
-		messages, err := tx.ListInbox(ctx, coordination.Principal{ParticipantID: participantID, ObjectiveID: p.ObjectiveID, Username: p.Username},
+		messages, err := tx.ListInbox(ctx, runtimemodel.Principal{ParticipantID: participantID, ObjectiveID: p.ObjectiveID, Username: p.Username},
 			after, DefaultReadLimit+1)
 		if err != nil {
 			return err

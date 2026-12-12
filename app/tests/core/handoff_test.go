@@ -10,21 +10,21 @@ import (
 	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
 
 // handoffObjective is an issue execution's objective, with a running turn of
 // each participant.
-func handoffObjective(t *testing.T, f *fixture) (objective execruntime.ObjectiveRecord, assignee, reviewer coordination.Principal, turns [2]string) {
+func handoffObjective(t *testing.T, f *fixture) (objective execruntime.ObjectiveRecord, assignee, reviewer runtimemodel.Principal, turns [2]string) {
 	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
 	objective, err := f.svc.CreateObjective(ctx, execruntime.ObjectiveInput{
 		ExecutionUID: coretest.SeedExecution(t, f.db),
 		Participants: []execruntime.ParticipantInput{
-			{Agent: "codex", Role: "Developer", Duty: coordination.DutyAssignee, Workdir: dir},
-			{Agent: "claude", Role: "Reviewer", Duty: coordination.DutyReviewer, Workdir: dir},
+			{Agent: "codex", Role: "Developer", Duty: runtimemodel.DutyAssignee, Workdir: dir},
+			{Agent: "claude", Role: "Reviewer", Duty: runtimemodel.DutyReviewer, Workdir: dir},
 		},
 	})
 	if err != nil {

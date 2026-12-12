@@ -19,7 +19,7 @@ import (
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 
@@ -389,9 +389,9 @@ func newBed(t *testing.T, ids ...string) *bed {
 	if err := db.SaveWorkingProjects(ctx, []projectmodel.Project{project}); err != nil {
 		t.Fatal(err)
 	}
-	issue := working.Issue{
-		ID: issueUID, IssueKey: "DLV", Project: project.ID, Title: "Deliver the fixture", Status: working.Todo,
-		Priority: working.NoPriority, WorkspacePolicy: working.Isolated, CommitPolicy: working.NoCommits,
+	issue := workmodel.Issue{
+		ID: issueUID, IssueKey: "DLV", Project: project.ID, Title: "Deliver the fixture", Status: workmodel.Todo,
+		Priority: workmodel.NoPriority, WorkspacePolicy: workmodel.Isolated, CommitPolicy: workmodel.NoCommits,
 	}
 	if err := db.SaveWorkingIssue(ctx, issue); err != nil {
 		t.Fatal(err)
@@ -551,7 +551,7 @@ func (b *bed) drive() {
 	}
 }
 
-func (b *bed) issueStatus() working.Status {
+func (b *bed) issueStatus() workmodel.Status {
 	b.t.Helper()
 	issue, err := b.db.WorkingIssue(b.ctx, issueUID)
 	if err != nil {
@@ -627,7 +627,7 @@ func TestStartRecoversOpenDeliveries(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if b.issueStatus() != working.Done {
+	if b.issueStatus() != workmodel.Done {
 		t.Fatalf("issue = %s", b.issueStatus())
 	}
 }

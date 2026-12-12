@@ -7,7 +7,7 @@ import (
 	"time"
 
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -92,7 +92,7 @@ func (s *Store) AdvanceReadCursor(ctx context.Context, participantID string, seq
 	return err
 }
 
-func (s *Store) ListInbox(ctx context.Context, principal coordination.Principal, after int64, limit int) ([]collmodel.Message, error) {
+func (s *Store) ListInbox(ctx context.Context, principal runtimemodel.Principal, after int64, limit int) ([]collmodel.Message, error) {
 	return s.listMessages(ctx, principal.ObjectiveID, `SELECT seq, id, from_username, to_username, body, created_at FROM messages
         WHERE generation = ? AND kind <> 'CHAT' AND seq > ? AND from_username <> ? AND (to_username = '' OR to_username = ?)
         ORDER BY seq LIMIT ?`, principal.ObjectiveID, after, principal.Username, principal.Username, limit)

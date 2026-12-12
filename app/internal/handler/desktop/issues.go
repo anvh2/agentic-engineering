@@ -12,7 +12,7 @@ import (
 	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/project"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
@@ -20,20 +20,20 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/team/doctor"
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/work"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // IssueService is the trusted issue API available to the desktop.
 type IssueService interface {
-	Start(context.Context, issues.StartRequest) (issues.Execution, error)
-	Stop(string) (issues.Execution, error)
-	Comment(context.Context, string, string, string) (issues.CommentResult, error)
-	SendConversationMessage(context.Context, string, string, string, int, []string) (issues.CommentResult, error)
-	Accept(context.Context, string, string) (issues.Execution, error)
+	Start(context.Context, workflow.StartRequest) (workflow.Execution, error)
+	Stop(string) (workflow.Execution, error)
+	Comment(context.Context, string, string, string) (workflow.CommentResult, error)
+	SendConversationMessage(context.Context, string, string, string, int, []string) (workflow.CommentResult, error)
+	Accept(context.Context, string, string) (workflow.Execution, error)
 	PreviewDelivery(context.Context, string, delivery.Policy) (deliveries.PlanView, error)
-	AcceptWithDelivery(context.Context, string, string, issues.DeliveryChoice) (issues.Execution, error)
-	Get(context.Context, string) (issues.Execution, error)
-	List(context.Context) ([]issues.Execution, error)
+	AcceptWithDelivery(context.Context, string, string, workflow.DeliveryChoice) (workflow.Execution, error)
+	Get(context.Context, string) (workflow.Execution, error)
+	List(context.Context) ([]workflow.Execution, error)
 }
 
 // IssueSources resolve the services the issue runtime calls. Each returns
@@ -194,7 +194,7 @@ func (r *IssueRuntime) WorkingProjects(records []projectmodel.Project) ([]projec
 	return projects.Save(ctx, records)
 }
 
-func (r *IssueRuntime) ListWorkingIssues() ([]working.Issue, error) {
+func (r *IssueRuntime) ListWorkingIssues() ([]workmodel.Issue, error) {
 	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err
@@ -206,14 +206,14 @@ func (r *IssueRuntime) ListWorkingIssues() ([]working.Issue, error) {
 	return board.Board(ctx)
 }
 
-func (r *IssueRuntime) SaveWorkingIssue(record working.Issue) (working.Issue, error) {
+func (r *IssueRuntime) SaveWorkingIssue(record workmodel.Issue) (workmodel.Issue, error) {
 	ctx, err := r.session.get()
 	if err != nil {
-		return working.Issue{}, err
+		return workmodel.Issue{}, err
 	}
 	board, err := r.sources.Work()
 	if err != nil {
-		return working.Issue{}, err
+		return workmodel.Issue{}, err
 	}
 	return board.Save(ctx, record)
 }
@@ -221,67 +221,67 @@ func (r *IssueRuntime) SaveWorkingIssue(record working.Issue) (working.Issue, er
 // CompleteIssueManually is the Director's confirmed override that moves an
 // issue without an accepted execution to Done, with the reason kept in its
 // activity history.
-func (r *IssueRuntime) CompleteIssueManually(issueID, reason string, revision int64) (working.Issue, error) {
+func (r *IssueRuntime) CompleteIssueManually(issueID, reason string, revision int64) (workmodel.Issue, error) {
 	ctx, err := r.session.get()
 	if err != nil {
-		return working.Issue{}, err
+		return workmodel.Issue{}, err
 	}
 	board, err := r.sources.Work()
 	if err != nil {
-		return working.Issue{}, err
+		return workmodel.Issue{}, err
 	}
 	result, err := board.CompleteManually(ctx, issueID, reason, revision)
-	return result, issues.PublicError(err)
+	return result, workflow.PublicError(err)
 }
 
 // StartIssue executes an issue, or resumes a failed or stopped execution.
-func (r *IssueRuntime) StartIssue(req issues.StartRequest) (issues.Execution, error) {
+func (r *IssueRuntime) StartIssue(req workflow.StartRequest) (workflow.Execution, error) {
 	service, ctx, err := r.current()
 	if err != nil {
-		return issues.Execution{}, err
+		return workflow.Execution{}, err
 	}
 	result, err := service.Start(ctx, req)
-	return result, issues.PublicError(err)
+	return result, workflow.PublicError(err)
 }
 
 // StopIssue interrupts the issue's execution.
-func (r *IssueRuntime) StopIssue(issueID string) (issues.Execution, error) {
+func (r *IssueRuntime) StopIssue(issueID string) (workflow.Execution, error) {
 	service, _, err := r.current()
 	if err != nil {
-		return issues.Execution{}, err
+		return workflow.Execution{}, err
 	}
 	result, err := service.Stop(issueID)
-	return result, issues.PublicError(err)
+	return result, workflow.PublicError(err)
 }
 
 // CommentOnIssue records a Director comment and delivers it to mentioned agents.
-func (r *IssueRuntime) CommentOnIssue(issueID, requestID, body string) (issues.CommentResult, error) {
+func (r *IssueRuntime) CommentOnIssue(issueID, requestID, body string) (workflow.CommentResult, error) {
 	service, ctx, err := r.current()
 	if err != nil {
-		return issues.CommentResult{}, err
+		return workflow.CommentResult{}, err
 	}
 	result, err := service.Comment(ctx, issueID, requestID, body)
-	return result, issues.PublicError(err)
+	return result, workflow.PublicError(err)
 }
 
 // SendConversationMessage routes to explicit participant identities.
-func (r *IssueRuntime) SendConversationMessage(issueID, requestID, body string, attempt int, agentIDs []string) (issues.CommentResult, error) {
+func (r *IssueRuntime) SendConversationMessage(issueID, requestID, body string, attempt int, agentIDs []string) (workflow.CommentResult, error) {
 	service, ctx, err := r.current()
 	if err != nil {
-		return issues.CommentResult{}, err
+		return workflow.CommentResult{}, err
 	}
 	result, err := service.SendConversationMessage(ctx, issueID, requestID, body, attempt, agentIDs)
-	return result, issues.PublicError(err)
+	return result, workflow.PublicError(err)
 }
 
 // AcceptIssue records the Director's acceptance of a reviewed result.
-func (r *IssueRuntime) AcceptIssue(issueID, note string) (issues.Execution, error) {
+func (r *IssueRuntime) AcceptIssue(issueID, note string) (workflow.Execution, error) {
 	service, ctx, err := r.current()
 	if err != nil {
-		return issues.Execution{}, err
+		return workflow.Execution{}, err
 	}
 	result, err := service.Accept(ctx, issueID, note)
-	return result, issues.PublicError(err)
+	return result, workflow.PublicError(err)
 }
 
 // PreviewDelivery returns the delivery plan the Director reviews before
@@ -292,29 +292,29 @@ func (r *IssueRuntime) PreviewDelivery(issueID, policy string) (deliveries.PlanV
 		return deliveries.PlanView{}, err
 	}
 	result, err := service.PreviewDelivery(ctx, issueID, delivery.Policy(policy))
-	return result, issues.PublicError(err)
+	return result, workflow.PublicError(err)
 }
 
 // AcceptIssueWithDelivery accepts the reviewed result and delivers it under the
 // chosen policy. The choice names the plan revision the Director reviewed.
-func (r *IssueRuntime) AcceptIssueWithDelivery(issueID, note string, choice issues.DeliveryChoice) (issues.Execution, error) {
+func (r *IssueRuntime) AcceptIssueWithDelivery(issueID, note string, choice workflow.DeliveryChoice) (workflow.Execution, error) {
 	service, ctx, err := r.current()
 	if err != nil {
-		return issues.Execution{}, err
+		return workflow.Execution{}, err
 	}
 	result, err := service.AcceptWithDelivery(ctx, issueID, note, choice)
-	return result, issues.PublicError(err)
+	return result, workflow.PublicError(err)
 }
 
 // GetIssueExecution returns an issue's execution; its phase is empty when the
 // issue was not executed since the app started.
-func (r *IssueRuntime) GetIssueExecution(issueID string) (issues.Execution, error) {
+func (r *IssueRuntime) GetIssueExecution(issueID string) (workflow.Execution, error) {
 	service, ctx, err := r.current()
 	if err != nil {
-		return issues.Execution{}, err
+		return workflow.Execution{}, err
 	}
 	result, err := service.Get(ctx, issueID)
-	return result, issues.PublicError(err)
+	return result, workflow.PublicError(err)
 }
 
 // IssueConversation returns one bounded page of an issue's conversation, newest
@@ -333,13 +333,13 @@ func (r *IssueRuntime) IssueConversation(projectID, issueID string, attempt int,
 }
 
 // ListIssueExecutions summarizes every execution with its runs and usage.
-func (r *IssueRuntime) ListIssueExecutions() ([]issues.Execution, error) {
+func (r *IssueRuntime) ListIssueExecutions() ([]workflow.Execution, error) {
 	service, ctx, err := r.current()
 	if err != nil {
 		return nil, err
 	}
 	result, err := service.List(ctx)
-	return result, issues.PublicError(err)
+	return result, workflow.PublicError(err)
 }
 
 func (r *IssueRuntime) WorkingRoles(records map[string]string) (map[string]string, error) {
@@ -430,7 +430,7 @@ func (r *IssueRuntime) PreviewExecutionContext(agentID, projectID string) (runti
 		return runtime.ExecutionContextPreview{}, err
 	}
 	result, err := previews.Context(ctx, agentID, projectID)
-	return result, issues.PublicError(err)
+	return result, workflow.PublicError(err)
 }
 
 // WorkingRoleSkillPreferences returns stored exclusions for one role and harness.

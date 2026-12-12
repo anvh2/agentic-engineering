@@ -1,4 +1,4 @@
-package coordination
+package runtime
 
 // Principal is the authenticated identity of one agent turn. It is derived
 // only from a per-turn bearer token and is immutable for the request.

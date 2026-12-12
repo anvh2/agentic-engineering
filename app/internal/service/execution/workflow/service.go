@@ -1,4 +1,4 @@
-package issues
+package workflow
 
 import (
 	"context"
@@ -17,7 +17,7 @@ import (
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
@@ -48,7 +48,7 @@ type Turns interface {
 // their participants, native sessions, turns and acceptance.
 type Runtime interface {
 	CreateObjective(ctx context.Context, in execruntime.ObjectiveInput) (execruntime.ObjectiveRecord, error)
-	ListTurns(ctx context.Context, objectiveID string, limit int) ([]coordination.TurnSummary, error)
+	ListTurns(ctx context.Context, objectiveID string, limit int) ([]runtimemodel.TurnSummary, error)
 	ObjectiveSpend(ctx context.Context, objectiveID string) (observability.SpendTotals, error)
 	ResumesSession(ctx context.Context, participantID string, launch execruntime.SessionLaunch) (bool, error)
 	// RecordLostTurnUsage stores the usage of an interrupted turn read from the
@@ -183,7 +183,7 @@ type participant struct {
 	// model is the preflight-resolved model override; empty delegates to the
 	// harness default.
 	model string
-	duty  coordination.Duty
+	duty  runtimemodel.Duty
 	id    string // collaboration participant id
 	// searchPath is where the participant's harness finds tools, as this run's
 	// preflight resolved it. It is not stored: every run resolves it again.
@@ -220,10 +220,10 @@ type execution struct {
 	submitted        bool              // the assignee handed off the captured snapshot
 	verdict          collmodel.Verdict // reviewer's verdict on that snapshot
 	trees            []string          // captured tree per repository
-	pending          map[coordination.Duty][]pendingMessage
+	pending          map[runtimemodel.Duty][]pendingMessage
 	queued           []queuedComment // Director comments written before the objective existed
 	projectSnapshot  *projectmodel.Project
-	contextSnapshots map[coordination.Duty]runtime.ExecutionContextPreview
+	contextSnapshots map[runtimemodel.Duty]runtime.ExecutionContextPreview
 	snapshotsUnsaved bool                           // contextSnapshots changed since the last checkpoint; guarded by Service.mu
 	requestID        string                         // the Director action that began this attempt
 	requests         map[string]bool                // every accepted action; true for a fresh start

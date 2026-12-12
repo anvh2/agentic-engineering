@@ -9,7 +9,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 	"github.com/google/uuid"
 )
@@ -27,7 +27,7 @@ func TestConcurrentControlsLaunchOneTurn(t *testing.T) {
 	if _, err := f.Service.Stop(f.IssueID); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, issues.PhaseStopped)
+	f.Wait(t, workflow.PhaseStopped)
 	launched := len(f.AssigneeAdapter().Specs())
 	for range 8 {
 		f.AssigneeAdapter().Queue(f.Hang(nil, started))
@@ -43,19 +43,19 @@ func TestConcurrentControlsLaunchOneTurn(t *testing.T) {
 			defer wait.Done()
 			<-release
 			err := do()
-			if err != nil && !errors.Is(err, issues.ErrAlreadyRunning) && !errors.Is(err, erp.Conflict) &&
-				!errors.Is(err, erp.IssueWorkspaceBusy) && !errors.Is(err, issues.ErrNotInReview) {
+			if err != nil && !errors.Is(err, workflow.ErrAlreadyRunning) && !errors.Is(err, erp.Conflict) &&
+				!errors.Is(err, erp.IssueWorkspaceBusy) && !errors.Is(err, workflow.ErrNotInReview) {
 				t.Errorf("unexpected control error: %v", err)
 			}
 		}()
 	}
 	for range 3 {
 		control(func() error {
-			_, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: f.IssueID})
+			_, err := f.Service.Start(context.Background(), workflow.StartRequest{IssueID: f.IssueID})
 			return err
 		})
 		control(func() error {
-			_, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: f.IssueID, Fresh: true})
+			_, err := f.Service.Start(context.Background(), workflow.StartRequest{IssueID: f.IssueID, Fresh: true})
 			return err
 		})
 	}
@@ -86,5 +86,5 @@ func TestConcurrentControlsLaunchOneTurn(t *testing.T) {
 	if _, err := f.Service.Stop(f.IssueID); err != nil {
 		t.Fatalf("stop after the storm: %v", err)
 	}
-	f.Wait(t, issues.PhaseStopped)
+	f.Wait(t, workflow.PhaseStopped)
 }

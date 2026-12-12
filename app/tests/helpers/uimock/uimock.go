@@ -23,7 +23,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/healthfix"
 )
@@ -109,7 +109,7 @@ func (a *Agent) Run(ctx context.Context, spec agent.TurnSpec, emit func(agent.Ev
 		return agent.TurnResult{}, err
 	}
 	defer func() { _ = mcp.session.Close() }()
-	var view coordination.ObjectiveView
+	var view runtimemodel.ObjectiveView
 	if err := mcp.call(ctx, "get_objective", map[string]any{}, &view); err != nil {
 		return agent.TurnResult{}, err
 	}
@@ -137,7 +137,7 @@ func (a *Agent) Run(ctx context.Context, spec agent.TurnSpec, emit func(agent.Ev
 			emit(e)
 		}
 	}
-	if view.You.Duty == coordination.DutyReviewer {
+	if view.You.Duty == runtimemodel.DutyReviewer {
 		err = a.review(ctx, spec, mcp, view, say, command)
 	} else {
 		err = a.develop(ctx, spec, mcp, view, say, command)
@@ -146,7 +146,7 @@ func (a *Agent) Run(ctx context.Context, spec agent.TurnSpec, emit func(agent.Ev
 		return agent.TurnResult{NativeSessionID: session}, err
 	}
 	final := "Implemented and tested; ready for independent review."
-	if view.You.Duty == coordination.DutyReviewer {
+	if view.You.Duty == runtimemodel.DutyReviewer {
 		final = "Recorded the verdict."
 	}
 	in, out, cache := int64(1200), int64(340), int64(0)
@@ -188,11 +188,11 @@ func run(dir, name string, args ...string) bool {
 	return cmd.Run() == nil
 }
 
-func isHealth(view coordination.ObjectiveView) bool {
+func isHealth(view runtimemodel.ObjectiveView) bool {
 	return strings.Contains(strings.ToLower(view.Title), "health")
 }
 
-func (a *Agent) develop(ctx context.Context, spec agent.TurnSpec, mcp *client, view coordination.ObjectiveView, say func(string), command func(string, bool)) error {
+func (a *Agent) develop(ctx context.Context, spec agent.TurnSpec, mcp *client, view runtimemodel.ObjectiveView, say func(string), command func(string, bool)) error {
 	status := "ok"
 	bodies, err := mcp.messages(ctx)
 	if err != nil {
@@ -235,7 +235,7 @@ func (a *Agent) develop(ctx context.Context, spec agent.TurnSpec, mcp *client, v
 	return nil // the runtime hands the final response to the reviewer
 }
 
-func (a *Agent) review(ctx context.Context, spec agent.TurnSpec, mcp *client, view coordination.ObjectiveView, say func(string), command func(string, bool)) error {
+func (a *Agent) review(ctx context.Context, spec agent.TurnSpec, mcp *client, view runtimemodel.ObjectiveView, say func(string), command func(string, bool)) error {
 	if strings.Contains(view.Title, "[fail]") {
 		return nil // ends the turn without a verdict, which fails the execution
 	}

@@ -458,7 +458,7 @@ func project(d observability.TraceDetail, live observability.IssueState) *Attemp
 }
 
 // usageGranularityPartial marks a model.usage span whose usage covers only part
-// of its turn (written by issues.trace). Such a turn is not covered.
+// of its turn (written by workflow.trace). Such a turn is not covered.
 const usageGranularityPartial = "partial_turn"
 
 // tokenCoverage counts the turns whose span, or a span below it, carries usage

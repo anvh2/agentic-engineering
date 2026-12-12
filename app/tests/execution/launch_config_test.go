@@ -11,7 +11,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -56,7 +56,7 @@ func TestBothProfilesKeepNativeDefaultsWithoutOwnerOverrides(t *testing.T) {
 			f.AssigneeAdapter().Queue(f.Implement(change))
 			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 			f.Start(t)
-			f.Wait(t, issues.PhaseInReview)
+			f.Wait(t, workflow.PhaseInReview)
 			for _, spec := range append(f.AssigneeAdapter().Specs(), f.ReviewerAdapter().Specs()...) {
 				if len(spec.Launch.ExcludedSkills) != 0 || spec.Launch.Lean() != (profile == configuration.NativeProfileLean) {
 					t.Fatalf("launch %+v under %s", spec.Launch, profile)
@@ -77,7 +77,7 @@ func TestRolePreferencesApplyOnlyToTheirRole(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Claude", Description: testCriteria, RolePreferences: preferences.read})
 	rejectAndApprove(f)
 	f.Start(t)
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, workflow.PhaseInReview)
 
 	assignee, reviewer := specsWith(f, agent.AccessImplement), specsWith(f, agent.AccessReview)
 	if len(assignee) != 2 || len(reviewer) != 2 {
@@ -131,7 +131,7 @@ func TestRolePreferenceChangeStartsANewSession(t *testing.T) {
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, workflow.PhaseInReview)
 
 	first, second := f.AssigneeAdapter().Specs()[0], f.AssigneeAdapter().Specs()[1]
 	if len(first.Launch.ExcludedSkills) != 0 || !slices.Equal(second.Launch.ExcludedSkills, []string{"ui-ux-pro-max"}) {
@@ -153,7 +153,7 @@ func TestUnenforceableOverrideIsRefusedNotDropped(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Codex", ReviewerHarness: "Claude", Description: testCriteria, RolePreferences: preferences.read})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)
-	f.Wait(t, issues.PhaseFailed)
+	f.Wait(t, workflow.PhaseFailed)
 	if specs := f.AssigneeAdapter().Specs(); len(specs) != 0 {
 		t.Fatalf("Codex was launched without the owner's exclusion: %+v", specs[0].Launch)
 	}
@@ -176,7 +176,7 @@ func TestLaunchPreviewMatchesExecution(t *testing.T) {
 			f.AssigneeAdapter().Queue(f.Implement(change))
 			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 			f.Start(t)
-			f.Wait(t, issues.PhaseInReview)
+			f.Wait(t, workflow.PhaseInReview)
 			launch := f.AssigneeAdapter().Specs()[0].Launch
 			native := launch.Native()
 			if preview.Fingerprint != launch.Fingerprint() || preview.Profile != launch.Profile ||
@@ -205,7 +205,7 @@ func TestUnenforceableReviewerOverrideFailsPreflightBeforeDispatch(t *testing.T)
 	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Description: testCriteria, RolePreferences: preferences.read})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)
-	failed := f.Wait(t, issues.PhaseFailed)
+	failed := f.Wait(t, workflow.PhaseFailed)
 	if len(failed.Runs) != 0 || len(f.AssigneeAdapter().Specs()) != 0 {
 		t.Fatalf("a native turn was dispatched before the refusal: %d runs", len(failed.Runs))
 	}
@@ -233,7 +233,7 @@ func TestUnenforceableOverrideSavedMidRunIsReported(t *testing.T) {
 	}
 	f.AssigneeAdapter().Queue(implement)
 	f.Start(t)
-	failed := f.Wait(t, issues.PhaseFailed)
+	failed := f.Wait(t, workflow.PhaseFailed)
 	if len(f.ReviewerAdapter().Specs()) != 0 {
 		t.Fatal("Codex was launched without the owner's exclusion")
 	}

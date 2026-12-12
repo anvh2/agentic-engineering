@@ -6,29 +6,29 @@ import (
 	"encoding/json"
 	"errors"
 
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func (s *Store) GetParticipantRecord(ctx context.Context, participantID string) (coordination.ParticipantRecord, error) {
-	var p coordination.ParticipantRecord
+func (s *Store) GetParticipantRecord(ctx context.Context, participantID string) (runtimemodel.ParticipantRecord, error) {
+	var p runtimemodel.ParticipantRecord
 	var languages, assigned string
 	err := s.queries.QueryRowContext(ctx, `SELECT id, generation, username, agent, role, workdir, agent_id, agent_name, model, knowledge_root, languages, assigned, duty
 		FROM execution_participants WHERE id = ?`, participantID).
 		Scan(&p.ID, &p.ObjectiveID, &p.Username, &p.Agent, &p.Role, &p.Workdir, &p.AgentID, &p.Name, &p.Model, &p.KnowledgeRoot, &languages, &assigned, &p.Duty)
 	if errors.Is(err, sql.ErrNoRows) {
-		return coordination.ParticipantRecord{}, store.ErrMissing
+		return runtimemodel.ParticipantRecord{}, store.ErrMissing
 	}
 	if err != nil {
-		return coordination.ParticipantRecord{}, err
+		return runtimemodel.ParticipantRecord{}, err
 	}
 	if err := decodeParticipantConfig(&p, languages, assigned); err != nil {
-		return coordination.ParticipantRecord{}, err
+		return runtimemodel.ParticipantRecord{}, err
 	}
 	return p, nil
 }
 
-func decodeParticipantConfig(p *coordination.ParticipantRecord, languages, assigned string) error {
+func decodeParticipantConfig(p *runtimemodel.ParticipantRecord, languages, assigned string) error {
 	if err := json.Unmarshal([]byte(languages), &p.Languages); err != nil {
 		return err
 	}
@@ -37,15 +37,15 @@ func decodeParticipantConfig(p *coordination.ParticipantRecord, languages, assig
 
 // ListParticipantRecords is a trusted desktop read, not a discoverable MCP
 // tool. Workdirs are never accepted from bearer-token-authenticated agents.
-func (s *Store) ListParticipantRecords(ctx context.Context, objectiveID string) ([]coordination.ParticipantRecord, error) {
+func (s *Store) ListParticipantRecords(ctx context.Context, objectiveID string) ([]runtimemodel.ParticipantRecord, error) {
 	rows, err := s.queries.QueryContext(ctx, `SELECT id, generation, username, agent, role, workdir, agent_id, agent_name, model, knowledge_root, languages, assigned, duty
 		FROM execution_participants WHERE generation = ? ORDER BY username`, objectiveID)
 	if err != nil {
 		return nil, err
 	}
-	out := []coordination.ParticipantRecord{}
+	out := []runtimemodel.ParticipantRecord{}
 	for rows.Next() {
-		var p coordination.ParticipantRecord
+		var p runtimemodel.ParticipantRecord
 		var languages, assigned string
 		if err := rows.Scan(&p.ID, &p.ObjectiveID, &p.Username, &p.Agent, &p.Role, &p.Workdir, &p.AgentID, &p.Name, &p.Model, &p.KnowledgeRoot, &languages, &assigned, &p.Duty); err != nil {
 			return nil, finishRows(rows, "close participant rows", err)

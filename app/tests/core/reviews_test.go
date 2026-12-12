@@ -10,7 +10,7 @@ import (
 	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
 
@@ -21,8 +21,8 @@ func TestReviewerReplayDoesNotDuplicateVerdictOrMessage(t *testing.T) {
 	input := execruntime.ObjectiveInput{
 		ExecutionUID: coretest.SeedExecution(t, f.db),
 		Participants: []execruntime.ParticipantInput{
-			{Agent: "codex", Role: "Developer", Workdir: dir, Duty: coordination.DutyAssignee},
-			{Agent: "claude", Role: "Reviewer", Workdir: dir, Duty: coordination.DutyReviewer},
+			{Agent: "codex", Role: "Developer", Workdir: dir, Duty: runtimemodel.DutyAssignee},
+			{Agent: "claude", Role: "Reviewer", Workdir: dir, Duty: runtimemodel.DutyReviewer},
 		},
 	}
 	objective, err := f.svc.CreateObjective(ctx, input)

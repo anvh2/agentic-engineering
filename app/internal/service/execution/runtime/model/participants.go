@@ -1,4 +1,4 @@
-package coordination
+package runtime
 
 // ParticipantRecord is the trusted desktop view used to launch a native
 // process. Agents cannot fetch this through MCP or change the workdir.

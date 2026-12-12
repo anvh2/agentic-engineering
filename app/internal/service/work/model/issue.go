@@ -1,4 +1,4 @@
-package working
+package work
 
 import (
 	"encoding/json"

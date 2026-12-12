@@ -19,7 +19,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
 const (
@@ -29,8 +29,8 @@ const (
 
 // TurnStore is the collaboration policy used by the native runner.
 type TurnStore interface {
-	GetParticipantRecord(context.Context, string) (coordination.ParticipantRecord, error)
-	BeginTurn(context.Context, string, Trigger, string, string, agent.Binary, ...coordination.RunBinding) (TurnLease, error)
+	GetParticipantRecord(context.Context, string) (runtimemodel.ParticipantRecord, error)
+	BeginTurn(context.Context, string, Trigger, string, string, agent.Binary, ...runtimemodel.RunBinding) (TurnLease, error)
 	FinishTurn(context.Context, string, TurnOutcome) error
 	RecordNativeSessionID(context.Context, string, string) error
 }
@@ -123,7 +123,7 @@ type TurnRequest struct {
 	// OnEvent receives native events in order, synchronously.
 	OnEvent      func(agent.Event) error
 	BeforeFinish func(context.Context) error
-	Binding      coordination.RunBinding
+	Binding      runtimemodel.RunBinding
 	LeaseFiles   []*os.File
 	// Traceparent is the W3C trace context handed to the native process.
 	Traceparent string
@@ -229,7 +229,7 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 		return TurnReport{}, errors.New("unsupported agent provider")
 	}
 
-	var binding []coordination.RunBinding
+	var binding []runtimemodel.RunBinding
 	if req.Binding.ExecutionUID != "" {
 		metadata := req.Binding
 		metadata.Workdir = p.Workdir

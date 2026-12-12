@@ -10,7 +10,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // open runs a pull request delivery to the point where its draft is open.
@@ -108,7 +108,7 @@ func TestPullRequestFlowMergesOnlyTheExactReviewedHeadAfterSeparateAuthorization
 	if len(b.provider.merges) != 1 || b.provider.merges[0] != ready.DeliveryCommit || b.provider.ready != 1 {
 		t.Fatalf("merges = %v, marked ready %d times", b.provider.merges, b.provider.ready)
 	}
-	if b.group().Status != delivery.GroupCompleted || b.issueStatus() != working.Done {
+	if b.group().Status != delivery.GroupCompleted || b.issueStatus() != workmodel.Done {
 		t.Fatalf("group %s, issue %s", b.group().Status, b.issueStatus())
 	}
 	if after := b.checkoutState("api"); after != before {
@@ -297,7 +297,7 @@ func TestACrashMidMergeResumesFromTheProvidersState(t *testing.T) {
 	if done.Status != delivery.Completed || done.MergedCommit == "" || len(b.provider.merges) != 1 {
 		t.Fatalf("api = %+v, merges %v: the merge must not be repeated", done, b.provider.merges)
 	}
-	if b.issueStatus() != working.Done {
+	if b.issueStatus() != workmodel.Done {
 		t.Fatalf("issue = %s", b.issueStatus())
 	}
 }
@@ -340,7 +340,7 @@ func TestMergedProviderHeadMustMatchTheDelivery(t *testing.T) {
 			if phase == "resume" {
 				wantStatus = delivery.Failed
 			}
-			if got.Status != wantStatus || got.Recovery.Class != delivery.RecoveryReviewRequired || b.issueStatus() != working.InReview {
+			if got.Status != wantStatus || got.Recovery.Class != delivery.RecoveryReviewRequired || b.issueStatus() != workmodel.InReview {
 				t.Fatalf("observed a different merged head: repository %s, recovery %s, issue %s", got.Status, got.Recovery.Class, b.issueStatus())
 			}
 			if got.MergedCommit != "" || got.MergeAuthorizedHead != "" || len(b.provider.merges) != 0 {
@@ -366,7 +366,7 @@ func TestARetargetedPullRequestIsNotDelivered(t *testing.T) {
 		if got.Status != delivery.Blocked && got.Status != delivery.Failed || got.Recovery.Class != class {
 			t.Fatalf("repository = %s, recovery = %+v", got.Status, got.Recovery)
 		}
-		if got.MergedCommit != "" || len(b.provider.merges) != 0 || b.issueStatus() != working.InReview {
+		if got.MergedCommit != "" || len(b.provider.merges) != 0 || b.issueStatus() != workmodel.InReview {
 			t.Fatalf("credited a merge into another branch: %q, merges %v, issue %s", got.MergedCommit, b.provider.merges, b.issueStatus())
 		}
 	}
@@ -444,7 +444,7 @@ func TestARetargetedPullRequestIsNotDelivered(t *testing.T) {
 		if got.Status != delivery.Failed || got.Recovery.Class != delivery.RecoveryReviewRequired || !strings.Contains(got.Recovery.Reason, "experimental") {
 			t.Fatalf("repository = %s, recovery = %+v", got.Status, got.Recovery)
 		}
-		if got.MergedCommit != "" || b.issueStatus() != working.InReview {
+		if got.MergedCommit != "" || b.issueStatus() != workmodel.InReview {
 			t.Fatalf("credited a merge into another branch: %q, issue %s", got.MergedCommit, b.issueStatus())
 		}
 	})

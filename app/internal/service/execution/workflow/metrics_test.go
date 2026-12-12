@@ -1,10 +1,10 @@
-package issues
+package workflow
 
 import (
 	"strings"
 	"testing"
 
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
 func tokenCount(n int64) *int64 { return &n }
@@ -71,7 +71,7 @@ func TestSummaryCountsOnlyTheCurrentAttempt(t *testing.T) {
 func TestLegacyRunsUseDurableAttemptProvenance(t *testing.T) {
 	view := Execution{Attempt: 3, FirstAttempt: 3}
 	for i := 0; i < 10; i++ {
-		view.Runs = append(view.Runs, Run{TurnID: string(rune('a' + i)), Purpose: purposeReview, Duty: coordination.DutyReviewer})
+		view.Runs = append(view.Runs, Run{TurnID: string(rune('a' + i)), Purpose: purposeReview, Duty: runtimemodel.DutyReviewer})
 	}
 	attempts := map[string]int{}
 	for i := 0; i < 9; i++ {

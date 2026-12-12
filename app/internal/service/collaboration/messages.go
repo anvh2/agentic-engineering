@@ -9,7 +9,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/ident"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -20,7 +20,7 @@ const AfterUnread int64 = -1
 // SendMessage stores a message from the caller to another participant, the
 // human Director ("human") or everyone (""). Replaying the same idempotency
 // key with the same recipient and body returns the original message.
-func (s *Service) SendMessage(ctx context.Context, p coordination.Principal, in SendMessageInput) (collmodel.Message, error) {
+func (s *Service) SendMessage(ctx context.Context, p runtimemodel.Principal, in SendMessageInput) (collmodel.Message, error) {
 	if err := validateBody(in.Body, MaxMessageBytes, "message body"); err != nil {
 		return collmodel.Message{}, err
 	}
@@ -66,7 +66,7 @@ func (s *Service) postHumanMessage(ctx context.Context, objectiveID, to, body, i
 			return collmodel.Message{}, err
 		}
 	}
-	m, created, err := s.insertMessage(ctx, objectiveID, coordination.UsernameHuman, nil, binding, SendMessageInput{To: to, Body: body, IdempotencyKey: idempotencyKey})
+	m, created, err := s.insertMessage(ctx, objectiveID, runtimemodel.UsernameHuman, nil, binding, SendMessageInput{To: to, Body: body, IdempotencyKey: idempotencyKey})
 	if err == nil && created {
 		s.notifyMessage(objectiveID)
 	}
@@ -86,7 +86,7 @@ func validateBody(v string, max int, what string) error {
 	return nil
 }
 
-func (s *Service) insertMessage(ctx context.Context, objectiveID, from string, author *coordination.Principal, binding *collmodel.MessageBinding, in SendMessageInput) (collmodel.Message, bool, error) {
+func (s *Service) insertMessage(ctx context.Context, objectiveID, from string, author *runtimemodel.Principal, binding *collmodel.MessageBinding, in SendMessageInput) (collmodel.Message, bool, error) {
 	digest := ident.SHA256(in.To + "\x00" + in.Body)
 	var out collmodel.Message
 	var created bool
@@ -96,7 +96,7 @@ func (s *Service) insertMessage(ctx context.Context, objectiveID, from string, a
 				return err
 			}
 		}
-		if in.To != "" && in.To != coordination.UsernameHuman {
+		if in.To != "" && in.To != runtimemodel.UsernameHuman {
 			if err := tx.RequireRecipient(ctx, objectiveID, in.To); err != nil {
 				return err
 			}
@@ -158,7 +158,7 @@ func (s *Service) insertMessage(ctx context.Context, objectiveID, from string, a
 // ReadMessages returns messages addressed to the caller or to everyone, from
 // others, in sequence order. It advances the caller's read cursor to the last
 // returned message; this records that messages were fetched, not acted upon.
-func (s *Service) ReadMessages(ctx context.Context, p coordination.Principal, after int64, limit int) (collmodel.MessagePage, error) {
+func (s *Service) ReadMessages(ctx context.Context, p runtimemodel.Principal, after int64, limit int) (collmodel.MessagePage, error) {
 	if limit <= 0 {
 		limit = DefaultReadLimit
 	}

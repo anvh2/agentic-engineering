@@ -13,8 +13,8 @@ import (
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -58,7 +58,7 @@ func deliveryFixture(t *testing.T) *execfixture.Fixture {
 	})
 }
 
-func reviewedChange(t *testing.T, f *execfixture.Fixture) issues.Execution {
+func reviewedChange(t *testing.T, f *execfixture.Fixture) workflow.Execution {
 	t.Helper()
 	view := runToReview(t, f)
 	if len(view.Repositories) != 2 {
@@ -67,7 +67,7 @@ func reviewedChange(t *testing.T, f *execfixture.Fixture) issues.Execution {
 	return view
 }
 
-func policyChoice(t *testing.T, f *execfixture.Fixture, policy delivery.Policy) issues.DeliveryChoice {
+func policyChoice(t *testing.T, f *execfixture.Fixture, policy delivery.Policy) workflow.DeliveryChoice {
 	t.Helper()
 	preview, err := f.Service.PreviewDelivery(context.Background(), f.IssueID, policy)
 	if err != nil {
@@ -76,7 +76,7 @@ func policyChoice(t *testing.T, f *execfixture.Fixture, policy delivery.Policy) 
 	if len(preview.Blockers) != 0 || preview.Revision == "" || len(preview.Repositories) != 2 {
 		t.Fatalf("preview = %+v", preview)
 	}
-	return issues.DeliveryChoice{Policy: policy, PlanRevision: preview.Revision}
+	return workflow.DeliveryChoice{Policy: policy, PlanRevision: preview.Revision}
 }
 
 func waitUntil(t *testing.T, what string, condition func() bool) {
@@ -115,10 +115,10 @@ func TestKeepIsolatedAcceptanceMarksTheIssueDoneAndRecordsTheDelivery(t *testing
 	reviewedChange(t, f)
 	choice := policyChoice(t, f, delivery.KeepIsolated)
 	view, err := f.Service.AcceptWithDelivery(context.Background(), f.IssueID, "ship it", choice)
-	if err != nil || view.Phase != issues.PhaseAccepted {
+	if err != nil || view.Phase != workflow.PhaseAccepted {
 		t.Fatalf("AcceptWithDelivery() = %s, %v", view.Phase, err)
 	}
-	if f.IssueStatus(t) != working.Done {
+	if f.IssueStatus(t) != workmodel.Done {
 		t.Fatalf("issue = %s", f.IssueStatus(t))
 	}
 	group := current(t, f)
@@ -127,7 +127,7 @@ func TestKeepIsolatedAcceptanceMarksTheIssueDoneAndRecordsTheDelivery(t *testing
 	}
 	// A repeated acceptance returns the first result and changes nothing.
 	again, err := f.Service.AcceptWithDelivery(context.Background(), f.IssueID, "ship it", choice)
-	if err != nil || again.Phase != issues.PhaseAccepted || len(current(t, f).Events) != len(group.Events) {
+	if err != nil || again.Phase != workflow.PhaseAccepted || len(current(t, f).Events) != len(group.Events) {
 		t.Fatalf("repeat = %s, %v", again.Phase, err)
 	}
 }
@@ -136,7 +136,7 @@ func TestPlainAcceptStillWorksWithoutAPlan(t *testing.T) {
 	f := deliveryFixture(t)
 	reviewedChange(t, f)
 	view, err := f.Service.Accept(context.Background(), f.IssueID, "")
-	if err != nil || view.Phase != issues.PhaseAccepted || f.IssueStatus(t) != working.Done {
+	if err != nil || view.Phase != workflow.PhaseAccepted || f.IssueStatus(t) != workmodel.Done {
 		t.Fatalf("Accept() = %s, %v, issue %s", view.Phase, err, f.IssueStatus(t))
 	}
 	if _, ok, err := f.Deliveries.Current(context.Background(), f.Project, f.IssueID); err != nil || ok {
@@ -149,10 +149,10 @@ func TestExportPatchesDeliversAfterAcceptanceWithoutTouchingTheCheckouts(t *test
 	reviewedChange(t, f)
 	before := headState(t, f)
 	view, err := f.Service.AcceptWithDelivery(context.Background(), f.IssueID, "", policyChoice(t, f, delivery.ExportPatches))
-	if err != nil || view.Phase != issues.PhaseAccepted {
+	if err != nil || view.Phase != workflow.PhaseAccepted {
 		t.Fatalf("AcceptWithDelivery() = %s, %v", view.Phase, err)
 	}
-	waitUntil(t, "the issue to be done", func() bool { return f.IssueStatus(t) == working.Done })
+	waitUntil(t, "the issue to be done", func() bool { return f.IssueStatus(t) == workmodel.Done })
 	group := current(t, f)
 	if group.Status != "COMPLETED" {
 		t.Fatalf("group = %+v", group)
@@ -177,7 +177,7 @@ func TestLocalCommitsDeliverDedicatedBranchesPerRepository(t *testing.T) {
 	if _, err := f.Service.AcceptWithDelivery(context.Background(), f.IssueID, "", policyChoice(t, f, delivery.LocalCommits)); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "the issue to be done", func() bool { return f.IssueStatus(t) == working.Done })
+	waitUntil(t, "the issue to be done", func() bool { return f.IssueStatus(t) == workmodel.Done })
 	for _, repository := range current(t, f).Repositories {
 		if repository.Status != "COMPLETED" || repository.Commit == "" || !strings.HasPrefix(repository.Branch, "delivery/fix-") {
 			t.Fatalf("repository = %+v", repository)
@@ -200,11 +200,11 @@ func TestRemoteDeliveryWithoutAUsableRemoteIsRefusedAndAcceptsNothing(t *testing
 	if err != nil || len(preview.Blockers) == 0 {
 		t.Fatalf("preview = %+v, %v: a repository without a remote must block", preview, err)
 	}
-	choice := issues.DeliveryChoice{Policy: delivery.PullRequests, PlanRevision: preview.Revision, RemoteAuthorized: true, DependencyConfirmed: true}
+	choice := workflow.DeliveryChoice{Policy: delivery.PullRequests, PlanRevision: preview.Revision, RemoteAuthorized: true, DependencyConfirmed: true}
 	if _, err := f.Service.AcceptWithDelivery(context.Background(), f.IssueID, "", choice); !errors.Is(err, erp.DeliveryInvalid) {
 		t.Fatalf("AcceptWithDelivery() = %v", err)
 	}
-	if f.View(t).Phase != issues.PhaseInReview || f.IssueStatus(t) != working.InReview {
+	if f.View(t).Phase != workflow.PhaseInReview || f.IssueStatus(t) != workmodel.InReview {
 		t.Fatalf("phase %s, issue %s: a refused acceptance must leave the review untouched", f.View(t).Phase, f.IssueStatus(t))
 	}
 	if _, ok, _ := f.Deliveries.Current(context.Background(), f.Project, f.IssueID); ok {
@@ -215,18 +215,18 @@ func TestRemoteDeliveryWithoutAUsableRemoteIsRefusedAndAcceptsNothing(t *testing
 func TestAPlanTheDirectorDidNotReviewIsRefused(t *testing.T) {
 	f := deliveryFixture(t)
 	reviewedChange(t, f)
-	choice := issues.DeliveryChoice{Policy: delivery.LocalCommits, PlanRevision: "something-else"}
+	choice := workflow.DeliveryChoice{Policy: delivery.LocalCommits, PlanRevision: "something-else"}
 	if _, err := f.Service.AcceptWithDelivery(context.Background(), f.IssueID, "", choice); !errors.Is(err, erp.DeliveryPlanChanged) {
 		t.Fatalf("AcceptWithDelivery() = %v", err)
 	}
-	if f.View(t).Phase != issues.PhaseInReview {
+	if f.View(t).Phase != workflow.PhaseInReview {
 		t.Fatalf("phase = %s", f.View(t).Phase)
 	}
 }
 
 func TestDeliveryNeedsIsolatedWorkspaces(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
-		Description: testCriteria, Policy: working.Current,
+		Description: testCriteria, Policy: workmodel.Current,
 		Delivery: &execfixture.Delivery{Provider: noRemote{t}, Registry: noRegistry{}},
 	})
 	reviewedChange(t, f)
@@ -234,7 +234,7 @@ func TestDeliveryNeedsIsolatedWorkspaces(t *testing.T) {
 	if err != nil || len(preview.Blockers) == 0 || !strings.Contains(strings.Join(preview.Blockers, " "), "isolated") {
 		t.Fatalf("preview = %+v, %v", preview, err)
 	}
-	choice := issues.DeliveryChoice{Policy: delivery.LocalCommits, PlanRevision: preview.Revision}
+	choice := workflow.DeliveryChoice{Policy: delivery.LocalCommits, PlanRevision: preview.Revision}
 	if _, err := f.Service.AcceptWithDelivery(context.Background(), f.IssueID, "", choice); !errors.Is(err, erp.DeliveryInvalid) {
 		t.Fatalf("AcceptWithDelivery() = %v", err)
 	}
@@ -246,10 +246,10 @@ func TestDeliveryResumesAfterARestartAndHistorySurvivesAFreshAttempt(t *testing.
 	if _, err := f.Service.AcceptWithDelivery(context.Background(), f.IssueID, "", policyChoice(t, f, delivery.LocalCommits)); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "the first attempt to be delivered", func() bool { return f.IssueStatus(t) == working.Done })
+	waitUntil(t, "the first attempt to be delivered", func() bool { return f.IssueStatus(t) == workmodel.Done })
 	first := current(t, f)
 	f.Restart(t)
-	if got := current(t, f); got.ID != first.ID || got.Status != "COMPLETED" || f.IssueStatus(t) != working.Done {
+	if got := current(t, f); got.ID != first.ID || got.Status != "COMPLETED" || f.IssueStatus(t) != workmodel.Done {
 		t.Fatalf("after the restart = %+v, issue %s", got, f.IssueStatus(t))
 	}
 
@@ -258,14 +258,14 @@ func TestDeliveryResumesAfterARestartAndHistorySurvivesAFreshAttempt(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	issue.Status = working.Todo
+	issue.Status = workmodel.Todo
 	if _, err := f.Work.Save(context.Background(), issue); err != nil {
 		t.Fatal(err)
 	}
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "again\n", "1/lib.txt": "v3\n"}))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.StartIssue(t, f.IssueID, true)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflow.PhaseInReview)
 	if view.Attempt != 2 {
 		t.Fatalf("attempt = %d", view.Attempt)
 	}

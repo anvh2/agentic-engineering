@@ -20,22 +20,22 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
 // Turns and Mailbox are deliberately defined by the consumer; every mutation
 // must revalidate the principal's live turn inside its transaction, not just at
 // HTTP admission.
 type Turns interface {
-	Authenticate(context.Context, string) (coordination.Principal, error)
-	GetObjective(context.Context, coordination.Principal) (coordination.ObjectiveView, error)
+	Authenticate(context.Context, string) (runtimemodel.Principal, error)
+	GetObjective(context.Context, runtimemodel.Principal) (runtimemodel.ObjectiveView, error)
 }
 
 // Mailbox is what a running turn may read and write of its conversation.
 type Mailbox interface {
-	SendMessage(context.Context, coordination.Principal, collaboration.SendMessageInput) (collmodel.Message, error)
-	ReadMessages(context.Context, coordination.Principal, int64, int) (collmodel.MessagePage, error)
-	SubmitReview(context.Context, coordination.Principal, collaboration.SubmitReviewInput) (collmodel.Review, error)
+	SendMessage(context.Context, runtimemodel.Principal, collaboration.SendMessageInput) (collmodel.Message, error)
+	ReadMessages(context.Context, runtimemodel.Principal, int64, int) (collmodel.MessagePage, error)
+	SubmitReview(context.Context, runtimemodel.Principal, collaboration.SubmitReviewInput) (collmodel.Review, error)
 }
 
 const MaxRequestBytes = 64 << 10
@@ -104,13 +104,13 @@ func NewHandler(turns Turns, mailbox Mailbox, host string, log logr.Logger) (htt
 	}), nil
 }
 
-func principal(req *sdk.CallToolRequest) (coordination.Principal, error) {
+func principal(req *sdk.CallToolRequest) (runtimemodel.Principal, error) {
 	if req.Extra == nil || req.Extra.TokenInfo == nil {
-		return coordination.Principal{}, erp.Unauthenticated
+		return runtimemodel.Principal{}, erp.Unauthenticated
 	}
-	p, ok := req.Extra.TokenInfo.Extra["principal"].(coordination.Principal)
+	p, ok := req.Extra.TokenInfo.Extra["principal"].(runtimemodel.Principal)
 	if !ok {
-		return coordination.Principal{}, erp.Unauthenticated
+		return runtimemodel.Principal{}, erp.Unauthenticated
 	}
 	return p, nil
 }
@@ -145,7 +145,7 @@ func publicError(err error) error {
 	return erp.Internal
 }
 
-func tool[In, Out any](s *sdk.Server, log logr.Logger, name, description string, call func(context.Context, coordination.Principal, In) (Out, error)) {
+func tool[In, Out any](s *sdk.Server, log logr.Logger, name, description string, call func(context.Context, runtimemodel.Principal, In) (Out, error)) {
 	sdk.AddTool(s, &sdk.Tool{Name: name, Description: description}, func(ctx context.Context, req *sdk.CallToolRequest, in In) (_ *sdk.CallToolResult, result Out, err error) {
 		var zero Out
 		defer func() {
@@ -244,13 +244,13 @@ var (
 )
 
 func registerTools(s *sdk.Server, turns Turns, mailbox Mailbox, log logr.Logger) {
-	tool(s, log, "send_message", "Persist a scoped message. Delivery does not imply model attention or approval. Returns a receipt without the body.", func(ctx context.Context, p coordination.Principal, in sendInput) (messageReceipt, error) {
+	tool(s, log, "send_message", "Persist a scoped message. Delivery does not imply model attention or approval. Returns a receipt without the body.", func(ctx context.Context, p runtimemodel.Principal, in sendInput) (messageReceipt, error) {
 		if len(in.Body) == 0 || len(in.Body) > collaboration.MaxMessageBytes || len(in.IdempotencyKey) == 0 || len(in.IdempotencyKey) > collaboration.MaxIdempotencyKeyBytes || len(in.To) > 128 {
 			return messageReceipt{}, erp.InvalidArgument
 		}
 		return messageReceiptOf(mailbox.SendMessage(ctx, p, collaboration.SendMessageInput{To: in.To, Body: in.Body, IdempotencyKey: in.IdempotencyKey}))
 	})
-	tool(s, log, "read_messages", "Read a bounded message page. Fetched is not acknowledged or acted upon; messages remain replayable.", func(ctx context.Context, p coordination.Principal, in readInput) (inboxPage, error) {
+	tool(s, log, "read_messages", "Read a bounded message page. Fetched is not acknowledged or acted upon; messages remain replayable.", func(ctx context.Context, p runtimemodel.Principal, in readInput) (inboxPage, error) {
 		after := collaboration.AfterUnread
 		if in.After != nil {
 			after = *in.After
@@ -260,10 +260,10 @@ func registerTools(s *sdk.Server, turns Turns, mailbox Mailbox, log logr.Logger)
 		}
 		return inboxPageOf(mailbox.ReadMessages(ctx, p, after, in.Limit))
 	})
-	tool(s, log, "get_objective", "Read your objective and its participants.", func(ctx context.Context, p coordination.Principal, _ objectiveInput) (coordination.ObjectiveView, error) {
+	tool(s, log, "get_objective", "Read your objective and its participants.", func(ctx context.Context, p runtimemodel.Principal, _ objectiveInput) (runtimemodel.ObjectiveView, error) {
 		return turns.GetObjective(ctx, p)
 	})
-	tool(s, log, "submit_review", "Reviewer only: record your independent verdict on the submitted work and send it to the assignee. Returns a receipt without the findings.", func(ctx context.Context, p coordination.Principal, in reviewInput) (reviewReceipt, error) {
+	tool(s, log, "submit_review", "Reviewer only: record your independent verdict on the submitted work and send it to the assignee. Returns a receipt without the findings.", func(ctx context.Context, p runtimemodel.Principal, in reviewInput) (reviewReceipt, error) {
 		if in.Summary == "" || in.Verification == "" {
 			return reviewReceipt{}, erp.InvalidArgument
 		}

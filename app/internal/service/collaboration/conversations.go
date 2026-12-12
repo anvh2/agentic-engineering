@@ -8,7 +8,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -19,7 +19,7 @@ const (
 
 // ConversationStore is what reading an issue conversation needs.
 type ConversationStore interface {
-	WorkingIssue(context.Context, string) (working.Issue, error)
+	WorkingIssue(context.Context, string) (workmodel.Issue, error)
 	ConversationMessages(context.Context, collmodel.ConversationQuery) ([]collmodel.ConversationMessage, bool, error)
 	ConversationAttempts(ctx context.Context, issueUID string) ([]collmodel.ConversationAttempt, error)
 }

@@ -11,7 +11,7 @@ import (
 	"time"
 
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -369,14 +369,14 @@ func settleGroup(ctx context.Context, tx *sql.Tx, groupID int64) error {
 	if err := insertDeliveryEvent(ctx, tx, groupID, 0, event); err != nil {
 		return err
 	}
-	var issueStatus working.Status
+	var issueStatus workmodel.Status
 	if err := tx.QueryRowContext(ctx, "SELECT status FROM issues WHERE id = ?", issueID).Scan(&issueStatus); err != nil {
 		return err
 	}
-	if issueStatus != working.InReview {
+	if issueStatus != workmodel.InReview {
 		return nil
 	}
-	return updateIssueLifecycle(ctx, tx, issueID, working.InReview, working.Done, working.ActorRuntime)
+	return updateIssueLifecycle(ctx, tx, issueID, workmodel.InReview, workmodel.Done, workmodel.ActorRuntime)
 }
 
 // ChangeGate updates one dependency gate of a repository delivery.

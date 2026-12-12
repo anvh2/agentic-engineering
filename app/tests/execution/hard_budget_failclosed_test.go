@@ -9,7 +9,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -34,7 +34,7 @@ func TestUnreadableBudgetSettingsStopTheTurnInsteadOfFailingOpen(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Settings: failingAfter(0)})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)
-	stopped := f.Wait(t, issues.PhaseFailed)
+	stopped := f.Wait(t, workflow.PhaseFailed)
 	if stopped.Error != erp.IssueBudgetUnverifiable.Error() {
 		t.Fatalf("error = %q, want the unverifiable budget code", stopped.Error)
 	}
@@ -51,7 +51,7 @@ func TestHardBudgetRejectsHarnessWithoutCostOrNativeCapBeforeFirstTurn(t *testin
 	f.SetBudget(t, 400, configuration.BudgetEnforcementHard)
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)
-	stopped := f.Wait(t, issues.PhaseFailed)
+	stopped := f.Wait(t, workflow.PhaseFailed)
 	if stopped.Error != erp.IssueBudgetUnverifiable.Error() || len(stopped.Runs) != 0 {
 		t.Fatalf("unpriced harness started under HARD: error=%q runs=%+v", stopped.Error, stopped.Runs)
 	}
@@ -69,7 +69,7 @@ func TestUnreadableSettingsKeepRunningUnderAKnownWarnOnlyBudget(t *testing.T) {
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflow.PhaseInReview)
 	if entries := budgetEntries(view); len(entries) != 1 {
 		t.Fatalf("the unreadable budget must be reported once: %v", entries)
 	}
@@ -87,7 +87,7 @@ func TestBudgetPolicyIsRecordedForEveryAttemptEvenWithoutABudget(t *testing.T) {
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, workflow.PhaseInReview)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatal(err)
 	}

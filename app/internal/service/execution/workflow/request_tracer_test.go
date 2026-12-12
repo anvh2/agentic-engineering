@@ -1,4 +1,4 @@
-package issues
+package workflow
 
 import (
 	"encoding/json"

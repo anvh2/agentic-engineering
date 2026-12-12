@@ -14,7 +14,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/ident"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	obsvc "github.com/anvh2/agentic-engineering/app/internal/service/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -58,7 +58,7 @@ type TurnLease struct {
 //
 // instructions is used only when a new session is created; the caller builds
 // it from knowledge (see BuildBootstrap) and the runtime stores it with its digest.
-func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger Trigger, prompt, instructions string, bin agent.Binary, binding ...coordination.RunBinding) (TurnLease, error) {
+func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger Trigger, prompt, instructions string, bin agent.Binary, binding ...runtimemodel.RunBinding) (TurnLease, error) {
 	if strings.TrimSpace(prompt) == "" {
 		return TurnLease{}, erp.Invalidf("prompt is required")
 	}
@@ -103,7 +103,7 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 		if err != nil {
 			return err
 		}
-		turn := coordination.TurnStart{
+		turn := runtimemodel.TurnStart{
 			ID:        l.TurnID,
 			SessionID: l.SessionID,
 			Trigger:   string(trigger),
@@ -162,7 +162,7 @@ type SessionLaunch struct {
 //   - it was created with the bootstrap this run would create it with. The
 //     bootstrap is the knowledge and role a session starts from; resuming one
 //     created from other knowledge would silently keep the stale text.
-func sessionStale(session coordination.TurnSession, p coordination.TurnParticipant, launch SessionLaunch) bool {
+func sessionStale(session runtimemodel.TurnSession, p runtimemodel.TurnParticipant, launch SessionLaunch) bool {
 	return session.NativeID == "" || session.BinaryPath != launch.Binary.Path || session.BinaryVersion != launch.Binary.Version ||
 		session.Workdir != p.Workdir ||
 		cmp.Or(session.LaunchFingerprint, agent.LaunchNative) != cmp.Or(launch.Fingerprint, agent.LaunchNative) ||
@@ -197,12 +197,12 @@ func (s *Service) ResumesSession(ctx context.Context, participantID string, laun
 	return resumes, nil
 }
 
-func newSession(participantID string, lease TurnLease, instructions string, binary agent.Binary, now time.Time) (coordination.TurnSession, error) {
+func newSession(participantID string, lease TurnLease, instructions string, binary agent.Binary, now time.Time) (runtimemodel.TurnSession, error) {
 	id, err := ident.New("ses")
 	if err != nil {
-		return coordination.TurnSession{}, err
+		return runtimemodel.TurnSession{}, err
 	}
-	session := coordination.TurnSession{
+	session := runtimemodel.TurnSession{
 		ID:                 id,
 		ParticipantID:      participantID,
 		BinaryPath:         binary.Path,
@@ -220,7 +220,7 @@ func newSession(participantID string, lease TurnLease, instructions string, bina
 
 // RequireLiveTurn checks scope, revocation and expiration on the same
 // connection as the protected operation.
-func (s *Service) RequireLiveTurn(ctx context.Context, tx store.Tx, p coordination.Principal) error {
+func (s *Service) RequireLiveTurn(ctx context.Context, tx store.Tx, p runtimemodel.Principal) error {
 	expires, issued := s.credentials.expiration(p.TurnID)
 	if !issued || !s.now().Before(expires) {
 		return erp.Unauthenticated
@@ -283,7 +283,7 @@ func (s *Service) FinishTurn(ctx context.Context, turnID string, o TurnOutcome) 
 		nativeErr = r.NativeError
 	}
 	now := s.now()
-	finish := coordination.TurnFinish{
+	finish := runtimemodel.TurnFinish{
 		ID:           turnID,
 		State:        state,
 		ExitCode:     r.ExitCode,
@@ -361,20 +361,20 @@ func (s *Service) RecoverInterrupted(ctx context.Context) (int, error) {
 }
 
 // Authenticate resolves a live per-turn token to a scoped principal.
-func (s *Service) Authenticate(ctx context.Context, token string) (coordination.Principal, error) {
+func (s *Service) Authenticate(ctx context.Context, token string) (runtimemodel.Principal, error) {
 	if !strings.HasPrefix(token, tokenPrefix) || len(token) > 128 {
-		return coordination.Principal{}, erp.Unauthenticated
+		return runtimemodel.Principal{}, erp.Unauthenticated
 	}
 	issued, ok := s.credentials.lookup(ident.SHA256(token))
 	if !ok || !s.now().Before(issued.expires) {
-		return coordination.Principal{}, erp.Unauthenticated
+		return runtimemodel.Principal{}, erp.Unauthenticated
 	}
 	p, err := s.store.FindTurnPrincipal(ctx, issued.turnID)
 	if errors.Is(err, store.ErrMissing) {
-		return coordination.Principal{}, erp.Unauthenticated
+		return runtimemodel.Principal{}, erp.Unauthenticated
 	}
 	if err != nil {
-		return coordination.Principal{}, s.translate(ctx, "authenticate turn", err)
+		return runtimemodel.Principal{}, s.translate(ctx, "authenticate turn", err)
 	}
 	return p, nil
 }

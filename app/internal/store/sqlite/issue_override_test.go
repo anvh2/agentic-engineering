@@ -6,11 +6,11 @@ import (
 	"testing"
 
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func (f *deliveryFixture) issue() working.Issue {
+func (f *deliveryFixture) issue() workmodel.Issue {
 	f.t.Helper()
 	issue, err := f.db.WorkingIssue(f.ctx, issueUID)
 	if err != nil {
@@ -26,9 +26,9 @@ func (f *deliveryFixture) completeManually(reason string) error {
 
 // withoutTimes drops the timestamps so a history compares by content; each
 // entry must still have one.
-func withoutTimes(t *testing.T, history []working.StatusChange) []working.StatusChange {
+func withoutTimes(t *testing.T, history []workmodel.StatusChange) []workmodel.StatusChange {
 	t.Helper()
-	out := make([]working.StatusChange, len(history))
+	out := make([]workmodel.StatusChange, len(history))
 	for i, change := range history {
 		if change.At == "" {
 			t.Fatalf("status change %d has no time: %+v", i, change)
@@ -54,14 +54,14 @@ func TestManualDoneOverridesAnIncompleteDeliveryAndKeepsItsRecords(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if before.Status == delivery.GroupCompleted || f.issueStatus() != working.InReview {
+	if before.Status == delivery.GroupCompleted || f.issueStatus() != workmodel.InReview {
 		t.Fatalf("setup: group %s, issue %s", before.Status, f.issueStatus())
 	}
 
 	if err := f.completeManually(""); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.issueStatus(); got != working.Done {
+	if got := f.issueStatus(); got != workmodel.Done {
 		t.Fatalf("issue = %s, want DONE", got)
 	}
 	after, err := f.db.DeliveryGroup(f.ctx, group.UID)
@@ -74,10 +74,10 @@ func TestManualDoneOverridesAnIncompleteDeliveryAndKeepsItsRecords(t *testing.T)
 	if saved, err := f.db.LoadExecutions(f.ctx); err != nil || len(saved) != 1 || saved[0].Phase != "ACCEPTED" {
 		t.Fatalf("execution = %+v, %v", saved, err)
 	}
-	want := []working.StatusChange{
-		{From: working.Todo, To: working.InProgress, Actor: working.ActorRuntime},
-		{From: working.InProgress, To: working.InReview, Actor: working.ActorRuntime},
-		{From: working.InReview, To: working.Done, Actor: working.ActorDirector, Override: true},
+	want := []workmodel.StatusChange{
+		{From: workmodel.Todo, To: workmodel.InProgress, Actor: workmodel.ActorRuntime},
+		{From: workmodel.InProgress, To: workmodel.InReview, Actor: workmodel.ActorRuntime},
+		{From: workmodel.InReview, To: workmodel.Done, Actor: workmodel.ActorDirector, Override: true},
 	}
 	issue := f.issue()
 	if got := withoutTimes(t, issue.History); !reflect.DeepEqual(got, want) {
@@ -100,7 +100,7 @@ func TestManualDoneOverridesAnIncompleteDeliveryAndKeepsItsRecords(t *testing.T)
 	if done, err := f.db.DeliveryGroup(f.ctx, group.UID); err != nil || done.Status != delivery.GroupCompleted {
 		t.Fatalf("group = %+v, %v", done, err)
 	}
-	if got := f.issue(); got.Status != working.Done || len(got.History) != len(want) {
+	if got := f.issue(); got.Status != workmodel.Done || len(got.History) != len(want) {
 		t.Fatalf("after the delivery completed: %s %+v", got.Status, got.History)
 	}
 }
@@ -119,23 +119,23 @@ func TestManualDoneOfAResultInReviewKeepsTheExecutionPhase(t *testing.T) {
 	}
 	for _, phase := range []string{"ACCEPTING", "IN_REVIEW", "STOPPED"} {
 		f.checkpoint(phase, 1)
-		if got := f.issueStatus(); got != working.Done {
+		if got := f.issueStatus(); got != workmodel.Done {
 			t.Fatalf("checkpoint %s moved the issue to %s", phase, got)
 		}
 	}
 	history := f.issue().History
 	last := history[len(history)-1]
-	if len(history) != 3 || last.From != working.InReview || last.To != working.Done || !last.Override || last.Reason != reason || last.Actor != working.ActorDirector {
+	if len(history) != 3 || last.From != workmodel.InReview || last.To != workmodel.Done || !last.Override || last.Reason != reason || last.Actor != workmodel.ActorDirector {
 		t.Fatalf("history = %+v", history)
 	}
 	// Reopening is the Director's and is recorded as such.
 	reopened := f.issue()
-	reopened.Status = working.Todo
+	reopened.Status = workmodel.Todo
 	if err := f.db.SaveWorkingIssue(f.ctx, reopened); err != nil {
 		t.Fatal(err)
 	}
 	history = f.issue().History
-	if last := history[len(history)-1]; last.From != working.Done || last.To != working.Todo || last.Override || last.Actor != working.ActorDirector {
+	if last := history[len(history)-1]; last.From != workmodel.Done || last.To != workmodel.Todo || last.Override || last.Actor != workmodel.ActorDirector {
 		t.Fatalf("reopen = %+v", last)
 	}
 }
@@ -146,7 +146,7 @@ func TestManualDoneIsRefusedWhileATurnRunsOrWhenAlreadyDone(t *testing.T) {
 	if err := f.completeManually(""); !errors.Is(err, store.ErrStale) {
 		t.Fatalf("override during a running turn: %v", err)
 	}
-	if got := f.issueStatus(); got != working.InProgress {
+	if got := f.issueStatus(); got != workmodel.InProgress {
 		t.Fatalf("refusal changed the issue: %s", got)
 	}
 	f.checkpoint("FAILED", 1)
@@ -176,12 +176,12 @@ func TestStatusHistoryAttributesRuntimeOnlyChangesOfOlderRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []working.StatusChange{
-		{From: working.Todo, To: working.InProgress, Actor: working.ActorDirector, At: "t1"},
-		{From: working.InProgress, To: working.InReview, Actor: working.ActorRuntime, At: "t2"},
-		{From: working.InReview, To: working.Done, Actor: working.ActorRuntime, At: "t3"},
-		{From: working.Done, To: working.Todo, Actor: working.ActorDirector, At: "t4"},
-		{From: working.Todo, To: working.Done, Actor: working.ActorDirector, At: "t5", Override: true, Reason: "shipped elsewhere"},
+	want := []workmodel.StatusChange{
+		{From: workmodel.Todo, To: workmodel.InProgress, Actor: workmodel.ActorDirector, At: "t1"},
+		{From: workmodel.InProgress, To: workmodel.InReview, Actor: workmodel.ActorRuntime, At: "t2"},
+		{From: workmodel.InReview, To: workmodel.Done, Actor: workmodel.ActorRuntime, At: "t3"},
+		{From: workmodel.Done, To: workmodel.Todo, Actor: workmodel.ActorDirector, At: "t4"},
+		{From: workmodel.Todo, To: workmodel.Done, Actor: workmodel.ActorDirector, At: "t5", Override: true, Reason: "shipped elsewhere"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("history = %+v\nwant %+v", got, want)

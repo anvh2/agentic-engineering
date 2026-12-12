@@ -8,14 +8,14 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
 // failingCheckpoints fails every execution checkpoint write while armed.
 type failingCheckpoints struct {
-	issues.Records
+	workflow.Records
 	armed *atomic.Bool
 }
 
@@ -28,7 +28,7 @@ func (f failingCheckpoints) SaveExecution(ctx context.Context, record wfmodel.Ex
 
 // failingSettlement fails the settlement of an objective while armed.
 type failingSettlement struct {
-	issues.Runtime
+	workflow.Runtime
 	armed *atomic.Bool
 }
 
@@ -48,7 +48,7 @@ func TestFreshStartThatCannotBePersistedAbandonsNothing(t *testing.T) {
 	var armed atomic.Bool
 	f := execfixture.New(t, execfixture.Options{
 		Description: testCriteria,
-		Durable: func(next issues.Records) issues.Records {
+		Durable: func(next workflow.Records) workflow.Records {
 			return failingCheckpoints{Records: next, armed: &armed}
 		},
 	})
@@ -59,25 +59,25 @@ func TestFreshStartThatCannotBePersistedAbandonsNothing(t *testing.T) {
 	if _, err := f.Service.Stop(f.IssueID); err != nil {
 		t.Fatal(err)
 	}
-	stopped := f.Wait(t, issues.PhaseStopped)
+	stopped := f.Wait(t, workflow.PhaseStopped)
 
 	armed.Store(true)
-	_, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: f.IssueID, Fresh: true})
+	_, err := f.Service.Start(context.Background(), workflow.StartRequest{IssueID: f.IssueID, Fresh: true})
 	armed.Store(false)
 	if err == nil {
 		t.Fatal("a fresh start whose checkpoint cannot be written must fail")
 	}
-	if view := f.View(t); view.Phase != issues.PhaseStopped || view.ObjectiveID != stopped.ObjectiveID {
+	if view := f.View(t); view.Phase != workflow.PhaseStopped || view.ObjectiveID != stopped.ObjectiveID {
 		t.Fatalf("the failed fresh start changed the execution: %s on %s, want stopped on %s", view.Phase, view.ObjectiveID, stopped.ObjectiveID)
 	}
 
 	// The same stopped execution is still retryable and resumes its own session.
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Claude, 100, 10, ptr(0.02))))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
-	if _, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: f.IssueID}); err != nil {
+	if _, err := f.Service.Start(context.Background(), workflow.StartRequest{IssueID: f.IssueID}); err != nil {
 		t.Fatalf("retry after the failed fresh start: %v", err)
 	}
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflow.PhaseInReview)
 	if view.ObjectiveID != stopped.ObjectiveID {
 		t.Fatalf("retry moved to objective %s, want %s", view.ObjectiveID, stopped.ObjectiveID)
 	}
@@ -93,7 +93,7 @@ func TestFreshStartThatCannotSettleItsPredecessorRestoresIt(t *testing.T) {
 	var armed atomic.Bool
 	f := execfixture.New(t, execfixture.Options{
 		Description: testCriteria,
-		Runtime:     func(next issues.Runtime) issues.Runtime { return failingSettlement{Runtime: next, armed: &armed} },
+		Runtime:     func(next workflow.Runtime) workflow.Runtime { return failingSettlement{Runtime: next, armed: &armed} },
 	})
 	started := make(chan agent.TurnSpec, 1)
 	f.AssigneeAdapter().Queue(f.Hang(map[string]string{"0/hello.txt": "partial\n"}, started))
@@ -102,15 +102,15 @@ func TestFreshStartThatCannotSettleItsPredecessorRestoresIt(t *testing.T) {
 	if _, err := f.Service.Stop(f.IssueID); err != nil {
 		t.Fatal(err)
 	}
-	stopped := f.Wait(t, issues.PhaseStopped)
+	stopped := f.Wait(t, workflow.PhaseStopped)
 
 	armed.Store(true)
-	_, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: f.IssueID, Fresh: true})
+	_, err := f.Service.Start(context.Background(), workflow.StartRequest{IssueID: f.IssueID, Fresh: true})
 	armed.Store(false)
 	if err == nil {
 		t.Fatal("a fresh start that cannot settle its predecessor must fail")
 	}
-	if view := f.View(t); view.Phase != issues.PhaseStopped || view.ObjectiveID != stopped.ObjectiveID {
+	if view := f.View(t); view.Phase != workflow.PhaseStopped || view.ObjectiveID != stopped.ObjectiveID {
 		t.Fatalf("the failed fresh start changed the execution: %s on %s, want stopped on %s", view.Phase, view.ObjectiveID, stopped.ObjectiveID)
 	}
 	// The durable record is the one a restart would recover: it must describe
@@ -119,15 +119,15 @@ func TestFreshStartThatCannotSettleItsPredecessorRestoresIt(t *testing.T) {
 	if err != nil || len(records) != 1 {
 		t.Fatalf("durable executions: %d, %v", len(records), err)
 	}
-	if records[0].Phase != string(issues.PhaseStopped) || records[0].ObjectiveID != stopped.ObjectiveID {
-		t.Fatalf("durable record is %s on %s, want %s on %s", records[0].Phase, records[0].ObjectiveID, issues.PhaseStopped, stopped.ObjectiveID)
+	if records[0].Phase != string(workflow.PhaseStopped) || records[0].ObjectiveID != stopped.ObjectiveID {
+		t.Fatalf("durable record is %s on %s, want %s on %s", records[0].Phase, records[0].ObjectiveID, workflow.PhaseStopped, stopped.ObjectiveID)
 	}
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Claude, 100, 10, ptr(0.02))))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
-	if _, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: f.IssueID}); err != nil {
+	if _, err := f.Service.Start(context.Background(), workflow.StartRequest{IssueID: f.IssueID}); err != nil {
 		t.Fatalf("retry after the failed fresh start: %v", err)
 	}
-	if view := f.Wait(t, issues.PhaseInReview); view.ObjectiveID != stopped.ObjectiveID {
+	if view := f.Wait(t, workflow.PhaseInReview); view.ObjectiveID != stopped.ObjectiveID {
 		t.Fatalf("retry moved to objective %s, want %s", view.ObjectiveID, stopped.ObjectiveID)
 	}
 }

@@ -1,4 +1,4 @@
-package issues
+package workflow
 
 import (
 	"cmp"
@@ -15,8 +15,8 @@ import (
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // prepare verifies both agents can run, creates the worktree they share for
@@ -49,7 +49,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 	if err := s.progress(e, PhasePreparing, "Loading engineering knowledge"); err != nil {
 		return err
 	}
-	snapshots := make(map[coordination.Duty]runtime.ExecutionContextPreview, len(members))
+	snapshots := make(map[runtimemodel.Duty]runtime.ExecutionContextPreview, len(members))
 	build, buildParent := s.startStep(e, "CONTEXT", "context.build", nil)
 	for _, p := range members {
 		knowledge, err := s.knowledge(ctx, p.profile, dirs)
@@ -200,7 +200,7 @@ func (s *Service) createWorktrees(ctx context.Context, e *execution) error {
 			checkout workspace.Checkout
 			err      error
 		)
-		if e.request.WorkspacePolicy == working.Current {
+		if e.request.WorkspacePolicy == workmodel.Current {
 			checkout, err = workspace.BindCurrent(ctx, repository)
 			if errors.Is(err, workspace.ErrDirty) {
 				err = fmt.Errorf("%w: %w", erp.IssueWorkspaceDirty, err)

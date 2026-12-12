@@ -18,7 +18,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
@@ -26,7 +26,7 @@ import (
 // Collaborator is the collaboration surface one mock turn uses, with the same
 // operations a native agent reaches through MCP.
 type Collaborator interface {
-	Objective(context.Context) (coordination.ObjectiveView, error)
+	Objective(context.Context) (runtimemodel.ObjectiveView, error)
 	Send(ctx context.Context, to, body, key string) error
 	Review(ctx context.Context, verdict collmodel.Verdict, summary, verification string) error
 	// Messages reads the bodies of every message addressed to the agent.
@@ -68,10 +68,10 @@ func (b bearer) RoundTrip(request *http.Request) (*http.Response, error) {
 
 type direct struct {
 	service   coretest.Services
-	principal coordination.Principal
+	principal runtimemodel.Principal
 }
 
-func (d *direct) Objective(ctx context.Context) (coordination.ObjectiveView, error) {
+func (d *direct) Objective(ctx context.Context) (runtimemodel.ObjectiveView, error) {
 	return d.service.GetObjective(ctx, d.principal)
 }
 
@@ -131,8 +131,8 @@ func (r *remote) call(ctx context.Context, name string, arguments map[string]any
 	return json.Unmarshal(raw, out)
 }
 
-func (r *remote) Objective(ctx context.Context) (coordination.ObjectiveView, error) {
-	var view coordination.ObjectiveView
+func (r *remote) Objective(ctx context.Context) (runtimemodel.ObjectiveView, error) {
+	var view runtimemodel.ObjectiveView
 	err := r.call(ctx, "get_objective", map[string]any{}, &view)
 	return view, err
 }
@@ -241,7 +241,7 @@ func (f *Fixture) Reply(body string) agentmock.Response {
 	return agentmock.Response{
 		Do: func(ctx context.Context, spec agent.TurnSpec) error {
 			return f.with(ctx, spec, func(c Collaborator) error {
-				return c.Send(ctx, coordination.UsernameHuman, body, key(spec, "reply"))
+				return c.Send(ctx, runtimemodel.UsernameHuman, body, key(spec, "reply"))
 			})
 		},
 	}

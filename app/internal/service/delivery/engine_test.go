@@ -12,7 +12,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 func (b *bed) waitFor(what string, condition func() bool) {
@@ -30,7 +30,7 @@ func TestKeepIsolatedAcceptsWithoutPublishing(t *testing.T) {
 	b := newBed(t, "api", "web")
 	before := b.checkoutState("api")
 	group := b.accept(delivery.KeepIsolated, false)
-	if group.Status != delivery.GroupCompleted || b.issueStatus() != working.Done {
+	if group.Status != delivery.GroupCompleted || b.issueStatus() != workmodel.Done {
 		t.Fatalf("group %s, issue %s: acceptance without publishing completes at once", group.Status, b.issueStatus())
 	}
 	b.drive()
@@ -49,7 +49,7 @@ func TestExportPatchesWritesTheReviewedPatchAndLeavesTheCheckoutUntouched(t *tes
 	b := newBed(t, "api", "web")
 	before := map[string]string{"api": b.checkoutState("api"), "web": b.checkoutState("web")}
 	group := b.accept(delivery.ExportPatches, false)
-	if group.Status != delivery.GroupPending || b.issueStatus() != working.InReview {
+	if group.Status != delivery.GroupPending || b.issueStatus() != workmodel.InReview {
 		t.Fatalf("group %s, issue %s: a patch export is not delivered by acceptance", group.Status, b.issueStatus())
 	}
 	b.drive()
@@ -76,7 +76,7 @@ func TestExportPatchesWritesTheReviewedPatchAndLeavesTheCheckoutUntouched(t *tes
 	if retained != 0 {
 		t.Fatalf("completed patch export retained %d repository locks", retained)
 	}
-	if b.issueStatus() != working.Done {
+	if b.issueStatus() != workmodel.Done {
 		t.Fatalf("issue = %s, want DONE once every patch is exported", b.issueStatus())
 	}
 }
@@ -148,7 +148,7 @@ func TestChangedSnapshotFailsOnlyItsRepositoryAndNeedsANewReview(t *testing.T) {
 	if web.Status != delivery.Completed || web.DeliveryCommit == "" {
 		t.Fatalf("a failure in one repository stopped its sibling: %+v", web)
 	}
-	if got := b.group().Status; got != delivery.PartialSuccess || b.issueStatus() != working.InReview {
+	if got := b.group().Status; got != delivery.PartialSuccess || b.issueStatus() != workmodel.InReview {
 		t.Fatalf("group %s, issue %s: partial success must not complete the issue", got, b.issueStatus())
 	}
 	if err := b.service.Retry(b.ctx, issueUID, api.Path, "1"); !errors.Is(err, erp.DeliveryRetryRefused) {
@@ -208,7 +208,7 @@ func TestFailedUpstreamBlocksDownstreamAndRecoveryResumesIt(t *testing.T) {
 	if api.Status != delivery.Blocked || api.Recovery.Class != delivery.RecoveryWaiting || api.Recovery.RetryAllowed() {
 		t.Fatalf("api = %+v", api)
 	}
-	if b.group().Status != delivery.GroupFailed || b.issueStatus() != working.InReview {
+	if b.group().Status != delivery.GroupFailed || b.issueStatus() != workmodel.InReview {
 		t.Fatalf("group %s, issue %s", b.group().Status, b.issueStatus())
 	}
 	if err := b.service.Retry(b.ctx, issueUID, api.Path, "1"); !errors.Is(err, erp.DeliveryRetryRefused) {
@@ -222,7 +222,7 @@ func TestFailedUpstreamBlocksDownstreamAndRecoveryResumesIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.waitFor("the retried delivery to complete", func() bool { return b.group().Status == delivery.GroupCompleted })
-	if b.issueStatus() != working.Done {
+	if b.issueStatus() != workmodel.Done {
 		t.Fatalf("issue = %s", b.issueStatus())
 	}
 	if err := b.service.Retry(b.ctx, issueUID, lib.Path, "1"); !errors.Is(err, erp.DeliveryRetryRefused) {

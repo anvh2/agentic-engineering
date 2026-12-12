@@ -8,32 +8,32 @@ import (
 	"fmt"
 	"strings"
 
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
 // WorkingIssues reads authoritative columns and assembles comments in the
 // same read query. Migration 005 retained the legacy project references when
 // its original catalog was unavailable.
-func (s *Store) WorkingIssues(ctx context.Context) ([]working.Issue, error) {
+func (s *Store) WorkingIssues(ctx context.Context) ([]workmodel.Issue, error) {
 	return s.readWorkingIssues(ctx, "")
 }
 
-func (s *Store) WorkingIssue(ctx context.Context, uid string) (working.Issue, error) {
+func (s *Store) WorkingIssue(ctx context.Context, uid string) (workmodel.Issue, error) {
 	if uid == "" {
-		return working.Issue{}, store.ErrMissing
+		return workmodel.Issue{}, store.ErrMissing
 	}
 	result, err := s.readWorkingIssues(ctx, uid)
 	if err != nil {
-		return working.Issue{}, err
+		return workmodel.Issue{}, err
 	}
 	if len(result) == 0 {
-		return working.Issue{}, store.ErrMissing
+		return workmodel.Issue{}, store.ErrMissing
 	}
 	return result[0], nil
 }
 
-func (s *Store) readWorkingIssues(ctx context.Context, uid string) ([]working.Issue, error) {
+func (s *Store) readWorkingIssues(ctx context.Context, uid string) ([]workmodel.Issue, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT i.uid, i.issue_key,
 		coalesce(i.project_id, ''),
 		i.title, i.description,
@@ -52,10 +52,10 @@ func (s *Store) readWorkingIssues(ctx context.Context, uid string) ([]working.Is
 	if err != nil {
 		return nil, err
 	}
-	issues := []working.Issue{}
+	issues := []workmodel.Issue{}
 	for rows.Next() {
 		var (
-			issue                          working.Issue
+			issue                          workmodel.Issue
 			comments, completions, history string
 		)
 		err := rows.Scan(&issue.ID, &issue.IssueKey, &issue.Project, &issue.Title, &issue.Description,
@@ -80,16 +80,16 @@ func (s *Store) readWorkingIssues(ctx context.Context, uid string) ([]working.Is
 	return issues, nil
 }
 
-func (s *Store) SaveWorkingIssue(ctx context.Context, issue working.Issue) error {
+func (s *Store) SaveWorkingIssue(ctx context.Context, issue workmodel.Issue) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		return writeWorkingIssue(ctx, tx, issue)
 	})
 }
 
-func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue) error {
+func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue workmodel.Issue) error {
 	var (
 		id, revision int64
-		status       working.Status
+		status       workmodel.Status
 	)
 	err := tx.QueryRowContext(ctx, "SELECT id, revision, status FROM issues WHERE uid = ?", issue.ID).Scan(&id, &revision, &status)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -135,7 +135,7 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue) err
 	if !status.Allows(issue.Status) {
 		return store.ErrStale
 	}
-	if status == working.Done && issue.Status == working.Todo {
+	if status == workmodel.Done && issue.Status == workmodel.Todo {
 		// Reopening changes only lifecycle; preserve the accepted execution and history.
 		// An execution that was not accepted is Done only through a recorded manual completion.
 		var pending bool
@@ -147,10 +147,10 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue) err
 		if pending {
 			return store.ErrStale
 		}
-		return updateIssueLifecycle(ctx, tx, id, status, working.Todo, working.ActorDirector)
+		return updateIssueLifecycle(ctx, tx, id, status, workmodel.Todo, workmodel.ActorDirector)
 	}
-	if status == working.InReview || status == working.Done ||
-		issue.Status == working.InReview || issue.Status == working.Done {
+	if status == workmodel.InReview || status == workmodel.Done ||
+		issue.Status == workmodel.InReview || issue.Status == workmodel.Done {
 		return store.ErrStale
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE issues SET title = ?, description = ?,
@@ -168,7 +168,7 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue) err
 	if status == issue.Status {
 		return nil
 	}
-	return insertActivity(ctx, tx, id, working.ActorDirector, statusChanged, string(status)+statusArrow+string(issue.Status))
+	return insertActivity(ctx, tx, id, workmodel.ActorDirector, statusChanged, string(status)+statusArrow+string(issue.Status))
 }
 
 // Activity kinds of the status history. A status change's summary is
@@ -182,7 +182,7 @@ const (
 
 // statusHistory reads the status changes of one issue, in order, from the
 // activity rows of both kinds.
-func statusHistory(rows string) ([]working.StatusChange, error) {
+func statusHistory(rows string) ([]workmodel.StatusChange, error) {
 	var activities []struct {
 		Kind, Actor, Summary, At string
 	}
@@ -190,7 +190,7 @@ func statusHistory(rows string) ([]working.StatusChange, error) {
 		return nil, err
 	}
 	var (
-		history []working.StatusChange
+		history []workmodel.StatusChange
 		reason  *string
 	)
 	for _, a := range activities {
@@ -199,7 +199,7 @@ func statusHistory(rows string) ([]working.StatusChange, error) {
 			continue
 		}
 		from, to, ok := strings.Cut(a.Summary, statusArrow)
-		change := working.StatusChange{From: working.Status(from), To: working.Status(to), Actor: a.Actor, At: a.At}
+		change := workmodel.StatusChange{From: workmodel.Status(from), To: workmodel.Status(to), Actor: a.Actor, At: a.At}
 		if reason != nil {
 			change.Override, change.Reason = true, *reason
 		}
@@ -207,8 +207,8 @@ func statusHistory(rows string) ([]working.StatusChange, error) {
 		// Rows written before actors were distinguished name the Director for
 		// every change. Only the runtime moves an issue into or out of In Review,
 		// or to Done without an override: a board save refuses both.
-		if !change.Override && (change.From == working.InReview || change.To == working.InReview || change.To == working.Done) {
-			change.Actor = working.ActorRuntime
+		if !change.Override && (change.From == workmodel.InReview || change.To == workmodel.InReview || change.To == workmodel.Done) {
+			change.Actor = workmodel.ActorRuntime
 		}
 		// The history is shown, not enforced: a row this code did not write
 		// is left out rather than failing the board.
@@ -227,7 +227,7 @@ func (s *Store) CompleteIssueManually(ctx context.Context, uid string, revision 
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		var (
 			id, current int64
-			status      working.Status
+			status      workmodel.Status
 			active      bool
 		)
 		if err := tx.QueryRowContext(ctx, `SELECT i.id, i.revision, i.status,
@@ -236,17 +236,17 @@ func (s *Store) CompleteIssueManually(ctx context.Context, uid string, revision 
 			FROM issues i WHERE i.uid = ?`, uid).Scan(&id, &current, &status, &active); err != nil {
 			return missing(err)
 		}
-		if current != revision || active || status == working.Done {
+		if current != revision || active || status == workmodel.Done {
 			return store.ErrStale
 		}
-		if err := insertActivity(ctx, tx, id, working.ActorDirector, completedManually, reason); err != nil {
+		if err := insertActivity(ctx, tx, id, workmodel.ActorDirector, completedManually, reason); err != nil {
 			return err
 		}
-		return updateIssueLifecycle(ctx, tx, id, status, working.Done, working.ActorDirector)
+		return updateIssueLifecycle(ctx, tx, id, status, workmodel.Done, workmodel.ActorDirector)
 	})
 }
 
-func assignIssueKey(ctx context.Context, tx *sql.Tx, issue *working.Issue) error {
+func assignIssueKey(ctx context.Context, tx *sql.Tx, issue *workmodel.Issue) error {
 	prefix := issue.IssueKey + "-"
 	var number int64
 	err := tx.QueryRowContext(ctx, `SELECT coalesce(max(cast(substr(issue_key, length(?) + 1) AS INTEGER)), 0) + 1
@@ -258,7 +258,7 @@ func assignIssueKey(ctx context.Context, tx *sql.Tx, issue *working.Issue) error
 	return nil
 }
 
-func insertWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue, record string) error {
+func insertWorkingIssue(ctx context.Context, tx *sql.Tx, issue workmodel.Issue, record string) error {
 	result, err := tx.ExecContext(ctx, `INSERT INTO issues(
 		uid, issue_key, project_id, title, description,
 		assignee_id, reviewer_id, repository_id, priority, status, created_at, updated_at, record, workspace_policy, commit_policy)
@@ -274,7 +274,7 @@ func insertWorkingIssue(ctx context.Context, tx *sql.Tx, issue working.Issue, re
 	if err != nil {
 		return err
 	}
-	return insertActivity(ctx, tx, id, working.ActorDirector, "CREATED", "Issue created")
+	return insertActivity(ctx, tx, id, workmodel.ActorDirector, "CREATED", "Issue created")
 }
 
 func insertActivity(ctx context.Context, tx *sql.Tx, id int64, actor, kind, summary string) error {
@@ -284,7 +284,7 @@ func insertActivity(ctx context.Context, tx *sql.Tx, id int64, actor, kind, summ
 	return err
 }
 
-func (s *Store) AppendIssueComment(ctx context.Context, uid string, comment working.Comment) (working.Comment, error) {
+func (s *Store) AppendIssueComment(ctx context.Context, uid string, comment workmodel.Comment) (workmodel.Comment, error) {
 	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		var id int64
 		if err := tx.QueryRowContext(ctx, "SELECT id FROM issues WHERE uid = ?", uid).Scan(&id); err != nil {
@@ -304,7 +304,7 @@ func (s *Store) AppendIssueComment(ctx context.Context, uid string, comment work
 		}
 		if n == 1 {
 			comment.At = at
-			return insertActivity(ctx, tx, id, working.ActorDirector, "COMMENTED", "Director posted a comment")
+			return insertActivity(ctx, tx, id, workmodel.ActorDirector, "COMMENTED", "Director posted a comment")
 		}
 		var existing string
 		err = tx.QueryRowContext(ctx, "SELECT body, created_at FROM issue_comments WHERE issue_id = ? AND request_uid = ?", id, comment.ID).

@@ -1,4 +1,4 @@
-package coordination
+package runtime
 
 // Duty is the Director's assignment of a participant on an objective.
 type Duty string

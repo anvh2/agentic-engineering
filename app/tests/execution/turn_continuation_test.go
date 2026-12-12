@@ -9,7 +9,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -57,8 +57,8 @@ func TestContinuedClaudeTurnIsHandedOffAndReviewedOnce(t *testing.T) {
 	f.AssigneeAdapter().Queue(replayClaude(t, f.Implement(change), recording))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
-	f.Wait(t, issues.PhaseInReview)
-	assertOnce := func(view issues.Execution) {
+	f.Wait(t, workflow.PhaseInReview)
+	assertOnce := func(view workflow.Execution) {
 		t.Helper()
 		if len(view.Runs) != 2 || view.ReviewRounds != 1 || view.Runs[0].State != "SUCCEEDED" || view.Runs[0].Error != "" {
 			t.Fatalf("rounds=%d runs=%+v", view.ReviewRounds, view.Runs)
@@ -86,7 +86,7 @@ func TestContradictoryClaudeTurnKeepsItsReason(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{AssigneeHarness: teammodel.HarnessClaude, ReviewerHarness: teammodel.HarnessCodex, Description: testCriteria})
 	f.AssigneeAdapter().Queue(agentmock.Response{Result: agent.TurnResult{NativeError: reason}, Do: func(context.Context, agent.TurnSpec) error { return nil }})
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseFailed)
+	view := f.Wait(t, workflow.PhaseFailed)
 	if len(view.Runs) != 1 || view.Runs[0].State != "FAILED" || view.Runs[0].Error != reason {
 		t.Fatalf("runs = %+v", view.Runs)
 	}

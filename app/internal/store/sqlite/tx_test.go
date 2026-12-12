@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -45,7 +45,7 @@ func TestCoordinationRollsBackPanickingCallback(t *testing.T) {
 }
 
 // seededParticipant is a participant of the execution seedExecution stores.
-var seededParticipant = coordination.ParticipantRecord{ID: "par_seeded", ObjectiveID: "obj_seeded", ExecutionUID: "execution-seeded",
+var seededParticipant = runtimemodel.ParticipantRecord{ID: "par_seeded", ObjectiveID: "obj_seeded", ExecutionUID: "execution-seeded",
 	Username: "dev", Agent: "CODEX", Role: "Developer", Workdir: "/work"}
 
 // seedExecution stores an issue with an execution and its conversation, the

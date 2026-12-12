@@ -12,12 +12,12 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
@@ -44,7 +44,7 @@ var errDatabase = errors.New("database disk image is malformed")
 
 // brokenExecutions is a store in which one of the queries recovery needs fails.
 type brokenExecutions struct {
-	issues.Records
+	workflow.Records
 	query string
 }
 
@@ -81,15 +81,15 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 			t.Error(err)
 		}
 	}()
-	issue := working.Issue{
+	issue := workmodel.Issue{
 		ID:              "00000000-0000-4000-8000-000000000001",
 		IssueKey:        "REC",
 		Project:         "fixture",
 		Title:           "Resume fixture",
-		Status:          working.Todo,
-		Priority:        working.NoPriority,
-		WorkspacePolicy: working.Isolated,
-		CommitPolicy:    working.NoCommits,
+		Status:          workmodel.Todo,
+		Priority:        workmodel.NoPriority,
+		WorkspacePolicy: workmodel.Isolated,
+		CommitPolicy:    workmodel.NoCommits,
 	}
 	projects := []projectmodel.Project{{ID: issue.Project, Name: "Fixture"}}
 	if err := db.SaveWorkingProjects(ctx, projects); err != nil {
@@ -98,12 +98,12 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 	if err := db.SaveWorkingIssue(ctx, issue); err != nil {
 		t.Fatal(err)
 	}
-	repos := []issues.RepositoryState{
+	repos := []workflow.RepositoryState{
 		{ID: "primary", AssigneeDir: "/fixture/.worktrees/primary"},
 		{ID: "secondary", AssigneeDir: "/fixture-secondary/.worktrees/secondary"},
 	}
-	view := issues.Execution{IssueID: issue.ID, Attempt: 2, Phase: issues.PhaseImplementing, Repositories: repos}
-	cp := issues.CheckpointDocument{View: view, Request: issues.StartRequest{IssueID: issue.ID}}
+	view := workflow.Execution{IssueID: issue.ID, Attempt: 2, Phase: workflow.PhaseImplementing, Repositories: repos}
+	cp := workflow.CheckpointDocument{View: view, Request: workflow.StartRequest{IssueID: issue.ID}}
 	body, err := json.Marshal(cp)
 	if err != nil {
 		t.Fatal(err)
@@ -111,7 +111,7 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 	record := wfmodel.ExecutionCheckpoint{
 		UID:      "00000000-0000-4000-8000-000000000002",
 		IssueUID: issue.ID,
-		Phase:    string(issues.PhaseImplementing),
+		Phase:    string(workflow.PhaseImplementing),
 		Attempt:  2,
 		Data:     body,
 	}
@@ -128,7 +128,7 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 		}
 	}()
 	services := coretest.NewServices(db, logr.Discard())
-	cfg := issues.Config{
+	cfg := workflow.Config{
 		Turns:       unusedTurns{},
 		Runtime:     services.Runtime,
 		Mailbox:     services.Mailbox,
@@ -146,12 +146,12 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 	for _, query := range []string{"load", "attempts", "events"} {
 		broken := cfg
 		broken.Durable = brokenExecutions{Records: db, query: query}
-		if _, err := issues.New(ctx, broken); !errors.Is(err, errDatabase) {
+		if _, err := workflow.New(ctx, broken); !errors.Is(err, errDatabase) {
 			t.Fatalf("failed %s query: %v", query, err)
 		}
 	}
 	// New restores persisted executions before it returns.
-	s, err := issues.New(ctx, cfg)
+	s, err := workflow.New(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Phase != issues.PhaseInterrupted || result.Active || result.Attempt != 2 {
+	if result.Phase != workflow.PhaseInterrupted || result.Active || result.Attempt != 2 {
 		t.Fatalf("unexpected recovered state: %s/%t/%d", result.Phase, result.Active, result.Attempt)
 	}
 	for i, repo := range result.Repositories {
@@ -176,7 +176,7 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(records) != 1 || records[0].Phase != string(issues.PhaseInterrupted) || records[0].Version != 2 {
+	if len(records) != 1 || records[0].Phase != string(workflow.PhaseInterrupted) || records[0].Version != 2 {
 		t.Fatalf("unexpected persisted recovery state: %+v", records)
 	}
 }

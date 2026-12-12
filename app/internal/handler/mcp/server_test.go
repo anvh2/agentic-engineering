@@ -19,24 +19,24 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
 type fakeCore struct {
 	mu      sync.Mutex
 	revoked bool
 	err     error
-	last    coordination.Principal
+	last    runtimemodel.Principal
 	calls   int
 }
 
-func (f *fakeCore) Authenticate(_ context.Context, token string) (coordination.Principal, error) {
+func (f *fakeCore) Authenticate(_ context.Context, token string) (runtimemodel.Principal, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.revoked || (token != "alpha" && token != "beta") {
-		return coordination.Principal{}, errors.New("secret token database path")
+		return runtimemodel.Principal{}, errors.New("secret token database path")
 	}
-	return coordination.Principal{
+	return runtimemodel.Principal{
 		SessionID:     token,
 		TurnID:        token + "-turn",
 		ParticipantID: token,
@@ -44,7 +44,7 @@ func (f *fakeCore) Authenticate(_ context.Context, token string) (coordination.P
 		Username:      token,
 	}, nil
 }
-func (f *fakeCore) record(p coordination.Principal) error {
+func (f *fakeCore) record(p runtimemodel.Principal) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.last = p
@@ -54,17 +54,17 @@ func (f *fakeCore) record(p coordination.Principal) error {
 	}
 	return f.err
 }
-func (f *fakeCore) SendMessage(_ context.Context, p coordination.Principal, in collaboration.SendMessageInput) (collmodel.Message, error) {
+func (f *fakeCore) SendMessage(_ context.Context, p runtimemodel.Principal, in collaboration.SendMessageInput) (collmodel.Message, error) {
 	return collmodel.Message{Seq: 7, ID: p.ObjectiveID + "-message", From: p.Username, To: in.To, Body: in.Body, ObjectiveID: p.ObjectiveID}, f.record(p)
 }
-func (f *fakeCore) ReadMessages(_ context.Context, p coordination.Principal, after int64, limit int) (collmodel.MessagePage, error) {
+func (f *fakeCore) ReadMessages(_ context.Context, p runtimemodel.Principal, after int64, limit int) (collmodel.MessagePage, error) {
 	messages := []collmodel.Message{{Seq: after + 1, ID: "m1", ObjectiveID: p.ObjectiveID, From: "bob", Body: "hello"}}
 	return collmodel.MessagePage{Messages: messages, NextAfter: after + 1}, f.record(p)
 }
-func (f *fakeCore) GetObjective(_ context.Context, p coordination.Principal) (coordination.ObjectiveView, error) {
-	return coordination.ObjectiveView{ID: p.ObjectiveID}, f.record(p)
+func (f *fakeCore) GetObjective(_ context.Context, p runtimemodel.Principal) (runtimemodel.ObjectiveView, error) {
+	return runtimemodel.ObjectiveView{ID: p.ObjectiveID}, f.record(p)
 }
-func (f *fakeCore) SubmitReview(_ context.Context, p coordination.Principal, in collaboration.SubmitReviewInput) (collmodel.Review, error) {
+func (f *fakeCore) SubmitReview(_ context.Context, p runtimemodel.Principal, in collaboration.SubmitReviewInput) (collmodel.Review, error) {
 	return collmodel.Review{ID: p.ObjectiveID + "-review", ObjectiveID: p.ObjectiveID, Verdict: in.Verdict, Summary: in.Summary,
 		Verification: in.Verification}, f.record(p)
 }

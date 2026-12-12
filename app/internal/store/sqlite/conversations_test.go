@@ -10,10 +10,10 @@ import (
 	"time"
 
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -39,9 +39,9 @@ func newConversationFixture(t *testing.T) *conversationFixture {
 			t.Error(err)
 		}
 	})
-	issue := working.Issue{
-		ID: conversationIssue, IssueKey: "TEST", Project: "test", Title: "Fixture", Status: working.Todo,
-		Priority: working.NoPriority, WorkspacePolicy: working.Isolated, CommitPolicy: working.NoCommits,
+	issue := workmodel.Issue{
+		ID: conversationIssue, IssueKey: "TEST", Project: "test", Title: "Fixture", Status: workmodel.Todo,
+		Priority: workmodel.NoPriority, WorkspacePolicy: workmodel.Isolated, CommitPolicy: workmodel.NoCommits,
 	}
 	if err := db.SaveWorkingProjects(ctx, []projectmodel.Project{{ID: "test", Name: "Fixture"}}); err != nil {
 		t.Fatal(err)
@@ -63,7 +63,7 @@ func newConversationFixture(t *testing.T) *conversationFixture {
 // how a message finds the conversation of the execution that owns it.
 func (f *conversationFixture) objective(t *testing.T, id string) {
 	t.Helper()
-	err := f.db.InsertParticipant(f.ctx, coordination.ParticipantRecord{ID: "par_" + id, ObjectiveID: id, ExecutionUID: conversationExecutionUID,
+	err := f.db.InsertParticipant(f.ctx, runtimemodel.ParticipantRecord{ID: "par_" + id, ObjectiveID: id, ExecutionUID: conversationExecutionUID,
 		Username: "dev", Agent: "CODEX", Role: "Developer", Workdir: "/work"}, f.at)
 	if err != nil {
 		t.Fatal(err)

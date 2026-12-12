@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer"
 )
 
@@ -36,7 +36,7 @@ func (t *ExecutionTracer) ListAttemptSummaries(issueID string) ([]tracer.Attempt
 		return nil, errors.New("trace summaries unavailable")
 	}
 	rows, err := reader.ListAttemptSummaries(ctx, issueID)
-	return rows, issues.PublicError(err)
+	return rows, workflow.PublicError(err)
 }
 
 func NewExecutionTracer(session *Session, ready func() (TraceService, error)) *ExecutionTracer {
@@ -56,5 +56,5 @@ func (t *ExecutionTracer) GetExecutionTrace(issueID string, attempt int) (tracer
 		return tracer.View{}, err
 	}
 	view, err := service.GetExecutionTrace(ctx, issueID, attempt)
-	return view, issues.PublicError(err)
+	return view, workflow.PublicError(err)
 }

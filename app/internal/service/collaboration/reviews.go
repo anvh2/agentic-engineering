@@ -11,7 +11,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/ident"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -26,7 +26,7 @@ type SubmitReviewInput struct {
 // to the assignee as a message, atomically. Only a live turn of the reviewer
 // may call it, and only while submitted work exists. A verdict is never
 // acceptance: that stays with the Director.
-func (s *Service) SubmitReview(ctx context.Context, p coordination.Principal, in SubmitReviewInput) (collmodel.Review, error) {
+func (s *Service) SubmitReview(ctx context.Context, p runtimemodel.Principal, in SubmitReviewInput) (collmodel.Review, error) {
 	// Agents and older callers wrote lower case; the canonical form is UPPER_SNAKE_CASE (DB-20).
 	in.Verdict = collmodel.Verdict(strings.ToUpper(strings.TrimSpace(string(in.Verdict))))
 	if in.Verdict != collmodel.VerdictApproved && in.Verdict != collmodel.VerdictChangesRequested {
@@ -38,7 +38,7 @@ func (s *Service) SubmitReview(ctx context.Context, p coordination.Principal, in
 	if err := validateBody(in.Verification, MaxSummaryBytes, "review verification"); err != nil {
 		return collmodel.Review{}, err
 	}
-	if p.Duty != coordination.DutyReviewer {
+	if p.Duty != runtimemodel.DutyReviewer {
 		return collmodel.Review{}, erp.Forbidden
 	}
 	payload, err := json.Marshal(in)

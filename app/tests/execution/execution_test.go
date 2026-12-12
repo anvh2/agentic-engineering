@@ -16,10 +16,10 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/cmd"
 	"github.com/anvh2/agentic-engineering/app/config"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // These deliberate live scenarios launch at most one native turn per provider
@@ -123,7 +123,7 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 	if _, err := board.Projects.Save(ctx, []projectmodel.Project{project}); err != nil {
 		t.Fatal(err)
 	}
-	issue := working.Issue{
+	issue := workmodel.Issue{
 		ID:              uuid.NewString(),
 		IssueKey:        "LIVE",
 		Project:         "fixture",
@@ -131,15 +131,15 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 		Description:     "Edit greet.sh to print hello-m1 instead of hello. Run sh test.sh and report the result. Leave the commit and other files unchanged. Afterwards greet.sh prints exactly hello-m1.",
 		Assignee:        assignee.ID,
 		Reviewer:        reviewer.ID,
-		Priority:        working.NoPriority,
-		Status:          working.Todo,
-		WorkspacePolicy: working.Current,
-		CommitPolicy:    working.NoCommits,
+		Priority:        workmodel.NoPriority,
+		Status:          workmodel.Todo,
+		WorkspacePolicy: workmodel.Current,
+		CommitPolicy:    workmodel.NoCommits,
 	}
 	if _, err := board.Issues.Save(ctx, issue); err != nil {
 		t.Fatal(err)
 	}
-	req := issues.StartRequest{IssueID: issue.ID}
+	req := workflow.StartRequest{IssueID: issue.ID}
 	if _, err := service.Start(ctx, req); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 			for _, run := range view.Runs {
 				t.Logf("harness=%s purpose=%s state=%s usage_rows=%d evidence_sha256=%s", run.Harness, run.Purpose, run.State, len(run.Usage), run.EvidenceSHA256)
 			}
-			if view.Phase != issues.PhaseInReview || len(view.Runs) != 2 {
+			if view.Phase != workflow.PhaseInReview || len(view.Runs) != 2 {
 				t.Fatalf("native acceptance did not reach Director review: %s", view.Error)
 			}
 			if git("rev-parse", "HEAD") != base || !strings.Contains(git("diff", "--", "greet.sh"), "+printf '%s\\n' hello-m1") {

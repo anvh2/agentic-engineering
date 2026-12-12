@@ -1,4 +1,4 @@
-package issues
+package workflow
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // review runs the independent reviewer on the captured snapshot.
@@ -220,7 +220,7 @@ func (s *Service) verifyReviewed(ctx context.Context, e *execution, trees, commi
 func (s *Service) heads(ctx context.Context, e *execution) ([]string, error) {
 	heads := make([]string, len(e.checkouts))
 	for i, checkout := range e.checkouts {
-		if e.request.CommitPolicy == working.NoCommits {
+		if e.request.CommitPolicy == workmodel.NoCommits {
 			if err := checkout.VerifyNoCommits(ctx); err != nil {
 				return nil, fmt.Errorf("%w: %w", erp.IssueCommitPolicy, err)
 			}
@@ -291,7 +291,7 @@ func (s *Service) capture(ctx context.Context, e *execution) error {
 	}
 	s.mu.Unlock()
 	for i, checkout := range e.checkouts {
-		if e.request.CommitPolicy == working.NoCommits {
+		if e.request.CommitPolicy == workmodel.NoCommits {
 			if err := checkout.VerifyNoCommits(ctx); err != nil {
 				return fmt.Errorf("%w: %w", erp.IssueCommitPolicy, err)
 			}

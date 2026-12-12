@@ -1,4 +1,4 @@
-package issues
+package workflow
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
@@ -81,7 +81,7 @@ type CheckpointDocument struct {
 	Submitted       bool                                   `json:"submitted"`
 	Verdict         collmodel.Verdict                      `json:"verdict"`
 	Trees           []string                               `json:"trees"`
-	Pending         map[coordination.Duty][]pendingMessage `json:"pending"`
+	Pending         map[runtimemodel.Duty][]pendingMessage `json:"pending"`
 	Queued          []queuedComment                        `json:"queued"`
 	CommentsSeen    map[string]bool                        `json:"commentsSeen"`
 	Receipts        map[string]commentReceipt              `json:"receipts,omitempty"`
@@ -224,8 +224,8 @@ func (s *Service) restoreExecution(ctx context.Context, record wfmodel.Execution
 		version:         record.Version,
 		view:            cp.View,
 		request:         cp.Request,
-		assignee:        restoreParticipant(cp.Assignee, coordination.DutyAssignee),
-		reviewer:        restoreParticipant(cp.Reviewer, coordination.DutyReviewer),
+		assignee:        restoreParticipant(cp.Assignee, runtimemodel.DutyAssignee),
+		reviewer:        restoreParticipant(cp.Reviewer, runtimemodel.DutyReviewer),
 		checkouts:       cp.Checkouts,
 		prepared:        cp.Prepared,
 		submitted:       cp.Submitted,
@@ -257,7 +257,7 @@ func (s *Service) restoreExecution(ctx context.Context, record wfmodel.Execution
 		e.requests = map[string]bool{}
 	}
 	if e.pending == nil {
-		e.pending = map[coordination.Duty][]pendingMessage{}
+		e.pending = map[runtimemodel.Duty][]pendingMessage{}
 	}
 	if e.commentsSeen == nil {
 		e.commentsSeen = map[string]bool{}
@@ -291,7 +291,7 @@ func (s *Service) restoreObservations(ctx context.Context, e *execution) error {
 	if err != nil {
 		return err
 	}
-	duties := make(map[string]coordination.Duty, len(e.view.Runs))
+	duties := make(map[string]runtimemodel.Duty, len(e.view.Runs))
 	for _, run := range e.view.Runs {
 		duties[run.TurnID] = run.Duty
 	}
@@ -305,7 +305,7 @@ func (s *Service) restoreObservations(ctx context.Context, e *execution) error {
 			return fmt.Errorf("%w: decode stored run event: %w", errUnreadable, err)
 		}
 		p := &e.assignee
-		if duty == coordination.DutyReviewer {
+		if duty == runtimemodel.DutyReviewer {
 			p = &e.reviewer
 		}
 		s.appendObservations(e, p, event.TurnID, event.Sequence, event.At, observations)
@@ -313,7 +313,7 @@ func (s *Service) restoreObservations(ctx context.Context, e *execution) error {
 	return nil
 }
 
-func restoreParticipant(cp participantCheckpoint, duty coordination.Duty) participant {
+func restoreParticipant(cp participantCheckpoint, duty runtimemodel.Duty) participant {
 	return participant{
 		profile: cp.Profile,
 		model:   cp.Model,
@@ -363,7 +363,7 @@ func cloneAttempt(e *execution) *execution {
 // read from Claude Code's own transcript. A turn that has usage is left alone,
 // so a second start changes nothing; one without a readable transcript keeps
 // its usage unknown. A failure does not fail the restart.
-func (s *Service) recoverClaudeUsage(ctx context.Context, turns []coordination.TurnSummary) {
+func (s *Service) recoverClaudeUsage(ctx context.Context, turns []runtimemodel.TurnSummary) {
 	for _, turn := range turns {
 		if turn.Agent != string(agent.Claude) || turn.State != "INTERRUPTED" || len(turn.Usage) != 0 || turn.NativeSessionID == "" {
 			continue
@@ -410,7 +410,7 @@ func (s *Service) reconcileLostTurns(ctx context.Context, e *execution) error {
 		s.log.Error(err, "Store.ListTurns", "issue", e.view.IssueKey)
 		return nil
 	}
-	records := make(map[string]coordination.TurnSummary, len(turns))
+	records := make(map[string]runtimemodel.TurnSummary, len(turns))
 	for _, turn := range turns {
 		records[turn.TurnID] = turn
 	}
@@ -425,7 +425,7 @@ func (s *Service) reconcileLostTurns(ctx context.Context, e *execution) error {
 			continue
 		}
 		p := &e.assignee
-		if run.Duty == coordination.DutyReviewer {
+		if run.Duty == runtimemodel.DutyReviewer {
 			p = &e.reviewer
 		}
 		var streamed []string

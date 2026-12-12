@@ -8,7 +8,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -44,7 +44,7 @@ func TestEffortEvidenceSeparatesRequestedFromObserved(t *testing.T) {
 	f.AssigneeAdapter().Queue(implement)
 	f.ReviewerAdapter().Queue(review)
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflow.PhaseInReview)
 	if len(view.Runs) < 2 || view.Runs[0].ConfiguredEffort != "high" || view.Runs[0].RequestedEffort != "high" ||
 		view.Runs[0].EffectiveEffort != "" || view.Runs[0].EffortCheck != agent.ModelUnavailable {
 		t.Fatalf("Claude effort evidence: %+v", view.Runs)
@@ -73,7 +73,7 @@ func TestEffectiveModelIsRecordedAndAMismatchIsReported(t *testing.T) {
 	f.AssigneeAdapter().Queue(implement)
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflow.PhaseInReview)
 
 	assignee, reviewer := view.Runs[0], view.Runs[1]
 	if assignee.RequestedModel != "sonnet" || assignee.EffectiveModel != "claude-haiku-4-5-20251001" || assignee.ModelCheck != agent.ModelMismatch {
@@ -109,7 +109,7 @@ func TestEffectiveModelThatAgreesRaisesNoWarning(t *testing.T) {
 	f.AssigneeAdapter().Queue(implement)
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflow.PhaseInReview)
 	// An alias names a family, never a version, so agreement on the family is
 	// all the runtime can confirm; it must not be reported as an exact match.
 	if view.Runs[0].ModelCheck != agent.ModelFamilyMatch {
@@ -131,7 +131,7 @@ func TestUnsupportedEffortFailsPreflightBeforeDispatch(t *testing.T) {
 	})
 	queueSuccess(f, change)
 	f.Start(t)
-	failed := f.Wait(t, issues.PhaseFailed)
+	failed := f.Wait(t, workflow.PhaseFailed)
 	if len(failed.Runs) != 0 {
 		t.Fatalf("a native turn was dispatched with an unsupported effort: %d runs", len(failed.Runs))
 	}

@@ -8,7 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // Extra is a project seeded beside the fixture's own, sharing its Team.
@@ -43,7 +43,7 @@ func (f *Fixture) AddProject(t *testing.T, key string, tools map[string]projectm
 // AddIssue adds a Todo issue to a project of the fixture.
 func (f *Fixture) AddIssue(t *testing.T, project, key string) string {
 	t.Helper()
-	issue := working.Issue{
+	issue := workmodel.Issue{
 		ID:              uuid.NewString(),
 		IssueKey:        key,
 		Project:         project,
@@ -51,10 +51,10 @@ func (f *Fixture) AddIssue(t *testing.T, project, key string) string {
 		Description:     "Change the repositories of " + key + ".",
 		Assignee:        f.Assignee.ID,
 		Reviewer:        f.Reviewer.ID,
-		Priority:        working.High,
-		Status:          working.Todo,
-		WorkspacePolicy: working.Isolated,
-		CommitPolicy:    working.NoCommits,
+		Priority:        workmodel.High,
+		Status:          workmodel.Todo,
+		WorkspacePolicy: workmodel.Isolated,
+		CommitPolicy:    workmodel.NoCommits,
 	}
 	must(t, "save issue", f.DB.SaveWorkingIssue(context.Background(), issue))
 	return issue.ID

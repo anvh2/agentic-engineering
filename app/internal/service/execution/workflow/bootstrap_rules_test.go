@@ -1,20 +1,20 @@
-package issues
+package workflow
 
 import (
 	"strings"
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 func TestEveryBootstrapStatesWhichRulesNoMessageLifts(t *testing.T) {
 	for _, harness := range []string{team.HarnessCodex, team.HarnessClaude} {
-		for _, duty := range []coordination.Duty{coordination.DutyAssignee, coordination.DutyReviewer} {
+		for _, duty := range []runtimemodel.Duty{runtimemodel.DutyAssignee, runtimemodel.DutyReviewer} {
 			e := &execution{}
 			p := &e.assignee
-			if duty == coordination.DutyReviewer {
+			if duty == runtimemodel.DutyReviewer {
 				p = &e.reviewer
 			}
 			p.duty = duty

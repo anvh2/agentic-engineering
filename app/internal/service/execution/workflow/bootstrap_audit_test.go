@@ -1,4 +1,4 @@
-package issues_test
+package workflow_test
 
 import (
 	"context"

@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -37,12 +37,12 @@ func TestTheHeartbeatSavesEveryKindOfProgressOnce(t *testing.T) {
 			f.Start(t)
 			<-started
 
-			saved := func() (wfmodel.ExecutionCheckpoint, issues.Execution) {
+			saved := func() (wfmodel.ExecutionCheckpoint, workflow.Execution) {
 				records, err := f.DB.LoadExecutions(context.Background())
 				if err != nil || len(records) != 1 {
 					t.Fatalf("load checkpoints: %d, %v", len(records), err)
 				}
-				var checkpoint issues.CheckpointDocument
+				var checkpoint workflow.CheckpointDocument
 				if err := json.Unmarshal(records[0].Data, &checkpoint); err != nil {
 					t.Fatal(err)
 				}
@@ -69,15 +69,15 @@ func TestTheHeartbeatSavesEveryKindOfProgressOnce(t *testing.T) {
 			if _, err := f.Service.Stop(f.IssueID); err != nil {
 				t.Fatal(err)
 			}
-			f.Wait(t, issues.PhaseStopped)
+			f.Wait(t, workflow.PhaseStopped)
 		})
 	}
 }
 
 // sameProgress compares what native events change on a run; the view adds
 // values that are computed on reading and never stored.
-func sameProgress(stored, live []issues.Run) bool {
-	return slices.EqualFunc(stored, live, func(a, b issues.Run) bool {
+func sameProgress(stored, live []workflow.Run) bool {
+	return slices.EqualFunc(stored, live, func(a, b workflow.Run) bool {
 		return a.TurnID == b.TurnID && a.Events == b.Events && reflect.DeepEqual(a.Context, b.Context) &&
 			a.EffectiveModel == b.EffectiveModel && a.ModelCheck == b.ModelCheck
 	})

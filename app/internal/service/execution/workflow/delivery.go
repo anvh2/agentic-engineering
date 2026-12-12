@@ -1,11 +1,11 @@
-package issues
+package workflow
 
 import (
 	"context"
 	"slices"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // assessDelivery checks every changed repository against the Director's
@@ -21,7 +21,7 @@ func (s *Service) assessDelivery(ctx context.Context, e *execution) []workspace.
 		if len(repository.Files) == 0 {
 			continue
 		}
-		if policy == working.Current {
+		if policy == workmodel.Current {
 			out[i] = workspace.DeliveryInPlace
 			continue
 		}

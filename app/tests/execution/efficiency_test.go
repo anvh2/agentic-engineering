@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -26,7 +26,7 @@ type efficiencyRow struct {
 
 func measure(t *testing.T, name string, options execfixture.Options) efficiencyRow {
 	t.Helper()
-	f, run := runScenario(t, name, options, issues.PhaseInReview)
+	f, run := runScenario(t, name, options, workflow.PhaseInReview)
 	requireNoViolations(t, run)
 	row := efficiencyRow{Scenario: name}
 	bootstrap := map[string]int{}

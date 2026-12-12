@@ -1,4 +1,4 @@
-package issues
+package workflow
 
 import (
 	"context"
@@ -9,8 +9,8 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 const (
@@ -60,7 +60,7 @@ func (s *Service) execute(ctx context.Context, e *execution) (resultErr error) {
 	}()
 	e.leases = leases
 	defer func() { e.leases = nil }()
-	if e.request.WorkspacePolicy == working.Current && len(e.view.Runs) == e.priorRuns {
+	if e.request.WorkspacePolicy == workmodel.Current && len(e.view.Runs) == e.priorRuns {
 		for _, checkout := range e.checkouts {
 			if err := checkout.VerifyClean(ctx); err != nil {
 				return fmt.Errorf("%w: %w", erp.IssueWorkspaceDirty, err)
@@ -125,10 +125,10 @@ func (s *Service) next(e *execution) (step, error) {
 	if !e.submitted {
 		return stepImplement, nil
 	}
-	if len(e.pending[coordination.DutyAssignee]) > 0 {
+	if len(e.pending[runtimemodel.DutyAssignee]) > 0 {
 		return stepAnswerAssignee, nil
 	}
-	if e.verdict != collmodel.VerdictApproved || len(e.pending[coordination.DutyReviewer]) > 0 {
+	if e.verdict != collmodel.VerdictApproved || len(e.pending[runtimemodel.DutyReviewer]) > 0 {
 		return stepReview, nil
 	}
 	e.transition(PhaseInReview, "Waiting for the Director")
