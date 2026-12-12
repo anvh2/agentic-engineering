@@ -1,0 +1,20 @@
+name: Set up Go app
+description: Go toolchain from app/go.mod, Node, and the embedded frontend assets
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v5
+      with:
+        go-version-file: app/go.mod
+        cache-dependency-path: app/go.sum
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: app/frontend/package-lock.json
+    - name: Build frontend assets
+      shell: bash
+      working-directory: app/frontend
+      run: |
+        npm ci
+        npm run build

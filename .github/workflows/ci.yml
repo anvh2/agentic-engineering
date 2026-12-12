@@ -8,29 +8,93 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
-  static-checks:
-    name: Build, lint and security
+  # Long-running race suites first so they claim runners before the short jobs.
+  integration-race:
+    name: Go integration race shard ${{ matrix.shard }}/4
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: ./.github/actions/setup-go-app
+      - name: Run integration race shard
+        working-directory: app
+        shell: bash
+        env:
+          GOTOOLCHAIN: local
+          SHARD: ${{ matrix.shard }}
+          SCOPE: ./tests/...
+          GO_TAGS: integration
+          RACE_TIMEOUT: 60m
+        run: tools/shard-race.sh
+  race-tests:
+    name: Go race shard ${{ matrix.shard }}/4
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: ./.github/actions/setup-go-app
+      - name: Run race shard
+        working-directory: app
+        shell: bash
+        env:
+          GOTOOLCHAIN: local
+          SHARD: ${{ matrix.shard }}
+          SCOPE: ./...
+          RACE_TIMEOUT: 45m
+        run: tools/shard-race.sh
+  duckdb:
+    name: DuckDB integration
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: app/go.mod
-          cache-dependency-path: app/go.sum
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Frontend
-        working-directory: app/frontend
+      - uses: ./.github/actions/setup-go-app
+      - name: DuckDB checks
+        working-directory: app
+        env:
+          GOTOOLCHAIN: local
         run: |
-          npm ci
-          npm run typecheck
-          npm test
-          npm run build
-      - name: Deterministic efficiency tools
-        run: python3 -m unittest discover -s app/tests/efficiency -v
+          go vet -tags duckdbintegration ./tests/integration/duckdb ./tests/execution
+          go test -race -count=1 -tags duckdbintegration ./internal/store/duckdb ./tests/integration/duckdb
+          go test -race -count=1 -tags duckdbintegration -run 'DuckDB' ./tests/execution
+  agentmock:
+    name: AgentMock isolation
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: ./.github/actions/setup-go-app
+      - name: AgentMock checks
+        working-directory: app
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          go vet -tags agentmock . ./cmd/... ./tests/mockisolation
+          # A mock build must not be able to start a native harness from any
+          # entry point, direct Chat included.
+          go test -race -count=1 -tags agentmock ./tests/mockisolation
+          go test -race -count=1 -tags agentmock -run Mock ./cmd/
+  go-static:
+    name: Go lint, vet and build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: ./.github/actions/setup-go-app
       - name: Go lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
@@ -45,23 +109,30 @@ jobs:
           GOTOOLCHAIN: local
         run: |
           go vet ./...
-          go test -race -timeout 60m -tags integration ./tests/...
           go vet -tags nativeacceptance ./tests/...
-          go vet -tags agentmock . ./cmd/... ./tests/mockisolation
-          # A mock build must not be able to start a native harness from any
-          # entry point, direct Chat included.
-          go test -race -count=1 -tags agentmock ./tests/mockisolation
-          go test -race -count=1 -tags agentmock -run Mock ./cmd/
-          go vet -tags duckdbintegration ./tests/integration/duckdb ./tests/execution
-          go test -race -count=1 -tags duckdbintegration ./internal/store/duckdb ./tests/integration/duckdb
-          go test -race -count=1 -tags duckdbintegration -run 'DuckDB' ./tests/execution
           go build ./...
+  desktop-build:
+    name: Production desktop build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: ./.github/actions/setup-go-app
       - name: Production desktop build
         working-directory: app
         run: |
           go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.2
           "$(go env GOPATH)/bin/wails" build -skipbindings -ldflags "$(tools/ldflags.sh)"
           rm -rf build/bin
+  vulncheck:
+    name: Go vulnerability scan
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: ./.github/actions/setup-go-app
       - name: Go vulnerability scan
         working-directory: app
         env:
@@ -69,6 +140,39 @@ jobs:
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
           govulncheck -tags desktop ./...
+  # Platform-independent checks run on Ubuntu to leave macOS runners for Go.
+  frontend:
+    name: Frontend and efficiency tools
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/frontend/package-lock.json
+      - name: Frontend
+        working-directory: app/frontend
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+      - name: Deterministic efficiency tools
+        run: python3 -m unittest discover -s app/tests/efficiency -v
+  secret-scan:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: app/go.mod
+          cache-dependency-path: app/go.sum
       - name: Secret scan
         working-directory: app
         env:
@@ -78,69 +182,25 @@ jobs:
           source_dir="$(mktemp -d)"
           git -C .. archive HEAD app | tar -x -C "$source_dir"
           go run github.com/zricethezav/gitleaks/v8@v8.30.1 dir --redact=100 --no-banner "$source_dir/app"
-  race-tests:
-    name: Go race shard ${{ matrix.shard }}/4
-    runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      max-parallel: 4
-      matrix:
-        shard: [1, 2, 3, 4]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: app/go.mod
-          cache-dependency-path: app/go.sum
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Build frontend assets
-        working-directory: app/frontend
-        run: |
-          npm ci
-          npm run build
-      - name: Run race shard
-        working-directory: app
-        shell: bash
-        env:
-          GOTOOLCHAIN: local
-          SHARD: ${{ matrix.shard }}
-        run: |
-          set -euo pipefail
-          execution="$(go list ./tests/execution)"
-          go list ./... > "$RUNNER_TEMP/go-packages"
-          awk -v execution="$execution" -v shard="$SHARD" '
-            $0 != execution { if (n++ % 4 == shard - 1) print }
-          ' "$RUNNER_TEMP/go-packages" > "$RUNNER_TEMP/shard-packages"
-          if [[ -s "$RUNNER_TEMP/shard-packages" ]]; then
-            xargs go test -race -timeout 45m < "$RUNNER_TEMP/shard-packages"
-          fi
-
-          # Split the slow execution package by top-level test, not package.
-          # All subtests stay with their parent; include examples and fuzz seeds.
-          go test -race -list '.' ./tests/execution > "$RUNNER_TEMP/execution-list"
-          LC_ALL=C awk '/^(Test|Example|Fuzz)[[:alnum:]_]*$/ && $0 != "TestMain"' \
-            "$RUNNER_TEMP/execution-list" | LC_ALL=C sort -u > "$RUNNER_TEMP/execution-tests"
-          test -s "$RUNNER_TEMP/execution-tests"
-          pattern="$(awk -v shard="$SHARD" '
-            (NR-1)%4 == shard-1 { printf "%s%s", sep, $0; sep="|" }
-          ' "$RUNNER_TEMP/execution-tests")"
-          test -n "$pattern"
-          echo "Execution tests: $pattern"
-          go test -race -timeout 45m -run "^($pattern)$" ./tests/execution
   checks:
     name: Project checks
     runs-on: ubuntu-latest
     if: ${{ always() }}
-    needs: [static-checks, race-tests]
+    needs:
+      - integration-race
+      - race-tests
+      - duckdb
+      - agentmock
+      - go-static
+      - desktop-build
+      - vulncheck
+      - frontend
+      - secret-scan
     steps:
       - name: Require all checks
         env:
-          STATIC_RESULT: ${{ needs.static-checks.result }}
-          RACE_RESULT: ${{ needs.race-tests.result }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          test "$STATIC_RESULT" = success
-          test "$RACE_RESULT" = success
+          for result in $RESULTS; do
+            test "$result" = success
+          done
