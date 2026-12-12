@@ -135,7 +135,7 @@ Boundaries that stay enforced:
 
 | Measure | `master` | PR #207 |
 |---|---:|---:|
-| Go production / test lines | 42,839 / 34,828 | 43,152 / 35,053 |
+| Go production / test lines | 42,839 / 34,828 | 43,154 / 35,097 |
 | Largest Go production file, lines | 1,761 | 924 |
 | Packages under `internal` / imports between them | 34 / 81 | 43 / 137 |
 | Methods on `store` interfaces | 66 | 56 |
