@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -25,6 +26,7 @@ type collaborationRuntime struct {
 	endpoint      *mcp.Endpoint
 	store         *sqlite.Coordination
 	lease         *os.File
+	watcher       io.Closer // nil when no watcher runs; closed last
 	events        *store.EventWriter
 	observability *observabilityRuntime
 }
@@ -35,14 +37,17 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 	}
 	// What an earlier run of the application left behind holds the runtime lock,
 	// so it ends before the lock is taken.
-	records := filepath.Join(cfg.DataDir, "processes")
+	records, _ := processRecords(cfg.DataDir)
 	if ended, err := agent.EndOrphans(records); err != nil {
 		log.Error(err, "end processes of an earlier run", "ended", ended)
 	} else if ended > 0 {
 		log.Info("ended processes of an earlier run", "ended", ended)
 	}
+	var watcher io.Closer
 	if err := agent.RecordProcesses(records, 5*time.Second); err != nil {
 		log.Error(err, "record native processes; a crash may leave some running")
+	} else if watcher, err = startProcessWatcher(cfg.DataDir); err != nil {
+		log.Error(err, "watch native processes; after a crash they run until the next start")
 	}
 	lease, err := agent.OpenLease(filepath.Join(cfg.DataDir, "runtime.lock"))
 	if err != nil {
@@ -121,7 +126,7 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 		return nil, fmt.Errorf("start collaboration runner: %w", err)
 	}
 	service.SetMessageNotifier(runner.NotifyMessage)
-	return &collaborationRuntime{runner: runner, service: service, endpoint: endpoint, store: database, lease: lease, events: events, observability: telemetry}, nil
+	return &collaborationRuntime{runner: runner, service: service, endpoint: endpoint, store: database, lease: lease, watcher: watcher, events: events, observability: telemetry}, nil
 }
 
 // privateDirectory creates the directory that holds the application's records,
@@ -149,5 +154,9 @@ func (r *collaborationRuntime) close(ctx context.Context) error {
 	r.runner.Close()
 	// No producer is active after runner.Close and the issue workers have
 	// drained. The event writer must finish before closing SQLite.
-	return errors.Join(r.endpoint.Close(ctx), r.events.Close(context.WithoutCancel(ctx)), r.store.Close(), r.observability.close(ctx), r.lease.Close())
+	err := errors.Join(r.endpoint.Close(ctx), r.events.Close(context.WithoutCancel(ctx)), r.store.Close(), r.observability.close(ctx), r.lease.Close())
+	if r.watcher != nil {
+		err = errors.Join(err, r.watcher.Close())
+	}
+	return err
 }

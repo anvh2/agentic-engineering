@@ -5,7 +5,8 @@
 > - **Simplified (owner decisions):** one worktree per issue and repository, shared by Developer and Reviewer (ADR-012); the Developer's final response is the handoff, without `claim_task` or a handoff turn (ADR-013); the Execution Report page is merged into the Execution tab; Acceptance Criteria is removed (#188).
 > - **Fixed:** install advice only when it is needed and can work (#187); a budget stop inside a turn is reported as the budget (#190); the tokens of a Claude turn lost in a crash are recovered as a lower bound (#189, ADR-009).
 > - **No change needed:** #191. The two lists that used a criterion ID as row key were removed with #188. Thirteen real executions were opened in a development build without a React key warning.
-> - **Owner decision pending:** ending native processes after a crash without a restart, [proposal](proposals/crash-process-containment.md) (#189).
+> - **Approved and implemented:** a watcher process ends the native processes of a crashed application without a restart ([option B](proposals/crash-process-containment.md), #189).
+> - **Held for a separate PR:** Go 1.26.12, which fixes the five standard library findings of the vulnerability scan.
 >
 ---
 

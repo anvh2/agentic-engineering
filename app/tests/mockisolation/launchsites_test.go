@@ -20,6 +20,7 @@ var tools = map[string]string{
 	"internal/external/remote/github.go":       "gh, replaced by a refusing provider in mock builds",
 	"internal/external/agent/searchpath.go":    "the login shell, to read PATH",
 	"internal/service/issues/environment.go":   "go and node version probes",
+	"cmd/process_watcher.go":                   "the application's own binary, as the process watcher",
 }
 
 // TestEveryHarnessLaunchSiteIsGuarded fails when a function starts a process

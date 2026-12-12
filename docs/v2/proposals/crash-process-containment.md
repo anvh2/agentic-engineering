@@ -1,6 +1,16 @@
 # Containment of native processes without an application restart
 
-Status: PROPOSAL, 2026-12-12. Nothing here is implemented. It changes how the application is composed of processes, so it needs the owner's decision (#189).
+Status: option B APPROVED by the owner and IMPLEMENTED, 2026-12-12 (#189).
+
+## As implemented
+
+- At start, after the cleanup of an earlier run, the application starts its own binary with `--watch-native-processes <data directory>` (`agent.StartOrphanWatcher`, `cmd/collaboration.go`). It keeps the write end of the watcher's pipe and closes it last at shutdown.
+- The watcher (`agent.WatchOrphans`) blocks on the pipe without polling. At end of file it waits up to 10 seconds for the application to leave the process table, runs `EndOrphans`, appends one JSON line to `process-watcher.log` in the data directory and exits. The whole cleanup is bounded to one minute.
+- The line records the application's identity, whether it was gone, how many processes were signalled and any error. After a normal shutdown it reads `"ended":0`.
+- Verified without inference, with owned processes only: `TestWatcherEndsTheTreesOfAKilledApplication` kills an application with a harness and a detached command and does not restart it; both end, a bystander survives, the lock is free and the record is removed. Since that harness and command would keep the pipe open if they had inherited it, the test also proves they did not. `TestWatcherLeavesARunningApplicationAlone` closes the pipe of a running application; nothing is ended and its record stays. A killed watcher leaves the cleanup to the next start, which `TestEndOrphansAfterACrash` covers.
+- In the owner's development build the watcher ran in its own session and reported the restart of the previous build with nothing to end.
+
+The proposal follows unchanged.
 
 ## Problem
 

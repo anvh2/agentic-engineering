@@ -31,6 +31,13 @@ func TestOrphanHelper(t *testing.T) {
 	if err := RecordProcesses(filepath.Join(dir, "processes"), 20*time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
+	if os.Getenv(watchEnv) != "" {
+		watcher, err := StartOrphanWatcher(watcherCommand(dir, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = watcher.Close() }()
+	}
 	lease, err := OpenLease(filepath.Join(dir, "lock"))
 	if err != nil {
 		t.Fatal(err)
@@ -39,11 +46,12 @@ func TestOrphanHelper(t *testing.T) {
 }
 
 // crash starts an application with a running harness, kills it, and returns the
-// recorded harness and the command the harness started.
-func crash(t *testing.T, dir string) (harness, command int) {
+// recorded harness and the command the harness started. With watchEnv set in
+// env, the application runs the process watcher.
+func crash(t *testing.T, dir string, env ...string) (harness, command int) {
 	t.Helper()
 	app := exec.Command(os.Args[0], "-test.run=^TestOrphanHelper$")
-	app.Env = append(os.Environ(), orphanEnv+"="+dir)
+	app.Env = append(append(os.Environ(), orphanEnv+"="+dir), env...)
 	if err := app.Start(); err != nil {
 		t.Fatal(err)
 	}
