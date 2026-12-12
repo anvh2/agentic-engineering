@@ -463,6 +463,53 @@ export namespace chat {
 
 }
 
+export namespace collaboration {
+	
+	export class ConversationAttempt {
+	    attempt: number;
+	    messages: number;
+	    lastSeq: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ConversationAttempt(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.attempt = source["attempt"];
+	        this.messages = source["messages"];
+	        this.lastSeq = source["lastSeq"];
+	    }
+	}
+	export class Review {
+	    id: string;
+	    objective_id: string;
+	    reviewer: string;
+	    turn_id: string;
+	    verdict: string;
+	    summary: string;
+	    verification: string;
+	    created_at: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Review(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.objective_id = source["objective_id"];
+	        this.reviewer = source["reviewer"];
+	        this.turn_id = source["turn_id"];
+	        this.verdict = source["verdict"];
+	        this.summary = source["summary"];
+	        this.verification = source["verification"];
+	        this.created_at = source["created_at"];
+	    }
+	}
+
+}
+
 export namespace configuration {
 	
 	export class DesktopSettings {
@@ -606,37 +653,6 @@ export namespace configuration {
 		    }
 		    return a;
 		}
-	}
-
-}
-
-export namespace coordination {
-	
-	export class Review {
-	    id: string;
-	    objective_id: string;
-	    reviewer: string;
-	    turn_id: string;
-	    verdict: string;
-	    summary: string;
-	    verification: string;
-	    created_at: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new Review(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.objective_id = source["objective_id"];
-	        this.reviewer = source["reviewer"];
-	        this.turn_id = source["turn_id"];
-	        this.verdict = source["verdict"];
-	        this.summary = source["summary"];
-	        this.verification = source["verification"];
-	        this.created_at = source["created_at"];
-	    }
 	}
 
 }
@@ -1275,22 +1291,6 @@ export namespace issues {
 	        this.recipients = source["recipients"];
 	    }
 	}
-	export class ConversationAttempt {
-	    attempt: number;
-	    messages: number;
-	    lastSeq: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new ConversationAttempt(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.attempt = source["attempt"];
-	        this.messages = source["messages"];
-	        this.lastSeq = source["lastSeq"];
-	    }
-	}
 	export class MessageDelivery {
 	    recipient: string;
 	    status: string;
@@ -1360,7 +1360,7 @@ export namespace issues {
 	export class ConversationPage {
 	    issueId: string;
 	    attempt: number;
-	    attempts: ConversationAttempt[];
+	    attempts: collaboration.ConversationAttempt[];
 	    messages: Message[];
 	    hasMore: boolean;
 	
@@ -1372,7 +1372,7 @@ export namespace issues {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.issueId = source["issueId"];
 	        this.attempt = source["attempt"];
-	        this.attempts = this.convertValues(source["attempts"], ConversationAttempt);
+	        this.attempts = this.convertValues(source["attempts"], collaboration.ConversationAttempt);
 	        this.messages = this.convertValues(source["messages"], Message);
 	        this.hasMore = source["hasMore"];
 	    }
@@ -1659,7 +1659,7 @@ export namespace issues {
 	    commands: Command[];
 	    activity: Activity[];
 	    messages: Message[];
-	    reviews: coordination.Review[];
+	    reviews: collaboration.Review[];
 	    submission?: string;
 	    approvedReview: string;
 	    acceptedAt: string;
@@ -1697,7 +1697,7 @@ export namespace issues {
 	        this.commands = this.convertValues(source["commands"], Command);
 	        this.activity = this.convertValues(source["activity"], Activity);
 	        this.messages = this.convertValues(source["messages"], Message);
-	        this.reviews = this.convertValues(source["reviews"], coordination.Review);
+	        this.reviews = this.convertValues(source["reviews"], collaboration.Review);
 	        this.submission = source["submission"];
 	        this.approvedReview = source["approvedReview"];
 	        this.acceptedAt = source["acceptedAt"];

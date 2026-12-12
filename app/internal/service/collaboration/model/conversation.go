@@ -60,7 +60,7 @@ type ConversationPage struct {
 
 // ConversationAttempt summarizes the messages attributed to one attempt.
 type ConversationAttempt struct {
-	Attempt  int
-	Messages int
-	LastSeq  int64
+	Attempt  int   `json:"attempt"`
+	Messages int   `json:"messages"`
+	LastSeq  int64 `json:"lastSeq"`
 }

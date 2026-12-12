@@ -3,7 +3,7 @@
 // however long a conversation grows: it re-reads only the newest page of a
 // conversation that is already open.
 import {IssueConversation} from "../wailsjs/go/cmd/IssueRuntime";
-import type {issues as model} from "../wailsjs/go/models";
+import type {collaboration, issues as model} from "../wailsjs/go/models";
 
 const pageSize=50;
 
@@ -16,7 +16,7 @@ export interface IssueConversationState {
  status:ConversationStatus;
  error:string;
  messages:model.Message[];
- attempts:model.ConversationAttempt[];
+ attempts:collaboration.ConversationAttempt[];
  hasMore:boolean;
  loadingEarlier:boolean;
 }

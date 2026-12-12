@@ -12,22 +12,14 @@ const (
 	maxConversationPage     = 200
 )
 
-// ConversationAttempt counts the messages attributed to one attempt. Attempt
-// zero holds messages whose attempt was never recorded.
-type ConversationAttempt struct {
-	Attempt  int   `json:"attempt"`
-	Messages int   `json:"messages"`
-	LastSeq  int64 `json:"lastSeq"`
-}
-
 // ConversationPage is one bounded page of an issue conversation. It carries
 // the per-attempt counts so a client can offer attempt filters without reading
 // the transcript.
 type ConversationPage struct {
 	IssueID string `json:"issueId"`
 	// Attempt is the attempt the page is limited to; zero means every attempt.
-	Attempt  int                   `json:"attempt"`
-	Attempts []ConversationAttempt `json:"attempts"`
+	Attempt  int                             `json:"attempt"`
+	Attempts []collmodel.ConversationAttempt `json:"attempts"`
 	// Messages are oldest first.
 	Messages []Message `json:"messages"`
 	// HasMore reports that older messages match; pass the first message's
@@ -50,7 +42,7 @@ func (s *Service) Conversation(ctx context.Context, projectID, issueID string, a
 	if issue.Project != projectID {
 		return ConversationPage{}, ErrNotFound
 	}
-	page := ConversationPage{IssueID: issueID, Attempt: attempt, Attempts: []ConversationAttempt{}, Messages: []Message{}}
+	page := ConversationPage{IssueID: issueID, Attempt: attempt, Attempts: []collmodel.ConversationAttempt{}, Messages: []Message{}}
 	s.mu.Lock()
 	executed := s.executions[issueID] != nil
 	s.mu.Unlock()
@@ -66,9 +58,7 @@ func (s *Service) Conversation(ctx context.Context, projectID, issueID string, a
 		logger.Error(err, "Durable.ConversationAttempts")
 		return ConversationPage{}, ErrExecutionFailed
 	}
-	for _, a := range attempts {
-		page.Attempts = append(page.Attempts, ConversationAttempt{Attempt: a.Attempt, Messages: a.Messages, LastSeq: a.LastSeq})
-	}
+	page.Attempts = append(page.Attempts, attempts...)
 	found, err := s.durable.ConversationMessages(ctx, collmodel.ConversationQuery{IssueUID: issueID, Attempt: attempt, BeforeSeq: beforeSeq, Limit: limit})
 	if err != nil {
 		logger.Error(err, "Durable.ConversationMessages")
