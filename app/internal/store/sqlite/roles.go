@@ -85,9 +85,7 @@ func (s *Coordination) SaveKnowledgeSourceAndRoles(ctx context.Context, source m
 	result := team.RoleSyncResult{Conflicts: []string{}}
 	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		result = team.RoleSyncResult{Conflicts: []string{}}
-		conflict := "ON CONFLICT(id) DO UPDATE SET root = excluded.root, repository = excluded.repository, ref = excluded.ref, manifest = excluded.manifest"
-		if _, err := tx.ExecContext(ctx, "INSERT INTO knowledge_source(id, root, repository, ref, manifest) VALUES (1, ?, ?, ?, ?) "+conflict,
-			source["root"], source["repository"], source["ref"], source["manifest"]); err != nil {
+		if err := putKnowledgeSource(ctx, tx, source); err != nil {
 			return err
 		}
 		rows, err := tx.QueryContext(ctx, roleSelect+" WHERE origin = ? AND source_id = ?", team.RoleImported, from.ID)

@@ -26,7 +26,6 @@ import (
 	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
 	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
-	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
@@ -281,7 +280,7 @@ func (f *Fixture) start(t *testing.T) {
 	})
 	must(t, "start turn runner", err)
 	f.Core.SetMessageNotifier(f.runner.NotifyMessage)
-	f.Agents = team.NewRegistry(f.DB, log).WithRoleLoader(knowledge.LoadRoles)
+	f.Agents = team.NewRegistry(f.DB, log)
 	issueStore := issues.Store(f.Core)
 	if f.options.Store != nil {
 		issueStore = f.options.Store(issueStore)

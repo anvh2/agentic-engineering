@@ -97,7 +97,7 @@ func Run() error {
 		}, discovery.ListModels, managed.Install), app.environmentHealth, cfg.DataDir, cfg.CacheDir),
 		Knowledge:  desktop.NewKnowledgeSource(app.session, source, log),
 		Console:    desktop.NewHarnessConsole(app.session, app.chat, workspace.Current, workspace.Resolve),
-		Issues:     desktop.NewIssueRuntime(app.session, app.readyIssues, app.readyTeam, app.readySettings, app.team.configure),
+		Issues:     desktop.NewIssueRuntime(app.session, app.readyIssues, app.readyTeam, app.readySettings, app.readyLibrary, app.team.configure),
 		Deliveries: desktop.NewDeliveryRuntime(app.session, app.readyDeliveries),
 		Tracer:     desktop.NewExecutionTracer(app.session, app.readyTracer),
 	}
@@ -193,6 +193,15 @@ func (a *application) readySettings() (*configuration.Service, error) {
 		return nil, erp.NotReady
 	}
 	return a.issues.settings, nil
+}
+
+func (a *application) readyLibrary() (*knowledge.Library, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.issues == nil {
+		return nil, erp.NotReady
+	}
+	return a.issues.library, nil
 }
 
 func (a *application) stop(ctx context.Context) {

@@ -11,7 +11,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	configsvc "github.com/anvh2/agentic-engineering/app/internal/service/configuration"
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	storage "github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 
@@ -26,7 +26,7 @@ func TestBudgetValidationAndGlobalDocumentRemoval(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	registry := team.NewRegistry(storage.NewCoordination(db), logr.Discard())
+	library := knowledge.NewLibrary(storage.NewCoordination(db), logr.Discard())
 	settings := configsvc.New(storage.NewCoordination(db), logr.Discard())
 
 	saved, err := settings.DesktopSettings(ctx, configuration.DesktopSettings{BudgetCents: 250}, true)
@@ -46,24 +46,24 @@ func TestBudgetValidationAndGlobalDocumentRemoval(t *testing.T) {
 		}
 	}
 
-	if _, err := registry.GlobalKnowledge(ctx, "DOCUMENT", map[string]string{"Keep": "a", "Drop": "b"}); err != nil {
+	if _, err := library.GlobalKnowledge(ctx, "DOCUMENT", map[string]string{"Keep": "a", "Drop": "b"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := registry.GlobalKnowledge(ctx, "DRAFT", map[string]string{"Drop": "draft"}); err != nil {
+	if _, err := library.GlobalKnowledge(ctx, "DRAFT", map[string]string{"Drop": "draft"}); err != nil {
 		t.Fatal(err)
 	}
 	// A repeated removal succeeds and returns the same records.
 	for range 2 {
-		left, err := registry.DeleteGlobalKnowledge(ctx, "DOCUMENT", "Drop")
+		left, err := library.DeleteGlobalKnowledge(ctx, "DOCUMENT", "Drop")
 		if err != nil || len(left) != 1 || left["Keep"] != "a" {
 			t.Fatalf("after removal = %v, %v", left, err)
 		}
 	}
-	drafts, err := registry.GlobalKnowledge(ctx, "DRAFT", nil)
+	drafts, err := library.GlobalKnowledge(ctx, "DRAFT", nil)
 	if err != nil || drafts["Drop"] != "draft" {
 		t.Fatalf("removal crossed kinds: %v, %v", drafts, err)
 	}
-	if _, err := registry.DeleteGlobalKnowledge(ctx, "OTHER", "Keep"); !errors.Is(err, erp.IssueInvalid) {
+	if _, err := library.DeleteGlobalKnowledge(ctx, "OTHER", "Keep"); !errors.Is(err, erp.IssueInvalid) {
 		t.Fatalf("unknown kind: %v", err)
 	}
 }

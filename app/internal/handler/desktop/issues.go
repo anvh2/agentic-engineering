@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	configsvc "github.com/anvh2/agentic-engineering/app/internal/service/configuration"
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
@@ -42,11 +43,12 @@ type IssueRuntime struct {
 	ready          func() (IssueService, error)
 	readyTeam      func() (*team.Registry, error)
 	readySettings  func() (*configsvc.Service, error)
+	readyLibrary   func() (*knowledge.Library, error)
 	configurePaths func(map[string]string)
 }
 
-func NewIssueRuntime(session *Session, ready func() (IssueService, error), readyTeam func() (*team.Registry, error), readySettings func() (*configsvc.Service, error), configurePaths func(map[string]string)) *IssueRuntime {
-	return &IssueRuntime{session: session, ready: ready, readyTeam: readyTeam, readySettings: readySettings, configurePaths: configurePaths}
+func NewIssueRuntime(session *Session, ready func() (IssueService, error), readyTeam func() (*team.Registry, error), readySettings func() (*configsvc.Service, error), readyLibrary func() (*knowledge.Library, error), configurePaths func(map[string]string)) *IssueRuntime {
+	return &IssueRuntime{session: session, ready: ready, readyTeam: readyTeam, readySettings: readySettings, readyLibrary: readyLibrary, configurePaths: configurePaths}
 }
 
 func (r *IssueRuntime) current() (IssueService, context.Context, error) {
@@ -339,11 +341,11 @@ func (r *IssueRuntime) WorkingGlobalKnowledge(kind string, records map[string]st
 	if err != nil {
 		return nil, err
 	}
-	registry, err := r.readyTeam()
+	library, err := r.readyLibrary()
 	if err != nil {
 		return nil, err
 	}
-	return registry.GlobalKnowledge(ctx, kind, records)
+	return library.GlobalKnowledge(ctx, kind, records)
 }
 
 // DeleteWorkingGlobalKnowledge removes one global record the Director no
@@ -353,11 +355,11 @@ func (r *IssueRuntime) DeleteWorkingGlobalKnowledge(kind, name string) (map[stri
 	if err != nil {
 		return nil, err
 	}
-	registry, err := r.readyTeam()
+	library, err := r.readyLibrary()
 	if err != nil {
 		return nil, err
 	}
-	return registry.DeleteGlobalKnowledge(ctx, kind, name)
+	return library.DeleteGlobalKnowledge(ctx, kind, name)
 }
 
 func (r *IssueRuntime) WorkingKnowledgeSource(source map[string]string) (map[string]string, error) {
@@ -365,11 +367,11 @@ func (r *IssueRuntime) WorkingKnowledgeSource(source map[string]string) (map[str
 	if err != nil {
 		return nil, err
 	}
-	registry, err := r.readyTeam()
+	library, err := r.readyLibrary()
 	if err != nil {
 		return nil, err
 	}
-	return registry.KnowledgeSource(ctx, source)
+	return library.KnowledgeSource(ctx, source)
 }
 
 func (r *IssueRuntime) WorkingDesktopSettings(settings configuration.DesktopSettings, save bool) (configuration.DesktopSettings, error) {

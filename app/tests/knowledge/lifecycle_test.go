@@ -69,6 +69,7 @@ func writePack(t *testing.T, root, version string, roles []packRole) {
 type app struct {
 	db       *sqliteHandle
 	registry *teamSvc.Registry
+	library  *knowledge.Library
 	store    *sqlite.Coordination
 }
 
@@ -81,7 +82,7 @@ func open(t *testing.T, path string) *app {
 		t.Fatal(err)
 	}
 	store := sqlite.NewCoordination(db)
-	return &app{db: &sqliteHandle{close: db.Close}, registry: teamSvc.NewRegistry(store, logr.Discard()).WithRoleLoader(knowledge.LoadRoles), store: store}
+	return &app{db: &sqliteHandle{close: db.Close}, registry: teamSvc.NewRegistry(store, logr.Discard()), library: knowledge.NewLibrary(store, logr.Discard()), store: store}
 }
 
 func (a *app) close(t *testing.T) {
@@ -93,7 +94,7 @@ func (a *app) close(t *testing.T) {
 
 func (a *app) sync(t *testing.T, root string) team.RoleSyncResult {
 	t.Helper()
-	_, result, err := a.registry.SyncKnowledgeSource(context.Background(), map[string]string{"root": root, "ref": "test"})
+	_, result, err := a.library.SyncKnowledgeSource(context.Background(), map[string]string{"root": root, "ref": "test"})
 	if err != nil {
 		t.Fatalf("sync: %v", err)
 	}
@@ -217,14 +218,14 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 	if err := os.Remove(filepath.Join(broken, "knowledge", "roles", "developer", "ROLE.md")); err != nil {
 		t.Fatal(err)
 	}
-	selected, err := a.registry.KnowledgeSource(ctx, nil)
+	selected, err := a.library.KnowledgeSource(ctx, nil)
 	if err != nil || selected["root"] != root {
 		t.Fatalf("selected source: %v %v", err, selected)
 	}
-	if _, _, err := a.registry.SyncKnowledgeSource(ctx, map[string]string{"root": broken}); !errors.Is(err, erp.KnowledgeFailed) {
+	if _, _, err := a.library.SyncKnowledgeSource(ctx, map[string]string{"root": broken}); !errors.Is(err, erp.KnowledgeFailed) {
 		t.Fatalf("broken source: %v", err)
 	}
-	if kept, err := a.registry.KnowledgeSource(ctx, nil); err != nil || kept["root"] != root {
+	if kept, err := a.library.KnowledgeSource(ctx, nil); err != nil || kept["root"] != root {
 		t.Fatalf("a failed sync replaced the previous source: %v %v", err, kept)
 	}
 	if got := a.records(t); got["Developer"].Version != "1.1.0" || len(got) != len(after) {

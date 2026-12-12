@@ -20,6 +20,7 @@ import (
 type instance struct {
 	db       *sqlite.Coordination
 	registry *team.Registry
+	library  *knowledge.Library
 	close    func() error
 }
 
@@ -31,7 +32,8 @@ func openInstance(t *testing.T, path string) *instance {
 	}
 	return &instance{
 		db:       db,
-		registry: team.NewRegistry(db, logr.Discard()).WithRoleLoader(knowledge.LoadRoles),
+		registry: team.NewRegistry(db, logr.Discard()),
+		library:  knowledge.NewLibrary(db, logr.Discard()),
 		close:    db.Close,
 	}
 }
@@ -65,11 +67,11 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 		t.Fatalf("roles on a new install: %v %+v", err, roles)
 	}
 	for _, kind := range []string{"DOCUMENT", "DRAFT"} {
-		if docs, err := a.registry.GlobalKnowledge(ctx, kind, nil); err != nil || len(docs) != 0 {
+		if docs, err := a.library.GlobalKnowledge(ctx, kind, nil); err != nil || len(docs) != 0 {
 			t.Fatalf("%s documents on a new install: %v %+v", kind, err, docs)
 		}
 	}
-	if source, err := a.registry.KnowledgeSource(ctx, nil); err != nil || len(source) != 0 {
+	if source, err := a.library.KnowledgeSource(ctx, nil); err != nil || len(source) != 0 {
 		t.Fatalf("knowledge source on a new install: %v %+v", err, source)
 	}
 	info, err := os.Stat(database)
@@ -107,7 +109,7 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 	}
 	execfixture.Git(t, pack, "add", "-A")
 	execfixture.Git(t, pack, "-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "--quiet", "-m", "manifest")
-	if _, result, err := a.registry.SyncKnowledgeSource(ctx, map[string]string{"root": pack, "ref": "main"}); err != nil || result.Added != 2 {
+	if _, result, err := a.library.SyncKnowledgeSource(ctx, map[string]string{"root": pack, "ref": "main"}); err != nil || result.Added != 2 {
 		t.Fatalf("sync: %v %+v", err, result)
 	}
 	profiles := []team.Profile{
@@ -127,7 +129,7 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 	// A Director-authored global document reaches the next context; removing
 	// it stops that, also after a restart.
 	const note = "Always cite the AC id in evidence."
-	if _, err := a.registry.GlobalKnowledge(ctx, "DOCUMENT", map[string]string{"Review etiquette": note}); err != nil {
+	if _, err := a.library.GlobalKnowledge(ctx, "DOCUMENT", map[string]string{"Review etiquette": note}); err != nil {
 		t.Fatal(err)
 	}
 	context1 := func(a *instance) string {
@@ -156,13 +158,13 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 	if err != nil || len(restored) != 2 || restored[0].Username != "andrew" || restored[1].Harness != team.HarnessCodex {
 		t.Fatalf("team after restart: %v %+v", err, restored)
 	}
-	if source, err := a.registry.KnowledgeSource(ctx, nil); err != nil || source["root"] != pack {
+	if source, err := a.library.KnowledgeSource(ctx, nil); err != nil || source["root"] != pack {
 		t.Fatalf("source after restart: %v %v", err, source)
 	}
 	if text := context1(a); strings.Count(text, note) != 1 || strings.Count(text, "Ship verified changes.") != 1 {
 		t.Fatalf("context after restart:\n%s", text)
 	}
-	remaining, err := a.registry.DeleteGlobalKnowledge(ctx, "DOCUMENT", "Review etiquette")
+	remaining, err := a.library.DeleteGlobalKnowledge(ctx, "DOCUMENT", "Review etiquette")
 	if err != nil || len(remaining) != 0 {
 		t.Fatalf("delete: %v %v", err, remaining)
 	}

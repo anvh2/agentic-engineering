@@ -25,6 +25,7 @@ type issueRuntime struct {
 	deliveries    *deliveries.Service
 	agents        *team.Registry
 	settings      *configuration.Service
+	library       *knowledge.Library
 	collaboration *collaborationRuntime
 	stopEvents    func()
 }
@@ -42,7 +43,8 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 	} else {
 		notify = notification[0]
 	}
-	agents := team.NewRegistry(collaboration.store, log.WithName("team")).WithRoleLoader(knowledge.LoadRoles)
+	agents := team.NewRegistry(collaboration.store, log.WithName("team"))
+	library := knowledge.NewLibrary(collaboration.store, log.WithName("knowledge"))
 	settings := configuration.New(collaboration.store, log.WithName("configuration"))
 	paths, err := settings.HarnessPaths(ctx, nil)
 	if err != nil {
@@ -118,7 +120,7 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		}
 		cancel()
 	}
-	return &issueRuntime{service: service, deliveries: delivering, agents: agents, settings: settings, collaboration: collaboration, stopEvents: stopEvents}, nil
+	return &issueRuntime{service: service, deliveries: delivering, agents: agents, settings: settings, library: library, collaboration: collaboration, stopEvents: stopEvents}, nil
 }
 
 func (r *issueRuntime) close(ctx context.Context, timeout time.Duration, log logr.Logger) {
