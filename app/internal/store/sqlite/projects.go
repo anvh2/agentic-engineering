@@ -4,7 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"strings"
+	"maps"
+	"slices"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
@@ -24,40 +28,49 @@ func (s *Store) SaveWorkingProjects(ctx context.Context, projects []projectmodel
 	})
 }
 
+// replaceProject keeps the creation time of an existing project.
+var replaceProject = clause.OnConflict{
+	Columns:   []clause.Column{{Name: "id"}},
+	DoUpdates: clause.AssignmentColumns([]string{"name", "description"}),
+}
+
+// keepRepository leaves a registered checkout as it is.
+var keepRepository = clause.OnConflict{Columns: []clause.Column{{Name: "canonical_id"}}, DoNothing: true}
+
 func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectmodel.Project) error {
-	if _, err := tx.ExecContext(ctx, `INSERT INTO projects(id,name,description,created_at) VALUES (?,?,?,?)
-		ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description`,
-		project.ID, project.Name, project.Description, utcNow()); err != nil {
+	db := bind(tx)
+	record := projectmodel.ProjectRecord{ID: project.ID, Name: project.Name, Description: project.Description, CreatedAt: utcNow()}
+	// The other columns take the table's defaults until the update below.
+	if err := record.Create(db.WithContext(ctx).Clauses(replaceProject).Select("id", "name", "description", "created_at")); err != nil {
 		return err
 	}
-	var primary string
+	var primary *string
 	repositoryIDs := make(map[string]string, len(project.Repositories))
 	for _, repo := range project.Repositories {
 		// Register the checkout once and use the existing key when another project links it.
-		if _, err := tx.ExecContext(ctx, `INSERT INTO repositories(id,canonical_id,name,local_path,created_at)
-			VALUES (?,?,?,?,?) ON CONFLICT(canonical_id) DO NOTHING`,
-			repo.ID, repo.Path, repo.Name, repo.Path, utcNow()); err != nil {
+		checkout := projectmodel.RepositoryRecord{ID: repo.ID, CanonicalID: repo.Path, Name: repo.Name, LocalPath: repo.Path, CreatedAt: utcNow()}
+		if err := checkout.Create(db.WithContext(ctx).Clauses(keepRepository)); err != nil {
 			return err
 		}
-		var id string
-		if err := tx.QueryRowContext(ctx, "SELECT id FROM repositories WHERE canonical_id = ?", repo.Path).Scan(&id); err != nil {
+		var registered projectmodel.RepositoryRecord
+		if err := projectmodel.NewRepositoryRecordQuerySet(ctx, db).CanonicalIDEq(repo.Path).One(&registered); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO project_repositories(project_id,repository_id,created_at)
-			VALUES (?,?,?) ON CONFLICT(project_id,repository_id) DO NOTHING`, project.ID, id, utcNow()); err != nil {
+		link := projectmodel.RepositoryLink{ProjectID: project.ID, RepositoryID: registered.ID, CreatedAt: utcNow()}
+		if err := link.Create(db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true})); err != nil {
 			return err
 		}
-		repositoryIDs[repo.ID] = id
+		repositoryIDs[repo.ID] = registered.ID
 		if repo.ID == project.DefaultRepository {
-			primary = id
+			primary = &registered.ID
 		}
 	}
-	if project.DefaultRepository != "" && primary == "" {
+	if project.DefaultRepository != "" && primary == nil {
 		return store.ErrStale
 	}
 	// Remove only links omitted by the submitted project configuration.
 	// Keep unchanged relationships and their original creation timestamps.
-	if err := pruneProjectRepositoryLinks(ctx, tx, project.ID, repositoryIDs); err != nil {
+	if err := pruneProjectRepositoryLinks(ctx, db, project.ID, repositoryIDs); err != nil {
 		return err
 	}
 	knowledge, err := marshalProjectField(project.Knowledge, map[string]string{})
@@ -102,11 +115,10 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectmodel.Pr
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE projects SET default_repository_id = nullif(?,''), knowledge = ?,
-		issue_prefix = ?, profile = ?, sources = ?, tools = ?, environments = ?,
-		delivery_policy = ?, delivery_dependencies = ? WHERE id = ?`, primary, knowledge,
-		project.IssuePrefix, profile, sources, tools, environments, policy, dependencies, project.ID)
-	return err
+	return projectmodel.NewProjectRecordQuerySet(ctx, db).IDEq(project.ID).GetUpdater().
+		SetDefaultRepositoryID(primary).SetKnowledge(knowledge).SetIssuePrefix(project.IssuePrefix).
+		SetProfile(profile).SetSources(sources).SetTools(tools).SetEnvironments(environments).
+		SetDeliveryPolicy(string(policy)).SetDeliveryDependencies(dependencies).Update()
 }
 
 // canonicalDependencies maps the submitted repository keys to the stored ones,
@@ -128,20 +140,12 @@ func canonicalDependencies(dependencies []delivery.Dependency, repositoryIDs map
 
 // pruneProjectRepositoryLinks preserves unchanged links and their original
 // creation timestamps while removing only entries no longer configured.
-func pruneProjectRepositoryLinks(ctx context.Context, tx *sql.Tx, projectID string, ids map[string]string) error {
-	if len(ids) == 0 {
-		_, err := tx.ExecContext(ctx, "DELETE FROM project_repositories WHERE project_id = ?", projectID)
-		return err
+func pruneProjectRepositoryLinks(ctx context.Context, db *gorm.DB, projectID string, ids map[string]string) error {
+	links := projectmodel.NewRepositoryLinkQuerySet(ctx, db).ProjectIDEq(projectID)
+	if len(ids) > 0 {
+		links = links.RepositoryIDNotIn(slices.Collect(maps.Values(ids))...)
 	}
-	arguments := make([]any, 0, len(ids)+1)
-	arguments = append(arguments, projectID)
-	for _, id := range ids {
-		arguments = append(arguments, id)
-	}
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
-	query := "DELETE FROM project_repositories WHERE project_id = ? AND repository_id NOT IN (" + placeholders + ")"
-	_, err := tx.ExecContext(ctx, query, arguments...)
-	return err
+	return links.Delete()
 }
 
 func marshalProjectField[T any](value, fallback T) (string, error) {

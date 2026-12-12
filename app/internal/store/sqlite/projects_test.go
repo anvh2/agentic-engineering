@@ -58,6 +58,17 @@ func TestWorkingProjectsPersistSharedRepositoriesAndPrimarySelection(t *testing.
 	if len(other.Repositories) != 1 || other.Repositories[0] != shared {
 		t.Fatalf("unlink affected another project: %+v", other)
 	}
+	p.Repositories, p.Sources, p.DefaultRepository = nil, nil, ""
+	if err := db.SaveWorkingProjects(ctx, []projectmodel.Project{p}); err != nil {
+		t.Fatal(err)
+	}
+	cleared, err := db.WorkingProject(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cleared.Repositories) != 0 || cleared.DefaultRepository != "" {
+		t.Fatalf("cleared repositories = %+v", cleared)
+	}
 }
 
 func TestWorkingProjectsPersistTheDeliveryDefaultAndDependencies(t *testing.T) {
