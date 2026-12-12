@@ -13,14 +13,14 @@ import (
 // tools lists the files that start only developer tools, never a harness. A new
 // file that starts processes must either guard them or be added here on review.
 var tools = map[string]string{
-	"internal/verification/executor.go":                  "reviewed verification commands and git",
-	"internal/external/workspace/workspace.go":           "git",
-	"internal/external/github/git.go":                    "git",
-	"internal/external/registry/golang.go":               "go",
-	"internal/external/remote/github.go":                 "gh, replaced by a refusing provider in mock builds",
-	"internal/external/agent/searchpath.go":              "the login shell, to read PATH",
-	"internal/service/execution/workflow/environment.go": "go and node version probes",
-	"cmd/process_watcher.go":                             "the application's own binary, as the process watcher",
+	"internal/verification/executor.go":                       "reviewed verification commands and git",
+	"internal/external/workspace/workspace.go":                "git",
+	"internal/external/github/git.go":                         "git",
+	"internal/external/registry/golang.go":                    "go",
+	"internal/external/remote/github.go":                      "gh, replaced by a refusing provider in mock builds",
+	"internal/external/agent/searchpath.go":                   "the login shell, to read PATH",
+	"internal/service/execution/runtime/environment/check.go": "go and node version probes",
+	"cmd/process_watcher.go":                                  "the application's own binary, as the process watcher",
 }
 
 // TestEveryHarnessLaunchSiteIsGuarded fails when a function starts a process
