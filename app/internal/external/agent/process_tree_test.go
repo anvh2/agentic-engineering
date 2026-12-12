@@ -54,7 +54,7 @@ func TestAFinishedRunLeavesNoDescendant(t *testing.T) {
 	finished := false
 	release := make(chan struct{})
 	start := time.Now()
-	result, err := RunProcess(t.Context(), ProcessSpec{
+	process := ProcessSpec{
 		Path: python,
 		Args: []string{"-c", leavingHarness, dir},
 		// A command in its own session can be traced only while the harness is
@@ -68,7 +68,8 @@ func TestAFinishedRunLeavesNoDescendant(t *testing.T) {
 			}
 		},
 		Finished: func() bool { return finished },
-	})
+	}
+	result, err := RunProcess(t.Context(), process)
 	if err != nil || result.ExitCode != 0 || result.Interrupted {
 		t.Fatalf("result = %+v, %v", result, err)
 	}

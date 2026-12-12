@@ -292,13 +292,14 @@ func (f *Fixture) start(t *testing.T) {
 	}
 	f.events, err = store.StartEventWriter(ctx, store.DefaultEventConfig(), write)
 	must(t, "start event writer", err)
-	f.runner, err = execruntime.Start(ctx, execruntime.Config{
+	runtimeConfig := execruntime.Config{
 		Service:     f.Core,
 		MCPURL:      url,
 		EvidenceDir: filepath.Join(f.Dir, "evidence"),
 		Adapters:    []execruntime.Adapter{f.Claude, f.Codex},
 		Log:         log,
-	})
+	}
+	f.runner, err = execruntime.Start(ctx, runtimeConfig)
 	must(t, "start turn runner", err)
 	f.Core.SetMessageNotifier(f.runner.NotifyMessage)
 	f.Agents = team.NewRegistry(f.DB, log)
@@ -316,19 +317,20 @@ func (f *Fixture) start(t *testing.T) {
 		if d.Git != nil {
 			git = d.Git
 		}
-		f.Deliveries, err = delivery.New(ctx, delivery.Config{
+		deliveryConfig := delivery.Config{
 			Store:    f.DB,
 			Git:      git,
 			Provider: d.Provider,
 			Registry: d.Registry,
 			PatchDir: filepath.Join(f.Dir, "evidence"),
 			Log:      log,
-		})
+		}
+		f.Deliveries, err = delivery.New(ctx, deliveryConfig)
 		must(t, "create delivery service", err)
 		delivering = f.Deliveries
 	}
 	builder := runtime.NewContextBuilder(f.DB, knowledge.BuildKnowledgeContext)
-	f.Service, err = workflow.New(ctx, workflow.Config{
+	workflowConfig := workflow.Config{
 		Deliveries: delivering,
 		Turns:      f.runner,
 		Runtime:    turns,
@@ -358,7 +360,8 @@ func (f *Fixture) start(t *testing.T) {
 		Settings:    f.settingsReader(),
 
 		RolePreferences: f.options.RolePreferences,
-	})
+	}
+	f.Service, err = workflow.New(ctx, workflowConfig)
 	must(t, "start issue service", err)
 	f.Conversations = collaboration.NewConversations(f.DB, log)
 	f.Launcher = runtime.NewLauncher(f.settingsReader(), f.options.RolePreferences)

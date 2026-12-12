@@ -212,7 +212,7 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 		fresh:      true,
 		transcript: newClaudeTranscript(ClaudeHomes()),
 	}
-	result, err := RunProcess(ctx, ProcessSpec{
+	process := ProcessSpec{
 		LeaseFiles: spec.LeaseFiles,
 		Path:       spec.Binary.Path,
 		Args:       args,
@@ -221,7 +221,8 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 		Stdin:      []byte(spec.Prompt),
 		OnLine:     stream.line,
 		Finished:   func() bool { return stream.completed },
-	})
+	}
+	result, err := RunProcess(ctx, process)
 	// The transcript now holds every finished request. The last one finished
 	// only if the turn reached its result; a cut-off request keeps its streamed
 	// count, a lower bound.
@@ -897,7 +898,7 @@ func claudeUsage(event claudeEvent, resumed bool) ([]Usage, error) {
 			if negative(c.Input, c.CacheRead, c.CacheWrite, c.Output, c.Reasoning) || (c.Cost != nil && *c.Cost < 0) {
 				return nil, errors.New("negative usage")
 			}
-			out = append(out, Usage{
+			reported := Usage{
 				Provider:             Claude,
 				Model:                model,
 				NormalizationVersion: NormalizationVersion,
@@ -909,7 +910,8 @@ func claudeUsage(event claudeEvent, resumed bool) ([]Usage, error) {
 				CostUSDEstimate:      c.Cost,
 				SessionCumulative:    false,
 				Raw:                  append(json.RawMessage(nil), event.ModelUsage[model]...),
-			})
+			}
+			out = append(out, reported)
 		}
 		return out, nil
 	}

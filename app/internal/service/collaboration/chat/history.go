@@ -180,13 +180,14 @@ func (h *Service) recorded(ctx context.Context, key model.Key, author, prompt st
 		if result.SessionResumed && result.Error != "" && ctx.Err() == nil && !stopped {
 			return history.SaveChatSession(ctx, key, json.RawMessage("{}"))
 		}
-		session, err := json.Marshal(sessionReport{
+		report := sessionReport{
 			SessionID:  result.SessionID,
 			Scope:      result.scope,
 			Commands:   result.Commands,
 			ACPUsage:   result.ACPUsage,
 			ACPContext: result.ACPContext,
-		})
+		}
+		session, err := json.Marshal(report)
 		if err != nil {
 			return err
 		}

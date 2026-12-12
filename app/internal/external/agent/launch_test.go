@@ -74,7 +74,7 @@ func TestCancelSendsSIGINTFirst(t *testing.T) {
 	t.Cleanup(cancel)
 	script := `trap 'echo interrupted; exit 3' INT; echo ready; while :; do sleep 0.05; done`
 	var lines []string
-	res, err := RunProcess(ctx, ProcessSpec{
+	process := ProcessSpec{
 		Path:  "/bin/sh",
 		Args:  []string{"-c", script},
 		Env:   CleanEnv(nil),
@@ -86,7 +86,8 @@ func TestCancelSendsSIGINTFirst(t *testing.T) {
 				cancel()
 			}
 		},
-	})
+	}
+	res, err := RunProcess(ctx, process)
 	if err != nil || !res.Interrupted || res.ExitCode != 3 || strings.Join(lines, ",") != "ready,interrupted" {
 		t.Fatalf("lines=%v res=%+v err=%v", lines, res, err)
 	}
@@ -99,7 +100,7 @@ func TestCancelKillsGroupWhenSIGINTIgnored(t *testing.T) {
 	script := `trap '' INT; sleep 30 & echo $!; wait`
 	var grandchild int
 	start := time.Now()
-	res, err := RunProcess(ctx, ProcessSpec{
+	process := ProcessSpec{
 		Path:  "/bin/sh",
 		Args:  []string{"-c", script},
 		Env:   CleanEnv(nil),
@@ -113,7 +114,8 @@ func TestCancelKillsGroupWhenSIGINTIgnored(t *testing.T) {
 			}
 			cancel()
 		},
-	})
+	}
+	res, err := RunProcess(ctx, process)
 	if err != nil || !res.Interrupted {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}

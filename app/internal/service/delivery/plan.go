@@ -65,7 +65,7 @@ func (s *Service) build(ctx context.Context, in deliveryapi.PlanInput, policy de
 				blockers = append(blockers, changed.Name+": the target branch is unknown. Check out a branch or set the remote's default branch.")
 			}
 		}
-		repositories = append(repositories, delivery.Repository{
+		repository := delivery.Repository{
 			ID:             changed.ID,
 			Name:           changed.Name,
 			Path:           changed.Path,
@@ -74,7 +74,8 @@ func (s *Service) build(ctx context.Context, in deliveryapi.PlanInput, policy de
 			PatchSHA256:    changed.PatchSHA256,
 			TargetBranch:   target,
 			DeliveryBranch: deliveryBranch(in.IssueKey, in.Attempt, changed.Name),
-		})
+		}
+		repositories = append(repositories, repository)
 		if policy == delivery.KeepIsolated {
 			continue
 		}
@@ -186,7 +187,7 @@ func (s *Service) Prepare(ctx context.Context, in deliveryapi.PlanInput, choice 
 		Note:                  strings.TrimSpace(choice.Note),
 	}
 	for _, repository := range plan.Repositories {
-		group.Repositories = append(group.Repositories, delivery.RepositoryDelivery{
+		planned := delivery.RepositoryDelivery{
 			UID:            uuid.NewString(),
 			RepositoryID:   repository.ID,
 			Path:           repository.Path,
@@ -196,7 +197,8 @@ func (s *Service) Prepare(ctx context.Context, in deliveryapi.PlanInput, choice 
 			PatchSHA256:    repository.PatchSHA256,
 			TargetBranch:   repository.TargetBranch,
 			DeliveryBranch: repository.DeliveryBranch,
-		})
+		}
+		group.Repositories = append(group.Repositories, planned)
 	}
 	if err := s.store.SaveDeliveryPlan(ctx, in.IssueUID, in.Attempt, group); err != nil {
 		logger.Error(err, "Store.SaveDeliveryPlan", "issue", in.IssueKey)

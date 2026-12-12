@@ -10,7 +10,7 @@ import (
 func repositories(ids ...string) []Repository {
 	result := make([]Repository, 0, len(ids))
 	for _, id := range ids {
-		result = append(result, Repository{
+		repository := Repository{
 			ID:             id,
 			Name:           id,
 			Path:           "/work/" + id,
@@ -19,7 +19,8 @@ func repositories(ids ...string) []Repository {
 			PatchSHA256:    "sha-" + id,
 			TargetBranch:   "main",
 			DeliveryBranch: "delivery/" + id,
-		})
+		}
+		result = append(result, repository)
 	}
 	return result
 }

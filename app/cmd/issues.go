@@ -64,7 +64,7 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 	}
 	native.configure(paths)
 	evidenceDir := filepath.Join(cfg.DataDir, "evidence")
-	delivering, err := delivery.New(ctx, delivery.Config{
+	deliveryConfig := delivery.Config{
 		Store:    engine.store,
 		Git:      workspace.Git{},
 		Provider: deliveryProvider(),
@@ -72,7 +72,8 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		PatchDir: evidenceDir,
 		Notify:   notify,
 		Log:      log,
-	})
+	}
+	delivering, err := delivery.New(ctx, deliveryConfig)
 	if err != nil {
 		stopEvents()
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)

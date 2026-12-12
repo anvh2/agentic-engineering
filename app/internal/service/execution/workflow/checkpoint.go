@@ -161,7 +161,7 @@ func (e *execution) checkpoint() ([]byte, error) {
 	for i := range view.Repositories {
 		view.Repositories[i].Patch = ""
 	}
-	return json.Marshal(CheckpointDocument{
+	document := CheckpointDocument{
 		View:            view,
 		Request:         e.request,
 		Assignee:        e.assignee.checkpoint(),
@@ -182,7 +182,8 @@ func (e *execution) checkpoint() ([]byte, error) {
 		PriorRuns:       e.priorRuns,
 		Rejection:       e.rejection,
 		Summarized:      e.summarized,
-	})
+	}
+	return json.Marshal(document)
 }
 
 func (p participant) checkpoint() participantCheckpoint {

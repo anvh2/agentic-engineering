@@ -178,7 +178,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	})
 	stopHeartbeat := s.startHeartbeat(ctx, e)
 	turnCtx, guard := guardTurn(ctx, agent.Kind(strings.ToUpper(p.profile.Harness)), s.limits)
-	report, err := s.turns.RunTurn(turnCtx, runtimeapi.TurnRequest{
+	turnRequest := runtimeapi.TurnRequest{
 		ParticipantID: p.id,
 		Trigger:       runtimeapi.TriggerHuman,
 		Prompt:        prompt,
@@ -206,7 +206,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 			turnID = id
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			e.view.Runs = append(e.view.Runs, workflowapi.Run{
+			run := workflowapi.Run{
 				TurnID:            id,
 				Attempt:           e.view.Attempt,
 				Context:           meter.Metrics,
@@ -226,7 +226,8 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 				Usage:             []workflowapi.Usage{},
 				KnowledgeVersion:  knowledge.Version,
 				KnowledgeRevision: knowledge.Revision,
-			})
+			}
+			e.view.Runs = append(e.view.Runs, run)
 			s.recordLocked(e, "run", p.profile.Name, fmt.Sprintf("Started %s run on %s", purpose, p.profile.Harness))
 			return s.persistLocked(e)
 		},
@@ -288,7 +289,8 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 			return s.events.Enqueue(eventCtx, entry)
 		},
 		BeforeFinish: s.events.Flush,
-	})
+	}
+	report, err := s.turns.RunTurn(turnCtx, turnRequest)
 	stopHeartbeat()
 	stopped := guard.end()
 	if err != nil {
@@ -418,7 +420,7 @@ func (s *Service) appendObservations(e *execution, p *participant, turnID string
 	}
 	for _, o := range observations {
 		if o.Kind == agent.ObservedCommand || (o.Kind == agent.ObservedDenied && o.Command != "") {
-			e.view.Commands = append(e.view.Commands, workflowapi.Command{
+			executed := workflowapi.Command{
 				TurnID:     turnID,
 				Duty:       p.duty,
 				AgentName:  p.profile.Name,
@@ -433,7 +435,8 @@ func (s *Service) appendObservations(e *execution, p *participant, turnID string
 				Source:     o.Source,
 				BatchIndex: o.BatchIndex,
 				BatchSize:  o.BatchSize,
-			})
+			}
+			e.view.Commands = append(e.view.Commands, executed)
 			if over := len(e.view.Commands) - maxCommands; over > 0 {
 				e.view.Commands = slices.Delete(e.view.Commands, 0, over)
 			}

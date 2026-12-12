@@ -52,13 +52,14 @@ func TestProviderTelemetryPersistsThroughTheStoreAndLossReadsAsPartial(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	attempt := recorder.Begin(tracing.AttemptInfo{
+	attemptInfo := tracing.AttemptInfo{
 		ProjectUID:   "p",
 		IssueUID:     "i",
 		ExecutionUID: "e",
 		Attempt:      1,
 		Name:         "Run",
-	})
+	}
+	attempt := recorder.Begin(attemptInfo)
 	turn := attempt.Start(attempt.Root(), "AGENT", "agent.turn", observability.SourceAeRuntime, "turn:1", nil)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatal(err)
@@ -160,13 +161,14 @@ func TestProviderReplayBeyondRecentUIDWindowUsesDurableDedup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	attempt := recorder.Begin(tracing.AttemptInfo{
+	attemptInfo := tracing.AttemptInfo{
 		ProjectUID:   "p",
 		IssueUID:     "i",
 		ExecutionUID: "long-replay",
 		Attempt:      1,
 		Name:         "Replay",
-	})
+	}
+	attempt := recorder.Begin(attemptInfo)
 	turn := attempt.Start(attempt.Root(), "AGENT", "agent.turn", observability.SourceAeRuntime, "turn:1", nil)
 	parts := strings.Split(attempt.Traceparent(turn), "-")
 	traceID, spanID := mustHex(t, parts[1]), mustHex(t, parts[2])

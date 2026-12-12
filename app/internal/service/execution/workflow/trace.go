@@ -61,13 +61,14 @@ func (s *Service) traceAttemptLocked(e *execution) *tracing.Attempt {
 		return nil
 	}
 	if e.trace == nil && e.uid != "" {
-		e.trace = s.tracer.Begin(tracing.AttemptInfo{
+		info := tracing.AttemptInfo{
 			ProjectUID:   e.request.ProjectID,
 			IssueUID:     e.request.IssueID,
 			ExecutionUID: e.uid,
 			Attempt:      e.view.Attempt,
 			Name:         traceName(e.view.IssueKey, e.request.Title),
-		})
+		}
+		e.trace = s.tracer.Begin(info)
 		e.trace.Configuration(configurationFingerprint(e), configurationMetadata(e))
 	}
 	return e.trace
@@ -183,39 +184,42 @@ func traceContext(trace *tracing.Attempt, span *tracing.Span, snap runtimeapi.Ex
 	}
 	var components []string
 	for _, id := range snap.LoadedDocuments {
-		components = append(components, trace.Context(span, observability.ContextComponent{
+		component := observability.ContextComponent{
 			ComponentKey:    id,
 			Kind:            "KNOWLEDGE",
 			Action:          observability.ContextActionSelected,
 			LoadPolicy:      "BOOTSTRAP",
 			Version:         sanitizeVersion(snap.KnowledgeVersion),
 			SelectionReason: "bootstrap document selected for the role and task",
-		}))
+		}
+		components = append(components, trace.Context(span, component))
 	}
 	for _, id := range snap.AvailableDocuments {
 		if slices.Contains(snap.LoadedDocuments, id) {
 			continue
 		}
-		components = append(components, trace.Context(span, observability.ContextComponent{
+		component := observability.ContextComponent{
 			ComponentKey: id,
 			Kind:         "KNOWLEDGE",
 			Action:       observability.ContextActionAvailable,
 			LoadPolicy:   "ON_DEMAND",
 			Version:      sanitizeVersion(snap.KnowledgeVersion),
-		}))
+		}
+		components = append(components, trace.Context(span, component))
 	}
 	if !bootstrapKnown {
 		// The planned context is only selected here. Whether a turn injects or
 		// reuses it is known once its session is new or resumed, and is recorded
 		// on that turn (traceTurnContext), so the same bytes are never counted twice.
 		size := int64(m.BootstrapBytes)
-		trace.Context(span, observability.ContextComponent{
+		component := observability.ContextComponent{
 			ComponentKey:    "bootstrap",
 			Kind:            "BOOTSTRAP",
 			Action:          observability.ContextActionSelected,
 			ContentBytes:    &size,
 			SelectionReason: "planned role, standards, project and issue context; injection is recorded per turn",
-		})
+		}
+		trace.Context(span, component)
 	}
 	return components
 }
@@ -252,25 +256,27 @@ func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tra
 	traceTurnContext(trace, turn, m, tc, bootstrap)
 	reads := meter.Reads()
 	for id := range reads {
-		trace.KnowledgeAccess(turnUID, trace.Context(knowledge, observability.ContextComponent{
+		component := observability.ContextComponent{
 			ComponentKey:    id,
 			Kind:            "KNOWLEDGE",
 			Action:          observability.ContextActionRead,
 			LoadPolicy:      "ON_DEMAND",
 			SelectionReason: "read by the agent during the turn",
-		}))
+		}
+		trace.KnowledgeAccess(turnUID, trace.Context(knowledge, component))
 	}
 	for _, id := range selected.AvailableDocuments {
 		if _, read := reads[id]; read || slices.Contains(selected.LoadedDocuments, id) {
 			continue
 		}
-		trace.Context(knowledge, observability.ContextComponent{
+		component := observability.ContextComponent{
 			ComponentKey:    id,
 			Kind:            "KNOWLEDGE",
 			Action:          observability.ContextActionSkipped,
 			LoadPolicy:      "ON_DEMAND",
 			SelectionReason: "available but no read was observed during this turn",
-		})
+		}
+		trace.Context(knowledge, component)
 	}
 	attrs := map[string]string{
 		"bootstrap_bytes": strconv.Itoa(m.BootstrapBytes), "phase_prompt_bytes": strconv.Itoa(m.PhasePromptBytes),
@@ -755,26 +761,28 @@ func traceTurnContext(trace *tracing.Attempt, span *tracing.Span, m agent.Contex
 	if m.Resumed {
 		action, reason = observability.ContextActionReused, "compatible native session resumed: bootstrap not resent into the conversation (a new Claude process re-applies it to its system prompt, which adds no history)"
 	}
-	trace.Context(span, observability.ContextComponent{
+	component := observability.ContextComponent{
 		ComponentKey:    "bootstrap",
 		Kind:            "BOOTSTRAP",
 		Action:          action,
 		ContentBytes:    &bootstrap,
 		EstimatedTokens: &tokens,
 		SelectionReason: reason,
-	})
+	}
+	trace.Context(span, component)
 	for _, id := range snap.LoadedDocuments {
-		trace.Context(span, observability.ContextComponent{
+		component := observability.ContextComponent{
 			ComponentKey:    id,
 			Kind:            "KNOWLEDGE",
 			Action:          action,
 			LoadPolicy:      "BOOTSTRAP",
 			SelectionReason: reason,
-		})
+		}
+		trace.Context(span, component)
 	}
 	for _, part := range tc.parts {
 		size, estimate := part.bytes, (part.bytes+3)/4
-		trace.Context(span, observability.ContextComponent{
+		component := observability.ContextComponent{
 			ComponentKey:    part.key,
 			Kind:            "PROMPT",
 			Action:          observability.ContextActionInjected,
@@ -782,6 +790,7 @@ func traceTurnContext(trace *tracing.Attempt, span *tracing.Span, m agent.Contex
 			ContentBytes:    &size,
 			EstimatedTokens: &estimate,
 			SelectionReason: part.reason,
-		})
+		}
+		trace.Context(span, component)
 	}
 }

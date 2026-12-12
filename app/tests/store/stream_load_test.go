@@ -63,13 +63,14 @@ func TestStreamingLoadKeepsEveryEventInOrder(t *testing.T) {
 			latencies[i] = make([]time.Duration, 0, perStream)
 			for sequence := 1; sequence <= perStream; sequence++ {
 				begin := time.Now()
-				err := writer.Enqueue(ctx, wfmodel.ExecutionEvent{
+				executionEvent := wfmodel.ExecutionEvent{
 					TurnID:   streamTurn(i),
 					Sequence: sequence,
 					Kind:     "item.completed",
 					Payload:  `[{"Kind":"command","Command":"go test ./..."}]`,
 					At:       "2026-12-01T00:00:00Z",
-				})
+				}
+				err := writer.Enqueue(ctx, executionEvent)
 				if err != nil {
 					t.Errorf("enqueue stream %d event %d: %v", i, sequence, err)
 					return

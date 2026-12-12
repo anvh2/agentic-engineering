@@ -49,14 +49,15 @@ func (s *Service) deliveryInput(ctx context.Context, issueID string) (in deliver
 		if len(repository.Files) == 0 {
 			continue
 		}
-		in.Repositories = append(in.Repositories, deliveryapi.ChangedRepository{
+		changed := deliveryapi.ChangedRepository{
 			ID:             repository.ID,
 			Name:           repository.Name,
 			Path:           repository.Path,
 			BaseCommit:     repository.BaseCommit,
 			SnapshotCommit: repository.SnapshotCommit,
 			PatchSHA256:    repository.PatchSHA256,
-		})
+		}
+		in.Repositories = append(in.Repositories, changed)
 	}
 	s.mu.Unlock()
 	if phase == workflowapi.PhaseAccepted {
@@ -128,13 +129,14 @@ func (s *Service) AcceptWithDelivery(ctx context.Context, issueID, note string, 
 	if inPlace && choice.Policy != delivery.KeepIsolated {
 		return workflowapi.Execution{}, errors.Join(erp.DeliveryInvalid, errors.New(isolatedOnly))
 	}
-	err = s.deliveries.Prepare(ctx, in, deliveryapi.Choice{
+	planChoice := deliveryapi.Choice{
 		Policy:              choice.Policy,
 		Note:                strings.TrimSpace(note),
 		PlanRevision:        choice.PlanRevision,
 		RemoteAuthorized:    choice.RemoteAuthorized,
 		DependencyConfirmed: choice.DependencyConfirmed,
-	})
+	}
+	err = s.deliveries.Prepare(ctx, in, planChoice)
 	if err != nil {
 		return workflowapi.Execution{}, err
 	}

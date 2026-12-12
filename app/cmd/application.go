@@ -91,26 +91,27 @@ func Run() error {
 	workspace.SetCommandTimeout(cfg.WorkspaceCommandTimeout)
 	git := github.New(cache, cfg.GitTimeout, cfg.GitRefsTimeout).WithMaxBytes(cfg.KnowledgeMaxBytes)
 	source := knowledge.NewSource(cache, git)
+	issueSources := desktop.IssueSources{
+		Issues:         app.readyIssues,
+		Conversations:  app.readyConversations,
+		Previews:       app.readyPreviews,
+		Launcher:       app.readyLauncher,
+		Projects:       app.readyProjects,
+		Work:           app.readyWork,
+		Team:           app.readyTeam,
+		Settings:       app.readySettings,
+		Library:        app.readyLibrary,
+		ConfigurePaths: app.team.configure,
+	}
 	handlers := desktopHandlers{
 		Connection: desktop.WithEnvironmentHealth(desktop.NewAgentConnection(app.session, func(ctx context.Context, name, path string) configurationapi.Status {
 			status := discovery.Scan(ctx, name, path)
 			managed.Decorate(ctx, &status)
 			return status
 		}, discovery.ListModels, managed.Install), app.environmentHealth, cfg.DataDir, cfg.CacheDir),
-		Knowledge: desktop.NewKnowledgeSource(app.session, source, log),
-		Console:   desktop.NewHarnessConsole(app.session, app.chat, workspace.Current, workspace.Resolve),
-		Issues: desktop.NewIssueRuntime(app.session, desktop.IssueSources{
-			Issues:         app.readyIssues,
-			Conversations:  app.readyConversations,
-			Previews:       app.readyPreviews,
-			Launcher:       app.readyLauncher,
-			Projects:       app.readyProjects,
-			Work:           app.readyWork,
-			Team:           app.readyTeam,
-			Settings:       app.readySettings,
-			Library:        app.readyLibrary,
-			ConfigurePaths: app.team.configure,
-		}),
+		Knowledge:  desktop.NewKnowledgeSource(app.session, source, log),
+		Console:    desktop.NewHarnessConsole(app.session, app.chat, workspace.Current, workspace.Resolve),
+		Issues:     desktop.NewIssueRuntime(app.session, issueSources),
 		Deliveries: desktop.NewDeliveryRuntime(app.session, app.readyDeliveries),
 		Tracer:     desktop.NewExecutionTracer(app.session, app.readyTracer),
 	}

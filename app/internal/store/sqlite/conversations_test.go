@@ -75,7 +75,7 @@ func newConversationFixture(t *testing.T) *conversationFixture {
 // how a message finds the conversation of the execution that owns it.
 func (f *conversationFixture) objective(t *testing.T, id string) {
 	t.Helper()
-	err := f.db.InsertParticipant(f.ctx, runtimemodel.ParticipantRecord{
+	participant := runtimemodel.ParticipantRecord{
 		ID:           "par_" + id,
 		ObjectiveID:  id,
 		ExecutionUID: conversationExecutionUID,
@@ -83,7 +83,8 @@ func (f *conversationFixture) objective(t *testing.T, id string) {
 		Agent:        "CODEX",
 		Role:         "Developer",
 		Workdir:      "/work",
-	}, f.at)
+	}
+	err := f.db.InsertParticipant(f.ctx, participant, f.at)
 	if err != nil {
 		t.Fatal(err)
 	}

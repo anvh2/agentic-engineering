@@ -299,14 +299,15 @@ func (m *Manager) Start(harness string, consent bool) State {
 		return m.State(harness)
 	}
 	f := &flight{done: make(chan struct{})}
-	f.state.Store(&State{
+	installing := &State{
 		Harness:     harness,
 		Phase:       PhaseInstalling,
 		Component:   a.Adapter.Name,
 		Version:     a.Adapter.Version,
 		License:     a.Adapter.License,
 		LicenseNote: a.Adapter.LicenseNote,
-	})
+	}
+	f.state.Store(installing)
 	m.flights[harness] = f
 	m.running.Add(1) // under mu, so Close cannot be waiting already
 	m.mu.Unlock()
@@ -472,7 +473,7 @@ func (m *Manager) installComponent(ctx context.Context, harness string, a Adapte
 	defer func() { err = errors.Join(err, os.RemoveAll(staging)) }()
 
 	progress := func(done, total int64) {
-		f.state.Store(&State{
+		progress := &State{
 			Harness:     harness,
 			Phase:       PhaseInstalling,
 			Component:   c.Name,
@@ -481,7 +482,8 @@ func (m *Manager) installComponent(ctx context.Context, harness string, a Adapte
 			Total:       total,
 			License:     a.Adapter.License,
 			LicenseNote: a.Adapter.LicenseNote,
-		})
+		}
+		f.state.Store(progress)
 	}
 	progress(0, art.Size)
 	archive := filepath.Join(staging, "artifact")

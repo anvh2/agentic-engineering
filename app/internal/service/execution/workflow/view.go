@@ -172,13 +172,14 @@ func (s *Service) hydrate(ctx context.Context, view workflowapi.Execution, histo
 			return view, err
 		}
 		for _, m := range messages {
-			view.Messages = append(view.Messages, collmodel.ConversationMessage{
+			message := collmodel.ConversationMessage{
 				Seq:  m.Seq,
 				From: m.From,
 				To:   m.To,
 				Body: m.Body,
 				At:   m.CreatedAt.Format(time.RFC3339Nano),
-			})
+			}
+			view.Messages = append(view.Messages, message)
 		}
 	}
 	if view.Reviews, err = s.mailbox.ListReviews(ctx, view.ObjectiveID); err != nil {

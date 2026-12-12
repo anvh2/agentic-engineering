@@ -141,7 +141,7 @@ func saveAgent(t *testing.T, s *Store, uid, username string) {
 
 func insertParticipant(s *Store, id, objective, username, agentID string) error {
 	return s.Transaction(context.Background(), func(tx store.Tx) error {
-		return tx.InsertParticipant(context.Background(), runtimemodel.ParticipantRecord{
+		participant := runtimemodel.ParticipantRecord{
 			ID:           id,
 			ObjectiveID:  objective,
 			ExecutionUID: "ex-" + objective,
@@ -153,7 +153,8 @@ func insertParticipant(s *Store, id, objective, username, agentID string) error 
 			Duty:         runtimemodel.DutyAssignee,
 			Model:        "sonnet",
 			Workdir:      "/w",
-		}, time.Now())
+		}
+		return tx.InsertParticipant(context.Background(), participant, time.Now())
 	})
 }
 

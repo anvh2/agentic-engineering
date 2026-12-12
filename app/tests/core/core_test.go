@@ -498,7 +498,7 @@ func TestLostClaudeTurnDoesNotUnsettleTheNextTurn(t *testing.T) {
 				return u
 			}
 			_, first := f.principal(f.claude)
-			done := report(agent.Usage{
+			spent := agent.Usage{
 				UncachedInput:     i(10),
 				CacheRead:         i(100),
 				CacheWrite:        i(20),
@@ -506,7 +506,8 @@ func TestLostClaudeTurnDoesNotUnsettleTheNextTurn(t *testing.T) {
 				CostUSDEstimate:   c(0.01),
 				SessionCumulative: true,
 				SessionStart:      true,
-			})
+			}
+			done := report(spent)
 			if err := f.svc.FinishTurn(ctx, first.TurnID, runtimeapi.TurnOutcome{
 				Result: agent.TurnResult{Usage: []agent.Usage{done}, NativeSessionID: first.NativeSessionID},
 			}); err != nil {
@@ -519,13 +520,14 @@ func TestLostClaudeTurnDoesNotUnsettleTheNextTurn(t *testing.T) {
 			if n, err := f.svc.RecoverInterrupted(ctx); err != nil || n != 1 {
 				t.Fatalf("recovered %d turns: %v", n, err)
 			}
-			bound := report(agent.Usage{
+			partial := agent.Usage{
 				UncachedInput: i(5),
 				CacheRead:     i(50),
 				CacheWrite:    i(5),
 				Output:        i(5),
 				Partial:       true,
-			})
+			}
+			bound := report(partial)
 			if err := f.svc.RecordLostTurnUsage(ctx, lost.TurnID, []agent.Usage{bound}); err != nil {
 				t.Fatal(err)
 			}

@@ -496,7 +496,7 @@ func (b *bed) restart() {
 	ctx, cancel := context.WithCancel(b.ctx)
 	b.t.Cleanup(cancel)
 	b.git.cancel = cancel
-	service, err := New(ctx, Config{
+	deliveryConfig := Config{
 		Store:    b.db,
 		Git:      b.git,
 		Provider: b.provider,
@@ -511,7 +511,8 @@ func (b *bed) restart() {
 		CheckInterval: time.Minute,
 		Parallelism:   4,
 		Now:           b.clock.Now,
-	})
+	}
+	service, err := New(ctx, deliveryConfig)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -552,14 +553,15 @@ func (b *bed) input(attempt int, dependencies ...delivery.Dependency) deliveryap
 	}
 	for _, id := range b.order {
 		repository := b.repos[id]
-		in.Repositories = append(in.Repositories, deliveryapi.ChangedRepository{
+		changedRepository := deliveryapi.ChangedRepository{
 			ID:             id,
 			Name:           repository.name,
 			Path:           repository.dir,
 			BaseCommit:     repository.reviewed.Base,
 			SnapshotCommit: repository.reviewed.Snapshot,
 			PatchSHA256:    repository.reviewed.PatchSHA256,
-		})
+		}
+		in.Repositories = append(in.Repositories, changedRepository)
 	}
 	return in
 }

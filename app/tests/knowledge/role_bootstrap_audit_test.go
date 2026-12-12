@@ -55,7 +55,7 @@ func TestBootstrapPayloadAudit(t *testing.T) {
 	for _, manifestFirst := range []bool{false, true} {
 		for _, role := range []string{"Developer", "Reviewer"} {
 			for _, languages := range [][]string{{"go"}, {"go", "typescript"}} {
-				preview, err := builder.BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{
+				contextSource := runtimeapi.ExecutionContextSource{
 					Profile: team.Profile{
 						ID:        "audit",
 						Name:      "Audit",
@@ -67,7 +67,8 @@ func TestBootstrapPayloadAudit(t *testing.T) {
 					Phase:         "implement",
 					KnowledgeRoot: root,
 					ManifestFirst: manifestFirst,
-				})
+				}
+				preview, err := builder.BuildExecutionContext(ctx, contextSource)
 				if err != nil {
 					t.Fatal(err)
 				}

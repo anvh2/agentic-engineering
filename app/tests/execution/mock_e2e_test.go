@@ -337,19 +337,20 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		},
 	}
 
-	runner, err := execruntime.Start(ctx, execruntime.Config{
+	runtimeConfig := execruntime.Config{
 		Service:     coreSvc,
 		MCPURL:      "http://127.0.0.1:0/mcp",
 		EvidenceDir: filepath.Join(dir, "evidence"),
 		Adapters:    []execruntime.Adapter{claudeAdapter, codexAdapter},
 		Log:         logr.Discard(),
-	})
+	}
+	runner, err := execruntime.Start(ctx, runtimeConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer runner.Close()
 	mh := &mockHarness{}
-	svc, err := workflow.New(ctx, workflow.Config{
+	workflowConfig := workflow.Config{
 		Turns:       runner,
 		Runtime:     coreSvc.Runtime,
 		Mailbox:     coreSvc.Mailbox,
@@ -362,7 +363,8 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		Harness:     mh.resolve,
 		EvidenceDir: filepath.Join(dir, "evidence"),
 		Log:         logr.Discard(),
-	})
+	}
+	svc, err := workflow.New(ctx, workflowConfig)
 	if err != nil {
 		t.Fatal(err)
 	}

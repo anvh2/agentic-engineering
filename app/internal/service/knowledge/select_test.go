@@ -69,13 +69,14 @@ func TestAssignedStandardsRemainDiscoverableWithAuthoritativeManifest(t *testing
 		{"revision", "developer", "revise"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			selected, err := selectKnowledge(pack, knowledgeapi.KnowledgeContextRequest{
+			contextRequest := knowledgeapi.KnowledgeContextRequest{
 				Role:           tc.role,
 				Languages:      []string{"go"},
 				AssignedGroups: []string{"quality", "operations", "data"},
 				Task:           "Update the issue report",
 				Phase:          tc.phase,
-			})
+			}
+			selected, err := selectKnowledge(pack, contextRequest)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -146,13 +147,14 @@ func TestTaskPhaseDiscoveryPreservesMandatoryAndLanguageStandards(t *testing.T) 
 		},
 	}
 	for _, phase := range []string{"implement", "review", "revise", "complete verification"} {
-		got, err := selectKnowledge(pack, knowledgeapi.KnowledgeContextRequest{
+		contextRequest := knowledgeapi.KnowledgeContextRequest{
 			Role:           "reviewer",
 			Languages:      []string{"go", "typescript"},
 			Task:           "GET health endpoint",
 			Phase:          phase,
 			AssignedGroups: []string{"architecture"},
-		})
+		}
+		got, err := selectKnowledge(pack, contextRequest)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -46,13 +46,14 @@ func loadMigrations() ([]migration, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, migration{
+		loaded := migration{
 			version:      v,
 			name:         n,
 			sql:          string(b),
 			legacyImport: n == "005_import_legacy_desktop_records.sql",
 			repair:       n == repairMigration,
-		})
+		}
+		out = append(out, loaded)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].version < out[j].version })
 	for i, m := range out {

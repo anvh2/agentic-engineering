@@ -93,7 +93,7 @@ func TestChatLaunchMatchesWorkingForTheRole(t *testing.T) {
 	ask := func(role string) {
 		t.Helper()
 		pool.got.Conversation = ""
-		result := service.RunAgentPrompt(context.Background(), chatapi.AgentPrompt{
+		agentPrompt := chatapi.AgentPrompt{
 			Harness:    "Claude",
 			BinaryPath: "/mock/claude",
 			Author:     "Dev",
@@ -103,7 +103,8 @@ func TestChatLaunchMatchesWorkingForTheRole(t *testing.T) {
 				Root:    pack,
 				Role:    role,
 			},
-		}, chatapi.Events{})
+		}
+		result := service.RunAgentPrompt(context.Background(), agentPrompt, chatapi.Events{})
 		if result.Error != "" {
 			t.Fatalf("chat failed: %s", result.Error)
 		}

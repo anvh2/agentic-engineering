@@ -30,22 +30,21 @@ func attemptHistory() workflowapi.Execution {
 		}
 		runs = append(runs, run)
 	}
-	runs = append(runs,
-		workflowapi.Run{
-			TurnID:  "a3-1",
-			Attempt: 3,
-			Purpose: purposeImplement,
-			State:   "SUCCEEDED",
-			Usage:   usage(300, 10),
-		},
-		workflowapi.Run{
-			TurnID:  "a3-2",
-			Attempt: 3,
-			Purpose: purposeReview,
-			State:   "SUCCEEDED",
-			Usage:   usage(900, 20),
-		},
-	)
+	implemented := workflowapi.Run{
+		TurnID:  "a3-1",
+		Attempt: 3,
+		Purpose: purposeImplement,
+		State:   "SUCCEEDED",
+		Usage:   usage(300, 10),
+	}
+	reviewed := workflowapi.Run{
+		TurnID:  "a3-2",
+		Attempt: 3,
+		Purpose: purposeReview,
+		State:   "SUCCEEDED",
+		Usage:   usage(900, 20),
+	}
+	runs = append(runs, implemented, reviewed)
 	return workflowapi.Execution{
 		Attempt:      3,
 		FirstAttempt: 3,

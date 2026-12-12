@@ -27,7 +27,7 @@ func (CodexAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (r
 		homes:   CodexHomes(env["CODEX_HOME"]),
 		started: time.Now(),
 	}
-	outcome, err := RunProcess(ctx, ProcessSpec{
+	process := ProcessSpec{
 		LeaseFiles: leaseFiles,
 		Path:       spec.Binary.Path,
 		Args:       args,
@@ -36,7 +36,8 @@ func (CodexAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (r
 		Stdin:      []byte(spec.Prompt),
 		OnLine:     stream.line,
 		Finished:   func() bool { return stream.completed },
-	})
+	}
+	outcome, err := RunProcess(ctx, process)
 	if err != nil {
 		// An unusable stream must not pass validation. Cancellation is still
 		// classified as interrupted when the launcher returned after SIGINT.

@@ -18,7 +18,7 @@ const pinnedKnowledgeVersion = "1.0.0"
 // LoadAgentKnowledge selects the agent's engineering knowledge for the
 // languages of every repository it will work in.
 func (b *ContextBuilder) LoadAgentKnowledge(ctx context.Context, profile teammodel.Profile, repositoryDirs []string) (runtimeapi.Knowledge, error) {
-	selected, err := b.load(ctx, knowledgeapi.KnowledgeContextRequest{
+	request := knowledgeapi.KnowledgeContextRequest{
 		AgentID:        profile.ID,
 		Root:           profile.KnowledgeRoot,
 		Role:           profile.Role,
@@ -26,7 +26,8 @@ func (b *ContextBuilder) LoadAgentKnowledge(ctx context.Context, profile teammod
 		LanguageDirs:   repositoryDirs,
 		Assigned:       profile.Assigned,
 		AssignedGroups: profile.AssignedGroups,
-	})
+	}
+	selected, err := b.load(ctx, request)
 	if err != nil {
 		return runtimeapi.Knowledge{}, fmt.Errorf("load engineering knowledge: %w", err)
 	}

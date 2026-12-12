@@ -159,7 +159,7 @@ func runModel(t *testing.T, pool *Pool, dir, harness, model, resume string) (str
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	var text string
-	_, err := pool.Run(ctx, Prompt{
+	turnPrompt := Prompt{
 		Harness:         harness,
 		NativePath:      filepath.Join(dir, strings.ToLower(harness)),
 		Directory:       dir,
@@ -168,7 +168,8 @@ func runModel(t *testing.T, pool *Pool, dir, harness, model, resume string) (str
 		Conversation:    "chat",
 		Model:           model,
 		ResumeSessionID: resume,
-	}, func(update Update) { text += update.Text }, nil)
+	}
+	_, err := pool.Run(ctx, turnPrompt, func(update Update) { text += update.Text }, nil)
 	return text, err
 }
 

@@ -104,13 +104,14 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 		result.Recipients = append(result.Recipients, p.profile.Username)
 	}
 	if e.view.ObjectiveID == "" {
-		e.queued = append(e.queued, queuedComment{
+		queued := queuedComment{
 			ID:       requestID,
 			Body:     body,
 			AgentIDs: agentIDs,
 			Typed:    attempt > 0,
 			Attempt:  e.view.Attempt,
-		})
+		}
+		e.queued = append(e.queued, queued)
 		result.Delivery = "on_retry"
 		if e.running {
 			result.Delivery = "queued"

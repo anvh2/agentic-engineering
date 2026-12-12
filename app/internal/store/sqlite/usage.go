@@ -26,7 +26,7 @@ func (s *Store) turnUsage(ctx context.Context, turns []runtimemodel.TurnSummary)
 		return nil, err
 	}
 	for _, row := range rows {
-		usage[*row.TurnID] = append(usage[*row.TurnID], observability.TurnUsageSummary{
+		turnSummary := observability.TurnUsageSummary{
 			Provider:      row.Provider,
 			Model:         row.Model,
 			UncachedInput: row.UncachedInput,
@@ -38,7 +38,8 @@ func (s *Store) turnUsage(ctx context.Context, turns []runtimemodel.TurnSummary)
 			CostKind:      row.CostKind,
 			PeakContext:   row.PeakContext,
 			Coverage:      row.Coverage,
-		})
+		}
+		usage[*row.TurnID] = append(usage[*row.TurnID], turnSummary)
 	}
 	return usage, nil
 }

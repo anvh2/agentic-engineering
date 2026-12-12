@@ -77,7 +77,7 @@ func (s *Service) turnKnowledge(ctx context.Context, e *execution, p *participan
 	if err != nil {
 		return runtimeapi.Knowledge{}, err
 	}
-	preview, err := s.contextBuilder.BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{
+	previewSource := runtimeapi.ExecutionContextSource{
 		Profile:            p.profile,
 		Project:            e.projectSnapshot,
 		RepositoryDirs:     dirs,
@@ -85,7 +85,8 @@ func (s *Service) turnKnowledge(ctx context.Context, e *execution, p *participan
 		Phase:              phase,
 		KnowledgeDirectory: knowledgeDir,
 		ManifestFirst:      s.manifestFirst(ctx),
-	})
+	}
+	preview, err := s.contextBuilder.BuildExecutionContext(ctx, previewSource)
 	if err != nil {
 		return runtimeapi.Knowledge{}, err
 	}

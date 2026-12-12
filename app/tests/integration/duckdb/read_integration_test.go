@@ -133,7 +133,7 @@ func TestContextStatesPersistAndReplay(t *testing.T) {
 		observability.ContextActionRead, observability.ContextActionSkipped,
 	}
 	for i, state := range states {
-		batch.Context = append(batch.Context, observability.ContextComponent{
+		component := observability.ContextComponent{
 			UID:          "state-" + string(state),
 			SpanUID:      "span-1",
 			ComponentKey: "doc-" + string(state),
@@ -141,7 +141,8 @@ func TestContextStatesPersistAndReplay(t *testing.T) {
 			Action:       state,
 			Source:       observability.SourceAeRuntime,
 			OccurredAt:   batch.Trace.StartedAt.Add(time.Duration(i) * time.Second),
-		})
+		}
+		batch.Context = append(batch.Context, component)
 	}
 	for i := 0; i < 2; i++ {
 		if err := store.Ingest(t.Context(), batch); err != nil {

@@ -218,13 +218,14 @@ func (s *Service) recordLocked(e *execution, kind, actor, text string) {
 	if n := len(e.view.Activity); n > 0 {
 		seq = e.view.Activity[n-1].Seq + 1
 	}
-	e.view.Activity = append(e.view.Activity, workflowapi.Activity{
+	activity := workflowapi.Activity{
 		Seq:   seq,
 		At:    now(),
 		Kind:  kind,
 		Actor: actor,
 		Text:  text,
-	})
+	}
+	e.view.Activity = append(e.view.Activity, activity)
 	e.unsaved = true
 	if over := len(e.view.Activity) - maxActivity; over > 0 {
 		e.view.Activity = slices.Delete(e.view.Activity, 0, over)

@@ -212,7 +212,7 @@ func project(d observability.TraceDetail, live observabilityapi.IssueState) *tra
 		Truncated:      append([]string{}, d.Truncated...),
 	}
 	for _, s := range d.Spans {
-		out.Spans = append(out.Spans, tracerapi.Span{
+		span := tracerapi.Span{
 			ID:         s.UID,
 			ParentID:   s.ParentUID,
 			Name:       s.Name,
@@ -222,20 +222,22 @@ func project(d observability.TraceDetail, live observabilityapi.IssueState) *tra
 			StartMS:    rel(s.StartedAt),
 			DurationMS: s.DurationMS,
 			Attributes: nonNil(s.Attributes),
-		})
+		}
+		out.Spans = append(out.Spans, span)
 	}
 	for _, e := range d.Events {
-		out.Events = append(out.Events, tracerapi.Event{
+		event := tracerapi.Event{
 			ID:         e.UID,
 			SpanID:     e.SpanUID,
 			Name:       e.Name,
 			AtMS:       rel(e.OccurredAt),
 			Source:     string(e.Source),
 			Attributes: nonNil(e.Attributes),
-		})
+		}
+		out.Events = append(out.Events, event)
 	}
 	for _, u := range d.Usage {
-		out.Usage = append(out.Usage, tracerapi.Usage{
+		usage := tracerapi.Usage{
 			SpanID:              u.SpanUID,
 			Provider:            u.Provider,
 			Model:               u.Model,
@@ -247,10 +249,11 @@ func project(d observability.TraceDetail, live observabilityapi.IssueState) *tra
 			CostMicroUSD:        u.CostMicroUSD,
 			CostKind:            string(u.CostKind),
 			Simulated:           u.Provider == observability.ProviderAgentMock,
-		})
+		}
+		out.Usage = append(out.Usage, usage)
 	}
 	for _, c := range d.Context {
-		out.Context = append(out.Context, tracerapi.ContextItem{
+		item := tracerapi.ContextItem{
 			ID:              c.UID,
 			SpanID:          c.SpanUID,
 			Key:             c.ComponentKey,
@@ -261,7 +264,8 @@ func project(d observability.TraceDetail, live observabilityapi.IssueState) *tra
 			EstimatedTokens: c.EstimatedTokens,
 			Reason:          c.SelectionReason,
 			Source:          string(c.Source),
-		})
+		}
+		out.Context = append(out.Context, item)
 	}
 	for _, a := range d.Agents {
 		out.Agents = append(out.Agents, tracerapi.Agent{ID: a.UID, AgentID: a.AgentUID, Role: a.Role, Harness: a.Harness})

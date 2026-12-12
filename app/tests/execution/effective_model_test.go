@@ -25,13 +25,14 @@ func initObserver(model string) func(context.Context, agent.TurnSpec) ([]agent.E
 }
 
 func TestEffortEvidenceSeparatesRequestedFromObserved(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{
+	fixtureOptions := execfixture.Options{
 		AssigneeHarness: teammodel.HarnessClaude,
 		ReviewerHarness: teammodel.HarnessCodex,
 		AssigneeEffort:  "high",
 		ReviewerEffort:  "xhigh",
 		Description:     testCriteria,
-	})
+	}
+	f := execfixture.New(t, fixtureOptions)
 	implement := f.Implement(change)
 	implement.Observe = func(_ context.Context, spec agent.TurnSpec) ([]agent.Event, error) {
 		if spec.Effort != "high" {

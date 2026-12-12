@@ -70,14 +70,15 @@ func (s *Store) ListObjectiveParticipants(ctx context.Context, objectiveID strin
 	}
 	var participants []runtimemodel.Participant
 	for _, row := range rows {
-		participants = append(participants, runtimemodel.Participant{
+		participant := runtimemodel.Participant{
 			Username: row.Username,
 			Agent:    row.Agent,
 			AgentID:  row.AgentID,
 			Name:     row.AgentName,
 			Role:     row.Role,
 			Duty:     row.Duty,
-		})
+		}
+		participants = append(participants, participant)
 	}
 	return participants, nil
 }

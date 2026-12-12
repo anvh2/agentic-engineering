@@ -111,13 +111,14 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 	root := knowledgePack(t)
 	ask := func(service *chat.Service, text string) chatapi.Result {
 		request := knowledgeapi.KnowledgeContextRequest{AgentID: agentID, Root: root, Role: "Developer"}
-		return service.RunAgentPrompt(ctx, chatapi.AgentPrompt{
+		agentPrompt := chatapi.AgentPrompt{
 			Harness:    "Claude",
 			BinaryPath: binary,
 			Author:     "Emma",
 			Knowledge:  request,
 			Text:       text,
-		}, chatapi.Events{})
+		}
+		return service.RunAgentPrompt(ctx, agentPrompt, chatapi.Events{})
 	}
 	if result := ask(service, "first question"); result.Error != "" || result.Output != "Looking." {
 		t.Fatalf("result = %+v", result)
@@ -262,13 +263,14 @@ func TestHarnessSessionIsResumedWithRecapOnlyAsFallback(t *testing.T) {
 		service := chat.New(chat.Config{Timeout: 30 * time.Second, CacheDir: dir}, logr.Discard(), pool, knowledge.BuildKnowledgeContext)
 		service.UseHistory(db)
 		request := knowledgeapi.KnowledgeContextRequest{AgentID: agentID, Root: root, Role: role}
-		return service.RunAgentPrompt(ctx, chatapi.AgentPrompt{
+		agentPrompt := chatapi.AgentPrompt{
 			Harness:    "Claude",
 			BinaryPath: binary,
 			Author:     "Emma",
 			Knowledge:  request,
 			Text:       text,
-		}, chatapi.Events{
+		}
+		return service.RunAgentPrompt(ctx, agentPrompt, chatapi.Events{
 			Chat: func(_, kind, body string) {
 				if kind == "activity" {
 					activity = append(activity, body)

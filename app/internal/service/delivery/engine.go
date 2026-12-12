@@ -217,13 +217,14 @@ func (s *Service) step(ctx context.Context, g delivery.Group, r delivery.Reposit
 // move writes one status change with its audit event.
 func (s *Service) move(ctx context.Context, g delivery.Group, r delivery.RepositoryDelivery, to delivery.RepositoryStatus, set delivery.Fields, event delivery.Event) (delivery.RepositoryDelivery, error) {
 	logger := s.log.WithName("Service.move").WithValues("repository", r.Path, "from", r.Status, "to", to)
-	updated, err := s.store.ChangeRepository(ctx, delivery.Change{
+	observed := delivery.Change{
 		UID:   r.UID,
 		From:  r.Status,
 		To:    to,
 		Set:   set,
 		Event: event,
-	})
+	}
+	updated, err := s.store.ChangeRepository(ctx, observed)
 	if err != nil {
 		logger.Error(err, "Store.ChangeRepository")
 		return r, err
@@ -526,13 +527,14 @@ func (s *Service) openPullRequest(ctx context.Context, g delivery.Group, r deliv
 		return s.failOperation(ctx, g, r, delivery.CreatePullRequest, err)
 	}
 	if !found {
-		pr, err = s.provider.CreateDraft(ctx, remote.CreateRequest{
+		createRequest := remote.CreateRequest{
 			Repository: repository,
 			Base:       r.TargetBranch,
 			Head:       r.DeliveryBranch,
 			Title:      g.Plan.Subject,
 			Body:       "Delivered by Agentic Engineering from the reviewed snapshot " + r.SnapshotCommit + ".\n\nThis draft is merged only after separate authorization of its exact head.",
-		})
+		}
+		pr, err = s.provider.CreateDraft(ctx, createRequest)
 		if err != nil {
 			logger.Error(err, "Provider.CreateDraft")
 			return s.failOperation(ctx, g, r, delivery.CreatePullRequest, err)

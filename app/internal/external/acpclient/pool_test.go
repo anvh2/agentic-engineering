@@ -305,7 +305,7 @@ func runLaunch(t *testing.T, pool *Pool, dir, harness, resume string, launch age
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	var text string
-	_, err := pool.Run(ctx, Prompt{
+	turnPrompt := Prompt{
 		Harness:         harness,
 		NativePath:      filepath.Join(dir, strings.ToLower(harness)),
 		Directory:       dir,
@@ -314,7 +314,8 @@ func runLaunch(t *testing.T, pool *Pool, dir, harness, resume string, launch age
 		Conversation:    "chat",
 		ResumeSessionID: resume,
 		Launch:          launch,
-	}, func(update Update) { text += update.Text }, nil)
+	}
+	_, err := pool.Run(ctx, turnPrompt, func(update Update) { text += update.Text }, nil)
 	return text, err
 }
 

@@ -110,13 +110,14 @@ func TestBuildKnowledgeContextSelectsByRoleAndLanguage(t *testing.T) {
 	}
 	docs["knowledge/ENGINEERING.md"] = "---\ntitle: Core\n---\n# DNA"
 	root := writeKnowledgeFixture(t, entries, docs)
-	ctx, err := BuildKnowledgeContext(context.Background(), knowledgeapi.KnowledgeContextRequest{
+	contextRequest := knowledgeapi.KnowledgeContextRequest{
 		AgentID:   "emma",
 		Root:      root,
 		Role:      "Developer",
 		Languages: []string{"go"},
 		Assigned:  []string{"skill"},
-	})
+	}
+	ctx, err := BuildKnowledgeContext(context.Background(), contextRequest)
 	if err != nil {
 		t.Fatal(err)
 	}

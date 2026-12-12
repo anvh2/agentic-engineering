@@ -21,13 +21,14 @@ func TestLeaseIsHeldByASurvivingNativeProcess(t *testing.T) {
 	started := make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
-		_, err := RunProcess(ctx, ProcessSpec{
+		process := ProcessSpec{
 			Path:       "/bin/sh",
 			Args:       []string{"-c", "echo ready; exec sleep 30"},
 			LeaseFiles: []*os.File{lease},
 			OnLine:     func([]byte) { close(started) },
 			Grace:      time.Second,
-		})
+		}
+		_, err := RunProcess(ctx, process)
 		done <- err
 	}()
 	select {

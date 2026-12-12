@@ -33,13 +33,14 @@ func (s *Service) settleDeliveries(ctx context.Context, p *participant, messages
 		if m.Seq == 0 {
 			continue // checkpointed before deliveries were recorded
 		}
-		settled = append(settled, collmodel.MessageDelivery{
+		messageDelivery := collmodel.MessageDelivery{
 			MessageSeq: m.Seq,
 			Recipient:  p.profile.Username,
 			Status:     status,
 			TurnID:     turnID,
 			Error:      reason,
-		})
+		}
+		settled = append(settled, messageDelivery)
 	}
 	if len(settled) == 0 {
 		return

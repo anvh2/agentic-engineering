@@ -69,7 +69,7 @@ func claudeModels(parent context.Context, binaryPath string) ([]ModelOption, err
 		replied  = make(chan struct{})
 		once     sync.Once
 	)
-	result, runErr := agent.RunProcess(ctx, agent.ProcessSpec{
+	process := agent.ProcessSpec{
 		Path:      binaryPath,
 		Args:      []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"},
 		Env:       agent.CleanEnv(nil),
@@ -113,7 +113,8 @@ func claudeModels(parent context.Context, binaryPath string) ([]ModelOption, err
 			}
 			once.Do(func() { close(replied) })
 		},
-	})
+	}
+	result, runErr := agent.RunProcess(ctx, process)
 	if err := errors.Join(runErr, replyErr); err != nil {
 		return nil, fmt.Errorf("list Claude models: %w", err)
 	}

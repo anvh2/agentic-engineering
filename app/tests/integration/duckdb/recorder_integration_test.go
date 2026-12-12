@@ -36,13 +36,14 @@ func TestCrashLeavesRunningTraceThatReconcilesAsInterrupted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	attempt := recorder.Begin(tracing.AttemptInfo{
+	attemptInfo := tracing.AttemptInfo{
 		ProjectUID:   "p",
 		IssueUID:     "i",
 		ExecutionUID: "e",
 		Attempt:      1,
 		Name:         "Crash",
-	})
+	}
+	attempt := recorder.Begin(attemptInfo)
 	done := attempt.Start(attempt.Root(), "PREPARATION", "execution.prepare", observability.SourceAeRuntime, "", nil)
 	done.End(observability.SpanStatusSucceeded, nil)
 	attempt.Start(attempt.Root(), "AGENT", "agent.turn", observability.SourceAeRuntime, "turn:1", nil) // never ends
@@ -101,13 +102,14 @@ func TestReplayedTelemetryNeverDoubleCountsUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := int64(10)
-	attempt := recorder.Begin(tracing.AttemptInfo{
+	attemptInfo := tracing.AttemptInfo{
 		ProjectUID:   "p",
 		IssueUID:     "i",
 		ExecutionUID: "e",
 		Attempt:      1,
 		Name:         "Replay",
-	})
+	}
+	attempt := recorder.Begin(attemptInfo)
 	model := attempt.Start(attempt.Root(), "MODEL", "model.usage", observability.SourceNativeHarness, "model:t1", nil)
 	for i := 0; i < 3; i++ { // the same events delivered three times
 		attempt.Usage(model, observability.Usage{Provider: "CLAUDE", Model: "m", OutputTokens: &out})

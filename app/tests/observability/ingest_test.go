@@ -84,13 +84,14 @@ func newRig(t *testing.T, cfg tracing.Config, gate chan struct{}) *rig {
 		ingestor.Close()
 		_ = recorder.Close(ctx)
 	})
-	attempt := recorder.Begin(tracing.AttemptInfo{
+	attemptInfo := tracing.AttemptInfo{
 		ProjectUID:   "p",
 		IssueUID:     "i",
 		ExecutionUID: "e",
 		Attempt:      1,
 		Name:         "Run",
-	})
+	}
+	attempt := recorder.Begin(attemptInfo)
 	agentSpan := attempt.Start(attempt.Root(), "AGENT", "agent", observability.SourceAeRuntime, "agent", nil)
 	return &rig{recorder, ingestor, receiver, sink, attempt, agentSpan}
 }

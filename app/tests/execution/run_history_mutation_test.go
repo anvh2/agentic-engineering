@@ -73,14 +73,15 @@ func runIdentity(runs []workflowapi.Run) [][]string {
 // runs stay attributed to the same agents. agent_run_snapshots used to copy
 // this record; its sources are never updated.
 func TestRunHistoryKeepsItsConfigurationWhenTheAgentChanges(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{
+	fixtureOptions := execfixture.Options{
 		AssigneeHarness: team.HarnessClaude,
 		ReviewerHarness: team.HarnessCodex,
 		AssigneeEffort:  "high",
 		ReviewerEffort:  "xhigh",
 		Languages:       []string{"go"},
 		Description:     testCriteria,
-	})
+	}
+	f := execfixture.New(t, fixtureOptions)
 	ctx := context.Background()
 	assignee, reviewer := f.Assignee, f.Reviewer
 	assignee.Model = "sonnet"

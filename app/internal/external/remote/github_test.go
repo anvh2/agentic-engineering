@@ -62,13 +62,14 @@ func TestFindPullRequestPrefersOpenAndMatchingBranch(t *testing.T) {
 func TestCreateDraftNeverBuildsOptionsFromInput(t *testing.T) {
 	listing := `[{"number":7,"url":"https://github.com/org/repo/pull/7","headRefOid":"` + head + `","headRefName":"delivery/x","baseRefName":"main","state":"OPEN","isDraft":true}]`
 	s := &script{t: t, replies: []string{"https://github.com/org/repo/pull/7\n", listing}}
-	got, err := NewGitHubWithRunner(s.run).CreateDraft(context.Background(), CreateRequest{
+	createRequest := CreateRequest{
 		Repository: repository,
 		Base:       "main",
 		Head:       "delivery/x",
 		Title:      "--web",
 		Body:       "--repo=evil/repo",
-	})
+	}
+	got, err := NewGitHubWithRunner(s.run).CreateDraft(context.Background(), createRequest)
 	if err != nil || got.Number != 7 || got.Head != head {
 		t.Fatalf("CreateDraft() = %+v, %v", got, err)
 	}

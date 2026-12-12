@@ -260,13 +260,14 @@ func (r *requestRecords) add(entry rolloutLine) {
 		r.total = *p.TurnTokenUsage
 	}
 	r.broken = r.broken || !reconciled
-	r.requests = append(r.requests, RolloutRequest{
+	request := RolloutRequest{
 		ResponseID: p.ResponseID,
 		Model:      p.Model,
 		Usage:      *p.Usage,
 		ToolCalls:  r.tools,
 		Reconciled: reconciled,
-	})
+	}
+	r.requests = append(r.requests, request)
 	r.tools = 0
 }
 
@@ -510,7 +511,7 @@ func resolveBatch(callID, script string, rawOutput json.RawMessage) ([]RolloutCo
 			// A command whose result cannot be read keeps no invented exit status.
 			result = batchResult{}
 		}
-		out = append(out, RolloutCommand{
+		recorded := RolloutCommand{
 			CallID:       callID,
 			Index:        i,
 			Size:         len(results),
@@ -518,7 +519,8 @@ func resolveBatch(callID, script string, rawOutput json.RawMessage) ([]RolloutCo
 			CommandKnown: isKnown,
 			ExitCode:     result.ExitCode,
 			Output:       result.Output,
-		})
+		}
+		out = append(out, recorded)
 	}
 	if !aligned && !allKnown(out) {
 		return out, "a code-mode script's commands could not be matched to their results"

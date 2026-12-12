@@ -55,13 +55,14 @@ func TestNativeRequestAndToolEventsAreDurablyIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	attempt := recorder.Begin(tracing.AttemptInfo{
+	attemptInfo := tracing.AttemptInfo{
 		ProjectUID:   "p",
 		IssueUID:     "i",
 		ExecutionUID: "e",
 		Attempt:      1,
 		Name:         "Run",
-	})
+	}
+	attempt := recorder.Begin(attemptInfo)
 	first := attempt.Start(attempt.Root(), "AGENT", "agent.turn", observability.SourceAeRuntime, "turn:1", nil)
 	second := attempt.Start(attempt.Root(), "AGENT", "agent.turn", observability.SourceAeRuntime, "turn:2", nil)
 	first.EventOnce("model.request", "msg_1", map[string]string{"message_id": "msg_1"})

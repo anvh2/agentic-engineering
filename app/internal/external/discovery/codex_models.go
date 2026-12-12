@@ -122,7 +122,7 @@ func readCodexAccount(parent context.Context, binaryPath string) (codexAccount, 
 		replied     = make(chan struct{})
 		once        sync.Once
 	)
-	result, runErr := agent.RunProcess(ctx, agent.ProcessSpec{
+	process := agent.ProcessSpec{
 		Path:      binaryPath,
 		Args:      []string{"app-server", "--listen", "stdio://"},
 		Env:       agent.CleanEnv(nil),
@@ -164,7 +164,8 @@ func readCodexAccount(parent context.Context, binaryPath string) (codexAccount, 
 				once.Do(func() { close(replied) })
 			}
 		},
-	})
+	}
+	result, runErr := agent.RunProcess(ctx, process)
 	if err := errors.Join(runErr, protocolErr); err != nil {
 		return codexAccount{}, fmt.Errorf("inspect Codex model catalog: %w", err)
 	}

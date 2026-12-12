@@ -133,7 +133,7 @@ func (f *deliveryFixture) plan(policy delivery.Policy, attempt int, dependencies
 		group.RemoteAuthorization = delivery.RemotePushAndDraftPR
 	}
 	for _, repository := range plan.Repositories {
-		group.Repositories = append(group.Repositories, delivery.RepositoryDelivery{
+		repositoryDelivery := delivery.RepositoryDelivery{
 			UID:            "repo-" + repository.ID + "-" + group.UID,
 			RepositoryID:   repository.ID,
 			Path:           repository.Path,
@@ -143,7 +143,8 @@ func (f *deliveryFixture) plan(policy delivery.Policy, attempt int, dependencies
 			PatchSHA256:    repository.PatchSHA256,
 			TargetBranch:   repository.TargetBranch,
 			DeliveryBranch: repository.DeliveryBranch,
-		})
+		}
+		group.Repositories = append(group.Repositories, repositoryDelivery)
 	}
 	return group
 }
@@ -171,7 +172,7 @@ func (f *deliveryFixture) issueStatus() workmodel.Status {
 }
 
 func (f *deliveryFixture) change(uid string, from, to delivery.RepositoryStatus, set delivery.Fields) (delivery.RepositoryDelivery, error) {
-	return f.db.ChangeRepository(f.ctx, delivery.Change{
+	change := delivery.Change{
 		UID:  uid,
 		From: from,
 		To:   to,
@@ -181,7 +182,8 @@ func (f *deliveryFixture) change(uid string, from, to delivery.RepositoryStatus,
 			Actor:   delivery.ActorRuntime,
 			Summary: string(from) + " to " + string(to),
 		},
-	})
+	}
+	return f.db.ChangeRepository(f.ctx, change)
 }
 
 func TestKeepIsolatedCompletesAtAcceptanceAndMarksTheIssueDone(t *testing.T) {
@@ -374,26 +376,28 @@ func TestRecoveryRevisionBindsRetries(t *testing.T) {
 		t.Fatalf("failure = %+v, %v", failed.Recovery, err)
 	}
 	stale := 0
-	_, err = f.db.ChangeRepository(f.ctx, delivery.Change{
+	retry := delivery.Change{
 		UID:                      uid,
 		From:                     delivery.Failed,
 		To:                       delivery.Pending,
 		ExpectedRecoveryRevision: &stale,
 		Set:                      delivery.Fields{Recovery: &delivery.Recovery{Class: delivery.RecoveryNone}},
 		Event:                    delivery.Event{Kind: "RETRY", Actor: delivery.ActorDirector},
-	})
+	}
+	_, err = f.db.ChangeRepository(f.ctx, retry)
 	if !errors.Is(err, store.ErrStale) {
 		t.Fatalf("a retry of an older failure was accepted: %v", err)
 	}
 	current := failed.Recovery.Revision
-	retried, err := f.db.ChangeRepository(f.ctx, delivery.Change{
+	change := delivery.Change{
 		UID:                      uid,
 		From:                     delivery.Failed,
 		To:                       delivery.Pending,
 		ExpectedRecoveryRevision: &current,
 		Set:                      delivery.Fields{Recovery: &delivery.Recovery{Class: delivery.RecoveryNone}},
 		Event:                    delivery.Event{Kind: "RETRY", Actor: delivery.ActorDirector},
-	})
+	}
+	retried, err := f.db.ChangeRepository(f.ctx, change)
 	if err != nil || retried.Status != delivery.Pending || retried.Recovery.Revision != 2 || retried.Recovery.Class != delivery.RecoveryNone {
 		t.Fatalf("retry = %+v, %v", retried, err)
 	}
@@ -481,13 +485,14 @@ func TestGatesAreSeparateRowsWithPolicyAwareInitialStatus(t *testing.T) {
 				t.Fatalf("stages: lib %d, api %d", lib.Stage, api.Stage)
 			}
 			event := delivery.Event{Kind: "GATE_PASSED", Actor: delivery.ActorRuntime, Summary: "Upstream merged."}
-			err := f.db.ChangeGate(f.ctx, delivery.GateChange{
+			gateChange := delivery.GateChange{
 				DownstreamUID: api.UID,
 				UpstreamUID:   lib.UID,
 				Kind:          delivery.UpstreamMerge,
 				Status:        delivery.GatePassed,
 				Event:         &event,
-			})
+			}
+			err := f.db.ChangeGate(f.ctx, gateChange)
 			if err != nil {
 				t.Fatal(err)
 			}

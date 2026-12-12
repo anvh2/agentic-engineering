@@ -74,14 +74,15 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 				s.endStep(e, build, buildParent, err)
 				return err
 			}
-			snap, err := s.contextBuilder.BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{
+			preview := runtimeapi.ExecutionContextSource{
 				Profile:            p.profile,
 				Project:            e.projectSnapshot,
 				RepositoryDirs:     dirs,
 				Task:               e.request.Title + " " + e.request.Description,
 				Phase:              initialPurpose(p),
 				KnowledgeDirectory: knowledgeDir,
-			})
+			}
+			snap, err := s.contextBuilder.BuildExecutionContext(ctx, preview)
 			if err != nil {
 				logger.Error(err, "BuildExecutionContext", "agent_id", p.profile.ID)
 				s.endStep(e, build, buildParent, err)
@@ -116,7 +117,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 
 	input := runtimeapi.ObjectiveInput{ExecutionUID: e.uid}
 	for _, p := range members {
-		input.Participants = append(input.Participants, runtimeapi.ParticipantInput{
+		participant := runtimeapi.ParticipantInput{
 			Agent:         strings.ToUpper(p.profile.Harness),
 			AgentID:       p.profile.ID,
 			Name:          p.profile.Name,
@@ -128,7 +129,8 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 			Languages:     p.profile.Languages,
 			Assigned:      p.profile.Assigned,
 			Workdir:       e.checkouts[0].Dir,
-		})
+		}
+		input.Participants = append(input.Participants, participant)
 	}
 	objective, err := s.runtime.CreateObjective(ctx, input)
 	if err != nil {
