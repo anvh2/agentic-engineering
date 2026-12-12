@@ -3,12 +3,12 @@ package issues_test
 import (
 	"context"
 	"encoding/json"
-	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"os"
 	"path/filepath"
 	"sort"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
