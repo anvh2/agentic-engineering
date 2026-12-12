@@ -71,27 +71,26 @@ type commentReceipt struct {
 // ExecutionCheckpoint is the JSON stored in store.ExecutionCheckpoint.Data and
 // restored by New. It is exported so recovery tests can seed a stored execution.
 type ExecutionCheckpoint struct {
-	View             Execution                             `json:"view"`
-	Request          StartRequest                          `json:"request"`
-	Assignee         participantCheckpoint                 `json:"assignee"`
-	Reviewer         participantCheckpoint                 `json:"reviewer"`
-	Checkouts        []workspace.Checkout                  `json:"checkouts"`
-	Prepared         bool                                  `json:"prepared"`
-	Submitted        bool                                  `json:"submitted"`
-	Verdict          core.Verdict                          `json:"verdict"`
-	Trees            []string                              `json:"trees"`
-	Pending          map[core.Duty][]pendingMessage        `json:"pending"`
-	Queued           []queuedComment                       `json:"queued"`
-	CommentsSeen     map[string]bool                       `json:"commentsSeen"`
-	Receipts         map[string]commentReceipt             `json:"receipts,omitempty"`
-	ProjectSnapshot  *working.Project                      `json:"projectSnapshot,omitempty"`
-	ContextSnapshots map[core.Duty]ExecutionContextPreview `json:"contextSnapshots,omitempty"`
-	RequestID        string                                `json:"requestId,omitempty"`
-	Requests         map[string]bool                       `json:"requests,omitempty"`
-	History          []string                              `json:"history,omitempty"`
-	PriorRuns        int                                   `json:"priorRuns,omitempty"`
-	Rejection        *rejection                            `json:"rejection,omitempty"`
-	Summarized       string                                `json:"summarized,omitempty"`
+	View            Execution                      `json:"view"`
+	Request         StartRequest                   `json:"request"`
+	Assignee        participantCheckpoint          `json:"assignee"`
+	Reviewer        participantCheckpoint          `json:"reviewer"`
+	Checkouts       []workspace.Checkout           `json:"checkouts"`
+	Prepared        bool                           `json:"prepared"`
+	Submitted       bool                           `json:"submitted"`
+	Verdict         core.Verdict                   `json:"verdict"`
+	Trees           []string                       `json:"trees"`
+	Pending         map[core.Duty][]pendingMessage `json:"pending"`
+	Queued          []queuedComment                `json:"queued"`
+	CommentsSeen    map[string]bool                `json:"commentsSeen"`
+	Receipts        map[string]commentReceipt      `json:"receipts,omitempty"`
+	ProjectSnapshot *working.Project               `json:"projectSnapshot,omitempty"`
+	RequestID       string                         `json:"requestId,omitempty"`
+	Requests        map[string]bool                `json:"requests,omitempty"`
+	History         []string                       `json:"history,omitempty"`
+	PriorRuns       int                            `json:"priorRuns,omitempty"`
+	Rejection       *rejection                     `json:"rejection,omitempty"`
+	Summarized      string                         `json:"summarized,omitempty"`
 }
 
 func (s *Service) persistLocked(e *execution) error {
@@ -110,7 +109,12 @@ func (s *Service) persistLocked(e *execution) error {
 			Version:     e.version,
 			Data:        data,
 		}
-		err = s.durable.SaveExecution(ctx, record)
+		if e.snapshotsUnsaved {
+			record.ContextSnapshots, err = json.Marshal(e.contextSnapshots)
+		}
+		if err == nil {
+			err = s.durable.SaveExecution(ctx, record)
+		}
 	}
 	if err != nil {
 		s.log.Error(err, "commit execution checkpoint", "issue_id", e.view.IssueID)
@@ -126,7 +130,7 @@ func (s *Service) persistLocked(e *execution) error {
 	}
 	e.version++
 	e.persistErr = nil
-	e.unsaved = false
+	e.unsaved, e.snapshotsUnsaved = false, false
 	s.notify(e.view.IssueID)
 	return nil
 }
@@ -150,27 +154,26 @@ func (e *execution) checkpoint() ([]byte, error) {
 		view.Repositories[i].Patch = ""
 	}
 	return json.Marshal(ExecutionCheckpoint{
-		View:             view,
-		Request:          e.request,
-		Assignee:         e.assignee.checkpoint(),
-		Reviewer:         e.reviewer.checkpoint(),
-		Checkouts:        e.checkouts,
-		Prepared:         e.prepared,
-		Submitted:        e.submitted,
-		Verdict:          e.verdict,
-		Trees:            e.trees,
-		Pending:          e.pending,
-		Queued:           e.queued,
-		CommentsSeen:     e.commentsSeen,
-		Receipts:         e.receipts,
-		ProjectSnapshot:  e.projectSnapshot,
-		ContextSnapshots: e.contextSnapshots,
-		RequestID:        e.requestID,
-		Requests:         e.requests,
-		History:          e.history,
-		PriorRuns:        e.priorRuns,
-		Rejection:        e.rejection,
-		Summarized:       e.summarized,
+		View:            view,
+		Request:         e.request,
+		Assignee:        e.assignee.checkpoint(),
+		Reviewer:        e.reviewer.checkpoint(),
+		Checkouts:       e.checkouts,
+		Prepared:        e.prepared,
+		Submitted:       e.submitted,
+		Verdict:         e.verdict,
+		Trees:           e.trees,
+		Pending:         e.pending,
+		Queued:          e.queued,
+		CommentsSeen:    e.commentsSeen,
+		Receipts:        e.receipts,
+		ProjectSnapshot: e.projectSnapshot,
+		RequestID:       e.requestID,
+		Requests:        e.requests,
+		History:         e.history,
+		PriorRuns:       e.priorRuns,
+		Rejection:       e.rejection,
+		Summarized:      e.summarized,
 	})
 }
 
@@ -216,29 +219,33 @@ func (s *Service) restoreExecution(ctx context.Context, record store.ExecutionCh
 		return nil, fmt.Errorf("%w: the checkpoint does not match its durable identity or phase", errUnreadable)
 	}
 	e := &execution{
-		uid:              record.UID,
-		version:          record.Version,
-		view:             cp.View,
-		request:          cp.Request,
-		assignee:         restoreParticipant(cp.Assignee, core.DutyAssignee),
-		reviewer:         restoreParticipant(cp.Reviewer, core.DutyReviewer),
-		checkouts:        cp.Checkouts,
-		prepared:         cp.Prepared,
-		submitted:        cp.Submitted,
-		verdict:          cp.Verdict,
-		trees:            cp.Trees,
-		pending:          cp.Pending,
-		queued:           cp.Queued,
-		commentsSeen:     cp.CommentsSeen,
-		receipts:         cp.Receipts,
-		projectSnapshot:  cp.ProjectSnapshot,
-		contextSnapshots: cp.ContextSnapshots,
-		requestID:        cp.RequestID,
-		requests:         cp.Requests,
-		history:          cp.History,
-		priorRuns:        cp.PriorRuns,
-		rejection:        cp.Rejection,
-		summarized:       cp.Summarized,
+		uid:             record.UID,
+		version:         record.Version,
+		view:            cp.View,
+		request:         cp.Request,
+		assignee:        restoreParticipant(cp.Assignee, core.DutyAssignee),
+		reviewer:        restoreParticipant(cp.Reviewer, core.DutyReviewer),
+		checkouts:       cp.Checkouts,
+		prepared:        cp.Prepared,
+		submitted:       cp.Submitted,
+		verdict:         cp.Verdict,
+		trees:           cp.Trees,
+		pending:         cp.Pending,
+		queued:          cp.Queued,
+		commentsSeen:    cp.CommentsSeen,
+		receipts:        cp.Receipts,
+		projectSnapshot: cp.ProjectSnapshot,
+		requestID:       cp.RequestID,
+		requests:        cp.Requests,
+		history:         cp.History,
+		priorRuns:       cp.PriorRuns,
+		rejection:       cp.Rejection,
+		summarized:      cp.Summarized,
+	}
+	if len(record.ContextSnapshots) > 0 {
+		if err := json.Unmarshal(record.ContextSnapshots, &e.contextSnapshots); err != nil {
+			return nil, fmt.Errorf("%w: decode context snapshots: %w", errUnreadable, err)
+		}
 	}
 	attempts, err := s.durable.ExecutionRunAttempts(ctx, e.uid)
 	if err != nil {

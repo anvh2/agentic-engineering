@@ -221,7 +221,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 		}
 	}
 	s.mu.Lock()
-	e.contextSnapshots = snapshots
+	e.contextSnapshots, e.snapshotsUnsaved = snapshots, true
 	s.mu.Unlock()
 	s.endStep(e, build, buildParent, nil)
 

@@ -69,7 +69,11 @@ func OpenWithConfig(ctx context.Context, path string, config Config) (*sql.DB, e
 	q.Add("_pragma", "journal_mode(WAL)")
 	q.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", config.BusyTimeout.Milliseconds()))
 	q.Add("_pragma", "synchronous(FULL)") // acknowledged critical writes survive a power loss
-	q.Set("_txlock", "immediate")         // writers take the lock at BEGIN, so CAS reads cannot go stale
+	// Without a limit the WAL keeps its largest size forever (15.7 MiB beside a
+	// 15 MiB database on the owner's machine); this truncates it after a
+	// checkpoint.
+	q.Add("_pragma", "journal_size_limit(4194304)")
+	q.Set("_txlock", "immediate") // writers take the lock at BEGIN, so CAS reads cannot go stale
 	dsn := url.URL{Scheme: "file", Path: path, RawQuery: q.Encode()}
 	db, err := sql.Open("sqlite", dsn.String())
 	if err != nil {

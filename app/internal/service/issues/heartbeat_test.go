@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-logr/logr"
 
+	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -16,6 +17,7 @@ import (
 type checkpointStore struct {
 	store.Executions
 	saves, bytes int
+	snapshots    []string // context snapshots written, one entry per write
 	err          error
 }
 
@@ -25,6 +27,9 @@ func (c *checkpointStore) SaveExecution(_ context.Context, cp store.ExecutionChe
 	}
 	c.saves++
 	c.bytes += len(cp.Data)
+	if cp.ContextSnapshots != nil {
+		c.snapshots = append(c.snapshots, string(cp.ContextSnapshots))
+	}
 	return nil
 }
 
@@ -75,6 +80,46 @@ func TestHeartbeatSavesOnlyProgress(t *testing.T) {
 	if err := s.persistChangedLocked(e); err != nil || durable.saves != 3 || e.persistErr != nil {
 		t.Fatalf("saves = %d, %v", durable.saves, err)
 	}
+}
+
+// The context snapshots are written when they change, not with every
+// checkpoint: a running turn checkpoints its progress many times.
+func TestContextSnapshotsAreWrittenOnlyWhenTheyChange(t *testing.T) {
+	durable := &checkpointStore{}
+	s := &Service{ctx: t.Context(), durable: durable, log: logr.Discard(), notify: func(string) {}}
+	e := longExecution()
+	e.contextSnapshots = map[core.Duty]ExecutionContextPreview{core.DutyAssignee: {AgentID: "a", BootstrapContent: strings.Repeat("b", 24<<10)}}
+	e.snapshotsUnsaved = true
+	for range 10 {
+		e.view.Runs[0].Context.PhasePromptBytes++
+		e.unsaved = true
+		if err := s.persistChangedLocked(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if durable.saves != 10 || len(durable.snapshots) != 1 || !strings.Contains(durable.snapshots[0], `"agentId":"a"`) {
+		t.Fatalf("saves %d wrote the snapshots %d times", durable.saves, len(durable.snapshots))
+	}
+	if strings.Contains(string(must(e.checkpoint())), "bbbb") {
+		t.Fatal("the checkpoint still carries the context snapshots")
+	}
+
+	// A failed save keeps them pending, so the next save writes them.
+	e.snapshotsUnsaved, durable.err = true, errors.New("disk full")
+	if err := s.persistLocked(e); !errors.Is(err, ErrExecutionFailed) {
+		t.Fatalf("err = %v", err)
+	}
+	durable.err = nil
+	if err := s.persistLocked(e); err != nil || len(durable.snapshots) != 2 || e.snapshotsUnsaved {
+		t.Fatalf("snapshots written %d times after a failed save, pending %v, %v", len(durable.snapshots), e.snapshotsUnsaved, err)
+	}
+}
+
+func must(b []byte, err error) []byte {
+	if err != nil {
+		panic(err)
+	}
+	return b
 }
 
 func BenchmarkIdleHeartbeat(b *testing.B) {

@@ -100,7 +100,11 @@ const (
 	maxCommands            = 500
 	maxAttempts            = 3
 	maxRequestIDBytes      = 64
-	defaultHeartbeat       = 5 * time.Second
+	// defaultHeartbeat bounds how stale a running turn's saved counters can be.
+	// Commands and activity do not depend on it: recovery rebuilds them from the
+	// event journal (TestAbruptTerminationRecovery runs without a heartbeat),
+	// and the end of every turn saves the whole execution.
+	defaultHeartbeat = 30 * time.Second
 )
 
 // Turns runs native turns.
@@ -291,6 +295,7 @@ type execution struct {
 	queued           []queuedComment // Director comments written before the objective existed
 	projectSnapshot  *working.Project
 	contextSnapshots map[core.Duty]ExecutionContextPreview
+	snapshotsUnsaved bool                  // contextSnapshots changed since the last checkpoint; guarded by Service.mu
 	requestID        string                // the Director action that began this attempt
 	requests         map[string]bool       // every accepted action; true for a fresh start
 	history          []string              // objectives abandoned by fresh starts
@@ -639,6 +644,7 @@ func (s *Service) freshExecution(previous *execution, req StartRequest,
 		e.requests = map[string]bool{}
 	}
 	e.projectSnapshot = &project
+	e.snapshotsUnsaved = true // the earlier attempt's context does not carry over
 	e.queueBoardComments(issue)
 	for i := range e.queued {
 		e.queued[i].Carried = true

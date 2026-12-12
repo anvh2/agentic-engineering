@@ -550,9 +550,16 @@ func (f *Fixture) ReopenObjective(t *testing.T, objectiveID string) {
 	must(t, "reopen objective", err)
 }
 
-// BeforeTaskRemoval recreates the tasks table that migration 040 drops, so a
-// test that rewinds the migration history below 040 can apply it again.
+// BeforeTaskRemoval undoes migrations 041 and 040: it moves the context
+// snapshots back into the checkpoint and recreates the tables they drop, so a
+// test that rewinds the migration history below 040 can apply both again.
 var BeforeTaskRemoval = []string{
+	`UPDATE executions SET checkpoint=json_set(checkpoint,'$.contextSnapshots',json(context_snapshots)) WHERE context_snapshots<>''`,
+	`ALTER TABLE executions DROP COLUMN context_snapshots`,
+	`CREATE TABLE issue_conversation_objectives (issue_id INTEGER NOT NULL REFERENCES issue_conversations(issue_id) ON DELETE CASCADE,
+		objective_id TEXT NOT NULL UNIQUE REFERENCES objectives(id), PRIMARY KEY (issue_id, objective_id))`,
+	`INSERT INTO issue_conversation_objectives(issue_id, objective_id)
+		SELECT issue_id, objective_id FROM executions WHERE objective_id IS NOT NULL AND objective_id<>''`,
 	`CREATE TABLE tasks (id TEXT PRIMARY KEY, objective_id TEXT NOT NULL REFERENCES objectives(id),
 		status TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)`,
 	`CREATE INDEX idx_tasks_objective_id ON tasks(objective_id)`,

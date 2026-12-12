@@ -24,7 +24,7 @@ func TestOpenMigratesOnceAndSetsPragmas(t *testing.T) {
 		t.Fatal(err)
 	}
 	var mode string
-	var fk, v, durability int
+	var fk, v, durability, walLimit int
 	if err := db.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err != nil {
 		t.Fatal(err)
 	}
@@ -34,14 +34,17 @@ func TestOpenMigratesOnceAndSetsPragmas(t *testing.T) {
 	if err := db.QueryRow(`PRAGMA synchronous`).Scan(&durability); err != nil {
 		t.Fatal(err)
 	}
+	if err := db.QueryRow(`PRAGMA journal_size_limit`).Scan(&walLimit); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&v); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if mode != "wal" || fk != 1 || v != LatestVersion() || v < 1 || durability != 2 {
-		t.Fatalf("mode=%s fk=%d version=%d latest=%d synchronous=%d", mode, fk, v, LatestVersion(), durability)
+	if mode != "wal" || fk != 1 || v != LatestVersion() || v < 1 || durability != 2 || walLimit != 4<<20 {
+		t.Fatalf("mode=%s fk=%d version=%d latest=%d synchronous=%d journal_size_limit=%d", mode, fk, v, LatestVersion(), durability, walLimit)
 	}
 	info, err := os.Stat(path)
 	if err != nil {
