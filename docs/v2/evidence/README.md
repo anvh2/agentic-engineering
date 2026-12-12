@@ -26,6 +26,7 @@ Dated audits, acceptance reports, build records and approved designs. Each descr
 | [m2-readiness-audit-2026-12-12.md](m2-readiness-audit-2026-12-12.md) | Runtime stability and M2 (#192 to #197) extensibility readiness matrix |
 | [architecture-consolidation-audit-2026-12-12.md](architecture-consolidation-audit-2026-12-12.md) | Phase A audit of the SQLite consolidation (38 tables to 22 to 23) and the service module structure; stops at the architecture review gate |
 | [database-audit-2026-12-12.md](database-audit-2026-12-12.md) | Read-only audit of the SQLite and DuckDB databases (superseded by the SQLite architecture document) |
+| [m1-audit-2026-12-12.md](m1-audit-2026-12-12.md) | M1 final audit: requirement traceability, findings, native validation plan, budget and acceptance gates (for review; nothing implemented) |
 | [benchmark-readiness.md](benchmark-readiness.md), [experiment-2-readiness.md](experiment-2-readiness.md) | Benchmark preparation (not run) |
 | [bootstrap-manifest-first-developer-go.txt](bootstrap-manifest-first-developer-go.txt), [bootstrap-payload-audit-2026-12-04.json](bootstrap-payload-audit-2026-12-04.json) | Raw bootstrap payload samples |
 
