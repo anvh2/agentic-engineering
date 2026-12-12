@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
@@ -27,9 +26,9 @@ func (f fakeReader) GetTrace(_ context.Context, _ string, attempt int) (observab
 	return observability.TraceDetail{}, observability.ErrTraceNotFound
 }
 
-type fakeIssues struct{ view issues.Execution }
+type fakeIssues struct{ state observability.IssueState }
 
-func (f fakeIssues) Get(context.Context, string) (issues.Execution, error) { return f.view, nil }
+func (f fakeIssues) IssueState(string) observability.IssueState { return f.state }
 
 var origin = time.Date(2026, 12, 3, 1, 0, 0, 0, time.UTC)
 
@@ -69,7 +68,7 @@ func TestAttemptSelectionAndNullableTotals(t *testing.T) {
 			2: {Summary: summary(2, false, observability.UsageTotals{})},
 		},
 	}
-	service := New(reader, fakeIssues{view: issues.Execution{Attempt: 2, Phase: issues.PhaseInReview, IssueKey: "AEP-9"}})
+	service := New(reader, fakeIssues{state: observability.IssueState{Attempt: 2, AwaitingReview: true, Key: "AEP-9"}})
 	view, err := service.GetExecutionTrace(t.Context(), "i", 0)
 	if err != nil || view.Attempt == nil || view.Attempt.Attempt != 2 || len(view.Attempts) != 2 || view.Attempts[0].Attempt != 1 {
 		t.Fatalf("latest attempt must be selected and attempts ordered: %v %+v", err, view)

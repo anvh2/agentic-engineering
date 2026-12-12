@@ -114,13 +114,11 @@ func allowed(source, importPath string) bool {
 
 func serviceOrder(pkg string) int {
 	switch pkg {
-	case "service/observability/tracer":
-		return 4
 	case "service/execution/workflow":
 		return 3
 	case "service/collaboration/chat", "service/execution/runtime":
 		return 2
-	case "service/collaboration", "service/observability", "service/team", "service/knowledge":
+	case "service/collaboration", "service/observability", "service/observability/tracer", "service/team", "service/knowledge":
 		return 1
 	default:
 		return 0

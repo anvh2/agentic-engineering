@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/budget"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
@@ -31,9 +30,9 @@ const SchemaVersion = 2
 // maxAttempts bounds the attempts listed for one issue.
 const maxAttempts = 50
 
-// IssueSource supplies authoritative lifecycle state. issues.Service does.
+// IssueSource supplies authoritative lifecycle state.
 type IssueSource interface {
-	Get(ctx context.Context, issueID string) (issues.Execution, error)
+	IssueState(issueID string) observability.IssueState
 }
 
 // Persistence is what the recorder knows about one trace's writes. Pending
@@ -283,12 +282,10 @@ func (s *Service) GetExecutionTrace(ctx context.Context, issueID string, attempt
 		pipeline := s.status()
 		view.Pipeline = &pipeline
 	}
-	var live issues.Execution
+	var live observability.IssueState
 	if s.issues != nil {
-		if execution, err := s.issues.Get(ctx, issueID); err == nil {
-			live = execution
-			view.Issue = issueInfo(issueID, execution)
-		}
+		live = s.issues.IssueState(issueID)
+		view.Issue = issueInfo(issueID, live)
 	}
 	if s.reader == nil {
 		view.Reason = ReasonUnavailable
@@ -333,16 +330,16 @@ func (s *Service) GetExecutionTrace(ctx context.Context, issueID string, attempt
 	return view, nil
 }
 
-func issueInfo(id string, e issues.Execution) IssueInfo {
+func issueInfo(id string, e observability.IssueState) IssueInfo {
 	return IssueInfo{
-		ID: id, Key: e.IssueKey, Title: e.Title, Phase: string(e.Phase), Active: e.Active, CurrentAttempt: e.Attempt,
-		Assignee: e.Assignee.Harness, Reviewer: e.Reviewer.Harness, RepositoryCount: len(e.Repositories),
+		ID: id, Key: e.Key, Title: e.Title, Phase: e.Phase, Active: e.Active, CurrentAttempt: e.Attempt,
+		Assignee: e.Assignee, Reviewer: e.Reviewer, RepositoryCount: e.Repositories,
 	}
 }
 
 // status merges the stored outcome with the authoritative live phase: an
 // attempt without an outcome is running, waiting for the Director, or open.
-func status(t observability.TraceSummary, live issues.Execution) string {
+func status(t observability.TraceSummary, live observability.IssueState) string {
 	if t.Finalized {
 		return string(t.Trace.Status)
 	}
@@ -350,7 +347,7 @@ func status(t observability.TraceSummary, live issues.Execution) string {
 		switch {
 		case live.Active:
 			return "RUNNING"
-		case live.Phase == issues.PhaseInReview:
+		case live.AwaitingReview:
 			return "AWAITING_REVIEW"
 		}
 	}
@@ -369,7 +366,7 @@ func spanStatus(stored observability.SpanStatus, attempt AttemptSummary) string 
 	return string(stored)
 }
 
-func summarize(t observability.TraceSummary, live issues.Execution) AttemptSummary {
+func summarize(t observability.TraceSummary, live observability.IssueState) AttemptSummary {
 	summary := AttemptSummary{
 		Attempt: t.Trace.Attempt, Status: status(t, live), Finalized: t.Finalized,
 		StartedAt: t.Trace.StartedAt.UTC().Format(time.RFC3339Nano), SpanCount: t.SpanCount, Totals: totals(t.Usage),
@@ -397,7 +394,7 @@ func totals(u observability.UsageTotals) Totals {
 	}
 }
 
-func project(d observability.TraceDetail, live issues.Execution) *Attempt {
+func project(d observability.TraceDetail, live observability.IssueState) *Attempt {
 	origin := d.Summary.Trace.StartedAt
 	rel := func(at time.Time) int64 { return max(0, at.Sub(origin).Milliseconds()) }
 	out := &Attempt{
@@ -567,9 +564,9 @@ func (s *Service) ListAttemptSummaries(ctx context.Context, issueID string) ([]A
 	if s.reader == nil {
 		return nil, errors.New("observability storage unavailable")
 	}
-	var live issues.Execution
+	var live observability.IssueState
 	if s.issues != nil {
-		live, _ = s.issues.Get(ctx, issueID)
+		live = s.issues.IssueState(issueID)
 	}
 	rows, err := s.reader.ListTraces(ctx, issueID, maxAttempts)
 	if err != nil {

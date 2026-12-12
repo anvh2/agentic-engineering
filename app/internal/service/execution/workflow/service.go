@@ -1021,6 +1021,30 @@ func (s *Service) Get(ctx context.Context, issueID string) (Execution, error) {
 	return s.hydrate(ctx, view, history, true)
 }
 
+// IssueState reports the live lifecycle state the Tracer reads traces against.
+func (s *Service) IssueState(issueID string) observability.IssueState {
+	if view, aside := s.quarantined[issueID]; aside {
+		return issueState(view)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.executions[issueID]
+	if e == nil {
+		return observability.IssueState{}
+	}
+	state := issueState(e.view)
+	state.Active = e.running
+	return state
+}
+
+func issueState(view Execution) observability.IssueState {
+	return observability.IssueState{
+		Key: view.IssueKey, Title: view.Title, Phase: string(view.Phase), Active: view.Active,
+		AwaitingReview: view.Phase == PhaseInReview, Attempt: view.Attempt,
+		Assignee: view.Assignee.Harness, Reviewer: view.Reviewer.Harness, Repositories: len(view.Repositories),
+	}
+}
+
 // List returns every execution with runs and usage but without patches,
 // commands, activity or messages.
 func (s *Service) List(ctx context.Context) ([]Execution, error) {
