@@ -7,6 +7,7 @@
 - Isolate new worktrees under the canonical checkout's .worktrees/ directory. Do not modify another checkout, terminate another session, delete local runtime evidence, force-push or merge master without authorization.
 - Repository evidence wins over reports. Distinguish mock, build, integration and authenticated native E2E evidence. Never claim unrun tests passed.
 - V2 implementation lives in app/. Read docs/architecture/system-baseline.md, docs/v2/PROGRESS.md and docs/v2/decisions.md before changing runtime contracts; open docs/v2/evidence/ only when a claim needs its source. V1 documentation is in git history only; do not follow obsolete Mastra instructions. Preserve engineering/ as reference knowledge until its V2 integration is designed.
+- One test file per code file: `<file>_test.go` beside `<file>.go`. Tests that span files or need a build tag the code does not have go in `app/tests/`. When a test file grows too long, split the code, not the test.
 - Verify frontend with npm run typecheck and npm run build in app/frontend; verify Go with gofmt, go vet ./... and go test -race ./... in app after frontend build. Verify Wails build and native behavior on macOS separately.
 
 ## Active V2 engineering baseline

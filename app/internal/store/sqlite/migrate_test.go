@@ -1,0 +1,372 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"testing"
+)
+
+// upgradeFrom builds a database at the given schema version with the embedded
+// migrations, runs seeds against it as the previous build would have left
+// it, and opens it with the current migrations.
+func upgradeFrom(t *testing.T, version int, seeds ...string) *sql.DB {
+	t.Helper()
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "upgrade.sqlite")
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_txlock=immediate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	migrations, err := loadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if version > len(migrations) {
+		t.Fatalf("version %d is newer than the %d embedded migrations", version, len(migrations))
+	}
+	if err := ensureMigrationTable(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if err := applyMigrations(ctx, db, migrations[:version], 0); err != nil {
+		t.Fatalf("build version %d: %v", version, err)
+	}
+	for _, seed := range seeds {
+		if _, err := db.ExecContext(ctx, seed); err != nil {
+			t.Fatalf("seed %.60q: %v", seed, err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	upgraded, err := Open(ctx, path)
+	if err != nil {
+		t.Fatalf("upgrade from %d: %v", version, err)
+	}
+	t.Cleanup(func() {
+		if err := upgraded.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return upgraded
+}
+
+// openThrough opens a database at path after migrating it to the given
+// version only. It lets a test of an older migration keep reading the schema
+// that migration produced; later migrations have tests of their own.
+func openThrough(ctx context.Context, path string, version int) (*sql.DB, error) {
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_txlock=immediate")
+	if err != nil {
+		return nil, err
+	}
+	migrations, err := loadMigrations()
+	if err != nil {
+		return nil, err
+	}
+	if err := ensureMigrationTable(ctx, db); err != nil {
+		return nil, err
+	}
+	var current int
+	if err := db.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&current); err != nil {
+		return nil, err
+	}
+	if err := applyMigrations(ctx, db, migrations[:version], current); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrate through %d: %w", version, err)
+	}
+	return db, nil
+}
+
+// seedReleasedV37 is an installation at version 37 with one issue waiting for
+// review and one accepted issue, before tasks, acceptance criteria, per-agent
+// checkouts and the separate context snapshots were removed.
+var seedReleasedV37 = []string{
+	`INSERT INTO projects(id, name, created_at) VALUES ('p1', 'P', '2026-11-01T00:00:00Z')`,
+	`INSERT INTO working_projects(project_id, issue_prefix) VALUES ('p1', 'P')`,
+	`INSERT INTO agents(id, uid, username, name, role, harness, configuration, updated_at)
+		VALUES (1, 'a1', 'dev', 'Dev', 'Developer', 'Claude', '{}', '2026-11-01T00:00:00Z'),
+		       (2, 'a2', 'rev', 'Rev', 'Reviewer', 'Codex', '{}', '2026-11-01T00:00:00Z')`,
+	`INSERT INTO issues(id, uid, issue_key, project_id, title, description, acceptance_criteria, created_at, updated_at, record)
+		VALUES (1, 'i1', 'P-1', 'p1', 'One', 'Do it', 'It works', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', '{}'),
+		       (2, 'i2', 'P-2', 'p1', 'Two', 'Done already', '', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', '{}')`,
+	`INSERT INTO objectives(id, project_id, title, status, wake_budget, created_at, updated_at) VALUES
+		('obj_1', 'p1', 'one', 'ACTIVE', 5, '2026-11-01T00:00:00Z', '2026-11-01T01:00:00Z'),
+		('obj_2', 'p1', 'two', 'ACTIVE', 5, '2026-11-01T00:00:00Z', '2026-11-01T02:00:00Z')`,
+	`INSERT INTO executions(id, uid, issue_id, objective_id, phase, version, checkpoint, created_at, updated_at) VALUES
+		(1, 'e1', 1, 'obj_1', 'IN_REVIEW', 7,
+		 '{"view":{},"request":{"description":"Do it","acceptanceCriteria":"It works"},"contextSnapshots":{"ASSIGNEE":{"agentId":"a1"}},"assignee":{"checkouts":[{"dir":"/w"}]},"submittedRevision":2}',
+		 '2026-11-01T00:00:00Z', '2026-11-01T01:00:00Z'),
+		(2, 'e2', 2, 'obj_2', 'ACCEPTED', 3, '{"view":{}}', '2026-11-01T00:00:00Z', '2026-11-01T02:00:00Z')`,
+	`INSERT INTO execution_attempts(id, execution_id, number, status, started_at, updated_at) VALUES
+		(1, 1, 1, 'IN_REVIEW', '2026-11-01T00:00:00Z', '2026-11-01T01:00:00Z'),
+		(2, 2, 1, 'ACCEPTED', '2026-11-01T00:00:00Z', '2026-11-01T02:00:00Z')`,
+	`INSERT INTO participants(id, objective_id, username, agent, role, workdir, created_at, duty) VALUES
+		('par_1', 'obj_1', 'dev', 'CLAUDE', 'Developer', '/w', '2026-11-01T00:00:00Z', 'ASSIGNEE'),
+		('par_2', 'obj_2', 'dev', 'CLAUDE', 'Developer', '/w', '2026-11-01T00:00:00Z', 'ASSIGNEE')`,
+	`INSERT INTO sessions(id, participant_id, native_session_id, workdir, state, created_at) VALUES
+		('ses_1', 'par_1', 'native-1', '/w', 'ACTIVE', '2026-11-01T00:00:00Z'),
+		('ses_2', 'par_2', 'native-2', '/w', 'ACTIVE', '2026-11-01T00:00:00Z')`,
+	`INSERT INTO turns(id, session_id, seq, trigger, prompt, state, started_at) VALUES
+		('trn_1', 'ses_1', 1, 'START', 'p', 'SUCCEEDED', '2026-11-01T00:00:00Z'),
+		('trn_2', 'ses_2', 1, 'START', 'p', 'SUCCEEDED', '2026-11-01T00:00:00Z')`,
+	`INSERT INTO execution_runs(id, attempt_id, turn_id, launch) VALUES (1, 1, 'trn_1', '{"purpose":"implement"}'), (2, 2, 'trn_2', '{}')`,
+	`INSERT INTO tasks(id, objective_id, title, status, summary, created_at, updated_at) VALUES
+		('tsk_1', 'obj_1', 'one', 'SUBMITTED', 'the work is ready', '2026-11-01T00:00:00Z', '2026-11-01T01:00:00Z'),
+		('tsk_2', 'obj_2', 'two', 'ACCEPTED', 'shipped', '2026-11-01T00:00:00Z', '2026-11-01T02:00:00Z')`,
+	`INSERT INTO issue_conversations(issue_id, uid, created_at) VALUES (1, 'i1', '2026-11-01T00:00:00Z')`,
+	`INSERT INTO issue_conversation_objectives(issue_id, objective_id) VALUES (1, 'obj_1')`,
+	`INSERT INTO messages(seq, id, objective_id, from_username, from_turn_id, to_username, body, body_sha256, idempotency_key, created_at, issue_id, execution_attempt_id) VALUES
+		(1, 'msg_1', 'obj_1', 'human', NULL, 'dev', 'go', 'h1', 'start-1', '2026-11-01T00:00:00Z', 1, 1),
+		(2, 'msg_2', 'obj_1', 'dev', 'trn_1', '', 'ready', 'h2', 'note-1', '2026-11-01T01:00:00Z', 1, 1)`,
+	`INSERT INTO usage_records(turn_id, provider, model, uncached_input, output, cost_usd_estimate, normalization_version, raw, created_at)
+		VALUES ('trn_1', 'Claude', 'sonnet', 100, 20, 0.5, 1, '{}', '2026-11-01T01:00:00Z')`,
+	`INSERT INTO chat_conversations(id, agent_id, project_id, created_at, updated_at) VALUES (1, 1, 'p1', '2026-11-02T00:00:00Z', '2026-11-02T00:00:00Z')`,
+	`INSERT INTO chat_messages(id, conversation_id, seq, role, author, body, created_at) VALUES
+		(1, 1, 1, 'DIRECTOR', 'Director', 'hi', '2026-11-02T00:00:01Z')`,
+}
+
+func TestUpgradeFromV37KeepsWorkAndItsHistory(t *testing.T) {
+	db := upgradeFrom(t, 37, seedReleasedV37...)
+	for query, want := range map[string]string{
+		`SELECT description FROM issues WHERE uid = 'i1'`:                                                       "Do it\n\n## Acceptance criteria\n\nIt works",
+		`SELECT generation || ' ' || phase || ' ' || (accepted_at IS NULL) FROM executions WHERE uid = 'e1'`:    "obj_1 IN_REVIEW 1",
+		`SELECT generation || ' ' || phase || ' ' || (accepted_at IS NULL) FROM executions WHERE uid = 'e2'`:    "obj_2 ACCEPTED 0",
+		`SELECT json_extract(context_snapshots, '$.ASSIGNEE.agentId') FROM executions WHERE uid = 'e1'`:         "a1",
+		`SELECT json_extract(checkpoint, '$.view.submission') FROM executions WHERE uid = 'e1'`:                 "the work is ready",
+		`SELECT json_extract(checkpoint, '$.checkouts[0].dir') FROM executions WHERE uid = 'e1'`:                "/w",
+		`SELECT state FROM execution_sessions WHERE id = 'ses_1'`:                                               "ACTIVE",
+		`SELECT state FROM execution_sessions WHERE id = 'ses_2'`:                                               "CLOSED",
+		`SELECT native_session_id FROM execution_sessions WHERE id = 'ses_1'`:                                   "native-1",
+		`SELECT count(*) FROM execution_turns WHERE attempt_id IS NOT NULL`:                                     "2",
+		`SELECT group_concat(body, ',') FROM (SELECT body FROM messages WHERE kind <> 'CHAT' ORDER BY seq)`:     "go,ready",
+		`SELECT body FROM messages WHERE kind = 'CHAT'`:                                                         "hi",
+		`SELECT count(DISTINCT issue_id) || ' ' || count(*) FROM conversations WHERE kind = 'ISSUE'`:            "2 2",
+		`SELECT turn_id || ' ' || uncached_input || ' ' || output || ' ' || cost_usd_estimate FROM usage`:       "trn_1 100 20 0.5",
+		`SELECT issue_prefix FROM projects WHERE id = 'p1'`:                                                     "P",
+		`SELECT integrity_check FROM pragma_integrity_check`:                                                    "ok",
+		`SELECT count(*) FROM pragma_foreign_key_check`:                                                         "0",
+		`SELECT count(*) FROM sqlite_master WHERE name IN ('tasks', 'objectives', 'turns', 'working_projects')`: "0",
+	} {
+		var got string
+		if err := db.QueryRow(query).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %q, want %q (%v)", query, got, want, err)
+		}
+	}
+}
+
+// Migration 049 refuses to run rather than drop run history or review evidence,
+// and a refused migration leaves every row where it was.
+func TestRuntimeConsolidationRefusesToLoseData(t *testing.T) {
+	cases := map[string][]string{
+		"a generation with turns and no execution": {
+			`INSERT INTO objectives(id, project_id, title, status, wake_budget, created_at, updated_at)
+				VALUES ('obj_lost', 'p1', 'lost', 'ACTIVE', 5, '2026-12-01T03:00:00Z', '2026-12-01T03:00:00Z')`,
+			`INSERT INTO participants(id, objective_id, username, agent, role, workdir, created_at, duty)
+				VALUES ('par_lost', 'obj_lost', 'dev', 'CLAUDE', 'Developer', '/w', '2026-12-01T03:00:00Z', 'ASSIGNEE')`,
+			`INSERT INTO sessions(id, participant_id, workdir, state, created_at)
+				VALUES ('ses_lost', 'par_lost', '/w', 'CLOSED', '2026-12-01T03:00:00Z')`,
+			`INSERT INTO turns(id, session_id, seq, trigger, prompt, state, started_at)
+				VALUES ('trn_lost', 'ses_lost', 1, 'START', 'p', 'SUCCEEDED', '2026-12-01T03:00:00Z')`,
+		},
+		// The notice message of the seeded review is re-keyed, so the review no
+		// longer has one.
+		"a review without its message": {
+			`UPDATE messages SET idempotency_key = 'unrelated' WHERE id = 'msg_review'`,
+		},
+	}
+	for name, breakage := range cases {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			path := filepath.Join(t.TempDir(), "refused.sqlite")
+			old, err := openThrough(ctx, path, 43)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, statement := range append(append([]string{}, seedRuntimeV43...), breakage...) {
+				if _, err := old.ExecContext(ctx, statement); err != nil {
+					t.Fatalf("seed %.60q: %v", statement, err)
+				}
+			}
+			before := rewrittenCounts(t, old)
+			if err := old.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			if db, err := Open(ctx, path); err == nil {
+				_ = db.Close()
+				t.Fatal("the migration ran over data it would have dropped")
+			}
+
+			after, err := sql.Open("sqlite", "file:"+path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := after.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			var version int
+			if err := after.QueryRow(`SELECT max(version) FROM schema_migrations`).Scan(&version); err != nil || version != 48 {
+				t.Fatalf("schema version = %d, want 48: every earlier migration is kept and 049 is not (%v)", version, err)
+			}
+			for table, rows := range rewrittenCounts(t, after) {
+				if rows != before[table] {
+					t.Errorf("%s has %d rows, had %d", table, rows, before[table])
+				}
+			}
+			var objectives, orphans int
+			if err := after.QueryRow(`SELECT (SELECT count(*) FROM objectives), (SELECT count(*) FROM execution_participants WHERE objective_id = 'obj_orphan')`).Scan(&objectives, &orphans); err != nil || objectives < 3 || orphans != 1 {
+				t.Fatalf("objectives = %d, leftover participants = %d: the refused migration was not rolled back (%v)", objectives, orphans, err)
+			}
+			// The database itself and the snapshot taken before migrating it.
+			files, err := filepath.Glob(path + "*")
+			if err != nil || len(files) < 2 {
+				t.Fatalf("no snapshot was kept from before the migration: %v %v", files, err)
+			}
+		})
+	}
+}
+
+// rewrittenCounts counts the rows of the tables that 049 reads and rewrites.
+func rewrittenCounts(t *testing.T, db *sql.DB) map[string]int {
+	t.Helper()
+	counts := map[string]int{}
+	for _, table := range []string{"objectives", "executions", "messages", "reviews", "message_deliveries", "usage_records", "chat_messages", "chat_usage", "issue_conversations"} {
+		counts[table] = count(t, db, "SELECT COUNT(*) FROM "+table)
+	}
+	return counts
+}
+
+// Migration 040 removes the tasks table without losing execution history: the
+// task summary becomes the execution's submission, and an accepted task whose
+// objective was left open settles that objective.
+func TestRemoveTasksMigrationKeepsExecutionHistory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tasks.sqlite")
+	db := buildAt(t, path, 39, map[int]string{34: ""})
+	at := "'2026-12-01T00:00:00Z'"
+	for _, statement := range []string{
+		"INSERT INTO projects(id,name,created_at) VALUES ('p','Project'," + at + ")",
+		"INSERT INTO issues(uid,created_at,updated_at,record) VALUES ('i1'," + at + "," + at + ",'{}')",
+		"INSERT INTO issues(uid,created_at,updated_at,record) VALUES ('i2'," + at + "," + at + ",'{}')",
+		"INSERT INTO issues(uid,created_at,updated_at,record) VALUES ('i3'," + at + "," + at + ",'{}')",
+		"INSERT INTO objectives(id,project_id,title,status,wake_budget,created_at,updated_at) VALUES ('accepted','p','T','ACTIVE',0," + at + "," + at + ")",
+		"INSERT INTO objectives(id,project_id,title,status,wake_budget,created_at,updated_at) VALUES ('review','p','T','ACTIVE',0," + at + "," + at + ")",
+		"INSERT INTO objectives(id,project_id,title,status,wake_budget,created_at,updated_at) VALUES ('silent','p','T','ACTIVE',0," + at + "," + at + ")",
+		"INSERT INTO participants(id,objective_id,username,agent,role,workdir,created_at,duty) VALUES ('a1','accepted','dev','CLAUDE','Developer','/w'," + at + ",'ASSIGNEE')",
+		"INSERT INTO participants(id,objective_id,username,agent,role,workdir,created_at,duty) VALUES ('a2','review','dev','CLAUDE','Developer','/w'," + at + ",'ASSIGNEE')",
+		"INSERT INTO sessions(id,participant_id,workdir,state,created_at) VALUES ('s1','a1','/w','ACTIVE'," + at + ")",
+		"INSERT INTO sessions(id,participant_id,workdir,state,created_at) VALUES ('s2','a2','/w','ACTIVE'," + at + ")",
+		"INSERT INTO tasks(id,objective_id,title,status,summary,revision,created_at,updated_at) VALUES ('t1','accepted','T','ACCEPTED','Director accepted.',4," + at + "," + at + ")",
+		"INSERT INTO tasks(id,objective_id,title,status,summary,revision,created_at,updated_at) VALUES ('t2','review','T','SUBMITTED','Changed the greeting.',3," + at + "," + at + ")",
+		"INSERT INTO tasks(id,objective_id,title,status,summary,revision,created_at,updated_at) VALUES ('t3','silent','T','IN_PROGRESS',''," + "2," + at + "," + at + ")",
+		`INSERT INTO executions(uid,issue_id,objective_id,phase,version,checkpoint,created_at,updated_at) VALUES ('e1',1,'accepted','ACCEPTING',3,'{"view":{"phase":"ACCEPTING"},"submittedRevision":3,"history":["old"]}',` + at + "," + at + ")",
+		`INSERT INTO executions(uid,issue_id,objective_id,phase,version,checkpoint,created_at,updated_at) VALUES ('e2',2,'review','IN_REVIEW',2,'{"view":{"phase":"IN_REVIEW"},"submittedRevision":3}',` + at + "," + at + ")",
+		`INSERT INTO executions(uid,issue_id,objective_id,phase,version,checkpoint,created_at,updated_at) VALUES ('e3',3,'silent','FAILED',2,'{"view":{"phase":"FAILED"}}',` + at + "," + at + ")",
+	} {
+		exec(t, db, statement)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for start := range 2 {
+		upgraded, err := openThrough(context.Background(), path, 47)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := count(t, upgraded, `SELECT count(*) FROM sqlite_master WHERE name IN ('tasks','idx_tasks_objective_id')`); n != 0 {
+			t.Fatalf("start %d: %d task objects remain", start, n)
+		}
+		rows := map[string]string{}
+		for _, query := range []struct{ key, sql string }{
+			{"e1", `SELECT json_extract(checkpoint,'$.view.submission') || '|' || (json_type(checkpoint,'$.submittedRevision') IS NULL) || '|' || json_extract(checkpoint,'$.history[0]') FROM executions WHERE uid='e1'`},
+			{"e2", `SELECT json_extract(checkpoint,'$.view.submission') FROM executions WHERE uid='e2'`},
+			{"e3", `SELECT coalesce(json_extract(checkpoint,'$.view.submission'),'none') FROM executions WHERE uid='e3'`},
+			{"objectives", `SELECT group_concat(id || '=' || status, ',') FROM (SELECT id, status FROM objectives ORDER BY id)`},
+			{"sessions", `SELECT group_concat(id || '=' || state || ':' || (closed_at IS NOT NULL), ',') FROM (SELECT id, state, closed_at FROM sessions ORDER BY id)`},
+		} {
+			var got string
+			if err := upgraded.QueryRow(query.sql).Scan(&got); err != nil {
+				t.Fatalf("start %d: %s: %v", start, query.key, err)
+			}
+			rows[query.key] = got
+		}
+		want := map[string]string{
+			"e1":         "Director accepted.|1|old",
+			"e2":         "Changed the greeting.",
+			"e3":         "none",
+			"objectives": "accepted=DONE,review=ACTIVE,silent=ACTIVE",
+			"sessions":   "s1=CLOSED:1,s2=ACTIVE:0",
+		}
+		for key, value := range want {
+			if rows[key] != value {
+				t.Errorf("start %d: %s = %q, want %q", start, key, rows[key], value)
+			}
+		}
+		if err := upgraded.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// businessTables is the whole business schema, by owning module.
+var businessTables = []string{
+	"projects", "repositories", "project_repositories", // project
+	"agents", "roles", // team
+	"knowledge",                                    // knowledge
+	"issues", "issue_comments", "issue_activities", // work
+	"conversations", "messages", "message_deliveries", // collaboration
+	"executions", "execution_attempts", "execution_events", // execution/workflow
+	"execution_participants", "execution_sessions", "execution_turns", // execution/runtime
+	"deliveries", "delivery_events", // delivery
+	"usage",    // observability
+	"settings", // configuration
+}
+
+func tablesIn(t *testing.T, db *sql.DB) []string {
+	t.Helper()
+	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations' ORDER BY name`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, name)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	var violations int
+	if err := db.QueryRow(`SELECT count(*) FROM pragma_foreign_key_check`).Scan(&violations); err != nil || violations != 0 {
+		t.Fatalf("foreign key violations = %d, err = %v", violations, err)
+	}
+	return names
+}
+
+func TestCleanInstallHasExactlyTheBusinessTables(t *testing.T) {
+	db, err := Open(context.Background(), filepath.Join(t.TempDir(), "clean.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	got := tablesIn(t, db)
+	want := slices.Sorted(slices.Values(businessTables))
+	if !slices.Equal(got, want) {
+		t.Fatalf("tables = %v\nwant     %v", got, want)
+	}
+}
+
+func TestUpgradeFromV43HasExactlyTheBusinessTables(t *testing.T) {
+	got := tablesIn(t, upgradeFrom(t, 43))
+	want := slices.Sorted(slices.Values(businessTables))
+	if !slices.Equal(got, want) {
+		t.Fatalf("tables = %v\nwant     %v", got, want)
+	}
+}

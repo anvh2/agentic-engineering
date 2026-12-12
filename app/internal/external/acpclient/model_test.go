@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
 
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/go-logr/logr"

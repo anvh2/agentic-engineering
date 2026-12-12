@@ -1,6 +1,10 @@
 package agent
 
 import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -47,5 +51,148 @@ func TestTurnEnvExportsOnlyWellFormedTraceContext(t *testing.T) {
 		if _, ok := got["AE_TRACE_ID"]; ok {
 			t.Errorf("malformed %q must not export a trace id", bad)
 		}
+	}
+}
+
+// The NATIVE launch is the measured baseline: its arguments and MCP
+// configuration must stay byte-identical to 99d74b0 (M1.1 audit, acceptance
+// criterion 1). These golden values were taken from that revision.
+
+func goldenSpec(kind Kind) TurnSpec {
+	return TurnSpec{
+		Binary:         Binary{Kind: kind, Path: "/bin/native", Version: "1"},
+		Workdir:        "/work/repo",
+		NewSessionID:   "11111111-2222-3333-4444-555555555555",
+		Prompt:         "task",
+		Instructions:   "bootstrap",
+		MCPURL:         "http://127.0.0.1:4100/mcp",
+		Token:          "secret",
+		Model:          "sonnet",
+		Effort:         "high",
+		AddDirs:        []string{"/work/other"},
+		Access:         AccessImplement,
+		CacheDirectory: "/tmp/ae-native-cache/ses_1",
+		MaxBudgetUSD:   1.234,
+	}
+}
+
+func TestNativeClaudeArgsGolden(t *testing.T) {
+	args, err := ClaudeArgs(goldenSpec(Claude), "/tmp/mcp.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"-p", "--output-format", "stream-json", "--verbose", "--mcp-config", "/tmp/mcp.json", "--allowedTools",
+		"mcp__agentic_engineering__send_message", "mcp__agentic_engineering__read_messages", "mcp__agentic_engineering__get_objective",
+		"mcp__agentic_engineering__submit_review",
+		"--settings", `{"sandbox":{"enabled":true,"autoAllowBashIfSandboxed":true,"allowUnsandboxedCommands":false,"filesystem":{"allowWrite":["/tmp/ae-native-cache/ses_1"]}}}`,
+		"--permission-mode", "acceptEdits", "--add-dir", "/work/other", "--model", "sonnet", "--effort", "high",
+		"--max-budget-usd", "1.24", "--session-id", "11111111-2222-3333-4444-555555555555", "--append-system-prompt", "bootstrap"}
+	if !slices.Equal(args, want) {
+		t.Fatalf("NATIVE Claude arguments changed:\n got %q\nwant %q", args, want)
+	}
+
+	native := goldenSpec(Claude)
+	native.Access = AccessNative
+	args, err = ClaudeArgs(native, "/tmp/mcp.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(args, "--settings") || slices.Contains(args, "--permission-mode") {
+		t.Fatalf("a native-access NATIVE turn must not carry settings: %q", args)
+	}
+}
+
+func TestNativeClaudeMCPConfigGolden(t *testing.T) {
+	dir := t.TempDir()
+	path, err := writeClaudeMCPConfig(dir, "http://127.0.0.1:4100/mcp", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"mcpServers":{"agentic_engineering":{"headers":{"Authorization":"Bearer ${AE_TOKEN}"},"type":"http","url":"http://127.0.0.1:4100/mcp"}}}`
+	if string(data) != want || filepath.Base(path) != "mcp.json" {
+		t.Fatalf("NATIVE MCP configuration changed:\n got %s\nwant %s", data, want)
+	}
+}
+
+func TestNativeCodexArgsGolden(t *testing.T) {
+	spec := goldenSpec(Codex)
+	spec.NewSessionID = ""
+	args, err := CodexArgs(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"exec", "--json", "--sandbox", "workspace-write", "--cd", "/work/repo",
+		"-c", `mcp_servers.agentic_engineering.url="http://127.0.0.1:4100/mcp"`,
+		"-c", `mcp_servers.agentic_engineering.bearer_token_env_var="AE_TOKEN"`,
+		"-c", `mcp_servers.agentic_engineering.default_tools_approval_mode="approve"`,
+		"--add-dir", "/work/other", "--model", "sonnet", "-c", `model_reasoning_effort="high"`,
+		"-c", `developer_instructions="bootstrap"`, "-"}
+	if !slices.Equal(args, want) {
+		t.Fatalf("NATIVE Codex arguments changed:\n got %q\nwant %q", args, want)
+	}
+}
+
+// mockNative writes a shell script standing in for a native CLI. It is a mock
+// subprocess: no Claude or Codex binary and no model is ever started.
+func mockNative(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "mock-native")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func claudeSpec(t *testing.T, binary string) TurnSpec {
+	t.Helper()
+	return TurnSpec{
+		Binary: Binary{Kind: Claude, Path: binary}, Workdir: t.TempDir(), Prompt: "Read your objective",
+		MCPURL: "http://127.0.0.1:42123/mcp", Token: "turn-token", NewSessionID: "00000000-0000-4000-8000-000000000001",
+	}
+}
+
+const claudeResult = `printf '%s\n' '{"type":"result","subtype":"success","session_id":"00000000-0000-4000-8000-000000000001","result":"ok"}'`
+
+func TestInvalidClaudeTelemetryNeverFailsTheTurnAndNeverReachesTheChild(t *testing.T) {
+	envFile := filepath.Join(t.TempDir(), "env")
+	binary := mockNative(t, `env > "`+envFile+"\"\n"+claudeResult+"\n")
+	spec := claudeSpec(t, binary)
+	// A non-loopback endpoint is an unsafe destination for the receiver credential.
+	spec.Telemetry = &ClaudeTelemetry{Endpoint: "http://203.0.113.9:4318", Token: strings.Repeat("ab", 32)}
+	result, err := ClaudeAdapter{}.Run(context.Background(), spec, func(Event) {})
+	if err != nil || result.ExitCode != 0 || result.FinalText != "ok" {
+		t.Fatalf("optional telemetry must not fail the turn: %v %+v", err, result)
+	}
+	if result.TelemetryDegraded != TelemetryInvalidConfiguration {
+		t.Fatalf("the skipped telemetry must be reported: %q", result.TelemetryDegraded)
+	}
+	env, err := os.ReadFile(envFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, leaked := range []string{"OTEL_EXPORTER_OTLP", "CLAUDE_CODE_ENABLE_TELEMETRY", strings.Repeat("ab", 32), "203.0.113.9"} {
+		if strings.Contains(string(env), leaked) {
+			t.Fatalf("a rejected configuration or its credential must not reach the child: %s", leaked)
+		}
+	}
+}
+
+func TestValidClaudeTelemetryIsPassedAndNotReportedDegraded(t *testing.T) {
+	envFile := filepath.Join(t.TempDir(), "env")
+	binary := mockNative(t, `env > "`+envFile+"\"\n"+claudeResult+"\n")
+	spec := claudeSpec(t, binary)
+	spec.Telemetry = &ClaudeTelemetry{Endpoint: "http://127.0.0.1:4318", Token: strings.Repeat("ab", 32)}
+	result, err := ClaudeAdapter{}.Run(context.Background(), spec, func(Event) {})
+	if err != nil || result.TelemetryDegraded != "" {
+		t.Fatalf("%v %+v", err, result)
+	}
+	env, _ := os.ReadFile(envFile)
+	if !strings.Contains(string(env), "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318") ||
+		!strings.Contains(string(env), "OTEL_LOG_USER_PROMPTS=0") {
+		t.Fatalf("configured telemetry must reach the child with prompt logging off:\n%s", env)
 	}
 }
