@@ -52,15 +52,29 @@ func checkObject(id string) error {
 	return nil
 }
 
-// patchArgs reproduces how Capture produced the reviewed patch.
+// patchArgs is how Capture produces the reviewed patch. Full blob IDs on the
+// index lines keep the text the same however many objects the repository
+// holds.
 func patchArgs(base, snapshot string) []string {
-	return []string{"diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--ignore-submodules=none", "--binary", base, snapshot, "--"}
+	return patchArgsWith(base, snapshot, "--full-index")
 }
+
+func patchArgsWith(base, snapshot, indexForm string) []string {
+	return []string{"diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--ignore-submodules=none", "--binary", indexForm, base, snapshot, "--"}
+}
+
+// earlierIndexForms are the index lines of patches captured before full blob
+// IDs: Git's default abbreviation, which grows with the repository's object
+// count, so a reviewed patch may have any of these lengths. Base and snapshot
+// are full commit IDs, so the form changes only how the patch is written.
+var earlierIndexForms = []string{"--abbrev=7", "--abbrev=8", "--abbrev=9", "--abbrev=10", "--abbrev=11", "--abbrev=12"}
 
 // VerifySnapshot proves that the repository still holds exactly the reviewed
 // change: the snapshot is a commit whose only parent is the reviewed base and
 // whose patch against it has the reviewed digest. It only reads the
-// repository, and returns the patch it checked.
+// repository, and returns the patch it checked, in the form that was reviewed.
+// A patch captured with abbreviated blob IDs is regenerated in each form it
+// may have had, because the default abbreviation grows with the repository.
 func VerifySnapshot(ctx context.Context, repositoryDir string, reviewed Reviewed) (string, error) {
 	for _, id := range []string{reviewed.Base, reviewed.Snapshot} {
 		if err := checkObject(id); err != nil {
@@ -75,15 +89,16 @@ func VerifySnapshot(ctx context.Context, repositoryDir string, reviewed Reviewed
 	if len(fields) != 2 || fields[0] != reviewed.Snapshot || fields[1] != reviewed.Base {
 		return "", fmt.Errorf("%w: the snapshot is not a single commit on the reviewed base", ErrSnapshotChanged)
 	}
-	patch, err := run(ctx, nil, append([]string{"-C", repositoryDir}, patchArgs(reviewed.Base, reviewed.Snapshot)...)...)
-	if err != nil {
-		return "", fmt.Errorf("%w: regenerate the patch: %w", ErrSnapshotChanged, err)
+	for _, form := range append([]string{"--full-index"}, earlierIndexForms...) {
+		patch, err := run(ctx, nil, append([]string{"-C", repositoryDir}, patchArgsWith(reviewed.Base, reviewed.Snapshot, form)...)...)
+		if err != nil {
+			return "", fmt.Errorf("%w: regenerate the patch: %w", ErrSnapshotChanged, err)
+		}
+		if sum := sha256.Sum256([]byte(patch)); hex.EncodeToString(sum[:]) == reviewed.PatchSHA256 {
+			return patch, nil
+		}
 	}
-	sum := sha256.Sum256([]byte(patch))
-	if hex.EncodeToString(sum[:]) != reviewed.PatchSHA256 {
-		return "", fmt.Errorf("%w: the patch digest differs from the reviewed one", ErrSnapshotChanged)
-	}
-	return patch, nil
+	return "", fmt.Errorf("%w: the patch digest differs from the reviewed one", ErrSnapshotChanged)
 }
 
 // ExportPatch writes the verified patch to destination atomically. Repeating

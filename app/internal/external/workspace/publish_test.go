@@ -2,9 +2,12 @@ package workspace
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -246,5 +249,61 @@ func TestTargetBranch(t *testing.T) {
 	f.git("checkout", "--quiet", "--detach")
 	if _, err := TargetBranch(ctx, f.dir); err == nil {
 		t.Fatal("a detached checkout without a remote default has no target branch")
+	}
+}
+
+// A patch captured before full blob IDs carries Git's default abbreviation of
+// that time. The repository grows, the default lengthens, and the same change
+// must still verify, export and commit (AEP-29).
+func TestVerifySnapshotAcceptsAPatchReviewedWithAShorterAbbreviation(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	earlier := f.git(append([]string{"-c", "core.abbrev=7"}, "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color",
+		"--ignore-submodules=none", "--binary", f.reviewed.Base, f.reviewed.Snapshot, "--")...)
+	// git() trims the output; the reviewed patch is Git's output as written.
+	earlier += "\n"
+	if !regexp.MustCompile(`(?m)^index [0-9a-f]{7}\.\.[0-9a-f]{7}`).MatchString(earlier) {
+		t.Fatalf("setup: no abbreviated index line in\n%s", earlier)
+	}
+	sum := sha256.Sum256([]byte(earlier))
+	reviewed := Reviewed{Base: f.reviewed.Base, Snapshot: f.reviewed.Snapshot, PatchSHA256: hex.EncodeToString(sum[:])}
+	f.git("config", "core.abbrev", "9")
+
+	patch, err := VerifySnapshot(ctx, f.dir, reviewed)
+	if err != nil {
+		t.Fatalf("VerifySnapshot() error = %v", err)
+	}
+	if patch != earlier {
+		t.Fatalf("VerifySnapshot() returned another form:\n%s", patch)
+	}
+	destination := filepath.Join(t.TempDir(), "change.patch")
+	if err := ExportPatch(ctx, f.dir, reviewed, destination); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyPatchFile(destination, reviewed.PatchSHA256); err != nil {
+		t.Fatalf("the exported patch differs from the reviewed one: %v", err)
+	}
+	if _, err := CommitBranch(ctx, f.dir, reviewed, "delivery/abbrev", "deliver", time.Unix(0, 0)); err != nil {
+		t.Fatalf("CommitBranch() error = %v", err)
+	}
+
+	// Another digest is still refused in every form.
+	reviewed.PatchSHA256 = strings.Repeat("0", 64)
+	if _, err := VerifySnapshot(ctx, f.dir, reviewed); !errors.Is(err, ErrSnapshotChanged) {
+		t.Fatalf("VerifySnapshot() with another digest = %v", err)
+	}
+}
+
+// A new capture names full blob IDs, so its patch does not depend on the size
+// of the repository.
+func TestCaptureRecordsFullBlobIDs(t *testing.T) {
+	f := newFixture(t)
+	f.git("config", "core.abbrev", "7")
+	patch, err := VerifySnapshot(context.Background(), f.dir, f.reviewed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`(?m)^index [0-9a-f]{40}\.\.[0-9a-f]{40}`).MatchString(patch) {
+		t.Fatalf("the captured patch abbreviates its blob IDs:\n%s", patch)
 	}
 }

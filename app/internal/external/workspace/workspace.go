@@ -353,7 +353,7 @@ func (c Checkout) Capture(ctx context.Context, message string) (Snapshot, error)
 		return snapshot, fmt.Errorf("count changed lines: %w", err)
 	}
 	snapshot.Files = parseFiles(status, counts)
-	snapshot.Patch, err = c.git(ctx, nil, diffArgs("--binary")...)
+	snapshot.Patch, err = c.git(ctx, nil, patchArgs(c.Base, snapshot.Commit)...)
 	if err != nil {
 		return snapshot, fmt.Errorf("capture patch: %w", err)
 	}
