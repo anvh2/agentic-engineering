@@ -415,11 +415,15 @@ func (r *Recorder) Stats() Stats {
 
 func (r *Recorder) run() {
 	defer close(r.done)
-	ticker := time.NewTicker(r.cfg.FlushInterval)
-	defer ticker.Stop()
+	// The timer runs only while a submission waits, so an idle recorder never
+	// wakes up.
+	timer := time.NewTimer(r.cfg.FlushInterval)
+	timer.Stop()
+	defer timer.Stop()
 	var pending []observability.Batch
 	rows := 0
 	flush := func() {
+		timer.Stop()
 		r.write(pending)
 		pending, rows = nil, 0
 	}
@@ -439,8 +443,10 @@ func (r *Recorder) run() {
 			rows += batchRows(it.batch)
 			if rows >= r.cfg.BatchRows {
 				flush()
+			} else if len(pending) == 1 {
+				timer.Reset(r.cfg.FlushInterval)
 			}
-		case <-ticker.C:
+		case <-timer.C:
 			flush()
 		}
 	}

@@ -111,10 +111,14 @@ func (w *EventWriter) submit(ctx context.Context, request eventRequest) error {
 
 func (w *EventWriter) run(ctx context.Context, cfg EventConfig, write func(context.Context, []ExecutionEvent) error) {
 	defer close(w.done)
-	ticker := time.NewTicker(cfg.Interval)
-	defer ticker.Stop()
+	// The timer runs only while an event waits, so an idle writer never wakes
+	// up.
+	timer := time.NewTimer(cfg.Interval)
+	timer.Stop()
+	defer timer.Stop()
 	batch := make([]ExecutionEvent, 0, cfg.Size)
 	flush := func() {
+		timer.Stop()
 		if len(batch) == 0 || w.result != nil {
 			return
 		}
@@ -130,7 +134,7 @@ func (w *EventWriter) run(ctx context.Context, cfg EventConfig, write func(conte
 	}
 	for {
 		select {
-		case <-ticker.C:
+		case <-timer.C:
 			flush()
 		case item, open := <-w.queue:
 			if !open {
@@ -144,6 +148,8 @@ func (w *EventWriter) run(ctx context.Context, cfg EventConfig, write func(conte
 				batch = append(batch, item.event)
 				if len(batch) == cfg.Size {
 					flush()
+				} else if len(batch) == 1 {
+					timer.Reset(cfg.Interval)
 				}
 			}
 		}

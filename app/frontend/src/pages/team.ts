@@ -492,15 +492,20 @@ function updateKnowledgePlayback(root:Element,step:number){
   root.querySelectorAll<HTMLElement>('[data-knowledge-bar="'+kind+'"]').forEach(el=>el.style.width=(total?100*n/total:0)+"%");
  }
 }
+let knowledgePlaybackTimer=0;
+// The playback timer runs only while a knowledge preview is on screen: it is
+// started when the preview renders and stops itself once the preview is gone.
+function startKnowledgePlayback(){
+ if(!knowledgePlaybackTimer)knowledgePlaybackTimer=window.setInterval(tickKnowledgePlayback,100);
+}
 function tickKnowledgePlayback(){
  const root=document.querySelector("[data-knowledge-preview][data-knowledge-entries]");
  if(root!==knowledgePlaybackRoot){knowledgePlaybackRoot=root;knowledgePlaybackStart=performance.now();knowledgePlaybackStep=-1;}
- if(!root)return;
+ if(!root){window.clearInterval(knowledgePlaybackTimer);knowledgePlaybackTimer=0;return;}
  const elapsed=(performance.now()-knowledgePlaybackStart)%17100;
  const step=Math.min(6,Math.floor(elapsed/1300));
  if(step!==knowledgePlaybackStep){knowledgePlaybackStep=step;updateKnowledgePlayback(root,step);}
 }
-window.setInterval(tickKnowledgePlayback,100);
 document.addEventListener("click",event=>{
  if(event.target instanceof Element&&event.target.closest("[data-knowledge-replay]")){
   knowledgePlaybackStart=performance.now();knowledgePlaybackStep=-1;tickKnowledgePlayback();
@@ -508,6 +513,7 @@ document.addEventListener("click",event=>{
 });
 
 function knowledgePreview(agent:{id:string;name:string;role:string;harness:string},ctx:ViewContext):string{
+ startKnowledgePlayback();
  const esc=escapeHTML;
  const pack=ctx.state.knowledgePack;
  const eligible=knowledgeForAgent(pack,agent.role,ctx.state.agentKnowledge?.[agent.id]??[],ctx.state.agentLanguages?.[agent.id]??[],ctx.state.agentKnowledgeGroups?.[agent.id]??[]);
