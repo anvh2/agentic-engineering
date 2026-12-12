@@ -57,7 +57,7 @@ type TurnLease struct {
 // session runs.
 //
 // instructions is used only when a new session is created; the caller builds
-// it from knowledge (see BuildBootstrap) and core stores it with its digest.
+// it from knowledge (see BuildBootstrap) and the runtime stores it with its digest.
 func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger Trigger, prompt, instructions string, bin agent.Binary, binding ...coordination.RunBinding) (TurnLease, error) {
 	if strings.TrimSpace(prompt) == "" {
 		return TurnLease{}, erp.Invalidf("prompt is required")

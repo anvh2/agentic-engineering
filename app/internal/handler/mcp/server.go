@@ -43,7 +43,7 @@ func NewHandler(service Core, host string, log logr.Logger) (http.Handler, error
 	ip, port, err := net.SplitHostPort(host)
 	n, portErr := strconv.Atoi(port)
 	if err != nil || portErr != nil || ip != "127.0.0.1" || n < 1 || n > 65535 || service == nil {
-		return nil, errors.New("MCP requires a core service and bound IPv4 loopback address")
+		return nil, errors.New("MCP requires a service and bound IPv4 loopback address")
 	}
 	server := sdk.NewServer(&sdk.Implementation{Name: "agentic-engineering", Version: "0.1.0"}, nil)
 	registerTools(server, service, log)

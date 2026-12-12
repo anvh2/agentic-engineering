@@ -245,3 +245,19 @@ func (s *Service) ObjectiveStatus(ctx context.Context, objectiveID string) (stri
 	view, err := s.store.FindObjective(ctx, objectiveID)
 	return view.Status, s.translate(ctx, "read objective", err)
 }
+
+// SettleAccepted records the Director's acceptance of an execution whose
+// objective an earlier version left open, and settles it, in one transaction.
+// Recovery calls it for an execution that is accepted: acceptance itself goes
+// through AcceptObjective, which also requires the approving review. Repeating
+// it changes nothing.
+func (s *Service) SettleAccepted(ctx context.Context, objectiveID string) error {
+	err := s.tx(ctx, func(tx store.Coordination) error {
+		now := s.now()
+		if err := tx.SettleObjective(ctx, objectiveID, now); err != nil {
+			return err
+		}
+		return tx.MarkObjectiveAccepted(ctx, objectiveID, now)
+	})
+	return s.translate(ctx, "settle accepted objective", err)
+}

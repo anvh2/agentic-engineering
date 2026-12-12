@@ -128,7 +128,7 @@ type Store interface {
 	ObjectiveSpend(ctx context.Context, objectiveID string) (observability.SpendTotals, error)
 	ResumesSession(ctx context.Context, participantID string, launch execruntime.SessionLaunch) (bool, error)
 	// RecordLostTurnUsage stores the usage of an interrupted turn read from the
-	// harness's record; see core.Service.RecordLostTurnUsage.
+	// harness's record; see runtime.Service.RecordLostTurnUsage.
 	RecordLostTurnUsage(ctx context.Context, turnID string, report []agent.Usage) error
 	// HandOff, UnreadMessages and MarkFetched let the runtime do and supply what
 	// it already holds instead of the agent calling for it; see core.
@@ -136,10 +136,13 @@ type Store interface {
 	UnreadMessages(ctx context.Context, participantID string, maxBytes int) (collmodel.MessagePage, error)
 	MarkFetched(ctx context.Context, participantID string, seq int64) error
 	// SettleObjective closes the sessions of a generation that is over for
-	// good; see core.Service.SettleObjective.
+	// good; see runtime.Service.SettleObjective.
 	SettleObjective(ctx context.Context, objectiveID string) error
+	// SettleAccepted records the acceptance of an execution whose objective was
+	// left open, and settles it; see runtime.Service.SettleAccepted.
+	SettleAccepted(ctx context.Context, objectiveID string) error
 	// AcceptObjective records the Director's acceptance of an approved review;
-	// ObjectiveStatus reads it back after a restart. See core.
+	// ObjectiveStatus reads it back after a restart. See runtime.Service.
 	AcceptObjective(ctx context.Context, objectiveID, approvedReview string) error
 	ObjectiveStatus(ctx context.Context, objectiveID string) (string, error)
 }
@@ -1053,8 +1056,15 @@ func (s *Service) reconcileSettlement(ctx context.Context, e *execution) error {
 	if e.view.Phase == PhaseAccepted {
 		// Acceptance settles its objective in the same transaction; an objective
 		// an earlier version left open is settled here. Settling is idempotent.
-		if err := s.settleObjectives(ctx, e.view.ObjectiveID); err != nil {
+		status, err := s.store.ObjectiveStatus(ctx, e.view.ObjectiveID)
+		if err != nil {
 			return err
+		}
+		if status != execruntime.ObjectiveDone {
+			if err := s.store.SettleAccepted(ctx, e.view.ObjectiveID); err != nil {
+				s.log.Error(err, "settle accepted objective", "objective_id", e.view.ObjectiveID)
+				return err
+			}
 		}
 		return s.settleAccepted(e)
 	}
