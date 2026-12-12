@@ -62,8 +62,11 @@ func (s *Service) traceAttemptLocked(e *execution) *tracing.Attempt {
 	}
 	if e.trace == nil && e.uid != "" {
 		e.trace = s.tracer.Begin(tracing.AttemptInfo{
-			ProjectUID: e.request.ProjectID, IssueUID: e.request.IssueID, ExecutionUID: e.uid,
-			Attempt: e.view.Attempt, Name: traceName(e.view.IssueKey, e.request.Title),
+			ProjectUID:   e.request.ProjectID,
+			IssueUID:     e.request.IssueID,
+			ExecutionUID: e.uid,
+			Attempt:      e.view.Attempt,
+			Name:         traceName(e.view.IssueKey, e.request.Title),
 		})
 		e.trace.Configuration(configurationFingerprint(e), configurationMetadata(e))
 	}
@@ -181,8 +184,12 @@ func traceContext(trace *tracing.Attempt, span *tracing.Span, snap runtimeapi.Ex
 	var components []string
 	for _, id := range snap.LoadedDocuments {
 		components = append(components, trace.Context(span, observability.ContextComponent{
-			ComponentKey: id, Kind: "KNOWLEDGE", Action: observability.ContextActionSelected, LoadPolicy: "BOOTSTRAP",
-			Version: sanitizeVersion(snap.KnowledgeVersion), SelectionReason: "bootstrap document selected for the role and task",
+			ComponentKey:    id,
+			Kind:            "KNOWLEDGE",
+			Action:          observability.ContextActionSelected,
+			LoadPolicy:      "BOOTSTRAP",
+			Version:         sanitizeVersion(snap.KnowledgeVersion),
+			SelectionReason: "bootstrap document selected for the role and task",
 		}))
 	}
 	for _, id := range snap.AvailableDocuments {
@@ -190,8 +197,11 @@ func traceContext(trace *tracing.Attempt, span *tracing.Span, snap runtimeapi.Ex
 			continue
 		}
 		components = append(components, trace.Context(span, observability.ContextComponent{
-			ComponentKey: id, Kind: "KNOWLEDGE", Action: observability.ContextActionAvailable, LoadPolicy: "ON_DEMAND",
-			Version: sanitizeVersion(snap.KnowledgeVersion),
+			ComponentKey: id,
+			Kind:         "KNOWLEDGE",
+			Action:       observability.ContextActionAvailable,
+			LoadPolicy:   "ON_DEMAND",
+			Version:      sanitizeVersion(snap.KnowledgeVersion),
 		}))
 	}
 	if !bootstrapKnown {
@@ -200,7 +210,10 @@ func traceContext(trace *tracing.Attempt, span *tracing.Span, snap runtimeapi.Ex
 		// on that turn (traceTurnContext), so the same bytes are never counted twice.
 		size := int64(m.BootstrapBytes)
 		trace.Context(span, observability.ContextComponent{
-			ComponentKey: "bootstrap", Kind: "BOOTSTRAP", Action: observability.ContextActionSelected, ContentBytes: &size,
+			ComponentKey:    "bootstrap",
+			Kind:            "BOOTSTRAP",
+			Action:          observability.ContextActionSelected,
+			ContentBytes:    &size,
 			SelectionReason: "planned role, standards, project and issue context; injection is recorded per turn",
 		})
 	}
@@ -240,7 +253,10 @@ func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tra
 	reads := meter.Reads()
 	for id := range reads {
 		trace.KnowledgeAccess(turnUID, trace.Context(knowledge, observability.ContextComponent{
-			ComponentKey: id, Kind: "KNOWLEDGE", Action: observability.ContextActionRead, LoadPolicy: "ON_DEMAND",
+			ComponentKey:    id,
+			Kind:            "KNOWLEDGE",
+			Action:          observability.ContextActionRead,
+			LoadPolicy:      "ON_DEMAND",
 			SelectionReason: "read by the agent during the turn",
 		}))
 	}
@@ -249,7 +265,10 @@ func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tra
 			continue
 		}
 		trace.Context(knowledge, observability.ContextComponent{
-			ComponentKey: id, Kind: "KNOWLEDGE", Action: observability.ContextActionSkipped, LoadPolicy: "ON_DEMAND",
+			ComponentKey:    id,
+			Kind:            "KNOWLEDGE",
+			Action:          observability.ContextActionSkipped,
+			LoadPolicy:      "ON_DEMAND",
 			SelectionReason: "available but no read was observed during this turn",
 		})
 	}
@@ -295,9 +314,13 @@ func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tra
 						"simulated": strconv.FormatBool(simulated),
 					})
 				usage := observability.Usage{
-					Provider: providerKey(u.Provider), Model: modelKey(u.Model),
-					UncachedInputTokens: u.UncachedInput, CacheReadTokens: u.CacheRead, CacheCreationTokens: u.CacheWrite,
-					OutputTokens: u.Output, ReasoningTokens: u.Reasoning,
+					Provider:            providerKey(u.Provider),
+					Model:               modelKey(u.Model),
+					UncachedInputTokens: u.UncachedInput,
+					CacheReadTokens:     u.CacheRead,
+					CacheCreationTokens: u.CacheWrite,
+					OutputTokens:        u.Output,
+					ReasoningTokens:     u.Reasoning,
 				}
 				if simulated {
 					usage.Provider = observability.ProviderAgentMock
@@ -733,19 +756,32 @@ func traceTurnContext(trace *tracing.Attempt, span *tracing.Span, m agent.Contex
 		action, reason = observability.ContextActionReused, "compatible native session resumed: bootstrap not resent into the conversation (a new Claude process re-applies it to its system prompt, which adds no history)"
 	}
 	trace.Context(span, observability.ContextComponent{
-		ComponentKey: "bootstrap", Kind: "BOOTSTRAP", Action: action, ContentBytes: &bootstrap, EstimatedTokens: &tokens, SelectionReason: reason,
+		ComponentKey:    "bootstrap",
+		Kind:            "BOOTSTRAP",
+		Action:          action,
+		ContentBytes:    &bootstrap,
+		EstimatedTokens: &tokens,
+		SelectionReason: reason,
 	})
 	for _, id := range snap.LoadedDocuments {
 		trace.Context(span, observability.ContextComponent{
-			ComponentKey: id, Kind: "KNOWLEDGE", Action: action, LoadPolicy: "BOOTSTRAP",
+			ComponentKey:    id,
+			Kind:            "KNOWLEDGE",
+			Action:          action,
+			LoadPolicy:      "BOOTSTRAP",
 			SelectionReason: reason,
 		})
 	}
 	for _, part := range tc.parts {
 		size, estimate := part.bytes, (part.bytes+3)/4
 		trace.Context(span, observability.ContextComponent{
-			ComponentKey: part.key, Kind: "PROMPT", Action: observability.ContextActionInjected, ContentSHA256: part.sha256,
-			ContentBytes: &size, EstimatedTokens: &estimate, SelectionReason: part.reason,
+			ComponentKey:    part.key,
+			Kind:            "PROMPT",
+			Action:          observability.ContextActionInjected,
+			ContentSHA256:   part.sha256,
+			ContentBytes:    &size,
+			EstimatedTokens: &estimate,
+			SelectionReason: part.reason,
 		})
 	}
 }

@@ -139,9 +139,12 @@ func TestSettleRefusesARunningTurn(t *testing.T) {
 // fails cannot leave an accepted objective open.
 func TestAcceptSettlesTheObjectiveInTheSameTransaction(t *testing.T) {
 	var fail atomic.Bool
-	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Runtime: func(s workflow.Runtime) workflow.Runtime {
-		return settlementFailureStore{Runtime: s, fail: &fail}
-	}})
+	f := execfixture.New(t, execfixture.Options{
+		Description: testCriteria,
+		Runtime: func(s workflow.Runtime) workflow.Runtime {
+			return settlementFailureStore{Runtime: s, fail: &fail}
+		},
+	})
 	view := approvedRun(t, f)
 	fail.Store(true)
 	accepted, err := f.Service.Accept(context.Background(), f.IssueID, "")
@@ -159,9 +162,12 @@ func TestAcceptSettlesTheObjectiveInTheSameTransaction(t *testing.T) {
 
 func TestFreshStartRefusesUnsettledOldObjective(t *testing.T) {
 	var fail atomic.Bool
-	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Runtime: func(s workflow.Runtime) workflow.Runtime {
-		return settlementFailureStore{Runtime: s, fail: &fail}
-	}})
+	f := execfixture.New(t, execfixture.Options{
+		Description: testCriteria,
+		Runtime: func(s workflow.Runtime) workflow.Runtime {
+			return settlementFailureStore{Runtime: s, fail: &fail}
+		},
+	})
 	exhaustRetries(t, f)
 	before := f.View(t)
 	fail.Store(true)
@@ -188,9 +194,12 @@ func TestFreshStartRefusesUnsettledOldObjective(t *testing.T) {
 
 func TestAcceptedRecoveryKeepsHistoricalSettlementPendingUntilReplayed(t *testing.T) {
 	var fail atomic.Bool
-	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Runtime: func(s workflow.Runtime) workflow.Runtime {
-		return settlementFailureStore{Runtime: s, fail: &fail}
-	}})
+	f := execfixture.New(t, execfixture.Options{
+		Description: testCriteria,
+		Runtime: func(s workflow.Runtime) workflow.Runtime {
+			return settlementFailureStore{Runtime: s, fail: &fail}
+		},
+	})
 	exhaustRetries(t, f)
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))

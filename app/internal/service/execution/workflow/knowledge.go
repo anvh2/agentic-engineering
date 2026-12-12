@@ -78,9 +78,13 @@ func (s *Service) turnKnowledge(ctx context.Context, e *execution, p *participan
 		return runtimeapi.Knowledge{}, err
 	}
 	preview, err := s.contextBuilder.BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{
-		Profile: p.profile, Project: e.projectSnapshot, RepositoryDirs: dirs,
-		Task:  e.request.Title + " " + e.request.Description,
-		Phase: phase, KnowledgeDirectory: knowledgeDir, ManifestFirst: s.manifestFirst(ctx),
+		Profile:            p.profile,
+		Project:            e.projectSnapshot,
+		RepositoryDirs:     dirs,
+		Task:               e.request.Title + " " + e.request.Description,
+		Phase:              phase,
+		KnowledgeDirectory: knowledgeDir,
+		ManifestFirst:      s.manifestFirst(ctx),
 	})
 	if err != nil {
 		return runtimeapi.Knowledge{}, err
@@ -91,10 +95,17 @@ func (s *Service) turnKnowledge(ctx context.Context, e *execution, p *participan
 	if preview.KnowledgeProblem != nil {
 		return runtimeapi.Knowledge{}, preview.KnowledgeProblem
 	}
-	return runtimeapi.Knowledge{Version: preview.KnowledgeVersion, Status: preview.KnowledgeStatus,
-		Revision: preview.KnowledgeRevision, Bootstrap: preview.BootstrapContent,
-		Index: preview.KnowledgeIndex, Loaded: preview.LoadedDocuments, Available: preview.AvailableDocuments,
-		Directory: preview.Directory, Release: preview.Release}, nil
+	return runtimeapi.Knowledge{
+		Version:   preview.KnowledgeVersion,
+		Status:    preview.KnowledgeStatus,
+		Revision:  preview.KnowledgeRevision,
+		Bootstrap: preview.BootstrapContent,
+		Index:     preview.KnowledgeIndex,
+		Loaded:    preview.LoadedDocuments,
+		Available: preview.AvailableDocuments,
+		Directory: preview.Directory,
+		Release:   preview.Release,
+	}, nil
 }
 
 // manifestFirst reports whether a new native session starts with the minimal

@@ -54,7 +54,11 @@ func New(reader Reader, source IssueSource) *Service {
 // GetExecutionTrace returns the issue's attempts and one attempt in full.
 // attempt 0 selects the latest.
 func (s *Service) GetExecutionTrace(ctx context.Context, issueID string, attempt int) (tracerapi.View, error) {
-	view := tracerapi.View{SchemaVersion: tracerapi.SchemaVersion, Attempts: []tracerapi.AttemptSummary{}, Issue: tracerapi.IssueInfo{ID: issueID}}
+	view := tracerapi.View{
+		SchemaVersion: tracerapi.SchemaVersion,
+		Attempts:      []tracerapi.AttemptSummary{},
+		Issue:         tracerapi.IssueInfo{ID: issueID},
+	}
 	if s.status != nil {
 		pipeline := s.status()
 		view.Pipeline = &pipeline
@@ -109,8 +113,15 @@ func (s *Service) GetExecutionTrace(ctx context.Context, issueID string, attempt
 
 func issueInfo(id string, e observabilityapi.IssueState) tracerapi.IssueInfo {
 	return tracerapi.IssueInfo{
-		ID: id, Key: e.Key, Title: e.Title, Phase: e.Phase, Active: e.Active, CurrentAttempt: e.Attempt,
-		Assignee: e.Assignee, Reviewer: e.Reviewer, RepositoryCount: e.Repositories,
+		ID:              id,
+		Key:             e.Key,
+		Title:           e.Title,
+		Phase:           e.Phase,
+		Active:          e.Active,
+		CurrentAttempt:  e.Attempt,
+		Assignee:        e.Assignee,
+		Reviewer:        e.Reviewer,
+		RepositoryCount: e.Repositories,
 	}
 }
 
@@ -145,8 +156,12 @@ func spanStatus(stored observability.SpanStatus, attempt tracerapi.AttemptSummar
 
 func summarize(t observability.TraceSummary, live observabilityapi.IssueState) tracerapi.AttemptSummary {
 	summary := tracerapi.AttemptSummary{
-		Attempt: t.Trace.Attempt, Status: status(t, live), Finalized: t.Finalized,
-		StartedAt: t.Trace.StartedAt.UTC().Format(time.RFC3339Nano), SpanCount: t.SpanCount, Totals: totals(t.Usage),
+		Attempt:   t.Trace.Attempt,
+		Status:    status(t, live),
+		Finalized: t.Finalized,
+		StartedAt: t.Trace.StartedAt.UTC().Format(time.RFC3339Nano),
+		SpanCount: t.SpanCount,
+		Totals:    totals(t.Usage),
 	}
 	if t.Trace.EndedAt != nil {
 		summary.EndedAt = t.Trace.EndedAt.UTC().Format(time.RFC3339Nano)
@@ -165,9 +180,16 @@ func totals(u observability.UsageTotals) tracerapi.Totals {
 		coverage = "PARTIAL"
 	}
 	return tracerapi.Totals{
-		Records: u.Records, CostedRecords: u.CostedRecords, UncachedInputTokens: u.UncachedInputTokens,
-		CacheReadTokens: u.CacheReadTokens, CacheCreationTokens: u.CacheCreationTokens, OutputTokens: u.OutputTokens,
-		ReasoningTokens: u.ReasoningTokens, CostMicroUSD: u.CostMicroUSD, CostCoverage: coverage, Simulated: u.Simulated,
+		Records:             u.Records,
+		CostedRecords:       u.CostedRecords,
+		UncachedInputTokens: u.UncachedInputTokens,
+		CacheReadTokens:     u.CacheReadTokens,
+		CacheCreationTokens: u.CacheCreationTokens,
+		OutputTokens:        u.OutputTokens,
+		ReasoningTokens:     u.ReasoningTokens,
+		CostMicroUSD:        u.CostMicroUSD,
+		CostCoverage:        coverage,
+		Simulated:           u.Simulated,
 	}
 }
 
@@ -175,39 +197,85 @@ func project(d observability.TraceDetail, live observabilityapi.IssueState) *tra
 	origin := d.Summary.Trace.StartedAt
 	rel := func(at time.Time) int64 { return max(0, at.Sub(origin).Milliseconds()) }
 	out := &tracerapi.Attempt{
-		AttemptSummary: summarize(d.Summary, live), TraceID: d.Summary.Trace.TraceID,
-		Spans: []tracerapi.Span{}, Events: []tracerapi.Event{}, Usage: []tracerapi.Usage{}, Context: []tracerapi.ContextItem{}, Agents: []tracerapi.Agent{}, Turns: []tracerapi.Turn{},
-		Knowledge: []tracerapi.Access{}, Acceptance: []tracerapi.Acceptance{}, Delivery: []tracerapi.Delivery{}, Configurations: []tracerapi.Configuration{},
-		Truncated: append([]string{}, d.Truncated...),
+		AttemptSummary: summarize(d.Summary, live),
+		TraceID:        d.Summary.Trace.TraceID,
+		Spans:          []tracerapi.Span{},
+		Events:         []tracerapi.Event{},
+		Usage:          []tracerapi.Usage{},
+		Context:        []tracerapi.ContextItem{},
+		Agents:         []tracerapi.Agent{},
+		Turns:          []tracerapi.Turn{},
+		Knowledge:      []tracerapi.Access{},
+		Acceptance:     []tracerapi.Acceptance{},
+		Delivery:       []tracerapi.Delivery{},
+		Configurations: []tracerapi.Configuration{},
+		Truncated:      append([]string{}, d.Truncated...),
 	}
 	for _, s := range d.Spans {
 		out.Spans = append(out.Spans, tracerapi.Span{
-			ID: s.UID, ParentID: s.ParentUID, Name: s.Name, Kind: s.Kind, Status: spanStatus(s.Status, out.AttemptSummary), Source: string(s.Source),
-			StartMS: rel(s.StartedAt), DurationMS: s.DurationMS, Attributes: nonNil(s.Attributes),
+			ID:         s.UID,
+			ParentID:   s.ParentUID,
+			Name:       s.Name,
+			Kind:       s.Kind,
+			Status:     spanStatus(s.Status, out.AttemptSummary),
+			Source:     string(s.Source),
+			StartMS:    rel(s.StartedAt),
+			DurationMS: s.DurationMS,
+			Attributes: nonNil(s.Attributes),
 		})
 	}
 	for _, e := range d.Events {
-		out.Events = append(out.Events, tracerapi.Event{ID: e.UID, SpanID: e.SpanUID, Name: e.Name, AtMS: rel(e.OccurredAt), Source: string(e.Source), Attributes: nonNil(e.Attributes)})
+		out.Events = append(out.Events, tracerapi.Event{
+			ID:         e.UID,
+			SpanID:     e.SpanUID,
+			Name:       e.Name,
+			AtMS:       rel(e.OccurredAt),
+			Source:     string(e.Source),
+			Attributes: nonNil(e.Attributes),
+		})
 	}
 	for _, u := range d.Usage {
 		out.Usage = append(out.Usage, tracerapi.Usage{
-			SpanID: u.SpanUID, Provider: u.Provider, Model: u.Model, UncachedInputTokens: u.UncachedInputTokens,
-			CacheReadTokens: u.CacheReadTokens, CacheCreationTokens: u.CacheCreationTokens, OutputTokens: u.OutputTokens,
-			ReasoningTokens: u.ReasoningTokens, CostMicroUSD: u.CostMicroUSD, CostKind: string(u.CostKind),
-			Simulated: u.Provider == observability.ProviderAgentMock,
+			SpanID:              u.SpanUID,
+			Provider:            u.Provider,
+			Model:               u.Model,
+			UncachedInputTokens: u.UncachedInputTokens,
+			CacheReadTokens:     u.CacheReadTokens,
+			CacheCreationTokens: u.CacheCreationTokens,
+			OutputTokens:        u.OutputTokens,
+			ReasoningTokens:     u.ReasoningTokens,
+			CostMicroUSD:        u.CostMicroUSD,
+			CostKind:            string(u.CostKind),
+			Simulated:           u.Provider == observability.ProviderAgentMock,
 		})
 	}
 	for _, c := range d.Context {
 		out.Context = append(out.Context, tracerapi.ContextItem{
-			ID: c.UID, SpanID: c.SpanUID, Key: c.ComponentKey, Kind: c.Kind, Action: string(c.Action), LoadPolicy: c.LoadPolicy,
-			Bytes: c.ContentBytes, EstimatedTokens: c.EstimatedTokens, Reason: c.SelectionReason, Source: string(c.Source),
+			ID:              c.UID,
+			SpanID:          c.SpanUID,
+			Key:             c.ComponentKey,
+			Kind:            c.Kind,
+			Action:          string(c.Action),
+			LoadPolicy:      c.LoadPolicy,
+			Bytes:           c.ContentBytes,
+			EstimatedTokens: c.EstimatedTokens,
+			Reason:          c.SelectionReason,
+			Source:          string(c.Source),
 		})
 	}
 	for _, a := range d.Agents {
 		out.Agents = append(out.Agents, tracerapi.Agent{ID: a.UID, AgentID: a.AgentUID, Role: a.Role, Harness: a.Harness})
 	}
 	for _, t := range d.Turns {
-		turn := tracerapi.Turn{ID: t.UID, AgentID: t.TraceAgentUID, SpanID: t.SpanUID, Ordinal: t.Ordinal, Phase: t.Phase, Status: string(t.Status), StartMS: rel(t.StartedAt)}
+		turn := tracerapi.Turn{
+			ID:      t.UID,
+			AgentID: t.TraceAgentUID,
+			SpanID:  t.SpanUID,
+			Ordinal: t.Ordinal,
+			Phase:   t.Phase,
+			Status:  string(t.Status),
+			StartMS: rel(t.StartedAt),
+		}
 		if t.EndedAt != nil {
 			ms := t.EndedAt.Sub(t.StartedAt).Milliseconds()
 			turn.DurationMS = &ms
@@ -218,7 +286,12 @@ func project(d observability.TraceDetail, live observabilityapi.IssueState) *tra
 		out.Knowledge = append(out.Knowledge, tracerapi.Access{TurnID: k.AgentTurnUID, ContextID: k.ContextComponentUID})
 	}
 	for _, a := range d.Acceptance {
-		out.Acceptance = append(out.Acceptance, tracerapi.Acceptance{ID: a.UID, SpanID: a.SpanUID, Criterion: a.CriterionKey, Verdict: string(a.Verdict)})
+		out.Acceptance = append(out.Acceptance, tracerapi.Acceptance{
+			ID:        a.UID,
+			SpanID:    a.SpanUID,
+			Criterion: a.CriterionKey,
+			Verdict:   string(a.Verdict),
+		})
 	}
 	for _, a := range d.Delivery {
 		out.Delivery = append(out.Delivery, tracerapi.Delivery{ID: a.UID, SpanID: a.SpanUID, Kind: string(a.Kind), Ref: a.ArtifactRef})
@@ -229,7 +302,12 @@ func project(d observability.TraceDetail, live observabilityapi.IssueState) *tra
 	out.TokenCoverage = tokenCoverage(out.Spans, out.Turns, out.Usage)
 	if n := len(d.Budgets); n > 0 {
 		b := d.Budgets[n-1]
-		out.Budget = &tracerapi.Budget{Currency: b.Currency, LimitMicroUSD: b.LimitMicroUSD, Coverage: string(b.CoverageStatus), Enforcement: budgetEnforcement(d.Events)}
+		out.Budget = &tracerapi.Budget{
+			Currency:      b.Currency,
+			LimitMicroUSD: b.LimitMicroUSD,
+			Coverage:      string(b.CoverageStatus),
+			Enforcement:   budgetEnforcement(d.Events),
+		}
 	}
 	return out
 }
@@ -269,7 +347,11 @@ func tokenCoverage(spans []tracerapi.Span, turns []tracerapi.Turn, usage []trace
 			covered++
 		}
 	}
-	out := tracerapi.TokenCoverage{Covered: covered, Turns: len(turns), Status: tracerapi.CompletenessUnavailable}
+	out := tracerapi.TokenCoverage{
+		Covered: covered,
+		Turns:   len(turns),
+		Status:  tracerapi.CompletenessUnavailable,
+	}
 	switch {
 	case out.Covered > 0 && out.Covered == out.Turns:
 		out.Status = tracerapi.CompletenessComplete

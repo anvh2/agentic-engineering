@@ -489,7 +489,10 @@ func (r *IssueRuntime) PreviewRoleLaunch(harness string, names []string) (runtim
 func (r *IssueRuntime) DiscoverSelectedWorkspaceMCP(name string) doctorapi.MCPInventory {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return doctorapi.MCPInventory{Servers: []doctorapi.MCPServer{}, Warnings: []string{"User home unavailable"}}
+		return doctorapi.MCPInventory{
+			Servers:  []doctorapi.MCPServer{},
+			Warnings: []string{"User home unavailable"},
+		}
 	}
 	discover := func(project string) doctorapi.MCPInventory { return doctor.DiscoverClaudeMCP(home, project) }
 	switch name {
@@ -497,7 +500,10 @@ func (r *IssueRuntime) DiscoverSelectedWorkspaceMCP(name string) doctorapi.MCPIn
 	case "Codex":
 		discover = func(project string) doctorapi.MCPInventory { return doctor.DiscoverCodexMCP(codexHome(home), project) }
 	default:
-		return doctorapi.MCPInventory{Servers: []doctorapi.MCPServer{}, Warnings: []string{"Workspace MCP discovery is unsupported for this harness"}}
+		return doctorapi.MCPInventory{
+			Servers:  []doctorapi.MCPServer{},
+			Warnings: []string{"Workspace MCP discovery is unsupported for this harness"},
+		}
 	}
 	if path := r.selectedDoctorWorkspace(); path != "" {
 		return discover(path)

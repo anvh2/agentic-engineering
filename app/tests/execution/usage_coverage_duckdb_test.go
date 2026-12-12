@@ -30,13 +30,32 @@ func TestPartialUsageAgreesBetweenSQLiteAndDuckDB(t *testing.T) {
 	}
 	defer func() { _ = recorder.Close(context.Background()) }()
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessClaude, Description: testCriteria, Tracer: recorder,
+		AssigneeHarness: team.HarnessClaude,
+		ReviewerHarness: team.HarnessClaude,
+		Description:     testCriteria,
+		Tracer:          recorder,
 	})
 	n := func(v int64) *int64 { return &v }
-	complete := agent.Usage{Provider: agent.Claude, Model: "claude-sonnet-5-5", NormalizationVersion: agent.NormalizationVersion,
-		UncachedInput: n(4), CacheRead: n(200), CacheWrite: n(20), Output: n(9), Raw: json.RawMessage(`{}`)}
-	partial := agent.Usage{Provider: agent.Claude, Model: "claude-sonnet-5-5", NormalizationVersion: agent.NormalizationVersion,
-		UncachedInput: n(7), CacheRead: n(900), CacheWrite: n(30), Partial: true, Raw: json.RawMessage(`null`)}
+	complete := agent.Usage{
+		Provider:             agent.Claude,
+		Model:                "claude-sonnet-5-5",
+		NormalizationVersion: agent.NormalizationVersion,
+		UncachedInput:        n(4),
+		CacheRead:            n(200),
+		CacheWrite:           n(20),
+		Output:               n(9),
+		Raw:                  json.RawMessage(`{}`),
+	}
+	partial := agent.Usage{
+		Provider:             agent.Claude,
+		Model:                "claude-sonnet-5-5",
+		NormalizationVersion: agent.NormalizationVersion,
+		UncachedInput:        n(7),
+		CacheRead:            n(900),
+		CacheWrite:           n(30),
+		Partial:              true,
+		Raw:                  json.RawMessage(`null`),
+	}
 	f.AssigneeAdapter().Queue(f.Implement(change, complete))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Claude), partial))
 	f.Start(t)

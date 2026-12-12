@@ -33,9 +33,21 @@ func TestEnvironmentWarnings(t *testing.T) {
 		want  []string
 	}{
 		{name: "no markers"},
-		{name: "missing toolchain", files: []string{"go.mod", "app/go.mod"}, want: []string{"go was not found on the agent PATH"}},
-		{name: "missing linter", files: []string{".golangci.yml"}, want: []string{"golangci-lint was not found on the agent PATH"}},
-		{name: "missing linter of a nested package", files: []string{"web/package.json", "web/node_modules/.keep", "web/.golangci.yaml"}, want: []string{"golangci-lint was not found on the agent PATH"}},
+		{
+			name:  "missing toolchain",
+			files: []string{"go.mod", "app/go.mod"},
+			want:  []string{"go was not found on the agent PATH"},
+		},
+		{
+			name:  "missing linter",
+			files: []string{".golangci.yml"},
+			want:  []string{"golangci-lint was not found on the agent PATH"},
+		},
+		{
+			name:  "missing linter of a nested package",
+			files: []string{"web/package.json", "web/node_modules/.keep", "web/.golangci.yaml"},
+			want:  []string{"golangci-lint was not found on the agent PATH"},
+		},
 		{name: "installed dependencies", files: []string{"package.json", "node_modules/.keep"}},
 	}
 	for _, tc := range cases {
@@ -67,12 +79,34 @@ func TestInstallAdviceFollowsWhatThePackageDeclares(t *testing.T) {
 		files map[string]string
 		want  []string
 	}{
-		{name: "gate fixture: no lockfile and no dependencies", files: map[string]string{"web/package.json": none}},
-		{name: "a lockfile without dependencies", files: map[string]string{"package.json": none, "package-lock.json": "{}"}},
-		{name: "lockfile", files: map[string]string{"package.json": needs, "package-lock.json": "{}"}, want: []string{"package.json" + fmt.Sprintf(ci, ".")}},
-		{name: "nested frontend", files: map[string]string{"app/frontend/package.json": needs, "app/frontend/npm-shrinkwrap.json": "{}"}, want: []string{"app/frontend/package.json" + fmt.Sprintf(ci, "app/frontend")}},
-		{name: "workspace with the lockfile at its root", files: map[string]string{"package.json": none, "package-lock.json": "{}", "packages/ui/package.json": needs}, want: []string{"packages/ui/package.json" + fmt.Sprintf(ci, ".")}},
-		{name: "no lockfile", files: map[string]string{"web/package.json": needs}, want: []string{"web/package.json" + noNpm}},
+		{
+			name:  "gate fixture: no lockfile and no dependencies",
+			files: map[string]string{"web/package.json": none},
+		},
+		{
+			name:  "a lockfile without dependencies",
+			files: map[string]string{"package.json": none, "package-lock.json": "{}"},
+		},
+		{
+			name:  "lockfile",
+			files: map[string]string{"package.json": needs, "package-lock.json": "{}"},
+			want:  []string{"package.json" + fmt.Sprintf(ci, ".")},
+		},
+		{
+			name:  "nested frontend",
+			files: map[string]string{"app/frontend/package.json": needs, "app/frontend/npm-shrinkwrap.json": "{}"},
+			want:  []string{"app/frontend/package.json" + fmt.Sprintf(ci, "app/frontend")},
+		},
+		{
+			name:  "workspace with the lockfile at its root",
+			files: map[string]string{"package.json": none, "package-lock.json": "{}", "packages/ui/package.json": needs},
+			want:  []string{"packages/ui/package.json" + fmt.Sprintf(ci, ".")},
+		},
+		{
+			name:  "no lockfile",
+			files: map[string]string{"web/package.json": needs},
+			want:  []string{"web/package.json" + noNpm},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()

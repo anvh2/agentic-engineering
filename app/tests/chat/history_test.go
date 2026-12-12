@@ -268,11 +268,13 @@ func TestHarnessSessionIsResumedWithRecapOnlyAsFallback(t *testing.T) {
 			Author:     "Emma",
 			Knowledge:  request,
 			Text:       text,
-		}, chatapi.Events{Chat: func(_, kind, body string) {
-			if kind == "activity" {
-				activity = append(activity, body)
-			}
-		}})
+		}, chatapi.Events{
+			Chat: func(_, kind, body string) {
+				if kind == "activity" {
+					activity = append(activity, body)
+				}
+			},
+		})
 	}
 	// A new pool has no live session, as after a restart or an idle timeout.
 	restart := func() *recordingACP { return &recordingACP{live: map[string]bool{}} }

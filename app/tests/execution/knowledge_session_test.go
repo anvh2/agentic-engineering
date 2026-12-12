@@ -24,12 +24,43 @@ const revisionDocument = "knowledge/standards/revision/STANDARD.md"
 func knowledgeSessionOptions() execfixture.Options {
 	return execfixture.Options{
 		Description:     testCriteria,
-		AssigneeHarness: "Claude", ReviewerHarness: "Claude",
+		AssigneeHarness: "Claude",
+		ReviewerHarness: "Claude",
 		Knowledge: []execfixture.KnowledgeDoc{
-			{ID: "dna", Path: "knowledge/ENGINEERING.md", Kind: "engineering", Load: "bootstrap", Body: "# DNA\n"},
-			{ID: "review-rules", Path: reviewDocument, Kind: "standards", Load: "on-demand", Roles: []string{"reviewer"}, Capabilities: []string{"quality"}, Body: "# Review rules\n"},
-			{ID: "implement-rules", Path: implementDocument, Kind: "standards", Load: "on-demand", Roles: []string{"developer"}, Capabilities: []string{"greeting"}, Body: "# Implement rules\n"},
-			{ID: "revision-rules", Path: revisionDocument, Kind: "standards", Load: "on-demand", Roles: []string{"developer"}, Capabilities: []string{"quality"}, Body: "# Revision rules\n"},
+			{
+				ID:   "dna",
+				Path: "knowledge/ENGINEERING.md",
+				Kind: "engineering",
+				Load: "bootstrap",
+				Body: "# DNA\n",
+			},
+			{
+				ID:           "review-rules",
+				Path:         reviewDocument,
+				Kind:         "standards",
+				Load:         "on-demand",
+				Roles:        []string{"reviewer"},
+				Capabilities: []string{"quality"},
+				Body:         "# Review rules\n",
+			},
+			{
+				ID:           "implement-rules",
+				Path:         implementDocument,
+				Kind:         "standards",
+				Load:         "on-demand",
+				Roles:        []string{"developer"},
+				Capabilities: []string{"greeting"},
+				Body:         "# Implement rules\n",
+			},
+			{
+				ID:           "revision-rules",
+				Path:         revisionDocument,
+				Kind:         "standards",
+				Load:         "on-demand",
+				Roles:        []string{"developer"},
+				Capabilities: []string{"quality"},
+				Body:         "# Revision rules\n",
+			},
 		},
 	}
 }

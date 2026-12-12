@@ -119,13 +119,17 @@ func TestDecodedEventIsSharedAcrossConsumers(t *testing.T) {
 	if model, ok := ObservedModel(system); !ok || model != "claude-haiku-4-5" {
 		t.Fatalf("system event decoded again: %q %v", model, ok)
 	}
-	compact := DecodeEvent(Event{Raw: json.RawMessage(`{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto","pre_tokens":9}}`)})
+	compact := DecodeEvent(Event{
+		Raw: json.RawMessage(`{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto","pre_tokens":9}}`),
+	})
 	compact.Raw = json.RawMessage(`not json`)
 	if c, ok := ObservedCompaction(compact); !ok || c.Trigger != "auto" || c.PreTokens == nil || *c.PreTokens != 9 {
 		t.Fatalf("compaction decoded again: %+v %v", c, ok)
 	}
 
-	item := DecodeEvent(Event{Raw: json.RawMessage(`{"type":"item.completed","item":{"id":"i1","type":"command_execution","command":"go test","exit_code":0,"status":"completed"}}`)})
+	item := DecodeEvent(Event{
+		Raw: json.RawMessage(`{"type":"item.completed","item":{"id":"i1","type":"command_execution","command":"go test","exit_code":0,"status":"completed"}}`),
+	})
 	item.Raw = json.RawMessage(`not json`)
 	codexMeter := NewContextMeter("")
 	codexMeter.Observe(item)
@@ -411,17 +415,21 @@ func TestClaudeStreamReportsTheFinalOutputOfEachRequest(t *testing.T) {
 	var events []Event
 	ledger := NewRequestLedger()
 	settled := map[string]int64{} // output of each request when the next one began
-	s := &claudeStream{emit: func(e Event) {
-		events = append(events, e)
-		ledger.Observe(e)
-		if e.Type == "assistant" {
-			for _, r := range ledger.Requests() {
-				if _, ok := settled[r.MessageID]; !ok && r.MessageID != DecodeEvent(e).claude.ID {
-					settled[r.MessageID] = r.Output
+	s := &claudeStream{
+		emit: func(e Event) {
+			events = append(events, e)
+			ledger.Observe(e)
+			if e.Type == "assistant" {
+				for _, r := range ledger.Requests() {
+					if _, ok := settled[r.MessageID]; !ok && r.MessageID != DecodeEvent(e).claude.ID {
+						settled[r.MessageID] = r.Output
+					}
 				}
 			}
-		}
-	}, transcript: newClaudeTranscript([]string{home}), fresh: true}
+		},
+		transcript: newClaudeTranscript([]string{home}),
+		fresh:      true,
+	}
 
 	s.line([]byte(`{"type":"system","subtype":"init","session_id":"` + aep28Session + `","claude_code_version":"2.1.332"}`))
 	s.line([]byte(aep28Assistant("msg_1", 8, 0, 31_645, "")))

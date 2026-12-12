@@ -45,8 +45,15 @@ func TestCoordinationRollsBackPanickingCallback(t *testing.T) {
 }
 
 // seededParticipant is a participant of the execution seedExecution stores.
-var seededParticipant = runtimemodel.ParticipantRecord{ID: "par_seeded", ObjectiveID: "obj_seeded", ExecutionUID: "execution-seeded",
-	Username: "dev", Agent: "CODEX", Role: "Developer", Workdir: "/work"}
+var seededParticipant = runtimemodel.ParticipantRecord{
+	ID:           "par_seeded",
+	ObjectiveID:  "obj_seeded",
+	ExecutionUID: "execution-seeded",
+	Username:     "dev",
+	Agent:        "CODEX",
+	Role:         "Developer",
+	Workdir:      "/work",
+}
 
 // seedExecution stores an issue with an execution and its conversation, the
 // owner of a generation.

@@ -39,9 +39,20 @@ func (c *checkpointStore) SaveExecution(_ context.Context, cp wfmodel.ExecutionC
 
 // longExecution holds as much recorded activity as an execution keeps.
 func longExecution() *execution {
-	e := &execution{uid: "execution", view: workflowapi.Execution{IssueID: "issue", Phase: workflowapi.PhaseImplementing, Attempt: 1, Runs: []workflowapi.Run{{TurnID: "turn"}}}}
+	e := &execution{
+		uid: "execution",
+		view: workflowapi.Execution{
+			IssueID: "issue",
+			Phase:   workflowapi.PhaseImplementing,
+			Attempt: 1,
+			Runs:    []workflowapi.Run{{TurnID: "turn"}},
+		},
+	}
 	for i := range maxCommands {
-		e.view.Commands = append(e.view.Commands, workflowapi.Command{Command: fmt.Sprintf("go test ./package%d", i), Output: strings.Repeat("o", 1<<10)})
+		e.view.Commands = append(e.view.Commands, workflowapi.Command{
+			Command: fmt.Sprintf("go test ./package%d", i),
+			Output:  strings.Repeat("o", 1<<10),
+		})
 	}
 	for i := range maxActivity {
 		e.view.Activity = append(e.view.Activity, workflowapi.Activity{Text: fmt.Sprintf("activity %d %s", i, strings.Repeat("a", 160))})
@@ -52,7 +63,12 @@ func longExecution() *execution {
 func TestHeartbeatSavesOnlyProgress(t *testing.T) {
 	durable := &checkpointStore{}
 	notified := 0
-	s := &Service{ctx: t.Context(), durable: durable, log: logr.Discard(), notify: func(string) { notified++ }}
+	s := &Service{
+		ctx:     t.Context(),
+		durable: durable,
+		log:     logr.Discard(),
+		notify:  func(string) { notified++ },
+	}
 	e := longExecution()
 	if err := s.persistLocked(e); err != nil {
 		t.Fatal(err)

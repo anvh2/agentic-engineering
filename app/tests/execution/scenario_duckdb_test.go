@@ -46,7 +46,12 @@ func TestRound2ContextEvidenceSurvivesRealDuckDBWithoutPromptText(t *testing.T) 
 
 	view, err := tracer.New(store, f.Service).WithHealth(func(uid string) (tracerapi.Persistence, bool) {
 		h, known := recorder.Health(uid)
-		return tracerapi.Persistence{Dropped: h.Dropped, Failed: h.Failed, Abandoned: h.Abandoned, Pending: h.Pending}, known
+		return tracerapi.Persistence{
+			Dropped:   h.Dropped,
+			Failed:    h.Failed,
+			Abandoned: h.Abandoned,
+			Pending:   h.Pending,
+		}, known
 	}, nil).GetExecutionTrace(t.Context(), f.IssueID, 0)
 	if err != nil || !view.Available || view.Attempt == nil {
 		t.Fatalf("persisted telemetry must be readable: %v %+v", err, view)

@@ -41,8 +41,16 @@ func summary(attempt int, finalized bool, usage observability.UsageTotals) obser
 		status = observability.TraceStatusSucceeded // the reader merges the outcome into Trace.Status
 	}
 	return observability.TraceSummary{
-		Trace:     observability.Trace{ExecutionUID: "e", Attempt: attempt, TraceID: "t", StartedAt: origin, Status: status},
-		Finalized: finalized, SpanCount: 2, Usage: usage,
+		Trace: observability.Trace{
+			ExecutionUID: "e",
+			Attempt:      attempt,
+			TraceID:      "t",
+			StartedAt:    origin,
+			Status:       status,
+		},
+		Finalized: finalized,
+		SpanCount: 2,
+		Usage:     usage,
 	}
 }
 
@@ -65,9 +73,22 @@ func TestAttemptSelectionAndNullableTotals(t *testing.T) {
 			summary(1, true, observability.UsageTotals{Records: 1, OutputTokens: &out, Simulated: true}),
 		},
 		details: map[int]observability.TraceDetail{
-			1: {Summary: summary(1, true, observability.UsageTotals{Records: 1, OutputTokens: &out, Simulated: true}),
-				Spans: []observability.Span{{UID: "s", Name: "x", Kind: "RUN", Status: "SUCCEEDED", StartedAt: origin.Add(1500 * time.Millisecond)}},
-				Usage: []observability.Usage{{SpanUID: "s", Provider: observability.ProviderAgentMock, OutputTokens: &out, CostKind: observability.CostKindUnavailable}}},
+			1: {
+				Summary: summary(1, true, observability.UsageTotals{Records: 1, OutputTokens: &out, Simulated: true}),
+				Spans: []observability.Span{{
+					UID:       "s",
+					Name:      "x",
+					Kind:      "RUN",
+					Status:    "SUCCEEDED",
+					StartedAt: origin.Add(1500 * time.Millisecond),
+				}},
+				Usage: []observability.Usage{{
+					SpanUID:      "s",
+					Provider:     observability.ProviderAgentMock,
+					OutputTokens: &out,
+					CostKind:     observability.CostKindUnavailable,
+				}},
+			},
 			2: {Summary: summary(2, false, observability.UsageTotals{})},
 		},
 	}
@@ -125,8 +146,14 @@ func TestCompletenessIsPartialWhenFragmentsWereLostOrAreStillPending(t *testing.
 	if complete.Status != tracerapi.CompletenessComplete || len(complete.Reasons) != 0 {
 		t.Fatalf("a trace with no loss evidence is complete: %+v", complete)
 	}
-	marker := observability.Event{Name: lossEvent, Attributes: map[string]string{"dropped": "1", "failed": "2", "abandoned": "0"}}
-	later := observability.Event{Name: lossEvent, Attributes: map[string]string{"dropped": "1", "failed": "3", "abandoned": "0"}}
+	marker := observability.Event{
+		Name:       lossEvent,
+		Attributes: map[string]string{"dropped": "1", "failed": "2", "abandoned": "0"},
+	}
+	later := observability.Event{
+		Name:       lossEvent,
+		Attributes: map[string]string{"dropped": "1", "failed": "3", "abandoned": "0"},
+	}
 	got := New(fakeReader{}, nil).completeness(detail(marker, later))
 	if got.Status != tracerapi.CompletenessPartial || len(got.Reasons) != 1 || !strings.Contains(got.Reasons[0], "1 dropped, 3 failed") {
 		t.Fatalf("the persisted marker must make the trace partial with the latest counts: %+v", got)
@@ -139,7 +166,10 @@ func TestCompletenessIsPartialWhenFragmentsWereLostOrAreStillPending(t *testing.
 	if got := unknown.completeness(detail()); got.Status != tracerapi.CompletenessPartial {
 		t.Fatalf("an unvouched trace must not read as complete: %+v", got)
 	}
-	truncated := observability.TraceDetail{Summary: summary(1, true, observability.UsageTotals{}), Truncated: []string{"spans"}}
+	truncated := observability.TraceDetail{
+		Summary:   summary(1, true, observability.UsageTotals{}),
+		Truncated: []string{"spans"},
+	}
 	if got := New(fakeReader{}, nil).completeness(truncated); got.Status != tracerapi.CompletenessPartial {
 		t.Fatalf("a truncated read is partial: %+v", got)
 	}
@@ -211,7 +241,11 @@ func TestTokenCoverageCountsTurnsWithUsage(t *testing.T) {
 func TestTokenCoverageDoesNotCountPartialUsage(t *testing.T) {
 	spans := []tracerapi.Span{
 		{ID: "turn-1"}, {ID: "turn-1-model", ParentID: "turn-1"},
-		{ID: "turn-2"}, {ID: "turn-2-model", ParentID: "turn-2", Attributes: map[string]string{"granularity": "partial_turn"}},
+		{ID: "turn-2"}, {
+			ID:         "turn-2-model",
+			ParentID:   "turn-2",
+			Attributes: map[string]string{"granularity": "partial_turn"},
+		},
 		{ID: "turn-2-aux", ParentID: "turn-2", Attributes: map[string]string{"granularity": "turn_total"}},
 	}
 	turns := []tracerapi.Turn{{ID: "turn-1", SpanID: "turn-1"}, {ID: "turn-2", SpanID: "turn-2"}}

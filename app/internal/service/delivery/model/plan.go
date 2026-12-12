@@ -169,7 +169,12 @@ func BuildPlan(policy Policy, subject string, changed []Repository, linked []str
 	if _, err := levels(linked, dependencies); err != nil {
 		return Plan{}, err
 	}
-	plan := Plan{Policy: policy, Subject: strings.TrimSpace(subject), Repositories: slices.Clone(changed), Dependencies: []Dependency{}}
+	plan := Plan{
+		Policy:       policy,
+		Subject:      strings.TrimSpace(subject),
+		Repositories: slices.Clone(changed),
+		Dependencies: []Dependency{},
+	}
 	slices.SortFunc(plan.Repositories, func(a, b Repository) int { return strings.Compare(a.Path, b.Path) })
 	ids := make([]string, 0, len(changed))
 	for _, repository := range plan.Repositories {

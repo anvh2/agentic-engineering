@@ -55,13 +55,29 @@ func TestDeriveGroup(t *testing.T) {
 		want         GroupStatus
 	}{
 		{name: "no changed repository", want: GroupCompleted},
-		{name: "all completed", repositories: []RepositoryStatus{Completed, Completed}, want: GroupCompleted},
+		{
+			name:         "all completed",
+			repositories: []RepositoryStatus{Completed, Completed},
+			want:         GroupCompleted,
+		},
 		{name: "nothing started", repositories: []RepositoryStatus{Pending, Pending}, want: GroupPending},
-		{name: "in flight wins", repositories: []RepositoryStatus{Completed, Failed, Pushing}, want: Running},
-		{name: "waiting for merge", repositories: []RepositoryStatus{ReadyToMerge, Completed}, want: Running},
+		{
+			name:         "in flight wins",
+			repositories: []RepositoryStatus{Completed, Failed, Pushing},
+			want:         Running,
+		},
+		{
+			name:         "waiting for merge",
+			repositories: []RepositoryStatus{ReadyToMerge, Completed},
+			want:         Running,
+		},
 		{name: "between stages", repositories: []RepositoryStatus{Completed, Pending}, want: Running},
 		{name: "partial success", repositories: []RepositoryStatus{Completed, Failed}, want: PartialSuccess},
-		{name: "partial with blocked", repositories: []RepositoryStatus{Completed, Blocked}, want: PartialSuccess},
+		{
+			name:         "partial with blocked",
+			repositories: []RepositoryStatus{Completed, Blocked},
+			want:         PartialSuccess,
+		},
 		{name: "only failures", repositories: []RepositoryStatus{Failed, Blocked}, want: GroupFailed},
 		{name: "only blocked", repositories: []RepositoryStatus{Blocked, Pending}, want: GroupBlocked},
 	}

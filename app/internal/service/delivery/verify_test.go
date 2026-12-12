@@ -134,12 +134,48 @@ func TestMergeNeedsEveryRequirementOfTheExactHead(t *testing.T) {
 		protection string
 		status     delivery.RepositoryStatus
 	}{
-		{name: "checks failed", ci: remote.CIFailed, approvals: remote.Satisfied, protection: remote.Satisfied, status: delivery.Blocked},
-		{name: "no checks reported", ci: remote.CINone, approvals: remote.Satisfied, protection: remote.Satisfied, status: delivery.PROpen},
-		{name: "checks running", ci: remote.CIPending, approvals: remote.Satisfied, protection: remote.Satisfied, status: delivery.PROpen},
-		{name: "approvals missing", ci: remote.CIPassed, approvals: remote.Pending, protection: remote.Satisfied, status: delivery.PROpen},
-		{name: "changes requested", ci: remote.CIPassed, approvals: remote.ChangesRequested, protection: remote.Satisfied, status: delivery.Blocked},
-		{name: "branch protection", ci: remote.CIPassed, approvals: remote.Satisfied, protection: remote.Blocked, status: delivery.Blocked},
+		{
+			name:       "checks failed",
+			ci:         remote.CIFailed,
+			approvals:  remote.Satisfied,
+			protection: remote.Satisfied,
+			status:     delivery.Blocked,
+		},
+		{
+			name:       "no checks reported",
+			ci:         remote.CINone,
+			approvals:  remote.Satisfied,
+			protection: remote.Satisfied,
+			status:     delivery.PROpen,
+		},
+		{
+			name:       "checks running",
+			ci:         remote.CIPending,
+			approvals:  remote.Satisfied,
+			protection: remote.Satisfied,
+			status:     delivery.PROpen,
+		},
+		{
+			name:       "approvals missing",
+			ci:         remote.CIPassed,
+			approvals:  remote.Pending,
+			protection: remote.Satisfied,
+			status:     delivery.PROpen,
+		},
+		{
+			name:       "changes requested",
+			ci:         remote.CIPassed,
+			approvals:  remote.ChangesRequested,
+			protection: remote.Satisfied,
+			status:     delivery.Blocked,
+		},
+		{
+			name:       "branch protection",
+			ci:         remote.CIPassed,
+			approvals:  remote.Satisfied,
+			protection: remote.Blocked,
+			status:     delivery.Blocked,
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -327,8 +363,10 @@ func TestMergedProviderHeadMustMatchTheDelivery(t *testing.T) {
 				r = b.repo("api")
 				// Persist the point after authorization and before a provider result.
 				if _, err := b.db.ChangeRepository(b.ctx, delivery.Change{
-					UID: r.UID, From: delivery.ReadyToMerge, To: delivery.Merging,
-					Set: delivery.Fields{MergeAuthorizedHead: &r.DeliveryCommit},
+					UID:  r.UID,
+					From: delivery.ReadyToMerge,
+					To:   delivery.Merging,
+					Set:  delivery.Fields{MergeAuthorizedHead: &r.DeliveryCommit},
 				}); err != nil {
 					t.Fatal(err)
 				}
@@ -418,8 +456,10 @@ func TestARetargetedPullRequestIsNotDelivered(t *testing.T) {
 		b.ready("api")
 		r := b.repo("api")
 		if _, err := b.db.ChangeRepository(b.ctx, delivery.Change{
-			UID: r.UID, From: delivery.ReadyToMerge, To: delivery.Merging,
-			Set: delivery.Fields{MergeAuthorizedHead: &r.DeliveryCommit},
+			UID:  r.UID,
+			From: delivery.ReadyToMerge,
+			To:   delivery.Merging,
+			Set:  delivery.Fields{MergeAuthorizedHead: &r.DeliveryCommit},
 		}); err != nil {
 			t.Fatal(err)
 		}

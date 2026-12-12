@@ -44,7 +44,11 @@ func TestE2E14NativeFaults(t *testing.T) {
 		}, []string{"timed out", "deadline", "failed"}},
 		{"crash with a credential in the output", func(f *execfixture.Fixture) {
 			f.AssigneeAdapter().Queue(agentmock.Response{
-				Events: []agent.Event{{Seq: 1, Type: "assistant", Raw: []byte(`{"type":"assistant","message":{"content":[{"type":"text","text":"key ` + leakedKey + `"}]}}`)}},
+				Events: []agent.Event{{
+					Seq:  1,
+					Type: "assistant",
+					Raw:  []byte(`{"type":"assistant","message":{"content":[{"type":"text","text":"key ` + leakedKey + `"}]}}`),
+				}},
 				Result: agent.TurnResult{NativeError: "request failed using " + leakedKey, NativeSessionID: "mock-session"},
 			})
 		}, []string{"native", "failed"}},

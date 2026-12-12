@@ -102,7 +102,11 @@ func (s *Service) verify(ctx context.Context, g delivery.Group, r delivery.Repos
 	case status.State == remote.Merged:
 		evidence.MergedCommit = pointer(status.MergeCommit)
 		evidence.Recovery = &delivery.Recovery{Class: delivery.RecoveryNone}
-		_, err := s.move(ctx, g, r, delivery.Completed, evidence, delivery.Event{Kind: "MERGED", Actor: delivery.ActorProvider, Summary: fmt.Sprintf("Pull request #%d was merged.", r.PullRequest.Number)})
+		_, err := s.move(ctx, g, r, delivery.Completed, evidence, delivery.Event{
+			Kind:    "MERGED",
+			Actor:   delivery.ActorProvider,
+			Summary: fmt.Sprintf("Pull request #%d was merged.", r.PullRequest.Number),
+		})
 		return stepResult{moved: true}, err
 	case status.CI == remote.CIFailed:
 		return s.blockWithEvidence(ctx, g, r, evidence, "The checks failed for the exact pull request head.", "Fix or re-run the failing checks. A new commit needs a new review. Then retry.")
@@ -114,14 +118,22 @@ func (s *Service) verify(ctx context.Context, g delivery.Group, r delivery.Repos
 	if status.CI == remote.CIPassed && status.Approvals == remote.Satisfied && status.Protection == remote.Satisfied && gatesPassed(r) {
 		event := delivery.Event{}
 		if previous != delivery.ReadyToMerge {
-			event = delivery.Event{Kind: "READY_TO_MERGE", Actor: delivery.ActorProvider, Summary: fmt.Sprintf("Pull request #%d passed every check for its exact head %s. Merging needs your authorization.", r.PullRequest.Number, shortID(status.Head))}
+			event = delivery.Event{
+				Kind:    "READY_TO_MERGE",
+				Actor:   delivery.ActorProvider,
+				Summary: fmt.Sprintf("Pull request #%d passed every check for its exact head %s. Merging needs your authorization.", r.PullRequest.Number, shortID(status.Head)),
+			}
 		}
 		_, err := s.move(ctx, g, r, delivery.ReadyToMerge, evidence, event)
 		return stepResult{moved: previous != delivery.ReadyToMerge}, err
 	}
 	event := delivery.Event{}
 	if evidenceChanged(r, status) {
-		event = delivery.Event{Kind: "CHECKED", Actor: delivery.ActorProvider, Summary: fmt.Sprintf("Pull request #%d: checks %s, approvals %s, protection %s.", r.PullRequest.Number, status.CI, status.Approvals, status.Protection)}
+		event = delivery.Event{
+			Kind:    "CHECKED",
+			Actor:   delivery.ActorProvider,
+			Summary: fmt.Sprintf("Pull request #%d: checks %s, approvals %s, protection %s.", r.PullRequest.Number, status.CI, status.Approvals, status.Protection),
+		}
 	}
 	_, err = s.move(ctx, g, r, delivery.PROpen, evidence, event)
 	return stepResult{moved: previous != delivery.PROpen || event.Kind != ""}, err
@@ -209,7 +221,14 @@ func (s *Service) mergeDone(ctx context.Context, g delivery.Group, r delivery.Re
 	if err := s.finish(ctx, r, delivery.Merge, commitResult{Commit: commit}); err != nil {
 		return stepResult{}, err
 	}
-	set := delivery.Fields{MergedCommit: pointer(commit), Recovery: &delivery.Recovery{Class: delivery.RecoveryNone}}
-	_, err := s.move(ctx, g, r, delivery.Completed, set, delivery.Event{Kind: "MERGED", Actor: delivery.ActorRuntime, Summary: fmt.Sprintf("Merged pull request #%d at the authorized head %s.", r.PullRequest.Number, shortID(r.MergeAuthorizedHead))})
+	set := delivery.Fields{
+		MergedCommit: pointer(commit),
+		Recovery:     &delivery.Recovery{Class: delivery.RecoveryNone},
+	}
+	_, err := s.move(ctx, g, r, delivery.Completed, set, delivery.Event{
+		Kind:    "MERGED",
+		Actor:   delivery.ActorRuntime,
+		Summary: fmt.Sprintf("Merged pull request #%d at the authorized head %s.", r.PullRequest.Number, shortID(r.MergeAuthorizedHead)),
+	})
 	return stepResult{moved: true}, err
 }

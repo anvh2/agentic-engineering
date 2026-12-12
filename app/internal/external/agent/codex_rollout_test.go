@@ -74,9 +74,12 @@ func TestMissingCommandsAddsOnlyWhatTheStreamDidNotReport(t *testing.T) {
 }
 
 func TestMissingCommandsKeepsARepeatedCommandAsOftenAsItRan(t *testing.T) {
-	scan := RolloutScan{Found: true, Commands: []RolloutCommand{
-		{CommandKnown: true, Command: "go test ./..."}, {CommandKnown: true, Command: "go test ./..."},
-	}}
+	scan := RolloutScan{
+		Found: true,
+		Commands: []RolloutCommand{
+			{CommandKnown: true, Command: "go test ./..."}, {CommandKnown: true, Command: "go test ./..."},
+		},
+	}
 	if got := MissingCommands([]string{"go test ./..."}, scan); len(got) != 1 {
 		t.Fatalf("a command run twice and streamed once leaves one missing, got %d", len(got))
 	}

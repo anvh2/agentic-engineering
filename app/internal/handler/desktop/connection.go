@@ -73,7 +73,10 @@ func (a *AgentConnection) ScanAgent(name, path string) configurationapi.Status {
 func (a *AgentConnection) DiscoverUserSkills(name string) doctorapi.Inventory {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return doctorapi.Inventory{Skills: []doctorapi.Skill{}, Warnings: []string{"Unable to resolve user home directory"}}
+		return doctorapi.Inventory{
+			Skills:   []doctorapi.Skill{},
+			Warnings: []string{"Unable to resolve user home directory"},
+		}
 	}
 	return doctor.DiscoverSkills(home, "", name)
 }
@@ -110,11 +113,17 @@ func WithEnvironmentHealth(a *AgentConnection, health func() []doctorapi.Check, 
 // DiscoverUserMCP returns declared user servers without configuration secrets.
 func (a *AgentConnection) DiscoverUserMCP(name string) doctorapi.MCPInventory {
 	if name != "Claude" && name != "Codex" {
-		return doctorapi.MCPInventory{Servers: []doctorapi.MCPServer{}, Warnings: []string{"Native MCP discovery is not implemented for this harness"}}
+		return doctorapi.MCPInventory{
+			Servers:  []doctorapi.MCPServer{},
+			Warnings: []string{"Native MCP discovery is not implemented for this harness"},
+		}
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return doctorapi.MCPInventory{Servers: []doctorapi.MCPServer{}, Warnings: []string{"Unable to resolve user home directory"}}
+		return doctorapi.MCPInventory{
+			Servers:  []doctorapi.MCPServer{},
+			Warnings: []string{"Unable to resolve user home directory"},
+		}
 	}
 	if name == "Codex" {
 		return doctor.DiscoverCodexMCP(codexHome(home), "")
@@ -134,11 +143,17 @@ func codexHome(home string) string {
 // DiscoverUserPlugins returns installed declarations, not effective plugin state.
 func (a *AgentConnection) DiscoverUserPlugins(name string) doctorapi.PluginInventory {
 	if name != "Claude" {
-		return doctorapi.PluginInventory{Plugins: []doctorapi.Plugin{}, Warnings: []string{"Plugin discovery is not implemented for this harness"}}
+		return doctorapi.PluginInventory{
+			Plugins:  []doctorapi.Plugin{},
+			Warnings: []string{"Plugin discovery is not implemented for this harness"},
+		}
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return doctorapi.PluginInventory{Plugins: []doctorapi.Plugin{}, Warnings: []string{"Unable to resolve user home directory"}}
+		return doctorapi.PluginInventory{
+			Plugins:  []doctorapi.Plugin{},
+			Warnings: []string{"Unable to resolve user home directory"},
+		}
 	}
 	return doctor.DiscoverClaudePlugins(home)
 }

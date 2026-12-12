@@ -77,8 +77,16 @@ func TestReworkAcceptanceAndRestartInBothDirections(t *testing.T) {
 		assignee string
 		reviewer string
 	}{
-		{name: "claude implements, codex reviews", assignee: teammodel.HarnessClaude, reviewer: teammodel.HarnessCodex},
-		{name: "codex implements, claude reviews", assignee: teammodel.HarnessCodex, reviewer: teammodel.HarnessClaude},
+		{
+			name:     "claude implements, codex reviews",
+			assignee: teammodel.HarnessClaude,
+			reviewer: teammodel.HarnessCodex,
+		},
+		{
+			name:     "codex implements, claude reviews",
+			assignee: teammodel.HarnessCodex,
+			reviewer: teammodel.HarnessClaude,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -290,10 +298,17 @@ func TestUnavailableModelCanBeReplaced(t *testing.T) {
 	})
 
 	t.Run("rejected by the provider during a turn", func(t *testing.T) {
-		f := execfixture.New(t, execfixture.Options{AssigneeHarness: teammodel.HarnessCodex, ReviewerHarness: teammodel.HarnessClaude, Description: testCriteria})
+		f := execfixture.New(t, execfixture.Options{
+			AssigneeHarness: teammodel.HarnessCodex,
+			ReviewerHarness: teammodel.HarnessClaude,
+			Description:     testCriteria,
+		})
 		f.AssigneeAdapter().Queue(agentmock.Response{
 			Events: []agent.Event{agentmock.SessionEvent("thread-1")},
-			Result: agent.TurnResult{NativeSessionID: "thread-1", NativeError: `Codex turn failed: {"code":"model_not_in_accessible_catalog"}`},
+			Result: agent.TurnResult{
+				NativeSessionID: "thread-1",
+				NativeError:     `Codex turn failed: {"code":"model_not_in_accessible_catalog"}`,
+			},
 		})
 		f.Start(t)
 		failed := f.Wait(t, workflowapi.PhaseFailed)
@@ -583,13 +598,15 @@ func TestCurrentCheckoutDeliveryPolicy(t *testing.T) {
 
 	t.Run("refuses a commit made by the agent", func(t *testing.T) {
 		f := execfixture.New(t, options)
-		f.AssigneeAdapter().Queue(agentmock.Response{Do: func(_ context.Context, spec agent.TurnSpec) error {
-			if err := execfixture.WriteFiles(spec, map[string]string{"0/hello.txt": "after\n"}); err != nil {
-				return err
-			}
-			execfixture.Git(t, spec.Workdir, "-c", "user.name=Agent", "-c", "user.email=agent@localhost", "commit", "-am", "agent")
-			return nil
-		}})
+		f.AssigneeAdapter().Queue(agentmock.Response{
+			Do: func(_ context.Context, spec agent.TurnSpec) error {
+				if err := execfixture.WriteFiles(spec, map[string]string{"0/hello.txt": "after\n"}); err != nil {
+					return err
+				}
+				execfixture.Git(t, spec.Workdir, "-c", "user.name=Agent", "-c", "user.email=agent@localhost", "commit", "-am", "agent")
+				return nil
+			},
+		})
 		f.Start(t)
 		view := f.Wait(t, workflowapi.PhaseFailed)
 		if view.Error != erp.IssueCommitPolicy.Error() {
@@ -679,7 +696,11 @@ func TestEventPersistenceFailureFailsTheExecution(t *testing.T) {
 // session, and accepts the completed verification; a second incomplete approval
 // still fails the issue. Found in the first native run of this product.
 func TestClaudeIncreasingInvocationUsageSurvivesResume(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{AssigneeHarness: teammodel.HarnessClaude, ReviewerHarness: teammodel.HarnessCodex, Description: testCriteria})
+	f := execfixture.New(t, execfixture.Options{
+		AssigneeHarness: teammodel.HarnessClaude,
+		ReviewerHarness: teammodel.HarnessCodex,
+		Description:     testCriteria,
+	})
 	first := cumulativeUsage(agent.Claude, 100, 10, ptr(0.01))
 	first.SessionCumulative = false
 	second := cumulativeUsage(agent.Claude, 250, 30, ptr(0.03))

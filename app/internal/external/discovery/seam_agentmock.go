@@ -31,7 +31,11 @@ func mockModels(harness string) ([]ModelOption, bool) {
 		return nil, false
 	}
 	options := []ModelOption{
-		{Value: configurationapi.DefaultModel, Label: "Default", Description: "Let " + harness + " choose its default model"},
+		{
+			Value:       configurationapi.DefaultModel,
+			Label:       "Default",
+			Description: "Let " + harness + " choose its default model",
+		},
 		{Value: "agentmock", Label: "AgentMock", Description: "Scripted model; no inference"},
 	}
 	return options, true

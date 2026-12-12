@@ -27,9 +27,17 @@ func (s *Store) turnUsage(ctx context.Context, turns []runtimemodel.TurnSummary)
 	}
 	for _, row := range rows {
 		usage[*row.TurnID] = append(usage[*row.TurnID], observability.TurnUsageSummary{
-			Provider: row.Provider, Model: row.Model, UncachedInput: row.UncachedInput, CacheRead: row.CacheRead,
-			CacheWrite: row.CacheWrite, Output: row.Output, Reasoning: row.Reasoning, CostUSD: row.CostUSD,
-			CostKind: row.CostKind, PeakContext: row.PeakContext, Coverage: row.Coverage,
+			Provider:      row.Provider,
+			Model:         row.Model,
+			UncachedInput: row.UncachedInput,
+			CacheRead:     row.CacheRead,
+			CacheWrite:    row.CacheWrite,
+			Output:        row.Output,
+			Reasoning:     row.Reasoning,
+			CostUSD:       row.CostUSD,
+			CostKind:      row.CostKind,
+			PeakContext:   row.PeakContext,
+			Coverage:      row.Coverage,
 		})
 	}
 	return usage, nil
@@ -74,11 +82,22 @@ func (s *Store) InsertUsage(ctx context.Context, usage observability.UsageRecord
 		coverage = observability.UsageCoverageComplete
 	}
 	row := observability.UsageRow{
-		TurnID: &usage.TurnID, Provider: usage.Provider, Model: usage.Model, UncachedInput: usage.UncachedInput,
-		CacheRead: usage.CacheRead, CacheWrite: usage.CacheWrite, Output: usage.Output, Reasoning: usage.Reasoning,
-		CostUSD: usage.CostUSD, CostKind: usage.CostKind, NormalizationVersion: usage.NormalizationVersion,
-		Raw: usage.Raw, Cumulative: usage.Cumulative, CreatedAt: usage.CreatedAt.Format(time.RFC3339Nano),
-		PeakContext: usage.PeakContext, Coverage: coverage,
+		TurnID:               &usage.TurnID,
+		Provider:             usage.Provider,
+		Model:                usage.Model,
+		UncachedInput:        usage.UncachedInput,
+		CacheRead:            usage.CacheRead,
+		CacheWrite:           usage.CacheWrite,
+		Output:               usage.Output,
+		Reasoning:            usage.Reasoning,
+		CostUSD:              usage.CostUSD,
+		CostKind:             usage.CostKind,
+		NormalizationVersion: usage.NormalizationVersion,
+		Raw:                  usage.Raw,
+		Cumulative:           usage.Cumulative,
+		CreatedAt:            usage.CreatedAt.Format(time.RFC3339Nano),
+		PeakContext:          usage.PeakContext,
+		Coverage:             coverage,
 	}
 	return row.Create(s.orm.WithContext(ctx).Clauses(firstTurnReport))
 }

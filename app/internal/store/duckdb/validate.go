@@ -321,7 +321,10 @@ func matchesLegacyUsage(checksum string, payload any, args []any) (bool, error) 
 	legacy, err := fingerprint(struct {
 		Payload    json.RawMessage
 		Parameters []any
-	}{Payload: data, Parameters: args[:len(args)-1]})
+	}{
+		Payload:    data,
+		Parameters: args[:len(args)-1],
+	})
 	return checksum == legacy, err
 }
 

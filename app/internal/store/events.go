@@ -16,7 +16,12 @@ type EventConfig struct {
 }
 
 func DefaultEventConfig() EventConfig {
-	return EventConfig{Size: 100, Capacity: 4096, Interval: 250 * time.Millisecond, WriteTimeout: 10 * time.Second}
+	return EventConfig{
+		Size:         100,
+		Capacity:     4096,
+		Interval:     250 * time.Millisecond,
+		WriteTimeout: 10 * time.Second,
+	}
 }
 
 type eventRequest struct {

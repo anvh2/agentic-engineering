@@ -25,10 +25,21 @@ func TestAvailableReadsTheToolchainAnswer(t *testing.T) {
 		available bool
 		failed    bool
 	}{
-		{name: "resolvable", script: `echo '{"Path":"example.com/lib","Version":"v1.2.3"}'`, available: true},
+		{
+			name:      "resolvable",
+			script:    `echo '{"Path":"example.com/lib","Version":"v1.2.3"}'`,
+			available: true,
+		},
 		{name: "resolves another version", script: `echo '{"Path":"example.com/lib","Version":"v1.2.4"}'`},
-		{name: "unknown version", script: `echo "go: example.com/lib@v1.2.3: reading example.com/lib/@v/v1.2.3.info: 404 Not Found" >&2; exit 1`},
-		{name: "network failure is not an answer", script: `echo "go: dial tcp: lookup proxy: no such host" >&2; exit 1`, failed: true},
+		{
+			name:   "unknown version",
+			script: `echo "go: example.com/lib@v1.2.3: reading example.com/lib/@v/v1.2.3.info: 404 Not Found" >&2; exit 1`,
+		},
+		{
+			name:   "network failure is not an answer",
+			script: `echo "go: dial tcp: lookup proxy: no such host" >&2; exit 1`,
+			failed: true,
+		},
 		{name: "garbage output", script: `echo "not json"`, failed: true},
 	}
 	for _, test := range tests {

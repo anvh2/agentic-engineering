@@ -108,7 +108,12 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 		{ID: "primary", AssigneeDir: "/fixture/.worktrees/primary"},
 		{ID: "secondary", AssigneeDir: "/fixture-secondary/.worktrees/secondary"},
 	}
-	view := workflowapi.Execution{IssueID: issue.ID, Attempt: 2, Phase: workflowapi.PhaseImplementing, Repositories: repos}
+	view := workflowapi.Execution{
+		IssueID:      issue.ID,
+		Attempt:      2,
+		Phase:        workflowapi.PhaseImplementing,
+		Repositories: repos,
+	}
 	cp := workflow.CheckpointDocument{View: view, Request: workflowapi.StartRequest{IssueID: issue.ID}}
 	body, err := json.Marshal(cp)
 	if err != nil {

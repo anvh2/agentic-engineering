@@ -298,15 +298,33 @@ func (a *application) environmentHealth() []doctorapi.Check {
 	defer a.mu.RUnlock()
 	if a.issues == nil {
 		if a.startFailed {
-			return []doctorapi.Check{{Name: "SQLite migrations", State: "Not verified", Detail: "Application runtime startup failed; migration failure is not established", Action: "Inspect application startup diagnostics"}}
+			return []doctorapi.Check{{
+				Name:   "SQLite migrations",
+				State:  "Not verified",
+				Detail: "Application runtime startup failed; migration failure is not established",
+				Action: "Inspect application startup diagnostics",
+			}}
 		}
 		return nil
 	}
-	checks := []doctorapi.Check{{Name: "SQLite migrations", State: "Runtime ready", Detail: "Application runtime opened its store; integrity check not performed"}}
+	checks := []doctorapi.Check{{
+		Name:   "SQLite migrations",
+		State:  "Runtime ready",
+		Detail: "Application runtime opened its store; integrity check not performed",
+	}}
 	if a.issues.collaboration.observability.reader() != nil {
-		checks = append(checks, doctorapi.Check{Name: "DuckDB", State: "Reader available", Detail: "Telemetry reader initialized; integrity and write health not tested"})
+		checks = append(checks, doctorapi.Check{
+			Name:   "DuckDB",
+			State:  "Reader available",
+			Detail: "Telemetry reader initialized; integrity and write health not tested",
+		})
 	} else {
-		checks = append(checks, doctorapi.Check{Name: "DuckDB", State: "Unavailable", Detail: "Telemetry reader is not available", Action: "Inspect observability startup diagnostics"})
+		checks = append(checks, doctorapi.Check{
+			Name:   "DuckDB",
+			State:  "Unavailable",
+			Detail: "Telemetry reader is not available",
+			Action: "Inspect observability startup diagnostics",
+		})
 	}
 	return checks
 }

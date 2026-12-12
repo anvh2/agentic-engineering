@@ -180,7 +180,9 @@ func activateDelivery(ctx context.Context, tx *sql.Tx, attemptID int64) (found, 
 			return true, false, err
 		}
 		return true, false, insertDeliveryEvent(ctx, tx, groupID, 0, delivery.Event{
-			Kind: "ACCEPTED", Status: string(delivery.GroupPending), Actor: delivery.ActorDirector,
+			Kind:    "ACCEPTED",
+			Status:  string(delivery.GroupPending),
+			Actor:   delivery.ActorDirector,
 			Summary: "Execution accepted. Delivery policy: " + strings.ReplaceAll(strings.ToLower(policy), "_", " ") + ".",
 		})
 	}
@@ -193,7 +195,9 @@ func activateDelivery(ctx context.Context, tx *sql.Tx, attemptID int64) (found, 
 		return true, false, err
 	}
 	return true, true, insertDeliveryEvent(ctx, tx, groupID, 0, delivery.Event{
-		Kind: "ACCEPTED", Status: string(delivery.GroupCompleted), Actor: delivery.ActorDirector,
+		Kind:    "ACCEPTED",
+		Status:  string(delivery.GroupCompleted),
+		Actor:   delivery.ActorDirector,
 		Summary: "Execution accepted without publishing. Changes stay in the isolated workspaces.",
 	})
 }
@@ -365,7 +369,12 @@ func settleGroup(ctx context.Context, tx *sql.Tx, groupID int64) error {
 	if derived != delivery.GroupCompleted {
 		return nil
 	}
-	event := delivery.Event{Kind: "GROUP_COMPLETED", Status: string(derived), Actor: delivery.ActorRuntime, Summary: "The delivery policy is satisfied for every repository."}
+	event := delivery.Event{
+		Kind:    "GROUP_COMPLETED",
+		Status:  string(derived),
+		Actor:   delivery.ActorRuntime,
+		Summary: "The delivery policy is satisfied for every repository.",
+	}
 	if err := insertDeliveryEvent(ctx, tx, groupID, 0, event); err != nil {
 		return err
 	}
@@ -454,8 +463,15 @@ func (s *Store) StartOperation(ctx context.Context, repositoryUID string, kind d
 		now := utcNow()
 		stored, resumed := operations[string(kind)]
 		if !resumed {
-			stored = storedOperation{IdempotencyKey: repositoryUID + ":" + string(kind), Status: delivery.OperationPending,
-				Intent: intent, Result: json.RawMessage("{}"), Attempts: 1, CreatedAt: now, UpdatedAt: now}
+			stored = storedOperation{
+				IdempotencyKey: repositoryUID + ":" + string(kind),
+				Status:         delivery.OperationPending,
+				Intent:         intent,
+				Result:         json.RawMessage("{}"),
+				Attempts:       1,
+				CreatedAt:      now,
+				UpdatedAt:      now,
+			}
 			operations[string(kind)] = stored
 			operation.Status, operation.Intent, operation.Result, operation.Attempts = stored.Status, stored.Intent, stored.Result, stored.Attempts
 			return writeOperations(ctx, tx, id, operations)

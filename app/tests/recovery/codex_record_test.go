@@ -197,9 +197,15 @@ func got(v *int64) int64 {
 func codexTotal(input, cached, output int64) agent.Usage {
 	uncached, cacheRead, cacheWrite, out := input-cached, cached, int64(0), output
 	return agent.Usage{
-		Provider: agent.Codex, Model: lostModel, SessionCumulative: true,
-		UncachedInput: &uncached, CacheRead: &cacheRead, CacheWrite: &cacheWrite, Output: &out,
-		NormalizationVersion: agent.NormalizationVersion, Raw: json.RawMessage("{}"),
+		Provider:             agent.Codex,
+		Model:                lostModel,
+		SessionCumulative:    true,
+		UncachedInput:        &uncached,
+		CacheRead:            &cacheRead,
+		CacheWrite:           &cacheWrite,
+		Output:               &out,
+		NormalizationVersion: agent.NormalizationVersion,
+		Raw:                  json.RawMessage("{}"),
 	}
 }
 

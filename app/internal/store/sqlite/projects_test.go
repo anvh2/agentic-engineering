@@ -34,7 +34,11 @@ func TestWorkingProjectsPersistSharedRepositoriesAndPrimarySelection(t *testing.
 		Repositories:      []projectmodel.Repository{shared, extra},
 		DefaultRepository: extra.ID,
 	}
-	q := projectmodel.Project{ID: "project-2", Name: "Second", Repositories: []projectmodel.Repository{shared}}
+	q := projectmodel.Project{
+		ID:           "project-2",
+		Name:         "Second",
+		Repositories: []projectmodel.Repository{shared},
+	}
 	if err := db.SaveWorkingProjects(ctx, []projectmodel.Project{p, q}); err != nil {
 		t.Fatal(err)
 	}
@@ -90,8 +94,11 @@ func TestWorkingProjectsPersistTheDeliveryDefaultAndDependencies(t *testing.T) {
 		Repositories:   []projectmodel.Repository{lib, api},
 		DeliveryPolicy: delivery.PullRequests,
 		DeliveryDependencies: []delivery.Dependency{{
-			Upstream: "lib", Downstream: "api", Kinds: []delivery.GateKind{delivery.UpstreamMerge, delivery.PackagePublished},
-			Module: "example.com/lib", Version: "v1.2.3",
+			Upstream:   "lib",
+			Downstream: "api",
+			Kinds:      []delivery.GateKind{delivery.UpstreamMerge, delivery.PackagePublished},
+			Module:     "example.com/lib",
+			Version:    "v1.2.3",
 		}},
 	}
 	plain := projectmodel.Project{ID: "project-2", Name: "Second"}

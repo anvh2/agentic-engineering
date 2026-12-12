@@ -101,7 +101,12 @@ func confirmed(spec agent.TurnSpec, emit func(agent.Event)) (agent.TurnResult, e
 	if native == "" {
 		native = spec.NewSessionID
 	}
-	emit(agent.Event{Seq: 1, Type: "system", NativeID: native, Raw: []byte(`{"type":"system","subtype":"init"}`)})
+	emit(agent.Event{
+		Seq:      1,
+		Type:     "system",
+		NativeID: native,
+		Raw:      []byte(`{"type":"system","subtype":"init"}`),
+	})
 	return agent.TurnResult{NativeSessionID: native, FinalText: "done"}, nil
 }
 
@@ -113,24 +118,26 @@ func confirmed(spec agent.TurnSpec, emit func(agent.Event)) (agent.TurnResult, e
 func TestSessionSurvivesFailuresBeforeTheHarnessRanButNotRejectedResumes(t *testing.T) {
 	ctx := context.Background()
 	fixture := coretest.New(t)
-	adapter := &scripted{steps: []func(agent.TurnSpec, func(agent.Event)) (agent.TurnResult, error){
-		confirmed,
-		func(agent.TurnSpec, func(agent.Event)) (agent.TurnResult, error) {
-			return agent.TurnResult{}, fmt.Errorf("run claude: %w", fmt.Errorf("%w: fork/exec: resource temporarily unavailable", agent.ErrNotStarted))
+	adapter := &scripted{
+		steps: []func(agent.TurnSpec, func(agent.Event)) (agent.TurnResult, error){
+			confirmed,
+			func(agent.TurnSpec, func(agent.Event)) (agent.TurnResult, error) {
+				return agent.TurnResult{}, fmt.Errorf("run claude: %w", fmt.Errorf("%w: fork/exec: resource temporarily unavailable", agent.ErrNotStarted))
+			},
+			confirmed,
+			func(_ agent.TurnSpec, emit func(agent.Event)) (agent.TurnResult, error) {
+				emit(agent.Event{Seq: 1, Type: "stderr", Raw: []byte(`{"type":"stderr"}`)})
+				return agent.TurnResult{ExitCode: 1}, nil // the harness refused the resume
+			},
+			confirmed,
+			func(agent.TurnSpec, func(agent.Event)) (agent.TurnResult, error) {
+				// Started, then lost before writing anything: zero events does not
+				// prove the turn never reached the native session.
+				return agent.TurnResult{}, errors.New("run claude: stream closed")
+			},
+			confirmed,
 		},
-		confirmed,
-		func(_ agent.TurnSpec, emit func(agent.Event)) (agent.TurnResult, error) {
-			emit(agent.Event{Seq: 1, Type: "stderr", Raw: []byte(`{"type":"stderr"}`)})
-			return agent.TurnResult{ExitCode: 1}, nil // the harness refused the resume
-		},
-		confirmed,
-		func(agent.TurnSpec, func(agent.Event)) (agent.TurnResult, error) {
-			// Started, then lost before writing anything: zero events does not
-			// prove the turn never reached the native session.
-			return agent.TurnResult{}, errors.New("run claude: stream closed")
-		},
-		confirmed,
-	}}
+	}
 	r, participant := turntest.New(t, fixture, "http://127.0.0.1:1/mcp", adapter)
 	binary := agent.Binary{Kind: agent.Claude, Path: "/bin/true", Version: "fixture"}
 	run := func(prompt string) runtimeapi.TurnReport {
@@ -168,13 +175,15 @@ func TestResumesSessionFollowsTheTurnRule(t *testing.T) {
 	ctx := context.Background()
 	fixture := coretest.New(t)
 	service := fixture.Service
-	adapter := &scripted{steps: []func(agent.TurnSpec, func(agent.Event)) (agent.TurnResult, error){
-		confirmed,
-		func(_ agent.TurnSpec, emit func(agent.Event)) (agent.TurnResult, error) {
-			emit(agent.Event{Seq: 1, Type: "stderr", Raw: []byte(`{"type":"stderr"}`)})
-			return agent.TurnResult{ExitCode: 1}, nil
+	adapter := &scripted{
+		steps: []func(agent.TurnSpec, func(agent.Event)) (agent.TurnResult, error){
+			confirmed,
+			func(_ agent.TurnSpec, emit func(agent.Event)) (agent.TurnResult, error) {
+				emit(agent.Event{Seq: 1, Type: "stderr", Raw: []byte(`{"type":"stderr"}`)})
+				return agent.TurnResult{ExitCode: 1}, nil
+			},
 		},
-	}}
+	}
 	r, participant := turntest.New(t, fixture, "http://127.0.0.1:1/mcp", adapter)
 	binary := agent.Binary{Kind: agent.Claude, Path: "/bin/true", Version: "fixture"}
 	native := runtimeapi.SessionLaunch{Binary: binary, Instructions: "bootstrap"}

@@ -19,7 +19,14 @@ func run() error {
 	task := flag.String("task", "GET health backend frontend", "issue requirements")
 	phase := flag.String("phase", "implement", "execution phase")
 	flag.Parse()
-	request := knowledgeapi.KnowledgeContextRequest{Root: *root, Role: *role, Task: *task, Phase: *phase, Languages: []string{"go", "typescript"}, AssignedGroups: []string{"quality", "architecture"}}
+	request := knowledgeapi.KnowledgeContextRequest{
+		Root:           *root,
+		Role:           *role,
+		Task:           *task,
+		Phase:          *phase,
+		Languages:      []string{"go", "typescript"},
+		AssignedGroups: []string{"quality", "architecture"},
+	}
 	result, err := knowledge.BuildKnowledgeContext(context.Background(), request)
 	if err != nil {
 		return err

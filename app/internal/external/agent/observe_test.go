@@ -78,21 +78,47 @@ func TestObservedCommandSuccess(t *testing.T) {
 		raw  []string
 		want bool
 	}{
-		{name: "codex exit zero", kind: Codex, want: true, raw: []string{
-			`{"type":"item.completed","item":{"type":"command_execution","command":"go test","status":"completed","exit_code":0}}`}},
-		{name: "codex nonzero exit", kind: Codex, raw: []string{
-			`{"type":"item.completed","item":{"type":"command_execution","command":"go test","status":"completed","exit_code":1}}`}},
-		{name: "codex without exit code", kind: Codex, raw: []string{
-			`{"type":"item.completed","item":{"type":"command_execution","command":"go test","status":"completed"}}`}},
-		{name: "claude success", kind: Claude, want: true, raw: []string{
-			`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"1","name":"Bash","input":{"command":"go test"}}]}}`,
-			`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"1","content":"ok"}]}}`}},
-		{name: "claude failure", kind: Claude, raw: []string{
-			`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"1","name":"Bash","input":{"command":"go test"}}]}}`,
-			`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"1","content":"Exit code 1","is_error":true}]}}`}},
-		{name: "claude background", kind: Claude, raw: []string{
-			`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"1","name":"Bash","input":{"command":"go test","run_in_background":true}}]}}`,
-			`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"1","content":"started"}]}}`}},
+		{
+			name: "codex exit zero",
+			kind: Codex,
+			want: true,
+			raw: []string{
+				`{"type":"item.completed","item":{"type":"command_execution","command":"go test","status":"completed","exit_code":0}}`},
+		},
+		{
+			name: "codex nonzero exit",
+			kind: Codex,
+			raw: []string{
+				`{"type":"item.completed","item":{"type":"command_execution","command":"go test","status":"completed","exit_code":1}}`},
+		},
+		{
+			name: "codex without exit code",
+			kind: Codex,
+			raw: []string{
+				`{"type":"item.completed","item":{"type":"command_execution","command":"go test","status":"completed"}}`},
+		},
+		{
+			name: "claude success",
+			kind: Claude,
+			want: true,
+			raw: []string{
+				`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"1","name":"Bash","input":{"command":"go test"}}]}}`,
+				`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"1","content":"ok"}]}}`},
+		},
+		{
+			name: "claude failure",
+			kind: Claude,
+			raw: []string{
+				`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"1","name":"Bash","input":{"command":"go test"}}]}}`,
+				`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"1","content":"Exit code 1","is_error":true}]}}`},
+		},
+		{
+			name: "claude background",
+			kind: Claude,
+			raw: []string{
+				`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"1","name":"Bash","input":{"command":"go test","run_in_background":true}}]}}`,
+				`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"1","content":"started"}]}}`},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -199,7 +225,10 @@ func TestCodexStreamReportsUnavailableTelemetryWhenTheRolloutIsMissing(t *testin
 
 func TestCodexStreamDoesNotCountAReplayedStreamTwice(t *testing.T) {
 	var events []Event
-	s := &codexStream{emit: func(e Event) { events = append(events, e) }, homes: []string{codexHomeWithRollout(t)}}
+	s := &codexStream{
+		emit:  func(e Event) { events = append(events, e) },
+		homes: []string{codexHomeWithRollout(t)},
+	}
 	s.line([]byte(`{"type":"thread.started","thread_id":"` + aep12Thread + `"}`))
 	for _, command := range []string{
 		`/bin/zsh -lc \"printf '%s\\n' 'AEP-12 authorized throwaway Git sandbox probe.' > .aep-12-git-sandbox-probe.txt\"`,

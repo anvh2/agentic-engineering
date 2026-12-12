@@ -15,8 +15,15 @@ func TestRecoveredCommandKeepsItsSourceAndBatchPosition(t *testing.T) {
 	e := &execution{view: workflowapi.Execution{Runs: []workflowapi.Run{{TurnID: "turn-1"}}}}
 	p := &participant{}
 	recovered := agent.Observation{
-		Kind: agent.ObservedCommand, Tool: "shell", Command: "git add -- probe.txt", ExitCode: &exit, Failed: true,
-		Source: agent.CommandSourceRollout, BatchCall: "call_1", BatchIndex: 1, BatchSize: 3,
+		Kind:       agent.ObservedCommand,
+		Tool:       "shell",
+		Command:    "git add -- probe.txt",
+		ExitCode:   &exit,
+		Failed:     true,
+		Source:     agent.CommandSourceRollout,
+		BatchCall:  "call_1",
+		BatchIndex: 1,
+		BatchSize:  3,
 	}
 	if !s.appendObservations(e, p, "turn-1", 5, "now", []agent.Observation{recovered}) {
 		t.Fatal("the recovered command was not recorded")
@@ -50,8 +57,14 @@ func TestCommandTelemetryNoteSaysWhatIsAndIsNotKnown(t *testing.T) {
 		{"complete stream needs no note", runtimeapi.TurnReport{CommandTelemetry: agent.CommandTelemetryStream}, ""},
 		{"not assessed needs no note", runtimeapi.TurnReport{}, ""},
 		{"recovered", runtimeapi.TurnReport{CommandTelemetry: agent.CommandTelemetryReconciled, CommandsReconciled: 2}, "2 command(s)"},
-		{"partial", runtimeapi.TurnReport{CommandTelemetry: agent.CommandTelemetryPartial, CommandTelemetryReason: "script unreadable"}, "partial: script unreadable"},
-		{"unavailable is never presented as complete", runtimeapi.TurnReport{CommandTelemetry: agent.CommandTelemetryUnavailable, CommandTelemetryReason: "no record"}, "cannot be ruled out"},
+		{"partial", runtimeapi.TurnReport{
+			CommandTelemetry:       agent.CommandTelemetryPartial,
+			CommandTelemetryReason: "script unreadable",
+		}, "partial: script unreadable"},
+		{"unavailable is never presented as complete", runtimeapi.TurnReport{
+			CommandTelemetry:       agent.CommandTelemetryUnavailable,
+			CommandTelemetryReason: "no record",
+		}, "cannot be ruled out"},
 	} {
 		got := commandTelemetryNote("Dev", tc.report)
 		if (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {

@@ -48,7 +48,12 @@ func startProcess(cmd *exec.Cmd) (*nativeProcess, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, errors.Join(err, reader.Close(), writer.Close())
 	}
-	p := &nativeProcess{cmd: cmd, exited: make(chan struct{}), settled: make(chan struct{}), tree: TrackProcess(cmd.Process.Pid)}
+	p := &nativeProcess{
+		cmd:     cmd,
+		exited:  make(chan struct{}),
+		settled: make(chan struct{}),
+		tree:    TrackProcess(cmd.Process.Pid),
+	}
 	p.stdout = &processOutput{file: reader, exited: p.exited}
 	// The child has its own copy; ours would keep the stream open forever.
 	closeErr := writer.Close()

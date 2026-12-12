@@ -25,7 +25,9 @@ const (
 // the full context is correct for any session.
 func (s *Service) resumesSession(ctx context.Context, p *participant, binary agent.Binary, launch agent.LaunchConfig, instructions string) bool {
 	resumes, err := s.runtime.ResumesSession(ctx, p.id, runtimeapi.SessionLaunch{
-		Binary: binary, Fingerprint: launch.Fingerprint(), Instructions: instructions,
+		Binary:       binary,
+		Fingerprint:  launch.Fingerprint(),
+		Instructions: instructions,
 	})
 	if err != nil {
 		s.log.WithName("Service.resumesSession").Error(err, "ResumesSession", "agent_id", p.profile.ID)

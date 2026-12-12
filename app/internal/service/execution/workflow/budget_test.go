@@ -22,9 +22,15 @@ func (unavailableSpendStore) ObjectiveSpend(context.Context, string) (observabil
 }
 
 func TestHardBudgetStopsWhenSpendPersistenceCannotBeRead(t *testing.T) {
-	s := &Service{runtime: unavailableSpendStore{}, settings: func(context.Context) (configuration.DesktopSettings, error) {
-		return configuration.DesktopSettings{BudgetCents: 100, BudgetEnforcement: configuration.BudgetEnforcementHard}, nil
-	}}
+	s := &Service{
+		runtime: unavailableSpendStore{},
+		settings: func(context.Context) (configuration.DesktopSettings, error) {
+			return configuration.DesktopSettings{
+				BudgetCents:       100,
+				BudgetEnforcement: configuration.BudgetEnforcementHard,
+			}, nil
+		},
+	}
 	e := &execution{}
 	e.view.ObjectiveID = "objective"
 	if _, err := s.budgetGate(t.Context(), e, nil, nil, "claude"); !errors.Is(err, erp.IssueBudgetUnverifiable) {
@@ -59,7 +65,13 @@ func TestRecurringBudgetDecisionResubmitsARefusedSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { release(); _ = recorder.Close(context.Background()) })
-	trace := recorder.Begin(tracing.AttemptInfo{ProjectUID: "p", IssueUID: "i", ExecutionUID: "e", Attempt: 1, Name: "Run"})
+	trace := recorder.Begin(tracing.AttemptInfo{
+		ProjectUID:   "p",
+		IssueUID:     "i",
+		ExecutionUID: "e",
+		Attempt:      1,
+		Name:         "Run",
+	})
 	for deadline := time.Now().Add(5 * time.Second); recorder.Stats().Queued != 0; time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the writer did not take the first fragment")

@@ -54,7 +54,13 @@ type Service struct {
 }
 
 func New(cfg Config, logger logr.Logger, pool ACP, load knowledgeapi.Loader) *Service {
-	return &Service{log: logger, cfg: cfg, acp: pool, knowledge: load, active: make(map[string]context.CancelFunc)}
+	return &Service{
+		log:       logger,
+		cfg:       cfg,
+		acp:       pool,
+		knowledge: load,
+		active:    make(map[string]context.CancelFunc),
+	}
 }
 
 func (h *Service) removeTemporaryDirectory(path string) {
@@ -329,7 +335,11 @@ func (h *Service) runAgentPrompt(ctx context.Context, req chatapi.AgentPrompt, c
 	launch, err := h.launch(ctx, name, request.Role)
 	if errors.Is(err, agent.ErrLaunchOverrideUnsupported) {
 		h.log.Error(err, "refuse chat prompt", "harness", name)
-		return runResult{Result: chatapi.Result{Error: "This role has skill exclusions that " + name + " cannot enforce. Remove them in the role's native capabilities, or chat through Claude."}}
+		return runResult{
+			Result: chatapi.Result{
+				Error: "This role has skill exclusions that " + name + " cannot enforce. Remove them in the role's native capabilities, or chat through Claude.",
+			},
+		}
 	} else if err != nil {
 		return runResult{Result: h.failure(err, "resolve the role's launch configuration")}
 	}

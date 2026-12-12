@@ -45,11 +45,25 @@ func newManagedFixture(t *testing.T, license acpadapter.LicenseStatus) *managedF
 	sum := sha256.Sum256(buf.Bytes())
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(buf.Bytes()) }))
 	t.Cleanup(server.Close)
-	manifest := acpadapter.Manifest{Adapters: map[string]acpadapter.Adapter{"Claude": {
-		Harness: "Claude", CLIEnv: "CLAUDE_CODE_EXECUTABLE", MinCLI: "2.1.328",
-		Adapter: acpadapter.Component{Name: "claude-agent-acp", Version: "1.0.0", Entry: "claude-agent-acp", Only: []string{"claude-agent-acp"}, License: license,
-			Artifacts: map[string]acpadapter.Artifact{"*": {URL: server.URL, Digest: acpadapter.Digest("sha256:" + hex.EncodeToString(sum[:])), Format: acpadapter.FormatZip}}},
-	}}}
+	manifest := acpadapter.Manifest{
+		Adapters: map[string]acpadapter.Adapter{"Claude": {
+			Harness: "Claude",
+			CLIEnv:  "CLAUDE_CODE_EXECUTABLE",
+			MinCLI:  "2.1.328",
+			Adapter: acpadapter.Component{
+				Name:    "claude-agent-acp",
+				Version: "1.0.0",
+				Entry:   "claude-agent-acp",
+				Only:    []string{"claude-agent-acp"},
+				License: license,
+				Artifacts: map[string]acpadapter.Artifact{"*": {
+					URL:    server.URL,
+					Digest: acpadapter.Digest("sha256:" + hex.EncodeToString(sum[:])),
+					Format: acpadapter.FormatZip,
+				}},
+			},
+		}},
+	}
 	manager, err := acpadapter.New(acpadapter.Options{Root: t.TempDir(), Manifest: manifest})
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +148,12 @@ func TestManagedCancelledHandshakeIsNotRemembered(t *testing.T) {
 func TestDecorateReportsEachReadinessLayer(t *testing.T) {
 	f := newManagedFixture(t, acpadapter.LicenseApproved)
 	status := func() configurationapi.Status {
-		s := configurationapi.Status{Name: "Claude", Path: "/c", State: "Connected", Authentication: "Authenticated"}
+		s := configurationapi.Status{
+			Name:           "Claude",
+			Path:           "/c",
+			State:          "Connected",
+			Authentication: "Authenticated",
+		}
 		f.managed.Decorate(context.Background(), &s)
 		return s
 	}

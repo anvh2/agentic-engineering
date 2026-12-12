@@ -14,7 +14,11 @@ func (s *Service) queueDeliveries(ctx context.Context, seq int64, targets []part
 	}
 	queued := make([]collmodel.MessageDelivery, len(targets))
 	for i, p := range targets {
-		queued[i] = collmodel.MessageDelivery{MessageSeq: seq, Recipient: p.profile.Username, Status: collmodel.MessageDeliveryQueued}
+		queued[i] = collmodel.MessageDelivery{
+			MessageSeq: seq,
+			Recipient:  p.profile.Username,
+			Status:     collmodel.MessageDeliveryQueued,
+		}
 	}
 	return s.durable.SaveMessageDeliveries(ctx, queued)
 }
@@ -29,7 +33,13 @@ func (s *Service) settleDeliveries(ctx context.Context, p *participant, messages
 		if m.Seq == 0 {
 			continue // checkpointed before deliveries were recorded
 		}
-		settled = append(settled, collmodel.MessageDelivery{MessageSeq: m.Seq, Recipient: p.profile.Username, Status: status, TurnID: turnID, Error: reason})
+		settled = append(settled, collmodel.MessageDelivery{
+			MessageSeq: m.Seq,
+			Recipient:  p.profile.Username,
+			Status:     status,
+			TurnID:     turnID,
+			Error:      reason,
+		})
 	}
 	if len(settled) == 0 {
 		return

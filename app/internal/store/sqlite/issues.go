@@ -199,7 +199,12 @@ func statusHistory(rows string) ([]workmodel.StatusChange, error) {
 			continue
 		}
 		from, to, ok := strings.Cut(a.Summary, statusArrow)
-		change := workmodel.StatusChange{From: workmodel.Status(from), To: workmodel.Status(to), Actor: a.Actor, At: a.At}
+		change := workmodel.StatusChange{
+			From:  workmodel.Status(from),
+			To:    workmodel.Status(to),
+			Actor: a.Actor,
+			At:    a.At,
+		}
 		if reason != nil {
 			change.Override, change.Reason = true, *reason
 		}

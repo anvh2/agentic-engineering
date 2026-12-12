@@ -77,7 +77,13 @@ func TestResolveCodexModel(t *testing.T) {
 		{name: "unlisted override", requested: "gpt-unlisted", rejected: "gpt-unlisted"},
 		{name: "default with listed configuration", configured: "listed-model", requested: "Default"},
 		{name: "default without configuration", requested: "Default"},
-		{name: "default with unlisted configuration", configured: "gpt-unlisted", requested: "Default", rejected: "gpt-unlisted", fromConfig: true},
+		{
+			name:       "default with unlisted configuration",
+			configured: "gpt-unlisted",
+			requested:  "Default",
+			rejected:   "gpt-unlisted",
+			fromConfig: true,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

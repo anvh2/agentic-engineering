@@ -17,8 +17,11 @@ func TestNegativeControlUndiscoverableStandardsStopTheExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	// No Go language on the agents: the Go standard is not applicable, so it is not offered.
-	f := execfixture.New(t, execfixture.Options{Description: "The migration is reversible.", Title: "Add a database migration",
-		Knowledge: roundKnowledge})
+	f := execfixture.New(t, execfixture.Options{
+		Description: "The migration is reversible.",
+		Title:       "Add a database migration",
+		Knowledge:   roundKnowledge,
+	})
 	run := scenario.Queue(f, sc)
 	f.Start(t)
 	f.Wait(t, workflowapi.PhaseFailed)

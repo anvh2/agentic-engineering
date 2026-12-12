@@ -15,7 +15,10 @@ func TestModelRejected(t *testing.T) {
 		want bool
 	}{
 		{text: `Codex turn failed: {"code":"model_not_in_accessible_catalog"}`, want: true},
-		{text: "Claude turn failed: There's an issue with the selected model (x). It may not exist.", want: true},
+		{
+			text: "Claude turn failed: There's an issue with the selected model (x). It may not exist.",
+			want: true,
+		},
 		{text: "Codex turn failed: stream disconnected"},
 		{text: "Claude turn failed: the model produced no output"},
 		{text: ""},
@@ -150,8 +153,12 @@ func mockNative(t *testing.T, body string) string {
 func claudeSpec(t *testing.T, binary string) TurnSpec {
 	t.Helper()
 	return TurnSpec{
-		Binary: Binary{Kind: Claude, Path: binary}, Workdir: t.TempDir(), Prompt: "Read your objective",
-		MCPURL: "http://127.0.0.1:42123/mcp", Token: "turn-token", NewSessionID: "00000000-0000-4000-8000-000000000001",
+		Binary:       Binary{Kind: Claude, Path: binary},
+		Workdir:      t.TempDir(),
+		Prompt:       "Read your objective",
+		MCPURL:       "http://127.0.0.1:42123/mcp",
+		Token:        "turn-token",
+		NewSessionID: "00000000-0000-4000-8000-000000000001",
 	}
 }
 

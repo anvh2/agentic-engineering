@@ -115,14 +115,16 @@ func TestInjectedMessagesStayUnreadWhenTheTurnFails(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	var reviewer string
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(agentmock.Response{Do: func(ctx context.Context, spec agent.TurnSpec) error {
-		principal, err := f.Core.Authenticate(ctx, spec.Token)
-		if err != nil {
-			return err
-		}
-		reviewer = principal.ParticipantID
-		return errors.New("native turn failed")
-	}})
+	f.ReviewerAdapter().Queue(agentmock.Response{
+		Do: func(ctx context.Context, spec agent.TurnSpec) error {
+			principal, err := f.Core.Authenticate(ctx, spec.Token)
+			if err != nil {
+				return err
+			}
+			reviewer = principal.ParticipantID
+			return errors.New("native turn failed")
+		},
+	})
 	f.Start(t)
 	f.Wait(t, workflowapi.PhaseFailed)
 

@@ -33,8 +33,10 @@ func (s *Service) handOff(ctx context.Context, e *execution, report runtimeapi.T
 	}
 	text := handoffText(report.FinalText)
 	err := s.mailbox.HandOff(ctx, collaborationapi.HandoffInput{
-		ObjectiveID: e.view.ObjectiveID, TurnID: report.TurnID, Reviewer: e.reviewer.profile.Username,
-		Body: "Handoff: snapshot " + strings.Join(snapshots, ", ") + "\n\n" + text,
+		ObjectiveID: e.view.ObjectiveID,
+		TurnID:      report.TurnID,
+		Reviewer:    e.reviewer.profile.Username,
+		Body:        "Handoff: snapshot " + strings.Join(snapshots, ", ") + "\n\n" + text,
 	})
 	if err != nil {
 		return err

@@ -93,11 +93,17 @@ func (l *Launcher) Preview(ctx context.Context, harness string, excluded []strin
 	lean := l.Profile(ctx, harness) == configuration.NativeProfileLean
 	launch, err := agent.ResolveLaunch(kind, lean, agent.LaunchPreferences{ExcludedSkills: excluded})
 	if errors.Is(err, agent.ErrLaunchOverrideUnsupported) {
-		return runtimeapi.LaunchPreview{Profile: agent.LaunchProfileFor(lean),
-			Refusal: "This harness cannot enforce skill exclusions. Working and Chat turns of this role are refused while any are saved."}, nil
+		return runtimeapi.LaunchPreview{
+			Profile: agent.LaunchProfileFor(lean),
+			Refusal: "This harness cannot enforce skill exclusions. Working and Chat turns of this role are refused while any are saved.",
+		}, nil
 	}
 	if err != nil {
 		return runtimeapi.LaunchPreview{}, erp.IssueInvalid
 	}
-	return runtimeapi.LaunchPreview{Profile: launch.Profile, Fingerprint: launch.Fingerprint(), Native: launch.Native()}, nil
+	return runtimeapi.LaunchPreview{
+		Profile:     launch.Profile,
+		Fingerprint: launch.Fingerprint(),
+		Native:      launch.Native(),
+	}, nil
 }

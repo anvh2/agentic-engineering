@@ -115,8 +115,25 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 		t.Fatalf("sync: %v %+v", err, result)
 	}
 	profiles := []teammodel.Profile{
-		{ID: "00000000-0000-4000-8000-0000000000a1", Name: "Andrew", Username: "andrew", Role: "Developer", Harness: teammodel.HarnessClaude, Model: "Default", KnowledgeRoot: pack, Languages: []string{"go"}},
-		{ID: "00000000-0000-4000-8000-0000000000a2", Name: "Taylor", Username: "taylor", Role: "Reviewer", Harness: teammodel.HarnessCodex, Model: "Default", KnowledgeRoot: pack},
+		{
+			ID:            "00000000-0000-4000-8000-0000000000a1",
+			Name:          "Andrew",
+			Username:      "andrew",
+			Role:          "Developer",
+			Harness:       teammodel.HarnessClaude,
+			Model:         "Default",
+			KnowledgeRoot: pack,
+			Languages:     []string{"go"},
+		},
+		{
+			ID:            "00000000-0000-4000-8000-0000000000a2",
+			Name:          "Taylor",
+			Username:      "taylor",
+			Role:          "Reviewer",
+			Harness:       teammodel.HarnessCodex,
+			Model:         "Default",
+			KnowledgeRoot: pack,
+		},
 	}
 	if err := a.registry.Save(ctx, profiles); err != nil {
 		t.Fatal(err)

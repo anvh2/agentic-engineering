@@ -143,7 +143,9 @@ func TestManualDoneOverridesAnIncompleteDeliveryAndKeepsItsRecords(t *testing.T)
 	f := newDeliveryFixture(t)
 	group := f.accept(f.plan(delivery.LocalCommits, 1))
 	first, second := group.Repositories[0], group.Repositories[1]
-	blocked := delivery.Fields{Recovery: &delivery.Recovery{Class: delivery.RecoveryRetryable, Reason: "pull request closed"}}
+	blocked := delivery.Fields{
+		Recovery: &delivery.Recovery{Class: delivery.RecoveryRetryable, Reason: "pull request closed"},
+	}
 	if _, err := f.change(first.UID, delivery.Pending, delivery.Failed, blocked); err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +280,14 @@ func TestStatusHistoryAttributesRuntimeOnlyChangesOfOlderRows(t *testing.T) {
 		{From: workmodel.InProgress, To: workmodel.InReview, Actor: workmodel.ActorRuntime, At: "t2"},
 		{From: workmodel.InReview, To: workmodel.Done, Actor: workmodel.ActorRuntime, At: "t3"},
 		{From: workmodel.Done, To: workmodel.Todo, Actor: workmodel.ActorDirector, At: "t4"},
-		{From: workmodel.Todo, To: workmodel.Done, Actor: workmodel.ActorDirector, At: "t5", Override: true, Reason: "shipped elsewhere"},
+		{
+			From:     workmodel.Todo,
+			To:       workmodel.Done,
+			Actor:    workmodel.ActorDirector,
+			At:       "t5",
+			Override: true,
+			Reason:   "shipped elsewhere",
+		},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("history = %+v\nwant %+v", got, want)

@@ -58,7 +58,13 @@ func newRecorder(t *testing.T, sink Sink, cfg Config) *Recorder {
 }
 
 func info() AttemptInfo {
-	return AttemptInfo{ProjectUID: "p", IssueUID: "i", ExecutionUID: "e", Attempt: 1, Name: "Run"}
+	return AttemptInfo{
+		ProjectUID:   "p",
+		IssueUID:     "i",
+		ExecutionUID: "e",
+		Attempt:      1,
+		Name:         "Run",
+	}
 }
 
 func TestSessionFallbackRejectsReusedSession(t *testing.T) {
@@ -132,14 +138,16 @@ func TestFullQueueDropsWithoutBlockingAndCountsLoss(t *testing.T) {
 
 func TestFailureIsIsolatedRetriedAndNeverPanics(t *testing.T) {
 	poison := "span-poison"
-	sink := &fakeSink{fail: func(b observability.Batch) error {
-		for _, s := range b.Spans {
-			if s.Name == poison {
-				return errors.New("rejected")
+	sink := &fakeSink{
+		fail: func(b observability.Batch) error {
+			for _, s := range b.Spans {
+				if s.Name == poison {
+					return errors.New("rejected")
+				}
 			}
-		}
-		return nil
-	}}
+			return nil
+		},
+	}
 	r := newRecorder(t, sink, Config{Retries: 1, RetryBackoff: time.Millisecond, FlushInterval: time.Hour})
 	a := r.Begin(info())
 	a.Start(a.Root(), "STEP", poison, observability.SourceAeRuntime, "bad", nil)
@@ -328,13 +336,15 @@ func TestWriterThatIgnoresCancellationIsReportedNotAssumedStopped(t *testing.T) 
 
 func TestLossIsPersistedAsAnEventOnTheNextSuccessfulWrite(t *testing.T) {
 	failFirst := true
-	sink := &fakeSink{fail: func(observability.Batch) error {
-		if failFirst {
-			failFirst = false
-			return errors.New("transient")
-		}
-		return nil
-	}}
+	sink := &fakeSink{
+		fail: func(observability.Batch) error {
+			if failFirst {
+				failFirst = false
+				return errors.New("transient")
+			}
+			return nil
+		},
+	}
 	r := newRecorder(t, sink, Config{Retries: -1, FlushInterval: time.Hour})
 	a := r.Begin(info())
 	if err := r.Flush(t.Context()); !errors.Is(err, ErrIncomplete) {
@@ -387,12 +397,18 @@ func TestConflictingReplayIsLossOnlyForRuntimeRecords(t *testing.T) {
 	}
 	defer func() { _ = recorder.Close(context.Background()) }()
 	trace := observability.Trace{UID: "t"}
-	recorder.Submit(observability.Batch{Trace: trace, Events: []observability.Event{{UID: "p", Source: observability.SourceNativeHarness}}})
+	recorder.Submit(observability.Batch{
+		Trace:  trace,
+		Events: []observability.Event{{UID: "p", Source: observability.SourceNativeHarness}},
+	})
 	_ = recorder.Flush(t.Context())
 	if s := recorder.Stats(); s.ConflictingReplays != 1 || s.Failed != 0 || s.Retried != 0 || s.LastError == "" {
 		t.Fatalf("provider conflict is an anomaly, not loss: %+v", s)
 	}
-	recorder.Submit(observability.Batch{Trace: trace, Events: []observability.Event{{UID: "r", Source: observability.SourceAeRuntime}}})
+	recorder.Submit(observability.Batch{
+		Trace:  trace,
+		Events: []observability.Event{{UID: "r", Source: observability.SourceAeRuntime}},
+	})
 	if err := recorder.Flush(t.Context()); !errors.Is(err, ErrIncomplete) {
 		t.Fatalf("a conflicting runtime record must be reported as loss: %v", err)
 	}

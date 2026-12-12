@@ -159,7 +159,10 @@ func TestAnOwnerStopAndAShutdownAreRecordedAsTheirOwnCause(t *testing.T) {
 		}
 	})
 	t.Run("turn limit", func(t *testing.T) {
-		f := execfixture.New(t, execfixture.Options{Description: testCriteria, Limits: workflow.TurnLimits{Duration: 2 * time.Second}})
+		f := execfixture.New(t, execfixture.Options{
+			Description: testCriteria,
+			Limits:      workflow.TurnLimits{Duration: 2 * time.Second},
+		})
 		f.AssigneeAdapter().Queue(f.Hang(nil, make(chan agent.TurnSpec, 1)))
 		f.Start(t)
 		view := f.Wait(t, workflowapi.PhaseFailed)

@@ -89,17 +89,72 @@ func TestBuildPlanRejects(t *testing.T) {
 		declared []Dependency
 	}{
 		{name: "unknown policy", policy: "SHIP_IT", changed: repositories("a")},
-		{name: "cycle", policy: PullRequests, changed: repositories("a", "b"), declared: []Dependency{{Upstream: "a", Downstream: "b"}, {Upstream: "b", Downstream: "a"}}},
-		{name: "longer cycle", policy: PullRequests, changed: repositories("a"), declared: []Dependency{{Upstream: "a", Downstream: "b"}, {Upstream: "b", Downstream: "c"}, {Upstream: "c", Downstream: "a"}}},
-		{name: "self dependency", policy: PullRequests, changed: repositories("a"), declared: []Dependency{{Upstream: "a", Downstream: "a"}}},
-		{name: "unknown upstream", policy: PullRequests, changed: repositories("a"), declared: []Dependency{{Upstream: "zzz", Downstream: "a"}}},
-		{name: "unknown downstream", policy: PullRequests, changed: repositories("a"), declared: []Dependency{{Upstream: "a", Downstream: "zzz"}}},
-		{name: "duplicate", policy: PullRequests, changed: repositories("a", "b"), declared: []Dependency{{Upstream: "a", Downstream: "b"}, {Upstream: "a", Downstream: "b"}}},
+		{
+			name:     "cycle",
+			policy:   PullRequests,
+			changed:  repositories("a", "b"),
+			declared: []Dependency{{Upstream: "a", Downstream: "b"}, {Upstream: "b", Downstream: "a"}},
+		},
+		{
+			name:     "longer cycle",
+			policy:   PullRequests,
+			changed:  repositories("a"),
+			declared: []Dependency{{Upstream: "a", Downstream: "b"}, {Upstream: "b", Downstream: "c"}, {Upstream: "c", Downstream: "a"}},
+		},
+		{
+			name:     "self dependency",
+			policy:   PullRequests,
+			changed:  repositories("a"),
+			declared: []Dependency{{Upstream: "a", Downstream: "a"}},
+		},
+		{
+			name:     "unknown upstream",
+			policy:   PullRequests,
+			changed:  repositories("a"),
+			declared: []Dependency{{Upstream: "zzz", Downstream: "a"}},
+		},
+		{
+			name:     "unknown downstream",
+			policy:   PullRequests,
+			changed:  repositories("a"),
+			declared: []Dependency{{Upstream: "a", Downstream: "zzz"}},
+		},
+		{
+			name:     "duplicate",
+			policy:   PullRequests,
+			changed:  repositories("a", "b"),
+			declared: []Dependency{{Upstream: "a", Downstream: "b"}, {Upstream: "a", Downstream: "b"}},
+		},
 		{name: "unlinked repository", policy: PullRequests, changed: repositories("outsider")},
-		{name: "duplicate repository", policy: PullRequests, changed: append(repositories("a"), repositories("a")...)},
-		{name: "unknown gate kind", policy: PullRequests, changed: repositories("a", "b"), declared: []Dependency{{Upstream: "a", Downstream: "b", Kinds: []GateKind{"WISHFUL"}}}},
-		{name: "package gate without version", policy: PullRequests, changed: repositories("a", "b"), declared: []Dependency{{Upstream: "a", Downstream: "b", Kinds: []GateKind{PackagePublished}, Module: "example.com/a"}}},
-		{name: "option injection", policy: PullRequests, changed: repositories("a", "b"), declared: []Dependency{{Upstream: "a", Downstream: "b", Kinds: []GateKind{VersionAvailable}, Module: "--output=x", Version: "v1.0.0"}}},
+		{
+			name:    "duplicate repository",
+			policy:  PullRequests,
+			changed: append(repositories("a"), repositories("a")...),
+		},
+		{
+			name:     "unknown gate kind",
+			policy:   PullRequests,
+			changed:  repositories("a", "b"),
+			declared: []Dependency{{Upstream: "a", Downstream: "b", Kinds: []GateKind{"WISHFUL"}}},
+		},
+		{
+			name:     "package gate without version",
+			policy:   PullRequests,
+			changed:  repositories("a", "b"),
+			declared: []Dependency{{Upstream: "a", Downstream: "b", Kinds: []GateKind{PackagePublished}, Module: "example.com/a"}},
+		},
+		{
+			name:    "option injection",
+			policy:  PullRequests,
+			changed: repositories("a", "b"),
+			declared: []Dependency{{
+				Upstream:   "a",
+				Downstream: "b",
+				Kinds:      []GateKind{VersionAvailable},
+				Module:     "--output=x",
+				Version:    "v1.0.0",
+			}},
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

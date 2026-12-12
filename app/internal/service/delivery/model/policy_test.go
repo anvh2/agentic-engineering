@@ -15,7 +15,12 @@ func TestPolicy(t *testing.T) {
 		{policy: KeepIsolated, valid: true},
 		{policy: ExportPatches, valid: true, operations: []OperationKind{ExportPatch}},
 		{policy: LocalCommits, valid: true, operations: []OperationKind{Commit}},
-		{policy: PullRequests, valid: true, remote: true, operations: []OperationKind{Commit, Push, CreatePullRequest}},
+		{
+			policy:     PullRequests,
+			valid:      true,
+			remote:     true,
+			operations: []OperationKind{Commit, Push, CreatePullRequest},
+		},
 		{policy: "", valid: false},
 		{policy: "FORCE_PUSH", valid: false},
 	}

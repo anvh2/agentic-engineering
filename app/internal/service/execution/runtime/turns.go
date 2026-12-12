@@ -51,7 +51,11 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger r
 		}
 		now := s.now()
 		session, err := tx.FindActiveSession(ctx, participantID)
-		if err == nil && len(binding) > 0 && sessionStale(session, p, runtimeapi.SessionLaunch{Binary: bin, Fingerprint: binding[0].LaunchFingerprint, Instructions: instructions}) {
+		if err == nil && len(binding) > 0 && sessionStale(session, p, runtimeapi.SessionLaunch{
+			Binary:       bin,
+			Fingerprint:  binding[0].LaunchFingerprint,
+			Instructions: instructions,
+		}) {
 			if err := tx.RetireIdleSession(ctx, session.ID, now); err != nil {
 				return err
 			}

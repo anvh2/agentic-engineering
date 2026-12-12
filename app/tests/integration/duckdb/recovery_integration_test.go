@@ -159,8 +159,12 @@ func TestLegacyUsageUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	usage := observability.Usage{
-		UID: "legacy-usage", SpanUID: "span-1", Provider: "CLAUDE",
-		Model: "test", ObservedAt: batch.Trace.StartedAt, CostKind: "UNAVAILABLE",
+		UID:        "legacy-usage",
+		SpanUID:    "span-1",
+		Provider:   "CLAUDE",
+		Model:      "test",
+		ObservedAt: batch.Trace.StartedAt,
+		CostKind:   "UNAVAILABLE",
 	}
 	var traceID, spanID int64
 	if err := db.QueryRowContext(ctx, "SELECT id FROM traces WHERE uid = ?", batch.Trace.UID).Scan(&traceID); err != nil {
@@ -176,8 +180,12 @@ func TestLegacyUsageUpgrade(t *testing.T) {
 		UncachedInputTokens, CacheReadTokens, CacheCreationTokens, OutputTokens, ReasoningTokens, CostMicroUSD *int64
 		CostKind                                                                                               observability.CostKind
 	}{
-		UID: usage.UID, SpanUID: usage.SpanUID, Provider: usage.Provider,
-		Model: usage.Model, ObservedAt: usage.ObservedAt, CostKind: usage.CostKind,
+		UID:        usage.UID,
+		SpanUID:    usage.SpanUID,
+		Provider:   usage.Provider,
+		Model:      usage.Model,
+		ObservedAt: usage.ObservedAt,
+		CostKind:   usage.CostKind,
 	}
 	args := []any{traceID, spanID, usage.Provider, usage.Model, usage.ObservedAt.UTC(),
 		nil, nil, nil, nil, nil, nil, usage.CostKind}

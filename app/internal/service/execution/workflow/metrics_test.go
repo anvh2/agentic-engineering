@@ -19,17 +19,40 @@ func attemptHistory() workflowapi.Execution {
 	}
 	runs := []workflowapi.Run{{TurnID: "a1", Attempt: 1, Purpose: purposeImplement, State: "SUCCEEDED"}}
 	for i, purpose := range []string{purposeImplement, purposeReview, "complete verification", "revise", purposeReview, "revise", purposeReview} {
-		run := workflowapi.Run{TurnID: "a2-" + string(rune('a'+i)), Attempt: 2, Purpose: purpose, State: "SUCCEEDED"}
+		run := workflowapi.Run{
+			TurnID:  "a2-" + string(rune('a'+i)),
+			Attempt: 2,
+			Purpose: purpose,
+			State:   "SUCCEEDED",
+		}
 		if purpose == purposeReview || purpose == "complete verification" {
 			run.Usage = usage(1000, 100)
 		}
 		runs = append(runs, run)
 	}
 	runs = append(runs,
-		workflowapi.Run{TurnID: "a3-1", Attempt: 3, Purpose: purposeImplement, State: "SUCCEEDED", Usage: usage(300, 10)},
-		workflowapi.Run{TurnID: "a3-2", Attempt: 3, Purpose: purposeReview, State: "SUCCEEDED", Usage: usage(900, 20)},
+		workflowapi.Run{
+			TurnID:  "a3-1",
+			Attempt: 3,
+			Purpose: purposeImplement,
+			State:   "SUCCEEDED",
+			Usage:   usage(300, 10),
+		},
+		workflowapi.Run{
+			TurnID:  "a3-2",
+			Attempt: 3,
+			Purpose: purposeReview,
+			State:   "SUCCEEDED",
+			Usage:   usage(900, 20),
+		},
 	)
-	return workflowapi.Execution{Attempt: 3, FirstAttempt: 3, Phase: workflowapi.PhaseInReview, ReviewRounds: 1, Runs: runs}
+	return workflowapi.Execution{
+		Attempt:      3,
+		FirstAttempt: 3,
+		Phase:        workflowapi.PhaseInReview,
+		ReviewRounds: 1,
+		Runs:         runs,
+	}
 }
 
 func TestAttemptMetricsDoNotAccumulateEarlierAttempts(t *testing.T) {
@@ -73,7 +96,11 @@ func TestSummaryCountsOnlyTheCurrentAttempt(t *testing.T) {
 func TestLegacyRunsUseDurableAttemptProvenance(t *testing.T) {
 	view := workflowapi.Execution{Attempt: 3, FirstAttempt: 3}
 	for i := 0; i < 10; i++ {
-		view.Runs = append(view.Runs, workflowapi.Run{TurnID: string(rune('a' + i)), Purpose: purposeReview, Duty: runtimemodel.DutyReviewer})
+		view.Runs = append(view.Runs, workflowapi.Run{
+			TurnID:  string(rune('a' + i)),
+			Purpose: purposeReview,
+			Duty:    runtimemodel.DutyReviewer,
+		})
 	}
 	attempts := map[string]int{}
 	for i := 0; i < 9; i++ {
@@ -102,10 +129,14 @@ func TestLegacyRunsUseDurableAttemptProvenance(t *testing.T) {
 }
 
 func TestRetryWithinWorktreesScopesTheNewAttempt(t *testing.T) {
-	view := workflowapi.Execution{Attempt: 2, FirstAttempt: 1, Runs: []workflowapi.Run{
-		{TurnID: "t1", Attempt: 1, Purpose: purposeImplement, State: "SUCCEEDED"},
-		{TurnID: "t2", Attempt: 2, Purpose: purposeImplement, State: "RUNNING"},
-	}}
+	view := workflowapi.Execution{
+		Attempt:      2,
+		FirstAttempt: 1,
+		Runs: []workflowapi.Run{
+			{TurnID: "t1", Attempt: 1, Purpose: purposeImplement, State: "SUCCEEDED"},
+			{TurnID: "t2", Attempt: 2, Purpose: purposeImplement, State: "RUNNING"},
+		},
+	}
 	applyScope(&view)
 	if view.Metrics.Current.Turns != 1 || view.Metrics.Current.Finished != 0 || view.Metrics.Historical.Turns != 1 {
 		t.Fatalf("metrics = %+v", view.Metrics)

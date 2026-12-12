@@ -14,7 +14,13 @@ import (
 
 func TestSaveRefusesUnsupportedEffortWithActionableError(t *testing.T) {
 	registry := NewRegistry(teamStore(t), logr.Discard())
-	profile := model.Profile{ID: "00000000-0000-4000-8000-000000000001", Name: "Dev", Username: "dev", Role: "Developer", Harness: model.HarnessClaude}
+	profile := model.Profile{
+		ID:       "00000000-0000-4000-8000-000000000001",
+		Name:     "Dev",
+		Username: "dev",
+		Role:     "Developer",
+		Harness:  model.HarnessClaude,
+	}
 	for _, effort := range []string{"", "low", "high"} {
 		profile.Effort = effort
 		if err := registry.Save(t.Context(), []model.Profile{profile}); err != nil {

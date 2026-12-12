@@ -26,18 +26,27 @@ func TestOnlyMarkedLinesAreDisputes(t *testing.T) {
 func TestExecutionSummaryExplainsAnEscalatedDispute(t *testing.T) {
 	tokens := func(n int64) *int64 { return &n }
 	view := workflowapi.Execution{
-		Attempt: 1, Phase: workflowapi.PhaseFailed, ReviewRounds: 2,
-		Error: "the reviewer rejected the same unchanged change again",
+		Attempt:      1,
+		Phase:        workflowapi.PhaseFailed,
+		ReviewRounds: 2,
+		Error:        "the reviewer rejected the same unchanged change again",
 		Runs: []workflowapi.Run{
-			{Attempt: 1, Purpose: purposeImplement, Duty: runtimemodel.DutyAssignee, State: "succeeded", Usage: []workflowapi.Usage{{InputTokens: tokens(100), CacheRead: tokens(60), CacheWrite: tokens(10), Output: tokens(5)}}},
+			{
+				Attempt: 1,
+				Purpose: purposeImplement,
+				Duty:    runtimemodel.DutyAssignee,
+				State:   "succeeded",
+				Usage:   []workflowapi.Usage{{InputTokens: tokens(100), CacheRead: tokens(60), CacheWrite: tokens(10), Output: tokens(5)}},
+			},
 			{Attempt: 1, Purpose: purposeReview, Duty: runtimemodel.DutyReviewer, State: "succeeded"},
 		},
 		Repositories: []workflowapi.RepositoryState{{Name: "app"}},
 	}
 	last := &rejection{Escalated: EscalationDisputed}
 	in := summaryInputs{
-		usage: usageSummary(view.Runs), findings: "lib.txt must say v2.",
-		dispute: []string{"DISPUTE: AC-1 v2 is already there"},
+		usage:    usageSummary(view.Runs),
+		findings: "lib.txt must say v2.",
+		dispute:  []string{"DISPUTE: AC-1 v2 is already there"},
 	}
 	got := executionSummary(view, last, 3, in)
 	for _, want := range []string{

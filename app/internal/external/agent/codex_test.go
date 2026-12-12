@@ -264,7 +264,11 @@ const indexLock = "fatal: Unable to create '.git/worktrees/x/index.lock': Operat
 func stoppedStream(t *testing.T, home string, started time.Time) (*codexStream, *[]Event) {
 	t.Helper()
 	events := &[]Event{}
-	s := &codexStream{emit: func(e Event) { *events = append(*events, e) }, homes: []string{home}, started: started}
+	s := &codexStream{
+		emit:    func(e Event) { *events = append(*events, e) },
+		homes:   []string{home},
+		started: started,
+	}
 	s.line([]byte(`{"type":"thread.started","thread_id":"` + interruptThread + `"}`))
 	s.line([]byte(`{"type":"item.completed","item":{"type":"command_execution","command":"/bin/zsh -lc 'git status --short'","exit_code":0,"status":"completed"}}`))
 	return s, events

@@ -55,7 +55,8 @@ func TestAFinishedRunLeavesNoDescendant(t *testing.T) {
 	release := make(chan struct{})
 	start := time.Now()
 	result, err := RunProcess(t.Context(), ProcessSpec{
-		Path: python, Args: []string{"-c", leavingHarness, dir},
+		Path: python,
+		Args: []string{"-c", leavingHarness, dir},
 		// A command in its own session can be traced only while the harness is
 		// alive. The line after the result is read once the runner has recorded
 		// the tree, so the harness is let go then and not before.
@@ -276,7 +277,11 @@ func TestEndOrphansLeavesWhatItCannotIdentify(t *testing.T) {
 		"its application still runs": {record: encode(treeRecord{App: self, Processes: []recordedProcess{child}}), kept: true},
 		"the process ID was reused":  {record: encode(treeRecord{App: gone, Processes: []recordedProcess{reused}})},
 		"an unreadable record":       {record: "{", kept: true, fails: true},
-		"a record naming launchd":    {record: encode(treeRecord{App: gone, Processes: []recordedProcess{{PID: 1}}}), kept: true, fails: true},
+		"a record naming launchd": {
+			record: encode(treeRecord{App: gone, Processes: []recordedProcess{{PID: 1}}}),
+			kept:   true,
+			fails:  true,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()

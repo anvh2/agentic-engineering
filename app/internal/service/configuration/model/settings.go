@@ -61,8 +61,10 @@ func (s DesktopSettings) Loading() string {
 // Defaults returns the settings of an installation that has saved nothing.
 func DefaultDesktopSettings() DesktopSettings {
 	return DesktopSettings{
-		Currency: CurrencyUSD, BudgetEnforcement: BudgetEnforcementWarn, NativeProfile: NativeProfileNative,
-		KnowledgeLoading: KnowledgeManifestFirst,
+		Currency:          CurrencyUSD,
+		BudgetEnforcement: BudgetEnforcementWarn,
+		NativeProfile:     NativeProfileNative,
+		KnowledgeLoading:  KnowledgeManifestFirst,
 	}
 }
 

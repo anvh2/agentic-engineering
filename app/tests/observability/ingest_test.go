@@ -84,7 +84,13 @@ func newRig(t *testing.T, cfg tracing.Config, gate chan struct{}) *rig {
 		ingestor.Close()
 		_ = recorder.Close(ctx)
 	})
-	attempt := recorder.Begin(tracing.AttemptInfo{ProjectUID: "p", IssueUID: "i", ExecutionUID: "e", Attempt: 1, Name: "Run"})
+	attempt := recorder.Begin(tracing.AttemptInfo{
+		ProjectUID:   "p",
+		IssueUID:     "i",
+		ExecutionUID: "e",
+		Attempt:      1,
+		Name:         "Run",
+	})
 	agentSpan := attempt.Start(attempt.Root(), "AGENT", "agent", observability.SourceAeRuntime, "agent", nil)
 	return &rig{recorder, ingestor, receiver, sink, attempt, agentSpan}
 }
@@ -122,7 +128,10 @@ func (r *rig) raw(t *testing.T, path string, body []byte, token string) *http.Re
 }
 
 func str(k, v string) *common.KeyValue {
-	return &common.KeyValue{Key: k, Value: &common.AnyValue{Value: &common.AnyValue_StringValue{StringValue: v}}}
+	return &common.KeyValue{
+		Key:   k,
+		Value: &common.AnyValue{Value: &common.AnyValue_StringValue{StringValue: v}},
+	}
 }
 
 func num(k string, v int64) *common.KeyValue {
@@ -130,9 +139,13 @@ func num(k string, v int64) *common.KeyValue {
 }
 
 func logRequest(trace, span []byte, at time.Time, attrs ...*common.KeyValue) *logs.ExportLogsServiceRequest {
-	return &logs.ExportLogsServiceRequest{ResourceLogs: []*logsdata.ResourceLogs{{ScopeLogs: []*logsdata.ScopeLogs{{
-		LogRecords: []*logsdata.LogRecord{{TraceId: trace, SpanId: span, TimeUnixNano: uint64(at.UnixNano()), Attributes: attrs}},
-	}}}}}
+	return &logs.ExportLogsServiceRequest{
+		ResourceLogs: []*logsdata.ResourceLogs{{
+			ScopeLogs: []*logsdata.ScopeLogs{{
+				LogRecords: []*logsdata.LogRecord{{TraceId: trace, SpanId: span, TimeUnixNano: uint64(at.UnixNano()), Attributes: attrs}},
+			}},
+		}},
+	}
 }
 
 func TestProviderLogsCorrelateToTheTurnSpanWithoutTouchingTheUsageLedger(t *testing.T) {
@@ -181,15 +194,41 @@ func TestProviderSpansBecomeChildrenAndUnknownTracesAreNeverInvented(t *testing.
 	r := newRig(t, tracing.Config{}, nil)
 	trace, span := r.ids()
 	start := time.Now().UTC().Add(-time.Second)
-	good := &tracedata.Span{TraceId: trace, SpanId: []byte{1, 1, 1, 1, 1, 1, 1, 1}, ParentSpanId: span, Name: "llm request",
-		StartTimeUnixNano: uint64(start.UnixNano()), EndTimeUnixNano: uint64(start.Add(400 * time.Millisecond).UnixNano()),
-		Status: &tracedata.Status{Code: tracedata.Status_STATUS_CODE_ERROR}}
-	orphanParent := &tracedata.Span{TraceId: trace, SpanId: []byte{2, 2, 2, 2, 2, 2, 2, 2}, ParentSpanId: []byte{9, 9, 9, 9, 9, 9, 9, 9},
-		Name: "tool", StartTimeUnixNano: uint64(start.UnixNano())}
-	unknown := &tracedata.Span{TraceId: bytes.Repeat([]byte{7}, 16), SpanId: []byte{3, 3, 3, 3, 3, 3, 3, 3}, Name: "stranger", StartTimeUnixNano: uint64(start.UnixNano())}
-	secret := &tracedata.Span{TraceId: trace, SpanId: []byte{4, 4, 4, 4, 4, 4, 4, 4}, Name: "run sk-ant-abc123", StartTimeUnixNano: uint64(start.UnixNano())}
-	req := &traces.ExportTraceServiceRequest{ResourceSpans: []*tracedata.ResourceSpans{{ScopeSpans: []*tracedata.ScopeSpans{{
-		Spans: []*tracedata.Span{good, orphanParent, unknown, secret}}}}}}
+	good := &tracedata.Span{
+		TraceId:           trace,
+		SpanId:            []byte{1, 1, 1, 1, 1, 1, 1, 1},
+		ParentSpanId:      span,
+		Name:              "llm request",
+		StartTimeUnixNano: uint64(start.UnixNano()),
+		EndTimeUnixNano:   uint64(start.Add(400 * time.Millisecond).UnixNano()),
+		Status:            &tracedata.Status{Code: tracedata.Status_STATUS_CODE_ERROR},
+	}
+	orphanParent := &tracedata.Span{
+		TraceId:           trace,
+		SpanId:            []byte{2, 2, 2, 2, 2, 2, 2, 2},
+		ParentSpanId:      []byte{9, 9, 9, 9, 9, 9, 9, 9},
+		Name:              "tool",
+		StartTimeUnixNano: uint64(start.UnixNano()),
+	}
+	unknown := &tracedata.Span{
+		TraceId:           bytes.Repeat([]byte{7}, 16),
+		SpanId:            []byte{3, 3, 3, 3, 3, 3, 3, 3},
+		Name:              "stranger",
+		StartTimeUnixNano: uint64(start.UnixNano()),
+	}
+	secret := &tracedata.Span{
+		TraceId:           trace,
+		SpanId:            []byte{4, 4, 4, 4, 4, 4, 4, 4},
+		Name:              "run sk-ant-abc123",
+		StartTimeUnixNano: uint64(start.UnixNano()),
+	}
+	req := &traces.ExportTraceServiceRequest{
+		ResourceSpans: []*tracedata.ResourceSpans{{
+			ScopeSpans: []*tracedata.ScopeSpans{{
+				Spans: []*tracedata.Span{good, orphanParent, unknown, secret},
+			}},
+		}},
+	}
 	if resp := r.post(t, "/v1/traces", req, r.receiver.Token()); resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
@@ -233,9 +272,18 @@ func TestProviderSpansBecomeChildrenAndUnknownTracesAreNeverInvented(t *testing.
 func TestMetricsAreCountedNotStoredBecauseTheyCarryNoTrace(t *testing.T) {
 	r := newRig(t, tracing.Config{}, nil)
 	point := &metricsdata.NumberDataPoint{}
-	req := &metrics.ExportMetricsServiceRequest{ResourceMetrics: []*metricsdata.ResourceMetrics{{ScopeMetrics: []*metricsdata.ScopeMetrics{{
-		Metrics: []*metricsdata.Metric{{Name: "tokens", Data: &metricsdata.Metric_Sum{Sum: &metricsdata.Sum{DataPoints: []*metricsdata.NumberDataPoint{point, point}}}}},
-	}}}}}
+	req := &metrics.ExportMetricsServiceRequest{
+		ResourceMetrics: []*metricsdata.ResourceMetrics{{
+			ScopeMetrics: []*metricsdata.ScopeMetrics{{
+				Metrics: []*metricsdata.Metric{{
+					Name: "tokens",
+					Data: &metricsdata.Metric_Sum{
+						Sum: &metricsdata.Sum{DataPoints: []*metricsdata.NumberDataPoint{point, point}},
+					},
+				}},
+			}},
+		}},
+	}
 	if resp := r.post(t, "/v1/metrics", req, r.receiver.Token()); resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
@@ -275,10 +323,16 @@ func TestBackpressureAsksForRetryAndTheRetryStoresEachRecordOnce(t *testing.T) {
 	base := time.Now().UTC()
 	var records []*logsdata.LogRecord
 	for i := range 20 {
-		records = append(records, &logsdata.LogRecord{TraceId: trace, SpanId: span, TimeUnixNano: uint64(base.Add(time.Duration(i) * time.Millisecond).UnixNano()),
-			Attributes: []*common.KeyValue{str("event.name", "api_request"), str("request_id", "req-"+string(rune('a'+i)))}})
+		records = append(records, &logsdata.LogRecord{
+			TraceId:      trace,
+			SpanId:       span,
+			TimeUnixNano: uint64(base.Add(time.Duration(i) * time.Millisecond).UnixNano()),
+			Attributes:   []*common.KeyValue{str("event.name", "api_request"), str("request_id", "req-"+string(rune('a'+i)))},
+		})
 	}
-	req := &logs.ExportLogsServiceRequest{ResourceLogs: []*logsdata.ResourceLogs{{ScopeLogs: []*logsdata.ScopeLogs{{LogRecords: records}}}}}
+	req := &logs.ExportLogsServiceRequest{
+		ResourceLogs: []*logsdata.ResourceLogs{{ScopeLogs: []*logsdata.ScopeLogs{{LogRecords: records}}}},
+	}
 	resp := r.post(t, "/v1/logs", req, r.receiver.Token())
 	if resp.StatusCode != http.StatusServiceUnavailable || resp.Header.Get("Retry-After") == "" {
 		t.Fatalf("a full queue must ask the sender to retry: %d", resp.StatusCode)
@@ -378,10 +432,17 @@ func TestTraceContextOutranksAmbiguousResumedSession(t *testing.T) {
 	// Same session, but this record carries a real trace context: it wins.
 	withTrace := logRequest(trace, span, at, str("event.name", "with_trace"), str("session.id", "sess-2"))
 	// The resource, not the record, names the session.
-	viaResource := &logs.ExportLogsServiceRequest{ResourceLogs: []*logsdata.ResourceLogs{{
-		Resource: &resourcev1.Resource{Attributes: []*common.KeyValue{str("session.id", "sess-2")}},
-		ScopeLogs: []*logsdata.ScopeLogs{{LogRecords: []*logsdata.LogRecord{{
-			TimeUnixNano: uint64(at.Add(time.Second).UnixNano()), Attributes: []*common.KeyValue{str("event.name", "via_resource")}}}}}}}}
+	viaResource := &logs.ExportLogsServiceRequest{
+		ResourceLogs: []*logsdata.ResourceLogs{{
+			Resource: &resourcev1.Resource{Attributes: []*common.KeyValue{str("session.id", "sess-2")}},
+			ScopeLogs: []*logsdata.ScopeLogs{{
+				LogRecords: []*logsdata.LogRecord{{
+					TimeUnixNano: uint64(at.Add(time.Second).UnixNano()),
+					Attributes:   []*common.KeyValue{str("event.name", "via_resource")},
+				}},
+			}},
+		}},
+	}
 	for _, req := range []*logs.ExportLogsServiceRequest{withTrace, viaResource} {
 		if resp := r.post(t, "/v1/logs", req, r.receiver.Token()); resp.StatusCode != http.StatusOK {
 			t.Fatalf("status %d", resp.StatusCode)

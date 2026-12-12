@@ -30,8 +30,12 @@ func TestRequestToolCompactionAndEffortEvidencePersistInDuckDB(t *testing.T) {
 	}
 	defer func() { _ = recorder.Close(context.Background()) }()
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex,
-		AssigneeEffort: "high", ReviewerEffort: "xhigh", Description: testCriteria, Tracer: recorder,
+		AssigneeHarness: team.HarnessClaude,
+		ReviewerHarness: team.HarnessCodex,
+		AssigneeEffort:  "high",
+		ReviewerEffort:  "xhigh",
+		Description:     testCriteria,
+		Tracer:          recorder,
 	})
 	implement := f.Implement(change)
 	stream := claudeTurn("Read", 40_000, [4]int64{5, 0, 30_000, 20}, [4]int64{5, 30_000, 500, 30})

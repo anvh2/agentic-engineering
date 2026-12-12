@@ -40,8 +40,14 @@ func newConversationFixture(t *testing.T) *conversationFixture {
 		}
 	})
 	issue := workmodel.Issue{
-		ID: conversationIssue, IssueKey: "TEST", Project: "test", Title: "Fixture", Status: workmodel.Todo,
-		Priority: workmodel.NoPriority, WorkspacePolicy: workmodel.Isolated, CommitPolicy: workmodel.NoCommits,
+		ID:              conversationIssue,
+		IssueKey:        "TEST",
+		Project:         "test",
+		Title:           "Fixture",
+		Status:          workmodel.Todo,
+		Priority:        workmodel.NoPriority,
+		WorkspacePolicy: workmodel.Isolated,
+		CommitPolicy:    workmodel.NoCommits,
 	}
 	if err := db.SaveWorkingProjects(ctx, []projectmodel.Project{{ID: "test", Name: "Fixture"}}); err != nil {
 		t.Fatal(err)
@@ -50,8 +56,14 @@ func newConversationFixture(t *testing.T) *conversationFixture {
 		t.Fatal(err)
 	}
 	f := &conversationFixture{db: db, ctx: ctx, at: time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC)}
-	cp := wfmodel.ExecutionCheckpoint{UID: conversationExecutionUID, IssueUID: issue.ID,
-		ObjectiveID: "obj_1", Attempt: 1, Phase: "PREPARING", Data: []byte("{}")}
+	cp := wfmodel.ExecutionCheckpoint{
+		UID:         conversationExecutionUID,
+		IssueUID:    issue.ID,
+		ObjectiveID: "obj_1",
+		Attempt:     1,
+		Phase:       "PREPARING",
+		Data:        []byte("{}"),
+	}
 	if err := db.SaveExecution(ctx, cp); err != nil {
 		t.Fatal(err)
 	}
@@ -63,8 +75,15 @@ func newConversationFixture(t *testing.T) *conversationFixture {
 // how a message finds the conversation of the execution that owns it.
 func (f *conversationFixture) objective(t *testing.T, id string) {
 	t.Helper()
-	err := f.db.InsertParticipant(f.ctx, runtimemodel.ParticipantRecord{ID: "par_" + id, ObjectiveID: id, ExecutionUID: conversationExecutionUID,
-		Username: "dev", Agent: "CODEX", Role: "Developer", Workdir: "/work"}, f.at)
+	err := f.db.InsertParticipant(f.ctx, runtimemodel.ParticipantRecord{
+		ID:           "par_" + id,
+		ObjectiveID:  id,
+		ExecutionUID: conversationExecutionUID,
+		Username:     "dev",
+		Agent:        "CODEX",
+		Role:         "Developer",
+		Workdir:      "/work",
+	}, f.at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,8 +111,15 @@ func (f *conversationFixture) linkObjective(t *testing.T, id string, attempt int
 func (f *conversationFixture) write(objective, key, body string, attempt int) (int64, error) {
 	f.at = f.at.Add(time.Second)
 	return f.db.InsertMessage(f.ctx, collmodel.MessageInsert{
-		Message: collmodel.Message{ID: "msg_" + objective + key, ObjectiveID: objective, From: "human", Body: body, CreatedAt: f.at},
-		Digest:  body, Key: key,
+		Message: collmodel.Message{
+			ID:          "msg_" + objective + key,
+			ObjectiveID: objective,
+			From:        "human",
+			Body:        body,
+			CreatedAt:   f.at,
+		},
+		Digest:  body,
+		Key:     key,
 		Binding: &collmodel.MessageBinding{IssueUID: conversationIssue, Attempt: attempt},
 	})
 }
@@ -195,12 +221,33 @@ func TestConversationPageCarriesDeliveryStatePerRecipient(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	save(collmodel.MessageDelivery{MessageSeq: first, Recipient: "dev", Status: collmodel.MessageDeliveryQueued},
-		collmodel.MessageDelivery{MessageSeq: first, Recipient: "rev", Status: collmodel.MessageDeliveryQueued},
-		collmodel.MessageDelivery{MessageSeq: second, Recipient: "dev", Status: collmodel.MessageDeliveryQueued})
+	save(collmodel.MessageDelivery{
+		MessageSeq: first,
+		Recipient:  "dev",
+		Status:     collmodel.MessageDeliveryQueued,
+	},
+		collmodel.MessageDelivery{
+			MessageSeq: first,
+			Recipient:  "rev",
+			Status:     collmodel.MessageDeliveryQueued,
+		},
+		collmodel.MessageDelivery{
+			MessageSeq: second,
+			Recipient:  "dev",
+			Status:     collmodel.MessageDeliveryQueued,
+		})
 	// A later state replaces the earlier one for that recipient only.
-	save(collmodel.MessageDelivery{MessageSeq: first, Recipient: "dev", Status: collmodel.MessageDeliveryFailed, Error: "provider unavailable"})
-	save(collmodel.MessageDelivery{MessageSeq: first, Recipient: "dev", Status: collmodel.MessageDeliveryDelivered})
+	save(collmodel.MessageDelivery{
+		MessageSeq: first,
+		Recipient:  "dev",
+		Status:     collmodel.MessageDeliveryFailed,
+		Error:      "provider unavailable",
+	})
+	save(collmodel.MessageDelivery{
+		MessageSeq: first,
+		Recipient:  "dev",
+		Status:     collmodel.MessageDeliveryDelivered,
+	})
 
 	page, _, err := f.db.ConversationMessages(f.ctx, collmodel.ConversationQuery{IssueUID: conversationIssue, Limit: 10})
 	if err != nil || len(page) != 3 {

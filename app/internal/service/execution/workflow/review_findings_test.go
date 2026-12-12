@@ -12,8 +12,11 @@ import (
 func TestLatestFindingsReadTheLatestRequestForChanges(t *testing.T) {
 	reviews := []collmodel.Review{
 		{Verdict: collmodel.VerdictChangesRequested, Summary: "old finding"},
-		{Verdict: collmodel.VerdictChangesRequested, Summary: strings.Repeat("x", 5000),
-			Verification: `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt keeps v1"},{"id":"AC-2","status":"PASSED"}]`},
+		{
+			Verdict:      collmodel.VerdictChangesRequested,
+			Summary:      strings.Repeat("x", 5000),
+			Verification: `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt keeps v1"},{"id":"AC-2","status":"PASSED"}]`,
+		},
 		{Verdict: collmodel.VerdictApproved, Summary: "looks good"},
 	}
 	got := latestFindings(reviews)

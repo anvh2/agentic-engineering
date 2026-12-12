@@ -79,19 +79,68 @@ func TestRound2ReviewAndRevision(t *testing.T) {
 }
 
 var roundKnowledge = []execfixture.KnowledgeDoc{
-	{ID: "dna", Path: "knowledge/ENGINEERING.md", Kind: "engineering", Load: "bootstrap", Body: "# Engineering DNA\nVerify everything."},
-	{ID: "security", Path: "knowledge/SECURITY.md", Kind: "standards", Load: "bootstrap", Body: "# Security\nNever log secrets. Validate every input."},
-	{ID: "go-standards", Path: "knowledge/go.md", Kind: "standards", Load: "on-demand", Languages: []string{"go"}, Body: "# Go\nWrap errors with context."},
-	{ID: "ts-standards", Path: "knowledge/ts.md", Kind: "standards", Load: "on-demand", Languages: []string{"typescript"}, Body: "# TypeScript standard body"},
-	{ID: "database-guide", Path: "knowledge/db.md", Kind: "guides", Load: "on-demand", Capabilities: []string{"database"}, Body: "# Database\nMigrations are reversible."},
-	{ID: "ui-skill", Path: "knowledge/ui.md", Kind: "skills", Load: "on-demand", Capabilities: []string{"ui"}, Body: "# UI skill body"},
-	{ID: "quality-standard", Path: "knowledge/quality.md", Kind: "guides", Load: "on-demand", Capabilities: []string{"quality"}, Body: "# Quality\nCheck error paths."},
+	{
+		ID:   "dna",
+		Path: "knowledge/ENGINEERING.md",
+		Kind: "engineering",
+		Load: "bootstrap",
+		Body: "# Engineering DNA\nVerify everything.",
+	},
+	{
+		ID:   "security",
+		Path: "knowledge/SECURITY.md",
+		Kind: "standards",
+		Load: "bootstrap",
+		Body: "# Security\nNever log secrets. Validate every input.",
+	},
+	{
+		ID:        "go-standards",
+		Path:      "knowledge/go.md",
+		Kind:      "standards",
+		Load:      "on-demand",
+		Languages: []string{"go"},
+		Body:      "# Go\nWrap errors with context.",
+	},
+	{
+		ID:        "ts-standards",
+		Path:      "knowledge/ts.md",
+		Kind:      "standards",
+		Load:      "on-demand",
+		Languages: []string{"typescript"},
+		Body:      "# TypeScript standard body",
+	},
+	{
+		ID:           "database-guide",
+		Path:         "knowledge/db.md",
+		Kind:         "guides",
+		Load:         "on-demand",
+		Capabilities: []string{"database"},
+		Body:         "# Database\nMigrations are reversible.",
+	},
+	{
+		ID:           "ui-skill",
+		Path:         "knowledge/ui.md",
+		Kind:         "skills",
+		Load:         "on-demand",
+		Capabilities: []string{"ui"},
+		Body:         "# UI skill body",
+	},
+	{
+		ID:           "quality-standard",
+		Path:         "knowledge/quality.md",
+		Kind:         "guides",
+		Load:         "on-demand",
+		Capabilities: []string{"quality"},
+		Body:         "# Quality\nCheck error paths.",
+	},
 }
 
 func TestRound4KnowledgeDrivenEngineering(t *testing.T) {
 	f, run := runScenario(t, "round4-knowledge", execfixture.Options{
-		Description: "The migration is reversible.", Title: "Add a database migration for the user service",
-		Languages: []string{"go"}, Knowledge: roundKnowledge,
+		Description: "The migration is reversible.",
+		Title:       "Add a database migration for the user service",
+		Languages:   []string{"go"},
+		Knowledge:   roundKnowledge,
 	}, workflowapi.PhaseInReview)
 	requireNoViolations(t, run)
 	view := f.View(t)

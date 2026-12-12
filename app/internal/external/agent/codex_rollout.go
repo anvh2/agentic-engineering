@@ -135,8 +135,13 @@ type rolloutCounters struct {
 }
 
 func (c rolloutCounters) plus(o rolloutCounters) rolloutCounters {
-	return rolloutCounters{Input: c.Input + o.Input, Cached: c.Cached + o.Cached, CacheWrite: c.CacheWrite + o.CacheWrite,
-		Output: c.Output + o.Output, Reasoning: c.Reasoning + o.Reasoning}
+	return rolloutCounters{
+		Input:      c.Input + o.Input,
+		Cached:     c.Cached + o.Cached,
+		CacheWrite: c.CacheWrite + o.CacheWrite,
+		Output:     c.Output + o.Output,
+		Reasoning:  c.Reasoning + o.Reasoning,
+	}
 }
 
 func (c rolloutCounters) valid() bool {
@@ -255,8 +260,13 @@ func (r *requestRecords) add(entry rolloutLine) {
 		r.total = *p.TurnTokenUsage
 	}
 	r.broken = r.broken || !reconciled
-	r.requests = append(r.requests, RolloutRequest{ResponseID: p.ResponseID, Model: p.Model, Usage: *p.Usage,
-		ToolCalls: r.tools, Reconciled: reconciled})
+	r.requests = append(r.requests, RolloutRequest{
+		ResponseID: p.ResponseID,
+		Model:      p.Model,
+		Usage:      *p.Usage,
+		ToolCalls:  r.tools,
+		Reconciled: reconciled,
+	})
 	r.tools = 0
 }
 
@@ -501,9 +511,13 @@ func resolveBatch(callID, script string, rawOutput json.RawMessage) ([]RolloutCo
 			result = batchResult{}
 		}
 		out = append(out, RolloutCommand{
-			CallID: callID, Index: i, Size: len(results),
-			Command: command, CommandKnown: isKnown,
-			ExitCode: result.ExitCode, Output: result.Output,
+			CallID:       callID,
+			Index:        i,
+			Size:         len(results),
+			Command:      command,
+			CommandKnown: isKnown,
+			ExitCode:     result.ExitCode,
+			Output:       result.Output,
 		})
 	}
 	if !aligned && !allKnown(out) {
@@ -665,8 +679,14 @@ func reconcileRollout(homes []string, threadID string, streamed []string, scope 
 	for i := range missing {
 		missing[i].Output = boundedText(missing[i].Output, maxReconciledOutput)
 	}
-	out := commandReconciliation{Missing: missing, State: CommandTelemetryState(scan, len(missing)), Model: scan.Model, Effort: scan.Effort,
-		Requests: scan.Requests, RequestsComplete: scan.RequestsComplete}
+	out := commandReconciliation{
+		Missing:          missing,
+		State:            CommandTelemetryState(scan, len(missing)),
+		Model:            scan.Model,
+		Effort:           scan.Effort,
+		Requests:         scan.Requests,
+		RequestsComplete: scan.RequestsComplete,
+	}
 	if scope.Interrupted {
 		out.Usage = interruptedUsage(scan)
 	}
@@ -781,8 +801,12 @@ func (s *codexStream) reconcileCommands(scope turnScope) {
 		}
 		s.seq++
 		if s.emit != nil {
-			s.emit(Event{Seq: s.seq, Type: EventCommandReconciled, NativeID: s.result.NativeSessionID,
-				Raw: redactLine(raw, s.token)})
+			s.emit(Event{
+				Seq:      s.seq,
+				Type:     EventCommandReconciled,
+				NativeID: s.result.NativeSessionID,
+				Raw:      redactLine(raw, s.token),
+			})
 		}
 	}
 	r.apply(&s.result)

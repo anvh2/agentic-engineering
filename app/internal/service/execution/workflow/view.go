@@ -59,9 +59,15 @@ func (s *Service) IssueState(issueID string) observabilityapi.IssueState {
 
 func issueState(view workflowapi.Execution) observabilityapi.IssueState {
 	return observabilityapi.IssueState{
-		Key: view.IssueKey, Title: view.Title, Phase: string(view.Phase), Active: view.Active,
-		AwaitingReview: view.Phase == workflowapi.PhaseInReview, Attempt: view.Attempt,
-		Assignee: view.Assignee.Harness, Reviewer: view.Reviewer.Harness, Repositories: len(view.Repositories),
+		Key:            view.IssueKey,
+		Title:          view.Title,
+		Phase:          string(view.Phase),
+		Active:         view.Active,
+		AwaitingReview: view.Phase == workflowapi.PhaseInReview,
+		Attempt:        view.Attempt,
+		Assignee:       view.Assignee.Harness,
+		Reviewer:       view.Reviewer.Harness,
+		Repositories:   len(view.Repositories),
 	}
 }
 

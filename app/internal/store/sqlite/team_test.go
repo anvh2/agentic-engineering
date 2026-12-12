@@ -35,8 +35,16 @@ func reopenTeam(t *testing.T, path string, db *Store) *Store {
 func TestTeamEffortSurvivesReopenAndUpdates(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "team.sqlite")
 	db := reopenTeam(t, path, nil)
-	profile := team.Profile{ID: "00000000-0000-4000-8000-000000000001", Name: "Developer", Username: "developer",
-		Role: "Developer", Harness: "Claude", Model: "claude-haiku-4-5", Effort: "high", Languages: []string{"go"}}
+	profile := team.Profile{
+		ID:        "00000000-0000-4000-8000-000000000001",
+		Name:      "Developer",
+		Username:  "developer",
+		Role:      "Developer",
+		Harness:   "Claude",
+		Model:     "claude-haiku-4-5",
+		Effort:    "high",
+		Languages: []string{"go"},
+	}
 	read := func() team.Profile {
 		t.Helper()
 		got, err := db.TeamAgents(t.Context())
@@ -73,7 +81,13 @@ func TestTeamEffortSurvivesReopenAndUpdates(t *testing.T) {
 // reads as the native default instead of failing the Team.
 func TestTeamEffortToleratesOlderConfigurations(t *testing.T) {
 	db := reopenTeam(t, filepath.Join(t.TempDir(), "team.sqlite"), nil)
-	profile := team.Profile{ID: "00000000-0000-4000-8000-000000000002", Name: "Reviewer", Username: "reviewer", Role: "Reviewer", Harness: "Codex"}
+	profile := team.Profile{
+		ID:       "00000000-0000-4000-8000-000000000002",
+		Name:     "Reviewer",
+		Username: "reviewer",
+		Role:     "Reviewer",
+		Harness:  "Codex",
+	}
 	if err := db.SaveTeamAgents(t.Context(), []team.Profile{profile}); err != nil {
 		t.Fatal(err)
 	}
@@ -108,8 +122,18 @@ func attributionStore(t *testing.T) (*sql.DB, *Store) {
 
 func saveAgent(t *testing.T, s *Store, uid, username string) {
 	t.Helper()
-	profile := team.Profile{ID: uid, Name: username, Username: username, Role: "Developer", Harness: team.HarnessClaude,
-		Model: "sonnet", Effort: "high", Languages: []string{"go"}, Assigned: []string{}, AssignedGroups: []string{}}
+	profile := team.Profile{
+		ID:             uid,
+		Name:           username,
+		Username:       username,
+		Role:           "Developer",
+		Harness:        team.HarnessClaude,
+		Model:          "sonnet",
+		Effort:         "high",
+		Languages:      []string{"go"},
+		Assigned:       []string{},
+		AssignedGroups: []string{},
+	}
 	if err := s.SaveTeamAgents(context.Background(), []team.Profile{profile}); err != nil {
 		t.Fatal(err)
 	}
@@ -118,8 +142,17 @@ func saveAgent(t *testing.T, s *Store, uid, username string) {
 func insertParticipant(s *Store, id, objective, username, agentID string) error {
 	return s.Transaction(context.Background(), func(tx store.Tx) error {
 		return tx.InsertParticipant(context.Background(), runtimemodel.ParticipantRecord{
-			ID: id, ObjectiveID: objective, ExecutionUID: "ex-" + objective, Username: username, Agent: "CLAUDE", AgentID: agentID, Name: username,
-			Role: "Developer", Duty: runtimemodel.DutyAssignee, Model: "sonnet", Workdir: "/w",
+			ID:           id,
+			ObjectiveID:  objective,
+			ExecutionUID: "ex-" + objective,
+			Username:     username,
+			Agent:        "CLAUDE",
+			AgentID:      agentID,
+			Name:         username,
+			Role:         "Developer",
+			Duty:         runtimemodel.DutyAssignee,
+			Model:        "sonnet",
+			Workdir:      "/w",
 		}, time.Now())
 	})
 }

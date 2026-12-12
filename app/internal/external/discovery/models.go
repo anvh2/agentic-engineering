@@ -33,7 +33,11 @@ func ListModels(ctx context.Context, harness, override string) ([]ModelOption, e
 	if err != nil {
 		return nil, fmt.Errorf("resolve %s executable: %w", harness, err)
 	}
-	options := []ModelOption{{Value: configurationapi.DefaultModel, Label: "Default", Description: "Let " + harness + " choose its default model"}}
+	options := []ModelOption{{
+		Value:       configurationapi.DefaultModel,
+		Label:       "Default",
+		Description: "Let " + harness + " choose its default model",
+	}}
 	var listed []ModelOption
 	switch harness {
 	case "Claude":

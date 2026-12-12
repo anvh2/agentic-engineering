@@ -81,6 +81,10 @@ func putKnowledgeSource(db *gorm.DB, source map[string]string) error {
 	if err != nil {
 		return err
 	}
-	record := knowledgemodel.Record{Kind: knowledgemodel.SourceKind, Name: knowledgemodel.SourceName, Content: string(content)}
+	record := knowledgemodel.Record{
+		Kind:    knowledgemodel.SourceKind,
+		Name:    knowledgemodel.SourceName,
+		Content: string(content),
+	}
 	return record.Create(db.Clauses(replaceContent))
 }

@@ -57,9 +57,13 @@ func (r *Recorder) Reconcile(ctx context.Context, source Unfinalized, resolve Re
 			continue
 		}
 		a := &Attempt{recorder: r, trace: trace}
-		a.submit(observability.Batch{TraceOutcome: &observability.TraceOutcome{
-			UID: uid("outcome", trace.UID), Status: status, EndedAt: lostAttemptEnd(trace),
-		}})
+		a.submit(observability.Batch{
+			TraceOutcome: &observability.TraceOutcome{
+				UID:     uid("outcome", trace.UID),
+				Status:  status,
+				EndedAt: lostAttemptEnd(trace),
+			},
+		})
 		finalized++
 	}
 	return finalized, r.Flush(ctx)

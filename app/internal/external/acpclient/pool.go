@@ -65,8 +65,12 @@ func (p *Pool) resolveAdapter(ctx context.Context, name, nativePath string) (ada
 	if err != nil {
 		return adapterLaunch{}, err
 	}
-	return adapterLaunch{Executable: launch.Executable, Args: launch.Args, Env: launch.Env,
-		SearchPath: filepath.Dir(nativePath) + string(os.PathListSeparator) + agent.ResolvedPATH()}, nil
+	return adapterLaunch{
+		Executable: launch.Executable,
+		Args:       launch.Args,
+		Env:        launch.Env,
+		SearchPath: filepath.Dir(nativePath) + string(os.PathListSeparator) + agent.ResolvedPATH(),
+	}, nil
 }
 
 type acpChatSession struct {

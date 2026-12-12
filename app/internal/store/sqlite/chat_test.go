@@ -118,8 +118,12 @@ func longChat(tb testing.TB, messages int) (*Store, chat.Key) {
 	key := chat.Key{Harness: "Claude"}
 	output := strings.Repeat("o", 16<<10)
 	for i := range messages {
-		message := chat.Message{Role: chat.Agent, Author: "Claude", Body: fmt.Sprintf(" \n\t%d %s", i, strings.Repeat("é", 2000)),
-			Blocks: []chat.Block{{Kind: "tool", Label: "go test", Output: output}}}
+		message := chat.Message{
+			Role:   chat.Agent,
+			Author: "Claude",
+			Body:   fmt.Sprintf(" \n\t%d %s", i, strings.Repeat("é", 2000)),
+			Blocks: []chat.Block{{Kind: "tool", Label: "go test", Output: output}},
+		}
 		if err := db.AppendChatMessages(tb.Context(), key, message); err != nil {
 			tb.Fatal(err)
 		}
@@ -186,7 +190,12 @@ func TestChatUsageIsStoredOncePerReplyAndCostSharesAddUpToTheSession(t *testing.
 		}
 	}
 	tokens := func(input, output int64) chat.Usage {
-		return chat.Usage{Provider: "Claude", Source: chat.SourceACP, Input: pointer(input), Output: pointer(output)}
+		return chat.Usage{
+			Provider: "Claude",
+			Source:   chat.SourceACP,
+			Input:    pointer(input),
+			Output:   pointer(output),
+		}
 	}
 	first, second, third := tokens(100, 10), tokens(200, 20), tokens(300, 30)
 	first.SessionCost, second.SessionCost, third.SessionCost = pointer(0.010), pointer(0.025), pointer(0.045)
@@ -232,7 +241,12 @@ func TestChatCostThatCannotBeDerivedIsUnknownNotZero(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	base := chat.Usage{Provider: "Codex", Source: chat.SourceACP, Input: pointer(int64(10)), Output: pointer(int64(1))}
+	base := chat.Usage{
+		Provider: "Codex",
+		Source:   chat.SourceACP,
+		Input:    pointer(int64(10)),
+		Output:   pointer(int64(1)),
+	}
 	// Reused session, nothing earlier to subtract from.
 	reused := base
 	reused.SessionCost, reused.SessionReused = pointer(0.5), true

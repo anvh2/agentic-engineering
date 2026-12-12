@@ -39,7 +39,12 @@ var keepRepository = clause.OnConflict{Columns: []clause.Column{{Name: "canonica
 
 func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectmodel.Project) error {
 	db := bind(tx)
-	record := projectmodel.ProjectRecord{ID: project.ID, Name: project.Name, Description: project.Description, CreatedAt: utcNow()}
+	record := projectmodel.ProjectRecord{
+		ID:          project.ID,
+		Name:        project.Name,
+		Description: project.Description,
+		CreatedAt:   utcNow(),
+	}
 	// The other columns take the table's defaults until the update below.
 	if err := record.Create(db.WithContext(ctx).Clauses(replaceProject).Select("id", "name", "description", "created_at")); err != nil {
 		return err
@@ -48,7 +53,13 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectmodel.Pr
 	repositoryIDs := make(map[string]string, len(project.Repositories))
 	for _, repo := range project.Repositories {
 		// Register the checkout once and use the existing key when another project links it.
-		checkout := projectmodel.RepositoryRecord{ID: repo.ID, CanonicalID: repo.Path, Name: repo.Name, LocalPath: repo.Path, CreatedAt: utcNow()}
+		checkout := projectmodel.RepositoryRecord{
+			ID:          repo.ID,
+			CanonicalID: repo.Path,
+			Name:        repo.Name,
+			LocalPath:   repo.Path,
+			CreatedAt:   utcNow(),
+		}
 		if err := checkout.Create(db.WithContext(ctx).Clauses(keepRepository)); err != nil {
 			return err
 		}

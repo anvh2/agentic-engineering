@@ -50,7 +50,9 @@ func requireEscalated(t *testing.T, view workflowapi.Execution, attempts ...int)
 
 func TestEscalationsResumeOnlyWithADecisionAndDoNotUseAttempts(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessCodex, ReviewerHarness: team.HarnessClaude, Description: testCriteria,
+		AssigneeHarness: team.HarnessCodex,
+		ReviewerHarness: team.HarnessClaude,
+		Description:     testCriteria,
 	})
 	ctx := context.Background()
 	f.AssigneeAdapter().Queue(blockedTurn(f, 1))
@@ -132,7 +134,9 @@ func TestEscalationsResumeOnlyWithADecisionAndDoNotUseAttempts(t *testing.T) {
 // leave one more retry, and a failure needs no decision to retry.
 func TestFailuresStillCountBesideEscalations(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessCodex, ReviewerHarness: team.HarnessClaude, Description: testCriteria,
+		AssigneeHarness: team.HarnessCodex,
+		ReviewerHarness: team.HarnessClaude,
+		Description:     testCriteria,
 	})
 	ctx := context.Background()
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
@@ -203,7 +207,9 @@ func TestOnlyADisputeOrABlockerEscalates(t *testing.T) {
 // keeps the escalated attempts in the record.
 func TestFreshStartAfterAnEscalationKeepsItsRecord(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessCodex, ReviewerHarness: team.HarnessClaude, Description: testCriteria,
+		AssigneeHarness: team.HarnessCodex,
+		ReviewerHarness: team.HarnessClaude,
+		Description:     testCriteria,
 	})
 	f.AssigneeAdapter().Queue(blockedTurn(f, 1))
 	f.Start(t)

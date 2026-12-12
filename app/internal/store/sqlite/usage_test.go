@@ -85,7 +85,12 @@ func TestInsertUsageKeepsTheFirstReportOfATurn(t *testing.T) {
 
 	store := NewStore(db)
 	input := int64(7)
-	report := observability.UsageRecord{TurnID: "t1", NormalizationVersion: 3, Raw: "{}", CreatedAt: time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)}
+	report := observability.UsageRecord{
+		TurnID:               "t1",
+		NormalizationVersion: 3,
+		Raw:                  "{}",
+		CreatedAt:            time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC),
+	}
 	report.Provider, report.Model, report.UncachedInput, report.CostKind = "CLAUDE", "m", &input, "unknown"
 	if err := store.InsertUsage(ctx, report); err != nil {
 		t.Fatal(err)

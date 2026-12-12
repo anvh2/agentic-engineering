@@ -165,8 +165,14 @@ func New(sink Sink, cfg Config) (*Recorder, error) {
 	cfg = cfg.withDefaults()
 	runCtx, cancel := context.WithCancel(context.Background())
 	r := &Recorder{
-		sink: sink, cfg: cfg, queue: make(chan item, cfg.QueueSize), done: make(chan struct{}),
-		runCtx: runCtx, cancel: cancel, health: map[string]*traceLoss{}, attempts: map[string]*Attempt{},
+		sink:     sink,
+		cfg:      cfg,
+		queue:    make(chan item, cfg.QueueSize),
+		done:     make(chan struct{}),
+		runCtx:   runCtx,
+		cancel:   cancel,
+		health:   map[string]*traceLoss{},
+		attempts: map[string]*Attempt{},
 	}
 	go r.run()
 	return r, nil
@@ -239,7 +245,11 @@ func (r *Recorder) reportLoss() error {
 	if now == r.reported {
 		return nil
 	}
-	err := &IncompleteError{Failed: now.failed - r.reported.failed, Abandoned: now.abandoned - r.reported.abandoned, Dropped: now.dropped - r.reported.dropped}
+	err := &IncompleteError{
+		Failed:    now.failed - r.reported.failed,
+		Abandoned: now.abandoned - r.reported.abandoned,
+		Dropped:   now.dropped - r.reported.dropped,
+	}
 	r.reported = now
 	return err
 }
@@ -408,8 +418,16 @@ func (r *Recorder) Stats() Stats {
 		pending = submitted - settled
 	}
 	return Stats{
-		Submitted: submitted, Persisted: persisted, Dropped: r.dropped.Load(), Failed: failed, Abandoned: abandoned,
-		Retried: r.retried.Load(), ConflictingReplays: r.conflicting.Load(), Pending: pending, Queued: len(r.queue), LastError: last,
+		Submitted:          submitted,
+		Persisted:          persisted,
+		Dropped:            r.dropped.Load(),
+		Failed:             failed,
+		Abandoned:          abandoned,
+		Retried:            r.retried.Load(),
+		ConflictingReplays: r.conflicting.Load(),
+		Pending:            pending,
+		Queued:             len(r.queue),
+		LastError:          last,
 	}
 }
 

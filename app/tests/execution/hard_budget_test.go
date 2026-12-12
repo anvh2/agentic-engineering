@@ -108,8 +108,17 @@ func TestBudgetCapInsideATurnIsReportedAsTheBudget(t *testing.T) {
 		want         erp.Code
 		cause        workflowapi.Cause
 	}{
-		{name: "budget cap", native: agent.ErrBudgetReached, want: erp.TurnBudgetReached, cause: workflowapi.CauseBudget},
-		{name: "ordinary failure", native: "Claude turn failed: secret provider text", want: erp.IssueNativeRunFailed},
+		{
+			name:   "budget cap",
+			native: agent.ErrBudgetReached,
+			want:   erp.TurnBudgetReached,
+			cause:  workflowapi.CauseBudget,
+		},
+		{
+			name:   "ordinary failure",
+			native: "Claude turn failed: secret provider text",
+			want:   erp.IssueNativeRunFailed,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := execfixture.New(t, execfixture.Options{ReviewerHarness: teammodel.HarnessClaude})

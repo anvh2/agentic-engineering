@@ -55,8 +55,12 @@ type counters struct {
 
 func (r *Receiver) Stats() Stats {
 	return Stats{
-		Unauthorized: r.stats.unauthorized.Load(), Malformed: r.stats.malformed.Load(), TooLarge: r.stats.tooLarge.Load(),
-		Busy: r.stats.busy.Load(), UnsupportedMedia: r.stats.unsupported.Load(), Unavailable: r.stats.unavailable.Load(),
+		Unauthorized:     r.stats.unauthorized.Load(),
+		Malformed:        r.stats.malformed.Load(),
+		TooLarge:         r.stats.tooLarge.Load(),
+		Busy:             r.stats.busy.Load(),
+		UnsupportedMedia: r.stats.unsupported.Load(),
+		Unavailable:      r.stats.unavailable.Load(),
 	}
 }
 

@@ -31,7 +31,13 @@ func TestEachInvalidAgentAndBudgetValueHasItsOwnMessage(t *testing.T) {
 	})
 	registry := team.NewRegistry(storage.NewStore(db), logr.Discard())
 	valid := func() teammodel.Profile {
-		return teammodel.Profile{ID: uuid.NewString(), Name: "Dev", Username: "dev", Role: "Developer", Harness: teammodel.HarnessClaude}
+		return teammodel.Profile{
+			ID:       uuid.NewString(),
+			Name:     "Dev",
+			Username: "dev",
+			Role:     "Developer",
+			Harness:  teammodel.HarnessClaude,
+		}
 	}
 	if err := registry.Save(ctx, []teammodel.Profile{valid()}); err != nil {
 		t.Fatal(err)

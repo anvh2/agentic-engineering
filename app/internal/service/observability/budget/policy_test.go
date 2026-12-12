@@ -9,8 +9,14 @@ import (
 
 func TestDecideBudgetPolicy(t *testing.T) {
 	const cent = MicroUSDPerCent
-	warn := configuration.DesktopSettings{BudgetCents: 100, BudgetEnforcement: configuration.BudgetEnforcementWarn} // $1.00
-	hard := configuration.DesktopSettings{BudgetCents: 100, BudgetEnforcement: configuration.BudgetEnforcementHard}
+	warn := configuration.DesktopSettings{
+		BudgetCents:       100,
+		BudgetEnforcement: configuration.BudgetEnforcementWarn,
+	} // $1.00
+	hard := configuration.DesktopSettings{
+		BudgetCents:       100,
+		BudgetEnforcement: configuration.BudgetEnforcementHard,
+	}
 	none := configuration.DesktopSettings{BudgetEnforcement: configuration.BudgetEnforcementHard}
 	complete := func(micro int64) Spend { return Spend{MicroUSD: micro, Reported: 2} }
 	cases := []struct {
@@ -66,8 +72,14 @@ func TestSpendCoverage(t *testing.T) {
 }
 
 func TestGuarantee(t *testing.T) {
-	hard := configuration.DesktopSettings{BudgetCents: 100, BudgetEnforcement: configuration.BudgetEnforcementHard}
-	warn := configuration.DesktopSettings{BudgetCents: 100, BudgetEnforcement: configuration.BudgetEnforcementWarn}
+	hard := configuration.DesktopSettings{
+		BudgetCents:       100,
+		BudgetEnforcement: configuration.BudgetEnforcementHard,
+	}
+	warn := configuration.DesktopSettings{
+		BudgetCents:       100,
+		BudgetEnforcement: configuration.BudgetEnforcementWarn,
+	}
 	cases := map[string]struct {
 		settings configuration.DesktopSettings
 		spend    Spend

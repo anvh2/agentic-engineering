@@ -71,8 +71,14 @@ func (i *Ingestor) Close() { i.closed.Store(true) }
 
 func (i *Ingestor) Stats() IngestStats {
 	return IngestStats{
-		Admitted: i.admitted.Load(), Rejected: i.rejected.Load(), Records: i.records.Load(), Duplicates: i.duplicates.Load(),
-		Uncorrelated: i.uncorrelated.Load(), Malformed: i.malformed.Load(), Truncated: i.truncated.Load(), MetricPoints: i.points.Load(),
+		Admitted:     i.admitted.Load(),
+		Rejected:     i.rejected.Load(),
+		Records:      i.records.Load(),
+		Duplicates:   i.duplicates.Load(),
+		Uncorrelated: i.uncorrelated.Load(),
+		Malformed:    i.malformed.Load(),
+		Truncated:    i.truncated.Load(),
+		MetricPoints: i.points.Load(),
 	}
 }
 
@@ -277,17 +283,30 @@ func (a *Attempt) importSpan(parent *Span, spanID, name string, start, end time.
 	if !a.markNew(spanUID) {
 		return duplicate
 	}
-	batch := observability.Batch{Trace: a.trace, Spans: []observability.Span{{
-		UID: spanUID, ParentUID: parent.uid, Name: name, Kind: "PROVIDER", Status: observability.SpanStatusRunning,
-		Source: observability.SourceNativeHarness, StartedAt: start, Attributes: attrs,
-	}}}
+	batch := observability.Batch{
+		Trace: a.trace,
+		Spans: []observability.Span{{
+			UID:        spanUID,
+			ParentUID:  parent.uid,
+			Name:       name,
+			Kind:       "PROVIDER",
+			Status:     observability.SpanStatusRunning,
+			Source:     observability.SourceNativeHarness,
+			StartedAt:  start,
+			Attributes: attrs,
+		}},
+	}
 	if !end.IsZero() {
 		if end.Before(start) {
 			end = start
 		}
 		ms := end.Sub(start).Milliseconds()
 		batch.SpanOutcomes = []observability.SpanOutcome{{
-			UID: uid("outcome", spanUID), SpanUID: spanUID, Status: status, EndedAt: end, DurationMS: &ms,
+			UID:        uid("outcome", spanUID),
+			SpanUID:    spanUID,
+			Status:     status,
+			EndedAt:    end,
+			DurationMS: &ms,
 		}}
 	}
 	if !a.recorder.Submit(batch) {
@@ -302,9 +321,17 @@ func (a *Attempt) importEvent(parent *Span, name, spanID string, at time.Time, a
 	if !a.markNew(eventUID) {
 		return duplicate
 	}
-	batch := observability.Batch{Trace: a.trace, Events: []observability.Event{{
-		UID: eventUID, SpanUID: parent.uid, Name: name, OccurredAt: at, Source: observability.SourceNativeHarness, Attributes: attrs,
-	}}}
+	batch := observability.Batch{
+		Trace: a.trace,
+		Events: []observability.Event{{
+			UID:        eventUID,
+			SpanUID:    parent.uid,
+			Name:       name,
+			OccurredAt: at,
+			Source:     observability.SourceNativeHarness,
+			Attributes: attrs,
+		}},
+	}
 	if !a.recorder.Submit(batch) {
 		a.unmark(eventUID)
 		return refused

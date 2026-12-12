@@ -17,7 +17,10 @@ import (
 // checked (AEP-07).
 func TestUnprobeableHarnessPathFailsPreflightInsteadOfFallingBack(t *testing.T) {
 	fakeToolchain(t)()
-	f := execfixture.New(t, execfixture.Options{AssigneeHarness: teammodel.HarnessClaude, ReviewerHarness: teammodel.HarnessCodex})
+	f := execfixture.New(t, execfixture.Options{
+		AssigneeHarness: teammodel.HarnessClaude,
+		ReviewerHarness: teammodel.HarnessCodex,
+	})
 	p := f.AddProject(t, "PROBE", nil, map[string]string{"go.mod": "module example.com/x\n\ngo 1.26.11\n"})
 	broken := filepath.Join(t.TempDir(), "shell")
 	if err := os.WriteFile(broken, []byte("#!/bin/sh\nexit 3\n"), 0o700); err != nil {

@@ -32,11 +32,20 @@ func TestReviewerReplayDoesNotDuplicateVerdictOrMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	assignee, implemented := f.principal(objective.Participants["codex-developer"])
-	handoff := collaborationapi.HandoffInput{ObjectiveID: objective.ID, TurnID: implemented.TurnID, Reviewer: "claude-reviewer", Body: "Handoff: ready"}
+	handoff := collaborationapi.HandoffInput{
+		ObjectiveID: objective.ID,
+		TurnID:      implemented.TurnID,
+		Reviewer:    "claude-reviewer",
+		Body:        "Handoff: ready",
+	}
 	if err := f.svc.HandOff(ctx, handoff); err != nil {
 		t.Fatal(err)
 	}
-	verdict := collaborationapi.SubmitReviewInput{Verdict: collmodel.VerdictApproved, Summary: "Approved fixture", Verification: "Inspected fixture"}
+	verdict := collaborationapi.SubmitReviewInput{
+		Verdict:      collmodel.VerdictApproved,
+		Summary:      "Approved fixture",
+		Verification: "Inspected fixture",
+	}
 	if _, err := f.svc.SubmitReview(ctx, assignee, verdict); !errors.Is(err, erp.Forbidden) {
 		t.Fatalf("assignee could review its own work: %v", err)
 	}

@@ -53,12 +53,20 @@ func encodeMeta(meta map[string]any) string {
 func selectOption(id, name, current string, category *acp.SessionConfigOptionCategory, values ...string) acp.SessionConfigOption {
 	var list acp.SessionConfigSelectOptionsUngrouped
 	for _, value := range values {
-		list = append(list, acp.SessionConfigSelectOption{Name: strings.ToUpper(value[:1]) + value[1:], Value: acp.SessionConfigValueId(value)})
+		list = append(list, acp.SessionConfigSelectOption{
+			Name:  strings.ToUpper(value[:1]) + value[1:],
+			Value: acp.SessionConfigValueId(value),
+		})
 	}
-	return acp.SessionConfigOption{Select: &acp.SessionConfigOptionSelect{
-		Id: acp.SessionConfigId(id), Name: name, Category: category, CurrentValue: acp.SessionConfigValueId(current),
-		Options: acp.SessionConfigSelectOptions{Ungrouped: &list},
-	}}
+	return acp.SessionConfigOption{
+		Select: &acp.SessionConfigOptionSelect{
+			Id:           acp.SessionConfigId(id),
+			Name:         name,
+			Category:     category,
+			CurrentValue: acp.SessionConfigValueId(current),
+			Options:      acp.SessionConfigSelectOptions{Ungrouped: &list},
+		},
+	}
 }
 
 func (a *fakeAdapter) options() []acp.SessionConfigOption {
@@ -71,9 +79,13 @@ func (a *fakeAdapter) options() []acp.SessionConfigOption {
 		if current == "" {
 			current = "gpt-5"
 		}
-		groups := acp.SessionConfigSelectOptionsGrouped{{Group: "codex", Name: "Codex", Options: []acp.SessionConfigSelectOption{
-			{Name: "GPT-5", Value: "gpt-5"}, {Name: "GPT-5 Codex", Value: "gpt-5-codex"},
-		}}}
+		groups := acp.SessionConfigSelectOptionsGrouped{{
+			Group: "codex",
+			Name:  "Codex",
+			Options: []acp.SessionConfigSelectOption{
+				{Name: "GPT-5", Value: "gpt-5"}, {Name: "GPT-5 Codex", Value: "gpt-5-codex"},
+			},
+		}}
 		model := selectOption("model", "Model", current, &category)
 		model.Select.Options = acp.SessionConfigSelectOptions{Grouped: &groups}
 		return []acp.SessionConfigOption{
@@ -148,8 +160,14 @@ func runModel(t *testing.T, pool *Pool, dir, harness, model, resume string) (str
 	defer cancel()
 	var text string
 	_, err := pool.Run(ctx, Prompt{
-		Harness: harness, NativePath: filepath.Join(dir, strings.ToLower(harness)), Directory: dir,
-		Text: "go", FollowUp: "again", Conversation: "chat", Model: model, ResumeSessionID: resume,
+		Harness:         harness,
+		NativePath:      filepath.Join(dir, strings.ToLower(harness)),
+		Directory:       dir,
+		Text:            "go",
+		FollowUp:        "again",
+		Conversation:    "chat",
+		Model:           model,
+		ResumeSessionID: resume,
 	}, func(update Update) { text += update.Text }, nil)
 	return text, err
 }
@@ -163,16 +181,70 @@ func TestACPModelSelection(t *testing.T) {
 	}{
 		{name: "claude explicit model", harness: "Claude", model: "opus", want: "|model=opus"},
 		{name: "claude by display name", harness: "Claude", model: "Haiku", want: "|model=haiku"},
-		{name: "claude default keeps native configuration", harness: "Claude", model: "Default", want: "fresh|go", absent: "model="},
-		{name: "claude empty keeps native configuration", harness: "Claude", want: "fresh|go", absent: "model="},
-		{name: "claude model already current", harness: "Claude", model: "sonnet", want: "fresh|go", absent: "model="},
-		{name: "codex explicit grouped model", harness: "Codex", layout: "codex", model: "gpt-5-codex", want: "|model=gpt-5-codex"},
-		{name: "codex default", harness: "Codex", layout: "codex", model: "Default", want: "fresh|go", absent: "model="},
-		{name: "competing selectors", harness: "Claude", layout: "competing", model: "opus", want: "|model=opus"},
+		{
+			name:    "claude default keeps native configuration",
+			harness: "Claude",
+			model:   "Default",
+			want:    "fresh|go",
+			absent:  "model=",
+		},
+		{
+			name:    "claude empty keeps native configuration",
+			harness: "Claude",
+			want:    "fresh|go",
+			absent:  "model=",
+		},
+		{
+			name:    "claude model already current",
+			harness: "Claude",
+			model:   "sonnet",
+			want:    "fresh|go",
+			absent:  "model=",
+		},
+		{
+			name:    "codex explicit grouped model",
+			harness: "Codex",
+			layout:  "codex",
+			model:   "gpt-5-codex",
+			want:    "|model=gpt-5-codex",
+		},
+		{
+			name:    "codex default",
+			harness: "Codex",
+			layout:  "codex",
+			model:   "Default",
+			want:    "fresh|go",
+			absent:  "model=",
+		},
+		{
+			name:    "competing selectors",
+			harness: "Claude",
+			layout:  "competing",
+			model:   "opus",
+			want:    "|model=opus",
+		},
 		{name: "unsupported claude model", harness: "Claude", model: "gpt-9", failure: ErrModelUnsupported},
-		{name: "unsupported codex model", harness: "Codex", layout: "codex", model: "opus", failure: ErrModelUnsupported},
-		{name: "no model selector", harness: "Claude", layout: "none", model: "opus", failure: ErrModelSelectionUnavailable},
-		{name: "selection not acknowledged", harness: "Claude", layout: "silent", model: "opus", failure: ErrModelNotApplied},
+		{
+			name:    "unsupported codex model",
+			harness: "Codex",
+			layout:  "codex",
+			model:   "opus",
+			failure: ErrModelUnsupported,
+		},
+		{
+			name:    "no model selector",
+			harness: "Claude",
+			layout:  "none",
+			model:   "opus",
+			failure: ErrModelSelectionUnavailable,
+		},
+		{
+			name:    "selection not acknowledged",
+			harness: "Claude",
+			layout:  "silent",
+			model:   "opus",
+			failure: ErrModelNotApplied,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

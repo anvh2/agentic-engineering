@@ -60,8 +60,10 @@ func TestRound8ContextEfficiencyIsMeasuredAndNotRegressed(t *testing.T) {
 	rows := []efficiencyRow{
 		measure(t, "round2-revision", execfixture.Options{Description: testCriteria}),
 		measure(t, "round4-knowledge", execfixture.Options{
-			Description: "The migration is reversible.", Title: "Add a database migration for the user service",
-			Languages: []string{"go"}, Knowledge: roundKnowledge,
+			Description: "The migration is reversible.",
+			Title:       "Add a database migration for the user service",
+			Languages:   []string{"go"},
+			Knowledge:   roundKnowledge,
 		}),
 	}
 	for _, r := range rows {

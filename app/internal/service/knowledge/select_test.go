@@ -70,9 +70,11 @@ func TestAssignedStandardsRemainDiscoverableWithAuthoritativeManifest(t *testing
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			selected, err := selectKnowledge(pack, knowledgeapi.KnowledgeContextRequest{
-				Role: tc.role, Languages: []string{"go"},
+				Role:           tc.role,
+				Languages:      []string{"go"},
 				AssignedGroups: []string{"quality", "operations", "data"},
-				Task:           "Update the issue report", Phase: tc.phase,
+				Task:           "Update the issue report",
+				Phase:          tc.phase,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -119,17 +121,38 @@ func TestMarkdownBodyRemovesOnlyCompleteFrontMatter(t *testing.T) {
 }
 
 func TestTaskPhaseDiscoveryPreservesMandatoryAndLanguageStandards(t *testing.T) {
-	pack := knowledgeapi.KnowledgePack{Groups: []knowledgeapi.KnowledgeGroup{{ID: "architecture"}}, Entries: []knowledgeapi.KnowledgeEntry{
-		{ID: "dna", Load: "bootstrap", Kind: "engineering"},
-		{ID: "security", Load: "bootstrap", Kind: "standards"},
-		{ID: "go", Load: "on-demand", Kind: "standards", Languages: []string{"go"}},
-		{ID: "ts", Load: "on-demand", Kind: "standards", Languages: []string{"typescript"}},
-		{ID: "rust", Load: "on-demand", Kind: "standards", Languages: []string{"rust"}},
-		{ID: "review", Load: "on-demand", Kind: "skills", Roles: []string{"reviewer"}, Capabilities: []string{"quality"}},
-		{ID: "layout", Load: "on-demand", Kind: "guides", Group: "architecture", Capabilities: []string{"architecture"}},
-	}}
+	pack := knowledgeapi.KnowledgePack{
+		Groups: []knowledgeapi.KnowledgeGroup{{ID: "architecture"}},
+		Entries: []knowledgeapi.KnowledgeEntry{
+			{ID: "dna", Load: "bootstrap", Kind: "engineering"},
+			{ID: "security", Load: "bootstrap", Kind: "standards"},
+			{ID: "go", Load: "on-demand", Kind: "standards", Languages: []string{"go"}},
+			{ID: "ts", Load: "on-demand", Kind: "standards", Languages: []string{"typescript"}},
+			{ID: "rust", Load: "on-demand", Kind: "standards", Languages: []string{"rust"}},
+			{
+				ID:           "review",
+				Load:         "on-demand",
+				Kind:         "skills",
+				Roles:        []string{"reviewer"},
+				Capabilities: []string{"quality"},
+			},
+			{
+				ID:           "layout",
+				Load:         "on-demand",
+				Kind:         "guides",
+				Group:        "architecture",
+				Capabilities: []string{"architecture"},
+			},
+		},
+	}
 	for _, phase := range []string{"implement", "review", "revise", "complete verification"} {
-		got, err := selectKnowledge(pack, knowledgeapi.KnowledgeContextRequest{Role: "reviewer", Languages: []string{"go", "typescript"}, Task: "GET health endpoint", Phase: phase, AssignedGroups: []string{"architecture"}})
+		got, err := selectKnowledge(pack, knowledgeapi.KnowledgeContextRequest{
+			Role:           "reviewer",
+			Languages:      []string{"go", "typescript"},
+			Task:           "GET health endpoint",
+			Phase:          phase,
+			AssignedGroups: []string{"architecture"},
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -147,13 +170,34 @@ func TestTaskPhaseDiscoveryPreservesMandatoryAndLanguageStandards(t *testing.T) 
 }
 
 func TestGroupAssignmentSelectsOnlyWhatTheTaskNeeds(t *testing.T) {
-	pack := knowledgeapi.KnowledgePack{Groups: []knowledgeapi.KnowledgeGroup{{ID: "data"}}, Entries: []knowledgeapi.KnowledgeEntry{
-		{ID: "dna", Load: "bootstrap", Kind: "engineering"},
-		{ID: "go", Load: "on-demand", Kind: "standards", Languages: []string{"go"}},
-		{ID: "schema", Load: "on-demand", Kind: "guides", Group: "data", Capabilities: []string{"data", "schema-documentation"}},
-		{ID: "recon", Load: "on-demand", Kind: "guides", Group: "data", Capabilities: []string{"reconciliation"}},
-		{ID: "verify", Load: "on-demand", Kind: "skills", Group: "data", Capabilities: []string{"quality"}},
-	}}
+	pack := knowledgeapi.KnowledgePack{
+		Groups: []knowledgeapi.KnowledgeGroup{{ID: "data"}},
+		Entries: []knowledgeapi.KnowledgeEntry{
+			{ID: "dna", Load: "bootstrap", Kind: "engineering"},
+			{ID: "go", Load: "on-demand", Kind: "standards", Languages: []string{"go"}},
+			{
+				ID:           "schema",
+				Load:         "on-demand",
+				Kind:         "guides",
+				Group:        "data",
+				Capabilities: []string{"data", "schema-documentation"},
+			},
+			{
+				ID:           "recon",
+				Load:         "on-demand",
+				Kind:         "guides",
+				Group:        "data",
+				Capabilities: []string{"reconciliation"},
+			},
+			{
+				ID:           "verify",
+				Load:         "on-demand",
+				Kind:         "skills",
+				Group:        "data",
+				Capabilities: []string{"quality"},
+			},
+		},
+	}
 	ids := func(request knowledgeapi.KnowledgeContextRequest) map[string]bool {
 		got, err := selectKnowledge(pack, request)
 		if err != nil {
@@ -165,7 +209,11 @@ func TestGroupAssignmentSelectsOnlyWhatTheTaskNeeds(t *testing.T) {
 		}
 		return out
 	}
-	base := knowledgeapi.KnowledgeContextRequest{Role: "developer", Languages: []string{"go"}, AssignedGroups: []string{"data"}}
+	base := knowledgeapi.KnowledgeContextRequest{
+		Role:           "developer",
+		Languages:      []string{"go"},
+		AssignedGroups: []string{"data"},
+	}
 
 	simple := base
 	simple.Task, simple.Phase = "Write a docs report with repository data", "implement"

@@ -145,7 +145,14 @@ func sessionBaseline(ctx context.Context, tx store.Tx, turnID string, u agent.Us
 	}
 	zero := func() *int64 { var n int64; return &n }
 	cost := 0.0
-	base := usageCounters{UncachedInput: zero(), CacheRead: zero(), CacheWrite: zero(), Output: zero(), Reasoning: zero(), Cost: &cost}
+	base := usageCounters{
+		UncachedInput: zero(),
+		CacheRead:     zero(),
+		CacheWrite:    zero(),
+		Output:        zero(),
+		Reasoning:     zero(),
+		Cost:          &cost,
+	}
 	add := func(sum **int64, v *int64) {
 		if *sum == nil || v == nil {
 			*sum = nil

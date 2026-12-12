@@ -30,7 +30,13 @@ func TestBudgetValidationAndGlobalDocumentRemoval(t *testing.T) {
 	settings := configsvc.New(storage.NewStore(db), logr.Discard())
 
 	saved, err := settings.DesktopSettings(ctx, configuration.DesktopSettings{BudgetCents: 250}, true)
-	if err != nil || saved != (configuration.DesktopSettings{BudgetCents: 250, Currency: configuration.CurrencyUSD, BudgetEnforcement: configuration.BudgetEnforcementWarn, NativeProfile: configuration.NativeProfileNative, KnowledgeLoading: configuration.KnowledgeManifestFirst}) {
+	if err != nil || saved != (configuration.DesktopSettings{
+		BudgetCents:       250,
+		Currency:          configuration.CurrencyUSD,
+		BudgetEnforcement: configuration.BudgetEnforcementWarn,
+		NativeProfile:     configuration.NativeProfileNative,
+		KnowledgeLoading:  configuration.KnowledgeManifestFirst,
+	}) {
 		t.Fatalf("saved = %+v, %v", saved, err)
 	}
 	for name, invalid := range map[string]configuration.DesktopSettings{

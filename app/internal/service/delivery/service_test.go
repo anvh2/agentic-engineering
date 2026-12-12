@@ -210,13 +210,22 @@ func (p *fakeProvider) CreateDraft(_ context.Context, request remote.CreateReque
 	p.creates++
 	number := p.next
 	p.next++
-	pr := &pullRequest{Status: remote.Status{
-		PullRequest: remote.PullRequest{
-			Number: number, URL: fmt.Sprintf("https://github.com/%s/pull/%d", request.Repository, number),
-			Head: "", HeadBranch: request.Head, BaseBranch: request.Base, State: remote.Open, Draft: true,
+	pr := &pullRequest{
+		Status: remote.Status{
+			PullRequest: remote.PullRequest{
+				Number:     number,
+				URL:        fmt.Sprintf("https://github.com/%s/pull/%d", request.Repository, number),
+				Head:       "",
+				HeadBranch: request.Head,
+				BaseBranch: request.Base,
+				State:      remote.Open,
+				Draft:      true,
+			},
+			CI:         remote.CIPending,
+			Approvals:  remote.Pending,
+			Protection: remote.Satisfied,
 		},
-		CI: remote.CIPending, Approvals: remote.Pending, Protection: remote.Satisfied,
-	}}
+	}
 	if p.headOf != nil {
 		pr.Head = p.headOf(request.Head)
 	}
@@ -380,9 +389,16 @@ func newBed(t *testing.T, ids ...string) *bed {
 		}
 	})
 	b := &bed{
-		t: t, ctx: ctx, db: db, root: root, order: ids, repos: map[string]*checkout{},
-		git: newFaultGit(), provider: newFakeProvider(), registry: newFakeRegistry(),
-		clock: &clock{now: time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)},
+		t:        t,
+		ctx:      ctx,
+		db:       db,
+		root:     root,
+		order:    ids,
+		repos:    map[string]*checkout{},
+		git:      newFaultGit(),
+		provider: newFakeProvider(),
+		registry: newFakeRegistry(),
+		clock:    &clock{now: time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)},
 	}
 	var linked []projectmodel.Repository
 	for _, id := range ids {
@@ -394,8 +410,14 @@ func newBed(t *testing.T, ids ...string) *bed {
 		t.Fatal(err)
 	}
 	issue := workmodel.Issue{
-		ID: issueUID, IssueKey: "DLV", Project: project.ID, Title: "Deliver the fixture", Status: workmodel.Todo,
-		Priority: workmodel.NoPriority, WorkspacePolicy: workmodel.Isolated, CommitPolicy: workmodel.NoCommits,
+		ID:              issueUID,
+		IssueKey:        "DLV",
+		Project:         project.ID,
+		Title:           "Deliver the fixture",
+		Status:          workmodel.Todo,
+		Priority:        workmodel.NoPriority,
+		WorkspacePolicy: workmodel.Isolated,
+		CommitPolicy:    workmodel.NoCommits,
 	}
 	if err := db.SaveWorkingIssue(ctx, issue); err != nil {
 		t.Fatal(err)
@@ -449,8 +471,15 @@ func (b *bed) repository(id string) *checkout {
 		b.t.Fatal(err)
 	}
 	repository := &checkout{
-		id: id, name: id, dir: dir, remote: remoteDir,
-		reviewed: workspace.Reviewed{Base: worktree.Base, Snapshot: snapshot.Commit, PatchSHA256: snapshot.PatchSHA256},
+		id:     id,
+		name:   id,
+		dir:    dir,
+		remote: remoteDir,
+		reviewed: workspace.Reviewed{
+			Base:        worktree.Base,
+			Snapshot:    snapshot.Commit,
+			PatchSHA256: snapshot.PatchSHA256,
+		},
 	}
 	b.repos[id] = repository
 	return repository
@@ -468,13 +497,20 @@ func (b *bed) restart() {
 	b.t.Cleanup(cancel)
 	b.git.cancel = cancel
 	service, err := New(ctx, Config{
-		Store: b.db, Git: b.git, Provider: b.provider, Registry: b.registry, PatchDir: filepath.Join(b.root, "evidence"),
+		Store:    b.db,
+		Git:      b.git,
+		Provider: b.provider,
+		Registry: b.registry,
+		PatchDir: filepath.Join(b.root, "evidence"),
 		Notify: func(issue string) {
 			b.mu.Lock()
 			defer b.mu.Unlock()
 			b.notified = append(b.notified, issue)
 		},
-		Log: logr.Discard(), CheckInterval: time.Minute, Parallelism: 4, Now: b.clock.Now,
+		Log:           logr.Discard(),
+		CheckInterval: time.Minute,
+		Parallelism:   4,
+		Now:           b.clock.Now,
 	})
 	if err != nil {
 		b.t.Fatal(err)
@@ -489,7 +525,13 @@ func (b *bed) checkpoint(phase string, attempt int) {
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	cp := wfmodel.ExecutionCheckpoint{UID: executionUID, IssueUID: issueUID, Phase: phase, Attempt: attempt, Data: []byte("{}")}
+	cp := wfmodel.ExecutionCheckpoint{
+		UID:      executionUID,
+		IssueUID: issueUID,
+		Phase:    phase,
+		Attempt:  attempt,
+		Data:     []byte("{}"),
+	}
 	if len(saved) == 1 {
 		cp.Version = saved[0].Version
 	}
@@ -500,14 +542,23 @@ func (b *bed) checkpoint(phase string, attempt int) {
 
 func (b *bed) input(attempt int, dependencies ...delivery.Dependency) deliveryapi.PlanInput {
 	in := deliveryapi.PlanInput{
-		IssueUID: issueUID, IssueKey: "DLV-01", Title: "Deliver the fixture", ProjectID: "project-1", Attempt: attempt,
-		Linked: b.order, Dependencies: dependencies,
+		IssueUID:     issueUID,
+		IssueKey:     "DLV-01",
+		Title:        "Deliver the fixture",
+		ProjectID:    "project-1",
+		Attempt:      attempt,
+		Linked:       b.order,
+		Dependencies: dependencies,
 	}
 	for _, id := range b.order {
 		repository := b.repos[id]
 		in.Repositories = append(in.Repositories, deliveryapi.ChangedRepository{
-			ID: id, Name: repository.name, Path: repository.dir, BaseCommit: repository.reviewed.Base,
-			SnapshotCommit: repository.reviewed.Snapshot, PatchSHA256: repository.reviewed.PatchSHA256,
+			ID:             id,
+			Name:           repository.name,
+			Path:           repository.dir,
+			BaseCommit:     repository.reviewed.Base,
+			SnapshotCommit: repository.reviewed.Snapshot,
+			PatchSHA256:    repository.reviewed.PatchSHA256,
 		})
 	}
 	return in
@@ -522,7 +573,12 @@ func (b *bed) accept(policy delivery.Policy, remoteAuthorized bool, dependencies
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	choice := deliveryapi.Choice{Policy: policy, PlanRevision: preview.Revision, RemoteAuthorized: remoteAuthorized, DependencyConfirmed: len(dependencies) > 0}
+	choice := deliveryapi.Choice{
+		Policy:              policy,
+		PlanRevision:        preview.Revision,
+		RemoteAuthorized:    remoteAuthorized,
+		DependencyConfirmed: len(dependencies) > 0,
+	}
 	if err := b.service.Prepare(b.ctx, in, choice); err != nil {
 		b.t.Fatal(err)
 	}

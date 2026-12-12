@@ -32,7 +32,11 @@ func TestProjectSaveRefusesDependenciesThatCouldNeverDeliver(t *testing.T) {
 	}
 	a, b := project.Repositories[0].ID, project.Repositories[1].ID
 	edge := func(up, down string) delivery.Dependency {
-		return delivery.Dependency{Upstream: up, Downstream: down, Kinds: []delivery.GateKind{delivery.UpstreamMerge}}
+		return delivery.Dependency{
+			Upstream:   up,
+			Downstream: down,
+			Kinds:      []delivery.GateKind{delivery.UpstreamMerge},
+		}
 	}
 	saved := func() []delivery.Dependency {
 		t.Helper()

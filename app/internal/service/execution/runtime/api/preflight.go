@@ -86,7 +86,8 @@ func AsPreflightError(err error) *PreflightError {
 // directories to hide from the text.
 func NewPreflightError(roots []string, code, key, requirement, manifest, detail, remediation string) *PreflightError {
 	return &PreflightError{
-		Code: code, Key: key,
+		Code:        code,
+		Key:         key,
 		Requirement: Sanitize(requirement, roots...),
 		Path:        Sanitize(manifest, roots...),
 		Detail:      Sanitize(detail, roots...),

@@ -217,7 +217,13 @@ func (s *Service) step(ctx context.Context, g delivery.Group, r delivery.Reposit
 // move writes one status change with its audit event.
 func (s *Service) move(ctx context.Context, g delivery.Group, r delivery.RepositoryDelivery, to delivery.RepositoryStatus, set delivery.Fields, event delivery.Event) (delivery.RepositoryDelivery, error) {
 	logger := s.log.WithName("Service.move").WithValues("repository", r.Path, "from", r.Status, "to", to)
-	updated, err := s.store.ChangeRepository(ctx, delivery.Change{UID: r.UID, From: r.Status, To: to, Set: set, Event: event})
+	updated, err := s.store.ChangeRepository(ctx, delivery.Change{
+		UID:   r.UID,
+		From:  r.Status,
+		To:    to,
+		Set:   set,
+		Event: event,
+	})
 	if err != nil {
 		logger.Error(err, "Store.ChangeRepository")
 		return r, err
@@ -326,10 +332,18 @@ func (s *Service) start(ctx context.Context, g delivery.Group, r delivery.Reposi
 	}
 	switch g.Policy {
 	case delivery.ExportPatches:
-		_, err := s.move(ctx, g, r, delivery.Preparing, delivery.Fields{}, delivery.Event{Kind: "EXPORT_STARTED", Actor: delivery.ActorRuntime, Summary: "Exporting the reviewed patch."})
+		_, err := s.move(ctx, g, r, delivery.Preparing, delivery.Fields{}, delivery.Event{
+			Kind:    "EXPORT_STARTED",
+			Actor:   delivery.ActorRuntime,
+			Summary: "Exporting the reviewed patch.",
+		})
 		return stepResult{moved: true, again: err == nil}, err
 	case delivery.LocalCommits, delivery.PullRequests:
-		_, err := s.move(ctx, g, r, delivery.Committing, delivery.Fields{}, delivery.Event{Kind: "COMMIT_STARTED", Actor: delivery.ActorRuntime, Summary: "Committing the reviewed change on " + r.DeliveryBranch + "."})
+		_, err := s.move(ctx, g, r, delivery.Committing, delivery.Fields{}, delivery.Event{
+			Kind:    "COMMIT_STARTED",
+			Actor:   delivery.ActorRuntime,
+			Summary: "Committing the reviewed change on " + r.DeliveryBranch + ".",
+		})
 		return stepResult{moved: true, again: err == nil}, err
 	default:
 		return stepResult{}, nil
@@ -378,8 +392,15 @@ func (s *Service) export(ctx context.Context, g delivery.Group, r delivery.Repos
 	if err := s.finish(ctx, r, delivery.ExportPatch, exportIntent{Path: destination}); err != nil {
 		return stepResult{}, err
 	}
-	set := delivery.Fields{PatchPath: pointer(destination), Recovery: &delivery.Recovery{Class: delivery.RecoveryNone}}
-	_, err = s.move(ctx, g, r, delivery.Completed, set, delivery.Event{Kind: "PATCH_EXPORTED", Actor: delivery.ActorRuntime, Summary: "Exported the reviewed patch to " + destination + "."})
+	set := delivery.Fields{
+		PatchPath: pointer(destination),
+		Recovery:  &delivery.Recovery{Class: delivery.RecoveryNone},
+	}
+	_, err = s.move(ctx, g, r, delivery.Completed, set, delivery.Event{
+		Kind:    "PATCH_EXPORTED",
+		Actor:   delivery.ActorRuntime,
+		Summary: "Exported the reviewed patch to " + destination + ".",
+	})
 	return stepResult{moved: true}, err
 }
 
@@ -414,10 +435,18 @@ func (s *Service) commit(ctx context.Context, g delivery.Group, r delivery.Repos
 	set := delivery.Fields{DeliveryCommit: pointer(commit)}
 	if g.Policy == delivery.LocalCommits {
 		set.Recovery = &delivery.Recovery{Class: delivery.RecoveryNone}
-		_, err = s.move(ctx, g, r, delivery.Completed, set, delivery.Event{Kind: "COMMITTED", Actor: delivery.ActorRuntime, Summary: "Committed the reviewed change on " + r.DeliveryBranch + " (" + shortID(commit) + ")."})
+		_, err = s.move(ctx, g, r, delivery.Completed, set, delivery.Event{
+			Kind:    "COMMITTED",
+			Actor:   delivery.ActorRuntime,
+			Summary: "Committed the reviewed change on " + r.DeliveryBranch + " (" + shortID(commit) + ").",
+		})
 		return stepResult{moved: true}, err
 	}
-	_, err = s.move(ctx, g, r, delivery.Pushing, set, delivery.Event{Kind: "COMMITTED", Actor: delivery.ActorRuntime, Summary: "Committed the reviewed change on " + r.DeliveryBranch + " (" + shortID(commit) + ")."})
+	_, err = s.move(ctx, g, r, delivery.Pushing, set, delivery.Event{
+		Kind:    "COMMITTED",
+		Actor:   delivery.ActorRuntime,
+		Summary: "Committed the reviewed change on " + r.DeliveryBranch + " (" + shortID(commit) + ").",
+	})
 	return stepResult{moved: true, again: err == nil}, err
 }
 
@@ -526,6 +555,10 @@ func (s *Service) openPullRequest(ctx context.Context, g delivery.Group, r deliv
 		NextCheckAt: pointer(s.now()),
 		Recovery:    &delivery.Recovery{Class: delivery.RecoveryNone},
 	}
-	_, err = s.move(ctx, g, r, delivery.PROpen, set, delivery.Event{Kind: "PR_OPENED", Actor: delivery.ActorRuntime, Summary: fmt.Sprintf("Opened draft pull request #%d.", pr.Number)})
+	_, err = s.move(ctx, g, r, delivery.PROpen, set, delivery.Event{
+		Kind:    "PR_OPENED",
+		Actor:   delivery.ActorRuntime,
+		Summary: fmt.Sprintf("Opened draft pull request #%d.", pr.Number),
+	})
 	return stepResult{moved: true, again: err == nil}, err
 }

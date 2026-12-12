@@ -37,7 +37,11 @@ func (s *Service) UnreadMessages(ctx context.Context, participantID string, maxB
 		if err != nil {
 			return err
 		}
-		messages, err := tx.ListInbox(ctx, runtimemodel.Principal{ParticipantID: participantID, ObjectiveID: p.ObjectiveID, Username: p.Username},
+		messages, err := tx.ListInbox(ctx, runtimemodel.Principal{
+			ParticipantID: participantID,
+			ObjectiveID:   p.ObjectiveID,
+			Username:      p.Username,
+		},
 			after, collaborationapi.DefaultReadLimit+1)
 		if err != nil {
 			return err

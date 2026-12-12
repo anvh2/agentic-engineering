@@ -40,7 +40,13 @@ type probeResult struct {
 
 // NewManaged wraps an adapter manager.
 func NewManaged(manager *acpadapter.Manager) *Managed {
-	return &Managed{manager: manager, probe: Probe, version: cliVersion, now: time.Now, ready: map[string]probeResult{}}
+	return &Managed{
+		manager: manager,
+		probe:   Probe,
+		version: cliVersion,
+		now:     time.Now,
+		ready:   map[string]probeResult{},
+	}
 }
 
 func cliVersion(ctx context.Context, cliPath string) (string, error) {
@@ -103,7 +109,10 @@ func (m *Managed) Install(harness string, consent bool) configurationapi.Layer {
 func (m *Managed) Decorate(ctx context.Context, status *configurationapi.Status) {
 	state := m.manager.State(status.Name)
 	rt := &status.Runtime
-	rt.Execution = configurationapi.Layer{State: "Not verified", Diagnostic: "Proven by the first chat turn; no inference is run to check it."}
+	rt.Execution = configurationapi.Layer{
+		State:      "Not verified",
+		Diagnostic: "Proven by the first chat turn; no inference is run to check it.",
+	}
 	rt.Adapter = adapterLayer(state)
 	rt.Protocol = configurationapi.Layer{State: "Waiting", Diagnostic: "Checked once the adapter is installed."}
 	if state.Phase != acpadapter.PhaseInstalled {
@@ -125,7 +134,12 @@ func (m *Managed) Decorate(ctx context.Context, status *configurationapi.Status)
 	case ctx.Err() != nil:
 		rt.Protocol = configurationapi.Layer{State: "Unknown", Diagnostic: "The check was cancelled."}
 	case isAdapter:
-		rt.Protocol = configurationapi.Layer{State: "Failed", Kind: string(ae.Kind), Diagnostic: ae.Public() + ". " + ae.Advice(), Retryable: ae.Retryable()}
+		rt.Protocol = configurationapi.Layer{
+			State:      "Failed",
+			Kind:       string(ae.Kind),
+			Diagnostic: ae.Public() + ". " + ae.Advice(),
+			Retryable:  ae.Retryable(),
+		}
 		if ae.Kind == acpadapter.KindIncompatible {
 			rt.Protocol.State = "Incompatible"
 		}
@@ -135,7 +149,13 @@ func (m *Managed) Decorate(ctx context.Context, status *configurationapi.Status)
 }
 
 func adapterLayer(s acpadapter.State) configurationapi.Layer {
-	layer := configurationapi.Layer{Version: s.Version, Done: s.Done, Total: s.Total, Kind: string(s.Kind), Retryable: s.Retryable}
+	layer := configurationapi.Layer{
+		Version:   s.Version,
+		Done:      s.Done,
+		Total:     s.Total,
+		Kind:      string(s.Kind),
+		Retryable: s.Retryable,
+	}
 	if s.License == acpadapter.LicensePending {
 		layer.Notice = s.LicenseNote
 	}

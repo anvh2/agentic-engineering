@@ -49,7 +49,10 @@ func TestStableKnowledgeRefreshDoesNotFollowReplacedDocumentSymlink(t *testing.T
 	if err := os.WriteFile(outside, []byte("outside"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	doc := selectedKnowledge{entry: knowledgeapi.KnowledgeEntry{ID: "standard", Path: "standards/GO.md"}, body: []byte("first")}
+	doc := selectedKnowledge{
+		entry: knowledgeapi.KnowledgeEntry{ID: "standard", Path: "standards/GO.md"},
+		body:  []byte("first"),
+	}
 	if err := materializeKnowledgeAt(t.Context(), dir, []selectedKnowledge{doc}); err != nil {
 		t.Fatal(err)
 	}

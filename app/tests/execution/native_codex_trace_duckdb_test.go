@@ -38,7 +38,10 @@ func TestCodexRequestsPersistAndAcceptanceFinalizesTheTraceInDuckDB(t *testing.T
 	}
 	defer func() { _ = recorder.Close(context.Background()) }()
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, Description: testCriteria, Tracer: recorder,
+		AssigneeHarness: team.HarnessClaude,
+		ReviewerHarness: team.HarnessCodex,
+		Description:     testCriteria,
+		Tracer:          recorder,
 	})
 	review := f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex))
 	review.Observe = func(context.Context, agent.TurnSpec) ([]agent.Event, error) {

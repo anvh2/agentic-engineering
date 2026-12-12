@@ -234,9 +234,20 @@ var (
 		return messageReceipt{Seq: m.Seq, ID: m.ID, To: m.To, CreatedAt: m.CreatedAt}
 	})
 	inboxPageOf = receiptOf(func(page collaborationapi.MessagePage) inboxPage {
-		out := inboxPage{Messages: make([]inboxMessage, len(page.Messages)), NextAfter: page.NextAfter, HasMore: page.HasMore}
+		out := inboxPage{
+			Messages:  make([]inboxMessage, len(page.Messages)),
+			NextAfter: page.NextAfter,
+			HasMore:   page.HasMore,
+		}
 		for i, m := range page.Messages {
-			out.Messages[i] = inboxMessage{Seq: m.Seq, ID: m.ID, From: m.From, To: m.To, Body: m.Body, CreatedAt: m.CreatedAt}
+			out.Messages[i] = inboxMessage{
+				Seq:       m.Seq,
+				ID:        m.ID,
+				From:      m.From,
+				To:        m.To,
+				Body:      m.Body,
+				CreatedAt: m.CreatedAt,
+			}
 		}
 		return out
 	})
@@ -273,12 +284,20 @@ func registerTools(s *sdk.Server, turns Turns, mailbox Mailbox, log logr.Logger)
 			return reviewReceipt{}, limitError{field: "summary", size: len(in.Summary), limit: collaborationapi.MaxSummaryBytes}
 		}
 		if len(in.Verification) > collaborationapi.MaxSummaryBytes {
-			return reviewReceipt{}, limitError{field: "verification", size: len(in.Verification), limit: collaborationapi.MaxSummaryBytes}
+			return reviewReceipt{}, limitError{
+				field: "verification",
+				size:  len(in.Verification),
+				limit: collaborationapi.MaxSummaryBytes,
+			}
 		}
 		if in.Verdict != collmodel.VerdictApproved && in.Verdict != collmodel.VerdictChangesRequested {
 			return reviewReceipt{}, erp.InvalidArgument
 		}
-		return reviewReceiptOf(mailbox.SubmitReview(ctx, p, collaborationapi.SubmitReviewInput{Verdict: in.Verdict, Summary: in.Summary, Verification: in.Verification}))
+		return reviewReceiptOf(mailbox.SubmitReview(ctx, p, collaborationapi.SubmitReviewInput{
+			Verdict:      in.Verdict,
+			Summary:      in.Summary,
+			Verification: in.Verification,
+		}))
 	})
 }
 

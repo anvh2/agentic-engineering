@@ -127,7 +127,17 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 		return nil, fmt.Errorf("start collaboration runner: %w", err)
 	}
 	mailbox.SetMessageNotifier(runner.NotifyMessage)
-	return &collaborationRuntime{runner: runner, turns: runtime, mailbox: mailbox, endpoint: endpoint, store: database, lease: lease, watcher: watcher, events: events, observability: telemetry}, nil
+	return &collaborationRuntime{
+		runner:        runner,
+		turns:         runtime,
+		mailbox:       mailbox,
+		endpoint:      endpoint,
+		store:         database,
+		lease:         lease,
+		watcher:       watcher,
+		events:        events,
+		observability: telemetry,
+	}, nil
 }
 
 // privateDirectory creates the directory that holds the application's records,

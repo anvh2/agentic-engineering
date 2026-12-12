@@ -77,7 +77,12 @@ func TestChatLaunchMatchesWorkingForTheRole(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	agentProfile := teammodel.Profile{ID: "00000000-0000-4000-8000-000000000001", Name: "Dev", Role: "Developer", Harness: teammodel.HarnessClaude}
+	agentProfile := teammodel.Profile{
+		ID:      "00000000-0000-4000-8000-000000000001",
+		Name:    "Dev",
+		Role:    "Developer",
+		Harness: teammodel.HarnessClaude,
+	}
 	if err := history.SaveTeamAgents(context.Background(), []teammodel.Profile{agentProfile}); err != nil {
 		t.Fatal(err)
 	}
@@ -89,8 +94,15 @@ func TestChatLaunchMatchesWorkingForTheRole(t *testing.T) {
 		t.Helper()
 		pool.got.Conversation = ""
 		result := service.RunAgentPrompt(context.Background(), chatapi.AgentPrompt{
-			Harness: "Claude", BinaryPath: "/mock/claude", Author: "Dev", Text: "hello",
-			Knowledge: knowledgeapi.KnowledgeContextRequest{AgentID: "00000000-0000-4000-8000-000000000001", Root: pack, Role: role},
+			Harness:    "Claude",
+			BinaryPath: "/mock/claude",
+			Author:     "Dev",
+			Text:       "hello",
+			Knowledge: knowledgeapi.KnowledgeContextRequest{
+				AgentID: "00000000-0000-4000-8000-000000000001",
+				Root:    pack,
+				Role:    role,
+			},
 		}, chatapi.Events{})
 		if result.Error != "" {
 			t.Fatalf("chat failed: %s", result.Error)

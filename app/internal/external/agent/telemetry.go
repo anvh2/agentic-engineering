@@ -69,7 +69,11 @@ func (m *ContextMeter) Dedup() string {
 }
 
 func NewContextMeter(index string) *ContextMeter {
-	m := &ContextMeter{pending: map[nativeKey][]string{}, reads: map[string]int{}, knowledge: map[string]string{}}
+	m := &ContextMeter{
+		pending:   map[nativeKey][]string{},
+		reads:     map[string]int{},
+		knowledge: map[string]string{},
+	}
 	for _, line := range strings.Split(index, "\n") {
 		parts := strings.Split(line, " | ")
 		if len(parts) >= 5 {

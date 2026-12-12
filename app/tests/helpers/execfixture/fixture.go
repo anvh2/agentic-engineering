@@ -317,8 +317,12 @@ func (f *Fixture) start(t *testing.T) {
 			git = d.Git
 		}
 		f.Deliveries, err = delivery.New(ctx, delivery.Config{
-			Store: f.DB, Git: git, Provider: d.Provider, Registry: d.Registry,
-			PatchDir: filepath.Join(f.Dir, "evidence"), Log: log,
+			Store:    f.DB,
+			Git:      git,
+			Provider: d.Provider,
+			Registry: d.Registry,
+			PatchDir: filepath.Join(f.Dir, "evidence"),
+			Log:      log,
 		})
 		must(t, "create delivery service", err)
 		delivering = f.Deliveries
@@ -381,7 +385,11 @@ func (f *Fixture) settingsReader() func(context.Context) (configuration.DesktopS
 func (f *Fixture) SetBudget(t *testing.T, cents int64, enforcement string) {
 	t.Helper()
 	must(t, "save budget", f.DB.SaveDesktopSettings(context.Background(),
-		configuration.DesktopSettings{BudgetCents: cents, Currency: configuration.CurrencyUSD, BudgetEnforcement: enforcement}))
+		configuration.DesktopSettings{
+			BudgetCents:       cents,
+			Currency:          configuration.CurrencyUSD,
+			BudgetEnforcement: enforcement,
+		}))
 }
 
 // SetNativeProfile saves the native harness profile the way the settings screen does.
@@ -606,8 +614,14 @@ func Git(t *testing.T, dir string, args ...string) string {
 func writeKnowledge(t *testing.T, root string, docs []KnowledgeDoc) string {
 	t.Helper()
 	if len(docs) == 0 {
-		docs = []KnowledgeDoc{{ID: "dna", Path: "knowledge/ENGINEERING.md", Kind: "engineering", Load: "bootstrap", Status: "approved",
-			Body: "# Engineering DNA\nVerify everything."}}
+		docs = []KnowledgeDoc{{
+			ID:     "dna",
+			Path:   "knowledge/ENGINEERING.md",
+			Kind:   "engineering",
+			Load:   "bootstrap",
+			Status: "approved",
+			Body:   "# Engineering DNA\nVerify everything.",
+		}}
 	}
 	entries := make([]map[string]any, 0, len(docs))
 	for _, doc := range docs {

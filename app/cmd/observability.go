@@ -118,7 +118,9 @@ func (r *observabilityRuntime) targets() execruntime.TelemetryTargets {
 	if r == nil || r.receiver == nil {
 		return execruntime.TelemetryTargets{}
 	}
-	return execruntime.TelemetryTargets{Claude: &agent.ClaudeTelemetry{Endpoint: r.receiver.Endpoint(), Token: r.receiver.Token()}}
+	return execruntime.TelemetryTargets{
+		Claude: &agent.ClaudeTelemetry{Endpoint: r.receiver.Endpoint(), Token: r.receiver.Token()},
+	}
 }
 
 func (r *observabilityRuntime) health(traceUID string) (tracerapi.Persistence, bool) {
@@ -126,13 +128,22 @@ func (r *observabilityRuntime) health(traceUID string) (tracerapi.Persistence, b
 		return tracerapi.Persistence{}, false
 	}
 	h, known := r.recorder.Health(traceUID)
-	return tracerapi.Persistence{Dropped: h.Dropped, Failed: h.Failed, Abandoned: h.Abandoned, Pending: h.Pending}, known
+	return tracerapi.Persistence{
+		Dropped:   h.Dropped,
+		Failed:    h.Failed,
+		Abandoned: h.Abandoned,
+		Pending:   h.Pending,
+	}, known
 }
 
 // pipeline describes the telemetry pipeline for the Tracer.
 func (r *observabilityRuntime) pipeline() tracerapi.Observability {
 	if r == nil {
-		return tracerapi.Observability{State: pipelineUnavailable, Reasons: []string{"observability_not_started"}, Providers: map[string]string{}}
+		return tracerapi.Observability{
+			State:     pipelineUnavailable,
+			Reasons:   []string{"observability_not_started"},
+			Providers: map[string]string{},
+		}
 	}
 	r.mu.Lock()
 	reasons := make([]string, 0, len(r.degraded)+2)
@@ -141,7 +152,9 @@ func (r *observabilityRuntime) pipeline() tracerapi.Observability {
 	}
 	unavailable := r.unavailable
 	r.mu.Unlock()
-	out := tracerapi.Observability{Providers: map[string]string{"CLAUDE": "NOT_CONFIGURED", "CODEX": "NOT_CONFIGURED"}}
+	out := tracerapi.Observability{
+		Providers: map[string]string{"CLAUDE": "NOT_CONFIGURED", "CODEX": "NOT_CONFIGURED"},
+	}
 	if unavailable != "" {
 		out.State, out.Reasons = pipelineUnavailable, []string{unavailable}
 		return out

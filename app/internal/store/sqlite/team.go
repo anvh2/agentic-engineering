@@ -43,8 +43,13 @@ func (s *Store) teamAgents(ctx context.Context, status string) ([]team.Profile, 
 
 func profileOf(agent team.Agent) (team.Profile, error) {
 	profile := team.Profile{
-		ID: agent.UID, Name: agent.Name, Username: agent.Username, Role: agent.Role,
-		Harness: agent.Harness, Model: agent.Model, KnowledgeRoot: agent.KnowledgeRoot,
+		ID:            agent.UID,
+		Name:          agent.Name,
+		Username:      agent.Username,
+		Role:          agent.Role,
+		Harness:       agent.Harness,
+		Model:         agent.Model,
+		KnowledgeRoot: agent.KnowledgeRoot,
 	}
 	if err := json.Unmarshal([]byte(agent.Languages), &profile.Languages); err != nil {
 		return team.Profile{}, fmt.Errorf("decode Team languages: %w", err)
@@ -114,10 +119,18 @@ func saveTeamAgent(ctx context.Context, tx *sql.Tx, profile team.Profile) error 
 		return err
 	}
 	agent := team.Agent{
-		UID: profile.ID, Username: profile.Username, Name: profile.Name, Role: profile.Role,
-		Harness: profile.Harness, Model: profile.Model, KnowledgeRoot: profile.KnowledgeRoot,
-		Languages: string(languages), Assigned: string(assigned), AssignedGroups: string(assignedGroups),
-		Configuration: string(config), UpdatedAt: utcNow(),
+		UID:            profile.ID,
+		Username:       profile.Username,
+		Name:           profile.Name,
+		Role:           profile.Role,
+		Harness:        profile.Harness,
+		Model:          profile.Model,
+		KnowledgeRoot:  profile.KnowledgeRoot,
+		Languages:      string(languages),
+		Assigned:       string(assigned),
+		AssignedGroups: string(assignedGroups),
+		Configuration:  string(config),
+		UpdatedAt:      utcNow(),
 	}
 	// A new agent takes the table's ID and status.
 	err = agent.Create(bind(tx).WithContext(ctx).Clauses(replaceAgent).Omit("id", "status"))

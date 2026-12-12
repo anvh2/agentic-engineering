@@ -191,10 +191,26 @@ func TestACPSessionResume(t *testing.T) {
 		want    string
 		resumed bool
 	}{
-		{name: "continues the stored session", support: "supported", resume: "old", want: "old|follow up", resumed: true},
+		{
+			name:    "continues the stored session",
+			support: "supported",
+			resume:  "old",
+			want:    "old|follow up",
+			resumed: true,
+		},
 		{name: "starts fresh without a stored session", support: "supported", want: "fresh|full context"},
-		{name: "starts fresh when the adapter cannot resume", support: "absent", resume: "old", want: "fresh|full context"},
-		{name: "starts fresh when the session is gone", support: "failing", resume: "old", want: "fresh|full context"},
+		{
+			name:    "starts fresh when the adapter cannot resume",
+			support: "absent",
+			resume:  "old",
+			want:    "fresh|full context",
+		},
+		{
+			name:    "starts fresh when the session is gone",
+			support: "failing",
+			resume:  "old",
+			want:    "fresh|full context",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -290,8 +306,14 @@ func runLaunch(t *testing.T, pool *Pool, dir, harness, resume string, launch age
 	defer cancel()
 	var text string
 	_, err := pool.Run(ctx, Prompt{
-		Harness: harness, NativePath: filepath.Join(dir, strings.ToLower(harness)), Directory: dir,
-		Text: "go", FollowUp: "again", Conversation: "chat", ResumeSessionID: resume, Launch: launch,
+		Harness:         harness,
+		NativePath:      filepath.Join(dir, strings.ToLower(harness)),
+		Directory:       dir,
+		Text:            "go",
+		FollowUp:        "again",
+		Conversation:    "chat",
+		ResumeSessionID: resume,
+		Launch:          launch,
 	}, func(update Update) { text += update.Text }, nil)
 	return text, err
 }
@@ -345,7 +367,11 @@ func TestACPLaunchChangeStartsANewSession(t *testing.T) {
 func TestACPLaunchRefusesUnenforceableOverrides(t *testing.T) {
 	dir := fakeAdapterDir(t, "Codex", "codex")
 	pool := newTestPool(t)
-	launch := agent.LaunchConfig{Kind: agent.Codex, Profile: agent.LaunchNative, ExcludedSkills: []string{"comfy"}}
+	launch := agent.LaunchConfig{
+		Kind:           agent.Codex,
+		Profile:        agent.LaunchNative,
+		ExcludedSkills: []string{"comfy"},
+	}
 	if _, err := runLaunch(t, pool, dir, "Codex", "", launch); !errors.Is(err, agent.ErrLaunchOverrideUnsupported) {
 		t.Fatalf("a Codex exclusion must be refused: %v", err)
 	}

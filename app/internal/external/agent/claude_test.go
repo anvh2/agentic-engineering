@@ -779,9 +779,14 @@ func newFakeClaude(t *testing.T) *fakeClaude {
 
 func (h *fakeClaude) spec(prompt string) TurnSpec {
 	return TurnSpec{
-		Binary: Binary{Kind: Claude, Path: h.binary, Version: "fake"}, Workdir: h.workdir, SessionID: "ses_1",
-		Prompt: prompt, NewSessionID: "00000000-0000-4000-8000-000000000001", MCPURL: "http://127.0.0.1:41001/mcp",
-		Token: "aet_perturn", MaxBudgetUSD: 1,
+		Binary:       Binary{Kind: Claude, Path: h.binary, Version: "fake"},
+		Workdir:      h.workdir,
+		SessionID:    "ses_1",
+		Prompt:       prompt,
+		NewSessionID: "00000000-0000-4000-8000-000000000001",
+		MCPURL:       "http://127.0.0.1:41001/mcp",
+		Token:        "aet_perturn",
+		MaxBudgetUSD: 1,
 	}
 }
 

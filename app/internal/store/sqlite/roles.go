@@ -119,8 +119,14 @@ func (s *Store) SaveKnowledgeSourceAndRoles(ctx context.Context, source map[stri
 				continue
 			}
 			record := team.RoleRecord{
-				Name: d.Name, Instructions: d.Instructions, Origin: team.RoleImported, SourceID: from.ID,
-				StableID: d.StableID, Version: from.Version, Revision: from.Revision, Checksum: d.Checksum,
+				Name:         d.Name,
+				Instructions: d.Instructions,
+				Origin:       team.RoleImported,
+				SourceID:     from.ID,
+				StableID:     d.StableID,
+				Version:      from.Version,
+				Revision:     from.Revision,
+				Checksum:     d.Checksum,
 			}
 			if err := record.Create(db.WithContext(ctx).Omit("skill_exclusions")); err != nil {
 				return err

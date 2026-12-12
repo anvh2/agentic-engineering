@@ -90,7 +90,13 @@ func TestContextBuilderResolvesGlobalKnowledge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	profile := team.Profile{ID: "agent-1", Name: "Sam", Username: "sam", Role: "Reviewer", Harness: "Codex"}
+	profile := team.Profile{
+		ID:       "agent-1",
+		Name:     "Sam",
+		Username: "sam",
+		Role:     "Reviewer",
+		Harness:  "Codex",
+	}
 	preview, err := builder.BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{Profile: profile})
 	if err != nil {
 		t.Fatal(err)
@@ -116,7 +122,13 @@ func TestContextBuilderResolvesKnowledgeRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	profile := team.Profile{ID: "agent-2", Name: "Kim", Username: "kim", Role: "Developer", Harness: "Claude"}
+	profile := team.Profile{
+		ID:       "agent-2",
+		Name:     "Kim",
+		Username: "kim",
+		Role:     "Developer",
+		Harness:  "Claude",
+	}
 	preview, err := builder.BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{Profile: profile})
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +155,13 @@ func TestContextBuilderAppliesProjectConfiguration(t *testing.T) {
 			"overview": "Go + Wails desktop agent runtime.",
 		},
 	}
-	profile := team.Profile{ID: "agent-3", Name: "Pat", Username: "pat", Role: "Developer", Harness: "Codex"}
+	profile := team.Profile{
+		ID:       "agent-3",
+		Name:     "Pat",
+		Username: "pat",
+		Role:     "Developer",
+		Harness:  "Codex",
+	}
 	preview, err := builder.BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{
 		Profile: profile,
 		Project: project,
@@ -183,7 +201,13 @@ func TestContextBuilderExcludesDrafts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	profile := team.Profile{ID: "agent-4", Name: "Jamie", Username: "jamie", Role: "Developer", Harness: "Claude"}
+	profile := team.Profile{
+		ID:       "agent-4",
+		Name:     "Jamie",
+		Username: "jamie",
+		Role:     "Developer",
+		Harness:  "Claude",
+	}
 	preview, err := builder.BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{Profile: profile})
 	if err != nil {
 		t.Fatal(err)
@@ -204,7 +228,13 @@ func TestContextBuilderPreviewIsReadOnly(t *testing.T) {
 	ctx := context.Background()
 	db, _, builder := openContextBuilderDB(t)
 
-	profile := team.Profile{ID: "agent-5", Name: "Sasha", Username: "sasha", Role: "Reviewer", Harness: "Codex"}
+	profile := team.Profile{
+		ID:       "agent-5",
+		Name:     "Sasha",
+		Username: "sasha",
+		Role:     "Reviewer",
+		Harness:  "Codex",
+	}
 	if _, err := builder.BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{Profile: profile}); err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +259,13 @@ func TestContextBuilderPreviewIsDeterministic(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	profile := team.Profile{ID: "agent-6", Name: "Robin", Username: "robin", Role: "Developer", Harness: "Claude"}
+	profile := team.Profile{
+		ID:       "agent-6",
+		Name:     "Robin",
+		Username: "robin",
+		Role:     "Developer",
+		Harness:  "Claude",
+	}
 	src := runtimeapi.ExecutionContextSource{Profile: profile}
 
 	p1, err := builder.BuildExecutionContext(ctx, src)

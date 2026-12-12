@@ -84,7 +84,12 @@ func open(t *testing.T, path string) *app {
 		t.Fatal(err)
 	}
 	store := sqlite.NewStore(db)
-	return &app{db: &sqliteHandle{close: db.Close}, registry: teamSvc.NewRegistry(store, logr.Discard()), library: knowledge.NewLibrary(store, logr.Discard()), store: store}
+	return &app{
+		db:       &sqliteHandle{close: db.Close},
+		registry: teamSvc.NewRegistry(store, logr.Discard()),
+		library:  knowledge.NewLibrary(store, logr.Discard()),
+		store:    store,
+	}
 }
 
 func (a *app) close(t *testing.T) {
@@ -156,9 +161,19 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 	// An agent references Lead; the Director adds a custom role and one that
 	// will collide with a future pack role.
 	if err := a.registry.Save(ctx, []team.Profile{{
-		ID: "00000000-0000-4000-8000-000000000001", Name: "Alex", Username: "alex", Role: "Lead", Harness: team.HarnessClaude, Model: "Default",
+		ID:       "00000000-0000-4000-8000-000000000001",
+		Name:     "Alex",
+		Username: "alex",
+		Role:     "Lead",
+		Harness:  team.HarnessClaude,
+		Model:    "Default",
 	}, {
-		ID: "00000000-0000-4000-8000-000000000002", Name: "Andrew", Username: "andrew", Role: "Developer", Harness: team.HarnessClaude, Model: "Default",
+		ID:       "00000000-0000-4000-8000-000000000002",
+		Name:     "Andrew",
+		Username: "andrew",
+		Role:     "Developer",
+		Harness:  team.HarnessClaude,
+		Model:    "Default",
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +264,14 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 	// The execution context uses the SQLite role text once; the role document
 	// that the manifest also marks as bootstrap is not injected again.
 	builder := runtime.NewContextBuilder(a.store, knowledge.BuildKnowledgeContext)
-	profile := team.Profile{ID: "00000000-0000-4000-8000-000000000002", Name: "Andrew", Username: "andrew", Role: "Developer", Harness: team.HarnessClaude, KnowledgeRoot: root}
+	profile := team.Profile{
+		ID:            "00000000-0000-4000-8000-000000000002",
+		Name:          "Andrew",
+		Username:      "andrew",
+		Role:          "Developer",
+		Harness:       team.HarnessClaude,
+		KnowledgeRoot: root,
+	}
 	preview, err := builder.BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{Profile: profile})
 	if err != nil {
 		t.Fatal(err)
@@ -324,7 +346,15 @@ func TestRealPackBootstrapSizeAndNoDuplicateRole(t *testing.T) {
 	builder := runtime.NewContextBuilder(a.store, knowledge.BuildKnowledgeContext)
 	for _, role := range []string{"Architect", "Developer", "Lead", "Reviewer"} {
 		for _, languages := range [][]string{nil, {"go"}, {"go", "typescript"}} {
-			profile := team.Profile{ID: "00000000-0000-4000-8000-0000000000b1", Name: "X", Username: "x", Role: role, Harness: team.HarnessClaude, KnowledgeRoot: root, Languages: languages}
+			profile := team.Profile{
+				ID:            "00000000-0000-4000-8000-0000000000b1",
+				Name:          "X",
+				Username:      "x",
+				Role:          role,
+				Harness:       team.HarnessClaude,
+				KnowledgeRoot: root,
+				Languages:     languages,
+			}
 			preview, err := builder.BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{Profile: profile})
 			if err != nil || preview.KnowledgeVersion == "unavailable" {
 				t.Fatalf("%s %v: %v %s", role, languages, err, preview.KnowledgeStatus)

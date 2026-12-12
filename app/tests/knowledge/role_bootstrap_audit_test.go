@@ -56,8 +56,16 @@ func TestBootstrapPayloadAudit(t *testing.T) {
 		for _, role := range []string{"Developer", "Reviewer"} {
 			for _, languages := range [][]string{{"go"}, {"go", "typescript"}} {
 				preview, err := builder.BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{
-					Profile: team.Profile{ID: "audit", Name: "Audit", Role: role, Harness: "Claude", Languages: languages},
-					Task:    "Fix a failing Go test and update the TypeScript client", Phase: "implement", KnowledgeRoot: root,
+					Profile: team.Profile{
+						ID:        "audit",
+						Name:      "Audit",
+						Role:      role,
+						Harness:   "Claude",
+						Languages: languages,
+					},
+					Task:          "Fix a failing Go test and update the TypeScript client",
+					Phase:         "implement",
+					KnowledgeRoot: root,
 					ManifestFirst: manifestFirst,
 				})
 				if err != nil {
@@ -69,10 +77,19 @@ func TestBootstrapPayloadAudit(t *testing.T) {
 					}
 				}
 				mode := map[bool]string{false: "FULL_BOOTSTRAP", true: "MANIFEST_FIRST"}[manifestFirst]
-				r := row{Mode: mode, Role: role, Languages: languages[0], RoleBytes: len(preview.RoleInstructions),
-					BootstrapBytes: len(preview.BootstrapContent), IndexBytes: len(preview.KnowledgeIndex),
-					EffectiveBytes: len(preview.EffectiveInstructions), Loaded: preview.LoadedDocuments, Available: preview.AvailableDocuments,
-					EffectiveTokensEstimate: preview.EstimatedTokens, EffectiveSHA256: preview.ContextDigest}
+				r := row{
+					Mode:                    mode,
+					Role:                    role,
+					Languages:               languages[0],
+					RoleBytes:               len(preview.RoleInstructions),
+					BootstrapBytes:          len(preview.BootstrapContent),
+					IndexBytes:              len(preview.KnowledgeIndex),
+					EffectiveBytes:          len(preview.EffectiveInstructions),
+					Loaded:                  preview.LoadedDocuments,
+					Available:               preview.AvailableDocuments,
+					EffectiveTokensEstimate: preview.EstimatedTokens,
+					EffectiveSHA256:         preview.ContextDigest,
+				}
 				if len(languages) > 1 {
 					r.Languages += "+" + languages[1]
 				}

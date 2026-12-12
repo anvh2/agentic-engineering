@@ -36,7 +36,13 @@ func TestCrashLeavesRunningTraceThatReconcilesAsInterrupted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	attempt := recorder.Begin(tracing.AttemptInfo{ProjectUID: "p", IssueUID: "i", ExecutionUID: "e", Attempt: 1, Name: "Crash"})
+	attempt := recorder.Begin(tracing.AttemptInfo{
+		ProjectUID:   "p",
+		IssueUID:     "i",
+		ExecutionUID: "e",
+		Attempt:      1,
+		Name:         "Crash",
+	})
 	done := attempt.Start(attempt.Root(), "PREPARATION", "execution.prepare", observability.SourceAeRuntime, "", nil)
 	done.End(observability.SpanStatusSucceeded, nil)
 	attempt.Start(attempt.Root(), "AGENT", "agent.turn", observability.SourceAeRuntime, "turn:1", nil) // never ends
@@ -95,7 +101,13 @@ func TestReplayedTelemetryNeverDoubleCountsUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := int64(10)
-	attempt := recorder.Begin(tracing.AttemptInfo{ProjectUID: "p", IssueUID: "i", ExecutionUID: "e", Attempt: 1, Name: "Replay"})
+	attempt := recorder.Begin(tracing.AttemptInfo{
+		ProjectUID:   "p",
+		IssueUID:     "i",
+		ExecutionUID: "e",
+		Attempt:      1,
+		Name:         "Replay",
+	})
 	model := attempt.Start(attempt.Root(), "MODEL", "model.usage", observability.SourceNativeHarness, "model:t1", nil)
 	for i := 0; i < 3; i++ { // the same events delivered three times
 		attempt.Usage(model, observability.Usage{Provider: "CLAUDE", Model: "m", OutputTokens: &out})
@@ -120,7 +132,13 @@ func TestReplayedTelemetryNeverDoubleCountsUsage(t *testing.T) {
 
 func TestNewProcessContinuesAnAttemptWithoutCollisions(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "observability.duckdb")
-	info := tracing.AttemptInfo{ProjectUID: "p", IssueUID: "i", ExecutionUID: "e", Attempt: 1, Name: "Resume"}
+	info := tracing.AttemptInfo{
+		ProjectUID:   "p",
+		IssueUID:     "i",
+		ExecutionUID: "e",
+		Attempt:      1,
+		Name:         "Resume",
+	}
 	turn := func(recorder *tracing.Recorder) {
 		attempt := recorder.Begin(info)
 		snap := attempt.Agent("agent-1", "Developer", "Claude")

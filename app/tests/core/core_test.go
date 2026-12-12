@@ -182,7 +182,11 @@ func TestReadMessagesScopeOrderCursorAndPaging(t *testing.T) {
 	pc, _ := f.principal(f.claude)
 	px, _ := f.principal(f.codex)
 	for i := 0; i < 3; i++ {
-		if _, err := f.svc.SendMessage(ctx, pc, collaborationapi.SendMessageInput{To: "codex-developer", Body: fmt.Sprint("m", i), IdempotencyKey: fmt.Sprint("k", i)}); err != nil {
+		if _, err := f.svc.SendMessage(ctx, pc, collaborationapi.SendMessageInput{
+			To:             "codex-developer",
+			Body:           fmt.Sprint("m", i),
+			IdempotencyKey: fmt.Sprint("k", i),
+		}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -243,7 +247,11 @@ func TestReadMessagesBoundsOutputWithoutAdvancingPastUnread(t *testing.T) {
 	pc, _ := f.principal(f.claude)
 	px, _ := f.principal(f.codex)
 	for i := range 6 {
-		if _, err := f.svc.SendMessage(ctx, pc, collaborationapi.SendMessageInput{To: "codex-developer", Body: strings.Repeat("x", collaborationapi.MaxMessageBytes), IdempotencyKey: fmt.Sprint("large-", i)}); err != nil {
+		if _, err := f.svc.SendMessage(ctx, pc, collaborationapi.SendMessageInput{
+			To:             "codex-developer",
+			Body:           strings.Repeat("x", collaborationapi.MaxMessageBytes),
+			IdempotencyKey: fmt.Sprint("large-", i),
+		}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -368,21 +376,46 @@ func TestResumedClaudeSessionTotalsAreStoredPerTurn(t *testing.T) {
 	_, first := f.principal(f.claude)
 	i := func(v int64) *int64 { return &v }
 	c := func(v float64) *float64 { return &v }
-	created := agent.Usage{Provider: agent.Claude, Model: "claude-haiku-5-5", NormalizationVersion: 3,
-		UncachedInput: i(18), CacheRead: i(438345), CacheWrite: i(46351), Output: i(3760), CostUSDEstimate: c(0.01553545),
-		SessionCumulative: true, SessionStart: true, PeakContext: i(56090), Raw: json.RawMessage(`{}`)}
-	if err := f.svc.FinishTurn(ctx, first.TurnID, runtimeapi.TurnOutcome{Result: agent.TurnResult{Usage: []agent.Usage{created}, NativeSessionID: first.NativeSessionID}}); err != nil {
+	created := agent.Usage{
+		Provider:             agent.Claude,
+		Model:                "claude-haiku-5-5",
+		NormalizationVersion: 3,
+		UncachedInput:        i(18),
+		CacheRead:            i(438345),
+		CacheWrite:           i(46351),
+		Output:               i(3760),
+		CostUSDEstimate:      c(0.01553545),
+		SessionCumulative:    true,
+		SessionStart:         true,
+		PeakContext:          i(56090),
+		Raw:                  json.RawMessage(`{}`),
+	}
+	if err := f.svc.FinishTurn(ctx, first.TurnID, runtimeapi.TurnOutcome{
+		Result: agent.TurnResult{Usage: []agent.Usage{created}, NativeSessionID: first.NativeSessionID},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	second, err := f.svc.BeginTurn(ctx, f.claude, runtimeapi.TriggerHuman, "complete verification", "", agent.Binary{})
 	if err != nil || second.SessionID != first.SessionID {
 		t.Fatalf("resume: %v", err)
 	}
-	resumed := agent.Usage{Provider: agent.Claude, Model: "claude-haiku-5-5", NormalizationVersion: 3,
-		UncachedInput: i(26), CacheRead: i(679759), CacheWrite: i(55671), Output: i(6372), CostUSDEstimate: c(0.02112039),
-		SessionCumulative: true, PeakContext: i(65410), Raw: json.RawMessage(`{}`),
-		Turn: &agent.TurnTokens{UncachedInput: 8, CacheRead: 241414, CacheWrite: 9320, Output: 2612}}
-	if err := f.svc.FinishTurn(ctx, second.TurnID, runtimeapi.TurnOutcome{Result: agent.TurnResult{Usage: []agent.Usage{resumed}, NativeSessionID: second.NativeSessionID}}); err != nil {
+	resumed := agent.Usage{
+		Provider:             agent.Claude,
+		Model:                "claude-haiku-5-5",
+		NormalizationVersion: 3,
+		UncachedInput:        i(26),
+		CacheRead:            i(679759),
+		CacheWrite:           i(55671),
+		Output:               i(6372),
+		CostUSDEstimate:      c(0.02112039),
+		SessionCumulative:    true,
+		PeakContext:          i(65410),
+		Raw:                  json.RawMessage(`{}`),
+		Turn:                 &agent.TurnTokens{UncachedInput: 8, CacheRead: 241414, CacheWrite: 9320, Output: 2612},
+	}
+	if err := f.svc.FinishTurn(ctx, second.TurnID, runtimeapi.TurnOutcome{
+		Result: agent.TurnResult{Usage: []agent.Usage{resumed}, NativeSessionID: second.NativeSessionID},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	var input, read, write, output, peak int64
@@ -435,8 +468,28 @@ func TestLostClaudeTurnDoesNotUnsettleTheNextTurn(t *testing.T) {
 		coverage string
 		cost     any
 	}{
-		"totals without the lost turn": {total: agent.Usage{UncachedInput: i(30), CacheRead: i(300), CacheWrite: i(60), Output: i(90), CostUSDEstimate: c(0.03)}, coverage: "COMPLETE", cost: 0.02},
-		"totals with the lost turn":    {total: agent.Usage{UncachedInput: i(35), CacheRead: i(350), CacheWrite: i(65), Output: i(95), CostUSDEstimate: c(0.04)}, coverage: "PARTIAL", cost: nil},
+		"totals without the lost turn": {
+			total: agent.Usage{
+				UncachedInput:   i(30),
+				CacheRead:       i(300),
+				CacheWrite:      i(60),
+				Output:          i(90),
+				CostUSDEstimate: c(0.03),
+			},
+			coverage: "COMPLETE",
+			cost:     0.02,
+		},
+		"totals with the lost turn": {
+			total: agent.Usage{
+				UncachedInput:   i(35),
+				CacheRead:       i(350),
+				CacheWrite:      i(65),
+				Output:          i(95),
+				CostUSDEstimate: c(0.04),
+			},
+			coverage: "PARTIAL",
+			cost:     nil,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
@@ -445,8 +498,18 @@ func TestLostClaudeTurnDoesNotUnsettleTheNextTurn(t *testing.T) {
 				return u
 			}
 			_, first := f.principal(f.claude)
-			done := report(agent.Usage{UncachedInput: i(10), CacheRead: i(100), CacheWrite: i(20), Output: i(30), CostUSDEstimate: c(0.01), SessionCumulative: true, SessionStart: true})
-			if err := f.svc.FinishTurn(ctx, first.TurnID, runtimeapi.TurnOutcome{Result: agent.TurnResult{Usage: []agent.Usage{done}, NativeSessionID: first.NativeSessionID}}); err != nil {
+			done := report(agent.Usage{
+				UncachedInput:     i(10),
+				CacheRead:         i(100),
+				CacheWrite:        i(20),
+				Output:            i(30),
+				CostUSDEstimate:   c(0.01),
+				SessionCumulative: true,
+				SessionStart:      true,
+			})
+			if err := f.svc.FinishTurn(ctx, first.TurnID, runtimeapi.TurnOutcome{
+				Result: agent.TurnResult{Usage: []agent.Usage{done}, NativeSessionID: first.NativeSessionID},
+			}); err != nil {
 				t.Fatal(err)
 			}
 			lost, err := f.svc.BeginTurn(ctx, f.claude, runtimeapi.TriggerHuman, "lost", "", agent.Binary{})
@@ -456,7 +519,13 @@ func TestLostClaudeTurnDoesNotUnsettleTheNextTurn(t *testing.T) {
 			if n, err := f.svc.RecoverInterrupted(ctx); err != nil || n != 1 {
 				t.Fatalf("recovered %d turns: %v", n, err)
 			}
-			bound := report(agent.Usage{UncachedInput: i(5), CacheRead: i(50), CacheWrite: i(5), Output: i(5), Partial: true})
+			bound := report(agent.Usage{
+				UncachedInput: i(5),
+				CacheRead:     i(50),
+				CacheWrite:    i(5),
+				Output:        i(5),
+				Partial:       true,
+			})
 			if err := f.svc.RecordLostTurnUsage(ctx, lost.TurnID, []agent.Usage{bound}); err != nil {
 				t.Fatal(err)
 			}
@@ -467,7 +536,9 @@ func TestLostClaudeTurnDoesNotUnsettleTheNextTurn(t *testing.T) {
 			total := report(tc.total)
 			total.SessionCumulative = true
 			total.Turn = &agent.TurnTokens{UncachedInput: 20, CacheRead: 200, CacheWrite: 40, Output: 60}
-			if err := f.svc.FinishTurn(ctx, retry.TurnID, runtimeapi.TurnOutcome{Result: agent.TurnResult{Usage: []agent.Usage{total}, NativeSessionID: retry.NativeSessionID}}); err != nil {
+			if err := f.svc.FinishTurn(ctx, retry.TurnID, runtimeapi.TurnOutcome{
+				Result: agent.TurnResult{Usage: []agent.Usage{total}, NativeSessionID: retry.NativeSessionID},
+			}); err != nil {
 				t.Fatal(err)
 			}
 			var input, output int64

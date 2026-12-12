@@ -232,7 +232,11 @@ func RunProcess(ctx context.Context, spec ProcessSpec) (ProcessResult, error) {
 		readErr = errors.Join(readErr, inputErr)
 	}
 
-	res := ProcessResult{ExitCode: cmd.ProcessState.ExitCode(), StderrTail: tail.String(), Interrupted: interrupted}
+	res := ProcessResult{
+		ExitCode:    cmd.ProcessState.ExitCode(),
+		StderrTail:  tail.String(),
+		Interrupted: interrupted,
+	}
 	return res, errors.Join(readErr, stopErr, waitErr)
 }
 

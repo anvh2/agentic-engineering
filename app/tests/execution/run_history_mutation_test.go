@@ -74,8 +74,12 @@ func runIdentity(runs []workflowapi.Run) [][]string {
 // this record; its sources are never updated.
 func TestRunHistoryKeepsItsConfigurationWhenTheAgentChanges(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex,
-		AssigneeEffort: "high", ReviewerEffort: "xhigh", Languages: []string{"go"}, Description: testCriteria,
+		AssigneeHarness: team.HarnessClaude,
+		ReviewerHarness: team.HarnessCodex,
+		AssigneeEffort:  "high",
+		ReviewerEffort:  "xhigh",
+		Languages:       []string{"go"},
+		Description:     testCriteria,
 	})
 	ctx := context.Background()
 	assignee, reviewer := f.Assignee, f.Reviewer

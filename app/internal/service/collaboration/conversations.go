@@ -66,13 +66,23 @@ func (c *Conversations) Page(ctx context.Context, projectID, issueID string, att
 		logger.Error(err, "Store.ConversationAttempts")
 		return collaborationapi.ConversationPage{}, erp.IssueExecutionFailed
 	}
-	query := collmodel.ConversationQuery{IssueUID: issueID, Attempt: attempt, BeforeSeq: beforeSeq, Limit: min(limit, maxConversationPage)}
+	query := collmodel.ConversationQuery{
+		IssueUID:  issueID,
+		Attempt:   attempt,
+		BeforeSeq: beforeSeq,
+		Limit:     min(limit, maxConversationPage),
+	}
 	messages, hasMore, err := c.store.ConversationMessages(ctx, query)
 	if err != nil {
 		logger.Error(err, "Store.ConversationMessages")
 		return collaborationapi.ConversationPage{}, erp.IssueExecutionFailed
 	}
-	page := collaborationapi.ConversationPage{IssueID: issueID, Attempt: attempt, HasMore: hasMore,
-		Attempts: append([]collmodel.ConversationAttempt{}, attempts...), Messages: append([]collmodel.ConversationMessage{}, messages...)}
+	page := collaborationapi.ConversationPage{
+		IssueID:  issueID,
+		Attempt:  attempt,
+		HasMore:  hasMore,
+		Attempts: append([]collmodel.ConversationAttempt{}, attempts...),
+		Messages: append([]collmodel.ConversationMessage{}, messages...),
+	}
 	return page, nil
 }

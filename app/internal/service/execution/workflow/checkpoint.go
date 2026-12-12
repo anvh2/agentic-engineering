@@ -457,7 +457,11 @@ func (s *Service) reconcileLostTurns(ctx context.Context, e *execution) error {
 			}
 		}
 		run.CommandTelemetry, run.CommandTelemetryReason, run.CommandsReconciled = result.State, result.Reason, len(result.Missing)
-		report := runtimeapi.TurnReport{CommandTelemetry: result.State, CommandTelemetryReason: result.Reason, CommandsReconciled: len(result.Missing)}
+		report := runtimeapi.TurnReport{
+			CommandTelemetry:       result.State,
+			CommandTelemetryReason: result.Reason,
+			CommandsReconciled:     len(result.Missing),
+		}
 		if note := commandTelemetryNote(p.profile.Name, report); note != "" {
 			s.recordLocked(e, "telemetry", "Runtime", note)
 		}

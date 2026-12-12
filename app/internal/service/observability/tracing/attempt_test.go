@@ -200,14 +200,16 @@ func TestEventOnceKeysAreScopedToTheTurnAndStable(t *testing.T) {
 // A persistence failure of a keyed observation is reported as loss and the
 // submission can be retried; it is never acknowledged as stored.
 func TestEventOncePersistenceFailureIsReported(t *testing.T) {
-	sink := &fakeSink{fail: func(b observability.Batch) error {
-		for _, e := range b.Events {
-			if e.Name == "model.request" {
-				return errors.New("disk full")
+	sink := &fakeSink{
+		fail: func(b observability.Batch) error {
+			for _, e := range b.Events {
+				if e.Name == "model.request" {
+					return errors.New("disk full")
+				}
 			}
-		}
-		return nil
-	}}
+			return nil
+		},
+	}
 	r := newRecorder(t, sink, Config{Retries: 1, RetryBackoff: time.Millisecond, FlushInterval: time.Hour})
 	a := r.Begin(info())
 	turn := a.Start(a.Root(), "AGENT", "agent.turn", observability.SourceAeRuntime, "turn:1", nil)

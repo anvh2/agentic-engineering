@@ -42,7 +42,11 @@ func TestATurnThatPassesALimitWaitsForTheDirector(t *testing.T) {
 		"turn time":        {limits: workflow.TurnLimits{Duration: 2 * time.Second}, want: erp.TurnTimeReached},
 		"silence":          {limits: workflow.TurnLimits{Silence: 2 * time.Second}, want: erp.TurnSilent},
 		"repeated failure": {events: failures(3), want: erp.TurnFailureRepeated},
-		"tool calls":       {limits: workflow.TurnLimits{ToolCalls: 2}, events: failures(2 + 1)[:5], want: erp.TurnToolCallsReached},
+		"tool calls": {
+			limits: workflow.TurnLimits{ToolCalls: 2},
+			events: failures(2 + 1)[:5],
+			want:   erp.TurnToolCallsReached,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := execfixture.New(t, execfixture.Options{Description: testCriteria, MCP: true, Limits: test.limits})

@@ -53,7 +53,12 @@ func TestBothProfilesKeepNativeDefaultsWithoutOwnerOverrides(t *testing.T) {
 	for _, profile := range []string{configuration.NativeProfileNative, configuration.NativeProfileLean} {
 		t.Run(profile, func(t *testing.T) {
 			preferences := &rolePreferences{excluded: map[string][]string{}}
-			f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Description: testCriteria, RolePreferences: preferences.read})
+			f := execfixture.New(t, execfixture.Options{
+				AssigneeHarness: "Claude",
+				ReviewerHarness: "Codex",
+				Description:     testCriteria,
+				RolePreferences: preferences.read,
+			})
 			f.SetNativeProfile(t, profile)
 			f.AssigneeAdapter().Queue(f.Implement(change))
 			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
@@ -76,7 +81,12 @@ func TestBothProfilesKeepNativeDefaultsWithoutOwnerOverrides(t *testing.T) {
 func TestRolePreferencesApplyOnlyToTheirRole(t *testing.T) {
 	preferences := &rolePreferences{excluded: map[string][]string{}}
 	preferences.set("Developer", "CLAUDE", "ui-ux-pro-max")
-	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Claude", Description: testCriteria, RolePreferences: preferences.read})
+	f := execfixture.New(t, execfixture.Options{
+		AssigneeHarness: "Claude",
+		ReviewerHarness: "Claude",
+		Description:     testCriteria,
+		RolePreferences: preferences.read,
+	})
 	rejectAndApprove(f)
 	f.Start(t)
 	f.Wait(t, workflowapi.PhaseInReview)
@@ -121,7 +131,12 @@ func specsWith(f *execfixture.Fixture, access agent.Access) []agent.TurnSpec {
 // skills listed. The other role's session is unaffected.
 func TestRolePreferenceChangeStartsANewSession(t *testing.T) {
 	preferences := &rolePreferences{excluded: map[string][]string{}}
-	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Description: testCriteria, RolePreferences: preferences.read})
+	f := execfixture.New(t, execfixture.Options{
+		AssigneeHarness: "Claude",
+		ReviewerHarness: "Codex",
+		Description:     testCriteria,
+		RolePreferences: preferences.read,
+	})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	rejected := f.Review(collmodel.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil)
 	review := rejected.Do
@@ -152,7 +167,12 @@ func TestRolePreferenceChangeStartsANewSession(t *testing.T) {
 func TestUnenforceableOverrideIsRefusedNotDropped(t *testing.T) {
 	preferences := &rolePreferences{excluded: map[string][]string{}}
 	preferences.set("Developer", "CODEX", "comfy")
-	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Codex", ReviewerHarness: "Claude", Description: testCriteria, RolePreferences: preferences.read})
+	f := execfixture.New(t, execfixture.Options{
+		AssigneeHarness: "Codex",
+		ReviewerHarness: "Claude",
+		Description:     testCriteria,
+		RolePreferences: preferences.read,
+	})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)
 	f.Wait(t, workflowapi.PhaseFailed)
@@ -169,7 +189,12 @@ func TestLaunchPreviewMatchesExecution(t *testing.T) {
 		t.Run(profile, func(t *testing.T) {
 			preferences := &rolePreferences{excluded: map[string][]string{}}
 			preferences.set("Developer", "CLAUDE", "ui-ux-pro-max")
-			f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Description: testCriteria, RolePreferences: preferences.read})
+			f := execfixture.New(t, execfixture.Options{
+				AssigneeHarness: "Claude",
+				ReviewerHarness: "Codex",
+				Description:     testCriteria,
+				RolePreferences: preferences.read,
+			})
 			f.SetNativeProfile(t, profile)
 			preview, err := f.Launcher.Preview(context.Background(), "CLAUDE", []string{"ui-ux-pro-max"})
 			if err != nil || preview.Refusal != "" {
@@ -204,7 +229,12 @@ func TestLaunchPreviewMatchesExecution(t *testing.T) {
 func TestUnenforceableReviewerOverrideFailsPreflightBeforeDispatch(t *testing.T) {
 	preferences := &rolePreferences{excluded: map[string][]string{}}
 	preferences.set("Reviewer", "CODEX", "comfy", "find-skills")
-	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Description: testCriteria, RolePreferences: preferences.read})
+	f := execfixture.New(t, execfixture.Options{
+		AssigneeHarness: "Claude",
+		ReviewerHarness: "Codex",
+		Description:     testCriteria,
+		RolePreferences: preferences.read,
+	})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)
 	failed := f.Wait(t, workflowapi.PhaseFailed)
@@ -226,7 +256,12 @@ func TestUnenforceableReviewerOverrideFailsPreflightBeforeDispatch(t *testing.T)
 // with the same actionable report, not as a generic failure.
 func TestUnenforceableOverrideSavedMidRunIsReported(t *testing.T) {
 	preferences := &rolePreferences{excluded: map[string][]string{}}
-	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Description: testCriteria, RolePreferences: preferences.read})
+	f := execfixture.New(t, execfixture.Options{
+		AssigneeHarness: "Claude",
+		ReviewerHarness: "Codex",
+		Description:     testCriteria,
+		RolePreferences: preferences.read,
+	})
 	implement := f.Implement(change)
 	do := implement.Do
 	implement.Do = func(ctx context.Context, spec agent.TurnSpec) error {

@@ -70,7 +70,11 @@ func (s *Service) Merge(ctx context.Context, issueUID, path, head string) error 
 		return erp.DeliveryNotMergeable
 	}
 	set := delivery.Fields{MergeAuthorizedHead: pointer(head), NextCheckAt: pointer(s.now())}
-	authorizedEvent := delivery.Event{Kind: "MERGE_AUTHORIZED", Actor: delivery.ActorDirector, Summary: fmt.Sprintf("Authorized the merge of pull request #%d at its exact head %s.", repository.PullRequest.Number, shortID(head))}
+	authorizedEvent := delivery.Event{
+		Kind:    "MERGE_AUTHORIZED",
+		Actor:   delivery.ActorDirector,
+		Summary: fmt.Sprintf("Authorized the merge of pull request #%d at its exact head %s.", repository.PullRequest.Number, shortID(head)),
+	}
 	merging, err := s.move(ctx, group, repository, delivery.Merging, set, authorizedEvent)
 	if err != nil {
 		return err
@@ -117,8 +121,15 @@ func (s *Service) Retry(ctx context.Context, issueUID, path, revision string) er
 		From:                     repository.Status,
 		To:                       delivery.Pending,
 		ExpectedRecoveryRevision: &expected,
-		Set:                      delivery.Fields{Recovery: &delivery.Recovery{Class: delivery.RecoveryNone}, MergeAuthorizedHead: pointer("")},
-		Event:                    delivery.Event{Kind: "RETRY_REQUESTED", Actor: delivery.ActorDirector, Summary: "Retrying the reviewed delivery of " + repository.Path + ". No agent is started."},
+		Set: delivery.Fields{
+			Recovery:            &delivery.Recovery{Class: delivery.RecoveryNone},
+			MergeAuthorizedHead: pointer(""),
+		},
+		Event: delivery.Event{
+			Kind:    "RETRY_REQUESTED",
+			Actor:   delivery.ActorDirector,
+			Summary: "Retrying the reviewed delivery of " + repository.Path + ". No agent is started.",
+		},
 	}
 	if _, err := s.store.ChangeRepository(ctx, change); errors.Is(err, store.ErrStale) {
 		return erp.DeliveryRetryRefused

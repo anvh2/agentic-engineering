@@ -104,13 +104,23 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 		result.Recipients = append(result.Recipients, p.profile.Username)
 	}
 	if e.view.ObjectiveID == "" {
-		e.queued = append(e.queued, queuedComment{ID: requestID, Body: body, AgentIDs: agentIDs, Typed: attempt > 0, Attempt: e.view.Attempt})
+		e.queued = append(e.queued, queuedComment{
+			ID:       requestID,
+			Body:     body,
+			AgentIDs: agentIDs,
+			Typed:    attempt > 0,
+			Attempt:  e.view.Attempt,
+		})
 		result.Delivery = "on_retry"
 		if e.running {
 			result.Delivery = "queued"
 		}
 		e.commentsSeen[requestID] = true
-		e.receipts[requestID] = commentReceipt{Digest: digest, Delivery: result.Delivery, Recipients: slices.Clone(result.Recipients)}
+		e.receipts[requestID] = commentReceipt{
+			Digest:     digest,
+			Delivery:   result.Delivery,
+			Recipients: slices.Clone(result.Recipients),
+		}
 		s.recordLocked(e, "comment", "Director", body)
 		err := s.persistLocked(e)
 		if err != nil {
@@ -147,7 +157,11 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 	s.recordLocked(e, "comment", "Director", body)
 	// The receipt is stored with the same checkpoint that records the outcome.
 	remember := func() {
-		e.receipts[requestID] = commentReceipt{Digest: digest, Delivery: result.Delivery, Recipients: slices.Clone(result.Recipients)}
+		e.receipts[requestID] = commentReceipt{
+			Digest:     digest,
+			Delivery:   result.Delivery,
+			Recipients: slices.Clone(result.Recipients),
+		}
 	}
 	if s.executions[issueID] != e || e.view.Phase == workflowapi.PhaseAccepting || e.view.Phase == workflowapi.PhaseAccepted || len(targets) == 0 {
 		remember()

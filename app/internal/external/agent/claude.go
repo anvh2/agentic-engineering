@@ -35,7 +35,11 @@ type ClaudeAdapter struct{}
 // it is granted by name and nothing else is: without it `go test` cannot
 // initialize its cache, and the turn cannot verify Go work (D-03).
 func claudeSandboxSettings(cacheDirectory string) (*claudeSandboxSettingsValue, error) {
-	sandbox := &claudeSandboxSettingsValue{Enabled: true, AutoAllowBashIfSandboxed: true, AllowUnsandboxedCommands: false}
+	sandbox := &claudeSandboxSettingsValue{
+		Enabled:                  true,
+		AutoAllowBashIfSandboxed: true,
+		AllowUnsandboxedCommands: false,
+	}
 	if cacheDirectory != "" {
 		if !filepath.IsAbs(cacheDirectory) || filepath.Clean(cacheDirectory) != cacheDirectory || filepath.Dir(cacheDirectory) == cacheDirectory {
 			return nil, errors.New("the build cache directory must be a clean absolute path below the root")
@@ -201,8 +205,13 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 		}
 	}
 	defer func() { turnResult.TelemetryDegraded = telemetryDegraded }()
-	stream := &claudeStream{token: spec.Token, emit: emit, resumed: spec.NativeSessionID != "", fresh: true,
-		transcript: newClaudeTranscript(ClaudeHomes())}
+	stream := &claudeStream{
+		token:      spec.Token,
+		emit:       emit,
+		resumed:    spec.NativeSessionID != "",
+		fresh:      true,
+		transcript: newClaudeTranscript(ClaudeHomes()),
+	}
 	result, err := RunProcess(ctx, ProcessSpec{
 		LeaseFiles: spec.LeaseFiles,
 		Path:       spec.Binary.Path,
@@ -394,7 +403,11 @@ func (s *claudeStream) keepObservedRequests() {
 		for _, u := range s.reported {
 			u.Partial, u.SessionCumulative, u.SessionStart = true, false, false
 			if sum := byModel[u.Model]; sum != nil {
-				sum.add(inputCounters{Input: value(u.UncachedInput), CacheRead: value(u.CacheRead), CacheWrite: value(u.CacheWrite)})
+				sum.add(inputCounters{
+					Input:      value(u.UncachedInput),
+					CacheRead:  value(u.CacheRead),
+					CacheWrite: value(u.CacheWrite),
+				})
 				u.UncachedInput, u.CacheRead, u.CacheWrite, u.PeakContext = &sum.Input, &sum.CacheRead, &sum.CacheWrite, &peak
 				delete(byModel, u.Model)
 			}
@@ -404,9 +417,15 @@ func (s *claudeStream) keepObservedRequests() {
 	for _, model := range slices.Sorted(maps.Keys(byModel)) {
 		sum, top := byModel[model], peak
 		u := Usage{
-			Provider: Claude, Model: model, NormalizationVersion: NormalizationVersion,
-			UncachedInput: &sum.Input, CacheRead: &sum.CacheRead, CacheWrite: &sum.CacheWrite,
-			PeakContext: &top, Partial: true, Raw: json.RawMessage(`null`),
+			Provider:             Claude,
+			Model:                model,
+			NormalizationVersion: NormalizationVersion,
+			UncachedInput:        &sum.Input,
+			CacheRead:            &sum.CacheRead,
+			CacheWrite:           &sum.CacheWrite,
+			PeakContext:          &top,
+			Partial:              true,
+			Raw:                  json.RawMessage(`null`),
 		}
 		for _, r := range s.reported {
 			if r.Model == model && r.Turn != nil {
@@ -746,7 +765,11 @@ func (s *claudeStream) scope(usage []Usage, event claudeEvent) []Usage {
 	if s.resultInput == nil || *s.resultInput != sum {
 		return usage // the terminal usage is not this turn's either: unproven
 	}
-	reported := inputCounters{Input: value(usage[main].UncachedInput), CacheRead: value(usage[main].CacheRead), CacheWrite: value(usage[main].CacheWrite)}
+	reported := inputCounters{
+		Input:      value(usage[main].UncachedInput),
+		CacheRead:  value(usage[main].CacheRead),
+		CacheWrite: value(usage[main].CacheWrite),
+	}
 	switch {
 	case reported == sum:
 		if !s.resumed {
@@ -772,7 +795,12 @@ func (s *claudeStream) scope(usage []Usage, event claudeEvent) []Usage {
 		for i := range usage {
 			usage[i].SessionCumulative = true
 		}
-		usage[main].Turn = &TurnTokens{UncachedInput: sum.Input, CacheRead: sum.CacheRead, CacheWrite: sum.CacheWrite, Output: output}
+		usage[main].Turn = &TurnTokens{
+			UncachedInput: sum.Input,
+			CacheRead:     sum.CacheRead,
+			CacheWrite:    sum.CacheWrite,
+			Output:        output,
+		}
 	}
 	return usage
 }

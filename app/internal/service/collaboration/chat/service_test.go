@@ -59,7 +59,9 @@ func TestChatRefusesUnenforceableExclusions(t *testing.T) {
 	service.UseHistory(&memoryHistory{})
 	service.UsePreferences(preferenceStore{"Developer/CODEX": {"comfy"}}.read)
 	result := service.RunAgentPrompt(context.Background(), chatapi.AgentPrompt{
-		Harness: "Codex", Author: "Dev", Text: "hello",
+		Harness:   "Codex",
+		Author:    "Dev",
+		Text:      "hello",
 		Knowledge: knowledgeapi.KnowledgeContextRequest{AgentID: "agent-1", Role: "Developer"},
 	}, chatapi.Events{})
 	if !strings.Contains(result.Error, "cannot enforce") || pool.got.Harness != "" {
@@ -90,7 +92,12 @@ func TestRunACPPassesTheConfiguredModel(t *testing.T) {
 
 func TestRunACPReportsModelFailuresActionably(t *testing.T) {
 	for _, cause := range []error{acpclient.ErrModelUnsupported, acpclient.ErrModelSelectionUnavailable, acpclient.ErrModelNotApplied} {
-		modelErr := &acpclient.ModelError{Harness: "Claude", Requested: "gpt-9", Available: []string{"Sonnet", "Opus"}, Err: cause}
+		modelErr := &acpclient.ModelError{
+			Harness:   "Claude",
+			Requested: "gpt-9",
+			Available: []string{"Sonnet", "Opus"},
+			Err:       cause,
+		}
 		pool := &scriptedACP{err: fmt.Errorf("start session: %w", modelErr)}
 		service := New(Config{}, logr.Discard(), pool, knowledge.BuildKnowledgeContext)
 		result := service.runACP(context.Background(), acpclient.Prompt{Harness: "Claude", Model: "gpt-9"}, &chatStream{name: "Claude"}, nil)

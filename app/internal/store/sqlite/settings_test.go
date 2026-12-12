@@ -31,7 +31,13 @@ func TestDesktopSettingsTypedPersistenceAcrossReopen(t *testing.T) {
 		t.Fatalf("unexpected initial settings: %+v", initial)
 	}
 
-	want := configuration.DesktopSettings{BudgetCents: 1234, Currency: "USD", BudgetEnforcement: configuration.BudgetEnforcementHard, NativeProfile: configuration.NativeProfileLean, KnowledgeLoading: configuration.KnowledgeFullBootstrap}
+	want := configuration.DesktopSettings{
+		BudgetCents:       1234,
+		Currency:          "USD",
+		BudgetEnforcement: configuration.BudgetEnforcementHard,
+		NativeProfile:     configuration.NativeProfileLean,
+		KnowledgeLoading:  configuration.KnowledgeFullBootstrap,
+	}
 	if err := coord.SaveDesktopSettings(ctx, want); err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +189,13 @@ func TestBudgetUpgradeKeepsCents(t *testing.T) {
 	db := upgradeFrom021(t,
 		"INSERT INTO desktop_settings(id, approval, budget, budget_cents, currency) VALUES (1, 1, 12.34, 1234, 'USD')")
 	got, err := NewStore(db).DesktopSettings(context.Background())
-	if err != nil || got != (configuration.DesktopSettings{BudgetCents: 1234, Currency: "USD", BudgetEnforcement: configuration.BudgetEnforcementWarn, NativeProfile: configuration.NativeProfileNative, KnowledgeLoading: configuration.KnowledgeManifestFirst}) {
+	if err != nil || got != (configuration.DesktopSettings{
+		BudgetCents:       1234,
+		Currency:          "USD",
+		BudgetEnforcement: configuration.BudgetEnforcementWarn,
+		NativeProfile:     configuration.NativeProfileNative,
+		KnowledgeLoading:  configuration.KnowledgeManifestFirst,
+	}) {
 		t.Fatalf("upgraded budget = %+v, %v", got, err)
 	}
 	var columns int
@@ -239,7 +251,13 @@ func TestSettingsMigrationCarriesBudgetPathsAndSelection(t *testing.T) {
 	store := NewStore(db)
 
 	got, err := store.DesktopSettings(ctx)
-	want := configuration.DesktopSettings{BudgetCents: 2500, Currency: "USD", BudgetEnforcement: "HARD", NativeProfile: "LEAN", KnowledgeLoading: "FULL_BOOTSTRAP"}
+	want := configuration.DesktopSettings{
+		BudgetCents:       2500,
+		Currency:          "USD",
+		BudgetEnforcement: "HARD",
+		NativeProfile:     "LEAN",
+		KnowledgeLoading:  "FULL_BOOTSTRAP",
+	}
 	if err != nil || got != want {
 		t.Fatalf("settings = %+v, %v; want %+v", got, err, want)
 	}

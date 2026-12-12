@@ -56,18 +56,36 @@ func (f *fakeCore) record(p runtimemodel.Principal) error {
 	return f.err
 }
 func (f *fakeCore) SendMessage(_ context.Context, p runtimemodel.Principal, in collaborationapi.SendMessageInput) (collmodel.Message, error) {
-	return collmodel.Message{Seq: 7, ID: p.ObjectiveID + "-message", From: p.Username, To: in.To, Body: in.Body, ObjectiveID: p.ObjectiveID}, f.record(p)
+	return collmodel.Message{
+		Seq:         7,
+		ID:          p.ObjectiveID + "-message",
+		From:        p.Username,
+		To:          in.To,
+		Body:        in.Body,
+		ObjectiveID: p.ObjectiveID,
+	}, f.record(p)
 }
 func (f *fakeCore) ReadMessages(_ context.Context, p runtimemodel.Principal, after int64, limit int) (collaborationapi.MessagePage, error) {
-	messages := []collmodel.Message{{Seq: after + 1, ID: "m1", ObjectiveID: p.ObjectiveID, From: "bob", Body: "hello"}}
+	messages := []collmodel.Message{{
+		Seq:         after + 1,
+		ID:          "m1",
+		ObjectiveID: p.ObjectiveID,
+		From:        "bob",
+		Body:        "hello",
+	}}
 	return collaborationapi.MessagePage{Messages: messages, NextAfter: after + 1}, f.record(p)
 }
 func (f *fakeCore) GetObjective(_ context.Context, p runtimemodel.Principal) (runtimemodel.ObjectiveView, error) {
 	return runtimemodel.ObjectiveView{ID: p.ObjectiveID}, f.record(p)
 }
 func (f *fakeCore) SubmitReview(_ context.Context, p runtimemodel.Principal, in collaborationapi.SubmitReviewInput) (collmodel.Review, error) {
-	return collmodel.Review{ID: p.ObjectiveID + "-review", ObjectiveID: p.ObjectiveID, Verdict: in.Verdict, Summary: in.Summary,
-		Verification: in.Verification}, f.record(p)
+	return collmodel.Review{
+		ID:           p.ObjectiveID + "-review",
+		ObjectiveID:  p.ObjectiveID,
+		Verdict:      in.Verdict,
+		Summary:      in.Summary,
+		Verification: in.Verification,
+	}, f.record(p)
 }
 func handler(t *testing.T, f *fakeCore) http.Handler {
 	t.Helper()

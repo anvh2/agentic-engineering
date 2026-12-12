@@ -21,7 +21,12 @@ func (CodexAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (r
 	}
 	leaseFiles := append([]*os.File(nil), spec.LeaseFiles...)
 	env := map[string]string{TokenEnv: spec.Token}
-	stream := &codexStream{token: spec.Token, emit: emit, homes: CodexHomes(env["CODEX_HOME"]), started: time.Now()}
+	stream := &codexStream{
+		token:   spec.Token,
+		emit:    emit,
+		homes:   CodexHomes(env["CODEX_HOME"]),
+		started: time.Now(),
+	}
 	outcome, err := RunProcess(ctx, ProcessSpec{
 		LeaseFiles: leaseFiles,
 		Path:       spec.Binary.Path,

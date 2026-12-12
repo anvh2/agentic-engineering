@@ -6,7 +6,10 @@ import (
 )
 
 func TestObservedModelReadsOnlyTheInitEvent(t *testing.T) {
-	init := Event{Type: "system", Raw: json.RawMessage(`{"type":"system","subtype":"init","model":"claude-haiku-4-5-20251001","session_id":"s"}`)}
+	init := Event{
+		Type: "system",
+		Raw:  json.RawMessage(`{"type":"system","subtype":"init","model":"claude-haiku-4-5-20251001","session_id":"s"}`),
+	}
 	if got, ok := ObservedModel(init); !ok || got != "claude-haiku-4-5-20251001" {
 		t.Fatalf("init model = %q, %v", got, ok)
 	}
@@ -74,11 +77,17 @@ func TestObservedEffortRequiresProviderResponse(t *testing.T) {
 }
 
 func TestObservedCompactionRecognizesNativeReports(t *testing.T) {
-	claude := Event{Type: "system", Raw: json.RawMessage(`{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto","pre_tokens":151000}}`)}
+	claude := Event{
+		Type: "system",
+		Raw:  json.RawMessage(`{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto","pre_tokens":151000}}`),
+	}
 	if c, ok := ObservedCompaction(claude); !ok || c.Trigger != "auto" || c.PreTokens == nil || *c.PreTokens != 151000 {
 		t.Fatalf("Claude compact_boundary: %+v %v", c, ok)
 	}
-	codex := Event{Type: compactionEvent, Raw: json.RawMessage(`{"type":"context.compacted","trigger":"native"}`)}
+	codex := Event{
+		Type: compactionEvent,
+		Raw:  json.RawMessage(`{"type":"context.compacted","trigger":"native"}`),
+	}
 	if c, ok := ObservedCompaction(codex); !ok || c.Trigger != "native" || c.PreTokens != nil {
 		t.Fatalf("Codex thread/compacted: %+v %v", c, ok)
 	}

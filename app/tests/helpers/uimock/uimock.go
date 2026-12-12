@@ -56,7 +56,9 @@ func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 func connect(ctx context.Context, spec agent.TurnSpec) (*client, error) {
 	c := sdk.NewClient(&sdk.Implementation{Name: "uimock", Version: "1"}, nil)
 	session, err := c.Connect(ctx, &sdk.StreamableClientTransport{
-		Endpoint: spec.MCPURL, HTTPClient: &http.Client{Transport: bearer(spec.Token)}, DisableStandaloneSSE: true,
+		Endpoint:             spec.MCPURL,
+		HTTPClient:           &http.Client{Transport: bearer(spec.Token)},
+		DisableStandaloneSSE: true,
 	}, nil)
 	if err != nil {
 		return nil, fmt.Errorf("connect MCP: %w", err)
@@ -158,8 +160,14 @@ func (a *Agent) Run(ctx context.Context, spec agent.TurnSpec, emit func(agent.Ev
 		NativeSessionID: session,
 		FinalText:       final,
 		Usage: []agent.Usage{{
-			Provider: a.KindValue, Model: "agentmock", UncachedInput: &in, CacheRead: &cache, CacheWrite: &cache,
-			Output: &out, CostUSDEstimate: &cost, NormalizationVersion: agent.NormalizationVersion,
+			Provider:             a.KindValue,
+			Model:                "agentmock",
+			UncachedInput:        &in,
+			CacheRead:            &cache,
+			CacheWrite:           &cache,
+			Output:               &out,
+			CostUSDEstimate:      &cost,
+			NormalizationVersion: agent.NormalizationVersion,
 		}},
 	}, nil
 }

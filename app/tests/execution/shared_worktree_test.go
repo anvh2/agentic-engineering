@@ -69,13 +69,25 @@ func TestChangeDuringReviewDiscardsTheVerdict(t *testing.T) {
 		name, file string
 		work       func(dir string) error
 	}{
-		{name: "edit", file: "hello.txt", work: func(dir string) error {
-			return os.WriteFile(filepath.Join(dir, "hello.txt"), []byte("by the reviewer\n"), 0o600)
-		}},
-		{name: "add", file: "coverage.out", work: func(dir string) error {
-			return os.WriteFile(filepath.Join(dir, "coverage.out"), []byte("mode: set\n"), 0o600)
-		}},
-		{name: "delete", file: "hello.txt", work: func(dir string) error { return os.Remove(filepath.Join(dir, "hello.txt")) }},
+		{
+			name: "edit",
+			file: "hello.txt",
+			work: func(dir string) error {
+				return os.WriteFile(filepath.Join(dir, "hello.txt"), []byte("by the reviewer\n"), 0o600)
+			},
+		},
+		{
+			name: "add",
+			file: "coverage.out",
+			work: func(dir string) error {
+				return os.WriteFile(filepath.Join(dir, "coverage.out"), []byte("mode: set\n"), 0o600)
+			},
+		},
+		{
+			name: "delete",
+			file: "hello.txt",
+			work: func(dir string) error { return os.Remove(filepath.Join(dir, "hello.txt")) },
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := execfixture.New(t, execfixture.Options{})

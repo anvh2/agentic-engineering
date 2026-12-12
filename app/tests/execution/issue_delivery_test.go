@@ -203,7 +203,12 @@ func TestRemoteDeliveryWithoutAUsableRemoteIsRefusedAndAcceptsNothing(t *testing
 	if err != nil || len(preview.Blockers) == 0 {
 		t.Fatalf("preview = %+v, %v: a repository without a remote must block", preview, err)
 	}
-	choice := workflowapi.DeliveryChoice{Policy: delivery.PullRequests, PlanRevision: preview.Revision, RemoteAuthorized: true, DependencyConfirmed: true}
+	choice := workflowapi.DeliveryChoice{
+		Policy:              delivery.PullRequests,
+		PlanRevision:        preview.Revision,
+		RemoteAuthorized:    true,
+		DependencyConfirmed: true,
+	}
 	if _, err := f.Service.AcceptWithDelivery(context.Background(), f.IssueID, "", choice); !errors.Is(err, erp.DeliveryInvalid) {
 		t.Fatalf("AcceptWithDelivery() = %v", err)
 	}
@@ -229,8 +234,9 @@ func TestAPlanTheDirectorDidNotReviewIsRefused(t *testing.T) {
 
 func TestDeliveryNeedsIsolatedWorkspaces(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
-		Description: testCriteria, Policy: workmodel.Current,
-		Delivery: &execfixture.Delivery{Provider: noRemote{t}, Registry: noRegistry{}},
+		Description: testCriteria,
+		Policy:      workmodel.Current,
+		Delivery:    &execfixture.Delivery{Provider: noRemote{t}, Registry: noRegistry{}},
 	})
 	reviewedChange(t, f)
 	preview, err := f.Service.PreviewDelivery(context.Background(), f.IssueID, delivery.LocalCommits)

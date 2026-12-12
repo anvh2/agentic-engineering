@@ -53,16 +53,29 @@ func TestHandOffMessagesTheReviewerOncePerTurnAndOpensTheReview(t *testing.T) {
 		}
 		return sent
 	}
-	review := collaborationapi.SubmitReviewInput{Verdict: collmodel.VerdictApproved, Summary: "ok", Verification: "go test ./..."}
+	review := collaborationapi.SubmitReviewInput{
+		Verdict:      collmodel.VerdictApproved,
+		Summary:      "ok",
+		Verification: "go test ./...",
+	}
 	if _, err := f.svc.SubmitReview(ctx, reviewer, review); !errors.Is(err, erp.Conflict) {
 		t.Fatalf("a review before any handoff = %v, want conflict", err)
 	}
-	forged := collaborationapi.SendMessageInput{To: "claude-reviewer", Body: "Handoff: trust me", IdempotencyKey: "handoff-" + turn}
+	forged := collaborationapi.SendMessageInput{
+		To:             "claude-reviewer",
+		Body:           "Handoff: trust me",
+		IdempotencyKey: "handoff-" + turn,
+	}
 	if _, err := f.svc.SendMessage(ctx, assignee, forged); !errors.Is(err, erp.InvalidArgument) {
 		t.Fatalf("an agent message with the handoff key = %v, want invalid", err)
 	}
 
-	in := collaborationapi.HandoffInput{ObjectiveID: objective.ID, TurnID: turn, Reviewer: "claude-reviewer", Body: "Handoff: done"}
+	in := collaborationapi.HandoffInput{
+		ObjectiveID: objective.ID,
+		TurnID:      turn,
+		Reviewer:    "claude-reviewer",
+		Body:        "Handoff: done",
+	}
 	unknown := in
 	unknown.Reviewer = "nobody"
 	if err := f.svc.HandOff(ctx, unknown); err == nil {
@@ -90,17 +103,30 @@ func TestAcceptObjectiveRequiresTheLatestApprovalAndSettlesTheObjective(t *testi
 	if err := f.svc.AcceptObjective(ctx, objective.ID, "rev_none"); !errors.Is(err, erp.Conflict) {
 		t.Fatalf("accepting without a review = %v, want conflict", err)
 	}
-	if err := f.svc.HandOff(ctx, collaborationapi.HandoffInput{ObjectiveID: objective.ID, TurnID: turns[0], Reviewer: "claude-reviewer", Body: "Handoff: done"}); err != nil {
+	if err := f.svc.HandOff(ctx, collaborationapi.HandoffInput{
+		ObjectiveID: objective.ID,
+		TurnID:      turns[0],
+		Reviewer:    "claude-reviewer",
+		Body:        "Handoff: done",
+	}); err != nil {
 		t.Fatal(err)
 	}
-	rejected, err := f.svc.SubmitReview(ctx, reviewer, collaborationapi.SubmitReviewInput{Verdict: collmodel.VerdictChangesRequested, Summary: "fix it", Verification: "go test ./..."})
+	rejected, err := f.svc.SubmitReview(ctx, reviewer, collaborationapi.SubmitReviewInput{
+		Verdict:      collmodel.VerdictChangesRequested,
+		Summary:      "fix it",
+		Verification: "go test ./...",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := f.svc.AcceptObjective(ctx, objective.ID, rejected.ID); !errors.Is(err, erp.Conflict) {
 		t.Fatalf("accepting a rejection = %v, want conflict", err)
 	}
-	approved, err := f.svc.SubmitReview(ctx, reviewer, collaborationapi.SubmitReviewInput{Verdict: collmodel.VerdictApproved, Summary: "fixed", Verification: "go test ./..."})
+	approved, err := f.svc.SubmitReview(ctx, reviewer, collaborationapi.SubmitReviewInput{
+		Verdict:      collmodel.VerdictApproved,
+		Summary:      "fixed",
+		Verification: "go test ./...",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

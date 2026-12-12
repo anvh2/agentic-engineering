@@ -23,7 +23,10 @@ func TestRequestAndToolEventsAreEmittedBeforeTheTurnEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: teammodel.HarnessClaude, ReviewerHarness: teammodel.HarnessCodex, Description: testCriteria, Tracer: recorder,
+		AssigneeHarness: teammodel.HarnessClaude,
+		ReviewerHarness: teammodel.HarnessCodex,
+		Description:     testCriteria,
+		Tracer:          recorder,
 	})
 	turn := f.Implement(change)
 	turn.Observe = claudeTurn("Grep", 2_000, [4]int64{5, 0, 30_000, 20}, [4]int64{5, 30_000, 500, 30}, [4]int64{5, 30_500, 400, 10})
