@@ -135,16 +135,17 @@ Boundaries that stay enforced:
 
 | Measure | `master` | PR #207 |
 |---|---:|---:|
-| Go production / test lines | 42,850 / 34,828 | 43,460 / 35,313 |
-| Largest Go production file, lines | 1,761 | 924 |
-| Packages under `internal` / imports between them | 34 / 81 | 54 / 168 |
+| Go production / test lines, hand-written | 42,850 / 34,828 | 45,212 / 37,451 |
+| Generated query set lines (files) | 0 (0) | 26,187 (10) |
+| Largest hand-written Go production file, lines | 1,761 | 952 |
+| Packages under `internal` / imports between them | 34 / 81 | 55 / 169 |
 | Methods on `store` interfaces | 66 | 56 |
 | SQLite business tables | 37 | 22 |
 | SQLite declared / total indexes | 18 / 62 | 22 / 47 |
 | SQL migration lines | 1,238 | 1,828 |
 | Wails bound methods | 68 | 66 |
 
-The schema and the store contract got smaller. The Go code did not: splitting modules, then their `api` packages, added packages, the import lines that connect them and about 600 production lines.
+The schema and the store contract got smaller. The Go code did not: it has about 2,400 more hand-written production lines and 26,000 generated ones. About 900 of the hand-written lines are struct literals reflowed to one field per line, about 500 are the row types of the query sets, and the rest comes from splitting modules and their `api` packages.
 
 Earlier measurements (processes, checkpoint size, idle wakeups) are unchanged by this PR; see git history of this file.
 
@@ -161,3 +162,4 @@ Earlier measurements (processes, checkpoint size, idle wakeups) are unchanged by
   - Whether Claude reads on-demand knowledge in an ACP chat: a stable per-conversation directory passed as `permissions.additionalDirectories` and one native check ([#198](https://github.com/anvh2/agentic-engineering/issues/198)).
   - Standards exception DB-15: the collaboration and execution tables use opaque text keys that agents see as public IDs; converting them rewrites every foreign key.
   - Native verification of one-process-per-turn resume on an authenticated desktop (Benchmark V1.1, not started).
+  - Differences from [engineering-knowledge](https://github.com/anvh2/engineering-knowledge), checked on 2026-12-13 at `4a278a7`: persisted types sit in each module's `model` package rather than one `internal/models` (owner convention); about 90 struct literals with more than four fields are still passed straight to a call (GO-20); the GORM conflict clauses are package variables (GO-12); several stored enum values are lower case or mixed case (DB-20), kept because the data already holds them.
