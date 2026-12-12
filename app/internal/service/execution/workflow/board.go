@@ -26,7 +26,7 @@ func (s *Service) WhileEditable(issueID string, edit func() error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e := s.executions[issueID]; e != nil && (e.running || e.view.Phase == PhaseInReview) {
-		return ErrAlreadyRunning
+		return erp.IssueRunning
 	}
 	return edit()
 }
@@ -43,7 +43,7 @@ func (s *Service) WhileIdle(issueID string, complete func() error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closing {
-		return ErrAlreadyRunning
+		return erp.IssueRunning
 	}
 	if e := s.executions[issueID]; e != nil {
 		if e.running {
@@ -72,5 +72,5 @@ func (s *Service) boardError(err error) error {
 		return erp.Conflict
 	}
 	s.log.Error(err, "persist or read Working issue")
-	return ErrExecutionFailed
+	return erp.IssueExecutionFailed
 }

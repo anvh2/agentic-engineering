@@ -28,7 +28,7 @@ func (s *Service) Comment(ctx context.Context, issueID, requestID, body string) 
 // SendConversationMessage targets participants in the current execution attempt.
 func (s *Service) SendConversationMessage(ctx context.Context, issueID, requestID, body string, attempt int, agentIDs []string) (CommentResult, error) {
 	if attempt < 1 {
-		return CommentResult{}, ErrInvalidRequest
+		return CommentResult{}, erp.IssueInvalid
 	}
 	return s.comment(ctx, issueID, requestID, body, attempt, agentIDs)
 }

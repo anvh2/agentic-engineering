@@ -70,7 +70,7 @@ func TestE2E11ConcurrentExecutions(t *testing.T) {
 			switch {
 			case err == nil:
 				started[id]++
-			case errors.Is(err, workflow.ErrAlreadyRunning) || errors.Is(err, erp.Conflict):
+			case errors.Is(err, erp.IssueRunning) || errors.Is(err, erp.Conflict):
 			default:
 				t.Errorf("start %s: %v", id, err)
 			}

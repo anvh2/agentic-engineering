@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 )
@@ -109,7 +111,7 @@ func (s *Service) restorePatchPreview(repository *RepositoryState) {
 		return
 	}
 	if fmt.Sprintf("%x", sha256.Sum256(content)) != repository.PatchSHA256 {
-		s.log.Error(ErrStale, "persisted patch digest mismatch", "repository", repository.ID)
+		s.log.Error(erp.IssueStale, "persisted patch digest mismatch", "repository", repository.ID)
 		return
 	}
 	if len(content) > maxPatchPreview {

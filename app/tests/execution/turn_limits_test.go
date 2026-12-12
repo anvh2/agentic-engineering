@@ -92,7 +92,7 @@ func TestAStoppedTurnIsNotReportedAsALimit(t *testing.T) {
 	f.AssigneeAdapter().Queue(f.Hang(nil, started))
 	f.Start(t)
 	<-started
-	if _, err := f.Service.Stop(f.IssueID); err != nil && !errors.Is(err, workflow.ErrAlreadyRunning) {
+	if _, err := f.Service.Stop(f.IssueID); err != nil && !errors.Is(err, erp.IssueRunning) {
 		t.Fatal(err)
 	}
 	if view := f.Wait(t, workflow.PhaseStopped); view.Error != "" {

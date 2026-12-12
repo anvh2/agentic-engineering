@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+
 	"github.com/go-logr/logr"
 )
 
@@ -16,7 +18,7 @@ func TestAFailedSaveKeepsItsCauseAfterLaterSavesSucceed(t *testing.T) {
 	e := longExecution()
 	e.running = true
 	durable.err = errors.New("disk full")
-	if err := s.persistLocked(e); !errors.Is(err, ErrExecutionFailed) {
+	if err := s.persistLocked(e); !errors.Is(err, erp.IssueExecutionFailed) {
 		t.Fatalf("err = %v", err)
 	}
 	durable.err = nil

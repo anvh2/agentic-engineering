@@ -442,7 +442,7 @@ func (s *Service) finishRun(e *execution, p *participant, turnID string, report 
 	defer s.mu.Unlock()
 	state, message := report.State, report.Error
 	if runErr != nil {
-		state, message = "FAILED", ErrExecutionFailed.Error()
+		state, message = "FAILED", erp.IssueExecutionFailed.Error()
 	}
 	for i := range e.view.Runs {
 		run := &e.view.Runs[i]

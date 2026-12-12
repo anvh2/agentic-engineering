@@ -39,7 +39,7 @@ func (s *Service) deliveryInput(ctx context.Context, issueID string) (in deliver
 	e := s.executions[issueID]
 	if e == nil {
 		s.mu.Unlock()
-		return in, false, false, ErrNotFound
+		return in, false, false, erp.IssueNotFound
 	}
 	phase := e.view.Phase
 	in = deliveries.PlanInput{
@@ -68,7 +68,7 @@ func (s *Service) deliveryInput(ctx context.Context, issueID string) (in deliver
 		return in, inPlace, true, nil
 	}
 	if phase != PhaseInReview {
-		return in, inPlace, false, ErrNotInReview
+		return in, inPlace, false, erp.IssueNotInReview
 	}
 	logger := s.log.WithName("Service.deliveryInput")
 	project, err := s.board.WorkingProject(ctx, in.ProjectID)
@@ -94,7 +94,7 @@ func (s *Service) PreviewDelivery(ctx context.Context, issueID string, policy de
 		return deliveries.PlanView{}, err
 	}
 	if accepted {
-		return deliveries.PlanView{}, ErrNotInReview
+		return deliveries.PlanView{}, erp.IssueNotInReview
 	}
 	view, err := s.deliveries.Preview(ctx, in, policy)
 	if err != nil {
@@ -121,7 +121,7 @@ func (s *Service) AcceptWithDelivery(ctx context.Context, issueID, note string, 
 		return Execution{}, erp.DeliveryInvalid
 	}
 	in, inPlace, accepted, err := s.deliveryInput(ctx, issueID)
-	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrNotInReview) {
+	if errors.Is(err, erp.IssueNotFound) || errors.Is(err, erp.IssueNotInReview) {
 		return s.Accept(ctx, issueID, note)
 	}
 	if err != nil {

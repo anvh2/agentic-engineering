@@ -19,7 +19,7 @@ func TestPublicErrorExposesOnlyCatalogMessages(t *testing.T) {
 		{name: "specific code with a private cause", err: fmt.Errorf("%w: %w", erp.IssueWorkspaceDirty, private), want: erp.IssueWorkspaceDirty},
 		{name: "nested code", err: fmt.Errorf("agent run: %w", fmt.Errorf("%w: detail", erp.IssueNativeRunFailed)), want: erp.IssueNativeRunFailed},
 		{name: "cancellation", err: fmt.Errorf("stop: %w", context.Canceled), want: context.Canceled},
-		{name: "unclassified", err: private, want: ErrExecutionFailed},
+		{name: "unclassified", err: private, want: erp.IssueExecutionFailed},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

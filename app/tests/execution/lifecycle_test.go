@@ -369,7 +369,7 @@ func TestConcurrentStartsRunOnce(t *testing.T) {
 			defer mu.Unlock()
 			if err == nil {
 				success++
-			} else if errors.Is(err, workflow.ErrAlreadyRunning) || errors.Is(err, erp.Conflict) {
+			} else if errors.Is(err, erp.IssueRunning) || errors.Is(err, erp.Conflict) {
 				refused++
 			} else {
 				t.Errorf("unexpected start error: %v", err)
@@ -448,7 +448,7 @@ func TestIncompleteHandoffAndReviewGates(t *testing.T) {
 			if view.Error != tc.want.Error() || len(view.Runs) != tc.runs || view.ReviewRounds != tc.rounds || view.ApprovedReview != "" {
 				t.Fatalf("error=%q runs=%d rounds=%d", view.Error, len(view.Runs), view.ReviewRounds)
 			}
-			if _, err := f.Service.Accept(context.Background(), f.IssueID, ""); !errors.Is(err, workflow.ErrNotInReview) {
+			if _, err := f.Service.Accept(context.Background(), f.IssueID, ""); !errors.Is(err, erp.IssueNotInReview) {
 				t.Fatalf("accept without approval: %v", err)
 			}
 			if f.IssueStatus(t) != workmodel.InProgress {
@@ -499,7 +499,7 @@ func TestDirectorCommentsAndStaleApproval(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(view.Repositories[0].AssigneeDir, "hello.txt"), []byte("unreviewed\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.Service.Accept(ctx, f.IssueID, ""); !errors.Is(err, workflow.ErrStale) {
+	if _, err := f.Service.Accept(ctx, f.IssueID, ""); !errors.Is(err, erp.IssueStale) {
 		t.Fatalf("stale acceptance: %v", err)
 	}
 	if after := f.View(t); after.Phase != workflow.PhaseFailed || after.ApprovedReview != "" || f.IssueStatus(t) != workmodel.InProgress {

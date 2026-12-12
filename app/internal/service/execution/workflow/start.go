@@ -24,10 +24,10 @@ import (
 
 // Start begins executing an issue, or resumes one that failed or was stopped.
 // Exactly one execution of an issue can be active: concurrent calls get
-// ErrAlreadyRunning.
+// erp.IssueRunning.
 func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error) {
 	if len(req.RequestID) > maxRequestIDBytes {
-		return Execution{}, fmt.Errorf("%w: request ID is too long", ErrInvalidRequest)
+		return Execution{}, fmt.Errorf("%w: request ID is too long", erp.IssueInvalid)
 	}
 	if err := s.readable(req.IssueID); err != nil {
 		return Execution{}, err
@@ -45,7 +45,7 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 		return Execution{}, s.boardError(err)
 	}
 	if issue.Status != workmodel.Todo && issue.Status != workmodel.InProgress {
-		return Execution{}, ErrInvalidRequest
+		return Execution{}, erp.IssueInvalid
 	}
 	req.IssueKey, req.ProjectID, req.Title = issue.IssueKey, issue.Project, issue.Title
 	req.Description = issue.Description
@@ -93,10 +93,10 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 	}
 	previous := s.executions[req.IssueID]
 	if previous != nil && previous.running {
-		return Execution{}, ErrAlreadyRunning
+		return Execution{}, erp.IssueRunning
 	}
 	if previous != nil && previous.view.Phase == PhaseInReview {
-		return Execution{}, ErrAwaitingDirector
+		return Execution{}, erp.IssueAwaitingDirector
 	}
 	requestedFresh := req.Fresh
 	var e *execution
@@ -240,7 +240,7 @@ func (s *Service) repeatedStartLocked(req StartRequest) (Execution, bool, error)
 func (s *Service) freshExecution(previous *execution, req StartRequest,
 	assignee, reviewer teammodel.Profile, project projectmodel.Project, issue workmodel.Issue) (*execution, error) {
 	if !previous.retryable() && !(previous.view.Phase == PhaseAccepted && issue.Status == workmodel.Todo && !previous.view.SettlementPending) {
-		return nil, ErrAlreadyRunning
+		return nil, erp.IssueRunning
 	}
 	// A surviving native process still holds the lease of its worktree; it
 	// must exit before a second writer starts anywhere.
@@ -304,7 +304,7 @@ func (e *execution) firstAttempt() int {
 func (s *Service) assignment(ctx context.Context, req StartRequest) (teammodel.Profile, teammodel.Profile, error) {
 	var none teammodel.Profile
 	invalid := func(format string, a ...any) error {
-		return fmt.Errorf("%w: %s", ErrInvalidRequest, fmt.Sprintf(format, a...))
+		return fmt.Errorf("%w: %s", erp.IssueInvalid, fmt.Sprintf(format, a...))
 	}
 	if req.IssueID == "" || strings.TrimSpace(req.Title) == "" {
 		return none, none, invalid("issue ID and title are required")
@@ -411,7 +411,7 @@ func (s *Service) newExecution(req StartRequest, assignee, reviewer teammodel.Pr
 // The model may change: it is chosen again for every turn.
 func (e *execution) retryError(req StartRequest, assignee, reviewer teammodel.Profile) error {
 	if !e.retryable() {
-		return ErrAlreadyRunning
+		return erp.IssueRunning
 	}
 	bound := len(e.checkouts) > 0
 	if bound && (!slices.Equal(e.request.Repositories, req.Repositories) ||

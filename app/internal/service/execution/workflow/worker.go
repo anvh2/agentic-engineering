@@ -24,14 +24,14 @@ func (s *Service) Stop(issueID string) (Execution, error) {
 	defer s.mu.Unlock()
 	e := s.executions[issueID]
 	if e == nil {
-		return Execution{}, ErrNotFound
+		return Execution{}, erp.IssueNotFound
 	}
 	if e.view.Phase == PhaseAccepting || e.view.Phase == PhaseAccepted {
-		return Execution{}, fmt.Errorf("%w: the Director's acceptance cannot be stopped", ErrInvalidRequest)
+		return Execution{}, fmt.Errorf("%w: the Director's acceptance cannot be stopped", erp.IssueInvalid)
 	}
 	if e.running {
 		if e.view.Phase == PhaseInReview {
-			return Execution{}, ErrAlreadyRunning
+			return Execution{}, erp.IssueRunning
 		}
 		if e.view.Phase != PhaseStopping {
 			e.setCauseLocked(CauseOwnerStop)
@@ -53,7 +53,7 @@ func (s *Service) Stop(issueID string) (Execution, error) {
 			return Execution{}, s.boardError(err)
 		}
 		if err == nil && issue.Status == workmodel.Done && e.view.Phase != PhaseInReview {
-			return Execution{}, fmt.Errorf("%w: reopen the issue before stopping its execution", ErrInvalidRequest)
+			return Execution{}, fmt.Errorf("%w: reopen the issue before stopping its execution", erp.IssueInvalid)
 		}
 		// A stopped result needs a fresh independent verdict.
 		e.transition(PhaseStopped, "Stopped by the Director")

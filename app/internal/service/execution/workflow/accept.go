@@ -28,7 +28,7 @@ func (s *Service) Accept(ctx context.Context, issueID, note string) (Execution, 
 	e := s.executions[issueID]
 	if e == nil {
 		s.mu.Unlock()
-		return Execution{}, ErrNotFound
+		return Execution{}, erp.IssueNotFound
 	}
 	// A repeated Accept of an accepted issue returns the first result and
 	// changes nothing (DB-05): no second delivery check, activity entry or note.
@@ -51,7 +51,7 @@ func (s *Service) Accept(ctx context.Context, issueID, note string) (Execution, 
 	}
 	if e.running || e.view.Phase != PhaseInReview || e.verdict != collmodel.VerdictApproved || e.pendingCount() > 0 || s.closing {
 		s.mu.Unlock()
-		return Execution{}, ErrNotInReview
+		return Execution{}, erp.IssueNotInReview
 	}
 	e.running = true
 	e.transition(PhaseAccepting, "Verifying the approved change")
@@ -75,9 +75,9 @@ func (s *Service) Accept(ctx context.Context, issueID, note string) (Execution, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e.running = false
-	if errors.Is(err, ErrStale) {
+	if errors.Is(err, erp.IssueStale) {
 		e.transition(PhaseFailed, "Acceptance refused")
-		e.view.Error, e.view.ApprovedReview = ErrStale.Error(), ""
+		e.view.Error, e.view.ApprovedReview = erp.IssueStale.Error(), ""
 		e.submitted, e.verdict = false, ""
 		s.recordLocked(e, "lifecycle", "Runtime", "Acceptance refused: "+err.Error())
 		return s.cloneLocked(e), errors.Join(err, s.persistLocked(e))
@@ -120,7 +120,7 @@ func (s *Service) accept(ctx context.Context, e *execution, note string) (result
 		return err
 	}
 	if len(reviews) == 0 || reviews[len(reviews)-1].ID != approved || reviews[len(reviews)-1].Verdict != collmodel.VerdictApproved {
-		return ErrNotInReview
+		return erp.IssueNotInReview
 	}
 	if err := s.verifyUnchanged(ctx, e, trees); err != nil {
 		return err

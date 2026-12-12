@@ -43,8 +43,8 @@ func TestConcurrentControlsLaunchOneTurn(t *testing.T) {
 			defer wait.Done()
 			<-release
 			err := do()
-			if err != nil && !errors.Is(err, workflow.ErrAlreadyRunning) && !errors.Is(err, erp.Conflict) &&
-				!errors.Is(err, erp.IssueWorkspaceBusy) && !errors.Is(err, workflow.ErrNotInReview) {
+			if err != nil && !errors.Is(err, erp.IssueRunning) && !errors.Is(err, erp.Conflict) &&
+				!errors.Is(err, erp.IssueWorkspaceBusy) && !errors.Is(err, erp.IssueNotInReview) {
 				t.Errorf("unexpected control error: %v", err)
 			}
 		}()

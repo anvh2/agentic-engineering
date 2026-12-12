@@ -181,7 +181,7 @@ func (s *Service) reviewTurn(ctx context.Context, e *execution, phase Phase, pur
 func (s *Service) verifyUnchanged(ctx context.Context, e *execution, trees []string) error {
 	logger := s.log.WithName("Service.verifyUnchanged").WithValues("issue_id", e.request.IssueID)
 	if len(trees) != len(e.checkouts) {
-		return ErrStale
+		return erp.IssueStale
 	}
 	changed, err := changedSince(ctx, e.checkouts, trees)
 	if err != nil {
@@ -189,7 +189,7 @@ func (s *Service) verifyUnchanged(ctx context.Context, e *execution, trees []str
 		return err
 	}
 	if changed != "" {
-		return fmt.Errorf("%w: %s", ErrStale, changed)
+		return fmt.Errorf("%w: %s", erp.IssueStale, changed)
 	}
 	return nil
 }
@@ -208,7 +208,7 @@ func (s *Service) verifyReviewed(ctx context.Context, e *execution, trees, commi
 		if slices.Equal(after, heads) {
 			return nil
 		}
-		err = fmt.Errorf("%w: HEAD or branch moved from %s to %s", ErrStale, strings.Join(heads, ", "), strings.Join(after, ", "))
+		err = fmt.Errorf("%w: HEAD or branch moved from %s to %s", erp.IssueStale, strings.Join(heads, ", "), strings.Join(after, ", "))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

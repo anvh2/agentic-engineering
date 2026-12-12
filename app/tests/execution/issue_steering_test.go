@@ -160,7 +160,7 @@ func TestSteeringRefusesStaleTargetsClosedConversationsAndChangedRequests(t *tes
 		"repeated agent":     func() error { _, err := send(uuid.NewString(), "x", 1, assignee, assignee); return err },
 		"no attempt":         func() error { _, err := send(uuid.NewString(), "x", 0, assignee); return err },
 	} {
-		if err := call(); !errors.Is(err, workflow.ErrInvalidRequest) {
+		if err := call(); !errors.Is(err, erp.IssueInvalid) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
@@ -200,10 +200,10 @@ func TestSteeringRefusesStaleTargetsClosedConversationsAndChangedRequests(t *tes
 	}
 	f.Restart(t)
 	archived := len(conversation(t, f))
-	if _, err := send(uuid.NewString(), "after acceptance", 1, assignee); !errors.Is(err, workflow.ErrInvalidRequest) {
+	if _, err := send(uuid.NewString(), "after acceptance", 1, assignee); !errors.Is(err, erp.IssueInvalid) {
 		t.Fatalf("message to an archived conversation: %v", err)
 	}
-	if _, err := f.Service.Comment(ctx, f.IssueID, uuid.NewString(), "@dev after acceptance"); !errors.Is(err, workflow.ErrInvalidRequest) {
+	if _, err := f.Service.Comment(ctx, f.IssueID, uuid.NewString(), "@dev after acceptance"); !errors.Is(err, erp.IssueInvalid) {
 		t.Fatalf("comment on an archived conversation: %v", err)
 	}
 	if after := len(conversation(t, f)); after != archived {

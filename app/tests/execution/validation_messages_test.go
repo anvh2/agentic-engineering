@@ -45,7 +45,7 @@ func TestEachInvalidCommentAndIssueEditHasItsOwnMessage(t *testing.T) {
 		if public := workflow.PublicError(tc.err); !errors.Is(public, tc.want) {
 			t.Fatalf("%s: public error = %v, want %v", name, public, tc.want)
 		}
-		if !errors.Is(tc.err, workflow.ErrInvalidRequest) {
+		if !errors.Is(tc.err, erp.IssueInvalid) {
 			t.Fatalf("%s no longer matches the invalid request code: %v", name, tc.err)
 		}
 		if other, seen := messages[tc.want.Error()]; seen {

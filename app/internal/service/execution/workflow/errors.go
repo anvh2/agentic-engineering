@@ -7,9 +7,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 )
 
-// ErrExecutionFailed is the user-facing error for a failed internal operation.
-const ErrExecutionFailed = erp.IssueExecutionFailed
-
 // executionError reduces err to its public catalog code. The most specific code
 // wraps the others, so it is the first one found in the chain.
 func executionError(err error) error {
@@ -22,7 +19,7 @@ func executionError(err error) error {
 			return expected
 		}
 	}
-	return ErrExecutionFailed
+	return erp.IssueExecutionFailed
 }
 
 // PublicError maps application errors to the desktop error contract.

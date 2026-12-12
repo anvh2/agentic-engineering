@@ -82,14 +82,14 @@ func TestChangeDuringReviewDiscardsTheVerdict(t *testing.T) {
 			f.ReviewerAdapter().Queue(reviewDoing(f, func(spec agent.TurnSpec) error { return tc.work(spec.Workdir) }))
 			f.Start(t)
 			failed := f.Wait(t, workflow.PhaseFailed)
-			if failed.Error != workflow.ErrStale.Error() || failed.ApprovedReview != "" || failed.ReviewRounds != 0 {
+			if failed.Error != erp.IssueStale.Error() || failed.ApprovedReview != "" || failed.ReviewRounds != 0 {
 				t.Fatalf("error=%q approved=%q rounds=%d", failed.Error, failed.ApprovedReview, failed.ReviewRounds)
 			}
 			log := activityText(failed, "review")
 			if !strings.Contains(log, tc.file) || !strings.Contains(log, failed.Repositories[0].SnapshotCommit) {
 				t.Fatalf("the log must name the file and the reviewed snapshot:\n%s", log)
 			}
-			if _, err := f.Service.Accept(t.Context(), f.IssueID, ""); !errors.Is(err, workflow.ErrNotInReview) {
+			if _, err := f.Service.Accept(t.Context(), f.IssueID, ""); !errors.Is(err, erp.IssueNotInReview) {
 				t.Fatalf("accept after a discarded verdict: %v", err)
 			}
 			content, err := os.ReadFile(filepath.Join(failed.Repositories[0].AssigneeDir, tc.file))

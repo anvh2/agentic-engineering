@@ -189,7 +189,7 @@ func TestRepeatedStartRequestRunsOnce(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, err := f.Service.Start(ctx, workflow.StartRequest{IssueID: f.IssueID, RequestID: strings.Repeat("x", 65)}); !errors.Is(err, workflow.ErrInvalidRequest) {
+	if _, err := f.Service.Start(ctx, workflow.StartRequest{IssueID: f.IssueID, RequestID: strings.Repeat("x", 65)}); !errors.Is(err, erp.IssueInvalid) {
 		t.Errorf("long request ID: %v", err)
 	}
 	if got := len(f.AssigneeAdapter().Specs()); got != 1 {

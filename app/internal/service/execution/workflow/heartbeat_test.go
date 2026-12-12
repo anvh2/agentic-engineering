@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+
 	"github.com/go-logr/logr"
 
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
@@ -74,7 +76,7 @@ func TestHeartbeatSavesOnlyProgress(t *testing.T) {
 	e.view.Runs[0].Context.PhasePromptBytes++
 	e.unsaved = true
 	durable.err = errors.New("disk full")
-	if err := s.persistChangedLocked(e); !errors.Is(err, ErrExecutionFailed) {
+	if err := s.persistChangedLocked(e); !errors.Is(err, erp.IssueExecutionFailed) {
 		t.Fatalf("err = %v", err)
 	}
 	durable.err = nil
@@ -107,7 +109,7 @@ func TestContextSnapshotsAreWrittenOnlyWhenTheyChange(t *testing.T) {
 
 	// A failed save keeps them pending, so the next save writes them.
 	e.snapshotsUnsaved, durable.err = true, errors.New("disk full")
-	if err := s.persistLocked(e); !errors.Is(err, ErrExecutionFailed) {
+	if err := s.persistLocked(e); !errors.Is(err, erp.IssueExecutionFailed) {
 		t.Fatalf("err = %v", err)
 	}
 	durable.err = nil

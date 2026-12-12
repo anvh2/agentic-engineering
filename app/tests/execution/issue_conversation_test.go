@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+
 	"github.com/google/uuid"
 
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
@@ -174,10 +176,10 @@ func TestConversationQueryIsBoundedPagedAndProjectScoped(t *testing.T) {
 	}
 
 	// The conversation belongs to its project, and bad input is refused.
-	if _, err := f.Conversations.Page(ctx, "another-project", f.IssueID, 0, 0, 10); !errors.Is(err, workflow.ErrNotFound) {
+	if _, err := f.Conversations.Page(ctx, "another-project", f.IssueID, 0, 0, 10); !errors.Is(err, erp.IssueNotFound) {
 		t.Fatalf("another project's read: %v", err)
 	}
-	if _, err := f.Conversations.Page(ctx, f.Project, f.IssueID, -1, 0, 10); !errors.Is(err, workflow.ErrInvalidRequest) {
+	if _, err := f.Conversations.Page(ctx, f.Project, f.IssueID, -1, 0, 10); !errors.Is(err, erp.IssueInvalid) {
 		t.Fatalf("negative attempt: %v", err)
 	}
 	if _, err := f.Conversations.Page(ctx, f.Project, "missing-issue", 0, 0, 10); err == nil {

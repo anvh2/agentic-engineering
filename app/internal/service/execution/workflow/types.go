@@ -6,27 +6,11 @@ package workflow
 
 import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-)
-
-const (
-	// ErrInvalidRequest wraps a reason the Director can fix.
-	ErrInvalidRequest = erp.IssueInvalid
-	// ErrNotFound means the issue has no execution in this app session.
-	ErrNotFound = erp.IssueNotFound
-	// ErrAlreadyRunning is the duplicate execution guard.
-	ErrAlreadyRunning = erp.IssueRunning
-	// ErrAwaitingDirector means a reviewed result waits for a decision.
-	ErrAwaitingDirector = erp.IssueAwaitingDirector
-	// ErrNotInReview means there is no reviewed result to accept.
-	ErrNotInReview = erp.IssueNotInReview
-	// ErrStale means the work changed during or after its review.
-	ErrStale = erp.IssueStale
 )
 
 // Phase is the execution state of an issue.
