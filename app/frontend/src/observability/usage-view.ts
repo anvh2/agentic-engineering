@@ -35,17 +35,18 @@ export function requestCumulative(a:Record<string,string>):Figure{
 }
 
 /**
- * What a span row of the waterfall shows, so no figure is shown twice:
- * - NONE: the span and its descendants hold no usage record ("—");
- * - CHILDREN: the rows below carry it (an expanded parent, or a turn's model
- *   usage that its model.request rows break down); the cell stays empty;
- * - SHOW: the span's own usage, or its descendants' aggregate when collapsed.
+ * How a span row of the waterfall shows its usage, which always covers the
+ * span and everything below it:
+ * - NONE: the span and its descendants hold no usage record ("—"); a step
+ *   without native usage evidence, such as a command, is never given any;
+ * - SUBTOTAL: an expanded parent, whose figure the rows below make up; it is
+ *   shown muted so it is not read as usage of its own;
+ * - TOTAL: a collapsed parent's aggregate, or a leaf's own usage.
  */
-export type RowUsage="NONE"|"CHILDREN"|"SHOW";
-export function rowUsage(row:{records:number;hasChildren:boolean;expanded:boolean;brokenDownByRequests:boolean}):RowUsage{
+export type RowUsage="NONE"|"SUBTOTAL"|"TOTAL";
+export function rowUsage(row:{records:number;hasChildren:boolean;expanded:boolean}):RowUsage{
  if(row.records===0)return "NONE";
- if(row.hasChildren&&row.expanded)return "CHILDREN";
- return row.brokenDownByRequests?"CHILDREN":"SHOW";
+ return row.hasChildren&&row.expanded?"SUBTOTAL":"TOTAL";
 }
 
 export const formatFigure=(f:Figure)=>f.value===null?"—":(f.lowerBound?"≥":"")+f.value.toLocaleString();

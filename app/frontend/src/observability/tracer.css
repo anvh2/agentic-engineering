@@ -115,3 +115,4 @@
 .tracer-event-marker.tool{background:#c6ab79}
 .tracer-native-row:hover{background:rgba(140,140,155,.09)}
 .tracer-native-row.selected:hover{background:rgba(121,169,142,.19)}
+.tracer-subtotal{opacity:.5}.tracer-stat-secondary strong{font-size:14px;opacity:.8}

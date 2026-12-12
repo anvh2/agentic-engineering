@@ -1,6 +1,6 @@
 // Checks the token figures the Tracer shows: input excluding cache reads and
-// output per span and per model request, no figure repeated by an expanded
-// parent, and partial or unknown usage never shown as complete or as zero.
+// output per span and per model request, an expanded parent as a subtotal,
+// and partial or unknown usage never shown as complete or as zero.
 // Run from app/frontend: node tests/tracer-usage.test.mjs
 import assert from "node:assert/strict";
 import {mkdtemp,rm} from "node:fs/promises";
@@ -38,15 +38,13 @@ try{
  assert.equal(v.formatFigure(v.requestOutput({output_tokens:"16"})),"16");
  assert.equal(v.formatFigure(v.requestInput({input_tokens:"2"})),"—");
 
- // An expanded parent leaves its usage to the rows below; collapsed, it shows the aggregate.
- const parent={records:2,hasChildren:true,brokenDownByRequests:false};
- assert.equal(v.rowUsage({...parent,expanded:true}),"CHILDREN");
- assert.equal(v.rowUsage({...parent,expanded:false}),"SHOW");
- // A turn's model usage is left to its request rows only when they break it down.
- assert.equal(v.rowUsage({records:1,hasChildren:false,expanded:true,brokenDownByRequests:true}),"CHILDREN");
- assert.equal(v.rowUsage({records:1,hasChildren:false,expanded:true,brokenDownByRequests:false}),"SHOW");
+ // Every span shows its total: an expanded parent as a subtotal of the rows
+ // below, a collapsed parent or a leaf as its total.
+ assert.equal(v.rowUsage({records:2,hasChildren:true,expanded:true}),"SUBTOTAL");
+ assert.equal(v.rowUsage({records:2,hasChildren:true,expanded:false}),"TOTAL");
+ assert.equal(v.rowUsage({records:1,hasChildren:false,expanded:true}),"TOTAL");
  // A step without usage (a command, a workspace bind) gets none assigned.
- assert.equal(v.rowUsage({records:0,hasChildren:true,expanded:false,brokenDownByRequests:false}),"NONE");
+ assert.equal(v.rowUsage({records:0,hasChildren:true,expanded:false}),"NONE");
  console.log("tracer usage ok");
 }finally{
  await rm(dir,{recursive:true,force:true});
