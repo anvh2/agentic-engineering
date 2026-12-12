@@ -40,7 +40,7 @@ func (m *mockHarness) resolve(_ context.Context, harness, model string) (agent.B
 	m.resolved = append(m.resolved, harness+":"+model)
 	m.mu.Unlock()
 	kind := agent.Claude
-	if harness == teamSvc.HarnessCodex {
+	if harness == team.HarnessCodex {
 		kind = agent.Codex
 	}
 	return agent.Binary{Kind: kind, Path: "/mock/" + string(kind), Version: "mock-1.0.0"}, model, nil
@@ -206,7 +206,7 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		Name:     "Dev Agent",
 		Username: "dev",
 		Role:     "Developer",
-		Harness:  teamSvc.HarnessClaude,
+		Harness:  team.HarnessClaude,
 		Model:    "mock-claude",
 	}
 	reviewer := team.Profile{
@@ -214,7 +214,7 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		Name:     "Rev Agent",
 		Username: "rev",
 		Role:     "Reviewer",
-		Harness:  teamSvc.HarnessCodex,
+		Harness:  team.HarnessCodex,
 		Model:    "mock-codex",
 	}
 	if err := registry.Save(ctx, []team.Profile{assignee, reviewer}); err != nil {

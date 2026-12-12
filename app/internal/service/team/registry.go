@@ -16,18 +16,11 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-const (
-	HarnessClaude = model.HarnessClaude
-	HarnessCodex  = model.HarnessCodex
-)
-
 var usernamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
 
-type Profile = model.Profile
-
 type Repository interface {
-	TeamAgents(context.Context) ([]Profile, error)
-	SaveTeamAgents(context.Context, []Profile) error
+	TeamAgents(context.Context) ([]model.Profile, error)
+	SaveTeamAgents(context.Context, []model.Profile) error
 }
 
 type Registry struct {
@@ -39,7 +32,7 @@ func NewRegistry(repository Repository, log logr.Logger) *Registry {
 	return &Registry{repository: repository, log: log}
 }
 
-func (r *Registry) List(ctx context.Context) ([]Profile, error) {
+func (r *Registry) List(ctx context.Context) ([]model.Profile, error) {
 	agents, err := r.repository.TeamAgents(ctx)
 	if err != nil {
 		r.log.Error(err, "read Team registry")
@@ -49,7 +42,7 @@ func (r *Registry) List(ctx context.Context) ([]Profile, error) {
 }
 
 type lifecycleRepository interface {
-	InactiveTeamAgents(context.Context) ([]Profile, error)
+	InactiveTeamAgents(context.Context) ([]model.Profile, error)
 	SetTeamAgentActive(context.Context, string, bool) error
 	DeleteTeamAgent(context.Context, string) error
 }
@@ -81,7 +74,7 @@ func (r *Registry) Activity(ctx context.Context) ([]model.AgentActivity, error) 
 }
 
 // Inactive lists the deactivated agents, which can be activated again.
-func (r *Registry) Inactive(ctx context.Context) ([]Profile, error) {
+func (r *Registry) Inactive(ctx context.Context) ([]model.Profile, error) {
 	repository, err := r.lifecycle()
 	if err != nil {
 		return nil, err
@@ -127,7 +120,7 @@ func (r *Registry) lifecycleError(err error, action string) error {
 	return erp.IssueExecutionFailed
 }
 
-func (r *Registry) Save(ctx context.Context, profiles []Profile) error {
+func (r *Registry) Save(ctx context.Context, profiles []model.Profile) error {
 	for _, p := range profiles {
 		if err := validate(p); err != nil {
 			return err
@@ -151,7 +144,7 @@ func (r *Registry) Save(ctx context.Context, profiles []Profile) error {
 }
 
 // validate names the first field of a profile that cannot be saved.
-func validate(p Profile) error {
+func validate(p model.Profile) error {
 	switch {
 	case len(p.ID) == 0 || len(p.ID) > 128 || strings.TrimSpace(p.ID) != p.ID:
 		return erp.IssueInvalid
@@ -161,7 +154,7 @@ func validate(p Profile) error {
 		return erp.Invalid(erp.AgentUsernameInvalid)
 	case strings.TrimSpace(p.Role) == "":
 		return erp.Invalid(erp.AgentRoleRequired)
-	case p.Harness != HarnessClaude && p.Harness != HarnessCodex:
+	case p.Harness != model.HarnessClaude && p.Harness != model.HarnessCodex:
 		return erp.Invalid(erp.AgentHarnessInvalid)
 	case p.KnowledgeRoot != "" && !filepath.IsAbs(p.KnowledgeRoot):
 		return erp.IssueInvalid

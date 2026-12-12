@@ -33,6 +33,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/project"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -48,7 +49,7 @@ func (s *Service) PreviewExecutionContext(ctx context.Context, agentID, projectI
 	if err != nil {
 		return ExecutionContextPreview{}, err
 	}
-	var profile team.Profile
+	var profile teammodel.Profile
 	var found bool
 	for _, a := range agents {
 		if a.ID == agentID {
@@ -157,7 +158,7 @@ type Knowledge struct {
 }
 
 // KnowledgeLoader loads an agent's knowledge for the given repositories.
-type KnowledgeLoader func(ctx context.Context, profile team.Profile, repositoryDirs []string) (Knowledge, error)
+type KnowledgeLoader func(ctx context.Context, profile teammodel.Profile, repositoryDirs []string) (Knowledge, error)
 
 // HarnessResolver returns the authenticated executable and a catalog-validated
 // model override. An empty resolved model delegates to the harness default.
@@ -252,7 +253,7 @@ type Service struct {
 }
 
 type participant struct {
-	profile team.Profile // configured Team profile captured for this execution
+	profile teammodel.Profile // configured Team profile captured for this execution
 	// model is the preflight-resolved model override; empty delegates to the
 	// harness default.
 	model string
@@ -626,7 +627,7 @@ func (s *Service) repeatedStartLocked(req StartRequest) (Execution, bool, error)
 // worktrees, a new objective and new native sessions. The earlier worktrees,
 // runs, usage and evidence stay. s.mu must be held.
 func (s *Service) freshExecution(previous *execution, req StartRequest,
-	assignee, reviewer team.Profile, project projectmodel.Project, issue working.Issue) (*execution, error) {
+	assignee, reviewer teammodel.Profile, project projectmodel.Project, issue working.Issue) (*execution, error) {
 	if !previous.retryable() && !(previous.view.Phase == PhaseAccepted && issue.Status == working.Todo && !previous.view.SettlementPending) {
 		return nil, ErrAlreadyRunning
 	}
@@ -1294,8 +1295,8 @@ func usageView(u observability.TurnUsageSummary) Usage {
 	return out
 }
 
-func (s *Service) assignment(ctx context.Context, req StartRequest) (team.Profile, team.Profile, error) {
-	var none team.Profile
+func (s *Service) assignment(ctx context.Context, req StartRequest) (teammodel.Profile, teammodel.Profile, error) {
+	var none teammodel.Profile
 	invalid := func(format string, a ...any) error {
 		return fmt.Errorf("%w: %s", ErrInvalidRequest, fmt.Sprintf(format, a...))
 	}
@@ -1315,7 +1316,7 @@ func (s *Service) assignment(ctx context.Context, req StartRequest) (team.Profil
 	if err != nil {
 		return none, none, err
 	}
-	find := func(id string) (team.Profile, bool) {
+	find := func(id string) (teammodel.Profile, bool) {
 		for _, profile := range agents {
 			if profile.ID == id {
 				return profile, true
@@ -1331,7 +1332,7 @@ func (s *Service) assignment(ctx context.Context, req StartRequest) (team.Profil
 	if !ok {
 		return none, none, erp.IssueAssignmentRequired
 	}
-	for _, p := range []*team.Profile{&assignee, &reviewer} {
+	for _, p := range []*teammodel.Profile{&assignee, &reviewer} {
 		if strings.TrimSpace(p.KnowledgeRoot) == "" && s.contextBuilder != nil && s.contextBuilder.store != nil {
 			source, err := s.contextBuilder.store.KnowledgeSource(ctx)
 			if err != nil {
@@ -1370,7 +1371,7 @@ func (s *Service) resolveRepositories(ctx context.Context, repositories []worksp
 	return out, nil
 }
 
-func (s *Service) newExecution(req StartRequest, assignee, reviewer team.Profile, attempt int) *execution {
+func (s *Service) newExecution(req StartRequest, assignee, reviewer teammodel.Profile, attempt int) *execution {
 	e := &execution{
 		request:      req,
 		assignee:     participant{profile: assignee, duty: coordination.DutyAssignee},
@@ -1404,7 +1405,7 @@ func (s *Service) newExecution(req StartRequest, assignee, reviewer team.Profile
 // retryError reports why a retry cannot continue this execution. Worktrees and
 // native sessions are reused, so what they were built from must be unchanged.
 // The model may change: it is chosen again for every turn.
-func (e *execution) retryError(req StartRequest, assignee, reviewer team.Profile) error {
+func (e *execution) retryError(req StartRequest, assignee, reviewer teammodel.Profile) error {
 	if !e.retryable() {
 		return ErrAlreadyRunning
 	}
@@ -1422,7 +1423,7 @@ func (e *execution) retryError(req StartRequest, assignee, reviewer team.Profile
 		// Preparation failures start no native turn and stay retryable.
 		return nil
 	}
-	same := func(a, b team.Profile) bool {
+	same := func(a, b teammodel.Profile) bool {
 		return a.ID == b.ID && a.Username == b.Username && a.Harness == b.Harness &&
 			a.Role == b.Role && a.KnowledgeRoot == b.KnowledgeRoot &&
 			slices.Equal(a.Languages, b.Languages) && slices.Equal(a.Assigned, b.Assigned) &&
@@ -1451,7 +1452,7 @@ func (e *execution) escalatedSince(first int) int {
 
 // reconfigure replaces the setup of an execution whose preparation did not
 // finish. Bound worktrees are kept.
-func (e *execution) reconfigure(req StartRequest, assignee, reviewer team.Profile, project projectmodel.Project) {
+func (e *execution) reconfigure(req StartRequest, assignee, reviewer teammodel.Profile, project projectmodel.Project) {
 	e.request = req
 	e.assignee.profile, e.reviewer.profile = assignee, reviewer
 	e.projectSnapshot = &project
@@ -1742,7 +1743,7 @@ func cloneFloat64(value *float64) *float64 {
 	return &copy
 }
 
-func ref(p team.Profile, duty coordination.Duty) AgentRef {
+func ref(p teammodel.Profile, duty coordination.Duty) AgentRef {
 	return AgentRef{
 		ID:       p.ID,
 		Name:     p.Name,

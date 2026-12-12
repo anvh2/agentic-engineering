@@ -11,7 +11,7 @@ import (
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
-	serviceteam "github.com/anvh2/agentic-engineering/app/internal/service/team"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -47,7 +47,7 @@ func TestUnreadableBudgetSettingsStopTheTurnInsteadOfFailingOpen(t *testing.T) {
 }
 
 func TestHardBudgetRejectsHarnessWithoutCostOrNativeCapBeforeFirstTurn(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Description: testCriteria, AssigneeHarness: serviceteam.HarnessCodex})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, AssigneeHarness: teammodel.HarnessCodex})
 	f.SetBudget(t, 400, configuration.BudgetEnforcementHard)
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)

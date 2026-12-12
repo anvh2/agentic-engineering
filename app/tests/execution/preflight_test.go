@@ -14,7 +14,7 @@ import (
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -266,7 +266,7 @@ func TestReviewerToolchainShadowedByLoginShellFailsBeforeDispatch(t *testing.T) 
 	if err := os.WriteFile(filepath.Join(old, "go"), []byte("#!/bin/sh\necho 'go version go1.20.2 darwin/arm64'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	f := execfixture.New(t, execfixture.Options{AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex})
+	f := execfixture.New(t, execfixture.Options{AssigneeHarness: teammodel.HarnessClaude, ReviewerHarness: teammodel.HarnessCodex})
 	p := f.AddProject(t, "SHADOW", nil, map[string]string{"go.mod": "module example.com/x\n\ngo 1.26.11\n"})
 	loginShell(t, old) // after AddProject: only the Codex harness sees it
 	queueSuccess(f, map[string]string{"0/hello.txt": "after\n"})

@@ -9,7 +9,7 @@ import (
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
-	serviceteam "github.com/anvh2/agentic-engineering/app/internal/service/team"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -26,7 +26,7 @@ func budgetEntries(view issues.Execution) []string {
 // A hard budget stops the execution before the next turn starts, records why,
 // and a retry after the Director raises the budget continues the same issue.
 func TestHardBudgetStopsBeforeTheNextTurnAndResumesAfterARaise(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Description: testCriteria, ReviewerHarness: serviceteam.HarnessClaude})
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, ReviewerHarness: teammodel.HarnessClaude})
 	f.SetBudget(t, 4, configuration.BudgetEnforcementHard) // $0.04
 	assignee := kindOf(f.Harnesses.AssigneeHarness)
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(assignee, 100, 10, ptr(0.05))))
@@ -109,7 +109,7 @@ func TestBudgetCapInsideATurnIsReportedAsTheBudget(t *testing.T) {
 		{name: "ordinary failure", native: "Claude turn failed: secret provider text", want: erp.IssueNativeRunFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := execfixture.New(t, execfixture.Options{ReviewerHarness: serviceteam.HarnessClaude})
+			f := execfixture.New(t, execfixture.Options{ReviewerHarness: teammodel.HarnessClaude})
 			f.SetBudget(t, 4, configuration.BudgetEnforcementHard)
 			turn := f.Implement(change, cumulativeUsage(kindOf(f.Harnesses.AssigneeHarness), 100, 10, ptr(0.03)))
 			turn.Result.NativeError, turn.Result.ExitCode = tc.native, 1

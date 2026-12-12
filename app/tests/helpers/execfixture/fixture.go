@@ -30,6 +30,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/project"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/work"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -97,13 +98,13 @@ type KnowledgeDoc struct {
 // Seed identifies a fixture's durable records so that another process, or a
 // restarted application, can open the same data.
 type Seed struct {
-	Dir       string        `json:"dir"`
-	Repos     []string      `json:"repos"`
-	IssueID   string        `json:"issueId"`
-	Project   string        `json:"project"`
-	Assignee  team.Profile  `json:"assignee"`
-	Reviewer  team.Profile  `json:"reviewer"`
-	Harnesses seededOptions `json:"harnesses"`
+	Dir       string            `json:"dir"`
+	Repos     []string          `json:"repos"`
+	IssueID   string            `json:"issueId"`
+	Project   string            `json:"project"`
+	Assignee  teammodel.Profile `json:"assignee"`
+	Reviewer  teammodel.Profile `json:"reviewer"`
+	Harnesses seededOptions     `json:"harnesses"`
 }
 
 type seededOptions struct {
@@ -164,10 +165,10 @@ func Create(t *testing.T, dir string, options Options) Seed {
 	dir, err := filepath.EvalSymlinks(dir)
 	must(t, "resolve fixture directory", err)
 	if options.AssigneeHarness == "" {
-		options.AssigneeHarness = team.HarnessClaude
+		options.AssigneeHarness = teammodel.HarnessClaude
 	}
 	if options.ReviewerHarness == "" {
-		options.ReviewerHarness = team.HarnessCodex
+		options.ReviewerHarness = teammodel.HarnessCodex
 	}
 	if options.Policy == "" {
 		options.Policy = working.Isolated
@@ -187,8 +188,8 @@ func Create(t *testing.T, dir string, options Options) Seed {
 	db, err := sqlite.OpenCoordination(ctx, filepath.Join(dir, "runtime.sqlite"), sqlite.DefaultConfig())
 	must(t, "open store", err)
 	defer func() { must(t, "close seeding store", db.Close()) }()
-	profile := func(name, username, role, harness string) team.Profile {
-		return team.Profile{
+	profile := func(name, username, role, harness string) teammodel.Profile {
+		return teammodel.Profile{
 			ID:             uuid.NewString(),
 			Name:           name,
 			Username:       username,
@@ -204,7 +205,7 @@ func Create(t *testing.T, dir string, options Options) Seed {
 	seed.Assignee = profile("Dev Agent", "dev", "Developer", options.AssigneeHarness)
 	seed.Reviewer = profile("Rev Agent", "rev", "Reviewer", options.ReviewerHarness)
 	seed.Assignee.Effort, seed.Reviewer.Effort = options.AssigneeEffort, options.ReviewerEffort
-	must(t, "save Team", db.SaveTeamAgents(ctx, []team.Profile{seed.Assignee, seed.Reviewer}))
+	must(t, "save Team", db.SaveTeamAgents(ctx, []teammodel.Profile{seed.Assignee, seed.Reviewer}))
 	project := projectmodel.Project{
 		ID:   seed.Project,
 		Name: "Fixture",
@@ -324,7 +325,7 @@ func (f *Fixture) start(t *testing.T) {
 			f.mu.Unlock()
 			resolved, err := resolve(harness, model)
 			kind := agent.Claude
-			if harness == team.HarnessCodex {
+			if harness == teammodel.HarnessCodex {
 				kind = agent.Codex
 			}
 			return agent.Binary{Kind: kind, Path: "/mock/" + string(kind), Version: "mock-1"}, resolved, err
@@ -427,7 +428,7 @@ func (f *Fixture) AssigneeAdapter() *agentmock.Adapter { return f.adapter(f.Harn
 func (f *Fixture) ReviewerAdapter() *agentmock.Adapter { return f.adapter(f.Harnesses.ReviewerHarness) }
 
 func (f *Fixture) adapter(harness string) *agentmock.Adapter {
-	if harness == team.HarnessCodex {
+	if harness == teammodel.HarnessCodex {
 		return f.Codex
 	}
 	return f.Claude

@@ -11,7 +11,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -24,8 +24,8 @@ func TestWorkflowOverRealMCPInBothDirections(t *testing.T) {
 		reviewer string
 		kind     agent.Kind
 	}{
-		{name: "claude implements, codex reviews", assignee: team.HarnessClaude, reviewer: team.HarnessCodex, kind: agent.Codex},
-		{name: "codex implements, claude reviews", assignee: team.HarnessCodex, reviewer: team.HarnessClaude, kind: agent.Claude},
+		{name: "claude implements, codex reviews", assignee: teammodel.HarnessClaude, reviewer: teammodel.HarnessCodex, kind: agent.Codex},
+		{name: "codex implements, claude reviews", assignee: teammodel.HarnessCodex, reviewer: teammodel.HarnessClaude, kind: agent.Claude},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

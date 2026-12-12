@@ -11,7 +11,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 type nativeTeam struct {
@@ -42,7 +42,7 @@ func (r *nativeTeam) resolve(ctx context.Context, harness, model string) (agent.
 		return agent.Binary{}, "", fmt.Errorf("resolve %s executable: %w", harness, err)
 	}
 	kind := agent.Claude
-	if harness == team.HarnessCodex {
+	if harness == teammodel.HarnessCodex {
 		kind = agent.Codex
 		model, err = discovery.ResolveCodexModel(ctx, path, model)
 		var unavailable *discovery.ModelUnavailableError

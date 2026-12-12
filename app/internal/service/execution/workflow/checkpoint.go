@@ -16,15 +16,15 @@ import (
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 const checkpointTimeout = 10 * time.Second
 
 type participantCheckpoint struct {
-	Profile team.Profile `json:"profile"`
-	Model   string       `json:"model"`
-	ID      string       `json:"id"`
+	Profile teammodel.Profile `json:"profile"`
+	Model   string            `json:"model"`
+	ID      string            `json:"id"`
 }
 
 type queuedComment struct {
@@ -397,10 +397,10 @@ func (s *Service) reconcileLostTurns(ctx context.Context, e *execution) error {
 	var lost []int
 	claude := false
 	for i, run := range e.view.Runs {
-		if run.Harness == string(team.HarnessCodex) && run.CommandTelemetry == "" {
+		if run.Harness == string(teammodel.HarnessCodex) && run.CommandTelemetry == "" {
 			lost = append(lost, i)
 		}
-		claude = claude || run.Harness == string(team.HarnessClaude) && len(run.Usage) == 0
+		claude = claude || run.Harness == string(teammodel.HarnessClaude) && len(run.Usage) == 0
 	}
 	if len(lost) == 0 && !claude {
 		return nil

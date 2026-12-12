@@ -13,7 +13,7 @@ import (
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 // The engineering knowledge release verified for issue execution.
@@ -21,7 +21,7 @@ const pinnedKnowledgeVersion = "1.0.0"
 
 // LoadAgentKnowledge selects the agent's engineering knowledge for the
 // languages of every repository it will work in.
-func LoadAgentKnowledge(ctx context.Context, profile team.Profile, repositoryDirs []string) (Knowledge, error) {
+func LoadAgentKnowledge(ctx context.Context, profile teammodel.Profile, repositoryDirs []string) (Knowledge, error) {
 	languages := profile.Languages
 	for _, dir := range repositoryDirs {
 		languages = knowledge.RepositoryLanguages(dir, languages)

@@ -13,6 +13,7 @@ import (
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -112,9 +113,9 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 	if _, result, err := a.library.SyncKnowledgeSource(ctx, map[string]string{"root": pack, "ref": "main"}); err != nil || result.Added != 2 {
 		t.Fatalf("sync: %v %+v", err, result)
 	}
-	profiles := []team.Profile{
-		{ID: "00000000-0000-4000-8000-0000000000a1", Name: "Andrew", Username: "andrew", Role: "Developer", Harness: team.HarnessClaude, Model: "Default", KnowledgeRoot: pack, Languages: []string{"go"}},
-		{ID: "00000000-0000-4000-8000-0000000000a2", Name: "Taylor", Username: "taylor", Role: "Reviewer", Harness: team.HarnessCodex, Model: "Default", KnowledgeRoot: pack},
+	profiles := []teammodel.Profile{
+		{ID: "00000000-0000-4000-8000-0000000000a1", Name: "Andrew", Username: "andrew", Role: "Developer", Harness: teammodel.HarnessClaude, Model: "Default", KnowledgeRoot: pack, Languages: []string{"go"}},
+		{ID: "00000000-0000-4000-8000-0000000000a2", Name: "Taylor", Username: "taylor", Role: "Reviewer", Harness: teammodel.HarnessCodex, Model: "Default", KnowledgeRoot: pack},
 	}
 	if err := a.registry.Save(ctx, profiles); err != nil {
 		t.Fatal(err)
@@ -122,7 +123,7 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 	// Usernames are unique identifiers.
 	dup := profiles[1]
 	dup.ID, dup.Name = "00000000-0000-4000-8000-0000000000a3", "Other"
-	if err := a.registry.Save(ctx, []team.Profile{dup}); err == nil {
+	if err := a.registry.Save(ctx, []teammodel.Profile{dup}); err == nil {
 		t.Fatal("a second agent with the same username must be refused")
 	}
 
@@ -155,7 +156,7 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 		}
 	}()
 	restored, err := a.registry.List(ctx)
-	if err != nil || len(restored) != 2 || restored[0].Username != "andrew" || restored[1].Harness != team.HarnessCodex {
+	if err != nil || len(restored) != 2 || restored[0].Username != "andrew" || restored[1].Harness != teammodel.HarnessCodex {
 		t.Fatalf("team after restart: %v %+v", err, restored)
 	}
 	if source, err := a.library.KnowledgeSource(ctx, nil); err != nil || source["root"] != pack {

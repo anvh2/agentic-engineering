@@ -12,7 +12,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -32,7 +32,7 @@ func gitDir(t *testing.T, worktree string) string {
 func failedContinuation(t *testing.T) (reviewed, failed issues.Execution) {
 	t.Helper()
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessClaude, Description: testCriteria,
+		AssigneeHarness: teammodel.HarnessClaude, ReviewerHarness: teammodel.HarnessClaude, Description: testCriteria,
 	})
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "one\n"}))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, ac1Failed, passingTests(agent.Claude)))
@@ -86,7 +86,7 @@ func TestFailureSummaryDoesNotPresentSupersededFindingsAsCurrent(t *testing.T) {
 // Director nothing holds them, and a continuation takes them again.
 func TestAnExecutionInReviewHoldsNoWorktreeLease(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessClaude, Description: testCriteria,
+		AssigneeHarness: teammodel.HarnessClaude, ReviewerHarness: teammodel.HarnessClaude, Description: testCriteria,
 	})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Claude)))

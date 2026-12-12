@@ -16,7 +16,7 @@ import (
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -72,9 +72,9 @@ func writeCodexRecord(t *testing.T, home, thread, record string) {
 func recoveredCodexRun(t *testing.T, home string, record func(thread string, started time.Time) string) (issues.Execution, *execfixture.Fixture) {
 	t.Helper()
 	t.Setenv("CODEX_HOME", home)
-	seed, point := crashApplication(t, team.HarnessCodex)
+	seed, point := crashApplication(t, teammodel.HarnessCodex)
 	writeCodexRecord(t, home, point.Session, record(point.Session, time.Now()))
-	options, _ := crashAppOptions(team.HarnessCodex)
+	options, _ := crashAppOptions(teammodel.HarnessCodex)
 	f := execfixture.Open(t, seed, options)
 	return f.View(t), f
 }

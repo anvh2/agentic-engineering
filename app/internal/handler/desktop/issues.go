@@ -66,7 +66,7 @@ func (r *IssueRuntime) current() (IssueService, context.Context, error) {
 	return service, ctx, err
 }
 
-func (r *IssueRuntime) ListTeamAgents() ([]team.Profile, error) {
+func (r *IssueRuntime) ListTeamAgents() ([]teammodel.Profile, error) {
 	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err
@@ -92,7 +92,7 @@ func (r *IssueRuntime) TeamAgentActivity() ([]teammodel.AgentActivity, error) {
 }
 
 // ListInactiveTeamAgents lists the deactivated agents.
-func (r *IssueRuntime) ListInactiveTeamAgents() ([]team.Profile, error) {
+func (r *IssueRuntime) ListInactiveTeamAgents() ([]teammodel.Profile, error) {
 	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err
@@ -130,7 +130,7 @@ func (r *IssueRuntime) DeleteTeamAgent(id string) error {
 	return registry.Delete(ctx, id)
 }
 
-func (r *IssueRuntime) SaveTeamAgents(profiles []team.Profile) error {
+func (r *IssueRuntime) SaveTeamAgents(profiles []teammodel.Profile) error {
 	ctx, err := r.session.get()
 	if err != nil {
 		return err

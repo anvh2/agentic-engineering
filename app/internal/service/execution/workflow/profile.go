@@ -9,7 +9,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 // profileLean is the profile that reduces Agentic Engineering's own overhead;
@@ -26,7 +26,7 @@ func (s *Service) nativeProfile(ctx context.Context, harness string) (applied st
 	}
 	settings, err := s.settings(ctx)
 	if err != nil || settings.Profile() != configuration.NativeProfileLean ||
-		(!strings.EqualFold(harness, team.HarnessClaude) && !strings.EqualFold(harness, team.HarnessCodex)) {
+		(!strings.EqualFold(harness, teammodel.HarnessClaude) && !strings.EqualFold(harness, teammodel.HarnessCodex)) {
 		return configuration.NativeProfileNative
 	}
 	return configuration.NativeProfileLean

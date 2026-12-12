@@ -13,7 +13,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 // ExecutionContextSource is the backend configuration data needed to build an
@@ -21,7 +21,7 @@ import (
 // frontend or from issue-specific runtime state.
 type ExecutionContextSource struct {
 	// Profile is the agent's persisted Team profile.
-	Profile team.Profile
+	Profile teammodel.Profile
 	Task    string
 	Phase   string
 	// RoleInstructions is the content of the role matching Profile.Role.

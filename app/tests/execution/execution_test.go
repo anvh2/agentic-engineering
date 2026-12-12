@@ -18,25 +18,25 @@ import (
 	"github.com/anvh2/agentic-engineering/app/config"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // These deliberate live scenarios launch at most one native turn per provider
 // and use paid inference. Each needs its own new AE_M1_EVIDENCE directory.
 func TestNativeM1CodexImplementationClaudeReview(t *testing.T) {
-	runNativeM1(t, team.HarnessCodex, team.HarnessClaude)
+	runNativeM1(t, teammodel.HarnessCodex, teammodel.HarnessClaude)
 }
 
 func TestNativeM1ClaudeImplementationCodexReview(t *testing.T) {
-	runNativeM1(t, team.HarnessClaude, team.HarnessCodex)
+	runNativeM1(t, teammodel.HarnessClaude, teammodel.HarnessCodex)
 }
 
 func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 	t.Helper()
 	models := map[string]string{
-		team.HarnessClaude: os.Getenv("AE_M1_CLAUDE_MODEL"),
-		team.HarnessCodex:  os.Getenv("AE_M1_CODEX_MODEL"),
+		teammodel.HarnessClaude: os.Getenv("AE_M1_CLAUDE_MODEL"),
+		teammodel.HarnessCodex:  os.Getenv("AE_M1_CODEX_MODEL"),
 	}
 	for harness, model := range models {
 		if model == "" {
@@ -92,7 +92,7 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 		t.Fatal(err)
 	}
 	defer stop()
-	assignee := team.Profile{
+	assignee := teammodel.Profile{
 		ID:            uuid.NewString(),
 		Name:          "Implementation",
 		Username:      "implementation",
@@ -102,7 +102,7 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 		KnowledgeRoot: knowledge,
 		Languages:     []string{"shell"},
 	}
-	reviewer := team.Profile{
+	reviewer := teammodel.Profile{
 		ID:            uuid.NewString(),
 		Name:          "Review",
 		Username:      "review",
@@ -112,7 +112,7 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 		KnowledgeRoot: knowledge,
 		Languages:     []string{"shell"},
 	}
-	if err := agents.Save(ctx, []team.Profile{assignee, reviewer}); err != nil {
+	if err := agents.Save(ctx, []teammodel.Profile{assignee, reviewer}); err != nil {
 		t.Fatal(err)
 	}
 	project := projectmodel.Project{

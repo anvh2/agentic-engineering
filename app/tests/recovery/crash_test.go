@@ -15,7 +15,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -99,8 +99,8 @@ func TestCrashHelper(t *testing.T) {
 // a Claude assignee by default, a Codex one for the Codex record scenarios.
 func crashAppOptions(harness string) (execfixture.Options, agent.Kind) {
 	options := crashOptions
-	if harness == team.HarnessCodex {
-		options.AssigneeHarness = team.HarnessCodex
+	if harness == teammodel.HarnessCodex {
+		options.AssigneeHarness = teammodel.HarnessCodex
 		return options, agent.Codex
 	}
 	return options, agent.Claude
@@ -169,11 +169,11 @@ func crashApplication(t *testing.T, harness string) (execfixture.Seed, crashPoin
 }
 
 func TestAbruptTerminationRecovery(t *testing.T) {
-	seed, point := crashApplication(t, team.HarnessClaude)
+	seed, point := crashApplication(t, teammodel.HarnessClaude)
 	// Downtime between the crash and the restart must not become turn time.
 	downtime := 1500 * time.Millisecond
 	time.Sleep(downtime)
-	options, _ := crashAppOptions(team.HarnessClaude)
+	options, _ := crashAppOptions(teammodel.HarnessClaude)
 	f := execfixture.Open(t, seed, options)
 	view := f.View(t)
 	if view.Phase != issues.PhaseInterrupted || view.Active || view.Attempt != 1 || view.ApprovedReview != "" {

@@ -31,7 +31,7 @@ func TestEachInvalidAgentAndBudgetValueHasItsOwnMessage(t *testing.T) {
 	})
 	registry := team.NewRegistry(storage.NewCoordination(db), logr.Discard())
 	valid := func() teammodel.Profile {
-		return teammodel.Profile{ID: uuid.NewString(), Name: "Dev", Username: "dev", Role: "Developer", Harness: team.HarnessClaude}
+		return teammodel.Profile{ID: uuid.NewString(), Name: "Dev", Username: "dev", Role: "Developer", Harness: teammodel.HarnessClaude}
 	}
 	if err := registry.Save(ctx, []teammodel.Profile{valid()}); err != nil {
 		t.Fatal(err)
@@ -77,6 +77,6 @@ func TestEachInvalidAgentAndBudgetValueHasItsOwnMessage(t *testing.T) {
 	}
 	check("negative budget", save(func(s *configuration.DesktopSettings) { s.BudgetCents = -1 }), erp.BudgetInvalid)
 	check("unknown enforcement", save(func(s *configuration.DesktopSettings) { s.BudgetEnforcement = "OTHER" }), erp.SettingInvalid)
-	_, err = configured.HarnessPaths(ctx, map[string]string{team.HarnessClaude: "relative"})
+	_, err = configured.HarnessPaths(ctx, map[string]string{teammodel.HarnessClaude: "relative"})
 	check("relative harness path", err, erp.HarnessPathInvalid)
 }

@@ -15,6 +15,7 @@ import (
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
@@ -30,7 +31,7 @@ func (unusedTurns) RunTurn(context.Context, execruntime.TurnRequest) (execruntim
 	return execruntime.TurnReport{}, errUnexpected
 }
 
-func unusedKnowledge(context.Context, team.Profile, []string) (issues.Knowledge, error) {
+func unusedKnowledge(context.Context, teammodel.Profile, []string) (issues.Knowledge, error) {
 	return issues.Knowledge{}, errUnexpected
 }
 

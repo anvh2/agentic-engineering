@@ -12,7 +12,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
 	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 // This file exists only in builds made with -tags agentmock, for acceptance
@@ -51,7 +51,7 @@ func (refusedChat) Close() error { return nil }
 func harnessResolver(*nativeTeam) func(context.Context, string, string) (agent.Binary, string, error) {
 	return func(_ context.Context, harness, model string) (agent.Binary, string, error) {
 		kind := agent.Claude
-		if harness == team.HarnessCodex {
+		if harness == teammodel.HarnessCodex {
 			kind = agent.Codex
 		}
 		if model == "Default" {

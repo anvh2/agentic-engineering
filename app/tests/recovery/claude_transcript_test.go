@@ -11,7 +11,7 @@ import (
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -60,9 +60,9 @@ func recoveredClaudeRun(t *testing.T, write func(home, session string, now time.
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", home)
-	seed, point := crashApplication(t, team.HarnessClaude)
+	seed, point := crashApplication(t, teammodel.HarnessClaude)
 	write(home, point.Session, time.Now())
-	options, _ := crashAppOptions(team.HarnessClaude)
+	options, _ := crashAppOptions(teammodel.HarnessClaude)
 	f := execfixture.Open(t, seed, options)
 	view := f.View(t)
 	if view.Phase != issues.PhaseInterrupted || len(view.Runs) != 1 {

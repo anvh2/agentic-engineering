@@ -9,7 +9,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -24,7 +24,7 @@ func initObserver(model string) func(context.Context, agent.TurnSpec) ([]agent.E
 
 func TestEffortEvidenceSeparatesRequestedFromObserved(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex,
+		AssigneeHarness: teammodel.HarnessClaude, ReviewerHarness: teammodel.HarnessCodex,
 		AssigneeEffort: "high", ReviewerEffort: "xhigh", Description: testCriteria,
 	})
 	implement := f.Implement(change)
@@ -60,10 +60,10 @@ func TestEffortEvidenceSeparatesRequestedFromObserved(t *testing.T) {
 // in a Team profile that looked correct (audit finding F-04).
 func TestEffectiveModelIsRecordedAndAMismatchIsReported(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, Description: testCriteria,
+		AssigneeHarness: teammodel.HarnessClaude, ReviewerHarness: teammodel.HarnessCodex, Description: testCriteria,
 	})
 	f.SetResolver(func(harness, _ string) (string, error) {
-		if harness == team.HarnessClaude {
+		if harness == teammodel.HarnessClaude {
 			return "sonnet", nil
 		}
 		return "", nil
@@ -97,9 +97,9 @@ func TestEffectiveModelIsRecordedAndAMismatchIsReported(t *testing.T) {
 }
 
 func TestEffectiveModelThatAgreesRaisesNoWarning(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, Description: testCriteria})
+	f := execfixture.New(t, execfixture.Options{AssigneeHarness: teammodel.HarnessClaude, ReviewerHarness: teammodel.HarnessCodex, Description: testCriteria})
 	f.SetResolver(func(harness, _ string) (string, error) {
-		if harness == team.HarnessClaude {
+		if harness == teammodel.HarnessClaude {
 			return "haiku", nil
 		}
 		return "", nil
@@ -127,7 +127,7 @@ func TestEffectiveModelThatAgreesRaisesNoWarning(t *testing.T) {
 // and dispatches no native turn.
 func TestUnsupportedEffortFailsPreflightBeforeDispatch(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, AssigneeEffort: "xhigh", Description: testCriteria,
+		AssigneeHarness: teammodel.HarnessClaude, ReviewerHarness: teammodel.HarnessCodex, AssigneeEffort: "xhigh", Description: testCriteria,
 	})
 	queueSuccess(f, change)
 	f.Start(t)

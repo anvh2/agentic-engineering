@@ -10,7 +10,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -53,7 +53,7 @@ func TestContinuedClaudeTurnIsHandedOffAndReviewedOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := execfixture.New(t, execfixture.Options{AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, Description: testCriteria})
+	f := execfixture.New(t, execfixture.Options{AssigneeHarness: teammodel.HarnessClaude, ReviewerHarness: teammodel.HarnessCodex, Description: testCriteria})
 	f.AssigneeAdapter().Queue(replayClaude(t, f.Implement(change), recording))
 	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
@@ -83,7 +83,7 @@ func TestContinuedClaudeTurnIsHandedOffAndReviewedOnce(t *testing.T) {
 // instead of pointing at the evidence file.
 func TestContradictoryClaudeTurnKeepsItsReason(t *testing.T) {
 	const reason = "duplicate Claude terminal event"
-	f := execfixture.New(t, execfixture.Options{AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, Description: testCriteria})
+	f := execfixture.New(t, execfixture.Options{AssigneeHarness: teammodel.HarnessClaude, ReviewerHarness: teammodel.HarnessCodex, Description: testCriteria})
 	f.AssigneeAdapter().Queue(agentmock.Response{Result: agent.TurnResult{NativeError: reason}, Do: func(context.Context, agent.TurnSpec) error { return nil }})
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseFailed)
