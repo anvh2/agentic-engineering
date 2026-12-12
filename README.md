@@ -14,7 +14,7 @@ Read in this order. Stop as soon as you have what you need.
 1. [AGENTS.md](AGENTS.md): engineering rules for anyone changing the code.
 2. [System baseline](docs/architecture/system-baseline.md): the architecture as implemented: components, entities, storage, processes and measurements.
 3. [Progress](docs/v2/PROGRESS.md): current state, open items and history. [Decisions](docs/v2/decisions.md): the ADRs.
-4. Topic documents in [docs/v2](docs/v2): [SQLite architecture](docs/v2/sqlite-architecture.md), [M1 acceptance runbook](docs/v2/m1-acceptance-runbook.md), [Benchmark V1.1 plan](docs/v2/benchmark-v1.1-plan.md), [ACP adapter licences](docs/v2/acp-adapter-licenses.md).
+4. Topic documents in [docs/v2](docs/v2): [SQLite architecture](docs/v2/sqlite-architecture.md), [Retention policy](docs/v2/retention-policy.md), [M1 acceptance runbook](docs/v2/m1-acceptance-runbook.md), [Benchmark V1.1 plan](docs/v2/benchmark-v1.1-plan.md), [ACP adapter licences](docs/v2/acp-adapter-licenses.md).
 5. [Evidence](docs/v2/evidence/README.md): dated audits, acceptance reports and build records. They describe the state at their date.
 
 V1 documentation was removed from the tree on 2026-12-12; it remains in git history (for example `git show fbdb641:docs/archive/v1/README.md`).

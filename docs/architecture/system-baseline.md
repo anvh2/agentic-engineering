@@ -1,6 +1,6 @@
 # System baseline
 
-Status: 2026-12-12, PR #168, SQLite schema version 41. This is the authoritative description of the architecture as implemented. Decisions and their reasons are in [decisions.md](../v2/decisions.md); dated history is in [PROGRESS.md](../v2/PROGRESS.md); measurements are traced to [evidence](../v2/evidence/README.md).
+Status: 2026-12-12, PR #168, SQLite schema version 42. This is the authoritative description of the architecture as implemented. Decisions and their reasons are in [decisions.md](../v2/decisions.md); dated history is in [PROGRESS.md](../v2/PROGRESS.md); measurements are traced to [evidence](../v2/evidence/README.md).
 
 ## 1. Principle
 
@@ -80,7 +80,7 @@ Boundaries that stay enforced:
 
 ## 5. Storage
 
-- **SQLite** is the authority for all domain state: 40 tables, 18 declared indexes, migrations 001 to 041.
+- **SQLite** is the authority for all domain state: 39 tables, 18 declared indexes, migrations 001 to 042.
   - WAL with full synchronization, eight open connections, 10 s lock wait.
   - `journal_size_limit` keeps the WAL at 4 MiB after a checkpoint.
   - Migrations are forward-only, checksummed, preceded by a backup, and a build refuses a newer schema.
@@ -113,12 +113,12 @@ Boundaries that stay enforced:
 | SIMPLIFIED | Checkpoint: context snapshots in their own column, written when they change; heartbeat 5 s to 30 s | Migration 041; recovery from `execution_events` |
 | SIMPLIFIED | Event writer, tracing recorder and knowledge playback timers run only when they have work | Nine fewer application wakeups per second at idle |
 | SIMPLIFIED | Documentation: 158 Markdown files to 60, of which 13 are active, 42 are dated evidence and 5 are benchmark records; V1, superseded analyses and handoffs removed (git history keeps them); dated reports moved to `docs/v2/evidence/` | This document |
-| MERGE, needs approval | `agent_run_snapshots` into a join over `turns`, `sessions`, `participants`, `agents` | 198 of 198 rows derivable; [section 5](../v2/sqlite-architecture.md#5-agent_run_snapshots-the-case-for-merging) |
+| MERGED | `agent_run_snapshots`: its readers join `turns`, `sessions`, `participants`, `agents` | Field-level equivalence on 198 of 198 rows; migration 042 refuses to change any attribution; [section 5](../v2/sqlite-architecture.md#5-agent_run_snapshots-merged-migration-042) |
 | KEEP | Delivery poll (15 s), Tracer refresh (3 s, open attempts only), ACP chat pool | Provider state has no push channel; user-facing |
 | KEEP | Unused columns `wake_budget`, `wakes_used`, `notified_seq`, `persistent_sessions` | Dropping them rebuilds referenced tables and saves nothing |
 | DEFER | `AE_CHAT_RUNTIME=legacy` chat path | A user-facing fallback; removing it needs the owner |
 | DEFER | DuckDB footprint (148 MiB RSS on open, 12.7 GiB default memory limit, duplicated usage) | Kept separate from SQLite by decision |
-| DEFER, needs approval | Retention of `execution_events`, evidence streams and the 13 `*.bak` backups (71.7 MiB) | Deleting history |
+| DESIGNED, needs approval | Retention of `execution_events`, raw streams, knowledge materializations and the 13 `*.bak` backups (71.7 MiB): archive, never delete, the evidence that attribution, cost and audit need | [Retention policy](../v2/retention-policy.md); nothing deleted |
 
 ## 8. Measurements
 
@@ -130,8 +130,8 @@ Baseline `fbdb641` (before Task removal) against this revision. Lines exclude ge
 | Go test lines | 39,835 | 36,036 |
 | TypeScript production / test lines | 4,689 / 546 | 4,695 / 546 |
 | SQL migration lines | 1,419 | 1,471 |
-| SQLite tables / indexes, owner copy at version 40 → 41 | 41 / 65 | 40 / 63 |
-| SQLite tables removed since the baseline | | `tasks` (040), `issue_conversation_objectives` (041) |
+| SQLite tables / indexes, owner copy at version 40 → 42 | 41 / 65 | 39 / 62 |
+| SQLite tables removed since the baseline | | `tasks` (040), `issue_conversation_objectives` (041), `agent_run_snapshots` (042) |
 | Execution entities with their own state | Issue, Execution, Attempt, Task, Objective, Session, Turn | Task removed |
 | MCP tools | 5 | 4 |
 | Environment options | 14 | 14 |
@@ -151,8 +151,7 @@ SQLite table counts include `schema_migrations` and `sqlite_sequence`.
 - **Tests.** Hermetic: the race suite, tagged suites (integration, agentmock, duckdbintegration) and frontend checks. No native inference was run for these changes.
 - **CI.** The exact-head CI result is recorded on PR #168.
 - **Open, needs the owner:**
-  - The `agent_run_snapshots` merge.
-  - Retention of events, evidence and backups.
+  - The retention policy: hot window, backup rule and first pruning ([retention policy](../v2/retention-policy.md)).
   - The legacy chat runtime.
   - Standards exception DB-15: the coordination tables use opaque text keys that agents see as public IDs; converting them rewrites every foreign key and issued token scope.
   - Go 1.26.12, which fixes the standard library findings of the vulnerability scan (separate branch).
