@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
@@ -37,12 +38,24 @@ func (s *Coordination) InsertParticipant(ctx context.Context, p coordination.Par
 	if err != nil {
 		return err
 	}
-	_, err = s.queries.ExecContext(ctx, `INSERT INTO participants
+	// A participant names its Team agent by UID, and its runs are attributed
+	// through it. The agent must exist when the participant is written: with the
+	// delete guard, which counts participants in its own write transaction, no
+	// participant can name a deleted agent. Objectives without Team agents use
+	// an empty UID.
+	result, err := s.queries.ExecContext(ctx, `INSERT INTO participants
         (id, objective_id, username, agent, role, workdir, created_at, agent_id, agent_name, model, knowledge_root, languages, assigned, duty)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14
+        WHERE ?8 = '' OR EXISTS (SELECT 1 FROM agents WHERE uid = ?8)`,
 		p.ID, p.ObjectiveID, p.Username, p.Agent, p.Role, p.Workdir, createdAt.Format(time.RFC3339Nano),
 		p.AgentID, p.Name, p.Model, p.KnowledgeRoot, string(languages), string(assigned), p.Duty)
-	return err
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n == 1 {
+		return err
+	}
+	return fmt.Errorf("%w: the participant's Team agent %q does not exist", store.ErrMissing, p.AgentID)
 }
 
 func (s *Coordination) FindObjective(ctx context.Context, objectiveID string) (coordination.ObjectiveView, error) {

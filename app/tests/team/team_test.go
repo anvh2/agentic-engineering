@@ -2,6 +2,7 @@ package team_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"path/filepath"
@@ -14,6 +15,18 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	storage "github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
+
+// registerAgents records Team agents under the given UIDs; a participant may
+// only name an agent that exists.
+func registerAgents(t *testing.T, db *sql.DB, uids ...string) {
+	t.Helper()
+	for _, uid := range uids {
+		if _, err := db.ExecContext(context.Background(), `INSERT INTO agents(uid, username, name, role, harness, configuration, updated_at)
+			VALUES (?, ?, ?, 'Developer', 'Claude', '{}', '2026-12-01T00:00:00Z')`, uid, uid, uid); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
 
 // Team agent identity is independent from the native harness: multiple
 // distinct agents may run on the same native provider.
@@ -28,6 +41,7 @@ func TestTeamAgentsShareHarnessWithDistinctIdentity(t *testing.T) {
 			t.Error(err)
 		}
 	}()
+	registerAgents(t, db, "agent-dev", "agent-review")
 	svc := core.New(storage.NewCoordination(db), logr.Discard())
 	project, err := svc.CreateProject(ctx, "test", "")
 	if err != nil {
@@ -140,6 +154,7 @@ func TestTeamAgentAssignmentsRejectDuplicates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	registerAgents(t, db, "team-1", "team-2")
 	knowledge := t.TempDir()
 	base := core.ParticipantInput{
 		Agent:         "claude",
