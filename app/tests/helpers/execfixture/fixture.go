@@ -550,10 +550,12 @@ func (f *Fixture) ReopenObjective(t *testing.T, objectiveID string) {
 	must(t, "reopen objective", err)
 }
 
-// BeforeTaskRemoval undoes migrations 042, 041 and 040: it moves the context
-// snapshots back into the checkpoint and recreates the tables they drop, so a
-// test that rewinds the migration history below 040 can apply them again.
+// BeforeTaskRemoval undoes migrations 043, 042, 041 and 040: it drops the table
+// 043 adds, moves the context snapshots back into the checkpoint and recreates
+// the tables the others drop, so a test that rewinds the migration history
+// below 040 can apply them again.
 var BeforeTaskRemoval = []string{
+	`DROP TABLE chat_usage`,
 	`CREATE TABLE agent_run_snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES turns(id),
 		agent_id INTEGER NOT NULL REFERENCES agents(id), configuration TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE (run_id, agent_id))`,
 	`UPDATE executions SET checkpoint=json_set(checkpoint,'$.contextSnapshots',json(context_snapshots)) WHERE context_snapshots<>''`,
