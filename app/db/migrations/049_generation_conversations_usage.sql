@@ -52,6 +52,16 @@ DELETE FROM execution_sessions WHERE participant_id IN (
   SELECT id FROM execution_participants WHERE objective_id NOT IN (SELECT generation FROM generation_owner));
 DELETE FROM execution_participants WHERE objective_id NOT IN (SELECT generation FROM generation_owner);
 
+-- A Director message that a fresh start replayed into the next objective is a
+-- copy of one the issue conversation already holds (same request key and text).
+-- A conversation keeps one message per Director request, so the copy goes.
+DELETE FROM message_deliveries WHERE message_seq IN (SELECT seq FROM messages WHERE issue_id IS NULL
+  AND from_username = 'human' AND EXISTS (SELECT 1 FROM messages o WHERE o.issue_id IS NOT NULL AND o.from_username = 'human'
+    AND o.idempotency_key = messages.idempotency_key AND o.body = messages.body));
+DELETE FROM messages WHERE issue_id IS NULL AND from_username = 'human' AND EXISTS (
+  SELECT 1 FROM messages o WHERE o.issue_id IS NOT NULL AND o.from_username = 'human'
+    AND o.idempotency_key = messages.idempotency_key AND o.body = messages.body);
+
 -- 2. executions: objective_id becomes generation, without the objectives key.
 CREATE TABLE executions_rebuilt (
   id               INTEGER PRIMARY KEY AUTOINCREMENT,
