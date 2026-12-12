@@ -243,19 +243,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 		return err
 	}
 
-	projectID := e.request.ProjectID
-	if e.projectSnapshot == nil {
-		project, err := s.store.CreateProject(ctx, projectName(e.request), "Working issue execution")
-		if err != nil {
-			return fmt.Errorf("create execution project: %w", err)
-		}
-		projectID = project.ID
-	}
-	input := core.ObjectiveInput{
-		ProjectID:   projectID,
-		Title:       e.request.Title,
-		Description: e.request.Description,
-	}
+	input := core.ObjectiveInput{ExecutionUID: e.uid}
 	for _, p := range members {
 		input.Participants = append(input.Participants, core.ParticipantInput{
 			Agent:         strings.ToUpper(p.profile.Harness),

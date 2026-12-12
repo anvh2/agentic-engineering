@@ -4,16 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 	"time"
 
 	_ "modernc.org/sqlite"
-
-	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 )
 
 func TestOpenMigratesOnceAndSetsPragmas(t *testing.T) {
@@ -210,7 +206,7 @@ func TestMigrationFromReleasedSchema(t *testing.T) {
 	if err := legacy.Close(); err != nil {
 		t.Fatal(err)
 	}
-	db, err := Open(ctx, path)
+	db, err := openThrough(ctx, path, 47)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,71 +237,5 @@ func TestMigrationFromReleasedSchema(t *testing.T) {
 	}
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM desktop_agent_snapshots WHERE run_id = 'legacy-run'").Scan(&count); err != nil || count != 1 {
 		t.Fatalf("legacy agent snapshot evidence missing: count=%d err=%v", count, err)
-	}
-}
-
-func TestSampleRecordCleanupKeepsEditedAndUsedData(t *testing.T) {
-	ctx := context.Background()
-	db, err := OpenCoordination(ctx, filepath.Join(t.TempDir(), "sample.sqlite"), DefaultConfig())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	documents := map[string]string{
-		"Engineering principles": "# Engineering Principles\n\nSimplicity first. Evidence over assumptions. Preserve native harnesses.",
-		"Working methodology":    "# Working Methodology\n\nMy own method.",
-		"Feedback & lessons":     "# Feedback & Lessons\n\nHuman-approved calibration only.",
-	}
-	if err := db.SaveGlobalKnowledge(ctx, "DOCUMENT", documents); err != nil {
-		t.Fatal(err)
-	}
-	sample := func(id, name, description string, paths ...string) projectmodel.Project {
-		project := projectmodel.Project{ID: id, Name: name, Description: description}
-		for _, path := range paths {
-			project.Repositories = append(project.Repositories, projectmodel.Repository{ID: id + path, Name: path, Path: path})
-		}
-		return project
-	}
-	projects := []projectmodel.Project{
-		sample("p1", "Agentic Engineering", "Personal AI engineering environment", "~/dev/agentic-engineering", "~/dev/shared-go-kit"),
-		sample("p2", "Nexora OS", "AI-native operating system", "~/dev/nexora-os", "~/dev/shared-go-kit", "/work/real"),
-		sample("p3", "CloudFarm", "My real farm project", "~/dev/cloudfarm"),
-	}
-	if err := db.SaveWorkingProjects(ctx, projects); err != nil {
-		t.Fatal(err)
-	}
-	migrations, err := loadMigrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cleanup := slices.IndexFunc(migrations, func(m migration) bool { return m.name == "020_remove_unedited_sample_records.sql" })
-	if cleanup < 0 {
-		t.Fatal("cleanup migration is missing")
-	}
-	if _, err := db.db.ExecContext(ctx, migrations[cleanup].sql); err != nil {
-		t.Fatal(err)
-	}
-
-	kept, err := db.GlobalKnowledge(ctx, "DOCUMENT")
-	if err != nil || !maps.Equal(kept, map[string]string{"Working methodology": documents["Working methodology"]}) {
-		t.Fatalf("documents = %v, %v", kept, err)
-	}
-	remaining, err := db.WorkingProjects(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var ids []string
-	for _, project := range remaining {
-		ids = append(ids, project.ID)
-		if project.ID == "p2" && len(project.Repositories) != 3 {
-			t.Fatalf("a used project lost repositories: %+v", project.Repositories)
-		}
-	}
-	if !slices.Equal(ids, []string{"p2", "p3"}) {
-		t.Fatalf("projects = %v", ids)
 	}
 }

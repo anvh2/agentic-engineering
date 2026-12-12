@@ -20,8 +20,8 @@ import (
 
 func TestTurnEvidenceDurabilityAndSessionContinuity(t *testing.T) {
 	ctx := context.Background()
-	service := coretest.New(t).Service
-	r, participant := turntest.New(t, service, "http://127.0.0.1:1/mcp", &turntest.Adapter{KindValue: agent.Claude})
+	fixture := coretest.New(t)
+	r, participant := turntest.New(t, fixture, "http://127.0.0.1:1/mcp", &turntest.Adapter{KindValue: agent.Claude})
 	binary := agent.Binary{Kind: agent.Claude, Path: "/bin/true", Version: "fixture"}
 	first, err := r.RunTurn(ctx, turntest.Request(participant, "first", "approved bootstrap", binary))
 	if err != nil || first.State != "SUCCEEDED" || first.EvidencePath == "" || first.EvidenceSHA256 == "" {
@@ -44,13 +44,14 @@ func TestTurnEvidenceDurabilityAndSessionContinuity(t *testing.T) {
 
 func TestCancellationRevokesTurn(t *testing.T) {
 	ctx := context.Background()
-	service := coretest.New(t).Service
+	fixture := coretest.New(t)
+	service := fixture.Service
 	probe := &turntest.Adapter{
 		KindValue: agent.Codex,
 		Started:   make(chan agent.TurnSpec, 1),
 		Release:   make(chan struct{}),
 	}
-	r, participant := turntest.New(t, service, "http://127.0.0.1:1/mcp", probe)
+	r, participant := turntest.New(t, fixture, "http://127.0.0.1:1/mcp", probe)
 	type outcome struct {
 		report collaboration.TurnReport
 		err    error
@@ -112,7 +113,7 @@ func confirmed(spec agent.TurnSpec, emit func(agent.Event)) (agent.TurnResult, e
 // native session with the bootstrap.
 func TestSessionSurvivesFailuresBeforeTheHarnessRanButNotRejectedResumes(t *testing.T) {
 	ctx := context.Background()
-	service := coretest.New(t).Service
+	fixture := coretest.New(t)
 	adapter := &scripted{steps: []func(agent.TurnSpec, func(agent.Event)) (agent.TurnResult, error){
 		confirmed,
 		func(agent.TurnSpec, func(agent.Event)) (agent.TurnResult, error) {
@@ -131,7 +132,7 @@ func TestSessionSurvivesFailuresBeforeTheHarnessRanButNotRejectedResumes(t *test
 		},
 		confirmed,
 	}}
-	r, participant := turntest.New(t, service, "http://127.0.0.1:1/mcp", adapter)
+	r, participant := turntest.New(t, fixture, "http://127.0.0.1:1/mcp", adapter)
 	binary := agent.Binary{Kind: agent.Claude, Path: "/bin/true", Version: "fixture"}
 	run := func(prompt string) collaboration.TurnReport {
 		report, _ := r.RunTurn(ctx, turntest.Request(participant, prompt, "bootstrap", binary))
@@ -166,7 +167,8 @@ func TestSessionSurvivesFailuresBeforeTheHarnessRanButNotRejectedResumes(t *test
 // that relies on the session's memory only when the session will be resumed.
 func TestResumesSessionFollowsTheTurnRule(t *testing.T) {
 	ctx := context.Background()
-	service := coretest.New(t).Service
+	fixture := coretest.New(t)
+	service := fixture.Service
 	adapter := &scripted{steps: []func(agent.TurnSpec, func(agent.Event)) (agent.TurnResult, error){
 		confirmed,
 		func(_ agent.TurnSpec, emit func(agent.Event)) (agent.TurnResult, error) {
@@ -174,7 +176,7 @@ func TestResumesSessionFollowsTheTurnRule(t *testing.T) {
 			return agent.TurnResult{ExitCode: 1}, nil
 		},
 	}}
-	r, participant := turntest.New(t, service, "http://127.0.0.1:1/mcp", adapter)
+	r, participant := turntest.New(t, fixture, "http://127.0.0.1:1/mcp", adapter)
 	binary := agent.Binary{Kind: agent.Claude, Path: "/bin/true", Version: "fixture"}
 	native := core.SessionLaunch{Binary: binary, Instructions: "bootstrap"}
 	check := func(launch core.SessionLaunch, want bool, when string) {

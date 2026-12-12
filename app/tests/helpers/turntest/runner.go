@@ -9,11 +9,13 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
 
-func New(t *testing.T, service *core.Service, mcpURL string, adapter collaboration.Adapter) (*collaboration.Runner, string) {
+func New(t *testing.T, fixture *coretest.Fixture, mcpURL string, adapter collaboration.Adapter) (*collaboration.Runner, string) {
 	t.Helper()
 	ctx := context.Background()
+	service := fixture.Service
 	cfg := collaboration.Config{
 		Service:     service,
 		MCPURL:      mcpURL,
@@ -27,18 +29,12 @@ func New(t *testing.T, service *core.Service, mcpURL string, adapter collaborati
 	}
 	t.Cleanup(runner.Close)
 	service.SetMessageNotifier(runner.NotifyMessage)
-	project, err := service.CreateProject(ctx, "fixture", "")
-	if err != nil {
-		t.Fatal(err)
-	}
 	role := "Developer"
 	if adapter.Kind() == agent.Claude {
 		role = "Reviewer"
 	}
 	objective, err := service.CreateObjective(ctx, core.ObjectiveInput{
-		ProjectID:    project.ID,
-		Title:        "M1 real socket",
-		Description:  "durable evidence",
+		ExecutionUID: coretest.SeedExecution(t, fixture.DB),
 		Participants: []core.ParticipantInput{{Agent: string(adapter.Kind()), Role: role, Workdir: t.TempDir()}},
 	})
 	if err != nil {

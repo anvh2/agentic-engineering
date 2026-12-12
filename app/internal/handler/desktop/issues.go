@@ -5,12 +5,12 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	configsvc "github.com/anvh2/agentic-engineering/app/internal/service/configuration"
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team/doctor"

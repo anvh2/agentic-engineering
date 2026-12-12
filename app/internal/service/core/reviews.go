@@ -83,9 +83,6 @@ func (s *Service) SubmitReview(ctx context.Context, p Principal, in SubmitReview
 		}
 		now := s.now()
 		review.CreatedAt = now.Format(time.RFC3339Nano)
-		if err := tx.InsertReview(ctx, p.ParticipantID, review); err != nil {
-			return err
-		}
 		body := ReviewNotice(in.Verdict, in.Summary, in.Verification)
 		messageID, err := newID("msg")
 		if err != nil {
@@ -103,6 +100,7 @@ func (s *Service) SubmitReview(ctx context.Context, p Principal, in SubmitReview
 			TurnID: &p.TurnID,
 			Digest: sha256Hex(assignee + "\x00" + body),
 			Key:    "review-" + review.ID,
+			Review: &review,
 		}
 		_, err = tx.InsertMessage(ctx, message)
 		created = err == nil

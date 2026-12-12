@@ -72,10 +72,11 @@ func (s *Service) HandOff(ctx context.Context, in HandoffInput) error {
 
 // AcceptObjective is the trusted record of the Director's acceptance. In one
 // transaction it requires that approved is the objective's latest review and an
-// approval, and settles the objective as DONE, which closes its sessions. The
-// settled objective is what recovery reads when the application stopped during
-// an acceptance. While a turn of the objective runs it is refused, because an
-// agent is still working. Accepting an objective already DONE changes nothing.
+// approval, closes the sessions of the generation and records the acceptance.
+// The recorded acceptance is what recovery reads when the application stopped
+// during an acceptance. While a turn of the objective runs it is refused,
+// because an agent is still working. Accepting an objective already DONE
+// changes nothing.
 func (s *Service) AcceptObjective(ctx context.Context, objectiveID, approved string) error {
 	err := s.tx(ctx, func(tx store.Coordination) error {
 		view, err := tx.FindObjective(ctx, objectiveID)
@@ -95,7 +96,10 @@ func (s *Service) AcceptObjective(ctx context.Context, objectiveID, approved str
 		if len(reviews) == 0 || reviews[len(reviews)-1].ID != approved {
 			return conflict("the latest review changed")
 		}
-		return tx.SettleObjective(ctx, objectiveID, ObjectiveDone, s.now())
+		if err := tx.SettleObjective(ctx, objectiveID, s.now()); err != nil {
+			return err
+		}
+		return tx.MarkObjectiveAccepted(ctx, objectiveID, s.now())
 	})
 	return s.translate(ctx, "accept objective", err)
 }

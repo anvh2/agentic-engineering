@@ -51,7 +51,7 @@ func NewHandler(service Core, host string, log logr.Logger) (http.Handler, error
 			return nil, auth.ErrInvalidToken
 		}
 		p, err := service.Authenticate(ctx, token)
-		if err != nil || p.SessionID == "" || p.TurnID == "" || p.ParticipantID == "" || p.ObjectiveID == "" || p.ProjectID == "" {
+		if err != nil || p.SessionID == "" || p.TurnID == "" || p.ParticipantID == "" || p.ObjectiveID == "" {
 			return nil, auth.ErrInvalidToken
 		}
 		return &auth.TokenInfo{UserID: p.TurnID, Extra: map[string]any{"principal": p}}, nil

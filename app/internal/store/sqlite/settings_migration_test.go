@@ -11,7 +11,6 @@ import (
 	_ "modernc.org/sqlite"
 
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -35,10 +34,6 @@ func TestDesktopSettingsTypedPersistenceAcrossReopen(t *testing.T) {
 
 	want := configuration.DesktopSettings{BudgetCents: 1234, Currency: "USD", BudgetEnforcement: configuration.BudgetEnforcementHard, NativeProfile: configuration.NativeProfileLean, KnowledgeLoading: configuration.KnowledgeFullBootstrap}
 	if err := coord.SaveDesktopSettings(ctx, want); err != nil {
-		t.Fatal(err)
-	}
-	// Importing must not overwrite existing persisted settings.
-	if err := coord.SaveDesktopSettings(ctx, configuration.DesktopSettings{BudgetCents: 9999, Currency: "USD"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
@@ -145,9 +140,10 @@ func TestTransactionRollbackOnMultiEntityFailure(t *testing.T) {
 	}()
 	coord := NewCoordination(db)
 
+	seedExecution(t, db, seededParticipant.ExecutionUID)
 	sentinel := errors.New("simulated failure")
 	err = coord.Transaction(ctx, func(tx store.Coordination) error {
-		if err := tx.InsertProject(ctx, coordination.Project{ID: "p-tx", Name: "Tx Project"}, time.Now().UTC()); err != nil {
+		if err := tx.InsertParticipant(ctx, seededParticipant, time.Now().UTC()); err != nil {
 			return err
 		}
 		return sentinel
@@ -155,8 +151,8 @@ func TestTransactionRollbackOnMultiEntityFailure(t *testing.T) {
 	if !errors.Is(err, sentinel) {
 		t.Fatalf("expected sentinel error, got %v", err)
 	}
-	if err := coord.RequireProject(ctx, "p-tx"); !errors.Is(err, store.ErrMissing) {
-		t.Fatalf("expected rolled back project to be missing, got %v", err)
+	if _, err := coord.GetParticipantRecord(ctx, seededParticipant.ID); !errors.Is(err, store.ErrMissing) {
+		t.Fatalf("expected rolled back participant to be missing, got %v", err)
 	}
 	// Note: Coordination.Transaction binds tx to s.queries, whereas Roles uses s.db directly;
 	// verify SaveWorkingProjects rolls back atomically on invalid default repository.

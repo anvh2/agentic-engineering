@@ -43,7 +43,7 @@ func TestCollaborationFailureClassification(t *testing.T) {
 			var state string
 			var failures int
 			if err := f.db.QueryRowContext(ctx,
-				`SELECT state, tool_failures FROM turns WHERE id = ?`, lease.TurnID).Scan(&state, &failures); err != nil {
+				`SELECT state, tool_failures FROM execution_turns WHERE id = ?`, lease.TurnID).Scan(&state, &failures); err != nil {
 				t.Fatal(err)
 			}
 			if state != tc.want || failures != 1 {

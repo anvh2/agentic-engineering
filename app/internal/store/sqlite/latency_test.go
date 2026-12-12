@@ -92,18 +92,15 @@ func seedStreams(b testing.TB, db *Coordination, streams int) {
 	b.Helper()
 	const at = "'2026-12-01T00:00:00Z'"
 	seeds := []string{
-		"INSERT INTO projects(id,name,created_at) VALUES ('p','Fixture'," + at + ")",
 		"INSERT INTO issues(uid,created_at,updated_at,record) VALUES ('issue'," + at + "," + at + ",'{}')",
-		"INSERT INTO objectives(id,project_id,title,status,wake_budget,created_at,updated_at) VALUES ('o','p','Fixture','ACTIVE',0," + at + "," + at + ")",
-		"INSERT INTO executions(uid,issue_id,phase,version,checkpoint,created_at,updated_at) VALUES ('execution',1,'IMPLEMENTING',1,'{}'," + at + "," + at + ")",
+		"INSERT INTO executions(uid,issue_id,generation,phase,version,checkpoint,created_at,updated_at) VALUES ('execution',1,'o','IMPLEMENTING',1,'{}'," + at + "," + at + ")",
 		"INSERT INTO execution_attempts(execution_id,number,status,started_at,updated_at) VALUES (1,1,'IN_PROGRESS'," + at + "," + at + ")",
 	}
 	for i := range streams {
 		seeds = append(seeds,
-			fmt.Sprintf("INSERT INTO participants(id,objective_id,username,agent,role,workdir,created_at) VALUES ('a%d','o','fixture%d','CODEX','Developer','/fixture',%s)", i, i, at),
-			fmt.Sprintf("INSERT INTO sessions(id,participant_id,workdir,state,created_at) VALUES ('s%d','a%d','/fixture','ACTIVE',%s)", i, i, at),
-			fmt.Sprintf("INSERT INTO turns(id,session_id,seq,trigger,prompt,state,started_at) VALUES ('%s','s%d',1,'HUMAN','fixture','RUNNING',%s)", streamTurn(i), i, at),
-			fmt.Sprintf("INSERT INTO execution_runs(attempt_id,turn_id,launch) VALUES (1,'%s','{}')", streamTurn(i)),
+			fmt.Sprintf("INSERT INTO execution_participants(id,execution_id,generation,username,agent,role,workdir,created_at) VALUES ('a%d',1,'o','fixture%d','CODEX','Developer','/fixture',%s)", i, i, at),
+			fmt.Sprintf("INSERT INTO execution_sessions(id,participant_id,workdir,state,created_at) VALUES ('s%d','a%d','/fixture','ACTIVE',%s)", i, i, at),
+			fmt.Sprintf("INSERT INTO execution_turns(id,session_id,seq,trigger,prompt,state,started_at,attempt_id) VALUES ('%s','s%d',1,'HUMAN','fixture','RUNNING',%s,1)", streamTurn(i), i, at),
 		)
 	}
 	for _, seed := range seeds {

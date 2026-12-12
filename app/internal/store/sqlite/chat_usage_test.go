@@ -95,7 +95,7 @@ func TestChatCostThatCannotBeDerivedIsUnknownNotZero(t *testing.T) {
 	reply(base)
 
 	var costs, nulls int
-	if err := db.db.QueryRowContext(ctx, "SELECT count(cost_usd_estimate), count(*) - count(cost_usd_estimate) FROM chat_usage").Scan(&costs, &nulls); err != nil {
+	if err := db.db.QueryRowContext(ctx, "SELECT count(cost_usd_estimate), count(*) - count(cost_usd_estimate) FROM usage WHERE message_id IS NOT NULL").Scan(&costs, &nulls); err != nil {
 		t.Fatal(err)
 	}
 	if costs != 1 || nulls != 3 {

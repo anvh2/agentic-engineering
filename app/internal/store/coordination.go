@@ -36,18 +36,25 @@ type TransactionalCoordination interface {
 }
 
 type Objectives interface {
-	InsertProject(context.Context, coordination.Project, time.Time) error
-	RequireProject(context.Context, string) error
-	InsertObjective(context.Context, coordination.Objective, time.Time) error
-	FindObjective(context.Context, string) (coordination.ObjectiveView, error)
+	// InsertGeneration makes a new generation the current one of the execution,
+	// not accepted. The execution's later checkpoints carry the same generation.
+	InsertGeneration(ctx context.Context, executionUID, generation string) error
 	InsertParticipant(context.Context, coordination.ParticipantRecord, time.Time) error
+	// FindObjective reads a generation of an execution. Its status is derived:
+	// ACTIVE while it is the execution's current generation and was not
+	// accepted, DONE once the Director accepted it, CANCELLED when a fresh start
+	// replaced it.
+	FindObjective(context.Context, string) (coordination.ObjectiveView, error)
 	GetParticipantRecord(context.Context, string) (coordination.ParticipantRecord, error)
 	ListParticipantRecords(context.Context, string) ([]coordination.ParticipantRecord, error)
 	ListObjectiveParticipants(context.Context, string) ([]coordination.Participant, error)
-	// SettleObjective ends an ACTIVE objective as DONE or CANCELLED and closes
-	// the sessions of its participants. It refuses with ErrStale while a turn of
-	// the objective runs, and does nothing for an objective already settled.
-	SettleObjective(ctx context.Context, objectiveID, status string, at time.Time) error
+	// SettleObjective closes the sessions of a generation whose execution is
+	// over for good. It refuses with ErrStale while a turn of the generation
+	// runs, and does nothing for a generation already settled.
+	SettleObjective(ctx context.Context, objectiveID string, at time.Time) error
+	// MarkObjectiveAccepted records the Director's acceptance of the execution's
+	// current generation. It does nothing when already recorded.
+	MarkObjectiveAccepted(ctx context.Context, objectiveID string, at time.Time) error
 }
 
 type Messages interface {
@@ -73,15 +80,16 @@ type Turns interface {
 	RetireIdleSession(context.Context, string, time.Time) error
 	InsertTurn(context.Context, coordination.TurnStart) error
 	LinkExecutionRun(ctx context.Context, uid string, attempt int, turnID string, launch []byte) error
-	InsertTurnToken(ctx context.Context, turnID, digest string, deadline time.Time) error
-	LiveTurnExpiration(context.Context, coordination.Principal) (time.Time, error)
+	// FindLiveTurn reports ErrMissing unless the principal's turn is running in
+	// an active session of an active generation.
+	FindLiveTurn(context.Context, coordination.Principal) error
+	// FindTurnPrincipal resolves a running turn of an active session and
+	// generation to its scoped principal.
+	FindTurnPrincipal(context.Context, string) (coordination.Principal, error)
 	UpdateNativeSession(ctx context.Context, turnID, nativeID string) error
 	FinishTurn(context.Context, coordination.TurnFinish) error
-	RevokeTurnToken(context.Context, string, time.Time) error
 	FailTurnSession(context.Context, string, time.Time) error
-	RevokeInterruptedTokens(context.Context, time.Time) error
 	InterruptRunningTurns(context.Context, time.Time) (int64, error)
-	FindTurnToken(context.Context, string) (coordination.Principal, time.Time, error)
 	FindPreviousUsage(ctx context.Context, turnID, provider, model string) (string, error)
 	// ListSessionUsage returns the usage rows of one provider model recorded by
 	// the earlier turns of the turn's session, oldest first.
@@ -95,7 +103,6 @@ type Turns interface {
 type Reviews interface {
 	FindReview(context.Context, string) (coordination.Review, error)
 	FindAssignee(context.Context, string) (string, error)
-	InsertReview(context.Context, string, coordination.Review) error
 	ListReviews(context.Context, string) ([]coordination.Review, error)
 	CountReviewers(context.Context, string) (int, error)
 	FindLatestVerdict(context.Context, string) (coordination.Verdict, error)

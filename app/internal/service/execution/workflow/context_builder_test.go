@@ -206,11 +206,11 @@ func TestContextBuilderPreviewIsReadOnly(t *testing.T) {
 
 	// No execution or objective must have been created.
 	var count int
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM objectives").Scan(&count); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM execution_participants").Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	if count != 0 {
-		t.Errorf("BuildExecutionContext created %d objectives, want 0", count)
+		t.Errorf("BuildExecutionContext created %d participants, want 0", count)
 	}
 }
 

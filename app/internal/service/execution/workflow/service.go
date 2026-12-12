@@ -116,7 +116,6 @@ type Turns interface {
 
 // Store is the part of the collaboration store this service uses.
 type Store interface {
-	CreateProject(ctx context.Context, name, description string) (core.Project, error)
 	CreateObjective(ctx context.Context, in core.ObjectiveInput) (core.ObjectiveRecord, error)
 	// PostIssueMessage writes a Director message of the issue conversation, once
 	// per client request, attributed to the attempt it names.
@@ -134,9 +133,9 @@ type Store interface {
 	HandOff(ctx context.Context, in core.HandoffInput) error
 	UnreadMessages(ctx context.Context, participantID string, maxBytes int) (core.MessagePage, error)
 	MarkFetched(ctx context.Context, participantID string, seq int64) error
-	// SettleObjective ends an objective for good and closes its sessions; see
-	// core.Service.SettleObjective.
-	SettleObjective(ctx context.Context, objectiveID, status string) error
+	// SettleObjective closes the sessions of a generation that is over for
+	// good; see core.Service.SettleObjective.
+	SettleObjective(ctx context.Context, objectiveID string) error
 	// AcceptObjective records the Director's acceptance of an approved review;
 	// ObjectiveStatus reads it back after a restart. See core.
 	AcceptObjective(ctx context.Context, objectiveID, approvedReview string) error
@@ -570,7 +569,7 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 // abandonment cannot be undone, so the cleanup after it only reports. s.mu must
 // be held.
 func (s *Service) abandonLocked(ctx context.Context, previous, replacement *execution) error {
-	if err := s.settleObjectives(context.WithoutCancel(ctx), core.ObjectiveCancelled, replacement.history...); err != nil {
+	if err := s.settleObjectives(context.WithoutCancel(ctx), replacement.history...); err != nil {
 		// The replacement row replaced the previous one at the replacement's version.
 		previous.version = replacement.version
 		if restoreErr := s.persistLocked(previous); restoreErr != nil {
@@ -585,18 +584,18 @@ func (s *Service) abandonLocked(ctx context.Context, previous, replacement *exec
 	return nil
 }
 
-// settleObjectives ends objectives whose execution is over, closing their
-// sessions so no turn resumes them. A resumable execution (stopped, failed,
+// settleObjectives closes the sessions of generations whose execution is over,
+// so no turn resumes them. A resumable execution (stopped, failed,
 // interrupted or waiting for the Director) is never settled: a retry or a
 // Director comment continues its native sessions. A failure is logged and left
 // to the next recovery, which settles again; settling is idempotent.
-func (s *Service) settleObjectives(ctx context.Context, status string, objectiveIDs ...string) error {
+func (s *Service) settleObjectives(ctx context.Context, objectiveIDs ...string) error {
 	for _, id := range objectiveIDs {
 		if id == "" {
 			continue
 		}
-		if err := s.store.SettleObjective(ctx, id, status); err != nil {
-			s.log.Error(err, "settle objective", "objective_id", id, "status", status)
+		if err := s.store.SettleObjective(ctx, id); err != nil {
+			s.log.Error(err, "settle objective", "objective_id", id)
 			return err
 		}
 	}
@@ -1043,7 +1042,7 @@ func (s *Service) settleAccepted(e *execution) error {
 }
 
 func (s *Service) reconcileSettlement(ctx context.Context, e *execution) error {
-	if err := s.settleObjectives(ctx, core.ObjectiveCancelled, e.history...); err != nil {
+	if err := s.settleObjectives(ctx, e.history...); err != nil {
 		return err
 	}
 	if err := s.releaseHistoricalKnowledge(e); err != nil {
@@ -1052,14 +1051,8 @@ func (s *Service) reconcileSettlement(ctx context.Context, e *execution) error {
 	if e.view.Phase == PhaseAccepted {
 		// Acceptance settles its objective in the same transaction; an objective
 		// an earlier version left open is settled here. Settling is idempotent.
-		status, err := s.store.ObjectiveStatus(ctx, e.view.ObjectiveID)
-		if err != nil {
+		if err := s.settleObjectives(ctx, e.view.ObjectiveID); err != nil {
 			return err
-		}
-		if status != core.ObjectiveDone {
-			if err := s.settleObjectives(ctx, core.ObjectiveDone, e.view.ObjectiveID); err != nil {
-				return err
-			}
 		}
 		return s.settleAccepted(e)
 	}

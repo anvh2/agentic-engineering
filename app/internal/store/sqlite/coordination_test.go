@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -22,6 +23,7 @@ func TestCoordinationRollsBackPanickingCallback(t *testing.T) {
 			t.Errorf("close coordination store: %v", err)
 		}
 	})
+	seedExecution(t, db.db, seededParticipant.ExecutionUID)
 	boom := errors.New("transaction test panic")
 	func() {
 		defer func() {
@@ -30,15 +32,36 @@ func TestCoordinationRollsBackPanickingCallback(t *testing.T) {
 			}
 		}()
 		err := db.Transaction(ctx, func(tx store.Coordination) error {
-			project := coordination.Project{ID: "project", Name: "fixture"}
-			if err := tx.InsertProject(ctx, project, time.Now()); err != nil {
+			if err := tx.InsertParticipant(ctx, seededParticipant, time.Now()); err != nil {
 				return err
 			}
 			panic(boom)
 		})
 		t.Fatalf("callback returned instead of panicking: %v", err)
 	}()
-	if err := db.RequireProject(ctx, "project"); !errors.Is(err, store.ErrMissing) {
-		t.Fatalf("rolled-back project found or store unusable: %v", err)
+	if _, err := db.GetParticipantRecord(ctx, seededParticipant.ID); !errors.Is(err, store.ErrMissing) {
+		t.Fatalf("rolled-back participant found or store unusable: %v", err)
+	}
+}
+
+// seededParticipant is a participant of the execution seedExecution stores.
+var seededParticipant = coordination.ParticipantRecord{ID: "par_seeded", ObjectiveID: "obj_seeded", ExecutionUID: "execution-seeded",
+	Username: "dev", Agent: "CODEX", Role: "Developer", Workdir: "/work"}
+
+// seedExecution stores an issue with an execution and its conversation, the
+// owner of a generation.
+func seedExecution(t *testing.T, db *sql.DB, uid string) {
+	t.Helper()
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	for _, statement := range []string{
+		`INSERT INTO issues(uid, issue_key, title, created_at, updated_at, record) VALUES ('issue-` + uid + `', '` + uid + `', 'seed', '` + now + `', '` + now + `', '{}')`,
+		`INSERT INTO executions(uid, issue_id, phase, version, checkpoint, created_at, updated_at)
+			SELECT '` + uid + `', id, 'PREPARING', 1, '{}', '` + now + `', '` + now + `' FROM issues WHERE uid = 'issue-` + uid + `'`,
+		`INSERT INTO conversations(kind, issue_id, created_at, updated_at)
+			SELECT 'ISSUE', id, '` + now + `', '` + now + `' FROM issues WHERE uid = 'issue-` + uid + `'`,
+	} {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatalf("seed execution: %v", err)
+		}
 	}
 }

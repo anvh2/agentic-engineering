@@ -14,6 +14,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	storage "github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
 
 // registerAgents records Team agents under the given UIDs; a participant may
@@ -43,15 +44,10 @@ func TestTeamAgentsShareHarnessWithDistinctIdentity(t *testing.T) {
 	}()
 	registerAgents(t, db, "agent-dev", "agent-review")
 	svc := core.New(storage.NewCoordination(db), logr.Discard())
-	project, err := svc.CreateProject(ctx, "test", "")
-	if err != nil {
-		t.Fatal(err)
-	}
 	knowledge := t.TempDir()
 	workspace := t.TempDir()
 	created, err := svc.CreateObjective(ctx, core.ObjectiveInput{
-		ProjectID: project.ID,
-		Title:     "Team identity",
+		ExecutionUID: coretest.SeedExecution(t, db),
 		Participants: []core.ParticipantInput{
 			{
 				Agent:         "codex",
@@ -150,10 +146,6 @@ func TestTeamAgentAssignmentsRejectDuplicates(t *testing.T) {
 		}
 	}()
 	svc := core.New(storage.NewCoordination(db), logr.Discard())
-	project, err := svc.CreateProject(ctx, "test", "")
-	if err != nil {
-		t.Fatal(err)
-	}
 	registerAgents(t, db, "team-1", "team-2")
 	knowledge := t.TempDir()
 	base := core.ParticipantInput{
@@ -195,8 +187,7 @@ func TestTeamAgentAssignmentsRejectDuplicates(t *testing.T) {
 		},
 	} {
 		_, err := svc.CreateObjective(ctx, core.ObjectiveInput{
-			ProjectID:    project.ID,
-			Title:        "invalid assignment",
+			ExecutionUID: coretest.SeedExecution(t, db),
 			Participants: []core.ParticipantInput{base, other},
 		})
 		if !errors.Is(err, erp.InvalidArgument) {

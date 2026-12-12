@@ -32,11 +32,11 @@ type failingSettlement struct {
 	armed *atomic.Bool
 }
 
-func (f failingSettlement) SettleObjective(ctx context.Context, id, status string) error {
+func (f failingSettlement) SettleObjective(ctx context.Context, id string) error {
 	if f.armed.Load() {
 		return errors.New("injected settlement failure")
 	}
-	return f.Store.SettleObjective(ctx, id, status)
+	return f.Store.SettleObjective(ctx, id)
 }
 
 // A Start fresh abandons the previous objective and its native sessions. If the

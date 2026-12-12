@@ -48,21 +48,27 @@ func newConversationFixture(t *testing.T) *conversationFixture {
 		t.Fatal(err)
 	}
 	f := &conversationFixture{db: db, ctx: ctx, at: time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC)}
-	f.objective(t, "obj_1")
-	cp := store.ExecutionCheckpoint{UID: "00000000-0000-4000-8000-000000000002", IssueUID: issue.ID,
+	cp := store.ExecutionCheckpoint{UID: conversationExecutionUID, IssueUID: issue.ID,
 		ObjectiveID: "obj_1", Attempt: 1, Phase: "PREPARING", Data: []byte("{}")}
 	if err := db.SaveExecution(ctx, cp); err != nil {
 		t.Fatal(err)
 	}
+	f.objective(t, "obj_1")
 	return f
 }
 
+// objective gives the execution a generation with one participant, which is
+// how a message finds the conversation of the execution that owns it.
 func (f *conversationFixture) objective(t *testing.T, id string) {
 	t.Helper()
-	if err := f.db.InsertObjective(f.ctx, coordination.Objective{ID: id, ProjectID: "test", Title: id}, f.at); err != nil {
+	err := f.db.InsertParticipant(f.ctx, coordination.ParticipantRecord{ID: "par_" + id, ObjectiveID: id, ExecutionUID: conversationExecutionUID,
+		Username: "dev", Agent: "CODEX", Role: "Developer", Workdir: "/work"}, f.at)
+	if err != nil {
 		t.Fatal(err)
 	}
 }
+
+const conversationExecutionUID = "00000000-0000-4000-8000-000000000002"
 
 // linkObjective checkpoints a fresh start that moves the execution to a new
 // objective and attempt.
@@ -132,14 +138,6 @@ func TestConversationPagesBoundedAttributedAndIdempotentAcrossObjectives(t *test
 	for _, body := range []string{"four", "five"} {
 		f.mustWrite(t, "obj_2", body, body, 2)
 	}
-	// A message written outside any issue conversation is not part of it.
-	if _, err := f.db.InsertMessage(f.ctx, coordination.MessageInsert{
-		Message: coordination.Message{ID: "msg_standalone", ObjectiveID: "obj_2", From: "human", Body: "standalone", CreatedAt: f.at},
-		Digest:  "standalone", Key: "standalone",
-	}); err != nil {
-		t.Fatal(err)
-	}
-
 	all, err := f.db.ConversationMessages(f.ctx, store.ConversationQuery{IssueUID: conversationIssue, Limit: 100})
 	if err != nil || all.HasMore {
 		t.Fatalf("all messages: %+v %v", all, err)
@@ -314,7 +312,7 @@ func TestConversationMessagesMigrationBackfillsOnlyReliableEvidence(t *testing.T
 		t.Fatal(err)
 	}
 
-	upgraded, err := Open(ctx, path)
+	upgraded, err := openThrough(ctx, path, 47)
 	if err != nil {
 		t.Fatalf("upgrade: %v", err)
 	}

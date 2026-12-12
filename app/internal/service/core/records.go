@@ -8,7 +8,6 @@ type (
 	MessagePage       = coordination.MessagePage
 	Participant       = coordination.Participant
 	ObjectiveView     = coordination.ObjectiveView
-	Project           = coordination.Project
 	ParticipantRecord = coordination.ParticipantRecord
 	Duty              = coordination.Duty
 	Verdict           = coordination.Verdict

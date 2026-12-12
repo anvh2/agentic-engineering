@@ -8,19 +8,15 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
 
 func TestReviewerReplayDoesNotDuplicateVerdictOrMessage(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
-	project, err := f.svc.CreateProject(ctx, "review fixture", "")
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := t.TempDir()
 	input := core.ObjectiveInput{
-		ProjectID: project.ID,
-		Title:     "Review replay",
+		ExecutionUID: coretest.SeedExecution(t, f.db),
 		Participants: []core.ParticipantInput{
 			{Agent: "codex", Role: "Developer", Workdir: dir, Duty: core.DutyAssignee},
 			{Agent: "claude", Role: "Reviewer", Workdir: dir, Duty: core.DutyReviewer},

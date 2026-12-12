@@ -125,11 +125,14 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 				return err
 			}
 		}
-		return tx.InsertTurnToken(ctx, l.TurnID, sha256Hex(token), now.Add(MaxTurnDuration))
+		return nil
 	})
 	if err != nil {
 		return TurnLease{}, s.translate(ctx, "begin turn", err)
 	}
+	// The credential exists only after the turn is durable, so a retried
+	// transaction never leaves one behind.
+	s.credentials.issue(l.TurnID, sha256Hex(token), s.now().Add(MaxTurnDuration))
 	l.Token = token
 	return l, nil
 }
@@ -216,17 +219,15 @@ func newSession(participantID string, lease TurnLease, instructions string, bina
 // requireLiveTurn checks scope, revocation and expiration on the same
 // connection as the protected operation.
 func (s *Service) requireLiveTurn(ctx context.Context, tx store.Coordination, p Principal) error {
-	expires, err := tx.LiveTurnExpiration(ctx, p)
+	expires, issued := s.credentials.expiration(p.TurnID)
+	if !issued || !s.now().Before(expires) {
+		return erp.Unauthenticated
+	}
+	err := tx.FindLiveTurn(ctx, p)
 	if errors.Is(err, store.ErrMissing) {
 		return erp.Unauthenticated
 	}
-	if err != nil {
-		return err
-	}
-	if !s.now().Before(expires) {
-		return erp.Unauthenticated
-	}
-	return nil
+	return err
 }
 
 // RecordNativeSessionID stores the provider's session ID as soon as it is
@@ -319,9 +320,6 @@ func (s *Service) FinishTurn(ctx context.Context, turnID string, o TurnOutcome) 
 		if err := s.recordReport(ctx, tx, turnID, r.Usage); err != nil {
 			return err
 		}
-		if err := tx.RevokeTurnToken(ctx, turnID, now); err != nil {
-			return err
-		}
 		// A failed turn without a confirmed session may never have created one, or
 		// the native session expired. A stopped resumed turn keeps its session, and
 		// so does a resumed turn whose harness never started.
@@ -332,6 +330,9 @@ func (s *Service) FinishTurn(ctx context.Context, turnID string, o TurnOutcome) 
 		}
 		return nil
 	})
+	if err == nil {
+		s.credentials.revoke(turnID)
+	}
 	return s.translate(ctx, "finish turn", err)
 }
 
@@ -340,12 +341,8 @@ func (s *Service) FinishTurn(ctx context.Context, turnID string, o TurnOutcome) 
 func (s *Service) RecoverInterrupted(ctx context.Context) (int, error) {
 	var count int64
 	err := s.tx(ctx, func(tx store.Coordination) error {
-		now := s.now()
-		if err := tx.RevokeInterruptedTokens(ctx, now); err != nil {
-			return err
-		}
 		var err error
-		count, err = tx.InterruptRunningTurns(ctx, now)
+		count, err = tx.InterruptRunningTurns(ctx, s.now())
 		return err
 	})
 	return int(count), s.translate(ctx, "recover interrupted turns", err)
@@ -356,15 +353,16 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 	if !strings.HasPrefix(token, tokenPrefix) || len(token) > 128 {
 		return Principal{}, erp.Unauthenticated
 	}
-	p, expires, err := s.store.FindTurnToken(ctx, sha256Hex(token))
+	issued, ok := s.credentials.lookup(sha256Hex(token))
+	if !ok || !s.now().Before(issued.expires) {
+		return Principal{}, erp.Unauthenticated
+	}
+	p, err := s.store.FindTurnPrincipal(ctx, issued.turnID)
 	if errors.Is(err, store.ErrMissing) {
 		return Principal{}, erp.Unauthenticated
 	}
 	if err != nil {
 		return Principal{}, s.translate(ctx, "authenticate turn", err)
-	}
-	if !s.now().Before(expires) {
-		return Principal{}, erp.Unauthenticated
 	}
 	return p, nil
 }

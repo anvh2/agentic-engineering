@@ -22,19 +22,21 @@ import (
 // transactions take SQLite's write lock at BEGIN (see SQLite configuration), so
 // compare-and-swap checks inside a transaction cannot race.
 type Service struct {
-	store      store.TransactionalCoordination
-	log        logr.Logger
-	now        func() time.Time
-	notifierMu sync.RWMutex
-	onMessage  func(objectiveID string) // set by the message observer; must not block
+	store       store.TransactionalCoordination
+	log         logr.Logger
+	now         func() time.Time
+	notifierMu  sync.RWMutex
+	onMessage   func(objectiveID string) // set by the message observer; must not block
+	credentials credentialRegistry
 }
 
 // New returns a Service over an opened, migrated database.
 func New(store store.TransactionalCoordination, log logr.Logger) *Service {
 	return &Service{
-		store: store,
-		log:   log,
-		now:   func() time.Time { return time.Now().UTC() },
+		store:       store,
+		log:         log,
+		now:         func() time.Time { return time.Now().UTC() },
+		credentials: newCredentialRegistry(),
 	}
 }
 

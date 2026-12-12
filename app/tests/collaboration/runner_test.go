@@ -22,7 +22,8 @@ import (
 
 func TestRealSocketAuthenticationSingleFlightAndRevocation(t *testing.T) {
 	ctx := context.Background()
-	service := coretest.New(t).Service
+	fixture := coretest.New(t)
+	service := fixture.Service
 	endpoint, err := mcp.Start(ctx, service, logr.Discard())
 	if err != nil {
 		t.Fatalf("start loopback MCP: %v", err)
@@ -39,7 +40,7 @@ func TestRealSocketAuthenticationSingleFlightAndRevocation(t *testing.T) {
 		Started:   make(chan agent.TurnSpec, 1),
 		Release:   make(chan struct{}),
 	}
-	r, participant := turntest.New(t, service, endpoint.URL, probe)
+	r, participant := turntest.New(t, fixture, endpoint.URL, probe)
 	binary := agent.Binary{Kind: agent.Codex, Path: "/bin/true", Version: "fixture"}
 	type outcome struct {
 		report collaboration.TurnReport

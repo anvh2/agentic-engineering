@@ -38,7 +38,7 @@ func TestRemoveTasksMigrationKeepsExecutionHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	for start := range 2 {
-		upgraded, err := Open(context.Background(), path)
+		upgraded, err := openThrough(context.Background(), path, 47)
 		if err != nil {
 			t.Fatal(err)
 		}

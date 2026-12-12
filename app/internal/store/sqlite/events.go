@@ -19,9 +19,9 @@ func (s *Coordination) WriteExecutionEvents(ctx context.Context, events []store.
 }
 
 func writeExecutionEvent(ctx context.Context, tx *sql.Tx, event store.ExecutionEvent) error {
-	result, err := tx.ExecContext(ctx, `INSERT INTO execution_events(execution_run_id, sequence, kind, payload, occurred_at)
-		SELECT id, ?, ?, ?, ? FROM execution_runs WHERE turn_id = ?
-		ON CONFLICT(execution_run_id, sequence) DO NOTHING`, event.Sequence, event.Kind, event.Payload, event.At, event.TurnID)
+	result, err := tx.ExecContext(ctx, `INSERT INTO execution_events(turn_id, sequence, kind, payload, occurred_at)
+		SELECT id, ?, ?, ?, ? FROM execution_turns WHERE id = ? AND attempt_id IS NOT NULL
+		ON CONFLICT(turn_id, sequence) DO NOTHING`, event.Sequence, event.Kind, event.Payload, event.At, event.TurnID)
 	if err != nil {
 		return err
 	}
@@ -30,9 +30,8 @@ func writeExecutionEvent(ctx context.Context, tx *sql.Tx, event store.ExecutionE
 		return err
 	}
 	var kind, payload string
-	err = tx.QueryRowContext(ctx, `SELECT e.kind, e.payload FROM execution_events e
-		JOIN execution_runs r ON r.id = e.execution_run_id WHERE r.turn_id = ? AND e.sequence = ?`, event.TurnID, event.Sequence).
-		Scan(&kind, &payload)
+	err = tx.QueryRowContext(ctx, `SELECT kind, payload FROM execution_events WHERE turn_id = ? AND sequence = ?`,
+		event.TurnID, event.Sequence).Scan(&kind, &payload)
 	if err != nil {
 		return missing(err)
 	}
@@ -45,8 +44,8 @@ func writeExecutionEvent(ctx context.Context, tx *sql.Tx, event store.ExecutionE
 // RecentExecutionEvents restores the bounded tail displayed by Working.
 func (s *Coordination) RecentExecutionEvents(ctx context.Context, uid string, limit int) ([]store.ExecutionEvent, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT turn_id, sequence, kind, payload, occurred_at FROM (
-		SELECT r.turn_id, ev.sequence, ev.kind, ev.payload, ev.occurred_at, ev.id FROM execution_events ev
-		JOIN execution_runs r ON r.id = ev.execution_run_id JOIN execution_attempts a ON a.id = r.attempt_id
+		SELECT t.id AS turn_id, ev.sequence, ev.kind, ev.payload, ev.occurred_at, ev.id FROM execution_events ev
+		JOIN execution_turns t ON t.id = ev.turn_id JOIN execution_attempts a ON a.id = t.attempt_id
 		JOIN executions e ON e.id = a.execution_id WHERE e.uid = ? ORDER BY ev.id DESC LIMIT ?
 	) ORDER BY id`, uid, limit)
 	if err != nil {

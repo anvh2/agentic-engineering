@@ -5,8 +5,12 @@ package coretest
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/go-logr/logr"
 
@@ -19,6 +23,7 @@ import (
 // to prove scope isolation.
 type Fixture struct {
 	Service *core.Service
+	DB      *sql.DB
 	Main    core.ObjectiveRecord
 	Other   core.ObjectiveRecord
 	// Participant ids in Main.
@@ -47,23 +52,16 @@ func New(t testing.TB) *Fixture {
 		}
 	})
 	svc := core.New(storage.NewCoordination(db), logr.Discard())
-	prj, err := svc.CreateProject(ctx, "fixture", "")
-	if err != nil {
-		t.Fatal(err)
-	}
 	wd := t.TempDir()
 	main, err := svc.CreateObjective(ctx, core.ObjectiveInput{
-		ProjectID:    prj.ID,
-		Title:        "fixture objective",
-		Description:  "messages flow",
+		ExecutionUID: SeedExecution(t, db),
 		Participants: []core.ParticipantInput{{Agent: "claude", Role: "Reviewer", Workdir: wd}, {Agent: "codex", Role: "Developer", Workdir: wd}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	other, err := svc.CreateObjective(ctx, core.ObjectiveInput{
-		ProjectID:    prj.ID,
-		Title:        "unrelated objective",
+		ExecutionUID: SeedExecution(t, db),
 		Participants: []core.ParticipantInput{{Agent: "claude", Role: "Developer", Workdir: wd}},
 	})
 	if err != nil {
@@ -71,10 +69,39 @@ func New(t testing.TB) *Fixture {
 	}
 	return &Fixture{
 		Service:  svc,
+		DB:       db,
 		Main:     main,
 		Other:    other,
 		Claude:   main.Participants[ClaudeHandle],
 		Codex:    main.Participants[CodexHandle],
 		Outsider: other.Participants["claude-developer"],
 	}
+}
+
+var executionSeed atomic.Int64
+
+// SeedExecution stores an issue with its execution and conversation, the
+// owner of a generation, and returns the execution UID.
+func SeedExecution(t testing.TB, db *sql.DB) string {
+	t.Helper()
+	n := executionSeed.Add(1)
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	uid := fmt.Sprintf("execution-%d", n)
+	statements := []struct {
+		query string
+		args  []any
+	}{
+		{`INSERT INTO issues(uid, issue_key, title, created_at, updated_at, record) VALUES (?, ?, ?, ?, ?, '{}')`,
+			[]any{fmt.Sprintf("issue-%d", n), fmt.Sprintf("T-%d", n), "fixture issue", now, now}},
+		{`INSERT INTO executions(uid, issue_id, phase, version, checkpoint, created_at, updated_at)
+			SELECT ?, id, 'PREPARING', 1, '{}', ?, ? FROM issues WHERE uid = ?`, []any{uid, now, now, fmt.Sprintf("issue-%d", n)}},
+		{`INSERT INTO conversations(kind, issue_id, created_at, updated_at)
+			SELECT 'ISSUE', id, ?, ? FROM issues WHERE uid = ?`, []any{now, now, fmt.Sprintf("issue-%d", n)}},
+	}
+	for _, statement := range statements {
+		if _, err := db.Exec(statement.query, statement.args...); err != nil {
+			t.Fatalf("seed execution: %v", err)
+		}
+	}
+	return uid
 }

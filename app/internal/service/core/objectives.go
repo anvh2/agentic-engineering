@@ -7,24 +7,8 @@ import (
 	"regexp"
 	"strings"
 
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
-
-// CreateProject is a trusted (desktop) operation.
-func (s *Service) CreateProject(ctx context.Context, name, description string) (Project, error) {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return Project{}, invalid("project name is required")
-	}
-	id, err := newID("prj")
-	if err != nil {
-		return Project{}, err
-	}
-	p := Project{ID: id, Name: name, Description: description}
-	err = s.store.InsertProject(ctx, p, s.now())
-	return p, s.translate(ctx, "create project", err)
-}
 
 // ParticipantInput assigns an agent in a role. Workdir is the worktree the
 // participant's sessions run in; it must be absolute.
@@ -49,9 +33,9 @@ var participantHandlePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
 
 // ObjectiveInput is what the Director submits.
 type ObjectiveInput struct {
-	ProjectID    string
-	Title        string
-	Description  string
+	// ExecutionUID names the execution the new generation belongs to. The
+	// execution must be stored.
+	ExecutionUID string
 	Participants []ParticipantInput
 }
 
@@ -63,8 +47,8 @@ type ObjectiveRecord struct {
 
 // CreateObjective is a trusted (desktop) operation.
 func (s *Service) CreateObjective(ctx context.Context, in ObjectiveInput) (ObjectiveRecord, error) {
-	if strings.TrimSpace(in.Title) == "" {
-		return ObjectiveRecord{}, invalid("objective title is required")
+	if strings.TrimSpace(in.ExecutionUID) == "" {
+		return ObjectiveRecord{}, invalid("an execution is required")
 	}
 	if len(in.Participants) == 0 {
 		return ObjectiveRecord{}, invalid("at least one participant is required")
@@ -78,17 +62,8 @@ func (s *Service) CreateObjective(ctx context.Context, in ObjectiveInput) (Objec
 	if err := validateDuties(in.Participants); err != nil {
 		return ObjectiveRecord{}, err
 	}
-	objective := coordination.Objective{
-		ID:          rec.ID,
-		ProjectID:   in.ProjectID,
-		Title:       in.Title,
-		Description: in.Description,
-	}
 	err = s.tx(ctx, func(tx store.Coordination) error {
-		if err := tx.RequireProject(ctx, in.ProjectID); err != nil {
-			return err
-		}
-		if err := tx.InsertObjective(ctx, objective, now); err != nil {
+		if err := tx.InsertGeneration(ctx, in.ExecutionUID, rec.ID); err != nil {
 			return err
 		}
 		seenAgentIDs := make(map[string]bool, len(in.Participants))
@@ -133,6 +108,7 @@ func (s *Service) CreateObjective(ctx context.Context, in ObjectiveInput) (Objec
 			participant := ParticipantRecord{
 				ID:            id,
 				ObjectiveID:   rec.ID,
+				ExecutionUID:  in.ExecutionUID,
 				Username:      h,
 				Agent:         p.Agent,
 				AgentID:       p.AgentID,
@@ -205,23 +181,22 @@ func validateDuties(participants []ParticipantInput) error {
 	return nil
 }
 
-// Objective statuses a finished execution settles an objective to.
+// Objective statuses derived from the execution: ACTIVE while the generation
+// is the execution's current one and not accepted, DONE once the Director
+// accepted it, CANCELLED when a fresh start replaced it.
 const (
+	ObjectiveActive    = "ACTIVE"
 	ObjectiveDone      = "DONE"
 	ObjectiveCancelled = "CANCELLED"
 )
 
-// SettleObjective ends an objective whose execution is over for good: DONE
-// after the Director accepted it, CANCELLED when a fresh start abandoned it. Its
-// sessions are closed with it, so no turn can resume them; the turns, usage,
-// messages and reviews stay stored. Settling twice is harmless, and an objective
-// with a running turn is refused with ErrConflict.
-func (s *Service) SettleObjective(ctx context.Context, objectiveID, status string) error {
-	if status != ObjectiveDone && status != ObjectiveCancelled {
-		return invalid("an objective settles to %s or %s", ObjectiveDone, ObjectiveCancelled)
-	}
+// SettleObjective closes the sessions of a generation whose execution is over
+// for good, so no turn can resume them; the turns, usage, messages and reviews
+// stay stored. Settling twice is harmless, and a generation with a running turn
+// is refused with ErrConflict.
+func (s *Service) SettleObjective(ctx context.Context, objectiveID string) error {
 	err := s.tx(ctx, func(tx store.Coordination) error {
-		return tx.SettleObjective(ctx, objectiveID, status, s.now())
+		return tx.SettleObjective(ctx, objectiveID, s.now())
 	})
 	return s.translate(ctx, "settle objective", err)
 }

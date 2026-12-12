@@ -18,6 +18,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	storage "github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
 
 type fixture struct {
@@ -45,23 +46,16 @@ func newFixture(t *testing.T) *fixture {
 		}
 	})
 	f := &fixture{t: t, svc: core.New(storage.NewCoordination(db), logr.Discard()), db: db, path: path}
-	prj, err := f.svc.CreateProject(ctx, "Agentic Engineering", "")
-	if err != nil {
-		t.Fatal(err)
-	}
 	wd := t.TempDir()
 	f.obj, err = f.svc.CreateObjective(ctx, core.ObjectiveInput{
-		ProjectID:    prj.ID,
-		Title:        "M1 slice",
-		Description:  "messages flow",
+		ExecutionUID: coretest.SeedExecution(t, db),
 		Participants: []core.ParticipantInput{{Agent: "claude", Role: "Reviewer", Workdir: wd}, {Agent: "codex", Role: "Developer", Workdir: wd}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.other, err = f.svc.CreateObjective(ctx, core.ObjectiveInput{
-		ProjectID:    prj.ID,
-		Title:        "unrelated",
+		ExecutionUID: coretest.SeedExecution(t, db),
 		Participants: []core.ParticipantInput{{Agent: "claude", Role: "Developer", Workdir: wd}},
 	})
 	if err != nil {
@@ -103,26 +97,21 @@ func TestFailedObjectiveCreationLeavesNothing(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	if _, err := f.svc.CreateObjective(ctx, core.ObjectiveInput{
-		ProjectID:    "prj_missing",
-		Title:        "bad",
+		ExecutionUID: "execution-missing",
 		Participants: []core.ParticipantInput{{Agent: "claude", Role: "A", Workdir: "/tmp"}},
 	}); !errors.Is(err, erp.NotFound) {
-		t.Fatalf("unknown project: want not found, got %v", err)
+		t.Fatalf("unknown execution: want not found, got %v", err)
 	}
-	var projectID string
-	if err := f.db.QueryRow(`SELECT id FROM projects LIMIT 1`).Scan(&projectID); err != nil {
-		t.Fatal(err)
-	}
+	uid := coretest.SeedExecution(t, f.db)
 	_, err := f.svc.CreateObjective(ctx, core.ObjectiveInput{
-		ProjectID:    projectID,
-		Title:        "bad",
+		ExecutionUID: uid,
 		Participants: []core.ParticipantInput{{Agent: "claude", Role: "A", Workdir: "/tmp"}, {Agent: "gemini", Role: "B", Workdir: "/tmp"}},
 	})
 	if !errors.Is(err, erp.InvalidArgument) {
 		t.Fatalf("want invalid argument, got %v", err)
 	}
 	var n int
-	if err := f.db.QueryRow(`SELECT COUNT(*) FROM objectives WHERE title = 'bad'`).Scan(&n); err != nil {
+	if err := f.db.QueryRow(`SELECT COUNT(*) FROM execution_participants p JOIN executions e ON e.id = p.execution_id WHERE e.uid = ?`, uid).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n != 0 {
@@ -275,12 +264,13 @@ func TestTokenLifecycle(t *testing.T) {
 	if l.NativeSessionID == "" || !l.NewSession || l.Instructions != "bootstrap" {
 		t.Fatalf("claude session must pre-assign a native id: %+v", l)
 	}
+	// A credential lives in memory only: no table may hold a token or its digest.
 	var stored int
-	if err := f.db.QueryRow(`SELECT COUNT(*) FROM turn_tokens WHERE token_sha256 = ?`, l.Token).Scan(&stored); err != nil {
+	if err := f.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE name = 'turn_tokens'`).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
 	if stored != 0 {
-		t.Fatal("plaintext token persisted")
+		t.Fatal("a token table exists")
 	}
 	if err := f.svc.FinishTurn(ctx, l.TurnID, core.TurnOutcome{}); err != nil {
 		t.Fatal(err)
@@ -355,7 +345,7 @@ func TestUsageRecordedOnceWithUnknownsPreserved(t *testing.T) {
 	var n int
 	var reasoning, cost any
 	var kind string
-	if err := f.db.QueryRow(`SELECT COUNT(*), MAX(reasoning), MAX(cost_usd_estimate), MAX(cost_kind) FROM usage_records`).Scan(&n, &reasoning, &cost, &kind); err != nil {
+	if err := f.db.QueryRow(`SELECT COUNT(*), MAX(reasoning), MAX(cost_usd_estimate), MAX(cost_kind) FROM usage`).Scan(&n, &reasoning, &cost, &kind); err != nil {
 		t.Fatal(err)
 	}
 	if n != 1 || reasoning != nil || cost != nil || kind != "UNKNOWN" {
@@ -392,7 +382,7 @@ func TestResumedClaudeSessionTotalsAreStoredPerTurn(t *testing.T) {
 	}
 	var input, read, write, output, peak int64
 	var cost float64
-	if err := f.db.QueryRow(`SELECT uncached_input, cache_read, cache_write, output, cost_usd_estimate, peak_context FROM usage_records WHERE turn_id = ?`, second.TurnID).
+	if err := f.db.QueryRow(`SELECT uncached_input, cache_read, cache_write, output, cost_usd_estimate, peak_context FROM usage WHERE turn_id = ?`, second.TurnID).
 		Scan(&input, &read, &write, &output, &cost, &peak); err != nil {
 		t.Fatal(err)
 	}
@@ -419,7 +409,7 @@ func TestResumedClaudeSessionTotalsAreStoredPerTurn(t *testing.T) {
 		t.Fatalf("listed peak contexts = %v, want 56090 and 65410", peaks)
 	}
 	var total int64
-	if err := f.db.QueryRow(`SELECT SUM(uncached_input + cache_read + cache_write) FROM usage_records`).Scan(&total); err != nil {
+	if err := f.db.QueryRow(`SELECT SUM(uncached_input + cache_read + cache_write) FROM usage`).Scan(&total); err != nil {
 		t.Fatal(err)
 	}
 	if total != 484714+250742 {
@@ -478,7 +468,7 @@ func TestLostClaudeTurnDoesNotUnsettleTheNextTurn(t *testing.T) {
 			var input, output int64
 			var coverage string
 			var cost any
-			if err := f.db.QueryRow(`SELECT uncached_input, output, coverage, ROUND(cost_usd_estimate, 6) FROM usage_records WHERE turn_id = ?`, retry.TurnID).Scan(&input, &output, &coverage, &cost); err != nil {
+			if err := f.db.QueryRow(`SELECT uncached_input, output, coverage, ROUND(cost_usd_estimate, 6) FROM usage WHERE turn_id = ?`, retry.TurnID).Scan(&input, &output, &coverage, &cost); err != nil {
 				t.Fatal(err)
 			}
 			if input != 20 || output != 60 || coverage != tc.coverage || cost != tc.cost {

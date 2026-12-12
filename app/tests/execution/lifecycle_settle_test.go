@@ -18,11 +18,11 @@ type settlementFailureStore struct {
 	fail *atomic.Bool
 }
 
-func (s settlementFailureStore) SettleObjective(ctx context.Context, id, status string) error {
+func (s settlementFailureStore) SettleObjective(ctx context.Context, id string) error {
 	if s.fail.Load() {
 		return errors.New("injected settlement failure")
 	}
-	return s.Store.SettleObjective(ctx, id, status)
+	return s.Store.SettleObjective(ctx, id)
 }
 
 func approvedRun(t *testing.T, f *execfixture.Fixture) issues.Execution {
@@ -121,14 +121,11 @@ func TestSettleRefusesARunningTurn(t *testing.T) {
 	f.Start(t)
 	<-started
 	view := f.View(t)
-	if err := f.Core.SettleObjective(context.Background(), view.ObjectiveID, core.ObjectiveDone); !errors.Is(err, erp.Conflict) {
+	if err := f.Core.SettleObjective(context.Background(), view.ObjectiveID); !errors.Is(err, erp.Conflict) {
 		t.Fatalf("settle while running = %v, want a conflict", err)
 	}
 	if got := f.ObjectiveLifecycle(t, view.ObjectiveID); got.Status != "ACTIVE" {
 		t.Fatalf("status = %+v", got)
-	}
-	if err := f.Core.SettleObjective(context.Background(), view.ObjectiveID, "ACTIVE"); !errors.Is(err, erp.InvalidArgument) {
-		t.Fatalf("an invalid status = %v", err)
 	}
 	if _, err := f.Service.Stop(f.IssueID); err != nil {
 		t.Fatal(err)

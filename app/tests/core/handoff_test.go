@@ -8,6 +8,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
 
 // handoffObjective is an issue execution's objective, with a running turn of
@@ -15,14 +16,9 @@ import (
 func handoffObjective(t *testing.T, f *fixture) (objective core.ObjectiveRecord, assignee, reviewer core.Principal, turns [2]string) {
 	t.Helper()
 	ctx := context.Background()
-	project, err := f.svc.CreateProject(ctx, "Handoff", "")
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := t.TempDir()
-	objective, err = f.svc.CreateObjective(ctx, core.ObjectiveInput{
-		ProjectID: project.ID,
-		Title:     "handoff",
+	objective, err := f.svc.CreateObjective(ctx, core.ObjectiveInput{
+		ExecutionUID: coretest.SeedExecution(t, f.db),
 		Participants: []core.ParticipantInput{
 			{Agent: "codex", Role: "Developer", Duty: core.DutyAssignee, Workdir: dir},
 			{Agent: "claude", Role: "Reviewer", Duty: core.DutyReviewer, Workdir: dir},

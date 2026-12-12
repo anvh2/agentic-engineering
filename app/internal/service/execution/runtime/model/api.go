@@ -10,7 +10,6 @@ type Principal struct {
 	ParticipantID string
 	Username      string // participant handle visible to agents, e.g. "codex-developer"
 	ObjectiveID   string
-	ProjectID     string
 	Agent         string // native harness (legacy field)
 	AgentID       string // stable Team agent identity
 	AgentName     string
@@ -78,6 +77,9 @@ type MessageInsert struct {
 	// Standalone messages omit it; an agent message is attributed through the
 	// run of its turn.
 	Binding *MessageBinding
+	// Review is the structured evidence of a REVIEW message; nil for mail and
+	// handoffs. Its ID is carried by Key, which the store stores unchanged.
+	Review *Review
 }
 
 // MessageBinding places a message in an issue conversation. Like RunBinding it

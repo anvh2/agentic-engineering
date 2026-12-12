@@ -498,10 +498,10 @@ func (f *Fixture) RunConfiguration(t *testing.T, turnID string) map[string]any {
 	defer func() { must(t, "close configuration reader", db.Close()) }()
 	var raw string
 	must(t, "read run configuration", db.QueryRow(`SELECT json_object('agentId', p.agent_id, 'username', p.username,
-		'harness', p.agent, 'model', json_extract(er.launch, '$.model'), 'instructionsDigest', se.context_digest,
-		'assignedGroups', json(coalesce(json_extract(er.launch, '$.assignedGroups'), '[]')))
-		FROM turns t JOIN sessions se ON se.id = t.session_id JOIN participants p ON p.id = se.participant_id
-		JOIN execution_runs er ON er.turn_id = t.id WHERE t.id = ?`, turnID).Scan(&raw))
+		'harness', p.agent, 'model', json_extract(t.launch, '$.model'), 'instructionsDigest', se.context_digest,
+		'assignedGroups', json(coalesce(json_extract(t.launch, '$.assignedGroups'), '[]')))
+		FROM execution_turns t JOIN execution_sessions se ON se.id = t.session_id JOIN execution_participants p ON p.id = se.participant_id
+		WHERE t.id = ?`, turnID).Scan(&raw))
 	var configuration map[string]any
 	must(t, "decode run configuration", json.Unmarshal([]byte(raw), &configuration))
 	return configuration
@@ -522,8 +522,9 @@ func (f *Fixture) ObjectiveLifecycle(t *testing.T, objectiveID string) Lifecycle
 	must(t, "open lifecycle reader", err)
 	defer func() { must(t, "close lifecycle reader", db.Close()) }()
 	out := Lifecycle{Sessions: map[string]int{}}
-	must(t, "read objective status", db.QueryRow("SELECT status FROM objectives WHERE id = ?", objectiveID).Scan(&out.Status))
-	rows, err := db.Query(`SELECT s.state, COUNT(*) FROM sessions s JOIN participants p ON p.id = s.participant_id WHERE p.objective_id = ? GROUP BY s.state`, objectiveID)
+	must(t, "read objective status", db.QueryRow(`SELECT CASE WHEN e.generation <> ?1 THEN 'CANCELLED' WHEN e.accepted_at IS NOT NULL THEN 'DONE' ELSE 'ACTIVE' END
+		FROM executions e WHERE e.id = (SELECT execution_id FROM execution_participants WHERE generation = ?1 LIMIT 1)`, objectiveID).Scan(&out.Status))
+	rows, err := db.Query(`SELECT s.state, COUNT(*) FROM execution_sessions s JOIN execution_participants p ON p.id = s.participant_id WHERE p.generation = ? GROUP BY s.state`, objectiveID)
 	must(t, "read session states", err)
 	defer func() { must(t, "close session rows", rows.Close()) }()
 	for rows.Next() {
@@ -533,7 +534,7 @@ func (f *Fixture) ObjectiveLifecycle(t *testing.T, objectiveID string) Lifecycle
 		out.Sessions[state] = n
 	}
 	must(t, "iterate session states", rows.Err())
-	must(t, "count turns", db.QueryRow(`SELECT COUNT(*) FROM turns t JOIN sessions s ON s.id = t.session_id JOIN participants p ON p.id = s.participant_id WHERE p.objective_id = ?`, objectiveID).Scan(&out.Turns))
+	must(t, "count turns", db.QueryRow(`SELECT COUNT(*) FROM execution_turns t JOIN execution_sessions s ON s.id = t.session_id JOIN execution_participants p ON p.id = s.participant_id WHERE p.generation = ?`, objectiveID).Scan(&out.Turns))
 	return out
 }
 
@@ -544,29 +545,10 @@ func (f *Fixture) ReopenObjective(t *testing.T, objectiveID string) {
 	db, err := sql.Open("sqlite", filepath.Join(f.Dir, "runtime.sqlite"))
 	must(t, "open lifecycle writer", err)
 	defer func() { must(t, "close lifecycle writer", db.Close()) }()
-	_, err = db.Exec(`UPDATE sessions SET state = 'ACTIVE', closed_at = NULL WHERE participant_id IN (SELECT id FROM participants WHERE objective_id = ?)`, objectiveID)
+	_, err = db.Exec(`UPDATE execution_sessions SET state = 'ACTIVE', closed_at = NULL WHERE participant_id IN (SELECT id FROM execution_participants WHERE generation = ?)`, objectiveID)
 	must(t, "reopen sessions", err)
-	_, err = db.Exec(`UPDATE objectives SET status = 'ACTIVE' WHERE id = ?`, objectiveID)
+	_, err = db.Exec(`UPDATE executions SET accepted_at = NULL WHERE generation = ?`, objectiveID)
 	must(t, "reopen objective", err)
-}
-
-// BeforeTaskRemoval undoes migrations 043, 042, 041 and 040: it drops the table
-// 043 adds, moves the context snapshots back into the checkpoint and recreates
-// the tables the others drop, so a test that rewinds the migration history
-// below 040 can apply them again.
-var BeforeTaskRemoval = []string{
-	`DROP TABLE chat_usage`,
-	`CREATE TABLE agent_run_snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES turns(id),
-		agent_id INTEGER NOT NULL REFERENCES agents(id), configuration TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE (run_id, agent_id))`,
-	`UPDATE executions SET checkpoint=json_set(checkpoint,'$.contextSnapshots',json(context_snapshots)) WHERE context_snapshots<>''`,
-	`ALTER TABLE executions DROP COLUMN context_snapshots`,
-	`CREATE TABLE issue_conversation_objectives (issue_id INTEGER NOT NULL REFERENCES issue_conversations(issue_id) ON DELETE CASCADE,
-		objective_id TEXT NOT NULL UNIQUE REFERENCES objectives(id), PRIMARY KEY (issue_id, objective_id))`,
-	`INSERT INTO issue_conversation_objectives(issue_id, objective_id)
-		SELECT issue_id, objective_id FROM executions WHERE objective_id IS NOT NULL AND objective_id<>''`,
-	`CREATE TABLE tasks (id TEXT PRIMARY KEY, objective_id TEXT NOT NULL REFERENCES objectives(id),
-		status TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)`,
-	`CREATE INDEX idx_tasks_objective_id ON tasks(objective_id)`,
 }
 
 // InitRepository creates a Git repository with one commit.

@@ -15,11 +15,12 @@ const visibleConversation = `WITH visible AS (
 		m.created_at AS created_at, coalesce(ea.number, 0) AS attempt,
 		CASE WHEN m.from_username = 'human' THEN m.idempotency_key ELSE '' END AS request_id,
 		coalesce(p.agent_name, '') AS from_name, coalesce(p.agent, '') AS from_harness, coalesce(p.duty, '') AS from_duty
-	FROM issue_conversations c
-	JOIN messages m ON m.issue_id = c.issue_id
+	FROM issues i
+	JOIN conversations c ON c.issue_id = i.id
+	JOIN messages m ON m.conversation_id = c.id
 	LEFT JOIN execution_attempts ea ON ea.id = m.execution_attempt_id
-	LEFT JOIN participants p ON p.objective_id = m.objective_id AND p.username = m.from_username
-	WHERE c.uid = ?
+	LEFT JOIN execution_participants p ON p.generation = m.generation AND p.username = m.from_username
+	WHERE i.uid = ?
 )`
 
 // ConversationMessages implements store.Executions.

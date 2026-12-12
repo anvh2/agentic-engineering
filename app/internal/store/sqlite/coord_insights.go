@@ -14,9 +14,9 @@ func (s *Coordination) ListTurns(ctx context.Context, objectiveID string, limit 
 	rows, err := s.queries.QueryContext(ctx, `SELECT t.id, t.session_id, p.id, p.username, p.agent, p.agent_id, p.agent_name, p.role,
 		t.trigger, t.state, t.started_at, t.ended_at, t.tool_failures, t.log_path, t.log_sha256,
 		t.native_error, t.final_text, se.native_session_id
-		FROM turns t JOIN sessions se ON se.id = t.session_id
-		JOIN participants p ON p.id = se.participant_id
-		WHERE p.objective_id = ?
+		FROM execution_turns t JOIN execution_sessions se ON se.id = t.session_id
+		JOIN execution_participants p ON p.id = se.participant_id
+		WHERE p.generation = ?
 		ORDER BY t.started_at DESC, t.id DESC LIMIT ?`, objectiveID, limit)
 	if err != nil {
 		return nil, err
@@ -76,7 +76,7 @@ func (s *Coordination) turnUsage(ctx context.Context, turns []coordination.TurnS
 	}
 	query := `SELECT turn_id, provider, model, uncached_input, cache_read,
 		cache_write, output, reasoning, cost_usd_estimate, cost_kind, peak_context, coverage
-		FROM usage_records WHERE turn_id IN (` + strings.Join(placeholders, ",") + `) ORDER BY turn_id, provider, model`
+		FROM usage WHERE turn_id IN (` + strings.Join(placeholders, ",") + `) ORDER BY turn_id, provider, model`
 	rows, err := s.queries.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -140,18 +140,18 @@ func (s *Coordination) ObjectiveSpend(ctx context.Context, objectiveID string) (
 		COALESCE(SUM(CASE WHEN u.cost_usd_estimate IS NOT NULL THEN CAST(ROUND(u.cost_usd_estimate * 1000000) AS INTEGER) END), 0),
 		COUNT(CASE WHEN u.cost_usd_estimate IS NOT NULL THEN 1 END),
 		COUNT(CASE WHEN u.cost_usd_estimate IS NULL THEN 1 END)
-		FROM usage_records u JOIN turns t ON t.id = u.turn_id
-		JOIN sessions se ON se.id = t.session_id
-		JOIN participants p ON p.id = se.participant_id
-		WHERE p.objective_id = ?`, objectiveID).Scan(&totals.CostMicroUSD, &totals.ReportedRecords, &totals.UnreportedRecords)
+		FROM usage u JOIN execution_turns t ON t.id = u.turn_id
+		JOIN execution_sessions se ON se.id = t.session_id
+		JOIN execution_participants p ON p.id = se.participant_id
+		WHERE p.generation = ?`, objectiveID).Scan(&totals.CostMicroUSD, &totals.ReportedRecords, &totals.UnreportedRecords)
 	if err != nil {
 		return totals, err
 	}
 	err = s.queries.QueryRowContext(ctx, `SELECT COUNT(*),
-		COUNT(CASE WHEN t.state <> 'RUNNING' AND (NOT EXISTS (SELECT 1 FROM usage_records r WHERE r.turn_id = t.id)
-			OR EXISTS (SELECT 1 FROM usage_records r WHERE r.turn_id = t.id AND r.coverage = 'PARTIAL')) THEN 1 END)
-		FROM turns t JOIN sessions se ON se.id = t.session_id
-		JOIN participants p ON p.id = se.participant_id
-		WHERE p.objective_id = ?`, objectiveID).Scan(&totals.TurnsCounted, &totals.TurnsWithoutUsage)
+		COUNT(CASE WHEN t.state <> 'RUNNING' AND (NOT EXISTS (SELECT 1 FROM usage r WHERE r.turn_id = t.id)
+			OR EXISTS (SELECT 1 FROM usage r WHERE r.turn_id = t.id AND r.coverage = 'PARTIAL')) THEN 1 END)
+		FROM execution_turns t JOIN execution_sessions se ON se.id = t.session_id
+		JOIN execution_participants p ON p.id = se.participant_id
+		WHERE p.generation = ?`, objectiveID).Scan(&totals.TurnsCounted, &totals.TurnsWithoutUsage)
 	return totals, err
 }

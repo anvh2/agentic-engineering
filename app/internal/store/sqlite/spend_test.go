@@ -21,18 +21,18 @@ func TestObjectiveSpendAggregatesTheWholeHistoryWithoutAPageLimit(t *testing.T) 
 			t.Error(err)
 		}
 	}()
+	seedExecution(t, db, "spend")
+	exec(t, db, "UPDATE executions SET generation = 'o'")
 	const at = "'2026-12-02T00:00:00Z'"
 	statements := []string{
-		"INSERT INTO projects(id,name,created_at) VALUES ('p','P'," + at + ")",
-		"INSERT INTO objectives(id,project_id,title,status,wake_budget,created_at,updated_at) VALUES ('o','p','O','ACTIVE',3," + at + "," + at + ")",
-		"INSERT INTO participants(id,objective_id,username,agent,role,workdir,created_at,duty) VALUES ('dev','o','andrew','CLAUDE','Developer','/w'," + at + ",'ASSIGNEE')",
-		"INSERT INTO sessions(id,participant_id,workdir,state,created_at) VALUES ('s','dev','/w','CLOSED'," + at + ")",
+		"INSERT INTO execution_participants(id,execution_id,generation,username,agent,role,workdir,created_at,duty) SELECT 'dev',id,'o','andrew','CLAUDE','Developer','/w'," + at + ",'ASSIGNEE' FROM executions",
+		"INSERT INTO execution_sessions(id,participant_id,workdir,state,created_at) VALUES ('s','dev','/w','CLOSED'," + at + ")",
 	}
 	const turns = 700 // more than any page the application reads
 	var values []string
 	for i := 1; i <= turns; i++ {
 		statements = append(statements, fmt.Sprintf(
-			"INSERT INTO turns(id,session_id,seq,trigger,prompt,state,started_at) VALUES ('t%d','s',%d,'START','x','SUCCEEDED',%s)", i, i, at))
+			"INSERT INTO execution_turns(id,session_id,seq,trigger,prompt,state,started_at) VALUES ('t%d','s',%d,'START','x','SUCCEEDED',%s)", i, i, at))
 		switch {
 		case i <= 600: // reported: $0.01 each
 			values = append(values, fmt.Sprintf("('t%d','CLAUDE','m',3,'{}',%s,'provider_api_equivalent_estimate',0.01)", i, at))
@@ -40,7 +40,7 @@ func TestObjectiveSpendAggregatesTheWholeHistoryWithoutAPageLimit(t *testing.T) 
 			values = append(values, fmt.Sprintf("('t%d','CODEX','m',3,'{}',%s,'provider_api_equivalent_estimate',NULL)", i, at))
 		} // the rest finished without recording any usage
 	}
-	statements = append(statements, "INSERT INTO usage_records(turn_id,provider,model,normalization_version,raw,created_at,cost_kind,cost_usd_estimate) VALUES "+strings.Join(values, ","))
+	statements = append(statements, "INSERT INTO usage(turn_id,provider,model,normalization_version,raw,created_at,cost_kind,cost_usd_estimate) VALUES "+strings.Join(values, ","))
 	for _, statement := range statements {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
 			t.Fatalf("seed: %v", err)

@@ -115,7 +115,7 @@ func TestUpgradeFromVersion024KeepsParticipantsAndSingleFlight(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	upgraded, err := Open(ctx, path)
+	upgraded, err := openThrough(ctx, path, 47)
 	if err != nil {
 		t.Fatalf("upgrade from 024: %v", err)
 	}
@@ -196,7 +196,7 @@ func TestUpgradeFromVersion025ConvertsEnumsAndUsernamesWithoutLosingHistory(t *t
 		t.Fatal(err)
 	}
 
-	upgraded, err := Open(ctx, path)
+	upgraded, err := openThrough(ctx, path, 47)
 	if err != nil {
 		t.Fatalf("upgrade from 025: %v", err)
 	}

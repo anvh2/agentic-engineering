@@ -38,7 +38,6 @@ func (f *fakeCore) Authenticate(_ context.Context, token string) (core.Principal
 		SessionID:     token,
 		TurnID:        token + "-turn",
 		ParticipantID: token,
-		ProjectID:     token + "-project",
 		ObjectiveID:   token + "-objective",
 		Username:      token,
 	}, nil

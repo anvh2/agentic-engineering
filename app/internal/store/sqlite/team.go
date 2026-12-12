@@ -158,8 +158,8 @@ func (s *Coordination) DeleteTeamAgent(ctx context.Context, uid string) error {
 		var referenced int
 		if err := tx.QueryRowContext(ctx, `SELECT
 			(SELECT count(*) FROM issues WHERE assignee_id = ?1 OR reviewer_id = ?1) +
-			(SELECT count(*) FROM participants WHERE agent_id = ?2) +
-			(SELECT count(*) FROM chat_conversations WHERE agent_id = ?1)`, id, uid).Scan(&referenced); err != nil {
+			(SELECT count(*) FROM execution_participants WHERE agent_id = ?2) +
+			(SELECT count(*) FROM conversations WHERE agent_id = ?1)`, id, uid).Scan(&referenced); err != nil {
 			return fmt.Errorf("count agent references: %w", err)
 		}
 		if referenced > 0 {
@@ -203,8 +203,8 @@ func requireIdle(ctx context.Context, tx *sql.Tx, id int64) error {
 // no entry.
 func (s *Coordination) TeamAgentActivity(ctx context.Context) ([]team.AgentActivity, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT a.uid, count(*), max(coalesce(t.ended_at, t.started_at))
-		FROM turns t JOIN sessions se ON se.id = t.session_id
-		JOIN participants p ON p.id = se.participant_id JOIN agents a ON a.uid = p.agent_id
+		FROM execution_turns t JOIN execution_sessions se ON se.id = t.session_id
+		JOIN execution_participants p ON p.id = se.participant_id JOIN agents a ON a.uid = p.agent_id
 		GROUP BY a.uid ORDER BY a.uid`)
 	if err != nil {
 		return nil, err

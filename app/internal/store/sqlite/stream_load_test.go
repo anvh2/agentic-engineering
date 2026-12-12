@@ -92,7 +92,7 @@ func TestStreamingLoadKeepsEveryEventInOrder(t *testing.T) {
 	}
 	var disordered int
 	if err := db.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM (
-		SELECT execution_run_id, COUNT(*) AS n, MIN(sequence) AS lo, MAX(sequence) AS hi FROM execution_events GROUP BY execution_run_id
+		SELECT turn_id, COUNT(*) AS n, MIN(sequence) AS lo, MAX(sequence) AS hi FROM execution_events GROUP BY turn_id
 		HAVING n != ? OR lo != 1 OR hi != ?)`, perStream, perStream).Scan(&disordered); err != nil {
 		t.Fatal(err)
 	}

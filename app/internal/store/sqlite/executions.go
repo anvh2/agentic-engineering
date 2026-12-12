@@ -10,7 +10,7 @@ import (
 )
 
 func (s *Coordination) LoadExecutions(ctx context.Context) ([]store.ExecutionCheckpoint, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT e.uid, i.uid, coalesce(e.objective_id,''), e.phase,
+	rows, err := s.db.QueryContext(ctx, `SELECT e.uid, i.uid, coalesce(e.generation,''), e.phase,
 		(SELECT max(number) FROM execution_attempts WHERE execution_id = e.id), e.version, e.checkpoint,
 		e.context_snapshots FROM executions e JOIN issues i ON i.id = e.issue_id ORDER BY e.id`)
 	if err != nil {
@@ -33,8 +33,8 @@ func (s *Coordination) LoadExecutions(ctx context.Context) ([]store.ExecutionChe
 }
 
 func (s *Coordination) ExecutionRunAttempts(ctx context.Context, uid string) (map[string]int, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT r.turn_id, a.number FROM execution_runs r
-		JOIN execution_attempts a ON a.id = r.attempt_id
+	rows, err := s.db.QueryContext(ctx, `SELECT t.id, a.number FROM execution_turns t
+		JOIN execution_attempts a ON a.id = t.attempt_id
 		JOIN executions e ON e.id = a.execution_id WHERE e.uid = ?`, uid)
 	if err != nil {
 		return nil, err
@@ -58,7 +58,7 @@ func (s *Coordination) SaveExecution(ctx context.Context, cp store.ExecutionChec
 	}
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		if cp.Version == 0 {
-			err := singleWrite(tx.ExecContext(ctx, `INSERT INTO executions(uid, issue_id, objective_id, phase, version,
+			err := singleWrite(tx.ExecContext(ctx, `INSERT INTO executions(uid, issue_id, generation, phase, version,
 				checkpoint, context_snapshots, created_at, updated_at)
 				SELECT ?, id, nullif(?, ''), ?, 1, ?, coalesce(?, ''), ?, ? FROM issues WHERE uid = ?
 				ON CONFLICT(issue_id) DO NOTHING`, cp.UID, cp.ObjectiveID, cp.Phase, string(cp.Data), snapshots, utcNow(), utcNow(), cp.IssueUID))
@@ -66,9 +66,10 @@ func (s *Coordination) SaveExecution(ctx context.Context, cp store.ExecutionChec
 				return err
 			}
 		} else {
-			err := singleWrite(tx.ExecContext(ctx, `UPDATE executions SET objective_id = nullif(?, ''),
-				phase = ?, version = version + 1, checkpoint = ?, context_snapshots = coalesce(?, context_snapshots),
-				updated_at = ? WHERE uid = ? AND version = ?`,
+			err := singleWrite(tx.ExecContext(ctx, `UPDATE executions SET generation = nullif(?1, ''),
+				accepted_at = CASE WHEN ?1 = '' THEN NULL ELSE accepted_at END,
+				phase = ?2, version = version + 1, checkpoint = ?3, context_snapshots = coalesce(?4, context_snapshots),
+				updated_at = ?5 WHERE uid = ?6 AND version = ?7`,
 				cp.ObjectiveID, cp.Phase, string(cp.Data), snapshots, utcNow(), cp.UID, cp.Version))
 			if err != nil {
 				return err
@@ -106,10 +107,10 @@ func (s *Coordination) SaveExecution(ctx context.Context, cp store.ExecutionChec
 				issueNext = issueStatus
 			}
 		}
-		// A conversation belongs to the issue, not the replaceable objective.
+		// A conversation belongs to the issue, not the replaceable generation.
 		// Persist it in the same transaction as the first execution checkpoint.
-		if _, err := tx.ExecContext(ctx, `INSERT INTO issue_conversations(issue_id, uid, created_at)
-			VALUES (?, ?, ?) ON CONFLICT(issue_id) DO NOTHING`, issueID, cp.IssueUID, utcNow()); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO conversations(kind, issue_id, created_at, updated_at)
+			VALUES ('ISSUE', ?, ?, ?) ON CONFLICT(issue_id) WHERE issue_id IS NOT NULL DO NOTHING`, issueID, utcNow(), utcNow()); err != nil {
 			return err
 		}
 		// A Done issue stays Done until the Director reopens it: after a manual
@@ -155,11 +156,17 @@ func updateIssueLifecycle(ctx context.Context, tx *sql.Tx, id int64, before, aft
 	return insertActivity(ctx, tx, id, actor, statusChanged, string(before)+statusArrow+string(after))
 }
 
+// LinkExecutionRun attributes a turn to an attempt and records its launch,
+// while the attempt is in progress and the execution is running agents.
 func (s *Coordination) LinkExecutionRun(ctx context.Context, uid string, attempt int, turnID string, launch []byte) error {
-	err := singleWrite(s.queries.ExecContext(ctx, `INSERT INTO execution_runs(attempt_id, turn_id, launch)
-		SELECT ea.id, ?, ? FROM execution_attempts ea JOIN executions e ON e.id = ea.execution_id
-		WHERE e.uid = ? AND ea.number = ? AND ea.status = 'IN_PROGRESS'
-		AND e.phase IN ('IMPLEMENTING','REVIEWING','REVISING','RESPONDING')`, turnID, string(launch), uid, attempt))
+	err := singleWrite(s.queries.ExecContext(ctx, `UPDATE execution_turns SET attempt_id = (
+			SELECT ea.id FROM execution_attempts ea JOIN executions e ON e.id = ea.execution_id
+			WHERE e.uid = ?1 AND ea.number = ?2 AND ea.status = 'IN_PROGRESS'
+			AND e.phase IN ('IMPLEMENTING','REVIEWING','REVISING','RESPONDING')), launch = ?3
+		WHERE id = ?4 AND attempt_id IS NULL AND EXISTS (
+			SELECT 1 FROM execution_attempts ea JOIN executions e ON e.id = ea.execution_id
+			WHERE e.uid = ?1 AND ea.number = ?2 AND ea.status = 'IN_PROGRESS'
+			AND e.phase IN ('IMPLEMENTING','REVIEWING','REVISING','RESPONDING'))`, uid, attempt, string(launch), turnID))
 	if errors.Is(err, store.ErrStale) {
 		return store.ErrTurnRunning
 	}

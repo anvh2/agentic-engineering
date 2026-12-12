@@ -25,7 +25,7 @@ func (f *fixture) stored(turnID, model string) storedUsage {
 	f.t.Helper()
 	var u storedUsage
 	if err := f.db.QueryRow(`SELECT uncached_input, cache_read, cache_write, output, cost_usd_estimate, coverage
-		FROM usage_records WHERE turn_id = ? AND model = ?`, turnID, model).
+		FROM usage WHERE turn_id = ? AND model = ?`, turnID, model).
 		Scan(&u.input, &u.read, &u.write, &u.output, &u.cost, &u.coverage); err != nil {
 		f.t.Fatalf("usage of %s/%s: %v", turnID, model, err)
 	}
@@ -228,7 +228,7 @@ func TestFailedTurnKeepsPartialUsage(t *testing.T) {
 		t.Fatalf("failed turn must retain only its observed input lower bound: %+v", u)
 	}
 	var state string
-	if err := f.db.QueryRow(`SELECT state FROM turns WHERE id = ?`, lease.TurnID).Scan(&state); err != nil || state != "FAILED" {
+	if err := f.db.QueryRow(`SELECT state FROM execution_turns WHERE id = ?`, lease.TurnID).Scan(&state); err != nil || state != "FAILED" {
 		t.Fatalf("turn state = %q, err = %v; want FAILED", state, err)
 	}
 	spend, err := f.svc.ObjectiveSpend(context.Background(), f.obj.ID)
@@ -271,7 +271,7 @@ func TestHostCrashLeavesTheTurnUnmeasured(t *testing.T) {
 	}
 	var state string
 	var rows int
-	if err := f.db.QueryRow(`SELECT state, (SELECT COUNT(*) FROM usage_records WHERE turn_id = turns.id) FROM turns WHERE id = ?`,
+	if err := f.db.QueryRow(`SELECT state, (SELECT COUNT(*) FROM usage WHERE turn_id = execution_turns.id) FROM execution_turns WHERE id = ?`,
 		lease.TurnID).Scan(&state, &rows); err != nil || state != "INTERRUPTED" || rows != 0 {
 		t.Fatalf("recovered turn: state=%q usage rows=%d err=%v", state, rows, err)
 	}

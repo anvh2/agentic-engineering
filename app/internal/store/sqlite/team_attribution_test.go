@@ -26,12 +26,9 @@ func attributionStore(t *testing.T) (*sql.DB, *Coordination) {
 			t.Error(err)
 		}
 	})
-	at := "'2026-12-01T00:00:00Z'"
-	for _, statement := range []string{
-		"INSERT INTO projects(id,name,created_at) VALUES ('p','Project'," + at + ")",
-		"INSERT INTO objectives(id,project_id,title,status,wake_budget,created_at,updated_at) VALUES ('o1','p','T','ACTIVE',0," + at + "," + at + "),('o2','p','T','ACTIVE',0," + at + "," + at + ")",
-	} {
-		exec(t, db, statement)
+	for _, objective := range []string{"o1", "o2"} {
+		seedExecution(t, db, "ex-"+objective)
+		exec(t, db, "UPDATE executions SET generation = ? WHERE uid = ?", objective, "ex-"+objective)
 	}
 	return db, NewCoordination(db)
 }
@@ -48,7 +45,7 @@ func saveAgent(t *testing.T, s *Coordination, uid, username string) {
 func insertParticipant(s *Coordination, id, objective, username, agentID string) error {
 	return s.Transaction(context.Background(), func(tx store.Coordination) error {
 		return tx.InsertParticipant(context.Background(), coordination.ParticipantRecord{
-			ID: id, ObjectiveID: objective, Username: username, Agent: "CLAUDE", AgentID: agentID, Name: username,
+			ID: id, ObjectiveID: objective, ExecutionUID: "ex-" + objective, Username: username, Agent: "CLAUDE", AgentID: agentID, Name: username,
 			Role: "Developer", Duty: coordination.DutyAssignee, Model: "sonnet", Workdir: "/w",
 		}, time.Now())
 	})
@@ -76,8 +73,8 @@ func TestTeamActivityCountsEveryTurnOfAnAgentsParticipants(t *testing.T) {
 	}
 	at := "'2026-12-01T00:00:00Z'"
 	for _, statement := range []string{
-		"INSERT INTO sessions(id,participant_id,workdir,state,created_at) VALUES ('s1','ann1','/w','CLOSED'," + at + "),('s2','ann2','/w','ACTIVE'," + at + "),('s3','solo','/w','CLOSED'," + at + ")",
-		"INSERT INTO turns(id,session_id,seq,trigger,prompt,state,started_at,ended_at) VALUES " +
+		"INSERT INTO execution_sessions(id,participant_id,workdir,state,created_at) VALUES ('s1','ann1','/w','CLOSED'," + at + "),('s2','ann2','/w','ACTIVE'," + at + "),('s3','solo','/w','CLOSED'," + at + ")",
+		"INSERT INTO execution_turns(id,session_id,seq,trigger,prompt,state,started_at,ended_at) VALUES " +
 			"('t1','s1',1,'START','a','SUCCEEDED','2026-12-01T00:00:00Z','2026-12-01T00:02:00Z')," +
 			"('t2','s1',2,'HUMAN','b','INTERRUPTED','2026-12-01T00:03:00Z','2026-12-01T00:04:00Z')," +
 			"('t3','s2',1,'START','c','RUNNING','2026-12-01T00:05:00Z',NULL)," +
@@ -149,7 +146,7 @@ func TestConcurrentAgentDeletionNeverOrphansAParticipant(t *testing.T) {
 			t.Fatalf("round %d: insert %v, delete %v", i, insertErr, deleteErr)
 		}
 	}
-	if n := count(t, db, `SELECT count(*) FROM participants p WHERE p.agent_id <> '' AND NOT EXISTS (SELECT 1 FROM agents a WHERE a.uid = p.agent_id)`); n != 0 {
+	if n := count(t, db, `SELECT count(*) FROM execution_participants p WHERE p.agent_id <> '' AND NOT EXISTS (SELECT 1 FROM agents a WHERE a.uid = p.agent_id)`); n != 0 {
 		t.Fatalf("%d participants name a missing agent", n)
 	}
 	t.Logf("participant first: %d, delete first: %d", kept, deleted)

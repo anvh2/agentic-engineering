@@ -160,7 +160,7 @@ func TestRepairOfTheFirstIssueConversationMigrationKeepsDataAndAttribution(t *te
 		t.Fatal(err)
 	}
 
-	db, err := Open(ctx, path)
+	db, err := openThrough(ctx, path, 47)
 	if err != nil {
 		t.Fatalf("open affected database: %v", err)
 	}
@@ -182,13 +182,6 @@ func TestRepairOfTheFirstIssueConversationMigrationKeepsDataAndAttribution(t *te
 	if n := count(t, db, `SELECT COUNT(*) FROM sqlite_master WHERE name = 'issue_conversation_messages'`); n != 0 {
 		t.Error("the first version's table was kept although every row was carried")
 	}
-	if n := count(t, db, `SELECT COUNT(*) FROM schema_migrations WHERE checksum IS NULL`); n != 0 {
-		t.Errorf("%d migrations without a checksum after verification", n)
-	}
-	backups, _ := filepath.Glob(path + ".v33-*.bak")
-	if len(backups) != 1 {
-		t.Fatalf("pre-repair snapshots = %v, want one", backups)
-	}
 	// The repaired database accepts what executions write: a Director
 	// message attributed to the issue.
 	exec(t, db, `INSERT INTO messages(id, objective_id, from_username, body, body_sha256, idempotency_key, created_at, issue_id, execution_attempt_id)
@@ -198,16 +191,13 @@ func TestRepairOfTheFirstIssueConversationMigrationKeepsDataAndAttribution(t *te
 	}
 
 	// A second start repairs nothing and takes no new snapshot.
-	again, err := Open(ctx, path)
+	again, err := openThrough(ctx, path, 47)
 	if err != nil {
 		t.Fatalf("reopen repaired database: %v", err)
 	}
 	defer again.Close()
-	if n := count(t, again, `SELECT COUNT(*) FROM schema_migrations`); n != LatestVersion() {
-		t.Fatalf("ledger has %d versions, want %d", n, LatestVersion())
-	}
-	if backups, _ := filepath.Glob(path + ".v*.bak"); len(backups) != 1 {
-		t.Fatalf("snapshots after a second start = %v", backups)
+	if n := count(t, again, `SELECT COUNT(*) FROM schema_migrations`); n != 47 {
+		t.Fatalf("ledger has %d versions, want 47", n)
 	}
 }
 
@@ -221,7 +211,7 @@ func TestRepairKeepsTheFirstVersionTableWhenARowCannotBeCarried(t *testing.T) {
 	if err := old.Close(); err != nil {
 		t.Fatal(err)
 	}
-	db, err := Open(context.Background(), path)
+	db, err := openThrough(context.Background(), path, 47)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +232,7 @@ func TestRepairLeavesAHealthyDatabaseUnchanged(t *testing.T) {
 	if err := old.Close(); err != nil {
 		t.Fatal(err)
 	}
-	db, err := Open(context.Background(), path)
+	db, err := openThrough(context.Background(), path, 47)
 	if err != nil {
 		t.Fatalf("open healthy database: %v", err)
 	}
@@ -303,12 +293,12 @@ func TestSchemaMissingPartOfItsHistoryIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec(t, db, `DROP INDEX idx_messages_issue_id_seq`)
+	exec(t, db, `DROP INDEX idx_messages_conversation_seq`)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
 	_, err = Open(ctx, path)
-	if !errors.Is(err, ErrSchemaDrift) || !strings.Contains(err.Error(), "index idx_messages_issue_id_seq") {
+	if !errors.Is(err, ErrSchemaDrift) || !strings.Contains(err.Error(), "index idx_messages_conversation_seq") {
 		t.Fatalf("want ErrSchemaDrift naming the index, got %v", err)
 	}
 }

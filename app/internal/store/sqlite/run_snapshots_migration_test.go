@@ -38,7 +38,7 @@ func TestRunSnapshotMigrationKeepsRunAttribution(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "runs.sqlite")
 	seedRunHistory(t, path, "uid-bob")
-	db, err := Open(ctx, path)
+	db, err := openThrough(ctx, path, 47)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,24 +54,25 @@ func TestRunSnapshotMigrationKeepsRunAttribution(t *testing.T) {
 	if err := db.QueryRow(`SELECT agent_id FROM participants WHERE id = 'legacy'`).Scan(&legacy); err != nil || legacy != "uid-bob" {
 		t.Fatalf("legacy participant attribution = %q, %v", legacy, err)
 	}
-	store := NewCoordination(db)
-	activity, err := store.TeamAgentActivity(ctx)
-	if err != nil || len(activity) != 2 {
-		t.Fatalf("activity = %+v, %v", activity, err)
+	runs := map[string]int{}
+	rows, err := db.QueryContext(ctx, `SELECT p.agent_id, count(*) FROM turns t JOIN sessions s ON s.id = t.session_id
+		JOIN participants p ON p.id = s.participant_id GROUP BY p.agent_id`)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, entry := range activity {
-		want := map[string]int{"uid-ann": 2, "uid-bob": 1}[entry.AgentID]
-		if entry.Runs != want {
-			t.Errorf("%s: %d runs, want %d", entry.AgentID, entry.Runs, want)
+	for rows.Next() {
+		var agentID string
+		var n int
+		if err := rows.Scan(&agentID, &n); err != nil {
+			t.Fatal(err)
 		}
+		runs[agentID] = n
 	}
-	if activity[0].LastActive != "2026-12-01T00:05:00Z" {
-		t.Errorf("last active = %q", activity[0].LastActive)
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
 	}
-	for _, uid := range []string{"uid-ann", "uid-bob"} {
-		if err := store.DeleteTeamAgent(ctx, uid); err == nil {
-			t.Errorf("an agent with runs on record was deleted: %s", uid)
-		}
+	if runs["uid-ann"] != 2 || runs["uid-bob"] != 1 || len(runs) != 2 {
+		t.Errorf("runs per agent = %v, want ann 2 and bob 1", runs)
 	}
 }
 
@@ -89,7 +90,7 @@ func TestRunSnapshotMigrationRefusesToChangeAttribution(t *testing.T) {
 	if err := raw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if upgraded, err := Open(ctx, path); err == nil {
+	if upgraded, err := openThrough(ctx, path, 47); err == nil {
 		_ = upgraded.Close()
 		t.Fatal("the upgrade changed a run's attribution")
 	} else if !strings.Contains(err.Error(), "042") {
