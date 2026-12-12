@@ -2,9 +2,9 @@ package sqlite
 
 import (
 	"context"
-	"database/sql"
-	"strings"
 	"time"
+
+	"gorm.io/gorm/clause"
 
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
@@ -15,66 +15,22 @@ func (s *Store) turnUsage(ctx context.Context, turns []runtimemodel.TurnSummary)
 	if len(turns) == 0 {
 		return usage, nil
 	}
-	args := make([]any, 0, len(turns))
-	placeholders := make([]string, 0, len(turns))
+	turnIDs := make([]string, 0, len(turns))
 	for _, turn := range turns {
-		args = append(args, turn.TurnID)
-		placeholders = append(placeholders, "?")
+		turnIDs = append(turnIDs, turn.TurnID)
 	}
-	query := `SELECT turn_id, provider, model, uncached_input, cache_read,
-		cache_write, output, reasoning, cost_usd_estimate, cost_kind, peak_context, coverage
-		FROM usage WHERE turn_id IN (` + strings.Join(placeholders, ",") + `) ORDER BY turn_id, provider, model`
-	rows, err := s.queries.QueryContext(ctx, query, args...)
+	var rows []observability.UsageRow
+	err := observability.NewUsageRowQuerySet(ctx, s.orm).TurnIDIn(turnIDs...).
+		OrderAscByTurnID().OrderAscByProvider().OrderAscByModel().All(&rows)
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		var (
-			turnID                                    string
-			u                                         observability.TurnUsageSummary
-			input, cached, written, output, reasoning sql.NullInt64
-			peak                                      sql.NullInt64
-			cost                                      sql.NullFloat64
-		)
-		if err := rows.Scan(&turnID, &u.Provider, &u.Model, &input, &cached, &written,
-			&output, &reasoning, &cost, &u.CostKind, &peak, &u.Coverage); err != nil {
-			return nil, finishRows(rows, "close usage rows", err)
-		}
-		if input.Valid {
-			n := input.Int64
-			u.UncachedInput = &n
-		}
-		if cached.Valid {
-			n := cached.Int64
-			u.CacheRead = &n
-		}
-		if written.Valid {
-			n := written.Int64
-			u.CacheWrite = &n
-		}
-		if output.Valid {
-			n := output.Int64
-			u.Output = &n
-		}
-		if reasoning.Valid {
-			n := reasoning.Int64
-			u.Reasoning = &n
-		}
-		if cost.Valid {
-			n := cost.Float64
-			u.CostUSD = &n
-		}
-		if peak.Valid {
-			n := peak.Int64
-			u.PeakContext = &n
-		}
-		usage[turnID] = append(usage[turnID], u)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, finishRows(rows, "close usage rows", err)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
+	for _, row := range rows {
+		usage[*row.TurnID] = append(usage[*row.TurnID], observability.TurnUsageSummary{
+			Provider: row.Provider, Model: row.Model, UncachedInput: row.UncachedInput, CacheRead: row.CacheRead,
+			CacheWrite: row.CacheWrite, Output: row.Output, Reasoning: row.Reasoning, CostUSD: row.CostUSD,
+			CostKind: row.CostKind, PeakContext: row.PeakContext, Coverage: row.Coverage,
+		})
 	}
 	return usage, nil
 }
@@ -117,12 +73,22 @@ func (s *Store) InsertUsage(ctx context.Context, usage observability.UsageRecord
 	if coverage == "" {
 		coverage = observability.UsageCoverageComplete
 	}
-	_, err := s.queries.ExecContext(ctx, `INSERT INTO usage(turn_id, provider, model, uncached_input, cache_read, cache_write, output, reasoning, cost_usd_estimate, cost_kind, normalization_version, raw, cumulative, created_at, peak_context, coverage)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(turn_id, provider, model) WHERE turn_id IS NOT NULL DO NOTHING`,
-		usage.TurnID, usage.Provider, usage.Model, usage.UncachedInput, usage.CacheRead, usage.CacheWrite, usage.Output,
-		usage.Reasoning, usage.CostUSD, usage.CostKind, usage.NormalizationVersion, usage.Raw, usage.Cumulative,
-		usage.CreatedAt.Format(time.RFC3339Nano), usage.PeakContext, coverage)
-	return err
+	row := observability.UsageRow{
+		TurnID: &usage.TurnID, Provider: usage.Provider, Model: usage.Model, UncachedInput: usage.UncachedInput,
+		CacheRead: usage.CacheRead, CacheWrite: usage.CacheWrite, Output: usage.Output, Reasoning: usage.Reasoning,
+		CostUSD: usage.CostUSD, CostKind: usage.CostKind, NormalizationVersion: usage.NormalizationVersion,
+		Raw: usage.Raw, Cumulative: usage.Cumulative, CreatedAt: usage.CreatedAt.Format(time.RFC3339Nano),
+		PeakContext: usage.PeakContext, Coverage: coverage,
+	}
+	return row.Create(s.orm.WithContext(ctx).Clauses(firstTurnReport))
+}
+
+// firstTurnReport keeps the first report of a turn for one model. The target
+// condition matches the partial unique index.
+var firstTurnReport = clause.OnConflict{
+	Columns:     []clause.Column{{Name: "turn_id"}, {Name: "provider"}, {Name: "model"}},
+	TargetWhere: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "turn_id IS NOT NULL"}}},
+	DoNothing:   true,
 }
 
 func (s *Store) ListSessionUsage(ctx context.Context, turnID, provider, model string) ([]observability.UsageRecord, error) {
@@ -136,30 +102,13 @@ func (s *Store) ListSessionUsage(ctx context.Context, turnID, provider, model st
 	}
 	var out []observability.UsageRecord
 	for rows.Next() {
-		var (
-			r                                         observability.UsageRecord
-			input, cached, written, output, reasoning sql.NullInt64
-			cost                                      sql.NullFloat64
-		)
-		if err := rows.Scan(&r.TurnID, &input, &cached, &written, &output, &reasoning, &cost, &r.Cumulative, &r.Coverage); err != nil {
+		var r observability.UsageRecord
+		if err := rows.Scan(&r.TurnID, &r.UncachedInput, &r.CacheRead, &r.CacheWrite, &r.Output, &r.Reasoning,
+			&r.CostUSD, &r.Cumulative, &r.Coverage); err != nil {
 			return nil, finishRows(rows, "close session usage rows", err)
 		}
 		r.Provider, r.Model = provider, model
-		r.UncachedInput, r.CacheRead, r.CacheWrite = nullInt(input), nullInt(cached), nullInt(written)
-		r.Output, r.Reasoning = nullInt(output), nullInt(reasoning)
-		if cost.Valid {
-			v := cost.Float64
-			r.CostUSD = &v
-		}
 		out = append(out, r)
 	}
 	return out, finishRows(rows, "close session usage rows", rows.Err())
-}
-
-func nullInt(v sql.NullInt64) *int64 {
-	if !v.Valid {
-		return nil
-	}
-	n := v.Int64
-	return &n
 }
