@@ -241,6 +241,24 @@ func TestEndOrphansAfterACrash(t *testing.T) {
 	}
 }
 
+// A crash between writing a record and putting it in place leaves both files.
+func TestEndOrphansRemovesAHalfWrittenRecord(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "1-2.json")
+	gone := `{"app":{"pid":2,"startedUnixMicro":1},"processes":[]}`
+	for name, content := range map[string]string{path: gone, path + ".tmp": "{"} {
+		if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ended, err := EndOrphans(dir); ended != 0 || err != nil {
+		t.Fatalf("ended %d, %v", ended, err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "*")); len(left) != 0 {
+		t.Fatalf("records remain: %v", left)
+	}
+}
+
 func TestEndOrphansLeavesWhatItCannotIdentify(t *testing.T) {
 	other := shellCommand("exec sleep 60")
 	if err := other.Start(); err != nil {

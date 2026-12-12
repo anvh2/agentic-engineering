@@ -21,6 +21,8 @@ const (
 	leftoverTerm = 1500 * time.Millisecond
 	leftoverPoll = 25 * time.Millisecond
 	recordSuffix = ".json"
+	// replacementSuffix ends the name of a record that is still being written.
+	replacementSuffix = ".tmp"
 )
 
 // records says where the trees of this application are recorded, if anywhere.
@@ -152,8 +154,9 @@ func (t *ProcessTree) saveLocked() {
 		return
 	}
 	// Replaced in one step, so a crash leaves the earlier or the later record.
-	if err := os.WriteFile(t.file+".tmp", data, 0o600); err == nil {
-		_ = os.Rename(t.file+".tmp", t.file)
+	replacement := t.file + replacementSuffix
+	if err := os.WriteFile(replacement, data, 0o600); err == nil {
+		_ = os.Rename(replacement, t.file)
 	}
 }
 
@@ -305,6 +308,10 @@ func endOrphan(path string) (int, error) {
 	}
 	if left := remaining(); len(left) > 0 {
 		return ended, fmt.Errorf("%d processes could not be ended", len(left))
+	}
+	// A crash during a save leaves the replacement of the record beside it.
+	if err := os.Remove(path + replacementSuffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return ended, err
 	}
 	return ended, os.Remove(path)
 }
