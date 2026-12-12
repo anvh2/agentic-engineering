@@ -277,7 +277,6 @@ func registerTools(s *sdk.Server, c Core, log logr.Logger) {
 type Endpoint struct {
 	URL       string
 	server    *http.Server
-	done      chan error
 	serveDone chan struct{}
 	mu        sync.Mutex
 	serveErr  error
@@ -298,7 +297,6 @@ func Start(ctx context.Context, service Core, log logr.Logger) (*Endpoint, error
 	}
 	e := &Endpoint{
 		URL:       "http://" + listener.Addr().String() + "/mcp",
-		done:      make(chan error, 1),
 		serveDone: make(chan struct{}),
 	}
 	e.server = &http.Server{
@@ -319,7 +317,6 @@ func Start(ctx context.Context, service Core, log logr.Logger) (*Endpoint, error
 		e.serveErr = err
 		close(e.serveDone)
 		e.mu.Unlock()
-		e.done <- err
 	}()
 	return e, nil
 }
@@ -339,6 +336,3 @@ func (e *Endpoint) Close(ctx context.Context) error {
 	}
 	return err
 }
-
-// Done reports an unexpected serving failure or normal closure once.
-func (e *Endpoint) Done() <-chan error { return e.done }

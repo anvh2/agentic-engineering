@@ -357,12 +357,6 @@ func (f *Fixture) SetBudget(t *testing.T, cents int64, enforcement string) {
 		teammodel.DesktopSettings{BudgetCents: cents, Currency: teammodel.CurrencyUSD, BudgetEnforcement: enforcement}, false))
 }
 
-// SetSettings saves the whole desktop settings record.
-func (f *Fixture) SetSettings(t *testing.T, settings teammodel.DesktopSettings) {
-	t.Helper()
-	must(t, "save settings", f.DB.SaveDesktopSettings(context.Background(), settings, false))
-}
-
 // SetNativeProfile saves the native harness profile the way the settings screen does.
 func (f *Fixture) SetNativeProfile(t *testing.T, profile string) {
 	t.Helper()

@@ -64,7 +64,7 @@ func (s *Service) SetMessageNotifier(notify func(objectiveID string)) {
 	s.onMessage = notify
 }
 
-// notifyMessage tells the wake coordinator, if any, that an objective has new
+// notifyMessage tells the message observer, if any, that an objective has new
 // mail. It never blocks the caller.
 func (s *Service) notifyMessage(objectiveID string) {
 	s.notifierMu.RLock()

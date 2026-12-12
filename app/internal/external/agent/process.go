@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -123,22 +122,6 @@ func (o *processOutput) Read(b []byte) (int, error) {
 		err = io.EOF
 	}
 	return n, err
-}
-
-// writeInput writes one message to a harness's standard input. A harness that
-// stopped reading blocks the write as soon as the pipe is full, so ending ctx
-// closes the input. The message may then be cut short: the caller must end the
-// process when writeInput returns an error.
-func writeInput(ctx context.Context, input io.WriteCloser, data []byte) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	stop := context.AfterFunc(ctx, func() { _ = input.Close() })
-	_, err := input.Write(data)
-	if !stop() {
-		return ctx.Err()
-	}
-	return err
 }
 
 // processIdentity names one process. The start time tells it apart from a

@@ -319,27 +319,6 @@ func (s *claudeStream) trackRequest(line []byte) {
 	s.models[event.Message.ID] = event.Message.Model
 }
 
-// turnProven reports whether the turn's own requests prove its usage: the
-// terminal report is exactly theirs (turnScoped), the main model carries their
-// proven counters beside a session total (scope), or the usage is the partial
-// sum of the requests of a turn that ended without a terminal report.
-func (s *claudeStream) turnProven() bool {
-	if s.turnScoped() || s.invocation {
-		return true
-	}
-	if len(s.result.Usage) == 0 {
-		return false
-	}
-	partial := true
-	for _, u := range s.result.Usage {
-		if u.Turn != nil {
-			return true
-		}
-		partial = partial && u.Partial
-	}
-	return partial
-}
-
 // keepObservedRequests records, for a turn that ended before its terminal
 // report, the input counters of the main-thread requests it streamed. They are
 // exact per request (the last event of a message wins), so their sum is a lower
