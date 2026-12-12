@@ -366,20 +366,6 @@ func (a *Attempt) Usage(modelSpan *Span, u observability.Usage) {
 	}
 }
 
-// Acceptance records an observed criterion verdict (not approval state).
-func (a *Attempt) Acceptance(span *Span, criterion string, verdict observability.AcceptanceVerdict, ref string) {
-	if a == nil {
-		return
-	}
-	if !a.once(uid("acceptance", a.trace.UID, criterion, span.UID(), string(verdict))) {
-		return
-	}
-	a.submit(observability.Batch{Acceptance: []observability.AcceptanceEvidence{{
-		UID: uid("acceptance", a.trace.UID, criterion, span.UID(), string(verdict)), SpanUID: span.UID(),
-		CriterionKey: clean(criterion, "criterion"), Verdict: verdict, EvidenceRef: clean(ref, ""), ObservedAt: time.Now().UTC(),
-	}}})
-}
-
 // Delivery records a sanitized artifact reference.
 func (a *Attempt) Delivery(span *Span, kind observability.ArtifactKind, ref string) {
 	if a == nil || strings.TrimSpace(ref) == "" {

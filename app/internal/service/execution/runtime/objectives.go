@@ -67,7 +67,7 @@ func (s *Service) CreateObjective(ctx context.Context, in ObjectiveInput) (Objec
 		return ObjectiveRecord{}, err
 	}
 	err = s.tx(ctx, func(tx store.Tx) error {
-		if err := tx.InsertGeneration(ctx, in.ExecutionUID, rec.ID); err != nil {
+		if err := tx.SetGeneration(ctx, in.ExecutionUID, rec.ID); err != nil {
 			return err
 		}
 		seenAgentIDs := make(map[string]bool, len(in.Participants))

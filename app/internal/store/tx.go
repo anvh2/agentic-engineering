@@ -41,9 +41,9 @@ type TxStore interface {
 }
 
 type Objectives interface {
-	// InsertGeneration makes a new generation the current one of the execution,
+	// SetGeneration makes a new generation the current one of the execution,
 	// not accepted. The execution's later checkpoints carry the same generation.
-	InsertGeneration(ctx context.Context, executionUID, generation string) error
+	SetGeneration(ctx context.Context, executionUID, generation string) error
 	InsertParticipant(context.Context, runtimemodel.ParticipantRecord, time.Time) error
 	// FindObjective reads a generation of an execution. Its status is derived:
 	// ACTIVE while it is the execution's current generation and was not

@@ -10,7 +10,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func (s *Store) InsertGeneration(ctx context.Context, executionUID, generation string) error {
+func (s *Store) SetGeneration(ctx context.Context, executionUID, generation string) error {
 	result, err := s.queries.ExecContext(ctx, `UPDATE executions SET generation = ?, accepted_at = NULL WHERE uid = ?`, generation, executionUID)
 	if err != nil {
 		return err

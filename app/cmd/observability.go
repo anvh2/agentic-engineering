@@ -13,7 +13,6 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/otlp"
-	"github.com/anvh2/agentic-engineering/app/internal/pkg/telemetry"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
@@ -34,7 +33,6 @@ const (
 type observabilityRuntime struct {
 	database io.Closer
 	store    *duckdb.Store
-	provider *telemetry.Provider
 	recorder *tracing.Recorder
 	ingestor *tracing.Ingestor
 	receiver *otlp.Receiver
@@ -69,7 +67,7 @@ func startObservability(ctx context.Context, dataDir string, log logr.Logger) (_
 	if err != nil {
 		return fail("recorder_unavailable", fmt.Errorf("start trace recorder: %w", err))
 	}
-	rt.database, rt.store, rt.recorder, rt.provider = database, store, recorder, telemetry.New(telemetry.Config{})
+	rt.database, rt.store, rt.recorder = database, store, recorder
 	// Provider telemetry is a further optional layer on top of execution
 	// tracing: if it cannot start, executions are still traced.
 	if ingestor, ingestErr := tracing.NewIngestor(recorder); ingestErr != nil {
@@ -189,9 +187,6 @@ func (r *observabilityRuntime) close(ctx context.Context) error {
 	if r.recorder != nil {
 		recorderErr = r.recorder.Close(ctx)
 		errs = append(errs, recorderErr)
-	}
-	if r.provider != nil {
-		errs = append(errs, r.provider.Shutdown(ctx))
 	}
 	if r.database != nil {
 		if errors.Is(recorderErr, tracing.ErrWriterRunning) {
