@@ -11,7 +11,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
@@ -67,7 +67,7 @@ func loginShell(t *testing.T, shadow string) {
 
 func queueSuccess(f *execfixture.Fixture, files map[string]string) {
 	f.AssigneeAdapter().Queue(f.Implement(files))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, execfixture.Passed(""), nil))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, execfixture.Passed(""), nil))
 }
 
 func activityText(view issues.Execution, kind string) string {

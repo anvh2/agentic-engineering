@@ -15,7 +15,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/turntest"
 )
@@ -43,7 +43,7 @@ func TestRealSocketAuthenticationSingleFlightAndRevocation(t *testing.T) {
 	r, participant := turntest.New(t, fixture, endpoint.URL, probe)
 	binary := agent.Binary{Kind: agent.Codex, Path: "/bin/true", Version: "fixture"}
 	type outcome struct {
-		report collaboration.TurnReport
+		report execruntime.TurnReport
 		err    error
 	}
 	done := make(chan outcome, 1)

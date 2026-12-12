@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/buildinfo"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"maps"
 	"math"
 	"slices"
@@ -283,7 +282,7 @@ func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tra
 				// A PARTIAL row is a lower bound of the turn (#125); the Tracer
 				// must not count the turn as covered by it.
 				granularity := usageGranularityTurn
-				if u.Coverage == coordination.UsageCoveragePartial {
+				if u.Coverage == observability.UsageCoveragePartial {
 					granularity = usageGranularityPartial
 				}
 				model := trace.Start(turn, "MODEL", "model.usage", observability.SourceNativeHarness,

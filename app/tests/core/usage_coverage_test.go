@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 )
 
 // #125 regression tests. The usage values are what the Claude stream produces
@@ -34,23 +34,23 @@ func (f *fixture) stored(turnID, model string) storedUsage {
 
 // finish ends the participant's current turn with the given usage and begins
 // the next turn of the same session.
-func (f *fixture) finish(lease core.TurnLease, result agent.TurnResult, next bool) core.TurnLease {
+func (f *fixture) finish(lease execruntime.TurnLease, result agent.TurnResult, next bool) execruntime.TurnLease {
 	f.t.Helper()
 	return f.finishAs(f.claude, lease, result, next)
 }
 
 // finishAs is finish for the turn of another participant.
-func (f *fixture) finishAs(participant string, lease core.TurnLease, result agent.TurnResult, next bool) core.TurnLease {
+func (f *fixture) finishAs(participant string, lease execruntime.TurnLease, result agent.TurnResult, next bool) execruntime.TurnLease {
 	f.t.Helper()
 	ctx := context.Background()
 	result.NativeSessionID = lease.NativeSessionID
-	if err := f.svc.FinishTurn(ctx, lease.TurnID, core.TurnOutcome{Result: result}); err != nil {
+	if err := f.svc.FinishTurn(ctx, lease.TurnID, execruntime.TurnOutcome{Result: result}); err != nil {
 		f.t.Fatal(err)
 	}
 	if !next {
-		return core.TurnLease{}
+		return execruntime.TurnLease{}
 	}
-	following, err := f.svc.BeginTurn(ctx, participant, core.TriggerHuman, "continue", "", agent.Binary{})
+	following, err := f.svc.BeginTurn(ctx, participant, execruntime.TriggerHuman, "continue", "", agent.Binary{})
 	if err != nil || following.SessionID != lease.SessionID {
 		f.t.Fatalf("the session must continue: %v", err)
 	}
@@ -245,7 +245,7 @@ func TestLostStreamKeepsPartialUsage(t *testing.T) {
 	_, lease := f.principal(f.claude)
 	partial := agent.Usage{Provider: agent.Claude, Model: "claude-sonnet-4-6", NormalizationVersion: agent.NormalizationVersion,
 		UncachedInput: i64(5), CacheRead: i64(300), CacheWrite: i64(30), Partial: true, Raw: json.RawMessage(`null`)}
-	outcome := core.TurnOutcome{Result: agent.TurnResult{Usage: []agent.Usage{partial}, ExitCode: 3, NativeSessionID: lease.NativeSessionID},
+	outcome := execruntime.TurnOutcome{Result: agent.TurnResult{Usage: []agent.Usage{partial}, ExitCode: 3, NativeSessionID: lease.NativeSessionID},
 		StartErr: errors.New("native stream lost")}
 	if err := f.svc.FinishTurn(context.Background(), lease.TurnID, outcome); err != nil {
 		t.Fatal(err)

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
 // ListTurns is a trusted desktop query. The MCP agent interface intentionally
@@ -63,8 +64,8 @@ func (s *Coordination) ListTurns(ctx context.Context, objectiveID string, limit 
 	return out, nil
 }
 
-func (s *Coordination) turnUsage(ctx context.Context, turns []coordination.TurnSummary) (map[string][]coordination.TurnUsageSummary, error) {
-	usage := make(map[string][]coordination.TurnUsageSummary, len(turns))
+func (s *Coordination) turnUsage(ctx context.Context, turns []coordination.TurnSummary) (map[string][]observability.TurnUsageSummary, error) {
+	usage := make(map[string][]observability.TurnUsageSummary, len(turns))
 	if len(turns) == 0 {
 		return usage, nil
 	}
@@ -84,7 +85,7 @@ func (s *Coordination) turnUsage(ctx context.Context, turns []coordination.TurnS
 	for rows.Next() {
 		var (
 			turnID                                    string
-			u                                         coordination.TurnUsageSummary
+			u                                         observability.TurnUsageSummary
 			input, cached, written, output, reasoning sql.NullInt64
 			peak                                      sql.NullInt64
 			cost                                      sql.NullFloat64
@@ -134,8 +135,8 @@ func (s *Coordination) turnUsage(ctx context.Context, turns []coordination.TurnS
 
 // ObjectiveSpend aggregates the whole objective in the database. Costs are
 // rounded per usage row to micro-dollars, exactly as the budget compares them.
-func (s *Coordination) ObjectiveSpend(ctx context.Context, objectiveID string) (coordination.SpendTotals, error) {
-	var totals coordination.SpendTotals
+func (s *Coordination) ObjectiveSpend(ctx context.Context, objectiveID string) (observability.SpendTotals, error) {
+	var totals observability.SpendTotals
 	err := s.queries.QueryRowContext(ctx, `SELECT
 		COALESCE(SUM(CASE WHEN u.cost_usd_estimate IS NOT NULL THEN CAST(ROUND(u.cost_usd_estimate * 1000000) AS INTEGER) END), 0),
 		COUNT(CASE WHEN u.cost_usd_estimate IS NOT NULL THEN 1 END),

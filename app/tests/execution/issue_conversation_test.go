@@ -9,7 +9,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -51,7 +52,7 @@ func TestConversationAttributesMessagesToAttemptsAndSurvivesRestart(t *testing.T
 
 	// Attempt 2 resumes the same conversation and reaches review.
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseInReview)
 	if view.Attempt != 2 {
@@ -67,7 +68,7 @@ func TestConversationAttributesMessagesToAttemptsAndSurvivesRestart(t *testing.T
 	check := func(label string) []store.ConversationMessage {
 		t.Helper()
 		messages := conversation(t, f)
-		if got := fromDirector(messages, first); len(got) != 1 || got[0].Attempt != 1 || got[0].From != core.UsernameHuman || got[0].Body != "@dev first note" {
+		if got := fromDirector(messages, first); len(got) != 1 || got[0].Attempt != 1 || got[0].From != coordination.UsernameHuman || got[0].Body != "@dev first note" {
 			t.Fatalf("%s: first note = %+v", label, got)
 		}
 		if got := fromDirector(messages, second); len(got) != 1 || got[0].Attempt != 2 {
@@ -75,7 +76,7 @@ func TestConversationAttributesMessagesToAttemptsAndSurvivesRestart(t *testing.T
 		}
 		replies := 0
 		for _, m := range messages {
-			if m.From == core.UsernameHuman {
+			if m.From == coordination.UsernameHuman {
 				continue
 			}
 			// Agent messages take their attempt from the run that wrote them,
@@ -202,7 +203,7 @@ func TestFreshStartKeepsOneConversationWithoutDuplicates(t *testing.T) {
 	}
 
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.StartIssue(t, f.IssueID, true)
 	view := f.Wait(t, issues.PhaseInReview)
 	if view.ObjectiveID == failed.ObjectiveID || view.Attempt != 2 {
@@ -227,7 +228,7 @@ func TestFreshStartKeepsOneConversationWithoutDuplicates(t *testing.T) {
 	}
 	humans := 0
 	for _, m := range messages {
-		if m.From == core.UsernameHuman {
+		if m.From == coordination.UsernameHuman {
 			humans++
 		}
 	}

@@ -22,6 +22,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/healthfix"
@@ -79,7 +80,7 @@ func (c *client) call(ctx context.Context, name string, args map[string]any, out
 }
 
 func (c *client) messages(ctx context.Context) ([]string, error) {
-	var page coordination.MessagePage
+	var page collmodel.MessagePage
 	if err := c.call(ctx, "read_messages", map[string]any{"after": 0}, &page); err != nil {
 		return nil, err
 	}
@@ -197,7 +198,7 @@ func (a *Agent) develop(ctx context.Context, spec agent.TurnSpec, mcp *client, v
 	if err != nil {
 		return err
 	}
-	revision := slices.ContainsFunc(bodies, func(body string) bool { return strings.Contains(body, string(coordination.VerdictChangesRequested)) })
+	revision := slices.ContainsFunc(bodies, func(body string) bool { return strings.Contains(body, string(collmodel.VerdictChangesRequested)) })
 	if strings.Contains(view.Title, "[defect]") && !revision {
 		status = "OK" // a self-consistent defect that its own tests do not catch
 	}
@@ -239,7 +240,7 @@ func (a *Agent) review(ctx context.Context, spec agent.TurnSpec, mcp *client, vi
 		return nil // ends the turn without a verdict, which fails the execution
 	}
 	verification := "Inspected the submitted snapshot against the issue description."
-	verdict, summary := coordination.VerdictApproved, "The submitted snapshot implements the issue."
+	verdict, summary := collmodel.VerdictApproved, "The submitted snapshot implements the issue."
 	if isHealth(view) {
 		backend, frontend := directories(spec)
 		goOK, nodeOK := run(backend, "go", "test", "./..."), run(frontend, "node", "--test")
@@ -252,7 +253,7 @@ func (a *Agent) review(ctx context.Context, spec agent.TurnSpec, mcp *client, vi
 		say("Ran both suites in the review worktrees and read server.go.")
 		verification = fmt.Sprintf("%s: success=%t\n%s: success=%t\nRead server.go.", healthfix.GoTest, goOK, healthfix.NodeTest, nodeOK)
 		if !okContract.Match(source) || !goOK || !nodeOK {
-			verdict, summary = coordination.VerdictChangesRequested, `Change the status value to lower case: the contract is {"status":"ok"}.`
+			verdict, summary = collmodel.VerdictChangesRequested, `Change the status value to lower case: the contract is {"status":"ok"}.`
 		}
 	}
 	return mcp.call(ctx, "submit_review", map[string]any{"verdict": verdict, "summary": summary, "verification": verification}, nil)

@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	serviceteam "github.com/anvh2/agentic-engineering/app/internal/service/team"
@@ -67,7 +67,7 @@ func TestUnreadableSettingsKeepRunningUnderAKnownWarnOnlyBudget(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Settings: failingAfter(2)})
 	f.SetBudget(t, 4000, configuration.BudgetEnforcementWarn)
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseInReview)
 	if entries := budgetEntries(view); len(entries) != 1 {
@@ -85,7 +85,7 @@ func TestBudgetPolicyIsRecordedForEveryAttemptEvenWithoutABudget(t *testing.T) {
 	}
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Tracer: recorder})
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
 	f.Wait(t, issues.PhaseInReview)
 	if err := recorder.Flush(t.Context()); err != nil {

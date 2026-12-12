@@ -1,4 +1,4 @@
-package core
+package collaboration
 
 import (
 	"context"
@@ -9,13 +9,15 @@ import (
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/ident"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
 // SubmitReviewInput is what a reviewer may choose.
 type SubmitReviewInput struct {
-	Verdict      Verdict
+	Verdict      collmodel.Verdict
 	Summary      string
 	Verification string // what the reviewer checked and the observed results
 }
@@ -24,29 +26,29 @@ type SubmitReviewInput struct {
 // to the assignee as a message, atomically. Only a live turn of the reviewer
 // may call it, and only while submitted work exists. A verdict is never
 // acceptance: that stays with the Director.
-func (s *Service) SubmitReview(ctx context.Context, p Principal, in SubmitReviewInput) (Review, error) {
+func (s *Service) SubmitReview(ctx context.Context, p coordination.Principal, in SubmitReviewInput) (collmodel.Review, error) {
 	// Agents and older callers wrote lower case; the canonical form is UPPER_SNAKE_CASE (DB-20).
-	in.Verdict = Verdict(strings.ToUpper(strings.TrimSpace(string(in.Verdict))))
-	if in.Verdict != VerdictApproved && in.Verdict != VerdictChangesRequested {
-		return Review{}, invalid("verdict must be %q or %q", VerdictApproved, VerdictChangesRequested)
+	in.Verdict = collmodel.Verdict(strings.ToUpper(strings.TrimSpace(string(in.Verdict))))
+	if in.Verdict != collmodel.VerdictApproved && in.Verdict != collmodel.VerdictChangesRequested {
+		return collmodel.Review{}, erp.Invalidf("verdict must be %q or %q", collmodel.VerdictApproved, collmodel.VerdictChangesRequested)
 	}
 	if err := validateBody(in.Summary, MaxSummaryBytes, "review summary"); err != nil {
-		return Review{}, err
+		return collmodel.Review{}, err
 	}
 	if err := validateBody(in.Verification, MaxSummaryBytes, "review verification"); err != nil {
-		return Review{}, err
+		return collmodel.Review{}, err
 	}
-	if p.Duty != DutyReviewer {
-		return Review{}, erp.Forbidden
+	if p.Duty != coordination.DutyReviewer {
+		return collmodel.Review{}, erp.Forbidden
 	}
 	payload, err := json.Marshal(in)
 	if err != nil {
-		return Review{}, s.translate(ctx, "encode review replay key", err)
+		return collmodel.Review{}, s.translate(ctx, "encode review replay key", err)
 	}
 	// A turn can submit distinct verdicts. An exact replay uses the original
 	// primary key and does not create another review or notification.
-	review := Review{
-		ID:           "rev_" + sha256Hex(p.TurnID+"\x00"+string(payload)),
+	review := collmodel.Review{
+		ID:           "rev_" + ident.SHA256(p.TurnID+"\x00"+string(payload)),
 		ObjectiveID:  p.ObjectiveID,
 		Reviewer:     p.Username,
 		TurnID:       p.TurnID,
@@ -56,7 +58,7 @@ func (s *Service) SubmitReview(ctx context.Context, p Principal, in SubmitReview
 	}
 	var created bool
 	err = s.tx(ctx, func(tx store.Coordination) error {
-		if err := s.requireLiveTurn(ctx, tx, p); err != nil {
+		if err := s.live.RequireLiveTurn(ctx, tx, p); err != nil {
 			return err
 		}
 		prior, err := tx.FindReview(ctx, review.ID)
@@ -72,11 +74,11 @@ func (s *Service) SubmitReview(ctx context.Context, p Principal, in SubmitReview
 			return err
 		}
 		if !submitted {
-			return conflict("no submitted work to review")
+			return erp.Conflictf("no submitted work to review")
 		}
 		assignee, err := tx.FindAssignee(ctx, p.ObjectiveID)
 		if errors.Is(err, store.ErrMissing) {
-			return conflict("objective has no assignee")
+			return erp.Conflictf("objective has no assignee")
 		}
 		if err != nil {
 			return err
@@ -84,12 +86,12 @@ func (s *Service) SubmitReview(ctx context.Context, p Principal, in SubmitReview
 		now := s.now()
 		review.CreatedAt = now.Format(time.RFC3339Nano)
 		body := ReviewNotice(in.Verdict, in.Summary, in.Verification)
-		messageID, err := newID("msg")
+		messageID, err := ident.New("msg")
 		if err != nil {
 			return err
 		}
-		message := coordination.MessageInsert{
-			Message: Message{
+		message := collmodel.MessageInsert{
+			Message: collmodel.Message{
 				ID:          messageID,
 				ObjectiveID: p.ObjectiveID,
 				From:        p.Username,
@@ -98,7 +100,7 @@ func (s *Service) SubmitReview(ctx context.Context, p Principal, in SubmitReview
 				CreatedAt:   now,
 			},
 			TurnID: &p.TurnID,
-			Digest: sha256Hex(assignee + "\x00" + body),
+			Digest: ident.SHA256(assignee + "\x00" + body),
 			Key:    "review-" + review.ID,
 			Review: &review,
 		}
@@ -107,7 +109,7 @@ func (s *Service) SubmitReview(ctx context.Context, p Principal, in SubmitReview
 		return err
 	})
 	if err != nil {
-		return Review{}, s.translate(ctx, "submit review", err)
+		return collmodel.Review{}, s.translate(ctx, "submit review", err)
 	}
 	if created {
 		s.notifyMessage(p.ObjectiveID)
@@ -116,18 +118,18 @@ func (s *Service) SubmitReview(ctx context.Context, p Principal, in SubmitReview
 }
 
 // ReviewNotice is the message body submit_review sends the assignee.
-func ReviewNotice(verdict Verdict, summary, verification string) string {
+func ReviewNotice(verdict collmodel.Verdict, summary, verification string) string {
 	return fmt.Sprintf("Review verdict: %s\n\nFindings:\n%s\n\nVerification:\n%s", verdict, summary, verification)
 }
 
 // ListReviews is a trusted desktop read in submission order.
-func (s *Service) ListReviews(ctx context.Context, objectiveID string) ([]Review, error) {
+func (s *Service) ListReviews(ctx context.Context, objectiveID string) ([]collmodel.Review, error) {
 	out, err := s.store.ListReviews(ctx, objectiveID)
 	return out, s.translate(ctx, "list reviews", err)
 }
 
-// requireReviewApproval enforces independent approval before acceptance.
-func requireReviewApproval(ctx context.Context, tx store.Coordination, objectiveID string) error {
+// RequireReviewApproval enforces independent approval before acceptance.
+func RequireReviewApproval(ctx context.Context, tx store.Coordination, objectiveID string) error {
 	reviewers, err := tx.CountReviewers(ctx, objectiveID)
 	if err != nil {
 		return err
@@ -137,13 +139,13 @@ func requireReviewApproval(ctx context.Context, tx store.Coordination, objective
 	}
 	verdict, err := tx.FindLatestVerdict(ctx, objectiveID)
 	if errors.Is(err, store.ErrMissing) {
-		return conflict("independent review is missing")
+		return erp.Conflictf("independent review is missing")
 	}
 	if err != nil {
 		return err
 	}
-	if verdict != VerdictApproved {
-		return conflict("independent review requested changes")
+	if verdict != collmodel.VerdictApproved {
+		return erp.Conflictf("independent review requested changes")
 	}
 	return nil
 }

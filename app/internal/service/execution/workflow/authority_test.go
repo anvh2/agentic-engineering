@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
@@ -37,10 +37,10 @@ func TestOverridesIsADeterministicHierarchy(t *testing.T) {
 
 func TestEveryBootstrapStatesWhichRulesNoMessageLifts(t *testing.T) {
 	for _, harness := range []string{team.HarnessCodex, team.HarnessClaude} {
-		for _, duty := range []core.Duty{core.DutyAssignee, core.DutyReviewer} {
+		for _, duty := range []coordination.Duty{coordination.DutyAssignee, coordination.DutyReviewer} {
 			e := &execution{}
 			p := &e.assignee
-			if duty == core.DutyReviewer {
+			if duty == coordination.DutyReviewer {
 				p = &e.reviewer
 			}
 			p.duty = duty

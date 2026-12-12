@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -20,8 +21,8 @@ func (s *Coordination) RequireRecipient(ctx context.Context, objectiveID, userna
 		objectiveID, username).Scan(&one))
 }
 
-func (s *Coordination) FindMessageReplay(ctx context.Context, objectiveID, from, key string) (coordination.Message, string, error) {
-	message := coordination.Message{ObjectiveID: objectiveID, From: from}
+func (s *Coordination) FindMessageReplay(ctx context.Context, objectiveID, from, key string) (collmodel.Message, string, error) {
+	message := collmodel.Message{ObjectiveID: objectiveID, From: from}
 	var digest string
 	err := s.queries.QueryRowContext(ctx, `SELECT seq, id, to_username, body, created_at, body_sha256 FROM messages
         WHERE generation = ? AND from_username = ? AND idempotency_key = ? AND kind <> 'CHAT'`, objectiveID, from, key).
@@ -30,8 +31,8 @@ func (s *Coordination) FindMessageReplay(ctx context.Context, objectiveID, from,
 }
 
 // FindIssueMessageReplay implements store.Messages.
-func (s *Coordination) FindIssueMessageReplay(ctx context.Context, issueUID, key string) (coordination.Message, error) {
-	message := coordination.Message{From: directorUsername}
+func (s *Coordination) FindIssueMessageReplay(ctx context.Context, issueUID, key string) (collmodel.Message, error) {
+	message := collmodel.Message{From: directorUsername}
 	err := s.queries.QueryRowContext(ctx, `SELECT m.seq, m.id, m.generation, m.to_username, m.body, m.created_at
 		FROM messages m JOIN conversations c ON c.id = m.conversation_id JOIN issues i ON i.id = c.issue_id
 		WHERE i.uid = ? AND m.from_username = ? AND m.idempotency_key = ? AND m.kind <> 'CHAT'`, issueUID, directorUsername, key).
@@ -44,7 +45,7 @@ func (s *Coordination) FindIssueMessageReplay(ctx context.Context, issueUID, key
 // revised. The conversation is the one of the issue that owns the generation.
 // A Director message takes the attempt it names. An agent message takes the
 // attempt of the turn that wrote it.
-func (s *Coordination) InsertMessage(ctx context.Context, input coordination.MessageInsert) (int64, error) {
+func (s *Coordination) InsertMessage(ctx context.Context, input collmodel.MessageInsert) (int64, error) {
 	m := input.Message
 	var issueUID string
 	var attempt int
@@ -54,7 +55,7 @@ func (s *Coordination) InsertMessage(ctx context.Context, input coordination.Mes
 	kind, verdict, summary, verification := "MAIL", any(nil), "", ""
 	if input.Review != nil {
 		kind, verdict, summary, verification = "REVIEW", string(input.Review.Verdict), input.Review.Summary, input.Review.Verification
-	} else if strings.HasPrefix(input.Key, coordination.HandoffKeyPrefix) {
+	} else if strings.HasPrefix(input.Key, collmodel.HandoffKeyPrefix) {
 		kind = "HANDOFF"
 	}
 	res, err := s.queries.ExecContext(ctx, `INSERT INTO messages(id, conversation_id, kind, generation, execution_attempt_id, from_username,
@@ -91,26 +92,26 @@ func (s *Coordination) AdvanceReadCursor(ctx context.Context, participantID stri
 	return err
 }
 
-func (s *Coordination) ListInbox(ctx context.Context, principal coordination.Principal, after int64, limit int) ([]coordination.Message, error) {
+func (s *Coordination) ListInbox(ctx context.Context, principal coordination.Principal, after int64, limit int) ([]collmodel.Message, error) {
 	return s.listMessages(ctx, principal.ObjectiveID, `SELECT seq, id, from_username, to_username, body, created_at FROM messages
         WHERE generation = ? AND kind <> 'CHAT' AND seq > ? AND from_username <> ? AND (to_username = '' OR to_username = ?)
         ORDER BY seq LIMIT ?`, principal.ObjectiveID, after, principal.Username, principal.Username, limit)
 }
 
-func (s *Coordination) ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]coordination.Message, error) {
+func (s *Coordination) ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]collmodel.Message, error) {
 	return s.listMessages(ctx, objectiveID, `SELECT seq, id, from_username, to_username, body, created_at FROM messages
         WHERE generation = ? AND kind <> 'CHAT' AND seq > ? ORDER BY seq LIMIT ?`, objectiveID, after, limit)
 }
 
-func (s *Coordination) listMessages(ctx context.Context, objectiveID, query string, args ...any) (_ []coordination.Message, err error) {
+func (s *Coordination) listMessages(ctx context.Context, objectiveID, query string, args ...any) (_ []collmodel.Message, err error) {
 	rows, err := s.queries.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { err = finishRows(rows, "close message rows", err) }()
-	var messages []coordination.Message
+	var messages []collmodel.Message
 	for rows.Next() {
-		m := coordination.Message{ObjectiveID: objectiveID}
+		m := collmodel.Message{ObjectiveID: objectiveID}
 		if err := rows.Scan(&m.Seq, &m.ID, &m.From, &m.To, &m.Body, scanTime(&m.CreatedAt)); err != nil {
 			return nil, err
 		}

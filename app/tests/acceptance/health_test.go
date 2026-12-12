@@ -13,7 +13,8 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
@@ -132,14 +133,14 @@ func (h healthScenario) review(kind agent.Kind) agentmock.Response {
 		Do: func(ctx context.Context, spec agent.TurnSpec) error {
 			return h.f.WithCollaborator(ctx, spec, func(c execfixture.Collaborator) error {
 				if contractOK {
-					return c.Review(ctx, core.VerdictApproved, "All criteria hold on the submitted snapshot.", execfixture.Passed("", "", "", goTest, nodeTest))
+					return c.Review(ctx, collmodel.VerdictApproved, "All criteria hold on the submitted snapshot.", execfixture.Passed("", "", "", goTest, nodeTest))
 				}
 				report := `[{"id":"AC-1","status":"FAILED","evidence":"server.go does not return {\"status\":\"ok\"}; the contract is lower case."},` +
 					`{"id":"AC-2","status":"PASSED","evidence":"status.mjs renders the healthy state."},` +
 					`{"id":"AC-3","status":"PASSED","evidence":"status.mjs renders the unavailable state."},` +
 					`{"id":"AC-4","status":"PASSED","evidence":"Ran it in the review worktree.","command":"go test ./..."},` +
 					`{"id":"AC-5","status":"PASSED","evidence":"Ran it in the review worktree.","command":"node --test"}]`
-				return c.Review(ctx, core.VerdictChangesRequested, "Change the status value to lower case: the contract is {\"status\":\"ok\"}.", report)
+				return c.Review(ctx, collmodel.VerdictChangesRequested, "Change the status value to lower case: the contract is {\"status\":\"ok\"}.", report)
 			})
 		},
 	}
@@ -159,12 +160,12 @@ func TestE2E06HealthServiceLifecycle(t *testing.T) {
 	for _, r := range view.Runs {
 		purposes = append(purposes, r.Purpose)
 	}
-	if !slices.Equal(purposes, []string{"implement", "review"}) || view.Reviews[0].Verdict != core.VerdictApproved {
+	if !slices.Equal(purposes, []string{"implement", "review"}) || view.Reviews[0].Verdict != collmodel.VerdictApproved {
 		t.Fatalf("runs=%v reviews=%+v", purposes, view.Reviews)
 	}
 	observed := map[string]bool{}
 	for _, c := range view.Commands {
-		if c.Succeeded && c.Duty == core.DutyReviewer {
+		if c.Succeeded && c.Duty == coordination.DutyReviewer {
 			observed[c.Command] = true
 		}
 	}
@@ -244,7 +245,7 @@ func TestE2E07ReviewFindsDefectAndRevisionIsAutonomous(t *testing.T) {
 		t.Fatalf("runs = %v", purposes)
 	}
 	if view.ReviewRounds != 2 || len(view.Reviews) != 2 ||
-		view.Reviews[0].Verdict != core.VerdictChangesRequested || view.Reviews[1].Verdict != core.VerdictApproved {
+		view.Reviews[0].Verdict != collmodel.VerdictChangesRequested || view.Reviews[1].Verdict != collmodel.VerdictApproved {
 		t.Fatalf("rounds=%d reviews=%+v", view.ReviewRounds, view.Reviews)
 	}
 	if !strings.Contains(view.Reviews[0].Summary, "lower case") {
@@ -268,7 +269,7 @@ func TestE2E07ReviewFindsDefectAndRevisionIsAutonomous(t *testing.T) {
 	}
 	// Review history survives a restart and is not overwritten.
 	f.Restart(t)
-	if again := f.View(t); len(again.Reviews) != 2 || again.Reviews[0].Verdict != core.VerdictChangesRequested {
+	if again := f.View(t); len(again.Reviews) != 2 || again.Reviews[0].Verdict != collmodel.VerdictChangesRequested {
 		t.Fatalf("review history after restart: %+v", again.Reviews)
 	}
 }

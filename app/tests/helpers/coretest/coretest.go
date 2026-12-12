@@ -1,4 +1,4 @@
-// Package coretest provisions a real core.Service over a temporary SQLite
+// Package coretest provisions the real runtime and collaboration services over a temporary SQLite
 // database for end-to-end tests (MCP handler, adapters). It uses only the
 // public trusted API, so tests exercise the same paths production does.
 package coretest
@@ -14,18 +14,40 @@ import (
 
 	"github.com/go-logr/logr"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
 	storage "github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
+
+type (
+	// Runtime is the execution runtime service.
+	Runtime = execruntime.Service
+	// Mailbox is the collaboration mailbox service.
+	Mailbox = collaboration.Service
+)
+
+// Services joins the runtime and the mailbox over one database, the surface the
+// MCP endpoint and the issue workflow use in production.
+type Services struct {
+	*Runtime
+	*Mailbox
+}
+
+// NewServices returns both services over an opened, migrated database.
+func NewServices(db store.TransactionalCoordination, log logr.Logger) Services {
+	runtime := execruntime.New(db, log)
+	return Services{Runtime: runtime, Mailbox: collaboration.New(db, runtime, log)}
+}
 
 // Fixture is one project with two objectives. Main has a Claude reviewer and
 // a Codex developer and two open tasks; Other is an unrelated objective used
 // to prove scope isolation.
 type Fixture struct {
-	Service *core.Service
+	Service Services
 	DB      *sql.DB
-	Main    core.ObjectiveRecord
-	Other   core.ObjectiveRecord
+	Main    execruntime.ObjectiveRecord
+	Other   execruntime.ObjectiveRecord
 	// Participant ids in Main.
 	Claude, Codex string
 	// Participant id in Other.
@@ -51,18 +73,18 @@ func New(t testing.TB) *Fixture {
 			t.Errorf("close fixture database: %v", err)
 		}
 	})
-	svc := core.New(storage.NewCoordination(db), logr.Discard())
+	svc := NewServices(storage.NewCoordination(db), logr.Discard())
 	wd := t.TempDir()
-	main, err := svc.CreateObjective(ctx, core.ObjectiveInput{
+	main, err := svc.CreateObjective(ctx, execruntime.ObjectiveInput{
 		ExecutionUID: SeedExecution(t, db),
-		Participants: []core.ParticipantInput{{Agent: "claude", Role: "Reviewer", Workdir: wd}, {Agent: "codex", Role: "Developer", Workdir: wd}},
+		Participants: []execruntime.ParticipantInput{{Agent: "claude", Role: "Reviewer", Workdir: wd}, {Agent: "codex", Role: "Developer", Workdir: wd}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := svc.CreateObjective(ctx, core.ObjectiveInput{
+	other, err := svc.CreateObjective(ctx, execruntime.ObjectiveInput{
 		ExecutionUID: SeedExecution(t, db),
-		Participants: []core.ParticipantInput{{Agent: "claude", Role: "Developer", Workdir: wd}},
+		Participants: []execruntime.ParticipantInput{{Agent: "claude", Role: "Developer", Workdir: wd}},
 	})
 	if err != nil {
 		t.Fatal(err)

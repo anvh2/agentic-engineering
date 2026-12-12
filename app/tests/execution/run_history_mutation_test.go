@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -128,7 +128,7 @@ func TestRunHistoryKeepsItsConfigurationWhenTheAgentChanges(t *testing.T) {
 	if _, err := f.Service.Accept(ctx, f.IssueID, "verified"); err != nil {
 		t.Fatal(err)
 	}
-	if f.View(t).Phase != issues.PhaseAccepted || f.View(t).Runs[0].Duty != core.DutyAssignee {
+	if f.View(t).Phase != issues.PhaseAccepted || f.View(t).Runs[0].Duty != coordination.DutyAssignee {
 		t.Fatal("acceptance after the agents changed")
 	}
 }

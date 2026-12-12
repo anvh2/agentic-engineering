@@ -9,10 +9,9 @@ import (
 	"strings"
 	"testing"
 
-
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -20,7 +19,7 @@ import (
 
 // reviewDoing is a review turn that also does something to its worktree.
 func reviewDoing(f *execfixture.Fixture, work func(agent.TurnSpec) error) agentmock.Response {
-	review := f.Review(core.VerdictApproved, "read the diff", nil)
+	review := f.Review(collmodel.VerdictApproved, "read the diff", nil)
 	record := review.Do
 	review.Do = func(ctx context.Context, spec agent.TurnSpec) error {
 		return errors.Join(work(spec), record(ctx, spec))
@@ -35,7 +34,7 @@ func TestParticipantsShareOneWorktreePerRepository(t *testing.T) {
 	f.Wait(t, issues.PhaseFailed)
 
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, "read", nil))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, "read", nil))
 	queueSuccess(f, map[string]string{"0/hello.txt": "second\n"})
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseInReview)

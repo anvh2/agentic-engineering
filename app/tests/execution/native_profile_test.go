@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -16,7 +16,7 @@ func TestLeanProfileAppliesToBothHarnessesAndIsRecordedPerRun(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Description: testCriteria})
 	f.SetNativeProfile(t, configuration.NativeProfileLean)
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseInReview)
 
@@ -31,7 +31,7 @@ func TestLeanProfileAppliesToBothHarnessesAndIsRecordedPerRun(t *testing.T) {
 func TestDefaultProfileLeavesEveryTurnNative(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Description: testCriteria})
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseInReview)
 	if f.AssigneeAdapter().LastSpec().Launch.Lean() || f.ReviewerAdapter().LastSpec().Launch.Lean() ||

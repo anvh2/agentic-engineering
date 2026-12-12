@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -50,7 +50,7 @@ func TestStopOrRestartDuringReviewKeepsTheChangeForRetry(t *testing.T) {
 
 			// Retry goes back to the review of the submitted change; the
 			// assignee is not asked to implement it again.
-			f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 			f.Start(t)
 			view := f.Wait(t, issues.PhaseInReview)
 			reviews := f.ReviewerAdapter().Specs()

@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 )
 
 const maxActivityCommandBytes = 200
@@ -122,7 +122,7 @@ func (s *Service) restorePatchPreview(repository *RepositoryState) {
 // commandTelemetryNote tells the reader when a turn's command evidence is not
 // simply the native stream: commands were recovered, or could not be ruled out.
 // A complete stream needs no note.
-func commandTelemetryNote(agentName string, report collaboration.TurnReport) string {
+func commandTelemetryNote(agentName string, report execruntime.TurnReport) string {
 	switch report.CommandTelemetry {
 	case agent.CommandTelemetryReconciled:
 		return fmt.Sprintf("%s's native stream omitted %d command(s) that ran inside batched calls; they were recovered from the Codex session record", agentName, report.CommandsReconciled)

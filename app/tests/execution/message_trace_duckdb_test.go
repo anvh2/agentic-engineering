@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
@@ -41,7 +41,7 @@ func TestDirectorMessageAfterReviewKeepsTelemetryCompleteDuckDB(t *testing.T) {
 		{
 			agentID: reviewed.Reviewer.ID,
 			queue: func() {
-				f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+				f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 			},
 		},
 		{

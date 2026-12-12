@@ -11,8 +11,9 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -71,26 +72,26 @@ type commentReceipt struct {
 // ExecutionCheckpoint is the JSON stored in store.ExecutionCheckpoint.Data and
 // restored by New. It is exported so recovery tests can seed a stored execution.
 type ExecutionCheckpoint struct {
-	View            Execution                      `json:"view"`
-	Request         StartRequest                   `json:"request"`
-	Assignee        participantCheckpoint          `json:"assignee"`
-	Reviewer        participantCheckpoint          `json:"reviewer"`
-	Checkouts       []workspace.Checkout           `json:"checkouts"`
-	Prepared        bool                           `json:"prepared"`
-	Submitted       bool                           `json:"submitted"`
-	Verdict         core.Verdict                   `json:"verdict"`
-	Trees           []string                       `json:"trees"`
-	Pending         map[core.Duty][]pendingMessage `json:"pending"`
-	Queued          []queuedComment                `json:"queued"`
-	CommentsSeen    map[string]bool                `json:"commentsSeen"`
-	Receipts        map[string]commentReceipt      `json:"receipts,omitempty"`
-	ProjectSnapshot *projectmodel.Project          `json:"projectSnapshot,omitempty"`
-	RequestID       string                         `json:"requestId,omitempty"`
-	Requests        map[string]bool                `json:"requests,omitempty"`
-	History         []string                       `json:"history,omitempty"`
-	PriorRuns       int                            `json:"priorRuns,omitempty"`
-	Rejection       *rejection                     `json:"rejection,omitempty"`
-	Summarized      string                         `json:"summarized,omitempty"`
+	View            Execution                              `json:"view"`
+	Request         StartRequest                           `json:"request"`
+	Assignee        participantCheckpoint                  `json:"assignee"`
+	Reviewer        participantCheckpoint                  `json:"reviewer"`
+	Checkouts       []workspace.Checkout                   `json:"checkouts"`
+	Prepared        bool                                   `json:"prepared"`
+	Submitted       bool                                   `json:"submitted"`
+	Verdict         collmodel.Verdict                      `json:"verdict"`
+	Trees           []string                               `json:"trees"`
+	Pending         map[coordination.Duty][]pendingMessage `json:"pending"`
+	Queued          []queuedComment                        `json:"queued"`
+	CommentsSeen    map[string]bool                        `json:"commentsSeen"`
+	Receipts        map[string]commentReceipt              `json:"receipts,omitempty"`
+	ProjectSnapshot *projectmodel.Project                  `json:"projectSnapshot,omitempty"`
+	RequestID       string                                 `json:"requestId,omitempty"`
+	Requests        map[string]bool                        `json:"requests,omitempty"`
+	History         []string                               `json:"history,omitempty"`
+	PriorRuns       int                                    `json:"priorRuns,omitempty"`
+	Rejection       *rejection                             `json:"rejection,omitempty"`
+	Summarized      string                                 `json:"summarized,omitempty"`
 }
 
 func (s *Service) persistLocked(e *execution) error {
@@ -223,8 +224,8 @@ func (s *Service) restoreExecution(ctx context.Context, record store.ExecutionCh
 		version:         record.Version,
 		view:            cp.View,
 		request:         cp.Request,
-		assignee:        restoreParticipant(cp.Assignee, core.DutyAssignee),
-		reviewer:        restoreParticipant(cp.Reviewer, core.DutyReviewer),
+		assignee:        restoreParticipant(cp.Assignee, coordination.DutyAssignee),
+		reviewer:        restoreParticipant(cp.Reviewer, coordination.DutyReviewer),
 		checkouts:       cp.Checkouts,
 		prepared:        cp.Prepared,
 		submitted:       cp.Submitted,
@@ -256,7 +257,7 @@ func (s *Service) restoreExecution(ctx context.Context, record store.ExecutionCh
 		e.requests = map[string]bool{}
 	}
 	if e.pending == nil {
-		e.pending = map[core.Duty][]pendingMessage{}
+		e.pending = map[coordination.Duty][]pendingMessage{}
 	}
 	if e.commentsSeen == nil {
 		e.commentsSeen = map[string]bool{}
@@ -290,7 +291,7 @@ func (s *Service) restoreObservations(ctx context.Context, e *execution) error {
 	if err != nil {
 		return err
 	}
-	duties := make(map[string]core.Duty, len(e.view.Runs))
+	duties := make(map[string]coordination.Duty, len(e.view.Runs))
 	for _, run := range e.view.Runs {
 		duties[run.TurnID] = run.Duty
 	}
@@ -304,7 +305,7 @@ func (s *Service) restoreObservations(ctx context.Context, e *execution) error {
 			return fmt.Errorf("%w: decode stored run event: %w", errUnreadable, err)
 		}
 		p := &e.assignee
-		if duty == core.DutyReviewer {
+		if duty == coordination.DutyReviewer {
 			p = &e.reviewer
 		}
 		s.appendObservations(e, p, event.TurnID, event.Sequence, event.At, observations)
@@ -312,7 +313,7 @@ func (s *Service) restoreObservations(ctx context.Context, e *execution) error {
 	return nil
 }
 
-func restoreParticipant(cp participantCheckpoint, duty core.Duty) participant {
+func restoreParticipant(cp participantCheckpoint, duty coordination.Duty) participant {
 	return participant{
 		profile: cp.Profile,
 		model:   cp.Model,
@@ -327,7 +328,7 @@ func (s *Service) reconcile(ctx context.Context, e *execution) error {
 		if err != nil {
 			return err
 		}
-		if status == core.ObjectiveDone {
+		if status == execruntime.ObjectiveDone {
 			e.transition(PhaseAccepted, "Recovered the Director's recorded acceptance")
 			e.view.AcceptedAt = now()
 		} else {
@@ -362,7 +363,7 @@ func cloneAttempt(e *execution) *execution {
 // read from Claude Code's own transcript. A turn that has usage is left alone,
 // so a second start changes nothing; one without a readable transcript keeps
 // its usage unknown. A failure does not fail the restart.
-func (s *Service) recoverClaudeUsage(ctx context.Context, turns []core.TurnSummary) {
+func (s *Service) recoverClaudeUsage(ctx context.Context, turns []coordination.TurnSummary) {
 	for _, turn := range turns {
 		if turn.Agent != string(agent.Claude) || turn.State != "INTERRUPTED" || len(turn.Usage) != 0 || turn.NativeSessionID == "" {
 			continue
@@ -409,7 +410,7 @@ func (s *Service) reconcileLostTurns(ctx context.Context, e *execution) error {
 		s.log.Error(err, "Store.ListTurns", "issue", e.view.IssueKey)
 		return nil
 	}
-	records := make(map[string]core.TurnSummary, len(turns))
+	records := make(map[string]coordination.TurnSummary, len(turns))
 	for _, turn := range turns {
 		records[turn.TurnID] = turn
 	}
@@ -424,7 +425,7 @@ func (s *Service) reconcileLostTurns(ctx context.Context, e *execution) error {
 			continue
 		}
 		p := &e.assignee
-		if run.Duty == core.DutyReviewer {
+		if run.Duty == coordination.DutyReviewer {
 			p = &e.reviewer
 		}
 		var streamed []string
@@ -449,7 +450,7 @@ func (s *Service) reconcileLostTurns(ctx context.Context, e *execution) error {
 			}
 		}
 		run.CommandTelemetry, run.CommandTelemetryReason, run.CommandsReconciled = result.State, result.Reason, len(result.Missing)
-		report := collaboration.TurnReport{CommandTelemetry: result.State, CommandTelemetryReason: result.Reason, CommandsReconciled: len(result.Missing)}
+		report := execruntime.TurnReport{CommandTelemetry: result.State, CommandTelemetryReason: result.Reason, CommandsReconciled: len(result.Missing)}
 		if note := commandTelemetryNote(p.profile.Name, report); note != "" {
 			s.recordLocked(e, "telemetry", "Runtime", note)
 		}

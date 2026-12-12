@@ -10,12 +10,12 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
 	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 )
 
 // nativeAdapters are the production native adapters.
-func nativeAdapters() []collaboration.Adapter {
-	return []collaboration.Adapter{agent.ClaudeAdapter{}, agent.CodexAdapter{}}
+func nativeAdapters() []execruntime.Adapter {
+	return []execruntime.Adapter{agent.ClaudeAdapter{}, agent.CodexAdapter{}}
 }
 
 // chatRuntime is direct Chat over the production ACP pool.

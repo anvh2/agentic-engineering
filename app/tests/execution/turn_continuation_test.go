@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
@@ -55,7 +55,7 @@ func TestContinuedClaudeTurnIsHandedOffAndReviewedOnce(t *testing.T) {
 	}
 	f := execfixture.New(t, execfixture.Options{AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, Description: testCriteria})
 	f.AssigneeAdapter().Queue(replayClaude(t, f.Implement(change), recording))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
 	f.Wait(t, issues.PhaseInReview)
 	assertOnce := func(view issues.Execution) {

@@ -7,13 +7,13 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
 type unavailableSpendStore struct{ Store }
 
-func (unavailableSpendStore) ObjectiveSpend(context.Context, string) (core.SpendTotals, error) {
-	return core.SpendTotals{}, errors.New("sqlite unavailable")
+func (unavailableSpendStore) ObjectiveSpend(context.Context, string) (observability.SpendTotals, error) {
+	return observability.SpendTotals{}, errors.New("sqlite unavailable")
 }
 
 func TestHardBudgetStopsWhenSpendPersistenceCannotBeRead(t *testing.T) {

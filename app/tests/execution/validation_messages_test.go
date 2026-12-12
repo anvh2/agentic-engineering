@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -24,7 +24,7 @@ func TestEachInvalidCommentAndIssueEditHasItsOwnMessage(t *testing.T) {
 		return err
 	}
 	_, wrongAttempt := f.Service.SendConversationMessage(ctx, f.IssueID, uuid.NewString(), "hello", view.Attempt+1, []string{view.Assignee.ID})
-	_, longNote := f.Service.Accept(ctx, f.IssueID, strings.Repeat("n", core.MaxSummaryBytes))
+	_, longNote := f.Service.Accept(ctx, f.IssueID, strings.Repeat("n", collaboration.MaxSummaryBytes))
 	untitled := boardIssue(t, f)
 	untitled.Title = " "
 	_, noTitle := f.Service.SaveIssue(ctx, untitled)

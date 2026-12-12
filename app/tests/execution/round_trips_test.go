@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -59,7 +59,7 @@ func TestRuntimeProvidesTheObjectiveTaskAndMessagesWithoutAgentRoundTrips(t *tes
 		}
 		return nil
 	}, f.Implement(change)))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(before(f, func(ctx context.Context, _ agent.TurnSpec, c execfixture.Collaborator) error {
 		unread, err := c.Unread(ctx)
@@ -72,7 +72,7 @@ func TestRuntimeProvidesTheObjectiveTaskAndMessagesWithoutAgentRoundTrips(t *tes
 			return record("second review found unread %q, want only the new handoff", unread)
 		}
 		return nil
-	}, f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness)))))
+	}, f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness)))))
 	f.Start(t)
 	f.Wait(t, issues.PhaseInReview)
 	if len(checks) > 0 {
@@ -132,7 +132,7 @@ func TestInjectedMessagesStayUnreadWhenTheTurnFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(page.Messages, func(m core.Message) bool { return strings.HasPrefix(m.Body, "Handoff:") }) {
+	if !slices.ContainsFunc(page.Messages, func(m collmodel.Message) bool { return strings.HasPrefix(m.Body, "Handoff:") }) {
 		t.Fatalf("a failed turn marked its injected messages read: %+v", page.Messages)
 	}
 }
@@ -142,7 +142,7 @@ func TestInjectedMessagesStayUnreadWhenTheTurnFails(t *testing.T) {
 func TestProfileChangeBetweenTurnsStartsANewSession(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	rejected := f.Review(core.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil)
+	rejected := f.Review(collmodel.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil)
 	review := rejected.Do
 	rejected.Do = func(ctx context.Context, spec agent.TurnSpec) error {
 		if err := review(ctx, spec); err != nil {
@@ -153,7 +153,7 @@ func TestProfileChangeBetweenTurnsStartsANewSession(t *testing.T) {
 	}
 	f.ReviewerAdapter().Queue(rejected)
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
 	f.Wait(t, issues.PhaseInReview)
 

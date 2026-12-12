@@ -46,15 +46,6 @@ type TurnFinish struct {
 	EndedAt      time.Time
 }
 
-type UsageRecord struct {
-	TurnID string
-	TurnUsageSummary
-	NormalizationVersion int
-	Raw                  string
-	Cumulative           string
-	CreatedAt            time.Time
-}
-
 // RunBinding links a native turn to a durable Working attempt and records the
 // effective launch configuration. Legacy standalone objectives omit it.
 type RunBinding struct {

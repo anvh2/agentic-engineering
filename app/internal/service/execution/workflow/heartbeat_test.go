@@ -9,7 +9,7 @@ import (
 
 	"github.com/go-logr/logr"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -88,7 +88,7 @@ func TestContextSnapshotsAreWrittenOnlyWhenTheyChange(t *testing.T) {
 	durable := &checkpointStore{}
 	s := &Service{ctx: t.Context(), durable: durable, log: logr.Discard(), notify: func(string) {}}
 	e := longExecution()
-	e.contextSnapshots = map[core.Duty]ExecutionContextPreview{core.DutyAssignee: {AgentID: "a", BootstrapContent: strings.Repeat("b", 24<<10)}}
+	e.contextSnapshots = map[coordination.Duty]ExecutionContextPreview{coordination.DutyAssignee: {AgentID: "a", BootstrapContent: strings.Repeat("b", 24<<10)}}
 	e.snapshotsUnsaved = true
 	for range 10 {
 		e.view.Runs[0].Context.PhasePromptBytes++

@@ -200,3 +200,13 @@ func Public(err error) Code {
 	}
 	return Internal
 }
+
+// Invalidf is InvalidArgument with a reason that is safe to show.
+func Invalidf(format string, a ...any) error {
+	return fmt.Errorf("%w: %s", InvalidArgument, fmt.Sprintf(format, a...))
+}
+
+// Conflictf is Conflict with a reason that is safe to show.
+func Conflictf(format string, a ...any) error {
+	return fmt.Errorf("%w: %s", Conflict, fmt.Sprintf(format, a...))
+}

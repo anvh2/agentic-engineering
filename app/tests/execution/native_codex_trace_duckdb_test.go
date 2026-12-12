@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
@@ -37,7 +37,7 @@ func TestCodexRequestsPersistAndAcceptanceFinalizesTheTraceInDuckDB(t *testing.T
 	f := execfixture.New(t, execfixture.Options{
 		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, Description: testCriteria, Tracer: recorder,
 	})
-	review := f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex))
+	review := f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex))
 	review.Observe = func(context.Context, agent.TurnSpec) ([]agent.Event, error) {
 		item := map[string]any{"id": "cmd-1", "type": "command_execution", "command": "git diff --check", "aggregated_output": "", "exit_code": 0}
 		return []agent.Event{

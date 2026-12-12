@@ -17,24 +17,26 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
 type fakeCore struct {
 	mu      sync.Mutex
 	revoked bool
 	err     error
-	last    core.Principal
+	last    coordination.Principal
 	calls   int
 }
 
-func (f *fakeCore) Authenticate(_ context.Context, token string) (core.Principal, error) {
+func (f *fakeCore) Authenticate(_ context.Context, token string) (coordination.Principal, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.revoked || (token != "alpha" && token != "beta") {
-		return core.Principal{}, errors.New("secret token database path")
+		return coordination.Principal{}, errors.New("secret token database path")
 	}
-	return core.Principal{
+	return coordination.Principal{
 		SessionID:     token,
 		TurnID:        token + "-turn",
 		ParticipantID: token,
@@ -42,7 +44,7 @@ func (f *fakeCore) Authenticate(_ context.Context, token string) (core.Principal
 		Username:      token,
 	}, nil
 }
-func (f *fakeCore) record(p core.Principal) error {
+func (f *fakeCore) record(p coordination.Principal) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.last = p
@@ -52,18 +54,18 @@ func (f *fakeCore) record(p core.Principal) error {
 	}
 	return f.err
 }
-func (f *fakeCore) SendMessage(_ context.Context, p core.Principal, in core.SendMessageInput) (core.Message, error) {
-	return core.Message{Seq: 7, ID: p.ObjectiveID + "-message", From: p.Username, To: in.To, Body: in.Body, ObjectiveID: p.ObjectiveID}, f.record(p)
+func (f *fakeCore) SendMessage(_ context.Context, p coordination.Principal, in collaboration.SendMessageInput) (collmodel.Message, error) {
+	return collmodel.Message{Seq: 7, ID: p.ObjectiveID + "-message", From: p.Username, To: in.To, Body: in.Body, ObjectiveID: p.ObjectiveID}, f.record(p)
 }
-func (f *fakeCore) ReadMessages(_ context.Context, p core.Principal, after int64, limit int) (core.MessagePage, error) {
-	messages := []core.Message{{Seq: after + 1, ID: "m1", ObjectiveID: p.ObjectiveID, From: "bob", Body: "hello"}}
-	return core.MessagePage{Messages: messages, NextAfter: after + 1}, f.record(p)
+func (f *fakeCore) ReadMessages(_ context.Context, p coordination.Principal, after int64, limit int) (collmodel.MessagePage, error) {
+	messages := []collmodel.Message{{Seq: after + 1, ID: "m1", ObjectiveID: p.ObjectiveID, From: "bob", Body: "hello"}}
+	return collmodel.MessagePage{Messages: messages, NextAfter: after + 1}, f.record(p)
 }
-func (f *fakeCore) GetObjective(_ context.Context, p core.Principal) (core.ObjectiveView, error) {
-	return core.ObjectiveView{ID: p.ObjectiveID}, f.record(p)
+func (f *fakeCore) GetObjective(_ context.Context, p coordination.Principal) (coordination.ObjectiveView, error) {
+	return coordination.ObjectiveView{ID: p.ObjectiveID}, f.record(p)
 }
-func (f *fakeCore) SubmitReview(_ context.Context, p core.Principal, in core.SubmitReviewInput) (core.Review, error) {
-	return core.Review{ID: p.ObjectiveID + "-review", ObjectiveID: p.ObjectiveID, Verdict: in.Verdict, Summary: in.Summary,
+func (f *fakeCore) SubmitReview(_ context.Context, p coordination.Principal, in collaboration.SubmitReviewInput) (collmodel.Review, error) {
+	return collmodel.Review{ID: p.ObjectiveID + "-review", ObjectiveID: p.ObjectiveID, Verdict: in.Verdict, Summary: in.Summary,
 		Verification: in.Verification}, f.record(p)
 }
 func handler(t *testing.T, f *fakeCore) http.Handler {
@@ -134,7 +136,7 @@ func TestRejectsForgedIdentityAndInvalidArguments(t *testing.T) {
 		},
 		{
 			"send_message",
-			map[string]any{"body": strings.Repeat("x", core.MaxMessageBytes+1), "idempotency_key": "k"},
+			map[string]any{"body": strings.Repeat("x", collaboration.MaxMessageBytes+1), "idempotency_key": "k"},
 		},
 		{"read_messages", map[string]any{"after": -1}},
 		{"read_messages", map[string]any{"after": 0, "limit": 201}},
@@ -321,13 +323,13 @@ func TestOversizedReviewNamesTheLimitWithoutEchoingContent(t *testing.T) {
 	for _, field := range []string{"summary", "verification"} {
 		t.Run(field, func(t *testing.T) {
 			args := map[string]any{"verdict": "APPROVED", "summary": "ok", "verification": "[]"}
-			args[field] = strings.Repeat("Z", core.MaxSummaryBytes+1)
+			args[field] = strings.Repeat("Z", collaboration.MaxSummaryBytes+1)
 			f := &fakeCore{}
 			body := call(t, handler(t, f), "alpha", "submit_review", args).Body.String()
 			if f.calls != 0 || !strings.Contains(body, "isError") {
 				t.Fatalf("an oversized review must be refused before core: %s", body)
 			}
-			want := fmt.Sprintf("%s is %d bytes; the limit is %d bytes", field, core.MaxSummaryBytes+1, core.MaxSummaryBytes)
+			want := fmt.Sprintf("%s is %d bytes; the limit is %d bytes", field, collaboration.MaxSummaryBytes+1, collaboration.MaxSummaryBytes)
 			if !strings.Contains(body, want) || strings.Contains(body, "ZZZZ") {
 				t.Fatalf("the refusal must name the limit and never echo content: %s", body)
 			}

@@ -120,7 +120,7 @@ func serviceOrder(pkg string) int {
 		return 3
 	case "service/collaboration/chat", "service/execution/runtime":
 		return 2
-	case "service/core", "service/team", "service/knowledge":
+	case "service/collaboration", "service/observability", "service/team", "service/knowledge":
 		return 1
 	default:
 		return 0

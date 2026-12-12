@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
@@ -89,10 +90,10 @@ func (f *conversationFixture) linkObjective(t *testing.T, id string, attempt int
 // the given attempt, and returns its error.
 func (f *conversationFixture) write(objective, key, body string, attempt int) (int64, error) {
 	f.at = f.at.Add(time.Second)
-	return f.db.InsertMessage(f.ctx, coordination.MessageInsert{
-		Message: coordination.Message{ID: "msg_" + objective + key, ObjectiveID: objective, From: "human", Body: body, CreatedAt: f.at},
+	return f.db.InsertMessage(f.ctx, collmodel.MessageInsert{
+		Message: collmodel.Message{ID: "msg_" + objective + key, ObjectiveID: objective, From: "human", Body: body, CreatedAt: f.at},
 		Digest:  body, Key: key,
-		Binding: &coordination.MessageBinding{IssueUID: conversationIssue, Attempt: attempt},
+		Binding: &collmodel.MessageBinding{IssueUID: conversationIssue, Attempt: attempt},
 	})
 }
 

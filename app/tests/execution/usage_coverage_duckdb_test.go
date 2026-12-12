@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
@@ -36,7 +36,7 @@ func TestPartialUsageAgreesBetweenSQLiteAndDuckDB(t *testing.T) {
 	partial := agent.Usage{Provider: agent.Claude, Model: "claude-sonnet-5-5", NormalizationVersion: agent.NormalizationVersion,
 		UncachedInput: n(7), CacheRead: n(900), CacheWrite: n(30), Partial: true, Raw: json.RawMessage(`null`)}
 	f.AssigneeAdapter().Queue(f.Implement(change, complete))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Claude), partial))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Claude), partial))
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseInReview)
 

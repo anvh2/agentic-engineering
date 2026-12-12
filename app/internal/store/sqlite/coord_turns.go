@@ -12,6 +12,7 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
 // activeGeneration is true for a participant whose generation is its
@@ -128,10 +129,10 @@ func (s *Coordination) FindPreviousUsage(ctx context.Context, turnID, provider, 
 	return previous, missing(err)
 }
 
-func (s *Coordination) InsertUsage(ctx context.Context, usage coordination.UsageRecord) error {
+func (s *Coordination) InsertUsage(ctx context.Context, usage observability.UsageRecord) error {
 	coverage := usage.Coverage
 	if coverage == "" {
-		coverage = coordination.UsageCoverageComplete
+		coverage = observability.UsageCoverageComplete
 	}
 	_, err := s.queries.ExecContext(ctx, `INSERT INTO usage(turn_id, provider, model, uncached_input, cache_read, cache_write, output, reasoning, cost_usd_estimate, cost_kind, normalization_version, raw, cumulative, created_at, peak_context, coverage)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(turn_id, provider, model) WHERE turn_id IS NOT NULL DO NOTHING`,
@@ -141,7 +142,7 @@ func (s *Coordination) InsertUsage(ctx context.Context, usage coordination.Usage
 	return err
 }
 
-func (s *Coordination) ListSessionUsage(ctx context.Context, turnID, provider, model string) ([]coordination.UsageRecord, error) {
+func (s *Coordination) ListSessionUsage(ctx context.Context, turnID, provider, model string) ([]observability.UsageRecord, error) {
 	rows, err := s.queries.QueryContext(ctx, `SELECT r.turn_id, r.uncached_input, r.cache_read, r.cache_write, r.output,
         r.reasoning, r.cost_usd_estimate, r.cumulative, r.coverage FROM usage r JOIN execution_turns t ON t.id = r.turn_id
         WHERE t.session_id = (SELECT session_id FROM execution_turns WHERE id = ?) AND t.id <> ?
@@ -150,10 +151,10 @@ func (s *Coordination) ListSessionUsage(ctx context.Context, turnID, provider, m
 	if err != nil {
 		return nil, err
 	}
-	var out []coordination.UsageRecord
+	var out []observability.UsageRecord
 	for rows.Next() {
 		var (
-			r                                         coordination.UsageRecord
+			r                                         observability.UsageRecord
 			input, cached, written, output, reasoning sql.NullInt64
 			cost                                      sql.NullFloat64
 		)

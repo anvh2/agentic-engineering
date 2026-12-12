@@ -2,7 +2,7 @@ package execution_test
 
 import (
 	"context"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 	"slices"
@@ -14,7 +14,7 @@ func TestApprovalWithUnmatchedCommandReachesReviewAfterOneTurn(t *testing.T) {
 		t.Run(text, func(t *testing.T) {
 			f := execfixture.New(t, execfixture.Options{Description: "Review the change described here."})
 			f.AssigneeAdapter().Queue(f.Implement(change))
-			f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, text, nil))
+			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, text, nil))
 			f.Start(t)
 			view := f.Wait(t, issues.PhaseInReview)
 			if !slices.Equal(purposesOf(view), []string{"implement", "review"}) || view.ReviewRounds != 1 || view.ApprovedReview == "" {

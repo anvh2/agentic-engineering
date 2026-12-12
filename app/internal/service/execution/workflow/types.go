@@ -10,7 +10,8 @@ import (
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
 const (
@@ -101,13 +102,13 @@ type StartRequest struct {
 
 // AgentRef is the configuration snapshot of an assigned Team agent.
 type AgentRef struct {
-	ID       string    `json:"id"`
-	Name     string    `json:"name"`
-	Username string    `json:"username"`
-	Role     string    `json:"role"`
-	Harness  string    `json:"harness"`
-	Model    string    `json:"model"`
-	Duty     core.Duty `json:"duty"`
+	ID       string            `json:"id"`
+	Name     string            `json:"name"`
+	Username string            `json:"username"`
+	Role     string            `json:"role"`
+	Harness  string            `json:"harness"`
+	Model    string            `json:"model"`
+	Duty     coordination.Duty `json:"duty"`
 }
 
 // RepositoryState is one linked repository's workspace and captured change.
@@ -158,7 +159,7 @@ type Run struct {
 	Attempt   int                  `json:"attempt"`
 	Current   bool                 `json:"current"`
 	Context   agent.ContextMetrics `json:"context"`
-	Duty      core.Duty            `json:"duty"`
+	Duty      coordination.Duty    `json:"duty"`
 	AgentID   string               `json:"agentId"`
 	AgentName string               `json:"agentName"`
 	Harness   string               `json:"harness"`
@@ -210,14 +211,14 @@ type Run struct {
 
 // Command is a shell command observed in a native event stream.
 type Command struct {
-	TurnID     string    `json:"turnId"`
-	Duty       core.Duty `json:"duty"`
-	AgentName  string    `json:"agentName"`
-	Command    string    `json:"command"`
-	ExitCode   *int      `json:"exitCode"`
-	Failed     bool      `json:"failed"`
-	Succeeded  bool      `json:"succeeded"`
-	Background bool      `json:"background"`
+	TurnID     string            `json:"turnId"`
+	Duty       coordination.Duty `json:"duty"`
+	AgentName  string            `json:"agentName"`
+	Command    string            `json:"command"`
+	ExitCode   *int              `json:"exitCode"`
+	Failed     bool              `json:"failed"`
+	Succeeded  bool              `json:"succeeded"`
+	Background bool              `json:"background"`
 	// Test marks commands that look like a test run. The exit status is that
 	// of the whole shell command.
 	Test   bool   `json:"test"`
@@ -297,19 +298,19 @@ type Execution struct {
 	// Director, in order. The retry limit does not count them.
 	EscalatedAttempts []int `json:"escalatedAttempts,omitempty"`
 	// Metrics totals the runs of the current attempt apart from earlier ones.
-	Metrics         Metrics           `json:"metrics"`
-	ReviewRounds    int               `json:"reviewRounds"`
-	MaxReviewRounds int               `json:"maxReviewRounds"`
-	PendingComments int               `json:"pendingComments"`
-	ObjectiveID     string            `json:"objectiveId"`
-	Assignee        AgentRef          `json:"assignee"`
-	Reviewer        AgentRef          `json:"reviewer"`
-	Repositories    []RepositoryState `json:"repositories"`
-	Runs            []Run             `json:"runs"`
-	Commands        []Command         `json:"commands"`
-	Activity        []Activity        `json:"activity"`
-	Messages        []Message         `json:"messages"`
-	Reviews         []core.Review     `json:"reviews"`
+	Metrics         Metrics            `json:"metrics"`
+	ReviewRounds    int                `json:"reviewRounds"`
+	MaxReviewRounds int                `json:"maxReviewRounds"`
+	PendingComments int                `json:"pendingComments"`
+	ObjectiveID     string             `json:"objectiveId"`
+	Assignee        AgentRef           `json:"assignee"`
+	Reviewer        AgentRef           `json:"reviewer"`
+	Repositories    []RepositoryState  `json:"repositories"`
+	Runs            []Run              `json:"runs"`
+	Commands        []Command          `json:"commands"`
+	Activity        []Activity         `json:"activity"`
+	Messages        []Message          `json:"messages"`
+	Reviews         []collmodel.Review `json:"reviews"`
 	// Submission is the assignee's latest handoff, as the reviewer received it.
 	Submission     string `json:"submission,omitempty"`
 	ApprovedReview string `json:"approvedReview"`

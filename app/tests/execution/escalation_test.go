@@ -11,7 +11,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
@@ -88,7 +88,7 @@ func TestEscalationsResumeOnlyWithADecisionAndDoNotUseAttempts(t *testing.T) {
 
 	decide(t, f, "API version 2 is final; finish the change")
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Codex, 500, 50, ptr(0.05))))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Claude)))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Claude)))
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseInReview)
 	if view.Attempt != 5 || view.Cause != "" || !slices.Equal(view.EscalatedAttempts, []int{1, 2, 3, 4}) {
@@ -175,9 +175,9 @@ func TestOnlyADisputeOrABlockerEscalates(t *testing.T) {
 			f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 			reviewer := kindOf(f.Harnesses.ReviewerHarness)
 			f.AssigneeAdapter().Queue(f.Implement(change))
-			f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
+			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
 			f.AssigneeAdapter().Queue(resubmit(c.handoff, nil))
-			f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
+			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
 			f.Start(t)
 			view := f.Wait(t, issues.PhaseFailed)
 			if view.Error != erp.IssueReviewUnresolved.Error() || view.Cause != c.cause {
@@ -189,7 +189,7 @@ func TestOnlyADisputeOrABlockerEscalates(t *testing.T) {
 		f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 		for _, content := range []string{"one\n", "two\n", "three\n"} {
 			f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": content}))
-			f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, nil))
+			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, ac1Failed, nil))
 		}
 		f.Start(t)
 		if view := f.Wait(t, issues.PhaseFailed); view.Error != erp.IssueReviewRounds.Error() || view.Cause != "" {
@@ -208,7 +208,7 @@ func TestFreshStartAfterAnEscalationKeepsItsRecord(t *testing.T) {
 	f.Start(t)
 	f.Wait(t, issues.PhaseFailed)
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Claude)))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Claude)))
 	if _, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
 		t.Fatal(err)
 	}

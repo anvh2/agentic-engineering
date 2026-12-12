@@ -14,7 +14,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/otlp"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/telemetry"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
@@ -116,11 +116,11 @@ func (r *observabilityRuntime) telemetryDegraded(kind agent.Kind, reason string)
 // targets offers the receiver to Claude turns. Codex needs a private CODEX_HOME
 // whose ownership and liveness only a native run can establish, so it is not
 // offered: Codex turns run without provider telemetry and the pipeline says so.
-func (r *observabilityRuntime) targets() collaboration.TelemetryTargets {
+func (r *observabilityRuntime) targets() execruntime.TelemetryTargets {
 	if r == nil || r.receiver == nil {
-		return collaboration.TelemetryTargets{}
+		return execruntime.TelemetryTargets{}
 	}
-	return collaboration.TelemetryTargets{Claude: &agent.ClaudeTelemetry{Endpoint: r.receiver.Endpoint(), Token: r.receiver.Token()}}
+	return execruntime.TelemetryTargets{Claude: &agent.ClaudeTelemetry{Endpoint: r.receiver.Endpoint(), Token: r.receiver.Token()}}
 }
 
 func (r *observabilityRuntime) health(traceUID string) (tracer.Persistence, bool) {

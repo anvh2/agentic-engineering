@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 )
 
 func TestRecoveredCommandKeepsItsSourceAndBatchPosition(t *testing.T) {
@@ -43,14 +43,14 @@ func TestNativeStreamCommandCarriesNoRecoveredSource(t *testing.T) {
 func TestCommandTelemetryNoteSaysWhatIsAndIsNotKnown(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		report collaboration.TurnReport
+		report execruntime.TurnReport
 		want   string
 	}{
-		{"complete stream needs no note", collaboration.TurnReport{CommandTelemetry: agent.CommandTelemetryStream}, ""},
-		{"not assessed needs no note", collaboration.TurnReport{}, ""},
-		{"recovered", collaboration.TurnReport{CommandTelemetry: agent.CommandTelemetryReconciled, CommandsReconciled: 2}, "2 command(s)"},
-		{"partial", collaboration.TurnReport{CommandTelemetry: agent.CommandTelemetryPartial, CommandTelemetryReason: "script unreadable"}, "partial: script unreadable"},
-		{"unavailable is never presented as complete", collaboration.TurnReport{CommandTelemetry: agent.CommandTelemetryUnavailable, CommandTelemetryReason: "no record"}, "cannot be ruled out"},
+		{"complete stream needs no note", execruntime.TurnReport{CommandTelemetry: agent.CommandTelemetryStream}, ""},
+		{"not assessed needs no note", execruntime.TurnReport{}, ""},
+		{"recovered", execruntime.TurnReport{CommandTelemetry: agent.CommandTelemetryReconciled, CommandsReconciled: 2}, "2 command(s)"},
+		{"partial", execruntime.TurnReport{CommandTelemetry: agent.CommandTelemetryPartial, CommandTelemetryReason: "script unreadable"}, "partial: script unreadable"},
+		{"unavailable is never presented as complete", execruntime.TurnReport{CommandTelemetry: agent.CommandTelemetryUnavailable, CommandTelemetryReason: "no record"}, "cannot be ruled out"},
 	} {
 		got := commandTelemetryNote("Dev", tc.report)
 		if (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {

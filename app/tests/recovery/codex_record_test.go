@@ -12,9 +12,10 @@ import (
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -117,14 +118,14 @@ func TestRestartRecoversTheCommandsALostCodexTurnRan(t *testing.T) {
 
 	// The lost turn's tokens come from the record as a lower bound, not nothing.
 	lost := turnUsage(t, f, view.ObjectiveID, run.TurnID)
-	if len(lost) != 1 || lost[0].Coverage != coordination.UsageCoveragePartial || lost[0].Model != lostModel ||
+	if len(lost) != 1 || lost[0].Coverage != observability.UsageCoveragePartial || lost[0].Model != lostModel ||
 		got(lost[0].UncachedInput) != 15218 || got(lost[0].CacheRead) != 125568 || got(lost[0].Output) != 922 {
 		t.Fatalf("lost turn usage = %+v, want the record's total as PARTIAL (15218 uncached, 125568 cached, 922 out)", lost)
 	}
 
 	// The retry reports the thread's total; its own share excludes the lost turn.
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "after\n"}, codexTotal(297076, 262016, 1672)))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, execfixture.Passed(""), nil))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, execfixture.Passed(""), nil))
 	f.Start(t)
 	f.Wait(t, issues.PhaseInReview)
 	retry := ""
@@ -207,7 +208,7 @@ func listTurns(t *testing.T, f *execfixture.Fixture, objectiveID string) []coord
 	return turns
 }
 
-func turnUsage(t *testing.T, f *execfixture.Fixture, objectiveID, turnID string) []coordination.TurnUsageSummary {
+func turnUsage(t *testing.T, f *execfixture.Fixture, objectiveID, turnID string) []observability.TurnUsageSummary {
 	t.Helper()
 	for _, turn := range listTurns(t, f, objectiveID) {
 		if turn.TurnID == turnID {

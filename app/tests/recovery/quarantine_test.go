@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -80,7 +80,7 @@ func TestAnUnreadableExecutionIsSetAsideAlone(t *testing.T) {
 			work := f.Implement(change)
 			work.Events = append(work.Events, agentmock.CommandEvents(f.AssigneeAdapter().Kind(), 1, "go test ./...", true)...)
 			f.AssigneeAdapter().Queue(work)
-			f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, execfixture.Passed(""), nil))
+			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, execfixture.Passed(""), nil))
 			f.Start(t)
 			before := f.Wait(t, issues.PhaseInReview)
 			healthy := f.AddProject(t, "OTHER", nil, map[string]string{"hello.txt": "before\n"})
@@ -151,7 +151,7 @@ func TestAnUnreadableExecutionIsSetAsideAlone(t *testing.T) {
 
 			// Another project is unaffected.
 			f.AssigneeAdapter().Queue(f.Implement(change))
-			f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, execfixture.Passed(""), nil))
+			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, execfixture.Passed(""), nil))
 			f.StartIssue(t, healthy.IssueID, false)
 			f.WaitIssue(t, healthy.IssueID, issues.PhaseInReview)
 

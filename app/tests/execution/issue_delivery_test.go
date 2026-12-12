@@ -10,7 +10,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
@@ -263,7 +263,7 @@ func TestDeliveryResumesAfterARestartAndHistorySurvivesAFreshAttempt(t *testing.
 		t.Fatal(err)
 	}
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "again\n", "1/lib.txt": "v3\n"}))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.StartIssue(t, f.IssueID, true)
 	view := f.Wait(t, issues.PhaseInReview)
 	if view.Attempt != 2 {

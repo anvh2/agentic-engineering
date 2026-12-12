@@ -8,7 +8,7 @@ import (
 	"slices"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -44,7 +44,7 @@ func (s *Service) quarantine(ctx context.Context, record store.ExecutionCheckpoi
 		Commands:     []Command{},
 		Activity:     []Activity{},
 		Messages:     []Message{},
-		Reviews:      []core.Review{},
+		Reviews:      []collmodel.Review{},
 	}
 	return nil
 }

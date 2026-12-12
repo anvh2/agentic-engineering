@@ -10,7 +10,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -23,7 +23,7 @@ func TestTypedSteeringReachesOnlyTheChosenParticipantAndResumesItsSession(t *tes
 	developerTurns, reviewerTurns := len(f.AssigneeAdapter().Specs()), len(f.ReviewerAdapter().Specs())
 
 	// A message for the Reviewer starts only the Reviewer, in its own session.
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	result, err := f.Service.SendConversationMessage(ctx, f.IssueID, uuid.NewString(), "reviewer: recheck the lib change", 1, []string{reviewed.Reviewer.ID})
 	if err != nil || result.Delivery != "started" || len(result.Recipients) != 1 || result.Recipients[0] != reviewed.Reviewer.Username {
 		t.Fatalf("message to the reviewer: %+v %v", result, err)
@@ -128,7 +128,7 @@ func TestSteeringWhileRunningQueuesOnceAndSurvivesRestart(t *testing.T) {
 
 	// The retry delivers it once, into the Developer's own resumed session.
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
 	done := f.Wait(t, issues.PhaseInReview)
 	delivered := 0
@@ -260,7 +260,7 @@ func TestMessageDeliveryStatusFollowsTheCarryingTurn(t *testing.T) {
 
 	// Retrying the execution is the safe retry: the same message is carried once more.
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
 	reviewed := f.Wait(t, issues.PhaseInReview)
 	got = deliveriesOf(t, f, first)
@@ -272,7 +272,7 @@ func TestMessageDeliveryStatusFollowsTheCarryingTurn(t *testing.T) {
 	// Recipients are tracked independently: a message for the Reviewer does not
 	// change the Developer's, and it waits for the Reviewer's own turn.
 	second := uuid.NewString()
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	if _, err := f.Service.SendConversationMessage(ctx, f.IssueID, second, "reviewer: recheck", reviewed.Attempt, []string{reviewed.Reviewer.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestAnswerAfterHandoffIsHandedOffInOneTurn(t *testing.T) {
 	before := len(f.AssigneeAdapter().Specs())
 
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "changed after the handoff\n"}))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	if _, err := f.Service.SendConversationMessage(ctx, f.IssueID, uuid.NewString(), "developer: change the greeting", 1, []string{reviewed.Assignee.ID}); err != nil {
 		t.Fatal(err)
 	}

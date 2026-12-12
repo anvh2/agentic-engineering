@@ -11,7 +11,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
 	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 )
 
@@ -19,12 +19,12 @@ import (
 // runs of the desktop application. It replaces the native agent processes and
 // nothing else: SQLite, MCP, worktrees, the runner and the UI stay real.
 
-var mockAdapters []collaboration.Adapter
+var mockAdapters []execruntime.Adapter
 
 // UseMockAgents installs the adapters that stand in for the native CLIs.
-func UseMockAgents(adapters ...collaboration.Adapter) { mockAdapters = adapters }
+func UseMockAgents(adapters ...execruntime.Adapter) { mockAdapters = adapters }
 
-func nativeAdapters() []collaboration.Adapter { return mockAdapters }
+func nativeAdapters() []execruntime.Adapter { return mockAdapters }
 
 var mockChat chat.ACP
 

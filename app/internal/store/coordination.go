@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"time"
 
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
 var (
@@ -59,15 +61,15 @@ type Objectives interface {
 
 type Messages interface {
 	RequireRecipient(context.Context, string, string) error
-	FindMessageReplay(ctx context.Context, objectiveID, from, key string) (coordination.Message, string, error)
+	FindMessageReplay(ctx context.Context, objectiveID, from, key string) (collmodel.Message, string, error)
 	// FindIssueMessageReplay finds the Director message a client request already
 	// created anywhere in an issue conversation.
-	FindIssueMessageReplay(ctx context.Context, issueUID, key string) (coordination.Message, error)
-	InsertMessage(context.Context, coordination.MessageInsert) (int64, error)
+	FindIssueMessageReplay(ctx context.Context, issueUID, key string) (collmodel.Message, error)
+	InsertMessage(context.Context, collmodel.MessageInsert) (int64, error)
 	ReadCursor(context.Context, string) (int64, error)
 	AdvanceReadCursor(context.Context, string, int64) error
-	ListInbox(context.Context, coordination.Principal, int64, int) ([]coordination.Message, error)
-	ListMessages(context.Context, string, int64, int) ([]coordination.Message, error)
+	ListInbox(context.Context, coordination.Principal, int64, int) ([]collmodel.Message, error)
+	ListMessages(context.Context, string, int64, int) ([]collmodel.Message, error)
 	// HasHandoff reports whether the runtime handed an assignee's work to the
 	// reviewer in the objective.
 	HasHandoff(ctx context.Context, objectiveID string) (bool, error)
@@ -93,17 +95,17 @@ type Turns interface {
 	FindPreviousUsage(ctx context.Context, turnID, provider, model string) (string, error)
 	// ListSessionUsage returns the usage rows of one provider model recorded by
 	// the earlier turns of the turn's session, oldest first.
-	ListSessionUsage(ctx context.Context, turnID, provider, model string) ([]coordination.UsageRecord, error)
-	InsertUsage(context.Context, coordination.UsageRecord) error
+	ListSessionUsage(ctx context.Context, turnID, provider, model string) ([]observability.UsageRecord, error)
+	InsertUsage(context.Context, observability.UsageRecord) error
 	ListTurns(context.Context, string, int) ([]coordination.TurnSummary, error)
 	// ObjectiveSpend aggregates every recorded usage row of an objective.
-	ObjectiveSpend(context.Context, string) (coordination.SpendTotals, error)
+	ObjectiveSpend(context.Context, string) (observability.SpendTotals, error)
 }
 
 type Reviews interface {
-	FindReview(context.Context, string) (coordination.Review, error)
+	FindReview(context.Context, string) (collmodel.Review, error)
 	FindAssignee(context.Context, string) (string, error)
-	ListReviews(context.Context, string) ([]coordination.Review, error)
+	ListReviews(context.Context, string) ([]collmodel.Review, error)
 	CountReviewers(context.Context, string) (int, error)
-	FindLatestVerdict(context.Context, string) (coordination.Verdict, error)
+	FindLatestVerdict(context.Context, string) (collmodel.Verdict, error)
 }

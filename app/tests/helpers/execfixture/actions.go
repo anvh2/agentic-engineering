@@ -16,16 +16,19 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
 
 // Collaborator is the collaboration surface one mock turn uses, with the same
 // operations a native agent reaches through MCP.
 type Collaborator interface {
-	Objective(context.Context) (core.ObjectiveView, error)
+	Objective(context.Context) (coordination.ObjectiveView, error)
 	Send(ctx context.Context, to, body, key string) error
-	Review(ctx context.Context, verdict core.Verdict, summary, verification string) error
+	Review(ctx context.Context, verdict collmodel.Verdict, summary, verification string) error
 	// Messages reads the bodies of every message addressed to the agent.
 	Messages(ctx context.Context) ([]string, error)
 	// Unread reads only the messages not fetched before, as an agent that
@@ -64,21 +67,21 @@ func (b bearer) RoundTrip(request *http.Request) (*http.Response, error) {
 }
 
 type direct struct {
-	service   *core.Service
-	principal core.Principal
+	service   coretest.Services
+	principal coordination.Principal
 }
 
-func (d *direct) Objective(ctx context.Context) (core.ObjectiveView, error) {
+func (d *direct) Objective(ctx context.Context) (coordination.ObjectiveView, error) {
 	return d.service.GetObjective(ctx, d.principal)
 }
 
 func (d *direct) Send(ctx context.Context, to, body, key string) error {
-	_, err := d.service.SendMessage(ctx, d.principal, core.SendMessageInput{To: to, Body: body, IdempotencyKey: key})
+	_, err := d.service.SendMessage(ctx, d.principal, collaboration.SendMessageInput{To: to, Body: body, IdempotencyKey: key})
 	return err
 }
 
-func (d *direct) Review(ctx context.Context, verdict core.Verdict, summary, verification string) error {
-	_, err := d.service.SubmitReview(ctx, d.principal, core.SubmitReviewInput{Verdict: verdict, Summary: summary, Verification: verification})
+func (d *direct) Review(ctx context.Context, verdict collmodel.Verdict, summary, verification string) error {
+	_, err := d.service.SubmitReview(ctx, d.principal, collaboration.SubmitReviewInput{Verdict: verdict, Summary: summary, Verification: verification})
 	return err
 }
 
@@ -95,7 +98,7 @@ func (d *direct) Messages(ctx context.Context) ([]string, error) {
 }
 
 func (d *direct) Unread(ctx context.Context) ([]string, error) {
-	page, err := d.service.ReadMessages(ctx, d.principal, core.AfterUnread, 0)
+	page, err := d.service.ReadMessages(ctx, d.principal, collaboration.AfterUnread, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -128,8 +131,8 @@ func (r *remote) call(ctx context.Context, name string, arguments map[string]any
 	return json.Unmarshal(raw, out)
 }
 
-func (r *remote) Objective(ctx context.Context) (core.ObjectiveView, error) {
-	var view core.ObjectiveView
+func (r *remote) Objective(ctx context.Context) (coordination.ObjectiveView, error) {
+	var view coordination.ObjectiveView
 	err := r.call(ctx, "get_objective", map[string]any{}, &view)
 	return view, err
 }
@@ -138,12 +141,12 @@ func (r *remote) Send(ctx context.Context, to, body, key string) error {
 	return r.call(ctx, "send_message", map[string]any{"to": to, "body": body, "idempotency_key": key}, nil)
 }
 
-func (r *remote) Review(ctx context.Context, verdict core.Verdict, summary, verification string) error {
+func (r *remote) Review(ctx context.Context, verdict collmodel.Verdict, summary, verification string) error {
 	return r.call(ctx, "submit_review", map[string]any{"verdict": verdict, "summary": summary, "verification": verification}, nil)
 }
 
 func (r *remote) Messages(ctx context.Context) ([]string, error) {
-	var page core.MessagePage
+	var page collmodel.MessagePage
 	if err := r.call(ctx, "read_messages", map[string]any{"after": 0}, &page); err != nil {
 		return nil, err
 	}
@@ -155,7 +158,7 @@ func (r *remote) Messages(ctx context.Context) ([]string, error) {
 }
 
 func (r *remote) Unread(ctx context.Context) ([]string, error) {
-	var page core.MessagePage
+	var page collmodel.MessagePage
 	if err := r.call(ctx, "read_messages", map[string]any{}, &page); err != nil {
 		return nil, err
 	}
@@ -221,7 +224,7 @@ func (f *Fixture) Implement(files map[string]string, usage ...agent.Usage) agent
 
 // Review is a reviewer turn that records a verdict. Events are the commands the
 // harness reported before the verdict.
-func (f *Fixture) Review(verdict core.Verdict, verification string, events []agent.Event, usage ...agent.Usage) agentmock.Response {
+func (f *Fixture) Review(verdict collmodel.Verdict, verification string, events []agent.Event, usage ...agent.Usage) agentmock.Response {
 	return agentmock.Response{
 		Events: events,
 		Result: agent.TurnResult{FinalText: "Reviewed.", Usage: usage},
@@ -238,7 +241,7 @@ func (f *Fixture) Reply(body string) agentmock.Response {
 	return agentmock.Response{
 		Do: func(ctx context.Context, spec agent.TurnSpec) error {
 			return f.with(ctx, spec, func(c Collaborator) error {
-				return c.Send(ctx, core.UsernameHuman, body, key(spec, "reply"))
+				return c.Send(ctx, coordination.UsernameHuman, body, key(spec, "reply"))
 			})
 		},
 	}

@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -37,7 +37,7 @@ func handoffs(view issues.Execution) []issues.Message {
 func TestTheFinalResponseIsTheHandoffOfTheCapturedSnapshot(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().Queue(finished(change, "Changed the greeting; go test ./... passed."))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), nil))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), nil))
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseInReview)
 
@@ -71,7 +71,7 @@ func TestTheFinalResponseIsTheHandoffOfTheCapturedSnapshot(t *testing.T) {
 func TestAnEmptyResponseStillHandsTheChangeOver(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().Queue(finished(change, ""))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), nil))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), nil))
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseInReview)
 	if sent := handoffs(view); len(sent) != 1 || !strings.Contains(sent[0].Body, "gave no description") {
@@ -96,7 +96,7 @@ func TestAFailedTurnIsNeverAHandoff(t *testing.T) {
 	}
 
 	f.AssigneeAdapter().Queue(finished(change, "Finished on the retry."))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), nil))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), nil))
 	f.Start(t)
 	if sent := handoffs(f.Wait(t, issues.PhaseInReview)); len(sent) != 1 || !strings.Contains(sent[0].Body, "Finished on the retry.") {
 		t.Fatalf("handoffs after the retry = %+v", sent)
@@ -108,7 +108,7 @@ func TestAHandoffCarriesNoCredential(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	const key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"
 	f.AssigneeAdapter().Queue(finished(change, "Done with "+key+"."))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), nil))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), nil))
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseInReview)
 	if sent := handoffs(view); len(sent) != 1 || strings.Contains(sent[0].Body, key) || strings.Contains(view.Submission, key) {

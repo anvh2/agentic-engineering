@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
@@ -21,18 +21,18 @@ func TestCodexAssigneeIsToldItsSandboxCannotWriteGitMetadata(t *testing.T) {
 		for _, c := range []struct {
 			name     string
 			assignee string
-			duty     core.Duty
+			duty     coordination.Duty
 			want     bool
 		}{
-			{"Codex assignee", team.HarnessCodex, core.DutyAssignee, true},
-			{"Claude assignee", team.HarnessClaude, core.DutyAssignee, false},
-			{"Codex reviewer", team.HarnessCodex, core.DutyReviewer, false},
-			{"Claude reviewer", team.HarnessClaude, core.DutyReviewer, false},
+			{"Codex assignee", team.HarnessCodex, coordination.DutyAssignee, true},
+			{"Claude assignee", team.HarnessClaude, coordination.DutyAssignee, false},
+			{"Codex reviewer", team.HarnessCodex, coordination.DutyReviewer, false},
+			{"Claude reviewer", team.HarnessClaude, coordination.DutyReviewer, false},
 		} {
 			e := &execution{request: StartRequest{CommitPolicy: policy}}
 			e.assignee.profile, e.reviewer.profile = profile(c.assignee, "Ann"), profile(team.HarnessClaude, "Rob")
 			p := &e.assignee
-			if c.duty == core.DutyReviewer {
+			if c.duty == coordination.DutyReviewer {
 				e.reviewer.profile, e.assignee.profile = profile(c.assignee, "Rob"), profile(team.HarnessClaude, "Ann")
 				p = &e.reviewer
 			}

@@ -23,9 +23,10 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
@@ -111,27 +112,27 @@ const (
 
 // Turns runs native turns.
 type Turns interface {
-	RunTurn(context.Context, collaboration.TurnRequest) (collaboration.TurnReport, error)
+	RunTurn(context.Context, execruntime.TurnRequest) (execruntime.TurnReport, error)
 }
 
 // Store is the part of the collaboration store this service uses.
 type Store interface {
-	CreateObjective(ctx context.Context, in core.ObjectiveInput) (core.ObjectiveRecord, error)
+	CreateObjective(ctx context.Context, in execruntime.ObjectiveInput) (execruntime.ObjectiveRecord, error)
 	// PostIssueMessage writes a Director message of the issue conversation, once
 	// per client request, attributed to the attempt it names.
-	PostIssueMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string, binding coordination.MessageBinding) (core.Message, error)
-	ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]core.Message, error)
-	ListReviews(ctx context.Context, objectiveID string) ([]core.Review, error)
-	ListTurns(ctx context.Context, objectiveID string, limit int) ([]core.TurnSummary, error)
-	ObjectiveSpend(ctx context.Context, objectiveID string) (core.SpendTotals, error)
-	ResumesSession(ctx context.Context, participantID string, launch core.SessionLaunch) (bool, error)
+	PostIssueMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string, binding collmodel.MessageBinding) (collmodel.Message, error)
+	ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]collmodel.Message, error)
+	ListReviews(ctx context.Context, objectiveID string) ([]collmodel.Review, error)
+	ListTurns(ctx context.Context, objectiveID string, limit int) ([]coordination.TurnSummary, error)
+	ObjectiveSpend(ctx context.Context, objectiveID string) (observability.SpendTotals, error)
+	ResumesSession(ctx context.Context, participantID string, launch execruntime.SessionLaunch) (bool, error)
 	// RecordLostTurnUsage stores the usage of an interrupted turn read from the
 	// harness's record; see core.Service.RecordLostTurnUsage.
 	RecordLostTurnUsage(ctx context.Context, turnID string, report []agent.Usage) error
 	// HandOff, UnreadMessages and MarkFetched let the runtime do and supply what
 	// it already holds instead of the agent calling for it; see core.
-	HandOff(ctx context.Context, in core.HandoffInput) error
-	UnreadMessages(ctx context.Context, participantID string, maxBytes int) (core.MessagePage, error)
+	HandOff(ctx context.Context, in collaboration.HandoffInput) error
+	UnreadMessages(ctx context.Context, participantID string, maxBytes int) (collmodel.MessagePage, error)
 	MarkFetched(ctx context.Context, participantID string, seq int64) error
 	// SettleObjective closes the sessions of a generation that is over for
 	// good; see core.Service.SettleObjective.
@@ -255,7 +256,7 @@ type participant struct {
 	// model is the preflight-resolved model override; empty delegates to the
 	// harness default.
 	model string
-	duty  core.Duty
+	duty  coordination.Duty
 	id    string // collaboration participant id
 	// searchPath is where the participant's harness finds tools, as this run's
 	// preflight resolved it. It is not stored: every run resolves it again.
@@ -289,13 +290,13 @@ type execution struct {
 	checkouts []workspace.Checkout
 
 	prepared         bool
-	submitted        bool         // the assignee handed off the captured snapshot
-	verdict          core.Verdict // reviewer's verdict on that snapshot
-	trees            []string     // captured tree per repository
-	pending          map[core.Duty][]pendingMessage
+	submitted        bool              // the assignee handed off the captured snapshot
+	verdict          collmodel.Verdict // reviewer's verdict on that snapshot
+	trees            []string          // captured tree per repository
+	pending          map[coordination.Duty][]pendingMessage
 	queued           []queuedComment // Director comments written before the objective existed
 	projectSnapshot  *projectmodel.Project
-	contextSnapshots map[core.Duty]ExecutionContextPreview
+	contextSnapshots map[coordination.Duty]ExecutionContextPreview
 	snapshotsUnsaved bool                           // contextSnapshots changed since the last checkpoint; guarded by Service.mu
 	requestID        string                         // the Director action that began this attempt
 	requests         map[string]bool                // every accepted action; true for a fresh start
@@ -761,7 +762,7 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 		return CommentResult{}, err
 	}
 	body = strings.TrimSpace(body)
-	if body == "" || len(body) > core.MaxMessageBytes {
+	if body == "" || len(body) > collaboration.MaxMessageBytes {
 		return CommentResult{}, erp.Invalid(erp.CommentLengthInvalid)
 	}
 	if id, err := uuid.Parse(requestID); err != nil || id.String() != requestID {
@@ -852,7 +853,7 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 	// The message is created once and attributed at creation: a repeated
 	// request finds the original, whichever objective holds it.
 	message, err := s.store.PostIssueMessage(ctx, objectiveID, to, body, requestID,
-		coordination.MessageBinding{IssueUID: issueID, Attempt: e.view.Attempt})
+		collmodel.MessageBinding{IssueUID: issueID, Attempt: e.view.Attempt})
 	if err != nil {
 		logger.Error(err, "Store.PostIssueMessage")
 		return CommentResult{}, fmt.Errorf("record comment: %w", err)
@@ -912,7 +913,7 @@ func (s *Service) Accept(ctx context.Context, issueID, note string) (Execution, 
 		return Execution{}, err
 	}
 	note = strings.TrimSpace(note)
-	if len(note) > core.MaxSummaryBytes/2 {
+	if len(note) > collaboration.MaxSummaryBytes/2 {
 		return Execution{}, erp.Invalid(erp.AcceptNoteTooLong)
 	}
 	s.mu.Lock()
@@ -940,7 +941,7 @@ func (s *Service) Accept(ctx context.Context, issueID, note string) (Execution, 
 		s.mu.Unlock()
 		return view, nil
 	}
-	if e.running || e.view.Phase != PhaseInReview || e.verdict != core.VerdictApproved || e.pendingCount() > 0 || s.closing {
+	if e.running || e.view.Phase != PhaseInReview || e.verdict != collmodel.VerdictApproved || e.pendingCount() > 0 || s.closing {
 		s.mu.Unlock()
 		return Execution{}, ErrNotInReview
 	}
@@ -1010,7 +1011,7 @@ func (s *Service) accept(ctx context.Context, e *execution, note string) (result
 	if err != nil {
 		return err
 	}
-	if len(reviews) == 0 || reviews[len(reviews)-1].ID != approved || reviews[len(reviews)-1].Verdict != core.VerdictApproved {
+	if len(reviews) == 0 || reviews[len(reviews)-1].ID != approved || reviews[len(reviews)-1].Verdict != collmodel.VerdictApproved {
 		return ErrNotInReview
 	}
 	if err := s.verifyUnchanged(ctx, e, trees); err != nil {
@@ -1161,9 +1162,9 @@ func (s *Service) refreshObjectives() {
 // objectives is read on demand with Conversation, never embedded here. A
 // listing skips messages: it does not show them.
 func (s *Service) hydrate(ctx context.Context, view Execution, history []string, withMessages bool) (Execution, error) {
-	var earlier []core.TurnSummary
+	var earlier []coordination.TurnSummary
 	for _, objectiveID := range history {
-		turns, err := s.store.ListTurns(ctx, objectiveID, core.MaxReadLimit)
+		turns, err := s.store.ListTurns(ctx, objectiveID, collaboration.MaxReadLimit)
 		if err != nil {
 			return view, err
 		}
@@ -1194,7 +1195,7 @@ func (s *Service) hydrate(ctx context.Context, view Execution, history []string,
 
 		return view, err
 	}
-	turns, err := s.store.ListTurns(ctx, view.ObjectiveID, core.MaxReadLimit)
+	turns, err := s.store.ListTurns(ctx, view.ObjectiveID, collaboration.MaxReadLimit)
 	if err != nil {
 		return view, err
 	}
@@ -1216,8 +1217,8 @@ func conversationMessage(m store.ConversationMessage) Message {
 }
 
 // applyTurns completes the view's runs from their durable turn records.
-func applyTurns(view *Execution, turns []core.TurnSummary) {
-	byTurn := make(map[string]core.TurnSummary, len(turns))
+func applyTurns(view *Execution, turns []coordination.TurnSummary) {
+	byTurn := make(map[string]coordination.TurnSummary, len(turns))
 	usage := make(map[string][]Usage, len(turns))
 	for _, turn := range turns {
 		byTurn[turn.TurnID] = turn
@@ -1266,7 +1267,7 @@ func applyTurns(view *Execution, turns []core.TurnSummary) {
 	}
 }
 
-func usageView(u core.TurnUsageSummary) Usage {
+func usageView(u observability.TurnUsageSummary) Usage {
 	out := Usage{
 		Model:         u.Model,
 		UncachedInput: u.UncachedInput,
@@ -1277,7 +1278,7 @@ func usageView(u core.TurnUsageSummary) Usage {
 		Output:        u.Output,
 		CostUSD:       u.CostUSD,
 		PeakContext:   u.PeakContext,
-		Partial:       u.Coverage == coordination.UsageCoveragePartial,
+		Partial:       u.Coverage == observability.UsageCoveragePartial,
 	}
 	if u.UncachedInput == nil || u.CacheRead == nil || (u.Provider != string(agent.Codex) && u.CacheWrite == nil) {
 		return out
@@ -1301,7 +1302,7 @@ func (s *Service) assignment(ctx context.Context, req StartRequest) (team.Profil
 	if req.IssueID == "" || strings.TrimSpace(req.Title) == "" {
 		return none, none, invalid("issue ID and title are required")
 	}
-	if len(req.Title)+len(req.Description) > core.MaxMessageBytes*4 {
+	if len(req.Title)+len(req.Description) > collaboration.MaxMessageBytes*4 {
 		return none, none, invalid("issue text is too long")
 	}
 	if len(req.Comments) > 50 {
@@ -1372,9 +1373,9 @@ func (s *Service) resolveRepositories(ctx context.Context, repositories []worksp
 func (s *Service) newExecution(req StartRequest, assignee, reviewer team.Profile, attempt int) *execution {
 	e := &execution{
 		request:      req,
-		assignee:     participant{profile: assignee, duty: core.DutyAssignee},
-		reviewer:     participant{profile: reviewer, duty: core.DutyReviewer},
-		pending:      map[core.Duty][]pendingMessage{},
+		assignee:     participant{profile: assignee, duty: coordination.DutyAssignee},
+		reviewer:     participant{profile: reviewer, duty: coordination.DutyReviewer},
+		pending:      map[coordination.Duty][]pendingMessage{},
 		commentsSeen: map[string]bool{},
 		receipts:     map[string]commentReceipt{},
 		requests:     map[string]bool{},
@@ -1387,13 +1388,13 @@ func (s *Service) newExecution(req StartRequest, assignee, reviewer team.Profile
 			Attempt:         attempt,
 			FirstAttempt:    1,
 			MaxReviewRounds: s.maxRounds,
-			Assignee:        ref(assignee, core.DutyAssignee),
-			Reviewer:        ref(reviewer, core.DutyReviewer),
+			Assignee:        ref(assignee, coordination.DutyAssignee),
+			Reviewer:        ref(reviewer, coordination.DutyReviewer),
 			Runs:            []Run{},
 			Commands:        []Command{},
 			Activity:        []Activity{},
 			Messages:        []Message{},
-			Reviews:         []core.Review{},
+			Reviews:         []collmodel.Review{},
 		},
 	}
 	e.view.Repositories = repositoryStates(req.Repositories)
@@ -1455,7 +1456,7 @@ func (e *execution) reconfigure(req StartRequest, assignee, reviewer team.Profil
 	e.assignee.profile, e.reviewer.profile = assignee, reviewer
 	e.projectSnapshot = &project
 	e.view.Title = req.Title
-	e.view.Assignee, e.view.Reviewer = ref(assignee, core.DutyAssignee), ref(reviewer, core.DutyReviewer)
+	e.view.Assignee, e.view.Reviewer = ref(assignee, coordination.DutyAssignee), ref(reviewer, coordination.DutyReviewer)
 	if len(e.checkouts) > 0 {
 		return
 	}
@@ -1506,7 +1507,7 @@ func (e *execution) mentioned(body string) []participant {
 }
 
 func (e *execution) pendingCount() int {
-	return len(e.pending[core.DutyAssignee]) + len(e.pending[core.DutyReviewer])
+	return len(e.pending[coordination.DutyAssignee]) + len(e.pending[coordination.DutyReviewer])
 }
 
 // launchLocked starts the execution's worker. s.mu must be held.
@@ -1741,7 +1742,7 @@ func cloneFloat64(value *float64) *float64 {
 	return &copy
 }
 
-func ref(p team.Profile, duty core.Duty) AgentRef {
+func ref(p team.Profile, duty coordination.Duty) AgentRef {
 	return AgentRef{
 		ID:       p.ID,
 		Name:     p.Name,

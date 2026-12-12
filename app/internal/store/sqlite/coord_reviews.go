@@ -3,7 +3,7 @@ package sqlite
 import (
 	"context"
 
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 )
 
 // A review is a REVIEW message: its structured evidence sits beside the notice
@@ -14,13 +14,13 @@ const (
 	reviewColumns   = `substr(m.idempotency_key, 8), m.generation, m.from_username, coalesce(m.from_turn_id, ''), m.verdict, m.summary, m.verification, m.created_at`
 )
 
-func scanReview(row interface{ Scan(...any) error }) (coordination.Review, error) {
-	var r coordination.Review
+func scanReview(row interface{ Scan(...any) error }) (collmodel.Review, error) {
+	var r collmodel.Review
 	err := row.Scan(&r.ID, &r.ObjectiveID, &r.Reviewer, &r.TurnID, &r.Verdict, &r.Summary, &r.Verification, &r.CreatedAt)
 	return r, err
 }
 
-func (s *Coordination) FindReview(ctx context.Context, id string) (coordination.Review, error) {
+func (s *Coordination) FindReview(ctx context.Context, id string) (collmodel.Review, error) {
 	r, err := scanReview(s.queries.QueryRowContext(ctx, `SELECT `+reviewColumns+` FROM messages m
         WHERE m.kind = 'REVIEW' AND m.idempotency_key = ?`, reviewKeyPrefix+id))
 	return r, missing(err)
@@ -38,14 +38,14 @@ func (s *Coordination) FindAssignee(ctx context.Context, objectiveID string) (st
 	return username, missing(err)
 }
 
-func (s *Coordination) ListReviews(ctx context.Context, objectiveID string) (_ []coordination.Review, err error) {
+func (s *Coordination) ListReviews(ctx context.Context, objectiveID string) (_ []collmodel.Review, err error) {
 	rows, err := s.queries.QueryContext(ctx, `SELECT `+reviewColumns+` FROM messages m
         WHERE m.generation = ? AND m.kind = 'REVIEW' ORDER BY m.seq`, objectiveID)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { err = finishRows(rows, "close review rows", err) }()
-	out := []coordination.Review{}
+	out := []collmodel.Review{}
 	for rows.Next() {
 		r, err := scanReview(rows)
 		if err != nil {
@@ -63,8 +63,8 @@ func (s *Coordination) CountReviewers(ctx context.Context, objectiveID string) (
 	return count, err
 }
 
-func (s *Coordination) FindLatestVerdict(ctx context.Context, objectiveID string) (coordination.Verdict, error) {
-	var verdict coordination.Verdict
+func (s *Coordination) FindLatestVerdict(ctx context.Context, objectiveID string) (collmodel.Verdict, error) {
+	var verdict collmodel.Verdict
 	err := s.queries.QueryRowContext(ctx, `SELECT verdict FROM messages WHERE generation = ? AND kind = 'REVIEW' ORDER BY seq DESC LIMIT 1`,
 		objectiveID).Scan(&verdict)
 	return verdict, missing(err)

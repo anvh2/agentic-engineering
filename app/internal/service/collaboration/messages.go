@@ -1,4 +1,4 @@
-package core
+package collaboration
 
 import (
 	"context"
@@ -6,6 +6,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/ident"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -17,18 +20,18 @@ const AfterUnread int64 = -1
 // SendMessage stores a message from the caller to another participant, the
 // human Director ("human") or everyone (""). Replaying the same idempotency
 // key with the same recipient and body returns the original message.
-func (s *Service) SendMessage(ctx context.Context, p Principal, in SendMessageInput) (Message, error) {
+func (s *Service) SendMessage(ctx context.Context, p coordination.Principal, in SendMessageInput) (collmodel.Message, error) {
 	if err := validateBody(in.Body, MaxMessageBytes, "message body"); err != nil {
-		return Message{}, err
+		return collmodel.Message{}, err
 	}
 	if in.IdempotencyKey == "" || len(in.IdempotencyKey) > MaxIdempotencyKeyBytes {
-		return Message{}, invalid("idempotency_key is required and at most %d bytes", MaxIdempotencyKeyBytes)
+		return collmodel.Message{}, erp.Invalidf("idempotency_key is required and at most %d bytes", MaxIdempotencyKeyBytes)
 	}
-	if strings.HasPrefix(in.IdempotencyKey, coordination.HandoffKeyPrefix) {
-		return Message{}, invalid("an idempotency_key may not start with %q", coordination.HandoffKeyPrefix)
+	if strings.HasPrefix(in.IdempotencyKey, collmodel.HandoffKeyPrefix) {
+		return collmodel.Message{}, erp.Invalidf("an idempotency_key may not start with %q", collmodel.HandoffKeyPrefix)
 	}
 	if in.To == p.Username {
-		return Message{}, invalid("cannot send a message to yourself")
+		return collmodel.Message{}, erp.Invalidf("cannot send a message to yourself")
 	}
 	m, created, err := s.insertMessage(ctx, p.ObjectiveID, p.Username, &p, nil, in)
 	if err == nil && created {
@@ -39,7 +42,7 @@ func (s *Service) SendMessage(ctx context.Context, p Principal, in SendMessageIn
 
 // PostHumanMessage is a trusted (desktop) operation: the Director writes into
 // an objective's collaboration.
-func (s *Service) PostHumanMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string) (Message, error) {
+func (s *Service) PostHumanMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string) (collmodel.Message, error) {
 	return s.postHumanMessage(ctx, objectiveID, to, body, idempotencyKey, nil)
 }
 
@@ -48,22 +51,22 @@ func (s *Service) PostHumanMessage(ctx context.Context, objectiveID, to, body, i
 // the client request creates one message across every objective of the issue:
 // a repeat, including one a fresh start replays into a new objective, returns
 // the original message.
-func (s *Service) PostIssueMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string, binding coordination.MessageBinding) (Message, error) {
+func (s *Service) PostIssueMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string, binding collmodel.MessageBinding) (collmodel.Message, error) {
 	return s.postHumanMessage(ctx, objectiveID, to, body, idempotencyKey, &binding)
 }
 
-func (s *Service) postHumanMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string, binding *coordination.MessageBinding) (Message, error) {
+func (s *Service) postHumanMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string, binding *collmodel.MessageBinding) (collmodel.Message, error) {
 	if err := validateBody(body, MaxMessageBytes, "message body"); err != nil {
-		return Message{}, err
+		return collmodel.Message{}, err
 	}
 	if idempotencyKey == "" {
 		var err error
-		idempotencyKey, err = newID("hum")
+		idempotencyKey, err = ident.New("hum")
 		if err != nil {
-			return Message{}, err
+			return collmodel.Message{}, err
 		}
 	}
-	m, created, err := s.insertMessage(ctx, objectiveID, UsernameHuman, nil, binding, SendMessageInput{To: to, Body: body, IdempotencyKey: idempotencyKey})
+	m, created, err := s.insertMessage(ctx, objectiveID, coordination.UsernameHuman, nil, binding, SendMessageInput{To: to, Body: body, IdempotencyKey: idempotencyKey})
 	if err == nil && created {
 		s.notifyMessage(objectiveID)
 	}
@@ -72,28 +75,28 @@ func (s *Service) postHumanMessage(ctx context.Context, objectiveID, to, body, i
 
 func validateBody(v string, max int, what string) error {
 	if strings.TrimSpace(v) == "" {
-		return invalid("%s is required", what)
+		return erp.Invalidf("%s is required", what)
 	}
 	if len(v) > max {
-		return invalid("%s exceeds %d bytes", what, max)
+		return erp.Invalidf("%s exceeds %d bytes", what, max)
 	}
 	if !utf8.ValidString(v) {
-		return invalid("%s must be valid UTF-8", what)
+		return erp.Invalidf("%s must be valid UTF-8", what)
 	}
 	return nil
 }
 
-func (s *Service) insertMessage(ctx context.Context, objectiveID, from string, author *Principal, binding *coordination.MessageBinding, in SendMessageInput) (Message, bool, error) {
-	digest := sha256Hex(in.To + "\x00" + in.Body)
-	var out Message
+func (s *Service) insertMessage(ctx context.Context, objectiveID, from string, author *coordination.Principal, binding *collmodel.MessageBinding, in SendMessageInput) (collmodel.Message, bool, error) {
+	digest := ident.SHA256(in.To + "\x00" + in.Body)
+	var out collmodel.Message
 	var created bool
 	err := s.tx(ctx, func(tx store.Coordination) error {
 		if author != nil {
-			if err := s.requireLiveTurn(ctx, tx, *author); err != nil {
+			if err := s.live.RequireLiveTurn(ctx, tx, *author); err != nil {
 				return err
 			}
 		}
-		if in.To != "" && in.To != UsernameHuman {
+		if in.To != "" && in.To != coordination.UsernameHuman {
 			if err := tx.RequireRecipient(ctx, objectiveID, in.To); err != nil {
 				return err
 			}
@@ -104,7 +107,7 @@ func (s *Service) insertMessage(ctx context.Context, objectiveID, from string, a
 			original, err := tx.FindIssueMessageReplay(ctx, binding.IssueUID, in.IdempotencyKey)
 			if err == nil {
 				if original.Body != in.Body {
-					return conflict("idempotency_key was already used with different content")
+					return erp.Conflictf("idempotency_key was already used with different content")
 				}
 				out = original
 				return nil
@@ -116,7 +119,7 @@ func (s *Service) insertMessage(ctx context.Context, objectiveID, from string, a
 		existing, previousDigest, err := tx.FindMessageReplay(ctx, objectiveID, from, in.IdempotencyKey)
 		if err == nil {
 			if previousDigest != digest {
-				return conflict("idempotency_key was already used with different content")
+				return erp.Conflictf("idempotency_key was already used with different content")
 			}
 			out = existing
 			return nil
@@ -124,11 +127,11 @@ func (s *Service) insertMessage(ctx context.Context, objectiveID, from string, a
 		if !errors.Is(err, store.ErrMissing) {
 			return err
 		}
-		id, err := newID("msg")
+		id, err := ident.New("msg")
 		if err != nil {
 			return err
 		}
-		out = Message{
+		out = collmodel.Message{
 			ID:          id,
 			ObjectiveID: objectiveID,
 			From:        from,
@@ -136,7 +139,7 @@ func (s *Service) insertMessage(ctx context.Context, objectiveID, from string, a
 			Body:        in.Body,
 			CreatedAt:   s.now(),
 		}
-		input := coordination.MessageInsert{
+		input := collmodel.MessageInsert{
 			Message: out,
 			Digest:  digest,
 			Key:     in.IdempotencyKey,
@@ -155,7 +158,7 @@ func (s *Service) insertMessage(ctx context.Context, objectiveID, from string, a
 // ReadMessages returns messages addressed to the caller or to everyone, from
 // others, in sequence order. It advances the caller's read cursor to the last
 // returned message; this records that messages were fetched, not acted upon.
-func (s *Service) ReadMessages(ctx context.Context, p Principal, after int64, limit int) (MessagePage, error) {
+func (s *Service) ReadMessages(ctx context.Context, p coordination.Principal, after int64, limit int) (collmodel.MessagePage, error) {
 	if limit <= 0 {
 		limit = DefaultReadLimit
 	}
@@ -163,11 +166,11 @@ func (s *Service) ReadMessages(ctx context.Context, p Principal, after int64, li
 		limit = MaxReadLimit
 	}
 	if after < AfterUnread {
-		return MessagePage{}, invalid("after must be >= -1")
+		return collmodel.MessagePage{}, erp.Invalidf("after must be >= -1")
 	}
-	page := MessagePage{Messages: []Message{}}
+	page := collmodel.MessagePage{Messages: []collmodel.Message{}}
 	err := s.tx(ctx, func(tx store.Coordination) error {
-		if err := s.requireLiveTurn(ctx, tx, p); err != nil {
+		if err := s.live.RequireLiveTurn(ctx, tx, p); err != nil {
 			return err
 		}
 		if after == AfterUnread {
@@ -210,7 +213,7 @@ func (s *Service) ReadMessages(ctx context.Context, p Principal, after int64, li
 
 // ListMessages is a trusted (desktop) read of an objective's full
 // collaboration log in sequence order.
-func (s *Service) ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]Message, error) {
+func (s *Service) ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]collmodel.Message, error) {
 	if limit <= 0 || limit > 1000 {
 		limit = 1000
 	}

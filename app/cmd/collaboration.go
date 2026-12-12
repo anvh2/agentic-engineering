@@ -14,15 +14,27 @@ import (
 	"github.com/anvh2/agentic-engineering/app/config"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 
+// executionServices joins the runtime and the collaboration mailbox behind the
+// single surface the issue workflow and the embedded MCP endpoint use.
+type executionServices struct {
+	*runtimeService
+	*mailboxService
+}
+
+type (
+	runtimeService = execruntime.Service
+	mailboxService = collaboration.Service
+)
+
 type collaborationRuntime struct {
-	runner        *collaboration.Runner
-	service       *core.Service
+	runner        *execruntime.Runner
+	service       executionServices
 	endpoint      *mcp.Endpoint
 	store         *sqlite.Coordination
 	lease         *os.File
@@ -78,7 +90,8 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 			err = errors.Join(err, telemetry.close(cleanup))
 		}
 	}()
-	service := core.New(database, log)
+	runtime := execruntime.New(database, log)
+	service := executionServices{runtimeService: runtime, mailboxService: collaboration.New(database, runtime, log)}
 	if _, err := service.RecoverInterrupted(ctx); err != nil {
 		return nil, fmt.Errorf("recover collaboration store: %w", err)
 	}
@@ -108,8 +121,8 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 			err = errors.Join(err, events.Close(context.WithoutCancel(ctx)))
 		}
 	}()
-	runnerConfig := collaboration.Config{
-		Service:             service,
+	runnerConfig := execruntime.Config{
+		Service:             runtime,
 		Lease:               lease,
 		NativeTurnLimit:     cfg.NativeTurnLimit,
 		MCPURL:              endpoint.URL,
@@ -119,11 +132,11 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 		Telemetry:           telemetry.targets,
 		OnTelemetryDegraded: telemetry.telemetryDegraded,
 	}
-	runner, err := collaboration.Start(ctx, runnerConfig)
+	runner, err := execruntime.Start(ctx, runnerConfig)
 	if err != nil {
 		return nil, fmt.Errorf("start collaboration runner: %w", err)
 	}
-	service.SetMessageNotifier(runner.NotifyMessage)
+	service.mailboxService.SetMessageNotifier(runner.NotifyMessage)
 	return &collaborationRuntime{runner: runner, service: service, endpoint: endpoint, store: database, lease: lease, watcher: watcher, events: events, observability: telemetry}, nil
 }
 

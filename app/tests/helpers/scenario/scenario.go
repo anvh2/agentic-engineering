@@ -12,7 +12,7 @@ import (
 	"sync"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -237,7 +237,7 @@ func (r *Run) response(f *execfixture.Fixture, kind agent.Kind, turn Turn) agent
 					return err
 				}
 				return f.WithCollaborator(ctx, spec, func(c execfixture.Collaborator) error {
-					return c.Review(ctx, core.Verdict(verdict.Verdict), verdict.Summary, string(raw))
+					return c.Review(ctx, collmodel.Verdict(verdict.Verdict), verdict.Summary, string(raw))
 				})
 			}
 			files := turn.Files

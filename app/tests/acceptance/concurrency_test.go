@@ -12,7 +12,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
@@ -50,7 +50,7 @@ func TestE2E11ConcurrentExecutions(t *testing.T) {
 	report := execfixture.Passed("", "go test ./...")
 	for range ids {
 		f.AssigneeAdapter().Queue(f.Implement(change))
-		f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, report, agentmock.CommandEvents(agent.Codex, 1, "go test ./...", true)))
+		f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, report, agentmock.CommandEvents(agent.Codex, 1, "go test ./...", true)))
 	}
 
 	// Every issue starts concurrently; the first issue is started twice at the
@@ -136,7 +136,7 @@ func TestE2E11ConcurrentExecutions(t *testing.T) {
 				t.Fatalf("issue %s lacks delivery evidence for %s", id, r.Name)
 			}
 		}
-		if len(view.Reviews) != 1 || view.Reviews[0].Verdict != core.VerdictApproved {
+		if len(view.Reviews) != 1 || view.Reviews[0].Verdict != collmodel.VerdictApproved {
 			t.Fatalf("issue %s reviews = %+v", id, view.Reviews)
 		}
 		status, err := f.DB.WorkingIssue(ctx, id)

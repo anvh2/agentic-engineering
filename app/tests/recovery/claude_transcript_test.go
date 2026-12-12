@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -86,7 +86,7 @@ func TestRestartRecoversTheUsageOfALostClaudeTurn(t *testing.T) {
 	check := func() {
 		t.Helper()
 		lost := turnUsage(t, f, view.ObjectiveID, turn)
-		if len(lost) != 1 || lost[0].Model != transcriptModel || lost[0].Coverage != coordination.UsageCoveragePartial || lost[0].CostUSD != nil {
+		if len(lost) != 1 || lost[0].Model != transcriptModel || lost[0].Coverage != observability.UsageCoveragePartial || lost[0].CostUSD != nil {
 			t.Fatalf("lost turn usage = %+v, want one PARTIAL row without a cost", lost)
 		}
 		if input := got(lost[0].UncachedInput) + got(lost[0].CacheRead) + got(lost[0].CacheWrite); input != 110937 || got(lost[0].Output) != 1830 || got(lost[0].PeakContext) != 39129 {
@@ -99,7 +99,7 @@ func TestRestartRecoversTheUsageOfALostClaudeTurn(t *testing.T) {
 
 	// The recovered row does not stand in the way of a retry.
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "after\n"}))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, execfixture.Passed(""), nil))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, execfixture.Passed(""), nil))
 	f.Start(t)
 	f.Wait(t, issues.PhaseInReview)
 	check()

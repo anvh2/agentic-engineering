@@ -1,14 +1,18 @@
-package core
+// Package observability records what native turns cost: the usage rows every
+// finished turn leaves behind, and the baseline arithmetic that turns a
+// provider's session totals into one turn's share.
+package observability
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
-	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	model "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
 // usageCounters are one provider report's numbers. Nil means not reported.
@@ -65,15 +69,15 @@ func (c usageCounters) regressedFrom(previous usageCounters) bool {
 		down(c.CacheWrite, previous.CacheWrite) || down(c.Output, previous.Output) || down(c.Reasoning, previous.Reasoning)
 }
 
-// recordReport stores one turn's report, one row per model. A Claude report
+// RecordReport stores one turn's report, one row per model. A Claude report
 // that carries the turn's proven tokens beside session totals (#125) is decided
 // as a whole: its main model either confirms the totals against the session's
 // earlier rows, or none of its totals can be trusted as this turn's.
-func (s *Service) recordReport(ctx context.Context, tx store.Coordination, turnID string, report []agent.Usage) error {
+func RecordReport(ctx context.Context, tx store.Coordination, turnID string, report []agent.Usage, now time.Time) error {
 	var claude *claudeTotals
 	for _, u := range report {
 		if u.Provider == agent.Claude && u.SessionCumulative && u.Turn != nil {
-			decided, err := s.confirmClaudeTotals(ctx, tx, turnID, u)
+			decided, err := confirmClaudeTotals(ctx, tx, turnID, u)
 			if err != nil {
 				return err
 			}
@@ -82,29 +86,26 @@ func (s *Service) recordReport(ctx context.Context, tx store.Coordination, turnI
 		}
 	}
 	for _, u := range report {
-		if err := s.recordUsage(ctx, tx, turnID, u, claude); err != nil {
+		if err := recordUsage(ctx, tx, turnID, u, claude, now); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// RecordLostTurnUsage stores the usage of a turn the application lost, read
-// afterwards from the harness's own record. The caller has established that the
-// turn was interrupted and reported none. The counters are a lower bound
+// RecordLost stores the usage of a turn the application lost, read afterwards
+// from the harness's own record. The caller has established that the turn was
+// interrupted and reported none. The counters are a lower bound
 // (agent.Usage.Partial). Codex session totals become the baseline the session's
 // next turn is measured against, so no token is counted twice; Claude counters
 // are the turn's own and never a baseline.
-func (s *Service) RecordLostTurnUsage(ctx context.Context, turnID string, report []agent.Usage) error {
-	err := s.tx(ctx, func(tx store.Coordination) error {
-		for _, usage := range report {
-			if err := s.recordUsage(ctx, tx, turnID, usage, nil); err != nil {
-				return err
-			}
+func RecordLost(ctx context.Context, tx store.Coordination, turnID string, report []agent.Usage, now time.Time) error {
+	for _, usage := range report {
+		if err := recordUsage(ctx, tx, turnID, usage, nil, now); err != nil {
+			return err
 		}
-		return nil
-	})
-	return s.translate(ctx, "record lost turn usage", err)
+	}
+	return nil
 }
 
 // claudeTotals is the decision on one Claude report of session totals.
@@ -118,7 +119,7 @@ type claudeTotals struct {
 
 // confirmClaudeTotals checks a main model's session totals against the
 // session's earlier rows for that model.
-func (s *Service) confirmClaudeTotals(ctx context.Context, tx store.Coordination, turnID string, u agent.Usage) (claudeTotals, error) {
+func confirmClaudeTotals(ctx context.Context, tx store.Coordination, turnID string, u agent.Usage) (claudeTotals, error) {
 	base, err := sessionBaseline(ctx, tx, turnID, u)
 	if err != nil {
 		return claudeTotals{}, err
@@ -162,7 +163,7 @@ func sessionBaseline(ctx context.Context, tx store.Coordination, turnID string, 
 			base = total
 			continue
 		}
-		if r.Coverage == coordination.UsageCoveragePartial {
+		if r.Coverage == model.UsageCoveragePartial {
 			continue
 		}
 		add(&base.UncachedInput, r.UncachedInput)
@@ -186,12 +187,12 @@ func sessionBaseline(ctx context.Context, tx store.Coordination, turnID string, 
 // counted in the next report. A Claude report decided by recordReport is
 // charged only what it proves; whatever it cannot attribute leaves the row
 // PARTIAL, with unknown counters rather than guessed ones.
-func (s *Service) recordUsage(ctx context.Context, tx store.Coordination, turnID string, u agent.Usage, claude *claudeTotals) error {
+func recordUsage(ctx context.Context, tx store.Coordination, turnID string, u agent.Usage, claude *claudeTotals, now time.Time) error {
 	share := countersOf(u)
 	cumulative := ""
-	coverage := coordination.UsageCoverageComplete
+	coverage := model.UsageCoverageComplete
 	if u.Partial {
-		coverage = coordination.UsageCoveragePartial
+		coverage = model.UsageCoveragePartial
 	}
 	switch {
 	case u.Partial && !u.SessionCumulative:
@@ -205,7 +206,7 @@ func (s *Service) recordUsage(ctx context.Context, tx store.Coordination, turnID
 		case !claude.confirmed:
 			// The totals are not the session's (a compaction, for example, adds
 			// a request the stream did not show). Only proven tokens are kept.
-			share, coverage = usageCounters{}, coordination.UsageCoveragePartial
+			share, coverage = usageCounters{}, model.UsageCoveragePartial
 		case u.Turn != nil:
 			share = share.since(claude.baseline)
 			cumulative = string(encoded)
@@ -216,7 +217,7 @@ func (s *Service) recordUsage(ctx context.Context, tx store.Coordination, turnID
 				return err
 			}
 			if share.regressedFrom(base) {
-				coverage = coordination.UsageCoveragePartial
+				coverage = model.UsageCoveragePartial
 			}
 			share, cumulative = share.since(base), string(encoded)
 		}
@@ -245,7 +246,7 @@ func (s *Service) recordUsage(ctx context.Context, tx store.Coordination, turnID
 			}
 			if share.regressedFrom(before) {
 				// Unknown counters are never reported as a fully measured turn.
-				coverage = coordination.UsageCoveragePartial
+				coverage = model.UsageCoveragePartial
 			}
 			share = share.since(before)
 		}
@@ -259,9 +260,9 @@ func (s *Service) recordUsage(ctx context.Context, tx store.Coordination, turnID
 		raw = "null"
 	}
 	// An unused model keeps its row so the next report still has a baseline.
-	usage := coordination.UsageRecord{
+	usage := model.UsageRecord{
 		TurnID: turnID,
-		TurnUsageSummary: TurnUsageSummary{
+		TurnUsageSummary: model.TurnUsageSummary{
 			Provider:      string(u.Provider),
 			Model:         u.Model,
 			UncachedInput: share.UncachedInput,
@@ -277,7 +278,7 @@ func (s *Service) recordUsage(ctx context.Context, tx store.Coordination, turnID
 		NormalizationVersion: u.NormalizationVersion,
 		Raw:                  raw,
 		Cumulative:           cumulative,
-		CreatedAt:            s.now(),
+		CreatedAt:            now,
 	}
 	return tx.InsertUsage(ctx, usage)
 }

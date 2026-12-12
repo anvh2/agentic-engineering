@@ -9,8 +9,8 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -39,9 +39,9 @@ func (r *rolePreferences) read(_ context.Context, role, harness string) ([]strin
 
 func rejectAndApprove(f *execfixture.Fixture) {
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 }
 
 // Without an explicit owner override, NATIVE and LEAN both launch every turn
@@ -54,7 +54,7 @@ func TestBothProfilesKeepNativeDefaultsWithoutOwnerOverrides(t *testing.T) {
 			f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Description: testCriteria, RolePreferences: preferences.read})
 			f.SetNativeProfile(t, profile)
 			f.AssigneeAdapter().Queue(f.Implement(change))
-			f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 			f.Start(t)
 			f.Wait(t, issues.PhaseInReview)
 			for _, spec := range append(f.AssigneeAdapter().Specs(), f.ReviewerAdapter().Specs()...) {
@@ -121,7 +121,7 @@ func TestRolePreferenceChangeStartsANewSession(t *testing.T) {
 	preferences := &rolePreferences{excluded: map[string][]string{}}
 	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Description: testCriteria, RolePreferences: preferences.read})
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	rejected := f.Review(core.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil)
+	rejected := f.Review(collmodel.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil)
 	review := rejected.Do
 	rejected.Do = func(ctx context.Context, spec agent.TurnSpec) error {
 		preferences.set("Developer", "CLAUDE", "ui-ux-pro-max")
@@ -129,7 +129,7 @@ func TestRolePreferenceChangeStartsANewSession(t *testing.T) {
 	}
 	f.ReviewerAdapter().Queue(rejected)
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
 	f.Wait(t, issues.PhaseInReview)
 
@@ -174,7 +174,7 @@ func TestLaunchPreviewMatchesExecution(t *testing.T) {
 				t.Fatalf("preview %+v, %v", preview, err)
 			}
 			f.AssigneeAdapter().Queue(f.Implement(change))
-			f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 			f.Start(t)
 			f.Wait(t, issues.PhaseInReview)
 			launch := f.AssigneeAdapter().Specs()[0].Launch

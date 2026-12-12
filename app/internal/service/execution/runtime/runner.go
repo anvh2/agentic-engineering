@@ -1,6 +1,6 @@
 // Package collaboration connects the durable core, native adapter configuration
 // and native agent adapters. It owns every subprocess and evidence file.
-package collaboration
+package runtime
 
 import (
 	"context"
@@ -19,7 +19,6 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
@@ -30,9 +29,9 @@ const (
 
 // TurnStore is the collaboration policy used by the native runner.
 type TurnStore interface {
-	GetParticipantRecord(context.Context, string) (core.ParticipantRecord, error)
-	BeginTurn(context.Context, string, core.Trigger, string, string, agent.Binary, ...coordination.RunBinding) (core.TurnLease, error)
-	FinishTurn(context.Context, string, core.TurnOutcome) error
+	GetParticipantRecord(context.Context, string) (coordination.ParticipantRecord, error)
+	BeginTurn(context.Context, string, Trigger, string, string, agent.Binary, ...coordination.RunBinding) (TurnLease, error)
+	FinishTurn(context.Context, string, TurnOutcome) error
 	RecordNativeSessionID(context.Context, string, string) error
 }
 
@@ -112,7 +111,7 @@ type TurnReport struct {
 // TurnRequest describes one turn the trusted desktop runtime wants to run.
 type TurnRequest struct {
 	ParticipantID string
-	Trigger       core.Trigger
+	Trigger       Trigger
 	Prompt        string
 	// Instructions is applied only when the turn creates a native session.
 	Instructions string
@@ -334,7 +333,7 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 	if result.TelemetryDegraded != "" && r.onTelemetryDegraded != nil {
 		r.onTelemetryDegraded(kind, result.TelemetryDegraded)
 	}
-	outcome := core.TurnOutcome{
+	outcome := TurnOutcome{
 		Result:   result,
 		Resumed:  !lease.NewSession,
 		StartErr: err,

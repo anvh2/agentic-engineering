@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
@@ -34,7 +34,7 @@ func TestEffortEvidenceSeparatesRequestedFromObserved(t *testing.T) {
 		}
 		return []agent.Event{agentmock.InitEvent(agentmock.SessionID(agent.Claude, spec), "claude-haiku-4-5-20251001")}, nil
 	}
-	review := f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex))
+	review := f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex))
 	review.Observe = func(_ context.Context, spec agent.TurnSpec) ([]agent.Event, error) {
 		if spec.Effort != "xhigh" {
 			t.Fatalf("Codex effort not requested: %q", spec.Effort)
@@ -71,7 +71,7 @@ func TestEffectiveModelIsRecordedAndAMismatchIsReported(t *testing.T) {
 	implement := f.Implement(change)
 	implement.Observe = initObserver("claude-haiku-4-5-20251001")
 	f.AssigneeAdapter().Queue(implement)
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseInReview)
 
@@ -107,7 +107,7 @@ func TestEffectiveModelThatAgreesRaisesNoWarning(t *testing.T) {
 	implement := f.Implement(change)
 	implement.Observe = initObserver("claude-haiku-4-5-20251001")
 	f.AssigneeAdapter().Queue(implement)
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseInReview)
 	// An alias names a family, never a version, so agreement on the family is

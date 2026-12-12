@@ -1,6 +1,8 @@
 package issues
 
-import "github.com/anvh2/agentic-engineering/app/internal/service/core"
+import (
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+)
 
 // actionableRevision includes only the latest blocking review, never a transcript.
 // Full messages remain available through the existing unread cursor.
@@ -12,9 +14,9 @@ func actionableRevision(findings string) string {
 }
 
 // lastRequestedChanges is the latest review that requested changes, or nil.
-func lastRequestedChanges(reviews []core.Review) *core.Review {
+func lastRequestedChanges(reviews []collmodel.Review) *collmodel.Review {
 	for i := len(reviews) - 1; i >= 0; i-- {
-		if reviews[i].Verdict == core.VerdictChangesRequested {
+		if reviews[i].Verdict == collmodel.VerdictChangesRequested {
 			return &reviews[i]
 		}
 	}
@@ -24,15 +26,15 @@ func lastRequestedChanges(reviews []core.Review) *core.Review {
 // blockingReview is the review that currently blocks the change: the latest
 // review, when it requested changes. A request for changes followed by an
 // approval is superseded history, not an open finding.
-func blockingReview(reviews []core.Review) *core.Review {
-	if n := len(reviews); n > 0 && reviews[n-1].Verdict == core.VerdictChangesRequested {
+func blockingReview(reviews []collmodel.Review) *collmodel.Review {
+	if n := len(reviews); n > 0 && reviews[n-1].Verdict == collmodel.VerdictChangesRequested {
 		return &reviews[n-1]
 	}
 	return nil
 }
 
 // latestFindings quotes the review as text without interpreting verification.
-func latestFindings(reviews []core.Review) string {
+func latestFindings(reviews []collmodel.Review) string {
 	review := lastRequestedChanges(reviews)
 	if review == nil {
 		return ""

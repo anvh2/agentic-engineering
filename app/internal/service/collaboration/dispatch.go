@@ -1,8 +1,10 @@
-package core
+package collaboration
 
 import (
 	"context"
 
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -17,13 +19,13 @@ import (
 // participant or to everyone, at most DefaultReadLimit messages and maxBytes of
 // bodies (at most MaxReadPageBytes). It does not move the cursor; the caller
 // marks the messages fetched with MarkFetched once they reached the agent.
-func (s *Service) UnreadMessages(ctx context.Context, participantID string, maxBytes int) (MessagePage, error) {
+func (s *Service) UnreadMessages(ctx context.Context, participantID string, maxBytes int) (collmodel.MessagePage, error) {
 	if maxBytes <= 0 || maxBytes > MaxReadPageBytes {
 		maxBytes = MaxReadPageBytes
 	}
-	page := MessagePage{Messages: []Message{}}
+	page := collmodel.MessagePage{Messages: []collmodel.Message{}}
 	err := s.tx(ctx, func(tx store.Coordination) error {
-		page = MessagePage{Messages: []Message{}} // retries of the callback start over
+		page = collmodel.MessagePage{Messages: []collmodel.Message{}} // retries of the callback start over
 		p, err := tx.FindTurnParticipant(ctx, participantID)
 		if err != nil {
 			return err
@@ -32,7 +34,7 @@ func (s *Service) UnreadMessages(ctx context.Context, participantID string, maxB
 		if err != nil {
 			return err
 		}
-		messages, err := tx.ListInbox(ctx, Principal{ParticipantID: participantID, ObjectiveID: p.ObjectiveID, Username: p.Username},
+		messages, err := tx.ListInbox(ctx, coordination.Principal{ParticipantID: participantID, ObjectiveID: p.ObjectiveID, Username: p.Username},
 			after, DefaultReadLimit+1)
 		if err != nil {
 			return err

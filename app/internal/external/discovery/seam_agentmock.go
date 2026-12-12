@@ -2,7 +2,7 @@
 
 package discovery
 
-import model "github.com/anvh2/agentic-engineering/app/internal/models/discovery"
+import model "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 
 // mockStatus reports a signed-in harness without looking for or running a CLI,
 // so acceptance runs need neither an installation nor a login.

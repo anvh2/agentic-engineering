@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
@@ -26,7 +26,7 @@ func TestRequestAndToolEventsAreEmittedBeforeTheTurnEnds(t *testing.T) {
 	turn := f.Implement(change)
 	turn.Observe = claudeTurn("Grep", 2_000, [4]int64{5, 0, 30_000, 20}, [4]int64{5, 30_000, 500, 30}, [4]int64{5, 30_500, 400, 10})
 	f.AssigneeAdapter().Queue(turn)
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests("CODEX")))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests("CODEX")))
 	f.Start(t)
 	f.Wait(t, issues.PhaseInReview)
 	if err := recorder.Flush(t.Context()); err != nil {

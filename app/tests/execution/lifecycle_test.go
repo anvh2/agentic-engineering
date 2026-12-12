@@ -17,7 +17,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
@@ -63,7 +63,7 @@ func verification() string { return execfixture.Passed("", "go test ./...") }
 func runToReview(t *testing.T, f *execfixture.Fixture) issues.Execution {
 	t.Helper()
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
 	return f.Wait(t, issues.PhaseInReview)
 }
@@ -86,15 +86,15 @@ func TestReworkAcceptanceAndRestartInBothDirections(t *testing.T) {
 			})
 			assignee, reviewer := kindOf(tc.assignee), kindOf(tc.reviewer)
 			f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "draft\n"}, cumulativeUsage(assignee, 100, 10, ptr(0.01))))
-			f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested,
+			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested,
 				`[{"id":"AC-1","status":"FAILED","evidence":"lib.txt is unchanged"},{"id":"AC-2","status":"UNVERIFIED","evidence":""}]`,
 				nil, cumulativeUsage(reviewer, 40, 4, nil)))
 			f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(assignee, 250, 30, ptr(0.03))))
-			f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(reviewer), cumulativeUsage(reviewer, 90, 9, nil)))
+			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(reviewer), cumulativeUsage(reviewer, 90, 9, nil)))
 			f.Start(t)
 			view := f.Wait(t, issues.PhaseInReview)
 
-			if view.ReviewRounds != 2 || len(view.Reviews) != 2 || view.Reviews[0].Verdict != core.VerdictChangesRequested {
+			if view.ReviewRounds != 2 || len(view.Reviews) != 2 || view.Reviews[0].Verdict != collmodel.VerdictChangesRequested {
 				t.Fatalf("rework not recorded: rounds=%d reviews=%+v", view.ReviewRounds, view.Reviews)
 			}
 			var purposes []string
@@ -231,7 +231,7 @@ func TestStopKeepsPartialWorkAndRetryResumes(t *testing.T) {
 	}
 
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseInReview)
 	resumed := f.AssigneeAdapter().Specs()[1]
@@ -431,7 +431,7 @@ func TestIncompleteHandoffAndReviewGates(t *testing.T) {
 			queue: func(f *execfixture.Fixture) {
 				for _, content := range []string{"one\n", "two\n", "three\n"} {
 					f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": content}))
-					f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, `[]`, nil))
+					f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, `[]`, nil))
 				}
 			},
 			want:   erp.IssueReviewRounds,
@@ -486,7 +486,7 @@ func TestDirectorCommentsAndStaleApproval(t *testing.T) {
 
 	// A code change withdraws the approval until it is handed off and reviewed.
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "again\n"}))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	if _, err := f.Service.Comment(ctx, f.IssueID, uuid.NewString(), "@dev say it again"); err != nil {
 		t.Fatal(err)
 	}
@@ -598,7 +598,7 @@ func TestCurrentCheckoutDeliveryPolicy(t *testing.T) {
 func TestDeliveryReportsConflicts(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.AssigneeAdapter().Queue(f.Idle())
 	f.Start(t)
 	f.Wait(t, issues.PhaseInReview)
@@ -682,9 +682,9 @@ func TestClaudeIncreasingInvocationUsageSurvivesResume(t *testing.T) {
 	second := cumulativeUsage(agent.Claude, 250, 30, ptr(0.03))
 	second.SessionCumulative = false
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "draft\n"}, first))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"fix lib"},{"id":"AC-2","status":"UNVERIFIED"}]`, nil))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"fix lib"},{"id":"AC-2","status":"UNVERIFIED"}]`, nil))
 	f.AssigneeAdapter().Queue(f.Implement(change, second))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseInReview)
 	if len(view.Runs) != 4 || len(view.Runs[2].Usage) != 1 {

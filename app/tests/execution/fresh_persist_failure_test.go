@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -73,7 +73,7 @@ func TestFreshStartThatCannotBePersistedAbandonsNothing(t *testing.T) {
 
 	// The same stopped execution is still retryable and resumes its own session.
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Claude, 100, 10, ptr(0.02))))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	if _, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: f.IssueID}); err != nil {
 		t.Fatalf("retry after the failed fresh start: %v", err)
 	}
@@ -123,7 +123,7 @@ func TestFreshStartThatCannotSettleItsPredecessorRestoresIt(t *testing.T) {
 		t.Fatalf("durable record is %s on %s, want %s on %s", records[0].Phase, records[0].ObjectiveID, issues.PhaseStopped, stopped.ObjectiveID)
 	}
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Claude, 100, 10, ptr(0.02))))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	if _, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: f.IssueID}); err != nil {
 		t.Fatalf("retry after the failed fresh start: %v", err)
 	}

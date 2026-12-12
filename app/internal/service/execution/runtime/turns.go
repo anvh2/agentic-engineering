@@ -1,4 +1,4 @@
-package core
+package runtime
 
 import (
 	"cmp"
@@ -13,7 +13,9 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/ident"
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	obsvc "github.com/anvh2/agentic-engineering/app/internal/service/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -58,7 +60,7 @@ type TurnLease struct {
 // it from knowledge (see BuildBootstrap) and core stores it with its digest.
 func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger Trigger, prompt, instructions string, bin agent.Binary, binding ...coordination.RunBinding) (TurnLease, error) {
 	if strings.TrimSpace(prompt) == "" {
-		return TurnLease{}, invalid("prompt is required")
+		return TurnLease{}, erp.Invalidf("prompt is required")
 	}
 	token, err := newToken()
 	if err != nil {
@@ -72,7 +74,7 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 		}
 		l.ObjectiveID, l.Username, l.Agent, l.Workdir = p.ObjectiveID, p.Username, agent.Kind(p.Provider), p.Workdir
 		if p.Status != "ACTIVE" {
-			return conflict("objective is %s", p.Status)
+			return erp.Conflictf("objective is %s", p.Status)
 		}
 		now := s.now()
 		session, err := tx.FindActiveSession(ctx, participantID)
@@ -97,7 +99,7 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 			l.SessionInstructions = session.Instructions
 		}
 		l.SessionID, l.NativeSessionID = session.ID, session.NativeID
-		l.TurnID, err = newID("trn")
+		l.TurnID, err = ident.New("trn")
 		if err != nil {
 			return err
 		}
@@ -110,7 +112,7 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 		}
 		err = tx.InsertTurn(ctx, turn)
 		if errors.Is(err, store.ErrTurnRunning) {
-			return conflict("a turn is already running for %s", l.Username)
+			return erp.Conflictf("a turn is already running for %s", l.Username)
 		}
 		if err != nil {
 			return err
@@ -132,7 +134,7 @@ func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger T
 	}
 	// The credential exists only after the turn is durable, so a retried
 	// transaction never leaves one behind.
-	s.credentials.issue(l.TurnID, sha256Hex(token), s.now().Add(MaxTurnDuration))
+	s.credentials.issue(l.TurnID, ident.SHA256(token), s.now().Add(MaxTurnDuration))
 	l.Token = token
 	return l, nil
 }
@@ -196,7 +198,7 @@ func (s *Service) ResumesSession(ctx context.Context, participantID string, laun
 }
 
 func newSession(participantID string, lease TurnLease, instructions string, binary agent.Binary, now time.Time) (coordination.TurnSession, error) {
-	id, err := newID("ses")
+	id, err := ident.New("ses")
 	if err != nil {
 		return coordination.TurnSession{}, err
 	}
@@ -207,7 +209,7 @@ func newSession(participantID string, lease TurnLease, instructions string, bina
 		BinaryVersion:      binary.Version,
 		Workdir:            lease.Workdir,
 		Instructions:       instructions,
-		InstructionsDigest: sha256Hex(instructions),
+		InstructionsDigest: ident.SHA256(instructions),
 		CreatedAt:          now,
 	}
 	if lease.Agent == agent.Claude {
@@ -216,9 +218,9 @@ func newSession(participantID string, lease TurnLease, instructions string, bina
 	return session, err
 }
 
-// requireLiveTurn checks scope, revocation and expiration on the same
+// RequireLiveTurn checks scope, revocation and expiration on the same
 // connection as the protected operation.
-func (s *Service) requireLiveTurn(ctx context.Context, tx store.Coordination, p Principal) error {
+func (s *Service) RequireLiveTurn(ctx context.Context, tx store.Coordination, p coordination.Principal) error {
 	expires, issued := s.credentials.expiration(p.TurnID)
 	if !issued || !s.now().Before(expires) {
 		return erp.Unauthenticated
@@ -243,7 +245,7 @@ func (s *Service) RecordNativeSessionID(ctx context.Context, turnID, nativeID st
 func recordNativeSessionID(ctx context.Context, tx store.Coordination, turnID, nativeID string) error {
 	err := tx.UpdateNativeSession(ctx, turnID, nativeID)
 	if errors.Is(err, store.ErrStale) {
-		return conflict("session already has a different native id or the turn is not running")
+		return erp.Conflictf("session already has a different native id or the turn is not running")
 	}
 	return err
 }
@@ -312,12 +314,12 @@ func (s *Service) FinishTurn(ctx context.Context, turnID string, o TurnOutcome) 
 		}
 		err := tx.FinishTurn(ctx, finish)
 		if errors.Is(err, store.ErrStale) {
-			return conflict("turn is not running")
+			return erp.Conflictf("turn is not running")
 		}
 		if err != nil {
 			return err
 		}
-		if err := s.recordReport(ctx, tx, turnID, r.Usage); err != nil {
+		if err := obsvc.RecordReport(ctx, tx, turnID, r.Usage, now); err != nil {
 			return err
 		}
 		// A failed turn without a confirmed session may never have created one, or
@@ -336,6 +338,16 @@ func (s *Service) FinishTurn(ctx context.Context, turnID string, o TurnOutcome) 
 	return s.translate(ctx, "finish turn", err)
 }
 
+// RecordLostTurnUsage stores the usage of a turn the application lost, read
+// afterwards from the harness's own record; see obsvc.RecordLost.
+func (s *Service) RecordLostTurnUsage(ctx context.Context, turnID string, report []agent.Usage) error {
+	now := s.now()
+	err := s.tx(ctx, func(tx store.Coordination) error {
+		return obsvc.RecordLost(ctx, tx, turnID, report, now)
+	})
+	return s.translate(ctx, "record lost turn usage", err)
+}
+
 // RecoverInterrupted resolves runs left behind by a stopped application
 // before MCP starts serving requests.
 func (s *Service) RecoverInterrupted(ctx context.Context) (int, error) {
@@ -349,20 +361,20 @@ func (s *Service) RecoverInterrupted(ctx context.Context) (int, error) {
 }
 
 // Authenticate resolves a live per-turn token to a scoped principal.
-func (s *Service) Authenticate(ctx context.Context, token string) (Principal, error) {
+func (s *Service) Authenticate(ctx context.Context, token string) (coordination.Principal, error) {
 	if !strings.HasPrefix(token, tokenPrefix) || len(token) > 128 {
-		return Principal{}, erp.Unauthenticated
+		return coordination.Principal{}, erp.Unauthenticated
 	}
-	issued, ok := s.credentials.lookup(sha256Hex(token))
+	issued, ok := s.credentials.lookup(ident.SHA256(token))
 	if !ok || !s.now().Before(issued.expires) {
-		return Principal{}, erp.Unauthenticated
+		return coordination.Principal{}, erp.Unauthenticated
 	}
 	p, err := s.store.FindTurnPrincipal(ctx, issued.turnID)
 	if errors.Is(err, store.ErrMissing) {
-		return Principal{}, erp.Unauthenticated
+		return coordination.Principal{}, erp.Unauthenticated
 	}
 	if err != nil {
-		return Principal{}, s.translate(ctx, "authenticate turn", err)
+		return coordination.Principal{}, s.translate(ctx, "authenticate turn", err)
 	}
 	return p, nil
 }

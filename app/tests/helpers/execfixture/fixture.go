@@ -22,9 +22,8 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	deliveries "github.com/anvh2/agentic-engineering/app/internal/service/delivery"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
@@ -33,6 +32,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
 
 const waitTimeout = 60 * time.Second
@@ -113,7 +113,7 @@ type Fixture struct {
 	Seed
 
 	DB      *sqlite.Coordination
-	Core    *core.Service
+	Core    coretest.Services
 	Service *issues.Service
 	// Deliveries is nil unless Options.Delivery is set.
 	Deliveries *deliveries.Service
@@ -122,7 +122,7 @@ type Fixture struct {
 	Codex      *agentmock.Adapter
 
 	options  Options
-	runner   *collaboration.Runner
+	runner   *execruntime.Runner
 	events   *store.EventWriter
 	endpoint *mcp.Endpoint
 	open     bool
@@ -256,7 +256,7 @@ func (f *Fixture) start(t *testing.T) {
 	var err error
 	f.DB, err = sqlite.OpenCoordination(ctx, filepath.Join(f.Dir, "runtime.sqlite"), sqlite.DefaultConfig())
 	must(t, "open store", err)
-	f.Core = core.New(f.DB, log)
+	f.Core = coretest.NewServices(f.DB, log)
 	_, err = f.Core.RecoverInterrupted(ctx)
 	must(t, "recover interrupted turns", err)
 	url := "http://127.0.0.1:1/mcp"
@@ -271,11 +271,11 @@ func (f *Fixture) start(t *testing.T) {
 	}
 	f.events, err = store.StartEventWriter(ctx, store.DefaultEventConfig(), write)
 	must(t, "start event writer", err)
-	f.runner, err = collaboration.Start(ctx, collaboration.Config{
+	f.runner, err = execruntime.Start(ctx, execruntime.Config{
 		Service:     f.Core,
 		MCPURL:      url,
 		EvidenceDir: filepath.Join(f.Dir, "evidence"),
-		Adapters:    []collaboration.Adapter{f.Claude, f.Codex},
+		Adapters:    []execruntime.Adapter{f.Claude, f.Codex},
 		Log:         log,
 	})
 	must(t, "start turn runner", err)

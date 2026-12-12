@@ -10,14 +10,14 @@ import (
 	"github.com/go-logr/logr"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	working "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
 
 // Recovery must not start a turn, load knowledge or resolve a harness.
@@ -25,8 +25,8 @@ var errUnexpected = errors.New("recovery must not run native work")
 
 type unusedTurns struct{}
 
-func (unusedTurns) RunTurn(context.Context, collaboration.TurnRequest) (collaboration.TurnReport, error) {
-	return collaboration.TurnReport{}, errUnexpected
+func (unusedTurns) RunTurn(context.Context, execruntime.TurnRequest) (execruntime.TurnReport, error) {
+	return execruntime.TurnReport{}, errUnexpected
 }
 
 func unusedKnowledge(context.Context, team.Profile, []string) (issues.Knowledge, error) {
@@ -126,7 +126,7 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 	}()
 	cfg := issues.Config{
 		Turns:       unusedTurns{},
-		Store:       core.New(db, logr.Discard()),
+		Store:       coretest.NewServices(db, logr.Discard()),
 		Board:       db,
 		Durable:     db,
 		Events:      events,

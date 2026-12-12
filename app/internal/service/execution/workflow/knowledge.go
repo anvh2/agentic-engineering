@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 )
@@ -73,7 +73,7 @@ func initialPurpose(p *participant) string {
 // knowledgeSessionDir belongs to the worktree generation, not an individual
 // turn or retry attempt. Fresh starts get a new generation; a retry or app
 // recovery uses the same path while its native sessions remain resumable.
-func (s *Service) knowledgeSessionDir(e *execution, duty core.Duty) (string, error) {
+func (s *Service) knowledgeSessionDir(e *execution, duty coordination.Duty) (string, error) {
 	if _, err := uuid.Parse(e.uid); err != nil {
 		return "", fmt.Errorf("invalid execution identity: %w", err)
 	}

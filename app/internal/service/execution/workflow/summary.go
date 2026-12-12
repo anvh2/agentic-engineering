@@ -7,7 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
 // How a repeated rejection of unchanged content is escalated.
@@ -82,7 +83,7 @@ func disputeLines(body string) []string {
 func assigneeEvidence(view Execution, since int) int {
 	turns := map[string]bool{}
 	for _, run := range view.Runs[min(since, len(view.Runs)):] {
-		if run.Duty == core.DutyAssignee {
+		if run.Duty == coordination.DutyAssignee {
 			turns[run.TurnID] = true
 		}
 	}
@@ -167,9 +168,9 @@ func (s *Service) recordedUsage(ctx context.Context, view Execution, objectives 
 	for _, run := range view.Runs {
 		known[run.TurnID] = true
 	}
-	var turns []core.TurnSummary
+	var turns []coordination.TurnSummary
 	for _, objectiveID := range objectives {
-		recorded, err := s.store.ListTurns(ctx, objectiveID, core.MaxReadLimit)
+		recorded, err := s.store.ListTurns(ctx, objectiveID, collaboration.MaxReadLimit)
 		if err != nil {
 			return "Usage: unavailable, the recorded usage could not be read."
 		}

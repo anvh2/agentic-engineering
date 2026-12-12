@@ -18,17 +18,19 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 )
 
 // Core is deliberately defined by the consumer; every mutation must revalidate
 // the principal's live turn inside its transaction, not just at HTTP admission.
 type Core interface {
-	Authenticate(context.Context, string) (core.Principal, error)
-	SendMessage(context.Context, core.Principal, core.SendMessageInput) (core.Message, error)
-	ReadMessages(context.Context, core.Principal, int64, int) (core.MessagePage, error)
-	GetObjective(context.Context, core.Principal) (core.ObjectiveView, error)
-	SubmitReview(context.Context, core.Principal, core.SubmitReviewInput) (core.Review, error)
+	Authenticate(context.Context, string) (coordination.Principal, error)
+	SendMessage(context.Context, coordination.Principal, collaboration.SendMessageInput) (collmodel.Message, error)
+	ReadMessages(context.Context, coordination.Principal, int64, int) (collmodel.MessagePage, error)
+	GetObjective(context.Context, coordination.Principal) (coordination.ObjectiveView, error)
+	SubmitReview(context.Context, coordination.Principal, collaboration.SubmitReviewInput) (collmodel.Review, error)
 }
 
 const MaxRequestBytes = 64 << 10
@@ -97,13 +99,13 @@ func NewHandler(service Core, host string, log logr.Logger) (http.Handler, error
 	}), nil
 }
 
-func principal(req *sdk.CallToolRequest) (core.Principal, error) {
+func principal(req *sdk.CallToolRequest) (coordination.Principal, error) {
 	if req.Extra == nil || req.Extra.TokenInfo == nil {
-		return core.Principal{}, erp.Unauthenticated
+		return coordination.Principal{}, erp.Unauthenticated
 	}
-	p, ok := req.Extra.TokenInfo.Extra["principal"].(core.Principal)
+	p, ok := req.Extra.TokenInfo.Extra["principal"].(coordination.Principal)
 	if !ok {
-		return core.Principal{}, erp.Unauthenticated
+		return coordination.Principal{}, erp.Unauthenticated
 	}
 	return p, nil
 }
@@ -138,7 +140,7 @@ func publicError(err error) error {
 	return erp.Internal
 }
 
-func tool[In, Out any](s *sdk.Server, log logr.Logger, name, description string, call func(context.Context, core.Principal, In) (Out, error)) {
+func tool[In, Out any](s *sdk.Server, log logr.Logger, name, description string, call func(context.Context, coordination.Principal, In) (Out, error)) {
 	sdk.AddTool(s, &sdk.Tool{Name: name, Description: description}, func(ctx context.Context, req *sdk.CallToolRequest, in In) (_ *sdk.CallToolResult, result Out, err error) {
 		var zero Out
 		defer func() {
@@ -169,9 +171,9 @@ type readInput struct {
 	Limit int    `json:"limit,omitempty" jsonschema:"Page size, default 50, maximum 200"`
 }
 type reviewInput struct {
-	Verdict      core.Verdict `json:"verdict" jsonschema:"APPROVED or CHANGES_REQUESTED (lower case is accepted); a verdict is never Director acceptance"`
-	Summary      string       `json:"summary" jsonschema:"Findings, at most 4 KiB"`
-	Verification string       `json:"verification" jsonschema:"Commands you ran and their observed results, at most 4 KiB"`
+	Verdict      collmodel.Verdict `json:"verdict" jsonschema:"APPROVED or CHANGES_REQUESTED (lower case is accepted); a verdict is never Director acceptance"`
+	Summary      string            `json:"summary" jsonschema:"Findings, at most 4 KiB"`
+	Verification string            `json:"verification" jsonschema:"Commands you ran and their observed results, at most 4 KiB"`
 }
 
 // objectiveInput takes no arguments: an agent reads only its own objective.
@@ -204,9 +206,9 @@ type (
 		HasMore   bool           `json:"has_more"`
 	}
 	reviewReceipt struct {
-		ID        string       `json:"id"`
-		Verdict   core.Verdict `json:"verdict"`
-		CreatedAt string       `json:"created_at"`
+		ID        string            `json:"id"`
+		Verdict   collmodel.Verdict `json:"verdict"`
+		CreatedAt string            `json:"created_at"`
 	}
 )
 
@@ -221,55 +223,55 @@ func receiptOf[T, R any](project func(T) R) func(T, error) (R, error) {
 }
 
 var (
-	messageReceiptOf = receiptOf(func(m core.Message) messageReceipt {
+	messageReceiptOf = receiptOf(func(m collmodel.Message) messageReceipt {
 		return messageReceipt{Seq: m.Seq, ID: m.ID, To: m.To, CreatedAt: m.CreatedAt}
 	})
-	inboxPageOf = receiptOf(func(page core.MessagePage) inboxPage {
+	inboxPageOf = receiptOf(func(page collmodel.MessagePage) inboxPage {
 		out := inboxPage{Messages: make([]inboxMessage, len(page.Messages)), NextAfter: page.NextAfter, HasMore: page.HasMore}
 		for i, m := range page.Messages {
 			out.Messages[i] = inboxMessage{Seq: m.Seq, ID: m.ID, From: m.From, To: m.To, Body: m.Body, CreatedAt: m.CreatedAt}
 		}
 		return out
 	})
-	reviewReceiptOf = receiptOf(func(r core.Review) reviewReceipt {
+	reviewReceiptOf = receiptOf(func(r collmodel.Review) reviewReceipt {
 		return reviewReceipt{ID: r.ID, Verdict: r.Verdict, CreatedAt: r.CreatedAt}
 	})
 )
 
 func registerTools(s *sdk.Server, c Core, log logr.Logger) {
-	tool(s, log, "send_message", "Persist a scoped message. Delivery does not imply model attention or approval. Returns a receipt without the body.", func(ctx context.Context, p core.Principal, in sendInput) (messageReceipt, error) {
-		if len(in.Body) == 0 || len(in.Body) > core.MaxMessageBytes || len(in.IdempotencyKey) == 0 || len(in.IdempotencyKey) > core.MaxIdempotencyKeyBytes || len(in.To) > 128 {
+	tool(s, log, "send_message", "Persist a scoped message. Delivery does not imply model attention or approval. Returns a receipt without the body.", func(ctx context.Context, p coordination.Principal, in sendInput) (messageReceipt, error) {
+		if len(in.Body) == 0 || len(in.Body) > collaboration.MaxMessageBytes || len(in.IdempotencyKey) == 0 || len(in.IdempotencyKey) > collaboration.MaxIdempotencyKeyBytes || len(in.To) > 128 {
 			return messageReceipt{}, erp.InvalidArgument
 		}
-		return messageReceiptOf(c.SendMessage(ctx, p, core.SendMessageInput{To: in.To, Body: in.Body, IdempotencyKey: in.IdempotencyKey}))
+		return messageReceiptOf(c.SendMessage(ctx, p, collaboration.SendMessageInput{To: in.To, Body: in.Body, IdempotencyKey: in.IdempotencyKey}))
 	})
-	tool(s, log, "read_messages", "Read a bounded message page. Fetched is not acknowledged or acted upon; messages remain replayable.", func(ctx context.Context, p core.Principal, in readInput) (inboxPage, error) {
-		after := core.AfterUnread
+	tool(s, log, "read_messages", "Read a bounded message page. Fetched is not acknowledged or acted upon; messages remain replayable.", func(ctx context.Context, p coordination.Principal, in readInput) (inboxPage, error) {
+		after := collaboration.AfterUnread
 		if in.After != nil {
 			after = *in.After
 		}
-		if (in.After != nil && after < 0) || in.Limit < 0 || in.Limit > core.MaxReadLimit {
+		if (in.After != nil && after < 0) || in.Limit < 0 || in.Limit > collaboration.MaxReadLimit {
 			return inboxPage{}, erp.InvalidArgument
 		}
 		return inboxPageOf(c.ReadMessages(ctx, p, after, in.Limit))
 	})
-	tool(s, log, "get_objective", "Read your objective and its participants.", func(ctx context.Context, p core.Principal, _ objectiveInput) (core.ObjectiveView, error) {
+	tool(s, log, "get_objective", "Read your objective and its participants.", func(ctx context.Context, p coordination.Principal, _ objectiveInput) (coordination.ObjectiveView, error) {
 		return c.GetObjective(ctx, p)
 	})
-	tool(s, log, "submit_review", "Reviewer only: record your independent verdict on the submitted work and send it to the assignee. Returns a receipt without the findings.", func(ctx context.Context, p core.Principal, in reviewInput) (reviewReceipt, error) {
+	tool(s, log, "submit_review", "Reviewer only: record your independent verdict on the submitted work and send it to the assignee. Returns a receipt without the findings.", func(ctx context.Context, p coordination.Principal, in reviewInput) (reviewReceipt, error) {
 		if in.Summary == "" || in.Verification == "" {
 			return reviewReceipt{}, erp.InvalidArgument
 		}
-		if len(in.Summary) > core.MaxSummaryBytes {
-			return reviewReceipt{}, limitError{field: "summary", size: len(in.Summary), limit: core.MaxSummaryBytes}
+		if len(in.Summary) > collaboration.MaxSummaryBytes {
+			return reviewReceipt{}, limitError{field: "summary", size: len(in.Summary), limit: collaboration.MaxSummaryBytes}
 		}
-		if len(in.Verification) > core.MaxSummaryBytes {
-			return reviewReceipt{}, limitError{field: "verification", size: len(in.Verification), limit: core.MaxSummaryBytes}
+		if len(in.Verification) > collaboration.MaxSummaryBytes {
+			return reviewReceipt{}, limitError{field: "verification", size: len(in.Verification), limit: collaboration.MaxSummaryBytes}
 		}
-		if in.Verdict != core.VerdictApproved && in.Verdict != core.VerdictChangesRequested {
+		if in.Verdict != collmodel.VerdictApproved && in.Verdict != collmodel.VerdictChangesRequested {
 			return reviewReceipt{}, erp.InvalidArgument
 		}
-		return reviewReceiptOf(c.SubmitReview(ctx, p, core.SubmitReviewInput{Verdict: in.Verdict, Summary: in.Summary, Verification: in.Verification}))
+		return reviewReceiptOf(c.SubmitReview(ctx, p, collaboration.SubmitReviewInput{Verdict: in.Verdict, Summary: in.Summary, Verification: in.Verification}))
 	})
 }
 

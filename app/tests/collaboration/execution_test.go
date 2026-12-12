@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
@@ -57,9 +57,9 @@ func TestWorkflowOverRealMCPInBothDirections(t *testing.T) {
 				}
 				return execfixture.WriteFiles(spec, map[string]string{"0/hello.txt": "draft\n"})
 			}})
-			f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
+			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
 			f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "after\n", "1/lib.txt": "v2\n"}))
-			f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, execfixture.Passed("", "go test ./..."),
+			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, execfixture.Passed("", "go test ./..."),
 				agentmock.CommandEvents(tc.kind, 1, "go test ./...", true)))
 			f.Start(t)
 

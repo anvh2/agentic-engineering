@@ -6,8 +6,8 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	serviceteam "github.com/anvh2/agentic-engineering/app/internal/service/team"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -47,7 +47,7 @@ func TestHardBudgetStopsBeforeTheNextTurnAndResumesAfterARaise(t *testing.T) {
 	}
 
 	f.SetBudget(t, 1000, configuration.BudgetEnforcementHard)
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)
 	done := f.Wait(t, issues.PhaseInReview)
@@ -63,7 +63,7 @@ func TestWarnBudgetReportsAndNeverStops(t *testing.T) {
 	f.SetBudget(t, 4, configuration.BudgetEnforcementWarn)
 	assignee := kindOf(f.Harnesses.AssigneeHarness)
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(assignee, 100, 10, ptr(0.05))))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
 	view := f.Wait(t, issues.PhaseInReview)
 	if entries := budgetEntries(view); len(entries) != 1 || !strings.Contains(entries[0], "warn only") {
@@ -90,7 +90,7 @@ func TestHardBudgetWithoutReportedCostStopsInsteadOfPretendingToProtect(t *testi
 		t.Fatalf("unmeasurable spend must be said, not silently ignored: %v", entries)
 	}
 	f.SetBudget(t, 4, configuration.BudgetEnforcementWarn)
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)
 	f.Wait(t, issues.PhaseInReview)

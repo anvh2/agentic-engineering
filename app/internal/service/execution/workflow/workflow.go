@@ -16,8 +16,9 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	coordination "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
@@ -137,10 +138,10 @@ func (s *Service) next(e *execution) (step, error) {
 	if !e.submitted {
 		return stepImplement, nil
 	}
-	if len(e.pending[core.DutyAssignee]) > 0 {
+	if len(e.pending[coordination.DutyAssignee]) > 0 {
 		return stepAnswerAssignee, nil
 	}
-	if e.verdict != core.VerdictApproved || len(e.pending[core.DutyReviewer]) > 0 {
+	if e.verdict != collmodel.VerdictApproved || len(e.pending[coordination.DutyReviewer]) > 0 {
 		return stepReview, nil
 	}
 	e.transition(PhaseInReview, "Waiting for the Director")
@@ -181,7 +182,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 	if err := s.progress(e, PhasePreparing, "Loading engineering knowledge"); err != nil {
 		return err
 	}
-	snapshots := make(map[core.Duty]ExecutionContextPreview, len(members))
+	snapshots := make(map[coordination.Duty]ExecutionContextPreview, len(members))
 	build, buildParent := s.startStep(e, "CONTEXT", "context.build", nil)
 	for _, p := range members {
 		knowledge, err := s.knowledge(ctx, p.profile, dirs)
@@ -243,9 +244,9 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 		return err
 	}
 
-	input := core.ObjectiveInput{ExecutionUID: e.uid}
+	input := execruntime.ObjectiveInput{ExecutionUID: e.uid}
 	for _, p := range members {
-		input.Participants = append(input.Participants, core.ParticipantInput{
+		input.Participants = append(input.Participants, execruntime.ParticipantInput{
 			Agent:         strings.ToUpper(p.profile.Harness),
 			AgentID:       p.profile.ID,
 			Name:          p.profile.Name,
@@ -393,7 +394,7 @@ func (s *Service) deliverQueued(ctx context.Context, e *execution) error {
 		// an earlier objective already holds the request, this returns that
 		// message and the new sessions still receive the comment below.
 		message, err := s.store.PostIssueMessage(ctx, objectiveID, to, comment.Body, comment.ID,
-			coordination.MessageBinding{IssueUID: e.request.IssueID, Attempt: cmp.Or(comment.Attempt, attempt)})
+			collmodel.MessageBinding{IssueUID: e.request.IssueID, Attempt: cmp.Or(comment.Attempt, attempt)})
 		if err != nil {
 			logger.Error(err, "Store.PostIssueMessage")
 			return fmt.Errorf("deliver Director comment: %w", err)
@@ -418,7 +419,7 @@ func (s *Service) deliverQueued(ctx context.Context, e *execution) error {
 // implement runs the assignee on the change, captures it and hands it off.
 func (s *Service) implement(ctx context.Context, e *execution) error {
 	s.mu.Lock()
-	revising := e.verdict == core.VerdictChangesRequested
+	revising := e.verdict == collmodel.VerdictChangesRequested
 	s.mu.Unlock()
 	purpose, phase, prompt := purposeImplement, PhaseImplementing, implementPrompt(e)
 	if revising {
@@ -483,7 +484,7 @@ func (s *Service) withdrawIfChanged(e *execution, reviewed []string) bool {
 // captured snapshot: the runtime sends the reviewer the message, once. Only a
 // turn that succeeded reaches it, and only a captured change is handed off. A
 // response that reports a blocker hands nothing over.
-func (s *Service) handOff(ctx context.Context, e *execution, report collaboration.TurnReport) error {
+func (s *Service) handOff(ctx context.Context, e *execution, report execruntime.TurnReport) error {
 	if reason, blocked := blocker(report.FinalText); blocked {
 		return escalation{fmt.Errorf("%w: %s: %s", erp.IssueHandoffIncomplete, e.assignee.profile.Name, quote(reason, maxBlockerBytes))}
 	}
@@ -501,7 +502,7 @@ func (s *Service) handOff(ctx context.Context, e *execution, report collaboratio
 		return fmt.Errorf("%w: %s", erp.IssueNoChange, e.assignee.profile.Name)
 	}
 	text := handoffText(report.FinalText)
-	err := s.store.HandOff(ctx, core.HandoffInput{
+	err := s.store.HandOff(ctx, collaboration.HandoffInput{
 		ObjectiveID: e.view.ObjectiveID, TurnID: report.TurnID, Reviewer: e.reviewer.profile.Username,
 		Body: "Handoff: snapshot " + strings.Join(snapshots, ", ") + "\n\n" + text,
 	})
@@ -511,7 +512,7 @@ func (s *Service) handOff(ctx context.Context, e *execution, report collaboratio
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e.submitted, e.verdict, e.view.ApprovedReview = true, "", ""
-	e.view.Submission = quote(text, core.MaxSummaryBytes-len("…"))
+	e.view.Submission = quote(text, collaboration.MaxSummaryBytes-len("…"))
 	s.recordLocked(e, "handoff", e.assignee.profile.Name, "Handed off the implementation to @"+e.reviewer.profile.Username)
 	return s.persistLocked(e)
 }
@@ -607,7 +608,7 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 		commits[i] = r.SnapshotCommit
 	}
 	trees := slices.Clone(e.trees)
-	answering := e.verdict == core.VerdictApproved
+	answering := e.verdict == collmodel.VerdictApproved
 	previous := slices.Clone(e.lastReviewed)
 	// The content the reviewer rejected last, resubmitted unchanged: the
 	// assignee disputed the findings, added evidence, or did nothing.
@@ -688,11 +689,11 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 		return nil
 	}
 	var deliveries []workspace.Delivery
-	if verdict.Verdict == core.VerdictApproved {
+	if verdict.Verdict == collmodel.VerdictApproved {
 		deliveries = s.assessDelivery(ctx, e)
 	}
 	var lastMessage int64
-	if verdict.Verdict == core.VerdictChangesRequested {
+	if verdict.Verdict == collmodel.VerdictChangesRequested {
 		if lastMessage, err = s.lastMessage(ctx, e); err != nil {
 			return err
 		}
@@ -701,7 +702,7 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	defer s.mu.Unlock()
 	e.view.ReviewRounds++
 	e.verdict = verdict.Verdict
-	if verdict.Verdict == core.VerdictApproved {
+	if verdict.Verdict == collmodel.VerdictApproved {
 		e.view.ApprovedReview = verdict.ID
 		e.rejection = nil
 		e.recordDelivery(deliveries)
@@ -742,7 +743,7 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 
 // reviewTurn runs one reviewer turn and returns the verdict that turn
 // recorded, or nil when it recorded none.
-func (s *Service) reviewTurn(ctx context.Context, e *execution, phase Phase, purpose, prompt, continued string) (*core.Review, error) {
+func (s *Service) reviewTurn(ctx context.Context, e *execution, phase Phase, purpose, prompt, continued string) (*collmodel.Review, error) {
 	report, err := s.turn(ctx, e, &e.reviewer, phase, purpose, prompt, continued)
 	if err != nil {
 		return nil, err
@@ -862,9 +863,9 @@ func (s *Service) lastMessage(ctx context.Context, e *execution) (int64, error) 
 // every assignee turn the actual worktree change is captured. continued, when
 // not empty, is a shorter prompt that relies on the participant's native
 // session; it replaces prompt only when that session will be resumed.
-func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase Phase, purpose, prompt, continued string) (result collaboration.TurnReport, resultErr error) {
+func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase Phase, purpose, prompt, continued string) (result execruntime.TurnReport, resultErr error) {
 	logger := s.log.WithName("Service.turn").WithValues("issue_id", e.request.IssueID, "agent_id", p.profile.ID, "purpose", purpose)
-	var none collaboration.TurnReport
+	var none execruntime.TurnReport
 	if err := s.progress(e, phase, fmt.Sprintf("%s: %s", p.profile.Name, purpose)); err != nil {
 		return none, err
 	}
@@ -904,7 +905,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		if err := c.VerifyBinding(ctx); err != nil {
 			return none, fmt.Errorf("%w: %w", erp.IssueWorkspaceChanged, err)
 		}
-		if p.duty == core.DutyAssignee && e.request.CommitPolicy == working.NoCommits {
+		if p.duty == coordination.DutyAssignee && e.request.CommitPolicy == working.NoCommits {
 			if err := c.VerifyNoCommits(ctx); err != nil {
 				return none, fmt.Errorf("%w: %w", erp.IssueCommitPolicy, err)
 			}
@@ -981,7 +982,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		return none, err
 	}
 	access := agent.AccessImplement
-	if p.duty == core.DutyReviewer {
+	if p.duty == coordination.DutyReviewer {
 		access = agent.AccessReview
 	}
 
@@ -1005,9 +1006,9 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	})
 	stopHeartbeat := s.startHeartbeat(ctx, e)
 	turnCtx, guard := guardTurn(ctx, agent.Kind(strings.ToUpper(p.profile.Harness)), s.limits)
-	report, err := s.turns.RunTurn(turnCtx, collaboration.TurnRequest{
+	report, err := s.turns.RunTurn(turnCtx, execruntime.TurnRequest{
 		ParticipantID: p.id,
-		Trigger:       core.TriggerHuman,
+		Trigger:       execruntime.TriggerHuman,
 		Prompt:        prompt,
 		Instructions:  instructionText,
 		Binary:        binary,
@@ -1137,7 +1138,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		turnContext{parts: parts, fingerprint: contextFingerprint(instructionText, prompt)}, selected, snap)
 
 	var captureErr error
-	if p.duty == core.DutyAssignee {
+	if p.duty == coordination.DutyAssignee {
 		// Capture partial work even when the turn was stopped or failed.
 		captureCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), captureTimeout)
 		defer cancel()
@@ -1271,7 +1272,7 @@ func (s *Service) appendObservations(e *execution, p *participant, turnID string
 	return len(observations) > 0
 }
 
-func (s *Service) finishRun(e *execution, p *participant, turnID string, report collaboration.TurnReport, runErr error) error {
+func (s *Service) finishRun(e *execution, p *participant, turnID string, report execruntime.TurnReport, runErr error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state, message := report.State, report.Error
@@ -1395,7 +1396,7 @@ func projectName(req StartRequest) string {
 
 func instructions(e *execution, p *participant, k Knowledge, snap ExecutionContextPreview) string {
 	peer, duty, peerDuty := &e.reviewer, "ASSIGNEE (implementation)", "independent reviewer"
-	if p.duty == core.DutyReviewer {
+	if p.duty == coordination.DutyReviewer {
 		peer, duty, peerDuty = &e.assignee, "INDEPENDENT REVIEWER", "assignee"
 	}
 	var repositories strings.Builder
@@ -1421,7 +1422,7 @@ Rules:
 		peer.profile.Name, peer.profile.Username, peerDuty,
 		repositories.String(), e.request.CommitPolicy, bindingNotice)
 
-	if p.duty == core.DutyAssignee && agent.Kind(strings.ToUpper(p.profile.Harness)) == agent.Codex {
+	if p.duty == coordination.DutyAssignee && agent.Kind(strings.ToUpper(p.profile.Harness)) == agent.Codex {
 		base.WriteString(codexGitMetadataRule)
 	}
 	if snap.EffectiveInstructions != "" {
@@ -1469,7 +1470,7 @@ func recoveryPrompt(e *execution) string {
 			remaining--
 		}
 	}
-	if e.verdict == core.VerdictChangesRequested {
+	if e.verdict == collmodel.VerdictChangesRequested {
 		prompt.WriteString("- The reviewer requested changes. Read the findings with read_messages.\n")
 	}
 	return prompt.String()

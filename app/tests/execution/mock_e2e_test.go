@@ -16,8 +16,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	collaboration "github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	issues "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	teamSvc "github.com/anvh2/agentic-engineering/app/internal/service/team"
@@ -26,6 +27,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
 
 type mockHarness struct {
@@ -140,7 +142,7 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		}
 	}()
 
-	coreSvc := core.New(coord, logr.Discard())
+	coreSvc := coretest.NewServices(coord, logr.Discard())
 	events, err := store.StartEventWriter(ctx, store.DefaultEventConfig(), coord.WriteExecutionEvents)
 	if err != nil {
 		t.Fatal(err)
@@ -318,8 +320,8 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 					return errors.New("review workspace does not contain the expected implementation")
 				}
 			}
-			_, err = coreSvc.SubmitReview(ctx, principal, core.SubmitReviewInput{
-				Verdict:      core.VerdictApproved,
+			_, err = coreSvc.SubmitReview(ctx, principal, collaboration.SubmitReviewInput{
+				Verdict:      collmodel.VerdictApproved,
 				Summary:      "Verified changes in both repositories.",
 				Verification: `[{"id":"AC-1","status":"PASSED","evidence":"Read hello.txt (after) and lib.txt (v2) in the independent review worktrees."}]`,
 			})
@@ -327,11 +329,11 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		},
 	}
 
-	runner, err := collaboration.Start(ctx, collaboration.Config{
+	runner, err := execruntime.Start(ctx, execruntime.Config{
 		Service:     coreSvc,
 		MCPURL:      "http://127.0.0.1:0/mcp",
 		EvidenceDir: filepath.Join(dir, "evidence"),
-		Adapters:    []collaboration.Adapter{claudeAdapter, codexAdapter},
+		Adapters:    []execruntime.Adapter{claudeAdapter, codexAdapter},
 		Log:         logr.Discard(),
 	})
 	if err != nil {
