@@ -10,14 +10,14 @@ import (
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
-type unavailableSpendStore struct{ Store }
+type unavailableSpendStore struct{ Runtime }
 
 func (unavailableSpendStore) ObjectiveSpend(context.Context, string) (observability.SpendTotals, error) {
 	return observability.SpendTotals{}, errors.New("sqlite unavailable")
 }
 
 func TestHardBudgetStopsWhenSpendPersistenceCannotBeRead(t *testing.T) {
-	s := &Service{store: unavailableSpendStore{}, settings: func(context.Context) (configuration.DesktopSettings, error) {
+	s := &Service{runtime: unavailableSpendStore{}, settings: func(context.Context) (configuration.DesktopSettings, error) {
 		return configuration.DesktopSettings{BudgetCents: 100, BudgetEnforcement: configuration.BudgetEnforcementHard}, nil
 	}}
 	e := &execution{}

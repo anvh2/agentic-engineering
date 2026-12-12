@@ -58,25 +58,16 @@ type Turns interface {
 	RunTurn(context.Context, execruntime.TurnRequest) (execruntime.TurnReport, error)
 }
 
-// Store is the part of the collaboration store this service uses.
-type Store interface {
+// Runtime is the execution runtime's record of an execution's generations:
+// their participants, native sessions, turns and acceptance.
+type Runtime interface {
 	CreateObjective(ctx context.Context, in execruntime.ObjectiveInput) (execruntime.ObjectiveRecord, error)
-	// PostIssueMessage writes a Director message of the issue conversation, once
-	// per client request, attributed to the attempt it names.
-	PostIssueMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string, binding collmodel.MessageBinding) (collmodel.Message, error)
-	ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]collmodel.Message, error)
-	ListReviews(ctx context.Context, objectiveID string) ([]collmodel.Review, error)
 	ListTurns(ctx context.Context, objectiveID string, limit int) ([]coordination.TurnSummary, error)
 	ObjectiveSpend(ctx context.Context, objectiveID string) (observability.SpendTotals, error)
 	ResumesSession(ctx context.Context, participantID string, launch execruntime.SessionLaunch) (bool, error)
 	// RecordLostTurnUsage stores the usage of an interrupted turn read from the
 	// harness's record; see runtime.Service.RecordLostTurnUsage.
 	RecordLostTurnUsage(ctx context.Context, turnID string, report []agent.Usage) error
-	// HandOff, UnreadMessages and MarkFetched let the runtime do and supply what
-	// it already holds instead of the agent calling for it; see core.
-	HandOff(ctx context.Context, in collaboration.HandoffInput) error
-	UnreadMessages(ctx context.Context, participantID string, maxBytes int) (collmodel.MessagePage, error)
-	MarkFetched(ctx context.Context, participantID string, seq int64) error
 	// SettleObjective closes the sessions of a generation that is over for
 	// good; see runtime.Service.SettleObjective.
 	SettleObjective(ctx context.Context, objectiveID string) error
@@ -87,6 +78,21 @@ type Store interface {
 	// ObjectiveStatus reads it back after a restart. See runtime.Service.
 	AcceptObjective(ctx context.Context, objectiveID, approvedReview string) error
 	ObjectiveStatus(ctx context.Context, objectiveID string) (string, error)
+}
+
+// Mailbox is the conversation between the participants of a generation and the
+// Director.
+type Mailbox interface {
+	// PostIssueMessage writes a Director message of the issue conversation, once
+	// per client request, attributed to the attempt it names.
+	PostIssueMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string, binding collmodel.MessageBinding) (collmodel.Message, error)
+	ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]collmodel.Message, error)
+	ListReviews(ctx context.Context, objectiveID string) ([]collmodel.Review, error)
+	// HandOff, UnreadMessages and MarkFetched let the runtime do and supply what
+	// it already holds instead of the agent calling for it; see core.
+	HandOff(ctx context.Context, in collaboration.HandoffInput) error
+	UnreadMessages(ctx context.Context, participantID string, maxBytes int) (collmodel.MessagePage, error)
+	MarkFetched(ctx context.Context, participantID string, seq int64) error
 }
 
 // Records is the durable state of executions and of the delivery of the
@@ -103,7 +109,8 @@ type HarnessResolver func(ctx context.Context, harness, model string) (agent.Bin
 // Config wires a Service.
 type Config struct {
 	Turns       Turns
-	Store       Store
+	Runtime     Runtime
+	Mailbox     Mailbox
 	Board       BoardStore
 	Durable     Records
 	Events      *store.EventWriter
@@ -139,7 +146,8 @@ type Config struct {
 // execution has its own worktrees, objective, sessions and worker.
 type Service struct {
 	turns          Turns
-	store          Store
+	runtime        Runtime
+	mailbox        Mailbox
 	board          BoardStore
 	durable        Records
 	events         *store.EventWriter
@@ -254,8 +262,8 @@ type execution struct {
 
 // New returns a Service whose workers live within ctx.
 func New(ctx context.Context, cfg Config) (*Service, error) {
-	if cfg.Turns == nil || cfg.Store == nil || cfg.Board == nil || cfg.Durable == nil || cfg.Events == nil || cfg.Agents == nil || cfg.Knowledge == nil || cfg.Harness == nil {
-		return nil, errors.New("issue service requires turns, store, agents, knowledge and harness")
+	if cfg.Turns == nil || cfg.Runtime == nil || cfg.Mailbox == nil || cfg.Board == nil || cfg.Durable == nil || cfg.Events == nil || cfg.Agents == nil || cfg.Knowledge == nil || cfg.Harness == nil {
+		return nil, errors.New("issue service requires turns, runtime, mailbox, agents, knowledge and harness")
 	}
 	if !filepath.IsAbs(cfg.EvidenceDir) {
 		return nil, errors.New("issue evidence directory must be absolute")
@@ -282,7 +290,8 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 		launcher:       runtime.NewLauncher(cfg.Settings, cfg.RolePreferences),
 		deliveries:     cfg.Deliveries,
 		turns:          cfg.Turns,
-		store:          cfg.Store,
+		runtime:        cfg.Runtime,
+		mailbox:        cfg.Mailbox,
 		board:          cfg.Board,
 		durable:        cfg.Durable,
 		events:         cfg.Events,
@@ -528,7 +537,7 @@ func (s *Service) settleObjectives(ctx context.Context, objectiveIDs ...string) 
 		if id == "" {
 			continue
 		}
-		if err := s.store.SettleObjective(ctx, id); err != nil {
+		if err := s.runtime.SettleObjective(ctx, id); err != nil {
 			s.log.Error(err, "settle objective", "objective_id", id)
 			return err
 		}
@@ -785,7 +794,7 @@ func (s *Service) comment(ctx context.Context, issueID, requestID, body string, 
 	}
 	// The message is created once and attributed at creation: a repeated
 	// request finds the original, whichever objective holds it.
-	message, err := s.store.PostIssueMessage(ctx, objectiveID, to, body, requestID,
+	message, err := s.mailbox.PostIssueMessage(ctx, objectiveID, to, body, requestID,
 		collmodel.MessageBinding{IssueUID: issueID, Attempt: e.view.Attempt})
 	if err != nil {
 		logger.Error(err, "Store.PostIssueMessage")
@@ -940,7 +949,7 @@ func (s *Service) accept(ctx context.Context, e *execution, note string) (result
 	trees := slices.Clone(e.trees)
 	s.mu.Unlock()
 
-	reviews, err := s.store.ListReviews(ctx, objectiveID)
+	reviews, err := s.mailbox.ListReviews(ctx, objectiveID)
 	if err != nil {
 		return err
 	}
@@ -953,7 +962,7 @@ func (s *Service) accept(ctx context.Context, e *execution, note string) (result
 	deliveries := s.assessDelivery(ctx, e)
 	// One transaction records the acceptance and settles the objective, closing
 	// its sessions: nothing resumes them again.
-	if err := s.store.AcceptObjective(ctx, objectiveID, approved); err != nil {
+	if err := s.runtime.AcceptObjective(ctx, objectiveID, approved); err != nil {
 		return err
 	}
 	if err := s.settleAccepted(e); err != nil {
@@ -985,12 +994,12 @@ func (s *Service) reconcileSettlement(ctx context.Context, e *execution) error {
 	if e.view.Phase == PhaseAccepted {
 		// Acceptance settles its objective in the same transaction; an objective
 		// an earlier version left open is settled here. Settling is idempotent.
-		status, err := s.store.ObjectiveStatus(ctx, e.view.ObjectiveID)
+		status, err := s.runtime.ObjectiveStatus(ctx, e.view.ObjectiveID)
 		if err != nil {
 			return err
 		}
 		if status != execruntime.ObjectiveDone {
-			if err := s.store.SettleAccepted(ctx, e.view.ObjectiveID); err != nil {
+			if err := s.runtime.SettleAccepted(ctx, e.view.ObjectiveID); err != nil {
 				s.log.Error(err, "settle accepted objective", "objective_id", e.view.ObjectiveID)
 				return err
 			}
@@ -1128,7 +1137,7 @@ func (s *Service) refreshObjectives() {
 func (s *Service) hydrate(ctx context.Context, view Execution, history []string, withMessages bool) (Execution, error) {
 	var earlier []coordination.TurnSummary
 	for _, objectiveID := range history {
-		turns, err := s.store.ListTurns(ctx, objectiveID, collaboration.MaxReadLimit)
+		turns, err := s.runtime.ListTurns(ctx, objectiveID, collaboration.MaxReadLimit)
 		if err != nil {
 			return view, err
 		}
@@ -1141,7 +1150,7 @@ func (s *Service) hydrate(ctx context.Context, view Execution, history []string,
 	}
 	var err error
 	if withMessages {
-		messages, err := s.store.ListMessages(ctx, view.ObjectiveID, 0, 0)
+		messages, err := s.mailbox.ListMessages(ctx, view.ObjectiveID, 0, 0)
 		if err != nil {
 			return view, err
 		}
@@ -1155,11 +1164,11 @@ func (s *Service) hydrate(ctx context.Context, view Execution, history []string,
 			})
 		}
 	}
-	if view.Reviews, err = s.store.ListReviews(ctx, view.ObjectiveID); err != nil {
+	if view.Reviews, err = s.mailbox.ListReviews(ctx, view.ObjectiveID); err != nil {
 
 		return view, err
 	}
-	turns, err := s.store.ListTurns(ctx, view.ObjectiveID, collaboration.MaxReadLimit)
+	turns, err := s.runtime.ListTurns(ctx, view.ObjectiveID, collaboration.MaxReadLimit)
 	if err != nil {
 		return view, err
 	}

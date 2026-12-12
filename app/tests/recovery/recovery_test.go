@@ -127,9 +127,11 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 			t.Error(err)
 		}
 	}()
+	services := coretest.NewServices(db, logr.Discard())
 	cfg := issues.Config{
 		Turns:       unusedTurns{},
-		Store:       coretest.NewServices(db, logr.Discard()),
+		Runtime:     services.Runtime,
+		Mailbox:     services.Mailbox,
 		Board:       db,
 		Durable:     db,
 		Events:      events,

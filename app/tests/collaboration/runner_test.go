@@ -24,7 +24,7 @@ func TestRealSocketAuthenticationSingleFlightAndRevocation(t *testing.T) {
 	ctx := context.Background()
 	fixture := coretest.New(t)
 	service := fixture.Service
-	endpoint, err := mcp.Start(ctx, service, logr.Discard())
+	endpoint, err := mcp.Start(ctx, service.Runtime, service.Mailbox, logr.Discard())
 	if err != nil {
 		t.Fatalf("start loopback MCP: %v", err)
 	}

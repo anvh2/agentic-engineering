@@ -14,7 +14,7 @@ import (
 )
 
 type settlementFailureStore struct {
-	issues.Store
+	issues.Runtime
 	fail *atomic.Bool
 }
 
@@ -22,7 +22,7 @@ func (s settlementFailureStore) SettleObjective(ctx context.Context, id string) 
 	if s.fail.Load() {
 		return errors.New("injected settlement failure")
 	}
-	return s.Store.SettleObjective(ctx, id)
+	return s.Runtime.SettleObjective(ctx, id)
 }
 
 func approvedRun(t *testing.T, f *execfixture.Fixture) issues.Execution {
@@ -137,8 +137,8 @@ func TestSettleRefusesARunningTurn(t *testing.T) {
 // fails cannot leave an accepted objective open.
 func TestAcceptSettlesTheObjectiveInTheSameTransaction(t *testing.T) {
 	var fail atomic.Bool
-	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Store: func(s issues.Store) issues.Store {
-		return settlementFailureStore{Store: s, fail: &fail}
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Runtime: func(s issues.Runtime) issues.Runtime {
+		return settlementFailureStore{Runtime: s, fail: &fail}
 	}})
 	view := approvedRun(t, f)
 	fail.Store(true)
@@ -157,8 +157,8 @@ func TestAcceptSettlesTheObjectiveInTheSameTransaction(t *testing.T) {
 
 func TestFreshStartRefusesUnsettledOldObjective(t *testing.T) {
 	var fail atomic.Bool
-	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Store: func(s issues.Store) issues.Store {
-		return settlementFailureStore{Store: s, fail: &fail}
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Runtime: func(s issues.Runtime) issues.Runtime {
+		return settlementFailureStore{Runtime: s, fail: &fail}
 	}})
 	exhaustRetries(t, f)
 	before := f.View(t)
@@ -186,8 +186,8 @@ func TestFreshStartRefusesUnsettledOldObjective(t *testing.T) {
 
 func TestAcceptedRecoveryKeepsHistoricalSettlementPendingUntilReplayed(t *testing.T) {
 	var fail atomic.Bool
-	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Store: func(s issues.Store) issues.Store {
-		return settlementFailureStore{Store: s, fail: &fail}
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Runtime: func(s issues.Runtime) issues.Runtime {
+		return settlementFailureStore{Runtime: s, fail: &fail}
 	}})
 	exhaustRetries(t, f)
 	f.AssigneeAdapter().Queue(f.Implement(change))

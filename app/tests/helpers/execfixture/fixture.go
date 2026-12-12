@@ -72,7 +72,7 @@ type Options struct {
 	// Settings wraps the desktop settings reader, to inject read failures.
 	Settings func(next func(context.Context) (configuration.DesktopSettings, error)) func(context.Context) (configuration.DesktopSettings, error)
 	// Store wraps the issue-facing collaboration service for error-path tests.
-	Store func(issues.Store) issues.Store
+	Runtime func(issues.Runtime) issues.Runtime
 	// Durable wraps the execution checkpoint store, to inject write failures.
 	Durable func(issues.Records) issues.Records
 	// Delivery turns on Delivery Management with these boundaries. Nil leaves
@@ -273,7 +273,7 @@ func (f *Fixture) start(t *testing.T) {
 	must(t, "recover interrupted turns", err)
 	url := "http://127.0.0.1:1/mcp"
 	if f.options.MCP {
-		f.endpoint, err = mcp.Start(ctx, f.Core, log)
+		f.endpoint, err = mcp.Start(ctx, f.Core.Runtime, f.Core.Mailbox, log)
 		must(t, "start MCP endpoint", err)
 		url = f.endpoint.URL
 	}
@@ -293,9 +293,9 @@ func (f *Fixture) start(t *testing.T) {
 	must(t, "start turn runner", err)
 	f.Core.SetMessageNotifier(f.runner.NotifyMessage)
 	f.Agents = team.NewRegistry(f.DB, log)
-	issueStore := issues.Store(f.Core)
-	if f.options.Store != nil {
-		issueStore = f.options.Store(issueStore)
+	turns := issues.Runtime(f.Core.Runtime)
+	if f.options.Runtime != nil {
+		turns = f.options.Runtime(turns)
 	}
 	var durable issues.Records = f.DB
 	if f.options.Durable != nil {
@@ -317,7 +317,8 @@ func (f *Fixture) start(t *testing.T) {
 	f.Service, err = issues.New(ctx, issues.Config{
 		Deliveries: delivering,
 		Turns:      f.runner,
-		Store:      issueStore,
+		Runtime:    turns,
+		Mailbox:    f.Core.Mailbox,
 		Board:      f.DB,
 		Durable:    durable,
 		Events:     f.events,

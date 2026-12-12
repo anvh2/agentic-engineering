@@ -25,7 +25,7 @@ func (s *Service) issueSpend(ctx context.Context, e *execution) (budget.Spend, e
 	s.mu.Unlock()
 	var spend budget.Spend
 	for _, objective := range objectives {
-		totals, err := s.store.ObjectiveSpend(ctx, objective)
+		totals, err := s.runtime.ObjectiveSpend(ctx, objective)
 		if err != nil {
 			return budget.Spend{}, err
 		}

@@ -344,7 +344,8 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 	mh := &mockHarness{}
 	svc, err := issues.New(ctx, issues.Config{
 		Turns:       runner,
-		Store:       coreSvc,
+		Runtime:     coreSvc.Runtime,
+		Mailbox:     coreSvc.Mailbox,
 		Board:       coord,
 		Durable:     coord,
 		Events:      events,

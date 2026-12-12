@@ -324,7 +324,7 @@ func restoreParticipant(cp participantCheckpoint, duty coordination.Duty) partic
 
 func (s *Service) reconcile(ctx context.Context, e *execution) error {
 	if e.view.Phase == PhaseAccepting {
-		status, err := s.store.ObjectiveStatus(ctx, e.view.ObjectiveID)
+		status, err := s.runtime.ObjectiveStatus(ctx, e.view.ObjectiveID)
 		if err != nil {
 			return err
 		}
@@ -378,7 +378,7 @@ func (s *Service) recoverClaudeUsage(ctx context.Context, turns []coordination.T
 		if len(usage) == 0 {
 			continue
 		}
-		if err := s.store.RecordLostTurnUsage(ctx, turn.TurnID, usage); err != nil {
+		if err := s.runtime.RecordLostTurnUsage(ctx, turn.TurnID, usage); err != nil {
 			s.log.Error(err, "Store.RecordLostTurnUsage", "turn", turn.TurnID)
 		}
 	}
@@ -405,7 +405,7 @@ func (s *Service) reconcileLostTurns(ctx context.Context, e *execution) error {
 	if len(lost) == 0 && !claude {
 		return nil
 	}
-	turns, err := s.store.ListTurns(ctx, e.view.ObjectiveID, maxRecoveredTurns)
+	turns, err := s.runtime.ListTurns(ctx, e.view.ObjectiveID, maxRecoveredTurns)
 	if err != nil {
 		s.log.Error(err, "Store.ListTurns", "issue", e.view.IssueKey)
 		return nil
@@ -445,7 +445,7 @@ func (s *Service) reconcileLostTurns(ctx context.Context, e *execution) error {
 		}
 		s.appendObservations(e, p, run.TurnID, run.Events+1, at, observations)
 		if result.Usage != nil && len(record.Usage) == 0 {
-			if err := s.store.RecordLostTurnUsage(ctx, run.TurnID, []agent.Usage{*result.Usage}); err != nil {
+			if err := s.runtime.RecordLostTurnUsage(ctx, run.TurnID, []agent.Usage{*result.Usage}); err != nil {
 				s.log.Error(err, "Store.RecordLostTurnUsage", "issue", e.view.IssueKey, "turn", run.TurnID)
 			}
 		}

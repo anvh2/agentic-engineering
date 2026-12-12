@@ -23,7 +23,7 @@ const (
 // native session, by the rule BeginTurn applies. A failed check answers false:
 // the full context is correct for any session.
 func (s *Service) resumesSession(ctx context.Context, p *participant, binary agent.Binary, launch agent.LaunchConfig, instructions string) bool {
-	resumes, err := s.store.ResumesSession(ctx, p.id, execruntime.SessionLaunch{
+	resumes, err := s.runtime.ResumesSession(ctx, p.id, execruntime.SessionLaunch{
 		Binary: binary, Fingerprint: launch.Fingerprint(), Instructions: instructions,
 	})
 	if err != nil {
@@ -97,7 +97,7 @@ func reviewNotices(reviews []collmodel.Review) map[string]string {
 // is condensed.
 func (s *Service) unreadPart(ctx context.Context, e *execution, p *participant, purpose string, comments []pendingMessage,
 	appendPart func(key, reason, text string)) (int64, error) {
-	page, err := s.store.UnreadMessages(ctx, p.id, maxInjectedMessageBytes)
+	page, err := s.mailbox.UnreadMessages(ctx, p.id, maxInjectedMessageBytes)
 	if err != nil {
 		return 0, fmt.Errorf("read unread messages: %w", err)
 	}
@@ -110,7 +110,7 @@ func (s *Service) unreadPart(ctx context.Context, e *execution, p *participant, 
 	}
 	var quoted map[string]string
 	if purpose == purposeRevise {
-		reviews, err := s.store.ListReviews(ctx, e.view.ObjectiveID)
+		reviews, err := s.mailbox.ListReviews(ctx, e.view.ObjectiveID)
 		if err != nil {
 			return 0, err
 		}

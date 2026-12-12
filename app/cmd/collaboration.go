@@ -20,21 +20,10 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 
-// executionServices joins the runtime and the collaboration mailbox behind the
-// single surface the issue workflow and the embedded MCP endpoint use.
-type executionServices struct {
-	*runtimeService
-	*mailboxService
-}
-
-type (
-	runtimeService = execruntime.Service
-	mailboxService = collaboration.Service
-)
-
 type collaborationRuntime struct {
 	runner        *execruntime.Runner
-	service       executionServices
+	turns         *execruntime.Service
+	mailbox       *collaboration.Service
 	endpoint      *mcp.Endpoint
 	store         *sqlite.Store
 	lease         *os.File
@@ -91,11 +80,11 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 		}
 	}()
 	runtime := execruntime.New(database, log)
-	service := executionServices{runtimeService: runtime, mailboxService: collaboration.New(database, runtime, log)}
-	if _, err := service.RecoverInterrupted(ctx); err != nil {
+	mailbox := collaboration.New(database, runtime, log)
+	if _, err := runtime.RecoverInterrupted(ctx); err != nil {
 		return nil, fmt.Errorf("recover collaboration store: %w", err)
 	}
-	endpoint, err := mcp.Start(ctx, service, log)
+	endpoint, err := mcp.Start(ctx, runtime, mailbox, log)
 	if err != nil {
 		return nil, fmt.Errorf("start embedded MCP: %w", err)
 	}
@@ -136,8 +125,8 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 	if err != nil {
 		return nil, fmt.Errorf("start collaboration runner: %w", err)
 	}
-	service.mailboxService.SetMessageNotifier(runner.NotifyMessage)
-	return &collaborationRuntime{runner: runner, service: service, endpoint: endpoint, store: database, lease: lease, watcher: watcher, events: events, observability: telemetry}, nil
+	mailbox.SetMessageNotifier(runner.NotifyMessage)
+	return &collaborationRuntime{runner: runner, turns: runtime, mailbox: mailbox, endpoint: endpoint, store: database, lease: lease, watcher: watcher, events: events, observability: telemetry}, nil
 }
 
 // privateDirectory creates the directory that holds the application's records,

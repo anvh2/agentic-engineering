@@ -276,7 +276,7 @@ func (s *Service) traceTurnOutcome(ctx context.Context, e *execution, trace *tra
 		}
 	}
 	s.mu.Unlock()
-	if turns, err := s.store.ListTurns(ctx, objective, 1000); err == nil {
+	if turns, err := s.runtime.ListTurns(ctx, objective, 1000); err == nil {
 		for _, record := range turns {
 			if record.TurnID != turnID {
 				continue

@@ -70,7 +70,7 @@ func (f *fakeCore) SubmitReview(_ context.Context, p coordination.Principal, in 
 }
 func handler(t *testing.T, f *fakeCore) http.Handler {
 	t.Helper()
-	h, err := NewHandler(f, "127.0.0.1:43999", logr.Discard())
+	h, err := NewHandler(f, f, "127.0.0.1:43999", logr.Discard())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -263,7 +263,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 			Workdir:       e.checkouts[0].Dir,
 		})
 	}
-	objective, err := s.store.CreateObjective(ctx, input)
+	objective, err := s.runtime.CreateObjective(ctx, input)
 	if err != nil {
 		return fmt.Errorf("create execution objective: %w", err)
 	}
@@ -396,7 +396,7 @@ func (s *Service) deliverQueued(ctx context.Context, e *execution) error {
 		// A comment belongs to the attempt in which the Director wrote it. When
 		// an earlier objective already holds the request, this returns that
 		// message and the new sessions still receive the comment below.
-		message, err := s.store.PostIssueMessage(ctx, objectiveID, to, comment.Body, comment.ID,
+		message, err := s.mailbox.PostIssueMessage(ctx, objectiveID, to, comment.Body, comment.ID,
 			collmodel.MessageBinding{IssueUID: e.request.IssueID, Attempt: cmp.Or(comment.Attempt, attempt)})
 		if err != nil {
 			logger.Error(err, "Store.PostIssueMessage")
@@ -505,7 +505,7 @@ func (s *Service) handOff(ctx context.Context, e *execution, report execruntime.
 		return fmt.Errorf("%w: %s", erp.IssueNoChange, e.assignee.profile.Name)
 	}
 	text := handoffText(report.FinalText)
-	err := s.store.HandOff(ctx, collaboration.HandoffInput{
+	err := s.mailbox.HandOff(ctx, collaboration.HandoffInput{
 		ObjectiveID: e.view.ObjectiveID, TurnID: report.TurnID, Reviewer: e.reviewer.profile.Username,
 		Body: "Handoff: snapshot " + strings.Join(snapshots, ", ") + "\n\n" + text,
 	})
@@ -575,7 +575,7 @@ func handoffText(final string) string {
 // reviewFindings reads the latest blocking review from the store, the record
 // of truth for reviews, formatted for a prompt.
 func (s *Service) reviewFindings(ctx context.Context, e *execution) (string, error) {
-	reviews, err := s.store.ListReviews(ctx, e.view.ObjectiveID)
+	reviews, err := s.mailbox.ListReviews(ctx, e.view.ObjectiveID)
 	if err != nil {
 		return "", err
 	}
@@ -585,7 +585,7 @@ func (s *Service) reviewFindings(ctx context.Context, e *execution) (string, err
 // assigneeHandoff returns the assignee's latest message after the given one,
 // bounded, and every line of those messages that disputes a finding.
 func (s *Service) assigneeHandoff(ctx context.Context, objectiveID, assignee string, after int64) (string, []string, error) {
-	messages, err := s.store.ListMessages(ctx, objectiveID, after, 0)
+	messages, err := s.mailbox.ListMessages(ctx, objectiveID, after, 0)
 	if err != nil {
 		return "", nil, err
 	}
@@ -751,7 +751,7 @@ func (s *Service) reviewTurn(ctx context.Context, e *execution, phase Phase, pur
 	if err != nil {
 		return nil, err
 	}
-	reviews, err := s.store.ListReviews(ctx, e.view.ObjectiveID)
+	reviews, err := s.mailbox.ListReviews(ctx, e.view.ObjectiveID)
 	if err != nil {
 
 		return nil, err
@@ -849,7 +849,7 @@ func changedSince(ctx context.Context, checkouts []workspace.Checkout, trees []s
 func (s *Service) lastMessage(ctx context.Context, e *execution) (int64, error) {
 	var last int64
 	for {
-		messages, err := s.store.ListMessages(ctx, e.view.ObjectiveID, last, 0)
+		messages, err := s.mailbox.ListMessages(ctx, e.view.ObjectiveID, last, 0)
 		if err != nil {
 
 			return 0, err
@@ -1174,7 +1174,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		// they are shown again next turn.
 		markCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), checkpointTimeout)
 		defer cancel()
-		if markErr := s.store.MarkFetched(markCtx, p.id, fetched); markErr != nil {
+		if markErr := s.mailbox.MarkFetched(markCtx, p.id, fetched); markErr != nil {
 			logger.Error(markErr, "MarkFetched")
 		}
 	}

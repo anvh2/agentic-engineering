@@ -28,7 +28,7 @@ func (f failingCheckpoints) SaveExecution(ctx context.Context, record wfmodel.Ex
 
 // failingSettlement fails the settlement of an objective while armed.
 type failingSettlement struct {
-	issues.Store
+	issues.Runtime
 	armed *atomic.Bool
 }
 
@@ -36,7 +36,7 @@ func (f failingSettlement) SettleObjective(ctx context.Context, id string) error
 	if f.armed.Load() {
 		return errors.New("injected settlement failure")
 	}
-	return f.Store.SettleObjective(ctx, id)
+	return f.Runtime.SettleObjective(ctx, id)
 }
 
 // A Start fresh abandons the previous objective and its native sessions. If the
@@ -93,7 +93,7 @@ func TestFreshStartThatCannotSettleItsPredecessorRestoresIt(t *testing.T) {
 	var armed atomic.Bool
 	f := execfixture.New(t, execfixture.Options{
 		Description: testCriteria,
-		Store:       func(next issues.Store) issues.Store { return failingSettlement{Store: next, armed: &armed} },
+		Runtime:     func(next issues.Runtime) issues.Runtime { return failingSettlement{Runtime: next, armed: &armed} },
 	})
 	started := make(chan agent.TurnSpec, 1)
 	f.AssigneeAdapter().Queue(f.Hang(map[string]string{"0/hello.txt": "partial\n"}, started))

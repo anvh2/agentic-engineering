@@ -148,7 +148,7 @@ func (s *Service) readSummaryInputs(ctx context.Context, e *execution) summaryIn
 	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), checkpointTimeout)
 	defer cancel()
 	in.usage = s.recordedUsage(readCtx, view, objectives)
-	if reviews, err := s.store.ListReviews(readCtx, objectiveID); err != nil {
+	if reviews, err := s.mailbox.ListReviews(readCtx, objectiveID); err != nil {
 		in.findings = "unavailable, the reviews could not be read"
 	} else if review := blockingReview(reviews); review != nil {
 		in.findings = quote(review.Summary, maxQuotedFindings)
@@ -170,7 +170,7 @@ func (s *Service) recordedUsage(ctx context.Context, view Execution, objectives 
 	}
 	var turns []coordination.TurnSummary
 	for _, objectiveID := range objectives {
-		recorded, err := s.store.ListTurns(ctx, objectiveID, collaboration.MaxReadLimit)
+		recorded, err := s.runtime.ListTurns(ctx, objectiveID, collaboration.MaxReadLimit)
 		if err != nil {
 			return "Usage: unavailable, the recorded usage could not be read."
 		}
