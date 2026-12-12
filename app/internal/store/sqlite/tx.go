@@ -68,6 +68,17 @@ func missing(err error) error {
 	return err
 }
 
+// singleUpdate is singleWrite for a query set update.
+func singleUpdate(updated int64, err error) error {
+	if err != nil {
+		return err
+	}
+	if updated != 1 {
+		return store.ErrStale
+	}
+	return nil
+}
+
 func singleWrite(result sql.Result, err error) error {
 	if err != nil {
 		return err

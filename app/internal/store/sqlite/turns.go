@@ -101,17 +101,10 @@ func (s *Store) UpdateNativeSession(ctx context.Context, turnID, nativeID string
 
 func (s *Store) FinishTurn(ctx context.Context, result runtimemodel.TurnFinish) error {
 	ended := result.EndedAt.Format(time.RFC3339Nano)
-	updated, err := runtimemodel.NewTurnRowQuerySet(ctx, s.orm).IDEq(result.ID).StateEq("RUNNING").GetUpdater().
+	return singleUpdate(runtimemodel.NewTurnRowQuerySet(ctx, s.orm).IDEq(result.ID).StateEq("RUNNING").GetUpdater().
 		SetState(result.State).SetExitCode(&result.ExitCode).SetToolFailures(result.ToolFailures).
 		SetNativeError(result.NativeError).SetFinalText(result.FinalText).SetLogPath(result.LogPath).
-		SetLogSHA256(result.LogSHA256).SetEndedAt(&ended).UpdateNum()
-	if err != nil {
-		return err
-	}
-	if updated != 1 {
-		return store.ErrStale
-	}
-	return nil
+		SetLogSHA256(result.LogSHA256).SetEndedAt(&ended).UpdateNum())
 }
 
 func (s *Store) FailTurnSession(ctx context.Context, turnID string, endedAt time.Time) error {
