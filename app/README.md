@@ -2,7 +2,7 @@
 
 The active V2 application is a Go/Wails desktop app. Go owns the SQLite-backed collaboration runtime, embedded authenticated MCP endpoint, native Claude and Codex processes, issue execution workflow, and engineering-knowledge selection. The frontend is built from `frontend/` and calls Go through Wails bindings. `main.go` is the entry point; startup and shutdown wiring live in `cmd`. Wails handlers live in `internal/handler/desktop`.
 
-See [the Go architecture and package map](ARCHITECTURE.md) for the current code layout, data ownership and refactor findings. V2 implementation and milestone evidence are tracked in [the V2 progress record](../docs/v2/PROGRESS.md). Its dated addenda describe current work; older sections are historical checkpoints. Unit/build evidence does not establish authenticated native Claude or Codex end-to-end behavior.
+See [the system baseline](../docs/architecture/system-baseline.md) for the code layout, data ownership and runtime processes. V2 implementation and milestone evidence are tracked in [the V2 progress record](../docs/v2/PROGRESS.md). Its dated addenda describe current work; older sections are historical checkpoints. Unit/build evidence does not establish authenticated native Claude or Codex end-to-end behavior.
 
 Requirements: Go 1.26.11 (see `go.mod`; with the default `GOTOOLCHAIN=auto`, an older Go downloads it), Node 22+, golangci-lint v2.15.0, macOS build tools for desktop packaging, Wails v2.10.2.
 
