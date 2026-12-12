@@ -78,7 +78,7 @@ The runtime gives each turn what it already holds, so the agent does not spend m
 - its `Native()` value is both what execution applies and what a preview shows;
 - its `Fingerprint()` is the session compatibility key, so a session is resumed only when its binary, fingerprint and bootstrap all match.
 
-The fingerprint lives in the existing `execution_runs.launch` JSON, so no migration is needed. The Environment Doctor (PR #152) owns discovery, role preferences and their storage, and plugs in through `issues.Config.RolePreferences`, which has the signature of its `Registry.RoleSkillPreferences`.
+The fingerprint lives in the existing `execution_runs.launch` JSON, so no migration is needed. The Environment Doctor (PR #152) owns discovery, role preferences and their storage, and plugs in through `issues.Config.RolePreferences`, which has the signature of its `Registry.RoleSkillPreferences`. Since ADR-018 the launch configuration belongs to `execution/runtime`, role preferences are passed to `runtime.NewLauncher`, and the fingerprint lives in `execution_turns.launch`.
 
 Alternatives considered and rejected:
 
@@ -129,7 +129,9 @@ Whatever the criterion says, a cited test, build, vet, lint or typecheck command
 
 Date: 2026-12-09. Status: accepted (implementation evidence only).
 
-Sources of instruction, highest first: runtime safety (sandbox, permissions, credentials, workspace isolation), runtime Git and delivery ownership, project policy, role guidance, the task, a Director message. The first two are binding: enforced by the native harness or the runtime, never lifted by a task or message. Project and role guidance may be narrowed by the task and refined by a later Director message (`issues.Overrides`).
+Sources of instruction, highest first: runtime safety (sandbox, permissions, credentials, workspace isolation), runtime Git and delivery ownership, project policy, role guidance, the task, a Director message. The first two are binding: enforced by the native harness or the runtime, never lifted by a task or message. Project and role guidance may be narrowed by the task and refined by a later Director message.
+
+Amendment, 2026-12-13: the ranking was also written as a function, `issues.Overrides`, that only tests called. It is removed. The order above is unchanged; it is stated to agents in the bootstrap and enforced by the native harness and the runtime.
 
 Git ownership: the runtime owns staging, snapshots, refs and delivery. An agent never needs to commit for its work to be captured and delivered, and `NO_COMMITS` is verified by the runtime after the turn.
 
@@ -241,3 +243,47 @@ Tests:
 - `internal/store/sqlite/working_override_test.go`: the AEP-28 case of an incomplete delivery, a result in review, refusals, and older history rows;
 - `tests/execution/manual_completion_test.go`: stop first, accept or withdraw after the override, a reopened accepted issue, and an optional reason;
 - `app/frontend/tests/done-override.test.mjs`: the warnings, the stop decision and the history lines.
+
+## ADR-018 — One Go application, organised by owning module
+
+Date: 2026-12-13. Status: implemented on PR #207. No Owner approval of decisions D1 to D7 of the [consolidation audit](evidence/architecture-consolidation-audit-2026-12-12.md) is recorded in the repository or on the PR; merging the PR is that approval.
+
+**Modules.** Code under `app/internal/service` is grouped by the module that owns it: `project`, `team`, `knowledge`, `work`, `collaboration`, `execution`, `delivery`, `observability` and `configuration`. A domain may hold more than one module (`execution/workflow`, `execution/runtime`, `collaboration/chat`, `observability/tracer`, `team/doctor`).
+
+- `execution/workflow` owns the lifecycle of an issue: attempts, state transitions, retry and fresh start, coordination of review and acceptance, delivery activation and recovery.
+- `execution/runtime` owns one native turn: environment, context and launch preparation, participants, sessions, turns and turn credentials.
+- `work` owns the board. The workflow only guards an edit against a running turn.
+- `observability` reads a narrow state of an issue and never the workflow.
+- `app/tools/dependencies.go` enforces the direction of imports in the normal test suite.
+
+**Where a type lives.** Owner convention, 2026-12-13.
+
+- `<module>/api` holds what modules and interfaces exchange: requests, responses, views and function contracts. It may use `model`, `api` and native harness types. The Go package name is the module name, because Wails derives the TypeScript namespace from it.
+- `<module>/model` holds only what the database stores. It imports no `api` package and no service.
+- Everything else is declared, preferably unexported, in the package that uses it; structs shared by several files sit in `types.go`.
+- A service imports another domain only through its `api` and `model` packages. Behaviour that crosses a domain is passed in by `cmd`: the knowledge loader into `runtime` and `chat`, and the usage ledger into `runtime`, which still runs inside the turn's transaction. The two exceptions are `observability/tracing` (instrumentation) and `observability/budget` (pure policy).
+- Inside the Execution domain, `workflow` may call `runtime` and `runtime/environment` directly.
+
+The execution checkpoint document stays private to `workflow`, although it is persisted: it embeds `api` types, so `model` cannot hold it without depending on `api`. The store sees it as bytes.
+
+**Query sets.** Owner decision, 2026-12-13, replacing the earlier "persistence technology unchanged" for this PR. Table rows are structs in `<module>/model/record.go` with query sets generated by `valencesec/go-queryset` (`go generate`, the generator pinned as a `go.mod` tool). Simple reads and writes use the query set and upserts use GORM's conflict clause. Joins, CTEs, aggregates, JSON reads, guarded inserts and updates that compute a value from the row stay SQL. The `deliveries` table has one row type per kind. GORM runs on the store's own `modernc` connection and transaction (`store/sqlite/orm.go`) through `gorm.io/driver/sqlite`; that package also links `mattn/go-sqlite3`, which is never opened. A struct passed to `One` must be zero, because GORM adds its primary key to the condition.
+
+**One SQLite package (D6).** Saving an execution writes the execution, its attempt, the delivery activation, the issue conversation, the issue status and its history in one transaction. Separate packages would need a shared transaction abstraction, and events cannot replace the transaction. Ownership is by file.
+
+**Schema (migrations 043 to 050).** `master` has 37 business tables; this has 22.
+
+| ID | Implemented | Audit recommendation |
+|---|---|---|
+| D1 | Delivery in two tables: `deliveries`, with `GROUP` and `REPOSITORY` rows, and `delivery_events`. Gates and operations are JSON on the repository row. | **Differs:** three tables. The group keeps its own row, so no group field is repeated on repository rows; the price is columns that stay empty for the other kind, held in place by a `CHECK` per kind. |
+| D2 | Turn credentials are held in memory | Same |
+| D3 | Chat transcripts are `messages` of kind `CHAT`; reviews and handoffs are kinds `REVIEW` and `HANDOFF` | Same |
+| D4 | The `objectives` table is gone. An objective is a generation of an execution: `executions.generation` is the current one and `accepted_at` closes it. | Same, except that acceptance is still two writes: the generation is settled, then the `ACCEPTED` checkpoint is saved, and recovery completes an interrupted acceptance. |
+| D5 | The one-time browser import is retired | Same. Browser state that was never imported is no longer read. |
+| D6 | One store package | Same |
+| D7 | DuckDB duplicates are unchanged | Same |
+
+"Objective" stays the agent-facing name of a generation: the MCP tools, their fields and existing identifiers are unchanged.
+
+**Upgrade safety.** Migrations are forward-only and checksummed, so 043 to 050 are not edited again; a defect is fixed by a later migration. Migration 049 refuses, and rolls back, when a generation that ran turns has no execution or a review has no message. A backup is taken before the pending migrations.
+
+**Rollback.** A build from `master` refuses the upgraded database as newer than itself. Going back means restoring the backup taken before the upgrade, and losing what was recorded after it.

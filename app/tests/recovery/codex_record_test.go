@@ -12,10 +12,15 @@ import (
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+
+	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
+
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -68,12 +73,12 @@ func writeCodexRecord(t *testing.T, home, thread, record string) {
 	}
 }
 
-func recoveredCodexRun(t *testing.T, home string, record func(thread string, started time.Time) string) (issues.Execution, *execfixture.Fixture) {
+func recoveredCodexRun(t *testing.T, home string, record func(thread string, started time.Time) string) (workflowapi.Execution, *execfixture.Fixture) {
 	t.Helper()
 	t.Setenv("CODEX_HOME", home)
-	seed, point := crashApplication(t, team.HarnessCodex)
+	seed, point := crashApplication(t, teammodel.HarnessCodex)
 	writeCodexRecord(t, home, point.Session, record(point.Session, time.Now()))
-	options, _ := crashAppOptions(team.HarnessCodex)
+	options, _ := crashAppOptions(teammodel.HarnessCodex)
 	f := execfixture.Open(t, seed, options)
 	return f.View(t), f
 }
@@ -109,7 +114,7 @@ func TestRestartRecoversTheCommandsALostCodexTurnRan(t *testing.T) {
 	if recovered != 1 || streamed != 1 {
 		t.Fatalf("recovered=%d streamed=%d, want the refused commit once and the streamed command once: %+v", recovered, streamed, view.Commands)
 	}
-	if !slices.ContainsFunc(view.Activity, func(a issues.Activity) bool {
+	if !slices.ContainsFunc(view.Activity, func(a workflowapi.Activity) bool {
 		return strings.Contains(a.Text, "recovered from the Codex session record")
 	}) {
 		t.Fatalf("no telemetry note: %+v", view.Activity)
@@ -117,16 +122,16 @@ func TestRestartRecoversTheCommandsALostCodexTurnRan(t *testing.T) {
 
 	// The lost turn's tokens come from the record as a lower bound, not nothing.
 	lost := turnUsage(t, f, view.ObjectiveID, run.TurnID)
-	if len(lost) != 1 || lost[0].Coverage != coordination.UsageCoveragePartial || lost[0].Model != lostModel ||
+	if len(lost) != 1 || lost[0].Coverage != observability.UsageCoveragePartial || lost[0].Model != lostModel ||
 		got(lost[0].UncachedInput) != 15218 || got(lost[0].CacheRead) != 125568 || got(lost[0].Output) != 922 {
 		t.Fatalf("lost turn usage = %+v, want the record's total as PARTIAL (15218 uncached, 125568 cached, 922 out)", lost)
 	}
 
 	// The retry reports the thread's total; its own share excludes the lost turn.
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "after\n"}, codexTotal(297076, 262016, 1672)))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, execfixture.Passed(""), nil))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, execfixture.Passed(""), nil))
 	f.Start(t)
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 	retry := ""
 	for _, turn := range listTurns(t, f, view.ObjectiveID) {
 		if turn.TurnID != run.TurnID && len(turn.Usage) == 1 && turn.Usage[0].Provider == string(agent.Codex) {
@@ -192,13 +197,19 @@ func got(v *int64) int64 {
 func codexTotal(input, cached, output int64) agent.Usage {
 	uncached, cacheRead, cacheWrite, out := input-cached, cached, int64(0), output
 	return agent.Usage{
-		Provider: agent.Codex, Model: lostModel, SessionCumulative: true,
-		UncachedInput: &uncached, CacheRead: &cacheRead, CacheWrite: &cacheWrite, Output: &out,
-		NormalizationVersion: agent.NormalizationVersion, Raw: json.RawMessage("{}"),
+		Provider:             agent.Codex,
+		Model:                lostModel,
+		SessionCumulative:    true,
+		UncachedInput:        &uncached,
+		CacheRead:            &cacheRead,
+		CacheWrite:           &cacheWrite,
+		Output:               &out,
+		NormalizationVersion: agent.NormalizationVersion,
+		Raw:                  json.RawMessage("{}"),
 	}
 }
 
-func listTurns(t *testing.T, f *execfixture.Fixture, objectiveID string) []coordination.TurnSummary {
+func listTurns(t *testing.T, f *execfixture.Fixture, objectiveID string) []runtimemodel.TurnSummary {
 	t.Helper()
 	turns, err := f.DB.ListTurns(context.Background(), objectiveID, 20)
 	if err != nil {
@@ -207,7 +218,7 @@ func listTurns(t *testing.T, f *execfixture.Fixture, objectiveID string) []coord
 	return turns
 }
 
-func turnUsage(t *testing.T, f *execfixture.Fixture, objectiveID, turnID string) []coordination.TurnUsageSummary {
+func turnUsage(t *testing.T, f *execfixture.Fixture, objectiveID, turnID string) []observability.TurnUsageSummary {
 	t.Helper()
 	for _, turn := range listTurns(t, f, objectiveID) {
 		if turn.TurnID == turnID {

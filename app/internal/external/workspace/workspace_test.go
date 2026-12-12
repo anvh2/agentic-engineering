@@ -103,7 +103,10 @@ func TestCaptureCurrentCheckoutExcludesLinkedWorktreesAndHarnessFiles(t *testing
 	}{
 		{name: "worktrees ignored", files: map[string]string{".gitignore": ".worktrees/\n"}},
 		{name: "worktrees not ignored", files: map[string]string{"README": "x"}},
-		{name: "harness settings tracked", files: map[string]string{".gitignore": ".worktrees/\n", ".claude/settings.local.json": "{}"}},
+		{
+			name:  "harness settings tracked",
+			files: map[string]string{".gitignore": ".worktrees/\n", ".claude/settings.local.json": "{}"},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

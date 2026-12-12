@@ -2,6 +2,20 @@
 
 Current architecture: [system baseline](../architecture/system-baseline.md). Decisions: [decisions.md](decisions.md). Dated entries follow, newest first; each describes the state at its date. The 2026-11-26 consolidation checkpoint is in [evidence](evidence/progress-checkpoint-2026-11-26.md).
 
+> **Architecture consolidation — 2026-12-13 (PR #207, ADR-018).** Hermetic tests only; no native inference was run. No feature was added.
+>
+> - **Modules:** services and models moved into `project`, `team`, `knowledge`, `work`, `collaboration`, `execution`, `delivery`, `observability` and `configuration`. The `issues`, `core`, `working` and `coordination` packages are gone. `app/tools/dependencies.go` enforces the direction of imports.
+> - **Types:** `<module>/api` holds contracts, `<module>/model` holds persisted records, and a service reaches another domain only through them (ADR-018).
+> - **Persistence:** table rows are structs with generated query sets (`valencesec/go-queryset` on GORM, over the same `modernc` connection). Queries that are not simple reads or writes stay SQL (ADR-018).
+> - **Code rules:** one `{file}_test.go` per code file with wider tests under `app/tests`, checked by `app/tools`; struct literals follow one field per line (GO-19).
+> - **Schema:** migrations 043 to 050 take 37 business tables to 22. An objective is now a generation of an execution; reviews, handoffs and chat are kinds of message; turn credentials are held in memory ([SQLite architecture](sqlite-architecture.md)).
+> - **Removed:** the legacy chat runtime and ACP spike, the one-time browser import, `turn_tokens`, an OpenTelemetry SDK provider that recorded nothing, and code without a production caller.
+> - **Behaviour changes:** the history of a quarantined execution can now be read. A fresh start of a reopened accepted issue no longer fails when its settled generation cannot be settled again; it used to leave the application and the database holding different executions.
+> - **Cost:** packages went from 34 to 55, hand-written production Go lines grew by about 5.5% and the query sets add 26,000 generated lines ([measurements](../architecture/system-baseline.md)).
+> - **Needs the owner:** approval of decisions D1 to D7 as implemented, a trial upgrade on a copy of an existing database, and native acceptance of one-process-per-turn resume and on-demand knowledge in ACP chat ([#198](https://github.com/anvh2/agentic-engineering/issues/198)).
+>
+---
+
 > **Current review contract — issue #188 (owner scope change 2026-12-11).** Acceptance Criteria is removed as a separate field and runtime feature. The issue description carries all requirements. The independent reviewer chooses its checks and records APPROVED or CHANGES_REQUESTED with free-text verification; the runtime does not parse or match that text. Snapshot identity, stale worktree detection, authorization, attempt isolation, review/turn limits, budgets, delivery checks and Director acceptance remain enforced. A second rejection of unchanged content escalates to the Director. Migration 038 preserves old criteria verbatim in descriptions, including frozen requests and objectives of resumable executions; review records and historical evidence remain unchanged. See [the removal contract](evidence/acceptance-criteria-removal.md). Older entries below describe their dated implementation state.
 
 > **Delivery snapshot check — 2026-12-12 (PR #168).** Hermetic tests only. A reviewed patch's digest covered Git's default blob abbreviation, which grows with the repository's object count, so AEP-29's unchanged change was refused as "the reviewed snapshot changed". New snapshots record full blob IDs (`--full-index`). A patch captured earlier is verified in each abbreviation it may have had (7 to 12); base and snapshot are still full commit IDs. AEP-29's recorded snapshot verifies against the checkout.
@@ -24,7 +38,7 @@ Current architecture: [system baseline](../architecture/system-baseline.md). Dec
 > - **M2 readiness:** [audit](evidence/m2-readiness-audit-2026-12-12.md) of #192 to #197. A Lead and delegation can sit above `issues.Service` without changing the execution; selective review, new verdicts and escalation without failure need bounded changes inside it. M1 is **not** complete: native acceptance of the simplified runtime and Benchmark V1.1 have not run.
 > - **Review of 042 and extensibility:** a participant must now name an existing Team agent (store-level, race-tested); run history survives agent edits and reassignment (new tests). The [M1 extensibility hardening proposal](m1-extensibility-hardening.md) classifies the review findings and the eight runtime constraints, with measurements: `Service.mu` causes 3.9% of lock waiting (the deliberate `worktreeMu` 96%), and the change callback is an idempotent hint over versioned state. It proposes one M1 change (escalation without using up an attempt), awaiting approval.
 > - **Director decisions:** H1 approved with conditions and implemented: an escalation (a `BLOCKED:` handoff or a disputed finding) no longer uses up an attempt, it resumes only with the Director's comment, and it keeps its sessions, rounds and spend ([ADR-016](decisions.md)). H2 accepted temporarily: chat usage is tracked in [#199](https://github.com/anvh2/agentic-engineering/issues/199). Retention is approved in principle; nothing is pruned on PR #168. Selective review waits for M2 #195.
-> - **Needs the owner:** the retention dry run before any pruning; closing the ACP chat knowledge gap ([#198](https://github.com/anvh2/agentic-engineering/issues/198)) before the legacy chat is removed.
+> - **Needs the owner:** the retention dry run before any pruning; the ACP chat knowledge gap ([#198](https://github.com/anvh2/agentic-engineering/issues/198)) stays open; the legacy chat runtime that covered it is removed (2026-12-12).
 >
 ---
 

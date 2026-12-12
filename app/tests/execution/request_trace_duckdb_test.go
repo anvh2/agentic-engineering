@@ -9,10 +9,12 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/models/team"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
+
+	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -28,8 +30,12 @@ func TestRequestToolCompactionAndEffortEvidencePersistInDuckDB(t *testing.T) {
 	}
 	defer func() { _ = recorder.Close(context.Background()) }()
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex,
-		AssigneeEffort: "high", ReviewerEffort: "xhigh", Description: testCriteria, Tracer: recorder,
+		AssigneeHarness: team.HarnessClaude,
+		ReviewerHarness: team.HarnessCodex,
+		AssigneeEffort:  "high",
+		ReviewerEffort:  "xhigh",
+		Description:     testCriteria,
+		Tracer:          recorder,
 	})
 	implement := f.Implement(change)
 	stream := claudeTurn("Read", 40_000, [4]int64{5, 0, 30_000, 20}, [4]int64{5, 30_000, 500, 30})
@@ -44,14 +50,14 @@ func TestRequestToolCompactionAndEffortEvidencePersistInDuckDB(t *testing.T) {
 		replay.Seq = len(events) + 2
 		return append(events, agent.Event{Seq: len(events) + 1, Type: "system", Raw: compaction}, replay), nil
 	}
-	review := f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex))
+	review := f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex))
 	review.Observe = func(context.Context, agent.TurnSpec) ([]agent.Event, error) {
 		return []agent.Event{{Type: "effort.observed", Raw: json.RawMessage(`{"effort":"xhigh"}`)}}, nil
 	}
 	f.AssigneeAdapter().Queue(implement)
 	f.ReviewerAdapter().Queue(review)
 	f.Start(t)
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatalf("telemetry persistence: %v (%s)", err, recorder.Stats().LastError)
 	}

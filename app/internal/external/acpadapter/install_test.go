@@ -109,16 +109,48 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(f.server.Close)
 	u := f.server.URL
 	platform := PlatformKey()
-	f.manifest = Manifest{Adapters: map[string]Adapter{
-		"Claude": {Harness: "Claude", CLIEnv: "CLAUDE_CODE_EXECUTABLE", MinCLI: "2.1.328",
-			Adapter: Component{Name: "claude-agent-acp", Version: "1.0.0", Entry: "claude-agent-acp", Only: []string{"claude-agent-acp"}, License: LicenseApproved,
-				Artifacts: map[string]Artifact{platform: {URL: u + "/claude.zip", Digest: sha256Of(f.claude), Size: int64(len(f.claude)), Format: FormatZip}}}},
-		"Codex": {Harness: "Codex", CLIEnv: "CODEX_PATH", MinCLI: "0.172.0",
-			Adapter: Component{Name: "codex-acp", Version: "2.0.0", Strip: 1, Entry: "dist/index.js", Notices: []string{"LICENSE"}, Only: []string{"dist/index.js", "LICENSE", "package.json"},
-				License: LicenseApproved, Artifacts: map[string]Artifact{"*": {URL: u + "/codex.tgz", Digest: sha512Of(f.codex), Format: FormatTarGz}}},
-			Runtime: &Component{Name: "node", Version: "22.0.0", Strip: 1, Entry: "bin/node", Notices: []string{"LICENSE"}, Only: []string{"bin/node", "LICENSE"},
-				License: LicenseApproved, Artifacts: map[string]Artifact{platform: {URL: u + "/node.tgz", Digest: sha256Of(f.node), Format: FormatTarGz}}}},
-	}}
+	f.manifest = Manifest{
+		Adapters: map[string]Adapter{
+			"Claude": {
+				Harness: "Claude",
+				CLIEnv:  "CLAUDE_CODE_EXECUTABLE",
+				MinCLI:  "2.1.328",
+				Adapter: Component{
+					Name:      "claude-agent-acp",
+					Version:   "1.0.0",
+					Entry:     "claude-agent-acp",
+					Only:      []string{"claude-agent-acp"},
+					License:   LicenseApproved,
+					Artifacts: map[string]Artifact{platform: {URL: u + "/claude.zip", Digest: sha256Of(f.claude), Size: int64(len(f.claude)), Format: FormatZip}},
+				},
+			},
+			"Codex": {
+				Harness: "Codex",
+				CLIEnv:  "CODEX_PATH",
+				MinCLI:  "0.172.0",
+				Adapter: Component{
+					Name:      "codex-acp",
+					Version:   "2.0.0",
+					Strip:     1,
+					Entry:     "dist/index.js",
+					Notices:   []string{"LICENSE"},
+					Only:      []string{"dist/index.js", "LICENSE", "package.json"},
+					License:   LicenseApproved,
+					Artifacts: map[string]Artifact{"*": {URL: u + "/codex.tgz", Digest: sha512Of(f.codex), Format: FormatTarGz}},
+				},
+				Runtime: &Component{
+					Name:      "node",
+					Version:   "22.0.0",
+					Strip:     1,
+					Entry:     "bin/node",
+					Notices:   []string{"LICENSE"},
+					Only:      []string{"bin/node", "LICENSE"},
+					License:   LicenseApproved,
+					Artifacts: map[string]Artifact{platform: {URL: u + "/node.tgz", Digest: sha256Of(f.node), Format: FormatTarGz}},
+				},
+			},
+		},
+	}
 	return f
 }
 

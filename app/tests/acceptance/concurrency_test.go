@@ -8,13 +8,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/google/uuid"
 
-	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/models/working"
-	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -50,7 +51,7 @@ func TestE2E11ConcurrentExecutions(t *testing.T) {
 	report := execfixture.Passed("", "go test ./...")
 	for range ids {
 		f.AssigneeAdapter().Queue(f.Implement(change))
-		f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, report, agentmock.CommandEvents(agent.Codex, 1, "go test ./...", true)))
+		f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, report, agentmock.CommandEvents(agent.Codex, 1, "go test ./...", true)))
 	}
 
 	// Every issue starts concurrently; the first issue is started twice at the
@@ -64,13 +65,13 @@ func TestE2E11ConcurrentExecutions(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := f.Service.Start(ctx, issues.StartRequest{IssueID: id})
+			_, err := f.Service.Start(ctx, workflowapi.StartRequest{IssueID: id})
 			mu.Lock()
 			defer mu.Unlock()
 			switch {
 			case err == nil:
 				started[id]++
-			case errors.Is(err, issues.ErrAlreadyRunning) || errors.Is(err, erp.Conflict):
+			case errors.Is(err, erp.IssueRunning) || errors.Is(err, erp.Conflict):
 			default:
 				t.Errorf("start %s: %v", id, err)
 			}
@@ -83,7 +84,7 @@ func TestE2E11ConcurrentExecutions(t *testing.T) {
 		}
 	}
 
-	views := map[string]issues.Execution{}
+	views := map[string]workflowapi.Execution{}
 	deadline := time.Now().Add(90 * time.Second)
 	for len(views) < len(ids) {
 		for _, id := range ids {
@@ -109,7 +110,7 @@ func TestE2E11ConcurrentExecutions(t *testing.T) {
 	turns := map[string]bool{}
 	for _, id := range ids {
 		view := views[id]
-		if view.Phase != issues.PhaseInReview || view.Error != "" {
+		if view.Phase != workflowapi.PhaseInReview || view.Error != "" {
 			t.Fatalf("issue %s ended in %s: %q", id, view.Phase, view.Error)
 		}
 		purposes := make([]string, 0, len(view.Runs))
@@ -136,11 +137,11 @@ func TestE2E11ConcurrentExecutions(t *testing.T) {
 				t.Fatalf("issue %s lacks delivery evidence for %s", id, r.Name)
 			}
 		}
-		if len(view.Reviews) != 1 || view.Reviews[0].Verdict != core.VerdictApproved {
+		if len(view.Reviews) != 1 || view.Reviews[0].Verdict != collmodel.VerdictApproved {
 			t.Fatalf("issue %s reviews = %+v", id, view.Reviews)
 		}
 		status, err := f.DB.WorkingIssue(ctx, id)
-		if err != nil || status.Status != working.InReview {
+		if err != nil || status.Status != workmodel.InReview {
 			t.Fatalf("issue %s board status = %v %v", id, status.Status, err)
 		}
 	}
@@ -152,7 +153,7 @@ func TestE2E11ConcurrentExecutions(t *testing.T) {
 	f.Restart(t)
 	for _, id := range ids {
 		view, err := f.Service.Get(ctx, id)
-		if err != nil || view.Phase != issues.PhaseInReview || len(view.Runs) != 2 || view.ObjectiveID != views[id].ObjectiveID {
+		if err != nil || view.Phase != workflowapi.PhaseInReview || len(view.Runs) != 2 || view.ObjectiveID != views[id].ObjectiveID {
 			t.Fatalf("issue %s after restart: %v %+v", id, err, view)
 		}
 	}

@@ -12,19 +12,30 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/go-logr/logr"
 	"github.com/google/uuid"
 
-	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/models/team"
-	"github.com/anvh2/agentic-engineering/app/internal/models/working"
-	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+
+	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
+
 	teamSvc "github.com/anvh2/agentic-engineering/app/internal/service/team"
+
+	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
 
 type mockHarness struct {
@@ -37,7 +48,7 @@ func (m *mockHarness) resolve(_ context.Context, harness, model string) (agent.B
 	m.resolved = append(m.resolved, harness+":"+model)
 	m.mu.Unlock()
 	kind := agent.Claude
-	if harness == teamSvc.HarnessCodex {
+	if harness == team.HarnessCodex {
 		kind = agent.Codex
 	}
 	return agent.Binary{Kind: kind, Path: "/mock/" + string(kind), Version: "mock-1.0.0"}, model, nil
@@ -129,7 +140,7 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 	defer cancel()
 
 	dir := t.TempDir()
-	coord, err := sqlite.OpenCoordination(ctx, filepath.Join(dir, "runtime.sqlite"), sqlite.DefaultConfig())
+	coord, err := sqlite.OpenStore(ctx, filepath.Join(dir, "runtime.sqlite"), sqlite.DefaultConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +150,7 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		}
 	}()
 
-	coreSvc := core.New(coord, logr.Discard())
+	coreSvc := coretest.NewServices(coord, logr.Discard())
 	events, err := store.StartEventWriter(ctx, store.DefaultEventConfig(), coord.WriteExecutionEvents)
 	if err != nil {
 		t.Fatal(err)
@@ -154,24 +165,24 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 	if err := coord.SaveRoles(ctx, map[string]string{
 		"Developer": "ROLE_DEV_RULE: Write clean Go code and run tests.",
 		"Reviewer":  "ROLE_REV_RULE: Verify acceptance criteria independently.",
-	}, false); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := coord.SaveGlobalKnowledge(ctx, "DOCUMENT", map[string]string{
 		"Approved Principle": "GLOBAL_APPROVED_DOC: Evidence over assumptions.",
-	}, false); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := coord.SaveGlobalKnowledge(ctx, "DRAFT", map[string]string{
 		"Unpublished Draft": "SECRET_UNPUBLISHED_DRAFT: Must never be injected.",
-	}, false); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 
 	knowledgeRoot := createMockKnowledgePack(t)
 	if err := coord.SaveKnowledgeSource(ctx, map[string]string{
 		"root": knowledgeRoot, "repository": "", "ref": "main", "manifest": "",
-	}, false); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -180,20 +191,20 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 	initGitRepo(t, repo1, map[string]string{".gitignore": ".worktrees/\n", "hello.txt": "before\n"})
 	initGitRepo(t, repo2, map[string]string{".gitignore": ".worktrees/\n", "lib.txt": "v1\n"})
 
-	project := working.Project{
+	project := projectmodel.Project{
 		ID:   "proj-e2e",
 		Name: "E2E Project",
-		Profile: working.ProjectProfile{
+		Profile: projectmodel.ProjectProfile{
 			Application:  "desktop",
 			Instructions: "PROJECT_PROFILE_INSTR: Keep changes minimal.",
 		},
-		Repositories: []working.Repository{
+		Repositories: []projectmodel.Repository{
 			{ID: "repo-1", Name: "primary", Path: repo1},
 			{ID: "repo-2", Name: "secondary", Path: repo2},
 		},
 		DefaultRepository: "repo-1",
 	}
-	if err := coord.SaveWorkingProjects(ctx, []working.Project{project}, false); err != nil {
+	if err := coord.SaveWorkingProjects(ctx, []projectmodel.Project{project}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -203,7 +214,7 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		Name:     "Dev Agent",
 		Username: "dev",
 		Role:     "Developer",
-		Harness:  teamSvc.HarnessClaude,
+		Harness:  team.HarnessClaude,
 		Model:    "mock-claude",
 	}
 	reviewer := team.Profile{
@@ -211,14 +222,14 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		Name:     "Rev Agent",
 		Username: "rev",
 		Role:     "Reviewer",
-		Harness:  teamSvc.HarnessCodex,
+		Harness:  team.HarnessCodex,
 		Model:    "mock-codex",
 	}
 	if err := registry.Save(ctx, []team.Profile{assignee, reviewer}); err != nil {
 		t.Fatal(err)
 	}
 
-	issue := working.Issue{
+	issue := workmodel.Issue{
 		ID:              uuid.NewString(),
 		IssueKey:        "E2E",
 		Project:         project.ID,
@@ -226,10 +237,10 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		Description:     "Update hello.txt and lib.txt.",
 		Assignee:        assignee.ID,
 		Reviewer:        reviewer.ID,
-		Priority:        working.High,
-		Status:          working.Todo,
-		WorkspacePolicy: working.Isolated,
-		CommitPolicy:    working.NoCommits,
+		Priority:        workmodel.High,
+		Status:          workmodel.Todo,
+		WorkspacePolicy: workmodel.Isolated,
+		CommitPolicy:    workmodel.NoCommits,
 	}
 	if err := coord.SaveWorkingIssue(ctx, issue); err != nil {
 		t.Fatal(err)
@@ -281,7 +292,7 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 			if err := coord.SaveRoles(ctx, map[string]string{
 				"Developer": "MUTATED_MID_RUN_ROLE",
 				"Reviewer":  "ROLE_REV_RULE: Verify acceptance criteria independently.",
-			}, false); err != nil {
+			}); err != nil {
 				return err
 			}
 			// Modify files in both linked worktrees (spec.Workdir and spec.AddDirs[0]).
@@ -317,8 +328,8 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 					return errors.New("review workspace does not contain the expected implementation")
 				}
 			}
-			_, err = coreSvc.SubmitReview(ctx, principal, core.SubmitReviewInput{
-				Verdict:      core.VerdictApproved,
+			_, err = coreSvc.SubmitReview(ctx, principal, collaborationapi.SubmitReviewInput{
+				Verdict:      collmodel.VerdictApproved,
 				Summary:      "Verified changes in both repositories.",
 				Verification: `[{"id":"AC-1","status":"PASSED","evidence":"Read hello.txt (after) and lib.txt (v2) in the independent review worktrees."}]`,
 			})
@@ -326,11 +337,11 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		},
 	}
 
-	runner, err := collaboration.Start(ctx, collaboration.Config{
+	runner, err := execruntime.Start(ctx, execruntime.Config{
 		Service:     coreSvc,
 		MCPURL:      "http://127.0.0.1:0/mcp",
 		EvidenceDir: filepath.Join(dir, "evidence"),
-		Adapters:    []collaboration.Adapter{claudeAdapter, codexAdapter},
+		Adapters:    []execruntime.Adapter{claudeAdapter, codexAdapter},
 		Log:         logr.Discard(),
 	})
 	if err != nil {
@@ -338,15 +349,16 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 	}
 	defer runner.Close()
 	mh := &mockHarness{}
-	svc, err := issues.New(ctx, issues.Config{
+	svc, err := workflow.New(ctx, workflow.Config{
 		Turns:       runner,
-		Store:       coreSvc,
+		Runtime:     coreSvc.Runtime,
+		Mailbox:     coreSvc.Mailbox,
 		Board:       coord,
 		Durable:     coord,
 		Events:      events,
 		Agents:      registry,
-		Context:     issues.NewContextBuilder(coord),
-		Knowledge:   issues.LoadAgentKnowledge,
+		Context:     runtime.NewContextBuilder(coord, knowledge.BuildKnowledgeContext),
+		Knowledge:   runtime.NewContextBuilder(coord, knowledge.BuildKnowledgeContext).LoadAgentKnowledge,
 		Harness:     mh.resolve,
 		EvidenceDir: filepath.Join(dir, "evidence"),
 		Log:         logr.Discard(),
@@ -360,8 +372,9 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		}
 	}()
 
-	// 1. PreviewExecutionContext must be read-only and match runtime ContextBuilder.
-	preview, err := svc.PreviewExecutionContext(ctx, assignee.ID, project.ID)
+	// 1. A context preview must be read-only and match runtime ContextBuilder.
+	previews := runtime.NewPreviews(registry, coord, runtime.NewContextBuilder(coord, knowledge.BuildKnowledgeContext), logr.Discard())
+	preview, err := previews.Context(ctx, assignee.ID, project.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,21 +391,21 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		t.Errorf("preview missing project profile instructions: %s", preview.EffectiveInstructions)
 	}
 	if claudeBase.Calls() != 0 || codexBase.Calls() != 0 {
-		t.Fatal("PreviewExecutionContext must not invoke any agent")
+		t.Fatal("a context preview must not invoke any agent")
 	}
 
 	// 2. Start execution and wait for PhaseInReview.
-	if _, err := svc.Start(ctx, issues.StartRequest{IssueID: issue.ID}); err != nil {
+	if _, err := svc.Start(ctx, workflowapi.StartRequest{IssueID: issue.ID}); err != nil {
 		t.Fatal(err)
 	}
 
-	var view issues.Execution
+	var view workflowapi.Execution
 	for {
 		view, err = svc.Get(ctx, issue.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !view.Active && view.Phase != issues.PhasePreparing {
+		if !view.Active && view.Phase != workflowapi.PhasePreparing {
 			break
 		}
 		select {
@@ -401,7 +414,7 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 		case <-time.After(25 * time.Millisecond):
 		}
 	}
-	if view.Phase != issues.PhaseInReview {
+	if view.Phase != workflowapi.PhaseInReview {
 		t.Fatalf("expected IN_REVIEW, got %s (error=%s); execution=%+v", view.Phase, view.Error, view)
 	}
 
@@ -434,14 +447,14 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if accepted.Phase != issues.PhaseAccepted {
+	if accepted.Phase != workflowapi.PhaseAccepted {
 		t.Fatalf("expected ACCEPTED, got %s", accepted.Phase)
 	}
 	boardIssue, err := coord.WorkingIssue(ctx, issue.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if boardIssue.Status != working.Done {
+	if boardIssue.Status != workmodel.Done {
 		t.Fatalf("expected working issue DONE, got %s", boardIssue.Status)
 	}
 }

@@ -7,9 +7,11 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/team"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+
+	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -30,9 +32,9 @@ func runRecords(t *testing.T, f *execfixture.Fixture) []string {
 	}()
 	rows, err := db.Query(`SELECT json_array(t.id, p.agent_id, p.username, p.agent_name, p.agent, p.role, p.model,
 		p.knowledge_root, p.languages, p.assigned, p.duty, se.binary_path, se.binary_version, se.workdir,
-		se.context_digest, er.launch)
-		FROM turns t JOIN sessions se ON se.id = t.session_id JOIN participants p ON p.id = se.participant_id
-		JOIN execution_runs er ON er.turn_id = t.id ORDER BY t.started_at, t.id`)
+		se.context_digest, t.launch)
+		FROM execution_turns t JOIN execution_sessions se ON se.id = t.session_id JOIN execution_participants p ON p.id = se.participant_id
+		WHERE t.attempt_id IS NOT NULL ORDER BY t.started_at, t.id`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +59,7 @@ func runRecords(t *testing.T, f *execfixture.Fixture) []string {
 
 // runIdentity is the attribution and configuration the execution view shows for
 // each run.
-func runIdentity(runs []issues.Run) [][]string {
+func runIdentity(runs []workflowapi.Run) [][]string {
 	out := make([][]string, 0, len(runs))
 	for _, run := range runs {
 		out = append(out, []string{run.TurnID, string(run.Duty), run.AgentID, run.AgentName, run.Harness,
@@ -72,13 +74,17 @@ func runIdentity(runs []issues.Run) [][]string {
 // this record; its sources are never updated.
 func TestRunHistoryKeepsItsConfigurationWhenTheAgentChanges(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex,
-		AssigneeEffort: "high", ReviewerEffort: "xhigh", Languages: []string{"go"}, Description: testCriteria,
+		AssigneeHarness: team.HarnessClaude,
+		ReviewerHarness: team.HarnessCodex,
+		AssigneeEffort:  "high",
+		ReviewerEffort:  "xhigh",
+		Languages:       []string{"go"},
+		Description:     testCriteria,
 	})
 	ctx := context.Background()
 	assignee, reviewer := f.Assignee, f.Reviewer
 	assignee.Model = "sonnet"
-	if err := f.DB.SaveTeamAgents(ctx, []team.Profile{assignee}, false); err != nil {
+	if err := f.DB.SaveTeamAgents(ctx, []team.Profile{assignee}); err != nil {
 		t.Fatal(err)
 	}
 	view := runToReview(t, f)
@@ -101,7 +107,7 @@ func TestRunHistoryKeepsItsConfigurationWhenTheAgentChanges(t *testing.T) {
 		p.Model, p.Effort, p.Languages, p.AssignedGroups = "opus", "low", []string{"typescript"}, []string{}
 	}
 	assignee.Harness, reviewer.Harness = team.HarnessCodex, team.HarnessClaude
-	if err := f.DB.SaveTeamAgents(ctx, []team.Profile{assignee, reviewer}, false); err != nil {
+	if err := f.DB.SaveTeamAgents(ctx, []team.Profile{assignee, reviewer}); err != nil {
 		t.Fatal(err)
 	}
 	for _, stage := range []string{"after the agents changed", "after restart"} {
@@ -128,7 +134,7 @@ func TestRunHistoryKeepsItsConfigurationWhenTheAgentChanges(t *testing.T) {
 	if _, err := f.Service.Accept(ctx, f.IssueID, "verified"); err != nil {
 		t.Fatal(err)
 	}
-	if f.View(t).Phase != issues.PhaseAccepted || f.View(t).Runs[0].Duty != core.DutyAssignee {
+	if f.View(t).Phase != workflowapi.PhaseAccepted || f.View(t).Runs[0].Duty != runtimemodel.DutyAssignee {
 		t.Fatal("acceptance after the agents changed")
 	}
 }

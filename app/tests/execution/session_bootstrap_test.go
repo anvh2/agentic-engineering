@@ -3,8 +3,9 @@ package execution_test
 import (
 	"testing"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -15,11 +16,11 @@ import (
 func TestResumedTurnCarriesTheStoredSessionBootstrap(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 
 	for name, specs := range map[string]int{"assignee": 0, "reviewer": 1} {
 		adapter := f.AssigneeAdapter()

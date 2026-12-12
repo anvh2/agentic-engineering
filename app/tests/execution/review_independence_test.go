@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -26,7 +26,7 @@ func TestAssigneeAndReviewerMustBeDifferentAgents(t *testing.T) {
 
 	same := issue
 	same.Reviewer = issue.Assignee
-	if _, err := f.Service.SaveIssue(ctx, same); !errors.Is(err, erp.IssueAssignmentRequired) {
+	if _, err := f.Work.Save(ctx, same); !errors.Is(err, erp.IssueAssignmentRequired) {
 		t.Fatalf("save with one agent in both roles: %v", err)
 	}
 	stored, err := f.DB.WorkingIssue(ctx, f.IssueID)
@@ -38,7 +38,7 @@ func TestAssigneeAndReviewerMustBeDifferentAgents(t *testing.T) {
 	if err := f.DB.SaveWorkingIssue(ctx, same); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.Service.Start(ctx, issues.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueAssignmentRequired) {
+	if _, err := f.Service.Start(ctx, workflowapi.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueAssignmentRequired) {
 		t.Fatalf("start with one agent in both roles: %v", err)
 	}
 	if n := len(f.AssigneeAdapter().Specs()) + len(f.ReviewerAdapter().Specs()); n != 0 {

@@ -9,11 +9,14 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
-	"github.com/anvh2/agentic-engineering/app/internal/models/team"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
+	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
+
+	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -35,9 +38,12 @@ func TestCodexRequestsPersistAndAcceptanceFinalizesTheTraceInDuckDB(t *testing.T
 	}
 	defer func() { _ = recorder.Close(context.Background()) }()
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, Description: testCriteria, Tracer: recorder,
+		AssigneeHarness: team.HarnessClaude,
+		ReviewerHarness: team.HarnessCodex,
+		Description:     testCriteria,
+		Tracer:          recorder,
 	})
-	review := f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex))
+	review := f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex))
 	review.Observe = func(context.Context, agent.TurnSpec) ([]agent.Event, error) {
 		item := map[string]any{"id": "cmd-1", "type": "command_execution", "command": "git diff --check", "aggregated_output": "", "exit_code": 0}
 		return []agent.Event{
@@ -51,7 +57,7 @@ func TestCodexRequestsPersistAndAcceptanceFinalizesTheTraceInDuckDB(t *testing.T
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(review)
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 	var observed *int
 	for _, run := range view.Runs {
 		if run.Harness == team.HarnessCodex {

@@ -8,9 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracer"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer"
+	tracerapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer/api"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -37,21 +38,26 @@ func TestRound2ContextEvidenceSurvivesRealDuckDBWithoutPromptText(t *testing.T) 
 	}
 	defer func() { _ = recorder.Close(t.Context()) }()
 
-	f, run := runScenario(t, "round2-revision", execfixture.Options{Description: testCriteria, Tracer: recorder}, issues.PhaseInReview)
+	f, run := runScenario(t, "round2-revision", execfixture.Options{Description: testCriteria, Tracer: recorder}, workflowapi.PhaseInReview)
 	requireNoViolations(t, run)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatalf("every fragment of a healthy run must be persisted: %v", err)
 	}
 
-	view, err := tracer.New(store, f.Service).WithHealth(func(uid string) (tracer.Persistence, bool) {
+	view, err := tracer.New(store, f.Service).WithHealth(func(uid string) (tracerapi.Persistence, bool) {
 		h, known := recorder.Health(uid)
-		return tracer.Persistence{Dropped: h.Dropped, Failed: h.Failed, Abandoned: h.Abandoned, Pending: h.Pending}, known
+		return tracerapi.Persistence{
+			Dropped:   h.Dropped,
+			Failed:    h.Failed,
+			Abandoned: h.Abandoned,
+			Pending:   h.Pending,
+		}, known
 	}, nil).GetExecutionTrace(t.Context(), f.IssueID, 0)
 	if err != nil || !view.Available || view.Attempt == nil {
 		t.Fatalf("persisted telemetry must be readable: %v %+v", err, view)
 	}
 	attempt := view.Attempt
-	if attempt.Completeness.Status != tracer.CompletenessComplete {
+	if attempt.Completeness.Status != tracerapi.CompletenessComplete {
 		t.Fatalf("a fully persisted trace is complete: %+v", attempt.Completeness)
 	}
 

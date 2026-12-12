@@ -9,14 +9,13 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/go-logr/logr"
-
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/otlp"
-	"github.com/anvh2/agentic-engineering/app/internal/pkg/telemetry"
-	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracer"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
+	tracerapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer/api"
+	"github.com/go-logr/logr"
+
+	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 )
 
@@ -34,7 +33,6 @@ const (
 type observabilityRuntime struct {
 	database io.Closer
 	store    *duckdb.Store
-	provider *telemetry.Provider
 	recorder *tracing.Recorder
 	ingestor *tracing.Ingestor
 	receiver *otlp.Receiver
@@ -69,7 +67,7 @@ func startObservability(ctx context.Context, dataDir string, log logr.Logger) (_
 	if err != nil {
 		return fail("recorder_unavailable", fmt.Errorf("start trace recorder: %w", err))
 	}
-	rt.database, rt.store, rt.recorder, rt.provider = database, store, recorder, telemetry.New(telemetry.Config{})
+	rt.database, rt.store, rt.recorder = database, store, recorder
 	// Provider telemetry is a further optional layer on top of execution
 	// tracing: if it cannot start, executions are still traced.
 	if ingestor, ingestErr := tracing.NewIngestor(recorder); ingestErr != nil {
@@ -116,25 +114,36 @@ func (r *observabilityRuntime) telemetryDegraded(kind agent.Kind, reason string)
 // targets offers the receiver to Claude turns. Codex needs a private CODEX_HOME
 // whose ownership and liveness only a native run can establish, so it is not
 // offered: Codex turns run without provider telemetry and the pipeline says so.
-func (r *observabilityRuntime) targets() collaboration.TelemetryTargets {
+func (r *observabilityRuntime) targets() execruntime.TelemetryTargets {
 	if r == nil || r.receiver == nil {
-		return collaboration.TelemetryTargets{}
+		return execruntime.TelemetryTargets{}
 	}
-	return collaboration.TelemetryTargets{Claude: &agent.ClaudeTelemetry{Endpoint: r.receiver.Endpoint(), Token: r.receiver.Token()}}
+	return execruntime.TelemetryTargets{
+		Claude: &agent.ClaudeTelemetry{Endpoint: r.receiver.Endpoint(), Token: r.receiver.Token()},
+	}
 }
 
-func (r *observabilityRuntime) health(traceUID string) (tracer.Persistence, bool) {
+func (r *observabilityRuntime) health(traceUID string) (tracerapi.Persistence, bool) {
 	if r == nil || r.recorder == nil {
-		return tracer.Persistence{}, false
+		return tracerapi.Persistence{}, false
 	}
 	h, known := r.recorder.Health(traceUID)
-	return tracer.Persistence{Dropped: h.Dropped, Failed: h.Failed, Abandoned: h.Abandoned, Pending: h.Pending}, known
+	return tracerapi.Persistence{
+		Dropped:   h.Dropped,
+		Failed:    h.Failed,
+		Abandoned: h.Abandoned,
+		Pending:   h.Pending,
+	}, known
 }
 
 // pipeline describes the telemetry pipeline for the Tracer.
-func (r *observabilityRuntime) pipeline() tracer.Observability {
+func (r *observabilityRuntime) pipeline() tracerapi.Observability {
 	if r == nil {
-		return tracer.Observability{State: pipelineUnavailable, Reasons: []string{"observability_not_started"}, Providers: map[string]string{}}
+		return tracerapi.Observability{
+			State:     pipelineUnavailable,
+			Reasons:   []string{"observability_not_started"},
+			Providers: map[string]string{},
+		}
 	}
 	r.mu.Lock()
 	reasons := make([]string, 0, len(r.degraded)+2)
@@ -143,7 +152,9 @@ func (r *observabilityRuntime) pipeline() tracer.Observability {
 	}
 	unavailable := r.unavailable
 	r.mu.Unlock()
-	out := tracer.Observability{Providers: map[string]string{"CLAUDE": "NOT_CONFIGURED", "CODEX": "NOT_CONFIGURED"}}
+	out := tracerapi.Observability{
+		Providers: map[string]string{"CLAUDE": "NOT_CONFIGURED", "CODEX": "NOT_CONFIGURED"},
+	}
 	if unavailable != "" {
 		out.State, out.Reasons = pipelineUnavailable, []string{unavailable}
 		return out
@@ -189,9 +200,6 @@ func (r *observabilityRuntime) close(ctx context.Context) error {
 	if r.recorder != nil {
 		recorderErr = r.recorder.Close(ctx)
 		errs = append(errs, recorderErr)
-	}
-	if r.provider != nil {
-		errs = append(errs, r.provider.Shutdown(ctx))
 	}
 	if r.database != nil {
 		if errors.Is(recorderErr, tracing.ErrWriterRunning) {

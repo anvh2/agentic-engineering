@@ -7,72 +7,75 @@ import (
 	"errors"
 	"fmt"
 
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/team"
+	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func (s *Coordination) TeamAgents(ctx context.Context) ([]team.Profile, error) {
-	return s.teamAgents(ctx, "ACTIVE")
+func (s *Store) TeamAgents(ctx context.Context) ([]team.Profile, error) {
+	return s.teamAgents(ctx, team.AgentActive)
 }
 
 // InactiveTeamAgents lists the deactivated agents, which keep their history.
-func (s *Coordination) InactiveTeamAgents(ctx context.Context) ([]team.Profile, error) {
-	return s.teamAgents(ctx, "INACTIVE")
+func (s *Store) InactiveTeamAgents(ctx context.Context) ([]team.Profile, error) {
+	return s.teamAgents(ctx, team.AgentInactive)
 }
 
-func (s *Coordination) teamAgents(ctx context.Context, status string) ([]team.Profile, error) {
-	// The reasoning effort lives in the canonical profile JSON. Only a text
-	// value is read, so an older or hand-written configuration without it keeps
-	// the native default instead of failing the whole Team.
-	rows, err := s.db.QueryContext(ctx, `SELECT uid, name, username, role, harness, model, knowledge_root,
-		languages, assigned, assigned_groups,
-		CASE WHEN json_type(configuration, '$.effort') = 'text' THEN json_extract(configuration, '$.effort') ELSE '' END
-		FROM agents WHERE status = ? ORDER BY id`, status)
-	if err != nil {
+func (s *Store) teamAgents(ctx context.Context, status team.AgentStatus) ([]team.Profile, error) {
+	var agents []team.Agent
+	if err := team.NewAgentQuerySet(ctx, s.orm).StatusEq(status).OrderAscByID().All(&agents); err != nil {
 		return nil, err
 	}
-	profiles := []team.Profile{}
-	for rows.Next() {
-		var (
-			profile                             team.Profile
-			languages, assigned, assignedGroups string
-		)
-		if err := rows.Scan(&profile.ID, &profile.Name, &profile.Username, &profile.Role, &profile.Harness,
-			&profile.Model, &profile.KnowledgeRoot, &languages, &assigned, &assignedGroups, &profile.Effort); err != nil {
-			return nil, finishRows(rows, "close Team rows", err)
-		}
-		if err := json.Unmarshal([]byte(languages), &profile.Languages); err != nil {
-			return nil, finishRows(rows, "decode Team languages", err)
-		}
-		if err := json.Unmarshal([]byte(assigned), &profile.Assigned); err != nil {
-			return nil, finishRows(rows, "decode Team assignments", err)
-		}
-		if err := json.Unmarshal([]byte(assignedGroups), &profile.AssignedGroups); err != nil {
-			return nil, finishRows(rows, "decode Team group assignments", err)
+	profiles := make([]team.Profile, 0, len(agents))
+	for _, agent := range agents {
+		profile, err := profileOf(agent)
+		if err != nil {
+			return nil, err
 		}
 		profiles = append(profiles, profile)
 	}
-	return profiles, finishRows(rows, "close Team rows", rows.Err())
+	return profiles, nil
 }
 
-func (s *Coordination) SaveTeamAgents(ctx context.Context, profiles []team.Profile, importing bool) error {
+func profileOf(agent team.Agent) (team.Profile, error) {
+	profile := team.Profile{
+		ID:            agent.UID,
+		Name:          agent.Name,
+		Username:      agent.Username,
+		Role:          agent.Role,
+		Harness:       agent.Harness,
+		Model:         agent.Model,
+		KnowledgeRoot: agent.KnowledgeRoot,
+	}
+	if err := json.Unmarshal([]byte(agent.Languages), &profile.Languages); err != nil {
+		return team.Profile{}, fmt.Errorf("decode Team languages: %w", err)
+	}
+	if err := json.Unmarshal([]byte(agent.Assigned), &profile.Assigned); err != nil {
+		return team.Profile{}, fmt.Errorf("decode Team assignments: %w", err)
+	}
+	if err := json.Unmarshal([]byte(agent.AssignedGroups), &profile.AssignedGroups); err != nil {
+		return team.Profile{}, fmt.Errorf("decode Team group assignments: %w", err)
+	}
+	// The reasoning effort lives in the canonical profile JSON. Only a text
+	// value is read, so an older or hand-written configuration without it keeps
+	// the native default instead of failing the whole Team.
+	var configuration any
+	if err := json.Unmarshal([]byte(agent.Configuration), &configuration); err != nil {
+		return team.Profile{}, fmt.Errorf("decode Team configuration: %w", err)
+	}
+	fields, _ := configuration.(map[string]any)
+	profile.Effort, _ = fields["effort"].(string)
+	return profile, nil
+}
+
+func (s *Store) SaveTeamAgents(ctx context.Context, profiles []team.Profile) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		if importing {
-			result, err := tx.ExecContext(ctx, `INSERT INTO desktop_imports(source, imported_at)
-				VALUES ('WORKING_TEAM', ?) ON CONFLICT(source) DO NOTHING`, utcNow())
-			if err != nil {
-				return err
-			}
-			n, err := result.RowsAffected()
-			if err != nil || n == 0 {
-				return err
-			}
-		}
 		for _, profile := range profiles {
-			if err := saveTeamAgent(ctx, tx, profile, importing); err != nil {
+			if err := saveTeamAgent(ctx, tx, profile); err != nil {
 				return err
 			}
 		}
@@ -80,16 +83,22 @@ func (s *Coordination) SaveTeamAgents(ctx context.Context, profiles []team.Profi
 	})
 }
 
-func saveTeamAgent(ctx context.Context, tx *sql.Tx, profile team.Profile, importing bool) error {
+// replaceAgent makes a create update the agent with the same UID, which keeps
+// its status.
+var replaceAgent = clause.OnConflict{
+	Columns: []clause.Column{{Name: "uid"}},
+	DoUpdates: clause.AssignmentColumns([]string{"username", "name", "role", "harness", "model", "knowledge_root",
+		"languages", "assigned", "assigned_groups", "configuration", "updated_at"}),
+}
+
+func saveTeamAgent(ctx context.Context, tx *sql.Tx, profile team.Profile) error {
 	profile.Languages = append([]string{}, profile.Languages...)
 	profile.Assigned = append([]string{}, profile.Assigned...)
 	profile.AssignedGroups = append([]string{}, profile.AssignedGroups...)
-	if !importing && !validUID(profile.ID) {
-		var existing int64
-		if err := tx.QueryRowContext(ctx, "SELECT id FROM agents WHERE uid = ?", profile.ID).Scan(&existing); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return store.ErrStale
-			}
+	if !validUID(profile.ID) {
+		if _, err := agentKey(ctx, bind(tx), profile.ID); errors.Is(err, store.ErrMissing) {
+			return store.ErrStale
+		} else if err != nil {
 			return fmt.Errorf("check existing legacy agent: %w", err)
 		}
 	}
@@ -109,19 +118,22 @@ func saveTeamAgent(ctx context.Context, tx *sql.Tx, profile team.Profile, import
 	if err != nil {
 		return err
 	}
-	// An imported profile never overwrites an agent already recorded in SQLite.
-	conflict := `ON CONFLICT(uid) DO UPDATE SET username=excluded.username, name=excluded.name,
-		role=excluded.role, harness=excluded.harness, model=excluded.model, knowledge_root=excluded.knowledge_root,
-		languages=excluded.languages, assigned=excluded.assigned, assigned_groups=excluded.assigned_groups,
-		configuration=excluded.configuration, updated_at=excluded.updated_at`
-	if importing {
-		conflict = "ON CONFLICT(uid) DO NOTHING"
+	agent := team.Agent{
+		UID:            profile.ID,
+		Username:       profile.Username,
+		Name:           profile.Name,
+		Role:           profile.Role,
+		Harness:        profile.Harness,
+		Model:          profile.Model,
+		KnowledgeRoot:  profile.KnowledgeRoot,
+		Languages:      string(languages),
+		Assigned:       string(assigned),
+		AssignedGroups: string(assignedGroups),
+		Configuration:  string(config),
+		UpdatedAt:      utcNow(),
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO agents(uid, username, name, role, harness,
-		model, knowledge_root, languages, assigned, assigned_groups, configuration, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) `+conflict, profile.ID, profile.Username, profile.Name,
-		profile.Role, profile.Harness, profile.Model, profile.KnowledgeRoot, string(languages), string(assigned),
-		string(assignedGroups), string(config), utcNow())
+	// A new agent takes the table's ID and status.
+	err = agent.Create(bind(tx).WithContext(ctx).Clauses(replaceAgent).Omit("id", "status"))
 	var constraint *sqlite.Error
 	if errors.As(err, &constraint) && constraint.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE {
 		// The identity conflict is handled by the statement, so only the username is left.
@@ -138,21 +150,20 @@ const runningPhases = `('PREPARING','IMPLEMENTING','REVIEWING','REVISING','RESPO
 // leaves the Team and the assignment lists but keeps its record, its username
 // and every issue, run and chat that refers to it. An agent in a running
 // execution cannot be deactivated.
-func (s *Coordination) SetTeamAgentActive(ctx context.Context, uid string, active bool) error {
+func (s *Store) SetTeamAgentActive(ctx context.Context, uid string, active bool) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		id, err := agentKey(ctx, tx, uid)
+		id, err := agentKey(ctx, bind(tx), uid)
 		if err != nil {
 			return err
 		}
-		status := "ACTIVE"
+		status := team.AgentActive
 		if !active {
-			status = "INACTIVE"
+			status = team.AgentInactive
 			if err := requireIdle(ctx, tx, id); err != nil {
 				return err
 			}
 		}
-		_, err = tx.ExecContext(ctx, "UPDATE agents SET status = ?, updated_at = ? WHERE id = ?", status, utcNow(), id)
-		return err
+		return team.NewAgentQuerySet(ctx, bind(tx)).IDEq(id).GetUpdater().SetStatus(status).SetUpdatedAt(utcNow()).Update()
 	})
 }
 
@@ -161,9 +172,9 @@ func (s *Coordination) SetTeamAgentActive(ctx context.Context, uid string, activ
 // UID, so an agent with history is refused and has to be deactivated instead.
 // Participants are only inserted, never updated or deleted, and this check
 // runs in the same write transaction as the delete.
-func (s *Coordination) DeleteTeamAgent(ctx context.Context, uid string) error {
+func (s *Store) DeleteTeamAgent(ctx context.Context, uid string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		id, err := agentKey(ctx, tx, uid)
+		id, err := agentKey(ctx, bind(tx), uid)
 		if err != nil {
 			return err
 		}
@@ -173,14 +184,14 @@ func (s *Coordination) DeleteTeamAgent(ctx context.Context, uid string) error {
 		var referenced int
 		if err := tx.QueryRowContext(ctx, `SELECT
 			(SELECT count(*) FROM issues WHERE assignee_id = ?1 OR reviewer_id = ?1) +
-			(SELECT count(*) FROM participants WHERE agent_id = ?2) +
-			(SELECT count(*) FROM chat_conversations WHERE agent_id = ?1)`, id, uid).Scan(&referenced); err != nil {
+			(SELECT count(*) FROM execution_participants WHERE agent_id = ?2) +
+			(SELECT count(*) FROM conversations WHERE agent_id = ?1)`, id, uid).Scan(&referenced); err != nil {
 			return fmt.Errorf("count agent references: %w", err)
 		}
 		if referenced > 0 {
 			return store.ErrAgentReferenced
 		}
-		_, err = tx.ExecContext(ctx, "DELETE FROM agents WHERE id = ?", id)
+		err = team.NewAgentQuerySet(ctx, bind(tx)).IDEq(id).Delete()
 		var constraint *sqlite.Error
 		if errors.As(err, &constraint) && constraint.Code()&0xff == sqlite3.SQLITE_CONSTRAINT {
 			return store.ErrAgentReferenced
@@ -189,16 +200,16 @@ func (s *Coordination) DeleteTeamAgent(ctx context.Context, uid string) error {
 	})
 }
 
-func agentKey(ctx context.Context, tx *sql.Tx, uid string) (int64, error) {
-	var id int64
-	err := tx.QueryRowContext(ctx, "SELECT id FROM agents WHERE uid = ?", uid).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
+func agentKey(ctx context.Context, db *gorm.DB, uid string) (int64, error) {
+	var agent team.Agent
+	err := team.NewAgentQuerySet(ctx, db).UIDEq(uid).One(&agent)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return 0, store.ErrMissing
 	}
 	if err != nil {
 		return 0, fmt.Errorf("find agent: %w", err)
 	}
-	return id, nil
+	return agent.ID, nil
 }
 
 func requireIdle(ctx context.Context, tx *sql.Tx, id int64) error {
@@ -216,10 +227,10 @@ func requireIdle(ctx context.Context, tx *sql.Tx, id int64) error {
 // TeamAgentActivity counts each agent's recorded native runs, attributed
 // through the participant whose session ran them. An agent that never ran has
 // no entry.
-func (s *Coordination) TeamAgentActivity(ctx context.Context) ([]team.AgentActivity, error) {
+func (s *Store) TeamAgentActivity(ctx context.Context) ([]team.AgentActivity, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT a.uid, count(*), max(coalesce(t.ended_at, t.started_at))
-		FROM turns t JOIN sessions se ON se.id = t.session_id
-		JOIN participants p ON p.id = se.participant_id JOIN agents a ON a.uid = p.agent_id
+		FROM execution_turns t JOIN execution_sessions se ON se.id = t.session_id
+		JOIN execution_participants p ON p.id = se.participant_id JOIN agents a ON a.uid = p.agent_id
 		GROUP BY a.uid ORDER BY a.uid`)
 	if err != nil {
 		return nil, err

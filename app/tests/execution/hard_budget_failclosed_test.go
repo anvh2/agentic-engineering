@@ -6,22 +6,25 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/team"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	serviceteam "github.com/anvh2/agentic-engineering/app/internal/service/team"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
+	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
+
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
 // failingAfter lets the first n settings reads through and fails every later one.
-func failingAfter(n int32) func(func(context.Context) (team.DesktopSettings, error)) func(context.Context) (team.DesktopSettings, error) {
+func failingAfter(n int32) func(func(context.Context) (configuration.DesktopSettings, error)) func(context.Context) (configuration.DesktopSettings, error) {
 	var reads atomic.Int32
-	return func(next func(context.Context) (team.DesktopSettings, error)) func(context.Context) (team.DesktopSettings, error) {
-		return func(ctx context.Context) (team.DesktopSettings, error) {
+	return func(next func(context.Context) (configuration.DesktopSettings, error)) func(context.Context) (configuration.DesktopSettings, error) {
+		return func(ctx context.Context) (configuration.DesktopSettings, error) {
 			if reads.Add(1) > n {
-				return team.DesktopSettings{}, errors.New("settings store unavailable")
+				return configuration.DesktopSettings{}, errors.New("settings store unavailable")
 			}
 			return next(ctx)
 		}
@@ -34,7 +37,7 @@ func TestUnreadableBudgetSettingsStopTheTurnInsteadOfFailingOpen(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Settings: failingAfter(0)})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)
-	stopped := f.Wait(t, issues.PhaseFailed)
+	stopped := f.Wait(t, workflowapi.PhaseFailed)
 	if stopped.Error != erp.IssueBudgetUnverifiable.Error() {
 		t.Fatalf("error = %q, want the unverifiable budget code", stopped.Error)
 	}
@@ -47,11 +50,11 @@ func TestUnreadableBudgetSettingsStopTheTurnInsteadOfFailingOpen(t *testing.T) {
 }
 
 func TestHardBudgetRejectsHarnessWithoutCostOrNativeCapBeforeFirstTurn(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Description: testCriteria, AssigneeHarness: serviceteam.HarnessCodex})
-	f.SetBudget(t, 400, team.BudgetEnforcementHard)
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, AssigneeHarness: teammodel.HarnessCodex})
+	f.SetBudget(t, 400, configuration.BudgetEnforcementHard)
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)
-	stopped := f.Wait(t, issues.PhaseFailed)
+	stopped := f.Wait(t, workflowapi.PhaseFailed)
 	if stopped.Error != erp.IssueBudgetUnverifiable.Error() || len(stopped.Runs) != 0 {
 		t.Fatalf("unpriced harness started under HARD: error=%q runs=%+v", stopped.Error, stopped.Runs)
 	}
@@ -65,11 +68,11 @@ func TestHardBudgetRejectsHarnessWithoutCostOrNativeCapBeforeFirstTurn(t *testin
 func TestUnreadableSettingsKeepRunningUnderAKnownWarnOnlyBudget(t *testing.T) {
 	// Reads: attempt trace start (1), first turn gate (2); the review gate fails.
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Settings: failingAfter(2)})
-	f.SetBudget(t, 4000, team.BudgetEnforcementWarn)
+	f.SetBudget(t, 4000, configuration.BudgetEnforcementWarn)
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 	if entries := budgetEntries(view); len(entries) != 1 {
 		t.Fatalf("the unreadable budget must be reported once: %v", entries)
 	}
@@ -85,9 +88,9 @@ func TestBudgetPolicyIsRecordedForEveryAttemptEvenWithoutABudget(t *testing.T) {
 	}
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Tracer: recorder})
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatal(err)
 	}

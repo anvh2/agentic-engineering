@@ -1,9 +1,10 @@
 package duckdb
 
 import (
-	fixtures "github.com/anvh2/agentic-engineering/app/tests/fixtures/observability"
 	"strings"
 	"testing"
+
+	fixtures "github.com/anvh2/agentic-engineering/app/tests/fixtures/observability"
 )
 
 func TestValidateBatch(t *testing.T) {
@@ -14,21 +15,37 @@ func TestValidateBatch(t *testing.T) {
 	}{
 		{name: "valid"},
 		{name: "missing trace id", change: func(b *Batch) { b.Trace.TraceID = "" }, wantError: true},
-		{name: "all-zero trace id", change: func(b *Batch) { b.Trace.TraceID = strings.Repeat("0", 32) }, wantError: true},
-		{name: "bad span parent", change: func(b *Batch) { b.Spans[0].ParentUID = "span-1" }, wantError: true},
-		{name: "raw prompt in attributes", change: func(b *Batch) { b.Spans[0].Attributes["raw_prompt"] = "credential" }, wantError: true},
-		{name: "cost without coverage", change: func(b *Batch) {
-			amount := int64(100)
-			b.Usage = []Usage{{
-				UID:          "usage-1",
-				SpanUID:      "span-1",
-				Provider:     "CLAUDE",
-				Model:        "test",
-				ObservedAt:   b.Trace.StartedAt,
-				CostKind:     "UNAVAILABLE",
-				CostMicroUSD: &amount,
-			}}
-		}, wantError: true},
+		{
+			name:      "all-zero trace id",
+			change:    func(b *Batch) { b.Trace.TraceID = strings.Repeat("0", 32) },
+			wantError: true,
+		},
+		{
+			name:      "bad span parent",
+			change:    func(b *Batch) { b.Spans[0].ParentUID = "span-1" },
+			wantError: true,
+		},
+		{
+			name:      "raw prompt in attributes",
+			change:    func(b *Batch) { b.Spans[0].Attributes["raw_prompt"] = "credential" },
+			wantError: true,
+		},
+		{
+			name: "cost without coverage",
+			change: func(b *Batch) {
+				amount := int64(100)
+				b.Usage = []Usage{{
+					UID:          "usage-1",
+					SpanUID:      "span-1",
+					Provider:     "CLAUDE",
+					Model:        "test",
+					ObservedAt:   b.Trace.StartedAt,
+					CostKind:     "UNAVAILABLE",
+					CostMicroUSD: &amount,
+				}}
+			},
+			wantError: true,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

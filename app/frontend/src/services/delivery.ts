@@ -3,12 +3,12 @@
 // the runtime reports a change. Nothing here is persisted in the browser.
 import {IssueDelivery,IssueDeliveryHistory,MergeDelivery,ProjectDeliveries,RefreshDelivery,RetryDelivery} from "../wailsjs/go/cmd/DeliveryRuntime";
 import {PreviewDelivery} from "../wailsjs/go/cmd/IssueRuntime";
-import {deliveries} from "../wailsjs/go/models";
+import {delivery} from "../wailsjs/go/models";
 import {EventsOn} from "../wailsjs/runtime/runtime";
 import {issues,loadBoard} from "./work-board";
 
-export type DeliveryGroup=deliveries.GroupView;
-export type DeliveryPlanPreview=deliveries.PlanView;
+export type DeliveryGroup=delivery.GroupView;
+export type DeliveryPlanPreview=delivery.PlanView;
 
 const hasBackend=()=>Boolean((window as unknown as {go?:{cmd?:{DeliveryRuntime?:unknown}}}).go?.cmd?.DeliveryRuntime);
 const pageSize=10;

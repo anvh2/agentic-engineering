@@ -9,22 +9,22 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
-	"github.com/anvh2/agentic-engineering/app/internal/service/chat"
-	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
-	"github.com/anvh2/agentic-engineering/app/internal/service/deliveries"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
+	"github.com/anvh2/agentic-engineering/app/internal/service/delivery"
+	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 // This file exists only in builds made with -tags agentmock, for acceptance
 // runs of the desktop application. It replaces the native agent processes and
 // nothing else: SQLite, MCP, worktrees, the runner and the UI stay real.
 
-var mockAdapters []collaboration.Adapter
+var mockAdapters []execruntime.Adapter
 
 // UseMockAgents installs the adapters that stand in for the native CLIs.
-func UseMockAgents(adapters ...collaboration.Adapter) { mockAdapters = adapters }
+func UseMockAgents(adapters ...execruntime.Adapter) { mockAdapters = adapters }
 
-func nativeAdapters() []collaboration.Adapter { return mockAdapters }
+func nativeAdapters() []execruntime.Adapter { return mockAdapters }
 
 var mockChat chat.ACP
 
@@ -32,9 +32,8 @@ var mockChat chat.ACP
 func UseMockChat(transport chat.ACP) { mockChat = transport }
 
 // chatRuntime never returns the production pool: without an installed stand-in,
-// direct Chat fails. The legacy CLI route is switched off for the same reason.
+// direct Chat fails.
 func chatRuntime(cfg chat.Config, _ *acpclient.Pool) (chat.Config, chat.ACP) {
-	cfg.Legacy = false
 	if mockChat != nil {
 		return cfg, mockChat
 	}
@@ -52,7 +51,7 @@ func (refusedChat) Close() error { return nil }
 func harnessResolver(*nativeTeam) func(context.Context, string, string) (agent.Binary, string, error) {
 	return func(_ context.Context, harness, model string) (agent.Binary, string, error) {
 		kind := agent.Claude
-		if harness == team.HarnessCodex {
+		if harness == teammodel.HarnessCodex {
 			kind = agent.Codex
 		}
 		if model == "Default" {
@@ -87,4 +86,4 @@ func (refusedProvider) Merge(context.Context, remote.Repository, int, string) (r
 	return remote.PullRequest{}, errMockProvider
 }
 
-func deliveryProvider() deliveries.Provider { return refusedProvider{} }
+func deliveryProvider() delivery.Provider { return refusedProvider{} }

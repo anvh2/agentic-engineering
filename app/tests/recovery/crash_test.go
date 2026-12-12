@@ -13,9 +13,11 @@ import (
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -99,8 +101,8 @@ func TestCrashHelper(t *testing.T) {
 // a Claude assignee by default, a Codex one for the Codex record scenarios.
 func crashAppOptions(harness string) (execfixture.Options, agent.Kind) {
 	options := crashOptions
-	if harness == team.HarnessCodex {
-		options.AssigneeHarness = team.HarnessCodex
+	if harness == teammodel.HarnessCodex {
+		options.AssigneeHarness = teammodel.HarnessCodex
 		return options, agent.Codex
 	}
 	return options, agent.Claude
@@ -169,21 +171,21 @@ func crashApplication(t *testing.T, harness string) (execfixture.Seed, crashPoin
 }
 
 func TestAbruptTerminationRecovery(t *testing.T) {
-	seed, point := crashApplication(t, team.HarnessClaude)
+	seed, point := crashApplication(t, teammodel.HarnessClaude)
 	// Downtime between the crash and the restart must not become turn time.
 	downtime := 1500 * time.Millisecond
 	time.Sleep(downtime)
-	options, _ := crashAppOptions(team.HarnessClaude)
+	options, _ := crashAppOptions(teammodel.HarnessClaude)
 	f := execfixture.Open(t, seed, options)
 	view := f.View(t)
-	if view.Phase != issues.PhaseInterrupted || view.Active || view.Attempt != 1 || view.ApprovedReview != "" {
+	if view.Phase != workflowapi.PhaseInterrupted || view.Active || view.Attempt != 1 || view.ApprovedReview != "" {
 		t.Fatalf("recovered state: %s active=%t attempt=%d", view.Phase, view.Active, view.Attempt)
 	}
 	if len(view.Runs) != 1 || view.Runs[0].State != "INTERRUPTED" {
 		t.Fatalf("recovered runs: %+v", view.Runs)
 	}
-	replayed := slices.ContainsFunc(view.Commands, func(c issues.Command) bool { return c.Command == "go test ./..." && c.Succeeded })
-	noted := slices.ContainsFunc(view.Activity, func(a issues.Activity) bool { return strings.Contains(a.Text, "Recovered interrupted execution") })
+	replayed := slices.ContainsFunc(view.Commands, func(c workflowapi.Command) bool { return c.Command == "go test ./..." && c.Succeeded })
+	noted := slices.ContainsFunc(view.Activity, func(a workflowapi.Activity) bool { return strings.Contains(a.Text, "Recovered interrupted execution") })
 	if !replayed || !noted {
 		t.Fatalf("history not replayed (command=%t note=%t): %+v", replayed, noted, view.Activity)
 	}
@@ -199,9 +201,9 @@ func TestAbruptTerminationRecovery(t *testing.T) {
 	}
 
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "after\n"}))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, execfixture.Passed(""), nil))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, execfixture.Passed(""), nil))
 	f.Start(t)
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 	retry := f.AssigneeAdapter().Specs()[0]
 	if retry.Workdir != point.Workdir || retry.NativeSessionID != point.Session {
 		t.Fatalf("retry did not resume: workdir=%s session=%q want %q", retry.Workdir, retry.NativeSessionID, point.Session)

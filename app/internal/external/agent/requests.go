@@ -144,7 +144,12 @@ const (
 )
 
 func NewRequestLedger() *RequestLedger {
-	return &RequestLedger{now: time.Now, requests: map[string]*RequestRecord{}, byTool: map[string]*ToolRecord{}, dormant: map[nativeKey]dormantTool{}}
+	return &RequestLedger{
+		now:      time.Now,
+		requests: map[string]*RequestRecord{},
+		byTool:   map[string]*ToolRecord{},
+		dormant:  map[nativeKey]dormantTool{},
+	}
 }
 
 // Dedup reports whether every native ID of the turn was remembered.
@@ -161,8 +166,13 @@ type LedgerSize struct {
 }
 
 func (l *RequestLedger) Size() LedgerSize {
-	return LedgerSize{LiveRequests: len(l.requests), LiveTools: len(l.tools), SeenRequests: len(l.seenRequests.ids),
-		SettledTools: len(l.settledTools.ids), DormantTools: len(l.dormant)}
+	return LedgerSize{
+		LiveRequests: len(l.requests),
+		LiveTools:    len(l.tools),
+		SeenRequests: len(l.seenRequests.ids),
+		SettledTools: len(l.settledTools.ids),
+		DormantTools: len(l.dormant),
+	}
 }
 
 type streamUsage struct {
@@ -337,7 +347,13 @@ func (l *RequestLedger) Observe(event Event) {
 		if tool == nil {
 			if d, ok := l.dormant[key]; ok {
 				delete(l.dormant, key)
-				tool = &ToolRecord{ID: b.ToolUseID, Name: d.name, RequestOrdinal: d.ordinal, StartedPreviously: true, calledAt: d.calledAt}
+				tool = &ToolRecord{
+					ID:                b.ToolUseID,
+					Name:              d.name,
+					RequestOrdinal:    d.ordinal,
+					StartedPreviously: true,
+					calledAt:          d.calledAt,
+				}
 			} else {
 				// Keep a native result without a known call as uncorrelated evidence.
 				tool = &ToolRecord{ID: b.ToolUseID}
@@ -479,9 +495,19 @@ func (l *RequestLedger) codexRequest(r *requestObserved) {
 		return
 	}
 	l.ordinal++
-	record := &RequestRecord{Ordinal: l.ordinal, MessageID: r.ID, Model: r.Model, SeenAt: l.now(), CacheRead: r.Cached,
-		CacheWrite: r.CacheWrite, Output: r.Output, ToolCalls: l.unassigned, Reasoning: r.Reasoning, Reconciled: r.Reconciled,
-		OutputFinal: true}
+	record := &RequestRecord{
+		Ordinal:     l.ordinal,
+		MessageID:   r.ID,
+		Model:       r.Model,
+		SeenAt:      l.now(),
+		CacheRead:   r.Cached,
+		CacheWrite:  r.CacheWrite,
+		Output:      r.Output,
+		ToolCalls:   l.unassigned,
+		Reasoning:   r.Reasoning,
+		Reconciled:  r.Reconciled,
+		OutputFinal: true,
+	}
 	if r.ToolCalls != nil {
 		record.ToolCalls = *r.ToolCalls
 	}

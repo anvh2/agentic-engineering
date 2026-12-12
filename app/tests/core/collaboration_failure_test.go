@@ -7,7 +7,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 )
 
 // A turn whose collaboration calls all failed is reported by the adapter as a
@@ -37,13 +37,13 @@ func TestCollaborationFailureClassification(t *testing.T) {
 			f := newFixture(t)
 			ctx := context.Background()
 			_, lease := f.principal(f.codex)
-			if err := f.svc.FinishTurn(ctx, lease.TurnID, core.TurnOutcome{Result: tc.result}); err != nil {
+			if err := f.svc.FinishTurn(ctx, lease.TurnID, runtimeapi.TurnOutcome{Result: tc.result}); err != nil {
 				t.Fatal(err)
 			}
 			var state string
 			var failures int
 			if err := f.db.QueryRowContext(ctx,
-				`SELECT state, tool_failures FROM turns WHERE id = ?`, lease.TurnID).Scan(&state, &failures); err != nil {
+				`SELECT state, tool_failures FROM execution_turns WHERE id = ?`, lease.TurnID).Scan(&state, &failures); err != nil {
 				t.Fatal(err)
 			}
 			if state != tc.want || failures != 1 {

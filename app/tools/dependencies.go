@@ -52,15 +52,42 @@ func dependencyViolations(root string, dirs ...string) ([]string, error) {
 	return violations, nil
 }
 
+// layer names the production layer of a package. A module's persisted models
+// live in its model package and its contracts in its api package.
 func layer(pkg string) string {
+	if strings.HasPrefix(pkg, "service/") {
+		if strings.HasSuffix(pkg, "/model") {
+			return "models"
+		}
+		if strings.HasSuffix(pkg, "/api") {
+			return "api"
+		}
+	}
 	level, _, _ := strings.Cut(pkg, "/")
 	return level
+}
+
+// domain names the domain that owns a service package.
+func domain(pkg string) string {
+	owner, _, _ := strings.Cut(strings.TrimPrefix(pkg, "service/"), "/")
+	return owner
+}
+
+// sharedByDomains are the observability implementations every domain may call:
+// trace instrumentation and the pure budget policy.
+func sharedByDomains(pkg string) bool {
+	return pkg == "service/observability/tracing" || pkg == "service/observability/budget"
 }
 
 func allowed(source, importPath string) bool {
 	switch {
 	case importPath == "database/sql" || strings.HasPrefix(importPath, "modernc.org/sqlite"):
 		return layer(source) == "store"
+	case strings.HasPrefix(importPath, "gorm.io/driver/"):
+		return layer(source) == "store"
+	case importPath == "gorm.io/gorm" || strings.HasPrefix(importPath, "gorm.io/gorm/"):
+		// Persisted models carry their generated query sets.
+		return layer(source) == "store" || layer(source) == "models"
 	case strings.HasPrefix(importPath, "github.com/wailsapp/wails/"):
 		return layer(source) == "handler" || source == "cmd"
 	case strings.HasPrefix(importPath, "github.com/modelcontextprotocol/go-sdk/"):
@@ -86,36 +113,37 @@ func allowed(source, importPath string) bool {
 	case "pkg":
 		return false
 	case "cmd":
-		return layer(target) == "handler" || layer(target) == "service" || layer(target) == "external" || layer(target) == "store" || layer(target) == "models"
+		return layer(target) != "cmd"
 	case "handler":
-		return layer(target) == "service" || layer(target) == "models"
+		return layer(target) == "service" || layer(target) == "models" || layer(target) == "api"
 	case "service":
 		if layer(target) == "service" {
-			return serviceOrder(source) > serviceOrder(target)
+			// Another domain is reached through its api and model packages.
+			return sharedByDomains(target) || domain(source) == domain(target) && serviceOrder(source) > serviceOrder(target)
 		}
-		return target == "store" || layer(target) == "models" || layer(target) == "external"
+		return target == "store" || layer(target) == "models" || layer(target) == "api" || layer(target) == "external"
 	case "store":
 		return target == "store" || layer(target) == "models"
 	case "external":
 		// The ACP client launches the application-managed adapters.
-		return layer(target) == "models" || target == "external/agent" ||
+		return layer(target) == "models" || layer(target) == "api" || target == "external/agent" ||
 			(source == "external/acpclient" && target == "external/acpadapter")
 	case "models":
 		return layer(target) == "models"
+	case "api":
+		// Contracts may carry persisted models and native harness types.
+		return layer(target) == "api" || layer(target) == "models" || layer(target) == "external"
 	default:
 		return false
 	}
 }
 
+// serviceOrder ranks the packages of one domain, so they cannot form a cycle.
 func serviceOrder(pkg string) int {
 	switch pkg {
-	case "service/tracer":
-		return 4
-	case "service/issues":
-		return 3
-	case "service/chat", "service/collaboration":
+	case "service/execution/workflow":
 		return 2
-	case "service/core", "service/team", "service/knowledge":
+	case "service/collaboration/chat", "service/execution/runtime", "service/observability/tracer":
 		return 1
 	default:
 		return 0

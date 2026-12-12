@@ -15,7 +15,10 @@ func TestRedactLine(t *testing.T) {
 		secret string
 	}{
 		{name: "turn token", secret: "turn-token-value"},
-		{name: "private key", secret: "-----BEGIN RSA " + `PRIVATE KEY-----\nMIIE\n-----END RSA ` + "PRIVATE KEY-----"},
+		{
+			name:   "private key",
+			secret: "-----BEGIN RSA " + `PRIVATE KEY-----\nMIIE\n-----END RSA ` + "PRIVATE KEY-----",
+		},
 		{name: "aws access key", secret: "AKIA" + strings.Repeat("Q", 16)},
 		{name: "github token", secret: "ghp_" + body},
 		{name: "github fine-grained token", secret: "github_pat_" + body},

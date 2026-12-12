@@ -6,80 +6,69 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/team"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
-func (s *Coordination) Roles(ctx context.Context) (map[string]string, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT name, instructions FROM roles ORDER BY name")
+// replaceInstructions makes a create overwrite the instructions of an existing role.
+var replaceInstructions = clause.OnConflict{
+	Columns:   []clause.Column{{Name: "name"}},
+	DoUpdates: clause.AssignmentColumns([]string{"instructions"}),
+}
+
+func (s *Store) Roles(ctx context.Context) (map[string]string, error) {
+	records, err := s.RoleRecords(ctx)
 	if err != nil {
 		return nil, err
 	}
-	roles := make(map[string]string)
-	for rows.Next() {
-		var name, instructions string
-		if err := rows.Scan(&name, &instructions); err != nil {
-			return nil, finishRows(rows, "read roles", err)
-		}
-		roles[name] = instructions
+	roles := make(map[string]string, len(records))
+	for _, record := range records {
+		roles[record.Name] = record.Instructions
 	}
-	return roles, finishRows(rows, "close roles", rows.Err())
+	return roles, nil
 }
 
 // RoleRecords returns every role with its source identity.
-func (s *Coordination) RoleRecords(ctx context.Context) ([]team.RoleRecord, error) {
-	rows, err := s.db.QueryContext(ctx, roleSelect+" ORDER BY name")
-	if err != nil {
-		return nil, err
-	}
-	return scanRoleRecords(rows)
-}
-
-const roleSelect = "SELECT name, instructions, origin, source_id, stable_id, version, revision, checksum, retired FROM roles"
-
-func scanRoleRecords(rows *sql.Rows) ([]team.RoleRecord, error) {
+func (s *Store) RoleRecords(ctx context.Context) ([]team.RoleRecord, error) {
 	// Never nil: the Wails bridge would send null for an empty list.
 	records := []team.RoleRecord{}
-	for rows.Next() {
-		var r team.RoleRecord
-		var retired int
-		if err := rows.Scan(&r.Name, &r.Instructions, &r.Origin, &r.SourceID, &r.StableID, &r.Version, &r.Revision, &r.Checksum, &retired); err != nil {
-			return nil, finishRows(rows, "read role records", err)
-		}
-		r.Retired = retired == 1
-		records = append(records, r)
+	if err := team.NewRoleRecordQuerySet(ctx, s.orm).OrderAscByName().All(&records); err != nil {
+		return nil, err
 	}
-	return records, finishRows(rows, "close role records", rows.Err())
+	return records, nil
+}
+
+// findRole returns the role of this name, and whether there is one.
+func findRole(ctx context.Context, db *gorm.DB, name string) (team.RoleRecord, bool, error) {
+	var record team.RoleRecord
+	err := team.NewRoleRecordQuerySet(ctx, db).NameEq(name).One(&record)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return team.RoleRecord{}, false, nil
+	}
+	if err != nil {
+		return team.RoleRecord{}, false, err
+	}
+	return record, true, nil
 }
 
 // SaveRoles stores Director-managed roles. A role owned by a knowledge source
 // is read-only and makes the whole batch fail with team.ErrRoleReadOnly.
-func (s *Coordination) SaveRoles(ctx context.Context, roles map[string]string, importing bool) error {
+func (s *Store) SaveRoles(ctx context.Context, roles map[string]string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		conflict := "ON CONFLICT(name) DO UPDATE SET instructions = excluded.instructions"
-		if importing {
-			result, err := tx.ExecContext(ctx, "INSERT INTO desktop_imports(source, imported_at) VALUES ('WORKING_ROLES', ?) ON CONFLICT(source) DO NOTHING", utcNow())
+		db := bind(tx)
+		for name, instructions := range roles {
+			current, found, err := findRole(ctx, db, name)
 			if err != nil {
 				return err
 			}
-			n, err := result.RowsAffected()
-			if err != nil || n == 0 {
-				return err
-			}
-			conflict = "ON CONFLICT(name) DO NOTHING"
-		}
-		for name, instructions := range roles {
-			var origin string
-			err := tx.QueryRowContext(ctx, "SELECT origin FROM roles WHERE name = ?", name).Scan(&origin)
-			if err == nil && origin == team.RoleImported {
-				if importing {
-					continue
-				}
+			if found && current.Origin == team.RoleImported {
 				return fmt.Errorf("%w: %s", team.ErrRoleReadOnly, name)
 			}
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return err
-			}
-			if _, err := tx.ExecContext(ctx, "INSERT INTO roles(name, instructions) VALUES (?, ?) "+conflict, name, instructions); err != nil {
+			// The other columns take the table's defaults.
+			record := team.RoleRecord{Name: name, Instructions: instructions}
+			if err := record.Create(db.WithContext(ctx).Clauses(replaceInstructions).Select("name", "instructions")); err != nil {
 				return err
 			}
 		}
@@ -95,23 +84,16 @@ func (s *Coordination) SaveRoles(ctx context.Context, roles map[string]string, i
 // updates the stored role in place and agents keep their reference. A custom
 // role with the same name is never overwritten. A role the source no longer
 // lists is removed unless an agent uses it; then it is kept and marked retired.
-func (s *Coordination) SaveKnowledgeSourceAndRoles(ctx context.Context, source map[string]string, importing bool, from team.RoleSource, definitions []team.RoleDefinition) (team.RoleSyncResult, error) {
+func (s *Store) SaveKnowledgeSourceAndRoles(ctx context.Context, source map[string]string, from team.RoleSource, definitions []team.RoleDefinition) (team.RoleSyncResult, error) {
 	result := team.RoleSyncResult{Conflicts: []string{}}
 	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		result = team.RoleSyncResult{Conflicts: []string{}}
-		conflict := "ON CONFLICT(id) DO UPDATE SET root = excluded.root, repository = excluded.repository, ref = excluded.ref, manifest = excluded.manifest"
-		if importing {
-			conflict = "ON CONFLICT(id) DO NOTHING"
-		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO knowledge_source(id, root, repository, ref, manifest) VALUES (1, ?, ?, ?, ?) "+conflict,
-			source["root"], source["repository"], source["ref"], source["manifest"]); err != nil {
+		if err := putKnowledgeSource(bind(tx).WithContext(ctx), source); err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, roleSelect+" WHERE origin = ? AND source_id = ?", team.RoleImported, from.ID)
-		if err != nil {
-			return err
-		}
-		existing, err := scanRoleRecords(rows)
+		db := bind(tx)
+		var existing []team.RoleRecord
+		err := team.NewRoleRecordQuerySet(ctx, db).OriginEq(team.RoleImported).SourceIDEq(from.ID).All(&existing)
 		if err != nil {
 			return err
 		}
@@ -123,22 +105,30 @@ func (s *Coordination) SaveKnowledgeSourceAndRoles(ctx context.Context, source m
 		for _, d := range definitions {
 			listed[d.StableID] = true
 			if current, ok := byStable[d.StableID]; ok {
-				if err := updateImportedRole(ctx, tx, current, d, from, &result); err != nil {
+				if err := updateImportedRole(ctx, db, current, d, from, &result); err != nil {
 					return err
 				}
 				continue
 			}
-			var origin string
-			err := tx.QueryRowContext(ctx, "SELECT origin FROM roles WHERE name = ?", d.Name).Scan(&origin)
-			if err == nil {
+			_, found, err := findRole(ctx, db, d.Name)
+			if err != nil {
+				return err
+			}
+			if found {
 				result.Conflicts = append(result.Conflicts, d.Name)
 				continue
 			}
-			if !errors.Is(err, sql.ErrNoRows) {
-				return err
+			record := team.RoleRecord{
+				Name:         d.Name,
+				Instructions: d.Instructions,
+				Origin:       team.RoleImported,
+				SourceID:     from.ID,
+				StableID:     d.StableID,
+				Version:      from.Version,
+				Revision:     from.Revision,
+				Checksum:     d.Checksum,
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO roles(name, instructions, origin, source_id, stable_id, version, revision, checksum)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, d.Name, d.Instructions, team.RoleImported, from.ID, d.StableID, from.Version, from.Revision, d.Checksum); err != nil {
+			if err := record.Create(db.WithContext(ctx).Omit("skill_exclusions")); err != nil {
 				return err
 			}
 			result.Added++
@@ -147,18 +137,18 @@ func (s *Coordination) SaveKnowledgeSourceAndRoles(ctx context.Context, source m
 			if listed[r.StableID] {
 				continue
 			}
-			var users int
-			if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM agents WHERE role = ?", r.Name).Scan(&users); err != nil {
+			users, err := team.NewAgentQuerySet(ctx, db).RoleEq(r.Name).Count()
+			if err != nil {
 				return err
 			}
 			switch {
 			case users == 0:
-				if _, err := tx.ExecContext(ctx, "DELETE FROM roles WHERE name = ?", r.Name); err != nil {
+				if err := team.NewRoleRecordQuerySet(ctx, db).NameEq(r.Name).Delete(); err != nil {
 					return err
 				}
 				result.Removed++
 			case !r.Retired:
-				if _, err := tx.ExecContext(ctx, "UPDATE roles SET retired = 1 WHERE name = ?", r.Name); err != nil {
+				if err := team.NewRoleRecordQuerySet(ctx, db).NameEq(r.Name).GetUpdater().SetRetired(true).Update(); err != nil {
 					return err
 				}
 				result.Retired++
@@ -169,14 +159,16 @@ func (s *Coordination) SaveKnowledgeSourceAndRoles(ctx context.Context, source m
 	return result, err
 }
 
-func updateImportedRole(ctx context.Context, tx *sql.Tx, current team.RoleRecord, d team.RoleDefinition, from team.RoleSource, result *team.RoleSyncResult) error {
+func updateImportedRole(ctx context.Context, db *gorm.DB, current team.RoleRecord, d team.RoleDefinition, from team.RoleSource, result *team.RoleSyncResult) error {
 	if current.Checksum == d.Checksum && current.Version == from.Version && current.Revision == from.Revision && !current.Retired {
 		result.Unchanged++
 		return nil
 	}
 	// The name is the identity agents reference, so it never changes here.
-	if _, err := tx.ExecContext(ctx, `UPDATE roles SET instructions = ?, version = ?, revision = ?, checksum = ?, retired = 0 WHERE name = ?`,
-		d.Instructions, from.Version, from.Revision, d.Checksum, current.Name); err != nil {
+	err := team.NewRoleRecordQuerySet(ctx, db).NameEq(current.Name).GetUpdater().
+		SetInstructions(d.Instructions).SetVersion(from.Version).SetRevision(from.Revision).
+		SetChecksum(d.Checksum).SetRetired(false).Update()
+	if err != nil {
 		return err
 	}
 	if current.Checksum != d.Checksum {

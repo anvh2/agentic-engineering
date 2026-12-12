@@ -7,10 +7,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
+	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -44,13 +46,13 @@ func TestExecutionTraceThroughTheRealOrchestrationInDuckDB(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Tracer: recorder})
 	assignee, reviewer := kindOf(f.Harnesses.AssigneeHarness), kindOf(f.Harnesses.ReviewerHarness)
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "draft\n"}, cumulativeUsage(assignee, 100, 10, ptr(0.01))))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested,
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested,
 		`[{"id":"AC-1","status":"FAILED","evidence":"lib.txt is unchanged"},{"id":"AC-2","status":"UNVERIFIED","evidence":""}]`,
 		nil, cumulativeUsage(reviewer, 40, 4, nil)))
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(assignee, 250, 30, ptr(0.03))))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(reviewer), cumulativeUsage(reviewer, 90, 9, nil)))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(reviewer), cumulativeUsage(reviewer, 90, 9, nil)))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 	if _, err := f.Service.Accept(context.Background(), f.IssueID, "verified"); err != nil {
 		t.Fatal(err)
 	}

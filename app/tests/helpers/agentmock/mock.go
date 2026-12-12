@@ -94,11 +94,13 @@ func (a *Adapter) QueueNativeError(msg string) {
 // QueueToolFailures appends a turn that reports n MCP tool failures (all
 // failed = collaboration-unavailable semantics).
 func (a *Adapter) QueueToolFailures(nativeSession string, failures int) {
-	a.Queue(Response{Result: agent.TurnResult{
-		NativeSessionID: nativeSession,
-		ToolFailures:    failures,
-		NativeError:     agent.ErrCollaborationUnavailable,
-	}})
+	a.Queue(Response{
+		Result: agent.TurnResult{
+			NativeSessionID: nativeSession,
+			ToolFailures:    failures,
+			NativeError:     agent.ErrCollaborationUnavailable,
+		},
+	})
 }
 
 // Calls returns the number of Run invocations so far.

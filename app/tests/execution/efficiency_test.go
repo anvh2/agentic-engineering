@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -26,7 +26,7 @@ type efficiencyRow struct {
 
 func measure(t *testing.T, name string, options execfixture.Options) efficiencyRow {
 	t.Helper()
-	f, run := runScenario(t, name, options, issues.PhaseInReview)
+	f, run := runScenario(t, name, options, workflowapi.PhaseInReview)
 	requireNoViolations(t, run)
 	row := efficiencyRow{Scenario: name}
 	bootstrap := map[string]int{}
@@ -60,8 +60,10 @@ func TestRound8ContextEfficiencyIsMeasuredAndNotRegressed(t *testing.T) {
 	rows := []efficiencyRow{
 		measure(t, "round2-revision", execfixture.Options{Description: testCriteria}),
 		measure(t, "round4-knowledge", execfixture.Options{
-			Description: "The migration is reversible.", Title: "Add a database migration for the user service",
-			Languages: []string{"go"}, Knowledge: roundKnowledge,
+			Description: "The migration is reversible.",
+			Title:       "Add a database migration for the user service",
+			Languages:   []string{"go"},
+			Knowledge:   roundKnowledge,
 		}),
 	}
 	for _, r := range rows {

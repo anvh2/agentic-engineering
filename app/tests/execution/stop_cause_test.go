@@ -10,9 +10,12 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/store"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+
+	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -20,20 +23,20 @@ import (
 // failOnceCheckpoints fails one checkpoint write after it is armed and then
 // saves every later one, like a save that reached its timeout under load.
 type failOnceCheckpoints struct {
-	store.Executions
+	workflow.Records
 	armed  *atomic.Bool
 	failed *atomic.Int32
 }
 
-func (f failOnceCheckpoints) SaveExecution(ctx context.Context, record store.ExecutionCheckpoint) error {
+func (f failOnceCheckpoints) SaveExecution(ctx context.Context, record wfmodel.ExecutionCheckpoint) error {
 	if f.armed.Load() && f.failed.CompareAndSwap(0, 1) {
 		return errors.New("injected save timeout in /private/var/secret-dir/app.db token=abc123")
 	}
-	return f.Executions.SaveExecution(ctx, record)
+	return f.Records.SaveExecution(ctx, record)
 }
 
 // summaryOf returns the recorded execution summary of the view.
-func summaryOf(t *testing.T, view issues.Execution) string {
+func summaryOf(t *testing.T, view workflowapi.Execution) string {
 	t.Helper()
 	for _, a := range view.Activity {
 		if strings.HasPrefix(a.Text, "Execution summary") {
@@ -53,8 +56,8 @@ func TestAFailedCheckpointStaysTheCauseAndNeverBecomesADirectorStop(t *testing.T
 	f := execfixture.New(t, execfixture.Options{
 		Description: testCriteria,
 		Heartbeat:   10 * time.Millisecond,
-		Durable: func(next store.Executions) store.Executions {
-			return failOnceCheckpoints{Executions: next, armed: &armed, failed: &failed}
+		Durable: func(next workflow.Records) workflow.Records {
+			return failOnceCheckpoints{Records: next, armed: &armed, failed: &failed}
 		},
 	})
 	started := make(chan agent.TurnSpec, 1)
@@ -67,15 +70,15 @@ func TestAFailedCheckpointStaysTheCauseAndNeverBecomesADirectorStop(t *testing.T
 	f.Start(t)
 	<-started
 	armed.Store(true) // the heartbeat has unsaved progress: its save fails once
-	view := f.Wait(t, issues.PhaseFailed)
+	view := f.Wait(t, workflowapi.PhaseFailed)
 
 	if failed.Load() != 1 {
 		t.Fatalf("injected %d failures, want exactly one", failed.Load())
 	}
-	if view.Cause != issues.CauseCheckpoint {
-		t.Fatalf("cause = %q, want %q", view.Cause, issues.CauseCheckpoint)
+	if view.Cause != workflowapi.CauseCheckpoint {
+		t.Fatalf("cause = %q, want %q", view.Cause, workflowapi.CauseCheckpoint)
 	}
-	if view.Phase == issues.PhaseStopped || strings.Contains(strings.ToLower(view.Detail), "director") {
+	if view.Phase == workflowapi.PhaseStopped || strings.Contains(strings.ToLower(view.Detail), "director") {
 		t.Fatalf("a save failure is not an owner stop: %s %q", view.Phase, view.Detail)
 	}
 	// The owner learns the cause and the next action, and nothing internal.
@@ -101,7 +104,7 @@ func TestAFailedCheckpointStaysTheCauseAndNeverBecomesADirectorStop(t *testing.T
 
 	// The durable record says the same.
 	records, err := f.DB.LoadExecutions(context.Background())
-	if err != nil || len(records) != 1 || records[0].Phase != string(issues.PhaseFailed) {
+	if err != nil || len(records) != 1 || records[0].Phase != string(workflowapi.PhaseFailed) {
 		t.Fatalf("durable execution: %d, %v, %+v", len(records), err, records)
 	}
 
@@ -109,7 +112,7 @@ func TestAFailedCheckpointStaysTheCauseAndNeverBecomesADirectorStop(t *testing.T
 	if len(view.Runs) != 2 || view.Active {
 		t.Fatalf("runs = %d, active = %v", len(view.Runs), view.Active)
 	}
-	recordedUsage := func(run issues.Run) (input, output int64) {
+	recordedUsage := func(run workflowapi.Run) (input, output int64) {
 		t.Helper()
 		if len(run.Usage) != 1 || run.Usage[0].InputTokens == nil || run.Usage[0].Output == nil {
 			t.Fatalf("the run lost its recorded usage: %+v", run.Usage)
@@ -120,15 +123,15 @@ func TestAFailedCheckpointStaysTheCauseAndNeverBecomesADirectorStop(t *testing.T
 		t.Fatalf("usage after the failure = %d in, %d out; want 100 in, 10 out", input, output)
 	}
 	time.Sleep(300 * time.Millisecond)
-	if again := f.View(t); again.Phase != issues.PhaseFailed || len(f.AssigneeAdapter().Specs()) != 1 || len(f.ReviewerAdapter().Specs()) != 1 {
+	if again := f.View(t); again.Phase != workflowapi.PhaseFailed || len(f.AssigneeAdapter().Specs()) != 1 || len(f.ReviewerAdapter().Specs()) != 1 {
 		t.Fatalf("the execution resumed by itself: %s with %d turns", again.Phase, len(f.AssigneeAdapter().Specs()))
 	}
 
 	// The Director's retry resumes the same execution and keeps its history.
 	armed.Store(false)
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
-	done := f.Wait(t, issues.PhaseInReview)
+	done := f.Wait(t, workflowapi.PhaseInReview)
 	if input, output := recordedUsage(done.Runs[0]); input != 100 || output != 10 {
 		t.Fatalf("usage after the retry = %d in, %d out; want 100 in, 10 out", input, output)
 	}
@@ -150,17 +153,20 @@ func TestAnOwnerStopAndAShutdownAreRecordedAsTheirOwnCause(t *testing.T) {
 		if _, err := f.Service.Stop(f.IssueID); err != nil {
 			t.Fatal(err)
 		}
-		view := f.Wait(t, issues.PhaseStopped)
-		if view.Cause != issues.CauseOwnerStop || !strings.Contains(summaryOf(t, view), "STOPPED by the Director") {
+		view := f.Wait(t, workflowapi.PhaseStopped)
+		if view.Cause != workflowapi.CauseOwnerStop || !strings.Contains(summaryOf(t, view), "STOPPED by the Director") {
 			t.Fatalf("cause = %q, summary = %s", view.Cause, summaryOf(t, view))
 		}
 	})
 	t.Run("turn limit", func(t *testing.T) {
-		f := execfixture.New(t, execfixture.Options{Description: testCriteria, Limits: issues.TurnLimits{Duration: 2 * time.Second}})
+		f := execfixture.New(t, execfixture.Options{
+			Description: testCriteria,
+			Limits:      workflow.TurnLimits{Duration: 2 * time.Second},
+		})
 		f.AssigneeAdapter().Queue(f.Hang(nil, make(chan agent.TurnSpec, 1)))
 		f.Start(t)
-		view := f.Wait(t, issues.PhaseFailed)
-		if view.Cause != issues.CauseLimit || view.Error != erp.TurnTimeReached.Error() {
+		view := f.Wait(t, workflowapi.PhaseFailed)
+		if view.Cause != workflowapi.CauseLimit || view.Error != erp.TurnTimeReached.Error() {
 			t.Fatalf("cause = %q, error = %q", view.Cause, view.Error)
 		}
 	})
@@ -177,7 +183,7 @@ func TestAnOwnerStopAndAShutdownAreRecordedAsTheirOwnCause(t *testing.T) {
 		}
 		view := f.View(t)
 		summary := summaryOf(t, view)
-		if view.Phase != issues.PhaseStopped || view.Cause != issues.CauseShutdown ||
+		if view.Phase != workflowapi.PhaseStopped || view.Cause != workflowapi.CauseShutdown ||
 			strings.Contains(summary, "by the Director") || !strings.Contains(summary, "application shut down") {
 			t.Fatalf("phase = %s, cause = %q, summary = %s", view.Phase, view.Cause, summary)
 		}

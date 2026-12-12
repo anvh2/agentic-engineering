@@ -205,8 +205,15 @@ func InterruptedClaudeUsage(homes []string, sessionID string, started, ended tim
 		u := byModel[record.Message.Model]
 		if u == nil {
 			u = &Usage{
-				Provider: Claude, Model: record.Message.Model, Partial: true, NormalizationVersion: NormalizationVersion,
-				UncachedInput: new(int64), CacheRead: new(int64), CacheWrite: new(int64), Output: new(int64), PeakContext: new(int64),
+				Provider:             Claude,
+				Model:                record.Message.Model,
+				Partial:              true,
+				NormalizationVersion: NormalizationVersion,
+				UncachedInput:        new(int64),
+				CacheRead:            new(int64),
+				CacheWrite:           new(int64),
+				Output:               new(int64),
+				PeakContext:          new(int64),
 			}
 			byModel[record.Message.Model] = u
 		}

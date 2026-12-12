@@ -13,9 +13,13 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
-	"github.com/anvh2/agentic-engineering/app/internal/models/working"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/healthfix"
@@ -67,7 +71,9 @@ func run(dir, name string, args ...string) (string, bool) {
 // worktrees. A failing suite fails the turn, as a real developer would stop.
 func (h healthScenario) develop(status string) agentmock.Response {
 	return agentmock.Response{
-		Result: agent.TurnResult{FinalText: "Added GET /health and the frontend states; go test and node --test pass."},
+		Result: agent.TurnResult{
+			FinalText: "Added GET /health and the frontend states; go test and node --test pass.",
+		},
 		Do: func(ctx context.Context, spec agent.TurnSpec) error {
 			err := execfixture.WriteFiles(spec, map[string]string{
 				"0/server.go": healthfix.BackendServer(status), "0/server_test.go": healthfix.BackendTest(status),
@@ -132,14 +138,14 @@ func (h healthScenario) review(kind agent.Kind) agentmock.Response {
 		Do: func(ctx context.Context, spec agent.TurnSpec) error {
 			return h.f.WithCollaborator(ctx, spec, func(c execfixture.Collaborator) error {
 				if contractOK {
-					return c.Review(ctx, core.VerdictApproved, "All criteria hold on the submitted snapshot.", execfixture.Passed("", "", "", goTest, nodeTest))
+					return c.Review(ctx, collmodel.VerdictApproved, "All criteria hold on the submitted snapshot.", execfixture.Passed("", "", "", goTest, nodeTest))
 				}
 				report := `[{"id":"AC-1","status":"FAILED","evidence":"server.go does not return {\"status\":\"ok\"}; the contract is lower case."},` +
 					`{"id":"AC-2","status":"PASSED","evidence":"status.mjs renders the healthy state."},` +
 					`{"id":"AC-3","status":"PASSED","evidence":"status.mjs renders the unavailable state."},` +
 					`{"id":"AC-4","status":"PASSED","evidence":"Ran it in the review worktree.","command":"go test ./..."},` +
 					`{"id":"AC-5","status":"PASSED","evidence":"Ran it in the review worktree.","command":"node --test"}]`
-				return c.Review(ctx, core.VerdictChangesRequested, "Change the status value to lower case: the contract is {\"status\":\"ok\"}.", report)
+				return c.Review(ctx, collmodel.VerdictChangesRequested, "Change the status value to lower case: the contract is {\"status\":\"ok\"}.", report)
 			})
 		},
 	}
@@ -153,18 +159,18 @@ func TestE2E06HealthServiceLifecycle(t *testing.T) {
 	f.AssigneeAdapter().Queue(h.develop("ok"))
 	f.ReviewerAdapter().Queue(h.review(agent.Codex))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 
 	purposes := []string{}
 	for _, r := range view.Runs {
 		purposes = append(purposes, r.Purpose)
 	}
-	if !slices.Equal(purposes, []string{"implement", "review"}) || view.Reviews[0].Verdict != core.VerdictApproved {
+	if !slices.Equal(purposes, []string{"implement", "review"}) || view.Reviews[0].Verdict != collmodel.VerdictApproved {
 		t.Fatalf("runs=%v reviews=%+v", purposes, view.Reviews)
 	}
 	observed := map[string]bool{}
 	for _, c := range view.Commands {
-		if c.Succeeded && c.Duty == core.DutyReviewer {
+		if c.Succeeded && c.Duty == runtimemodel.DutyReviewer {
 			observed[c.Command] = true
 		}
 	}
@@ -186,14 +192,14 @@ func TestE2E06HealthServiceLifecycle(t *testing.T) {
 			t.Fatalf("checkout %s changed before acceptance:\n%s", repo, status)
 		}
 	}
-	if f.IssueStatus(t) != working.InReview {
+	if f.IssueStatus(t) != workmodel.InReview {
 		t.Fatalf("board status = %s", f.IssueStatus(t))
 	}
 
 	// The Director accepts; the issue is Done and a second click changes nothing.
 	f.Restart(t)
 	accepted, err := f.Service.Accept(context.Background(), f.IssueID, "Reviewed the diff and both test runs.")
-	if err != nil || accepted.Phase != issues.PhaseAccepted || f.IssueStatus(t) != working.Done {
+	if err != nil || accepted.Phase != workflowapi.PhaseAccepted || f.IssueStatus(t) != workmodel.Done {
 		t.Fatalf("accept: %v %s", err, accepted.Phase)
 	}
 
@@ -234,7 +240,7 @@ func TestE2E07ReviewFindsDefectAndRevisionIsAutonomous(t *testing.T) {
 	f.AssigneeAdapter().Queue(h.revise(&feedback))
 	f.ReviewerAdapter().Queue(h.review(agent.Codex))
 	f.Start(t) // the only Director action until review is complete
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 
 	purposes := []string{}
 	for _, r := range view.Runs {
@@ -244,7 +250,7 @@ func TestE2E07ReviewFindsDefectAndRevisionIsAutonomous(t *testing.T) {
 		t.Fatalf("runs = %v", purposes)
 	}
 	if view.ReviewRounds != 2 || len(view.Reviews) != 2 ||
-		view.Reviews[0].Verdict != core.VerdictChangesRequested || view.Reviews[1].Verdict != core.VerdictApproved {
+		view.Reviews[0].Verdict != collmodel.VerdictChangesRequested || view.Reviews[1].Verdict != collmodel.VerdictApproved {
 		t.Fatalf("rounds=%d reviews=%+v", view.ReviewRounds, view.Reviews)
 	}
 	if !strings.Contains(view.Reviews[0].Summary, "lower case") {
@@ -263,12 +269,12 @@ func TestE2E07ReviewFindsDefectAndRevisionIsAutonomous(t *testing.T) {
 		t.Fatalf("Developer read %q", feedback)
 	}
 	// Nothing finished by itself: the issue waits in review for the Director.
-	if f.IssueStatus(t) != working.InReview || view.Phase == issues.PhaseAccepted {
+	if f.IssueStatus(t) != workmodel.InReview || view.Phase == workflowapi.PhaseAccepted {
 		t.Fatalf("board status = %s", f.IssueStatus(t))
 	}
 	// Review history survives a restart and is not overwritten.
 	f.Restart(t)
-	if again := f.View(t); len(again.Reviews) != 2 || again.Reviews[0].Verdict != core.VerdictChangesRequested {
+	if again := f.View(t); len(again.Reviews) != 2 || again.Reviews[0].Verdict != collmodel.VerdictChangesRequested {
 		t.Fatalf("review history after restart: %+v", again.Reviews)
 	}
 }

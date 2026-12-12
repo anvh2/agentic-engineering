@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/google/uuid"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/store"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -46,7 +46,7 @@ func TestCommentOnAnExecutedIssueNeverBlocksTheService(t *testing.T) {
 		within(t, label+": Get", func() error { _, err := f.Service.Get(ctx, f.IssueID); return err })
 		within(t, label+": List", func() error { _, err := f.Service.List(ctx); return err })
 		within(t, label+": Conversation", func() error {
-			_, err := f.Service.Conversation(ctx, issue.Project, f.IssueID, 0, 0, 50)
+			_, err := f.Conversations.Page(ctx, issue.Project, f.IssueID, 0, 0, 50)
 			return err
 		})
 	}
@@ -74,7 +74,7 @@ func TestCommentOnAnExecutedIssueNeverBlocksTheService(t *testing.T) {
 		return err
 	})
 	reads("after a mention")
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 	assertDelivered(t, f, mention, view.Assignee.Username)
 
 	// The same holds after a restart over the same data.
@@ -86,7 +86,7 @@ func TestCommentOnAnExecutedIssueNeverBlocksTheService(t *testing.T) {
 		return err
 	})
 	reads("after a restart")
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 	assertDelivered(t, f, again, view.Assignee.Username)
 	if n := len(fromDirector(conversation(t, f), plain)); n != 1 {
 		t.Fatalf("plain comment stored %d times", n)
@@ -100,7 +100,7 @@ func assertDelivered(t *testing.T, f *execfixture.Fixture, requestID, recipient 
 		t.Fatalf("request %s stored %d times", requestID, len(found))
 	}
 	deliveries := found[0].Deliveries
-	if len(deliveries) != 1 || deliveries[0].Recipient != recipient || deliveries[0].Status != store.MessageDeliveryDelivered {
+	if len(deliveries) != 1 || deliveries[0].Recipient != recipient || deliveries[0].Status != collmodel.MessageDeliveryDelivered {
 		t.Fatalf("deliveries of %s = %+v, want one DELIVERED to %s", requestID, deliveries, recipient)
 	}
 }

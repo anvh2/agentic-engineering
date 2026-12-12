@@ -8,11 +8,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
 )
 
 // LoadLocal validates a manifest and its referenced files without modifying the pack.
-func LoadLocal(ctx context.Context, path string) (_ KnowledgePack, err error) {
-	var p KnowledgePack
+func LoadLocal(ctx context.Context, path string) (_ knowledgeapi.KnowledgePack, err error) {
+	var p knowledgeapi.KnowledgePack
 	if strings.TrimSpace(path) == "" {
 		return p, errors.New("enter a local engineering-knowledge directory")
 	}
@@ -38,35 +40,35 @@ func LoadLocal(ctx context.Context, path string) (_ KnowledgePack, err error) {
 		return p, err
 	}
 	if err = json.Unmarshal(raw, &p); err != nil {
-		return p, fmt.Errorf("%w: %w", ErrInvalidManifest, err)
+		return p, fmt.Errorf("%w: %w", knowledgeapi.ErrInvalidManifest, err)
 	}
 	if p.SchemaVersion != 1 || strings.TrimSpace(p.ID) == "" || len(p.Entries) == 0 || len(p.Entries) > 500 {
-		return KnowledgePack{}, fmt.Errorf("%w: unsupported engineering-knowledge manifest", ErrInvalidManifest)
+		return knowledgeapi.KnowledgePack{}, fmt.Errorf("%w: unsupported engineering-knowledge manifest", knowledgeapi.ErrInvalidManifest)
 	}
 	seen := make(map[string]bool, len(p.Entries))
 	seenPaths := make(map[string]bool, len(p.Entries))
 	for i := range p.Entries {
 		if err := ctx.Err(); err != nil {
-			return KnowledgePack{}, err
+			return knowledgeapi.KnowledgePack{}, err
 		}
 		e := &p.Entries[i]
 		if strings.TrimSpace(e.ID) == "" || seen[e.ID] {
-			return KnowledgePack{}, fmt.Errorf("%w: duplicate or empty knowledge ID", ErrInvalidManifest)
+			return knowledgeapi.KnowledgePack{}, fmt.Errorf("%w: duplicate or empty knowledge ID", knowledgeapi.ErrInvalidManifest)
 		}
 		seen[e.ID] = true
 		if _, err := safeKnowledgeRelativePath(e.Path); err != nil || seenPaths[e.Path] {
-			return KnowledgePack{}, fmt.Errorf("%w: knowledge entry %s has an invalid or duplicate path", ErrInvalidManifest, e.ID)
+			return knowledgeapi.KnowledgePack{}, fmt.Errorf("%w: knowledge entry %s has an invalid or duplicate path", knowledgeapi.ErrInvalidManifest, e.ID)
 		}
 		seenPaths[e.Path] = true
 		if e.Kind == "" || (e.Load != "bootstrap" && e.Load != "on-demand") || strings.TrimSpace(e.Status) == "" {
-			return KnowledgePack{}, fmt.Errorf("%w: knowledge entry %s is missing kind, load, or document status", ErrInvalidManifest, e.ID)
+			return knowledgeapi.KnowledgePack{}, fmt.Errorf("%w: knowledge entry %s is missing kind, load, or document status", knowledgeapi.ErrInvalidManifest, e.ID)
 		}
 		stat, err := directory.Stat(e.Path)
 		if err != nil {
-			return KnowledgePack{}, fmt.Errorf("inspect knowledge entry %s: %w", e.ID, err)
+			return knowledgeapi.KnowledgePack{}, fmt.Errorf("inspect knowledge entry %s: %w", e.ID, err)
 		}
 		if !stat.Mode().IsRegular() || stat.Size() > maxDocumentBytes {
-			return KnowledgePack{}, fmt.Errorf("invalid document size: %s", e.ID)
+			return knowledgeapi.KnowledgePack{}, fmt.Errorf("invalid document size: %s", e.ID)
 		}
 		e.Bytes = stat.Size()
 		e.Tokens = (stat.Size() + 3) / 4 // Coarse display estimate, not a model tokenizer.

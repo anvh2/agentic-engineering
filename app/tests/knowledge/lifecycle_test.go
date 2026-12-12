@@ -10,13 +10,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/go-logr/logr"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/team"
-	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	teamSvc "github.com/anvh2/agentic-engineering/app/internal/service/team"
+
+	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -69,7 +71,8 @@ func writePack(t *testing.T, root, version string, roles []packRole) {
 type app struct {
 	db       *sqliteHandle
 	registry *teamSvc.Registry
-	store    *sqlite.Coordination
+	library  *knowledge.Library
+	store    *sqlite.Store
 }
 
 type sqliteHandle struct{ close func() error }
@@ -80,8 +83,13 @@ func open(t *testing.T, path string) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := sqlite.NewCoordination(db)
-	return &app{db: &sqliteHandle{close: db.Close}, registry: teamSvc.NewRegistry(store, logr.Discard()).WithRoleLoader(knowledge.LoadRoles), store: store}
+	store := sqlite.NewStore(db)
+	return &app{
+		db:       &sqliteHandle{close: db.Close},
+		registry: teamSvc.NewRegistry(store, logr.Discard()),
+		library:  knowledge.NewLibrary(store, logr.Discard()),
+		store:    store,
+	}
 }
 
 func (a *app) close(t *testing.T) {
@@ -93,7 +101,7 @@ func (a *app) close(t *testing.T) {
 
 func (a *app) sync(t *testing.T, root string) team.RoleSyncResult {
 	t.Helper()
-	_, result, err := a.registry.SyncKnowledgeSource(context.Background(), map[string]string{"root": root, "ref": "test"}, false)
+	_, result, err := a.library.SyncKnowledgeSource(context.Background(), map[string]string{"root": root, "ref": "test"})
 	if err != nil {
 		t.Fatalf("sync: %v", err)
 	}
@@ -152,22 +160,32 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 
 	// An agent references Lead; the Director adds a custom role and one that
 	// will collide with a future pack role.
-	if err := a.registry.Save(ctx, []teamSvc.Profile{{
-		ID: "00000000-0000-4000-8000-000000000001", Name: "Alex", Username: "alex", Role: "Lead", Harness: teamSvc.HarnessClaude, Model: "Default",
+	if err := a.registry.Save(ctx, []team.Profile{{
+		ID:       "00000000-0000-4000-8000-000000000001",
+		Name:     "Alex",
+		Username: "alex",
+		Role:     "Lead",
+		Harness:  team.HarnessClaude,
+		Model:    "Default",
 	}, {
-		ID: "00000000-0000-4000-8000-000000000002", Name: "Andrew", Username: "andrew", Role: "Developer", Harness: teamSvc.HarnessClaude, Model: "Default",
+		ID:       "00000000-0000-4000-8000-000000000002",
+		Name:     "Andrew",
+		Username: "andrew",
+		Role:     "Developer",
+		Harness:  team.HarnessClaude,
+		Model:    "Default",
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.registry.Roles(ctx, map[string]string{"Security Auditor": "Check threat models.", "Tester": "My own tester text."}, false); err != nil {
+	if _, err := a.registry.Roles(ctx, map[string]string{"Security Auditor": "Check threat models.", "Tester": "My own tester text."}); err != nil {
 		t.Fatal(err)
 	}
 
 	// Imported roles are read-only; custom roles stay editable.
-	if _, err := a.registry.Roles(ctx, map[string]string{"Developer": "tampered"}, false); !errors.Is(err, erp.Conflict) {
+	if _, err := a.registry.Roles(ctx, map[string]string{"Developer": "tampered"}); !errors.Is(err, erp.Conflict) {
 		t.Fatalf("editing an imported role: %v", err)
 	}
-	if _, err := a.registry.Roles(ctx, map[string]string{"Security Auditor": "Check threat models and secrets."}, false); err != nil {
+	if _, err := a.registry.Roles(ctx, map[string]string{"Security Auditor": "Check threat models and secrets."}); err != nil {
 		t.Fatalf("editing a custom role: %v", err)
 	}
 
@@ -217,14 +235,14 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 	if err := os.Remove(filepath.Join(broken, "knowledge", "roles", "developer", "ROLE.md")); err != nil {
 		t.Fatal(err)
 	}
-	selected, err := a.registry.KnowledgeSource(ctx, nil, false)
+	selected, err := a.library.KnowledgeSource(ctx, nil)
 	if err != nil || selected["root"] != root {
 		t.Fatalf("selected source: %v %v", err, selected)
 	}
-	if _, _, err := a.registry.SyncKnowledgeSource(ctx, map[string]string{"root": broken}, false); !errors.Is(err, erp.KnowledgeFailed) {
+	if _, _, err := a.library.SyncKnowledgeSource(ctx, map[string]string{"root": broken}); !errors.Is(err, erp.KnowledgeFailed) {
 		t.Fatalf("broken source: %v", err)
 	}
-	if kept, err := a.registry.KnowledgeSource(ctx, nil, false); err != nil || kept["root"] != root {
+	if kept, err := a.library.KnowledgeSource(ctx, nil); err != nil || kept["root"] != root {
 		t.Fatalf("a failed sync replaced the previous source: %v %v", err, kept)
 	}
 	if got := a.records(t); got["Developer"].Version != "1.1.0" || len(got) != len(after) {
@@ -245,9 +263,16 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 
 	// The execution context uses the SQLite role text once; the role document
 	// that the manifest also marks as bootstrap is not injected again.
-	builder := issues.NewContextBuilder(a.store)
-	profile := teamSvc.Profile{ID: "00000000-0000-4000-8000-000000000002", Name: "Andrew", Username: "andrew", Role: "Developer", Harness: teamSvc.HarnessClaude, KnowledgeRoot: root}
-	preview, err := builder.BuildExecutionContext(ctx, issues.ExecutionContextSource{Profile: profile})
+	builder := runtime.NewContextBuilder(a.store, knowledge.BuildKnowledgeContext)
+	profile := team.Profile{
+		ID:            "00000000-0000-4000-8000-000000000002",
+		Name:          "Andrew",
+		Username:      "andrew",
+		Role:          "Developer",
+		Harness:       team.HarnessClaude,
+		KnowledgeRoot: root,
+	}
+	preview, err := builder.BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{Profile: profile})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,8 +294,8 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 	if _, err := a.store.Roles(ctx); err != nil {
 		t.Fatal(err)
 	}
-	empty := issues.NewContextBuilder(emptyRoles{a.store})
-	fallback, err := empty.BuildExecutionContext(ctx, issues.ExecutionContextSource{Profile: profile})
+	empty := runtime.NewContextBuilder(emptyRoles{a.store}, knowledge.BuildKnowledgeContext)
+	fallback, err := empty.BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{Profile: profile})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +305,7 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 }
 
 // emptyRoles hides stored roles to exercise the manifest-only path.
-type emptyRoles struct{ *sqlite.Coordination }
+type emptyRoles struct{ *sqlite.Store }
 
 func (emptyRoles) Roles(context.Context) (map[string]string, error) { return map[string]string{}, nil }
 
@@ -318,11 +343,19 @@ func TestRealPackBootstrapSizeAndNoDuplicateRole(t *testing.T) {
 	a := open(t, filepath.Join(t.TempDir(), "ae.db"))
 	defer a.close(t)
 	a.sync(t, root)
-	builder := issues.NewContextBuilder(a.store)
+	builder := runtime.NewContextBuilder(a.store, knowledge.BuildKnowledgeContext)
 	for _, role := range []string{"Architect", "Developer", "Lead", "Reviewer"} {
 		for _, languages := range [][]string{nil, {"go"}, {"go", "typescript"}} {
-			profile := teamSvc.Profile{ID: "00000000-0000-4000-8000-0000000000b1", Name: "X", Username: "x", Role: role, Harness: teamSvc.HarnessClaude, KnowledgeRoot: root, Languages: languages}
-			preview, err := builder.BuildExecutionContext(ctx, issues.ExecutionContextSource{Profile: profile})
+			profile := team.Profile{
+				ID:            "00000000-0000-4000-8000-0000000000b1",
+				Name:          "X",
+				Username:      "x",
+				Role:          role,
+				Harness:       team.HarnessClaude,
+				KnowledgeRoot: root,
+				Languages:     languages,
+			}
+			preview, err := builder.BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{Profile: profile})
 			if err != nil || preview.KnowledgeVersion == "unavailable" {
 				t.Fatalf("%s %v: %v %s", role, languages, err, preview.KnowledgeStatus)
 			}

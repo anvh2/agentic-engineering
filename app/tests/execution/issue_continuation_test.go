@@ -7,12 +7,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/google/uuid"
 
-	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -29,17 +30,19 @@ func gitDir(t *testing.T, worktree string) string {
 // application, and lets a Director comment fail before any turn starts: a
 // process that survived the previous application instance still holds the
 // assignee worktree, so the workspace is genuinely busy.
-func failedContinuation(t *testing.T) (reviewed, failed issues.Execution) {
+func failedContinuation(t *testing.T) (reviewed, failed workflowapi.Execution) {
 	t.Helper()
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessClaude, Description: testCriteria,
+		AssigneeHarness: teammodel.HarnessClaude,
+		ReviewerHarness: teammodel.HarnessClaude,
+		Description:     testCriteria,
 	})
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "one\n"}))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(agent.Claude)))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, ac1Failed, passingTests(agent.Claude)))
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "two\n"}))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Claude)))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Claude)))
 	f.Start(t)
-	reviewed = f.Wait(t, issues.PhaseInReview)
+	reviewed = f.Wait(t, workflowapi.PhaseInReview)
 	f.Restart(t)
 	survivor, err := agent.OpenLease(filepath.Join(gitDir(t, reviewed.Repositories[0].AssigneeDir), "agentic-engineering.lock"))
 	if err != nil {
@@ -49,7 +52,7 @@ func failedContinuation(t *testing.T) (reviewed, failed issues.Execution) {
 	if _, err := f.Service.Comment(context.Background(), f.IssueID, uuid.NewString(), "@dev publish the change"); err != nil {
 		t.Fatal(err)
 	}
-	return reviewed, f.Wait(t, issues.PhaseFailed)
+	return reviewed, f.Wait(t, workflowapi.PhaseFailed)
 }
 
 // #129: a continuation that fails before starting a turn keeps the rounds the
@@ -86,12 +89,14 @@ func TestFailureSummaryDoesNotPresentSupersededFindingsAsCurrent(t *testing.T) {
 // Director nothing holds them, and a continuation takes them again.
 func TestAnExecutionInReviewHoldsNoWorktreeLease(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessClaude, Description: testCriteria,
+		AssigneeHarness: teammodel.HarnessClaude,
+		ReviewerHarness: teammodel.HarnessClaude,
+		Description:     testCriteria,
 	})
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Claude)))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Claude)))
 	f.Start(t)
-	reviewed := f.Wait(t, issues.PhaseInReview)
+	reviewed := f.Wait(t, workflowapi.PhaseInReview)
 	lease, err := agent.OpenLease(filepath.Join(gitDir(t, reviewed.Repositories[0].AssigneeDir), "agentic-engineering.lock"))
 	if err != nil {
 		t.Fatalf("an execution in review still holds its worktree: %v", err)
@@ -103,7 +108,7 @@ func TestAnExecutionInReviewHoldsNoWorktreeLease(t *testing.T) {
 	if _, err := f.Service.Comment(context.Background(), f.IssueID, uuid.NewString(), "@dev explain the change"); err != nil {
 		t.Fatal(err)
 	}
-	if view := f.Wait(t, issues.PhaseInReview); view.Error != "" || len(view.Runs) != len(reviewed.Runs)+1 {
+	if view := f.Wait(t, workflowapi.PhaseInReview); view.Error != "" || len(view.Runs) != len(reviewed.Runs)+1 {
 		t.Fatalf("continuation: error=%q runs=%d", view.Error, len(view.Runs))
 	}
 }

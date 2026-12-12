@@ -8,8 +8,10 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -25,14 +27,14 @@ func TestFreshStartTotalsOnlyTheCurrentAttempt(t *testing.T) {
 	}
 
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Claude, 100, 10, ptr(0.02))))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	ctx := context.Background()
-	if _, err := f.Service.Start(ctx, issues.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
+	if _, err := f.Service.Start(ctx, workflowapi.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
 		t.Fatal(err)
 	}
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 
-	check := func(name string, v issues.Execution) {
+	check := func(name string, v workflowapi.Execution) {
 		t.Helper()
 		if v.Metrics.Current.Turns != 2 || v.Metrics.Current.Finished != 2 {
 			t.Fatalf("%s: current = %+v, want 2 finished turns", name, v.Metrics.Current)
@@ -69,7 +71,7 @@ func TestFreshStartTotalsOnlyTheCurrentAttempt(t *testing.T) {
 	if err != nil || len(records) != 1 {
 		t.Fatalf("load legacy seed: %v, %d records", err, len(records))
 	}
-	var checkpoint issues.ExecutionCheckpoint
+	var checkpoint workflow.CheckpointDocument
 	if err := json.Unmarshal(records[0].Data, &checkpoint); err != nil {
 		t.Fatal(err)
 	}
@@ -97,8 +99,8 @@ func TestFreshStartTotalsOnlyTheCurrentAttempt(t *testing.T) {
 	check("list", listed[0])
 }
 
-func currentRunsOf(v issues.Execution) []issues.Run {
-	var runs []issues.Run
+func currentRunsOf(v workflowapi.Execution) []workflowapi.Run {
+	var runs []workflowapi.Run
 	for _, r := range v.Runs {
 		if r.Current {
 			runs = append(runs, r)

@@ -3,17 +3,10 @@ package store
 import (
 	"context"
 	"errors"
+	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	"sync"
 	"time"
 )
-
-type ExecutionEvent struct {
-	TurnID   string
-	Sequence int
-	Kind     string
-	Payload  string
-	At       string
-}
 
 type EventConfig struct {
 	Size         int
@@ -23,11 +16,16 @@ type EventConfig struct {
 }
 
 func DefaultEventConfig() EventConfig {
-	return EventConfig{Size: 100, Capacity: 4096, Interval: 250 * time.Millisecond, WriteTimeout: 10 * time.Second}
+	return EventConfig{
+		Size:         100,
+		Capacity:     4096,
+		Interval:     250 * time.Millisecond,
+		WriteTimeout: 10 * time.Second,
+	}
 }
 
 type eventRequest struct {
-	event   ExecutionEvent
+	event   wfmodel.ExecutionEvent
 	barrier chan error
 }
 
@@ -42,7 +40,7 @@ type EventWriter struct {
 	result error // Published by closing failed or done.
 }
 
-func StartEventWriter(ctx context.Context, cfg EventConfig, write func(context.Context, []ExecutionEvent) error) (*EventWriter, error) {
+func StartEventWriter(ctx context.Context, cfg EventConfig, write func(context.Context, []wfmodel.ExecutionEvent) error) (*EventWriter, error) {
 	if cfg.Size < 1 || cfg.Capacity < cfg.Size || cfg.Interval <= 0 || cfg.WriteTimeout <= 0 || write == nil {
 		return nil, errors.New("invalid event writer configuration")
 	}
@@ -56,7 +54,7 @@ func StartEventWriter(ctx context.Context, cfg EventConfig, write func(context.C
 	return w, nil
 }
 
-func (w *EventWriter) Enqueue(ctx context.Context, event ExecutionEvent) error {
+func (w *EventWriter) Enqueue(ctx context.Context, event wfmodel.ExecutionEvent) error {
 	return w.submit(ctx, eventRequest{event: event})
 }
 
@@ -109,14 +107,14 @@ func (w *EventWriter) submit(ctx context.Context, request eventRequest) error {
 	}
 }
 
-func (w *EventWriter) run(ctx context.Context, cfg EventConfig, write func(context.Context, []ExecutionEvent) error) {
+func (w *EventWriter) run(ctx context.Context, cfg EventConfig, write func(context.Context, []wfmodel.ExecutionEvent) error) {
 	defer close(w.done)
 	// The timer runs only while an event waits, so an idle writer never wakes
 	// up.
 	timer := time.NewTimer(cfg.Interval)
 	timer.Stop()
 	defer timer.Stop()
-	batch := make([]ExecutionEvent, 0, cfg.Size)
+	batch := make([]wfmodel.ExecutionEvent, 0, cfg.Size)
 	flush := func() {
 		timer.Stop()
 		if len(batch) == 0 || w.result != nil {

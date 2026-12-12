@@ -8,14 +8,14 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
-	"github.com/anvh2/agentic-engineering/app/internal/service/chat"
-	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
-	"github.com/anvh2/agentic-engineering/app/internal/service/deliveries"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
+	"github.com/anvh2/agentic-engineering/app/internal/service/delivery"
+	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 )
 
 // nativeAdapters are the production native adapters.
-func nativeAdapters() []collaboration.Adapter {
-	return []collaboration.Adapter{agent.ClaudeAdapter{}, agent.CodexAdapter{}}
+func nativeAdapters() []execruntime.Adapter {
+	return []execruntime.Adapter{agent.ClaudeAdapter{}, agent.CodexAdapter{}}
 }
 
 // chatRuntime is direct Chat over the production ACP pool.
@@ -27,4 +27,4 @@ func harnessResolver(native *nativeTeam) func(context.Context, string, string) (
 }
 
 // deliveryProvider drives the Director's own GitHub login through the gh CLI.
-func deliveryProvider() deliveries.Provider { return remote.NewGitHub(0) }
+func deliveryProvider() delivery.Provider { return remote.NewGitHub(0) }

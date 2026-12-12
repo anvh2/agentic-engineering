@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/delivery"
+	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 )
 
 // Deliveries persists Delivery Management. Every method that changes state is
@@ -38,8 +38,6 @@ type Deliveries interface {
 	ChangeRepository(ctx context.Context, change delivery.Change) (delivery.RepositoryDelivery, error)
 	// ChangeGate updates one dependency gate.
 	ChangeGate(ctx context.Context, change delivery.GateChange) error
-	// AppendDeliveryEvent records a group-wide event.
-	AppendDeliveryEvent(ctx context.Context, groupUID string, event delivery.Event) error
 
 	// StartOperation records the intent of an external operation before it runs
 	// and returns the stored record. A repeat returns the original intent with
@@ -47,6 +45,4 @@ type Deliveries interface {
 	StartOperation(ctx context.Context, repositoryUID string, kind delivery.OperationKind, intent json.RawMessage) (delivery.Operation, error)
 	// FinishOperation records the confirmed outcome of a started operation.
 	FinishOperation(ctx context.Context, repositoryUID string, kind delivery.OperationKind, status delivery.OperationStatus, result json.RawMessage, failure string) error
-	// PendingOperations returns operations whose outcome was never recorded.
-	PendingOperations(ctx context.Context) ([]delivery.PendingOperation, error)
 }

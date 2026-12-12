@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracer"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	tracerapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer/api"
 )
 
 // TraceService is the read-only trace API available to the desktop.
 type TraceService interface {
-	GetExecutionTrace(ctx context.Context, issueID string, attempt int) (tracer.View, error)
+	GetExecutionTrace(ctx context.Context, issueID string, attempt int) (tracerapi.View, error)
 }
 
 // ExecutionTracer exposes persisted execution telemetry to the Tracer screen.
@@ -20,7 +20,7 @@ type ExecutionTracer struct {
 }
 
 // ListAttemptSummaries returns lightweight persisted attempt summaries.
-func (t *ExecutionTracer) ListAttemptSummaries(issueID string) ([]tracer.AttemptSummary, error) {
+func (t *ExecutionTracer) ListAttemptSummaries(issueID string) ([]tracerapi.AttemptSummary, error) {
 	ctx, err := t.session.get()
 	if err != nil {
 		return nil, err
@@ -30,13 +30,13 @@ func (t *ExecutionTracer) ListAttemptSummaries(issueID string) ([]tracer.Attempt
 		return nil, err
 	}
 	reader, ok := service.(interface {
-		ListAttemptSummaries(context.Context, string) ([]tracer.AttemptSummary, error)
+		ListAttemptSummaries(context.Context, string) ([]tracerapi.AttemptSummary, error)
 	})
 	if !ok {
 		return nil, errors.New("trace summaries unavailable")
 	}
 	rows, err := reader.ListAttemptSummaries(ctx, issueID)
-	return rows, issues.PublicError(err)
+	return rows, workflow.PublicError(err)
 }
 
 func NewExecutionTracer(session *Session, ready func() (TraceService, error)) *ExecutionTracer {
@@ -46,15 +46,15 @@ func NewExecutionTracer(session *Session, ready func() (TraceService, error)) *E
 // GetExecutionTrace returns the issue's attempts and one attempt in full;
 // attempt 0 selects the latest. A missing store or missing telemetry is an
 // unavailable view with a reason, never invented data.
-func (t *ExecutionTracer) GetExecutionTrace(issueID string, attempt int) (tracer.View, error) {
+func (t *ExecutionTracer) GetExecutionTrace(issueID string, attempt int) (tracerapi.View, error) {
 	ctx, err := t.session.get()
 	if err != nil {
-		return tracer.View{}, err
+		return tracerapi.View{}, err
 	}
 	service, err := t.ready()
 	if err != nil {
-		return tracer.View{}, err
+		return tracerapi.View{}, err
 	}
 	view, err := service.GetExecutionTrace(ctx, issueID, attempt)
-	return view, issues.PublicError(err)
+	return view, workflow.PublicError(err)
 }

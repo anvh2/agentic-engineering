@@ -38,11 +38,14 @@ var repository = Repository{Owner: "org", Name: "repo"}
 const head = "0123456789abcdef0123456789abcdef01234567"
 
 func TestFindPullRequestPrefersOpenAndMatchingBranch(t *testing.T) {
-	s := &script{t: t, replies: []string{`[
+	s := &script{
+		t: t,
+		replies: []string{`[
 		{"number":3,"url":"u3","headRefOid":"c","headRefName":"delivery/x","baseRefName":"main","state":"CLOSED","isDraft":false},
 		{"number":5,"url":"u5","headRefOid":"b","headRefName":"delivery/x","baseRefName":"main","state":"OPEN","isDraft":true},
 		{"number":9,"url":"u9","headRefOid":"a","headRefName":"delivery/xy","baseRefName":"main","state":"OPEN","isDraft":true}
-	]`}}
+	]`},
+	}
 	got, found, err := NewGitHubWithRunner(s.run).FindPullRequest(context.Background(), repository, "delivery/x")
 	if err != nil || !found || got.Number != 5 || !got.Draft || got.State != Open {
 		t.Fatalf("FindPullRequest() = %+v, %v, %v", got, found, err)
@@ -60,7 +63,11 @@ func TestCreateDraftNeverBuildsOptionsFromInput(t *testing.T) {
 	listing := `[{"number":7,"url":"https://github.com/org/repo/pull/7","headRefOid":"` + head + `","headRefName":"delivery/x","baseRefName":"main","state":"OPEN","isDraft":true}]`
 	s := &script{t: t, replies: []string{"https://github.com/org/repo/pull/7\n", listing}}
 	got, err := NewGitHubWithRunner(s.run).CreateDraft(context.Background(), CreateRequest{
-		Repository: repository, Base: "main", Head: "delivery/x", Title: "--web", Body: "--repo=evil/repo",
+		Repository: repository,
+		Base:       "main",
+		Head:       "delivery/x",
+		Title:      "--web",
+		Body:       "--repo=evil/repo",
 	})
 	if err != nil || got.Number != 7 || got.Head != head {
 		t.Fatalf("CreateDraft() = %+v, %v", got, err)
@@ -96,23 +103,100 @@ func TestMapStatus(t *testing.T) {
 		approvals  string
 		protection string
 	}{
-		{name: "everything satisfied", merge: "CLEAN", mergeable: "MERGEABLE", ci: CIPassed, approvals: Satisfied, protection: Satisfied,
-			checks: []map[string]string{check("CheckRun", "COMPLETED", "SUCCESS", ""), check("StatusContext", "", "", "SUCCESS"), check("CheckRun", "COMPLETED", "SKIPPED", "")}},
-		{name: "no checks is not a pass", merge: "CLEAN", ci: CINone, approvals: Satisfied, protection: Satisfied},
-		{name: "a failed check wins over a pending one", merge: "CLEAN", ci: CIFailed, approvals: Satisfied, protection: Satisfied,
-			checks: []map[string]string{check("CheckRun", "COMPLETED", "FAILURE", ""), check("CheckRun", "IN_PROGRESS", "", "")}},
-		{name: "running checks", merge: "CLEAN", ci: CIPending, approvals: Satisfied, protection: Satisfied,
-			checks: []map[string]string{check("CheckRun", "QUEUED", "", "")}},
-		{name: "pending status context", merge: "CLEAN", ci: CIPending, approvals: Satisfied, protection: Satisfied,
-			checks: []map[string]string{check("StatusContext", "", "", "PENDING")}},
-		{name: "cancelled check", merge: "CLEAN", ci: CIFailed, approvals: Satisfied, protection: Satisfied,
-			checks: []map[string]string{check("CheckRun", "COMPLETED", "CANCELLED", "")}},
-		{name: "review required", reviews: "REVIEW_REQUIRED", merge: "BLOCKED", ci: CINone, approvals: Pending, protection: Blocked},
-		{name: "changes requested", reviews: "CHANGES_REQUESTED", merge: "CLEAN", ci: CINone, approvals: ChangesRequested, protection: Satisfied},
-		{name: "draft that is only blocked by being a draft", merge: "DRAFT", mergeable: "MERGEABLE", ci: CINone, approvals: Satisfied, protection: Satisfied},
-		{name: "conflicting draft", merge: "DRAFT", mergeable: "CONFLICTING", ci: CINone, approvals: Satisfied, protection: Blocked},
-		{name: "behind the base", merge: "BEHIND", ci: CINone, approvals: Satisfied, protection: Blocked},
-		{name: "unknown merge state", merge: "UNKNOWN", ci: CINone, approvals: Satisfied, protection: protectionUnknown},
+		{
+			name:       "everything satisfied",
+			merge:      "CLEAN",
+			mergeable:  "MERGEABLE",
+			ci:         CIPassed,
+			approvals:  Satisfied,
+			protection: Satisfied,
+			checks:     []map[string]string{check("CheckRun", "COMPLETED", "SUCCESS", ""), check("StatusContext", "", "", "SUCCESS"), check("CheckRun", "COMPLETED", "SKIPPED", "")},
+		},
+		{
+			name:       "no checks is not a pass",
+			merge:      "CLEAN",
+			ci:         CINone,
+			approvals:  Satisfied,
+			protection: Satisfied,
+		},
+		{
+			name:       "a failed check wins over a pending one",
+			merge:      "CLEAN",
+			ci:         CIFailed,
+			approvals:  Satisfied,
+			protection: Satisfied,
+			checks:     []map[string]string{check("CheckRun", "COMPLETED", "FAILURE", ""), check("CheckRun", "IN_PROGRESS", "", "")},
+		},
+		{
+			name:       "running checks",
+			merge:      "CLEAN",
+			ci:         CIPending,
+			approvals:  Satisfied,
+			protection: Satisfied,
+			checks:     []map[string]string{check("CheckRun", "QUEUED", "", "")},
+		},
+		{
+			name:       "pending status context",
+			merge:      "CLEAN",
+			ci:         CIPending,
+			approvals:  Satisfied,
+			protection: Satisfied,
+			checks:     []map[string]string{check("StatusContext", "", "", "PENDING")},
+		},
+		{
+			name:       "cancelled check",
+			merge:      "CLEAN",
+			ci:         CIFailed,
+			approvals:  Satisfied,
+			protection: Satisfied,
+			checks:     []map[string]string{check("CheckRun", "COMPLETED", "CANCELLED", "")},
+		},
+		{
+			name:       "review required",
+			reviews:    "REVIEW_REQUIRED",
+			merge:      "BLOCKED",
+			ci:         CINone,
+			approvals:  Pending,
+			protection: Blocked,
+		},
+		{
+			name:       "changes requested",
+			reviews:    "CHANGES_REQUESTED",
+			merge:      "CLEAN",
+			ci:         CINone,
+			approvals:  ChangesRequested,
+			protection: Satisfied,
+		},
+		{
+			name:       "draft that is only blocked by being a draft",
+			merge:      "DRAFT",
+			mergeable:  "MERGEABLE",
+			ci:         CINone,
+			approvals:  Satisfied,
+			protection: Satisfied,
+		},
+		{
+			name:       "conflicting draft",
+			merge:      "DRAFT",
+			mergeable:  "CONFLICTING",
+			ci:         CINone,
+			approvals:  Satisfied,
+			protection: Blocked,
+		},
+		{
+			name:       "behind the base",
+			merge:      "BEHIND",
+			ci:         CINone,
+			approvals:  Satisfied,
+			protection: Blocked,
+		},
+		{
+			name:       "unknown merge state",
+			merge:      "UNKNOWN",
+			ci:         CINone,
+			approvals:  Satisfied,
+			protection: protectionUnknown,
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

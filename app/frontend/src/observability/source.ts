@@ -1,7 +1,7 @@
 import {GetExecutionTrace,ListAttemptSummaries} from "../wailsjs/go/cmd/ExecutionTracer";
 import {ListIssueExecutions} from "../wailsjs/go/cmd/IssueRuntime";
 
-// Contract of tracer.View (internal/service/tracer). Unknown measurements are
+// Contract of tracer.View (internal/service/observability/tracer). Unknown measurements are
 // null and must never be rendered as zero.
 export type Count=number|null;
 export interface Span{id:string;parentId:string;name:string;kind:string;status:string;source:string;startMs:number;durationMs:Count;attributes:Record<string,string>}

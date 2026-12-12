@@ -7,13 +7,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/google/uuid"
 
-	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/models/team"
-	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
+	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -40,28 +41,30 @@ func decide(t *testing.T, f *execfixture.Fixture, body string) {
 	}
 }
 
-func requireEscalated(t *testing.T, view issues.Execution, attempts ...int) {
+func requireEscalated(t *testing.T, view workflowapi.Execution, attempts ...int) {
 	t.Helper()
-	if view.Phase != issues.PhaseFailed || view.Cause != issues.CauseEscalation || !slices.Equal(view.EscalatedAttempts, attempts) {
+	if view.Phase != workflowapi.PhaseFailed || view.Cause != workflowapi.CauseEscalation || !slices.Equal(view.EscalatedAttempts, attempts) {
 		t.Fatalf("phase %s, cause %q, escalated attempts %v; want %v", view.Phase, view.Cause, view.EscalatedAttempts, attempts)
 	}
 }
 
 func TestEscalationsResumeOnlyWithADecisionAndDoNotUseAttempts(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessCodex, ReviewerHarness: team.HarnessClaude, Description: testCriteria,
+		AssigneeHarness: team.HarnessCodex,
+		ReviewerHarness: team.HarnessClaude,
+		Description:     testCriteria,
 	})
 	ctx := context.Background()
 	f.AssigneeAdapter().Queue(blockedTurn(f, 1))
 	f.Start(t)
-	f.Wait(t, issues.PhaseFailed)
+	f.Wait(t, workflowapi.PhaseFailed)
 	requireEscalated(t, f.View(t), 1)
 
 	// Four escalations in a row: more than the retry limit of three attempts.
 	for n := 2; n <= 4; n++ {
 		// Without a decision the escalation does not resume, and nothing runs.
 		turns := len(f.AssigneeAdapter().Specs())
-		if _, err := f.Service.Start(ctx, issues.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueEscalationNeedsDecision) {
+		if _, err := f.Service.Start(ctx, workflowapi.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueEscalationNeedsDecision) {
 			t.Fatalf("resume %d without a decision: %v", n, err)
 		}
 		if len(f.AssigneeAdapter().Specs()) != turns {
@@ -71,14 +74,14 @@ func TestEscalationsResumeOnlyWithADecisionAndDoNotUseAttempts(t *testing.T) {
 			// The escalation and its refusal survive a restart.
 			f.Restart(t)
 			requireEscalated(t, f.View(t), 1, 2)
-			if _, err := f.Service.Start(ctx, issues.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueEscalationNeedsDecision) {
+			if _, err := f.Service.Start(ctx, workflowapi.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueEscalationNeedsDecision) {
 				t.Fatalf("resume after restart without a decision: %v", err)
 			}
 		}
 		decide(t, f, "target API version 2")
 		f.AssigneeAdapter().Queue(blockedTurn(f, int64(n)))
 		f.Start(t)
-		f.Wait(t, issues.PhaseFailed)
+		f.Wait(t, workflowapi.PhaseFailed)
 		attempts := make([]int, n)
 		for i := range attempts {
 			attempts[i] = i + 1
@@ -88,9 +91,9 @@ func TestEscalationsResumeOnlyWithADecisionAndDoNotUseAttempts(t *testing.T) {
 
 	decide(t, f, "API version 2 is final; finish the change")
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Codex, 500, 50, ptr(0.05))))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Claude)))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Claude)))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 	if view.Attempt != 5 || view.Cause != "" || !slices.Equal(view.EscalatedAttempts, []int{1, 2, 3, 4}) {
 		t.Fatalf("attempt %d, cause %q, escalated %v", view.Attempt, view.Cause, view.EscalatedAttempts)
 	}
@@ -131,29 +134,31 @@ func TestEscalationsResumeOnlyWithADecisionAndDoNotUseAttempts(t *testing.T) {
 // leave one more retry, and a failure needs no decision to retry.
 func TestFailuresStillCountBesideEscalations(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessCodex, ReviewerHarness: team.HarnessClaude, Description: testCriteria,
+		AssigneeHarness: team.HarnessCodex,
+		ReviewerHarness: team.HarnessClaude,
+		Description:     testCriteria,
 	})
 	ctx := context.Background()
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
-	if view := f.Wait(t, issues.PhaseFailed); view.Cause != "" {
+	if view := f.Wait(t, workflowapi.PhaseFailed); view.Cause != "" {
 		t.Fatalf("a native failure is not an escalation: %q", view.Cause)
 	}
 	f.AssigneeAdapter().Queue(blockedTurn(f, 1))
 	f.Start(t) // a failure retries without a decision
-	f.Wait(t, issues.PhaseFailed)
+	f.Wait(t, workflowapi.PhaseFailed)
 	requireEscalated(t, f.View(t), 2)
 
 	decide(t, f, "use version 2")
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
-	if view := f.Wait(t, issues.PhaseFailed); view.Cause != "" || !slices.Equal(view.EscalatedAttempts, []int{2}) {
+	if view := f.Wait(t, workflowapi.PhaseFailed); view.Cause != "" || !slices.Equal(view.EscalatedAttempts, []int{2}) {
 		t.Fatalf("cause %q, escalated %v", view.Cause, view.EscalatedAttempts)
 	}
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
 	f.Start(t) // attempt 4: the third counted attempt
-	f.Wait(t, issues.PhaseFailed)
-	if _, err := f.Service.Start(ctx, issues.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueAttemptsExhausted) {
+	f.Wait(t, workflowapi.PhaseFailed)
+	if _, err := f.Service.Start(ctx, workflowapi.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueAttemptsExhausted) {
 		t.Fatalf("after three failures: %v", err)
 	}
 }
@@ -165,9 +170,9 @@ func TestOnlyADisputeOrABlockerEscalates(t *testing.T) {
 	cases := []struct {
 		name    string
 		handoff string
-		cause   issues.Cause
+		cause   workflowapi.Cause
 	}{
-		{name: "disputed", handoff: disputeHandoff, cause: issues.CauseEscalation},
+		{name: "disputed", handoff: disputeHandoff, cause: workflowapi.CauseEscalation},
 		{name: "no progress", handoff: "Resubmitted.", cause: ""},
 	}
 	for _, c := range cases {
@@ -175,11 +180,11 @@ func TestOnlyADisputeOrABlockerEscalates(t *testing.T) {
 			f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 			reviewer := kindOf(f.Harnesses.ReviewerHarness)
 			f.AssigneeAdapter().Queue(f.Implement(change))
-			f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
+			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
 			f.AssigneeAdapter().Queue(resubmit(c.handoff, nil))
-			f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
+			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, ac1Failed, passingTests(reviewer)))
 			f.Start(t)
-			view := f.Wait(t, issues.PhaseFailed)
+			view := f.Wait(t, workflowapi.PhaseFailed)
 			if view.Error != erp.IssueReviewUnresolved.Error() || view.Cause != c.cause {
 				t.Fatalf("error %q, cause %q", view.Error, view.Cause)
 			}
@@ -189,10 +194,10 @@ func TestOnlyADisputeOrABlockerEscalates(t *testing.T) {
 		f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 		for _, content := range []string{"one\n", "two\n", "three\n"} {
 			f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": content}))
-			f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, ac1Failed, nil))
+			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, ac1Failed, nil))
 		}
 		f.Start(t)
-		if view := f.Wait(t, issues.PhaseFailed); view.Error != erp.IssueReviewRounds.Error() || view.Cause != "" {
+		if view := f.Wait(t, workflowapi.PhaseFailed); view.Error != erp.IssueReviewRounds.Error() || view.Cause != "" {
 			t.Fatalf("error %q, cause %q", view.Error, view.Cause)
 		}
 	})
@@ -202,17 +207,19 @@ func TestOnlyADisputeOrABlockerEscalates(t *testing.T) {
 // keeps the escalated attempts in the record.
 func TestFreshStartAfterAnEscalationKeepsItsRecord(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessCodex, ReviewerHarness: team.HarnessClaude, Description: testCriteria,
+		AssigneeHarness: team.HarnessCodex,
+		ReviewerHarness: team.HarnessClaude,
+		Description:     testCriteria,
 	})
 	f.AssigneeAdapter().Queue(blockedTurn(f, 1))
 	f.Start(t)
-	f.Wait(t, issues.PhaseFailed)
+	f.Wait(t, workflowapi.PhaseFailed)
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Claude)))
-	if _, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Claude)))
+	if _, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
 		t.Fatal(err)
 	}
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 	if view.Attempt != 2 || view.FirstAttempt != 2 || !slices.Equal(view.EscalatedAttempts, []int{1}) {
 		t.Fatalf("attempt %d, first %d, escalated %v", view.Attempt, view.FirstAttempt, view.EscalatedAttempts)
 	}

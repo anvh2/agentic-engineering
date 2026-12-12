@@ -4,6 +4,8 @@ import { issues, enumLabel, type Issue } from "../services/work-board";
 import { allExecutions } from "../services/issue-runtime";
 import { messageTime, messageTimeTitle } from "../services/message-time";
 import { activityStatus } from "../services/activity-status";
+import { agentNames, agentStatus } from "../services/agent-connection";
+import { harnessReadiness, budgetGuidance } from "../services/readiness";
 
 const button = (label: string, attrs: string, primary = false) =>
   `<button ${primary ? 'class="primary"' : ""} ${attrs}>${e(label)}</button>`;
@@ -12,12 +14,26 @@ const empty = (title: string, description: string, cta = "") =>
 const section = (title: string, body: string, cta = "") =>
   `<section class="home-section"><div class="between"><h2>${e(title)}</h2>${cta}</div>${body}</section>`;
 
+const product: Record<string, string> = { Claude: "Claude Code", Codex: "Codex CLI" };
+
+/** Whether each harness is installed, signed in and ready, with the next step when it is not. Hidden once both are ready. */
+function connectAgents(): string {
+  const rows = agentNames.map(name => harnessReadiness(agentStatus(name)));
+  if (rows.every(row => row.ready)) return "";
+  const list = rows.map(row =>
+    `<div class="home-row" data-harness-readiness="${e(row.name)}"><span class="home-status ${row.ready ? "DONE" : ""}">${row.ready ? "✓" : ""}</span><div class="home-grow"><b>${e(product[row.name] ?? row.name)}</b> <small>${e(row.headline)}</small>` +
+    (row.guidance ? `<small>${e(row.guidance)}${row.command ? ` <code>${e(row.command)}</code>` : ""}</small>` : "") + "</div></div>").join("");
+  const recheck = rows.some(row => row.canRecheck && !row.ready) ? button("Check again", "data-rescan") : "";
+  return section("Connect your agents", `<div class="home-list">${list}</div>`, recheck) +
+    '<p class="note">Each harness keeps its own sign-in and permissions. Antra checks them without running a model.</p>';
+}
+
 export function renderOverview(ctx: ViewContext): string {
   const { state, nav, getProject } = ctx;
   const project = getProject(nav.projectFilter);
   if (!project) {
     const hasProjects = state.projects.length > 0;
-    return emptyState(
+    return connectAgents() + emptyState(
       hasProjects ? "Select a project" : "Welcome to Engineering",
       hasProjects ? "Choose a project in Project Management to see its work." : "Create a project to connect repositories and start working with agents.",
       button(hasProjects ? "Manage projects" : "+ Create project", hasProjects ? 'data-page="Projects"' : 'data-open="project"', true)
@@ -40,9 +56,10 @@ export function renderOverview(ctx: ViewContext): string {
     { title: "Create an issue", description: "Start your first engineering task", done: records.length > 0, cta: newIssue },
   ];
   const completed = steps.filter(step => step.done).length;
+  const budget = budgetGuidance(state.settings?.budgetCents ?? 0, state.settings?.budgetEnforcement ?? "WARN");
   const setup = completed === steps.length ? "" : section("Get started", `<div class="home-list">${steps.map(step =>
     `<div class="home-row"><span class="home-status ${step.done ? "DONE" : ""}">${step.done ? "✓" : ""}</span><div class="home-grow"><b>${step.title}</b><small>${step.description}</small></div>${step.done ? "<small>Completed</small>" : step.cta}</div>`
-  ).join("")}</div>`, `<small>${completed} of ${steps.length} completed</small>`);
+  ).join("")}</div>${budget.configured ? "" : `<div class="home-notice between"><span>${e(budget.text)}</span>${button("Review in Settings", 'data-page="Settings"')}</div>`}`, `<small>${completed} of ${steps.length} completed</small>`);
   const work = current.length ? `<div class="home-list">${current.slice(0, 5).map(issue =>
     `<button class="home-row home-click" data-home-issue="${e(issue.id)}"><span class="home-status ${issue.status}"></span><small>${e(issue.issueKey || issue.id)}</small><span class="home-grow">${e(issue.title)}</span><small>${e(enumLabel(issue.status))}</small></button>`
   ).join("")}</div>` : empty(records.length ? "No current work" : "No issues yet", records.length ? "Open Working to manage your issues." : "Create your first issue to get started.", records.length ? button("Open Working", 'data-page="Objectives"') : newIssue);
@@ -53,7 +70,7 @@ export function renderOverview(ctx: ViewContext): string {
   const activity = recent.length ? `<div class="home-list">${recent.map(({ execution, run }) =>
     `<button class="home-row home-click" data-home-issue="${e(execution.issueId)}"><span class="home-grow">${e(run.agentName)} · ${e(execution.issueKey || execution.issueId)}<small title="${e(messageTimeTitle(run.startedAt))}">${e(messageTime(run.startedAt))}</small></span><small>${e(activityStatus(execution, run))}</small></button>`
   ).join("")}</div>` : empty("No activity yet", "Execution activity will appear here.");
-  return `<div class="home-overview"><div class="heading"><div><h1>Overview</h1><small>Work, team and recent activity.</small></div>${newIssue}</div>${setup}
+  return `<div class="home-overview"><div class="heading"><div><h1>Overview</h1><small>Work, team and recent activity.</small></div>${newIssue}</div>${connectAgents()}${setup}
     <div class="metrics home-metrics">${[["In progress", count("IN_PROGRESS")], ["In review", count("IN_REVIEW")], ["Done", count("DONE")], ["Working agents", activeNames.size]].map(([label, value]) => `<div class="metric"><small>${label}</small><strong>${value}</strong></div>`).join("")}</div>
     ${count("IN_REVIEW") ? `<div class="home-notice between"><span>${count("IN_REVIEW")} issue(s) in review</span>${button("View issues", 'data-page="Objectives"')}</div>` : ""}
     ${section("Current work", work, button("View all", 'data-page="Objectives"'))}

@@ -9,10 +9,12 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/models/team"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
+
+	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -28,19 +30,38 @@ func TestPartialUsageAgreesBetweenSQLiteAndDuckDB(t *testing.T) {
 	}
 	defer func() { _ = recorder.Close(context.Background()) }()
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessClaude, Description: testCriteria, Tracer: recorder,
+		AssigneeHarness: team.HarnessClaude,
+		ReviewerHarness: team.HarnessClaude,
+		Description:     testCriteria,
+		Tracer:          recorder,
 	})
 	n := func(v int64) *int64 { return &v }
-	complete := agent.Usage{Provider: agent.Claude, Model: "claude-sonnet-5-5", NormalizationVersion: agent.NormalizationVersion,
-		UncachedInput: n(4), CacheRead: n(200), CacheWrite: n(20), Output: n(9), Raw: json.RawMessage(`{}`)}
-	partial := agent.Usage{Provider: agent.Claude, Model: "claude-sonnet-5-5", NormalizationVersion: agent.NormalizationVersion,
-		UncachedInput: n(7), CacheRead: n(900), CacheWrite: n(30), Partial: true, Raw: json.RawMessage(`null`)}
+	complete := agent.Usage{
+		Provider:             agent.Claude,
+		Model:                "claude-sonnet-5-5",
+		NormalizationVersion: agent.NormalizationVersion,
+		UncachedInput:        n(4),
+		CacheRead:            n(200),
+		CacheWrite:           n(20),
+		Output:               n(9),
+		Raw:                  json.RawMessage(`{}`),
+	}
+	partial := agent.Usage{
+		Provider:             agent.Claude,
+		Model:                "claude-sonnet-5-5",
+		NormalizationVersion: agent.NormalizationVersion,
+		UncachedInput:        n(7),
+		CacheRead:            n(900),
+		CacheWrite:           n(30),
+		Partial:              true,
+		Raw:                  json.RawMessage(`null`),
+	}
 	f.AssigneeAdapter().Queue(f.Implement(change, complete))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Claude), partial))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Claude), partial))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 
-	sqlite := map[bool]issues.Usage{}
+	sqlite := map[bool]workflowapi.Usage{}
 	for _, run := range view.Runs {
 		if len(run.Usage) != 1 {
 			t.Fatalf("run %s usage: %+v", run.Purpose, run.Usage)

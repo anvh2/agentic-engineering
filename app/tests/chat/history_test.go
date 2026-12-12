@@ -10,33 +10,31 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
+	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
+	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
 	"github.com/go-logr/logr"
 
-	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
-	model "github.com/anvh2/agentic-engineering/app/internal/models/chat"
-	"github.com/anvh2/agentic-engineering/app/internal/models/team"
-	"github.com/anvh2/agentic-engineering/app/internal/service/chat"
-	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	model "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
+
+	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 
 const agentID = "00000000-0000-4000-8000-000000000001"
 
-// fakeClaude answers like Claude Code. A prompt containing HANG waits to be
-// stopped after its first text.
-func fakeClaude(t *testing.T, started string) string {
+// fakeClaude answers the version and login probes a chat target runs; prompts
+// go through the scripted ACP transport and never reach it.
+func fakeClaude(t *testing.T) string {
 	t.Helper()
 	script := `#!/bin/sh
 case "$1" in
   --version) echo "fake 1.0"; exit 0 ;;
   auth) echo '{"loggedIn":true}'; exit 0 ;;
 esac
-prompt=$(cat)
-echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Looking."}]}}'
-case "$prompt" in
-  *HANG*) : > "` + started + `"; exec sleep 30 ;;
-esac
-echo '{"type":"result","subtype":"success","result":"Looking."}'
+exit 1
 `
 	path := filepath.Join(t.TempDir(), "claude")
 	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
@@ -78,18 +76,17 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 	defer cancel()
 	dir := t.TempDir()
 	database := filepath.Join(dir, "app.sqlite")
-	open := func() (*sqlite.Coordination, *chat.Service) {
+	open := func() (*sqlite.Store, *chat.Service) {
 		t.Helper()
-		db, err := sqlite.OpenCoordination(ctx, database, sqlite.DefaultConfig())
+		db, err := sqlite.OpenStore(ctx, database, sqlite.DefaultConfig())
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The JSONL path needs no ACP adapter.
-		service := chat.New(chat.Config{Timeout: 30 * time.Second, CacheDir: dir, Legacy: true}, logr.Discard(), noACP{})
+		service := chat.New(chat.Config{Timeout: 30 * time.Second, CacheDir: dir}, logr.Discard(), scriptedACP{started: filepath.Join(dir, "hanging")}, knowledge.BuildKnowledgeContext)
 		service.UseHistory(db)
 		return db, service
 	}
-	closeAll := func(db *sqlite.Coordination, service *chat.Service) {
+	closeAll := func(db *sqlite.Store, service *chat.Service) {
 		t.Helper()
 		if err := service.Close(); err != nil {
 			t.Fatal(err)
@@ -106,27 +103,27 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 		Role:     "Developer",
 		Harness:  "Claude",
 	}
-	if err := db.SaveTeamAgents(ctx, []team.Profile{profile}, false); err != nil {
+	if err := db.SaveTeamAgents(ctx, []team.Profile{profile}); err != nil {
 		t.Fatal(err)
 	}
 	started := filepath.Join(dir, "hanging")
-	binary := fakeClaude(t, started)
+	binary := fakeClaude(t)
 	root := knowledgePack(t)
-	ask := func(service *chat.Service, text string) chat.Result {
-		request := knowledge.KnowledgeContextRequest{AgentID: agentID, Root: root, Role: "Developer"}
-		return service.RunAgentPrompt(ctx, chat.AgentPrompt{
+	ask := func(service *chat.Service, text string) chatapi.Result {
+		request := knowledgeapi.KnowledgeContextRequest{AgentID: agentID, Root: root, Role: "Developer"}
+		return service.RunAgentPrompt(ctx, chatapi.AgentPrompt{
 			Harness:    "Claude",
 			BinaryPath: binary,
 			Author:     "Emma",
 			Knowledge:  request,
 			Text:       text,
-		}, chat.Events{})
+		}, chatapi.Events{})
 	}
 	if result := ask(service, "first question"); result.Error != "" || result.Output != "Looking." {
 		t.Fatalf("result = %+v", result)
 	}
 
-	stopped := make(chan chat.Result, 1)
+	stopped := make(chan chatapi.Result, 1)
 	go func() { stopped <- ask(service, "HANG please") }()
 	for {
 		if _, err := os.Stat(started); err == nil {
@@ -134,7 +131,7 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 		}
 		select {
 		case <-ctx.Done():
-			t.Fatal("the fake CLI never started")
+			t.Fatal("the scripted prompt never started")
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
@@ -143,7 +140,7 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 		t.Fatal("a stopped prompt must report why")
 	}
 
-	console := service.RunPrompt(ctx, chat.Prompt{Harness: "Claude", BinaryPath: binary, Text: "console question"}, chat.Events{})
+	console := service.RunPrompt(ctx, chatapi.Prompt{Harness: "Claude", BinaryPath: binary, Text: "console question"}, chatapi.Events{})
 	if console.Error != "" {
 		t.Fatalf("console = %+v", console)
 	}
@@ -172,14 +169,26 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 	}
 }
 
-// noACP satisfies the ACP dependency, which the JSONL path never calls.
-type noACP struct{}
+// scriptedACP answers every prompt with "Looking.". A prompt containing HANG
+// creates the started file and waits to be stopped, as a long native turn does.
+type scriptedACP struct{ started string }
 
-func (noACP) Run(context.Context, acpclient.Prompt, func(acpclient.Update), func(acpclient.Start)) (acpclient.Result, error) {
-	return acpclient.Result{}, errors.New("ACP is not used by this test")
+func (a scriptedACP) Run(ctx context.Context, prompt acpclient.Prompt, emit func(acpclient.Update), onStart func(acpclient.Start)) (acpclient.Result, error) {
+	if onStart != nil {
+		onStart(acpclient.Start{})
+	}
+	emit(acpclient.Update{Text: "Looking."})
+	if strings.Contains(prompt.Text, "HANG") {
+		if err := os.WriteFile(a.started, nil, 0o600); err != nil {
+			return acpclient.Result{}, err
+		}
+		<-ctx.Done()
+		return acpclient.Result{}, ctx.Err()
+	}
+	return acpclient.Result{StopReason: "end_turn"}, nil
 }
 
-func (noACP) Close() error { return nil }
+func (scriptedACP) Close() error { return nil }
 
 // recordingACP stands in for the ACP pool: it keeps a session per conversation
 // until told to forget it, and records what each prompt would send.
@@ -225,7 +234,7 @@ func TestHarnessSessionIsResumedWithRecapOnlyAsFallback(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	dir := t.TempDir()
-	db, err := sqlite.OpenCoordination(ctx, filepath.Join(dir, "app.sqlite"), sqlite.DefaultConfig())
+	db, err := sqlite.OpenStore(ctx, filepath.Join(dir, "app.sqlite"), sqlite.DefaultConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,29 +250,31 @@ func TestHarnessSessionIsResumedWithRecapOnlyAsFallback(t *testing.T) {
 		Role:     "Developer",
 		Harness:  "Claude",
 	}
-	if err := db.SaveTeamAgents(ctx, []team.Profile{profile}, false); err != nil {
+	if err := db.SaveTeamAgents(ctx, []team.Profile{profile}); err != nil {
 		t.Fatal(err)
 	}
-	binary, root := fakeClaude(t, filepath.Join(dir, "unused")), knowledgePack(t)
+	binary, root := fakeClaude(t), knowledgePack(t)
 	role := "Developer"
 	var activity []string
 	// Every call uses a new service over the same database, and the given pool.
-	ask := func(pool *recordingACP, text string) chat.Result {
+	ask := func(pool *recordingACP, text string) chatapi.Result {
 		t.Helper()
-		service := chat.New(chat.Config{Timeout: 30 * time.Second, CacheDir: dir}, logr.Discard(), pool)
+		service := chat.New(chat.Config{Timeout: 30 * time.Second, CacheDir: dir}, logr.Discard(), pool, knowledge.BuildKnowledgeContext)
 		service.UseHistory(db)
-		request := knowledge.KnowledgeContextRequest{AgentID: agentID, Root: root, Role: role}
-		return service.RunAgentPrompt(ctx, chat.AgentPrompt{
+		request := knowledgeapi.KnowledgeContextRequest{AgentID: agentID, Root: root, Role: role}
+		return service.RunAgentPrompt(ctx, chatapi.AgentPrompt{
 			Harness:    "Claude",
 			BinaryPath: binary,
 			Author:     "Emma",
 			Knowledge:  request,
 			Text:       text,
-		}, chat.Events{Chat: func(_, kind, body string) {
-			if kind == "activity" {
-				activity = append(activity, body)
-			}
-		}})
+		}, chatapi.Events{
+			Chat: func(_, kind, body string) {
+				if kind == "activity" {
+					activity = append(activity, body)
+				}
+			},
+		})
 	}
 	// A new pool has no live session, as after a restart or an idle timeout.
 	restart := func() *recordingACP { return &recordingACP{live: map[string]bool{}} }

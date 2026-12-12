@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
+	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 	fixtures "github.com/anvh2/agentic-engineering/app/tests/fixtures/observability"
 )
@@ -55,10 +55,18 @@ func TestReaderMergesOutcomesAndKeepsMissingTelemetryHonest(t *testing.T) {
 	duration := int64(4000)
 	final := batch
 	final.SpanOutcomes = []observability.SpanOutcome{{
-		UID: "outcome-span-1", SpanUID: "span-1", Status: observability.SpanStatusFailed,
-		EndedAt: ended, DurationMS: &duration, Attributes: map[string]string{"error_code": "ERR_X"},
+		UID:        "outcome-span-1",
+		SpanUID:    "span-1",
+		Status:     observability.SpanStatusFailed,
+		EndedAt:    ended,
+		DurationMS: &duration,
+		Attributes: map[string]string{"error_code": "ERR_X"},
 	}}
-	final.TraceOutcome = &observability.TraceOutcome{UID: "outcome-trace", Status: observability.TraceStatusFailed, EndedAt: ended}
+	final.TraceOutcome = &observability.TraceOutcome{
+		UID:     "outcome-trace",
+		Status:  observability.TraceStatusFailed,
+		EndedAt: ended,
+	}
 	for i := 0; i < 2; i++ { // exact replay is a no-op
 		if err := store.Ingest(ctx, final); err != nil {
 			t.Fatalf("ingest %d: %v", i, err)
@@ -95,8 +103,13 @@ func TestReaderUsageTotalsAndSimulation(t *testing.T) {
 	batch.Spans[0].Attributes = map[string]string{"simulated": "true", "granularity": "turn_total"}
 	out := int64(7)
 	batch.Usage = []observability.Usage{{
-		UID: "u1", SpanUID: "span-1", Provider: observability.ProviderAgentMock, Model: "mock",
-		ObservedAt: batch.Trace.StartedAt, OutputTokens: &out, CostKind: observability.CostKindUnavailable,
+		UID:          "u1",
+		SpanUID:      "span-1",
+		Provider:     observability.ProviderAgentMock,
+		Model:        "mock",
+		ObservedAt:   batch.Trace.StartedAt,
+		OutputTokens: &out,
+		CostKind:     observability.CostKindUnavailable,
 	}}
 	if err := store.Ingest(ctx, batch); err != nil {
 		t.Fatal(err)
@@ -121,9 +134,13 @@ func TestContextStatesPersistAndReplay(t *testing.T) {
 	}
 	for i, state := range states {
 		batch.Context = append(batch.Context, observability.ContextComponent{
-			UID: "state-" + string(state), SpanUID: "span-1", ComponentKey: "doc-" + string(state),
-			Kind: "KNOWLEDGE", Action: state, Source: observability.SourceAeRuntime,
-			OccurredAt: batch.Trace.StartedAt.Add(time.Duration(i) * time.Second),
+			UID:          "state-" + string(state),
+			SpanUID:      "span-1",
+			ComponentKey: "doc-" + string(state),
+			Kind:         "KNOWLEDGE",
+			Action:       state,
+			Source:       observability.SourceAeRuntime,
+			OccurredAt:   batch.Trace.StartedAt.Add(time.Duration(i) * time.Second),
 		})
 	}
 	for i := 0; i < 2; i++ {

@@ -9,13 +9,9 @@ import (
 	"os"
 	"sort"
 	"strings"
-)
 
-type selectedKnowledge struct {
-	entry KnowledgeEntry
-	body  []byte
-	hash  string
-}
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
+)
 
 func knowledgeMarkdownBody(raw []byte) []byte {
 	text := string(raw)
@@ -31,7 +27,7 @@ func knowledgeMarkdownBody(raw []byte) []byte {
 
 // A missing roles or languages filter applies to every role or language.
 // The contract comes from engineering-knowledge/main, not inferred file paths.
-func knowledgeApplicable(entry KnowledgeEntry, role string, languages []string) bool {
+func knowledgeApplicable(entry knowledgeapi.KnowledgeEntry, role string, languages []string) bool {
 	if len(entry.Roles) > 0 {
 		matched := false
 		for _, allowed := range entry.Roles {
@@ -57,7 +53,7 @@ func knowledgeApplicable(entry KnowledgeEntry, role string, languages []string) 
 	return false
 }
 
-func selectKnowledge(pack KnowledgePack, request KnowledgeContextRequest) ([]KnowledgeEntry, error) {
+func selectKnowledge(pack knowledgeapi.KnowledgePack, request knowledgeapi.KnowledgeContextRequest) ([]knowledgeapi.KnowledgeEntry, error) {
 	assigned := make(map[string]bool, len(request.Assigned))
 	for _, id := range request.Assigned {
 		assigned[id] = true
@@ -75,7 +71,7 @@ func selectKnowledge(pack KnowledgePack, request KnowledgeContextRequest) ([]Kno
 			return nil, fmt.Errorf("knowledge group assignment %q is missing", id)
 		}
 	}
-	selected := make([]KnowledgeEntry, 0, len(pack.Entries))
+	selected := make([]knowledgeapi.KnowledgeEntry, 0, len(pack.Entries))
 	for _, entry := range pack.Entries {
 		if request.SkipRoleDocuments && entry.Kind == KindRoles {
 			continue
@@ -100,7 +96,7 @@ func selectKnowledge(pack KnowledgePack, request KnowledgeContextRequest) ([]Kno
 	return selected, nil
 }
 
-func readSelectedKnowledge(ctx context.Context, root string, entries []KnowledgeEntry) (_ []selectedKnowledge, err error) {
+func readSelectedKnowledge(ctx context.Context, root string, entries []knowledgeapi.KnowledgeEntry) (_ []selectedKnowledge, err error) {
 	directory, err := os.OpenRoot(root)
 	if err != nil {
 		return nil, err
@@ -146,7 +142,7 @@ func verificationPhase(phase string) bool {
 // Applicable language standards remain discoverable even without a group assignment.
 // Other documents are discovered by the phase (quality skills while verifying) or by a
 // specific, non-generic capability named in the task.
-func discoverForTask(entry KnowledgeEntry, request KnowledgeContextRequest) bool {
+func discoverForTask(entry knowledgeapi.KnowledgeEntry, request knowledgeapi.KnowledgeContextRequest) bool {
 	if entry.Kind == "standards" && len(entry.Languages) > 0 {
 		return true
 	}
@@ -175,7 +171,7 @@ func taskWords(task string) map[string]bool {
 // task the whole group stays available; with one, only language standards, phase
 // knowledge and specifically named capabilities are selected. The rest of the
 // group remains in the pack and is retrievable on a later turn or by assignment.
-func relevantGroupEntry(entry KnowledgeEntry, request KnowledgeContextRequest) bool {
+func relevantGroupEntry(entry knowledgeapi.KnowledgeEntry, request knowledgeapi.KnowledgeContextRequest) bool {
 	// Standards assigned through a group are applicable rules, not optional
 	// task guides. Keep them discoverable regardless of wording in the issue.
 	if entry.Kind == "standards" {

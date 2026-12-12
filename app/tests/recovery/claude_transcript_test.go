@@ -8,10 +8,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/coordination"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
+	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
+
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -56,16 +59,16 @@ func writeTranscript(t *testing.T, home, project, session, content string) {
 
 // recoveredClaudeRun kills the application in a Claude turn, lets write leave
 // the transcripts, and starts the application again.
-func recoveredClaudeRun(t *testing.T, write func(home, session string, now time.Time)) (issues.Execution, *execfixture.Fixture) {
+func recoveredClaudeRun(t *testing.T, write func(home, session string, now time.Time)) (workflowapi.Execution, *execfixture.Fixture) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", home)
-	seed, point := crashApplication(t, team.HarnessClaude)
+	seed, point := crashApplication(t, teammodel.HarnessClaude)
 	write(home, point.Session, time.Now())
-	options, _ := crashAppOptions(team.HarnessClaude)
+	options, _ := crashAppOptions(teammodel.HarnessClaude)
 	f := execfixture.Open(t, seed, options)
 	view := f.View(t)
-	if view.Phase != issues.PhaseInterrupted || len(view.Runs) != 1 {
+	if view.Phase != workflowapi.PhaseInterrupted || len(view.Runs) != 1 {
 		t.Fatalf("recovered %s with %d runs", view.Phase, len(view.Runs))
 	}
 	return view, f
@@ -86,7 +89,7 @@ func TestRestartRecoversTheUsageOfALostClaudeTurn(t *testing.T) {
 	check := func() {
 		t.Helper()
 		lost := turnUsage(t, f, view.ObjectiveID, turn)
-		if len(lost) != 1 || lost[0].Model != transcriptModel || lost[0].Coverage != coordination.UsageCoveragePartial || lost[0].CostUSD != nil {
+		if len(lost) != 1 || lost[0].Model != transcriptModel || lost[0].Coverage != observability.UsageCoveragePartial || lost[0].CostUSD != nil {
 			t.Fatalf("lost turn usage = %+v, want one PARTIAL row without a cost", lost)
 		}
 		if input := got(lost[0].UncachedInput) + got(lost[0].CacheRead) + got(lost[0].CacheWrite); input != 110937 || got(lost[0].Output) != 1830 || got(lost[0].PeakContext) != 39129 {
@@ -99,9 +102,9 @@ func TestRestartRecoversTheUsageOfALostClaudeTurn(t *testing.T) {
 
 	// The recovered row does not stand in the way of a retry.
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "after\n"}))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, execfixture.Passed(""), nil))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, execfixture.Passed(""), nil))
 	f.Start(t)
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 	check()
 }
 

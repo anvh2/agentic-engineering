@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 )
 
 // #125 regression tests. The usage values are what the Claude stream produces
@@ -25,7 +25,7 @@ func (f *fixture) stored(turnID, model string) storedUsage {
 	f.t.Helper()
 	var u storedUsage
 	if err := f.db.QueryRow(`SELECT uncached_input, cache_read, cache_write, output, cost_usd_estimate, coverage
-		FROM usage_records WHERE turn_id = ? AND model = ?`, turnID, model).
+		FROM usage WHERE turn_id = ? AND model = ?`, turnID, model).
 		Scan(&u.input, &u.read, &u.write, &u.output, &u.cost, &u.coverage); err != nil {
 		f.t.Fatalf("usage of %s/%s: %v", turnID, model, err)
 	}
@@ -34,23 +34,23 @@ func (f *fixture) stored(turnID, model string) storedUsage {
 
 // finish ends the participant's current turn with the given usage and begins
 // the next turn of the same session.
-func (f *fixture) finish(lease core.TurnLease, result agent.TurnResult, next bool) core.TurnLease {
+func (f *fixture) finish(lease runtimeapi.TurnLease, result agent.TurnResult, next bool) runtimeapi.TurnLease {
 	f.t.Helper()
 	return f.finishAs(f.claude, lease, result, next)
 }
 
 // finishAs is finish for the turn of another participant.
-func (f *fixture) finishAs(participant string, lease core.TurnLease, result agent.TurnResult, next bool) core.TurnLease {
+func (f *fixture) finishAs(participant string, lease runtimeapi.TurnLease, result agent.TurnResult, next bool) runtimeapi.TurnLease {
 	f.t.Helper()
 	ctx := context.Background()
 	result.NativeSessionID = lease.NativeSessionID
-	if err := f.svc.FinishTurn(ctx, lease.TurnID, core.TurnOutcome{Result: result}); err != nil {
+	if err := f.svc.FinishTurn(ctx, lease.TurnID, runtimeapi.TurnOutcome{Result: result}); err != nil {
 		f.t.Fatal(err)
 	}
 	if !next {
-		return core.TurnLease{}
+		return runtimeapi.TurnLease{}
 	}
-	following, err := f.svc.BeginTurn(ctx, participant, core.TriggerHuman, "continue", "", agent.Binary{})
+	following, err := f.svc.BeginTurn(ctx, participant, runtimeapi.TriggerHuman, "continue", "", agent.Binary{})
 	if err != nil || following.SessionID != lease.SessionID {
 		f.t.Fatalf("the session must continue: %v", err)
 	}
@@ -62,9 +62,19 @@ func f64(v float64) *float64     { return &v }
 func eqI(p *int64, v int64) bool { return p != nil && *p == v }
 
 func sessionTotal(model string, in, read, write, out int64, cost float64, turn *agent.TurnTokens) agent.Usage {
-	return agent.Usage{Provider: agent.Claude, Model: model, NormalizationVersion: agent.NormalizationVersion,
-		UncachedInput: i64(in), CacheRead: i64(read), CacheWrite: i64(write), Output: i64(out), CostUSDEstimate: f64(cost),
-		SessionCumulative: true, Turn: turn, Raw: json.RawMessage(`{}`)}
+	return agent.Usage{
+		Provider:             agent.Claude,
+		Model:                model,
+		NormalizationVersion: agent.NormalizationVersion,
+		UncachedInput:        i64(in),
+		CacheRead:            i64(read),
+		CacheWrite:           i64(write),
+		Output:               i64(out),
+		CostUSDEstimate:      f64(cost),
+		SessionCumulative:    true,
+		Turn:                 turn,
+		Raw:                  json.RawMessage(`{}`),
+	}
 }
 
 // AEP-07 attempts 15–17 (Claude Code 2.1.332): the first turn of the session
@@ -76,9 +86,17 @@ func TestClaudeSessionTotalsAreChargedPerTurn(t *testing.T) {
 	f := newFixture(t)
 	_, lease := f.principal(f.claude)
 	const model = "claude-sonnet-5-5"
-	first := agent.Usage{Provider: agent.Claude, Model: model, NormalizationVersion: agent.NormalizationVersion,
-		UncachedInput: i64(116), CacheRead: i64(3_834_032), CacheWrite: i64(100_739), Output: i64(29_269),
-		CostUSDEstimate: f64(1.0792812), Raw: json.RawMessage(`{}`)}
+	first := agent.Usage{
+		Provider:             agent.Claude,
+		Model:                model,
+		NormalizationVersion: agent.NormalizationVersion,
+		UncachedInput:        i64(116),
+		CacheRead:            i64(3_834_032),
+		CacheWrite:           i64(100_739),
+		Output:               i64(29_269),
+		CostUSDEstimate:      f64(1.0792812),
+		Raw:                  json.RawMessage(`{}`),
+	}
 	turns := []string{lease.TurnID}
 	lease = f.finish(lease, agent.TurnResult{Usage: []agent.Usage{first}}, true)
 	reports := []agent.Usage{
@@ -126,9 +144,17 @@ func TestFreshClaudeInvocationsAreChargedInFull(t *testing.T) {
 	_, lease := f.principal(f.claude)
 	const main, aux = "claude-sonnet-4-6", "claude-haiku-4-5-20251001"
 	own := func(model string, in, read, write, out int64, cost float64) agent.Usage {
-		return agent.Usage{Provider: agent.Claude, Model: model, NormalizationVersion: agent.NormalizationVersion,
-			UncachedInput: i64(in), CacheRead: i64(read), CacheWrite: i64(write), Output: i64(out), CostUSDEstimate: f64(cost),
-			Raw: json.RawMessage(`{}`)}
+		return agent.Usage{
+			Provider:             agent.Claude,
+			Model:                model,
+			NormalizationVersion: agent.NormalizationVersion,
+			UncachedInput:        i64(in),
+			CacheRead:            i64(read),
+			CacheWrite:           i64(write),
+			Output:               i64(out),
+			CostUSDEstimate:      f64(cost),
+			Raw:                  json.RawMessage(`{}`),
+		}
 	}
 	reports := [][]agent.Usage{
 		{own(aux, 20_871, 0, 12_832, 1_880, 0.046311), own(main, 86, 7_462_419, 143_025, 38_729, 5.59377075)},
@@ -172,18 +198,38 @@ func TestCompactedClaudeTurnStoresProvenTokensAsPartial(t *testing.T) {
 	_, lease := f.principal(f.claude)
 	const main, aux = "claude-sonnet-4-6", "claude-haiku-4-5-20251001"
 	implement := []agent.Usage{
-		{Provider: agent.Claude, Model: aux, NormalizationVersion: agent.NormalizationVersion, UncachedInput: i64(20_871), CacheRead: i64(0),
-			CacheWrite: i64(12_832), Output: i64(1_880), CostUSDEstimate: f64(0.046311), Raw: json.RawMessage(`{}`)},
-		{Provider: agent.Claude, Model: main, NormalizationVersion: agent.NormalizationVersion, UncachedInput: i64(86), CacheRead: i64(7_462_419),
-			CacheWrite: i64(143_025), Output: i64(38_729), CostUSDEstimate: f64(5.59377075), Raw: json.RawMessage(`{}`)},
+		{
+			Provider:             agent.Claude,
+			Model:                aux,
+			NormalizationVersion: agent.NormalizationVersion,
+			UncachedInput:        i64(20_871),
+			CacheRead:            i64(0),
+			CacheWrite:           i64(12_832),
+			Output:               i64(1_880),
+			CostUSDEstimate:      f64(0.046311),
+			Raw:                  json.RawMessage(`{}`),
+		},
+		{
+			Provider:             agent.Claude,
+			Model:                main,
+			NormalizationVersion: agent.NormalizationVersion,
+			UncachedInput:        i64(86),
+			CacheRead:            i64(7_462_419),
+			CacheWrite:           i64(143_025),
+			Output:               i64(38_729),
+			CostUSDEstimate:      f64(5.59377075),
+			Raw:                  json.RawMessage(`{}`),
+		},
 	}
 	lease = f.finish(lease, agent.TurnResult{Usage: implement}, true)
 	revise := lease.TurnID
 	proven := &agent.TurnTokens{UncachedInput: 42, CacheRead: 3_140_846, CacheWrite: 211_093, Output: 18_056}
-	f.finish(lease, agent.TurnResult{Usage: []agent.Usage{
-		sessionTotal(aux, 1_463, 0, 0, 128, 0.002103, nil),
-		sessionTotal(main, 45, 3_140_846, 360_493, 23_492, 4.41102925, proven),
-	}}, false)
+	f.finish(lease, agent.TurnResult{
+		Usage: []agent.Usage{
+			sessionTotal(aux, 1_463, 0, 0, 128, 0.002103, nil),
+			sessionTotal(main, 45, 3_140_846, 360_493, 23_492, 4.41102925, proven),
+		},
+	}, false)
 
 	u := f.stored(revise, main)
 	if u.coverage != "PARTIAL" || u.cost != nil || !eqI(u.input, 42) || !eqI(u.read, 3_140_846) || !eqI(u.write, 211_093) || !eqI(u.output, 18_056) {
@@ -204,8 +250,16 @@ func TestCompactedClaudeTurnStoresProvenTokensAsPartial(t *testing.T) {
 func TestInterruptedTurnKeepsPartialUsage(t *testing.T) {
 	f := newFixture(t)
 	_, lease := f.principal(f.claude)
-	partial := agent.Usage{Provider: agent.Claude, Model: "claude-sonnet-4-6", NormalizationVersion: agent.NormalizationVersion,
-		UncachedInput: i64(62), CacheRead: i64(4_709_885), CacheWrite: i64(175_885), Partial: true, Raw: json.RawMessage(`null`)}
+	partial := agent.Usage{
+		Provider:             agent.Claude,
+		Model:                "claude-sonnet-4-6",
+		NormalizationVersion: agent.NormalizationVersion,
+		UncachedInput:        i64(62),
+		CacheRead:            i64(4_709_885),
+		CacheWrite:           i64(175_885),
+		Partial:              true,
+		Raw:                  json.RawMessage(`null`),
+	}
 	f.finish(lease, agent.TurnResult{Usage: []agent.Usage{partial}, Interrupted: true}, false)
 	u := f.stored(lease.TurnID, "claude-sonnet-4-6")
 	if u.coverage != "PARTIAL" || !eqI(u.read, 4_709_885) || u.output != nil || u.cost != nil {
@@ -220,15 +274,23 @@ func TestInterruptedTurnKeepsPartialUsage(t *testing.T) {
 func TestFailedTurnKeepsPartialUsage(t *testing.T) {
 	f := newFixture(t)
 	_, lease := f.principal(f.claude)
-	partial := agent.Usage{Provider: agent.Claude, Model: "claude-sonnet-4-6", NormalizationVersion: agent.NormalizationVersion,
-		UncachedInput: i64(5), CacheRead: i64(300), CacheWrite: i64(30), Partial: true, Raw: json.RawMessage(`null`)}
+	partial := agent.Usage{
+		Provider:             agent.Claude,
+		Model:                "claude-sonnet-4-6",
+		NormalizationVersion: agent.NormalizationVersion,
+		UncachedInput:        i64(5),
+		CacheRead:            i64(300),
+		CacheWrite:           i64(30),
+		Partial:              true,
+		Raw:                  json.RawMessage(`null`),
+	}
 	f.finish(lease, agent.TurnResult{Usage: []agent.Usage{partial}, ExitCode: 3}, false)
 	u := f.stored(lease.TurnID, "claude-sonnet-4-6")
 	if u.coverage != "PARTIAL" || !eqI(u.input, 5) || !eqI(u.read, 300) || !eqI(u.write, 30) || u.output != nil || u.cost != nil {
 		t.Fatalf("failed turn must retain only its observed input lower bound: %+v", u)
 	}
 	var state string
-	if err := f.db.QueryRow(`SELECT state FROM turns WHERE id = ?`, lease.TurnID).Scan(&state); err != nil || state != "FAILED" {
+	if err := f.db.QueryRow(`SELECT state FROM execution_turns WHERE id = ?`, lease.TurnID).Scan(&state); err != nil || state != "FAILED" {
 		t.Fatalf("turn state = %q, err = %v; want FAILED", state, err)
 	}
 	spend, err := f.svc.ObjectiveSpend(context.Background(), f.obj.ID)
@@ -243,10 +305,20 @@ func TestFailedTurnKeepsPartialUsage(t *testing.T) {
 func TestLostStreamKeepsPartialUsage(t *testing.T) {
 	f := newFixture(t)
 	_, lease := f.principal(f.claude)
-	partial := agent.Usage{Provider: agent.Claude, Model: "claude-sonnet-4-6", NormalizationVersion: agent.NormalizationVersion,
-		UncachedInput: i64(5), CacheRead: i64(300), CacheWrite: i64(30), Partial: true, Raw: json.RawMessage(`null`)}
-	outcome := core.TurnOutcome{Result: agent.TurnResult{Usage: []agent.Usage{partial}, ExitCode: 3, NativeSessionID: lease.NativeSessionID},
-		StartErr: errors.New("native stream lost")}
+	partial := agent.Usage{
+		Provider:             agent.Claude,
+		Model:                "claude-sonnet-4-6",
+		NormalizationVersion: agent.NormalizationVersion,
+		UncachedInput:        i64(5),
+		CacheRead:            i64(300),
+		CacheWrite:           i64(30),
+		Partial:              true,
+		Raw:                  json.RawMessage(`null`),
+	}
+	outcome := runtimeapi.TurnOutcome{
+		Result:   agent.TurnResult{Usage: []agent.Usage{partial}, ExitCode: 3, NativeSessionID: lease.NativeSessionID},
+		StartErr: errors.New("native stream lost"),
+	}
 	if err := f.svc.FinishTurn(context.Background(), lease.TurnID, outcome); err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +343,7 @@ func TestHostCrashLeavesTheTurnUnmeasured(t *testing.T) {
 	}
 	var state string
 	var rows int
-	if err := f.db.QueryRow(`SELECT state, (SELECT COUNT(*) FROM usage_records WHERE turn_id = turns.id) FROM turns WHERE id = ?`,
+	if err := f.db.QueryRow(`SELECT state, (SELECT COUNT(*) FROM usage WHERE turn_id = execution_turns.id) FROM execution_turns WHERE id = ?`,
 		lease.TurnID).Scan(&state, &rows); err != nil || state != "INTERRUPTED" || rows != 0 {
 		t.Fatalf("recovered turn: state=%q usage rows=%d err=%v", state, rows, err)
 	}
@@ -291,9 +363,17 @@ func TestCodexCumulativeRegressionIsNotReportedAsComplete(t *testing.T) {
 	_, lease := f.principal(f.codex)
 	const model = "gpt-5.6-luna"
 	total := func(in, read, out int64) agent.Usage {
-		return agent.Usage{Provider: agent.Codex, Model: model, NormalizationVersion: agent.NormalizationVersion,
-			UncachedInput: i64(in), CacheRead: i64(read), CacheWrite: i64(0), Output: i64(out),
-			SessionCumulative: true, Raw: json.RawMessage(`{}`)}
+		return agent.Usage{
+			Provider:             agent.Codex,
+			Model:                model,
+			NormalizationVersion: agent.NormalizationVersion,
+			UncachedInput:        i64(in),
+			CacheRead:            i64(read),
+			CacheWrite:           i64(0),
+			Output:               i64(out),
+			SessionCumulative:    true,
+			Raw:                  json.RawMessage(`{}`),
+		}
 	}
 	first := lease.TurnID
 	lease = f.finishAs(f.codex, lease, agent.TurnResult{Usage: []agent.Usage{total(1_000, 5_000, 400)}}, true)

@@ -9,8 +9,11 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -21,12 +24,43 @@ const revisionDocument = "knowledge/standards/revision/STANDARD.md"
 func knowledgeSessionOptions() execfixture.Options {
 	return execfixture.Options{
 		Description:     testCriteria,
-		AssigneeHarness: "Claude", ReviewerHarness: "Claude",
+		AssigneeHarness: "Claude",
+		ReviewerHarness: "Claude",
 		Knowledge: []execfixture.KnowledgeDoc{
-			{ID: "dna", Path: "knowledge/ENGINEERING.md", Kind: "engineering", Load: "bootstrap", Body: "# DNA\n"},
-			{ID: "review-rules", Path: reviewDocument, Kind: "standards", Load: "on-demand", Roles: []string{"reviewer"}, Capabilities: []string{"quality"}, Body: "# Review rules\n"},
-			{ID: "implement-rules", Path: implementDocument, Kind: "standards", Load: "on-demand", Roles: []string{"developer"}, Capabilities: []string{"greeting"}, Body: "# Implement rules\n"},
-			{ID: "revision-rules", Path: revisionDocument, Kind: "standards", Load: "on-demand", Roles: []string{"developer"}, Capabilities: []string{"quality"}, Body: "# Revision rules\n"},
+			{
+				ID:   "dna",
+				Path: "knowledge/ENGINEERING.md",
+				Kind: "engineering",
+				Load: "bootstrap",
+				Body: "# DNA\n",
+			},
+			{
+				ID:           "review-rules",
+				Path:         reviewDocument,
+				Kind:         "standards",
+				Load:         "on-demand",
+				Roles:        []string{"reviewer"},
+				Capabilities: []string{"quality"},
+				Body:         "# Review rules\n",
+			},
+			{
+				ID:           "implement-rules",
+				Path:         implementDocument,
+				Kind:         "standards",
+				Load:         "on-demand",
+				Roles:        []string{"developer"},
+				Capabilities: []string{"greeting"},
+				Body:         "# Implement rules\n",
+			},
+			{
+				ID:           "revision-rules",
+				Path:         revisionDocument,
+				Kind:         "standards",
+				Load:         "on-demand",
+				Roles:        []string{"developer"},
+				Capabilities: []string{"quality"},
+				Body:         "# Revision rules\n",
+			},
 		},
 	}
 }
@@ -57,11 +91,11 @@ func specsWithAccess(specs []agent.TurnSpec, access agent.Access) []agent.TurnSp
 func TestKnowledgePathsAndAccessStayStableAcrossTurnsAndRecovery(t *testing.T) {
 	f := execfixture.New(t, knowledgeSessionOptions())
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Claude)))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Claude)))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 	specs := specsWithAccess(f.ReviewerAdapter().Specs(), agent.AccessReview)
 	if len(specs) != 2 {
 		t.Fatalf("reviewer turns = %d", len(specs))
@@ -75,7 +109,7 @@ func TestKnowledgePathsAndAccessStayStableAcrossTurnsAndRecovery(t *testing.T) {
 	}
 	reviewerRuns := 0
 	for _, run := range view.Runs {
-		if run.Duty == core.DutyReviewer {
+		if run.Duty == runtimemodel.DutyReviewer {
 			reviewerRuns++
 		}
 	}
@@ -109,11 +143,11 @@ func TestKnowledgeDirectorySurvivesRetryAndIsReplacedByFreshStart(t *testing.T) 
 		}
 	}
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Claude)))
-	if _, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Claude)))
+	if _, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 	if _, err := os.Stat(oldDir); !os.IsNotExist(err) {
 		t.Fatalf("fresh start retained the abandoned knowledge directory: %v", err)
 	}

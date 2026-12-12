@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	team "github.com/anvh2/agentic-engineering/app/internal/models/team"
+	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 // Model checks. They describe how well the model a native harness actually

@@ -12,7 +12,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/chat"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
 )
 
 func TestMockChatRuntimeNeverUsesTheProductionPool(t *testing.T) {
@@ -20,10 +20,7 @@ func TestMockChatRuntimeNeverUsesTheProductionPool(t *testing.T) {
 	t.Cleanup(func() { mockChat = previous })
 	mockChat = nil
 	pool := acpclient.New(time.Minute, logr.Discard())
-	config, transport := chatRuntime(chat.Config{Legacy: true}, pool)
-	if config.Legacy {
-		t.Fatal("the legacy CLI route stayed enabled")
-	}
+	_, transport := chatRuntime(chat.Config{}, pool)
 	if transport == chat.ACP(pool) {
 		t.Fatal("mock chat used the production ACP pool")
 	}

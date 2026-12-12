@@ -3,7 +3,7 @@
 // never run the provider's own command and are never sent to an agent as a
 // prompt, so a figure here is always labelled as recorded, or as unavailable
 // with the reason.
-import type {issues as Model} from "../wailsjs/go/models";
+import type {workflow as Model} from "../wailsjs/go/models";
 import {totals,tokens,money} from "./issue-runtime";
 
 export const monitoringCommands=[

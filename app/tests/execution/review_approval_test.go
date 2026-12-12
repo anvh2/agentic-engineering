@@ -2,11 +2,13 @@ package execution_test
 
 import (
 	"context"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 	"slices"
 	"testing"
+
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
 func TestApprovalWithUnmatchedCommandReachesReviewAfterOneTurn(t *testing.T) {
@@ -14,9 +16,9 @@ func TestApprovalWithUnmatchedCommandReachesReviewAfterOneTurn(t *testing.T) {
 		t.Run(text, func(t *testing.T) {
 			f := execfixture.New(t, execfixture.Options{Description: "Review the change described here."})
 			f.AssigneeAdapter().Queue(f.Implement(change))
-			f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, text, nil))
+			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, text, nil))
 			f.Start(t)
-			view := f.Wait(t, issues.PhaseInReview)
+			view := f.Wait(t, workflowapi.PhaseInReview)
 			if !slices.Equal(purposesOf(view), []string{"implement", "review"}) || view.ReviewRounds != 1 || view.ApprovedReview == "" {
 				t.Fatalf("approval: %+v", view)
 			}
@@ -30,7 +32,7 @@ func TestApprovalWithUnmatchedCommandReachesReviewAfterOneTurn(t *testing.T) {
 	}
 }
 
-func purposesOf(view issues.Execution) []string {
+func purposesOf(view workflowapi.Execution) []string {
 	var purposes []string
 	for _, run := range view.Runs {
 		purposes = append(purposes, run.Purpose)

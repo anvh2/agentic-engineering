@@ -9,8 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/delivery"
-	"github.com/anvh2/agentic-engineering/app/internal/models/working"
+	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
+	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -23,14 +25,14 @@ func text(value string) *string { return &value }
 
 type deliveryFixture struct {
 	t   *testing.T
-	db  *Coordination
+	db  *Store
 	ctx context.Context
 }
 
 func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	t.Helper()
 	ctx := context.Background()
-	db, err := OpenCoordination(ctx, filepath.Join(t.TempDir(), "delivery.sqlite"), DefaultConfig())
+	db, err := OpenStore(ctx, filepath.Join(t.TempDir(), "delivery.sqlite"), DefaultConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,20 +41,26 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 			t.Error(err)
 		}
 	})
-	project := working.Project{
+	project := projectmodel.Project{
 		ID:   "project-1",
 		Name: "Fixture",
-		Repositories: []working.Repository{
+		Repositories: []projectmodel.Repository{
 			{ID: "lib", Name: "lib", Path: "/work/lib"},
 			{ID: "api", Name: "api", Path: "/work/api"},
 		},
 	}
-	if err := db.SaveWorkingProjects(ctx, []working.Project{project}, false); err != nil {
+	if err := db.SaveWorkingProjects(ctx, []projectmodel.Project{project}); err != nil {
 		t.Fatal(err)
 	}
-	issue := working.Issue{
-		ID: issueUID, IssueKey: "DLV", Project: project.ID, Title: "Fixture", Status: working.Todo,
-		Priority: working.NoPriority, WorkspacePolicy: working.Isolated, CommitPolicy: working.NoCommits,
+	issue := workmodel.Issue{
+		ID:              issueUID,
+		IssueKey:        "DLV",
+		Project:         project.ID,
+		Title:           "Fixture",
+		Status:          workmodel.Todo,
+		Priority:        workmodel.NoPriority,
+		WorkspacePolicy: workmodel.Isolated,
+		CommitPolicy:    workmodel.NoCommits,
 	}
 	if err := db.SaveWorkingIssue(ctx, issue); err != nil {
 		t.Fatal(err)
@@ -70,7 +78,13 @@ func (f *deliveryFixture) checkpoint(phase string, attempt int) {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	cp := store.ExecutionCheckpoint{UID: executionUID, IssueUID: issueUID, Phase: phase, Attempt: attempt, Data: []byte("{}")}
+	cp := wfmodel.ExecutionCheckpoint{
+		UID:      executionUID,
+		IssueUID: issueUID,
+		Phase:    phase,
+		Attempt:  attempt,
+		Data:     []byte("{}"),
+	}
 	if len(saved) == 1 {
 		cp.Version = saved[0].Version
 	}
@@ -82,15 +96,37 @@ func (f *deliveryFixture) checkpoint(phase string, attempt int) {
 func (f *deliveryFixture) plan(policy delivery.Policy, attempt int, dependencies ...delivery.Dependency) delivery.Group {
 	f.t.Helper()
 	changed := []delivery.Repository{
-		{ID: "lib", Name: "lib", Path: "/work/lib", BaseCommit: "b1", SnapshotCommit: "s1", PatchSHA256: "p1", TargetBranch: "main", DeliveryBranch: "delivery/lib"},
-		{ID: "api", Name: "api", Path: "/work/api", BaseCommit: "b2", SnapshotCommit: "s2", PatchSHA256: "p2", TargetBranch: "main", DeliveryBranch: "delivery/api"},
+		{
+			ID:             "lib",
+			Name:           "lib",
+			Path:           "/work/lib",
+			BaseCommit:     "b1",
+			SnapshotCommit: "s1",
+			PatchSHA256:    "p1",
+			TargetBranch:   "main",
+			DeliveryBranch: "delivery/lib",
+		},
+		{
+			ID:             "api",
+			Name:           "api",
+			Path:           "/work/api",
+			BaseCommit:     "b2",
+			SnapshotCommit: "s2",
+			PatchSHA256:    "p2",
+			TargetBranch:   "main",
+			DeliveryBranch: "delivery/api",
+		},
 	}
 	plan, err := delivery.BuildPlan(policy, "DLV-01: fixture", changed, []string{"lib", "api"}, dependencies)
 	if err != nil {
 		f.t.Fatal(err)
 	}
 	group := delivery.Group{
-		UID: fmt.Sprintf("group-%d-%s", attempt, policy), Attempt: attempt, Policy: policy, PlanRevision: plan.Revision, Plan: plan,
+		UID:                 fmt.Sprintf("group-%d-%s", attempt, policy),
+		Attempt:             attempt,
+		Policy:              policy,
+		PlanRevision:        plan.Revision,
+		Plan:                plan,
 		RemoteAuthorization: delivery.RemoteNone,
 	}
 	if policy.Remote() {
@@ -98,9 +134,15 @@ func (f *deliveryFixture) plan(policy delivery.Policy, attempt int, dependencies
 	}
 	for _, repository := range plan.Repositories {
 		group.Repositories = append(group.Repositories, delivery.RepositoryDelivery{
-			UID: "repo-" + repository.ID + "-" + group.UID, RepositoryID: repository.ID, Path: repository.Path, Stage: plan.Stage(repository.ID),
-			BaseCommit: repository.BaseCommit, SnapshotCommit: repository.SnapshotCommit, PatchSHA256: repository.PatchSHA256,
-			TargetBranch: repository.TargetBranch, DeliveryBranch: repository.DeliveryBranch,
+			UID:            "repo-" + repository.ID + "-" + group.UID,
+			RepositoryID:   repository.ID,
+			Path:           repository.Path,
+			Stage:          plan.Stage(repository.ID),
+			BaseCommit:     repository.BaseCommit,
+			SnapshotCommit: repository.SnapshotCommit,
+			PatchSHA256:    repository.PatchSHA256,
+			TargetBranch:   repository.TargetBranch,
+			DeliveryBranch: repository.DeliveryBranch,
 		})
 	}
 	return group
@@ -119,7 +161,7 @@ func (f *deliveryFixture) accept(group delivery.Group) delivery.Group {
 	return stored
 }
 
-func (f *deliveryFixture) issueStatus() working.Status {
+func (f *deliveryFixture) issueStatus() workmodel.Status {
 	f.t.Helper()
 	issue, err := f.db.WorkingIssue(f.ctx, issueUID)
 	if err != nil {
@@ -130,8 +172,15 @@ func (f *deliveryFixture) issueStatus() working.Status {
 
 func (f *deliveryFixture) change(uid string, from, to delivery.RepositoryStatus, set delivery.Fields) (delivery.RepositoryDelivery, error) {
 	return f.db.ChangeRepository(f.ctx, delivery.Change{
-		UID: uid, From: from, To: to, Set: set,
-		Event: delivery.Event{Kind: "TEST", Actor: delivery.ActorRuntime, Summary: string(from) + " to " + string(to)},
+		UID:  uid,
+		From: from,
+		To:   to,
+		Set:  set,
+		Event: delivery.Event{
+			Kind:    "TEST",
+			Actor:   delivery.ActorRuntime,
+			Summary: string(from) + " to " + string(to),
+		},
 	})
 }
 
@@ -141,7 +190,7 @@ func TestKeepIsolatedCompletesAtAcceptanceAndMarksTheIssueDone(t *testing.T) {
 	if err := f.db.SaveDeliveryPlan(f.ctx, issueUID, 1, group); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.issueStatus(); got != working.InReview {
+	if got := f.issueStatus(); got != workmodel.InReview {
 		t.Fatalf("a stored plan must not change the issue: %s", got)
 	}
 	stored := f.accept(group)
@@ -153,7 +202,7 @@ func TestKeepIsolatedCompletesAtAcceptanceAndMarksTheIssueDone(t *testing.T) {
 			t.Fatalf("repository %s = %+v", repository.Path, repository)
 		}
 	}
-	if got := f.issueStatus(); got != working.Done {
+	if got := f.issueStatus(); got != workmodel.Done {
 		t.Fatalf("issue = %s, want DONE", got)
 	}
 	events, err := f.db.DeliveryEvents(f.ctx, group.UID, 10)
@@ -165,7 +214,7 @@ func TestKeepIsolatedCompletesAtAcceptanceAndMarksTheIssueDone(t *testing.T) {
 func TestIssueBecomesDoneOnlyWhenEveryRepositoryCompletes(t *testing.T) {
 	f := newDeliveryFixture(t)
 	group := f.accept(f.plan(delivery.LocalCommits, 1))
-	if group.Status != delivery.GroupPending || f.issueStatus() != working.InReview {
+	if group.Status != delivery.GroupPending || f.issueStatus() != workmodel.InReview {
 		t.Fatalf("accepted with a pending delivery: group %s, issue %s", group.Status, f.issueStatus())
 	}
 	first, second := group.Repositories[0], group.Repositories[1]
@@ -179,17 +228,19 @@ func TestIssueBecomesDoneOnlyWhenEveryRepositoryCompletes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mid.Status != delivery.Running || f.issueStatus() != working.InReview {
+	if mid.Status != delivery.Running || f.issueStatus() != workmodel.InReview {
 		t.Fatalf("one repository done: group %s, issue %s", mid.Status, f.issueStatus())
 	}
-	if _, err := f.change(second.UID, delivery.Pending, delivery.Failed, delivery.Fields{Recovery: &delivery.Recovery{Class: delivery.RecoveryRetryable, Reason: "disk full"}}); err != nil {
+	if _, err := f.change(second.UID, delivery.Pending, delivery.Failed, delivery.Fields{
+		Recovery: &delivery.Recovery{Class: delivery.RecoveryRetryable, Reason: "disk full"},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	failed, err := f.db.DeliveryGroup(f.ctx, group.UID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if failed.Status != delivery.PartialSuccess || f.issueStatus() != working.InReview {
+	if failed.Status != delivery.PartialSuccess || f.issueStatus() != workmodel.InReview {
 		t.Fatalf("partial success must keep the issue open: group %s, issue %s", failed.Status, f.issueStatus())
 	}
 	if completed := failed.Repositories[0]; completed.DeliveryCommit != "c1" {
@@ -204,7 +255,7 @@ func TestIssueBecomesDoneOnlyWhenEveryRepositoryCompletes(t *testing.T) {
 	if err != nil || done.Status != delivery.GroupCompleted || done.CompletedAt == "" {
 		t.Fatalf("group = %+v, %v", done, err)
 	}
-	if got := f.issueStatus(); got != working.Done {
+	if got := f.issueStatus(); got != workmodel.Done {
 		t.Fatalf("issue = %s, want DONE once the policy is satisfied", got)
 	}
 }
@@ -220,10 +271,34 @@ func TestChangeRepositoryEnforcesTheTransitionTableAndExpectedState(t *testing.T
 		uid  string
 		want error
 	}{
-		{name: "merge without verification", from: delivery.Pending, to: delivery.Merging, uid: uid, want: delivery.ErrTransition},
-		{name: "skipped the pull request", from: delivery.Pending, to: delivery.ReadyToMerge, uid: uid, want: delivery.ErrTransition},
-		{name: "stale expectation", from: delivery.Pushing, to: delivery.PROpen, uid: uid, want: store.ErrStale},
-		{name: "unknown repository", from: delivery.Pending, to: delivery.Committing, uid: "missing", want: store.ErrMissing},
+		{
+			name: "merge without verification",
+			from: delivery.Pending,
+			to:   delivery.Merging,
+			uid:  uid,
+			want: delivery.ErrTransition,
+		},
+		{
+			name: "skipped the pull request",
+			from: delivery.Pending,
+			to:   delivery.ReadyToMerge,
+			uid:  uid,
+			want: delivery.ErrTransition,
+		},
+		{
+			name: "stale expectation",
+			from: delivery.Pushing,
+			to:   delivery.PROpen,
+			uid:  uid,
+			want: store.ErrStale,
+		},
+		{
+			name: "unknown repository",
+			from: delivery.Pending,
+			to:   delivery.Committing,
+			uid:  "missing",
+			want: store.ErrMissing,
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -276,7 +351,7 @@ func TestPlannedGroupsAreInertUntilAcceptance(t *testing.T) {
 func TestAcceptanceWithoutAGroupStillMarksTheIssueDone(t *testing.T) {
 	f := newDeliveryFixture(t)
 	f.checkpoint("ACCEPTED", 1)
-	if got := f.issueStatus(); got != working.Done {
+	if got := f.issueStatus(); got != workmodel.Done {
 		t.Fatalf("an accepted attempt without a delivery plan keeps today's behaviour: issue %s", got)
 	}
 }
@@ -288,22 +363,36 @@ func TestRecoveryRevisionBindsRetries(t *testing.T) {
 	if _, err := f.change(uid, delivery.Pending, delivery.Preparing, delivery.Fields{}); err != nil {
 		t.Fatal(err)
 	}
-	failed, err := f.change(uid, delivery.Preparing, delivery.Failed, delivery.Fields{Recovery: &delivery.Recovery{Class: delivery.RecoveryRetryable, Reason: "disk full", NextAction: "Free space and retry."}})
+	failed, err := f.change(uid, delivery.Preparing, delivery.Failed, delivery.Fields{
+		Recovery: &delivery.Recovery{
+			Class:      delivery.RecoveryRetryable,
+			Reason:     "disk full",
+			NextAction: "Free space and retry.",
+		},
+	})
 	if err != nil || failed.Recovery.Revision != 1 || !failed.Recovery.RetryAllowed() {
 		t.Fatalf("failure = %+v, %v", failed.Recovery, err)
 	}
 	stale := 0
 	_, err = f.db.ChangeRepository(f.ctx, delivery.Change{
-		UID: uid, From: delivery.Failed, To: delivery.Pending, ExpectedRecoveryRevision: &stale,
-		Set: delivery.Fields{Recovery: &delivery.Recovery{Class: delivery.RecoveryNone}}, Event: delivery.Event{Kind: "RETRY", Actor: delivery.ActorDirector},
+		UID:                      uid,
+		From:                     delivery.Failed,
+		To:                       delivery.Pending,
+		ExpectedRecoveryRevision: &stale,
+		Set:                      delivery.Fields{Recovery: &delivery.Recovery{Class: delivery.RecoveryNone}},
+		Event:                    delivery.Event{Kind: "RETRY", Actor: delivery.ActorDirector},
 	})
 	if !errors.Is(err, store.ErrStale) {
 		t.Fatalf("a retry of an older failure was accepted: %v", err)
 	}
 	current := failed.Recovery.Revision
 	retried, err := f.db.ChangeRepository(f.ctx, delivery.Change{
-		UID: uid, From: delivery.Failed, To: delivery.Pending, ExpectedRecoveryRevision: &current,
-		Set: delivery.Fields{Recovery: &delivery.Recovery{Class: delivery.RecoveryNone}}, Event: delivery.Event{Kind: "RETRY", Actor: delivery.ActorDirector},
+		UID:                      uid,
+		From:                     delivery.Failed,
+		To:                       delivery.Pending,
+		ExpectedRecoveryRevision: &current,
+		Set:                      delivery.Fields{Recovery: &delivery.Recovery{Class: delivery.RecoveryNone}},
+		Event:                    delivery.Event{Kind: "RETRY", Actor: delivery.ActorDirector},
 	})
 	if err != nil || retried.Status != delivery.Pending || retried.Recovery.Revision != 2 || retried.Recovery.Class != delivery.RecoveryNone {
 		t.Fatalf("retry = %+v, %v", retried, err)
@@ -360,8 +449,11 @@ func TestOperationsAreIdempotentAndKeepTheirFirstIntent(t *testing.T) {
 
 func TestGatesAreSeparateRowsWithPolicyAwareInitialStatus(t *testing.T) {
 	dependency := delivery.Dependency{
-		Upstream: "lib", Downstream: "api", Module: "example.com/lib", Version: "v1.2.3",
-		Kinds: []delivery.GateKind{delivery.PackagePublished, delivery.VersionAvailable},
+		Upstream:   "lib",
+		Downstream: "api",
+		Module:     "example.com/lib",
+		Version:    "v1.2.3",
+		Kinds:      []delivery.GateKind{delivery.PackagePublished, delivery.VersionAvailable},
 	}
 	for policy, want := range map[delivery.Policy]delivery.GateStatus{delivery.LocalCommits: delivery.GateNotRequired, delivery.PullRequests: delivery.GatePending} {
 		t.Run(string(policy), func(t *testing.T) {
@@ -389,7 +481,13 @@ func TestGatesAreSeparateRowsWithPolicyAwareInitialStatus(t *testing.T) {
 				t.Fatalf("stages: lib %d, api %d", lib.Stage, api.Stage)
 			}
 			event := delivery.Event{Kind: "GATE_PASSED", Actor: delivery.ActorRuntime, Summary: "Upstream merged."}
-			err := f.db.ChangeGate(f.ctx, delivery.GateChange{DownstreamUID: api.UID, UpstreamUID: lib.UID, Kind: delivery.UpstreamMerge, Status: delivery.GatePassed, Event: &event})
+			err := f.db.ChangeGate(f.ctx, delivery.GateChange{
+				DownstreamUID: api.UID,
+				UpstreamUID:   lib.UID,
+				Kind:          delivery.UpstreamMerge,
+				Status:        delivery.GatePassed,
+				Event:         &event,
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -400,7 +498,12 @@ func TestGatesAreSeparateRowsWithPolicyAwareInitialStatus(t *testing.T) {
 			if gate := reread.Repositories[1].Gates[0]; gate.Status != delivery.GatePassed || gate.CheckedAt == "" {
 				t.Fatalf("gate = %+v", gate)
 			}
-			err = f.db.ChangeGate(f.ctx, delivery.GateChange{DownstreamUID: lib.UID, UpstreamUID: api.UID, Kind: delivery.UpstreamMerge, Status: delivery.GatePassed})
+			err = f.db.ChangeGate(f.ctx, delivery.GateChange{
+				DownstreamUID: lib.UID,
+				UpstreamUID:   api.UID,
+				Kind:          delivery.UpstreamMerge,
+				Status:        delivery.GatePassed,
+			})
 			if !errors.Is(err, store.ErrStale) {
 				t.Fatalf("a gate that does not exist was updated: %v", err)
 			}
@@ -451,7 +554,10 @@ func TestHistoryProjectAndDueQueries(t *testing.T) {
 	}{
 		{delivery.Pending, delivery.Committing, delivery.Fields{}},
 		{delivery.Committing, delivery.Pushing, delivery.Fields{}},
-		{delivery.Pushing, delivery.PROpen, delivery.Fields{NextCheckAt: &due, PullRequest: &delivery.PullRequestRecord{Number: 5, URL: "https://github.com/o/r/pull/5", Head: "h1"}}},
+		{delivery.Pushing, delivery.PROpen, delivery.Fields{
+			NextCheckAt: &due,
+			PullRequest: &delivery.PullRequestRecord{Number: 5, URL: "https://github.com/o/r/pull/5", Head: "h1"},
+		}},
 	}
 	for _, step := range steps {
 		if _, err := f.change(uid, step.from, step.to, step.set); err != nil {
@@ -475,5 +581,70 @@ func TestHistoryProjectAndDueQueries(t *testing.T) {
 	events, err := f.db.DeliveryEvents(f.ctx, second.UID, 2)
 	if err != nil || len(events) != 2 || events[0].Seq >= events[1].Seq || events[1].RepositoryPath == "" {
 		t.Fatalf("DeliveryEvents() = %+v, %v; want the newest two, oldest first", events, err)
+	}
+}
+
+// The five delivery tables become deliveries and delivery_events. Gates and
+// operations move onto the repository delivery that owns them.
+func TestDeliveryMigrationKeepsGroupsRepositoriesGatesOperationsAndEvents(t *testing.T) {
+	const at = "'2026-12-06T09:00:00Z'"
+	db := upgradeFrom(t, 43,
+		`INSERT INTO projects(id, name, created_at) VALUES ('p1', 'P', `+at+`)`,
+		`INSERT INTO repositories(id, canonical_id, name, local_path, created_at) VALUES ('r1', 'c1', 'api', '/work/api', `+at+`), ('r2', 'c2', 'web', '/work/web', `+at+`)`,
+		`INSERT INTO issues(id, uid, issue_key, project_id, title, created_at, updated_at, record) VALUES (1, 'i1', 'P-1', 'p1', 'One', `+at+`, `+at+`, '{}')`,
+		`INSERT INTO executions(id, uid, issue_id, phase, version, checkpoint, created_at, updated_at) VALUES (1, 'e1', 1, 'ACCEPTED', 3, '{}', `+at+`, `+at+`)`,
+		`INSERT INTO execution_attempts(id, execution_id, number, status, started_at, updated_at) VALUES (1, 1, 1, 'ACCEPTED', `+at+`, `+at+`)`,
+		`INSERT INTO delivery_groups(id, uid, attempt_id, issue_id, policy, status, plan_revision, plan, remote_authorization, accept_note, version, created_at, accepted_at, updated_at)
+			VALUES (7, 'g1', 1, 1, 'PULL_REQUESTS', 'RUNNING', 'rev', '{"stages":[["r1"],["r2"]]}', 'PUSH_AND_DRAFT_PR', 'note', 3, `+at+`, `+at+`, `+at+`)`,
+		`INSERT INTO repository_deliveries(id, uid, group_id, repository_id, path, stage, base_commit, snapshot_commit, patch_sha256, target_branch, delivery_branch, status, pr_number, version, created_at, updated_at)
+			VALUES (5, 'd-api', 7, 'r1', '/work/api', 0, 'b1', 's1', 'p1', 'main', 'delivery/api', 'PR_OPEN', 57, 2, `+at+`, `+at+`),
+			       (9, 'd-web', 7, 'r2', '/work/web', 1, 'b2', 's2', 'p2', 'main', 'delivery/web', 'PENDING', 0, 1, `+at+`, `+at+`)`,
+		`INSERT INTO delivery_gates(downstream_id, upstream_id, kind, status, module, version, detail, checked_at)
+			VALUES (9, 5, 'UPSTREAM_MERGE', 'PENDING', '', '', 'waiting', NULL), (9, 5, 'VERSION_AVAILABLE', 'PASSED', 'example.com/api', 'v1.2.3', '', `+at+`)`,
+		`INSERT INTO delivery_operations(delivery_id, kind, idempotency_key, status, intent, result, attempts, created_at, updated_at)
+			VALUES (5, 'PUSH', 'd-api:PUSH', 'SUCCEEDED', '{"branch":"delivery/api"}', '{"pushed":true}', 2, `+at+`, `+at+`),
+			       (5, 'CREATE_PR', 'd-api:CREATE_PR', 'PENDING', '{"title":"t"}', '{}', 1, `+at+`, `+at+`)`,
+		`INSERT INTO delivery_events(id, group_id, delivery_id, seq, kind, status, actor, summary, created_at)
+			VALUES (1, 7, NULL, 1, 'ACCEPTED', 'PENDING', 'DIRECTOR', 'accepted', `+at+`), (2, 7, 5, 2, 'PR_OPENED', 'PR_OPEN', 'RUNTIME', 'opened', `+at+`)`,
+	)
+	store := NewStore(db)
+	ctx := context.Background()
+	group, err := store.DeliveryGroup(ctx, "g1")
+	if err != nil || group.Policy != delivery.PullRequests || group.Status != delivery.Running || group.Attempt != 1 ||
+		group.Note != "note" || len(group.Repositories) != 2 {
+		t.Fatalf("group = %+v, %v", group, err)
+	}
+	api, web := group.Repositories[0], group.Repositories[1]
+	if api.UID != "d-api" || api.PullRequest.Number != 57 || api.Status != delivery.PROpen || web.UID != "d-web" || web.Stage != 1 {
+		t.Fatalf("repositories = %+v %+v", api, web)
+	}
+	if len(web.Gates) != 2 || web.Gates[0].Kind != delivery.UpstreamMerge || web.Gates[0].Detail != "waiting" || web.Gates[0].UpstreamUID != "d-api" ||
+		web.Gates[1].Kind != delivery.VersionAvailable || web.Gates[1].Status != delivery.GatePassed || web.Gates[1].Version != "v1.2.3" {
+		t.Fatalf("gates = %+v", web.Gates)
+	}
+	pending, err := store.PendingOperations(ctx)
+	if err != nil || len(pending) != 1 || pending[0].RepositoryUID != "d-api" || pending[0].Kind != delivery.CreatePullRequest || pending[0].GroupUID != "g1" {
+		t.Fatalf("pending operations = %+v, %v", pending, err)
+	}
+	pushed, err := store.StartOperation(ctx, "d-api", delivery.Push, nil)
+	if err != nil || !pushed.Resumed || pushed.Status != delivery.OperationSucceeded || string(pushed.Result) != `{"pushed":true}` {
+		t.Fatalf("a finished operation was not reported as it was: %+v, %v", pushed, err)
+	}
+	events, err := store.DeliveryEvents(ctx, "g1", 10)
+	if err != nil || len(events) != 2 || events[1].RepositoryUID != "d-api" || events[1].Kind != "PR_OPENED" {
+		t.Fatalf("events = %+v, %v", events, err)
+	}
+	for _, gone := range []string{"delivery_groups", "repository_deliveries", "delivery_gates", "delivery_operations"} {
+		if n := count(t, db, `SELECT count(*) FROM sqlite_master WHERE name = ?`, gone); n != 0 {
+			t.Errorf("%s still exists", gone)
+		}
+	}
+	if rows, err := db.Query(`PRAGMA foreign_key_check`); err != nil {
+		t.Fatal(err)
+	} else {
+		defer rows.Close()
+		if rows.Next() {
+			t.Fatal("foreign_key_check reports a violation")
+		}
 	}
 }

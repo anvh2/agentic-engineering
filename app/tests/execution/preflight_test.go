@@ -10,11 +10,14 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/models/working"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
+
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -67,10 +70,10 @@ func loginShell(t *testing.T, shadow string) {
 
 func queueSuccess(f *execfixture.Fixture, files map[string]string) {
 	f.AssigneeAdapter().Queue(f.Implement(files))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, execfixture.Passed(""), nil))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, execfixture.Passed(""), nil))
 }
 
-func activityText(view issues.Execution, kind string) string {
+func activityText(view workflowapi.Execution, kind string) string {
 	var lines []string
 	for _, entry := range view.Activity {
 		if entry.Kind == kind {
@@ -96,12 +99,12 @@ func TestSwitchingProjectsNeverReusesTheEarlierScope(t *testing.T) {
 	b := f.AddProject(t, "BEE", nil, map[string]string{"b.txt": "b\n"})
 	a2 := f.AddIssue(t, f.Project, "FIX2")
 
-	runIssue := func(issueID string, files map[string]string) issues.Execution {
+	runIssue := func(issueID string, files map[string]string) workflowapi.Execution {
 		queueSuccess(f, files)
 		f.StartIssue(t, issueID, false)
-		return f.WaitIssue(t, issueID, issues.PhaseInReview)
+		return f.WaitIssue(t, issueID, workflowapi.PhaseInReview)
 	}
-	assertScope := func(name string, view issues.Execution, repos []string, foreign ...string) {
+	assertScope := func(name string, view workflowapi.Execution, repos []string, foreign ...string) {
 		t.Helper()
 		if len(view.Repositories) != len(repos) {
 			t.Fatalf("%s: %d repositories, want %d", name, len(view.Repositories), len(repos))
@@ -150,11 +153,14 @@ func TestRunningExecutionKeepsItsScopeWhenTheDirectorSwitches(t *testing.T) {
 	b := f.AddProject(t, "BEE", nil, map[string]string{"b.txt": "b\n"})
 	queueSuccess(f, map[string]string{"0/b.txt": "after\n"})
 	f.StartIssue(t, b.IssueID, false)
-	f.WaitIssue(t, b.IssueID, issues.PhaseInReview)
-	repointed := working.Project{
-		ID: f.Project, Name: "Fixture", Repositories: []working.Repository{{ID: "other", Name: "other", Path: b.Repos[0]}}, DefaultRepository: "other",
+	f.WaitIssue(t, b.IssueID, workflowapi.PhaseInReview)
+	repointed := projectmodel.Project{
+		ID:                f.Project,
+		Name:              "Fixture",
+		Repositories:      []projectmodel.Repository{{ID: "other", Name: "other", Path: b.Repos[0]}},
+		DefaultRepository: "other",
 	}
-	if err := f.DB.SaveWorkingProjects(context.Background(), []working.Project{repointed}, false); err != nil {
+	if err := f.DB.SaveWorkingProjects(context.Background(), []projectmodel.Project{repointed}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -170,12 +176,12 @@ func TestRunningExecutionKeepsItsScopeWhenTheDirectorSwitches(t *testing.T) {
 	if _, err := f.Service.Stop(f.IssueID); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, issues.PhaseStopped)
+	f.Wait(t, workflowapi.PhaseStopped)
 	if content, err := os.ReadFile(filepath.Join(launch.Workdir, "hello.txt")); err != nil || string(content) != "partial\n" {
 		t.Fatalf("bound worktree lost: %q %v", content, err)
 	}
 	// A retry cannot silently adopt the new repositories.
-	if _, err := f.Service.Start(context.Background(), issues.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueRetryChanged) {
+	if _, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueRetryChanged) {
 		t.Fatalf("retry after reconfiguration = %v, want %v", err, erp.IssueRetryChanged)
 	}
 }
@@ -188,7 +194,7 @@ func TestFailedPreflightDiagnosesLeavesNothingAndRetries(t *testing.T) {
 	p := f.AddProject(t, "GOO", nil, map[string]string{"app/go.mod": "module example.com/x\n\ngo 1.26.11\n", "app/main.go": "package main\n"})
 
 	f.StartIssue(t, p.IssueID, false)
-	failed := f.WaitIssue(t, p.IssueID, issues.PhaseFailed)
+	failed := f.WaitIssue(t, p.IssueID, workflowapi.PhaseFailed)
 
 	if got := len(f.AssigneeAdapter().Specs()) + len(f.ReviewerAdapter().Specs()); got != 0 {
 		t.Fatalf("native inference ran %d times after a failed preflight", got)
@@ -219,7 +225,7 @@ func TestFailedPreflightDiagnosesLeavesNothingAndRetries(t *testing.T) {
 	cache()
 	queueSuccess(f, map[string]string{"0/hello.txt": "after\n"})
 	f.StartIssue(t, p.IssueID, false)
-	view := f.WaitIssue(t, p.IssueID, issues.PhaseInReview)
+	view := f.WaitIssue(t, p.IssueID, workflowapi.PhaseInReview)
 	if view.Attempt != 2 || len(view.Repositories) != 1 || view.Repositories[0].AssigneeDir == "" {
 		t.Fatalf("retry = attempt %d, %+v", view.Attempt, view.Repositories)
 	}
@@ -237,7 +243,7 @@ func TestFreshWorktreeWithNestedFrontendAndCachedToolchainRuns(t *testing.T) {
 	})
 	queueSuccess(f, map[string]string{"0/hello.txt": "after\n"})
 	f.StartIssue(t, p.IssueID, false)
-	view := f.WaitIssue(t, p.IssueID, issues.PhaseInReview)
+	view := f.WaitIssue(t, p.IssueID, workflowapi.PhaseInReview)
 	if warning := activityText(view, "preflight"); !strings.Contains(warning, "app/frontend/package.json has no installed node_modules; run npm ci in app/frontend") {
 		t.Fatalf("the missing install must be a warning with a remedy:\n%s", warning)
 	}
@@ -250,11 +256,11 @@ func TestFailedPreflightDoesNotBlockAnotherProject(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{})
 	bad := f.AddProject(t, "BAD", nil, map[string]string{"go.mod": "module example.com/x\n\ngo 1.26.11\n"})
 	f.StartIssue(t, bad.IssueID, false)
-	f.WaitIssue(t, bad.IssueID, issues.PhaseFailed)
+	f.WaitIssue(t, bad.IssueID, workflowapi.PhaseFailed)
 
 	queueSuccess(f, change)
 	f.Start(t)
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 }
 
 // The reviewer's harness resolves a different Go than the application and the
@@ -266,12 +272,15 @@ func TestReviewerToolchainShadowedByLoginShellFailsBeforeDispatch(t *testing.T) 
 	if err := os.WriteFile(filepath.Join(old, "go"), []byte("#!/bin/sh\necho 'go version go1.20.2 darwin/arm64'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	f := execfixture.New(t, execfixture.Options{AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex})
+	f := execfixture.New(t, execfixture.Options{
+		AssigneeHarness: teammodel.HarnessClaude,
+		ReviewerHarness: teammodel.HarnessCodex,
+	})
 	p := f.AddProject(t, "SHADOW", nil, map[string]string{"go.mod": "module example.com/x\n\ngo 1.26.11\n"})
 	loginShell(t, old) // after AddProject: only the Codex harness sees it
 	queueSuccess(f, map[string]string{"0/hello.txt": "after\n"})
 	f.StartIssue(t, p.IssueID, false)
-	failed := f.WaitIssue(t, p.IssueID, issues.PhaseFailed)
+	failed := f.WaitIssue(t, p.IssueID, workflowapi.PhaseFailed)
 	if len(failed.Runs) != 0 {
 		t.Fatalf("an agent was dispatched despite the failed preflight: %d runs", len(failed.Runs))
 	}

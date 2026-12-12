@@ -9,7 +9,7 @@ import (
 	"maps"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
+	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
 // Read bounds keep one query result finite. A list that reaches its bound is
@@ -19,8 +19,6 @@ const (
 	maxReadRows     = 10000
 	maxReadAttempts = 100
 )
-
-var _ observability.Reader = (*Store)(nil)
 
 const summarySelect = `SELECT t.uid, t.trace_id, t.project_uid, t.issue_uid, t.execution_uid,
 	t.attempt, t.name, COALESCE(o.status, t.status), t.started_at, COALESCE(o.ended_at, t.ended_at),

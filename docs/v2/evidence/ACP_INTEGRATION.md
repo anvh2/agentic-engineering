@@ -12,13 +12,7 @@ Use the existing Apache-2.0 ACP adapters from agentclientprotocol/claude-agent-a
 6. Replace native JSONL chat only after regression and authenticated E2E gates pass. No silent fallback on permission failures.
 
 ## Smoke test
-Install reviewed, pinned adapter releases separately; do not download code during chat execution.
-From app/spikes/acp:
-    go mod tidy
-    go run . claude-agent-acp
-    go run . codex-acp
-
-The probe initializes only; it does not send prompts, start a session, or grant permissions. This is a separate module to avoid changing the production dependency graph before validation.
+The initialize-only probe (`app/spikes/acp`) and its `acp-smoke` workflow were removed on 2026-12-12: the production pool and its tests (`internal/external/acpclient`, `tests/chat`) cover the protocol. The probe is in git history. Install reviewed, pinned adapter releases separately; do not download code during chat execution.
 
 ## Open gates
 Adapter release pins, auth/subscription compatibility, macOS distribution and process shutdown, additional directory semantics, native read-only scope, usage availability, UI component reuse, integration tests. ACP is a protocol, not a reusable chat UI. No production cutover yet.

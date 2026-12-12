@@ -4,7 +4,7 @@ The active V2 application is a Go/Wails desktop app. Go owns the SQLite-backed c
 
 See [the system baseline](../docs/architecture/system-baseline.md) for the code layout, data ownership and runtime processes. V2 implementation and milestone evidence are tracked in [the V2 progress record](../docs/v2/PROGRESS.md). Its dated addenda describe current work; older sections are historical checkpoints. Unit/build evidence does not establish authenticated native Claude or Codex end-to-end behavior.
 
-Requirements: Go 1.26.11 (see `go.mod`; with the default `GOTOOLCHAIN=auto`, an older Go downloads it), Node 22+, golangci-lint v2.15.0, macOS build tools for desktop packaging, Wails v2.10.2.
+Requirements: Go 1.26.12 (see `go.mod`; with the default `GOTOOLCHAIN=auto`, an older Go downloads it), Node 22+, golangci-lint v2.15.0, macOS build tools for desktop packaging, Wails v2.10.2.
 
 ```sh
 cd frontend
@@ -28,4 +28,4 @@ CI also runs `govulncheck ./...` and Gitleaks against the app source tree. To ru
 
 Run `wails build`, `wails dev`, and `wails generate module` from `app`. Wails always builds with `-buildvcs=false`, so pass `-ldflags "$(tools/ldflags.sh)"` to `wails dev` and `wails build`: the app then logs the exact `revision` it was built from instead of `unknown`. In browser mode, `wails dev` logs `Unknown message from front end: runtime:ready`; that is the Wails dev server not recognising its own runtime's start-up message and is harmless. The bundle still goes to `app/build/bin`, and Wails generates the frontend bindings in `app/frontend/src/wailsjs`. Use `wails build -s -m -nosyncgomod` in an isolated copy with already compiled frontend assets when verifying native packaging.
 
-`AE_DATA_DIR` overrides the absolute data directory. By default, data is written beneath `agentic-engineering/v2` in the user's configuration directory. `AE_ACP_IDLE_TIMEOUT` defaults to 10 minutes and accepts durations from 1 second to 24 hours. Startup reports invalid values. `AE_CHAT_RUNTIME=legacy` selects the native JSONL chat path. The ACP spike in `spikes/acp` is a separate Go module. Its default commands only negotiate the protocol and leave session creation to explicit prompt mode. Browser preview: `npm run dev` in `frontend/` shows empty views, because only the desktop has the SQLite store.
+`AE_DATA_DIR` overrides the absolute data directory. By default, data is written beneath `agentic-engineering/v2` in the user's configuration directory. `AE_ACP_IDLE_TIMEOUT` defaults to 10 minutes and accepts durations from 1 second to 24 hours. Startup reports invalid values. Browser preview: `npm run dev` in `frontend/` shows empty views, because only the desktop has the SQLite store.

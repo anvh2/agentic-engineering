@@ -12,12 +12,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/observability"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracer"
-	"github.com/anvh2/agentic-engineering/app/internal/service/tracing"
+	tracerapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer/api"
+
+	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
+
 	logs "go.opentelemetry.io/proto/otlp/collector/logs/v1"
+
 	common "go.opentelemetry.io/proto/otlp/common/v1"
+
 	logsdata "go.opentelemetry.io/proto/otlp/logs/v1"
 )
 
@@ -47,7 +52,13 @@ func TestProviderTelemetryPersistsThroughTheStoreAndLossReadsAsPartial(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	attempt := recorder.Begin(tracing.AttemptInfo{ProjectUID: "p", IssueUID: "i", ExecutionUID: "e", Attempt: 1, Name: "Run"})
+	attempt := recorder.Begin(tracing.AttemptInfo{
+		ProjectUID:   "p",
+		IssueUID:     "i",
+		ExecutionUID: "e",
+		Attempt:      1,
+		Name:         "Run",
+	})
 	turn := attempt.Start(attempt.Root(), "AGENT", "agent.turn", observability.SourceAeRuntime, "turn:1", nil)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatal(err)
@@ -57,12 +68,23 @@ func TestProviderTelemetryPersistsThroughTheStoreAndLossReadsAsPartial(t *testin
 
 	record := func(name, request string, at time.Time) *logs.ExportLogsServiceRequest {
 		kv := func(k, v string) *common.KeyValue {
-			return &common.KeyValue{Key: k, Value: &common.AnyValue{Value: &common.AnyValue_StringValue{StringValue: v}}}
+			return &common.KeyValue{
+				Key:   k,
+				Value: &common.AnyValue{Value: &common.AnyValue_StringValue{StringValue: v}},
+			}
 		}
-		return &logs.ExportLogsServiceRequest{ResourceLogs: []*logsdata.ResourceLogs{{ScopeLogs: []*logsdata.ScopeLogs{{LogRecords: []*logsdata.LogRecord{{
-			TraceId: traceID, SpanId: spanID, TimeUnixNano: uint64(at.UnixNano()),
-			Attributes: []*common.KeyValue{kv("event.name", name), kv("request_id", request), kv("input_tokens", "7")},
-		}}}}}}}
+		return &logs.ExportLogsServiceRequest{
+			ResourceLogs: []*logsdata.ResourceLogs{{
+				ScopeLogs: []*logsdata.ScopeLogs{{
+					LogRecords: []*logsdata.LogRecord{{
+						TraceId:      traceID,
+						SpanId:       spanID,
+						TimeUnixNano: uint64(at.UnixNano()),
+						Attributes:   []*common.KeyValue{kv("event.name", name), kv("request_id", request), kv("input_tokens", "7")},
+					}},
+				}},
+			}},
+		}
 	}
 	// First export hits a failing disk: the fragment is lost, not pending.
 	flaky.failures.Store(1)
@@ -102,7 +124,7 @@ func TestProviderTelemetryPersistsThroughTheStoreAndLossReadsAsPartial(t *testin
 	if err != nil || got.Attempt == nil {
 		t.Fatalf("%v %+v", err, got)
 	}
-	if c := got.Attempt.Completeness; c.Status != tracer.CompletenessPartial || len(c.Reasons) == 0 {
+	if c := got.Attempt.Completeness; c.Status != tracerapi.CompletenessPartial || len(c.Reasons) == 0 {
 		t.Fatalf("the Tracer must show a trace with a lost fragment as PARTIAL with a reason: %+v", c)
 	}
 }
@@ -138,16 +160,33 @@ func TestProviderReplayBeyondRecentUIDWindowUsesDurableDedup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	attempt := recorder.Begin(tracing.AttemptInfo{ProjectUID: "p", IssueUID: "i", ExecutionUID: "long-replay", Attempt: 1, Name: "Replay"})
+	attempt := recorder.Begin(tracing.AttemptInfo{
+		ProjectUID:   "p",
+		IssueUID:     "i",
+		ExecutionUID: "long-replay",
+		Attempt:      1,
+		Name:         "Replay",
+	})
 	turn := attempt.Start(attempt.Root(), "AGENT", "agent.turn", observability.SourceAeRuntime, "turn:1", nil)
 	parts := strings.Split(attempt.Traceparent(turn), "-")
 	traceID, spanID := mustHex(t, parts[1]), mustHex(t, parts[2])
 	base := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
 	record := func(i int) *logs.ExportLogsServiceRequest {
-		return &logs.ExportLogsServiceRequest{ResourceLogs: []*logsdata.ResourceLogs{{ScopeLogs: []*logsdata.ScopeLogs{{LogRecords: []*logsdata.LogRecord{{
-			TraceId: traceID, SpanId: spanID, TimeUnixNano: uint64(base.Add(time.Duration(i) * time.Microsecond).UnixNano()),
-			Attributes: []*common.KeyValue{{Key: "event.name", Value: &common.AnyValue{Value: &common.AnyValue_StringValue{StringValue: "api_request"}}}},
-		}}}}}}}
+		return &logs.ExportLogsServiceRequest{
+			ResourceLogs: []*logsdata.ResourceLogs{{
+				ScopeLogs: []*logsdata.ScopeLogs{{
+					LogRecords: []*logsdata.LogRecord{{
+						TraceId:      traceID,
+						SpanId:       spanID,
+						TimeUnixNano: uint64(base.Add(time.Duration(i) * time.Microsecond).UnixNano()),
+						Attributes: []*common.KeyValue{{
+							Key:   "event.name",
+							Value: &common.AnyValue{Value: &common.AnyValue_StringValue{StringValue: "api_request"}},
+						}},
+					}},
+				}},
+			}},
+		}
 	}
 	for i := 0; i < 600; i++ {
 		if err := ingestor.IngestLogs(record(i)); err != nil {
@@ -183,7 +222,13 @@ func TestProviderReplayBeyondRecentUIDWindowUsesDurableDedup(t *testing.T) {
 // boundary is the store's UID uniqueness, not any in-memory window.
 func TestProviderReplayAfterRestartIsStoredOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "restart.duckdb")
-	info := tracing.AttemptInfo{ProjectUID: "p", IssueUID: "i", ExecutionUID: "restart-replay", Attempt: 1, Name: "Replay"}
+	info := tracing.AttemptInfo{
+		ProjectUID:   "p",
+		IssueUID:     "i",
+		ExecutionUID: "restart-replay",
+		Attempt:      1,
+		Name:         "Replay",
+	}
 	base := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
 	// The harness keeps the traceparent it was launched with, so a redelivery
 	// carries the first process's trace and span IDs.
@@ -208,10 +253,21 @@ func TestProviderReplayAfterRestartIsStoredOnce(t *testing.T) {
 			t.Fatal("the restarted process was expected to derive a new span ID for the turn")
 		}
 		for _, i := range indexes {
-			request := &logs.ExportLogsServiceRequest{ResourceLogs: []*logsdata.ResourceLogs{{ScopeLogs: []*logsdata.ScopeLogs{{LogRecords: []*logsdata.LogRecord{{
-				TraceId: traceID, SpanId: spanID, TimeUnixNano: uint64(base.Add(time.Duration(i) * time.Microsecond).UnixNano()),
-				Attributes: []*common.KeyValue{{Key: "event.name", Value: &common.AnyValue{Value: &common.AnyValue_StringValue{StringValue: "api_request"}}}},
-			}}}}}}}
+			request := &logs.ExportLogsServiceRequest{
+				ResourceLogs: []*logsdata.ResourceLogs{{
+					ScopeLogs: []*logsdata.ScopeLogs{{
+						LogRecords: []*logsdata.LogRecord{{
+							TraceId:      traceID,
+							SpanId:       spanID,
+							TimeUnixNano: uint64(base.Add(time.Duration(i) * time.Microsecond).UnixNano()),
+							Attributes: []*common.KeyValue{{
+								Key:   "event.name",
+								Value: &common.AnyValue{Value: &common.AnyValue_StringValue{StringValue: "api_request"}},
+							}},
+						}},
+					}},
+				}},
+			}
 			if err := ingestor.IngestLogs(request); err != nil {
 				t.Fatal(err)
 			}

@@ -343,3 +343,4 @@ h1,h2,h3,h4,h5,h6,strong,b{font-weight:var(--weight-strong)}
 .desktop-shell .home-overview .primary{padding:5px 9px}
 .desktop-shell>.section-sidebar,.desktop-shell>main{border-color:#252529}
 .desktop-shell .app-breadcrumb{border-bottom-color:#252529}
+.coming-soon{color:var(--subtle,#94969f);font-size:12px}

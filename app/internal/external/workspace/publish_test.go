@@ -266,7 +266,11 @@ func TestVerifySnapshotAcceptsAPatchReviewedWithAShorterAbbreviation(t *testing.
 		t.Fatalf("setup: no abbreviated index line in\n%s", earlier)
 	}
 	sum := sha256.Sum256([]byte(earlier))
-	reviewed := Reviewed{Base: f.reviewed.Base, Snapshot: f.reviewed.Snapshot, PatchSHA256: hex.EncodeToString(sum[:])}
+	reviewed := Reviewed{
+		Base:        f.reviewed.Base,
+		Snapshot:    f.reviewed.Snapshot,
+		PatchSHA256: hex.EncodeToString(sum[:]),
+	}
 	f.git("config", "core.abbrev", "9")
 
 	patch, err := VerifySnapshot(ctx, f.dir, reviewed)

@@ -7,13 +7,14 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/google/uuid"
 
-	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/models/team"
-	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
+	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -31,7 +32,7 @@ func TestReassignmentKeepsTheFirstAgentsHistoryAndSpend(t *testing.T) {
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Claude, 100, 10, ptr(0.02))))
 	f.ReviewerAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
-	failed := f.Wait(t, issues.PhaseFailed)
+	failed := f.Wait(t, workflowapi.PhaseFailed)
 	if len(failed.Runs) != 2 || failed.Runs[0].AgentID != first.ID {
 		t.Fatalf("first attempt runs = %+v", failed.Runs)
 	}
@@ -44,7 +45,7 @@ func TestReassignmentKeepsTheFirstAgentsHistoryAndSpend(t *testing.T) {
 	// The Director reassigns the issue to a second agent on the same harness.
 	second := first
 	second.ID, second.Name, second.Username = uuid.NewString(), "Second Dev", "dev2"
-	if err := f.DB.SaveTeamAgents(ctx, []team.Profile{second}, false); err != nil {
+	if err := f.DB.SaveTeamAgents(ctx, []team.Profile{second}); err != nil {
 		t.Fatal(err)
 	}
 	issue, err := f.DB.WorkingIssue(ctx, f.IssueID)
@@ -52,19 +53,19 @@ func TestReassignmentKeepsTheFirstAgentsHistoryAndSpend(t *testing.T) {
 		t.Fatal(err)
 	}
 	issue.Assignee = second.ID
-	if _, err := f.Service.SaveIssue(ctx, issue); err != nil {
+	if _, err := f.Work.Save(ctx, issue); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.Service.Start(ctx, issues.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueRetryChanged) {
+	if _, err := f.Service.Start(ctx, workflowapi.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueRetryChanged) {
 		t.Fatalf("retry with another agent: %v", err)
 	}
 
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(agent.Claude, 200, 20, ptr(0.03))))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
-	if _, err := f.Service.Start(ctx, issues.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
+	if _, err := f.Service.Start(ctx, workflowapi.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
 		t.Fatal(err)
 	}
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 	if view.ObjectiveID == failed.ObjectiveID || len(view.Runs) != 4 {
 		t.Fatalf("objective %q, runs %+v", view.ObjectiveID, view.Runs)
 	}

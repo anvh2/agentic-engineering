@@ -10,6 +10,10 @@ export function ChatHistory(arg1) {
   return window['go']['cmd']['HarnessConsole']['ChatHistory'](arg1);
 }
 
+export function ChatUsage() {
+  return window['go']['cmd']['HarnessConsole']['ChatUsage']();
+}
+
 export function CurrentRepository() {
   return window['go']['cmd']['HarnessConsole']['CurrentRepository']();
 }

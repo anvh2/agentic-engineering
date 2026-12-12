@@ -113,8 +113,16 @@ func New(o Options) (*Manager, error) {
 		o.Client = &http.Client{}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Manager{root: o.Root, manifest: o.Manifest, platform: o.Platform, client: o.Client,
-		ctx: ctx, cancel: cancel, flights: map[string]*flight{}, failed: map[string]State{}}, nil
+	return &Manager{
+		root:     o.Root,
+		manifest: o.Manifest,
+		platform: o.Platform,
+		client:   o.Client,
+		ctx:      ctx,
+		cancel:   cancel,
+		flights:  map[string]*flight{},
+		failed:   map[string]State{},
+	}, nil
 }
 
 // Close stops installations in progress.
@@ -222,10 +230,21 @@ func (m *Manager) State(harness string) State {
 	a, err := m.adapter(harness)
 	if err != nil {
 		e, _ := As(err)
-		return State{Harness: harness, Phase: PhaseFailed, Kind: e.Kind, Error: e.Error(), Advice: e.Advice()}
+		return State{
+			Harness: harness,
+			Phase:   PhaseFailed,
+			Kind:    e.Kind,
+			Error:   e.Error(),
+			Advice:  e.Advice(),
+		}
 	}
-	base := State{Harness: harness, Version: a.Adapter.Version, Component: a.Adapter.Name,
-		License: a.Adapter.License, LicenseNote: a.Adapter.LicenseNote}
+	base := State{
+		Harness:     harness,
+		Version:     a.Adapter.Version,
+		Component:   a.Adapter.Name,
+		License:     a.Adapter.License,
+		LicenseNote: a.Adapter.LicenseNote,
+	}
 	m.mu.Lock()
 	f := m.flights[harness]
 	failed, hasFailed := m.failed[harness]
@@ -271,8 +290,14 @@ func (m *Manager) Start(harness string, consent bool) State {
 		return m.State(harness)
 	}
 	f := &flight{done: make(chan struct{})}
-	f.state.Store(&State{Harness: harness, Phase: PhaseInstalling, Component: a.Adapter.Name, Version: a.Adapter.Version,
-		License: a.Adapter.License, LicenseNote: a.Adapter.LicenseNote})
+	f.state.Store(&State{
+		Harness:     harness,
+		Phase:       PhaseInstalling,
+		Component:   a.Adapter.Name,
+		Version:     a.Adapter.Version,
+		License:     a.Adapter.License,
+		LicenseNote: a.Adapter.LicenseNote,
+	})
 	m.flights[harness] = f
 	m.mu.Unlock()
 	go m.run(harness, a, f)
@@ -292,9 +317,18 @@ func (m *Manager) consentBlock(a Adapter, consent bool) *Error {
 }
 
 func failureState(a Adapter, e *Error) State {
-	return State{Harness: a.Harness, Phase: PhaseFailed, Component: e.Component, Version: a.Adapter.Version,
-		Kind: e.Kind, Error: e.Error(), Advice: e.Advice(), Retryable: e.Retryable(),
-		License: a.Adapter.License, LicenseNote: a.Adapter.LicenseNote}
+	return State{
+		Harness:     a.Harness,
+		Phase:       PhaseFailed,
+		Component:   e.Component,
+		Version:     a.Adapter.Version,
+		Kind:        e.Kind,
+		Error:       e.Error(),
+		Advice:      e.Advice(),
+		Retryable:   e.Retryable(),
+		License:     a.Adapter.License,
+		LicenseNote: a.Adapter.LicenseNote,
+	}
 }
 
 func (m *Manager) run(harness string, a Adapter, f *flight) {
@@ -343,7 +377,12 @@ func (m *Manager) Ensure(ctx context.Context, harness string, consent bool) (Ins
 }
 
 func stateError(s State) error {
-	return &Error{Harness: s.Harness, Component: s.Component, Kind: s.Kind, Err: errors.New(strings.TrimPrefix(s.Error, s.Harness+" ACP adapter: "))}
+	return &Error{
+		Harness:   s.Harness,
+		Component: s.Component,
+		Kind:      s.Kind,
+		Err:       errors.New(strings.TrimPrefix(s.Error, s.Harness+" ACP adapter: ")),
+	}
 }
 
 func (m *Manager) install(ctx context.Context, harness string, a Adapter, f *flight) (err error) {
@@ -422,8 +461,16 @@ func (m *Manager) installComponent(ctx context.Context, harness string, a Adapte
 	defer func() { err = errors.Join(err, os.RemoveAll(staging)) }()
 
 	progress := func(done, total int64) {
-		f.state.Store(&State{Harness: harness, Phase: PhaseInstalling, Component: c.Name, Version: c.Version,
-			Done: done, Total: total, License: a.Adapter.License, LicenseNote: a.Adapter.LicenseNote})
+		f.state.Store(&State{
+			Harness:     harness,
+			Phase:       PhaseInstalling,
+			Component:   c.Name,
+			Version:     c.Version,
+			Done:        done,
+			Total:       total,
+			License:     a.Adapter.License,
+			LicenseNote: a.Adapter.LicenseNote,
+		})
 	}
 	progress(0, art.Size)
 	archive := filepath.Join(staging, "artifact")
@@ -546,7 +593,11 @@ func (m *Manager) download(ctx context.Context, harness string, c Component, art
 	if art.Size > 0 {
 		limit = art.Size
 	}
-	reader := &countingReader{r: io.TeeReader(io.LimitReader(resp.Body, limit+1), hash), total: total, report: progress}
+	reader := &countingReader{
+		r:      io.TeeReader(io.LimitReader(resp.Body, limit+1), hash),
+		total:  total,
+		report: progress,
+	}
 	n, copyErr := io.Copy(out, reader)
 	if err := errors.Join(copyErr, out.Close()); err != nil {
 		if ctx.Err() != nil {

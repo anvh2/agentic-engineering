@@ -8,30 +8,34 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-logr/logr"
-
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	"github.com/go-logr/logr"
+
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
 type instance struct {
-	db       *sqlite.Coordination
+	db       *sqlite.Store
 	registry *team.Registry
+	library  *knowledge.Library
 	close    func() error
 }
 
 func openInstance(t *testing.T, path string) *instance {
 	t.Helper()
-	db, err := sqlite.OpenCoordination(context.Background(), path, sqlite.DefaultConfig())
+	db, err := sqlite.OpenStore(context.Background(), path, sqlite.DefaultConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
 	return &instance{
 		db:       db,
-		registry: team.NewRegistry(db, logr.Discard()).WithRoleLoader(knowledge.LoadRoles),
+		registry: team.NewRegistry(db, logr.Discard()),
+		library:  knowledge.NewLibrary(db, logr.Discard()),
 		close:    db.Close,
 	}
 }
@@ -61,15 +65,15 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 	if records, err := a.registry.RoleRecords(ctx); err != nil || records == nil || len(records) != 0 {
 		t.Fatalf("role records on a new install must be an empty, non-nil list: %v %#v", err, records)
 	}
-	if roles, err := a.registry.Roles(ctx, nil, false); err != nil || len(roles) != 0 {
+	if roles, err := a.registry.Roles(ctx, nil); err != nil || len(roles) != 0 {
 		t.Fatalf("roles on a new install: %v %+v", err, roles)
 	}
 	for _, kind := range []string{"DOCUMENT", "DRAFT"} {
-		if docs, err := a.registry.GlobalKnowledge(ctx, kind, nil, false); err != nil || len(docs) != 0 {
+		if docs, err := a.library.GlobalKnowledge(ctx, kind, nil); err != nil || len(docs) != 0 {
 			t.Fatalf("%s documents on a new install: %v %+v", kind, err, docs)
 		}
 	}
-	if source, err := a.registry.KnowledgeSource(ctx, nil, false); err != nil || len(source) != 0 {
+	if source, err := a.library.KnowledgeSource(ctx, nil); err != nil || len(source) != 0 {
 		t.Fatalf("knowledge source on a new install: %v %+v", err, source)
 	}
 	info, err := os.Stat(database)
@@ -107,12 +111,29 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 	}
 	execfixture.Git(t, pack, "add", "-A")
 	execfixture.Git(t, pack, "-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "--quiet", "-m", "manifest")
-	if _, result, err := a.registry.SyncKnowledgeSource(ctx, map[string]string{"root": pack, "ref": "main"}, false); err != nil || result.Added != 2 {
+	if _, result, err := a.library.SyncKnowledgeSource(ctx, map[string]string{"root": pack, "ref": "main"}); err != nil || result.Added != 2 {
 		t.Fatalf("sync: %v %+v", err, result)
 	}
-	profiles := []team.Profile{
-		{ID: "00000000-0000-4000-8000-0000000000a1", Name: "Andrew", Username: "andrew", Role: "Developer", Harness: team.HarnessClaude, Model: "Default", KnowledgeRoot: pack, Languages: []string{"go"}},
-		{ID: "00000000-0000-4000-8000-0000000000a2", Name: "Taylor", Username: "taylor", Role: "Reviewer", Harness: team.HarnessCodex, Model: "Default", KnowledgeRoot: pack},
+	profiles := []teammodel.Profile{
+		{
+			ID:            "00000000-0000-4000-8000-0000000000a1",
+			Name:          "Andrew",
+			Username:      "andrew",
+			Role:          "Developer",
+			Harness:       teammodel.HarnessClaude,
+			Model:         "Default",
+			KnowledgeRoot: pack,
+			Languages:     []string{"go"},
+		},
+		{
+			ID:            "00000000-0000-4000-8000-0000000000a2",
+			Name:          "Taylor",
+			Username:      "taylor",
+			Role:          "Reviewer",
+			Harness:       teammodel.HarnessCodex,
+			Model:         "Default",
+			KnowledgeRoot: pack,
+		},
 	}
 	if err := a.registry.Save(ctx, profiles); err != nil {
 		t.Fatal(err)
@@ -120,18 +141,18 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 	// Usernames are unique identifiers.
 	dup := profiles[1]
 	dup.ID, dup.Name = "00000000-0000-4000-8000-0000000000a3", "Other"
-	if err := a.registry.Save(ctx, []team.Profile{dup}); err == nil {
+	if err := a.registry.Save(ctx, []teammodel.Profile{dup}); err == nil {
 		t.Fatal("a second agent with the same username must be refused")
 	}
 
 	// A Director-authored global document reaches the next context; removing
 	// it stops that, also after a restart.
 	const note = "Always cite the AC id in evidence."
-	if _, err := a.registry.GlobalKnowledge(ctx, "DOCUMENT", map[string]string{"Review etiquette": note}, false); err != nil {
+	if _, err := a.library.GlobalKnowledge(ctx, "DOCUMENT", map[string]string{"Review etiquette": note}); err != nil {
 		t.Fatal(err)
 	}
 	context1 := func(a *instance) string {
-		preview, err := issues.NewContextBuilder(a.db).BuildExecutionContext(ctx, issues.ExecutionContextSource{Profile: profiles[0]})
+		preview, err := runtime.NewContextBuilder(a.db, knowledge.BuildKnowledgeContext).BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{Profile: profiles[0]})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -153,16 +174,16 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 		}
 	}()
 	restored, err := a.registry.List(ctx)
-	if err != nil || len(restored) != 2 || restored[0].Username != "andrew" || restored[1].Harness != team.HarnessCodex {
+	if err != nil || len(restored) != 2 || restored[0].Username != "andrew" || restored[1].Harness != teammodel.HarnessCodex {
 		t.Fatalf("team after restart: %v %+v", err, restored)
 	}
-	if source, err := a.registry.KnowledgeSource(ctx, nil, false); err != nil || source["root"] != pack {
+	if source, err := a.library.KnowledgeSource(ctx, nil); err != nil || source["root"] != pack {
 		t.Fatalf("source after restart: %v %v", err, source)
 	}
 	if text := context1(a); strings.Count(text, note) != 1 || strings.Count(text, "Ship verified changes.") != 1 {
 		t.Fatalf("context after restart:\n%s", text)
 	}
-	remaining, err := a.registry.DeleteGlobalKnowledge(ctx, "DOCUMENT", "Review etiquette")
+	remaining, err := a.library.DeleteGlobalKnowledge(ctx, "DOCUMENT", "Review etiquette")
 	if err != nil || len(remaining) != 0 {
 		t.Fatalf("delete: %v %v", err, remaining)
 	}

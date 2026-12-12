@@ -11,19 +11,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-logr/logr"
-
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/turntest"
+	"github.com/go-logr/logr"
 )
 
 func TestRealSocketAuthenticationSingleFlightAndRevocation(t *testing.T) {
 	ctx := context.Background()
-	service := coretest.New(t).Service
-	endpoint, err := mcp.Start(ctx, service, logr.Discard())
+	fixture := coretest.New(t)
+	service := fixture.Service
+	endpoint, err := mcp.Start(ctx, service.Runtime, service.Mailbox, logr.Discard())
 	if err != nil {
 		t.Fatalf("start loopback MCP: %v", err)
 	}
@@ -39,10 +39,10 @@ func TestRealSocketAuthenticationSingleFlightAndRevocation(t *testing.T) {
 		Started:   make(chan agent.TurnSpec, 1),
 		Release:   make(chan struct{}),
 	}
-	r, participant := turntest.New(t, service, endpoint.URL, probe)
+	r, participant := turntest.New(t, fixture, endpoint.URL, probe)
 	binary := agent.Binary{Kind: agent.Codex, Path: "/bin/true", Version: "fixture"}
 	type outcome struct {
-		report collaboration.TurnReport
+		report runtimeapi.TurnReport
 		err    error
 	}
 	done := make(chan outcome, 1)

@@ -11,31 +11,34 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anvh2/agentic-engineering/app/cmd"
+	"github.com/anvh2/agentic-engineering/app/config"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/go-logr/logr"
 	"github.com/google/uuid"
 
-	"github.com/anvh2/agentic-engineering/app/cmd"
-	"github.com/anvh2/agentic-engineering/app/config"
-	"github.com/anvh2/agentic-engineering/app/internal/models/working"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
+
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // These deliberate live scenarios launch at most one native turn per provider
 // and use paid inference. Each needs its own new AE_M1_EVIDENCE directory.
 func TestNativeM1CodexImplementationClaudeReview(t *testing.T) {
-	runNativeM1(t, team.HarnessCodex, team.HarnessClaude)
+	runNativeM1(t, teammodel.HarnessCodex, teammodel.HarnessClaude)
 }
 
 func TestNativeM1ClaudeImplementationCodexReview(t *testing.T) {
-	runNativeM1(t, team.HarnessClaude, team.HarnessCodex)
+	runNativeM1(t, teammodel.HarnessClaude, teammodel.HarnessCodex)
 }
 
 func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 	t.Helper()
 	models := map[string]string{
-		team.HarnessClaude: os.Getenv("AE_M1_CLAUDE_MODEL"),
-		team.HarnessCodex:  os.Getenv("AE_M1_CODEX_MODEL"),
+		teammodel.HarnessClaude: os.Getenv("AE_M1_CLAUDE_MODEL"),
+		teammodel.HarnessCodex:  os.Getenv("AE_M1_CODEX_MODEL"),
 	}
 	for harness, model := range models {
 		if model == "" {
@@ -86,12 +89,12 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 	}
 	cfg.DataDir, cfg.NativeTurnLimit = dir, 1
 	log := logr.Discard()
-	service, agents, stop, err := cmd.StartAcceptanceRuntime(ctx, cfg, log)
+	service, board, agents, stop, err := cmd.StartAcceptanceRuntime(ctx, cfg, log)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer stop()
-	assignee := team.Profile{
+	assignee := teammodel.Profile{
 		ID:            uuid.NewString(),
 		Name:          "Implementation",
 		Username:      "implementation",
@@ -101,7 +104,7 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 		KnowledgeRoot: knowledge,
 		Languages:     []string{"shell"},
 	}
-	reviewer := team.Profile{
+	reviewer := teammodel.Profile{
 		ID:            uuid.NewString(),
 		Name:          "Review",
 		Username:      "review",
@@ -111,18 +114,18 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 		KnowledgeRoot: knowledge,
 		Languages:     []string{"shell"},
 	}
-	if err := agents.Save(ctx, []team.Profile{assignee, reviewer}); err != nil {
+	if err := agents.Save(ctx, []teammodel.Profile{assignee, reviewer}); err != nil {
 		t.Fatal(err)
 	}
-	project := working.Project{
+	project := projectmodel.Project{
 		ID:           "fixture",
 		Name:         "Acceptance fixture",
-		Repositories: []working.Repository{{ID: "fixture-repository", Name: "fixture", Path: fixture}},
+		Repositories: []projectmodel.Repository{{ID: "fixture-repository", Name: "fixture", Path: fixture}},
 	}
-	if _, err := service.Projects(ctx, []working.Project{project}, false); err != nil {
+	if _, err := board.Projects.Save(ctx, []projectmodel.Project{project}); err != nil {
 		t.Fatal(err)
 	}
-	issue := working.Issue{
+	issue := workmodel.Issue{
 		ID:              uuid.NewString(),
 		IssueKey:        "LIVE",
 		Project:         "fixture",
@@ -130,15 +133,15 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 		Description:     "Edit greet.sh to print hello-m1 instead of hello. Run sh test.sh and report the result. Leave the commit and other files unchanged. Afterwards greet.sh prints exactly hello-m1.",
 		Assignee:        assignee.ID,
 		Reviewer:        reviewer.ID,
-		Priority:        working.NoPriority,
-		Status:          working.Todo,
-		WorkspacePolicy: working.Current,
-		CommitPolicy:    working.NoCommits,
+		Priority:        workmodel.NoPriority,
+		Status:          workmodel.Todo,
+		WorkspacePolicy: workmodel.Current,
+		CommitPolicy:    workmodel.NoCommits,
 	}
-	if _, err := service.SaveIssue(ctx, issue); err != nil {
+	if _, err := board.Issues.Save(ctx, issue); err != nil {
 		t.Fatal(err)
 	}
-	req := issues.StartRequest{IssueID: issue.ID}
+	req := workflowapi.StartRequest{IssueID: issue.ID}
 	if _, err := service.Start(ctx, req); err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +168,7 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 			for _, run := range view.Runs {
 				t.Logf("harness=%s purpose=%s state=%s usage_rows=%d evidence_sha256=%s", run.Harness, run.Purpose, run.State, len(run.Usage), run.EvidenceSHA256)
 			}
-			if view.Phase != issues.PhaseInReview || len(view.Runs) != 2 {
+			if view.Phase != workflowapi.PhaseInReview || len(view.Runs) != 2 {
 				t.Fatalf("native acceptance did not reach Director review: %s", view.Error)
 			}
 			if git("rev-parse", "HEAD") != base || !strings.Contains(git("diff", "--", "greet.sh"), "+printf '%s\\n' hello-m1") {

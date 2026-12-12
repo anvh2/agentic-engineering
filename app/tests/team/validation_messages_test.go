@@ -9,9 +9,11 @@ import (
 	"github.com/go-logr/logr"
 	"github.com/google/uuid"
 
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/models/team"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	configsvc "github.com/anvh2/agentic-engineering/app/internal/service/configuration"
+	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	storage "github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 
@@ -27,9 +29,15 @@ func TestEachInvalidAgentAndBudgetValueHasItsOwnMessage(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	registry := team.NewRegistry(storage.NewCoordination(db), logr.Discard())
+	registry := team.NewRegistry(storage.NewStore(db), logr.Discard())
 	valid := func() teammodel.Profile {
-		return teammodel.Profile{ID: uuid.NewString(), Name: "Dev", Username: "dev", Role: "Developer", Harness: team.HarnessClaude}
+		return teammodel.Profile{
+			ID:       uuid.NewString(),
+			Name:     "Dev",
+			Username: "dev",
+			Role:     "Developer",
+			Harness:  teammodel.HarnessClaude,
+		}
 	}
 	if err := registry.Save(ctx, []teammodel.Profile{valid()}); err != nil {
 		t.Fatal(err)
@@ -61,19 +69,20 @@ func TestEachInvalidAgentAndBudgetValueHasItsOwnMessage(t *testing.T) {
 		check(tc.name, registry.Save(ctx, []teammodel.Profile{profile}), tc.want)
 	}
 
-	settings, err := registry.DesktopSettings(ctx, teammodel.DesktopSettings{}, false, false)
+	configured := configsvc.New(storage.NewStore(db), logr.Discard())
+	settings, err := configured.DesktopSettings(ctx, configuration.DesktopSettings{}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	save := func(change func(*teammodel.DesktopSettings)) error {
+	save := func(change func(*configuration.DesktopSettings)) error {
 		next := settings
-		next.Currency = teammodel.CurrencyUSD
+		next.Currency = configuration.CurrencyUSD
 		change(&next)
-		_, err := registry.DesktopSettings(ctx, next, false, true)
+		_, err := configured.DesktopSettings(ctx, next, true)
 		return err
 	}
-	check("negative budget", save(func(s *teammodel.DesktopSettings) { s.BudgetCents = -1 }), erp.BudgetInvalid)
-	check("unknown enforcement", save(func(s *teammodel.DesktopSettings) { s.BudgetEnforcement = "OTHER" }), erp.SettingInvalid)
-	_, err = registry.HarnessPaths(ctx, map[string]string{team.HarnessClaude: "relative"}, false)
+	check("negative budget", save(func(s *configuration.DesktopSettings) { s.BudgetCents = -1 }), erp.BudgetInvalid)
+	check("unknown enforcement", save(func(s *configuration.DesktopSettings) { s.BudgetEnforcement = "OTHER" }), erp.SettingInvalid)
+	_, err = configured.HarnessPaths(ctx, map[string]string{teammodel.HarnessClaude: "relative"})
 	check("relative harness path", err, erp.HarnessPathInvalid)
 }

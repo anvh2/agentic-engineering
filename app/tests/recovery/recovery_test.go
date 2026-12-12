@@ -7,16 +7,26 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/go-logr/logr"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/models/working"
-	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+	"github.com/go-logr/logr"
+
+	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
+
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
 
 // Recovery must not start a turn, load knowledge or resolve a harness.
@@ -24,12 +34,12 @@ var errUnexpected = errors.New("recovery must not run native work")
 
 type unusedTurns struct{}
 
-func (unusedTurns) RunTurn(context.Context, collaboration.TurnRequest) (collaboration.TurnReport, error) {
-	return collaboration.TurnReport{}, errUnexpected
+func (unusedTurns) RunTurn(context.Context, runtimeapi.TurnRequest) (runtimeapi.TurnReport, error) {
+	return runtimeapi.TurnReport{}, errUnexpected
 }
 
-func unusedKnowledge(context.Context, team.Profile, []string) (issues.Knowledge, error) {
-	return issues.Knowledge{}, errUnexpected
+func unusedKnowledge(context.Context, teammodel.Profile, []string) (runtimeapi.Knowledge, error) {
+	return runtimeapi.Knowledge{}, errUnexpected
 }
 
 func unusedHarness(context.Context, string, string) (agent.Binary, string, error) {
@@ -40,35 +50,35 @@ var errDatabase = errors.New("database disk image is malformed")
 
 // brokenExecutions is a store in which one of the queries recovery needs fails.
 type brokenExecutions struct {
-	store.Executions
+	workflow.Records
 	query string
 }
 
-func (b brokenExecutions) LoadExecutions(ctx context.Context) ([]store.ExecutionCheckpoint, error) {
+func (b brokenExecutions) LoadExecutions(ctx context.Context) ([]wfmodel.ExecutionCheckpoint, error) {
 	if b.query == "load" {
 		return nil, errDatabase
 	}
-	return b.Executions.LoadExecutions(ctx)
+	return b.Records.LoadExecutions(ctx)
 }
 
 func (b brokenExecutions) ExecutionRunAttempts(ctx context.Context, uid string) (map[string]int, error) {
 	if b.query == "attempts" {
 		return nil, errDatabase
 	}
-	return b.Executions.ExecutionRunAttempts(ctx, uid)
+	return b.Records.ExecutionRunAttempts(ctx, uid)
 }
 
-func (b brokenExecutions) RecentExecutionEvents(ctx context.Context, uid string, limit int) ([]store.ExecutionEvent, error) {
+func (b brokenExecutions) RecentExecutionEvents(ctx context.Context, uid string, limit int) ([]wfmodel.ExecutionEvent, error) {
 	if b.query == "events" {
 		return nil, errDatabase
 	}
-	return b.Executions.RecentExecutionEvents(ctx, uid, limit)
+	return b.Records.RecentExecutionEvents(ctx, uid, limit)
 }
 
 func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) {
 	ctx := context.Background()
 	location := filepath.Join(t.TempDir(), "fixture.sqlite")
-	db, err := sqlite.OpenCoordination(ctx, location, sqlite.DefaultConfig())
+	db, err := sqlite.OpenStore(ctx, location, sqlite.DefaultConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,37 +87,42 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 			t.Error(err)
 		}
 	}()
-	issue := working.Issue{
+	issue := workmodel.Issue{
 		ID:              "00000000-0000-4000-8000-000000000001",
 		IssueKey:        "REC",
 		Project:         "fixture",
 		Title:           "Resume fixture",
-		Status:          working.Todo,
-		Priority:        working.NoPriority,
-		WorkspacePolicy: working.Isolated,
-		CommitPolicy:    working.NoCommits,
+		Status:          workmodel.Todo,
+		Priority:        workmodel.NoPriority,
+		WorkspacePolicy: workmodel.Isolated,
+		CommitPolicy:    workmodel.NoCommits,
 	}
-	projects := []working.Project{{ID: issue.Project, Name: "Fixture"}}
-	if err := db.SaveWorkingProjects(ctx, projects, false); err != nil {
+	projects := []projectmodel.Project{{ID: issue.Project, Name: "Fixture"}}
+	if err := db.SaveWorkingProjects(ctx, projects); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.SaveWorkingIssue(ctx, issue); err != nil {
 		t.Fatal(err)
 	}
-	repos := []issues.RepositoryState{
+	repos := []workflowapi.RepositoryState{
 		{ID: "primary", AssigneeDir: "/fixture/.worktrees/primary"},
 		{ID: "secondary", AssigneeDir: "/fixture-secondary/.worktrees/secondary"},
 	}
-	view := issues.Execution{IssueID: issue.ID, Attempt: 2, Phase: issues.PhaseImplementing, Repositories: repos}
-	cp := issues.ExecutionCheckpoint{View: view, Request: issues.StartRequest{IssueID: issue.ID}}
+	view := workflowapi.Execution{
+		IssueID:      issue.ID,
+		Attempt:      2,
+		Phase:        workflowapi.PhaseImplementing,
+		Repositories: repos,
+	}
+	cp := workflow.CheckpointDocument{View: view, Request: workflowapi.StartRequest{IssueID: issue.ID}}
 	body, err := json.Marshal(cp)
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := store.ExecutionCheckpoint{
+	record := wfmodel.ExecutionCheckpoint{
 		UID:      "00000000-0000-4000-8000-000000000002",
 		IssueUID: issue.ID,
-		Phase:    string(issues.PhaseImplementing),
+		Phase:    string(workflowapi.PhaseImplementing),
 		Attempt:  2,
 		Data:     body,
 	}
@@ -123,13 +138,16 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 			t.Error(err)
 		}
 	}()
-	cfg := issues.Config{
+	services := coretest.NewServices(db, logr.Discard())
+	cfg := workflow.Config{
 		Turns:       unusedTurns{},
-		Store:       core.New(db, logr.Discard()),
+		Runtime:     services.Runtime,
+		Mailbox:     services.Mailbox,
 		Board:       db,
 		Durable:     db,
 		Events:      events,
 		Agents:      team.NewRegistry(db, logr.Discard()),
+		Context:     runtime.NewContextBuilder(db, knowledge.BuildKnowledgeContext),
 		Knowledge:   unusedKnowledge,
 		Harness:     unusedHarness,
 		EvidenceDir: t.TempDir(),
@@ -139,13 +157,13 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 	// instead of setting executions aside.
 	for _, query := range []string{"load", "attempts", "events"} {
 		broken := cfg
-		broken.Durable = brokenExecutions{Executions: db, query: query}
-		if _, err := issues.New(ctx, broken); !errors.Is(err, errDatabase) {
+		broken.Durable = brokenExecutions{Records: db, query: query}
+		if _, err := workflow.New(ctx, broken); !errors.Is(err, errDatabase) {
 			t.Fatalf("failed %s query: %v", query, err)
 		}
 	}
 	// New restores persisted executions before it returns.
-	s, err := issues.New(ctx, cfg)
+	s, err := workflow.New(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +176,7 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Phase != issues.PhaseInterrupted || result.Active || result.Attempt != 2 {
+	if result.Phase != workflowapi.PhaseInterrupted || result.Active || result.Attempt != 2 {
 		t.Fatalf("unexpected recovered state: %s/%t/%d", result.Phase, result.Active, result.Attempt)
 	}
 	for i, repo := range result.Repositories {
@@ -170,7 +188,7 @@ func TestRestoreInterruptsCheckpointAndRetainsWorkspaceReferences(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(records) != 1 || records[0].Phase != string(issues.PhaseInterrupted) || records[0].Version != 2 {
+	if len(records) != 1 || records[0].Phase != string(workflowapi.PhaseInterrupted) || records[0].Version != 2 {
 		t.Fatalf("unexpected persisted recovery state: %+v", records)
 	}
 }

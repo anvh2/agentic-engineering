@@ -9,7 +9,7 @@ import type {ChatAvatar} from "../services/chat-conversation";
 import {renderChatComposer} from "../components/chat-composer";
 import {escapeHTML} from "../components/primitives";
 import {consoles} from "../services/harness-console";
-import type { issues as IssueModels } from "../wailsjs/go/models";
+import type { collaboration as CollaborationModels, workflow as IssueModels } from "../wailsjs/go/models";
 import type { ViewContext } from "../view-context";
 import { renderConsole } from "../components/harness-console";
 export function renderSessionMonitor(ctx:ViewContext):string {
@@ -29,7 +29,7 @@ export function renderSessionMonitor(ctx:ViewContext):string {
  * delivery record. A failed delivery is carried again when the execution is
  * retried, so the retry never duplicates the message.
  */
-export function renderDeliveries(run:IssueModels.Execution,m:IssueModels.Message,archived:boolean):string {
+export function renderDeliveries(run:IssueModels.Execution,m:CollaborationModels.ConversationMessage,archived:boolean):string {
  const name=(username:string)=>escapeHTML([run.assignee,run.reviewer].find(p=>p?.username===username)?.name||username);
  const deliveries=m.deliveries??[];
  const chips=deliveries.map(d=>{
@@ -94,9 +94,9 @@ export function renderChat(ctx:ViewContext):string {
  const conv=conversationState(id,selected==="all"?0:Number(selected));
  const history=conv?.messages??[];
  const label=(attempt:number)=>attempt?"Attempt "+attempt:"Unattributed messages";
- const author=(m:IssueModels.Message)=>m.from==="human"?"You":m.fromName||[run.assignee,run.reviewer].find(p=>p?.username===m.from)?.name||m.from;
+ const author=(m:CollaborationModels.ConversationMessage)=>m.from==="human"?"You":m.fromName||[run.assignee,run.reviewer].find(p=>p?.username===m.from)?.name||m.from;
  // The avatar follows the participant's identity at the time of the message: its colour is its harness.
- const avatar=(m:IssueModels.Message):ChatAvatar=>{
+ const avatar=(m:CollaborationModels.ConversationMessage):ChatAvatar=>{
   if(m.from==="human")return {initial:"Y",tone:"human",title:"You · Director"};
   const known=[run.assignee,run.reviewer].find(p=>p?.username===m.from),name=author(m),harness=m.fromHarness||known?.harness||"";
   const tone=harness.toLowerCase()==="claude"?"claude":harness.toLowerCase()==="codex"?"codex":"agent";

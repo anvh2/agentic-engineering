@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
 )
 
 func TestKnowledgeRelativePath(t *testing.T) {
@@ -22,7 +24,7 @@ func TestKnowledgeRelativePath(t *testing.T) {
 func TestMaterializeKnowledgeKeepsScope(t *testing.T) {
 	dir, err := materializeKnowledge(context.Background(), []selectedKnowledge{
 		{
-			entry: KnowledgeEntry{ID: "skill", Path: "skills/debugging/SKILL.md"},
+			entry: knowledgeapi.KnowledgeEntry{ID: "skill", Path: "skills/debugging/SKILL.md"},
 			body:  []byte("# Debugging"),
 		},
 	})
@@ -47,7 +49,10 @@ func TestStableKnowledgeRefreshDoesNotFollowReplacedDocumentSymlink(t *testing.T
 	if err := os.WriteFile(outside, []byte("outside"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	doc := selectedKnowledge{entry: KnowledgeEntry{ID: "standard", Path: "standards/GO.md"}, body: []byte("first")}
+	doc := selectedKnowledge{
+		entry: knowledgeapi.KnowledgeEntry{ID: "standard", Path: "standards/GO.md"},
+		body:  []byte("first"),
+	}
 	if err := materializeKnowledgeAt(t.Context(), dir, []selectedKnowledge{doc}); err != nil {
 		t.Fatal(err)
 	}

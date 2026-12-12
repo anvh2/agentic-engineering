@@ -7,27 +7,29 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/google/uuid"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/store"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
+	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
 // conversation reads the whole durable conversation of the fixture issue.
-func conversation(t *testing.T, f *execfixture.Fixture) []store.ConversationMessage {
+func conversation(t *testing.T, f *execfixture.Fixture) []collmodel.ConversationMessage {
 	t.Helper()
-	page, err := f.DB.ConversationMessages(context.Background(), store.ConversationQuery{IssueUID: f.IssueID, Limit: 500})
-	if err != nil || page.HasMore {
-		t.Fatalf("conversation: %v more=%v", err, page.HasMore)
+	messages, more, err := f.DB.ConversationMessages(context.Background(), collmodel.ConversationQuery{IssueUID: f.IssueID, Limit: 500})
+	if err != nil || more {
+		t.Fatalf("conversation: %v more=%v", err, more)
 	}
-	return page.Messages
+	return messages
 }
 
 // fromDirector returns the Director messages that carry the request ID.
-func fromDirector(messages []store.ConversationMessage, requestID string) []store.ConversationMessage {
-	var found []store.ConversationMessage
+func fromDirector(messages []collmodel.ConversationMessage, requestID string) []collmodel.ConversationMessage {
+	var found []collmodel.ConversationMessage
 	for _, m := range messages {
 		if m.RequestID == requestID {
 			found = append(found, m)
@@ -43,7 +45,7 @@ func TestConversationAttributesMessagesToAttemptsAndSurvivesRestart(t *testing.T
 	// Attempt 1 fails after the objective exists; the Director writes to it.
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
-	f.Wait(t, issues.PhaseFailed)
+	f.Wait(t, workflowapi.PhaseFailed)
 	first := uuid.NewString()
 	if result, err := f.Service.Comment(ctx, f.IssueID, first, "@dev first note"); err != nil || result.Delivery != "on_retry" {
 		t.Fatalf("comment on a failed attempt: %+v %v", result, err)
@@ -51,9 +53,9 @@ func TestConversationAttributesMessagesToAttemptsAndSurvivesRestart(t *testing.T
 
 	// Attempt 2 resumes the same conversation and reaches review.
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 	if view.Attempt != 2 {
 		t.Fatalf("attempt = %d", view.Attempt)
 	}
@@ -62,12 +64,12 @@ func TestConversationAttributesMessagesToAttemptsAndSurvivesRestart(t *testing.T
 	if _, err := f.Service.SendConversationMessage(ctx, f.IssueID, second, "second note", 2, []string{view.Assignee.ID}); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 
-	check := func(label string) []store.ConversationMessage {
+	check := func(label string) []collmodel.ConversationMessage {
 		t.Helper()
 		messages := conversation(t, f)
-		if got := fromDirector(messages, first); len(got) != 1 || got[0].Attempt != 1 || got[0].From != core.UsernameHuman || got[0].Body != "@dev first note" {
+		if got := fromDirector(messages, first); len(got) != 1 || got[0].Attempt != 1 || got[0].From != runtimemodel.UsernameHuman || got[0].Body != "@dev first note" {
 			t.Fatalf("%s: first note = %+v", label, got)
 		}
 		if got := fromDirector(messages, second); len(got) != 1 || got[0].Attempt != 2 {
@@ -75,7 +77,7 @@ func TestConversationAttributesMessagesToAttemptsAndSurvivesRestart(t *testing.T
 		}
 		replies := 0
 		for _, m := range messages {
-			if m.From == core.UsernameHuman {
+			if m.From == runtimemodel.UsernameHuman {
 				continue
 			}
 			// Agent messages take their attempt from the run that wrote them,
@@ -126,7 +128,7 @@ func TestConversationQueryIsBoundedPagedAndProjectScoped(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
-	f.Wait(t, issues.PhaseFailed)
+	f.Wait(t, workflowapi.PhaseFailed)
 	for i := range 5 {
 		if _, err := f.Service.Comment(ctx, f.IssueID, uuid.NewString(), "note "+strings.Repeat("x", i)); err != nil {
 			t.Fatal(err)
@@ -135,19 +137,19 @@ func TestConversationQueryIsBoundedPagedAndProjectScoped(t *testing.T) {
 	// Attempt 2 fails too, and the Director writes once more.
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
-	f.Wait(t, issues.PhaseFailed)
+	f.Wait(t, workflowapi.PhaseFailed)
 	if _, err := f.Service.Comment(ctx, f.IssueID, uuid.NewString(), "note in attempt two"); err != nil {
 		t.Fatal(err)
 	}
 
 	// The newest page is bounded, and older pages continue without overlap.
-	page, err := f.Service.Conversation(ctx, f.Project, f.IssueID, 0, 0, 2)
+	page, err := f.Conversations.Page(ctx, f.Project, f.IssueID, 0, 0, 2)
 	if err != nil || len(page.Messages) != 2 || !page.HasMore || page.Messages[1].Body != "note in attempt two" {
 		t.Fatalf("newest page: %+v %v", page, err)
 	}
 	collected := slices.Clone(page.Messages)
 	for page.HasMore {
-		if page, err = f.Service.Conversation(ctx, f.Project, f.IssueID, 0, page.Messages[0].Seq, 2); err != nil || len(page.Messages) > 2 {
+		if page, err = f.Conversations.Page(ctx, f.Project, f.IssueID, 0, page.Messages[0].Seq, 2); err != nil || len(page.Messages) > 2 {
 			t.Fatalf("older page: %+v %v", page, err)
 		}
 		collected = append(slices.Clone(page.Messages), collected...)
@@ -161,7 +163,7 @@ func TestConversationQueryIsBoundedPagedAndProjectScoped(t *testing.T) {
 		}
 	}
 	// A page reports every attempt, whichever one it is limited to.
-	only, err := f.Service.Conversation(ctx, f.Project, f.IssueID, 1, 0, 100)
+	only, err := f.Conversations.Page(ctx, f.Project, f.IssueID, 1, 0, 100)
 	if err != nil || len(only.Messages) != 5 || only.HasMore || only.Attempt != 1 {
 		t.Fatalf("attempt 1: %+v %v", only, err)
 	}
@@ -174,18 +176,18 @@ func TestConversationQueryIsBoundedPagedAndProjectScoped(t *testing.T) {
 	}
 
 	// The conversation belongs to its project, and bad input is refused.
-	if _, err := f.Service.Conversation(ctx, "another-project", f.IssueID, 0, 0, 10); !errors.Is(err, issues.ErrNotFound) {
+	if _, err := f.Conversations.Page(ctx, "another-project", f.IssueID, 0, 0, 10); !errors.Is(err, erp.IssueNotFound) {
 		t.Fatalf("another project's read: %v", err)
 	}
-	if _, err := f.Service.Conversation(ctx, f.Project, f.IssueID, -1, 0, 10); !errors.Is(err, issues.ErrInvalidRequest) {
+	if _, err := f.Conversations.Page(ctx, f.Project, f.IssueID, -1, 0, 10); !errors.Is(err, erp.IssueInvalid) {
 		t.Fatalf("negative attempt: %v", err)
 	}
-	if _, err := f.Service.Conversation(ctx, f.Project, "missing-issue", 0, 0, 10); err == nil {
+	if _, err := f.Conversations.Page(ctx, f.Project, "missing-issue", 0, 0, 10); err == nil {
 		t.Fatal("an unknown issue has a conversation")
 	}
 	// An issue that never ran has no conversation yet, not an error.
 	idle := f.AddIssue(t, f.Project, "IDLE")
-	if empty, err := f.Service.Conversation(ctx, f.Project, idle, 0, 0, 10); err != nil || len(empty.Messages) != 0 || len(empty.Attempts) != 0 {
+	if empty, err := f.Conversations.Page(ctx, f.Project, idle, 0, 0, 10); err != nil || len(empty.Messages) != 0 || len(empty.Attempts) != 0 {
 		t.Fatalf("issue without execution: %+v %v", empty, err)
 	}
 }
@@ -195,16 +197,16 @@ func TestFreshStartKeepsOneConversationWithoutDuplicates(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
-	failed := f.Wait(t, issues.PhaseFailed)
+	failed := f.Wait(t, workflowapi.PhaseFailed)
 	note := uuid.NewString()
 	if _, err := f.Service.Comment(ctx, f.IssueID, note, "@dev keep the greeting"); err != nil {
 		t.Fatal(err)
 	}
 
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.StartIssue(t, f.IssueID, true)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 	if view.ObjectiveID == failed.ObjectiveID || view.Attempt != 2 {
 		t.Fatalf("fresh start: objective %q attempt %d", view.ObjectiveID, view.Attempt)
 	}
@@ -227,7 +229,7 @@ func TestFreshStartKeepsOneConversationWithoutDuplicates(t *testing.T) {
 	}
 	humans := 0
 	for _, m := range messages {
-		if m.From == core.UsernameHuman {
+		if m.From == runtimemodel.UsernameHuman {
 			humans++
 		}
 	}

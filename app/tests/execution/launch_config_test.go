@@ -8,10 +8,12 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/models/team"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
+	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -39,26 +41,31 @@ func (r *rolePreferences) read(_ context.Context, role, harness string) ([]strin
 
 func rejectAndApprove(f *execfixture.Fixture) {
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 }
 
 // Without an explicit owner override, NATIVE and LEAN both launch every turn
 // with native defaults: no skill, plugin, app, memory or connector is turned
 // off by the runtime.
 func TestBothProfilesKeepNativeDefaultsWithoutOwnerOverrides(t *testing.T) {
-	for _, profile := range []string{team.NativeProfileNative, team.NativeProfileLean} {
+	for _, profile := range []string{configuration.NativeProfileNative, configuration.NativeProfileLean} {
 		t.Run(profile, func(t *testing.T) {
 			preferences := &rolePreferences{excluded: map[string][]string{}}
-			f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Description: testCriteria, RolePreferences: preferences.read})
+			f := execfixture.New(t, execfixture.Options{
+				AssigneeHarness: "Claude",
+				ReviewerHarness: "Codex",
+				Description:     testCriteria,
+				RolePreferences: preferences.read,
+			})
 			f.SetNativeProfile(t, profile)
 			f.AssigneeAdapter().Queue(f.Implement(change))
-			f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 			f.Start(t)
-			f.Wait(t, issues.PhaseInReview)
+			f.Wait(t, workflowapi.PhaseInReview)
 			for _, spec := range append(f.AssigneeAdapter().Specs(), f.ReviewerAdapter().Specs()...) {
-				if len(spec.Launch.ExcludedSkills) != 0 || spec.Launch.Lean() != (profile == team.NativeProfileLean) {
+				if len(spec.Launch.ExcludedSkills) != 0 || spec.Launch.Lean() != (profile == configuration.NativeProfileLean) {
 					t.Fatalf("launch %+v under %s", spec.Launch, profile)
 				}
 				if native := spec.Launch.Native(); len(native.SkillOverrides) != 0 || len(native.CodexConfig) != 0 {
@@ -74,10 +81,15 @@ func TestBothProfilesKeepNativeDefaultsWithoutOwnerOverrides(t *testing.T) {
 func TestRolePreferencesApplyOnlyToTheirRole(t *testing.T) {
 	preferences := &rolePreferences{excluded: map[string][]string{}}
 	preferences.set("Developer", "CLAUDE", "ui-ux-pro-max")
-	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Claude", Description: testCriteria, RolePreferences: preferences.read})
+	f := execfixture.New(t, execfixture.Options{
+		AssigneeHarness: "Claude",
+		ReviewerHarness: "Claude",
+		Description:     testCriteria,
+		RolePreferences: preferences.read,
+	})
 	rejectAndApprove(f)
 	f.Start(t)
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 
 	assignee, reviewer := specsWith(f, agent.AccessImplement), specsWith(f, agent.AccessReview)
 	if len(assignee) != 2 || len(reviewer) != 2 {
@@ -119,9 +131,14 @@ func specsWith(f *execfixture.Fixture, access agent.Access) []agent.TurnSpec {
 // skills listed. The other role's session is unaffected.
 func TestRolePreferenceChangeStartsANewSession(t *testing.T) {
 	preferences := &rolePreferences{excluded: map[string][]string{}}
-	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Description: testCriteria, RolePreferences: preferences.read})
+	f := execfixture.New(t, execfixture.Options{
+		AssigneeHarness: "Claude",
+		ReviewerHarness: "Codex",
+		Description:     testCriteria,
+		RolePreferences: preferences.read,
+	})
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	rejected := f.Review(core.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil)
+	rejected := f.Review(collmodel.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil)
 	review := rejected.Do
 	rejected.Do = func(ctx context.Context, spec agent.TurnSpec) error {
 		preferences.set("Developer", "CLAUDE", "ui-ux-pro-max")
@@ -129,9 +146,9 @@ func TestRolePreferenceChangeStartsANewSession(t *testing.T) {
 	}
 	f.ReviewerAdapter().Queue(rejected)
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 
 	first, second := f.AssigneeAdapter().Specs()[0], f.AssigneeAdapter().Specs()[1]
 	if len(first.Launch.ExcludedSkills) != 0 || !slices.Equal(second.Launch.ExcludedSkills, []string{"ui-ux-pro-max"}) {
@@ -150,10 +167,15 @@ func TestRolePreferenceChangeStartsANewSession(t *testing.T) {
 func TestUnenforceableOverrideIsRefusedNotDropped(t *testing.T) {
 	preferences := &rolePreferences{excluded: map[string][]string{}}
 	preferences.set("Developer", "CODEX", "comfy")
-	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Codex", ReviewerHarness: "Claude", Description: testCriteria, RolePreferences: preferences.read})
+	f := execfixture.New(t, execfixture.Options{
+		AssigneeHarness: "Codex",
+		ReviewerHarness: "Claude",
+		Description:     testCriteria,
+		RolePreferences: preferences.read,
+	})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)
-	f.Wait(t, issues.PhaseFailed)
+	f.Wait(t, workflowapi.PhaseFailed)
 	if specs := f.AssigneeAdapter().Specs(); len(specs) != 0 {
 		t.Fatalf("Codex was launched without the owner's exclusion: %+v", specs[0].Launch)
 	}
@@ -163,20 +185,25 @@ func TestUnenforceableOverrideIsRefusedNotDropped(t *testing.T) {
 // the preview of a role's exclusions has the fingerprint and native settings
 // of the turn that role then runs, and a Codex exclusion previews as refused.
 func TestLaunchPreviewMatchesExecution(t *testing.T) {
-	for _, profile := range []string{team.NativeProfileNative, team.NativeProfileLean} {
+	for _, profile := range []string{configuration.NativeProfileNative, configuration.NativeProfileLean} {
 		t.Run(profile, func(t *testing.T) {
 			preferences := &rolePreferences{excluded: map[string][]string{}}
 			preferences.set("Developer", "CLAUDE", "ui-ux-pro-max")
-			f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Description: testCriteria, RolePreferences: preferences.read})
+			f := execfixture.New(t, execfixture.Options{
+				AssigneeHarness: "Claude",
+				ReviewerHarness: "Codex",
+				Description:     testCriteria,
+				RolePreferences: preferences.read,
+			})
 			f.SetNativeProfile(t, profile)
-			preview, err := f.Service.PreviewLaunch(context.Background(), "CLAUDE", []string{"ui-ux-pro-max"})
+			preview, err := f.Launcher.Preview(context.Background(), "CLAUDE", []string{"ui-ux-pro-max"})
 			if err != nil || preview.Refusal != "" {
 				t.Fatalf("preview %+v, %v", preview, err)
 			}
 			f.AssigneeAdapter().Queue(f.Implement(change))
-			f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 			f.Start(t)
-			f.Wait(t, issues.PhaseInReview)
+			f.Wait(t, workflowapi.PhaseInReview)
 			launch := f.AssigneeAdapter().Specs()[0].Launch
 			native := launch.Native()
 			if preview.Fingerprint != launch.Fingerprint() || preview.Profile != launch.Profile ||
@@ -184,11 +211,11 @@ func TestLaunchPreviewMatchesExecution(t *testing.T) {
 				len(preview.Native.SkillOverrides) != 1 || preview.Native.SkillOverrides["ui-ux-pro-max"] != native.SkillOverrides["ui-ux-pro-max"] {
 				t.Fatalf("preview %+v differs from executed launch %+v (%+v)", preview, launch, native)
 			}
-			refused, err := f.Service.PreviewLaunch(context.Background(), "CODEX", []string{"comfy"})
+			refused, err := f.Launcher.Preview(context.Background(), "CODEX", []string{"comfy"})
 			if err != nil || refused.Refusal == "" || refused.Fingerprint != "" {
 				t.Fatalf("a Codex exclusion must preview as refused: %+v, %v", refused, err)
 			}
-			if inherited, err := f.Service.PreviewLaunch(context.Background(), "CODEX", nil); err != nil || inherited.Refusal != "" || len(inherited.Native.CodexConfig) != 0 {
+			if inherited, err := f.Launcher.Preview(context.Background(), "CODEX", nil); err != nil || inherited.Refusal != "" || len(inherited.Native.CodexConfig) != 0 {
 				t.Fatalf("Codex without exclusions keeps native defaults: %+v, %v", inherited, err)
 			}
 		})
@@ -202,10 +229,15 @@ func TestLaunchPreviewMatchesExecution(t *testing.T) {
 func TestUnenforceableReviewerOverrideFailsPreflightBeforeDispatch(t *testing.T) {
 	preferences := &rolePreferences{excluded: map[string][]string{}}
 	preferences.set("Reviewer", "CODEX", "comfy", "find-skills")
-	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Description: testCriteria, RolePreferences: preferences.read})
+	f := execfixture.New(t, execfixture.Options{
+		AssigneeHarness: "Claude",
+		ReviewerHarness: "Codex",
+		Description:     testCriteria,
+		RolePreferences: preferences.read,
+	})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)
-	failed := f.Wait(t, issues.PhaseFailed)
+	failed := f.Wait(t, workflowapi.PhaseFailed)
 	if len(failed.Runs) != 0 || len(f.AssigneeAdapter().Specs()) != 0 {
 		t.Fatalf("a native turn was dispatched before the refusal: %d runs", len(failed.Runs))
 	}
@@ -224,7 +256,12 @@ func TestUnenforceableReviewerOverrideFailsPreflightBeforeDispatch(t *testing.T)
 // with the same actionable report, not as a generic failure.
 func TestUnenforceableOverrideSavedMidRunIsReported(t *testing.T) {
 	preferences := &rolePreferences{excluded: map[string][]string{}}
-	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "Claude", ReviewerHarness: "Codex", Description: testCriteria, RolePreferences: preferences.read})
+	f := execfixture.New(t, execfixture.Options{
+		AssigneeHarness: "Claude",
+		ReviewerHarness: "Codex",
+		Description:     testCriteria,
+		RolePreferences: preferences.read,
+	})
 	implement := f.Implement(change)
 	do := implement.Do
 	implement.Do = func(ctx context.Context, spec agent.TurnSpec) error {
@@ -233,7 +270,7 @@ func TestUnenforceableOverrideSavedMidRunIsReported(t *testing.T) {
 	}
 	f.AssigneeAdapter().Queue(implement)
 	f.Start(t)
-	failed := f.Wait(t, issues.PhaseFailed)
+	failed := f.Wait(t, workflowapi.PhaseFailed)
 	if len(f.ReviewerAdapter().Specs()) != 0 {
 		t.Fatal("Codex was launched without the owner's exclusion")
 	}

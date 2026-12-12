@@ -12,7 +12,7 @@ import (
 	"sync"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -201,8 +201,12 @@ func (r *Run) response(f *execfixture.Fixture, kind agent.Kind, turn Turn) agent
 				return nil, err
 			}
 			observed = Observed{
-				NewSession: spec.NativeSessionID == "", Instructions: spec.Instructions, Prompt: spec.Prompt,
-				Description: view.Description, Messages: messages, Present: present(spec, turn.Expect.Evidence),
+				NewSession:   spec.NativeSessionID == "",
+				Instructions: spec.Instructions,
+				Prompt:       spec.Prompt,
+				Description:  view.Description,
+				Messages:     messages,
+				Present:      present(spec, turn.Expect.Evidence),
 			}
 			violations := Check(turn.Expect, observed)
 			if view.You.Duty != "" && !strings.EqualFold(string(view.You.Duty), turn.Duty) {
@@ -210,8 +214,16 @@ func (r *Run) response(f *execfixture.Fixture, kind agent.Kind, turn Turn) agent
 			}
 			failed = Fatal(violations)
 			record = &PromptRecord{
-				Turn: turn.ID, Duty: turn.Duty, Phase: turn.Phase, Session: agentmock.SessionID(kind, spec), NewSession: observed.NewSession,
-				Fingerprint: Fingerprint(observed), Instructions: spec.Instructions, Prompt: spec.Prompt, Observed: observed, Violations: violations,
+				Turn:         turn.ID,
+				Duty:         turn.Duty,
+				Phase:        turn.Phase,
+				Session:      agentmock.SessionID(kind, spec),
+				NewSession:   observed.NewSession,
+				Fingerprint:  Fingerprint(observed),
+				Instructions: spec.Instructions,
+				Prompt:       spec.Prompt,
+				Observed:     observed,
+				Violations:   violations,
 			}
 			events = []agent.Event{textEvent(kind, "[simulated decision summary] "+turn.Decision)}
 			if len(failed) == 0 {
@@ -237,7 +249,7 @@ func (r *Run) response(f *execfixture.Fixture, kind agent.Kind, turn Turn) agent
 					return err
 				}
 				return f.WithCollaborator(ctx, spec, func(c execfixture.Collaborator) error {
-					return c.Review(ctx, core.Verdict(verdict.Verdict), verdict.Summary, string(raw))
+					return c.Review(ctx, collmodel.Verdict(verdict.Verdict), verdict.Summary, string(raw))
 				})
 			}
 			files := turn.Files
@@ -323,8 +335,14 @@ func (r *Run) usageFor(kind agent.Kind, session string, u *Usage) []agent.Usage 
 		return nil
 	}
 	out := agent.Usage{
-		Provider: kind, Model: "agentmock-simulated", UncachedInput: u.Input, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite,
-		Output: u.Output, Reasoning: u.Reasoning, NormalizationVersion: agent.NormalizationVersion,
+		Provider:             kind,
+		Model:                "agentmock-simulated",
+		UncachedInput:        u.Input,
+		CacheRead:            u.CacheRead,
+		CacheWrite:           u.CacheWrite,
+		Output:               u.Output,
+		Reasoning:            u.Reasoning,
+		NormalizationVersion: agent.NormalizationVersion,
 	}
 	if kind == agent.Codex {
 		// Codex reports session totals, so a later turn of the same session

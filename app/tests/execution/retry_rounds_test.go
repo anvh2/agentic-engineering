@@ -3,8 +3,9 @@ package execution_test
 import (
 	"testing"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -15,21 +16,21 @@ func TestRetryAfterExhaustedReviewRoundsGetsFreshRounds(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	for _, content := range []string{"one\n", "two\n", "three\n"} {
 		f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": content}))
-		f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, `[]`, nil))
+		f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, `[]`, nil))
 	}
 	f.Start(t)
-	exhausted := f.Wait(t, issues.PhaseFailed)
+	exhausted := f.Wait(t, workflowapi.PhaseFailed)
 	if exhausted.ReviewRounds != 3 {
 		t.Fatalf("rounds before retry = %d", exhausted.ReviewRounds)
 	}
 
 	// Attempt 2: one rejection must still leave room for a revision and approval.
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, `[]`, nil))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, `[]`, nil))
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 	if view.Attempt != 2 || view.ReviewRounds != 2 {
 		t.Fatalf("attempt=%d rounds=%d", view.Attempt, view.ReviewRounds)
 	}

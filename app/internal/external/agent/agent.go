@@ -190,7 +190,7 @@ type Usage struct {
 	// this turn. Codex always reports this way. Claude does when its stream
 	// proves it: the invocation that created the session, and a resumed
 	// invocation whose modelUsage exceeds the turn's own requests (CLI 2.1.329,
-	// D-18). Core stores the difference from the session's previous report.
+	// D-18). Observability stores the difference from the session's previous report.
 	SessionCumulative bool `json:"session_cumulative"`
 	// SessionStart marks a report from the invocation that created the native
 	// session, so a cumulative report has no earlier share to subtract.

@@ -7,9 +7,11 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
-	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -24,8 +26,11 @@ func initObserver(model string) func(context.Context, agent.TurnSpec) ([]agent.E
 
 func TestEffortEvidenceSeparatesRequestedFromObserved(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex,
-		AssigneeEffort: "high", ReviewerEffort: "xhigh", Description: testCriteria,
+		AssigneeHarness: teammodel.HarnessClaude,
+		ReviewerHarness: teammodel.HarnessCodex,
+		AssigneeEffort:  "high",
+		ReviewerEffort:  "xhigh",
+		Description:     testCriteria,
 	})
 	implement := f.Implement(change)
 	implement.Observe = func(_ context.Context, spec agent.TurnSpec) ([]agent.Event, error) {
@@ -34,7 +39,7 @@ func TestEffortEvidenceSeparatesRequestedFromObserved(t *testing.T) {
 		}
 		return []agent.Event{agentmock.InitEvent(agentmock.SessionID(agent.Claude, spec), "claude-haiku-4-5-20251001")}, nil
 	}
-	review := f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex))
+	review := f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex))
 	review.Observe = func(_ context.Context, spec agent.TurnSpec) ([]agent.Event, error) {
 		if spec.Effort != "xhigh" {
 			t.Fatalf("Codex effort not requested: %q", spec.Effort)
@@ -44,7 +49,7 @@ func TestEffortEvidenceSeparatesRequestedFromObserved(t *testing.T) {
 	f.AssigneeAdapter().Queue(implement)
 	f.ReviewerAdapter().Queue(review)
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 	if len(view.Runs) < 2 || view.Runs[0].ConfiguredEffort != "high" || view.Runs[0].RequestedEffort != "high" ||
 		view.Runs[0].EffectiveEffort != "" || view.Runs[0].EffortCheck != agent.ModelUnavailable {
 		t.Fatalf("Claude effort evidence: %+v", view.Runs)
@@ -60,10 +65,12 @@ func TestEffortEvidenceSeparatesRequestedFromObserved(t *testing.T) {
 // in a Team profile that looked correct (audit finding F-04).
 func TestEffectiveModelIsRecordedAndAMismatchIsReported(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, Description: testCriteria,
+		AssigneeHarness: teammodel.HarnessClaude,
+		ReviewerHarness: teammodel.HarnessCodex,
+		Description:     testCriteria,
 	})
 	f.SetResolver(func(harness, _ string) (string, error) {
-		if harness == team.HarnessClaude {
+		if harness == teammodel.HarnessClaude {
 			return "sonnet", nil
 		}
 		return "", nil
@@ -71,9 +78,9 @@ func TestEffectiveModelIsRecordedAndAMismatchIsReported(t *testing.T) {
 	implement := f.Implement(change)
 	implement.Observe = initObserver("claude-haiku-4-5-20251001")
 	f.AssigneeAdapter().Queue(implement)
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 
 	assignee, reviewer := view.Runs[0], view.Runs[1]
 	if assignee.RequestedModel != "sonnet" || assignee.EffectiveModel != "claude-haiku-4-5-20251001" || assignee.ModelCheck != agent.ModelMismatch {
@@ -97,9 +104,13 @@ func TestEffectiveModelIsRecordedAndAMismatchIsReported(t *testing.T) {
 }
 
 func TestEffectiveModelThatAgreesRaisesNoWarning(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, Description: testCriteria})
+	f := execfixture.New(t, execfixture.Options{
+		AssigneeHarness: teammodel.HarnessClaude,
+		ReviewerHarness: teammodel.HarnessCodex,
+		Description:     testCriteria,
+	})
 	f.SetResolver(func(harness, _ string) (string, error) {
-		if harness == team.HarnessClaude {
+		if harness == teammodel.HarnessClaude {
 			return "haiku", nil
 		}
 		return "", nil
@@ -107,9 +118,9 @@ func TestEffectiveModelThatAgreesRaisesNoWarning(t *testing.T) {
 	implement := f.Implement(change)
 	implement.Observe = initObserver("claude-haiku-4-5-20251001")
 	f.AssigneeAdapter().Queue(implement)
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
-	view := f.Wait(t, issues.PhaseInReview)
+	view := f.Wait(t, workflowapi.PhaseInReview)
 	// An alias names a family, never a version, so agreement on the family is
 	// all the runtime can confirm; it must not be reported as an exact match.
 	if view.Runs[0].ModelCheck != agent.ModelFamilyMatch {
@@ -127,11 +138,14 @@ func TestEffectiveModelThatAgreesRaisesNoWarning(t *testing.T) {
 // and dispatches no native turn.
 func TestUnsupportedEffortFailsPreflightBeforeDispatch(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude, ReviewerHarness: team.HarnessCodex, AssigneeEffort: "xhigh", Description: testCriteria,
+		AssigneeHarness: teammodel.HarnessClaude,
+		ReviewerHarness: teammodel.HarnessCodex,
+		AssigneeEffort:  "xhigh",
+		Description:     testCriteria,
 	})
 	queueSuccess(f, change)
 	f.Start(t)
-	failed := f.Wait(t, issues.PhaseFailed)
+	failed := f.Wait(t, workflowapi.PhaseFailed)
 	if len(failed.Runs) != 0 {
 		t.Fatalf("a native turn was dispatched with an unsupported effort: %d runs", len(failed.Runs))
 	}

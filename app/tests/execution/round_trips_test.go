@@ -9,9 +9,11 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/models/team"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+
+	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -59,7 +61,7 @@ func TestRuntimeProvidesTheObjectiveTaskAndMessagesWithoutAgentRoundTrips(t *tes
 		}
 		return nil
 	}, f.Implement(change)))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.ReviewerAdapter().Queue(before(f, func(ctx context.Context, _ agent.TurnSpec, c execfixture.Collaborator) error {
 		unread, err := c.Unread(ctx)
@@ -72,9 +74,9 @@ func TestRuntimeProvidesTheObjectiveTaskAndMessagesWithoutAgentRoundTrips(t *tes
 			return record("second review found unread %q, want only the new handoff", unread)
 		}
 		return nil
-	}, f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness)))))
+	}, f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness)))))
 	f.Start(t)
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 	if len(checks) > 0 {
 		t.Fatal(strings.Join(checks, "\n"))
 	}
@@ -113,16 +115,18 @@ func TestInjectedMessagesStayUnreadWhenTheTurnFails(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	var reviewer string
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(agentmock.Response{Do: func(ctx context.Context, spec agent.TurnSpec) error {
-		principal, err := f.Core.Authenticate(ctx, spec.Token)
-		if err != nil {
-			return err
-		}
-		reviewer = principal.ParticipantID
-		return errors.New("native turn failed")
-	}})
+	f.ReviewerAdapter().Queue(agentmock.Response{
+		Do: func(ctx context.Context, spec agent.TurnSpec) error {
+			principal, err := f.Core.Authenticate(ctx, spec.Token)
+			if err != nil {
+				return err
+			}
+			reviewer = principal.ParticipantID
+			return errors.New("native turn failed")
+		},
+	})
 	f.Start(t)
-	f.Wait(t, issues.PhaseFailed)
+	f.Wait(t, workflowapi.PhaseFailed)
 
 	review := f.ReviewerAdapter().Specs()[0]
 	if !strings.Contains(review.Prompt, "Handoff:") {
@@ -132,7 +136,7 @@ func TestInjectedMessagesStayUnreadWhenTheTurnFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(page.Messages, func(m core.Message) bool { return strings.HasPrefix(m.Body, "Handoff:") }) {
+	if !slices.ContainsFunc(page.Messages, func(m collmodel.Message) bool { return strings.HasPrefix(m.Body, "Handoff:") }) {
 		t.Fatalf("a failed turn marked its injected messages read: %+v", page.Messages)
 	}
 }
@@ -142,20 +146,20 @@ func TestInjectedMessagesStayUnreadWhenTheTurnFails(t *testing.T) {
 func TestProfileChangeBetweenTurnsStartsANewSession(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	rejected := f.Review(core.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil)
+	rejected := f.Review(collmodel.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil)
 	review := rejected.Do
 	rejected.Do = func(ctx context.Context, spec agent.TurnSpec) error {
 		if err := review(ctx, spec); err != nil {
 			return err
 		}
-		f.SetNativeProfile(t, team.NativeProfileLean)
+		f.SetNativeProfile(t, configuration.NativeProfileLean)
 		return nil
 	}
 	f.ReviewerAdapter().Queue(rejected)
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(core.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
-	f.Wait(t, issues.PhaseInReview)
+	f.Wait(t, workflowapi.PhaseInReview)
 
 	for name, specs := range map[string][]agent.TurnSpec{"assignee": f.AssigneeAdapter().Specs(), "reviewer": f.ReviewerAdapter().Specs()} {
 		if len(specs) != 2 {

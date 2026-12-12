@@ -10,7 +10,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	model "github.com/anvh2/agentic-engineering/app/internal/models/discovery"
+	configurationapi "github.com/anvh2/agentic-engineering/app/internal/service/configuration/api"
 )
 
 // failedProbeTTL keeps a failed handshake from being retried on every status
@@ -40,7 +40,13 @@ type probeResult struct {
 
 // NewManaged wraps an adapter manager.
 func NewManaged(manager *acpadapter.Manager) *Managed {
-	return &Managed{manager: manager, probe: Probe, version: cliVersion, now: time.Now, ready: map[string]probeResult{}}
+	return &Managed{
+		manager: manager,
+		probe:   Probe,
+		version: cliVersion,
+		now:     time.Now,
+		ready:   map[string]probeResult{},
+	}
 }
 
 func cliVersion(ctx context.Context, cliPath string) (string, error) {
@@ -94,18 +100,21 @@ func (m *Managed) verify(ctx context.Context, inst acpadapter.Installed, cliPath
 
 // Install starts installing the adapter in the background. consent confirms a
 // component whose licence review is open. Calling it again retries a failure.
-func (m *Managed) Install(harness string, consent bool) model.Layer {
+func (m *Managed) Install(harness string, consent bool) configurationapi.Layer {
 	return adapterLayer(m.manager.Start(harness, consent))
 }
 
 // Decorate fills in status.Runtime. It never installs anything; it reports an
 // installation in progress, and verifies an installed adapter against the CLI.
-func (m *Managed) Decorate(ctx context.Context, status *model.Status) {
+func (m *Managed) Decorate(ctx context.Context, status *configurationapi.Status) {
 	state := m.manager.State(status.Name)
 	rt := &status.Runtime
-	rt.Execution = model.Layer{State: "Not verified", Diagnostic: "Proven by the first chat turn; no inference is run to check it."}
+	rt.Execution = configurationapi.Layer{
+		State:      "Not verified",
+		Diagnostic: "Proven by the first chat turn; no inference is run to check it.",
+	}
 	rt.Adapter = adapterLayer(state)
-	rt.Protocol = model.Layer{State: "Waiting", Diagnostic: "Checked once the adapter is installed."}
+	rt.Protocol = configurationapi.Layer{State: "Waiting", Diagnostic: "Checked once the adapter is installed."}
 	if state.Phase != acpadapter.PhaseInstalled {
 		return
 	}
@@ -120,22 +129,33 @@ func (m *Managed) Decorate(ctx context.Context, status *model.Status) {
 	_, err := m.verify(ctx, inst, status.Path)
 	switch ae, isAdapter := acpadapter.As(err); {
 	case err == nil:
-		rt.Protocol = model.Layer{State: "Ready", Diagnostic: "The adapter completed the ACP handshake."}
+		rt.Protocol = configurationapi.Layer{State: "Ready", Diagnostic: "The adapter completed the ACP handshake."}
 		rt.Ready = true
 	case ctx.Err() != nil:
-		rt.Protocol = model.Layer{State: "Unknown", Diagnostic: "The check was cancelled."}
+		rt.Protocol = configurationapi.Layer{State: "Unknown", Diagnostic: "The check was cancelled."}
 	case isAdapter:
-		rt.Protocol = model.Layer{State: "Failed", Kind: string(ae.Kind), Diagnostic: ae.Public() + ". " + ae.Advice(), Retryable: ae.Retryable()}
+		rt.Protocol = configurationapi.Layer{
+			State:      "Failed",
+			Kind:       string(ae.Kind),
+			Diagnostic: ae.Public() + ". " + ae.Advice(),
+			Retryable:  ae.Retryable(),
+		}
 		if ae.Kind == acpadapter.KindIncompatible {
 			rt.Protocol.State = "Incompatible"
 		}
 	default:
-		rt.Protocol = model.Layer{State: "Failed", Diagnostic: "The ACP handshake failed."}
+		rt.Protocol = configurationapi.Layer{State: "Failed", Diagnostic: "The ACP handshake failed."}
 	}
 }
 
-func adapterLayer(s acpadapter.State) model.Layer {
-	layer := model.Layer{Version: s.Version, Done: s.Done, Total: s.Total, Kind: string(s.Kind), Retryable: s.Retryable}
+func adapterLayer(s acpadapter.State) configurationapi.Layer {
+	layer := configurationapi.Layer{
+		Version:   s.Version,
+		Done:      s.Done,
+		Total:     s.Total,
+		Kind:      string(s.Kind),
+		Retryable: s.Retryable,
+	}
 	if s.License == acpadapter.LicensePending {
 		layer.Notice = s.LicenseNote
 	}

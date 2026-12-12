@@ -19,7 +19,12 @@ import (
 const background = 60 * time.Second
 
 func shell(script string) ProcessSpec {
-	return ProcessSpec{Path: "/bin/sh", Args: []string{"-c", script}, Env: []string{"PATH=/usr/bin:/bin"}, OnLine: func([]byte) {}}
+	return ProcessSpec{
+		Path:   "/bin/sh",
+		Args:   []string{"-c", script},
+		Env:    []string{"PATH=/usr/bin:/bin"},
+		OnLine: func([]byte) {},
+	}
 }
 
 // A harness that exits ends its turn, whatever it left running.
@@ -107,8 +112,12 @@ time.sleep(60)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			start := time.Now()
-			result, err := RunProcess(ctx, ProcessSpec{Path: python, Args: []string{"-c", script, dir}, Grace: 500 * time.Millisecond,
-				OnLine: func([]byte) { cancel() }})
+			result, err := RunProcess(ctx, ProcessSpec{
+				Path:   python,
+				Args:   []string{"-c", script, dir},
+				Grace:  500 * time.Millisecond,
+				OnLine: func([]byte) { cancel() },
+			})
 			if err != nil || !result.Interrupted {
 				t.Fatalf("result = %+v, %v", result, err)
 			}

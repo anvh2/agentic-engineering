@@ -8,14 +8,20 @@ import (
 // good is a context that satisfies every expectation below.
 func good() (Expect, Observed) {
 	expect := Expect{
-		Bootstrap:    "sent",
-		Instructions: TextExpect{Must: []string{"Never log secrets", "Verify everything"}, MustNot: []string{"UI skill body"}},
-		Prompt:       TextExpect{Must: []string{"Implement the issue now"}},
-		Description:  []string{"Both files are updated"},
-		Messages:     TextExpect{Must: []string{"lower case greeting"}},
-		Discoverable: []string{"go-standards"}, NotDiscoverable: []string{"ui-skill"},
-		Evidence:       []string{"0/hello.txt"},
-		MaxPromptBytes: 400, MaxInstructionBytes: 400, MaxMessageBytes: 200,
+		Bootstrap: "sent",
+		Instructions: TextExpect{
+			Must:    []string{"Never log secrets", "Verify everything"},
+			MustNot: []string{"UI skill body"},
+		},
+		Prompt:              TextExpect{Must: []string{"Implement the issue now"}},
+		Description:         []string{"Both files are updated"},
+		Messages:            TextExpect{Must: []string{"lower case greeting"}},
+		Discoverable:        []string{"go-standards"},
+		NotDiscoverable:     []string{"ui-skill"},
+		Evidence:            []string{"0/hello.txt"},
+		MaxPromptBytes:      400,
+		MaxInstructionBytes: 400,
+		MaxMessageBytes:     200,
 	}
 	return expect, Observed{
 		NewSession:   true,

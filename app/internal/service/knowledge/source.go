@@ -10,6 +10,7 @@ import (
 	"syscall"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/github"
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
 )
 
 const (
@@ -23,14 +24,6 @@ type GitSource interface {
 	ListRefs(context.Context, string) ([]github.GitRef, error)
 }
 
-// The GitHub source's refusals, re-exported so the desktop boundary can tell
-// the Director what to correct without depending on the GitHub client.
-var (
-	ErrInvalidURL = github.ErrInvalidURL
-	ErrInvalidRef = github.ErrInvalidRef
-	ErrTooLarge   = github.ErrTooLarge
-)
-
 // Source manages the cached and imported knowledge sources.
 type Source struct {
 	cacheDir string
@@ -41,13 +34,13 @@ func NewSource(cacheDir string, git GitSource) *Source {
 	return &Source{cacheDir: cacheDir, git: git}
 }
 
-func (s *Source) SyncRepository(ctx context.Context, url, selectedRef, manifest string) (KnowledgePack, error) {
+func (s *Source) SyncRepository(ctx context.Context, url, selectedRef, manifest string) (knowledgeapi.KnowledgePack, error) {
 	if manifest != "" && manifest != "manifest.json" {
-		return KnowledgePack{}, errors.New("GitHub source requires root manifest.json")
+		return knowledgeapi.KnowledgePack{}, errors.New("GitHub source requires root manifest.json")
 	}
 	root, ref, err := s.git.Sync(ctx, url, selectedRef)
 	if err != nil {
-		return KnowledgePack{}, err
+		return knowledgeapi.KnowledgePack{}, err
 	}
 	p, err := LoadLocal(ctx, root)
 	if err != nil {
@@ -55,7 +48,7 @@ func (s *Source) SyncRepository(ctx context.Context, url, selectedRef, manifest 
 	}
 	repo, _, err := github.ParseURL(url)
 	if err != nil {
-		return KnowledgePack{}, err
+		return knowledgeapi.KnowledgePack{}, err
 	}
 	p.Ref = ref
 	p.Repository = repo

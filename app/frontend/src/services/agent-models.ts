@@ -1,11 +1,11 @@
 import type { Agent } from "../types";
 import { ListAgentModels } from "../wailsjs/go/cmd/AgentConnection";
-import type { discovery } from "../wailsjs/go/models";
+import type { configuration } from "../wailsjs/go/models";
 import { configuredPath } from "./agent-connection";
 import { nativeRuntime } from "./issue-runtime";
 
 /** The models a harness's own CLI offers, the same list its /model command shows. */
-export interface ModelCatalog { state: "ready" | "error"; options: discovery.ModelOption[]; error: string }
+export interface ModelCatalog { state: "ready" | "error"; options: configuration.ModelOption[]; error: string }
 
 const catalogs: Partial<Record<Agent, ModelCatalog>> = {};
 const pending: Partial<Record<Agent, Promise<void>>> = {};
@@ -30,7 +30,7 @@ export function loadModels(harness: Agent, force = false): Promise<void> {
 /** Forgets the cached list so the next request reads the CLI again. */
 export function forgetModels(harness: Agent): void { delete catalogs[harness]; }
 
-// Reasoning effort mirrors the runtime rules (models/team/effort.go): empty is
+// Reasoning effort mirrors the runtime rules (service/team/model/effort.go): empty is
 // the native default; Claude Code 2.1.59 documents low, medium and high; Codex
 // accepts an effort its model advertises, so only its identifier shape is checked.
 export const claudeEfforts = ["low", "medium", "high"] as const;

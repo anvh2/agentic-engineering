@@ -5,54 +5,68 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/anvh2/agentic-engineering/app/internal/models/delivery"
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/models/team"
-	"github.com/anvh2/agentic-engineering/app/internal/models/working"
-	"github.com/anvh2/agentic-engineering/app/internal/service/deliveries"
-	"github.com/anvh2/agentic-engineering/app/internal/service/doctor"
-	"github.com/anvh2/agentic-engineering/app/internal/service/issues"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+	deliveryapi "github.com/anvh2/agentic-engineering/app/internal/service/delivery/api"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+	doctorapi "github.com/anvh2/agentic-engineering/app/internal/service/team/doctor/api"
+
+	configsvc "github.com/anvh2/agentic-engineering/app/internal/service/configuration"
+
+	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
+
+	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
+	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	"github.com/anvh2/agentic-engineering/app/internal/service/project"
+
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
+	"github.com/anvh2/agentic-engineering/app/internal/service/team/doctor"
+
+	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/work"
+
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 // IssueService is the trusted issue API available to the desktop.
 type IssueService interface {
-	Projects(context.Context, []working.Project, bool) ([]working.Project, error)
-	Board(context.Context) ([]working.Issue, error)
-	ImportBoard(context.Context, []working.Issue) ([]working.Issue, error)
-	SaveIssue(context.Context, working.Issue) (working.Issue, error)
-	CompleteManually(ctx context.Context, issueID, reason string, revision int64) (working.Issue, error)
-	Start(context.Context, issues.StartRequest) (issues.Execution, error)
-	Stop(string) (issues.Execution, error)
-	Comment(context.Context, string, string, string) (issues.CommentResult, error)
-	SendConversationMessage(context.Context, string, string, string, int, []string) (issues.CommentResult, error)
-	Accept(context.Context, string, string) (issues.Execution, error)
-	PreviewDelivery(context.Context, string, delivery.Policy) (deliveries.PlanView, error)
-	AcceptWithDelivery(context.Context, string, string, issues.DeliveryChoice) (issues.Execution, error)
-	Get(context.Context, string) (issues.Execution, error)
-	Conversation(ctx context.Context, projectID, issueID string, attempt int, beforeSeq int64, limit int) (issues.ConversationPage, error)
-	List(context.Context) ([]issues.Execution, error)
-	PreviewExecutionContext(context.Context, string, string) (issues.ExecutionContextPreview, error)
-	PreviewLaunch(context.Context, string, []string) (issues.LaunchPreview, error)
+	Start(context.Context, workflowapi.StartRequest) (workflowapi.Execution, error)
+	Stop(string) (workflowapi.Execution, error)
+	Comment(context.Context, string, string, string) (workflowapi.CommentResult, error)
+	SendConversationMessage(context.Context, string, string, string, int, []string) (workflowapi.CommentResult, error)
+	Accept(context.Context, string, string) (workflowapi.Execution, error)
+	PreviewDelivery(context.Context, string, delivery.Policy) (deliveryapi.PlanView, error)
+	AcceptWithDelivery(context.Context, string, string, workflowapi.DeliveryChoice) (workflowapi.Execution, error)
+	Get(context.Context, string) (workflowapi.Execution, error)
+	List(context.Context) ([]workflowapi.Execution, error)
+}
+
+// IssueSources resolve the services the issue runtime calls. Each returns
+// erp.NotReady until the application finished starting.
+type IssueSources struct {
+	Issues         func() (IssueService, error)
+	Conversations  func() (*collaboration.Conversations, error)
+	Previews       func() (*runtime.Previews, error)
+	Launcher       func() (*runtime.Launcher, error)
+	Projects       func() (*project.Service, error)
+	Work           func() (*work.Service, error)
+	Team           func() (*team.Registry, error)
+	Settings       func() (*configsvc.Service, error)
+	Library        func() (*knowledge.Library, error)
+	ConfigurePaths func(map[string]string)
 }
 
 type IssueRuntime struct {
-	session        *Session
-	ready          func() (IssueService, error)
-	readyTeam      func() (*team.Registry, error)
-	configurePaths func(map[string]string)
-	// browserImport allows the one-time import of earlier builds' browser
-	// records; false for an explicit data directory, which starts empty.
-	browserImport bool
+	session *Session
+	sources IssueSources
 }
 
-func NewIssueRuntime(session *Session, ready func() (IssueService, error), readyTeam func() (*team.Registry, error), configurePaths func(map[string]string), browserImport bool) *IssueRuntime {
-	return &IssueRuntime{session: session, ready: ready, readyTeam: readyTeam, configurePaths: configurePaths, browserImport: browserImport}
-}
-
-// AcceptsBrowserImport reports whether this data directory takes the records
-// earlier builds kept in browser storage. The storage itself is never cleared.
-func (r *IssueRuntime) AcceptsBrowserImport() bool {
-	return r.browserImport
+func NewIssueRuntime(session *Session, sources IssueSources) *IssueRuntime {
+	return &IssueRuntime{session: session, sources: sources}
 }
 
 func (r *IssueRuntime) current() (IssueService, context.Context, error) {
@@ -60,32 +74,16 @@ func (r *IssueRuntime) current() (IssueService, context.Context, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	service, err := r.ready()
+	service, err := r.sources.Issues()
 	return service, ctx, err
 }
 
-// ImportTeam loads the canonical registry, seeding it on first launch.
-func (r *IssueRuntime) ImportTeam(profiles []team.Profile) ([]team.Profile, error) {
+func (r *IssueRuntime) ListTeamAgents() ([]teammodel.Profile, error) {
 	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err
 	}
-	registry, err := r.readyTeam()
-	if err != nil {
-		return nil, err
-	}
-	if !r.browserImport {
-		profiles = nil
-	}
-	return registry.Import(ctx, profiles)
-}
-
-func (r *IssueRuntime) ListTeamAgents() ([]team.Profile, error) {
-	ctx, err := r.session.get()
-	if err != nil {
-		return nil, err
-	}
-	registry, err := r.readyTeam()
+	registry, err := r.sources.Team()
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +96,7 @@ func (r *IssueRuntime) TeamAgentActivity() ([]teammodel.AgentActivity, error) {
 	if err != nil {
 		return nil, err
 	}
-	registry, err := r.readyTeam()
+	registry, err := r.sources.Team()
 	if err != nil {
 		return nil, err
 	}
@@ -106,12 +104,12 @@ func (r *IssueRuntime) TeamAgentActivity() ([]teammodel.AgentActivity, error) {
 }
 
 // ListInactiveTeamAgents lists the deactivated agents.
-func (r *IssueRuntime) ListInactiveTeamAgents() ([]team.Profile, error) {
+func (r *IssueRuntime) ListInactiveTeamAgents() ([]teammodel.Profile, error) {
 	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err
 	}
-	registry, err := r.readyTeam()
+	registry, err := r.sources.Team()
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +122,7 @@ func (r *IssueRuntime) SetTeamAgentActive(id string, active bool) error {
 	if err != nil {
 		return err
 	}
-	registry, err := r.readyTeam()
+	registry, err := r.sources.Team()
 	if err != nil {
 		return err
 	}
@@ -137,19 +135,19 @@ func (r *IssueRuntime) DeleteTeamAgent(id string) error {
 	if err != nil {
 		return err
 	}
-	registry, err := r.readyTeam()
+	registry, err := r.sources.Team()
 	if err != nil {
 		return err
 	}
 	return registry.Delete(ctx, id)
 }
 
-func (r *IssueRuntime) SaveTeamAgents(profiles []team.Profile) error {
+func (r *IssueRuntime) SaveTeamAgents(profiles []teammodel.Profile) error {
 	ctx, err := r.session.get()
 	if err != nil {
 		return err
 	}
-	registry, err := r.readyTeam()
+	registry, err := r.sources.Team()
 	if err != nil {
 		return err
 	}
@@ -163,197 +161,206 @@ func (r *IssueRuntime) SelectedProject(project string, save bool) (string, error
 	if err != nil {
 		return "", err
 	}
-	registry, err := r.readyTeam()
+	settings, err := r.sources.Settings()
 	if err != nil {
 		return "", err
 	}
-	return registry.SelectedProject(ctx, project, save)
+	return settings.SelectedProject(ctx, project, save)
 }
 
 // ConfigureHarnessPaths saves any given executable choices, applies the saved
 // ones to execution preflight and returns them.
-func (r *IssueRuntime) ConfigureHarnessPaths(paths map[string]string, importing bool) (map[string]string, error) {
+func (r *IssueRuntime) ConfigureHarnessPaths(paths map[string]string) (map[string]string, error) {
 	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err
 	}
-	registry, err := r.readyTeam()
+	settings, err := r.sources.Settings()
 	if err != nil {
 		return nil, err
 	}
-	if importing && !r.browserImport {
-		paths = nil
-	}
-	saved, err := registry.HarnessPaths(ctx, paths, importing)
+	saved, err := settings.HarnessPaths(ctx, paths)
 	if err != nil {
 		return nil, err
 	}
-	r.configurePaths(saved)
+	r.sources.ConfigurePaths(saved)
 	return saved, nil
 }
 
-func (r *IssueRuntime) WorkingProjects(records []working.Project, importing bool) ([]working.Project, error) {
-	service, ctx, err := r.current()
+// WorkingProjects saves the given projects, if any, and returns every project.
+func (r *IssueRuntime) WorkingProjects(records []projectmodel.Project) ([]projectmodel.Project, error) {
+	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err
 	}
-	return service.Projects(ctx, records, importing)
-}
-
-func (r *IssueRuntime) ListWorkingIssues() ([]working.Issue, error) {
-	service, ctx, err := r.current()
+	projects, err := r.sources.Projects()
 	if err != nil {
 		return nil, err
 	}
-	return service.Board(ctx)
+	if len(records) == 0 {
+		return projects.List(ctx)
+	}
+	return projects.Save(ctx, records)
 }
 
-func (r *IssueRuntime) ImportWorkingIssues(records []working.Issue) ([]working.Issue, error) {
-	service, ctx, err := r.current()
+func (r *IssueRuntime) ListWorkingIssues() ([]workmodel.Issue, error) {
+	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err
 	}
-	if !r.browserImport {
-		records = nil
+	board, err := r.sources.Work()
+	if err != nil {
+		return nil, err
 	}
-	return service.ImportBoard(ctx, records)
+	return board.Board(ctx)
 }
 
-func (r *IssueRuntime) SaveWorkingIssue(record working.Issue) (working.Issue, error) {
-	service, ctx, err := r.current()
+func (r *IssueRuntime) SaveWorkingIssue(record workmodel.Issue) (workmodel.Issue, error) {
+	ctx, err := r.session.get()
 	if err != nil {
-		return working.Issue{}, err
+		return workmodel.Issue{}, err
 	}
-	return service.SaveIssue(ctx, record)
+	board, err := r.sources.Work()
+	if err != nil {
+		return workmodel.Issue{}, err
+	}
+	return board.Save(ctx, record)
 }
 
 // CompleteIssueManually is the Director's confirmed override that moves an
 // issue without an accepted execution to Done, with the reason kept in its
 // activity history.
-func (r *IssueRuntime) CompleteIssueManually(issueID, reason string, revision int64) (working.Issue, error) {
-	service, ctx, err := r.current()
+func (r *IssueRuntime) CompleteIssueManually(issueID, reason string, revision int64) (workmodel.Issue, error) {
+	ctx, err := r.session.get()
 	if err != nil {
-		return working.Issue{}, err
+		return workmodel.Issue{}, err
 	}
-	result, err := service.CompleteManually(ctx, issueID, reason, revision)
-	return result, issues.PublicError(err)
+	board, err := r.sources.Work()
+	if err != nil {
+		return workmodel.Issue{}, err
+	}
+	result, err := board.CompleteManually(ctx, issueID, reason, revision)
+	return result, workflow.PublicError(err)
 }
 
 // StartIssue executes an issue, or resumes a failed or stopped execution.
-func (r *IssueRuntime) StartIssue(req issues.StartRequest) (issues.Execution, error) {
+func (r *IssueRuntime) StartIssue(req workflowapi.StartRequest) (workflowapi.Execution, error) {
 	service, ctx, err := r.current()
 	if err != nil {
-		return issues.Execution{}, err
+		return workflowapi.Execution{}, err
 	}
 	result, err := service.Start(ctx, req)
-	return result, issues.PublicError(err)
+	return result, workflow.PublicError(err)
 }
 
 // StopIssue interrupts the issue's execution.
-func (r *IssueRuntime) StopIssue(issueID string) (issues.Execution, error) {
+func (r *IssueRuntime) StopIssue(issueID string) (workflowapi.Execution, error) {
 	service, _, err := r.current()
 	if err != nil {
-		return issues.Execution{}, err
+		return workflowapi.Execution{}, err
 	}
 	result, err := service.Stop(issueID)
-	return result, issues.PublicError(err)
+	return result, workflow.PublicError(err)
 }
 
 // CommentOnIssue records a Director comment and delivers it to mentioned agents.
-func (r *IssueRuntime) CommentOnIssue(issueID, requestID, body string) (issues.CommentResult, error) {
+func (r *IssueRuntime) CommentOnIssue(issueID, requestID, body string) (workflowapi.CommentResult, error) {
 	service, ctx, err := r.current()
 	if err != nil {
-		return issues.CommentResult{}, err
+		return workflowapi.CommentResult{}, err
 	}
 	result, err := service.Comment(ctx, issueID, requestID, body)
-	return result, issues.PublicError(err)
+	return result, workflow.PublicError(err)
 }
 
 // SendConversationMessage routes to explicit participant identities.
-func (r *IssueRuntime) SendConversationMessage(issueID, requestID, body string, attempt int, agentIDs []string) (issues.CommentResult, error) {
+func (r *IssueRuntime) SendConversationMessage(issueID, requestID, body string, attempt int, agentIDs []string) (workflowapi.CommentResult, error) {
 	service, ctx, err := r.current()
 	if err != nil {
-		return issues.CommentResult{}, err
+		return workflowapi.CommentResult{}, err
 	}
 	result, err := service.SendConversationMessage(ctx, issueID, requestID, body, attempt, agentIDs)
-	return result, issues.PublicError(err)
+	return result, workflow.PublicError(err)
 }
 
 // AcceptIssue records the Director's acceptance of a reviewed result.
-func (r *IssueRuntime) AcceptIssue(issueID, note string) (issues.Execution, error) {
+func (r *IssueRuntime) AcceptIssue(issueID, note string) (workflowapi.Execution, error) {
 	service, ctx, err := r.current()
 	if err != nil {
-		return issues.Execution{}, err
+		return workflowapi.Execution{}, err
 	}
 	result, err := service.Accept(ctx, issueID, note)
-	return result, issues.PublicError(err)
+	return result, workflow.PublicError(err)
 }
 
 // PreviewDelivery returns the delivery plan the Director reviews before
 // accepting under a policy, with every blocker. It only reads.
-func (r *IssueRuntime) PreviewDelivery(issueID, policy string) (deliveries.PlanView, error) {
+func (r *IssueRuntime) PreviewDelivery(issueID, policy string) (deliveryapi.PlanView, error) {
 	service, ctx, err := r.current()
 	if err != nil {
-		return deliveries.PlanView{}, err
+		return deliveryapi.PlanView{}, err
 	}
 	result, err := service.PreviewDelivery(ctx, issueID, delivery.Policy(policy))
-	return result, issues.PublicError(err)
+	return result, workflow.PublicError(err)
 }
 
 // AcceptIssueWithDelivery accepts the reviewed result and delivers it under the
 // chosen policy. The choice names the plan revision the Director reviewed.
-func (r *IssueRuntime) AcceptIssueWithDelivery(issueID, note string, choice issues.DeliveryChoice) (issues.Execution, error) {
+func (r *IssueRuntime) AcceptIssueWithDelivery(issueID, note string, choice workflowapi.DeliveryChoice) (workflowapi.Execution, error) {
 	service, ctx, err := r.current()
 	if err != nil {
-		return issues.Execution{}, err
+		return workflowapi.Execution{}, err
 	}
 	result, err := service.AcceptWithDelivery(ctx, issueID, note, choice)
-	return result, issues.PublicError(err)
+	return result, workflow.PublicError(err)
 }
 
 // GetIssueExecution returns an issue's execution; its phase is empty when the
 // issue was not executed since the app started.
-func (r *IssueRuntime) GetIssueExecution(issueID string) (issues.Execution, error) {
+func (r *IssueRuntime) GetIssueExecution(issueID string) (workflowapi.Execution, error) {
 	service, ctx, err := r.current()
 	if err != nil {
-		return issues.Execution{}, err
+		return workflowapi.Execution{}, err
 	}
 	result, err := service.Get(ctx, issueID)
-	return result, issues.PublicError(err)
+	return result, workflow.PublicError(err)
 }
 
 // IssueConversation returns one bounded page of an issue's conversation, newest
 // page first. attempt zero reads every attempt; beforeSeq pages toward older
 // messages; limit zero selects the default page size.
-func (r *IssueRuntime) IssueConversation(projectID, issueID string, attempt int, beforeSeq int64, limit int) (issues.ConversationPage, error) {
-	service, ctx, err := r.current()
+func (r *IssueRuntime) IssueConversation(projectID, issueID string, attempt int, beforeSeq int64, limit int) (collaborationapi.ConversationPage, error) {
+	ctx, err := r.session.get()
 	if err != nil {
-		return issues.ConversationPage{}, err
+		return collaborationapi.ConversationPage{}, err
 	}
-	result, err := service.Conversation(ctx, projectID, issueID, attempt, beforeSeq, limit)
-	return result, issues.PublicError(err)
+	conversations, err := r.sources.Conversations()
+	if err != nil {
+		return collaborationapi.ConversationPage{}, err
+	}
+	return conversations.Page(ctx, projectID, issueID, attempt, beforeSeq, limit)
 }
 
 // ListIssueExecutions summarizes every execution with its runs and usage.
-func (r *IssueRuntime) ListIssueExecutions() ([]issues.Execution, error) {
+func (r *IssueRuntime) ListIssueExecutions() ([]workflowapi.Execution, error) {
 	service, ctx, err := r.current()
 	if err != nil {
 		return nil, err
 	}
 	result, err := service.List(ctx)
-	return result, issues.PublicError(err)
+	return result, workflow.PublicError(err)
 }
 
-func (r *IssueRuntime) WorkingRoles(records map[string]string, importing bool) (map[string]string, error) {
+func (r *IssueRuntime) WorkingRoles(records map[string]string) (map[string]string, error) {
 	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err
 	}
-	registry, err := r.readyTeam()
+	registry, err := r.sources.Team()
 	if err != nil {
 		return nil, err
 	}
-	return registry.Roles(ctx, records, importing)
+	return registry.Roles(ctx, records)
 }
 
 // WorkingRoleRecords lists the roles with their origin so the UI can show
@@ -363,23 +370,23 @@ func (r *IssueRuntime) WorkingRoleRecords() ([]teammodel.RoleRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	registry, err := r.readyTeam()
+	registry, err := r.sources.Team()
 	if err != nil {
 		return nil, err
 	}
 	return registry.RoleRecords(ctx)
 }
 
-func (r *IssueRuntime) WorkingGlobalKnowledge(kind string, records map[string]string, importing bool) (map[string]string, error) {
+func (r *IssueRuntime) WorkingGlobalKnowledge(kind string, records map[string]string) (map[string]string, error) {
 	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err
 	}
-	registry, err := r.readyTeam()
+	library, err := r.sources.Library()
 	if err != nil {
 		return nil, err
 	}
-	return registry.GlobalKnowledge(ctx, kind, records, importing)
+	return library.GlobalKnowledge(ctx, kind, records)
 }
 
 // DeleteWorkingGlobalKnowledge removes one global record the Director no
@@ -389,46 +396,50 @@ func (r *IssueRuntime) DeleteWorkingGlobalKnowledge(kind, name string) (map[stri
 	if err != nil {
 		return nil, err
 	}
-	registry, err := r.readyTeam()
+	library, err := r.sources.Library()
 	if err != nil {
 		return nil, err
 	}
-	return registry.DeleteGlobalKnowledge(ctx, kind, name)
+	return library.DeleteGlobalKnowledge(ctx, kind, name)
 }
 
-func (r *IssueRuntime) WorkingKnowledgeSource(source map[string]string, importing bool) (map[string]string, error) {
+func (r *IssueRuntime) WorkingKnowledgeSource(source map[string]string) (map[string]string, error) {
 	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err
 	}
-	registry, err := r.readyTeam()
+	library, err := r.sources.Library()
 	if err != nil {
 		return nil, err
 	}
-	return registry.KnowledgeSource(ctx, source, importing)
+	return library.KnowledgeSource(ctx, source)
 }
 
-func (r *IssueRuntime) WorkingDesktopSettings(settings team.DesktopSettings, importing, save bool) (team.DesktopSettings, error) {
+func (r *IssueRuntime) WorkingDesktopSettings(settings configuration.DesktopSettings, save bool) (configuration.DesktopSettings, error) {
 	ctx, err := r.session.get()
 	if err != nil {
-		return team.DesktopSettings{}, err
+		return configuration.DesktopSettings{}, err
 	}
-	registry, err := r.readyTeam()
+	service, err := r.sources.Settings()
 	if err != nil {
-		return team.DesktopSettings{}, err
+		return configuration.DesktopSettings{}, err
 	}
-	return registry.DesktopSettings(ctx, settings, importing, save)
+	return service.DesktopSettings(ctx, settings, save)
 }
 
 // PreviewExecutionContext composes the read-only execution context for an agent
 // and the globally selected project without starting an agent or execution.
-func (r *IssueRuntime) PreviewExecutionContext(agentID, projectID string) (issues.ExecutionContextPreview, error) {
-	service, ctx, err := r.current()
+func (r *IssueRuntime) PreviewExecutionContext(agentID, projectID string) (runtimeapi.ExecutionContextPreview, error) {
+	ctx, err := r.session.get()
 	if err != nil {
-		return issues.ExecutionContextPreview{}, err
+		return runtimeapi.ExecutionContextPreview{}, err
 	}
-	result, err := service.PreviewExecutionContext(ctx, agentID, projectID)
-	return result, issues.PublicError(err)
+	previews, err := r.sources.Previews()
+	if err != nil {
+		return runtimeapi.ExecutionContextPreview{}, err
+	}
+	result, err := previews.Context(ctx, agentID, projectID)
+	return result, workflow.PublicError(err)
 }
 
 // WorkingRoleSkillPreferences returns stored exclusions for one role and harness.
@@ -437,7 +448,7 @@ func (r *IssueRuntime) WorkingRoleSkillPreferences(role, harness string) ([]stri
 	if err != nil {
 		return nil, err
 	}
-	registry, err := r.readyTeam()
+	registry, err := r.sources.Team()
 	if err != nil {
 		return nil, err
 	}
@@ -450,7 +461,7 @@ func (r *IssueRuntime) SaveWorkingRoleSkillPreferences(role, harness string, nam
 	if err != nil {
 		return err
 	}
-	registry, err := r.readyTeam()
+	registry, err := r.sources.Team()
 	if err != nil {
 		return err
 	}
@@ -460,30 +471,39 @@ func (r *IssueRuntime) SaveWorkingRoleSkillPreferences(role, harness string, nam
 // PreviewRoleLaunch resolves a draft of a role's exclusions exactly as the
 // next turn will: the same runtime profile and agent.ResolveLaunch. harness is
 // CLAUDE or CODEX.
-func (r *IssueRuntime) PreviewRoleLaunch(harness string, names []string) (issues.LaunchPreview, error) {
-	service, ctx, err := r.current()
+func (r *IssueRuntime) PreviewRoleLaunch(harness string, names []string) (runtimeapi.LaunchPreview, error) {
+	ctx, err := r.session.get()
 	if err != nil {
-		return issues.LaunchPreview{}, err
+		return runtimeapi.LaunchPreview{}, err
 	}
-	result, err := service.PreviewLaunch(ctx, harness, names)
-	return result, issues.PublicError(err)
+	launcher, err := r.sources.Launcher()
+	if err != nil {
+		return runtimeapi.LaunchPreview{}, err
+	}
+	return launcher.Preview(ctx, harness, names)
 }
 
 // DiscoverSelectedWorkspaceMCP uses only the persisted selected project's default
 // repository. It never accepts a filesystem path from the frontend, and it
 // returns server names only.
-func (r *IssueRuntime) DiscoverSelectedWorkspaceMCP(name string) doctor.MCPInventory {
+func (r *IssueRuntime) DiscoverSelectedWorkspaceMCP(name string) doctorapi.MCPInventory {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return doctor.MCPInventory{Servers: []doctor.MCPServer{}, Warnings: []string{"User home unavailable"}}
+		return doctorapi.MCPInventory{
+			Servers:  []doctorapi.MCPServer{},
+			Warnings: []string{"User home unavailable"},
+		}
 	}
-	discover := func(project string) doctor.MCPInventory { return doctor.DiscoverClaudeMCP(home, project) }
+	discover := func(project string) doctorapi.MCPInventory { return doctor.DiscoverClaudeMCP(home, project) }
 	switch name {
 	case "Claude":
 	case "Codex":
-		discover = func(project string) doctor.MCPInventory { return doctor.DiscoverCodexMCP(codexHome(home), project) }
+		discover = func(project string) doctorapi.MCPInventory { return doctor.DiscoverCodexMCP(codexHome(home), project) }
 	default:
-		return doctor.MCPInventory{Servers: []doctor.MCPServer{}, Warnings: []string{"Workspace MCP discovery is unsupported for this harness"}}
+		return doctorapi.MCPInventory{
+			Servers:  []doctorapi.MCPServer{},
+			Warnings: []string{"Workspace MCP discovery is unsupported for this harness"},
+		}
 	}
 	if path := r.selectedDoctorWorkspace(); path != "" {
 		return discover(path)
@@ -496,7 +516,7 @@ func (r *IssueRuntime) DiscoverSelectedWorkspaceMCP(name string) doctor.MCPInven
 func (r *IssueRuntime) selectedDoctorWorkspace() string {
 	selected, err := r.SelectedProject("", false)
 	if err == nil && selected != "" {
-		projects, listErr := r.WorkingProjects(nil, false)
+		projects, listErr := r.WorkingProjects(nil)
 		if listErr == nil {
 			for _, project := range projects {
 				if project.ID != selected {
@@ -517,10 +537,10 @@ func (r *IssueRuntime) selectedDoctorWorkspace() string {
 }
 
 // DiscoverSelectedWorkspaceSkills inventories global and selected repository skills.
-func (r *IssueRuntime) DiscoverSelectedWorkspaceSkills(name string) doctor.Inventory {
+func (r *IssueRuntime) DiscoverSelectedWorkspaceSkills(name string) doctorapi.Inventory {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return doctor.Inventory{Skills: []doctor.Skill{}, Warnings: []string{"User home unavailable"}}
+		return doctorapi.Inventory{Skills: []doctorapi.Skill{}, Warnings: []string{"User home unavailable"}}
 	}
 	path := r.selectedDoctorWorkspace()
 	result := doctor.DiscoverSkills(home, path, name)

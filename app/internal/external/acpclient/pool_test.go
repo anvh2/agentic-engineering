@@ -2,13 +2,16 @@ package acpclient
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/go-logr/logr"
 )
@@ -188,10 +191,26 @@ func TestACPSessionResume(t *testing.T) {
 		want    string
 		resumed bool
 	}{
-		{name: "continues the stored session", support: "supported", resume: "old", want: "old|follow up", resumed: true},
+		{
+			name:    "continues the stored session",
+			support: "supported",
+			resume:  "old",
+			want:    "old|follow up",
+			resumed: true,
+		},
 		{name: "starts fresh without a stored session", support: "supported", want: "fresh|full context"},
-		{name: "starts fresh when the adapter cannot resume", support: "absent", resume: "old", want: "fresh|full context"},
-		{name: "starts fresh when the session is gone", support: "failing", resume: "old", want: "fresh|full context"},
+		{
+			name:    "starts fresh when the adapter cannot resume",
+			support: "absent",
+			resume:  "old",
+			want:    "fresh|full context",
+		},
+		{
+			name:    "starts fresh when the session is gone",
+			support: "failing",
+			resume:  "old",
+			want:    "fresh|full context",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -236,5 +255,129 @@ func TestACPSessionResume(t *testing.T) {
 				t.Fatalf("reuse: %q %+v %v", text, again, err)
 			}
 		})
+	}
+}
+
+// Stopping a chat ends its prompt even when the adapter does not read it.
+func TestCancelledPromptReturnsWhenTheAdapterIgnoresItsInput(t *testing.T) {
+	unread, stdin := io.Pipe()
+	stdout, adapter := io.Pipe()
+	defer adapter.Close()
+	session := &acpChatSession{id: "session", client: &desktopACPClient{}}
+	session.conn = acp.NewClientSideConnection(session.client, stdin, stdout)
+	closed := make(chan struct{})
+	session.shutdown = func() error {
+		close(closed)
+		return unread.Close()
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		_, err := session.prompt(ctx, strings.Repeat("x", 1<<10))
+		done <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	select {
+	case err := <-done:
+		t.Fatalf("the prompt returned before it was cancelled: %v", err)
+	default:
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("a prompt that was never read succeeded")
+		}
+	case <-time.After(cancelGrace + 5*time.Second):
+		t.Fatal("the cancelled prompt did not return")
+	}
+	select {
+	case <-closed:
+	default:
+		t.Fatal("the session was not closed")
+	}
+}
+
+const excludedMeta = `|meta={"claudeCode":{"options":{"settings":{"skillOverrides":{"comfy":"off"}}}}}`
+
+func runLaunch(t *testing.T, pool *Pool, dir, harness, resume string, launch agent.LaunchConfig) (string, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var text string
+	_, err := pool.Run(ctx, Prompt{
+		Harness:         harness,
+		NativePath:      filepath.Join(dir, strings.ToLower(harness)),
+		Directory:       dir,
+		Text:            "go",
+		FollowUp:        "again",
+		Conversation:    "chat",
+		ResumeSessionID: resume,
+		Launch:          launch,
+	}, func(update Update) { text += update.Text }, nil)
+	return text, err
+}
+
+func excluding(t *testing.T, skills ...string) agent.LaunchConfig {
+	t.Helper()
+	launch, err := agent.ResolveLaunch(agent.Claude, false, agent.LaunchPreferences{ExcludedSkills: skills})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return launch
+}
+
+// A Chat session gets the role's skill overrides through the adapter's
+// settings option, on a new session and on a resumed one; native defaults send
+// no _meta at all.
+func TestACPLaunchCarriesSkillOverrides(t *testing.T) {
+	dir := fakeAdapterDir(t, "Claude", "")
+	text, err := runLaunch(t, newTestPool(t), dir, "Claude", "", excluding(t, "comfy"))
+	if err != nil || text != "fresh|go"+excludedMeta {
+		t.Fatalf("new session: %q, %v", text, err)
+	}
+	text, err = runLaunch(t, newTestPool(t), dir, "Claude", "old", excluding(t, "comfy"))
+	if err != nil || text != "old|again"+excludedMeta {
+		t.Fatalf("resumed session: %q, %v", text, err)
+	}
+	text, err = runLaunch(t, newTestPool(t), dir, "Claude", "", agent.LaunchConfig{})
+	if err != nil || text != "fresh|go" {
+		t.Fatalf("native defaults must send no overrides: %q, %v", text, err)
+	}
+}
+
+// A live session keeps the skills it was created with, so a changed launch
+// configuration never reuses it.
+func TestACPLaunchChangeStartsANewSession(t *testing.T) {
+	dir := fakeAdapterDir(t, "Claude", "")
+	pool := newTestPool(t)
+	if text, err := runLaunch(t, pool, dir, "Claude", "", agent.LaunchConfig{}); err != nil || text != "fresh|go" {
+		t.Fatalf("first: %q, %v", text, err)
+	}
+	if text, err := runLaunch(t, pool, dir, "Claude", "", agent.LaunchConfig{}); err != nil || text != "fresh|again" {
+		t.Fatalf("an unchanged launch must reuse the live session: %q, %v", text, err)
+	}
+	if text, err := runLaunch(t, pool, dir, "Claude", "", excluding(t, "comfy")); err != nil || text != "fresh|go"+excludedMeta {
+		t.Fatalf("a changed launch reused a live session: %q, %v", text, err)
+	}
+}
+
+// No Codex ACP equivalent is verified: an exclusion is refused before any
+// adapter starts, never dropped.
+func TestACPLaunchRefusesUnenforceableOverrides(t *testing.T) {
+	dir := fakeAdapterDir(t, "Codex", "codex")
+	pool := newTestPool(t)
+	launch := agent.LaunchConfig{
+		Kind:           agent.Codex,
+		Profile:        agent.LaunchNative,
+		ExcludedSkills: []string{"comfy"},
+	}
+	if _, err := runLaunch(t, pool, dir, "Codex", "", launch); !errors.Is(err, agent.ErrLaunchOverrideUnsupported) {
+		t.Fatalf("a Codex exclusion must be refused: %v", err)
+	}
+	pool.mu.Lock()
+	defer pool.mu.Unlock()
+	if len(pool.owned) != 0 {
+		t.Fatal("an adapter started for a refused launch")
 	}
 }

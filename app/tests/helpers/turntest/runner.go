@@ -4,42 +4,38 @@ import (
 	"context"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 	"github.com/go-logr/logr"
 
-	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
 
-func New(t *testing.T, service *core.Service, mcpURL string, adapter collaboration.Adapter) (*collaboration.Runner, string) {
+func New(t *testing.T, fixture *coretest.Fixture, mcpURL string, adapter execruntime.Adapter) (*execruntime.Runner, string) {
 	t.Helper()
 	ctx := context.Background()
-	cfg := collaboration.Config{
+	service := fixture.Service
+	cfg := execruntime.Config{
 		Service:     service,
 		MCPURL:      mcpURL,
 		EvidenceDir: t.TempDir(),
-		Adapters:    []collaboration.Adapter{adapter},
+		Adapters:    []execruntime.Adapter{adapter},
 		Log:         logr.Discard(),
 	}
-	runner, err := collaboration.Start(ctx, cfg)
+	runner, err := execruntime.Start(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(runner.Close)
 	service.SetMessageNotifier(runner.NotifyMessage)
-	project, err := service.CreateProject(ctx, "fixture", "")
-	if err != nil {
-		t.Fatal(err)
-	}
 	role := "Developer"
 	if adapter.Kind() == agent.Claude {
 		role = "Reviewer"
 	}
-	objective, err := service.CreateObjective(ctx, core.ObjectiveInput{
-		ProjectID:    project.ID,
-		Title:        "M1 real socket",
-		Description:  "durable evidence",
-		Participants: []core.ParticipantInput{{Agent: string(adapter.Kind()), Role: role, Workdir: t.TempDir()}},
+	objective, err := service.CreateObjective(ctx, runtimeapi.ObjectiveInput{
+		ExecutionUID: coretest.SeedExecution(t, fixture.DB),
+		Participants: []runtimeapi.ParticipantInput{{Agent: string(adapter.Kind()), Role: role, Workdir: t.TempDir()}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -51,10 +47,10 @@ func New(t *testing.T, service *core.Service, mcpURL string, adapter collaborati
 	return nil, ""
 }
 
-func Request(participant, prompt, instructions string, binary agent.Binary) collaboration.TurnRequest {
-	return collaboration.TurnRequest{
+func Request(participant, prompt, instructions string, binary agent.Binary) runtimeapi.TurnRequest {
+	return runtimeapi.TurnRequest{
 		ParticipantID: participant,
-		Trigger:       core.TriggerHuman,
+		Trigger:       runtimeapi.TriggerHuman,
 		Prompt:        prompt,
 		Instructions:  instructions,
 		Binary:        binary,

@@ -15,16 +15,18 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
-	"github.com/anvh2/agentic-engineering/app/internal/service/core"
+	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 
 type collaborationRuntime struct {
-	runner        *collaboration.Runner
-	service       *core.Service
+	runner        *execruntime.Runner
+	turns         *execruntime.Service
+	mailbox       *collaboration.Service
 	endpoint      *mcp.Endpoint
-	store         *sqlite.Coordination
+	store         *sqlite.Store
 	lease         *os.File
 	watcher       io.Closer // nil when no watcher runs; closed last
 	events        *store.EventWriter
@@ -58,7 +60,7 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 			err = errors.Join(err, lease.Close())
 		}
 	}()
-	database, err := sqlite.OpenCoordination(ctx, filepath.Join(cfg.DataDir, "collaboration.sqlite"), sqlite.DefaultConfig())
+	database, err := sqlite.OpenStore(ctx, filepath.Join(cfg.DataDir, "collaboration.sqlite"), sqlite.DefaultConfig())
 	if err != nil {
 		return nil, fmt.Errorf("open collaboration store: %w", err)
 	}
@@ -78,11 +80,12 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 			err = errors.Join(err, telemetry.close(cleanup))
 		}
 	}()
-	service := core.New(database, log)
-	if _, err := service.RecoverInterrupted(ctx); err != nil {
+	runtime := execruntime.New(database, log, execruntime.UsageLedger{Report: observability.RecordReport, Lost: observability.RecordLost})
+	mailbox := collaboration.New(database, runtime, log)
+	if _, err := runtime.RecoverInterrupted(ctx); err != nil {
 		return nil, fmt.Errorf("recover collaboration store: %w", err)
 	}
-	endpoint, err := mcp.Start(ctx, service, log)
+	endpoint, err := mcp.Start(ctx, runtime, mailbox, log)
 	if err != nil {
 		return nil, fmt.Errorf("start embedded MCP: %w", err)
 	}
@@ -108,8 +111,8 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 			err = errors.Join(err, events.Close(context.WithoutCancel(ctx)))
 		}
 	}()
-	runnerConfig := collaboration.Config{
-		Service:             service,
+	runnerConfig := execruntime.Config{
+		Service:             runtime,
 		Lease:               lease,
 		NativeTurnLimit:     cfg.NativeTurnLimit,
 		MCPURL:              endpoint.URL,
@@ -119,12 +122,22 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 		Telemetry:           telemetry.targets,
 		OnTelemetryDegraded: telemetry.telemetryDegraded,
 	}
-	runner, err := collaboration.Start(ctx, runnerConfig)
+	runner, err := execruntime.Start(ctx, runnerConfig)
 	if err != nil {
 		return nil, fmt.Errorf("start collaboration runner: %w", err)
 	}
-	service.SetMessageNotifier(runner.NotifyMessage)
-	return &collaborationRuntime{runner: runner, service: service, endpoint: endpoint, store: database, lease: lease, watcher: watcher, events: events, observability: telemetry}, nil
+	mailbox.SetMessageNotifier(runner.NotifyMessage)
+	return &collaborationRuntime{
+		runner:        runner,
+		turns:         runtime,
+		mailbox:       mailbox,
+		endpoint:      endpoint,
+		store:         database,
+		lease:         lease,
+		watcher:       watcher,
+		events:        events,
+		observability: telemetry,
+	}, nil
 }
 
 // privateDirectory creates the directory that holds the application's records,
