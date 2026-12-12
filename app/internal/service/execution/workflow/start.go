@@ -177,10 +177,12 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (Execution, error
 // replaces, before the replacement is admitted to run. The replacement is
 // already durable. A failed settlement restores the previous checkpoint, so the
 // previous execution stays retryable; once the objective is settled the
-// abandonment cannot be undone, so the cleanup after it only reports. s.mu must
-// be held.
+// abandonment cannot be undone, so the cleanup after it only reports. An
+// accepted predecessor was settled by its acceptance and cannot be restored
+// over its reopened issue, so the fresh start goes on. s.mu must be held.
 func (s *Service) abandonLocked(ctx context.Context, previous, replacement *execution) error {
-	if err := s.settleObjectives(context.WithoutCancel(ctx), replacement.history...); err != nil {
+	err := s.settleObjectives(context.WithoutCancel(ctx), replacement.history...)
+	if err != nil && previous.view.Phase != PhaseAccepted {
 		// The replacement row replaced the previous one at the replacement's version.
 		previous.version = replacement.version
 		if restoreErr := s.persistLocked(previous); restoreErr != nil {

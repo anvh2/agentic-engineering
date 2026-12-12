@@ -10,6 +10,7 @@ import (
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
+	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -129,5 +130,48 @@ func TestFreshStartThatCannotSettleItsPredecessorRestoresIt(t *testing.T) {
 	}
 	if view := f.Wait(t, workflow.PhaseInReview); view.ObjectiveID != stopped.ObjectiveID {
 		t.Fatalf("retry moved to objective %s, want %s", view.ObjectiveID, stopped.ObjectiveID)
+	}
+}
+
+// A reopened accepted issue starts fresh. The accepted objective is already
+// settled, so a failure to settle it again must not fail the start: the accepted
+// checkpoint cannot be restored over a reopened issue, which would leave the
+// application and the store holding different executions.
+func TestFreshStartOfAReopenedIssueSurvivesAFailedSettlement(t *testing.T) {
+	var armed atomic.Bool
+	ctx := context.Background()
+	f := execfixture.New(t, execfixture.Options{
+		Description: testCriteria,
+		Runtime:     func(next workflow.Runtime) workflow.Runtime { return failingSettlement{Runtime: next, armed: &armed} },
+	})
+	f.AssigneeAdapter().Queue(f.Implement(change))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.Start(t)
+	f.Wait(t, workflow.PhaseInReview)
+	accepted, err := f.Service.Accept(ctx, f.IssueID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened := boardIssue(t, f)
+	reopened.Status = workmodel.Todo
+	if _, err := f.Work.Save(ctx, reopened); err != nil {
+		t.Fatal(err)
+	}
+
+	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/again.txt": "again\n"}))
+	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
+	armed.Store(true)
+	_, err = f.Service.Start(ctx, workflow.StartRequest{IssueID: f.IssueID, Fresh: true})
+	armed.Store(false)
+	if err != nil {
+		t.Fatalf("fresh start of a reopened accepted issue: %v", err)
+	}
+	view := f.Wait(t, workflow.PhaseInReview)
+	if view.ObjectiveID == accepted.ObjectiveID {
+		t.Fatalf("the fresh start reused the accepted objective %s", view.ObjectiveID)
+	}
+	records, err := f.DB.LoadExecutions(ctx)
+	if err != nil || len(records) != 1 || records[0].ObjectiveID != view.ObjectiveID {
+		t.Fatalf("durable executions = %+v, want one on %s (%v)", records, view.ObjectiveID, err)
 	}
 }

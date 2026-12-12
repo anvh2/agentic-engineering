@@ -265,7 +265,7 @@ Date: 2026-12-13. Status: implemented on PR #207. No Owner approval of decisions
 | D1 | Delivery in two tables: `deliveries`, with `GROUP` and `REPOSITORY` rows, and `delivery_events`. Gates and operations are JSON on the repository row. | **Differs:** three tables. The group keeps its own row, so no group field is repeated on repository rows; the price is columns that stay empty for the other kind, held in place by a `CHECK` per kind. |
 | D2 | Turn credentials are held in memory | Same |
 | D3 | Chat transcripts are `messages` of kind `CHAT`; reviews and handoffs are kinds `REVIEW` and `HANDOFF` | Same |
-| D4 | The `objectives` table is gone. An objective is a generation of an execution: `executions.generation` is the current one and `accepted_at` closes it. Acceptance is one write. | Same |
+| D4 | The `objectives` table is gone. An objective is a generation of an execution: `executions.generation` is the current one and `accepted_at` closes it. | Same, except that acceptance is still two writes: the generation is settled, then the `ACCEPTED` checkpoint is saved, and recovery completes an interrupted acceptance. |
 | D5 | The one-time browser import is retired | Same. Browser state that was never imported is no longer read. |
 | D6 | One store package | Same |
 | D7 | DuckDB duplicates are unchanged | Same |

@@ -7,7 +7,7 @@ Current architecture: [system baseline](../architecture/system-baseline.md). Dec
 > - **Modules:** services and models moved into `project`, `team`, `knowledge`, `work`, `collaboration`, `execution`, `delivery`, `observability` and `configuration`. The `issues`, `core`, `working` and `coordination` packages are gone. `app/tools/dependencies.go` enforces the direction of imports.
 > - **Schema:** migrations 043 to 050 take 37 business tables to 22. An objective is now a generation of an execution; reviews, handoffs and chat are kinds of message; turn credentials are held in memory ([SQLite architecture](sqlite-architecture.md)).
 > - **Removed:** the legacy chat runtime and ACP spike, the one-time browser import, `turn_tokens`, an OpenTelemetry SDK provider that recorded nothing, and code without a production caller.
-> - **Behaviour change:** the history of a quarantined execution can now be read.
+> - **Behaviour changes:** the history of a quarantined execution can now be read. A fresh start of a reopened accepted issue no longer fails when its settled generation cannot be settled again; it used to leave the application and the database holding different executions.
 > - **Cost:** packages went from 34 to 43 and production Go lines grew by under 1% ([measurements](../architecture/system-baseline.md)).
 > - **Needs the owner:** approval of decisions D1 to D7 as implemented, a trial upgrade on a copy of an existing database, and native acceptance of one-process-per-turn resume and on-demand knowledge in ACP chat ([#198](https://github.com/anvh2/agentic-engineering/issues/198)).
 >
