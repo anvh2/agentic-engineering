@@ -121,9 +121,8 @@ type TurnSpec struct {
 	// Access selects the native permission mode for an unattended turn.
 	Access         Access
 	LeaseFiles     []*os.File
-	Telemetry      *ClaudeTelemetry      `json:"-"`
-	CodexTelemetry *CodexTelemetryTarget `json:"-"`
-	CacheDirectory string                // owned per-session temporary Go cache, never a global setting
+	Telemetry      *ClaudeTelemetry `json:"-"`
+	CacheDirectory string           // owned per-session temporary Go cache, never a global setting
 	// Traceparent is the W3C trace context of the AGENT span for this turn. It is
 	// exported to the child as TRACEPARENT so tools it starts can correlate.
 	Traceparent string
@@ -262,8 +261,6 @@ const TransportProcess = "PROCESS"
 // error text, so no credential or path can leak through them.
 const (
 	TelemetryInvalidConfiguration = "invalid_configuration"
-	TelemetryProfileUnavailable   = "profile_unavailable"
-	TelemetryCleanupFailed        = "cleanup_failed"
 )
 
 // nativeError joins a stable prefix with bounded provider text.

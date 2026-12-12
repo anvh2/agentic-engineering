@@ -39,7 +39,7 @@ func TestObservabilityUnavailable(t *testing.T) {
 	if p := runtime.pipeline(); p.State != pipelineUnavailable || len(p.Reasons) != 1 || runtime.tracer() != nil || runtime.reader() != nil {
 		t.Fatalf("unavailable observability must be visible and inert: %+v", p)
 	}
-	if targets := runtime.targets(); targets.Claude != nil || targets.Codex != nil {
+	if targets := runtime.targets(); targets.Claude != nil {
 		t.Fatal("no telemetry credential may be offered without a receiver")
 	}
 	if err := runtime.close(t.Context()); err != nil {
@@ -57,8 +57,8 @@ func TestObservabilityPipelineStartsReceiverAndReportsHonestly(t *testing.T) {
 		t.Fatalf("a started pipeline is active and says which providers feed it: %+v", p)
 	}
 	targets := runtime.targets()
-	if targets.Claude == nil || targets.Claude.Endpoint == "" || len(targets.Claude.Token) != 64 || targets.Codex != nil {
-		t.Fatalf("only Claude is offered the loopback receiver: %+v", targets)
+	if targets.Claude == nil || targets.Claude.Endpoint == "" || len(targets.Claude.Token) != 64 {
+		t.Fatalf("Claude is offered the loopback receiver: %+v", targets)
 	}
 	if _, err := targets.Claude.Environment(); err != nil {
 		t.Fatalf("the offered target must satisfy the adapter's own validation: %v", err)

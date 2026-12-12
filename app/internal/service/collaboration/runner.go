@@ -45,7 +45,6 @@ type Adapter interface {
 // member means that provider gets no telemetry configuration.
 type TelemetryTargets struct {
 	Claude *agent.ClaudeTelemetry
-	Codex  *agent.CodexTelemetryTarget
 }
 
 type Config struct {
@@ -284,12 +283,8 @@ func (r *Runner) RunTurn(ctx context.Context, req TurnRequest) (TurnReport, erro
 		SessionID:           lease.SessionID,
 	}
 	if r.telemetry != nil {
-		targets := r.telemetry()
-		switch kind {
-		case agent.Claude:
-			spec.Telemetry = targets.Claude
-		case agent.Codex:
-			spec.CodexTelemetry = targets.Codex
+		if kind == agent.Claude {
+			spec.Telemetry = r.telemetry().Claude
 		}
 	}
 	if lease.NewSession && kind == agent.Claude {

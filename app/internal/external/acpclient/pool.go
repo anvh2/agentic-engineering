@@ -122,7 +122,7 @@ func findACPAdapter(name, nativePath string) (string, string, error) {
 	return "", "", acpadapter.NewError(name, acpadapter.KindNotInstalled, fmt.Errorf("%s was not found on PATH", binary))
 }
 
-func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, nativePath, directory, resumeID, model string, meta map[string]any, codex *agent.CodexTelemetryTarget, telemetry ...*agent.ClaudeTelemetry) (_ *acpChatSession, err error) {
+func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, directory, resumeID, model string, meta map[string]any, telemetry ...*agent.ClaudeTelemetry) (_ *acpChatSession, err error) {
 	if err := agent.NativeLaunchAllowed(); err != nil {
 		return nil, err
 	}
@@ -132,22 +132,9 @@ func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, 
 	if err != nil {
 		return nil, err
 	}
-	// The adapter reuses the user's own CLI. Codex telemetry may replace
-	// CODEX_PATH with its launcher below.
+	// The adapter reuses the user's own CLI.
 	for key, value := range launch.Env {
 		env[key] = value
-	}
-	lease, cleanup, err := configureLeasedCodexProcess(name, nativePath, env, codex)
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, cleanup())
-		}
-	}()
-	if lease != nil {
-		cmd.ExtraFiles = append(cmd.ExtraFiles, lease)
 	}
 	cmd.Env = agent.CleanEnv(env)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -187,7 +174,7 @@ func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, 
 		if session.conn != nil {
 			<-session.conn.Done()
 		}
-		return errors.Join(closeErr, cleanup())
+		return closeErr
 	}
 	defer func() {
 		if err != nil {
@@ -237,7 +224,7 @@ func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, 
 	return session, nil
 }
 
-func (p *Pool) acquireConfigured(ctx context.Context, key, name, nativePath, directory, resumeID, model string, meta map[string]any, codex *agent.CodexTelemetryTarget, telemetry ...*agent.ClaudeTelemetry) (*acpChatSession, bool, error) {
+func (p *Pool) acquireConfigured(ctx context.Context, key, name, nativePath, directory, resumeID, model string, meta map[string]any, telemetry ...*agent.ClaudeTelemetry) (*acpChatSession, bool, error) {
 	var stale *acpChatSession
 	p.mu.Lock()
 	if p.closed {
@@ -280,7 +267,7 @@ func (p *Pool) acquireConfigured(ctx context.Context, key, name, nativePath, dir
 	var session *acpChatSession
 	launch, err := p.resolveAdapter(ctx, name, nativePath)
 	if err == nil {
-		session, err = startConfiguredACPSession(ctx, launch, name, nativePath, directory, resumeID, model, meta, codex, telemetry...)
+		session, err = startConfiguredACPSession(ctx, launch, name, directory, resumeID, model, meta, telemetry...)
 	}
 	p.mu.Lock()
 	defer p.pending.Done()
@@ -426,9 +413,8 @@ type Prompt struct {
 	// Launch is the effective launch configuration of the agent's role,
 	// resolved by agent.ResolveLaunch as for a Working turn. The zero value
 	// inherits every native default.
-	Launch         agent.LaunchConfig
-	Telemetry      *agent.ClaudeTelemetry      `json:"-"`
-	CodexTelemetry *agent.CodexTelemetryTarget `json:"-"`
+	Launch    agent.LaunchConfig
+	Telemetry *agent.ClaudeTelemetry `json:"-"`
 }
 
 // sessionMeta carries a launch's explicit overrides to the adapter.
@@ -538,23 +524,13 @@ func (p *Pool) Run(ctx context.Context, req Prompt, emit func(Update), onStart f
 			key = fmt.Sprintf("%s\x00otel:%x", key, digest)
 		}
 	}
-	if req.CodexTelemetry != nil {
-		if req.Harness != "Codex" || req.Telemetry != nil {
-			return Result{}, errors.New("invalid Codex ACP telemetry selection")
-		}
-		if key != "" {
-			target := req.CodexTelemetry
-			digest := sha256.Sum256([]byte(target.Home + "\x00" + target.Config.Endpoint + "\x00" + target.Token))
-			key = fmt.Sprintf("%s\x00codex-otel:%x", key, digest)
-		}
-	}
 	var session *acpChatSession
 	var reused bool
 	if strings.HasPrefix(req.FollowUp, "/") {
 		session, err = p.acquireCommandSession(key, strings.TrimPrefix(strings.Fields(req.FollowUp)[0], "/"))
 		reused = err == nil
 	} else {
-		session, reused, err = p.acquireConfigured(ctx, key, req.Harness, req.NativePath, req.Directory, req.ResumeSessionID, req.Model, meta, req.CodexTelemetry, req.Telemetry)
+		session, reused, err = p.acquireConfigured(ctx, key, req.Harness, req.NativePath, req.Directory, req.ResumeSessionID, req.Model, meta, req.Telemetry)
 	}
 	if err != nil {
 		return Result{}, err
