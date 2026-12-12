@@ -2,6 +2,8 @@
 
 Date: 2026-12-12. Revision: PR #168 after migration 042. Scope: the M2 management epic [#192](https://github.com/anvh2/agentic-engineering/issues/192) and issues #193 to #197.
 
+Follow-up: the [M1 extensibility hardening proposal](../m1-extensibility-hardening.md) measures the lock and the change callback that this audit left unmeasured, and decides what M1 changes.
+
 The audit read the code and the tests; nothing was run natively. Paths are under `app/internal/` unless they say otherwise. It proposes no M2 implementation, only the smallest changes each capability would need.
 
 **M1 is not complete.** Runtime stability rests on hermetic evidence only: race, integration and tagged suites, recovery tests and migration checks on copies. Native acceptance of the simplified runtime and Benchmark V1.1 have not run. Both need an independent reviewer and the owner's approval for paid inference.
