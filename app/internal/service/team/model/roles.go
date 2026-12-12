@@ -26,19 +26,6 @@ type RoleDefinition struct {
 	Checksum     string
 }
 
-// RoleRecord is a stored role with its source identity.
-type RoleRecord struct {
-	Name         string `json:"name"`
-	Instructions string `json:"instructions"`
-	Origin       string `json:"origin"`
-	SourceID     string `json:"sourceId"`
-	StableID     string `json:"stableId"`
-	Version      string `json:"version"`
-	Revision     string `json:"revision"`
-	Checksum     string `json:"checksum"`
-	Retired      bool   `json:"retired"`
-}
-
 // RoleSyncResult counts what one sync changed. Conflicts names pack roles that
 // were skipped because a custom role already uses the name.
 type RoleSyncResult struct {

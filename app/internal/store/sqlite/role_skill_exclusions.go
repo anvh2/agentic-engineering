@@ -7,21 +7,22 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+
+	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 var roleSkillName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
 
 // RoleSkillExclusions returns explicit preferences; omitted skills inherit.
 func (s *Store) RoleSkillExclusions(ctx context.Context, role, harness string) ([]string, error) {
-	var stored string
-	err := s.db.QueryRowContext(ctx, "SELECT skill_exclusions FROM roles WHERE name = ?", role).Scan(&stored)
-	if err == sql.ErrNoRows {
-		return []string{}, nil
-	}
+	record, found, err := findRole(ctx, s.orm, role)
 	if err != nil {
 		return nil, err
 	}
-	exclusions, err := decodeSkillExclusions(stored)
+	if !found {
+		return []string{}, nil
+	}
+	exclusions, err := decodeSkillExclusions(record.SkillExclusions)
 	if err != nil {
 		return nil, err
 	}
@@ -46,11 +47,12 @@ func (s *Store) SaveRoleSkillExclusions(ctx context.Context, role, harness strin
 		}
 	}
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		var stored string
-		if err := tx.QueryRowContext(ctx, "SELECT skill_exclusions FROM roles WHERE name = ? AND retired = 0", role).Scan(&stored); err != nil {
-			return err
+		var record team.RoleRecord
+		roles := team.NewRoleRecordQuerySet(ctx, bind(tx)).NameEq(role).RetiredEq(false)
+		if err := roles.One(&record); err != nil {
+			return missing(err)
 		}
-		exclusions, err := decodeSkillExclusions(stored)
+		exclusions, err := decodeSkillExclusions(record.SkillExclusions)
 		if err != nil {
 			return err
 		}
@@ -66,8 +68,7 @@ func (s *Store) SaveRoleSkillExclusions(ctx context.Context, role, harness strin
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, "UPDATE roles SET skill_exclusions = ? WHERE name = ?", string(encoded), role)
-		return err
+		return team.NewRoleRecordQuerySet(ctx, bind(tx)).NameEq(role).GetUpdater().SetSkillExclusions(string(encoded)).Update()
 	})
 }
 
