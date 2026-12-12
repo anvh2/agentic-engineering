@@ -8,8 +8,8 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
-  checks:
-    name: Project checks
+  static-checks:
+    name: Build, lint and security
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,7 +17,7 @@ jobs:
           fetch-depth: 1
       - uses: actions/setup-go@v5
         with:
-          go-version: 1.26.11
+          go-version-file: app/go.mod
           cache-dependency-path: app/go.sum
       - uses: actions/setup-node@v4
         with:
@@ -45,9 +45,6 @@ jobs:
           GOTOOLCHAIN: local
         run: |
           go vet ./...
-          # The execution suite alone runs for more than Go's default 10
-          # minutes under -race (D-14); a timeout still fails the step.
-          go test -race -timeout 45m ./...
           go test -race -timeout 60m -tags integration ./tests/...
           go vet -tags nativeacceptance ./tests/...
           go vet -tags agentmock . ./cmd/... ./tests/mockisolation
@@ -81,3 +78,69 @@ jobs:
           source_dir="$(mktemp -d)"
           git -C .. archive HEAD app | tar -x -C "$source_dir"
           go run github.com/zricethezav/gitleaks/v8@v8.30.1 dir --redact=100 --no-banner "$source_dir/app"
+  race-tests:
+    name: Go race shard ${{ matrix.shard }}/4
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: app/go.mod
+          cache-dependency-path: app/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build frontend assets
+        working-directory: app/frontend
+        run: |
+          npm ci
+          npm run build
+      - name: Run race shard
+        working-directory: app
+        shell: bash
+        env:
+          GOTOOLCHAIN: local
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          execution="$(go list ./tests/execution)"
+          go list ./... > "$RUNNER_TEMP/go-packages"
+          awk -v execution="$execution" -v shard="$SHARD" '
+            $0 != execution { if (n++ % 4 == shard - 1) print }
+          ' "$RUNNER_TEMP/go-packages" > "$RUNNER_TEMP/shard-packages"
+          if [[ -s "$RUNNER_TEMP/shard-packages" ]]; then
+            xargs go test -race -timeout 45m < "$RUNNER_TEMP/shard-packages"
+          fi
+
+          # Split the slow execution package by top-level test, not package.
+          # All subtests stay with their parent; include examples and fuzz seeds.
+          go test -race -list '.' ./tests/execution > "$RUNNER_TEMP/execution-list"
+          LC_ALL=C awk '/^(Test|Example|Fuzz)[[:alnum:]_]*$/ && $0 != "TestMain"' \
+            "$RUNNER_TEMP/execution-list" | LC_ALL=C sort -u > "$RUNNER_TEMP/execution-tests"
+          test -s "$RUNNER_TEMP/execution-tests"
+          pattern="$(awk -v shard="$SHARD" '
+            (NR-1)%4 == shard-1 { printf "%s%s", sep, $0; sep="|" }
+          ' "$RUNNER_TEMP/execution-tests")"
+          test -n "$pattern"
+          echo "Execution tests: $pattern"
+          go test -race -timeout 45m -run "^($pattern)$" ./tests/execution
+  checks:
+    name: Project checks
+    runs-on: ubuntu-latest
+    if: ${{ always() }}
+    needs: [static-checks, race-tests]
+    steps:
+      - name: Require all checks
+        env:
+          STATIC_RESULT: ${{ needs.static-checks.result }}
+          RACE_RESULT: ${{ needs.race-tests.result }}
+        run: |
+          test "$STATIC_RESULT" = success
+          test "$RACE_RESULT" = success
