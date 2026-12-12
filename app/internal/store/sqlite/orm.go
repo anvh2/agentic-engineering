@@ -27,6 +27,14 @@ var queryBuilder = sync.OnceValue(func() *gorm.DB {
 	return db
 })
 
+// optional stores an empty text as NULL.
+func optional(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
+}
+
 // bind returns a query builder that runs on pool.
 func bind(pool gorm.ConnPool) *gorm.DB {
 	// A session with a context owns its statement, so setting the pool does not

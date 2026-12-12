@@ -294,3 +294,26 @@ func TestSettingsClosedKeySetAndValues(t *testing.T) {
 		t.Fatalf("defaults = %+v, %v", got, err)
 	}
 }
+
+// A saved path replaces the one of the same harness and leaves the others.
+func TestHarnessPathsAreSavedPerHarness(t *testing.T) {
+	ctx := context.Background()
+	db, err := OpenStore(ctx, filepath.Join(t.TempDir(), "paths.sqlite"), DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.SaveHarnessPaths(ctx, map[string]string{"Claude": "/bin/claude", "Codex": "/bin/codex"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveHarnessPaths(ctx, map[string]string{"Claude": "/opt/claude"}); err != nil {
+		t.Fatal(err)
+	}
+	paths, err := db.HarnessPaths(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(paths) != 2 || paths["Claude"] != "/opt/claude" || paths["Codex"] != "/bin/codex" {
+		t.Fatalf("harness paths = %v", paths)
+	}
+}

@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"errors"
 
+	"gorm.io/gorm/clause"
+
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -110,8 +113,14 @@ func (s *Store) SaveExecution(ctx context.Context, cp wfmodel.ExecutionCheckpoin
 		}
 		// A conversation belongs to the issue, not the replaceable generation.
 		// Persist it in the same transaction as the first execution checkpoint.
-		if _, err := tx.ExecContext(ctx, `INSERT INTO conversations(kind, issue_id, created_at, updated_at)
-			VALUES ('ISSUE', ?, ?, ?) ON CONFLICT(issue_id) WHERE issue_id IS NOT NULL DO NOTHING`, issueID, utcNow(), utcNow()); err != nil {
+		now := utcNow()
+		conversation := collmodel.ConversationRow{
+			Kind:      collmodel.ConversationIssue,
+			IssueID:   &issueID,
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+		if err := conversation.Create(bind(tx).WithContext(ctx).Clauses(oneIssueConversation).Omit("repository_dir", "last_session")); err != nil {
 			return err
 		}
 		// A Done issue stays Done until the Director reopens it: after a manual
@@ -172,4 +181,12 @@ func (s *Store) LinkExecutionRun(ctx context.Context, uid string, attempt int, t
 		return store.ErrTurnRunning
 	}
 	return err
+}
+
+// oneIssueConversation keeps the conversation an issue already has. The target
+// condition matches the partial unique index.
+var oneIssueConversation = clause.OnConflict{
+	Columns:     []clause.Column{{Name: "issue_id"}},
+	TargetWhere: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "issue_id IS NOT NULL"}}},
+	DoNothing:   true,
 }

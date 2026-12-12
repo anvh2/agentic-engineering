@@ -257,3 +257,27 @@ func TestConcurrentAgentDeletionNeverOrphansAParticipant(t *testing.T) {
 	}
 	t.Logf("participant first: %d, delete first: %d", kept, deleted)
 }
+
+// A deactivated agent leaves the Team list and stays in the inactive one, also
+// after its profile is saved again.
+func TestDeactivatedAgentsStayInactiveWhenSavedAgain(t *testing.T) {
+	ctx := t.Context()
+	db := reopenTeam(t, filepath.Join(t.TempDir(), "team.sqlite"), nil)
+	const uid = "00000000-0000-4000-8000-000000000001"
+	saveAgent(t, db, uid, "andrew")
+	if err := db.SetTeamAgentActive(ctx, uid, false); err != nil {
+		t.Fatal(err)
+	}
+	saveAgent(t, db, uid, "andrew")
+	active, err := db.TeamAgents(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inactive, err := db.InactiveTeamAgents(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(active) != 0 || len(inactive) != 1 || inactive[0].ID != uid {
+		t.Fatalf("active = %+v, inactive = %+v", active, inactive)
+	}
+}

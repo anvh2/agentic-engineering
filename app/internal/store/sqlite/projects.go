@@ -28,14 +28,18 @@ func (s *Store) SaveWorkingProjects(ctx context.Context, projects []projectmodel
 	})
 }
 
-// replaceProject keeps the creation time of an existing project.
-var replaceProject = clause.OnConflict{
-	Columns:   []clause.Column{{Name: "id"}},
-	DoUpdates: clause.AssignmentColumns([]string{"name", "description"}),
-}
-
-// keepRepository leaves a registered checkout as it is.
-var keepRepository = clause.OnConflict{Columns: []clause.Column{{Name: "canonical_id"}}, DoNothing: true}
+var (
+	// replaceProject keeps the creation time of an existing project.
+	replaceProject = clause.OnConflict{
+		Columns:   []clause.Column{{Name: "id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"name", "description"}),
+	}
+	// keepRepository leaves a registered checkout as it is.
+	keepRepository = clause.OnConflict{
+		Columns:   []clause.Column{{Name: "canonical_id"}},
+		DoNothing: true,
+	}
+)
 
 func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectmodel.Project) error {
 	db := bind(tx)

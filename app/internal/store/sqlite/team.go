@@ -25,7 +25,7 @@ func (s *Store) InactiveTeamAgents(ctx context.Context) ([]team.Profile, error) 
 	return s.teamAgents(ctx, team.AgentInactive)
 }
 
-func (s *Store) teamAgents(ctx context.Context, status string) ([]team.Profile, error) {
+func (s *Store) teamAgents(ctx context.Context, status team.AgentStatus) ([]team.Profile, error) {
 	var agents []team.Agent
 	if err := team.NewAgentQuerySet(ctx, s.orm).StatusEq(status).OrderAscByID().All(&agents); err != nil {
 		return nil, err
@@ -96,7 +96,7 @@ func saveTeamAgent(ctx context.Context, tx *sql.Tx, profile team.Profile) error 
 	profile.Assigned = append([]string{}, profile.Assigned...)
 	profile.AssignedGroups = append([]string{}, profile.AssignedGroups...)
 	if !validUID(profile.ID) {
-		if _, err := agentKey(ctx, tx, profile.ID); errors.Is(err, store.ErrMissing) {
+		if _, err := agentKey(ctx, bind(tx), profile.ID); errors.Is(err, store.ErrMissing) {
 			return store.ErrStale
 		} else if err != nil {
 			return fmt.Errorf("check existing legacy agent: %w", err)
@@ -152,7 +152,7 @@ const runningPhases = `('PREPARING','IMPLEMENTING','REVIEWING','REVISING','RESPO
 // execution cannot be deactivated.
 func (s *Store) SetTeamAgentActive(ctx context.Context, uid string, active bool) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		id, err := agentKey(ctx, tx, uid)
+		id, err := agentKey(ctx, bind(tx), uid)
 		if err != nil {
 			return err
 		}
@@ -174,7 +174,7 @@ func (s *Store) SetTeamAgentActive(ctx context.Context, uid string, active bool)
 // runs in the same write transaction as the delete.
 func (s *Store) DeleteTeamAgent(ctx context.Context, uid string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		id, err := agentKey(ctx, tx, uid)
+		id, err := agentKey(ctx, bind(tx), uid)
 		if err != nil {
 			return err
 		}
@@ -200,9 +200,9 @@ func (s *Store) DeleteTeamAgent(ctx context.Context, uid string) error {
 	})
 }
 
-func agentKey(ctx context.Context, tx *sql.Tx, uid string) (int64, error) {
+func agentKey(ctx context.Context, db *gorm.DB, uid string) (int64, error) {
 	var agent team.Agent
-	err := team.NewAgentQuerySet(ctx, bind(tx)).UIDEq(uid).One(&agent)
+	err := team.NewAgentQuerySet(ctx, db).UIDEq(uid).One(&agent)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return 0, store.ErrMissing
 	}

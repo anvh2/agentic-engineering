@@ -22,12 +22,30 @@ func (s *Store) RequireRecipient(ctx context.Context, objectiveID, username stri
 }
 
 func (s *Store) FindMessageReplay(ctx context.Context, objectiveID, from, key string) (collmodel.Message, string, error) {
-	message := collmodel.Message{ObjectiveID: objectiveID, From: from}
-	var digest string
-	err := s.queries.QueryRowContext(ctx, `SELECT seq, id, to_username, body, created_at, body_sha256 FROM messages
-        WHERE generation = ? AND from_username = ? AND idempotency_key = ? AND kind <> 'CHAT'`, objectiveID, from, key).
-		Scan(&message.Seq, &message.ID, &message.To, &message.Body, scanTime(&message.CreatedAt), &digest)
-	return message, digest, missing(err)
+	var row collmodel.MessageRow
+	err := collmodel.NewMessageRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).FromUsernameEq(from).
+		IdempotencyKeyEq(key).KindNe(collmodel.MessageChat).One(&row)
+	if err != nil {
+		return collmodel.Message{ObjectiveID: objectiveID, From: from}, "", missing(err)
+	}
+	message, err := mailOf(objectiveID, row)
+	return message, row.BodySHA256, err
+}
+
+func mailOf(objectiveID string, row collmodel.MessageRow) (collmodel.Message, error) {
+	created, err := parseTS(row.CreatedAt)
+	if err != nil {
+		return collmodel.Message{}, err
+	}
+	return collmodel.Message{
+		Seq:         row.Seq,
+		ID:          row.ID,
+		ObjectiveID: objectiveID,
+		From:        row.FromUsername,
+		To:          row.ToUsername,
+		Body:        row.Body,
+		CreatedAt:   created,
+	}, nil
 }
 
 // FindIssueMessageReplay implements store.Messages.
@@ -52,11 +70,11 @@ func (s *Store) InsertMessage(ctx context.Context, input collmodel.MessageInsert
 	if input.Binding != nil {
 		issueUID, attempt = input.Binding.IssueUID, input.Binding.Attempt
 	}
-	kind, verdict, summary, verification := "MAIL", any(nil), "", ""
+	kind, verdict, summary, verification := collmodel.MessageMail, any(nil), "", ""
 	if input.Review != nil {
-		kind, verdict, summary, verification = "REVIEW", string(input.Review.Verdict), input.Review.Summary, input.Review.Verification
+		kind, verdict, summary, verification = collmodel.MessageReview, string(input.Review.Verdict), input.Review.Summary, input.Review.Verification
 	} else if strings.HasPrefix(input.Key, collmodel.HandoffKeyPrefix) {
-		kind = "HANDOFF"
+		kind = collmodel.MessageHandoff
 	}
 	res, err := s.queries.ExecContext(ctx, `INSERT INTO messages(id, conversation_id, kind, generation, execution_attempt_id, from_username,
 		from_turn_id, to_username, body, body_sha256, idempotency_key, verdict, summary, verification, created_at)
@@ -93,29 +111,33 @@ func (s *Store) AdvanceReadCursor(ctx context.Context, participantID string, seq
 }
 
 func (s *Store) ListInbox(ctx context.Context, principal runtimemodel.Principal, after int64, limit int) ([]collmodel.Message, error) {
-	return s.listMessages(ctx, principal.ObjectiveID, `SELECT seq, id, from_username, to_username, body, created_at FROM messages
-        WHERE generation = ? AND kind <> 'CHAT' AND seq > ? AND from_username <> ? AND (to_username = '' OR to_username = ?)
-        ORDER BY seq LIMIT ?`, principal.ObjectiveID, after, principal.Username, principal.Username, limit)
+	inbox := s.mail(ctx, principal.ObjectiveID, after).
+		FromUsernameNe(principal.Username).ToUsernameIn("", principal.Username)
+	return listMail(principal.ObjectiveID, inbox.Limit(limit))
 }
 
 func (s *Store) ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]collmodel.Message, error) {
-	return s.listMessages(ctx, objectiveID, `SELECT seq, id, from_username, to_username, body, created_at FROM messages
-        WHERE generation = ? AND kind <> 'CHAT' AND seq > ? ORDER BY seq LIMIT ?`, objectiveID, after, limit)
+	return listMail(objectiveID, s.mail(ctx, objectiveID, after).Limit(limit))
 }
 
-func (s *Store) listMessages(ctx context.Context, objectiveID, query string, args ...any) (_ []collmodel.Message, err error) {
-	rows, err := s.queries.QueryContext(ctx, query, args...)
-	if err != nil {
+// mail selects an execution's mailbox after a cursor, oldest first.
+func (s *Store) mail(ctx context.Context, objectiveID string, after int64) collmodel.MessageRowQuerySet {
+	return collmodel.NewMessageRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).KindNe(collmodel.MessageChat).
+		SeqGt(after).OrderAscBySeq()
+}
+
+func listMail(objectiveID string, query collmodel.MessageRowQuerySet) ([]collmodel.Message, error) {
+	var rows []collmodel.MessageRow
+	if err := query.All(&rows); err != nil {
 		return nil, err
 	}
-	defer func() { err = finishRows(rows, "close message rows", err) }()
 	var messages []collmodel.Message
-	for rows.Next() {
-		m := collmodel.Message{ObjectiveID: objectiveID}
-		if err := rows.Scan(&m.Seq, &m.ID, &m.From, &m.To, &m.Body, scanTime(&m.CreatedAt)); err != nil {
+	for _, row := range rows {
+		message, err := mailOf(objectiveID, row)
+		if err != nil {
 			return nil, err
 		}
-		messages = append(messages, m)
+		messages = append(messages, message)
 	}
-	return messages, rows.Err()
+	return messages, nil
 }

@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"slices"
 
+	"gorm.io/gorm/clause"
+
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 )
 
@@ -64,29 +66,37 @@ func (s *Store) attachDeliveries(ctx context.Context, messages []collmodel.Conve
 		return nil
 	}
 	index := make(map[int64]int, len(messages))
-	args := make([]any, len(messages))
-	marks := make([]byte, 0, 2*len(messages))
+	seqs := make([]int64, len(messages))
 	for i, m := range messages {
-		index[m.Seq], args[i] = i, m.Seq
-		if i > 0 {
-			marks = append(marks, ',')
-		}
-		marks = append(marks, '?')
+		index[m.Seq], seqs[i] = i, m.Seq
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT message_seq, recipient_username, status, coalesce(turn_id, ''), error
-		FROM message_deliveries WHERE message_seq IN (`+string(marks)+`) ORDER BY message_seq, id`, args...)
+	var rows []collmodel.MessageDeliveryRow
+	err := collmodel.NewMessageDeliveryRowQuerySet(ctx, s.orm).MessageSeqIn(seqs...).
+		OrderAscByMessageSeq().OrderAscByID().All(&rows)
 	if err != nil {
 		return err
 	}
-	for rows.Next() {
-		var d collmodel.MessageDelivery
-		if err := rows.Scan(&d.MessageSeq, &d.Recipient, &d.Status, &d.TurnID, &d.Error); err != nil {
-			return finishRows(rows, "close message deliveries", err)
+	for _, row := range rows {
+		delivery := collmodel.MessageDelivery{
+			MessageSeq: row.MessageSeq,
+			Recipient:  row.RecipientUsername,
+			Status:     row.Status,
+			Error:      row.Error,
 		}
-		m := &messages[index[d.MessageSeq]]
-		m.Deliveries = append(m.Deliveries, d)
+		if row.TurnID != nil {
+			delivery.TurnID = *row.TurnID
+		}
+		m := &messages[index[row.MessageSeq]]
+		m.Deliveries = append(m.Deliveries, delivery)
 	}
-	return finishRows(rows, "close message deliveries", rows.Err())
+	return nil
+}
+
+// replaceDelivery keeps one state per message and recipient, and the time the
+// message was first queued.
+var replaceDelivery = clause.OnConflict{
+	Columns:   []clause.Column{{Name: "message_seq"}, {Name: "recipient_username"}},
+	DoUpdates: clause.AssignmentColumns([]string{"status", "turn_id", "error", "updated_at"}),
 }
 
 // SaveMessageDeliveries records, in one transaction, the delivery state of
@@ -94,15 +104,21 @@ func (s *Store) attachDeliveries(ctx context.Context, messages []collmodel.Conve
 // a later call replaces it.
 func (s *Store) SaveMessageDeliveries(ctx context.Context, deliveries []collmodel.MessageDelivery) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		db := bind(tx)
 		for _, d := range deliveries {
 			at := utcNow()
 			// Only a delivery that carried a turn names one; a replay that queues
 			// the message again keeps the turn that last carried it out of view.
-			if _, err := tx.ExecContext(ctx, `INSERT INTO message_deliveries(message_seq, recipient_username, status, turn_id, error, created_at, updated_at)
-				VALUES (?, ?, ?, nullif(?, ''), ?, ?, ?)
-				ON CONFLICT(message_seq, recipient_username) DO UPDATE SET status = excluded.status,
-					turn_id = excluded.turn_id, error = excluded.error, updated_at = excluded.updated_at`,
-				d.MessageSeq, d.Recipient, d.Status, d.TurnID, d.Error, at, at); err != nil {
+			row := collmodel.MessageDeliveryRow{
+				MessageSeq:        d.MessageSeq,
+				RecipientUsername: d.Recipient,
+				Status:            d.Status,
+				TurnID:            optional(d.TurnID),
+				Error:             d.Error,
+				CreatedAt:         at,
+				UpdatedAt:         at,
+			}
+			if err := row.Create(db.WithContext(ctx).Clauses(replaceDelivery)); err != nil {
 				return err
 			}
 		}
