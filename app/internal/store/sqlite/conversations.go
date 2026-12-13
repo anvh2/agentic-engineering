@@ -19,8 +19,7 @@ const visibleConversation = `WITH visible AS (
 		CASE WHEN m.from_username = 'human' THEN m.idempotency_key ELSE '' END AS request_id,
 		coalesce(p.agent_name, '') AS from_name, coalesce(p.agent, '') AS from_harness, coalesce(p.duty, '') AS from_duty
 	FROM issues i
-	JOIN conversations c ON c.issue_id = i.id
-	JOIN messages m ON m.conversation_id = c.id
+	JOIN messages m ON m.issue_id = i.id
 	LEFT JOIN execution_attempts ea ON ea.id = m.execution_attempt_id
 	LEFT JOIN execution_participants p ON p.generation = m.generation AND p.username = m.from_username
 	WHERE i.uid = ?

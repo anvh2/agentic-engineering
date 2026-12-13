@@ -29,7 +29,7 @@ func (s *Store) RequireRecipient(ctx context.Context, objectiveID, username stri
 func (s *Store) FindMessageReplay(ctx context.Context, objectiveID, from, key string) (collmodel.Message, string, error) {
 	var row collmodel.MessageRow
 	err := collmodel.NewMessageRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).FromUsernameEq(from).
-		IdempotencyKeyEq(key).KindNe(collmodel.MessageChat).One(&row)
+		IdempotencyKeyEq(key).One(&row)
 	if err != nil {
 		return collmodel.Message{ObjectiveID: objectiveID, From: from}, "", missing(err)
 	}
@@ -57,17 +57,18 @@ func mailOf(objectiveID string, row collmodel.MessageRow) (collmodel.Message, er
 func (s *Store) FindIssueMessageReplay(ctx context.Context, issueUID, key string) (collmodel.Message, error) {
 	message := collmodel.Message{From: directorUsername}
 	err := s.queries.QueryRowContext(ctx, `SELECT m.seq, m.id, m.generation, m.to_username, m.body, m.created_at
-		FROM messages m JOIN conversations c ON c.id = m.conversation_id JOIN issues i ON i.id = c.issue_id
-		WHERE i.uid = ? AND m.from_username = ? AND m.idempotency_key = ? AND m.kind <> 'CHAT'`, issueUID, directorUsername, key).
+		FROM messages m JOIN issues i ON i.id = m.issue_id
+		WHERE i.uid = ? AND m.from_username = ? AND m.idempotency_key = ?`, issueUID, directorUsername, key).
 		Scan(&message.Seq, &message.ID, &message.ObjectiveID, &message.To, &message.Body, scanTime(&message.CreatedAt))
 	return message, missing(err)
 }
 
-// InsertMessage records the conversation, kind and attempt a message belongs
-// to in the same statement that creates it, so the attribution is never
-// revised. The conversation is the one of the issue that owns the generation.
-// A Director message takes the attempt it names. An agent message takes the
-// attempt of the turn that wrote it.
+// InsertMessage records the issue, kind and attempt a message belongs to in
+// the same statement that creates it, so the attribution is never revised. The
+// issue is the one that owns the generation. A Director message takes the
+// attempt it names. An agent message takes the attempt of the turn that wrote
+// it. A review's structured evidence is written with its notice message; the
+// caller's transaction makes the two one change.
 func (s *Store) InsertMessage(ctx context.Context, input collmodel.MessageInsert) (int64, error) {
 	m := input.Message
 	var issueUID string
@@ -75,23 +76,23 @@ func (s *Store) InsertMessage(ctx context.Context, input collmodel.MessageInsert
 	if input.Binding != nil {
 		issueUID, attempt = input.Binding.IssueUID, input.Binding.Attempt
 	}
-	kind, verdict, summary, verification := collmodel.MessageMail, any(nil), "", ""
+	kind := collmodel.MessageMail
 	if input.Review != nil {
-		kind, verdict, summary, verification = collmodel.MessageReview, string(input.Review.Verdict), input.Review.Summary, input.Review.Verification
+		kind = collmodel.MessageReview
 	} else if strings.HasPrefix(input.Key, collmodel.HandoffKeyPrefix) {
 		kind = collmodel.MessageHandoff
 	}
-	res, err := s.queries.ExecContext(ctx, `INSERT INTO messages(id, conversation_id, kind, generation, execution_attempt_id, from_username,
-		from_turn_id, to_username, body, body_sha256, idempotency_key, verdict, summary, verification, created_at)
-		SELECT ?1, c.id, ?2, ?3,
+	res, err := s.queries.ExecContext(ctx, `INSERT INTO messages(id, issue_id, kind, generation, execution_attempt_id, from_username,
+		from_turn_id, to_username, body, body_sha256, idempotency_key, created_at)
+		SELECT ?1, i.id, ?2, ?3,
 			coalesce((SELECT ea.id FROM execution_attempts ea WHERE ea.execution_id = e.id AND ea.number = nullif(?4, 0)),
 				(SELECT t.attempt_id FROM execution_turns t WHERE t.id = ?5)),
-			?6, ?5, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14
-		FROM executions e JOIN issues i ON i.id = e.issue_id JOIN conversations c ON c.issue_id = e.issue_id
+			?6, ?5, ?7, ?8, ?9, ?10, ?11
+		FROM executions e JOIN issues i ON i.id = e.issue_id JOIN issue_conversations c ON c.issue_id = e.issue_id
 		WHERE e.id = (SELECT execution_id FROM execution_participants WHERE generation = ?3 LIMIT 1)
-		  AND (?15 = '' OR i.uid = ?15)`,
+		  AND (?12 = '' OR i.uid = ?12)`,
 		m.ID, kind, m.ObjectiveID, attempt, input.TurnID, m.From, m.To, m.Body, input.Digest, input.Key,
-		verdict, summary, verification, m.CreatedAt.Format(time.RFC3339Nano), issueUID)
+		m.CreatedAt.Format(time.RFC3339Nano), issueUID)
 	if err != nil {
 		return 0, err
 	}
@@ -101,7 +102,11 @@ func (s *Store) InsertMessage(ctx context.Context, input collmodel.MessageInsert
 		}
 		return 0, err
 	}
-	return res.LastInsertId()
+	seq, err := res.LastInsertId()
+	if err != nil || input.Review == nil {
+		return seq, err
+	}
+	return seq, s.insertReview(ctx, *input.Review, input.TurnID, seq)
 }
 
 func (s *Store) ReadCursor(ctx context.Context, participantID string) (int64, error) {
@@ -127,8 +132,7 @@ func (s *Store) ListMessages(ctx context.Context, objectiveID string, after int6
 
 // mail selects an execution's mailbox after a cursor, oldest first.
 func (s *Store) mail(ctx context.Context, objectiveID string, after int64) collmodel.MessageRowQuerySet {
-	return collmodel.NewMessageRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).KindNe(collmodel.MessageChat).
-		SeqGt(after).OrderAscBySeq()
+	return collmodel.NewMessageRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).SeqGt(after).OrderAscBySeq()
 }
 
 func listMail(objectiveID string, query collmodel.MessageRowQuerySet) ([]collmodel.Message, error) {

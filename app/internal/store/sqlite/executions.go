@@ -121,14 +121,8 @@ func (s *Store) SaveExecution(ctx context.Context, cp wfmodel.ExecutionCheckpoin
 		}
 		// A conversation belongs to the issue, not the replaceable generation.
 		// Persist it in the same transaction as the first execution checkpoint.
-		now := utcNow()
-		conversation := collmodel.ConversationRow{
-			Kind:      collmodel.ConversationIssue,
-			IssueID:   &issueID,
-			CreatedAt: now,
-			UpdatedAt: now,
-		}
-		if err := conversation.Create(db.WithContext(ctx).Clauses(oneIssueConversation).Omit("repository_dir", "last_session")); err != nil {
+		conversation := collmodel.IssueConversationRow{IssueID: issueID, UID: cp.IssueUID, CreatedAt: utcNow()}
+		if err := conversation.Create(db.WithContext(ctx).Clauses(oneIssueConversation)); err != nil {
 			return err
 		}
 		// A Done issue stays Done until the Director reopens it: after a manual
@@ -191,12 +185,10 @@ func (s *Store) LinkExecutionRun(ctx context.Context, uid string, attempt int, t
 	return err
 }
 
-// oneIssueConversation keeps the conversation an issue already has. The target
-// condition matches the partial unique index.
+// oneIssueConversation keeps the conversation an issue already has.
 var oneIssueConversation = clause.OnConflict{
-	Columns:     []clause.Column{{Name: "issue_id"}},
-	TargetWhere: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "issue_id IS NOT NULL"}}},
-	DoNothing:   true,
+	Columns:   []clause.Column{{Name: "issue_id"}},
+	DoNothing: true,
 }
 
 // advanceAttempt keeps the start and the request of an attempt that exists.

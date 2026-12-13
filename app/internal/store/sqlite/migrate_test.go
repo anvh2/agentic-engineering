@@ -129,24 +129,24 @@ var seedReleasedV37 = []string{
 func TestUpgradeFromV37KeepsWorkAndItsHistory(t *testing.T) {
 	db := upgradeFrom(t, 37, seedReleasedV37...)
 	for query, want := range map[string]string{
-		`SELECT description FROM issues WHERE uid = 'i1'`:                                                       "Do it\n\n## Acceptance criteria\n\nIt works",
-		`SELECT generation || ' ' || phase || ' ' || (accepted_at IS NULL) FROM executions WHERE uid = 'e1'`:    "obj_1 IN_REVIEW 1",
-		`SELECT generation || ' ' || phase || ' ' || (accepted_at IS NULL) FROM executions WHERE uid = 'e2'`:    "obj_2 ACCEPTED 0",
-		`SELECT json_extract(context_snapshots, '$.ASSIGNEE.agentId') FROM executions WHERE uid = 'e1'`:         "a1",
-		`SELECT json_extract(checkpoint, '$.view.submission') FROM executions WHERE uid = 'e1'`:                 "the work is ready",
-		`SELECT json_extract(checkpoint, '$.checkouts[0].dir') FROM executions WHERE uid = 'e1'`:                "/w",
-		`SELECT state FROM execution_sessions WHERE id = 'ses_1'`:                                               "ACTIVE",
-		`SELECT state FROM execution_sessions WHERE id = 'ses_2'`:                                               "CLOSED",
-		`SELECT native_session_id FROM execution_sessions WHERE id = 'ses_1'`:                                   "native-1",
-		`SELECT count(*) FROM execution_turns WHERE attempt_id IS NOT NULL`:                                     "2",
-		`SELECT group_concat(body, ',') FROM (SELECT body FROM messages WHERE kind <> 'CHAT' ORDER BY seq)`:     "go,ready",
-		`SELECT body FROM messages WHERE kind = 'CHAT'`:                                                         "hi",
-		`SELECT count(DISTINCT issue_id) || ' ' || count(*) FROM conversations WHERE kind = 'ISSUE'`:            "2 2",
-		`SELECT turn_id || ' ' || uncached_input || ' ' || output || ' ' || cost_usd_estimate FROM usage`:       "trn_1 100 20 0.5",
-		`SELECT issue_prefix FROM projects WHERE id = 'p1'`:                                                     "P",
-		`SELECT integrity_check FROM pragma_integrity_check`:                                                    "ok",
-		`SELECT count(*) FROM pragma_foreign_key_check`:                                                         "0",
-		`SELECT count(*) FROM sqlite_master WHERE name IN ('tasks', 'objectives', 'turns', 'working_projects')`: "0",
+		`SELECT description FROM issues WHERE uid = 'i1'`:                                                         "Do it\n\n## Acceptance criteria\n\nIt works",
+		`SELECT generation || ' ' || phase || ' ' || (accepted_at IS NULL) FROM executions WHERE uid = 'e1'`:      "obj_1 IN_REVIEW 1",
+		`SELECT generation || ' ' || phase || ' ' || (accepted_at IS NULL) FROM executions WHERE uid = 'e2'`:      "obj_2 ACCEPTED 0",
+		`SELECT json_extract(context_snapshots, '$.ASSIGNEE.agentId') FROM executions WHERE uid = 'e1'`:           "a1",
+		`SELECT json_extract(checkpoint, '$.view.submission') FROM executions WHERE uid = 'e1'`:                   "the work is ready",
+		`SELECT json_extract(checkpoint, '$.checkouts[0].dir') FROM executions WHERE uid = 'e1'`:                  "/w",
+		`SELECT state FROM execution_sessions WHERE id = 'ses_1'`:                                                 "ACTIVE",
+		`SELECT state FROM execution_sessions WHERE id = 'ses_2'`:                                                 "CLOSED",
+		`SELECT native_session_id FROM execution_sessions WHERE id = 'ses_1'`:                                     "native-1",
+		`SELECT count(*) FROM execution_turns WHERE attempt_id IS NOT NULL`:                                       "2",
+		`SELECT group_concat(body, ',') FROM (SELECT body FROM messages ORDER BY seq)`:                            "go,ready",
+		`SELECT body FROM chat_messages`:                                                                          "hi",
+		`SELECT count(DISTINCT issue_id) || ' ' || count(*) FROM issue_conversations`:                             "2 2",
+		`SELECT turn_id || ' ' || uncached_input || ' ' || output || ' ' || cost_usd_estimate FROM usage_records`: "trn_1 100 20 0.5",
+		`SELECT issue_prefix FROM projects WHERE id = 'p1'`:                                                       "P",
+		`SELECT integrity_check FROM pragma_integrity_check`:                                                      "ok",
+		`SELECT count(*) FROM pragma_foreign_key_check`:                                                           "0",
+		`SELECT count(*) FROM sqlite_master WHERE name IN ('tasks', 'objectives', 'turns', 'working_projects')`:   "0",
 	} {
 		var got string
 		if err := db.QueryRow(query).Scan(&got); err != nil || got != want {
@@ -155,7 +155,7 @@ func TestUpgradeFromV37KeepsWorkAndItsHistory(t *testing.T) {
 	}
 }
 
-// Migration 049 removes only what it can identify as history from before
+// Migration 047 removes only what it can identify as history from before
 // executions existed. Anything else no execution owns, or evidence that would
 // be dropped, stops the upgrade and leaves the database as it was.
 func TestRuntimeConsolidationRefusesToLoseData(t *testing.T) {
@@ -370,11 +370,12 @@ var businessTables = []string{
 	"agents", "roles", "role_skill_preferences", // team
 	"global_knowledge", "knowledge_source", // knowledge
 	"issues", "issue_comments", "issue_activities", // work
-	"conversations", "messages", "message_deliveries", // collaboration
+	"issue_conversations", "messages", "reviews", "message_deliveries", // collaboration
+	"chat_conversations", "chat_messages", "chat_usage",
 	"executions", "execution_attempts", "execution_events", // execution/workflow
 	"execution_participants", "execution_sessions", "execution_turns", // execution/runtime
 	"delivery_groups", "repository_deliveries", "delivery_gates", "delivery_operations", "delivery_events", // delivery
-	"usage",                                // observability
+	"usage_records",                        // observability
 	"desktop_settings", "harness_settings", // configuration
 }
 

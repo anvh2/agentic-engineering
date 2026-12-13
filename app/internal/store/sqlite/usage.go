@@ -39,7 +39,7 @@ func (s *Store) turnUsage(ctx context.Context, turns []runtimemodel.TurnSummary)
 			PeakContext:   row.PeakContext,
 			Coverage:      row.Coverage,
 		}
-		usage[*row.TurnID] = append(usage[*row.TurnID], turnSummary)
+		usage[row.TurnID] = append(usage[row.TurnID], turnSummary)
 	}
 	return usage, nil
 }
@@ -52,7 +52,7 @@ func (s *Store) ObjectiveSpend(ctx context.Context, objectiveID string) (observa
 		COALESCE(SUM(CASE WHEN u.cost_usd_estimate IS NOT NULL THEN CAST(ROUND(u.cost_usd_estimate * 1000000) AS INTEGER) END), 0),
 		COUNT(CASE WHEN u.cost_usd_estimate IS NOT NULL THEN 1 END),
 		COUNT(CASE WHEN u.cost_usd_estimate IS NULL THEN 1 END)
-		FROM usage u JOIN execution_turns t ON t.id = u.turn_id
+		FROM usage_records u JOIN execution_turns t ON t.id = u.turn_id
 		JOIN execution_sessions se ON se.id = t.session_id
 		JOIN execution_participants p ON p.id = se.participant_id
 		WHERE p.generation = ?`, objectiveID).Scan(&totals.CostMicroUSD, &totals.ReportedRecords, &totals.UnreportedRecords)
@@ -60,8 +60,8 @@ func (s *Store) ObjectiveSpend(ctx context.Context, objectiveID string) (observa
 		return totals, err
 	}
 	err = s.queries.QueryRowContext(ctx, `SELECT COUNT(*),
-		COUNT(CASE WHEN t.state <> 'RUNNING' AND (NOT EXISTS (SELECT 1 FROM usage r WHERE r.turn_id = t.id)
-			OR EXISTS (SELECT 1 FROM usage r WHERE r.turn_id = t.id AND r.coverage = 'PARTIAL')) THEN 1 END)
+		COUNT(CASE WHEN t.state <> 'RUNNING' AND (NOT EXISTS (SELECT 1 FROM usage_records r WHERE r.turn_id = t.id)
+			OR EXISTS (SELECT 1 FROM usage_records r WHERE r.turn_id = t.id AND r.coverage = 'PARTIAL')) THEN 1 END)
 		FROM execution_turns t JOIN execution_sessions se ON se.id = t.session_id
 		JOIN execution_participants p ON p.id = se.participant_id
 		WHERE p.generation = ?`, objectiveID).Scan(&totals.TurnsCounted, &totals.TurnsWithoutUsage)
@@ -70,7 +70,7 @@ func (s *Store) ObjectiveSpend(ctx context.Context, objectiveID string) (observa
 
 func (s *Store) FindPreviousUsage(ctx context.Context, turnID, provider, model string) (string, error) {
 	var previous string
-	err := s.queries.QueryRowContext(ctx, `SELECT r.cumulative FROM usage r JOIN execution_turns t ON t.id = r.turn_id
+	err := s.queries.QueryRowContext(ctx, `SELECT r.cumulative FROM usage_records r JOIN execution_turns t ON t.id = r.turn_id
         WHERE t.session_id = (SELECT session_id FROM execution_turns WHERE id = ?) AND t.id <> ?
         AND r.provider = ? AND r.model = ? AND r.cumulative <> '' ORDER BY t.seq DESC LIMIT 1`,
 		turnID, turnID, provider, model).Scan(&previous)
@@ -83,7 +83,7 @@ func (s *Store) InsertUsage(ctx context.Context, usage observability.UsageRecord
 		coverage = observability.UsageCoverageComplete
 	}
 	row := observability.UsageRow{
-		TurnID:               &usage.TurnID,
+		TurnID:               usage.TurnID,
 		Provider:             usage.Provider,
 		Model:                usage.Model,
 		UncachedInput:        usage.UncachedInput,
@@ -103,17 +103,15 @@ func (s *Store) InsertUsage(ctx context.Context, usage observability.UsageRecord
 	return row.Create(s.orm.WithContext(ctx).Clauses(firstTurnReport))
 }
 
-// firstTurnReport keeps the first report of a turn for one model. The target
-// condition matches the partial unique index.
+// firstTurnReport keeps the first report of a turn for one model.
 var firstTurnReport = clause.OnConflict{
-	Columns:     []clause.Column{{Name: "turn_id"}, {Name: "provider"}, {Name: "model"}},
-	TargetWhere: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "turn_id IS NOT NULL"}}},
-	DoNothing:   true,
+	Columns:   []clause.Column{{Name: "turn_id"}, {Name: "provider"}, {Name: "model"}},
+	DoNothing: true,
 }
 
 func (s *Store) ListSessionUsage(ctx context.Context, turnID, provider, model string) ([]observability.UsageRecord, error) {
 	rows, err := s.queries.QueryContext(ctx, `SELECT r.turn_id, r.uncached_input, r.cache_read, r.cache_write, r.output,
-        r.reasoning, r.cost_usd_estimate, r.cumulative, r.coverage FROM usage r JOIN execution_turns t ON t.id = r.turn_id
+        r.reasoning, r.cost_usd_estimate, r.cumulative, r.coverage FROM usage_records r JOIN execution_turns t ON t.id = r.turn_id
         WHERE t.session_id = (SELECT session_id FROM execution_turns WHERE id = ?) AND t.id <> ?
         AND t.seq < (SELECT seq FROM execution_turns WHERE id = ?) AND r.provider = ? AND r.model = ? ORDER BY t.seq`,
 		turnID, turnID, turnID, provider, model)

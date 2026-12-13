@@ -64,8 +64,8 @@ func seedExecution(t *testing.T, db *sql.DB, uid string) {
 		`INSERT INTO issues(uid, issue_key, title, created_at, updated_at, record) VALUES ('issue-` + uid + `', '` + uid + `', 'seed', '` + now + `', '` + now + `', '{}')`,
 		`INSERT INTO executions(uid, issue_id, phase, version, checkpoint, created_at, updated_at)
 			SELECT '` + uid + `', id, 'PREPARING', 1, '{}', '` + now + `', '` + now + `' FROM issues WHERE uid = 'issue-` + uid + `'`,
-		`INSERT INTO conversations(kind, issue_id, created_at, updated_at)
-			SELECT 'ISSUE', id, '` + now + `', '` + now + `' FROM issues WHERE uid = 'issue-` + uid + `'`,
+		`INSERT INTO issue_conversations(issue_id, uid, created_at)
+			SELECT id, uid, '` + now + `' FROM issues WHERE uid = 'issue-` + uid + `'`,
 	} {
 		if _, err := db.Exec(statement); err != nil {
 			t.Fatalf("seed execution: %v", err)

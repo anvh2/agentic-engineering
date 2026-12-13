@@ -120,8 +120,8 @@ func SeedExecution(t testing.TB, db *sql.DB) string {
 			[]any{fmt.Sprintf("issue-%d", n), fmt.Sprintf("T-%d", n), "fixture issue", now, now}},
 		{`INSERT INTO executions(uid, issue_id, phase, version, checkpoint, created_at, updated_at)
 			SELECT ?, id, 'PREPARING', 1, '{}', ?, ? FROM issues WHERE uid = ?`, []any{uid, now, now, fmt.Sprintf("issue-%d", n)}},
-		{`INSERT INTO conversations(kind, issue_id, created_at, updated_at)
-			SELECT 'ISSUE', id, ?, ? FROM issues WHERE uid = ?`, []any{now, now, fmt.Sprintf("issue-%d", n)}},
+		{`INSERT INTO issue_conversations(issue_id, uid, created_at)
+			SELECT id, uid, ? FROM issues WHERE uid = ?`, []any{now, fmt.Sprintf("issue-%d", n)}},
 	}
 	for _, statement := range statements {
 		if _, err := db.Exec(statement.query, statement.args...); err != nil {

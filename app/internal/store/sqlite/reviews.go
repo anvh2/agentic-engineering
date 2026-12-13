@@ -2,45 +2,71 @@ package sqlite
 
 import (
 	"context"
-	"strings"
+	"fmt"
 
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-// A review is a REVIEW message: its structured evidence sits beside the notice
-// body the assignee reads, and its identifier is the suffix of the idempotency
-// key the notice was written with.
-const reviewKeyPrefix = "review-"
+// A review's structured evidence has its own row; its notice is the REVIEW
+// message the assignee reads.
 
-func reviewOf(row collmodel.MessageRow) collmodel.Review {
-	review := collmodel.Review{
-		ID:           strings.TrimPrefix(row.IdempotencyKey, reviewKeyPrefix),
-		Reviewer:     row.FromUsername,
+// insertReview records the evidence of the review whose notice is the message
+// at seq. The reviewer is the participant that sent the notice.
+func (s *Store) insertReview(ctx context.Context, review collmodel.Review, turnID *string, seq int64) error {
+	if turnID == nil {
+		return fmt.Errorf("%w: a review needs the turn that recorded it", store.ErrMissing)
+	}
+	var reviewer runtimemodel.ParticipantRow
+	err := runtimemodel.NewParticipantRowQuerySet(ctx, s.orm).GenerationEq(review.ObjectiveID).
+		UsernameEq(review.Reviewer).One(&reviewer)
+	if err != nil {
+		return missing(err)
+	}
+	row := collmodel.ReviewRow{
+		ID:            review.ID,
+		Generation:    review.ObjectiveID,
+		ParticipantID: reviewer.ID,
+		TurnID:        *turnID,
+		MessageSeq:    seq,
+		Verdict:       string(review.Verdict),
+		Summary:       review.Summary,
+		Verification:  review.Verification,
+		CreatedAt:     review.CreatedAt,
+	}
+	return row.Create(s.orm.WithContext(ctx))
+}
+
+// reviewOf joins the row with the username of the participant that wrote it.
+func reviewOf(row collmodel.ReviewRow, reviewer string) collmodel.Review {
+	return collmodel.Review{
+		ID:           row.ID,
+		ObjectiveID:  row.Generation,
+		Reviewer:     reviewer,
+		TurnID:       row.TurnID,
+		Verdict:      collmodel.Verdict(row.Verdict),
 		Summary:      row.Summary,
 		Verification: row.Verification,
 		CreatedAt:    row.CreatedAt,
 	}
-	if row.Generation != nil {
-		review.ObjectiveID = *row.Generation
-	}
-	if row.FromTurnID != nil {
-		review.TurnID = *row.FromTurnID
-	}
-	if row.Verdict != nil {
-		review.Verdict = collmodel.Verdict(*row.Verdict)
-	}
-	return review
 }
 
 func (s *Store) FindReview(ctx context.Context, id string) (collmodel.Review, error) {
-	var row collmodel.MessageRow
-	err := collmodel.NewMessageRowQuerySet(ctx, s.orm).KindEq(collmodel.MessageReview).
-		IdempotencyKeyEq(reviewKeyPrefix + id).One(&row)
-	if err != nil {
+	var row collmodel.ReviewRow
+	if err := collmodel.NewReviewRowQuerySet(ctx, s.orm).IDEq(id).One(&row); err != nil {
 		return collmodel.Review{}, missing(err)
 	}
-	return reviewOf(row), nil
+	return s.withReviewer(ctx, row)
+}
+
+// withReviewer names the participant of a review row.
+func (s *Store) withReviewer(ctx context.Context, row collmodel.ReviewRow) (collmodel.Review, error) {
+	var reviewer runtimemodel.ParticipantRow
+	if err := runtimemodel.NewParticipantRowQuerySet(ctx, s.orm).IDEq(row.ParticipantID).One(&reviewer); err != nil {
+		return collmodel.Review{}, err
+	}
+	return reviewOf(row, reviewer.Username), nil
 }
 
 func (s *Store) HasHandoff(ctx context.Context, objectiveID string) (bool, error) {
@@ -57,15 +83,17 @@ func (s *Store) FindAssignee(ctx context.Context, objectiveID string) (string, e
 }
 
 func (s *Store) ListReviews(ctx context.Context, objectiveID string) ([]collmodel.Review, error) {
-	var rows []collmodel.MessageRow
-	err := collmodel.NewMessageRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).KindEq(collmodel.MessageReview).
-		OrderAscBySeq().All(&rows)
-	if err != nil {
+	var rows []collmodel.ReviewRow
+	if err := collmodel.NewReviewRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).OrderAscByMessageSeq().All(&rows); err != nil {
 		return nil, err
 	}
 	reviews := make([]collmodel.Review, 0, len(rows))
 	for _, row := range rows {
-		reviews = append(reviews, reviewOf(row))
+		review, err := s.withReviewer(ctx, row)
+		if err != nil {
+			return nil, err
+		}
+		reviews = append(reviews, review)
 	}
 	return reviews, nil
 }
@@ -77,11 +105,10 @@ func (s *Store) CountReviewers(ctx context.Context, objectiveID string) (int, er
 }
 
 func (s *Store) FindLatestVerdict(ctx context.Context, objectiveID string) (collmodel.Verdict, error) {
-	var row collmodel.MessageRow
-	err := collmodel.NewMessageRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).KindEq(collmodel.MessageReview).
-		OrderDescBySeq().One(&row)
+	var row collmodel.ReviewRow
+	err := collmodel.NewReviewRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).OrderDescByMessageSeq().One(&row)
 	if err != nil {
 		return "", missing(err)
 	}
-	return reviewOf(row).Verdict, nil
+	return collmodel.Verdict(row.Verdict), nil
 }

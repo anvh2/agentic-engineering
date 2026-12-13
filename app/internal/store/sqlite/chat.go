@@ -2,9 +2,7 @@ package sqlite
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,7 +11,6 @@ import (
 
 	chat "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -43,10 +40,10 @@ func chatConversationID(ctx context.Context, db *gorm.DB, key chat.Key) (int64, 
 	if agentID != nil {
 		agent = *agentID
 	}
-	var row collmodel.ConversationRow
+	var row collmodel.ChatConversationRow
 	err = db.WithContext(ctx).Select("id").
-		Where("kind <> ? AND ifnull(agent_id, 0) = ? AND ifnull(harness, '') = ? AND ifnull(project_id, '') = ?",
-			collmodel.ConversationIssue, agent, key.Harness, key.ProjectID).
+		Where("ifnull(agent_id, 0) = ? AND ifnull(harness, '') = ? AND ifnull(project_id, '') = ?",
+			agent, key.Harness, key.ProjectID).
 		Take(&row).Error
 	return row.ID, missing(err)
 }
@@ -61,13 +58,8 @@ func ensureChatConversation(ctx context.Context, db *gorm.DB, key chat.Key) (int
 	if err != nil {
 		return 0, err
 	}
-	kind := collmodel.ConversationAgent
-	if agentID == nil {
-		kind = collmodel.ConversationHarness
-	}
 	now := utcNow()
-	row := collmodel.ConversationRow{
-		Kind:      kind,
+	row := collmodel.ChatConversationRow{
 		AgentID:   agentID,
 		Harness:   optional(key.Harness),
 		ProjectID: optional(key.ProjectID),
@@ -83,8 +75,8 @@ func ensureChatConversation(ctx context.Context, db *gorm.DB, key chat.Key) (int
 // ChatConversation returns the stored conversation, empty when nothing was said.
 func (s *Store) ChatConversation(ctx context.Context, key chat.Key) (chat.Conversation, error) {
 	return s.chatConversation(ctx, key, `SELECT role, author, body, blocks, error, created_at FROM (
-		SELECT seq, role, author, body, blocks, error, created_at FROM messages
-		WHERE conversation_id = ? AND kind = 'CHAT' ORDER BY seq DESC LIMIT ?) ORDER BY seq`, maxChatMessages)
+		SELECT seq, role, author, body, blocks, error, created_at FROM chat_messages
+		WHERE conversation_id = ? ORDER BY seq DESC LIMIT ?) ORDER BY seq`, maxChatMessages)
 }
 
 // ChatRecollection returns the stored conversation as an agent is reminded of
@@ -93,8 +85,8 @@ func (s *Store) ChatConversation(ctx context.Context, key chat.Key) (chat.Conver
 // reminder uses none of it.
 func (s *Store) ChatRecollection(ctx context.Context, key chat.Key, bodyLimit int) (chat.Conversation, error) {
 	return s.chatConversation(ctx, key, `SELECT role, author, body, '[]', error, created_at FROM (
-		SELECT seq, role, author, substr(trim(body, ' ' || char(9, 10, 13)), 1, ?3) AS body, error, created_at FROM messages
-		WHERE conversation_id = ?1 AND kind = 'CHAT' ORDER BY seq DESC LIMIT ?2) ORDER BY seq`, maxChatMessages, bodyLimit)
+		SELECT seq, role, author, substr(trim(body, ' ' || char(9, 10, 13)), 1, ?3) AS body, error, created_at FROM chat_messages
+		WHERE conversation_id = ?1 ORDER BY seq DESC LIMIT ?2) ORDER BY seq`, maxChatMessages, bodyLimit)
 }
 
 // chatConversation reads a conversation with the given query of its messages,
@@ -112,8 +104,8 @@ func (s *Store) chatConversation(ctx context.Context, key chat.Key, query string
 	if err != nil {
 		return conversation, err
 	}
-	var row collmodel.ConversationRow
-	if err := collmodel.NewConversationRowQuerySet(ctx, s.orm).IDEq(id).One(&row); err != nil {
+	var row collmodel.ChatConversationRow
+	if err := collmodel.NewChatConversationRowQuerySet(ctx, s.orm).IDEq(id).One(&row); err != nil {
 		return conversation, err
 	}
 	conversation.RepositoryDir = row.RepositoryDir
@@ -151,16 +143,15 @@ func (s *Store) AppendChatMessages(ctx context.Context, key chat.Key, messages .
 			if err != nil {
 				return err
 			}
-			var random [10]byte
-			if _, err := rand.Read(random[:]); err != nil {
-				return fmt.Errorf("name chat message: %w", err)
+			var last collmodel.ChatMessageRow
+			err = collmodel.NewChatMessageRowQuerySet(ctx, db).ConversationIDEq(id).OrderDescBySeq().One(&last)
+			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
 			}
-			role := string(message.Role)
-			row := collmodel.MessageRow{
-				ID:             "chat_" + hex.EncodeToString(random[:]),
+			row := collmodel.ChatMessageRow{
 				ConversationID: id,
-				Kind:           collmodel.MessageChat,
-				Role:           &role,
+				Seq:            last.Seq + 1,
+				Role:           string(message.Role),
 				Author:         message.Author,
 				Body:           message.Body,
 				Blocks:         string(blocks),
@@ -173,37 +164,37 @@ func (s *Store) AppendChatMessages(ctx context.Context, key chat.Key, messages .
 			if message.Usage == nil {
 				continue
 			}
-			if err := saveChatUsage(ctx, tx, id, row.Seq, *message.Usage); err != nil {
+			if err := saveChatUsage(ctx, tx, id, row.ID, *message.Usage); err != nil {
 				return err
 			}
 		}
-		return collmodel.NewConversationRowQuerySet(ctx, db).IDEq(id).GetUpdater().SetUpdatedAt(utcNow()).Update()
+		return collmodel.NewChatConversationRowQuerySet(ctx, db).IDEq(id).GetUpdater().SetUpdatedAt(utcNow()).Update()
 	})
 }
 
 // SaveChatSession records what the harness last reported about its session.
 func (s *Store) SaveChatSession(ctx context.Context, key chat.Key, session json.RawMessage) error {
-	return s.updateChatConversation(ctx, key, func(u collmodel.ConversationRowUpdater) collmodel.ConversationRowUpdater {
+	return s.updateChatConversation(ctx, key, func(u collmodel.ChatConversationRowUpdater) collmodel.ChatConversationRowUpdater {
 		return u.SetLastSession(string(session))
 	})
 }
 
 // SaveChatRepository records the chosen working directory.
 func (s *Store) SaveChatRepository(ctx context.Context, key chat.Key, directory string) error {
-	return s.updateChatConversation(ctx, key, func(u collmodel.ConversationRowUpdater) collmodel.ConversationRowUpdater {
+	return s.updateChatConversation(ctx, key, func(u collmodel.ChatConversationRowUpdater) collmodel.ChatConversationRowUpdater {
 		return u.SetRepositoryDir(directory)
 	})
 }
 
 func (s *Store) updateChatConversation(ctx context.Context, key chat.Key,
-	set func(collmodel.ConversationRowUpdater) collmodel.ConversationRowUpdater) error {
+	set func(collmodel.ChatConversationRowUpdater) collmodel.ChatConversationRowUpdater) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		db := bind(tx)
 		id, err := ensureChatConversation(ctx, db, key)
 		if err != nil {
 			return err
 		}
-		updater := collmodel.NewConversationRowQuerySet(ctx, db).IDEq(id).GetUpdater()
+		updater := collmodel.NewChatConversationRowQuerySet(ctx, db).IDEq(id).GetUpdater()
 		return set(updater).SetUpdatedAt(utcNow()).Update()
 	})
 }
@@ -220,9 +211,9 @@ func saveChatUsage(ctx context.Context, tx *sql.Tx, conversationID, messageID in
 			share = usage.SessionCost
 		} else {
 			var previous sql.NullFloat64
-			err := tx.QueryRowContext(ctx, `SELECT u.session_cost FROM usage u
-				JOIN messages m ON m.seq = u.message_id
-				WHERE m.conversation_id = ? AND u.session_cost IS NOT NULL
+			err := tx.QueryRowContext(ctx, `SELECT u.cost_cumulative FROM chat_usage u
+				JOIN chat_messages m ON m.id = u.message_id
+				WHERE m.conversation_id = ? AND u.cost_cumulative IS NOT NULL
 				ORDER BY m.seq DESC LIMIT 1`, conversationID).Scan(&previous)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
@@ -233,27 +224,19 @@ func saveChatUsage(ctx context.Context, tx *sql.Tx, conversationID, messageID in
 			}
 		}
 	}
-	costKind := "unknown"
-	if share != nil {
-		costKind = "provider_api_equivalent_estimate"
+	row := collmodel.ChatUsageRow{
+		MessageID:       messageID,
+		Provider:        usage.Provider,
+		Source:          usage.Source,
+		InputTokens:     usage.Input,
+		CacheRead:       usage.CacheRead,
+		CacheWrite:      usage.CacheWrite,
+		OutputTokens:    usage.Output,
+		CostCumulative:  usage.SessionCost,
+		CostUSDEstimate: share,
+		CreatedAt:       utcNow(),
 	}
-	row := observability.UsageRow{
-		MessageID:            &messageID,
-		Provider:             usage.Provider,
-		Source:               &usage.Source,
-		UncachedInput:        usage.Input,
-		CacheRead:            usage.CacheRead,
-		CacheWrite:           usage.CacheWrite,
-		Output:               usage.Output,
-		SessionCost:          usage.SessionCost,
-		CostUSD:              share,
-		CostKind:             costKind,
-		NormalizationVersion: 1,
-		Raw:                  "{}",
-		CreatedAt:            utcNow(),
-	}
-	// A reply's usage takes the table's coverage.
-	return row.Create(bind(tx).WithContext(ctx).Omit("coverage"))
+	return row.Create(bind(tx).WithContext(ctx))
 }
 
 // ChatUsage totals the stored usage of Director Chat replies per harness. It
@@ -262,9 +245,9 @@ func saveChatUsage(ctx context.Context, tx *sql.Tx, conversationID, messageID in
 func (s *Store) ChatUsage(ctx context.Context) (chat.UsageSummary, error) {
 	summary := chat.UsageSummary{Providers: []chat.ProviderUsage{}}
 	rows, err := s.db.QueryContext(ctx, `SELECT provider, count(*),
-		coalesce(sum(uncached_input), 0), coalesce(sum(cache_read), 0), coalesce(sum(cache_write), 0), coalesce(sum(output), 0),
+		coalesce(sum(input_tokens), 0), coalesce(sum(cache_read), 0), coalesce(sum(cache_write), 0), coalesce(sum(output_tokens), 0),
 		count(cost_usd_estimate), coalesce(sum(cost_usd_estimate), 0)
-		FROM usage WHERE message_id IS NOT NULL GROUP BY provider ORDER BY provider`)
+		FROM chat_usage GROUP BY provider ORDER BY provider`)
 	if err != nil {
 		return summary, fmt.Errorf("total chat usage: %w", err)
 	}
@@ -280,7 +263,7 @@ func (s *Store) ChatUsage(ctx context.Context) (chat.UsageSummary, error) {
 	if err := rows.Err(); err != nil {
 		return summary, err
 	}
-	err = s.db.QueryRowContext(ctx, `SELECT count(*) FROM messages m
-		WHERE m.kind = 'CHAT' AND m.role = 'AGENT' AND NOT EXISTS (SELECT 1 FROM usage u WHERE u.message_id = m.seq)`).Scan(&summary.Unrecorded)
+	err = s.db.QueryRowContext(ctx, `SELECT count(*) FROM chat_messages m
+		WHERE m.role = 'AGENT' AND NOT EXISTS (SELECT 1 FROM chat_usage u WHERE u.message_id = m.id)`).Scan(&summary.Unrecorded)
 	return summary, err
 }

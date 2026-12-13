@@ -79,35 +79,35 @@ func TestRuntimeMigrationKeepsGenerationsConversationsAndUsage(t *testing.T) {
 	if got := count(`SELECT count(*) FROM execution_participants WHERE generation = 'obj_orphan'`); got != 0 {
 		t.Fatalf("orphan participants = %d", got)
 	}
-	if got := count(`SELECT count(*) FROM conversations WHERE kind = 'ISSUE'`); got != 1 {
+	if got := count(`SELECT count(*) FROM issue_conversations`); got != 1 {
 		t.Fatalf("issue conversations = %d, want the one conversation of issue 1", got)
 	}
-	if got := count(`SELECT count(*) FROM conversations WHERE kind = 'AGENT' AND agent_id = 1 AND project_id = 'p1'`); got != 1 {
+	if got := count(`SELECT count(*) FROM chat_conversations WHERE agent_id = 1 AND project_id = 'p1'`); got != 1 {
 		t.Fatalf("agent conversations = %d", got)
 	}
-	if got := count(`SELECT count(*) FROM conversations WHERE kind = 'HARNESS' AND harness = 'Codex'`); got != 1 {
+	if got := count(`SELECT count(*) FROM chat_conversations WHERE agent_id IS NULL AND harness = 'Codex'`); got != 1 {
 		t.Fatalf("harness conversations = %d", got)
 	}
-	for kind, want := range map[string]int{"MAIL": 2, "HANDOFF": 1, "REVIEW": 1, "CHAT": 3} {
+	for kind, want := range map[string]int{"MAIL": 2, "HANDOFF": 1, "REVIEW": 1} {
 		if got := count(`SELECT count(*) FROM messages WHERE kind = ?`, kind); got != want {
 			t.Errorf("%s messages = %d, want %d", kind, got, want)
 		}
 	}
 	var verdict, summary, verification string
-	if err := db.QueryRow(`SELECT verdict, summary, verification FROM messages WHERE kind = 'REVIEW'`).Scan(&verdict, &summary, &verification); err != nil ||
+	if err := db.QueryRow(`SELECT r.verdict, r.summary, r.verification FROM reviews r JOIN messages m ON m.seq = r.message_seq WHERE m.kind = 'REVIEW'`).Scan(&verdict, &summary, &verification); err != nil ||
 		verdict != "CHANGES_REQUESTED" || summary != "fix it" || verification != `[{"id":"AC-1","status":"FAILED"}]` {
 		t.Fatalf("review evidence = %q %q %q, %v", verdict, summary, verification, err)
 	}
-	if got := count(`SELECT count(*) FROM messages WHERE seq IN (1,2,3,4) AND conversation_id = (SELECT id FROM conversations WHERE issue_id = 1)`); got != 4 {
+	if got := count(`SELECT count(*) FROM messages WHERE seq IN (1,2,3,4) AND issue_id = 1`); got != 4 {
 		t.Fatalf("issue conversation messages = %d, want 4 across both generations", got)
 	}
 	if got := count(`SELECT count(*) FROM message_deliveries WHERE message_seq = 2 AND status = 'DELIVERED'`); got != 1 {
 		t.Fatalf("deliveries = %d", got)
 	}
-	if got := count(`SELECT count(*) FROM usage WHERE turn_id = 'trn_dev' AND cost_usd_estimate = 0.5`); got != 1 {
+	if got := count(`SELECT count(*) FROM usage_records WHERE turn_id = 'trn_dev' AND cost_usd_estimate = 0.5`); got != 1 {
 		t.Fatalf("turn usage = %d", got)
 	}
-	if got := count(`SELECT count(*) FROM usage u JOIN messages m ON m.seq = u.message_id WHERE m.body = 'hello' AND u.session_cost = 0.02 AND u.uncached_input = 50`); got != 1 {
+	if got := count(`SELECT count(*) FROM chat_usage u JOIN chat_messages m ON m.id = u.message_id WHERE m.body = 'hello' AND u.cost_cumulative = 0.02 AND u.input_tokens = 50`); got != 1 {
 		t.Fatalf("chat usage = %d", got)
 	}
 	if got := count(`SELECT count(*) FROM execution_sessions WHERE state = 'ACTIVE'`); got != 2 {
@@ -119,7 +119,7 @@ func TestRuntimeMigrationKeepsGenerationsConversationsAndUsage(t *testing.T) {
 	if got := count(`SELECT count(*) FROM executions WHERE accepted_at IS NOT NULL`); got != 0 {
 		t.Fatalf("accepted executions = %d, want none", got)
 	}
-	for _, gone := range []string{"objectives", "reviews", "chat_conversations", "chat_messages", "chat_usage", "issue_conversations", "usage_records"} {
+	for _, gone := range []string{"objectives"} {
 		if got := count(`SELECT count(*) FROM sqlite_master WHERE name = ?`, gone); got != 0 {
 			t.Errorf("%s still exists", gone)
 		}

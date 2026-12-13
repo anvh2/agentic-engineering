@@ -185,7 +185,7 @@ func (s *Store) DeleteTeamAgent(ctx context.Context, uid string) error {
 		if err := tx.QueryRowContext(ctx, `SELECT
 			(SELECT count(*) FROM issues WHERE assignee_id = ?1 OR reviewer_id = ?1) +
 			(SELECT count(*) FROM execution_participants WHERE agent_id = ?2) +
-			(SELECT count(*) FROM conversations WHERE agent_id = ?1)`, id, uid).Scan(&referenced); err != nil {
+			(SELECT count(*) FROM chat_conversations WHERE agent_id = ?1)`, id, uid).Scan(&referenced); err != nil {
 			return fmt.Errorf("count agent references: %w", err)
 		}
 		if referenced > 0 {

@@ -161,7 +161,6 @@ func insertParticipant(s *Store, id, objective, username, agentID string) error 
 const (
 	annUID = "00000000-0000-4000-8000-0000000000a1"
 	bobUID = "00000000-0000-4000-8000-0000000000b2"
-	cidUID = "00000000-0000-4000-8000-0000000000c3"
 )
 
 // Team activity counts every recorded turn of an agent's participants,

@@ -299,12 +299,12 @@ func TestSchemaMissingPartOfItsHistoryIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec(t, db, `DROP INDEX idx_messages_conversation_seq`)
+	exec(t, db, `DROP INDEX idx_messages_issue_id_seq`)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
 	_, err = Open(ctx, path)
-	if !errors.Is(err, ErrSchemaDrift) || !strings.Contains(err.Error(), "index idx_messages_conversation_seq") {
+	if !errors.Is(err, ErrSchemaDrift) || !strings.Contains(err.Error(), "index idx_messages_issue_id_seq") {
 		t.Fatalf("want ErrSchemaDrift naming the index, got %v", err)
 	}
 }
