@@ -513,11 +513,13 @@ document.addEventListener("click",event=>{
  }
 });
 
+const ownsInstructions=(ctx:ViewContext,role:string):boolean=>ctx.state.roleOrigins?.[role]==="CUSTOM"&&!!ctx.state.roles[role];
+
 function knowledgePreview(agent:{id:string;name:string;role:string;harness:string},ctx:ViewContext):string{
  startKnowledgePlayback();
  const esc=escapeHTML;
  const pack=ctx.state.knowledgePack;
- const eligible=knowledgeForAgent(pack,agent.role,ctx.state.agentKnowledge?.[agent.id]??[],ctx.state.agentLanguages?.[agent.id]??[],ctx.state.agentKnowledgeGroups?.[agent.id]??[]);
+ const eligible=knowledgeForAgent(pack,agent.role,ctx.state.agentKnowledge?.[agent.id]??[],ctx.state.agentLanguages?.[agent.id]??[],ctx.state.agentKnowledgeGroups?.[agent.id]??[],ownsInstructions(ctx,agent.role));
  if(!pack)return panel("Knowledge trace",'<p class="team-note">Connect engineering-knowledge to see the files selected for this agent.</p><button data-page="Engineering DNA">Connect knowledge source</button>');
  const entries=eligible.map(e=>({
   id:e.id,name:knowledgeDisplayName(e),kind:e.kind==="engineering"?"DNA":e.kind==="roles"?"Role":e.kind==="skills"?"Skill":e.kind==="standards"?"Standard":"Reference",
@@ -599,7 +601,7 @@ function assignmentPanel(ctx:ViewContext,id:string,role:string):string{
  const saved=ctx.state.agentKnowledge?.[id]??[];
  const languages=ctx.state.agentLanguages?.[id]??[];
  const availableLanguages=[...new Set(pack.entries.flatMap(e=>e.languages??[]).map(x=>x.toLowerCase()))].sort();
- const inherited=pack.entries.filter(e=>e.load==="bootstrap"&&knowledgeApplicable(e,role,languages));
+ const inherited=knowledgeForAgent(pack,role,[],languages,[],ownsInstructions(ctx,role)).filter(e=>e.load==="bootstrap");
 
  const assignedGroups=ctx.state.agentKnowledgeGroups?.[id]??[];
  const groupPanel='<section class="team-assignment"><strong>Knowledge groups</strong><p class="team-note">Assign groups to make applicable on-demand knowledge available. Files are loaded only when relevant.</p>'+

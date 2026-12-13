@@ -62,11 +62,13 @@ export function knowledgeApplicable(e:KnowledgeEntry,role:string,languages:strin
 }
 // Manifest metadata is authoritative. Bootstrap applies by role and language;
 // on-demand material is included only when explicitly assigned to the agent.
-export function knowledgeForAgent(pack:KnowledgePack|undefined,role:string,assigned:string[],languages:string[]=[],assignedGroups:string[]=[]):KnowledgeEntry[]{
+// A custom role's instructions come from SQLite, so its turns leave out the
+// pack's role documents (ownInstructions).
+export function knowledgeForAgent(pack:KnowledgePack|undefined,role:string,assigned:string[],languages:string[]=[],assignedGroups:string[]=[],ownInstructions=false):KnowledgeEntry[]{
  if(!pack)return [];
  const selected=new Set(assigned);
  const groups=new Set(assignedGroups);
- return pack.entries.filter(e=>knowledgeApplicable(e,role,languages)&&(e.load==="bootstrap"||selected.has(e.id)||(e.load==="on-demand"&&!!e.group&&groups.has(e.group))));
+ return pack.entries.filter(e=>!(ownInstructions&&e.kind==="roles")&&knowledgeApplicable(e,role,languages)&&(e.load==="bootstrap"||selected.has(e.id)||(e.load==="on-demand"&&!!e.group&&groups.has(e.group))));
 }
 
 type Selection = Record<string, string>;
