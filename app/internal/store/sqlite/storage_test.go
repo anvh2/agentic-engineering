@@ -178,7 +178,7 @@ func TestMigrationFromReleasedSchema(t *testing.T) {
 	if _, err := legacy.ExecContext(ctx, legacySchema); err != nil {
 		t.Fatalf("create released desktop schema: %v", err)
 	}
-	profile := `{"id":"00000000-0000-4000-8000-000000000011","handle":"emma","name":"Emma","role":"Developer","harness":"Claude","languages":["go"],"assigned":[]}`
+	profile := `{"id":"00000000-0000-4000-8000-000000000011","handle":"emma","name":"Emma","role":"Developer","harness":"CLAUDE","languages":["go"],"assigned":[]}`
 	record := `{"id":"00000000-0000-4000-8000-000000000012","title":"Legacy issue","status":"In Progress","priority":"No priority","assignee":"emma","reviewer":"Unassigned","comments":[{"body":"Legacy comment","at":"2026-11-29T08:00:00Z"}]}`
 	if _, err := legacy.ExecContext(ctx, "INSERT INTO desktop_agents(id,profile) VALUES (?,?)", "00000000-0000-4000-8000-000000000011", profile); err != nil {
 		t.Fatal(err)

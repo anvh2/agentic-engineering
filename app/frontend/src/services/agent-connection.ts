@@ -4,7 +4,11 @@ export interface Runtime { ready:boolean; adapter:RuntimeLayer; protocol:Runtime
 export interface AgentStatus { name: Agent; path:string; version:string; authentication:string; state:string; diagnostic:string; runtime?:Runtime }
 type NativeBridge = { go?: { cmd?: { AgentConnection?: { ScanAgent(name:string,path:string):Promise<AgentStatus>; InstallAdapter(name:string,consent:boolean):Promise<RuntimeLayer> } } } };
 const bridge=()=> (window as unknown as NativeBridge).go?.cmd?.AgentConnection;
-export const agentNames: Agent[]=["Claude","Codex"];
+export const agentNames: Agent[]=["CLAUDE","CODEX"];
+/** The harness as a person reads it. The stored value stays CLAUDE or CODEX (DB-20). */
+export const agentLabel=(name:string):string=>name.toUpperCase()==="CLAUDE"?"Claude":name.toUpperCase()==="CODEX"?"Codex":name;
+/** The native CLI behind the harness. */
+export const agentProduct=(name:string):string=>name.toUpperCase()==="CLAUDE"?"Claude Code":name.toUpperCase()==="CODEX"?"Codex CLI":name;
 const statuses: Record<Agent,AgentStatus> = Object.fromEntries(agentNames.map(name=>[name,{name,path:"",version:"",authentication:"Unknown",state:"Not checked",diagnostic:""}])) as Record<Agent,AgentStatus>;
 export const agentStatus=(name:Agent)=>statuses[name];
 /** What the harness can do for chat, not only whether its CLI answers. "Connected" means the ACP runtime is ready. */

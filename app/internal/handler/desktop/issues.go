@@ -497,8 +497,8 @@ func (r *IssueRuntime) DiscoverSelectedWorkspaceMCP(name string) doctorapi.MCPIn
 	}
 	discover := func(project string) doctorapi.MCPInventory { return doctor.DiscoverClaudeMCP(home, project) }
 	switch name {
-	case "Claude":
-	case "Codex":
+	case "CLAUDE":
+	case "CODEX":
 		discover = func(project string) doctorapi.MCPInventory { return doctor.DiscoverCodexMCP(codexHome(home), project) }
 	default:
 		return doctorapi.MCPInventory{

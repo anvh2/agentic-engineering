@@ -56,7 +56,7 @@ func (m *memoryHistory) SaveChatSession(_ context.Context, _ model.Key, session 
 func (m *memoryHistory) SaveChatRepository(context.Context, model.Key, string) error { return nil }
 
 func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
-	key := model.Key{Harness: "Claude"}
+	key := model.Key{Harness: "CLAUDE"}
 	service := func(history History) *Service {
 		s := New(Config{}, logr.Discard(), nil, knowledge.BuildKnowledgeContext)
 		if history != nil {
@@ -70,18 +70,18 @@ func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		var forwarded int
 		events := chatapi.Events{Chat: func(string, string, string) { forwarded++ }}
-		result := service(history).recorded(ctx, key, "Claude", "hello", events, func(events chatapi.Events, earlier model.Conversation) runResult {
+		result := service(history).recorded(ctx, key, "CLAUDE", "hello", events, func(events chatapi.Events, earlier model.Conversation) runResult {
 			if len(earlier.Messages) != 0 {
 				t.Fatalf("nothing came before this prompt: %+v", earlier)
 			}
 			if len(history.messages) != 1 || history.messages[0].Role != model.Director || history.messages[0].Body != "hello" {
 				t.Fatalf("not stored before the run: %+v", history.messages)
 			}
-			events.Chat("Claude", "tool", `{"id":"t1","label":"git diff","status":"running","output":""}`)
-			events.Chat("Claude", "text", "par")
-			events.Chat("Claude", "text", "tial")
-			events.Chat("Claude", "tool", `{"id":"t1","label":"","status":"completed","output":"ok"}`)
-			events.Chat("Claude", "activity", "Thinking…")
+			events.Chat("CLAUDE", "tool", `{"id":"t1","label":"git diff","status":"running","output":""}`)
+			events.Chat("CLAUDE", "text", "par")
+			events.Chat("CLAUDE", "text", "tial")
+			events.Chat("CLAUDE", "tool", `{"id":"t1","label":"","status":"completed","output":"ok"}`)
+			events.Chat("CLAUDE", "activity", "Thinking…")
 			cancel() // The Director stops the run.
 			return runResult{
 				Result: chatapi.Result{Output: "partial", Error: "prompt cancelled or timed out", SessionID: "s-1"},
@@ -112,7 +112,7 @@ func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
 
 	t.Run("nothing is sent when the prompt cannot be stored", func(t *testing.T) {
 		for _, history := range []History{nil, &memoryHistory{failAfter: 1}} {
-			result := service(history).recorded(context.Background(), key, "Claude", "hello", chatapi.Events{}, func(chatapi.Events, model.Conversation) runResult {
+			result := service(history).recorded(context.Background(), key, "CLAUDE", "hello", chatapi.Events{}, func(chatapi.Events, model.Conversation) runResult {
 				t.Fatal("must not run an unrecorded prompt")
 				return runResult{Result: chatapi.Result{}}
 			})
@@ -124,7 +124,7 @@ func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
 
 	t.Run("a lost reply is reported", func(t *testing.T) {
 		history := &memoryHistory{failAfter: 2}
-		result := service(history).recorded(context.Background(), key, "Claude", "hello", chatapi.Events{}, func(chatapi.Events, model.Conversation) runResult {
+		result := service(history).recorded(context.Background(), key, "CLAUDE", "hello", chatapi.Events{}, func(chatapi.Events, model.Conversation) runResult {
 			return runResult{Result: chatapi.Result{Output: "answer"}}
 		})
 		if result.Output != "answer" || result.Error != "the reply could not be saved" {
@@ -135,7 +135,7 @@ func TestRecordedStoresBothSidesOfAPrompt(t *testing.T) {
 	t.Run("notes validate their conversation", func(t *testing.T) {
 		history := &memoryHistory{}
 		s := service(history)
-		if err := s.Note(context.Background(), model.Key{AgentID: "a", Harness: "Claude"}, "/help", "x"); !errors.Is(err, erp.InvalidArgument) {
+		if err := s.Note(context.Background(), model.Key{AgentID: "a", Harness: "CLAUDE"}, "/help", "x"); !errors.Is(err, erp.InvalidArgument) {
 			t.Fatalf("two participants: %v", err)
 		}
 		if err := s.Note(context.Background(), key, "/help", "commands"); err != nil {
@@ -187,13 +187,13 @@ func TestConversationHistoryReadOnlyForAgentRecap(t *testing.T) {
 		key   model.Key
 		reads int
 	}{
-		{model.Key{Harness: "Codex"}, 0},
+		{model.Key{Harness: "CODEX"}, 0},
 		{model.Key{AgentID: "engineer"}, 1},
 	} {
 		history := &memoryHistory{messages: []model.Message{{Role: model.Director, Body: "earlier"}}}
 		service := New(Config{}, logr.Discard(), nil, knowledge.BuildKnowledgeContext)
 		service.UseHistory(history)
-		result := service.recorded(context.Background(), tc.key, "Codex", "continue", chatapi.Events{}, func(_ chatapi.Events, earlier model.Conversation) runResult {
+		result := service.recorded(context.Background(), tc.key, "CODEX", "continue", chatapi.Events{}, func(_ chatapi.Events, earlier model.Conversation) runResult {
 			if len(earlier.Messages) != tc.reads {
 				t.Errorf("key %+v got %d prior messages", tc.key, len(earlier.Messages))
 			}
@@ -211,7 +211,7 @@ func TestReplyUsageKeepsWhatTheHarnessReportedAndNothingElse(t *testing.T) {
 	cacheRead := 900
 	t.Run("ACP prompt usage and the session cost", func(t *testing.T) {
 		usage := replyUsage(runResult{
-			harness: "Claude",
+			harness: "CLAUDE",
 			Result: chatapi.Result{
 				SessionReused: true,
 				ACPUsage: &acpclient.Usage{
@@ -223,7 +223,7 @@ func TestReplyUsageKeepsWhatTheHarnessReportedAndNothingElse(t *testing.T) {
 				ACPContext: &acpclient.ContextUsage{Cost: &acp.Cost{Amount: 0.0123, Currency: "USD"}},
 			},
 		})
-		if usage == nil || usage.Provider != "Claude" || usage.Source != model.SourceACP || !usage.SessionReused ||
+		if usage == nil || usage.Provider != "CLAUDE" || usage.Source != model.SourceACP || !usage.SessionReused ||
 			!counted(1200, usage.Input) || !counted(80, usage.Output) || !counted(900, usage.CacheRead) ||
 			usage.CacheWrite != nil || usage.SessionCost == nil || *usage.SessionCost != 0.0123 {
 			t.Fatalf("usage = %+v", usage)
@@ -231,7 +231,7 @@ func TestReplyUsageKeepsWhatTheHarnessReportedAndNothingElse(t *testing.T) {
 	})
 	t.Run("a count the harness did not send is not zero", func(t *testing.T) {
 		usage := replyUsage(runResult{
-			harness: "Codex",
+			harness: "CODEX",
 			Result:  chatapi.Result{ACPUsage: &acpclient.Usage{InputTokens: 50, OutputTokens: 5, TotalTokens: 55}},
 		})
 		if usage == nil || usage.CacheRead != nil || usage.CacheWrite != nil || usage.SessionCost != nil {
@@ -240,12 +240,12 @@ func TestReplyUsageKeepsWhatTheHarnessReportedAndNothingElse(t *testing.T) {
 	})
 	t.Run("an empty report, a foreign currency and no report record nothing", func(t *testing.T) {
 		for name, result := range map[string]runResult{
-			"all zero": {harness: "Claude", Result: chatapi.Result{ACPUsage: &acpclient.Usage{}}},
+			"all zero": {harness: "CLAUDE", Result: chatapi.Result{ACPUsage: &acpclient.Usage{}}},
 			"euro only": {
-				harness: "Claude",
+				harness: "CLAUDE",
 				Result:  chatapi.Result{ACPContext: &acpclient.ContextUsage{Cost: &acp.Cost{Amount: 1, Currency: "EUR"}}},
 			},
-			"no report":  {harness: "Claude"},
+			"no report":  {harness: "CLAUDE"},
 			"no harness": {Result: chatapi.Result{ACPUsage: &acpclient.Usage{InputTokens: 1, TotalTokens: 1}}},
 		} {
 			if usage := replyUsage(result); usage != nil {
@@ -261,9 +261,9 @@ func TestRecordedReplyCarriesItsUsage(t *testing.T) {
 	history := &memoryHistory{}
 	s := New(Config{Timeout: 1}, logr.Discard(), nil, knowledge.BuildKnowledgeContext)
 	s.UseHistory(history)
-	s.recorded(context.Background(), model.Key{Harness: "Codex"}, "Codex", "hello", chatapi.Events{}, func(chatapi.Events, model.Conversation) runResult {
+	s.recorded(context.Background(), model.Key{Harness: "CODEX"}, "CODEX", "hello", chatapi.Events{}, func(chatapi.Events, model.Conversation) runResult {
 		return runResult{
-			harness: "Codex",
+			harness: "CODEX",
 			Result: chatapi.Result{
 				Output:   "hi",
 				Error:    "prompt cancelled or timed out",

@@ -8,7 +8,7 @@ interface ConsoleBridge { DetectProjectTools():Promise<{name:string;path:string}
 const bridge=()=> (window as unknown as {go?:{cmd?:{HarnessConsole?:ConsoleBridge}}}).go?.cmd?.HarnessConsole;
 interface ConsoleState extends ChatConversation {dir:string;prompt:string;output:string;running:boolean;error:string;activity:string;blocks:ChatBlock[];acpContext?:NativeResult["acpContext"]}
 const fresh=():ConsoleState=>({...freshConversation(),dir:"",prompt:"",output:"",running:false,error:"",activity:"",blocks:[]});
-export const consoles:Record<Agent,ConsoleState>={Claude:fresh(),Codex:fresh()};
+export const consoles:Record<Agent,ConsoleState>={CLAUDE:fresh(),CODEX:fresh()};
 export async function browseRepository(){return await bridge()?.BrowseRepository()||""}
 export async function currentRepository(){return await bridge()?.CurrentRepository()||""}
 /** Loads a console's stored history once. */

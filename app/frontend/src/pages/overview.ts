@@ -4,7 +4,7 @@ import { issues, enumLabel, type Issue } from "../services/work-board";
 import { allExecutions } from "../services/issue-runtime";
 import { messageTime, messageTimeTitle } from "../services/message-time";
 import { activityStatus } from "../services/activity-status";
-import { agentNames, agentStatus } from "../services/agent-connection";
+import { agentNames, agentProduct, agentStatus } from "../services/agent-connection";
 import { harnessReadiness, budgetGuidance } from "../services/readiness";
 
 const button = (label: string, attrs: string, primary = false) =>
@@ -14,14 +14,12 @@ const empty = (title: string, description: string, cta = "") =>
 const section = (title: string, body: string, cta = "") =>
   `<section class="home-section"><div class="between"><h2>${e(title)}</h2>${cta}</div>${body}</section>`;
 
-const product: Record<string, string> = { Claude: "Claude Code", Codex: "Codex CLI" };
-
 /** Whether each harness is installed, signed in and ready, with the next step when it is not. Hidden once both are ready. */
 function connectAgents(): string {
   const rows = agentNames.map(name => harnessReadiness(agentStatus(name)));
   if (rows.every(row => row.ready)) return "";
   const list = rows.map(row =>
-    `<div class="home-row" data-harness-readiness="${e(row.name)}"><span class="home-status ${row.ready ? "DONE" : ""}">${row.ready ? "✓" : ""}</span><div class="home-grow"><b>${e(product[row.name] ?? row.name)}</b> <small>${e(row.headline)}</small>` +
+    `<div class="home-row" data-harness-readiness="${e(row.name)}"><span class="home-status ${row.ready ? "DONE" : ""}">${row.ready ? "✓" : ""}</span><div class="home-grow"><b>${e(agentProduct(row.name))}</b> <small>${e(row.headline)}</small>` +
     (row.guidance ? `<small>${e(row.guidance)}${row.command ? ` <code>${e(row.command)}</code>` : ""}</small>` : "") + "</div></div>").join("");
   const recheck = rows.some(row => row.canRecheck && !row.ready) ? button("Check again", "data-rescan") : "";
   return section("Connect your agents", `<div class="home-list">${list}</div>`, recheck) +

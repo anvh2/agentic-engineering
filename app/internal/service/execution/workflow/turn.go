@@ -170,14 +170,14 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	meter.Metrics.SelectedDocuments = len(selected.LoadedDocuments)
 	meter.Metrics.AvailableDocuments = len(selected.AvailableDocuments)
 	traceContext(trace, selectSpan, selected, meter.Metrics, true)
-	observer := agent.NewObserver(agent.Kind(strings.ToUpper(p.profile.Harness)))
+	observer := agent.NewObserver(agent.Kind(p.profile.Harness))
 	turnSpan.Event("effort.requested", map[string]string{
 		"configured_effort": identifierOr(p.profile.Effort, "default"),
 		"requested_effort":  identifierOr(p.profile.Effort, "default"),
 		"effective_effort":  "UNAVAILABLE", "evidence": "AE_RUNTIME",
 	})
 	stopHeartbeat := s.startHeartbeat(ctx, e)
-	turnCtx, guard := guardTurn(ctx, agent.Kind(strings.ToUpper(p.profile.Harness)), s.limits)
+	turnCtx, guard := guardTurn(ctx, agent.Kind(p.profile.Harness), s.limits)
 	turnRequest := runtimeapi.TurnRequest{
 		ParticipantID: p.id,
 		Trigger:       runtimeapi.TriggerHuman,

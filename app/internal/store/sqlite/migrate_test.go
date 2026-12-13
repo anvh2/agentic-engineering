@@ -424,3 +424,39 @@ func TestUpgradeFromV43HasExactlyTheBusinessTables(t *testing.T) {
 		t.Fatalf("tables = %v\nwant     %v", got, want)
 	}
 }
+
+// The harness is CLAUDE or CODEX wherever it is stored. Migration 049 converts
+// the spelling the UI shows, in the agent's profile and in the copies of it that
+// an execution keeps, and the Chat history still reaches its messages.
+func TestUpgradeStoresTheHarnessAsAnEnum(t *testing.T) {
+	db := upgradeFrom(t, 48,
+		`INSERT INTO agents(id, uid, username, name, role, harness, configuration, updated_at) VALUES
+			(1, 'a1', 'dev', 'Dev', 'Developer', 'Claude', '{"harness":"Claude","username":"dev"}', '2026-12-01T00:00:00Z'),
+			(2, 'a2', 'rev', 'Rev', 'Reviewer', 'Codex', '{"harness":"Codex","username":"rev"}', '2026-12-01T00:00:00Z')`,
+		`INSERT INTO harness_settings(harness, executable_path) VALUES ('Codex', '/opt/codex')`,
+		`INSERT INTO projects(id, name, created_at) VALUES ('p1', 'P', '2026-12-01T00:00:00Z')`,
+		`INSERT INTO chat_conversations(id, agent_id, harness, project_id, created_at, updated_at) VALUES
+			(1, 1, NULL, NULL, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z'),
+			(2, NULL, 'Claude', 'p1', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`,
+		`INSERT INTO chat_messages(id, conversation_id, seq, role, author, body, created_at) VALUES
+			(1, 2, 1, 'DIRECTOR', 'Director', 'hi', '2026-12-01T00:00:01Z'), (2, 2, 2, 'AGENT', 'Claude', 'hello', '2026-12-01T00:00:02Z')`,
+		`INSERT INTO chat_usage(message_id, provider, source, input_tokens, created_at) VALUES (2, 'Claude', 'ACP', 10, '2026-12-01T00:00:02Z')`)
+	for query, want := range map[string]string{
+		`SELECT group_concat(harness, ',') FROM (SELECT harness FROM agents ORDER BY id)`: "CLAUDE,CODEX",
+		`SELECT json_extract(configuration, '$.harness') FROM agents WHERE id = 2`:        "CODEX",
+		`SELECT harness FROM harness_settings`:                                            "CODEX",
+		`SELECT harness FROM chat_conversations WHERE id = 2`:                             "CLAUDE",
+		`SELECT provider FROM chat_usage`:                                                 "CLAUDE",
+		`SELECT count(*) FROM chat_messages`:                                              "2",
+		`SELECT author FROM chat_messages WHERE id = 2`:                                   "Claude",
+		`SELECT count(*) FROM pragma_foreign_key_check`:                                   "0",
+	} {
+		var got string
+		if err := db.QueryRow(query).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %q, want %q (%v)", query, got, want, err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO harness_settings(harness, executable_path) VALUES ('Claude', '')`); err == nil {
+		t.Error("the database accepted a harness that is not an enum value")
+	}
+}

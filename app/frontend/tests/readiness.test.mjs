@@ -16,23 +16,23 @@ try{
  const status=(name,state,authentication,runtime)=>({name,state,authentication,diagnostic:"",runtime});
  const adapter={ready:true};
 
- const ready=harnessReadiness(status("Claude","Connected","Authenticated",adapter));
+ const ready=harnessReadiness(status("CLAUDE","Connected","Authenticated",adapter));
  assert.equal(ready.ready,true);
  assert.equal(ready.guidance,"");
 
  // Each failure says what to do, with the native CLI's own command.
- const login=harnessReadiness(status("Claude","Login required","Login required"));
+ const login=harnessReadiness(status("CLAUDE","Login required","Login required"));
  assert.equal(login.ready,false);
  assert.equal(login.command,"claude auth login");
- assert.equal(harnessReadiness(status("Codex","Login required","Login required")).command,"codex login");
- assert.equal(harnessReadiness(status("Codex","Detected","Unknown")).command,"codex login status");
- assert.match(harnessReadiness(status("Claude","Not installed","Unknown")).guidance,/Install it, or set its path/);
- assert.match(harnessReadiness(status("Claude","Connected","Authenticated",{ready:false})).headline,/Adapter not ready/);
- assert.equal(harnessReadiness(status("Claude","Connected","Unknown",adapter)).ready,false,"connected without a verified sign-in is not ready");
+ assert.equal(harnessReadiness(status("CODEX","Login required","Login required")).command,"codex login");
+ assert.equal(harnessReadiness(status("CODEX","Detected","Unknown")).command,"codex login status");
+ assert.match(harnessReadiness(status("CLAUDE","Not installed","Unknown")).guidance,/Install it, or set its path/);
+ assert.match(harnessReadiness(status("CLAUDE","Connected","Authenticated",{ready:false})).headline,/Adapter not ready/);
+ assert.equal(harnessReadiness(status("CLAUDE","Connected","Unknown",adapter)).ready,false,"connected without a verified sign-in is not ready");
 
  // Unchecked statuses are neither ready nor a failure to fix.
  for(const state of ["Not checked","Checking"]){
-  const r=harnessReadiness(status("Claude",state,"Unknown"));
+  const r=harnessReadiness(status("CLAUDE",state,"Unknown"));
   assert.equal(r.ready,false);
   assert.equal(r.guidance,"");
  }

@@ -3,6 +3,7 @@
 package discovery
 
 import (
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	configurationapi "github.com/anvh2/agentic-engineering/app/internal/service/configuration/api"
 )
 
@@ -10,9 +11,9 @@ import (
 // so acceptance runs need neither an installation nor a login.
 func mockStatus(name string) (Status, bool) {
 	binary := "claude"
-	if name == "Codex" {
+	if name == "CODEX" {
 		binary = "codex"
-	} else if name != "Claude" {
+	} else if name != "CLAUDE" {
 		return Status{}, false
 	}
 	status := Status{
@@ -34,7 +35,7 @@ func mockModels(harness string) ([]ModelOption, bool) {
 		{
 			Value:       configurationapi.DefaultModel,
 			Label:       "Default",
-			Description: "Let " + harness + " choose its default model",
+			Description: "Let " + agent.Kind(harness).Label() + " choose its default model",
 		},
 		{Value: "agentmock", Label: "AgentMock", Description: "Scripted model; no inference"},
 	}

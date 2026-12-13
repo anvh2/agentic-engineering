@@ -24,8 +24,8 @@ const revisionDocument = "knowledge/standards/revision/STANDARD.md"
 func knowledgeSessionOptions() execfixture.Options {
 	return execfixture.Options{
 		Description:     testCriteria,
-		AssigneeHarness: "Claude",
-		ReviewerHarness: "Claude",
+		AssigneeHarness: "CLAUDE",
+		ReviewerHarness: "CLAUDE",
 		Knowledge: []execfixture.KnowledgeDoc{
 			{
 				ID:   "dna",

@@ -129,8 +129,8 @@ export function renderChat(ctx:ViewContext):string {
  const title=id==="group"?"Group":a?.name||"Agent";
  return withMembers(renderChatView({title,headerActions:membersToggle,subtitle:id==="group"?profiles(ctx.state).map(a=>a.name).join(" · "):a?.role+" · "+a?.harness,messages:c.messages,live:c.active?[{agent:c.active.harness,author:c.active.name,body:consoles[c.active.harness].output,blocks:consoles[c.active.harness].blocks,activity:consoles[c.active.harness].activity||"Waiting for native CLI…"}]:[],error:c.error,composer:renderChatComposer({id:"agent-chat-prompt",placeholder:"Message "+title+"…",running:c.running,disabled:c.running,send:"data-agent-send",stop:"data-agent-stop",toolbar:'<div id="direct-command-options" aria-label="Available commands" style="display:flex;gap:6px;flex-wrap:wrap"></div>',hint:"Enter to send · Shift+Enter for a new line"})}),"agent:"+id, '<h3>Members</h3>'+ (a?'<strong>'+escapeHTML(a.name)+'</strong>'+renderSessionMonitor(ctx):profiles(ctx.state).map(p=>'<p>'+escapeHTML(p.name)+'</p>').join("")));
  }
- if(!profiles(ctx.state).length&&ctx.nav.detail!=="Claude"&&ctx.nav.detail!=="Codex")return emptyState("No agents to chat with", "Create an agent in Team to start a conversation.", emptyAction("Go to Team", 'data-page="Team"', true), "chat");
- return renderConsole(ctx.nav.detail==="Claude"?"Claude":"Codex");
+ if(!profiles(ctx.state).length&&ctx.nav.detail!=="CLAUDE"&&ctx.nav.detail!=="CODEX")return emptyState("No agents to chat with", "Create an agent in Team to start a conversation.", emptyAction("Go to Team", 'data-page="Team"', true), "chat");
+ return renderConsole(ctx.nav.detail==="CLAUDE"?"CLAUDE":"CODEX");
 }
 
 /** Monitor recorded turns, not inferred provider session state. */

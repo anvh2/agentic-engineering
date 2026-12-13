@@ -58,7 +58,7 @@ export async function loadTeam(state: AppState): Promise<void> {
     name: agent.name,
     username: agent.username,
     role: agent.role,
-    harness: agent.harness === "Claude" ? "Claude" : "Codex",
+    harness: agent.harness === "CLAUDE" ? "CLAUDE" : "CODEX",
     model: agent.model,
     effort: agent.effort,
     knowledgeRoot: agent.knowledgeRoot,

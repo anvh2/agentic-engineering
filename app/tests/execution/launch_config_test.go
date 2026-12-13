@@ -54,8 +54,8 @@ func TestBothProfilesKeepNativeDefaultsWithoutOwnerOverrides(t *testing.T) {
 		t.Run(string(profile), func(t *testing.T) {
 			preferences := &rolePreferences{excluded: map[string][]string{}}
 			f := execfixture.New(t, execfixture.Options{
-				AssigneeHarness: "Claude",
-				ReviewerHarness: "Codex",
+				AssigneeHarness: "CLAUDE",
+				ReviewerHarness: "CODEX",
 				Description:     testCriteria,
 				RolePreferences: preferences.read,
 			})
@@ -82,8 +82,8 @@ func TestRolePreferencesApplyOnlyToTheirRole(t *testing.T) {
 	preferences := &rolePreferences{excluded: map[string][]string{}}
 	preferences.set("Developer", "CLAUDE", "ui-ux-pro-max")
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: "Claude",
-		ReviewerHarness: "Claude",
+		AssigneeHarness: "CLAUDE",
+		ReviewerHarness: "CLAUDE",
 		Description:     testCriteria,
 		RolePreferences: preferences.read,
 	})
@@ -132,8 +132,8 @@ func specsWith(f *execfixture.Fixture, access agent.Access) []agent.TurnSpec {
 func TestRolePreferenceChangeStartsANewSession(t *testing.T) {
 	preferences := &rolePreferences{excluded: map[string][]string{}}
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: "Claude",
-		ReviewerHarness: "Codex",
+		AssigneeHarness: "CLAUDE",
+		ReviewerHarness: "CODEX",
 		Description:     testCriteria,
 		RolePreferences: preferences.read,
 	})
@@ -168,8 +168,8 @@ func TestUnenforceableOverrideIsRefusedNotDropped(t *testing.T) {
 	preferences := &rolePreferences{excluded: map[string][]string{}}
 	preferences.set("Developer", "CODEX", "comfy")
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: "Codex",
-		ReviewerHarness: "Claude",
+		AssigneeHarness: "CODEX",
+		ReviewerHarness: "CLAUDE",
 		Description:     testCriteria,
 		RolePreferences: preferences.read,
 	})
@@ -190,8 +190,8 @@ func TestLaunchPreviewMatchesExecution(t *testing.T) {
 			preferences := &rolePreferences{excluded: map[string][]string{}}
 			preferences.set("Developer", "CLAUDE", "ui-ux-pro-max")
 			f := execfixture.New(t, execfixture.Options{
-				AssigneeHarness: "Claude",
-				ReviewerHarness: "Codex",
+				AssigneeHarness: "CLAUDE",
+				ReviewerHarness: "CODEX",
 				Description:     testCriteria,
 				RolePreferences: preferences.read,
 			})
@@ -230,8 +230,8 @@ func TestUnenforceableReviewerOverrideFailsPreflightBeforeDispatch(t *testing.T)
 	preferences := &rolePreferences{excluded: map[string][]string{}}
 	preferences.set("Reviewer", "CODEX", "comfy", "find-skills")
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: "Claude",
-		ReviewerHarness: "Codex",
+		AssigneeHarness: "CLAUDE",
+		ReviewerHarness: "CODEX",
 		Description:     testCriteria,
 		RolePreferences: preferences.read,
 	})
@@ -257,8 +257,8 @@ func TestUnenforceableReviewerOverrideFailsPreflightBeforeDispatch(t *testing.T)
 func TestUnenforceableOverrideSavedMidRunIsReported(t *testing.T) {
 	preferences := &rolePreferences{excluded: map[string][]string{}}
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: "Claude",
-		ReviewerHarness: "Codex",
+		AssigneeHarness: "CLAUDE",
+		ReviewerHarness: "CODEX",
 		Description:     testCriteria,
 		RolePreferences: preferences.read,
 	})

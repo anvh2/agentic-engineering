@@ -1,5 +1,5 @@
 import type { KnowledgePack } from "./services/knowledge-source";
-export type Agent = "Claude" | "Codex";
+export type Agent = "CLAUDE" | "CODEX";
 export interface ProjectProfile { application:string; architecture:string; languages:string; frameworks:string; storage:string; capabilities:string; exclude:string; instructions:string }
 export interface Project { issuePrefix?:string; profile?: ProjectProfile; sources?: Record<string,string[]>; tools?: Record<string,{enabled:boolean;notes:string}>; environments?: {name:string;access:string;target:string;tools:string}[]; id: string; name: string; description: string; repos: string[]; defaultRepo?: string; knowledge: Record<string,string>; deliveryPolicy?: DeliveryPolicyValue; deliveryDependencies?: DeliveryDependency[] }
 export type DeliveryPolicyValue = "KEEP_ISOLATED" | "EXPORT_PATCHES" | "LOCAL_COMMITS" | "PULL_REQUESTS";

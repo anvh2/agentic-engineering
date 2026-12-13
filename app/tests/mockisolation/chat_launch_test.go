@@ -94,7 +94,7 @@ func TestChatLaunchMatchesWorkingForTheRole(t *testing.T) {
 		t.Helper()
 		pool.got.Conversation = ""
 		agentPrompt := chatapi.AgentPrompt{
-			Harness:    "Claude",
+			Harness:    "CLAUDE",
 			BinaryPath: "/mock/claude",
 			Author:     "Dev",
 			Text:       "hello",

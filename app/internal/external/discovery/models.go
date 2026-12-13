@@ -27,22 +27,22 @@ func ListModels(ctx context.Context, harness, override string) ([]ModelOption, e
 	}
 	status := Scan(ctx, harness, override)
 	if status.State != "Connected" {
-		return nil, fmt.Errorf("%s is not connected: %s", harness, status.Diagnostic)
+		return nil, fmt.Errorf("%s is not connected: %s", agent.Kind(harness).Label(), status.Diagnostic)
 	}
 	path, err := filepath.EvalSymlinks(status.Path)
 	if err != nil {
-		return nil, fmt.Errorf("resolve %s executable: %w", harness, err)
+		return nil, fmt.Errorf("resolve %s executable: %w", agent.Kind(harness).Label(), err)
 	}
 	options := []ModelOption{{
 		Value:       configurationapi.DefaultModel,
 		Label:       "Default",
-		Description: "Let " + harness + " choose its default model",
+		Description: "Let " + agent.Kind(harness).Label() + " choose its default model",
 	}}
 	var listed []ModelOption
 	switch harness {
-	case "Claude":
+	case "CLAUDE":
 		listed, err = claudeModels(ctx, path)
-	case "Codex":
+	case "CODEX":
 		listed, err = codexModels(ctx, path)
 	default:
 		err = errors.New("unsupported agent")

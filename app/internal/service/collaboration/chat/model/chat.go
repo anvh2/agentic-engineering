@@ -23,7 +23,7 @@ type Key struct {
 
 // Valid reports whether the key names exactly one participant.
 func (k Key) Valid() bool {
-	console := k.Harness == "Claude" || k.Harness == "Codex"
+	console := k.Harness == "CLAUDE" || k.Harness == "CODEX"
 	return (k.AgentID != "" && k.Harness == "") || (k.AgentID == "" && console)
 }
 

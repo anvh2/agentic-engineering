@@ -34,7 +34,7 @@ func TestChatHistorySurvivesReopenPerParticipantAndProject(t *testing.T) {
 		Name:     "Emma",
 		Username: "emma",
 		Role:     "Developer",
-		Harness:  "Codex",
+		Harness:  "CODEX",
 	}
 	if err := db.SaveTeamAgents(ctx, []team.Profile{agent}); err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func TestChatHistorySurvivesReopenPerParticipantAndProject(t *testing.T) {
 	}
 	scoped := chat.Key{AgentID: agent.ID, ProjectID: "project-1"}
 	global := chat.Key{AgentID: agent.ID}
-	console := chat.Key{Harness: "Claude"}
+	console := chat.Key{Harness: "CLAUDE"}
 	say := func(key chat.Key, body string) {
 		t.Helper()
 		message := chat.Message{
@@ -115,12 +115,12 @@ func longChat(tb testing.TB, messages int) (*Store, chat.Key) {
 		tb.Fatal(err)
 	}
 	tb.Cleanup(func() { _ = db.Close() })
-	key := chat.Key{Harness: "Claude"}
+	key := chat.Key{Harness: "CLAUDE"}
 	output := strings.Repeat("o", 16<<10)
 	for i := range messages {
 		message := chat.Message{
 			Role:   chat.Agent,
-			Author: "Claude",
+			Author: "CLAUDE",
 			Body:   fmt.Sprintf(" \n\t%d %s", i, strings.Repeat("é", 2000)),
 			Blocks: []chat.Block{{Kind: "tool", Label: "go test", Output: output}},
 		}
@@ -145,7 +145,7 @@ func TestChatRecollectionIsBounded(t *testing.T) {
 			t.Fatalf("message %d = %q with %d blocks", i, message.Body, len(message.Blocks))
 		}
 	}
-	if empty, err := db.ChatRecollection(t.Context(), chat.Key{Harness: "Codex"}, 100); err != nil || len(empty.Messages) != 0 {
+	if empty, err := db.ChatRecollection(t.Context(), chat.Key{Harness: "CODEX"}, 100); err != nil || len(empty.Messages) != 0 {
 		t.Fatalf("empty = %+v, %v", empty, err)
 	}
 }
@@ -180,18 +180,18 @@ func TestChatUsageIsStoredOncePerReplyAndCostSharesAddUpToTheSession(t *testing.
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	key := chat.Key{Harness: "Claude"}
+	key := chat.Key{Harness: "CLAUDE"}
 	reply := func(usage *chat.Usage) {
 		t.Helper()
 		if err := db.AppendChatMessages(ctx, key,
 			chat.Message{Role: chat.Director, Author: "Director", Body: "q"},
-			chat.Message{Role: chat.Agent, Author: "Claude", Body: "a", Usage: usage}); err != nil {
+			chat.Message{Role: chat.Agent, Author: "CLAUDE", Body: "a", Usage: usage}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	tokens := func(input, output int64) chat.Usage {
 		return chat.Usage{
-			Provider: "Claude",
+			Provider: "CLAUDE",
 			Source:   chat.SourceACP,
 			Input:    pointer(input),
 			Output:   pointer(output),
@@ -214,7 +214,7 @@ func TestChatUsageIsStoredOncePerReplyAndCostSharesAddUpToTheSession(t *testing.
 		t.Fatalf("providers = %+v", summary.Providers)
 	}
 	got := summary.Providers[0]
-	if got.Provider != "Claude" || got.Replies != 3 || got.Input != 600 || got.Output != 60 || got.CostReplies != 3 {
+	if got.Provider != "CLAUDE" || got.Replies != 3 || got.Input != 600 || got.Output != 60 || got.CostReplies != 3 {
 		t.Fatalf("totals = %+v", got)
 	}
 	if math.Abs(got.CostUSD-0.045) > 1e-9 {
@@ -234,15 +234,15 @@ func TestChatCostThatCannotBeDerivedIsUnknownNotZero(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	key := chat.Key{Harness: "Codex"}
+	key := chat.Key{Harness: "CODEX"}
 	reply := func(usage chat.Usage) {
 		t.Helper()
-		if err := db.AppendChatMessages(ctx, key, chat.Message{Role: chat.Agent, Author: "Codex", Body: "a", Usage: &usage}); err != nil {
+		if err := db.AppendChatMessages(ctx, key, chat.Message{Role: chat.Agent, Author: "CODEX", Body: "a", Usage: &usage}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	base := chat.Usage{
-		Provider: "Codex",
+		Provider: "CODEX",
 		Source:   chat.SourceACP,
 		Input:    pointer(int64(10)),
 		Output:   pointer(int64(1)),

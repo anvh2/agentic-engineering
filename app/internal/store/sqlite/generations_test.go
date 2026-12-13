@@ -85,7 +85,7 @@ func TestRuntimeMigrationKeepsGenerationsConversationsAndUsage(t *testing.T) {
 	if got := count(`SELECT count(*) FROM chat_conversations WHERE agent_id = 1 AND project_id = 'p1'`); got != 1 {
 		t.Fatalf("agent conversations = %d", got)
 	}
-	if got := count(`SELECT count(*) FROM chat_conversations WHERE agent_id IS NULL AND harness = 'Codex'`); got != 1 {
+	if got := count(`SELECT count(*) FROM chat_conversations WHERE agent_id IS NULL AND harness = 'CODEX'`); got != 1 {
 		t.Fatalf("harness conversations = %d", got)
 	}
 	for kind, want := range map[string]int{"MAIL": 2, "HANDOFF": 1, "REVIEW": 1} {

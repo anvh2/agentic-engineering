@@ -63,7 +63,7 @@ func TestBootstrapPayloadAudit(t *testing.T) {
 						ID:        "audit",
 						Name:      "Audit",
 						Role:      role,
-						Harness:   "Claude",
+						Harness:   "CLAUDE",
 						Languages: languages,
 					},
 					Task:          "Fix a failing Go test and update the TypeScript client",

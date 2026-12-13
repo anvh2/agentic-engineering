@@ -284,7 +284,7 @@ func (h *Service) Usage(ctx context.Context) (model.UsageSummary, error) {
 // replyUsage is what the harness reported for a reply, nil when it reported
 // nothing. A count the harness did not send stays nil: it is never zero.
 func replyUsage(result runResult) *model.Usage {
-	if result.harness != "Claude" && result.harness != "Codex" {
+	if result.harness != "CLAUDE" && result.harness != "CODEX" {
 		return nil
 	}
 	usage := &model.Usage{Provider: result.harness, SessionReused: result.SessionReused}

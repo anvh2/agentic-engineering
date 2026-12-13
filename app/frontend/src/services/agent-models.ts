@@ -36,6 +36,6 @@ export function forgetModels(harness: Agent): void { delete catalogs[harness]; }
 export const claudeEfforts = ["low", "medium", "high"] as const;
 export function effortError(harness: Agent, effort: string): string {
   if (!effort) return "";
-  if (harness === "Claude") return (claudeEfforts as readonly string[]).includes(effort) ? "" : "Claude accepts low, medium or high reasoning effort; leave it empty for the native default.";
+  if (harness === "CLAUDE") return (claudeEfforts as readonly string[]).includes(effort) ? "" : "Claude accepts low, medium or high reasoning effort; leave it empty for the native default.";
   return /^[a-z][a-z0-9_-]{0,31}$/.test(effort) ? "" : "Codex reasoning effort must be a lowercase value its model advertises, such as low, medium, high or xhigh; leave it empty for the native default.";
 }

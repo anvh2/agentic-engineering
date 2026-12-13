@@ -112,7 +112,7 @@ func WithEnvironmentHealth(a *AgentConnection, health func() []doctorapi.Check, 
 
 // DiscoverUserMCP returns declared user servers without configuration secrets.
 func (a *AgentConnection) DiscoverUserMCP(name string) doctorapi.MCPInventory {
-	if name != "Claude" && name != "Codex" {
+	if name != "CLAUDE" && name != "CODEX" {
 		return doctorapi.MCPInventory{
 			Servers:  []doctorapi.MCPServer{},
 			Warnings: []string{"Native MCP discovery is not implemented for this harness"},
@@ -125,7 +125,7 @@ func (a *AgentConnection) DiscoverUserMCP(name string) doctorapi.MCPInventory {
 			Warnings: []string{"Unable to resolve user home directory"},
 		}
 	}
-	if name == "Codex" {
+	if name == "CODEX" {
 		return doctor.DiscoverCodexMCP(codexHome(home), "")
 	}
 	return doctor.DiscoverClaudeMCP(home, "")
@@ -142,7 +142,7 @@ func codexHome(home string) string {
 
 // DiscoverUserPlugins returns installed declarations, not effective plugin state.
 func (a *AgentConnection) DiscoverUserPlugins(name string) doctorapi.PluginInventory {
-	if name != "Claude" {
+	if name != "CLAUDE" {
 		return doctorapi.PluginInventory{
 			Plugins:  []doctorapi.Plugin{},
 			Warnings: []string{"Plugin discovery is not implemented for this harness"},

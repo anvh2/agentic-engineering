@@ -19,14 +19,14 @@ func DiscoverSkills(home, project, harness string) doctorapi.Inventory {
 	}
 	var roots []root
 	switch harness {
-	case "Claude":
+	case "CLAUDE":
 		if home != "" {
 			roots = append(roots, root{filepath.Join(home, ".claude", "skills"), "User", "Global"})
 		}
 		if project != "" {
 			roots = append(roots, root{filepath.Join(project, ".claude", "skills"), "Project", "Local"})
 		}
-	case "Codex":
+	case "CODEX":
 		if home != "" {
 			roots = append(roots, root{filepath.Join(home, ".agents", "skills"), "User", "Global"})
 		}

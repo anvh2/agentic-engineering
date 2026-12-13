@@ -20,6 +20,15 @@ const (
 	Codex  Kind = "CODEX"
 )
 
+// Label is the name a person reads for the harness, such as in a message. The
+// value stays UPPER_SNAKE_CASE everywhere else (DB-20).
+func (k Kind) Label() string {
+	if k == "" {
+		return ""
+	}
+	return string(k[:1]) + strings.ToLower(string(k[1:]))
+}
+
 // ErrCollaborationUnavailable is the NativeError of a turn whose collaboration
 // tool calls all failed.
 const ErrCollaborationUnavailable = "every collaboration tool call failed"

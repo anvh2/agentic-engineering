@@ -77,9 +77,9 @@ func Scan(ctx context.Context, name, override string) Status {
 		return s
 	}
 	binary := "claude"
-	if name == "Codex" {
+	if name == "CODEX" {
 		binary = "codex"
-	} else if name != "Claude" {
+	} else if name != "CLAUDE" {
 		s.State = "Error"
 		s.Diagnostic = "Unsupported agent"
 		return s
@@ -128,7 +128,7 @@ func Scan(ctx context.Context, name, override string) Status {
 	}
 	s.Version = version
 	s.State = "Detected"
-	if name == "Claude" {
+	if name == "CLAUDE" {
 		out, err := probe(ctx, s.Path, "auth", "status")
 		var result struct {
 			LoggedIn *bool `json:"loggedIn"`

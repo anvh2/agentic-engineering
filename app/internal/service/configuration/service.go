@@ -15,8 +15,8 @@ import (
 )
 
 const (
-	harnessClaude     = "Claude"
-	harnessCodex      = "Codex"
+	harnessClaude     = "CLAUDE"
+	harnessCodex      = "CODEX"
 	maxExecutablePath = 4096
 )
 

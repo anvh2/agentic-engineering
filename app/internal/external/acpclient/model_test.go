@@ -81,7 +81,7 @@ func (a *fakeAdapter) options() []acp.SessionConfigOption {
 		}
 		groups := acp.SessionConfigSelectOptionsGrouped{{
 			Group: "codex",
-			Name:  "Codex",
+			Name:  "CODEX",
 			Options: []acp.SessionConfigSelectOption{
 				{Name: "GPT-5", Value: "gpt-5"}, {Name: "GPT-5 Codex", Value: "gpt-5-codex"},
 			},
@@ -131,7 +131,7 @@ func fakeAdapterDir(t *testing.T, harness, layout string) string {
 		t.Fatal(err)
 	}
 	name := "claude-agent-acp"
-	if harness == "Codex" {
+	if harness == "CODEX" {
 		name = "codex-acp"
 	}
 	dir := t.TempDir()
@@ -180,38 +180,38 @@ func TestACPModelSelection(t *testing.T) {
 		absent                       string
 		failure                      error
 	}{
-		{name: "claude explicit model", harness: "Claude", model: "opus", want: "|model=opus"},
-		{name: "claude by display name", harness: "Claude", model: "Haiku", want: "|model=haiku"},
+		{name: "claude explicit model", harness: "CLAUDE", model: "opus", want: "|model=opus"},
+		{name: "claude by display name", harness: "CLAUDE", model: "Haiku", want: "|model=haiku"},
 		{
 			name:    "claude default keeps native configuration",
-			harness: "Claude",
+			harness: "CLAUDE",
 			model:   "Default",
 			want:    "fresh|go",
 			absent:  "model=",
 		},
 		{
 			name:    "claude empty keeps native configuration",
-			harness: "Claude",
+			harness: "CLAUDE",
 			want:    "fresh|go",
 			absent:  "model=",
 		},
 		{
 			name:    "claude model already current",
-			harness: "Claude",
+			harness: "CLAUDE",
 			model:   "sonnet",
 			want:    "fresh|go",
 			absent:  "model=",
 		},
 		{
 			name:    "codex explicit grouped model",
-			harness: "Codex",
+			harness: "CODEX",
 			layout:  "codex",
 			model:   "gpt-5-codex",
 			want:    "|model=gpt-5-codex",
 		},
 		{
 			name:    "codex default",
-			harness: "Codex",
+			harness: "CODEX",
 			layout:  "codex",
 			model:   "Default",
 			want:    "fresh|go",
@@ -219,29 +219,29 @@ func TestACPModelSelection(t *testing.T) {
 		},
 		{
 			name:    "competing selectors",
-			harness: "Claude",
+			harness: "CLAUDE",
 			layout:  "competing",
 			model:   "opus",
 			want:    "|model=opus",
 		},
-		{name: "unsupported claude model", harness: "Claude", model: "gpt-9", failure: ErrModelUnsupported},
+		{name: "unsupported claude model", harness: "CLAUDE", model: "gpt-9", failure: ErrModelUnsupported},
 		{
 			name:    "unsupported codex model",
-			harness: "Codex",
+			harness: "CODEX",
 			layout:  "codex",
 			model:   "opus",
 			failure: ErrModelUnsupported,
 		},
 		{
 			name:    "no model selector",
-			harness: "Claude",
+			harness: "CLAUDE",
 			layout:  "none",
 			model:   "opus",
 			failure: ErrModelSelectionUnavailable,
 		},
 		{
 			name:    "selection not acknowledged",
-			harness: "Claude",
+			harness: "CLAUDE",
 			layout:  "silent",
 			model:   "opus",
 			failure: ErrModelNotApplied,
@@ -272,8 +272,8 @@ func TestACPModelSelection(t *testing.T) {
 }
 
 func TestACPModelAdapterFailureIsNotAModelError(t *testing.T) {
-	dir := fakeAdapterDir(t, "Claude", "reject")
-	_, err := runModel(t, newTestPool(t), dir, "Claude", "opus", "")
+	dir := fakeAdapterDir(t, "CLAUDE", "reject")
+	_, err := runModel(t, newTestPool(t), dir, "CLAUDE", "opus", "")
 	var modelErr *ModelError
 	if err == nil || errors.As(err, &modelErr) {
 		t.Fatalf("an adapter failure must stay distinct from an unsupported model: %v", err)
@@ -281,44 +281,44 @@ func TestACPModelAdapterFailureIsNotAModelError(t *testing.T) {
 }
 
 func TestACPModelAppliesToResumedSession(t *testing.T) {
-	dir := fakeAdapterDir(t, "Claude", "")
-	text, err := runModel(t, newTestPool(t), dir, "Claude", "opus", "old")
+	dir := fakeAdapterDir(t, "CLAUDE", "")
+	text, err := runModel(t, newTestPool(t), dir, "CLAUDE", "opus", "old")
 	if err != nil || !strings.HasPrefix(text, "old|again") || !strings.Contains(text, "|model=opus") {
 		t.Fatalf("resumed session: %q, %v", text, err)
 	}
-	if _, err := runModel(t, newTestPool(t), dir, "Claude", "gpt-9", "old"); !errors.Is(err, ErrModelUnsupported) {
+	if _, err := runModel(t, newTestPool(t), dir, "CLAUDE", "gpt-9", "old"); !errors.Is(err, ErrModelUnsupported) {
 		t.Fatalf("a resumed session must not fall back to another model: %v", err)
 	}
 }
 
 func TestACPModelResumeWithoutOptionsStartsAVerifiedFreshSession(t *testing.T) {
-	dir := fakeAdapterDir(t, "Claude", "bareresume")
-	text, err := runModel(t, newTestPool(t), dir, "Claude", "opus", "old")
+	dir := fakeAdapterDir(t, "CLAUDE", "bareresume")
+	text, err := runModel(t, newTestPool(t), dir, "CLAUDE", "opus", "old")
 	if err != nil || !strings.HasPrefix(text, "fresh|go") || !strings.Contains(text, "|model=opus") {
 		t.Fatalf("a resume reply without options must lead to a fresh, verified session: %q, %v", text, err)
 	}
-	text, err = runModel(t, newTestPool(t), dir, "Claude", "Default", "old")
+	text, err = runModel(t, newTestPool(t), dir, "CLAUDE", "Default", "old")
 	if err != nil || !strings.HasPrefix(text, "old|again") {
 		t.Fatalf("Default needs no selector and keeps the resumed session: %q, %v", text, err)
 	}
 }
 
 func TestACPModelChangeStartsADifferentSession(t *testing.T) {
-	dir := fakeAdapterDir(t, "Claude", "")
+	dir := fakeAdapterDir(t, "CLAUDE", "")
 	pool := newTestPool(t)
-	first, err := runModel(t, pool, dir, "Claude", "opus", "")
+	first, err := runModel(t, pool, dir, "CLAUDE", "opus", "")
 	if err != nil || !strings.Contains(first, "|model=opus") {
 		t.Fatalf("first: %q, %v", first, err)
 	}
-	same, err := runModel(t, pool, dir, "Claude", "Opus", "")
+	same, err := runModel(t, pool, dir, "CLAUDE", "Opus", "")
 	if err != nil || !strings.HasPrefix(same, "fresh|again") {
 		t.Fatalf("an unchanged model must reuse the live session: %q, %v", same, err)
 	}
-	changed, err := runModel(t, pool, dir, "Claude", "haiku", "")
+	changed, err := runModel(t, pool, dir, "CLAUDE", "haiku", "")
 	if err != nil || !strings.HasPrefix(changed, "fresh|go") || !strings.Contains(changed, "|model=haiku") {
 		t.Fatalf("a changed model must start a new session with full context: %q, %v", changed, err)
 	}
-	back, err := runModel(t, pool, dir, "Claude", "Default", "")
+	back, err := runModel(t, pool, dir, "CLAUDE", "Default", "")
 	if err != nil || strings.Contains(back, "model=") || !strings.HasPrefix(back, "fresh|go") {
 		t.Fatalf("Default must start a session without the earlier model: %q, %v", back, err)
 	}
@@ -336,7 +336,7 @@ func (r scriptResolver) Resolve(_ context.Context, harness, _ string) (acpadapte
 		return acpadapter.Launch{}, r.err
 	}
 	name := "claude-agent-acp"
-	if harness == "Codex" {
+	if harness == "CODEX" {
 		name = "codex-acp"
 	}
 	return acpadapter.Launch{Executable: filepath.Join(r.dir, name)}, nil
@@ -344,10 +344,10 @@ func (r scriptResolver) Resolve(_ context.Context, harness, _ string) (acpadapte
 
 func TestManagedLaunchHonoursDefaultAndExplicitModels(t *testing.T) {
 	cases := []struct{ harness, layout, model, want, absent string }{
-		{"Claude", "", "opus", "|model=opus", ""},
-		{"Claude", "", "Default", "fresh|go", "model="},
-		{"Codex", "codex", "gpt-5-codex", "|model=gpt-5-codex", ""},
-		{"Codex", "codex", "", "fresh|go", "model="},
+		{"CLAUDE", "", "opus", "|model=opus", ""},
+		{"CLAUDE", "", "Default", "fresh|go", "model="},
+		{"CODEX", "codex", "gpt-5-codex", "|model=gpt-5-codex", ""},
+		{"CODEX", "codex", "", "fresh|go", "model="},
 	}
 	for _, tc := range cases {
 		dir := fakeAdapterDir(t, tc.harness, tc.layout)
@@ -362,10 +362,10 @@ func TestManagedLaunchHonoursDefaultAndExplicitModels(t *testing.T) {
 }
 
 func TestManagedResolutionFailureIsReturnedClassified(t *testing.T) {
-	want := acpadapter.NewError("Claude", acpadapter.KindOffline, errors.New("dial tcp"))
+	want := acpadapter.NewError("CLAUDE", acpadapter.KindOffline, errors.New("dial tcp"))
 	pool := newTestPool(t)
 	pool.SetResolver(scriptResolver{err: want})
-	text, err := runModel(t, pool, t.TempDir(), "Claude", "opus", "")
+	text, err := runModel(t, pool, t.TempDir(), "CLAUDE", "opus", "")
 	if ae, ok := acpadapter.As(err); !ok || ae.Kind != acpadapter.KindOffline || text != "" {
 		t.Fatalf("text %q, error %v", text, err)
 	}

@@ -14,8 +14,8 @@ try{
  await build({entryPoints:[join(root,"src/services/chat-usage.ts")],bundle:true,platform:"node",format:"esm",outfile,logLevel:"error"});
  const {chatCostLabel,renderChatUsage,loadChatUsage,hasChatUsage}=await import(pathToFileURL(outfile).href);
 
- const claude={provider:"Claude",replies:3,inputTokens:6000,cacheReadTokens:4000,cacheWriteTokens:0,outputTokens:300,costReplies:3,costUsd:0.045};
- const codex={provider:"Codex",replies:2,inputTokens:900,cacheReadTokens:0,cacheWriteTokens:0,outputTokens:60,costReplies:0,costUsd:0};
+ const claude={provider:"CLAUDE",replies:3,inputTokens:6000,cacheReadTokens:4000,cacheWriteTokens:0,outputTokens:300,costReplies:3,costUsd:0.045};
+ const codex={provider:"CODEX",replies:2,inputTokens:900,cacheReadTokens:0,cacheWriteTokens:0,outputTokens:60,costReplies:0,costUsd:0};
  assert.equal(chatCostLabel(claude),"$0.0450");
  assert.equal(chatCostLabel(codex),"Not reported","a harness that reports no cost shows none, not $0");
  assert.match(chatCostLabel({...claude,costReplies:1}),/1 of 3 replies reported a cost/);

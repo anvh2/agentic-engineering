@@ -55,7 +55,7 @@ func TestContextBuilderResolvesRoleInstructions(t *testing.T) {
 		Name:     "Alex",
 		Username: "alex",
 		Role:     "Developer",
-		Harness:  "Claude",
+		Harness:  "CLAUDE",
 	}
 	preview, err := builder.BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{Profile: profile})
 	if err != nil {
@@ -96,7 +96,7 @@ func TestContextBuilderResolvesGlobalKnowledge(t *testing.T) {
 		Name:     "Sam",
 		Username: "sam",
 		Role:     "Reviewer",
-		Harness:  "Codex",
+		Harness:  "CODEX",
 	}
 	preview, err := builder.BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{Profile: profile})
 	if err != nil {
@@ -128,7 +128,7 @@ func TestContextBuilderResolvesKnowledgeRoot(t *testing.T) {
 		Name:     "Kim",
 		Username: "kim",
 		Role:     "Developer",
-		Harness:  "Claude",
+		Harness:  "CLAUDE",
 	}
 	preview, err := builder.BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{Profile: profile})
 	if err != nil {
@@ -161,7 +161,7 @@ func TestContextBuilderAppliesProjectConfiguration(t *testing.T) {
 		Name:     "Pat",
 		Username: "pat",
 		Role:     "Developer",
-		Harness:  "Codex",
+		Harness:  "CODEX",
 	}
 	preview, err := builder.BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{
 		Profile: profile,
@@ -207,7 +207,7 @@ func TestContextBuilderExcludesDrafts(t *testing.T) {
 		Name:     "Jamie",
 		Username: "jamie",
 		Role:     "Developer",
-		Harness:  "Claude",
+		Harness:  "CLAUDE",
 	}
 	preview, err := builder.BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{Profile: profile})
 	if err != nil {
@@ -234,7 +234,7 @@ func TestContextBuilderPreviewIsReadOnly(t *testing.T) {
 		Name:     "Sasha",
 		Username: "sasha",
 		Role:     "Reviewer",
-		Harness:  "Codex",
+		Harness:  "CODEX",
 	}
 	if _, err := builder.BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{Profile: profile}); err != nil {
 		t.Fatal(err)
@@ -265,7 +265,7 @@ func TestContextBuilderPreviewIsDeterministic(t *testing.T) {
 		Name:     "Robin",
 		Username: "robin",
 		Role:     "Developer",
-		Harness:  "Claude",
+		Harness:  "CLAUDE",
 	}
 	src := runtimeapi.ExecutionContextSource{Profile: profile}
 
@@ -298,7 +298,7 @@ func TestContextBuilderWithKnowledgePackSelectsByRole(t *testing.T) {
 		Name:          "Sam",
 		Username:      "sam",
 		Role:          "developer",
-		Harness:       "Claude",
+		Harness:       "CLAUDE",
 		KnowledgeRoot: root,
 		Languages:     []string{"go"},
 	}

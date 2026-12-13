@@ -113,7 +113,7 @@ func acpPoolKey(name, adapterPath, directory, conversationKey, model string) str
 
 func findACPAdapter(name, nativePath string) (string, string, error) {
 	binary := "claude-agent-acp"
-	if name == "Codex" {
+	if name == "CODEX" {
 		binary = "codex-acp"
 	}
 	searchPath := filepath.Dir(nativePath) + string(os.PathListSeparator) + agent.ResolvedPATH()
@@ -429,8 +429,8 @@ func sessionMeta(harness string, launch agent.LaunchConfig) (map[string]any, err
 	if len(launch.ExcludedSkills) == 0 {
 		return nil, nil
 	}
-	if harness != "Claude" || len(overrides) == 0 {
-		return nil, fmt.Errorf("%w: %s skill exclusions over ACP", agent.ErrLaunchOverrideUnsupported, harness)
+	if harness != "CLAUDE" || len(overrides) == 0 {
+		return nil, fmt.Errorf("%w: %s skill exclusions over ACP", agent.ErrLaunchOverrideUnsupported, agent.Kind(harness).Label())
 	}
 	settings := map[string]any{"skillOverrides": overrides}
 	return map[string]any{"claudeCode": map[string]any{"options": map[string]any{"settings": settings}}}, nil

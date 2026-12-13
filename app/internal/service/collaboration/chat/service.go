@@ -70,7 +70,7 @@ func (h *Service) removeTemporaryDirectory(path string) {
 }
 
 func consoleTarget(ctx context.Context, name, path, dir string) (string, string, error) {
-	if name != "Claude" && name != "Codex" {
+	if name != "CLAUDE" && name != "CODEX" {
 		return "", "", errors.New("unsupported native harness")
 	}
 	if strings.HasPrefix(dir, "~/") {
@@ -108,7 +108,7 @@ func (h *Service) RunPrompt(ctx context.Context, req chatapi.Prompt, events chat
 	}
 	key := model.Key{Harness: req.Harness}
 	// Console prompts are independent, so they carry no earlier conversation.
-	return h.recorded(ctx, key, req.Harness, req.Text, events, func(events chatapi.Events, _ model.Conversation) runResult {
+	return h.recorded(ctx, key, agent.Kind(req.Harness).Label(), req.Text, events, func(events chatapi.Events, _ model.Conversation) runResult {
 		params := runParams{Prompt: req, conversation: "console"}
 		return h.runPrompt(ctx, params, events.Chat)
 	})
@@ -337,7 +337,7 @@ func (h *Service) runAgentPrompt(ctx context.Context, req chatapi.AgentPrompt, c
 		h.log.Error(err, "refuse chat prompt", "harness", name)
 		return runResult{
 			Result: chatapi.Result{
-				Error: "This role has skill exclusions that " + name + " cannot enforce. Remove them in the role's native capabilities, or chat through Claude.",
+				Error: "This role has skill exclusions that " + agent.Kind(name).Label() + " cannot enforce. Remove them in the role's native capabilities, or chat through Claude.",
 			},
 		}
 	} else if err != nil {
@@ -490,7 +490,7 @@ func (h *Service) runAgentPrompt(ctx context.Context, req chatapi.AgentPrompt, c
 // not load. An exclusion the harness cannot enforce is an error.
 func (h *Service) launch(ctx context.Context, harness, role string) (agent.LaunchConfig, error) {
 	kind := agent.Claude
-	if harness == "Codex" {
+	if harness == "CODEX" {
 		kind = agent.Codex
 	}
 	h.mu.Lock()

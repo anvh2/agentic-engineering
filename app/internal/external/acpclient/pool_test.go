@@ -17,18 +17,18 @@ import (
 )
 
 func TestACPPoolKeyIsolation(t *testing.T) {
-	a := acpPoolKey("Claude", "/usr/local/bin/claude", "/repo", "project-a/agent-a", "")
-	b := acpPoolKey("Claude", "/usr/local/bin/claude", "/repo", "project-b/agent-a", "")
-	c := acpPoolKey("Codex", "/usr/local/bin/codex", "/repo", "project-a/agent-a", "")
+	a := acpPoolKey("CLAUDE", "/usr/local/bin/claude", "/repo", "project-a/agent-a", "")
+	b := acpPoolKey("CLAUDE", "/usr/local/bin/claude", "/repo", "project-b/agent-a", "")
+	c := acpPoolKey("CODEX", "/usr/local/bin/codex", "/repo", "project-a/agent-a", "")
 	if a == b || a == c || strings.Contains(a, "/repo-other") {
 		t.Fatalf("ACP conversation key not scoped correctly")
 	}
-	if acpPoolKey("Claude", "/bin/claude", "/repo", "", "") != "" {
+	if acpPoolKey("CLAUDE", "/bin/claude", "/repo", "", "") != "" {
 		t.Fatal("one-shot execution must not be pooled")
 	}
 	// Verify that different models produce different keys
-	modelA := acpPoolKey("Claude", "/usr/local/bin/claude", "/repo", "project-a/agent-a", "sonnet")
-	modelB := acpPoolKey("Claude", "/usr/local/bin/claude", "/repo", "project-a/agent-a", "opus")
+	modelA := acpPoolKey("CLAUDE", "/usr/local/bin/claude", "/repo", "project-a/agent-a", "sonnet")
+	modelB := acpPoolKey("CLAUDE", "/usr/local/bin/claude", "/repo", "project-a/agent-a", "opus")
 	if modelA == modelB || modelA == a {
 		t.Fatal("ACP conversation key must be scoped by model")
 	}
@@ -233,7 +233,7 @@ func TestACPSessionResume(t *testing.T) {
 			var text string
 			var started Start
 			prompt := Prompt{
-				Harness:         "Claude",
+				Harness:         "CLAUDE",
 				NativePath:      filepath.Join(dir, "claude"),
 				Directory:       dir,
 				Text:            "full context",
@@ -332,16 +332,16 @@ func excluding(t *testing.T, skills ...string) agent.LaunchConfig {
 // settings option, on a new session and on a resumed one; native defaults send
 // no _meta at all.
 func TestACPLaunchCarriesSkillOverrides(t *testing.T) {
-	dir := fakeAdapterDir(t, "Claude", "")
-	text, err := runLaunch(t, newTestPool(t), dir, "Claude", "", excluding(t, "comfy"))
+	dir := fakeAdapterDir(t, "CLAUDE", "")
+	text, err := runLaunch(t, newTestPool(t), dir, "CLAUDE", "", excluding(t, "comfy"))
 	if err != nil || text != "fresh|go"+excludedMeta {
 		t.Fatalf("new session: %q, %v", text, err)
 	}
-	text, err = runLaunch(t, newTestPool(t), dir, "Claude", "old", excluding(t, "comfy"))
+	text, err = runLaunch(t, newTestPool(t), dir, "CLAUDE", "old", excluding(t, "comfy"))
 	if err != nil || text != "old|again"+excludedMeta {
 		t.Fatalf("resumed session: %q, %v", text, err)
 	}
-	text, err = runLaunch(t, newTestPool(t), dir, "Claude", "", agent.LaunchConfig{})
+	text, err = runLaunch(t, newTestPool(t), dir, "CLAUDE", "", agent.LaunchConfig{})
 	if err != nil || text != "fresh|go" {
 		t.Fatalf("native defaults must send no overrides: %q, %v", text, err)
 	}
@@ -350,15 +350,15 @@ func TestACPLaunchCarriesSkillOverrides(t *testing.T) {
 // A live session keeps the skills it was created with, so a changed launch
 // configuration never reuses it.
 func TestACPLaunchChangeStartsANewSession(t *testing.T) {
-	dir := fakeAdapterDir(t, "Claude", "")
+	dir := fakeAdapterDir(t, "CLAUDE", "")
 	pool := newTestPool(t)
-	if text, err := runLaunch(t, pool, dir, "Claude", "", agent.LaunchConfig{}); err != nil || text != "fresh|go" {
+	if text, err := runLaunch(t, pool, dir, "CLAUDE", "", agent.LaunchConfig{}); err != nil || text != "fresh|go" {
 		t.Fatalf("first: %q, %v", text, err)
 	}
-	if text, err := runLaunch(t, pool, dir, "Claude", "", agent.LaunchConfig{}); err != nil || text != "fresh|again" {
+	if text, err := runLaunch(t, pool, dir, "CLAUDE", "", agent.LaunchConfig{}); err != nil || text != "fresh|again" {
 		t.Fatalf("an unchanged launch must reuse the live session: %q, %v", text, err)
 	}
-	if text, err := runLaunch(t, pool, dir, "Claude", "", excluding(t, "comfy")); err != nil || text != "fresh|go"+excludedMeta {
+	if text, err := runLaunch(t, pool, dir, "CLAUDE", "", excluding(t, "comfy")); err != nil || text != "fresh|go"+excludedMeta {
 		t.Fatalf("a changed launch reused a live session: %q, %v", text, err)
 	}
 }
@@ -366,14 +366,14 @@ func TestACPLaunchChangeStartsANewSession(t *testing.T) {
 // No Codex ACP equivalent is verified: an exclusion is refused before any
 // adapter starts, never dropped.
 func TestACPLaunchRefusesUnenforceableOverrides(t *testing.T) {
-	dir := fakeAdapterDir(t, "Codex", "codex")
+	dir := fakeAdapterDir(t, "CODEX", "codex")
 	pool := newTestPool(t)
 	launch := agent.LaunchConfig{
 		Kind:           agent.Codex,
 		Profile:        agent.LaunchNative,
 		ExcludedSkills: []string{"comfy"},
 	}
-	if _, err := runLaunch(t, pool, dir, "Codex", "", launch); !errors.Is(err, agent.ErrLaunchOverrideUnsupported) {
+	if _, err := runLaunch(t, pool, dir, "CODEX", "", launch); !errors.Is(err, agent.ErrLaunchOverrideUnsupported) {
 		t.Fatalf("a Codex exclusion must be refused: %v", err)
 	}
 	pool.mu.Lock()

@@ -7,8 +7,8 @@ import (
 
 // Native harness names stored in a Team profile.
 const (
-	HarnessClaude = "Claude"
-	HarnessCodex  = "Codex"
+	HarnessClaude = "CLAUDE"
+	HarnessCodex  = "CODEX"
 )
 
 // MaxEffortLength bounds a stored reasoning effort.

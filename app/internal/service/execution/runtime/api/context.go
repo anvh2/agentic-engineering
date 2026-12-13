@@ -46,7 +46,7 @@ type ExecutionContextPreview struct {
 	AgentID string `json:"agentId"`
 	// AgentName is the agent's display name.
 	AgentName string `json:"agentName"`
-	// Harness is the agent's configured native CLI ("Claude" or "Codex").
+	// Harness is the agent's configured native CLI ("CLAUDE" or "CODEX").
 	Harness string `json:"harness"`
 	// Role is the agent's configured role.
 	Role string `json:"role"`

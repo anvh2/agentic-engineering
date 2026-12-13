@@ -18,8 +18,8 @@ export interface HarnessReadiness {
 
 /** The native CLI's own commands (`claude auth --help`, `codex login --help`). */
 const login:Record<string,{product:string;signIn:string;status:string}>={
- Claude:{product:"Claude Code",signIn:"claude auth login",status:"claude auth status"},
- Codex:{product:"Codex CLI",signIn:"codex login",status:"codex login status"},
+ CLAUDE:{product:"Claude Code",signIn:"claude auth login",status:"claude auth status"},
+ CODEX:{product:"Codex CLI",signIn:"codex login",status:"codex login status"},
 };
 
 export function harnessReadiness(status:Pick<AgentStatus,"name"|"state"|"authentication"|"diagnostic"|"runtime">):HarnessReadiness{

@@ -33,7 +33,7 @@ func TestChatNamesAnUnverifiedHarness(t *testing.T) {
 	service := chat.New(chat.Config{Timeout: time.Minute}, logr.Discard(), nil, knowledge.BuildKnowledgeContext)
 	service.UseHistory(history)
 	result := service.RunPrompt(context.Background(), chatapi.Prompt{
-		Harness:    "Claude",
+		Harness:    "CLAUDE",
 		BinaryPath: filepath.Join(t.TempDir(), "missing-cli"),
 		Directory:  t.TempDir(),
 		Text:       "hello",

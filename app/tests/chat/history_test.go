@@ -101,7 +101,7 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 		Name:     "Emma",
 		Username: "emma",
 		Role:     "Developer",
-		Harness:  "Claude",
+		Harness:  "CLAUDE",
 	}
 	if err := db.SaveTeamAgents(ctx, []team.Profile{profile}); err != nil {
 		t.Fatal(err)
@@ -112,7 +112,7 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 	ask := func(service *chat.Service, text string) chatapi.Result {
 		request := knowledgeapi.KnowledgeContextRequest{AgentID: agentID, Root: root, Role: "Developer"}
 		agentPrompt := chatapi.AgentPrompt{
-			Harness:    "Claude",
+			Harness:    "CLAUDE",
 			BinaryPath: binary,
 			Author:     "Emma",
 			Knowledge:  request,
@@ -136,12 +136,12 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
-	service.StopPrompt("Claude")
+	service.StopPrompt("CLAUDE")
 	if result := <-stopped; result.Error == "" {
 		t.Fatal("a stopped prompt must report why")
 	}
 
-	console := service.RunPrompt(ctx, chatapi.Prompt{Harness: "Claude", BinaryPath: binary, Text: "console question"}, chatapi.Events{})
+	console := service.RunPrompt(ctx, chatapi.Prompt{Harness: "CLAUDE", BinaryPath: binary, Text: "console question"}, chatapi.Events{})
 	if console.Error != "" {
 		t.Fatalf("console = %+v", console)
 	}
@@ -164,7 +164,7 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 	if conversation.Messages[1].Error != "" || conversation.Messages[3].Error == "" || len(conversation.Messages[1].Blocks) != 1 {
 		t.Fatalf("replies = %+v", conversation.Messages)
 	}
-	history, err := service.Conversation(ctx, model.Key{Harness: "Claude"})
+	history, err := service.Conversation(ctx, model.Key{Harness: "CLAUDE"})
 	if err != nil || len(history.Messages) != 2 || history.Messages[0].Body != "console question" {
 		t.Fatalf("console history = %+v, %v", history.Messages, err)
 	}
@@ -249,7 +249,7 @@ func TestHarnessSessionIsResumedWithRecapOnlyAsFallback(t *testing.T) {
 		Name:     "Emma",
 		Username: "emma",
 		Role:     "Developer",
-		Harness:  "Claude",
+		Harness:  "CLAUDE",
 	}
 	if err := db.SaveTeamAgents(ctx, []team.Profile{profile}); err != nil {
 		t.Fatal(err)
@@ -264,7 +264,7 @@ func TestHarnessSessionIsResumedWithRecapOnlyAsFallback(t *testing.T) {
 		service.UseHistory(db)
 		request := knowledgeapi.KnowledgeContextRequest{AgentID: agentID, Root: root, Role: role}
 		agentPrompt := chatapi.AgentPrompt{
-			Harness:    "Claude",
+			Harness:    "CLAUDE",
 			BinaryPath: binary,
 			Author:     "Emma",
 			Knowledge:  request,

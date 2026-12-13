@@ -40,7 +40,7 @@ func TestTeamEffortSurvivesReopenAndUpdates(t *testing.T) {
 		Name:      "Developer",
 		Username:  "developer",
 		Role:      "Developer",
-		Harness:   "Claude",
+		Harness:   "CLAUDE",
 		Model:     "claude-haiku-4-5",
 		Effort:    "high",
 		Languages: []string{"go"},
@@ -86,7 +86,7 @@ func TestTeamEffortToleratesOlderConfigurations(t *testing.T) {
 		Name:     "Reviewer",
 		Username: "reviewer",
 		Role:     "Reviewer",
-		Harness:  "Codex",
+		Harness:  "CODEX",
 	}
 	if err := db.SaveTeamAgents(t.Context(), []team.Profile{profile}); err != nil {
 		t.Fatal(err)

@@ -20,7 +20,7 @@ func TestDiscoverSkills(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	result := DiscoverSkills(home, project, "Claude")
+	result := DiscoverSkills(home, project, "CLAUDE")
 	if len(result.Skills) != 2 {
 		t.Fatalf("expected two candidates, got %+v", result)
 	}
@@ -34,7 +34,7 @@ func TestDiscoverSkills(t *testing.T) {
 	if len(result.Warnings) == 0 {
 		t.Fatal("partial inventory must report limitations")
 	}
-	if got := DiscoverSkills(home, project, "Codex"); len(got.Skills) != 0 {
+	if got := DiscoverSkills(home, project, "CODEX"); len(got.Skills) != 0 {
 		t.Fatalf("cross-harness discovery: %+v", got)
 	}
 }

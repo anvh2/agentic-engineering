@@ -97,8 +97,8 @@ const (
 func Pinned() Manifest {
 	return Manifest{
 		Adapters: map[string]Adapter{
-			"Claude": {
-				Harness: "Claude",
+			"CLAUDE": {
+				Harness: "CLAUDE",
 				Adapter: Component{
 					Name:    "claude-agent-acp",
 					Version: "0.115.0",
@@ -141,8 +141,8 @@ func Pinned() Manifest {
 				MinCLI:    "2.1.328",
 				TestedCLI: "2.1.332",
 			},
-			"Codex": {
-				Harness: "Codex",
+			"CODEX": {
+				Harness: "CODEX",
 				Adapter: Component{
 					Name:    "codex-acp",
 					Version: "2.13.0",

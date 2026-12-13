@@ -82,11 +82,11 @@ func configurationMetadata(e *execution) map[string]string {
 	// Every value is an identifier the trace store accepts: an empty model or
 	// effort is the harness default, an unstamped build has no revision.
 	return map[string]string{
-		"harness":          identifierOr(strings.ToUpper(e.assignee.profile.Harness), "unknown"),
+		"harness":          identifierOr(e.assignee.profile.Harness, "unknown"),
 		"role":             identifierOr(strings.ReplaceAll(strings.ToUpper(strings.TrimSpace(e.assignee.profile.Role)), " ", "_"), "unknown"),
 		"assignee_model":   identifierOr(e.assignee.model, "default"),
 		"assignee_effort":  identifierOr(e.assignee.profile.Effort, "default"),
-		"reviewer_harness": identifierOr(strings.ToUpper(e.reviewer.profile.Harness), "unknown"),
+		"reviewer_harness": identifierOr(e.reviewer.profile.Harness, "unknown"),
 		"reviewer_model":   identifierOr(e.reviewer.model, "default"),
 		"reviewer_effort":  identifierOr(e.reviewer.profile.Effort, "default"),
 		"app_revision":     identifierOr(build.Revision, "unknown"),

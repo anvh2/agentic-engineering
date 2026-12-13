@@ -82,7 +82,7 @@ func TestEveryLaunchPathRefusesInMockBuilds(t *testing.T) {
 		},
 		"direct chat over the production pool": func() error {
 			request := acpclient.Prompt{
-				Harness:    "Claude",
+				Harness:    "CLAUDE",
 				NativePath: filepath.Join(dir, "claude"),
 				Directory:  dir,
 				Text:       "do not run",
@@ -92,10 +92,10 @@ func TestEveryLaunchPathRefusesInMockBuilds(t *testing.T) {
 		},
 		"adapter handshake probe": func() error {
 			launch := acpadapter.Launch{Executable: filepath.Join(dir, "claude-agent-acp")}
-			return acpclient.Probe(ctx, "Claude", filepath.Join(dir, "claude"), launch)
+			return acpclient.Probe(ctx, "CLAUDE", filepath.Join(dir, "claude"), launch)
 		},
 		"open terminal": func() error {
-			return console.OpenTerminal(ctx, "Claude", filepath.Join(dir, "claude"), dir)
+			return console.OpenTerminal(ctx, "CLAUDE", filepath.Join(dir, "claude"), dir)
 		},
 	}
 	for name, run := range cases {
@@ -111,7 +111,7 @@ func TestDiscoveryNeverRunsTheCLI(t *testing.T) {
 	dir := tripwire(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	for _, harness := range []string{"Claude", "Codex"} {
+	for _, harness := range []string{"CLAUDE", "CODEX"} {
 		binary := filepath.Join(dir, "claude")
 		status := discovery.Scan(ctx, harness, binary)
 		if status.Version != "agentmock" || status.Path == binary {

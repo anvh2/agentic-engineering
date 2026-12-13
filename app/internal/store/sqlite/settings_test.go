@@ -264,7 +264,7 @@ func TestSettingsMigrationCarriesBudgetPathsAndSelection(t *testing.T) {
 		t.Fatalf("settings = %+v, %v; want %+v", got, err, want)
 	}
 	paths, err := repo.HarnessPaths(ctx)
-	if err != nil || len(paths) != 2 || paths["Claude"] != "/opt/claude" || paths["Codex"] != "" {
+	if err != nil || len(paths) != 2 || paths["CLAUDE"] != "/opt/claude" || paths["CODEX"] != "" {
 		t.Fatalf("paths = %v, %v", paths, err)
 	}
 	if selected, err := repo.SelectedProject(ctx); err != nil || selected != "project-1" {
@@ -348,17 +348,17 @@ func TestHarnessPathsAreSavedPerHarness(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	if err := db.SaveHarnessPaths(ctx, map[string]string{"Claude": "/bin/claude", "Codex": "/bin/codex"}); err != nil {
+	if err := db.SaveHarnessPaths(ctx, map[string]string{"CLAUDE": "/bin/claude", "CODEX": "/bin/codex"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.SaveHarnessPaths(ctx, map[string]string{"Claude": "/opt/claude"}); err != nil {
+	if err := db.SaveHarnessPaths(ctx, map[string]string{"CLAUDE": "/opt/claude"}); err != nil {
 		t.Fatal(err)
 	}
 	paths, err := db.HarnessPaths(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(paths) != 2 || paths["Claude"] != "/opt/claude" || paths["Codex"] != "/bin/codex" {
+	if len(paths) != 2 || paths["CLAUDE"] != "/opt/claude" || paths["CODEX"] != "/bin/codex" {
 		t.Fatalf("harness paths = %v", paths)
 	}
 }

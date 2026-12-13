@@ -40,7 +40,7 @@ Rules:
 		peer.profile.Name, peer.profile.Username, peerDuty,
 		repositories.String(), e.request.CommitPolicy, bindingNotice)
 
-	if p.duty == runtimemodel.DutyAssignee && agent.Kind(strings.ToUpper(p.profile.Harness)) == agent.Codex {
+	if p.duty == runtimemodel.DutyAssignee && agent.Kind(p.profile.Harness) == agent.Codex {
 		base.WriteString(codexGitMetadataRule)
 	}
 	if snap.EffectiveInstructions != "" {

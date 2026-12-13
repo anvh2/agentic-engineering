@@ -143,7 +143,7 @@ func TestNewProcessContinuesAnAttemptWithoutCollisions(t *testing.T) {
 	}
 	turn := func(recorder *tracing.Recorder) {
 		attempt := recorder.Begin(info)
-		snap := attempt.Agent("agent-1", "Developer", "Claude")
+		snap := attempt.Agent("agent-1", "Developer", "CLAUDE")
 		span := attempt.Start(attempt.Root(), "AGENT", "agent.turn", observability.SourceAeRuntime, "turn:1", nil)
 		attempt.Turn(span, snap, "turn:1", "IMPLEMENTING", observability.TurnStatusSucceeded, time.Now())
 		span.End(observability.SpanStatusSucceeded, nil)

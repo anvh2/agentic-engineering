@@ -15,7 +15,7 @@ func claudeProcessEnvironment(name, searchPath string, telemetry ...*agent.Claud
 	if len(telemetry) == 0 || telemetry[0] == nil {
 		return env, nil
 	}
-	if !strings.EqualFold(name, "Claude") {
+	if !strings.EqualFold(name, "CLAUDE") {
 		return nil, errors.New("Claude telemetry requires Claude ACP adapter")
 	}
 	extra, err := telemetry[0].Environment()

@@ -118,7 +118,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 	input := runtimeapi.ObjectiveInput{ExecutionUID: e.uid}
 	for _, p := range members {
 		participant := runtimeapi.ParticipantInput{
-			Agent:         strings.ToUpper(p.profile.Harness),
+			Agent:         p.profile.Harness,
 			AgentID:       p.profile.ID,
 			Name:          p.profile.Name,
 			Username:      p.profile.Username,
