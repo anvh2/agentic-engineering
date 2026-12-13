@@ -110,15 +110,15 @@ func (m *Managed) Decorate(ctx context.Context, status *configurationapi.Status)
 	state := m.manager.State(status.Name)
 	rt := &status.Runtime
 	rt.Execution = configurationapi.Layer{
-		State:      "Not verified",
+		State:      "NOT_VERIFIED",
 		Diagnostic: "Proven by the first chat turn; no inference is run to check it.",
 	}
 	rt.Adapter = adapterLayer(state)
-	rt.Protocol = configurationapi.Layer{State: "Waiting", Diagnostic: "Checked once the adapter is installed."}
+	rt.Protocol = configurationapi.Layer{State: "WAITING", Diagnostic: "Checked once the adapter is installed."}
 	if state.Phase != acpadapter.PhaseInstalled {
 		return
 	}
-	if status.State != "Connected" {
+	if status.State != "CONNECTED" {
 		rt.Protocol.Diagnostic = "Checked once the native CLI is signed in."
 		return
 	}
@@ -129,22 +129,22 @@ func (m *Managed) Decorate(ctx context.Context, status *configurationapi.Status)
 	_, err := m.verify(ctx, inst, status.Path)
 	switch ae, isAdapter := acpadapter.As(err); {
 	case err == nil:
-		rt.Protocol = configurationapi.Layer{State: "Ready", Diagnostic: "The adapter completed the ACP handshake."}
+		rt.Protocol = configurationapi.Layer{State: "READY", Diagnostic: "The adapter completed the ACP handshake."}
 		rt.Ready = true
 	case ctx.Err() != nil:
-		rt.Protocol = configurationapi.Layer{State: "Unknown", Diagnostic: "The check was cancelled."}
+		rt.Protocol = configurationapi.Layer{State: "UNKNOWN", Diagnostic: "The check was cancelled."}
 	case isAdapter:
 		rt.Protocol = configurationapi.Layer{
-			State:      "Failed",
+			State:      "FAILED",
 			Kind:       string(ae.Kind),
 			Diagnostic: ae.Public() + ". " + ae.Advice(),
 			Retryable:  ae.Retryable(),
 		}
 		if ae.Kind == acpadapter.KindIncompatible {
-			rt.Protocol.State = "Incompatible"
+			rt.Protocol.State = "INCOMPATIBLE"
 		}
 	default:
-		rt.Protocol = configurationapi.Layer{State: "Failed", Diagnostic: "The ACP handshake failed."}
+		rt.Protocol = configurationapi.Layer{State: "FAILED", Diagnostic: "The ACP handshake failed."}
 	}
 }
 
@@ -161,27 +161,27 @@ func adapterLayer(s acpadapter.State) configurationapi.Layer {
 	}
 	switch s.Phase {
 	case acpadapter.PhaseInstalled:
-		layer.State = "Installed"
+		layer.State = "INSTALLED"
 		layer.Diagnostic = fmt.Sprintf("%s %s is installed in the application data directory.", s.Component, s.Version)
 	case acpadapter.PhaseInstalling:
-		layer.State = "Installing"
+		layer.State = "INSTALLING"
 		layer.Diagnostic = fmt.Sprintf("Downloading %s %s from its upstream release.", s.Component, s.Version)
 	case acpadapter.PhaseFailed:
-		layer.State = "Failed"
+		layer.State = "FAILED"
 		layer.Diagnostic = s.Error + ". " + s.Advice
-		layer.Action = "retry"
+		layer.Action = "RETRY"
 		if s.Kind == acpadapter.KindConsentRequired {
-			layer.State, layer.Action = "Confirmation needed", "confirm"
+			layer.State, layer.Action = "CONFIRMATION_NEEDED", "CONFIRM"
 		}
 		if !s.Retryable && s.Kind != acpadapter.KindConsentRequired {
 			layer.Action = ""
 		}
 	default:
-		layer.State = "Not installed"
+		layer.State = "NOT_INSTALLED"
 		layer.Diagnostic = "Installed on first use, or now from Team › Harnesses."
-		layer.Action = "install"
+		layer.Action = "INSTALL"
 		if s.License == acpadapter.LicensePending {
-			layer.Action = "confirm"
+			layer.Action = "CONFIRM"
 		}
 	}
 	return layer

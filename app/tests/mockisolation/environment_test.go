@@ -15,7 +15,7 @@ import (
 
 func TestEnvironmentNeverRunsGitInAnAgentMockBuild(t *testing.T) {
 	marker := fakeGit(t)
-	if got := checkState(t, doctor.Environment(context.Background(), "", ""), "Git execution"); got != "Not checked" {
+	if got := checkState(t, doctor.Environment(context.Background(), "", ""), "Git execution"); got != "NOT_CHECKED" {
 		t.Fatalf("Git execution = %q, want Not checked", got)
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {

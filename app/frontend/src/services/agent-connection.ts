@@ -5,6 +5,12 @@ export interface AgentStatus { name: Agent; path:string; version:string; authent
 type NativeBridge = { go?: { cmd?: { AgentConnection?: { ScanAgent(name:string,path:string):Promise<AgentStatus>; InstallAdapter(name:string,consent:boolean):Promise<RuntimeLayer> } } } };
 const bridge=()=> (window as unknown as NativeBridge).go?.cmd?.AgentConnection;
 export const agentNames: Agent[]=["CLAUDE","CODEX"];
+/** A state or kind enum as a person reads it: NOT_INSTALLED is "Not installed". The API sends the enum (DB-20). */
+export const stateLabel=(value:string):string=>value?value[0]+value.slice(1).toLowerCase().replace(/_/g," "):value;
+const readableLayer=(layer:RuntimeLayer):RuntimeLayer=>({...layer,state:stateLabel(layer.state),action:layer.action.toLowerCase()});
+/** Translates the enums of a scan result into the labels the screens compare and show. */
+const readable=(status:AgentStatus):AgentStatus=>({...status,state:stateLabel(status.state),authentication:stateLabel(status.authentication),
+ runtime:status.runtime&&{...status.runtime,adapter:readableLayer(status.runtime.adapter),protocol:readableLayer(status.runtime.protocol),execution:readableLayer(status.runtime.execution)}});
 /** The harness as a person reads it. The stored value stays CLAUDE or CODEX (DB-20). */
 export const agentLabel=(name:string):string=>name.toUpperCase()==="CLAUDE"?"Claude":name.toUpperCase()==="CODEX"?"Codex":name;
 /** The native CLI behind the harness. */
@@ -54,7 +60,7 @@ export async function scanAgent(name:Agent,path=configuredPath(name),quiet=false
  try{
   const native=bridge();
   if(!native){statuses[name]={name,path:"",version:"",authentication:"Unknown",state:"Unavailable",diagnostic:"Open the native desktop app to discover CLIs."};return;}
-  statuses[name]=await native.ScanAgent(name,path);
+  statuses[name]=readable(await native.ScanAgent(name,path));
   const store=settings();
   if(store&&path!==configuredPath(name))paths=await store.ConfigureHarnessPaths({[name]:path});
  }catch{statuses[name]={name,path:"",version:"",authentication:"Unknown",state:"Error",diagnostic:"Native diagnostic request failed."}}

@@ -23,7 +23,7 @@ type Runtime struct {
 	Execution Layer `json:"execution"`
 }
 
-// Layer is one step of readiness. State is a short label; Kind is a stable
+// Layer is one step of readiness. State is an enum such as NOT_INSTALLED; Kind is a stable
 // failure classification, empty when there is none.
 type Layer struct {
 	State      string `json:"state"`
@@ -33,7 +33,7 @@ type Layer struct {
 	Version    string `json:"version"`
 	Done       int64  `json:"done"`
 	Total      int64  `json:"total"`
-	// Action is what the UI can offer: "install", "retry", "confirm" or empty.
+	// Action is what the UI can offer: INSTALL, RETRY, CONFIRM or empty.
 	Action string `json:"action"`
 	Notice string `json:"notice"`
 }

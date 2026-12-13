@@ -70,7 +70,7 @@ func Scan(ctx context.Context, name, override string) Status {
 	if status, ok := mockStatus(name); ok {
 		return status
 	}
-	s := Status{Name: name, State: "Not installed", Authentication: "Unknown"}
+	s := Status{Name: name, State: "NOT_INSTALLED", Authentication: "UNKNOWN"}
 	if err := ctx.Err(); err != nil {
 		s.State = "Error"
 		s.Diagnostic = "Native CLI scan cancelled"
@@ -127,7 +127,7 @@ func Scan(ctx context.Context, name, override string) Status {
 		version = version[:200]
 	}
 	s.Version = version
-	s.State = "Detected"
+	s.State = "DETECTED"
 	if name == "CLAUDE" {
 		out, err := probe(ctx, s.Path, "auth", "status")
 		var result struct {
@@ -135,21 +135,21 @@ func Scan(ctx context.Context, name, override string) Status {
 		}
 		if json.Unmarshal([]byte(out), &result) == nil && result.LoggedIn != nil {
 			if *result.LoggedIn && err == nil {
-				s.Authentication = "Authenticated"
-				s.State = "Connected"
+				s.Authentication = "AUTHENTICATED"
+				s.State = "CONNECTED"
 			} else if !*result.LoggedIn {
-				s.Authentication = "Login required"
-				s.State = "Login required"
+				s.Authentication = "LOGIN_REQUIRED"
+				s.State = "LOGIN_REQUIRED"
 			}
 		}
 	} else {
 		stdout, stderr, err := probeStreams(ctx, s.Path, "login", "status")
 		s.Authentication, s.State = codexAuthentication(stdout, stderr, err)
 	}
-	if s.Authentication == "Unknown" {
+	if s.Authentication == "UNKNOWN" {
 		s.Diagnostic = "Authentication could not be verified. Check native CLI login in Terminal."
 	}
-	if s.State == "Connected" {
+	if s.State == "CONNECTED" {
 		s.Diagnostic = "Native login detected. MCP and execution are not verified."
 	}
 	return s
@@ -168,10 +168,10 @@ func codexAuthentication(stdout, stderr string, err error) (string, string) {
 		}
 	}
 	if loggedIn && !loggedOut && err == nil {
-		return "Authenticated", "Connected"
+		return "AUTHENTICATED", "CONNECTED"
 	}
 	if loggedOut && !loggedIn {
-		return "Login required", "Login required"
+		return "LOGIN_REQUIRED", "LOGIN_REQUIRED"
 	}
-	return "Unknown", "Detected"
+	return "UNKNOWN", "DETECTED"
 }

@@ -151,31 +151,31 @@ func TestDecorateReportsEachReadinessLayer(t *testing.T) {
 		s := configurationapi.Status{
 			Name:           "CLAUDE",
 			Path:           "/c",
-			State:          "Connected",
-			Authentication: "Authenticated",
+			State:          "CONNECTED",
+			Authentication: "AUTHENTICATED",
 		}
 		f.managed.Decorate(context.Background(), &s)
 		return s
 	}
 	s := status()
-	if s.Runtime.Ready || s.Runtime.Adapter.State != "Not installed" || s.Runtime.Adapter.Action != "install" || s.State != "Connected" {
+	if s.Runtime.Ready || s.Runtime.Adapter.State != "NOT_INSTALLED" || s.Runtime.Adapter.Action != "INSTALL" || s.State != "CONNECTED" {
 		t.Fatalf("not installed: %+v", s.Runtime)
 	}
-	if s.Runtime.Execution.State != "Not verified" {
+	if s.Runtime.Execution.State != "NOT_VERIFIED" {
 		t.Fatalf("execution must stay unverified: %+v", s.Runtime.Execution)
 	}
 	f.install(t)
-	if s = status(); !s.Runtime.Ready || s.Runtime.Protocol.State != "Ready" || s.Runtime.Adapter.State != "Installed" {
+	if s = status(); !s.Runtime.Ready || s.Runtime.Protocol.State != "READY" || s.Runtime.Adapter.State != "INSTALLED" {
 		t.Fatalf("installed: %+v", s.Runtime)
 	}
 	f.cliOutput = "2.0.0"
-	if s = status(); s.Runtime.Ready || s.Runtime.Protocol.State != "Incompatible" || s.Runtime.Protocol.Diagnostic == "" {
+	if s = status(); s.Runtime.Ready || s.Runtime.Protocol.State != "INCOMPATIBLE" || s.Runtime.Protocol.Diagnostic == "" {
 		t.Fatalf("incompatible: %+v", s.Runtime)
 	}
 	f.cliOutput = "2.1.400"
 	f.probeErr = acpadapter.NewError("CLAUDE", acpadapter.KindProtocol, errors.New("secret provider text"))
 	s = status()
-	if s.Runtime.Ready || s.Runtime.Protocol.State != "Failed" || s.Runtime.Protocol.Kind != string(acpadapter.KindProtocol) {
+	if s.Runtime.Ready || s.Runtime.Protocol.State != "FAILED" || s.Runtime.Protocol.Kind != string(acpadapter.KindProtocol) {
 		t.Fatalf("handshake failed: %+v", s.Runtime)
 	}
 	if bytes.Contains([]byte(s.Runtime.Protocol.Diagnostic), []byte("secret provider text")) {
@@ -196,12 +196,12 @@ func TestDecorateWaitsForTheNativeLogin(t *testing.T) {
 func TestInstallNeedsConsentForAPendingLicenceAndRetriesFailures(t *testing.T) {
 	f := newManagedFixture(t, acpadapter.LicensePending)
 	layer := f.managed.Install("CLAUDE", false)
-	if layer.Action != "confirm" || layer.State != "Confirmation needed" {
+	if layer.Action != "CONFIRM" || layer.State != "CONFIRMATION_NEEDED" {
 		t.Fatalf("without consent: %+v", layer)
 	}
-	s := configurationapi.Status{Name: "CLAUDE", State: "Connected"}
+	s := configurationapi.Status{Name: "CLAUDE", State: "CONNECTED"}
 	f.managed.Decorate(context.Background(), &s)
-	if s.Runtime.Adapter.Action != "confirm" {
+	if s.Runtime.Adapter.Action != "CONFIRM" {
 		t.Fatalf("pending licence must ask for confirmation: %+v", s.Runtime.Adapter)
 	}
 	f.managed.Install("CLAUDE", true)

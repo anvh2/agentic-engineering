@@ -91,7 +91,7 @@ func consoleTarget(ctx context.Context, name, path, dir string) (string, string,
 		return "", "", fmt.Errorf("%w: working directory is not a directory", erp.WorkingFolderUnavailable)
 	}
 	status := discovery.Scan(ctx, name, path)
-	if status.State != "Connected" {
+	if status.State != "CONNECTED" {
 		return "", "", fmt.Errorf("%w: native CLI is %s", erp.HarnessLoginUnverified, status.State)
 	}
 	return status.Path, dir, nil

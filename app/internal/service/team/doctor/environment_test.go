@@ -39,8 +39,8 @@ func TestEnvironmentInspectsTheSuppliedLocations(t *testing.T) {
 	data, cache := t.TempDir(), t.TempDir()
 	checks := Environment(context.Background(), data, cache)
 	for name, want := range map[string]string{
-		"Application storage": "Detected",
-		"Application cache":   "Detected",
+		"Application storage": "DETECTED",
+		"Application cache":   "DETECTED",
 		"Knowledge cache":     "Not created",
 	} {
 		if got := checkNamed(t, checks, name).State; got != want {
@@ -48,7 +48,7 @@ func TestEnvironmentInspectsTheSuppliedLocations(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"Application storage", "Application cache", "Knowledge cache"} {
-		if got := checkNamed(t, Environment(context.Background(), "", ""), name).State; got != "Not checked" {
+		if got := checkNamed(t, Environment(context.Background(), "", ""), name).State; got != "NOT_CHECKED" {
 			t.Errorf("%s without a supplied location = %q, want Not checked", name, got)
 		}
 	}

@@ -26,7 +26,7 @@ func ListModels(ctx context.Context, harness, override string) ([]ModelOption, e
 		return options, nil
 	}
 	status := Scan(ctx, harness, override)
-	if status.State != "Connected" {
+	if status.State != "CONNECTED" {
 		return nil, fmt.Errorf("%s is not connected: %s", agent.Kind(harness).Label(), status.Diagnostic)
 	}
 	path, err := filepath.EvalSymlinks(status.Path)

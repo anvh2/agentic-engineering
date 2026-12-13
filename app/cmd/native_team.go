@@ -34,7 +34,7 @@ func (r *nativeTeam) resolve(ctx context.Context, harness, model string) (agent.
 	override := r.paths[harness]
 	r.mu.RUnlock()
 	status := discovery.Scan(ctx, harness, override)
-	if status.State != "Connected" {
+	if status.State != "CONNECTED" {
 		return agent.Binary{}, "", fmt.Errorf("%w: %s: %s", erp.IssueHarnessUnavailable, harness, status.Diagnostic)
 	}
 	path, err := filepath.EvalSymlinks(status.Path)

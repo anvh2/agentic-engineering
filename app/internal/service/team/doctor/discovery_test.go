@@ -41,7 +41,7 @@ func TestDiscoverSkills(t *testing.T) {
 
 func TestDirectoryCheck(t *testing.T) {
 	root := t.TempDir()
-	if got := directoryCheck("Storage", root); got.State != "Detected" {
+	if got := directoryCheck("Storage", root); got.State != "DETECTED" {
 		t.Fatalf("existing directory: %+v", got)
 	}
 	missing := filepath.Join(root, "missing")

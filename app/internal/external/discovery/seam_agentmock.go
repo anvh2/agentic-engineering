@@ -18,7 +18,7 @@ func mockStatus(name string) (Status, bool) {
 	}
 	status := Status{
 		Name:           name,
-		State:          "Connected",
+		State:          "CONNECTED",
 		Path:           "/mock/" + binary,
 		Version:        "agentmock",
 		Authentication: "AgentMock",

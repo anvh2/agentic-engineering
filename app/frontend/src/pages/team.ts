@@ -2,7 +2,7 @@ import { releaseScope, comingSoon } from "../release-scope";
 import { profiles } from "../services/agent-chat";
 import type { ViewContext } from "../view-context";
 import { escapeHTML, action, panel, line, emptyState } from "../components/primitives";
-import { agentNames, agentProduct, agentStatus, configuredPath, harnessLabel, harnessReady, installErrors } from "../services/agent-connection";
+import { agentNames, agentProduct, stateLabel, agentStatus, configuredPath, harnessLabel, harnessReady, installErrors } from "../services/agent-connection";
 import { modelCatalog } from "../services/agent-models";
 import { agentActivity, inactiveAgents } from "../services/team-registry";
 import type { Agent } from "../types";
@@ -438,7 +438,7 @@ async function refreshEnvironment(root:HTMLElement):Promise<void>{
   const checks=await native.CheckEnvironment();
   if(environmentRequests.get(root)!==request||!root.isConnected)return;
   const esc=escapeHTML;
-  output.innerHTML=`<div class="overflow"><table><thead><tr><th>Check</th><th>Status</th><th>Details</th></tr></thead><tbody>${checks.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.state)}</td><td style="white-space:normal">${esc(c.detail)}${c.action?`<p class="team-note">${esc(c.action)}</p>`:""}</td></tr>`).join("")}</tbody></table></div>`;
+  output.innerHTML=`<div class="overflow"><table><thead><tr><th>Check</th><th>Status</th><th>Details</th></tr></thead><tbody>${checks.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(stateLabel(c.state))}</td><td style="white-space:normal">${esc(c.detail)}${c.action?`<p class="team-note">${esc(c.action)}</p>`:""}</td></tr>`).join("")}</tbody></table></div>`;
  }catch{
   if(environmentRequests.get(root)===request&&root.isConnected)output.textContent="Environment diagnostics failed. Retry the scan.";
  }

@@ -26,10 +26,10 @@ import (
 type Phase string
 
 const (
-	PhaseNotInstalled Phase = "not_installed"
-	PhaseInstalling   Phase = "installing"
-	PhaseInstalled    Phase = "installed"
-	PhaseFailed       Phase = "failed"
+	PhaseNotInstalled Phase = "NOT_INSTALLED"
+	PhaseInstalling   Phase = "INSTALLING"
+	PhaseInstalled    Phase = "INSTALLED"
+	PhaseFailed       Phase = "FAILED"
 )
 
 // State is what the UI shows about one adapter's installation. Protocol

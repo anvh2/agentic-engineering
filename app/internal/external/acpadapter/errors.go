@@ -13,17 +13,17 @@ import (
 type Kind string
 
 const (
-	KindNotInstalled        Kind = "not_installed"
-	KindConsentRequired     Kind = "consent_required"
-	KindUnsupportedPlatform Kind = "unsupported_platform"
-	KindOffline             Kind = "offline"
-	KindDownload            Kind = "download_failed"
-	KindIntegrity           Kind = "integrity_mismatch"
-	KindExtract             Kind = "extract_failed"
-	KindStorage             Kind = "storage_failed"
-	KindIncompatible        Kind = "incompatible_cli"
-	KindProtocol            Kind = "protocol_failed"
-	KindStart               Kind = "start_failed"
+	KindNotInstalled        Kind = "NOT_INSTALLED"
+	KindConsentRequired     Kind = "CONSENT_REQUIRED"
+	KindUnsupportedPlatform Kind = "UNSUPPORTED_PLATFORM"
+	KindOffline             Kind = "OFFLINE"
+	KindDownload            Kind = "DOWNLOAD_FAILED"
+	KindIntegrity           Kind = "INTEGRITY_MISMATCH"
+	KindExtract             Kind = "EXTRACT_FAILED"
+	KindStorage             Kind = "STORAGE_FAILED"
+	KindIncompatible        Kind = "INCOMPATIBLE_CLI"
+	KindProtocol            Kind = "PROTOCOL_FAILED"
+	KindStart               Kind = "START_FAILED"
 )
 
 // Error is an adapter failure with a stable classification.

@@ -19,7 +19,7 @@ func TestRelativeOverride(t *testing.T) {
 	}
 }
 func TestMissingOverride(t *testing.T) {
-	if s := Scan(context.Background(), "CODEX", "/nonexistent/agentic-engineering-test/codex"); s.State != "Not installed" {
+	if s := Scan(context.Background(), "CODEX", "/nonexistent/agentic-engineering-test/codex"); s.State != "NOT_INSTALLED" {
 		t.Fatalf("unexpected status: %+v", s)
 	}
 }
@@ -41,49 +41,49 @@ func TestCodexAuthentication(t *testing.T) {
 			"stdout",
 			"Logged in using ChatGPT",
 			"",
-			"Connected",
+			"CONNECTED",
 			nil,
 		},
 		{
 			"stderr",
 			"",
 			"Logged in using ChatGPT",
-			"Connected",
+			"CONNECTED",
 			nil,
 		},
 		{
 			"warning",
 			"warning",
 			"Logged in using ChatGPT",
-			"Connected",
+			"CONNECTED",
 			nil,
 		},
 		{
 			"failed",
 			"",
 			"Logged in using ChatGPT",
-			"Detected",
+			"DETECTED",
 			errors.New("failed"),
 		},
 		{
 			"logged out",
 			"",
 			"Not logged in",
-			"Login required",
+			"LOGIN_REQUIRED",
 			errors.New("exit 1"),
 		},
 		{
 			"unknown",
 			"",
 			"unexpected",
-			"Detected",
+			"DETECTED",
 			nil,
 		},
 		{
 			"conflict",
 			"Not logged in",
 			"Logged in using ChatGPT",
-			"Detected",
+			"DETECTED",
 			nil,
 		},
 	} {
@@ -101,7 +101,7 @@ func TestScanCodexStderr(t *testing.T) {
 	if err := os.WriteFile(path, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if s := Scan(context.Background(), "CODEX", path); s.State != "Connected" || s.Version != "codex-cli 0.161.0" {
+	if s := Scan(context.Background(), "CODEX", path); s.State != "CONNECTED" || s.Version != "codex-cli 0.161.0" {
 		t.Fatalf("unexpected status: %+v", s)
 	}
 }

@@ -61,7 +61,7 @@ func (a *AgentConnection) ScanAgent(name, path string) configurationapi.Status {
 		return configurationapi.Status{
 			Name:           name,
 			State:          "Error",
-			Authentication: "Unknown",
+			Authentication: "UNKNOWN",
 			Diagnostic:     "desktop is not ready",
 		}
 	}

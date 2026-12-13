@@ -301,7 +301,7 @@ func (a *application) environmentHealth() []doctorapi.Check {
 		if a.startFailed {
 			return []doctorapi.Check{{
 				Name:   "SQLite migrations",
-				State:  "Not verified",
+				State:  "NOT_VERIFIED",
 				Detail: "Application runtime startup failed; migration failure is not established",
 				Action: "Inspect application startup diagnostics",
 			}}
@@ -322,7 +322,7 @@ func (a *application) environmentHealth() []doctorapi.Check {
 	} else {
 		checks = append(checks, doctorapi.Check{
 			Name:   "DuckDB",
-			State:  "Unavailable",
+			State:  "UNAVAILABLE",
 			Detail: "Telemetry reader is not available",
 			Action: "Inspect observability startup diagnostics",
 		})
