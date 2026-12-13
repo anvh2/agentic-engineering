@@ -4,6 +4,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
@@ -155,7 +156,7 @@ type Run struct {
 	EffortCheck      string `json:"effortCheck,omitempty"`
 	BinaryVersion    string `json:"binaryVersion,omitempty"`
 	// NativeProfile is the profile the turn really ran with (NATIVE or LEAN).
-	NativeProfile string `json:"nativeProfile,omitempty"`
+	NativeProfile configuration.NativeProfile `json:"nativeProfile,omitempty"`
 	// Transport is how the turn reached the harness. Every turn now runs as
 	// PROCESS (one process per turn). Runs recorded before persistent sessions
 	// were removed may hold PERSISTENT or FALLBACK, with TransportReason,

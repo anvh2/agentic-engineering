@@ -50,8 +50,8 @@ func rejectAndApprove(f *execfixture.Fixture) {
 // with native defaults: no skill, plugin, app, memory or connector is turned
 // off by the runtime.
 func TestBothProfilesKeepNativeDefaultsWithoutOwnerOverrides(t *testing.T) {
-	for _, profile := range []string{configuration.NativeProfileNative, configuration.NativeProfileLean} {
-		t.Run(profile, func(t *testing.T) {
+	for _, profile := range []configuration.NativeProfile{configuration.NativeProfileNative, configuration.NativeProfileLean} {
+		t.Run(string(profile), func(t *testing.T) {
 			preferences := &rolePreferences{excluded: map[string][]string{}}
 			f := execfixture.New(t, execfixture.Options{
 				AssigneeHarness: "Claude",
@@ -185,8 +185,8 @@ func TestUnenforceableOverrideIsRefusedNotDropped(t *testing.T) {
 // the preview of a role's exclusions has the fingerprint and native settings
 // of the turn that role then runs, and a Codex exclusion previews as refused.
 func TestLaunchPreviewMatchesExecution(t *testing.T) {
-	for _, profile := range []string{configuration.NativeProfileNative, configuration.NativeProfileLean} {
-		t.Run(profile, func(t *testing.T) {
+	for _, profile := range []configuration.NativeProfile{configuration.NativeProfileNative, configuration.NativeProfileLean} {
+		t.Run(string(profile), func(t *testing.T) {
 			preferences := &rolePreferences{excluded: map[string][]string{}}
 			preferences.set("Developer", "CLAUDE", "ui-ux-pro-max")
 			f := execfixture.New(t, execfixture.Options{

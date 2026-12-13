@@ -4,9 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
-	"strconv"
-	"strings"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -14,80 +11,54 @@ import (
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 )
 
-// Keys of the settings table; the table's CHECK constraint holds the same closed set.
-const (
-	settingBudgetCents       = "budget_cents"
-	settingBudgetEnforcement = "budget_enforcement"
-	settingNativeProfile     = "native_profile"
-	settingKnowledgeLoading  = "knowledge_loading"
-	settingSelectedProject   = "selected_project"
-	harnessSettingPrefix     = "harness."
-	harnessSettingSuffix     = ".executable_path"
-)
+// settingsRow is the only key of desktop_settings.
+const settingsRow = 1
 
-// replaceSetting makes a create overwrite the value of an existing setting.
-var replaceSetting = clause.OnConflict{
-	Columns:   []clause.Column{{Name: "key"}},
-	DoUpdates: clause.AssignmentColumns([]string{"value", "updated_at"}),
+// replaceSettings makes a create overwrite the saved values and leave the
+// project selection as it is.
+var replaceSettings = clause.OnConflict{
+	Columns:   []clause.Column{{Name: "id"}},
+	DoUpdates: clause.AssignmentColumns([]string{"budget_cents", "budget_enforcement", "native_profile", "knowledge_loading"}),
+}
+
+// replaceExecutable makes a create overwrite a harness's chosen executable.
+var replaceExecutable = clause.OnConflict{
+	Columns:   []clause.Column{{Name: "harness"}},
+	DoUpdates: clause.AssignmentColumns([]string{"executable_path"}),
 }
 
 // DesktopSettings returns the stored settings; an installation that saved
 // nothing gets the defaults.
 func (s *Store) DesktopSettings(ctx context.Context) (configuration.DesktopSettings, error) {
-	settings := configuration.DefaultDesktopSettings()
-	var rows []configuration.Setting
-	err := configuration.NewSettingQuerySet(ctx, s.orm).
-		KeyIn(settingBudgetCents, settingBudgetEnforcement, settingNativeProfile, settingKnowledgeLoading).
-		All(&rows)
+	var settings configuration.DesktopSettings
+	err := configuration.NewDesktopSettingsQuerySet(ctx, s.orm).IDEq(settingsRow).One(&settings)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return configuration.DefaultDesktopSettings(), nil
+	}
 	if err != nil {
 		return configuration.DesktopSettings{}, err
 	}
-	for _, row := range rows {
-		switch row.Key {
-		case settingBudgetCents:
-			cents, err := strconv.ParseInt(row.Value, 10, 64)
-			if err != nil {
-				return configuration.DesktopSettings{}, fmt.Errorf("read budget setting: %w", err)
-			}
-			settings.BudgetCents = cents
-		case settingBudgetEnforcement:
-			settings.BudgetEnforcement = row.Value
-		case settingNativeProfile:
-			settings.NativeProfile = row.Value
-		case settingKnowledgeLoading:
-			settings.KnowledgeLoading = row.Value
-		}
-	}
+	// The key and the currency are storage details; a caller sees neither.
+	settings.ID, settings.Currency = 0, configuration.CurrencyUSD
 	return settings, nil
 }
 
-// SaveDesktopSettings stores all four values in one transaction.
+// SaveDesktopSettings stores the budget, profile and knowledge loading.
 func (s *Store) SaveDesktopSettings(ctx context.Context, settings configuration.DesktopSettings) error {
-	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		db := bind(tx).WithContext(ctx)
-		for key, value := range map[string]string{
-			settingBudgetCents:       strconv.FormatInt(settings.BudgetCents, 10),
-			settingBudgetEnforcement: settings.Enforcement(),
-			settingNativeProfile:     settings.Profile(),
-			settingKnowledgeLoading:  settings.Loading(),
-		} {
-			if err := putSetting(db, key, value); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	settings.ID, settings.SelectedProjectID = settingsRow, nil
+	settings.BudgetEnforcement, settings.NativeProfile, settings.KnowledgeLoading = settings.Enforcement(), settings.Profile(), settings.Loading()
+	return settings.Create(s.orm.WithContext(ctx).Clauses(replaceSettings))
 }
 
 // HarnessPaths returns the configured native executables by harness name.
 func (s *Store) HarnessPaths(ctx context.Context) (map[string]string, error) {
-	var rows []configuration.Setting
-	if err := configuration.NewSettingQuerySet(ctx, s.orm).KeyLike(harnessSettingPrefix + "%").OrderAscByKey().All(&rows); err != nil {
+	var rows []configuration.HarnessSetting
+	if err := configuration.NewHarnessSettingQuerySet(ctx, s.orm).OrderAscByHarness().All(&rows); err != nil {
 		return nil, err
 	}
 	paths := make(map[string]string, len(rows))
 	for _, row := range rows {
-		paths[strings.TrimSuffix(strings.TrimPrefix(row.Key, harnessSettingPrefix), harnessSettingSuffix)] = row.Value
+		paths[row.Harness] = row.ExecutablePath
 	}
 	return paths, nil
 }
@@ -95,9 +66,10 @@ func (s *Store) HarnessPaths(ctx context.Context) (map[string]string, error) {
 // SaveHarnessPaths stores the given harnesses in one transaction.
 func (s *Store) SaveHarnessPaths(ctx context.Context, paths map[string]string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		db := bind(tx).WithContext(ctx)
+		db := bind(tx).WithContext(ctx).Clauses(replaceExecutable)
 		for harness, path := range paths {
-			if err := putSetting(db, harnessSettingPrefix+harness+harnessSettingSuffix, path); err != nil {
+			setting := configuration.HarnessSetting{Harness: harness, ExecutablePath: path}
+			if err := setting.Create(db); err != nil {
 				return err
 			}
 		}
@@ -107,20 +79,20 @@ func (s *Store) SaveHarnessPaths(ctx context.Context, paths map[string]string) e
 
 // SelectedProject returns the project the Director last selected, or "".
 func (s *Store) SelectedProject(ctx context.Context) (string, error) {
-	var row configuration.Setting
-	err := configuration.NewSettingQuerySet(ctx, s.orm).KeyEq(settingSelectedProject).One(&row)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", nil
+	settings, err := s.DesktopSettings(ctx)
+	if err != nil || settings.SelectedProjectID == nil {
+		return "", err
 	}
-	return row.Value, err
+	return *settings.SelectedProjectID, nil
 }
 
-// SaveSelectedProject records the Director's project selection.
+// SaveSelectedProject records the Director's project selection. Anything that
+// is not a stored project, "all" among them, means every project.
 func (s *Store) SaveSelectedProject(ctx context.Context, project string) error {
-	return putSetting(s.orm.WithContext(ctx), settingSelectedProject, project)
-}
-
-func putSetting(db *gorm.DB, key, value string) error {
-	setting := configuration.Setting{Key: key, Value: value, UpdatedAt: utcNow()}
-	return setting.Create(db.Clauses(replaceSetting))
+	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO desktop_settings(id, selected_project_id)
+			VALUES (?, (SELECT id FROM projects WHERE id = ?))
+			ON CONFLICT(id) DO UPDATE SET selected_project_id = excluded.selected_project_id`, settingsRow, project)
+		return err
+	})
 }

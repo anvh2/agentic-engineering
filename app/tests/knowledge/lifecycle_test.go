@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,7 +102,7 @@ func (a *app) close(t *testing.T) {
 
 func (a *app) sync(t *testing.T, root string) team.RoleSyncResult {
 	t.Helper()
-	_, result, err := a.library.SyncKnowledgeSource(context.Background(), map[string]string{"root": root, "ref": "test"})
+	_, result, err := a.library.SyncKnowledgeSource(context.Background(), knowledgemodel.Source{Root: root, Ref: "test"})
 	if err != nil {
 		t.Fatalf("sync: %v", err)
 	}
@@ -235,14 +236,14 @@ func TestKnowledgeRolesLifecycle(t *testing.T) {
 	if err := os.Remove(filepath.Join(broken, "knowledge", "roles", "developer", "ROLE.md")); err != nil {
 		t.Fatal(err)
 	}
-	selected, err := a.library.KnowledgeSource(ctx, nil)
-	if err != nil || selected["root"] != root {
+	selected, err := a.library.KnowledgeSource(ctx, knowledgemodel.Source{})
+	if err != nil || selected.Root != root {
 		t.Fatalf("selected source: %v %v", err, selected)
 	}
-	if _, _, err := a.library.SyncKnowledgeSource(ctx, map[string]string{"root": broken}); !errors.Is(err, erp.KnowledgeFailed) {
+	if _, _, err := a.library.SyncKnowledgeSource(ctx, knowledgemodel.Source{Root: broken}); !errors.Is(err, erp.KnowledgeFailed) {
 		t.Fatalf("broken source: %v", err)
 	}
-	if kept, err := a.library.KnowledgeSource(ctx, nil); err != nil || kept["root"] != root {
+	if kept, err := a.library.KnowledgeSource(ctx, knowledgemodel.Source{}); err != nil || kept.Root != root {
 		t.Fatalf("a failed sync replaced the previous source: %v %v", err, kept)
 	}
 	if got := a.records(t); got["Developer"].Version != "1.1.0" || len(got) != len(after) {

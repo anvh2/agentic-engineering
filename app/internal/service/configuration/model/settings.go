@@ -8,50 +8,42 @@ const (
 	MaxBudgetCents = 100_000_000_00
 )
 
+// BudgetEnforcement is what the runtime does once the budget is passed.
+type BudgetEnforcement string
+
 // Budget enforcement modes. WARN is the default and the only behaviour a
 // database from before the setting existed ever had.
 const (
-	BudgetEnforcementWarn = "WARN"
-	BudgetEnforcementHard = "HARD"
+	BudgetEnforcementWarn BudgetEnforcement = "WARN"
+	BudgetEnforcementHard BudgetEnforcement = "HARD"
 )
+
+// NativeProfile is how much of the harness's own configuration a turn keeps.
+type NativeProfile string
 
 // Native harness profiles. NATIVE is the default and leaves the harness as the
 // user configured it, which is what a native baseline measures.
 const (
-	NativeProfileNative = "NATIVE"
-	NativeProfileLean   = "LEAN"
+	NativeProfileNative NativeProfile = "NATIVE"
+	NativeProfileLean   NativeProfile = "LEAN"
 )
+
+// KnowledgeLoading is how much knowledge a new native session is given up front.
+type KnowledgeLoading string
 
 // Knowledge loading modes for a new native session.
 const (
 	// KnowledgeManifestFirst injects Engineering DNA, the role and approved
 	// binding rules, and advertises every other document from the manifest to be
 	// read on demand. It is the default.
-	KnowledgeManifestFirst = "MANIFEST_FIRST"
+	KnowledgeManifestFirst KnowledgeLoading = "MANIFEST_FIRST"
 	// KnowledgeFullBootstrap injects every bootstrap document that fits the 24 KB
 	// budget, the behaviour before manifest-first loading existed.
-	KnowledgeFullBootstrap = "FULL_BOOTSTRAP"
+	KnowledgeFullBootstrap KnowledgeLoading = "FULL_BOOTSTRAP"
 )
 
-// DesktopSettings is the Director's budget: the estimated cost one issue may
-// reach, in minor units of Currency. Zero means no budget. It is compared with
-// harness-reported estimates. Under WARN the Director is told and nothing
-// stops; under HARD the runtime refuses to start the next turn once the
-// reported estimate reaches the budget. An empty enforcement means WARN.
-type DesktopSettings struct {
-	BudgetCents       int64  `json:"budgetCents"`
-	Currency          string `json:"currency"`
-	BudgetEnforcement string `json:"budgetEnforcement"`
-	// NativeProfile selects how much of the harness's own configuration an
-	// unattended turn keeps. Empty means NATIVE.
-	NativeProfile string `json:"nativeProfile"`
-	// KnowledgeLoading selects how much knowledge a new native session is given
-	// up front. Empty means MANIFEST_FIRST.
-	KnowledgeLoading string `json:"knowledgeLoading"`
-}
-
 // Loading returns the effective knowledge loading mode.
-func (s DesktopSettings) Loading() string {
+func (s DesktopSettings) Loading() KnowledgeLoading {
 	if s.KnowledgeLoading == KnowledgeFullBootstrap {
 		return KnowledgeFullBootstrap
 	}
@@ -69,7 +61,7 @@ func DefaultDesktopSettings() DesktopSettings {
 }
 
 // Profile returns the effective native profile, treating an unset value as NATIVE.
-func (s DesktopSettings) Profile() string {
+func (s DesktopSettings) Profile() NativeProfile {
 	if s.NativeProfile == NativeProfileLean {
 		return NativeProfileLean
 	}
@@ -77,7 +69,7 @@ func (s DesktopSettings) Profile() string {
 }
 
 // Enforcement returns the effective mode, treating an unset value as WARN.
-func (s DesktopSettings) Enforcement() string {
+func (s DesktopSettings) Enforcement() BudgetEnforcement {
 	if s.BudgetEnforcement == BudgetEnforcementHard {
 		return BudgetEnforcementHard
 	}

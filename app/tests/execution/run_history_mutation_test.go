@@ -63,7 +63,7 @@ func runIdentity(runs []workflowapi.Run) [][]string {
 	out := make([][]string, 0, len(runs))
 	for _, run := range runs {
 		out = append(out, []string{run.TurnID, string(run.Duty), run.AgentID, run.AgentName, run.Harness,
-			run.RequestedModel, run.ConfiguredEffort, run.RequestedEffort, run.BinaryVersion, run.NativeProfile})
+			run.RequestedModel, run.ConfiguredEffort, run.RequestedEffort, run.BinaryVersion, string(run.NativeProfile)})
 	}
 	return out
 }

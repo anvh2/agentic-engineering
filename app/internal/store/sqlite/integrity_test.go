@@ -166,7 +166,7 @@ func TestRepairOfTheFirstIssueConversationMigrationKeepsDataAndAttribution(t *te
 		t.Fatal(err)
 	}
 
-	db, err := openThrough(ctx, path, 47)
+	db, err := openThrough(ctx, path, 45)
 	if err != nil {
 		t.Fatalf("open affected database: %v", err)
 	}
@@ -197,13 +197,13 @@ func TestRepairOfTheFirstIssueConversationMigrationKeepsDataAndAttribution(t *te
 	}
 
 	// A second start repairs nothing and takes no new snapshot.
-	again, err := openThrough(ctx, path, 47)
+	again, err := openThrough(ctx, path, 45)
 	if err != nil {
 		t.Fatalf("reopen repaired database: %v", err)
 	}
 	defer again.Close()
-	if n := count(t, again, `SELECT COUNT(*) FROM schema_migrations`); n != 47 {
-		t.Fatalf("ledger has %d versions, want 47", n)
+	if n := count(t, again, `SELECT COUNT(*) FROM schema_migrations`); n != 45 {
+		t.Fatalf("ledger has %d versions, want 45", n)
 	}
 }
 
@@ -217,7 +217,7 @@ func TestRepairKeepsTheFirstVersionTableWhenARowCannotBeCarried(t *testing.T) {
 	if err := old.Close(); err != nil {
 		t.Fatal(err)
 	}
-	db, err := openThrough(context.Background(), path, 47)
+	db, err := openThrough(context.Background(), path, 45)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestRepairLeavesAHealthyDatabaseUnchanged(t *testing.T) {
 	if err := old.Close(); err != nil {
 		t.Fatal(err)
 	}
-	db, err := openThrough(context.Background(), path, 47)
+	db, err := openThrough(context.Background(), path, 45)
 	if err != nil {
 		t.Fatalf("open healthy database: %v", err)
 	}

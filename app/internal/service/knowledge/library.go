@@ -8,6 +8,7 @@ import (
 	"github.com/go-logr/logr"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	model "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
@@ -15,11 +16,11 @@ import (
 // Saving a source also reconciles the roles its pack defines, in the same
 // transaction.
 type Store interface {
-	GlobalKnowledge(context.Context, string) (map[string]string, error)
-	SaveGlobalKnowledge(context.Context, string, map[string]string) error
-	DeleteGlobalKnowledge(context.Context, string, string) error
-	KnowledgeSource(context.Context) (map[string]string, error)
-	SaveKnowledgeSourceAndRoles(context.Context, map[string]string, team.RoleSource, []team.RoleDefinition) (team.RoleSyncResult, error)
+	GlobalKnowledge(context.Context, model.Kind) (map[string]string, error)
+	SaveGlobalKnowledge(context.Context, model.Kind, map[string]string) error
+	DeleteGlobalKnowledge(context.Context, model.Kind, string) error
+	KnowledgeSource(context.Context) (model.Source, error)
+	SaveKnowledgeSourceAndRoles(context.Context, model.Source, team.RoleSource, []team.RoleDefinition) (team.RoleSyncResult, error)
 }
 
 // Library manages the Director's global knowledge records and the selected source.
@@ -33,10 +34,10 @@ func NewLibrary(store Store, log logr.Logger) *Library {
 	return &Library{store: store, log: log}
 }
 
-func validKind(kind string) bool { return kind == "DOCUMENT" || kind == "DRAFT" }
+func validKind(kind model.Kind) bool { return kind == model.KindDocument || kind == model.KindDraft }
 
 // GlobalKnowledge saves the given records of one kind and returns all of them.
-func (l *Library) GlobalKnowledge(ctx context.Context, kind string, records map[string]string) (map[string]string, error) {
+func (l *Library) GlobalKnowledge(ctx context.Context, kind model.Kind, records map[string]string) (map[string]string, error) {
 	if !validKind(kind) {
 		return nil, erp.IssueInvalid
 	}
@@ -56,7 +57,7 @@ func (l *Library) GlobalKnowledge(ctx context.Context, kind string, records map[
 
 // DeleteGlobalKnowledge removes one record and returns the remaining ones.
 // Removing a missing record succeeds, so a repeated request is safe.
-func (l *Library) DeleteGlobalKnowledge(ctx context.Context, kind, name string) (map[string]string, error) {
+func (l *Library) DeleteGlobalKnowledge(ctx context.Context, kind model.Kind, name string) (map[string]string, error) {
 	if !validKind(kind) || strings.TrimSpace(name) == "" {
 		return nil, erp.IssueInvalid
 	}
@@ -74,7 +75,7 @@ func (l *Library) DeleteGlobalKnowledge(ctx context.Context, kind, name string) 
 
 // KnowledgeSource stores the selected knowledge source and, in the same
 // transaction, reconciles the roles its manifest defines.
-func (l *Library) KnowledgeSource(ctx context.Context, source map[string]string) (map[string]string, error) {
+func (l *Library) KnowledgeSource(ctx context.Context, source model.Source) (model.Source, error) {
 	saved, _, err := l.SyncKnowledgeSource(ctx, source)
 	return saved, err
 }
@@ -82,21 +83,21 @@ func (l *Library) KnowledgeSource(ctx context.Context, source map[string]string)
 // SyncKnowledgeSource is KnowledgeSource that also reports what the role
 // import changed. The manifest is read before anything is written, so an
 // unreadable or invalid pack leaves the previous source and roles in place.
-func (l *Library) SyncKnowledgeSource(ctx context.Context, source map[string]string) (map[string]string, team.RoleSyncResult, error) {
+func (l *Library) SyncKnowledgeSource(ctx context.Context, source model.Source) (model.Source, team.RoleSyncResult, error) {
 	var result team.RoleSyncResult
-	if len(source) > 0 {
-		if !filepath.IsAbs(source["root"]) {
-			return nil, result, erp.IssueInvalid
+	if source != (model.Source{}) {
+		if !filepath.IsAbs(source.Root) {
+			return model.Source{}, result, erp.IssueInvalid
 		}
-		from, definitions, err := LoadRoles(ctx, source["root"])
+		from, definitions, err := LoadRoles(ctx, source.Root)
 		if err != nil {
-			l.log.Error(err, "read knowledge roles", "root", source["root"])
-			return nil, result, erp.KnowledgeFailed
+			l.log.Error(err, "read knowledge roles", "root", source.Root)
+			return model.Source{}, result, erp.KnowledgeFailed
 		}
 		result, err = l.store.SaveKnowledgeSourceAndRoles(ctx, source, from, definitions)
 		if err != nil {
 			l.log.Error(err, "save knowledge source and roles")
-			return nil, result, erp.IssueExecutionFailed
+			return model.Source{}, result, erp.IssueExecutionFailed
 		}
 	}
 	saved, err := l.store.KnowledgeSource(ctx)

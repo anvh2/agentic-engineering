@@ -3,6 +3,7 @@ package acceptance_test
 import (
 	"context"
 	"encoding/json"
+	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,12 +69,12 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 	if roles, err := a.registry.Roles(ctx, nil); err != nil || len(roles) != 0 {
 		t.Fatalf("roles on a new install: %v %+v", err, roles)
 	}
-	for _, kind := range []string{"DOCUMENT", "DRAFT"} {
+	for _, kind := range []knowledgemodel.Kind{knowledgemodel.KindDocument, knowledgemodel.KindDraft} {
 		if docs, err := a.library.GlobalKnowledge(ctx, kind, nil); err != nil || len(docs) != 0 {
 			t.Fatalf("%s documents on a new install: %v %+v", kind, err, docs)
 		}
 	}
-	if source, err := a.library.KnowledgeSource(ctx, nil); err != nil || len(source) != 0 {
+	if source, err := a.library.KnowledgeSource(ctx, knowledgemodel.Source{}); err != nil || source != (knowledgemodel.Source{}) {
 		t.Fatalf("knowledge source on a new install: %v %+v", err, source)
 	}
 	info, err := os.Stat(database)
@@ -111,7 +112,7 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 	}
 	execfixture.Git(t, pack, "add", "-A")
 	execfixture.Git(t, pack, "-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "--quiet", "-m", "manifest")
-	if _, result, err := a.library.SyncKnowledgeSource(ctx, map[string]string{"root": pack, "ref": "main"}); err != nil || result.Added != 2 {
+	if _, result, err := a.library.SyncKnowledgeSource(ctx, knowledgemodel.Source{Root: pack, Ref: "main"}); err != nil || result.Added != 2 {
 		t.Fatalf("sync: %v %+v", err, result)
 	}
 	profiles := []teammodel.Profile{
@@ -177,7 +178,7 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 	if err != nil || len(restored) != 2 || restored[0].Username != "andrew" || restored[1].Harness != teammodel.HarnessCodex {
 		t.Fatalf("team after restart: %v %+v", err, restored)
 	}
-	if source, err := a.library.KnowledgeSource(ctx, nil); err != nil || source["root"] != pack {
+	if source, err := a.library.KnowledgeSource(ctx, knowledgemodel.Source{}); err != nil || source.Root != pack {
 		t.Fatalf("source after restart: %v %v", err, source)
 	}
 	if text := context1(a); strings.Count(text, note) != 1 || strings.Count(text, "Ship verified changes.") != 1 {

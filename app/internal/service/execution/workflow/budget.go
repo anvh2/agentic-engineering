@@ -127,7 +127,7 @@ func (s *Service) recordBudgetDecision(e *execution, trace *tracing.Attempt, spa
 		return
 	}
 	attributes := map[string]string{
-		"decision": v.Decision, "enforcement": identifierOr(settings.Enforcement(), "UNKNOWN"), "coverage": string(coverage),
+		"decision": v.Decision, "enforcement": identifierOr(string(settings.Enforcement()), "UNKNOWN"), "coverage": string(coverage),
 		"enforcement_guarantee": budget.Guarantee(settings, coverage), "limit_micro_usd": fmt.Sprint(limit), "spend_micro_usd": fmt.Sprint(spend.MicroUSD),
 		"reported_records": fmt.Sprint(spend.Reported), "unreported_records": fmt.Sprint(spend.Unreported),
 		"turns_without_usage": fmt.Sprint(spend.Unmeasured),

@@ -46,9 +46,19 @@ type RoleRecord struct {
 	Revision     string `json:"revision" gorm:"column:revision"`
 	Checksum     string `json:"checksum" gorm:"column:checksum"`
 	Retired      bool   `json:"retired" gorm:"column:retired"`
-	// SkillExclusions is the owner's preference, {"CLAUDE":[...],"CODEX":[...]}.
-	SkillExclusions string `json:"-" gorm:"column:skill_exclusions"`
 }
 
 // TableName names the table of RoleRecord.
 func (RoleRecord) TableName() string { return "roles" }
+
+// RoleSkillPreference is one row of the role_skill_preferences table: a skill
+// the Director excluded for a role on one harness. Omitted skills are inherited.
+// gen:qs
+type RoleSkillPreference struct {
+	RoleName  string `gorm:"column:role_name;primaryKey"`
+	Harness   string `gorm:"column:harness;primaryKey"`
+	SkillName string `gorm:"column:skill_name;primaryKey"`
+}
+
+// TableName names the table of RoleSkillPreference.
+func (RoleSkillPreference) TableName() string { return "role_skill_preferences" }

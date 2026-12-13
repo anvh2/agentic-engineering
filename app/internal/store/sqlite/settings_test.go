@@ -242,6 +242,7 @@ func TestBudgetEnforcementDefaultsToWarnAndRejectsUnknownModes(t *testing.T) {
 
 func TestSettingsMigrationCarriesBudgetPathsAndSelection(t *testing.T) {
 	db := upgradeFrom(t, 43,
+		`INSERT INTO projects(id, name, created_at) VALUES ('project-1', 'P', '2026-12-01T00:00:00Z')`,
 		`INSERT INTO desktop_settings(id, budget_cents, currency, budget_enforcement, native_profile, knowledge_loading, persistent_sessions)
 			VALUES (1, 2500, 'USD', 'HARD', 'LEAN', 'FULL_BOOTSTRAP', 'ON')`,
 		`INSERT INTO harness_settings(harness, executable_path) VALUES ('Claude', '/opt/claude'), ('Codex', '')`,
@@ -254,11 +255,12 @@ func TestSettingsMigrationCarriesBudgetPathsAndSelection(t *testing.T) {
 	want := configuration.DesktopSettings{
 		BudgetCents:       2500,
 		Currency:          "USD",
-		BudgetEnforcement: "HARD",
-		NativeProfile:     "LEAN",
-		KnowledgeLoading:  "FULL_BOOTSTRAP",
+		BudgetEnforcement: configuration.BudgetEnforcementHard,
+		NativeProfile:     configuration.NativeProfileLean,
+		KnowledgeLoading:  configuration.KnowledgeFullBootstrap,
 	}
-	if err != nil || got != want {
+	if err != nil || got.BudgetCents != want.BudgetCents || got.BudgetEnforcement != want.BudgetEnforcement ||
+		got.NativeProfile != want.NativeProfile || got.KnowledgeLoading != want.KnowledgeLoading || got.Currency != want.Currency {
 		t.Fatalf("settings = %+v, %v; want %+v", got, err, want)
 	}
 	paths, err := repo.HarnessPaths(ctx)
@@ -268,30 +270,73 @@ func TestSettingsMigrationCarriesBudgetPathsAndSelection(t *testing.T) {
 	if selected, err := repo.SelectedProject(ctx); err != nil || selected != "project-1" {
 		t.Fatalf("selected = %q, %v", selected, err)
 	}
-	for _, retired := range []string{"desktop_settings", "desktop_preferences", "harness_settings", "desktop_imports"} {
-		var n int
-		if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, retired).Scan(&n); err != nil || n != 0 {
-			t.Errorf("table %s still exists (%d), %v", retired, n, err)
+	for _, retired := range []string{"desktop_preferences", "desktop_imports", "settings"} {
+		if n := count(t, db, `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, retired); n != 0 {
+			t.Errorf("table %s still exists", retired)
+		}
+	}
+	if n := count(t, db, `SELECT count(*) FROM pragma_table_info('desktop_settings') WHERE name IN ('currency', 'persistent_sessions')`); n != 0 {
+		t.Errorf("desktop_settings still has %d unused columns", n)
+	}
+}
+
+// A selection saved before any setting was, a selection of every project and a
+// selection of a project that no longer exists carry over as "every project".
+func TestSettingsMigrationKeepsOnlyARealSelection(t *testing.T) {
+	for _, value := range []string{"all", "gone"} {
+		db := upgradeFrom(t, 43, `INSERT INTO desktop_preferences(name, value) VALUES ('SELECTED_PROJECT', '`+value+`')`)
+		repo := NewStore(db)
+		ctx := context.Background()
+		if selected, err := repo.SelectedProject(ctx); err != nil || selected != "" {
+			t.Errorf("selection %q carried over as %q, %v", value, selected, err)
+		}
+		if got, err := repo.DesktopSettings(ctx); err != nil || got != configuration.DefaultDesktopSettings() {
+			t.Errorf("settings = %+v, %v; want the defaults", got, err)
 		}
 	}
 }
 
-func TestSettingsClosedKeySetAndValues(t *testing.T) {
+func TestSavingSettingsKeepsTheSelectionAndTheSelectionKeepsTheSettings(t *testing.T) {
+	ctx := context.Background()
+	db, err := OpenStore(ctx, filepath.Join(t.TempDir(), "selection.sqlite"), DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err := db.db.ExecContext(ctx, `INSERT INTO projects(id, name, created_at) VALUES ('project-1', 'P', '2026-12-01T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveSelectedProject(ctx, "project-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveDesktopSettings(ctx, configuration.DesktopSettings{BudgetCents: 700}); err != nil {
+		t.Fatal(err)
+	}
+	if selected, err := db.SelectedProject(ctx); err != nil || selected != "project-1" {
+		t.Fatalf("saving settings changed the selection to %q, %v", selected, err)
+	}
+	if err := db.SaveSelectedProject(ctx, "all"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.DesktopSettings(ctx)
+	if err != nil || got.BudgetCents != 700 || got.SelectedProjectID != nil {
+		t.Fatalf("settings after selecting every project = %+v, %v", got, err)
+	}
+}
+
+func TestSettingsRefuseUnknownValues(t *testing.T) {
 	db := upgradeFrom(t, 44)
 	for _, statement := range []string{
-		`INSERT INTO settings(key, value, updated_at) VALUES ('unknown', 'x', 'now')`,
-		`INSERT INTO settings(key, value, updated_at) VALUES ('budget_cents', '-1', 'now')`,
-		`INSERT INTO settings(key, value, updated_at) VALUES ('budget_enforcement', 'STRICT', 'now')`,
-		`INSERT INTO settings(key, value, updated_at) VALUES ('native_profile', 'MINIMAL', 'now')`,
-		`INSERT INTO settings(key, value, updated_at) VALUES ('knowledge_loading', 'ALL', 'now')`,
+		`INSERT INTO desktop_settings(id) VALUES (2)`,
+		`UPDATE desktop_settings SET budget_cents = -1`,
+		`UPDATE desktop_settings SET budget_enforcement = 'STRICT'`,
+		`UPDATE desktop_settings SET native_profile = 'MINIMAL'`,
+		`UPDATE desktop_settings SET knowledge_loading = 'ALL'`,
+		`UPDATE desktop_settings SET selected_project_id = 'missing'`,
 	} {
 		if _, err := db.Exec(statement); err == nil {
 			t.Errorf("accepted: %s", statement)
 		}
-	}
-	repo := NewStore(db)
-	if got, err := repo.DesktopSettings(context.Background()); err != nil || got != configuration.DefaultDesktopSettings() {
-		t.Fatalf("defaults = %+v, %v", got, err)
 	}
 }
 

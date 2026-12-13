@@ -385,7 +385,7 @@ func (f *Fixture) settingsReader() func(context.Context) (configuration.DesktopS
 }
 
 // SetBudget saves the Director's budget the way the settings screen does.
-func (f *Fixture) SetBudget(t *testing.T, cents int64, enforcement string) {
+func (f *Fixture) SetBudget(t *testing.T, cents int64, enforcement configuration.BudgetEnforcement) {
 	t.Helper()
 	must(t, "save budget", f.DB.SaveDesktopSettings(context.Background(),
 		configuration.DesktopSettings{
@@ -396,7 +396,7 @@ func (f *Fixture) SetBudget(t *testing.T, cents int64, enforcement string) {
 }
 
 // SetNativeProfile saves the native harness profile the way the settings screen does.
-func (f *Fixture) SetNativeProfile(t *testing.T, profile string) {
+func (f *Fixture) SetNativeProfile(t *testing.T, profile configuration.NativeProfile) {
 	t.Helper()
 	must(t, "save native profile", f.DB.SaveDesktopSettings(context.Background(),
 		configuration.DesktopSettings{Currency: configuration.CurrencyUSD, NativeProfile: profile}))

@@ -26,7 +26,7 @@ func TestBindRunsOnTheGivenConnection(t *testing.T) {
 	onDatabase := bind(db)
 	rollback := errors.New("roll back")
 	err = withTransaction(ctx, db, func(tx *sql.Tx) error {
-		record := knowledgemodel.Record{Kind: "DOCUMENT", Name: "inside", Content: "x"}
+		record := knowledgemodel.Document{Kind: knowledgemodel.KindDocument, Name: "inside", Content: "x"}
 		if err := record.Create(bind(tx).WithContext(ctx)); err != nil {
 			return err
 		}
@@ -35,7 +35,7 @@ func TestBindRunsOnTheGivenConnection(t *testing.T) {
 	if !errors.Is(err, rollback) {
 		t.Fatalf("transaction error = %v", err)
 	}
-	count, err := knowledgemodel.NewRecordQuerySet(ctx, onDatabase).Count()
+	count, err := knowledgemodel.NewDocumentQuerySet(ctx, onDatabase).Count()
 	if err != nil || count != 0 {
 		t.Fatalf("records after rollback = %d, %v", count, err)
 	}

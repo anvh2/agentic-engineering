@@ -362,7 +362,7 @@ func TestConversationMessagesMigrationBackfillsOnlyReliableEvidence(t *testing.T
 		t.Fatal(err)
 	}
 
-	upgraded, err := openThrough(ctx, path, 47)
+	upgraded, err := openThrough(ctx, path, 45)
 	if err != nil {
 		t.Fatalf("upgrade: %v", err)
 	}

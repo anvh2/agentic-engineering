@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
 	"os"
 	"path/filepath"
 	"testing"
@@ -116,8 +117,8 @@ func TestContextBuilderResolvesKnowledgeRoot(t *testing.T) {
 	_, coord, builder := openContextBuilderDB(t)
 
 	root := t.TempDir()
-	if err := coord.SaveKnowledgeSource(ctx, map[string]string{
-		"root": root, "repository": "https://example.com/knowledge", "ref": "main", "manifest": "",
+	if err := coord.SaveKnowledgeSource(ctx, knowledgemodel.Source{
+		Root: root, Repository: "https://example.com/knowledge", Ref: "main",
 	}); err != nil {
 		t.Fatal(err)
 	}

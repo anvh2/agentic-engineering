@@ -792,8 +792,8 @@ func (s *Service) budgetPolicy(ctx context.Context) (string, string, *int64) {
 		return budgetStatusUnavailable, "UNKNOWN", nil
 	}
 	if settings.BudgetCents <= 0 {
-		return budgetStatusDisabled, settings.Enforcement(), nil
+		return budgetStatusDisabled, string(settings.Enforcement()), nil
 	}
 	limit := budget.Limit(settings)
-	return budgetStatusEnabled, settings.Enforcement(), &limit
+	return budgetStatusEnabled, string(settings.Enforcement()), &limit
 }

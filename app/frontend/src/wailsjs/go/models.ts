@@ -1405,6 +1405,24 @@ export namespace knowledge {
 	        this.cacheWriteTokens = source["cacheWriteTokens"];
 	    }
 	}
+	export class Source {
+	    root: string;
+	    repository: string;
+	    ref: string;
+	    manifest: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Source(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.root = source["root"];
+	        this.repository = source["repository"];
+	        this.ref = source["ref"];
+	        this.manifest = source["manifest"];
+	    }
+	}
 
 }
 

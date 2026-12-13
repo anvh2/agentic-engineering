@@ -33,7 +33,7 @@ func NewLauncher(settings func(context.Context) (configuration.DesktopSettings, 
 // choice applies where the harness can honour it, which is Claude and Codex
 // (see agent.LaunchLean); any other harness is reported as NATIVE instead of
 // pretending to be lean. An unreadable setting is NATIVE, the unchanged default.
-func (l *Launcher) Profile(ctx context.Context, harness string) string {
+func (l *Launcher) Profile(ctx context.Context, harness string) configuration.NativeProfile {
 	if l.settings == nil {
 		return configuration.NativeProfileNative
 	}
@@ -51,7 +51,7 @@ func (l *Launcher) Profile(ctx context.Context, harness string) string {
 // enforced fails the turn: a role's explicit exclusion is never silently
 // dropped. An exclusion the harness cannot enforce is a PreflightError naming
 // the agent, so the Director sees what to change.
-func (l *Launcher) Config(ctx context.Context, p teammodel.Profile, kind agent.Kind, profile string) (agent.LaunchConfig, error) {
+func (l *Launcher) Config(ctx context.Context, p teammodel.Profile, kind agent.Kind, profile configuration.NativeProfile) (agent.LaunchConfig, error) {
 	var preferences agent.LaunchPreferences
 	if l.preferences != nil {
 		excluded, err := l.preferences(ctx, p.Role, string(kind))

@@ -3,6 +3,7 @@ package knowledge_test
 import (
 	"context"
 	"encoding/json"
+	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
 	"os"
 	"path/filepath"
 	"sort"
@@ -18,10 +19,12 @@ import (
 type auditStore struct{ roles map[string]string }
 
 func (s auditStore) Roles(context.Context) (map[string]string, error) { return s.roles, nil }
-func (auditStore) GlobalKnowledge(context.Context, string) (map[string]string, error) {
+func (auditStore) GlobalKnowledge(context.Context, knowledgemodel.Kind) (map[string]string, error) {
 	return nil, nil
 }
-func (auditStore) KnowledgeSource(context.Context) (map[string]string, error) { return nil, nil }
+func (auditStore) KnowledgeSource(context.Context) (knowledgemodel.Source, error) {
+	return knowledgemodel.Source{}, nil
+}
 
 // TestBootstrapPayloadAudit captures the exact bootstrap the Context Builder
 // would hand a native agent for each role and language, from a real knowledge

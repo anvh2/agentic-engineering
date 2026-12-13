@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -180,9 +181,7 @@ func TestAgentMockFullHappyPathAndContextBuilder(t *testing.T) {
 	}
 
 	knowledgeRoot := createMockKnowledgePack(t)
-	if err := coord.SaveKnowledgeSource(ctx, map[string]string{
-		"root": knowledgeRoot, "repository": "", "ref": "main", "manifest": "",
-	}); err != nil {
+	if err := coord.SaveKnowledgeSource(ctx, knowledgemodel.Source{Root: knowledgeRoot, Ref: "main"}); err != nil {
 		t.Fatal(err)
 	}
 

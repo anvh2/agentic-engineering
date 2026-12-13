@@ -171,7 +171,7 @@ func TestRunSnapshotMigrationKeepsRunAttribution(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "runs.sqlite")
 	seedRunHistory(t, path, "uid-bob")
-	db, err := openThrough(ctx, path, 47)
+	db, err := openThrough(ctx, path, 45)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestRunSnapshotMigrationRefusesToChangeAttribution(t *testing.T) {
 	if err := raw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if upgraded, err := openThrough(ctx, path, 47); err == nil {
+	if upgraded, err := openThrough(ctx, path, 45); err == nil {
 		_ = upgraded.Close()
 		t.Fatal("the upgrade changed a run's attribution")
 	} else if !strings.Contains(err.Error(), "042") {

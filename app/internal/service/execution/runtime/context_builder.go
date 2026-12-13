@@ -12,6 +12,7 @@ import (
 
 	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
+	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
 
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 
@@ -21,8 +22,8 @@ import (
 // ContextStore is the SQLite-backed portion of the context resolution.
 type ContextStore interface {
 	Roles(context.Context) (map[string]string, error)
-	GlobalKnowledge(context.Context, string) (map[string]string, error)
-	KnowledgeSource(context.Context) (map[string]string, error)
+	GlobalKnowledge(context.Context, knowledgemodel.Kind) (map[string]string, error)
+	KnowledgeSource(context.Context) (knowledgemodel.Source, error)
 }
 
 // ContextBuilder builds execution contexts from SQLite-sourced configuration.
@@ -76,7 +77,7 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src runtimea
 
 	// 2. Global knowledge documents — SQLite global_knowledge table (DOCUMENT only; never DRAFT).
 	if b != nil && b.store != nil {
-		docs, err := b.store.GlobalKnowledge(ctx, "DOCUMENT")
+		docs, err := b.store.GlobalKnowledge(ctx, knowledgemodel.KindDocument)
 		if err != nil {
 			return runtimeapi.ExecutionContextPreview{}, fmt.Errorf("load global knowledge: %w", err)
 		}
@@ -98,7 +99,7 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src runtimea
 		if err != nil {
 			return runtimeapi.ExecutionContextPreview{}, fmt.Errorf("load knowledge source: %w", err)
 		}
-		root = source["root"]
+		root = source.Root
 	}
 	preview.KnowledgeRoot = root
 
@@ -200,5 +201,5 @@ func (b *ContextBuilder) KnowledgeRoot(ctx context.Context, profile teammodel.Pr
 	if err != nil {
 		return "", err
 	}
-	return source["root"], nil
+	return source.Root, nil
 }

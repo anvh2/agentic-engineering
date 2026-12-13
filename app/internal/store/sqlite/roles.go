@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
 	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
@@ -84,7 +85,7 @@ func (s *Store) SaveRoles(ctx context.Context, roles map[string]string) error {
 // updates the stored role in place and agents keep their reference. A custom
 // role with the same name is never overwritten. A role the source no longer
 // lists is removed unless an agent uses it; then it is kept and marked retired.
-func (s *Store) SaveKnowledgeSourceAndRoles(ctx context.Context, source map[string]string, from team.RoleSource, definitions []team.RoleDefinition) (team.RoleSyncResult, error) {
+func (s *Store) SaveKnowledgeSourceAndRoles(ctx context.Context, source knowledgemodel.Source, from team.RoleSource, definitions []team.RoleDefinition) (team.RoleSyncResult, error) {
 	result := team.RoleSyncResult{Conflicts: []string{}}
 	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		result = team.RoleSyncResult{Conflicts: []string{}}
@@ -128,7 +129,7 @@ func (s *Store) SaveKnowledgeSourceAndRoles(ctx context.Context, source map[stri
 				Revision:     from.Revision,
 				Checksum:     d.Checksum,
 			}
-			if err := record.Create(db.WithContext(ctx).Omit("skill_exclusions")); err != nil {
+			if err := record.Create(db.WithContext(ctx)); err != nil {
 				return err
 			}
 			result.Added++

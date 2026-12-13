@@ -20,6 +20,7 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
+	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/project"
 
 	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
@@ -377,7 +378,7 @@ func (r *IssueRuntime) WorkingRoleRecords() ([]teammodel.RoleRecord, error) {
 	return registry.RoleRecords(ctx)
 }
 
-func (r *IssueRuntime) WorkingGlobalKnowledge(kind string, records map[string]string) (map[string]string, error) {
+func (r *IssueRuntime) WorkingGlobalKnowledge(kind knowledgemodel.Kind, records map[string]string) (map[string]string, error) {
 	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err
@@ -391,7 +392,7 @@ func (r *IssueRuntime) WorkingGlobalKnowledge(kind string, records map[string]st
 
 // DeleteWorkingGlobalKnowledge removes one global record the Director no
 // longer wants agents to receive.
-func (r *IssueRuntime) DeleteWorkingGlobalKnowledge(kind, name string) (map[string]string, error) {
+func (r *IssueRuntime) DeleteWorkingGlobalKnowledge(kind knowledgemodel.Kind, name string) (map[string]string, error) {
 	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err
@@ -403,14 +404,14 @@ func (r *IssueRuntime) DeleteWorkingGlobalKnowledge(kind, name string) (map[stri
 	return library.DeleteGlobalKnowledge(ctx, kind, name)
 }
 
-func (r *IssueRuntime) WorkingKnowledgeSource(source map[string]string) (map[string]string, error) {
+func (r *IssueRuntime) WorkingKnowledgeSource(source knowledgemodel.Source) (knowledgemodel.Source, error) {
 	ctx, err := r.session.get()
 	if err != nil {
-		return nil, err
+		return knowledgemodel.Source{}, err
 	}
 	library, err := r.sources.Library()
 	if err != nil {
-		return nil, err
+		return knowledgemodel.Source{}, err
 	}
 	return library.KnowledgeSource(ctx, source)
 }

@@ -1,37 +1,33 @@
--- Configuration module: one settings table replaces desktop_settings,
--- desktop_preferences and harness_settings, and the one-time browser import
--- ledger (desktop_imports) is retired with the importer it guarded.
--- The key set is closed: a key outside it cannot be stored. Currency (always
--- USD) and persistent_sessions (unused since ADR-015) are not carried over.
--- One user setting per row; a key outside the closed set cannot be stored.
--- Example {"key":"budget_cents","value":"500","updated_at":"2026-12-12T09:00:00Z"}.
-CREATE TABLE settings (
-  key        TEXT PRIMARY KEY, -- Setting name from the closed set below; example 'native_profile'.
-  value      TEXT NOT NULL, -- The setting as text; budget_cents is whole US cents, enumerated keys hold UPPER_SNAKE values; example 'LEAN'.
-  updated_at TEXT NOT NULL, -- UTC RFC3339 time of the last write; example '2026-12-12T09:00:00Z'.
-  CONSTRAINT chk_settings_key CHECK (key IN (
-    'budget_cents', 'budget_enforcement', 'native_profile', 'knowledge_loading', 'selected_project',
-    'harness.Claude.executable_path', 'harness.Codex.executable_path')),
-  CONSTRAINT chk_settings_budget_cents CHECK (key <> 'budget_cents' OR (value <> '' AND value NOT GLOB '*[^0-9]*')),
-  CONSTRAINT chk_settings_budget_enforcement CHECK (key <> 'budget_enforcement' OR value IN ('WARN', 'HARD')),
-  CONSTRAINT chk_settings_native_profile CHECK (key <> 'native_profile' OR value IN ('NATIVE', 'LEAN')),
-  CONSTRAINT chk_settings_knowledge_loading CHECK (key <> 'knowledge_loading' OR value IN ('MANIFEST_FIRST', 'FULL_BOOTSTRAP'))
-) WITHOUT ROWID;
+-- Configuration module: the application settings stay one typed row. The
+-- selected project becomes a column of it instead of a name and value table,
+-- the unused currency (always USD) and persistent_sessions (unused since
+-- ADR-015) columns go, and the one-time browser import ledger is retired with
+-- the importer it guarded. harness_settings is unchanged.
+-- The application settings; one row. Example {"id":1,"budget_cents":500,"budget_enforcement":"HARD",
+-- "native_profile":"LEAN","knowledge_loading":"MANIFEST_FIRST","selected_project_id":"project-1"}.
+CREATE TABLE desktop_settings_rebuilt (
+  id                  INTEGER PRIMARY KEY, -- Singleton key; example 1.
+  budget_cents        INTEGER NOT NULL DEFAULT 0, -- Estimated cost budget per issue in USD cents; 0 means no budget; example 1000.
+  budget_enforcement  TEXT NOT NULL DEFAULT 'WARN', -- WARN records and shows when the budget is passed, HARD stops before the next turn; example 'HARD'.
+  native_profile      TEXT NOT NULL DEFAULT 'NATIVE', -- NATIVE leaves the harness as configured, LEAN starts Claude with only this app's MCP server; example 'LEAN'.
+  knowledge_loading   TEXT NOT NULL DEFAULT 'MANIFEST_FIRST', -- What a new native session is given up front, MANIFEST_FIRST or FULL_BOOTSTRAP; example 'MANIFEST_FIRST'.
+  selected_project_id TEXT REFERENCES projects(id) ON DELETE SET NULL, -- Project the Director last selected; NULL means every project; example 'project-1'.
+  CONSTRAINT chk_desktop_settings_singleton CHECK (id = 1),
+  CONSTRAINT chk_desktop_settings_budget_cents CHECK (budget_cents >= 0),
+  CONSTRAINT chk_desktop_settings_budget_enforcement CHECK (budget_enforcement IN ('WARN', 'HARD')),
+  CONSTRAINT chk_desktop_settings_native_profile CHECK (native_profile IN ('NATIVE', 'LEAN')),
+  CONSTRAINT chk_desktop_settings_knowledge_loading CHECK (knowledge_loading IN ('MANIFEST_FIRST', 'FULL_BOOTSTRAP'))
+);
 
-INSERT INTO settings(key, value, updated_at)
-SELECT 'budget_cents', CAST(budget_cents AS TEXT), strftime('%Y-%m-%dT%H:%M:%SZ', 'now') FROM desktop_settings WHERE id = 1
-UNION ALL
-SELECT 'budget_enforcement', budget_enforcement, strftime('%Y-%m-%dT%H:%M:%SZ', 'now') FROM desktop_settings WHERE id = 1
-UNION ALL
-SELECT 'native_profile', native_profile, strftime('%Y-%m-%dT%H:%M:%SZ', 'now') FROM desktop_settings WHERE id = 1
-UNION ALL
-SELECT 'knowledge_loading', knowledge_loading, strftime('%Y-%m-%dT%H:%M:%SZ', 'now') FROM desktop_settings WHERE id = 1
-UNION ALL
-SELECT 'selected_project', value, strftime('%Y-%m-%dT%H:%M:%SZ', 'now') FROM desktop_preferences WHERE name = 'SELECTED_PROJECT'
-UNION ALL
-SELECT 'harness.' || harness || '.executable_path', executable_path, strftime('%Y-%m-%dT%H:%M:%SZ', 'now') FROM harness_settings;
+INSERT INTO desktop_settings_rebuilt(id, budget_cents, budget_enforcement, native_profile, knowledge_loading)
+  SELECT id, budget_cents, budget_enforcement, native_profile, knowledge_loading FROM desktop_settings;
+-- A selection may have been saved before any setting was.
+INSERT INTO desktop_settings_rebuilt(id) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM desktop_settings_rebuilt);
+-- 'all' and a project that no longer exists both mean every project.
+UPDATE desktop_settings_rebuilt SET selected_project_id = (
+  SELECT p.id FROM desktop_preferences d JOIN projects p ON p.id = d.value WHERE d.name = 'SELECTED_PROJECT');
 
 DROP TABLE desktop_settings;
 DROP TABLE desktop_preferences;
-DROP TABLE harness_settings;
 DROP TABLE desktop_imports;
+ALTER TABLE desktop_settings_rebuilt RENAME TO desktop_settings;

@@ -325,7 +325,7 @@ func TestRemoveTasksMigrationKeepsExecutionHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	for start := range 2 {
-		upgraded, err := openThrough(context.Background(), path, 47)
+		upgraded, err := openThrough(context.Background(), path, 45)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -367,15 +367,15 @@ func TestRemoveTasksMigrationKeepsExecutionHistory(t *testing.T) {
 // businessTables is the whole business schema, by owning module.
 var businessTables = []string{
 	"projects", "repositories", "project_repositories", // project
-	"agents", "roles", // team
-	"knowledge",                                    // knowledge
+	"agents", "roles", "role_skill_preferences", // team
+	"global_knowledge", "knowledge_source", // knowledge
 	"issues", "issue_comments", "issue_activities", // work
 	"conversations", "messages", "message_deliveries", // collaboration
 	"executions", "execution_attempts", "execution_events", // execution/workflow
 	"execution_participants", "execution_sessions", "execution_turns", // execution/runtime
 	"delivery_groups", "repository_deliveries", "delivery_gates", "delivery_operations", "delivery_events", // delivery
-	"usage",    // observability
-	"settings", // configuration
+	"usage",                                // observability
+	"desktop_settings", "harness_settings", // configuration
 }
 
 func tablesIn(t *testing.T, db *sql.DB) []string {

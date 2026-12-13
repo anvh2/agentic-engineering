@@ -52,7 +52,7 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	profile := s.launcher.Profile(ctx, p.profile.Harness)
 	turnSpan := trace.Start(turnParent, "AGENT", "agent.turn", observability.SourceAeRuntime, turnKey, map[string]string{
 		"phase": string(phase), "purpose": strings.ReplaceAll(purpose, " ", "_"), "duty": strings.ToUpper(string(p.duty)),
-		"harness": identifierOr(p.profile.Harness, "unknown"), "native_profile": profile,
+		"harness": identifierOr(p.profile.Harness, "unknown"), "native_profile": string(profile),
 	})
 	defer turnSpan.End(observability.SpanStatusFailed, map[string]string{"error_code": "FAILED"}) // no-op once the turn is recorded
 	binary, model, err := s.harness(ctx, p.profile.Harness, p.profile.Model)

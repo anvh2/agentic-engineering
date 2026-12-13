@@ -3,7 +3,6 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
@@ -15,21 +14,16 @@ var roleSkillName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
 
 // RoleSkillExclusions returns explicit preferences; omitted skills inherit.
 func (s *Store) RoleSkillExclusions(ctx context.Context, role, harness string) ([]string, error) {
-	record, found, err := findRole(ctx, s.orm, role)
-	if err != nil {
+	var rows []team.RoleSkillPreference
+	preferences := team.NewRoleSkillPreferenceQuerySet(ctx, s.orm).RoleNameEq(role).HarnessEq(harness)
+	if err := preferences.OrderAscBySkillName().All(&rows); err != nil {
 		return nil, err
 	}
-	if !found {
-		return []string{}, nil
+	names := make([]string, 0, len(rows))
+	for _, row := range rows {
+		names = append(names, row.SkillName)
 	}
-	exclusions, err := decodeSkillExclusions(record.SkillExclusions)
-	if err != nil {
-		return nil, err
-	}
-	if names := exclusions[harness]; names != nil {
-		return names, nil
-	}
-	return []string{}, nil
+	return names, nil
 }
 
 // SaveRoleSkillExclusions replaces one role/harness preference set atomically.
@@ -46,37 +40,24 @@ func (s *Store) SaveRoleSkillExclusions(ctx context.Context, role, harness strin
 			return fmt.Errorf("invalid skill name")
 		}
 	}
+	set := slices.Clone(names)
+	slices.Sort(set)
+	set = slices.Compact(set)
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		db := bind(tx)
 		var record team.RoleRecord
-		roles := team.NewRoleRecordQuerySet(ctx, bind(tx)).NameEq(role).RetiredEq(false)
-		if err := roles.One(&record); err != nil {
+		if err := team.NewRoleRecordQuerySet(ctx, db).NameEq(role).RetiredEq(false).One(&record); err != nil {
 			return missing(err)
 		}
-		exclusions, err := decodeSkillExclusions(record.SkillExclusions)
-		if err != nil {
+		if err := team.NewRoleSkillPreferenceQuerySet(ctx, db).RoleNameEq(role).HarnessEq(harness).Delete(); err != nil {
 			return err
 		}
-		set := slices.Clone(names)
-		slices.Sort(set)
-		set = slices.Compact(set)
-		if len(set) == 0 {
-			delete(exclusions, harness)
-		} else {
-			exclusions[harness] = set
+		for _, name := range set {
+			preference := team.RoleSkillPreference{RoleName: role, Harness: harness, SkillName: name}
+			if err := preference.Create(db.WithContext(ctx)); err != nil {
+				return err
+			}
 		}
-		encoded, err := json.Marshal(exclusions)
-		if err != nil {
-			return err
-		}
-		return team.NewRoleRecordQuerySet(ctx, bind(tx)).NameEq(role).GetUpdater().SetSkillExclusions(string(encoded)).Update()
+		return nil
 	})
-}
-
-// decodeSkillExclusions reads a role's {"CLAUDE":[...],"CODEX":[...]} column.
-func decodeSkillExclusions(stored string) (map[string][]string, error) {
-	exclusions := map[string][]string{}
-	if err := json.Unmarshal([]byte(stored), &exclusions); err != nil {
-		return nil, fmt.Errorf("decode role skill exclusions: %w", err)
-	}
-	return exclusions, nil
 }

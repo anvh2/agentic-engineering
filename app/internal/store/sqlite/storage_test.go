@@ -206,7 +206,7 @@ func TestMigrationFromReleasedSchema(t *testing.T) {
 	if err := legacy.Close(); err != nil {
 		t.Fatal(err)
 	}
-	db, err := openThrough(ctx, path, 47)
+	db, err := openThrough(ctx, path, 45)
 	if err != nil {
 		t.Fatal(err)
 	}
