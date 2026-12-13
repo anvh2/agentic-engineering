@@ -366,7 +366,7 @@ func (r *IssueRuntime) WorkingRoles(records map[string]string) (map[string]strin
 
 // WorkingRoleRecords lists the roles with their origin so the UI can show
 // imported roles as read-only.
-func (r *IssueRuntime) WorkingRoleRecords() ([]teammodel.RoleRecord, error) {
+func (r *IssueRuntime) WorkingRoleRecords() ([]teammodel.Role, error) {
 	ctx, err := r.session.get()
 	if err != nil {
 		return nil, err

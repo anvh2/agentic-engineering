@@ -29,7 +29,7 @@ type Repository interface {
 	TeamAgentActivity(context.Context) ([]model.AgentActivity, error)
 	Roles(context.Context) (map[string]string, error)
 	SaveRoles(context.Context, map[string]string) error
-	RoleRecords(context.Context) ([]model.RoleRecord, error)
+	RoleRecords(context.Context) ([]model.Role, error)
 	RoleSkillExclusions(context.Context, string, string) ([]string, error)
 	SaveRoleSkillExclusions(context.Context, string, string, []string) error
 }
@@ -172,7 +172,7 @@ func (r *Registry) Roles(ctx context.Context, records map[string]string) (map[st
 
 // RoleRecords lists the stored roles with their origin, so callers can tell
 // read-only imported roles from editable custom ones.
-func (r *Registry) RoleRecords(ctx context.Context) ([]model.RoleRecord, error) {
+func (r *Registry) RoleRecords(ctx context.Context) ([]model.Role, error) {
 	records, err := r.repository.RoleRecords(ctx)
 	if err != nil {
 		r.log.Error(err, "read role records")

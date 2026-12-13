@@ -96,8 +96,8 @@ func insertDeliveryPlan(ctx context.Context, tx *sql.Tx, attemptID, issueID int6
 		return err
 	}
 	for _, repository := range group.Repositories {
-		var registered projectmodel.RepositoryRecord
-		err := projectmodel.NewRepositoryRecordQuerySet(ctx, db).UIDEq(repository.RepositoryID).One(&registered)
+		var registered projectmodel.RepositoryRow
+		err := projectmodel.NewRepositoryRowQuerySet(ctx, db).UIDEq(repository.RepositoryID).One(&registered)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return store.ErrMissing
 		}

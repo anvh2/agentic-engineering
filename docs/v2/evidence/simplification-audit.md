@@ -51,17 +51,19 @@ Measured on this branch (`origin/master` has neither):
 
 | | Value |
 |---|---:|
-| Generated query-set lines | 19,095 in 6 files (31,854 before this PR) |
-| Hand-written row-type lines | 366 |
-| ORM call sites / raw SQL call sites | 50 / 168 |
-| Modules still on query sets | project, team, work, execution, delivery |
+| Generated query-set lines | 23,586 in 10 files (31,854 before this PR; 19,095 in 6 files before the four modules below came back) |
+| Hand-written row-type lines | 397 |
+| ORM call sites / raw SQL call sites | 74 / 136 (50 / 168 before) |
+| Modules on query sets | project, team, work, execution, delivery, configuration, knowledge, collaboration, observability |
 | Dependencies it brings | `gorm.io/gorm`, `gorm.io/driver/sqlite`, `go-queryset`, and `mattn/go-sqlite3` (CGO, linked but never opened; the application uses `modernc`) |
 | Binary cost | about 0.5 MB (GORM) and 1.3 MB (mattn symbols) of a 109 MB binary |
 
-- **Type safety.** Real for single-row reads and updates, none for joins, CTEs, JSON reads or guarded updates, which are 77 % of the call sites and stay SQL.
+- **Type safety.** Real for reads and writes of one table, none for joins, CTEs, guarded inserts and computed updates, which stay SQL.
 - **Mapping and generated code.** One row type per table, a generated file 50 times its size, and a mapping from row to domain type on top.
 - **Driver and transactions.** GORM only builds statements; the store owns the connection and every transaction. A second SQLite engine (`mattn`) is compiled in to satisfy the dialector.
 - **Verdict.** The audit judged that the ORM does not pay for itself at this ratio. The Owner rejected its removal (decision 1): the goal is maintainability, developer experience and type safety, and generated lines are not hand-written complexity. go-queryset and GORM stay. Query sets serve the CRUD they suit, raw SQL serves joins, CTEs, JSON reads and computed updates, and neither is forced. SQL migrations stay authoritative, there is no `AutoMigrate`, and `go generate` is reproducible.
+
+**Follow-up (Owner decision, 2026-12-13).** Query sets came back to configuration (`settings`), knowledge, collaboration (`conversations`, `messages`) and observability (`usage`), which had lost them in the consolidation, and the remaining raw call sites were reviewed. What stays SQL, and why, is in [system baseline, persistence conventions](../../architecture/system-baseline.md#persistence-conventions). No table, migration or behaviour changed.
 
 ## 5. Module review
 

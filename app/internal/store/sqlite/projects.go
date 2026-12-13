@@ -41,7 +41,7 @@ var (
 
 func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectmodel.Project) error {
 	db := bind(tx)
-	record := projectmodel.ProjectRecord{
+	record := projectmodel.ProjectRow{
 		UID:         project.ID,
 		Name:        project.Name,
 		Description: project.Description,
@@ -51,8 +51,8 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectmodel.Pr
 	if err := record.Create(db.WithContext(ctx).Clauses(replaceProject).Select("uid", "name", "description", "created_at")); err != nil {
 		return err
 	}
-	var stored projectmodel.ProjectRecord
-	if err := projectmodel.NewProjectRecordQuerySet(ctx, db).UIDEq(project.ID).One(&stored); err != nil {
+	var stored projectmodel.ProjectRow
+	if err := projectmodel.NewProjectRowQuerySet(ctx, db).UIDEq(project.ID).One(&stored); err != nil {
 		return err
 	}
 	var primary *int64
@@ -60,7 +60,7 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectmodel.Pr
 	repositoryIDs := make(map[string]string, len(project.Repositories))
 	for _, repo := range project.Repositories {
 		// Register the checkout once and use the existing key when another project links it.
-		checkout := projectmodel.RepositoryRecord{
+		checkout := projectmodel.RepositoryRow{
 			UID:         repo.ID,
 			CanonicalID: repo.Path,
 			Name:        repo.Name,
@@ -70,8 +70,8 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectmodel.Pr
 		if err := checkout.Create(db.WithContext(ctx).Clauses(keepRepository)); err != nil {
 			return err
 		}
-		var registered projectmodel.RepositoryRecord
-		if err := projectmodel.NewRepositoryRecordQuerySet(ctx, db).CanonicalIDEq(repo.Path).One(&registered); err != nil {
+		var registered projectmodel.RepositoryRow
+		if err := projectmodel.NewRepositoryRowQuerySet(ctx, db).CanonicalIDEq(repo.Path).One(&registered); err != nil {
 			return err
 		}
 		link := projectmodel.RepositoryLink{ProjectID: stored.ID, RepositoryID: registered.ID, CreatedAt: utcNow()}
@@ -130,7 +130,7 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectmodel.Pr
 	if policy == "" {
 		policy = delivery.KeepIsolated
 	}
-	return projectmodel.NewProjectRecordQuerySet(ctx, db).IDEq(stored.ID).GetUpdater().
+	return projectmodel.NewProjectRowQuerySet(ctx, db).IDEq(stored.ID).GetUpdater().
 		SetDefaultRepositoryID(primary).SetKnowledge(knowledge).SetIssuePrefix(project.IssuePrefix).
 		SetProfile(profile).SetSources(sources).SetTools(tools).SetEnvironments(environments).
 		SetDeliveryPolicy(string(policy)).Update()

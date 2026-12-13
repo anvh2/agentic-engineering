@@ -2,8 +2,9 @@ package sqlite
 
 import (
 	"context"
-	"strings"
 	"time"
+
+	"gorm.io/gorm/clause"
 
 	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
@@ -15,26 +16,25 @@ func (s *Store) turnUsage(ctx context.Context, turns []runtimemodel.TurnSummary)
 	if len(turns) == 0 {
 		return usage, nil
 	}
-	args := make([]any, len(turns))
+	ids := make([]string, len(turns))
 	for i, turn := range turns {
-		args[i] = turn.TurnID
+		ids[i] = turn.TurnID
 	}
-	rows, err := s.queries.QueryContext(ctx, `SELECT turn_id, provider, model, uncached_input, cache_read, cache_write, output,
-		reasoning, cost_usd_estimate, cost_kind, peak_context, coverage FROM usage
-		WHERE turn_id IN (?`+strings.Repeat(`, ?`, len(turns)-1)+`) ORDER BY turn_id, provider, model`, args...)
+	var rows []observability.UsageRow
+	err := observability.NewUsageRowQuerySet(ctx, s.orm).TurnIDIn(ids...).
+		OrderAscByTurnID().OrderAscByProvider().OrderAscByModel().All(&rows)
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		var turnID string
-		var summary observability.TurnUsageSummary
-		if err := rows.Scan(&turnID, &summary.Provider, &summary.Model, &summary.UncachedInput, &summary.CacheRead, &summary.CacheWrite,
-			&summary.Output, &summary.Reasoning, &summary.CostUSD, &summary.CostKind, &summary.PeakContext, &summary.Coverage); err != nil {
-			return nil, finishRows(rows, "close turn usage", err)
-		}
-		usage[turnID] = append(usage[turnID], summary)
+	for _, row := range rows {
+		usage[*row.TurnID] = append(usage[*row.TurnID], observability.TurnUsageSummary{
+			Provider: row.Provider, Model: row.Model,
+			UncachedInput: row.UncachedInput, CacheRead: row.CacheRead, CacheWrite: row.CacheWrite, Output: row.Output,
+			Reasoning: row.Reasoning, CostUSD: row.CostUSDEstimate, CostKind: row.CostKind,
+			PeakContext: row.PeakContext, Coverage: row.Coverage,
+		})
 	}
-	return usage, finishRows(rows, "close turn usage", rows.Err())
+	return usage, nil
 }
 
 // ObjectiveSpend aggregates the whole objective in the database. Costs are
@@ -77,13 +77,25 @@ func (s *Store) InsertUsage(ctx context.Context, usage observability.UsageRecord
 	if coverage == "" {
 		coverage = observability.UsageCoverageComplete
 	}
-	_, err := s.queries.ExecContext(ctx, `INSERT INTO usage(turn_id, provider, model, uncached_input, cache_read, cache_write, output,
-		reasoning, cost_usd_estimate, cost_kind, normalization_version, raw, cumulative, peak_context, coverage, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-		usage.TurnID, usage.Provider, usage.Model, usage.UncachedInput, usage.CacheRead, usage.CacheWrite, usage.Output,
-		usage.Reasoning, usage.CostUSD, usage.CostKind, usage.NormalizationVersion, usage.Raw, usage.Cumulative,
-		usage.PeakContext, coverage, usage.CreatedAt.Format(time.RFC3339Nano))
-	return err
+	row := observability.UsageRow{
+		TurnID:               &usage.TurnID,
+		Provider:             usage.Provider,
+		Model:                usage.Model,
+		UncachedInput:        usage.UncachedInput,
+		CacheRead:            usage.CacheRead,
+		CacheWrite:           usage.CacheWrite,
+		Output:               usage.Output,
+		Reasoning:            usage.Reasoning,
+		CostUSDEstimate:      usage.CostUSD,
+		CostKind:             usage.CostKind,
+		NormalizationVersion: usage.NormalizationVersion,
+		Raw:                  usage.Raw,
+		Cumulative:           usage.Cumulative,
+		PeakContext:          usage.PeakContext,
+		Coverage:             coverage,
+		CreatedAt:            usage.CreatedAt.Format(time.RFC3339Nano),
+	}
+	return row.Create(s.orm.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}))
 }
 
 func (s *Store) ListSessionUsage(ctx context.Context, turnID, provider, model string) ([]observability.UsageRecord, error) {

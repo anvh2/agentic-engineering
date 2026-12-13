@@ -1661,7 +1661,7 @@ export namespace team {
 	        this.assignedGroups = source["assignedGroups"];
 	    }
 	}
-	export class RoleRecord {
+	export class Role {
 	    name: string;
 	    instructions: string;
 	    origin: string;
@@ -1673,7 +1673,7 @@ export namespace team {
 	    retired: boolean;
 	
 	    static createFrom(source: any = {}) {
-	        return new RoleRecord(source);
+	        return new Role(source);
 	    }
 	
 	    constructor(source: any = {}) {

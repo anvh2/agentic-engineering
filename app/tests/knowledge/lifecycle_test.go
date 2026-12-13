@@ -109,13 +109,13 @@ func (a *app) sync(t *testing.T, root string) team.RoleSyncResult {
 	return result
 }
 
-func (a *app) records(t *testing.T) map[string]team.RoleRecord {
+func (a *app) records(t *testing.T) map[string]team.Role {
 	t.Helper()
 	records, err := a.registry.RoleRecords(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	byName := map[string]team.RoleRecord{}
+	byName := map[string]team.Role{}
 	for _, r := range records {
 		byName[r.Name] = r
 	}

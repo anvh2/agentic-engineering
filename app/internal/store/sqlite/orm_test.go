@@ -26,7 +26,7 @@ func TestBindRunsOnTheGivenConnection(t *testing.T) {
 	onDatabase := bind(db)
 	rollback := errors.New("roll back")
 	err = withTransaction(ctx, db, func(tx *sql.Tx) error {
-		record := team.RoleRecord{Name: "inside", Instructions: "x"}
+		record := team.Role{Name: "inside", Instructions: "x"}
 		if err := record.Create(bind(tx).WithContext(ctx).Select("name", "instructions")); err != nil {
 			return err
 		}
@@ -35,7 +35,7 @@ func TestBindRunsOnTheGivenConnection(t *testing.T) {
 	if !errors.Is(err, rollback) {
 		t.Fatalf("transaction error = %v", err)
 	}
-	count, err := team.NewRoleRecordQuerySet(ctx, onDatabase).NameEq("inside").Count()
+	count, err := team.NewRoleQuerySet(ctx, onDatabase).NameEq("inside").Count()
 	if err != nil || count != 0 {
 		t.Fatalf("records after rollback = %d, %v", count, err)
 	}

@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
 	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
 )
 
@@ -15,30 +18,32 @@ const (
 	sourceName = "selected"
 )
 
+// knowledgeUpsert makes a write replace the content of an existing document.
+var knowledgeUpsert = clause.OnConflict{
+	Columns:   []clause.Column{{Name: "type"}, {Name: "name"}},
+	DoUpdates: clause.AssignmentColumns([]string{"content"}),
+}
+
 // GlobalKnowledge returns the global documents of one kind by name.
 func (s *Store) GlobalKnowledge(ctx context.Context, kind knowledgemodel.Kind) (map[string]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT name, content FROM knowledge WHERE type = ? ORDER BY name`, string(kind))
-	if err != nil {
+	var records []knowledgemodel.Document
+	if err := knowledgemodel.NewDocumentQuerySet(ctx, s.orm).TypeEq(string(kind)).OrderAscByName().All(&records); err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	documents := map[string]string{}
-	for rows.Next() {
-		var name, content string
-		if err := rows.Scan(&name, &content); err != nil {
-			return nil, err
-		}
-		documents[name] = content
+	documents := make(map[string]string, len(records))
+	for _, record := range records {
+		documents[record.Name] = record.Content
 	}
-	return documents, rows.Err()
+	return documents, nil
 }
 
 // SaveGlobalKnowledge stores the documents of one kind in one transaction.
 func (s *Store) SaveGlobalKnowledge(ctx context.Context, kind knowledgemodel.Kind, documents map[string]string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		db := bind(tx)
 		for name, content := range documents {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO knowledge(type, name, content) VALUES (?, ?, ?)
-				ON CONFLICT(type, name) DO UPDATE SET content = excluded.content`, string(kind), name, content); err != nil {
+			record := knowledgemodel.Document{Type: string(kind), Name: name, Content: content}
+			if err := record.Create(db.WithContext(ctx).Clauses(knowledgeUpsert)); err != nil {
 				return err
 			}
 		}
@@ -48,35 +53,33 @@ func (s *Store) SaveGlobalKnowledge(ctx context.Context, kind knowledgemodel.Kin
 
 // DeleteGlobalKnowledge removes one document; removing a missing one succeeds.
 func (s *Store) DeleteGlobalKnowledge(ctx context.Context, kind knowledgemodel.Kind, name string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM knowledge WHERE type = ? AND name = ?`, string(kind), name)
-	return err
+	return knowledgemodel.NewDocumentQuerySet(ctx, s.orm).TypeEq(string(kind)).NameEq(name).Delete()
 }
 
 // KnowledgeSource returns the selected knowledge source, zero when none is.
 func (s *Store) KnowledgeSource(ctx context.Context) (knowledgemodel.Source, error) {
-	var content string
-	err := s.db.QueryRowContext(ctx, `SELECT content FROM knowledge WHERE type = ? AND name = ?`, sourceType, sourceName).Scan(&content)
-	if errors.Is(err, sql.ErrNoRows) {
+	var record knowledgemodel.Document
+	err := knowledgemodel.NewDocumentQuerySet(ctx, s.orm).TypeEq(sourceType).NameEq(sourceName).One(&record)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return knowledgemodel.Source{}, nil
 	}
 	if err != nil {
 		return knowledgemodel.Source{}, err
 	}
 	var source knowledgemodel.Source
-	return source, json.Unmarshal([]byte(content), &source)
+	return source, json.Unmarshal([]byte(record.Content), &source)
 }
 
 // SaveKnowledgeSource records the selected knowledge source.
 func (s *Store) SaveKnowledgeSource(ctx context.Context, source knowledgemodel.Source) error {
-	return putKnowledgeSource(ctx, s.db, source)
+	return putKnowledgeSource(ctx, s.orm, source)
 }
 
-func putKnowledgeSource(ctx context.Context, db execer, source knowledgemodel.Source) error {
+func putKnowledgeSource(ctx context.Context, db *gorm.DB, source knowledgemodel.Source) error {
 	content, err := json.Marshal(source)
 	if err != nil {
 		return err
 	}
-	_, err = db.ExecContext(ctx, `INSERT INTO knowledge(type, name, content) VALUES (?, ?, ?)
-		ON CONFLICT(type, name) DO UPDATE SET content = excluded.content`, sourceType, sourceName, string(content))
-	return err
+	record := knowledgemodel.Document{Type: sourceType, Name: sourceName, Content: string(content)}
+	return record.Create(db.WithContext(ctx).Clauses(knowledgeUpsert))
 }

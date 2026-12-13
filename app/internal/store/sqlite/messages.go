@@ -15,10 +15,6 @@ import (
 // idempotency index applies to it only.
 const directorUsername = "human"
 
-// mailColumns are the columns of a message that mail is read with, in the
-// order scanMail reads them.
-const mailColumns = `seq, id, from_username, to_username, body, created_at`
-
 func (s *Store) RequireRecipient(ctx context.Context, objectiveID, username string) error {
 	found, err := runtimemodel.NewParticipantRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).UsernameEq(username).Count()
 	if err != nil {
@@ -30,16 +26,27 @@ func (s *Store) RequireRecipient(ctx context.Context, objectiveID, username stri
 	return nil
 }
 
+// mailOf converts a stored mail message.
+func mailOf(row collmodel.MessageRow, objectiveID string) (collmodel.Message, error) {
+	message := collmodel.Message{Seq: row.Seq, ObjectiveID: objectiveID, From: row.FromUsername, To: row.ToUsername, Body: row.Body}
+	if row.ID != nil {
+		message.ID = *row.ID
+	}
+	return message, scanTime(&message.CreatedAt).Scan(row.CreatedAt)
+}
+
 func (s *Store) FindMessageReplay(ctx context.Context, objectiveID, from, key string) (collmodel.Message, string, error) {
-	message := collmodel.Message{ObjectiveID: objectiveID}
-	var digest string
-	err := s.queries.QueryRowContext(ctx, `SELECT `+mailColumns+`, body_sha256 FROM messages
-		WHERE generation = ? AND from_username = ? AND idempotency_key = ?`, objectiveID, from, key).
-		Scan(&message.Seq, &message.ID, &message.From, &message.To, &message.Body, scanTime(&message.CreatedAt), &digest)
+	var row collmodel.MessageRow
+	err := collmodel.NewMessageRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).FromUsernameEq(from).IdempotencyKeyEq(key).One(&row)
 	if err != nil {
 		return collmodel.Message{ObjectiveID: objectiveID, From: from}, "", missing(err)
 	}
-	return message, digest, nil
+	message, err := mailOf(row, objectiveID)
+	var digest string
+	if row.BodySHA256 != nil {
+		digest = *row.BodySHA256
+	}
+	return message, digest, err
 }
 
 // FindIssueMessageReplay implements store.Messages.
@@ -112,30 +119,33 @@ func (s *Store) AdvanceReadCursor(ctx context.Context, participantID string, seq
 }
 
 func (s *Store) ListInbox(ctx context.Context, principal runtimemodel.Principal, after int64, limit int) ([]collmodel.Message, error) {
-	return s.listMail(ctx, principal.ObjectiveID, `AND from_username <> ? AND to_username IN ('', ?)`, after, limit,
-		principal.Username, principal.Username)
+	return s.listMail(ctx, principal.ObjectiveID, after, limit, func(qs collmodel.MessageRowQuerySet) collmodel.MessageRowQuerySet {
+		return qs.FromUsernameNe(principal.Username).ToUsernameIn("", principal.Username)
+	})
 }
 
 func (s *Store) ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]collmodel.Message, error) {
-	return s.listMail(ctx, objectiveID, "", after, limit)
+	return s.listMail(ctx, objectiveID, after, limit, nil)
 }
 
 // listMail reads an execution's mailbox after a cursor, oldest first. The
-// condition and its arguments narrow it further.
-func (s *Store) listMail(ctx context.Context, objectiveID, condition string, after int64, limit int, args ...any) ([]collmodel.Message, error) {
-	rows, err := s.queries.QueryContext(ctx, `SELECT `+mailColumns+` FROM messages
-		WHERE generation = ? AND seq > ? `+condition+` ORDER BY seq LIMIT ?`,
-		append([]any{objectiveID, after}, append(args, limit)...)...)
-	if err != nil {
+// narrowing, when given, restricts it further.
+func (s *Store) listMail(ctx context.Context, objectiveID string, after int64, limit int, narrow func(collmodel.MessageRowQuerySet) collmodel.MessageRowQuerySet) ([]collmodel.Message, error) {
+	qs := collmodel.NewMessageRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).SeqGt(after)
+	if narrow != nil {
+		qs = narrow(qs)
+	}
+	var rows []collmodel.MessageRow
+	if err := qs.OrderAscBySeq().Limit(limit).All(&rows); err != nil {
 		return nil, err
 	}
 	var messages []collmodel.Message
-	for rows.Next() {
-		message := collmodel.Message{ObjectiveID: objectiveID}
-		if err := rows.Scan(&message.Seq, &message.ID, &message.From, &message.To, &message.Body, scanTime(&message.CreatedAt)); err != nil {
-			return nil, finishRows(rows, "close mail", err)
+	for _, row := range rows {
+		message, err := mailOf(row, objectiveID)
+		if err != nil {
+			return nil, err
 		}
 		messages = append(messages, message)
 	}
-	return messages, finishRows(rows, "close mail", rows.Err())
+	return messages, nil
 }

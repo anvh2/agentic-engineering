@@ -7,6 +7,9 @@ import (
 	"errors"
 	"maps"
 
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
 	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 )
 
@@ -17,46 +20,41 @@ const (
 	selectedProjectKey = "selected_project"
 )
 
-// queryer is the read side of *sql.DB and *sql.Tx.
-type queryer interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}
-
-// execer is the write side of *sql.DB and *sql.Tx.
-type execer interface {
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+// settingUpsert makes a write replace the document of an existing key.
+var settingUpsert = clause.OnConflict{
+	Columns:   []clause.Column{{Name: "key"}},
+	DoUpdates: clause.AssignmentColumns([]string{"value"}),
 }
 
 // readSetting decodes the document stored under key into value and reports
 // whether one was stored.
-func readSetting(ctx context.Context, db queryer, key string, value any) (bool, error) {
-	var document string
-	err := db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, key).Scan(&document)
-	if errors.Is(err, sql.ErrNoRows) {
+func readSetting(ctx context.Context, db *gorm.DB, key string, value any) (bool, error) {
+	var record configuration.Setting
+	err := configuration.NewSettingQuerySet(ctx, db).KeyEq(key).One(&record)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	return true, json.Unmarshal([]byte(document), value)
+	return true, json.Unmarshal([]byte(record.Value), value)
 }
 
 // writeSetting stores value as the document of key.
-func writeSetting(ctx context.Context, db execer, key string, value any) error {
+func writeSetting(ctx context.Context, db *gorm.DB, key string, value any) error {
 	document, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
-	_, err = db.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES (?, ?)
-		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, string(document))
-	return err
+	record := configuration.Setting{Key: key, Value: string(document)}
+	return record.Create(db.WithContext(ctx).Clauses(settingUpsert))
 }
 
 // DesktopSettings returns the stored settings; an installation that saved
 // nothing gets the defaults.
 func (s *Store) DesktopSettings(ctx context.Context) (configuration.DesktopSettings, error) {
 	settings := configuration.DefaultDesktopSettings()
-	if _, err := readSetting(ctx, s.db, desktopSettingsKey, &settings); err != nil {
+	if _, err := readSetting(ctx, s.orm, desktopSettingsKey, &settings); err != nil {
 		return configuration.DesktopSettings{}, err
 	}
 	// Every budget is in one currency, which is therefore not stored.
@@ -67,13 +65,13 @@ func (s *Store) DesktopSettings(ctx context.Context) (configuration.DesktopSetti
 // SaveDesktopSettings stores the budget, profile and knowledge loading.
 func (s *Store) SaveDesktopSettings(ctx context.Context, settings configuration.DesktopSettings) error {
 	settings.BudgetEnforcement, settings.NativeProfile, settings.KnowledgeLoading = settings.Enforcement(), settings.Profile(), settings.Loading()
-	return writeSetting(ctx, s.db, desktopSettingsKey, settings)
+	return writeSetting(ctx, s.orm, desktopSettingsKey, settings)
 }
 
 // HarnessPaths returns the configured native executables by harness name.
 func (s *Store) HarnessPaths(ctx context.Context) (map[string]string, error) {
 	paths := map[string]string{}
-	if _, err := readSetting(ctx, s.db, harnessPathsKey, &paths); err != nil {
+	if _, err := readSetting(ctx, s.orm, harnessPathsKey, &paths); err != nil {
 		return nil, err
 	}
 	return paths, nil
@@ -83,12 +81,13 @@ func (s *Store) HarnessPaths(ctx context.Context) (map[string]string, error) {
 // transaction.
 func (s *Store) SaveHarnessPaths(ctx context.Context, paths map[string]string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		db := bind(tx)
 		stored := map[string]string{}
-		if _, err := readSetting(ctx, tx, harnessPathsKey, &stored); err != nil {
+		if _, err := readSetting(ctx, db, harnessPathsKey, &stored); err != nil {
 			return err
 		}
 		maps.Copy(stored, paths)
-		return writeSetting(ctx, tx, harnessPathsKey, stored)
+		return writeSetting(ctx, db, harnessPathsKey, stored)
 	})
 }
 
@@ -108,7 +107,7 @@ func (s *Store) SelectedProject(ctx context.Context) (string, error) {
 // is not a stored project, "all" among them, means every project.
 func (s *Store) SaveSelectedProject(ctx context.Context, project string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, selectedProjectKey); err != nil {
+		if err := configuration.NewSettingQuerySet(ctx, bind(tx)).KeyEq(selectedProjectKey).Delete(); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO settings(key, value)

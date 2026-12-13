@@ -283,8 +283,8 @@ func issueAgents(ctx context.Context, db *gorm.DB, issue workmodel.Issue) (assig
 // issueProject resolves the project and the optional repository an issue names
 // to their keys. The project must exist and the repository must be linked to it.
 func issueProject(ctx context.Context, db *gorm.DB, issue workmodel.Issue) (int64, *int64, error) {
-	var project projectmodel.ProjectRecord
-	err := projectmodel.NewProjectRecordQuerySet(ctx, db).UIDEq(issue.Project).One(&project)
+	var project projectmodel.ProjectRow
+	err := projectmodel.NewProjectRowQuerySet(ctx, db).UIDEq(issue.Project).One(&project)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return 0, nil, store.ErrMissing
 	}
@@ -294,8 +294,8 @@ func issueProject(ctx context.Context, db *gorm.DB, issue workmodel.Issue) (int6
 	if issue.Repository == "" {
 		return project.ID, nil, nil
 	}
-	var repository projectmodel.RepositoryRecord
-	err = projectmodel.NewRepositoryRecordQuerySet(ctx, db).UIDEq(issue.Repository).One(&repository)
+	var repository projectmodel.RepositoryRow
+	err = projectmodel.NewRepositoryRowQuerySet(ctx, db).UIDEq(issue.Repository).One(&repository)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return 0, nil, store.ErrStale
 	}

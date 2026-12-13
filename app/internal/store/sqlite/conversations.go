@@ -87,11 +87,12 @@ func (s *Store) SaveMessageDeliveries(ctx context.Context, deliveries []collmode
 			if !slices.Contains([]string{collmodel.MessageDeliveryQueued, collmodel.MessageDeliveryDelivered, collmodel.MessageDeliveryFailed}, d.Status) {
 				return fmt.Errorf("unknown delivery status %q", d.Status)
 			}
-			var document string
-			err := tx.QueryRowContext(ctx, `SELECT deliveries FROM messages WHERE seq = ?`, d.MessageSeq).Scan(&document)
-			if err != nil {
+			db := bind(tx)
+			var record collmodel.MessageRow
+			if err := collmodel.NewMessageRowQuerySet(ctx, db).SeqEq(d.MessageSeq).One(&record); err != nil {
 				return missing(err)
 			}
+			document := record.Deliveries
 			var stored []storedDelivery
 			if err := json.Unmarshal([]byte(document), &stored); err != nil {
 				return err
@@ -107,7 +108,7 @@ func (s *Store) SaveMessageDeliveries(ctx context.Context, deliveries []collmode
 			if err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `UPDATE messages SET deliveries = ? WHERE seq = ?`, string(updated), d.MessageSeq); err != nil {
+			if err := collmodel.NewMessageRowQuerySet(ctx, db).SeqEq(d.MessageSeq).GetUpdater().SetDeliveries(string(updated)).Update(); err != nil {
 				return err
 			}
 		}

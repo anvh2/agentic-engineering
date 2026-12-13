@@ -33,10 +33,10 @@ type Agent struct {
 // TableName names the table of Agent.
 func (Agent) TableName() string { return "agents" }
 
-// RoleRecord is a stored role with its source identity, one row of the roles
+// Role is a stored role with its source identity, one row of the roles
 // table.
 // gen:qs
-type RoleRecord struct {
+type Role struct {
 	Name         string `json:"name" gorm:"column:name;primaryKey"`
 	Instructions string `json:"instructions" gorm:"column:instructions"`
 	Origin       string `json:"origin" gorm:"column:origin"`
@@ -48,5 +48,5 @@ type RoleRecord struct {
 	Retired      bool   `json:"retired" gorm:"column:retired"`
 }
 
-// TableName names the table of RoleRecord.
-func (RoleRecord) TableName() string { return "roles" }
+// TableName names the table of Role.
+func (Role) TableName() string { return "roles" }

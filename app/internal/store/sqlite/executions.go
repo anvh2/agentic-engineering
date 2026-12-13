@@ -7,6 +7,7 @@ import (
 
 	"gorm.io/gorm/clause"
 
+	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -121,8 +122,8 @@ func (s *Store) SaveExecution(ctx context.Context, cp wfmodel.ExecutionCheckpoin
 		// A conversation belongs to the issue, not the replaceable generation.
 		// Persist it in the same transaction as the first execution checkpoint.
 		now := utcNow()
-		if _, err := tx.ExecContext(ctx, `INSERT INTO conversations(ref_source, ref_id, created_at, updated_at) VALUES ('ISSUE', ?, ?, ?)
-			ON CONFLICT DO NOTHING`, cp.IssueUID, now, now); err != nil {
+		conversation := collmodel.Conversation{RefSource: "ISSUE", RefID: cp.IssueUID, State: "{}", CreatedAt: now, UpdatedAt: now}
+		if err := conversation.Create(db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true})); err != nil {
 			return err
 		}
 		// A Done issue stays Done until the Director reopens it: after a manual

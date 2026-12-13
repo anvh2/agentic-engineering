@@ -73,7 +73,7 @@ export function WorkingKnowledgeSource(arg1:knowledge.Source):Promise<knowledge.
 
 export function WorkingProjects(arg1:Array<project.Project>):Promise<Array<project.Project>>;
 
-export function WorkingRoleRecords():Promise<Array<team.RoleRecord>>;
+export function WorkingRoleRecords():Promise<Array<team.Role>>;
 
 export function WorkingRoleSkillPreferences(arg1:string,arg2:string):Promise<Array<string>>;
 

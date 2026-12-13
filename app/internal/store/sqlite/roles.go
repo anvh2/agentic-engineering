@@ -33,10 +33,10 @@ func (s *Store) Roles(ctx context.Context) (map[string]string, error) {
 }
 
 // RoleRecords returns every role with its source identity.
-func (s *Store) RoleRecords(ctx context.Context) ([]team.RoleRecord, error) {
+func (s *Store) RoleRecords(ctx context.Context) ([]team.Role, error) {
 	// Never nil: the Wails bridge would send null for an empty list.
-	records := []team.RoleRecord{}
-	if err := team.NewRoleRecordQuerySet(ctx, s.orm).OrderAscByName().All(&records); err != nil {
+	records := []team.Role{}
+	if err := team.NewRoleQuerySet(ctx, s.orm).OrderAscByName().All(&records); err != nil {
 		return nil, err
 	}
 	return records, nil
@@ -44,14 +44,14 @@ func (s *Store) RoleRecords(ctx context.Context) ([]team.RoleRecord, error) {
 
 // findRole returns the role of this name in any letter case, and whether there
 // is one. The unique index over the name without case allows at most one.
-func findRole(ctx context.Context, db *gorm.DB, name string) (team.RoleRecord, bool, error) {
-	var record team.RoleRecord
+func findRole(ctx context.Context, db *gorm.DB, name string) (team.Role, bool, error) {
+	var record team.Role
 	err := db.WithContext(ctx).Where("name = ? COLLATE NOCASE", name).Take(&record).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return team.RoleRecord{}, false, nil
+		return team.Role{}, false, nil
 	}
 	if err != nil {
-		return team.RoleRecord{}, false, err
+		return team.Role{}, false, err
 	}
 	return record, true, nil
 }
@@ -83,7 +83,7 @@ func (s *Store) SaveRoles(ctx context.Context, roles map[string]string) error {
 				return fmt.Errorf("%w: %s is %s", team.ErrRoleNameTaken, name, current.Name)
 			}
 			// The other columns take the table's defaults.
-			record := team.RoleRecord{Name: name, Instructions: instructions}
+			record := team.Role{Name: name, Instructions: instructions}
 			if err := record.Create(db.WithContext(ctx).Clauses(replaceInstructions).Select("name", "instructions")); err != nil {
 				return err
 			}
@@ -104,16 +104,16 @@ func (s *Store) SaveKnowledgeSourceAndRoles(ctx context.Context, source knowledg
 	result := team.RoleSyncResult{Conflicts: []string{}}
 	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		result = team.RoleSyncResult{Conflicts: []string{}}
-		if err := putKnowledgeSource(ctx, tx, source); err != nil {
+		if err := putKnowledgeSource(ctx, bind(tx), source); err != nil {
 			return err
 		}
 		db := bind(tx)
-		var existing []team.RoleRecord
-		err := team.NewRoleRecordQuerySet(ctx, db).OriginEq(team.RoleImported).SourceIDEq(from.ID).All(&existing)
+		var existing []team.Role
+		err := team.NewRoleQuerySet(ctx, db).OriginEq(team.RoleImported).SourceIDEq(from.ID).All(&existing)
 		if err != nil {
 			return err
 		}
-		byStable := make(map[string]team.RoleRecord, len(existing))
+		byStable := make(map[string]team.Role, len(existing))
 		for _, r := range existing {
 			byStable[r.StableID] = r
 		}
@@ -134,7 +134,7 @@ func (s *Store) SaveKnowledgeSourceAndRoles(ctx context.Context, source knowledg
 				result.Conflicts = append(result.Conflicts, d.Name)
 				continue
 			}
-			record := team.RoleRecord{
+			record := team.Role{
 				Name:         d.Name,
 				Instructions: d.Instructions,
 				Origin:       team.RoleImported,
@@ -159,12 +159,12 @@ func (s *Store) SaveKnowledgeSourceAndRoles(ctx context.Context, source knowledg
 			}
 			switch {
 			case users == 0:
-				if err := team.NewRoleRecordQuerySet(ctx, db).NameEq(r.Name).Delete(); err != nil {
+				if err := team.NewRoleQuerySet(ctx, db).NameEq(r.Name).Delete(); err != nil {
 					return err
 				}
 				result.Removed++
 			case !r.Retired:
-				if err := team.NewRoleRecordQuerySet(ctx, db).NameEq(r.Name).GetUpdater().SetRetired(true).Update(); err != nil {
+				if err := team.NewRoleQuerySet(ctx, db).NameEq(r.Name).GetUpdater().SetRetired(true).Update(); err != nil {
 					return err
 				}
 				result.Retired++
@@ -175,13 +175,13 @@ func (s *Store) SaveKnowledgeSourceAndRoles(ctx context.Context, source knowledg
 	return result, err
 }
 
-func updateImportedRole(ctx context.Context, db *gorm.DB, current team.RoleRecord, d team.RoleDefinition, from team.RoleSource, result *team.RoleSyncResult) error {
+func updateImportedRole(ctx context.Context, db *gorm.DB, current team.Role, d team.RoleDefinition, from team.RoleSource, result *team.RoleSyncResult) error {
 	if current.Checksum == d.Checksum && current.Version == from.Version && current.Revision == from.Revision && !current.Retired {
 		result.Unchanged++
 		return nil
 	}
 	// The name is the identity agents reference, so it never changes here.
-	err := team.NewRoleRecordQuerySet(ctx, db).NameEq(current.Name).GetUpdater().
+	err := team.NewRoleQuerySet(ctx, db).NameEq(current.Name).GetUpdater().
 		SetInstructions(d.Instructions).SetVersion(from.Version).SetRevision(from.Revision).
 		SetChecksum(d.Checksum).SetRetired(false).Update()
 	if err != nil {

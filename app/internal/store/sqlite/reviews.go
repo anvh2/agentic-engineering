@@ -12,30 +12,42 @@ import (
 // verification are columns of the message, and the review's id is the part of
 // the message's idempotency key after the prefix.
 
-const reviewColumns = `generation, idempotency_key, from_username, from_turn_id, verdict, summary, verification, created_at`
-
-// scanReview reads a review from the columns of reviewColumns.
-func scanReview(scan func(...any) error) (collmodel.Review, error) {
-	var review collmodel.Review
-	var key string
-	var turn *string
-	err := scan(&review.ObjectiveID, &key, &review.Reviewer, &turn, &review.Verdict, &review.Summary, &review.Verification, &review.CreatedAt)
-	review.ID = strings.TrimPrefix(key, collmodel.ReviewKeyPrefix)
-	if turn != nil {
-		review.TurnID = *turn
+// reviewOf converts the stored REVIEW message.
+func reviewOf(row collmodel.MessageRow) collmodel.Review {
+	review := collmodel.Review{Reviewer: row.FromUsername, CreatedAt: row.CreatedAt}
+	if row.Generation != nil {
+		review.ObjectiveID = *row.Generation
 	}
-	return review, err
+	if row.IdempotencyKey != nil {
+		review.ID = strings.TrimPrefix(*row.IdempotencyKey, collmodel.ReviewKeyPrefix)
+	}
+	if row.FromTurnID != nil {
+		review.TurnID = *row.FromTurnID
+	}
+	if row.Verdict != nil {
+		review.Verdict = collmodel.Verdict(*row.Verdict)
+	}
+	if row.Summary != nil {
+		review.Summary = *row.Summary
+	}
+	if row.Verification != nil {
+		review.Verification = *row.Verification
+	}
+	return review
 }
 
 func (s *Store) FindReview(ctx context.Context, id string) (collmodel.Review, error) {
-	review, err := scanReview(s.queries.QueryRowContext(ctx, `SELECT `+reviewColumns+` FROM messages
-		WHERE type = 'REVIEW' AND idempotency_key = ?`, collmodel.ReviewKeyPrefix+id).Scan)
-	return review, missing(err)
+	var row collmodel.MessageRow
+	err := collmodel.NewMessageRowQuerySet(ctx, s.orm).TypeEq(string(collmodel.MessageReview)).
+		IdempotencyKeyEq(collmodel.ReviewKeyPrefix + id).One(&row)
+	if err != nil {
+		return collmodel.Review{}, missing(err)
+	}
+	return reviewOf(row), nil
 }
 
 func (s *Store) HasHandoff(ctx context.Context, objectiveID string) (bool, error) {
-	var found int
-	err := s.queries.QueryRowContext(ctx, `SELECT count(*) FROM messages WHERE generation = ? AND type = 'HANDOFF'`, objectiveID).Scan(&found)
+	found, err := collmodel.NewMessageRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).TypeEq(string(collmodel.MessageHandoff)).Count()
 	return found > 0, err
 }
 
@@ -47,20 +59,17 @@ func (s *Store) FindAssignee(ctx context.Context, objectiveID string) (string, e
 }
 
 func (s *Store) ListReviews(ctx context.Context, objectiveID string) ([]collmodel.Review, error) {
-	rows, err := s.queries.QueryContext(ctx, `SELECT `+reviewColumns+` FROM messages
-		WHERE generation = ? AND type = 'REVIEW' ORDER BY seq`, objectiveID)
+	var rows []collmodel.MessageRow
+	err := collmodel.NewMessageRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).TypeEq(string(collmodel.MessageReview)).
+		OrderAscBySeq().All(&rows)
 	if err != nil {
 		return nil, err
 	}
-	reviews := []collmodel.Review{}
-	for rows.Next() {
-		review, err := scanReview(rows.Scan)
-		if err != nil {
-			return nil, finishRows(rows, "close reviews", err)
-		}
-		reviews = append(reviews, review)
+	reviews := make([]collmodel.Review, 0, len(rows))
+	for _, row := range rows {
+		reviews = append(reviews, reviewOf(row))
 	}
-	return reviews, finishRows(rows, "close reviews", rows.Err())
+	return reviews, nil
 }
 
 func (s *Store) CountReviewers(ctx context.Context, objectiveID string) (int, error) {
@@ -70,8 +79,11 @@ func (s *Store) CountReviewers(ctx context.Context, objectiveID string) (int, er
 }
 
 func (s *Store) FindLatestVerdict(ctx context.Context, objectiveID string) (collmodel.Verdict, error) {
-	var verdict string
-	err := s.queries.QueryRowContext(ctx, `SELECT verdict FROM messages
-		WHERE generation = ? AND type = 'REVIEW' ORDER BY seq DESC LIMIT 1`, objectiveID).Scan(&verdict)
-	return collmodel.Verdict(verdict), missing(err)
+	var row collmodel.MessageRow
+	err := collmodel.NewMessageRowQuerySet(ctx, s.orm).GenerationEq(objectiveID).TypeEq(string(collmodel.MessageReview)).
+		OrderDescBySeq().One(&row)
+	if err != nil {
+		return "", missing(err)
+	}
+	return reviewOf(row).Verdict, nil
 }
