@@ -6,16 +6,12 @@ import (
 )
 
 func TestRepositoryTransitions(t *testing.T) {
-	all := []RepositoryStatus{Pending, Preparing, Committing, Pushing, PROpen, Verifying, ReadyToMerge, Merging, Completed, Blocked, Failed}
+	all := []RepositoryStatus{Pending, Preparing, Committing, Pushing, Completed, Blocked, Failed}
 	allowed := map[[2]RepositoryStatus]bool{
 		{Pending, Preparing}: true, {Pending, Committing}: true, {Pending, Completed}: true, {Pending, Blocked}: true, {Pending, Failed}: true,
 		{Preparing, Completed}: true, {Preparing, Blocked}: true, {Preparing, Failed}: true,
 		{Committing, Completed}: true, {Committing, Pushing}: true, {Committing, Blocked}: true, {Committing, Failed}: true,
-		{Pushing, PROpen}: true, {Pushing, Blocked}: true, {Pushing, Failed}: true,
-		{PROpen, Verifying}: true, {PROpen, Blocked}: true, {PROpen, Failed}: true, {PROpen, Completed}: true,
-		{Verifying, PROpen}: true, {Verifying, ReadyToMerge}: true, {Verifying, Blocked}: true, {Verifying, Failed}: true, {Verifying, Completed}: true,
-		{ReadyToMerge, Verifying}: true, {ReadyToMerge, Merging}: true, {ReadyToMerge, Blocked}: true, {ReadyToMerge, Failed}: true, {ReadyToMerge, Completed}: true,
-		{Merging, Completed}: true, {Merging, Verifying}: true, {Merging, Blocked}: true, {Merging, Failed}: true,
+		{Pushing, Completed}: true, {Pushing, Blocked}: true, {Pushing, Failed}: true,
 		{Blocked, Pending}: true, {Blocked, Failed}: true,
 		{Failed, Pending}: true,
 	}
@@ -29,10 +25,10 @@ func TestRepositoryTransitions(t *testing.T) {
 	}
 }
 
-func TestMergeOnlyFromReadyToMerge(t *testing.T) {
-	for _, from := range []RepositoryStatus{Pending, Preparing, Committing, Pushing, PROpen, Verifying, Blocked, Failed, Completed} {
-		if from.Allows(Merging) {
-			t.Fatalf("%s must not reach MERGING without passing READY_TO_MERGE", from)
+func TestOnlyACommitCanBePushed(t *testing.T) {
+	for _, from := range []RepositoryStatus{Pending, Preparing, Blocked, Failed, Completed} {
+		if from.Allows(Pushing) {
+			t.Fatalf("%s must not reach PUSHING without a delivery commit", from)
 		}
 	}
 }
@@ -66,12 +62,7 @@ func TestDeriveGroup(t *testing.T) {
 			repositories: []RepositoryStatus{Completed, Failed, Pushing},
 			want:         Running,
 		},
-		{
-			name:         "waiting for merge",
-			repositories: []RepositoryStatus{ReadyToMerge, Completed},
-			want:         Running,
-		},
-		{name: "between stages", repositories: []RepositoryStatus{Completed, Pending}, want: Running},
+		{name: "some started", repositories: []RepositoryStatus{Completed, Pending}, want: Running},
 		{name: "partial success", repositories: []RepositoryStatus{Completed, Failed}, want: PartialSuccess},
 		{
 			name:         "partial with blocked",
@@ -97,7 +88,7 @@ func TestValidity(t *testing.T) {
 	if !GroupPending.Valid() || GroupStatus("DONE").Valid() {
 		t.Fatal("group status validity is wrong")
 	}
-	if !RecoveryWaiting.Valid() || RecoveryClass("SOON").Valid() {
+	if !RecoveryRetryable.Valid() || RecoveryClass("SOON").Valid() {
 		t.Fatal("recovery class validity is wrong")
 	}
 }

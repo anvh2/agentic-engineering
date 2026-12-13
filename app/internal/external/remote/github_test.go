@@ -2,7 +2,6 @@ package remote
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -90,171 +89,14 @@ func TestCreateDraftNeverBuildsOptionsFromInput(t *testing.T) {
 	}
 }
 
-func TestMapStatus(t *testing.T) {
-	check := func(typename, status, conclusion, state string) map[string]string {
-		return map[string]string{"__typename": typename, "status": status, "conclusion": conclusion, "state": state}
-	}
-	tests := []struct {
-		name       string
-		reviews    string
-		merge      string
-		mergeable  string
-		checks     []map[string]string
-		ci         string
-		approvals  string
-		protection string
-	}{
-		{
-			name:       "everything satisfied",
-			merge:      "CLEAN",
-			mergeable:  "MERGEABLE",
-			ci:         CIPassed,
-			approvals:  Satisfied,
-			protection: Satisfied,
-			checks:     []map[string]string{check("CheckRun", "COMPLETED", "SUCCESS", ""), check("StatusContext", "", "", "SUCCESS"), check("CheckRun", "COMPLETED", "SKIPPED", "")},
-		},
-		{
-			name:       "no checks is not a pass",
-			merge:      "CLEAN",
-			ci:         CINone,
-			approvals:  Satisfied,
-			protection: Satisfied,
-		},
-		{
-			name:       "a failed check wins over a pending one",
-			merge:      "CLEAN",
-			ci:         CIFailed,
-			approvals:  Satisfied,
-			protection: Satisfied,
-			checks:     []map[string]string{check("CheckRun", "COMPLETED", "FAILURE", ""), check("CheckRun", "IN_PROGRESS", "", "")},
-		},
-		{
-			name:       "running checks",
-			merge:      "CLEAN",
-			ci:         CIPending,
-			approvals:  Satisfied,
-			protection: Satisfied,
-			checks:     []map[string]string{check("CheckRun", "QUEUED", "", "")},
-		},
-		{
-			name:       "pending status context",
-			merge:      "CLEAN",
-			ci:         CIPending,
-			approvals:  Satisfied,
-			protection: Satisfied,
-			checks:     []map[string]string{check("StatusContext", "", "", "PENDING")},
-		},
-		{
-			name:       "cancelled check",
-			merge:      "CLEAN",
-			ci:         CIFailed,
-			approvals:  Satisfied,
-			protection: Satisfied,
-			checks:     []map[string]string{check("CheckRun", "COMPLETED", "CANCELLED", "")},
-		},
-		{
-			name:       "review required",
-			reviews:    "REVIEW_REQUIRED",
-			merge:      "BLOCKED",
-			ci:         CINone,
-			approvals:  Pending,
-			protection: Blocked,
-		},
-		{
-			name:       "changes requested",
-			reviews:    "CHANGES_REQUESTED",
-			merge:      "CLEAN",
-			ci:         CINone,
-			approvals:  ChangesRequested,
-			protection: Satisfied,
-		},
-		{
-			name:       "draft that is only blocked by being a draft",
-			merge:      "DRAFT",
-			mergeable:  "MERGEABLE",
-			ci:         CINone,
-			approvals:  Satisfied,
-			protection: Satisfied,
-		},
-		{
-			name:       "conflicting draft",
-			merge:      "DRAFT",
-			mergeable:  "CONFLICTING",
-			ci:         CINone,
-			approvals:  Satisfied,
-			protection: Blocked,
-		},
-		{
-			name:       "behind the base",
-			merge:      "BEHIND",
-			ci:         CINone,
-			approvals:  Satisfied,
-			protection: Blocked,
-		},
-		{
-			name:       "unknown merge state",
-			merge:      "UNKNOWN",
-			ci:         CINone,
-			approvals:  Satisfied,
-			protection: protectionUnknown,
-		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			payload := map[string]any{"number": 4, "headRefOid": head, "state": "OPEN", "reviewDecision": test.reviews,
-				"mergeStateStatus": test.merge, "mergeable": test.mergeable, "statusCheckRollup": test.checks}
-			data, err := json.Marshal(payload)
-			if err != nil {
-				t.Fatal(err)
-			}
-			s := &script{t: t, replies: []string{string(data)}}
-			got, err := NewGitHubWithRunner(s.run).Status(context.Background(), repository, 4)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got.CI != test.ci || got.Approvals != test.approvals || got.Protection != test.protection || got.Head != head {
-				t.Fatalf("Status() = ci %s approvals %s protection %s head %s", got.CI, got.Approvals, got.Protection, got.Head)
-			}
-		})
-	}
-}
-
-func TestMergeBindsTheExactHead(t *testing.T) {
-	merged := `{"number":4,"headRefOid":"` + head + `","baseRefName":"main","state":"MERGED","mergeCommit":{"oid":"deadbeef"}}`
-	s := &script{t: t, replies: []string{"", merged}}
-	pr, err := NewGitHubWithRunner(s.run).Merge(context.Background(), repository, 4, head)
-	if err != nil || pr.MergeCommit != "deadbeef" || pr.BaseBranch != "main" || pr.Head != head {
-		t.Fatalf("Merge() = %+v, %v", pr, err)
-	}
-	args := strings.Join(s.calls[0].args, " ")
-	if !strings.Contains(args, "--match-head-commit "+head) || !strings.Contains(args, "--merge") || strings.Contains(args, "--admin") || strings.Contains(args, "--auto") {
-		t.Fatalf("merge arguments = %q", args)
-	}
-	for _, bad := range []string{"", "main", "abc", "--admin"} {
-		if _, err := NewGitHubWithRunner((&script{t: t}).run).Merge(context.Background(), repository, 4, bad); err == nil {
-			t.Errorf("Merge() accepted head %q", bad)
-		}
-	}
-	notMerged := &script{t: t, replies: []string{"", `{"number":4,"headRefOid":"` + head + `","state":"OPEN"}`}}
-	if _, err := NewGitHubWithRunner(notMerged.run).Merge(context.Background(), repository, 4, head); err == nil {
-		t.Fatal("a merge the provider did not confirm was reported as done")
-	}
-}
-
 func TestProviderErrorsPropagate(t *testing.T) {
 	boom := errors.New("provider unavailable")
 	github := NewGitHubWithRunner((&script{t: t, fail: boom}).run)
 	if _, _, err := github.FindPullRequest(context.Background(), repository, "delivery/x"); !errors.Is(err, boom) {
 		t.Fatalf("FindPullRequest() error = %v", err)
 	}
-	if _, err := github.Status(context.Background(), repository, 1); !errors.Is(err, boom) {
-		t.Fatalf("Status() error = %v", err)
-	}
-	if err := github.MarkReady(context.Background(), repository, 1); !errors.Is(err, boom) {
-		t.Fatalf("MarkReady() error = %v", err)
-	}
 	garbage := NewGitHubWithRunner((&script{t: t, replies: []string{"not json"}}).run)
-	if _, err := garbage.Status(context.Background(), repository, 1); err == nil {
+	if _, _, err := garbage.FindPullRequest(context.Background(), repository, "delivery/x"); err == nil {
 		t.Fatal("an undecodable provider reply was accepted")
 	}
 }

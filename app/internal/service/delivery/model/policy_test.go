@@ -39,10 +39,12 @@ func TestPolicy(t *testing.T) {
 	}
 }
 
-func TestMergeIsNeverAutomatic(t *testing.T) {
+func TestNoPolicyReachesBeyondTheDraftPullRequest(t *testing.T) {
 	for _, policy := range []Policy{KeepIsolated, ExportPatches, LocalCommits, PullRequests} {
-		if slices.Contains(policy.Operations(), Merge) {
-			t.Fatalf("%s runs Merge without a separate authorization", policy)
+		for _, operation := range policy.Operations() {
+			if !slices.Contains([]OperationKind{ExportPatch, Commit, Push, CreatePullRequest}, operation) {
+				t.Fatalf("%s runs %s, which is not a delivery step", policy, operation)
+			}
 		}
 	}
 }

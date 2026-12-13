@@ -13,7 +13,7 @@ var ErrTransition = errors.New("delivery status transition is not allowed")
 type RepositoryStatus string
 
 const (
-	// Pending has not started, or waits for an upstream gate.
+	// Pending has not started.
 	Pending RepositoryStatus = "PENDING"
 	// Preparing exports the patch.
 	Preparing RepositoryStatus = "PREPARING"
@@ -21,14 +21,6 @@ const (
 	Committing RepositoryStatus = "COMMITTING"
 	// Pushing publishes the delivery branch.
 	Pushing RepositoryStatus = "PUSHING"
-	// PROpen has an open draft pull request that was not verified yet.
-	PROpen RepositoryStatus = "PR_OPEN"
-	// Verifying reads CI, approvals and branch protection for the exact head.
-	Verifying RepositoryStatus = "VERIFYING"
-	// ReadyToMerge passed every gate and waits for merge authorization.
-	ReadyToMerge RepositoryStatus = "READY_TO_MERGE"
-	// Merging runs the authorized merge.
-	Merging RepositoryStatus = "MERGING"
 	// Completed satisfied the delivery policy for this repository.
 	Completed RepositoryStatus = "COMPLETED"
 	// Blocked cannot proceed until a recorded blocker is resolved.
@@ -41,17 +33,13 @@ const (
 // (ARC-07). Failed and Blocked return through Pending when a retry is accepted;
 // the operation ledger then resumes at the first unfinished operation.
 var repositoryTransitions = map[RepositoryStatus][]RepositoryStatus{
-	Pending:      {Preparing, Committing, Completed, Blocked, Failed},
-	Preparing:    {Completed, Blocked, Failed},
-	Committing:   {Completed, Pushing, Blocked, Failed},
-	Pushing:      {PROpen, Blocked, Failed},
-	PROpen:       {Verifying, Blocked, Failed, Completed},
-	Verifying:    {PROpen, ReadyToMerge, Blocked, Failed, Completed},
-	ReadyToMerge: {Verifying, Merging, Blocked, Failed, Completed},
-	Merging:      {Completed, Verifying, Blocked, Failed},
-	Blocked:      {Pending, Failed},
-	Failed:       {Pending},
-	Completed:    {},
+	Pending:    {Preparing, Committing, Completed, Blocked, Failed},
+	Preparing:  {Completed, Blocked, Failed},
+	Committing: {Completed, Pushing, Blocked, Failed},
+	Pushing:    {Completed, Blocked, Failed},
+	Blocked:    {Pending, Failed},
+	Failed:     {Pending},
+	Completed:  {},
 }
 
 // Valid reports whether the status is declared.
@@ -77,10 +65,10 @@ func (s RepositoryStatus) Transit(next RepositoryStatus) (RepositoryStatus, erro
 // Terminal reports whether nothing more happens to the repository.
 func (s RepositoryStatus) Terminal() bool { return s == Completed }
 
-// InFlight reports whether the runtime or the remote is still working on it.
+// InFlight reports whether the runtime is still working on it.
 func (s RepositoryStatus) InFlight() bool {
 	switch s {
-	case Preparing, Committing, Pushing, PROpen, Verifying, ReadyToMerge, Merging:
+	case Preparing, Committing, Pushing:
 		return true
 	default:
 		return false
@@ -154,8 +142,6 @@ const (
 	RecoveryNone RecoveryClass = "NONE"
 	// RecoveryRetryable can be retried with the same reviewed content.
 	RecoveryRetryable RecoveryClass = "RETRYABLE"
-	// RecoveryWaiting resumes by itself when an upstream gate passes.
-	RecoveryWaiting RecoveryClass = "WAITING"
 	// RecoveryReviewRequired means reviewed content changed: it needs a new
 	// review, and a retry could never be safe.
 	RecoveryReviewRequired RecoveryClass = "REVIEW_REQUIRED"
@@ -163,5 +149,5 @@ const (
 
 // Valid reports whether the class is declared.
 func (c RecoveryClass) Valid() bool {
-	return slices.Contains([]RecoveryClass{RecoveryNone, RecoveryRetryable, RecoveryWaiting, RecoveryReviewRequired}, c)
+	return slices.Contains([]RecoveryClass{RecoveryNone, RecoveryRetryable, RecoveryReviewRequired}, c)
 }

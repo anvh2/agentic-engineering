@@ -10,7 +10,6 @@ import (
 	"github.com/go-logr/logr"
 
 	"github.com/anvh2/agentic-engineering/app/config"
-	"github.com/anvh2/agentic-engineering/app/internal/external/registry"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/desktop"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
@@ -68,7 +67,6 @@ func startIssues(ctx context.Context, cfg config.Config, log logr.Logger, native
 		Store:    engine.store,
 		Git:      workspace.Git{},
 		Provider: deliveryProvider(),
-		Registry: registry.GoModules{},
 		PatchDir: evidenceDir,
 		Notify:   notify,
 		Log:      log,

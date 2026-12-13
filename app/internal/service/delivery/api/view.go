@@ -1,19 +1,10 @@
 package delivery
 
-// GateView is one dependency gate as the Working UI shows it.
-type GateView struct {
-	Label        string `json:"label"`
-	Status       string `json:"status"`
-	UpstreamPath string `json:"upstreamPath"`
-	Kind         string `json:"kind"`
-}
-
 // PlanRepositoryView is one changed repository of a plan preview.
 type PlanRepositoryView struct {
-	Path           string     `json:"path"`
-	TargetBranch   string     `json:"targetBranch"`
-	DeliveryBranch string     `json:"deliveryBranch"`
-	Dependencies   []GateView `json:"dependencies"`
+	Path           string `json:"path"`
+	TargetBranch   string `json:"targetBranch"`
+	DeliveryBranch string `json:"deliveryBranch"`
 }
 
 // PlanView is the plan the Director reviews before accepting. Blockers are the
@@ -22,7 +13,6 @@ type PlanRepositoryView struct {
 type PlanView struct {
 	Revision     string               `json:"revision"`
 	Policy       string               `json:"policy"`
-	Stages       [][]string           `json:"stages"`
 	Repositories []PlanRepositoryView `json:"repositories"`
 	Blockers     []string             `json:"blockers"`
 }
@@ -38,23 +28,17 @@ type RecoveryView struct {
 
 // RepositoryView is one repository delivery.
 type RepositoryView struct {
-	Path           string        `json:"path"`
-	Name           string        `json:"name"`
-	Status         string        `json:"status"`
-	Stage          int           `json:"stage"`
-	Recovery       *RecoveryView `json:"recovery,omitempty"`
-	TargetBranch   string        `json:"targetBranch"`
-	Blocker        string        `json:"blocker,omitempty"`
-	Branch         string        `json:"branch"`
-	Commit         string        `json:"commit,omitempty"`
-	PatchPath      string        `json:"patchPath,omitempty"`
-	PRURL          string        `json:"prUrl,omitempty"`
-	PRHead         string        `json:"prHead,omitempty"`
-	CI             string        `json:"ci,omitempty"`
-	Approvals      string        `json:"approvals,omitempty"`
-	Protection     string        `json:"protection,omitempty"`
-	MergeAuthorize string        `json:"mergeAuthorizedHead,omitempty"`
-	Dependencies   []GateView    `json:"dependencies"`
+	Path         string        `json:"path"`
+	Name         string        `json:"name"`
+	Status       string        `json:"status"`
+	Recovery     *RecoveryView `json:"recovery,omitempty"`
+	TargetBranch string        `json:"targetBranch"`
+	Blocker      string        `json:"blocker,omitempty"`
+	Branch       string        `json:"branch"`
+	Commit       string        `json:"commit,omitempty"`
+	PatchPath    string        `json:"patchPath,omitempty"`
+	PRURL        string        `json:"prUrl,omitempty"`
+	PRHead       string        `json:"prHead,omitempty"`
 }
 
 // EventView is one entry of the delivery activity timeline.
@@ -77,7 +61,6 @@ type GroupView struct {
 	AcceptedAt       string           `json:"acceptedAt,omitempty"`
 	CompletedAt      string           `json:"completedAt,omitempty"`
 	RemoteAuthorized bool             `json:"remoteAuthorized"`
-	Stages           [][]string       `json:"stages"`
 	Repositories     []RepositoryView `json:"repositories"`
 	Events           []EventView      `json:"events"`
 }

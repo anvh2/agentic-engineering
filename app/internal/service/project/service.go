@@ -11,8 +11,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/go-logr/logr"
 
-	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
-
 	model "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -51,15 +49,10 @@ func (s *Service) Save(ctx context.Context, projects []model.Project) ([]model.P
 		if p.ID == "" || strings.TrimSpace(p.Name) == "" || len(p.Repositories) > model.MaxRepositories {
 			return nil, erp.IssueInvalid
 		}
-		linked := make([]string, 0, len(p.Repositories))
 		for _, r := range p.Repositories {
 			if r.ID == "" || strings.TrimSpace(r.Path) == "" {
 				return nil, erp.IssueInvalid
 			}
-			linked = append(linked, r.ID)
-		}
-		if err := delivery.ValidateDependencies(p.DeliveryDependencies, linked); err != nil {
-			return nil, fmt.Errorf("%w: project %q: %s", erp.DeliveryInvalid, p.Name, strings.TrimPrefix(err.Error(), delivery.ErrInvalidPlan.Error()+": "))
 		}
 	}
 	if err := s.checkNewRepositories(ctx, projects); err != nil {

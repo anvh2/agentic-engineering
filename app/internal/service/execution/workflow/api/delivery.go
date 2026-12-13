@@ -6,8 +6,7 @@ import (
 
 // DeliveryChoice is what the Director decided in the acceptance dialog.
 type DeliveryChoice struct {
-	Policy              delivery.Policy `json:"policy"`
-	PlanRevision        string          `json:"planRevision"`
-	RemoteAuthorized    bool            `json:"remoteAuthorized"`
-	DependencyConfirmed bool            `json:"dependencyConfirmed"`
+	Policy           delivery.Policy `json:"policy"`
+	PlanRevision     string          `json:"planRevision"`
+	RemoteAuthorized bool            `json:"remoteAuthorized"`
 }

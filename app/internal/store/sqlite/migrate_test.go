@@ -489,7 +489,7 @@ func TestUpgradeGivesProjectsAndRepositoriesAnInternalKey(t *testing.T) {
 		`SELECT count(*) FROM issues WHERE project_id IS NULL AND repository_id IS NULL`:                        "1",
 		`SELECT r.uid FROM projects p JOIN repositories r ON r.id = p.default_repository_id WHERE p.uid = 'p1'`: "r2",
 		`SELECT sources FROM projects WHERE uid = 'p1'`:                                                         sources,
-		`SELECT delivery_dependencies FROM projects WHERE uid = 'p1'`:                                           dependencies,
+		`SELECT count(*) FROM pragma_table_info('projects') WHERE name = 'delivery_dependencies'`:               "0",
 		`SELECT count(*) FROM project_repositories`:                                                             "2",
 		`SELECT r.uid FROM delivery_repositories d JOIN repositories r ON r.id = d.repository_id`:               "r2",
 		`SELECT p.uid FROM conversations c JOIN projects p ON p.id = c.project_id WHERE c.ref_id = 'CODEX'`:     "p1",
@@ -571,7 +571,7 @@ func TestConversationsAndMessagesRefuseWhatTheirTypesDoNotAllow(t *testing.T) {
 	}
 }
 
-func TestUpgradeKeepsGatesAndTheOperationLedgerOnTheRepositoryDelivery(t *testing.T) {
+func TestUpgradeKeepsTheOperationLedgerOnTheRepositoryDelivery(t *testing.T) {
 	const at = `'2026-12-01T00:00:00Z'`
 	db := upgradeFrom(t, 54,
 		`INSERT INTO repositories(id, uid, canonical_id, name, local_path, created_at) VALUES
@@ -586,17 +586,13 @@ func TestUpgradeKeepsGatesAndTheOperationLedgerOnTheRepositoryDelivery(t *testin
 			(1, 'd1', 1, 1, '/work/lib', 0, 'a', 'b', 'c', 'main', 'delivery/lib', 'PENDING', `+at+`, `+at+`),
 			(2, 'd2', 1, 2, '/work/api', 1, 'a', 'b', 'c', 'main', 'delivery/api', 'PENDING', `+at+`, `+at+`)`,
 		`INSERT INTO delivery_gates(downstream_id, upstream_id, kind, status, module, version, detail, checked_at) VALUES
-			(2, 1, 'UPSTREAM_MERGE', 'PENDING', '', '', 'Waiting.', NULL),
-			(2, 1, 'VERSION_AVAILABLE', 'PASSED', 'example.com/lib', 'v1.2.3', '', `+at+`)`,
+			(2, 1, 'UPSTREAM_MERGE', 'PENDING', '', '', 'Waiting.', NULL)`,
 		`INSERT INTO delivery_operations(delivery_id, kind, idempotency_key, status, intent, result, error, attempts, created_at, updated_at) VALUES
 			(1, 'PUSH', 'd1:PUSH', 'SUCCEEDED', '{"branch":"delivery/lib"}', '{}', '', 1, `+at+`, `+at+`),
 			(1, 'CREATE_PR', 'd1:CREATE_PR', 'PENDING', '{"head":"delivery/lib"}', '{}', '', 2, `+at+`, `+at+`)`)
 	for query, want := range map[string]string{
 		`SELECT count(*) FROM sqlite_master WHERE name IN ('delivery_gates','delivery_operations','delivery_groups','repository_deliveries')`:                   "0",
-		`SELECT json_array_length(gates) FROM delivery_repositories WHERE uid = 'd2'`:                                                                           "2",
-		`SELECT json_extract(gates, '$[0].upstreamId') || json_extract(gates, '$[0].kind') FROM delivery_repositories WHERE uid = 'd2'`:                         "d1UPSTREAM_MERGE",
-		`SELECT json_extract(gates, '$[1].version') || json_extract(gates, '$[1].checkedAt') FROM delivery_repositories WHERE uid = 'd2'`:                       "v1.2.32026-12-01T00:00:00Z",
-		`SELECT gates FROM delivery_repositories WHERE uid = 'd1'`:                                                                                              "[]",
+		`SELECT count(*) FROM pragma_table_info('delivery_repositories') WHERE name IN ('gates','stage')`:                                                       "0",
 		`SELECT operations FROM delivery_repositories WHERE uid = 'd2'`:                                                                                         "{}",
 		`SELECT json_extract(operations, '$.PUSH.status') || json_extract(operations, '$.PUSH.intent.branch') FROM delivery_repositories WHERE uid = 'd1'`:      "SUCCEEDEDdelivery/lib",
 		`SELECT json_extract(operations, '$.CREATE_PR.status') || json_extract(operations, '$.CREATE_PR.attempts') FROM delivery_repositories WHERE uid = 'd1'`: "PENDING2",
@@ -611,5 +607,64 @@ func TestUpgradeKeepsGatesAndTheOperationLedgerOnTheRepositoryDelivery(t *testin
 	pending, err := NewStore(db).PendingOperations(context.Background())
 	if err != nil || len(pending) != 1 || pending[0].Kind != delivery.CreatePullRequest {
 		t.Fatalf("an operation without an outcome must survive the upgrade: %+v, %v", pending, err)
+	}
+}
+
+func TestUpgradeEndsDeliveryAtTheDraftPullRequest(t *testing.T) {
+	const at = `'2026-12-01T00:00:00Z'`
+	const ledger = `'{"PUSH":{"status":"SUCCEEDED","intent":{},"result":{},"error":"","attempts":1,"createdAt":"2026-12-01T00:00:00Z","updatedAt":"2026-12-01T00:00:00Z"},` +
+		`"MERGE":{"status":"PENDING","intent":{},"result":{},"error":"","attempts":1,"createdAt":"2026-12-01T00:00:00Z","updatedAt":"2026-12-01T00:00:00Z"}}'`
+	db := upgradeFrom(t, 55,
+		`INSERT INTO repositories(id, uid, canonical_id, name, local_path, created_at) VALUES
+			(1, 'r1', 'github.com/acme/lib', 'lib', '/work/lib', `+at+`), (2, 'r2', 'github.com/acme/api', 'api', '/work/api', `+at+`)`,
+		`INSERT INTO issues(id, uid, issue_key, title, status, created_at, updated_at, record) VALUES
+			(1, 'i1', 'ONE-1', 'Waiting', 'IN_REVIEW', `+at+`, `+at+`, '{"status":"IN_REVIEW"}'),
+			(2, 'i2', 'ONE-2', 'Open', 'IN_REVIEW', `+at+`, `+at+`, '{"status":"IN_REVIEW"}')`,
+		`INSERT INTO executions(id, uid, issue_id, phase, version, checkpoint, created_at, updated_at) VALUES
+			(1, 'e1', 1, 'ACCEPTED', 1, '{}', `+at+`, `+at+`), (2, 'e2', 2, 'ACCEPTED', 1, '{}', `+at+`, `+at+`)`,
+		`INSERT INTO execution_attempts(id, execution_id, number, status, started_at, updated_at) VALUES
+			(1, 1, 1, 'ACCEPTED', `+at+`, `+at+`), (2, 2, 1, 'ACCEPTED', `+at+`, `+at+`)`,
+		`INSERT INTO deliveries(id, uid, attempt_id, issue_id, policy, status, plan_revision, plan, created_at, updated_at) VALUES
+			(1, 'g1', 1, 1, 'PULL_REQUESTS', 'RUNNING', 'abc', '{"subject":"ONE-1","dependencies":[],"stages":[["a"]]}', `+at+`, `+at+`),
+			(2, 'g2', 2, 2, 'PULL_REQUESTS', 'RUNNING', 'def', '{}', `+at+`, `+at+`)`,
+		`INSERT INTO delivery_repositories(id, uid, group_id, repository_id, path, stage, base_commit, snapshot_commit, patch_sha256, target_branch,
+				delivery_branch, status, recovery_class, failure_reason, pr_number, pr_url, pr_head, merge_authorized_head, operations, created_at, updated_at) VALUES
+			(1, 'd1', 1, 1, '/work/lib', 0, 'a', 'b', 'c', 'main', 'delivery/lib', 'MERGING', 'NONE', '', 7, 'https://github.com/acme/lib/pull/7', 'h1', 'h1',
+				`+ledger+`, `+at+`, `+at+`),
+			(2, 'd2', 1, 2, '/work/api', 1, 'a', 'b', 'c', 'main', 'delivery/api', 'BLOCKED', 'WAITING', 'Upstream failed.', 0, '', '', '', '{}', `+at+`, `+at+`),
+			(3, 'd3', 2, 1, '/work/lib', 0, 'a', 'b', 'c', 'main', 'delivery/lib2', 'READY_TO_MERGE', 'NONE', '', 8, 'https://github.com/acme/lib/pull/8', 'h2', '', '{}', `+at+`, `+at+`)`,
+		`INSERT INTO delivery_events(group_id, delivery_id, seq, kind, status, actor, summary, created_at) VALUES
+			(1, 1, 1, 'CI_PASSED', 'READY_TO_MERGE', 'PROVIDER', 'Checks passed.', `+at+`)`)
+	for query, want := range map[string]string{
+		`SELECT status || ':' || recovery_class || ':' || coalesce(completed_at, '') FROM delivery_repositories WHERE uid = 'd1'`:                                                                           "COMPLETED:NONE:2026-12-01T00:00:00Z",
+		`SELECT status || ':' || recovery_class || ':' || failure_reason FROM delivery_repositories WHERE uid = 'd2'`:                                                                                       "PENDING:NONE:",
+		`SELECT pr_url FROM delivery_repositories WHERE uid = 'd1'`:                                                                                                                                         "https://github.com/acme/lib/pull/7",
+		`SELECT group_concat(key) FROM delivery_repositories, json_each(operations) WHERE uid = 'd1'`:                                                                                                       "PUSH",
+		`SELECT status FROM deliveries WHERE uid = 'g1'`:                                                                                                                                                    "RUNNING",
+		`SELECT status || ':' || coalesce(completed_at, '') FROM deliveries WHERE uid = 'g2'`:                                                                                                               "COMPLETED:2026-12-01T00:00:00Z",
+		`SELECT status FROM issues WHERE uid = 'i1'`:                                                                                                                                                        "IN_REVIEW",
+		`SELECT status || ':' || json_extract(record, '$.status') FROM issues WHERE uid = 'i2'`:                                                                                                             "DONE:DONE",
+		`SELECT count(*) FROM issue_activities WHERE issue_id = 2 AND summary = 'IN_REVIEW -> DONE'`:                                                                                                        "1",
+		`SELECT actor FROM delivery_events WHERE kind = 'CI_PASSED'`:                                                                                                                                        "RUNTIME",
+		`SELECT count(*) FROM delivery_events WHERE kind = 'DELIVERY_SIMPLIFIED'`:                                                                                                                           "3",
+		`SELECT count(*) FROM delivery_events WHERE group_id = 2 AND kind = 'GROUP_COMPLETED'`:                                                                                                              "1",
+		`SELECT json_extract(plan, '$.subject') || ifnull(json_extract(plan, '$.stages'), '-') FROM deliveries WHERE uid = 'g1'`:                                                                            "ONE-1-",
+		`SELECT count(*) FROM pragma_table_info('delivery_repositories') WHERE name IN ('stage','ci_status','approval_status','protection_status','merge_authorized_head','merged_commit','next_check_at')`: "0",
+		`SELECT count(*) FROM pragma_table_info('deliveries') WHERE name = 'dependency_confirmed_at'`:                                                                                                       "0",
+		`SELECT count(*) FROM pragma_foreign_key_check`:                                                                                                                                                     "0",
+	} {
+		var got string
+		if err := db.QueryRow(query).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %q, want %q (%v)", query, got, want, err)
+		}
+	}
+	for _, statement := range []string{
+		`UPDATE delivery_repositories SET status = 'MERGING' WHERE uid = 'd1'`,
+		`UPDATE delivery_repositories SET recovery_class = 'WAITING' WHERE uid = 'd2'`,
+		`INSERT INTO delivery_events(group_id, seq, kind, actor, summary, created_at) VALUES (1, 99, 'X', 'PROVIDER', 'x', ` + at + `)`,
+	} {
+		if _, err := db.Exec(statement); err == nil {
+			t.Errorf("the database accepted: %s", statement)
+		}
 	}
 }

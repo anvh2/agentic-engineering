@@ -6,10 +6,6 @@ export function IssueDelivery(arg1:string,arg2:string):Promise<delivery.GroupVie
 
 export function IssueDeliveryHistory(arg1:string,arg2:string,arg3:number,arg4:number):Promise<Array<delivery.GroupView>>;
 
-export function MergeDelivery(arg1:string,arg2:string,arg3:string):Promise<void>;
-
 export function ProjectDeliveries(arg1:string):Promise<Array<delivery.GroupView>>;
-
-export function RefreshDelivery(arg1:string):Promise<void>;
 
 export function RetryDelivery(arg1:string,arg2:string,arg3:string):Promise<void>;

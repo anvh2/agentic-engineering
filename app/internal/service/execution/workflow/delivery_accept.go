@@ -75,7 +75,6 @@ func (s *Service) deliveryInput(ctx context.Context, issueID string) (in deliver
 	for _, repository := range project.Repositories {
 		in.Linked = append(in.Linked, repository.ID)
 	}
-	in.Dependencies = project.DeliveryDependencies
 	return in, inPlace, false, nil
 }
 
@@ -130,11 +129,10 @@ func (s *Service) AcceptWithDelivery(ctx context.Context, issueID, note string, 
 		return workflowapi.Execution{}, errors.Join(erp.DeliveryInvalid, errors.New(isolatedOnly))
 	}
 	planChoice := deliveryapi.Choice{
-		Policy:              choice.Policy,
-		Note:                strings.TrimSpace(note),
-		PlanRevision:        choice.PlanRevision,
-		RemoteAuthorized:    choice.RemoteAuthorized,
-		DependencyConfirmed: choice.DependencyConfirmed,
+		Policy:           choice.Policy,
+		Note:             strings.TrimSpace(note),
+		PlanRevision:     choice.PlanRevision,
+		RemoteAuthorized: choice.RemoteAuthorized,
 	}
 	err = s.deliveries.Prepare(ctx, in, planChoice)
 	if err != nil {

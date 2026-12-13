@@ -5,10 +5,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	deliveryapi "github.com/anvh2/agentic-engineering/app/internal/service/delivery/api"
@@ -171,65 +173,169 @@ func TestIndependentRepositoriesDeliverInParallel(t *testing.T) {
 	}
 }
 
-func TestDependenciesOrderTheDelivery(t *testing.T) {
-	b := newBed(t, "lib", "api")
-	dependency := delivery.Dependency{Upstream: "lib", Downstream: "api"}
-	group := b.accept(delivery.LocalCommits, false, dependency)
-	if group.Plan.Stage("lib") != 0 || group.Plan.Stage("api") != 1 {
-		t.Fatalf("stages = %v", group.Plan.Stages)
+func TestPullRequestsNeedExplicitRemoteAuthorization(t *testing.T) {
+	b := newBed(t, "api")
+	in := b.input(1)
+	preview, err := b.service.Preview(b.ctx, in, delivery.PullRequests)
+	if err != nil || len(preview.Blockers) != 0 {
+		t.Fatalf("Preview() = %+v, %v", preview, err)
 	}
-	b.drive()
-	if b.repo("lib").Status != delivery.Completed || b.repo("api").Status != delivery.Completed {
-		t.Fatalf("lib %s, api %s", b.repo("lib").Status, b.repo("api").Status)
+	err = b.service.Prepare(b.ctx, in, deliveryapi.Choice{Policy: delivery.PullRequests, PlanRevision: preview.Revision})
+	if !errors.Is(err, erp.DeliveryNotAuthorized) {
+		t.Fatalf("Prepare() without remote authorization = %v", err)
 	}
-	var libDone, apiStart int64
-	for _, event := range b.events() {
-		switch {
-		case event.Kind == "COMMITTED" && strings.HasSuffix(event.RepositoryPath, "/lib"):
-			libDone = event.Seq
-		case event.Kind == "COMMIT_STARTED" && strings.HasSuffix(event.RepositoryPath, "/api"):
-			apiStart = event.Seq
-		}
+	if _, err := b.db.IssueDelivery(b.ctx, issueUID, 0); err == nil {
+		t.Fatal("a refused acceptance left a delivery behind")
 	}
-	if libDone == 0 || apiStart == 0 || apiStart < libDone {
-		t.Fatalf("api started (event %d) before lib was delivered (event %d)", apiStart, libDone)
-	}
-	if gate := b.repo("api").Gates[0]; gate.Status != delivery.GatePassed {
-		t.Fatalf("gate = %+v", gate)
+	if git(t, b.repos["api"].remote, "for-each-ref", "refs/heads/delivery") != "" || b.provider.creates != 0 {
+		t.Fatal("something remote happened without authorization")
 	}
 }
 
-func TestFailedUpstreamBlocksDownstreamAndRecoveryResumesIt(t *testing.T) {
-	b := newBed(t, "lib", "api")
-	b.accept(delivery.LocalCommits, false, delivery.Dependency{Upstream: "lib", Downstream: "api"})
-	b.git.setFail("commit", "lib", errors.New("disk full"))
+// The delivery ends at the draft pull request: the repository is complete, the
+// issue is done, and nothing polls or merges. GitHub owns review and merge.
+func TestPullRequestDeliveryEndsAtTheDraftPullRequest(t *testing.T) {
+	b := newBed(t, "api", "web")
+	before := b.checkoutState("api")
+	b.accept(delivery.PullRequests, true)
 	b.drive()
-	lib, api := b.repo("lib"), b.repo("api")
-	if lib.Status != delivery.Failed || !lib.Recovery.RetryAllowed() || !strings.Contains(lib.Recovery.Reason, "disk full") {
-		t.Fatalf("lib = %+v", lib)
+	for _, id := range []string{"api", "web"} {
+		repository := b.repo(id)
+		if repository.Status != delivery.Completed || repository.PullRequest.Number == 0 || repository.PullRequest.Head != repository.DeliveryCommit {
+			t.Fatalf("%s = %+v", id, repository)
+		}
+		if got := git(t, b.repos[id].remote, "rev-parse", "refs/heads/"+repository.DeliveryBranch); got != repository.DeliveryCommit {
+			t.Fatalf("%s: remote branch = %s, want the reviewed delivery commit %s", id, got, repository.DeliveryCommit)
+		}
+		if !b.provider.byBranch[repository.DeliveryBranch].Draft {
+			t.Fatalf("%s: the pull request must stay a draft", id)
+		}
 	}
-	if api.Status != delivery.Blocked || api.Recovery.Class != delivery.RecoveryWaiting || api.Recovery.RetryAllowed() {
-		t.Fatalf("api = %+v", api)
-	}
-	if b.group().Status != delivery.GroupFailed || b.issueStatus() != workmodel.InReview {
+	if b.group().Status != delivery.GroupCompleted || b.issueStatus() != workmodel.Done {
 		t.Fatalf("group %s, issue %s", b.group().Status, b.issueStatus())
 	}
-	if err := b.service.Retry(b.ctx, issueUID, api.Path, "1"); !errors.Is(err, erp.DeliveryRetryRefused) {
-		t.Fatalf("a repository that waits for its upstream was retried directly: %v", err)
+	opened := 0
+	for _, event := range b.events() {
+		if event.Kind == "PR_OPENED" && event.Actor == delivery.ActorRuntime {
+			opened++
+		}
 	}
-	if err := b.service.Retry(b.ctx, issueUID, lib.Path, "7"); !errors.Is(err, erp.DeliveryRetryRefused) {
+	if opened != 2 {
+		t.Fatalf("PR_OPENED recorded %d times", opened)
+	}
+	if after := b.checkoutState("api"); after != before {
+		t.Fatal("the original checkout changed")
+	}
+	// A later pass has nothing to do: no polling, no second push or pull request.
+	b.clock.Advance(time.Hour)
+	b.drive()
+	if b.provider.creates != 2 || b.git.pushes["api"] != 1 || b.git.pushes["web"] != 1 {
+		t.Fatalf("pull requests %d, pushes %v: a completed delivery was repeated", b.provider.creates, b.git.pushes)
+	}
+}
+
+func TestAPushFailureIsRetryableWithoutRedoingTheCommit(t *testing.T) {
+	b := newBed(t, "api")
+	b.accept(delivery.PullRequests, true)
+	b.git.setFail("push", "api", errors.New("remote: the network dropped"))
+	b.drive()
+	failed := b.repo("api")
+	if failed.Status != delivery.Failed || !failed.Recovery.RetryAllowed() || failed.DeliveryCommit == "" {
+		t.Fatalf("api = %+v", failed)
+	}
+	if b.provider.creates != 0 || b.issueStatus() != workmodel.InReview {
+		t.Fatalf("pull requests %d, issue %s: a failed push must open nothing", b.provider.creates, b.issueStatus())
+	}
+	if err := b.service.Retry(b.ctx, issueUID, failed.Path, "7"); !errors.Is(err, erp.DeliveryRetryRefused) {
 		t.Fatalf("a retry of a failure the Director did not review was accepted: %v", err)
 	}
-	b.git.setFail("commit", "lib", nil)
-	if err := b.service.Retry(b.ctx, issueUID, lib.Path, "1"); err != nil {
+	b.git.setFail("push", "api", nil)
+	if err := b.service.Retry(b.ctx, issueUID, failed.Path, strconv.Itoa(failed.Recovery.Revision)); err != nil {
 		t.Fatal(err)
 	}
 	b.waitFor("the retried delivery to complete", func() bool { return b.group().Status == delivery.GroupCompleted })
+	done := b.repo("api")
+	if done.Status != delivery.Completed || done.DeliveryCommit != failed.DeliveryCommit || done.PullRequest.Number != 1 {
+		t.Fatalf("api = %+v", done)
+	}
 	if b.issueStatus() != workmodel.Done {
 		t.Fatalf("issue = %s", b.issueStatus())
 	}
-	if err := b.service.Retry(b.ctx, issueUID, lib.Path, "1"); !errors.Is(err, erp.DeliveryRetryRefused) {
+	if err := b.service.Retry(b.ctx, issueUID, failed.Path, "1"); !errors.Is(err, erp.DeliveryRetryRefused) {
 		t.Fatalf("a retry of a completed delivery was accepted: %v", err)
+	}
+}
+
+func TestACrashAfterPushNeitherPushesNorOpensTwice(t *testing.T) {
+	b := newBed(t, "api")
+	b.accept(delivery.PullRequests, true)
+	b.git.crash["push:api"] = true
+	if err := b.service.Drive(b.service.ctx, b.group().UID); err == nil {
+		t.Fatal("a crash was reported as success")
+	}
+	if got := b.repo("api"); got.Status != delivery.Pushing {
+		t.Fatalf("api = %+v: the interrupted push must stay resumable", got)
+	}
+	b.restart()
+	b.drive()
+	repository := b.repo("api")
+	if repository.Status != delivery.Completed || b.provider.creates != 1 {
+		t.Fatalf("api = %+v, pull requests created %d", repository, b.provider.creates)
+	}
+	if b.git.pushes["api"] != 1 {
+		t.Fatalf("pushed %d times: a restart must find the branch already published", b.git.pushes["api"])
+	}
+}
+
+func TestACrashAfterPullRequestCreationFindsItAgain(t *testing.T) {
+	b := newBed(t, "api")
+	b.accept(delivery.PullRequests, true)
+	b.provider.crashNew = b.git.cancel
+	if err := b.service.Drive(b.service.ctx, b.group().UID); err == nil {
+		t.Fatal("a crash was reported as success")
+	}
+	b.restart()
+	b.drive()
+	repository := b.repo("api")
+	if repository.Status != delivery.Completed || repository.PullRequest.Number != 1 || b.provider.creates != 1 {
+		t.Fatalf("api = %+v, pull requests created %d: a second one was opened", repository, b.provider.creates)
+	}
+	if pending, _ := b.db.PendingOperations(b.ctx); len(pending) != 0 {
+		t.Fatalf("operations left unresolved: %+v", pending)
+	}
+}
+
+// A pull request whose head is not the reviewed commit, or that was closed, is
+// never credited to this delivery; the content needs a new review.
+func TestAPullRequestThatIsNotTheReviewedCommitIsNotDelivered(t *testing.T) {
+	for name, tamper := range map[string]func(pr *remote.PullRequest){
+		"another head": func(pr *remote.PullRequest) { pr.Head = strings.Repeat("c", 40) },
+		"closed":       func(pr *remote.PullRequest) { pr.State = remote.Closed },
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBed(t, "api")
+			b.accept(delivery.PullRequests, true)
+			b.git.crash["push:api"] = true
+			if err := b.service.Drive(b.service.ctx, b.group().UID); err == nil {
+				t.Fatal("a crash was reported as success")
+			}
+			branch := b.repo("api").DeliveryBranch
+			pr, err := b.provider.CreateDraft(b.ctx, remote.CreateRequest{Head: branch, Base: "main"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			tamper(&pr)
+			b.provider.byBranch[branch] = pr
+			b.restart()
+			b.drive()
+			got := b.repo("api")
+			if got.Status != delivery.Blocked || got.Recovery.Class != delivery.RecoveryReviewRequired || got.Recovery.RetryAllowed() {
+				t.Fatalf("api = %+v", got)
+			}
+			if got.PullRequest.Number != 0 || b.issueStatus() != workmodel.InReview {
+				t.Fatalf("pull request %+v, issue %s: foreign content was credited", got.PullRequest, b.issueStatus())
+			}
+		})
 	}
 }
 

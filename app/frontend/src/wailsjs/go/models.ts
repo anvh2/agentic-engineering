@@ -404,7 +404,6 @@ export namespace chat {
 	}
 	export class Usage {
 	    Provider: string;
-	    Source: string;
 	    Input?: number;
 	    CacheRead?: number;
 	    CacheWrite?: number;
@@ -419,7 +418,6 @@ export namespace chat {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.Provider = source["Provider"];
-	        this.Source = source["Source"];
 	        this.Input = source["Input"];
 	        this.CacheRead = source["CacheRead"];
 	        this.CacheWrite = source["CacheWrite"];
@@ -764,26 +762,6 @@ export namespace configuration {
 
 export namespace delivery {
 	
-	export class Dependency {
-	    upstream: string;
-	    downstream: string;
-	    kinds: string[];
-	    module: string;
-	    version: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new Dependency(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.upstream = source["upstream"];
-	        this.downstream = source["downstream"];
-	        this.kinds = source["kinds"];
-	        this.module = source["module"];
-	        this.version = source["version"];
-	    }
-	}
 	export class EventView {
 	    id: string;
 	    text: string;
@@ -804,24 +782,6 @@ export namespace delivery {
 	        this.repository = source["repository"];
 	        this.kind = source["kind"];
 	        this.status = source["status"];
-	    }
-	}
-	export class GateView {
-	    label: string;
-	    status: string;
-	    upstreamPath: string;
-	    kind: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new GateView(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.label = source["label"];
-	        this.status = source["status"];
-	        this.upstreamPath = source["upstreamPath"];
-	        this.kind = source["kind"];
 	    }
 	}
 	export class RecoveryView {
@@ -846,7 +806,6 @@ export namespace delivery {
 	    path: string;
 	    name: string;
 	    status: string;
-	    stage: number;
 	    recovery?: RecoveryView;
 	    targetBranch: string;
 	    blocker?: string;
@@ -855,11 +814,6 @@ export namespace delivery {
 	    patchPath?: string;
 	    prUrl?: string;
 	    prHead?: string;
-	    ci?: string;
-	    approvals?: string;
-	    protection?: string;
-	    mergeAuthorizedHead?: string;
-	    dependencies: GateView[];
 	
 	    static createFrom(source: any = {}) {
 	        return new RepositoryView(source);
@@ -870,7 +824,6 @@ export namespace delivery {
 	        this.path = source["path"];
 	        this.name = source["name"];
 	        this.status = source["status"];
-	        this.stage = source["stage"];
 	        this.recovery = this.convertValues(source["recovery"], RecoveryView);
 	        this.targetBranch = source["targetBranch"];
 	        this.blocker = source["blocker"];
@@ -879,11 +832,6 @@ export namespace delivery {
 	        this.patchPath = source["patchPath"];
 	        this.prUrl = source["prUrl"];
 	        this.prHead = source["prHead"];
-	        this.ci = source["ci"];
-	        this.approvals = source["approvals"];
-	        this.protection = source["protection"];
-	        this.mergeAuthorizedHead = source["mergeAuthorizedHead"];
-	        this.dependencies = this.convertValues(source["dependencies"], GateView);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -913,7 +861,6 @@ export namespace delivery {
 	    acceptedAt?: string;
 	    completedAt?: string;
 	    remoteAuthorized: boolean;
-	    stages: string[][];
 	    repositories: RepositoryView[];
 	    events: EventView[];
 	
@@ -931,7 +878,6 @@ export namespace delivery {
 	        this.acceptedAt = source["acceptedAt"];
 	        this.completedAt = source["completedAt"];
 	        this.remoteAuthorized = source["remoteAuthorized"];
-	        this.stages = source["stages"];
 	        this.repositories = this.convertValues(source["repositories"], RepositoryView);
 	        this.events = this.convertValues(source["events"], EventView);
 	    }
@@ -958,7 +904,6 @@ export namespace delivery {
 	    path: string;
 	    targetBranch: string;
 	    deliveryBranch: string;
-	    dependencies: GateView[];
 	
 	    static createFrom(source: any = {}) {
 	        return new PlanRepositoryView(source);
@@ -969,31 +914,11 @@ export namespace delivery {
 	        this.path = source["path"];
 	        this.targetBranch = source["targetBranch"];
 	        this.deliveryBranch = source["deliveryBranch"];
-	        this.dependencies = this.convertValues(source["dependencies"], GateView);
 	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
 	}
 	export class PlanView {
 	    revision: string;
 	    policy: string;
-	    stages: string[][];
 	    repositories: PlanRepositoryView[];
 	    blockers: string[];
 	
@@ -1005,7 +930,6 @@ export namespace delivery {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.revision = source["revision"];
 	        this.policy = source["policy"];
-	        this.stages = source["stages"];
 	        this.repositories = this.convertValues(source["repositories"], PlanRepositoryView);
 	        this.blockers = source["blockers"];
 	    }
@@ -1515,7 +1439,6 @@ export namespace project {
 	    defaultRepository: string;
 	    knowledge: Record<string, string>;
 	    deliveryPolicy: string;
-	    deliveryDependencies: delivery.Dependency[];
 	
 	    static createFrom(source: any = {}) {
 	        return new Project(source);
@@ -1535,7 +1458,6 @@ export namespace project {
 	        this.defaultRepository = source["defaultRepository"];
 	        this.knowledge = source["knowledge"];
 	        this.deliveryPolicy = source["deliveryPolicy"];
-	        this.deliveryDependencies = this.convertValues(source["deliveryDependencies"], delivery.Dependency);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -2590,7 +2512,6 @@ export namespace workflow {
 	    policy: string;
 	    planRevision: string;
 	    remoteAuthorized: boolean;
-	    dependencyConfirmed: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new DeliveryChoice(source);
@@ -2601,7 +2522,6 @@ export namespace workflow {
 	        this.policy = source["policy"];
 	        this.planRevision = source["planRevision"];
 	        this.remoteAuthorized = source["remoteAuthorized"];
-	        this.dependencyConfirmed = source["dependencyConfirmed"];
 	    }
 	}
 	export class Usage {

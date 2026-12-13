@@ -34,30 +34,11 @@ func (p noRemote) CreateDraft(context.Context, remote.CreateRequest) (remote.Pul
 	return remote.PullRequest{}, errors.New("no provider")
 }
 
-func (p noRemote) Status(context.Context, remote.Repository, int) (remote.Status, error) {
-	p.t.Error("the provider was read")
-	return remote.Status{}, errors.New("no provider")
-}
-
-func (p noRemote) MarkReady(context.Context, remote.Repository, int) error {
-	p.t.Error("a pull request was marked ready")
-	return errors.New("no provider")
-}
-
-func (p noRemote) Merge(context.Context, remote.Repository, int, string) (remote.PullRequest, error) {
-	p.t.Error("a pull request was merged")
-	return remote.PullRequest{}, errors.New("no provider")
-}
-
-type noRegistry struct{}
-
-func (noRegistry) Available(context.Context, string, string, string) (bool, error) { return false, nil }
-
 func deliveryFixture(t *testing.T) *execfixture.Fixture {
 	t.Helper()
 	return execfixture.New(t, execfixture.Options{
 		Description: testCriteria,
-		Delivery:    &execfixture.Delivery{Provider: noRemote{t}, Registry: noRegistry{}},
+		Delivery:    &execfixture.Delivery{Provider: noRemote{t}},
 	})
 }
 
@@ -204,10 +185,9 @@ func TestRemoteDeliveryWithoutAUsableRemoteIsRefusedAndAcceptsNothing(t *testing
 		t.Fatalf("preview = %+v, %v: a repository without a remote must block", preview, err)
 	}
 	choice := workflowapi.DeliveryChoice{
-		Policy:              delivery.PullRequests,
-		PlanRevision:        preview.Revision,
-		RemoteAuthorized:    true,
-		DependencyConfirmed: true,
+		Policy:           delivery.PullRequests,
+		PlanRevision:     preview.Revision,
+		RemoteAuthorized: true,
 	}
 	if _, err := f.Service.AcceptWithDelivery(context.Background(), f.IssueID, "", choice); !errors.Is(err, erp.DeliveryInvalid) {
 		t.Fatalf("AcceptWithDelivery() = %v", err)
@@ -236,7 +216,7 @@ func TestDeliveryNeedsIsolatedWorkspaces(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{
 		Description: testCriteria,
 		Policy:      workmodel.Current,
-		Delivery:    &execfixture.Delivery{Provider: noRemote{t}, Registry: noRegistry{}},
+		Delivery:    &execfixture.Delivery{Provider: noRemote{t}},
 	})
 	reviewedChange(t, f)
 	preview, err := f.Service.PreviewDelivery(context.Background(), f.IssueID, delivery.LocalCommits)

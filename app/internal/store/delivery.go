@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"encoding/json"
-	"time"
 
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 )
@@ -31,13 +30,9 @@ type Deliveries interface {
 	OpenDeliveries(ctx context.Context) ([]delivery.Group, error)
 	// DeliveryEvents returns the newest limit events of a group, oldest first.
 	DeliveryEvents(ctx context.Context, groupUID string, limit int) ([]delivery.Event, error)
-	// DueDeliveries returns repository deliveries whose provider read is due.
-	DueDeliveries(ctx context.Context, now time.Time, limit int) ([]delivery.RepositoryRef, error)
 
 	// ChangeRepository applies one atomic change to a repository delivery.
 	ChangeRepository(ctx context.Context, change delivery.Change) (delivery.RepositoryDelivery, error)
-	// ChangeGate updates one dependency gate.
-	ChangeGate(ctx context.Context, change delivery.GateChange) error
 
 	// StartOperation records the intent of an external operation before it runs
 	// and returns the stored record. A repeat returns the original intent with

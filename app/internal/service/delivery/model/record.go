@@ -8,22 +8,21 @@ import "encoding/json"
 // accepted execution attempt, with the plan the Director reviewed.
 // gen:qs
 type GroupRow struct {
-	ID                    int64               `gorm:"column:id;primaryKey"`
-	UID                   string              `gorm:"column:uid"`
-	AttemptID             int64               `gorm:"column:attempt_id"`
-	IssueID               int64               `gorm:"column:issue_id"`
-	Policy                Policy              `gorm:"column:policy"`
-	Status                GroupStatus         `gorm:"column:status"`
-	PlanRevision          string              `gorm:"column:plan_revision"`
-	Plan                  string              `gorm:"column:plan"`
-	RemoteAuthorization   RemoteAuthorization `gorm:"column:remote_authorization"`
-	DependencyConfirmedAt *string             `gorm:"column:dependency_confirmed_at"`
-	AcceptNote            string              `gorm:"column:accept_note"`
-	Version               int64               `gorm:"column:version"`
-	CreatedAt             string              `gorm:"column:created_at"`
-	AcceptedAt            *string             `gorm:"column:accepted_at"`
-	CompletedAt           *string             `gorm:"column:completed_at"`
-	UpdatedAt             string              `gorm:"column:updated_at"`
+	ID                  int64               `gorm:"column:id;primaryKey"`
+	UID                 string              `gorm:"column:uid"`
+	AttemptID           int64               `gorm:"column:attempt_id"`
+	IssueID             int64               `gorm:"column:issue_id"`
+	Policy              Policy              `gorm:"column:policy"`
+	Status              GroupStatus         `gorm:"column:status"`
+	PlanRevision        string              `gorm:"column:plan_revision"`
+	Plan                string              `gorm:"column:plan"`
+	RemoteAuthorization RemoteAuthorization `gorm:"column:remote_authorization"`
+	AcceptNote          string              `gorm:"column:accept_note"`
+	Version             int64               `gorm:"column:version"`
+	CreatedAt           string              `gorm:"column:created_at"`
+	AcceptedAt          *string             `gorm:"column:accepted_at"`
+	CompletedAt         *string             `gorm:"column:completed_at"`
+	UpdatedAt           string              `gorm:"column:updated_at"`
 }
 
 // TableName names the table of GroupRow.
@@ -33,57 +32,37 @@ func (GroupRow) TableName() string { return "deliveries" }
 // one changed repository of a group.
 // gen:qs
 type RepositoryRow struct {
-	ID                  int64            `gorm:"column:id;primaryKey"`
-	UID                 string           `gorm:"column:uid"`
-	GroupID             int64            `gorm:"column:group_id"`
-	RepositoryID        int64            `gorm:"column:repository_id"`
-	Path                string           `gorm:"column:path"`
-	Stage               int              `gorm:"column:stage"`
-	BaseCommit          string           `gorm:"column:base_commit"`
-	SnapshotCommit      string           `gorm:"column:snapshot_commit"`
-	PatchSHA256         string           `gorm:"column:patch_sha256"`
-	TargetBranch        string           `gorm:"column:target_branch"`
-	DeliveryBranch      string           `gorm:"column:delivery_branch"`
-	Status              RepositoryStatus `gorm:"column:status"`
-	RecoveryClass       RecoveryClass    `gorm:"column:recovery_class"`
-	RecoveryRevision    int              `gorm:"column:recovery_revision"`
-	FailureReason       string           `gorm:"column:failure_reason"`
-	NextAction          string           `gorm:"column:next_action"`
-	PatchPath           string           `gorm:"column:patch_path"`
-	DeliveryCommit      string           `gorm:"column:delivery_commit"`
-	PRNumber            int              `gorm:"column:pr_number"`
-	PRURL               string           `gorm:"column:pr_url"`
-	PRHead              string           `gorm:"column:pr_head"`
-	CIStatus            string           `gorm:"column:ci_status"`
-	ApprovalStatus      string           `gorm:"column:approval_status"`
-	ProtectionStatus    string           `gorm:"column:protection_status"`
-	MergeAuthorizedHead string           `gorm:"column:merge_authorized_head"`
-	MergedCommit        string           `gorm:"column:merged_commit"`
-	NextCheckAt         *string          `gorm:"column:next_check_at"`
-	Version             int64            `gorm:"column:version"`
-	CreatedAt           string           `gorm:"column:created_at"`
-	UpdatedAt           string           `gorm:"column:updated_at"`
-	CompletedAt         *string          `gorm:"column:completed_at"`
-	// Gates is the JSON list of GateState and Operations the JSON object of
-	// OperationState by kind; both are state of this row.
-	Gates      string `gorm:"column:gates"`
+	ID               int64            `gorm:"column:id;primaryKey"`
+	UID              string           `gorm:"column:uid"`
+	GroupID          int64            `gorm:"column:group_id"`
+	RepositoryID     int64            `gorm:"column:repository_id"`
+	Path             string           `gorm:"column:path"`
+	BaseCommit       string           `gorm:"column:base_commit"`
+	SnapshotCommit   string           `gorm:"column:snapshot_commit"`
+	PatchSHA256      string           `gorm:"column:patch_sha256"`
+	TargetBranch     string           `gorm:"column:target_branch"`
+	DeliveryBranch   string           `gorm:"column:delivery_branch"`
+	Status           RepositoryStatus `gorm:"column:status"`
+	RecoveryClass    RecoveryClass    `gorm:"column:recovery_class"`
+	RecoveryRevision int              `gorm:"column:recovery_revision"`
+	FailureReason    string           `gorm:"column:failure_reason"`
+	NextAction       string           `gorm:"column:next_action"`
+	PatchPath        string           `gorm:"column:patch_path"`
+	DeliveryCommit   string           `gorm:"column:delivery_commit"`
+	PRNumber         int              `gorm:"column:pr_number"`
+	PRURL            string           `gorm:"column:pr_url"`
+	PRHead           string           `gorm:"column:pr_head"`
+	Version          int64            `gorm:"column:version"`
+	CreatedAt        string           `gorm:"column:created_at"`
+	UpdatedAt        string           `gorm:"column:updated_at"`
+	CompletedAt      *string          `gorm:"column:completed_at"`
+	// Operations is the JSON object of OperationState by kind: the ledger of
+	// external operations, state of this row.
 	Operations string `gorm:"column:operations"`
 }
 
 // TableName names the table of RepositoryRow.
 func (RepositoryRow) TableName() string { return "delivery_repositories" }
-
-// GateState is one element of the gates column of a repository delivery: a
-// condition on another repository delivery of the same group.
-type GateState struct {
-	UpstreamUID string     `json:"upstreamId"`
-	Kind        GateKind   `json:"kind"`
-	Status      GateStatus `json:"status"`
-	Module      string     `json:"module"`
-	Version     string     `json:"version"`
-	Detail      string     `json:"detail"`
-	CheckedAt   *string    `json:"checkedAt"`
-}
 
 // OperationState is one entry of the operations column of a repository
 // delivery, the ledger entry of one kind of operation. Status PENDING means the

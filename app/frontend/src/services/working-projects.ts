@@ -22,7 +22,6 @@ export async function syncWorkingProjects(state: AppState, options: {save?: bool
     defaultRepository: project.defaultRepo ?? "",
     knowledge: project.knowledge ?? {},
     deliveryPolicy: project.deliveryPolicy ?? "KEEP_ISOLATED",
-    deliveryDependencies: project.deliveryDependencies ?? [],
   })) : [];
   const rows: projectModel.Project[] = await WorkingProjects(input);
   state.projects = (rows ?? []).map(project => ({
@@ -38,7 +37,6 @@ export async function syncWorkingProjects(state: AppState, options: {save?: bool
     defaultRepo: project.defaultRepository,
     knowledge: project.knowledge ?? {},
     deliveryPolicy: policyOf(project.deliveryPolicy),
-    deliveryDependencies: project.deliveryDependencies ?? [],
   }));
   setProjectPrefixes(state.projects.map(project => [project.id, project.issuePrefix ?? ""] as const));
   const linked = (rows ?? []).flatMap(project => project.repositories ?? []);

@@ -1,7 +1,7 @@
 // Delivery Management state for the Working screens. The Go runtime owns every
 // delivery; this module mirrors it, never invents a status, and refreshes when
 // the runtime reports a change. Nothing here is persisted in the browser.
-import {IssueDelivery,IssueDeliveryHistory,MergeDelivery,ProjectDeliveries,RefreshDelivery,RetryDelivery} from "../wailsjs/go/cmd/DeliveryRuntime";
+import {IssueDelivery,IssueDeliveryHistory,ProjectDeliveries,RetryDelivery} from "../wailsjs/go/cmd/DeliveryRuntime";
 import {PreviewDelivery} from "../wailsjs/go/cmd/IssueRuntime";
 import {delivery} from "../wailsjs/go/models";
 import {EventsOn} from "../wailsjs/runtime/runtime";
@@ -108,12 +108,6 @@ export function initDelivery(){
 /** The plan the Director reviews before accepting under a policy. */
 export async function previewDelivery(issueId:string,policy:string):Promise<DeliveryPlanPreview>{return PreviewDelivery(issueId,policy);}
 
-export async function mergeDelivery(projectId:string,issueId:string,path:string,head:string):Promise<void>{
- try{await MergeDelivery(issueId,path,head);}finally{await loadDelivery(projectId,issueId);}
-}
 export async function retryDelivery(projectId:string,issueId:string,path:string,revision:string):Promise<void>{
  try{await RetryDelivery(issueId,path,revision);}finally{await loadDelivery(projectId,issueId);}
-}
-export async function refreshDelivery(projectId:string,issueId:string):Promise<void>{
- try{await RefreshDelivery(issueId);}finally{await loadDelivery(projectId,issueId);}
 }

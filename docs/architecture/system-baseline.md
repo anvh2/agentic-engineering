@@ -34,7 +34,7 @@ service/collaboration/chat ──▶ external/acpclient (pooled ACP adapters) �
 | Collaboration | `service/collaboration`, `collaboration/chat` | Mail, handoffs and reviews behind MCP; the issue conversation; Director chat (ACP) |
 | Execution | `service/execution/workflow` | The issue workflow: phases, attempts, retry and fresh start, leases, checkpoints, recovery, review rounds, delivery activation |
 | | `service/execution/runtime`, `runtime/environment` | One native turn: environment checks, context and launch preparation, participants, sessions, turns, turn credentials |
-| Delivery | `service/delivery` | Delivery plans, the per-repository engine, gates, recovery |
+| Delivery | `service/delivery` | Delivery plans, the per-repository engine (commit, push, draft pull request), recovery |
 | Observability | `service/observability`, `observability/{budget,tracing,tracer}` | Usage, the budget policy, recording and reading telemetry (DuckDB) |
 | Configuration | `service/configuration` | The `settings` document: desktop settings, harness paths and the selected project |
 | External | `external/agent`, `external/acpclient`, `external/acpadapter` | Native harness launch and stream decoding; ACP chat sessions |
@@ -57,7 +57,6 @@ Dependencies point inward. Handlers use service contracts. Services decide trans
 | Heartbeat | One per running turn | Every 30 s: checkpoint if the turn made progress |
 | Process tree recorder | One per native process | Periodically, while the process lives |
 | Event writer, tracing recorder | The application | Only while items are pending; idle with nothing to write |
-| Delivery poll | The application | Every 15 s, for provider state that has no push channel |
 | Frontend timers | While visible | Tracer refresh every 3 s for an open attempt; knowledge playback only while its preview is shown |
 
 ## 4. Entities and states
@@ -71,7 +70,7 @@ Dependencies point inward. Handlers use service contracts. Services decide trans
 | Session (`execution_sessions`) | A native session and its exact bootstrap | `ACTIVE`, `CLOSED`, `FAILED` |
 | Turn (`execution_turns`) | One native run of an attempt, its launch metadata | `RUNNING`, `SUCCEEDED`, `FAILED`, `INTERRUPTED`; trigger `START` or `HUMAN` (`WAKE` is historical) |
 | Conversation (`conversations`, `messages`) | One per issue across attempts and generations, one per agent or harness and project for Director chat; the mail, handoffs, review verdicts and chat transcript of its scope | `ref_source` `ISSUE`, `AGENT`, `HARNESS`; message types `MAIL`, `HANDOFF`, `REVIEW`, `DIRECTOR`, `AGENT`, `SYSTEM` |
-| Delivery (`deliveries`, `delivery_repositories`, `delivery_events`) | Publishing an accepted change: a delivery, one row per changed repository with its dependency gates and idempotent operation ledger as JSON, and the history | Group `PLANNED` to `COMPLETED`, `PARTIAL_SUCCESS`, `BLOCKED`, `FAILED`; repository `PENDING` to `COMPLETED`, `BLOCKED`, `FAILED` |
+| Delivery (`deliveries`, `delivery_repositories`, `delivery_events`) | Publishing an accepted change: a delivery, one row per changed repository with its idempotent operation ledger as JSON, and the history. It ends at the draft pull request; GitHub owns review, checks and merge | Group `PENDING` to `COMPLETED`, `PARTIAL_SUCCESS`, `BLOCKED`, `FAILED`; repository `PENDING`, `PREPARING`, `COMMITTING`, `PUSHING` to `COMPLETED`, `BLOCKED`, `FAILED` |
 
 Boundaries that stay enforced:
 
@@ -85,7 +84,7 @@ Boundaries that stay enforced:
 
 ## 5. Storage
 
-- **SQLite** is the authority for all domain state: 22 business tables, 21 declared indexes, migrations 001 to 055.
+- **SQLite** is the authority for all domain state: 22 business tables, 19 declared indexes, migrations 001 to 056.
   - WAL with full synchronization, eight open connections, 10 s lock wait.
   - `journal_size_limit` keeps the WAL at 4 MiB after a checkpoint.
   - Migrations are forward-only, checksummed, preceded by a backup, and a build refuses a newer schema.
@@ -124,7 +123,7 @@ Boundaries that stay enforced:
 | SIMPLIFIED | Event writer, tracing recorder and knowledge playback timers run only when they have work | Nine fewer application wakeups per second at idle |
 | SIMPLIFIED | Documentation: 158 Markdown files to 62, of which 14 are active, 43 are dated evidence and 5 are benchmark records; V1, superseded analyses and handoffs removed (git history keeps them); dated reports moved to `docs/v2/evidence/` | This document |
 | MERGED | `agent_run_snapshots`: its readers join `turns`, `sessions`, `participants`, `agents` | Field-level equivalence on 198 of 198 rows; migration 042 refuses to change any attribution; [section 5](../v2/sqlite-architecture.md#5-agent_run_snapshots-merged-migration-042) |
-| KEEP | Delivery poll (15 s), Tracer refresh (3 s, open attempts only), ACP chat pool | Provider state has no push channel; user-facing |
+| KEEP | Tracer refresh (3 s, open attempts only), ACP chat pool | User-facing |
 | REMOVED | Unused columns `wake_budget`, `wakes_used`, `notified_seq`, `persistent_sessions` | Dropped by the rebuilds of migrations 044 and 047 |
 | REMOVED | `AE_CHAT_RUNTIME=legacy` chat path, `config.LegacyChat`, `chat.Config.Legacy`, the native JSONL parser in `stream.go`, `app/spikes/acp` and the `acp-smoke` workflow | Owner direction, 2026-12-12. The runtime was opt-in and unused by any script, CI job or benchmark, so the default ACP chat is unchanged. The gap it covered is still open: ACP chat materializes on-demand knowledge in a temporary directory outside the session working directory, and whether Claude can read it there is unverified ([#198](https://github.com/anvh2/agentic-engineering/issues/198)). |
 | DEFER | DuckDB footprint (148 MiB RSS on open, 12.7 GiB default memory limit, duplicated usage) | Kept separate from SQLite by decision |

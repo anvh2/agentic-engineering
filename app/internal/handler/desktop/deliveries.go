@@ -12,9 +12,7 @@ type DeliveryService interface {
 	Current(ctx context.Context, projectID, issueUID string) (deliveryapi.GroupView, bool, error)
 	History(ctx context.Context, projectID, issueUID string, beforeAttempt, limit int) ([]deliveryapi.GroupView, error)
 	Project(ctx context.Context, projectID string) ([]deliveryapi.GroupView, error)
-	Merge(ctx context.Context, issueUID, path, head string) error
 	Retry(ctx context.Context, issueUID, path, revision string) error
-	Refresh(ctx context.Context, issueUID string) error
 }
 
 // DeliveryRuntime exposes Delivery Management to the Working screens.
@@ -71,16 +69,6 @@ func (r *DeliveryRuntime) ProjectDeliveries(projectID string) ([]deliveryapi.Gro
 	return result, workflow.PublicError(err)
 }
 
-// MergeDelivery authorizes and runs the merge of one repository's pull request
-// at the exact head the Director reviewed.
-func (r *DeliveryRuntime) MergeDelivery(issueID, repositoryPath, head string) error {
-	service, ctx, err := r.current()
-	if err != nil {
-		return err
-	}
-	return workflow.PublicError(service.Merge(ctx, issueID, repositoryPath, head))
-}
-
 // RetryDelivery retries one failed or blocked repository for the recovery
 // revision the Director reviewed. It never restarts agent execution.
 func (r *DeliveryRuntime) RetryDelivery(issueID, repositoryPath, revision string) error {
@@ -89,13 +77,4 @@ func (r *DeliveryRuntime) RetryDelivery(issueID, repositoryPath, revision string
 		return err
 	}
 	return workflow.PublicError(service.Retry(ctx, issueID, repositoryPath, revision))
-}
-
-// RefreshDelivery reads the pull requests and package registries again now.
-func (r *DeliveryRuntime) RefreshDelivery(issueID string) error {
-	service, ctx, err := r.current()
-	if err != nil {
-		return err
-	}
-	return workflow.PublicError(service.Refresh(ctx, issueID))
 }

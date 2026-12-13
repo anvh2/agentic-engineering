@@ -168,7 +168,7 @@ export async function acceptIssue(issueId:string,note:string){
  catch(e){tell(issueId,String(e));await refresh(issueId);}
 }
 
-export interface DeliveryDecision {policy:string;planRevision:string;remoteAuthorized:boolean;dependencyConfirmed:boolean}
+export interface DeliveryDecision {policy:string;planRevision:string;remoteAuthorized:boolean}
 /**
  * Accepts the reviewed result and delivers it under the chosen policy. The
  * decision names the plan revision the Director reviewed; the backend refuses a

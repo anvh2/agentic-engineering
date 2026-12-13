@@ -169,40 +169,27 @@ func (b *barrier) arrive() error {
 	}
 }
 
-type pullRequest struct {
-	remote.Status
-}
-
-// fakeProvider is the mocked remote provider boundary.
+// fakeProvider is the mocked remote provider boundary. It only finds and
+// creates draft pull requests: review, checks and merge belong to GitHub.
 type fakeProvider struct {
-	mu         sync.Mutex
-	byBranch   map[string]*pullRequest
-	next       int
-	merges     []string
-	creates    int
-	ready      int
-	crashNew   func() // runs after a pull request was created, before the caller sees it
-	retargetTo string // the target branch is changed while the merge runs
-	failMerge  error
-	unreach    bool
-	// afterMerge runs once after a merge took effect, before the caller sees it.
-	afterMerge func()
+	mu       sync.Mutex
+	byBranch map[string]remote.PullRequest
+	next     int
+	creates  int
+	crashNew func() // runs after a pull request was created, before the caller sees it
 	// headOf reports the commit a pushed branch holds, as the provider sees it.
 	headOf func(branch string) string
 }
 
 func newFakeProvider() *fakeProvider {
-	return &fakeProvider{byBranch: map[string]*pullRequest{}, next: 1}
+	return &fakeProvider{byBranch: map[string]remote.PullRequest{}, next: 1}
 }
 
 func (p *fakeProvider) FindPullRequest(_ context.Context, _ remote.Repository, head string) (remote.PullRequest, bool, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	pr, ok := p.byBranch[head]
-	if !ok {
-		return remote.PullRequest{}, false, nil
-	}
-	return pr.PullRequest, true, nil
+	return pr, ok, nil
 }
 
 func (p *fakeProvider) CreateDraft(_ context.Context, request remote.CreateRequest) (remote.PullRequest, error) {
@@ -210,21 +197,13 @@ func (p *fakeProvider) CreateDraft(_ context.Context, request remote.CreateReque
 	p.creates++
 	number := p.next
 	p.next++
-	pr := &pullRequest{
-		Status: remote.Status{
-			PullRequest: remote.PullRequest{
-				Number:     number,
-				URL:        fmt.Sprintf("https://github.com/%s/pull/%d", request.Repository, number),
-				Head:       "",
-				HeadBranch: request.Head,
-				BaseBranch: request.Base,
-				State:      remote.Open,
-				Draft:      true,
-			},
-			CI:         remote.CIPending,
-			Approvals:  remote.Pending,
-			Protection: remote.Satisfied,
-		},
+	pr := remote.PullRequest{
+		Number:     number,
+		URL:        fmt.Sprintf("https://github.com/%s/pull/%d", request.Repository, number),
+		HeadBranch: request.Head,
+		BaseBranch: request.Base,
+		State:      remote.Open,
+		Draft:      true,
 	}
 	if p.headOf != nil {
 		pr.Head = p.headOf(request.Head)
@@ -237,103 +216,7 @@ func (p *fakeProvider) CreateDraft(_ context.Context, request remote.CreateReque
 		crash()
 		return remote.PullRequest{}, context.Canceled
 	}
-	return pr.PullRequest, nil
-}
-
-// observe sets what the provider reports for a branch's pull request.
-func (p *fakeProvider) observe(branch, ci, approvals, protection string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	pr := p.byBranch[branch]
-	pr.CI, pr.Approvals, pr.Protection = ci, approvals, protection
-}
-
-func (p *fakeProvider) pull(branch string) *pullRequest {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.byBranch[branch]
-}
-
-func (p *fakeProvider) Status(_ context.Context, _ remote.Repository, number int) (remote.Status, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.unreach {
-		return remote.Status{}, errors.New("the provider is unreachable")
-	}
-	for _, pr := range p.byBranch {
-		if pr.Number == number {
-			return pr.Status, nil
-		}
-	}
-	return remote.Status{}, errors.New("no such pull request")
-}
-
-func (p *fakeProvider) MarkReady(_ context.Context, _ remote.Repository, number int) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	for _, pr := range p.byBranch {
-		if pr.Number == number {
-			pr.Draft = false
-			p.ready++
-		}
-	}
-	return nil
-}
-
-func (p *fakeProvider) Merge(_ context.Context, _ remote.Repository, number int, expectedHead string) (remote.PullRequest, error) {
-	p.mu.Lock()
-	if p.failMerge != nil {
-		p.mu.Unlock()
-		return remote.PullRequest{}, p.failMerge
-	}
-	for _, pr := range p.byBranch {
-		if pr.Number != number {
-			continue
-		}
-		if pr.Head != expectedHead {
-			p.mu.Unlock()
-			return remote.PullRequest{}, errors.New("the head does not match")
-		}
-		pr.State, pr.MergeCommit = remote.Merged, "merge-"+expectedHead[:8]
-		if p.retargetTo != "" {
-			pr.BaseBranch = p.retargetTo
-		}
-		p.merges = append(p.merges, expectedHead)
-		merged, hook := pr.PullRequest, p.afterMerge
-		p.afterMerge = nil
-		p.mu.Unlock()
-		if hook != nil {
-			hook()
-			return remote.PullRequest{}, context.Canceled
-		}
-		return merged, nil
-	}
-	p.mu.Unlock()
-	return remote.PullRequest{}, errors.New("no such pull request")
-}
-
-// fakeRegistry is the mocked package registry boundary.
-type fakeRegistry struct {
-	mu        sync.Mutex
-	available map[string]bool
-	calls     int
-}
-
-func newFakeRegistry() *fakeRegistry {
-	return &fakeRegistry{available: map[string]bool{}}
-}
-
-func (r *fakeRegistry) Available(_ context.Context, _ string, module, version string) (bool, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.calls++
-	return r.available[module+"@"+version], nil
-}
-
-func (r *fakeRegistry) set(available map[string]bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.available = available
+	return pr, nil
 }
 
 type checkout struct {
@@ -345,7 +228,7 @@ type checkout struct {
 }
 
 // bed is a deterministic fixture: real Git repositories with bare remotes,
-// the real SQLite store, and fakes only at the provider and registry.
+// the real SQLite store, and fakes only at the provider.
 type bed struct {
 	t        *testing.T
 	ctx      context.Context
@@ -355,7 +238,6 @@ type bed struct {
 	repos    map[string]*checkout
 	git      *faultGit
 	provider *fakeProvider
-	registry *fakeRegistry
 	clock    *clock
 	service  *Service
 	mu       sync.Mutex
@@ -397,7 +279,6 @@ func newBed(t *testing.T, ids ...string) *bed {
 		repos:    map[string]*checkout{},
 		git:      newFaultGit(),
 		provider: newFakeProvider(),
-		registry: newFakeRegistry(),
 		clock:    &clock{now: time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)},
 	}
 	var linked []projectmodel.Repository
@@ -500,17 +381,15 @@ func (b *bed) restart() {
 		Store:    b.db,
 		Git:      b.git,
 		Provider: b.provider,
-		Registry: b.registry,
 		PatchDir: filepath.Join(b.root, "evidence"),
 		Notify: func(issue string) {
 			b.mu.Lock()
 			defer b.mu.Unlock()
 			b.notified = append(b.notified, issue)
 		},
-		Log:           logr.Discard(),
-		CheckInterval: time.Minute,
-		Parallelism:   4,
-		Now:           b.clock.Now,
+		Log:         logr.Discard(),
+		Parallelism: 4,
+		Now:         b.clock.Now,
 	}
 	service, err := New(ctx, deliveryConfig)
 	if err != nil {
@@ -541,15 +420,14 @@ func (b *bed) checkpoint(phase string, attempt int) {
 	}
 }
 
-func (b *bed) input(attempt int, dependencies ...delivery.Dependency) deliveryapi.PlanInput {
+func (b *bed) input(attempt int) deliveryapi.PlanInput {
 	in := deliveryapi.PlanInput{
-		IssueUID:     issueUID,
-		IssueKey:     "DLV-01",
-		Title:        "Deliver the fixture",
-		ProjectID:    "project-1",
-		Attempt:      attempt,
-		Linked:       b.order,
-		Dependencies: dependencies,
+		IssueUID:  issueUID,
+		IssueKey:  "DLV-01",
+		Title:     "Deliver the fixture",
+		ProjectID: "project-1",
+		Attempt:   attempt,
+		Linked:    b.order,
 	}
 	for _, id := range b.order {
 		repository := b.repos[id]
@@ -568,18 +446,17 @@ func (b *bed) input(attempt int, dependencies ...delivery.Dependency) deliveryap
 
 // accept previews, prepares and records the acceptance of the attempt, as the
 // Director's acceptance does, and returns the activated group.
-func (b *bed) accept(policy delivery.Policy, remoteAuthorized bool, dependencies ...delivery.Dependency) delivery.Group {
+func (b *bed) accept(policy delivery.Policy, remoteAuthorized bool) delivery.Group {
 	b.t.Helper()
-	in := b.input(1, dependencies...)
+	in := b.input(1)
 	preview, err := b.service.Preview(b.ctx, in, policy)
 	if err != nil {
 		b.t.Fatal(err)
 	}
 	choice := deliveryapi.Choice{
-		Policy:              policy,
-		PlanRevision:        preview.Revision,
-		RemoteAuthorized:    remoteAuthorized,
-		DependencyConfirmed: len(dependencies) > 0,
+		Policy:           policy,
+		PlanRevision:     preview.Revision,
+		RemoteAuthorized: remoteAuthorized,
 	}
 	if err := b.service.Prepare(b.ctx, in, choice); err != nil {
 		b.t.Fatal(err)

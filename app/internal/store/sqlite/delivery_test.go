@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"testing"
-	"time"
 
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
@@ -93,7 +92,7 @@ func (f *deliveryFixture) checkpoint(phase string, attempt int) {
 	}
 }
 
-func (f *deliveryFixture) plan(policy delivery.Policy, attempt int, dependencies ...delivery.Dependency) delivery.Group {
+func (f *deliveryFixture) plan(policy delivery.Policy, attempt int) delivery.Group {
 	f.t.Helper()
 	changed := []delivery.Repository{
 		{
@@ -117,7 +116,7 @@ func (f *deliveryFixture) plan(policy delivery.Policy, attempt int, dependencies
 			DeliveryBranch: "delivery/api",
 		},
 	}
-	plan, err := delivery.BuildPlan(policy, "DLV-01: fixture", changed, []string{"lib", "api"}, dependencies)
+	plan, err := delivery.BuildPlan(policy, "DLV-01: fixture", changed, []string{"lib", "api"})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -137,7 +136,6 @@ func (f *deliveryFixture) plan(policy delivery.Policy, attempt int, dependencies
 			UID:            "repo-" + repository.ID + "-" + group.UID,
 			RepositoryID:   repository.ID,
 			Path:           repository.Path,
-			Stage:          plan.Stage(repository.ID),
 			BaseCommit:     repository.BaseCommit,
 			SnapshotCommit: repository.SnapshotCommit,
 			PatchSHA256:    repository.PatchSHA256,
@@ -274,23 +272,16 @@ func TestChangeRepositoryEnforcesTheTransitionTableAndExpectedState(t *testing.T
 		want error
 	}{
 		{
-			name: "merge without verification",
+			name: "push without a commit",
 			from: delivery.Pending,
-			to:   delivery.Merging,
-			uid:  uid,
-			want: delivery.ErrTransition,
-		},
-		{
-			name: "skipped the pull request",
-			from: delivery.Pending,
-			to:   delivery.ReadyToMerge,
+			to:   delivery.Pushing,
 			uid:  uid,
 			want: delivery.ErrTransition,
 		},
 		{
 			name: "stale expectation",
 			from: delivery.Pushing,
-			to:   delivery.PROpen,
+			to:   delivery.Completed,
 			uid:  uid,
 			want: store.ErrStale,
 		},
@@ -446,77 +437,12 @@ func TestOperationsAreIdempotentAndKeepTheirFirstIntent(t *testing.T) {
 	if err != nil || retry.Status != delivery.OperationPending || retry.Attempts != 2 || retry.Error != "" {
 		t.Fatalf("a failed operation is not restartable: %+v, %v", retry, err)
 	}
-	if err := f.db.FinishOperation(f.ctx, uid, delivery.Merge, delivery.OperationStatus("DONE"), nil, ""); err == nil {
+	if err := f.db.FinishOperation(f.ctx, uid, delivery.Push, delivery.OperationStatus("DONE"), nil, ""); err == nil {
 		t.Fatal("an undeclared operation status was accepted")
 	}
 }
 
-func TestGatesAreKeptOnTheDownstreamRepositoryWithPolicyAwareInitialStatus(t *testing.T) {
-	dependency := delivery.Dependency{
-		Upstream:   "lib",
-		Downstream: "api",
-		Module:     "example.com/lib",
-		Version:    "v1.2.3",
-		Kinds:      []delivery.GateKind{delivery.PackagePublished, delivery.VersionAvailable},
-	}
-	for policy, want := range map[delivery.Policy]delivery.GateStatus{delivery.LocalCommits: delivery.GateNotRequired, delivery.PullRequests: delivery.GatePending} {
-		t.Run(string(policy), func(t *testing.T) {
-			f := newDeliveryFixture(t)
-			group := f.accept(f.plan(policy, 1, dependency))
-			api, ok := group.Repository("/work/api")
-			if !ok || len(api.Gates) != 3 {
-				t.Fatalf("api gates = %+v", api.Gates)
-			}
-			wantKinds := []delivery.GateKind{delivery.UpstreamMerge, delivery.PackagePublished, delivery.VersionAvailable}
-			for i, gate := range api.Gates {
-				if gate.Kind != wantKinds[i] || gate.UpstreamPath != "/work/lib" {
-					t.Fatalf("gate %d = %+v", i, gate)
-				}
-				wantStatus := delivery.GatePending
-				if gate.Kind.Package() {
-					wantStatus = want
-				}
-				if gate.Status != wantStatus {
-					t.Errorf("%s status = %s, want %s", gate.Kind, gate.Status, wantStatus)
-				}
-			}
-			lib, _ := group.Repository("/work/lib")
-			if group.Plan.Stage("lib") != 0 || group.Plan.Stage("api") != 1 || lib.Stage != 0 || api.Stage != 1 {
-				t.Fatalf("stages: lib %d, api %d", lib.Stage, api.Stage)
-			}
-			event := delivery.Event{Kind: "GATE_PASSED", Actor: delivery.ActorRuntime, Summary: "Upstream merged."}
-			gateChange := delivery.GateChange{
-				DownstreamUID: api.UID,
-				UpstreamUID:   lib.UID,
-				Kind:          delivery.UpstreamMerge,
-				Status:        delivery.GatePassed,
-				Event:         &event,
-			}
-			err := f.db.ChangeGate(f.ctx, gateChange)
-			if err != nil {
-				t.Fatal(err)
-			}
-			reread, err := f.db.DeliveryGroup(f.ctx, group.UID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if gate := reread.Repositories[1].Gates[0]; gate.Status != delivery.GatePassed || gate.CheckedAt == "" {
-				t.Fatalf("gate = %+v", gate)
-			}
-			err = f.db.ChangeGate(f.ctx, delivery.GateChange{
-				DownstreamUID: lib.UID,
-				UpstreamUID:   api.UID,
-				Kind:          delivery.UpstreamMerge,
-				Status:        delivery.GatePassed,
-			})
-			if !errors.Is(err, store.ErrStale) {
-				t.Fatalf("a gate that does not exist was updated: %v", err)
-			}
-		})
-	}
-}
-
-func TestHistoryProjectAndDueQueries(t *testing.T) {
+func TestHistoryAndProjectQueries(t *testing.T) {
 	f := newDeliveryFixture(t)
 	first := f.accept(f.plan(delivery.KeepIsolated, 1))
 	// Attempt 2 is recorded the way a fresh start would record it.
@@ -552,15 +478,13 @@ func TestHistoryProjectAndDueQueries(t *testing.T) {
 	}
 
 	uid := second.Repositories[0].UID
-	due := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	steps := []struct {
 		from, to delivery.RepositoryStatus
 		set      delivery.Fields
 	}{
 		{delivery.Pending, delivery.Committing, delivery.Fields{}},
 		{delivery.Committing, delivery.Pushing, delivery.Fields{}},
-		{delivery.Pushing, delivery.PROpen, delivery.Fields{
-			NextCheckAt: &due,
+		{delivery.Pushing, delivery.Completed, delivery.Fields{
 			PullRequest: &delivery.PullRequestRecord{Number: 5, URL: "https://github.com/o/r/pull/5", Head: "h1"},
 		}},
 	}
@@ -569,19 +493,9 @@ func TestHistoryProjectAndDueQueries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if refs, err := f.db.DueDeliveries(f.ctx, due.Add(-time.Second), 10); err != nil || len(refs) != 0 {
-		t.Fatalf("a check that is not due was returned: %+v, %v", refs, err)
-	}
-	refs, err := f.db.DueDeliveries(f.ctx, due, 10)
-	if err != nil || len(refs) != 1 || refs[0].RepositoryUID != uid || refs[0].GroupUID != second.UID {
-		t.Fatalf("DueDeliveries() = %+v, %v", refs, err)
-	}
-	var cleared time.Time
-	if _, err := f.change(uid, delivery.PROpen, delivery.Verifying, delivery.Fields{NextCheckAt: &cleared}); err != nil {
-		t.Fatal(err)
-	}
-	if refs, _ := f.db.DueDeliveries(f.ctx, due.Add(time.Hour), 10); len(refs) != 0 {
-		t.Fatalf("a cleared check is still due: %+v", refs)
+	done, err := f.db.DeliveryGroup(f.ctx, second.UID)
+	if err != nil || done.Repositories[0].PullRequest.Number != 5 || done.Repositories[0].CompletedAt == "" {
+		t.Fatalf("the draft pull request was not kept: %+v, %v", done.Repositories[0], err)
 	}
 	events, err := f.db.DeliveryEvents(f.ctx, second.UID, 2)
 	if err != nil || len(events) != 2 || events[0].Seq >= events[1].Seq || events[1].RepositoryPath == "" {

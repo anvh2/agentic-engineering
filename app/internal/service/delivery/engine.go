@@ -57,14 +57,10 @@ func reviewedOf(r delivery.RepositoryDelivery) workspace.Reviewed {
 func pointer[T any](value T) *T { return &value }
 
 // Drive runs delivery passes of a group until nothing more can progress
-// without waiting for the remote, a gate or the Director. A failure of one
-// repository is recorded on it and never stops its siblings.
+// without the Director. A failure of one repository is recorded on it and never
+// stops its siblings.
 func (s *Service) Drive(ctx context.Context, groupUID string) error {
-	return s.pass(ctx, groupUID, false)
-}
-
-func (s *Service) pass(ctx context.Context, groupUID string, force bool) error {
-	logger := s.log.WithName("Service.pass").WithValues("group", groupUID)
+	logger := s.log.WithName("Service.Drive").WithValues("group", groupUID)
 	issueUID := ""
 	defer func() {
 		if issueUID != "" {
@@ -84,25 +80,11 @@ func (s *Service) pass(ctx context.Context, groupUID string, force bool) error {
 			return erp.IssueRecordUnreadable
 		}
 		issueUID = group.IssueUID
-		gates, err := s.evaluateGates(ctx, group, force)
-		if err != nil {
-			return err
-		}
-		resumed, err := s.resumeWaiting(ctx, group)
-		if err != nil {
-			return err
-		}
-		if gates || resumed {
-			if group, err = s.store.DeliveryGroup(ctx, groupUID); err != nil {
-				logger.Error(err, "Store.DeliveryGroup")
-				return err
-			}
-		}
 		moved, err := s.runRepositories(ctx, group)
 		if err != nil {
 			return err
 		}
-		if !gates && !resumed && !moved {
+		if !moved {
 			return nil
 		}
 	}
@@ -110,8 +92,7 @@ func (s *Service) pass(ctx context.Context, groupUID string, force bool) error {
 }
 
 // runRepositories advances every repository that has work, in parallel up to
-// the configured bound. Dependency order is enforced by gates, not by a
-// sequence here, so independent repositories never wait for each other.
+// the configured bound. Repositories are independent, so none waits for another.
 func (s *Service) runRepositories(ctx context.Context, group delivery.Group) (bool, error) {
 	var (
 		wg       sync.WaitGroup
@@ -142,25 +123,14 @@ func (s *Service) runRepositories(ctx context.Context, group delivery.Group) (bo
 	return moved, firstErr
 }
 
-// hasWork reports whether a repository can take a step now. Pull requests are
-// read only when their scheduled check is due.
+// hasWork reports whether a repository can take a step now.
 func (s *Service) hasWork(r delivery.RepositoryDelivery) bool {
 	switch r.Status {
-	case delivery.Pending, delivery.Preparing, delivery.Committing, delivery.Pushing, delivery.Merging:
+	case delivery.Pending, delivery.Preparing, delivery.Committing, delivery.Pushing:
 		return true
-	case delivery.PROpen, delivery.Verifying, delivery.ReadyToMerge:
-		return s.due(r)
 	default:
 		return false
 	}
-}
-
-func (s *Service) due(r delivery.RepositoryDelivery) bool {
-	if r.NextCheckAt == "" {
-		return true
-	}
-	at, err := time.Parse(time.RFC3339Nano, r.NextCheckAt)
-	return err != nil || !at.After(s.now())
 }
 
 // advance takes steps of one repository until it waits. Its state machine is
@@ -205,10 +175,6 @@ func (s *Service) step(ctx context.Context, g delivery.Group, r delivery.Reposit
 		return s.commit(ctx, g, r)
 	case delivery.Pushing:
 		return s.publish(ctx, g, r)
-	case delivery.PROpen, delivery.Verifying, delivery.ReadyToMerge:
-		return s.verify(ctx, g, r)
-	case delivery.Merging:
-		return s.merge(ctx, g, r)
 	default:
 		return stepResult{}, nil
 	}
@@ -233,22 +199,13 @@ func (s *Service) move(ctx context.Context, g delivery.Group, r delivery.Reposit
 	return updated, nil
 }
 
-func (s *Service) nextCheck(after time.Duration) *time.Time {
-	return pointer(s.now().Add(after))
-}
-
-// fail records a failed repository. It preserves what completed elsewhere and
-// clears any merge authorization: a retry needs a new one. A cancelled context
-// is a shutdown, not a failure of the delivery.
+// fail records a failed repository. It preserves what completed elsewhere. A
+// cancelled context is a shutdown, not a failure of the delivery.
 func (s *Service) fail(ctx context.Context, g delivery.Group, r delivery.RepositoryDelivery, class delivery.RecoveryClass, reason, next string) (stepResult, error) {
 	if err := ctx.Err(); err != nil {
 		return stepResult{}, err
 	}
-	set := delivery.Fields{
-		Recovery:            &delivery.Recovery{Class: class, Reason: reason, NextAction: next},
-		MergeAuthorizedHead: pointer(""),
-		NextCheckAt:         pointer(time.Time{}),
-	}
+	set := delivery.Fields{Recovery: &delivery.Recovery{Class: class, Reason: reason, NextAction: next}}
 	_, err := s.move(ctx, g, r, delivery.Failed, set, delivery.Event{Kind: "FAILED", Actor: delivery.ActorRuntime, Summary: reason})
 	return stepResult{moved: true}, err
 }
@@ -258,11 +215,7 @@ func (s *Service) block(ctx context.Context, g delivery.Group, r delivery.Reposi
 	if err := ctx.Err(); err != nil {
 		return stepResult{}, err
 	}
-	set := delivery.Fields{
-		Recovery:            &delivery.Recovery{Class: class, Reason: reason, NextAction: next},
-		MergeAuthorizedHead: pointer(""),
-		NextCheckAt:         pointer(time.Time{}),
-	}
+	set := delivery.Fields{Recovery: &delivery.Recovery{Class: class, Reason: reason, NextAction: next}}
 	_, err := s.move(ctx, g, r, delivery.Blocked, set, delivery.Event{Kind: "BLOCKED", Actor: delivery.ActorRuntime, Summary: reason})
 	return stepResult{moved: true}, err
 }
@@ -317,20 +270,8 @@ func (s *Service) finish(ctx context.Context, r delivery.RepositoryDelivery, kin
 	return nil
 }
 
-// start begins a pending repository. Under a policy that publishes nothing
-// remote, a repository waits until its upstream repositories were delivered:
-// that is the deterministic stage order. A pull request delivery opens its
-// pull requests at once, and its gates hold the merge instead.
+// start begins a pending repository under the group's policy.
 func (s *Service) start(ctx context.Context, g delivery.Group, r delivery.RepositoryDelivery) (stepResult, error) {
-	if !g.Policy.Remote() {
-		waiting, failedUpstream := upstreamWait(r)
-		if failedUpstream != "" {
-			return s.block(ctx, g, r, delivery.RecoveryWaiting, "Upstream repository "+failedUpstream+" failed. This delivery resumes when it is delivered.", "Recover the upstream repository first.")
-		}
-		if waiting {
-			return stepResult{}, nil
-		}
-	}
 	switch g.Policy {
 	case delivery.ExportPatches:
 		_, err := s.move(ctx, g, r, delivery.Preparing, delivery.Fields{}, delivery.Event{
@@ -349,22 +290,6 @@ func (s *Service) start(ctx context.Context, g delivery.Group, r delivery.Reposi
 	default:
 		return stepResult{}, nil
 	}
-}
-
-// upstreamWait reports whether an upstream gate is still pending, and the path
-// of an upstream whose delivery failed.
-func upstreamWait(r delivery.RepositoryDelivery) (bool, string) {
-	waiting := false
-	for _, gate := range r.Gates {
-		if gate.Kind != delivery.UpstreamMerge {
-			continue
-		}
-		if gate.Status == delivery.GateBlocked {
-			return true, gate.UpstreamPath
-		}
-		waiting = waiting || gate.Status != delivery.GatePassed
-	}
-	return waiting, ""
 }
 
 type exportIntent struct {
@@ -532,7 +457,7 @@ func (s *Service) openPullRequest(ctx context.Context, g delivery.Group, r deliv
 			Base:       r.TargetBranch,
 			Head:       r.DeliveryBranch,
 			Title:      g.Plan.Subject,
-			Body:       "Delivered by Agentic Engineering from the reviewed snapshot " + r.SnapshotCommit + ".\n\nThis draft is merged only after separate authorization of its exact head.",
+			Body:       "Delivered by Agentic Engineering from the reviewed snapshot " + r.SnapshotCommit + ".\n\nThis is a draft. Review, checks and merge happen on GitHub.",
 		}
 		pr, err = s.provider.CreateDraft(ctx, createRequest)
 		if err != nil {
@@ -551,16 +476,12 @@ func (s *Service) openPullRequest(ctx context.Context, g delivery.Group, r deliv
 	}
 	set := delivery.Fields{
 		PullRequest: &delivery.PullRequestRecord{Number: pr.Number, URL: pr.URL, Head: pr.Head},
-		CI:          pointer(delivery.Unknown),
-		Approvals:   pointer(delivery.Unknown),
-		Protection:  pointer(delivery.Unknown),
-		NextCheckAt: pointer(s.now()),
 		Recovery:    &delivery.Recovery{Class: delivery.RecoveryNone},
 	}
-	_, err = s.move(ctx, g, r, delivery.PROpen, set, delivery.Event{
+	_, err = s.move(ctx, g, r, delivery.Completed, set, delivery.Event{
 		Kind:    "PR_OPENED",
 		Actor:   delivery.ActorRuntime,
-		Summary: fmt.Sprintf("Opened draft pull request #%d.", pr.Number),
+		Summary: fmt.Sprintf("Opened draft pull request #%d: %s", pr.Number, pr.URL),
 	})
-	return stepResult{moved: true, again: err == nil}, err
+	return stepResult{moved: true}, err
 }

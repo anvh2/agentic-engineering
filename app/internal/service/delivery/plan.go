@@ -84,7 +84,7 @@ func (s *Service) build(ctx context.Context, in deliveryapi.PlanInput, policy de
 			blockers = append(blockers, s.remoteBlockers(ctx, changed, target)...)
 		}
 	}
-	plan, err := delivery.BuildPlan(policy, subject(in), repositories, in.Linked, in.Dependencies)
+	plan, err := delivery.BuildPlan(policy, subject(in), repositories, in.Linked)
 	if err != nil {
 		logger.Error(err, "delivery.BuildPlan")
 		return delivery.Plan{}, nil, errors.Join(erp.DeliveryInvalid, err)
@@ -161,37 +161,28 @@ func (s *Service) Prepare(ctx context.Context, in deliveryapi.PlanInput, choice 
 		return erp.DeliveryPlanChanged
 	}
 	authorization := delivery.RemoteNone
-	dependencyConfirmed := ""
 	if choice.Policy.Remote() {
 		if !choice.RemoteAuthorized {
 			return erp.DeliveryNotAuthorized
 		}
-		if len(plan.Dependencies) > 0 && !choice.DependencyConfirmed {
-			return errors.Join(erp.DeliveryInvalid, errors.New("confirm the dependency plan"))
-		}
 		authorization = delivery.RemotePushAndDraftPR
-		if choice.DependencyConfirmed {
-			dependencyConfirmed = s.now().UTC().Format("2006-01-02T15:04:05Z")
-		}
 	}
 	group := delivery.Group{
-		UID:                   uuid.NewString(),
-		IssueUID:              in.IssueUID,
-		ProjectID:             in.ProjectID,
-		Attempt:               in.Attempt,
-		Policy:                choice.Policy,
-		PlanRevision:          plan.Revision,
-		Plan:                  plan,
-		RemoteAuthorization:   authorization,
-		DependencyConfirmedAt: dependencyConfirmed,
-		Note:                  strings.TrimSpace(choice.Note),
+		UID:                 uuid.NewString(),
+		IssueUID:            in.IssueUID,
+		ProjectID:           in.ProjectID,
+		Attempt:             in.Attempt,
+		Policy:              choice.Policy,
+		PlanRevision:        plan.Revision,
+		Plan:                plan,
+		RemoteAuthorization: authorization,
+		Note:                strings.TrimSpace(choice.Note),
 	}
 	for _, repository := range plan.Repositories {
 		planned := delivery.RepositoryDelivery{
 			UID:            uuid.NewString(),
 			RepositoryID:   repository.ID,
 			Path:           repository.Path,
-			Stage:          plan.Stage(repository.ID),
 			BaseCommit:     repository.BaseCommit,
 			SnapshotCommit: repository.SnapshotCommit,
 			PatchSHA256:    repository.PatchSHA256,

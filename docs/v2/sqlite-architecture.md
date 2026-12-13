@@ -4,7 +4,7 @@ Status: 2026-12-13, schema version 55. SQLite and DuckDB stay separate stores; t
 
 ## Sources and method
 
-- **Schema.** A clean database has exactly the 22 business tables below, plus `schema_migrations` and `sqlite_sequence` (`app/internal/store/sqlite/migrate_test.go`, for a clean install and for upgrades from versions 43 to 54).
+- **Schema.** A clean database has exactly the 22 business tables below, plus `schema_migrations` and `sqlite_sequence` (`app/internal/store/sqlite/migrate_test.go`, for a clean install and for upgrades from versions 43 to 55).
 - **Upgrade evidence.** Migration tests use synthetic databases in temporary directories. An upgrade was also run on a private copy of the owner's database; the owner's database itself was not touched.
 - **Earlier measurements.** Sizes, row counts and the checks behind migrations 041 and 042 were taken on copies of the owner's database at versions 40 to 42. The full version-42 inventory is in git history.
 - **No table count target.** The Owner's brief of 2026-12-13 (Product & Architecture Simplification) replaced the earlier rule of typed tables only: a type discriminator, a polymorphic reference, a bounded JSON column or a key-value row is accepted where it removes a table without hiding a query the application needs. The number follows from the entities.
@@ -44,7 +44,7 @@ erDiagram
     deliveries ||--o{ delivery_events : "history"
 ```
 
-`projects`, `agents`, `roles`, `settings` and `knowledge` have no other table pointing at them by key: `roles.skill_exclusions`, `settings.value` and `knowledge.content` are JSON documents, and `delivery_repositories.gates` and `.operations` are JSON columns of their row.
+`projects`, `agents`, `roles`, `settings` and `knowledge` have no other table pointing at them by key: `roles.skill_exclusions`, `settings.value` and `knowledge.content` are JSON documents, and `delivery_repositories.operations` is a JSON column of its row.
 
 - **Issue.** The requirements and the assignment (ADR-014).
 - **Execution.** The lifecycle. Its checkpoint is the durable state of the issue workflow.
@@ -65,7 +65,7 @@ erDiagram
 | Inputs of the bootstrap | `executions.context_snapshots` | None |
 | Turn, usage | `execution_turns`, `usage` (one row per turn or per chat reply; `NULL` is unreported, never zero) | Checkpoint `view.runs` (display); DuckDB `usage_records` holds request-level telemetry and is not used for budget enforcement |
 | Review verdict | the `REVIEW` message in `messages` | None |
-| Delivery state | `deliveries`, `delivery_repositories` (with its gates and operation ledger) | `delivery_events` is history |
+| Delivery state | `deliveries`, `delivery_repositories` (with its operation ledger) | `delivery_events` is history |
 | Settings | `settings` (`desktop`, `harness_paths`, `selected_project`) | None |
 
 ## 4. Table inventory
@@ -78,13 +78,13 @@ erDiagram
 | Work | `issues`, `issue_comments`, `issue_activities` | |
 | Collaboration | `conversations`, `messages` | Issue, agent and harness scopes through `ref_source`/`ref_id`; reviews and deliveries live on the message |
 | Execution | `executions`, `execution_attempts`, `execution_events`, `execution_participants`, `execution_sessions`, `execution_turns` | |
-| Delivery | `deliveries`, `delivery_repositories`, `delivery_events` | Gates and the operation ledger are bounded JSON columns of the repository delivery, written in the transaction that changes it |
+| Delivery | `deliveries`, `delivery_repositories`, `delivery_events` | A delivery ends at the draft pull request. The operation ledger is a bounded JSON column of the repository delivery, written in the transaction that changes it |
 | Observability | `usage` | One table for working and Direct Chat usage |
 | Configuration | `settings` | `key`, JSON `value`; one typed Go struct per key |
 
 The store is one Go package on purpose: saving an execution writes the execution, its attempt, the delivery activation, the issue conversation, the issue status and its history in one transaction ([ADR-018](decisions.md)). Ownership is by file.
 
-### Migrations 043 to 055
+### Migrations 043 to 056
 
 | Migration | Change |
 |---|---|
@@ -101,8 +101,9 @@ The store is one Go package on purpose: saving an execution writes the execution
 | 053 | `role_skill_preferences` becomes `roles.skill_exclusions`; `global_knowledge` and `knowledge_source` become one `knowledge` table |
 | 054 | `issue_conversations`, `chat_conversations`, `chat_messages`, `reviews`, `message_deliveries`, `chat_usage` and `usage_records` become `conversations`, `messages` and `usage`; four triggers guard the polymorphic reference |
 | 055 | `delivery_gates` and `delivery_operations` become JSON columns of `delivery_repositories`; `delivery_groups` and `repository_deliveries` are renamed `deliveries` and `delivery_repositories` |
+| 056 | Delivery ends at the draft pull request (Owner decision, 2026-12-13). The gates, stage, CI, approval, protection, merge and next-check columns and `projects.delivery_dependencies` are dropped. A repository that was `PR_OPEN`, `VERIFYING`, `READY_TO_MERGE` or `MERGING` becomes `COMPLETED`; one that waited on an upstream becomes `PENDING`; the `MERGE` operation leaves the ledger; a delivery that completes this way completes its group and moves its `IN_REVIEW` issue to `DONE`, with an activity row. A `DELIVERY_SIMPLIFIED` event records each remapped repository |
 
-Migrations 052 to 055 each abort, inside the upgrade transaction, when a guard table finds that a row would be lost. The Owner's brief of 2026-12-13 approved these consolidations; the 32-table schema they replace was a result of the earlier typed-tables-only rule.
+Migrations 052 to 056 each abort, inside the upgrade transaction, when a guard table finds that a row would be lost. The Owner's brief of 2026-12-13 approved these consolidations; the 32-table schema they replace was a result of the earlier typed-tables-only rule.
 
 ### Upgrade safety
 

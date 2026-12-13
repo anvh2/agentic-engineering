@@ -1,6 +1,6 @@
 // Package remote is the boundary to the hosting provider of a delivered
-// repository: opening a draft pull request, reading what the provider knows
-// about its exact head, and merging that head. Adapters return errors with
+// repository: finding and opening its draft pull request. Review, checks and
+// merge are left to the provider. Adapters return errors with
 // context and never log them; the delivery service logs once (GO-11).
 package remote
 
@@ -58,7 +58,7 @@ func ParseRepository(raw string) (Repository, error) {
 type State string
 
 const (
-	// Open can still be merged.
+	// Open is not closed or merged yet.
 	Open State = "OPEN"
 	// Merged was merged.
 	Merged State = "MERGED"
@@ -66,41 +66,15 @@ const (
 	Closed State = "CLOSED"
 )
 
-// Evidence values reported for the exact head. NONE means the provider
-// reported no check at all, which is not a pass.
-const (
-	CIPassed  = "PASSED"
-	CIFailed  = "FAILED"
-	CIPending = "PENDING"
-	CINone    = "NONE"
-
-	Satisfied         = "SATISFIED"
-	Pending           = "PENDING"
-	ChangesRequested  = "CHANGES_REQUESTED"
-	Blocked           = "BLOCKED"
-	protectionUnknown = "UNKNOWN"
-)
-
 // PullRequest is the provider's record of one pull request.
 type PullRequest struct {
-	Number      int
-	URL         string
-	Head        string // the exact head commit
-	HeadBranch  string
-	BaseBranch  string
-	State       State
-	Draft       bool
-	MergeCommit string
-}
-
-// Status is what the provider reports for a pull request's exact head.
-type Status struct {
-	PullRequest
-	CI         string
-	Approvals  string
-	Protection string
-	// Detail explains a gate that is not satisfied, without secrets.
-	Detail string
+	Number     int
+	URL        string
+	Head       string // the exact head commit
+	HeadBranch string
+	BaseBranch string
+	State      State
+	Draft      bool
 }
 
 // CreateRequest opens a draft pull request from an already pushed branch.

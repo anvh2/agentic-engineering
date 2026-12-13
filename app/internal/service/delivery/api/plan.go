@@ -23,10 +23,8 @@ type PlanInput struct {
 	ProjectID    string
 	Attempt      int
 	Repositories []ChangedRepository
-	// Linked are the project's repository keys; Dependencies are its declared
-	// repository dependencies.
-	Linked       []string
-	Dependencies []delivery.Dependency
+	// Linked are the project's repository keys.
+	Linked []string
 }
 
 // Choice is what the Director decided in the acceptance dialog.
@@ -36,6 +34,5 @@ type Choice struct {
 	// PlanRevision is the revision of the plan the Director reviewed.
 	PlanRevision string
 	// RemoteAuthorized allows the push and draft pull requests, not merges.
-	RemoteAuthorized    bool
-	DependencyConfirmed bool
+	RemoteAuthorized bool
 }

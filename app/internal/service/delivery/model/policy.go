@@ -1,7 +1,8 @@
 // Package delivery is the domain model of Delivery Management: how one
 // accepted execution attempt leaves the isolated workspaces. Acceptance and
 // delivery are separate lifecycles. An attempt owns one Group, and the Group
-// owns one RepositoryDelivery per changed repository.
+// owns one RepositoryDelivery per changed repository. Delivery ends at a draft
+// pull request: review, CI and merge belong to the hosting provider.
 package delivery
 
 // Policy says what an accepted execution must do before its issue is Done.
@@ -14,8 +15,7 @@ const (
 	ExportPatches Policy = "EXPORT_PATCHES"
 	// LocalCommits commits the reviewed change on a dedicated delivery branch.
 	LocalCommits Policy = "LOCAL_COMMITS"
-	// PullRequests pushes the delivery branch, opens a draft pull request and,
-	// after separate authorization, merges it.
+	// PullRequests pushes the delivery branch and opens a draft pull request.
 	PullRequests Policy = "PULL_REQUESTS"
 )
 
@@ -40,12 +40,9 @@ const (
 	Push OperationKind = "PUSH"
 	// CreatePullRequest opens the draft pull request.
 	CreatePullRequest OperationKind = "CREATE_PR"
-	// Merge merges the pull request at its exact reviewed head.
-	Merge OperationKind = "MERGE"
 )
 
 // Operations lists the steps a policy runs before a repository can complete.
-// Merge is excluded: it only ever runs on a separate authorization.
 func (p Policy) Operations() []OperationKind {
 	switch p {
 	case ExportPatches:

@@ -93,11 +93,10 @@ type Options struct {
 }
 
 // Delivery names the boundaries of Delivery Management. A nil Git is the real
-// Git; the provider and registry are always supplied, never a real remote.
+// Git; the provider is always supplied, never a real remote.
 type Delivery struct {
 	Git      delivery.Git
 	Provider delivery.Provider
-	Registry delivery.Registry
 }
 
 // KnowledgeDoc is one document of a fixture knowledge pack.
@@ -321,7 +320,6 @@ func (f *Fixture) start(t *testing.T) {
 			Store:    f.DB,
 			Git:      git,
 			Provider: d.Provider,
-			Registry: d.Registry,
 			PatchDir: filepath.Join(f.Dir, "evidence"),
 			Log:      log,
 		}

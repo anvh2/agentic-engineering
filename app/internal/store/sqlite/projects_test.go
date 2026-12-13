@@ -75,7 +75,7 @@ func TestWorkingProjectsPersistSharedRepositoriesAndPrimarySelection(t *testing.
 	}
 }
 
-func TestWorkingProjectsPersistTheDeliveryDefaultAndDependencies(t *testing.T) {
+func TestWorkingProjectsPersistTheDeliveryDefault(t *testing.T) {
 	ctx := context.Background()
 	db, err := OpenStore(ctx, filepath.Join(t.TempDir(), "projects.sqlite"), DefaultConfig())
 	if err != nil {
@@ -93,13 +93,6 @@ func TestWorkingProjectsPersistTheDeliveryDefaultAndDependencies(t *testing.T) {
 		Name:           "First",
 		Repositories:   []projectmodel.Repository{lib, api},
 		DeliveryPolicy: delivery.PullRequests,
-		DeliveryDependencies: []delivery.Dependency{{
-			Upstream:   "lib",
-			Downstream: "api",
-			Kinds:      []delivery.GateKind{delivery.UpstreamMerge, delivery.PackagePublished},
-			Module:     "example.com/lib",
-			Version:    "v1.2.3",
-		}},
 	}
 	plain := projectmodel.Project{ID: "project-2", Name: "Second"}
 	if err := db.SaveWorkingProjects(ctx, []projectmodel.Project{project, plain}); err != nil {
@@ -109,16 +102,15 @@ func TestWorkingProjectsPersistTheDeliveryDefaultAndDependencies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if saved.DeliveryPolicy != delivery.PullRequests || len(saved.DeliveryDependencies) != 1 ||
-		saved.DeliveryDependencies[0].Upstream != "lib" || saved.DeliveryDependencies[0].Version != "v1.2.3" {
-		t.Fatalf("delivery configuration = %q %+v", saved.DeliveryPolicy, saved.DeliveryDependencies)
+	if saved.DeliveryPolicy != delivery.PullRequests {
+		t.Fatalf("delivery policy = %q", saved.DeliveryPolicy)
 	}
 	defaulted, err := db.WorkingProject(ctx, plain.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if defaulted.DeliveryPolicy != delivery.KeepIsolated || defaulted.DeliveryDependencies == nil || len(defaulted.DeliveryDependencies) != 0 {
-		t.Fatalf("a project without a choice must default to the policy that publishes nothing: %q %+v", defaulted.DeliveryPolicy, defaulted.DeliveryDependencies)
+	if defaulted.DeliveryPolicy != delivery.KeepIsolated {
+		t.Fatalf("a project without a choice must default to the policy that publishes nothing: %q", defaulted.DeliveryPolicy)
 	}
 	project.DeliveryPolicy = "FORCE_PUSH"
 	if err := db.SaveWorkingProjects(ctx, []projectmodel.Project{project}); err == nil {

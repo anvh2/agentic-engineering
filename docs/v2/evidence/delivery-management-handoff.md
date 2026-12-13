@@ -3,6 +3,8 @@
 Branch `feat/v2-runtime-efficiency-observability`, PR #83. Issues #102, #103, #104 and #105.
 Written 2026-12-06. UI handover baseline: `3e8534f`.
 
+> **Superseded in part, 2026-12-13.** The Owner simplified delivery (ADR-018, migration 056): it now ends at the draft pull request. Package and version gates, the registry check, dependency ordering, merge from the application, `Refresh` and CI/approval polling described below were removed. This file is the record of the original build; the current design is in `docs/v2/decisions.md` and `docs/v2/sqlite-architecture.md`.
+
 This records what was built, how it fits together, what was verified and what was not, and what the owner must still
 accept on the desktop. Repository evidence wins over this document: check the commits named here before relying on a
 claim.
