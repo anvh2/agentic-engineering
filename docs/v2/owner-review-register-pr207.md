@@ -217,3 +217,7 @@ The schema change is a big bang: the Owner allows discarding old rows, and every
 - **Executed (this checkout, uncommitted fixes included):** `gofmt` and `go vet` (default, `agentmock`, `nativeacceptance`) clean; `go test -race -count=1 ./...` passes for every package; the three that exceeded the default 10 min timeout under parallel load (`internal/store/sqlite`, `tests/execution`) were re-run with `-timeout 30m` and pass, `tests/acceptance` passes after the race fix; frontend `typecheck`, `build`, 22 tests pass.
 - **Native, authenticated, light (2 rounds, one tiny shell fixture, `AE_M1_LIVE=1`, authorized by the Owner for this session):** Claude implements and Codex reviews (88 s), Codex implements and Claude reviews (47 s). Both reached `IN_REVIEW` with two `SUCCEEDED` turns, one usage row each, the fixture changed as asked with `HEAD` unchanged, no leftover native processes. The stale `nativeacceptance` test was ported to the current models (database file `collaboration.sqlite`). This does not cover Benchmark V1.1, resume across restart, or review rejection with real agents: UNVERIFIED.
 - **Recommendation:** CORRECT.
+
+## QA and release qualification
+
+An independent QA pass over the committed revision `035bff08199a` is in [qa-pr207/](qa-pr207/README.md): test strategy, inventory, traceability, stress report, native acceptance, defect register (three races and one provider-limit defect fixed), value assessment, database assessment, packaging and the release verdicts.
