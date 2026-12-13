@@ -45,11 +45,11 @@ The desktop app ran with scripted agents (`-tags agentmock`, no native process a
 
 Not exercised: a native Claude or Codex turn, pull request delivery (needs a remote), Jira and GitHub import (marked "Coming soon").
 
-A production `wails build` on macOS starts on an empty data directory at schema 50 with a clean integrity and foreign key check.
+A production `wails build` on macOS starts on an empty data directory at the current schema with a clean integrity and foreign key check (see Final verification).
 
 ## Upgrade from a released database
 
-A private copy of a schema 37 database was upgraded to 50 with the final code: integrity check `ok`, no foreign key violation, and every compared table matched the original. The copy, its counts and its report stay outside the repository. The original file was not opened and its checksum did not change. Failure and recovery (process killed during the upgrade, restore from the snapshot) were exercised on copies with the code of `e8c8828d`; the later changes to migrations 044–050 are comments only.
+A private copy of a schema 37 database was upgraded to 51 with the final code: integrity check `ok`, no foreign key violation, and every compared table matched the original. The copy, its counts and its report stay outside the repository. The original file was not opened and its checksum did not change. Failure and recovery (process killed during the upgrade, restore from the snapshot) were exercised on copies with the code of `e8c8828d`; later migrations were checked with synthetic databases.
 
 ## Observed and left as they are
 
@@ -62,4 +62,19 @@ Open decisions are listed under "Open, needs the owner" in [system-baseline.md](
 
 ## Final verification
 
-Recorded in the pull request for the exact head commit.
+Head `5e906589` (the later commits change documents only). Run on the Owner's MacBook unless stated.
+
+| Check | Result |
+| --- | --- |
+| `gofmt`, `go vet` (default, `integration duckdbintegration`, `agentmock` tags), `golangci-lint` | PASSED, 0 issues |
+| `go generate ./...` | PASSED: reproduces every committed generated file |
+| `go test -race` over all packages, plain and with `integration duckdbintegration`, and `tests/execution` (1,454 s) | PASSED |
+| `agentmock` isolation and `cmd` mock tests with `-race` | PASSED |
+| Frontend `npm run typecheck`, `npm test` (23 of 23), `npm run build` | PASSED; no lint is configured |
+| Fresh install: production `wails build`, empty isolated data directory | PASSED: schema 51 in 1.2 s, integrity and foreign keys clean, about 143 MiB resident and 0 % CPU when idle |
+| Upgrade 37 to 51 on a private copy of a released database | PASSED: integrity `ok`, 0 foreign key violations, every compared table equal (repositories, projects, links, issues, agents, effort, chat, roles, comments, activities, executions); the report counts only what the approved removal covers |
+| Upgrade failure and crash recovery | PASSED earlier with the code of `e8c8828d` (60 `kill -9` runs); migrations 048 to 051 run in the same all-or-nothing path and are covered by synthetic upgrade tests; not repeated with real binaries |
+| CI on the exact head | PASSED: 18 jobs, run 49057875240 |
+| Scripted-agent workflows through the interface | UNVERIFIED for this head; they ran as Go suites, and the interface was last driven before the key and enum changes |
+| Startup and memory against `master` | UNVERIFIED: measured on this head only |
+| Native acceptance (Claude, Codex, on-demand knowledge in Chat, remote delivery) | BLOCKED on the Owner's budget: [plan](native-acceptance-plan.md) |
