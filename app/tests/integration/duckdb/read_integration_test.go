@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
+
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 	fixtures "github.com/anvh2/agentic-engineering/app/tests/fixtures/observability"
@@ -34,7 +36,7 @@ func openStore(t *testing.T) *duckdb.Store {
 func TestReaderMergesOutcomesAndKeepsMissingTelemetryHonest(t *testing.T) {
 	ctx := t.Context()
 	store := openStore(t)
-	if _, err := store.GetTrace(ctx, "execution-1", 1); !errors.Is(err, observability.ErrTraceNotFound) {
+	if _, err := store.GetTrace(ctx, "execution-1", 1); !errors.Is(err, observabilityapi.ErrTraceNotFound) {
 		t.Fatalf("empty store must report not found, got %v", err)
 	}
 	batch := fixtures.EvidenceBatch()
@@ -54,7 +56,7 @@ func TestReaderMergesOutcomesAndKeepsMissingTelemetryHonest(t *testing.T) {
 	ended := batch.Trace.StartedAt.Add(5 * time.Second)
 	duration := int64(4000)
 	final := batch
-	final.SpanOutcomes = []observability.SpanOutcome{{
+	final.SpanOutcomes = []observabilityapi.SpanOutcome{{
 		UID:        "outcome-span-1",
 		SpanUID:    "span-1",
 		Status:     observability.SpanStatusFailed,
@@ -62,7 +64,7 @@ func TestReaderMergesOutcomesAndKeepsMissingTelemetryHonest(t *testing.T) {
 		DurationMS: &duration,
 		Attributes: map[string]string{"error_code": "ERR_X"},
 	}}
-	final.TraceOutcome = &observability.TraceOutcome{
+	final.TraceOutcome = &observabilityapi.TraceOutcome{
 		UID:     "outcome-trace",
 		Status:  observability.TraceStatusFailed,
 		EndedAt: ended,
@@ -86,7 +88,7 @@ func TestReaderMergesOutcomesAndKeepsMissingTelemetryHonest(t *testing.T) {
 		t.Fatalf("evidence lists incomplete: %+v", got)
 	}
 	conflict := final
-	conflict.SpanOutcomes = []observability.SpanOutcome{{UID: "outcome-other", SpanUID: "span-1", Status: observability.SpanStatusSucceeded, EndedAt: ended}}
+	conflict.SpanOutcomes = []observabilityapi.SpanOutcome{{UID: "outcome-other", SpanUID: "span-1", Status: observability.SpanStatusSucceeded, EndedAt: ended}}
 	if err := store.Ingest(ctx, conflict); err == nil {
 		t.Fatal("a second outcome for one span must be rejected")
 	}

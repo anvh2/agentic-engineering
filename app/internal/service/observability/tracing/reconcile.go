@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"time"
 
+	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
+
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
 type Lookup interface {
-	FindAttempt(ctx context.Context, executionUID string, attempt int) (observability.ResumePoint, bool, error)
+	FindAttempt(ctx context.Context, executionUID string, attempt int) (observabilityapi.ResumePoint, bool, error)
 }
 
 type Unfinalized interface {
@@ -43,8 +45,8 @@ func (r *Recorder) Reconcile(ctx context.Context, source Unfinalized, resolve Re
 			continue
 		}
 		a := &Attempt{recorder: r, trace: trace}
-		a.submit(observability.Batch{
-			TraceOutcome: &observability.TraceOutcome{
+		a.submit(observabilityapi.Batch{
+			TraceOutcome: &observabilityapi.TraceOutcome{
 				UID:     uid("outcome", trace.UID),
 				Status:  status,
 				EndedAt: lostAttemptEnd(trace),

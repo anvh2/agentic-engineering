@@ -7,16 +7,17 @@ import (
 	"testing"
 	"time"
 
+	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
+
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
 type brokenStore struct{ calls atomic.Int64 }
 
-func (b *brokenStore) Ingest(context.Context, observability.Batch) error {
+func (b *brokenStore) Ingest(context.Context, observabilityapi.Batch) error {
 	b.calls.Add(1)
 	return errors.New("observability store unavailable")
 }
@@ -67,7 +68,7 @@ func TestRound7FullQueueDropsTelemetryNotTheExecution(t *testing.T) {
 
 type gatedStore struct{ gate chan struct{} }
 
-func (g *gatedStore) Ingest(ctx context.Context, _ observability.Batch) error {
+func (g *gatedStore) Ingest(ctx context.Context, _ observabilityapi.Batch) error {
 	select {
 	case <-g.gate:
 		return nil

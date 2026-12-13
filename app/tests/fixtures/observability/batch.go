@@ -3,11 +3,13 @@ package observability
 import (
 	"time"
 
+	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
+
 	models "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
-func Batch() models.Batch {
-	return models.Batch{
+func Batch() observabilityapi.Batch {
+	return observabilityapi.Batch{
 		Trace: models.Trace{
 			UID:          "e9eb6e93-bdfc-4359-b022-7400939734c5",
 			TraceID:      "0123456789abcdef0123456789abcdef",
@@ -31,7 +33,7 @@ func Batch() models.Batch {
 	}
 }
 
-func EvidenceBatch() models.Batch {
+func EvidenceBatch() observabilityapi.Batch {
 	b := Batch()
 	at := b.Trace.StartedAt
 	b.Agents = []models.TraceAgent{{

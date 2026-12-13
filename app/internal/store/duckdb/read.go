@@ -9,6 +9,8 @@ import (
 	"maps"
 	"time"
 
+	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
+
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
@@ -25,9 +27,9 @@ const summarySelect = `SELECT t.uid, t.trace_id, t.project_uid, t.issue_uid, t.e
 	t.id
 	FROM traces t LEFT JOIN trace_outcomes o ON o.trace_id = t.id`
 
-func scanSummary(row interface{ Scan(...any) error }) (observability.TraceSummary, int64, error) {
+func scanSummary(row interface{ Scan(...any) error }) (observabilityapi.TraceSummary, int64, error) {
 	var (
-		summary observability.TraceSummary
+		summary observabilityapi.TraceSummary
 		ended   sql.NullTime
 		id      int64
 	)
@@ -44,7 +46,7 @@ func scanSummary(row interface{ Scan(...any) error }) (observability.TraceSummar
 	return summary, id, nil
 }
 
-func (s *Store) ListTraces(ctx context.Context, issueUID string, limit int) ([]observability.TraceSummary, error) {
+func (s *Store) ListTraces(ctx context.Context, issueUID string, limit int) ([]observabilityapi.TraceSummary, error) {
 	if limit < 1 || limit > maxReadAttempts {
 		return nil, fmt.Errorf("invalid trace page limit %d", limit)
 	}
@@ -53,7 +55,7 @@ func (s *Store) ListTraces(ctx context.Context, issueUID string, limit int) ([]o
 		return nil, fmt.Errorf("list traces: %w", err)
 	}
 	type item struct {
-		summary observability.TraceSummary
+		summary observabilityapi.TraceSummary
 		id      int64
 	}
 	var items []item
@@ -67,7 +69,7 @@ func (s *Store) ListTraces(ctx context.Context, issueUID string, limit int) ([]o
 	if err := closeRowsWithError(rows.Err(), rows); err != nil {
 		return nil, err
 	}
-	result := make([]observability.TraceSummary, 0, len(items))
+	result := make([]observabilityapi.TraceSummary, 0, len(items))
 	for _, it := range items {
 		it.summary.Usage, err = s.usageTotals(ctx, it.id)
 		if err != nil {
@@ -78,11 +80,11 @@ func (s *Store) ListTraces(ctx context.Context, issueUID string, limit int) ([]o
 	return result, nil
 }
 
-func (s *Store) GetTrace(ctx context.Context, executionUID string, attempt int) (observability.TraceDetail, error) {
-	var detail observability.TraceDetail
+func (s *Store) GetTrace(ctx context.Context, executionUID string, attempt int) (observabilityapi.TraceDetail, error) {
+	var detail observabilityapi.TraceDetail
 	summary, id, err := scanSummary(s.database.QueryRowContext(ctx, summarySelect+` WHERE t.execution_uid = ? AND t.attempt = ?`, executionUID, attempt))
 	if errors.Is(err, sql.ErrNoRows) {
-		return detail, observability.ErrTraceNotFound
+		return detail, observabilityapi.ErrTraceNotFound
 	}
 	if err != nil {
 		return detail, fmt.Errorf("read trace: %w", err)
@@ -91,7 +93,7 @@ func (s *Store) GetTrace(ctx context.Context, executionUID string, attempt int) 
 		return detail, err
 	}
 	detail.Summary = summary
-	readers := []func(context.Context, int64, *observability.TraceDetail) (bool, error){
+	readers := []func(context.Context, int64, *observabilityapi.TraceDetail) (bool, error){
 		s.readSpans, s.readEvents, s.readUsage, s.readContext, s.readAgents, s.readTurns,
 		s.readKnowledge, s.readAcceptance, s.readDelivery, s.readConfigurations, s.readBudgets,
 	}
@@ -99,7 +101,7 @@ func (s *Store) GetTrace(ctx context.Context, executionUID string, attempt int) 
 	for i, read := range readers {
 		truncated, err := read(ctx, id, &detail)
 		if err != nil {
-			return observability.TraceDetail{}, fmt.Errorf("read trace %s: %w", names[i], err)
+			return observabilityapi.TraceDetail{}, fmt.Errorf("read trace %s: %w", names[i], err)
 		}
 		if truncated {
 			detail.Truncated = append(detail.Truncated, names[i])
@@ -108,9 +110,9 @@ func (s *Store) GetTrace(ctx context.Context, executionUID string, attempt int) 
 	return detail, nil
 }
 
-func (s *Store) usageTotals(ctx context.Context, traceID int64) (observability.UsageTotals, error) {
+func (s *Store) usageTotals(ctx context.Context, traceID int64) (observabilityapi.UsageTotals, error) {
 	var (
-		totals                                   observability.UsageTotals
+		totals                                   observabilityapi.UsageTotals
 		uncached, read, creation, out, reasoning sql.NullInt64
 		cost                                     sql.NullInt64
 		simulated                                int64
@@ -147,7 +149,7 @@ func decodeAttributes(raw string) (map[string]string, error) {
 	return values, nil
 }
 
-func (s *Store) readSpans(ctx context.Context, id int64, d *observability.TraceDetail) (bool, error) {
+func (s *Store) readSpans(ctx context.Context, id int64, d *observabilityapi.TraceDetail) (bool, error) {
 	rows, err := s.database.QueryContext(ctx, `SELECT s.uid, COALESCE(p.uid, ''), s.name, s.kind,
 		COALESCE(o.status, CASE WHEN t.finalized THEN 'UNAVAILABLE' ELSE s.status END), s.source, s.started_at, COALESCE(o.ended_at, s.ended_at),
 		COALESCE(o.duration_ms, s.duration_ms), CAST(s.attributes AS VARCHAR), CAST(o.attributes AS VARCHAR)
@@ -198,7 +200,7 @@ func truncate[T any](list *[]T, limit int) bool {
 	return true
 }
 
-func (s *Store) readEvents(ctx context.Context, id int64, d *observability.TraceDetail) (bool, error) {
+func (s *Store) readEvents(ctx context.Context, id int64, d *observabilityapi.TraceDetail) (bool, error) {
 	rows, err := s.database.QueryContext(ctx, `SELECT e.uid, s.uid, e.name, e.occurred_at, e.source, CAST(e.attributes AS VARCHAR)
 		FROM span_events e JOIN spans s ON s.id = e.span_id WHERE e.trace_id = ? ORDER BY e.occurred_at, e.id LIMIT ?`, id, maxReadRows+1)
 	if err != nil {
@@ -221,7 +223,7 @@ func (s *Store) readEvents(ctx context.Context, id int64, d *observability.Trace
 	return truncate(&d.Events, maxReadRows), closeRowsWithError(rows.Err(), rows)
 }
 
-func (s *Store) readUsage(ctx context.Context, id int64, d *observability.TraceDetail) (bool, error) {
+func (s *Store) readUsage(ctx context.Context, id int64, d *observabilityapi.TraceDetail) (bool, error) {
 	rows, err := s.database.QueryContext(ctx, `SELECT u.uid, s.uid, u.provider, COALESCE(u.provider_request_id, ''), u.model, u.observed_at,
 		u.uncached_input_tokens, u.cache_read_tokens, u.cache_creation_tokens, u.output_tokens, u.reasoning_tokens,
 		u.cost_microusd, u.cost_kind FROM usage_records u JOIN spans s ON s.id = u.span_id
@@ -247,7 +249,7 @@ func (s *Store) readUsage(ctx context.Context, id int64, d *observability.TraceD
 	return truncate(&d.Usage, maxReadRows), closeRowsWithError(rows.Err(), rows)
 }
 
-func (s *Store) readContext(ctx context.Context, id int64, d *observability.TraceDetail) (bool, error) {
+func (s *Store) readContext(ctx context.Context, id int64, d *observabilityapi.TraceDetail) (bool, error) {
 	rows, err := s.database.QueryContext(ctx, `SELECT c.uid, COALESCE(s.uid, ''), c.component_key, c.kind, COALESCE(c.action_v2, c.action),
 		COALESCE(c.load_policy, ''), COALESCE(c.version, ''), COALESCE(c.content_sha256, ''), c.content_bytes, c.estimated_tokens,
 		COALESCE(c.selection_reason, ''), c.occurred_at, c.source
@@ -272,7 +274,7 @@ func (s *Store) readContext(ctx context.Context, id int64, d *observability.Trac
 	return truncate(&d.Context, maxReadRows), closeRowsWithError(rows.Err(), rows)
 }
 
-func (s *Store) readAgents(ctx context.Context, id int64, d *observability.TraceDetail) (bool, error) {
+func (s *Store) readAgents(ctx context.Context, id int64, d *observabilityapi.TraceDetail) (bool, error) {
 	rows, err := s.database.QueryContext(ctx, `SELECT uid, agent_uid, role, harness, captured_at FROM trace_agents WHERE trace_id = ? ORDER BY id LIMIT ?`, id, maxReadRows+1)
 	if err != nil {
 		return false, err
@@ -288,7 +290,7 @@ func (s *Store) readAgents(ctx context.Context, id int64, d *observability.Trace
 	return truncate(&d.Agents, maxReadRows), closeRowsWithError(rows.Err(), rows)
 }
 
-func (s *Store) readTurns(ctx context.Context, id int64, d *observability.TraceDetail) (bool, error) {
+func (s *Store) readTurns(ctx context.Context, id int64, d *observabilityapi.TraceDetail) (bool, error) {
 	rows, err := s.database.QueryContext(ctx, `SELECT t.uid, a.uid, s.uid, t.ordinal, t.phase, t.status, t.started_at, t.ended_at
 		FROM agent_turns t JOIN trace_agents a ON a.id = t.trace_agent_id JOIN spans s ON s.id = t.span_id
 		WHERE a.trace_id = ? ORDER BY t.started_at, t.id LIMIT ?`, id, maxReadRows+1)
@@ -313,7 +315,7 @@ func (s *Store) readTurns(ctx context.Context, id int64, d *observability.TraceD
 	return truncate(&d.Turns, maxReadRows), closeRowsWithError(rows.Err(), rows)
 }
 
-func (s *Store) readKnowledge(ctx context.Context, id int64, d *observability.TraceDetail) (bool, error) {
+func (s *Store) readKnowledge(ctx context.Context, id int64, d *observabilityapi.TraceDetail) (bool, error) {
 	rows, err := s.database.QueryContext(ctx, `SELECT k.uid, t.uid, c.uid, k.occurred_at FROM knowledge_accesses k
 		JOIN agent_turns t ON t.id = k.agent_turn_id JOIN context_components c ON c.id = k.context_component_id
 		WHERE c.trace_id = ? ORDER BY k.occurred_at, k.id LIMIT ?`, id, maxReadRows+1)
@@ -331,7 +333,7 @@ func (s *Store) readKnowledge(ctx context.Context, id int64, d *observability.Tr
 	return truncate(&d.Knowledge, maxReadRows), closeRowsWithError(rows.Err(), rows)
 }
 
-func (s *Store) readAcceptance(ctx context.Context, id int64, d *observability.TraceDetail) (bool, error) {
+func (s *Store) readAcceptance(ctx context.Context, id int64, d *observabilityapi.TraceDetail) (bool, error) {
 	rows, err := s.database.QueryContext(ctx, `SELECT a.uid, COALESCE(s.uid, ''), a.criterion_key, a.verdict, COALESCE(a.evidence_ref, ''), a.observed_at
 		FROM acceptance_evidence a LEFT JOIN spans s ON s.id = a.span_id WHERE a.trace_id = ? ORDER BY a.observed_at, a.id LIMIT ?`, id, maxReadRows+1)
 	if err != nil {
@@ -348,7 +350,7 @@ func (s *Store) readAcceptance(ctx context.Context, id int64, d *observability.T
 	return truncate(&d.Acceptance, maxReadRows), closeRowsWithError(rows.Err(), rows)
 }
 
-func (s *Store) readDelivery(ctx context.Context, id int64, d *observability.TraceDetail) (bool, error) {
+func (s *Store) readDelivery(ctx context.Context, id int64, d *observabilityapi.TraceDetail) (bool, error) {
 	rows, err := s.database.QueryContext(ctx, `SELECT a.uid, COALESCE(s.uid, ''), a.kind, a.artifact_ref, a.observed_at
 		FROM delivery_artifacts a LEFT JOIN spans s ON s.id = a.span_id WHERE a.trace_id = ? ORDER BY a.observed_at, a.id LIMIT ?`, id, maxReadRows+1)
 	if err != nil {
@@ -365,7 +367,7 @@ func (s *Store) readDelivery(ctx context.Context, id int64, d *observability.Tra
 	return truncate(&d.Delivery, maxReadRows), closeRowsWithError(rows.Err(), rows)
 }
 
-func (s *Store) readConfigurations(ctx context.Context, id int64, d *observability.TraceDetail) (bool, error) {
+func (s *Store) readConfigurations(ctx context.Context, id int64, d *observabilityapi.TraceDetail) (bool, error) {
 	rows, err := s.database.QueryContext(ctx, `SELECT uid, fingerprint, CAST(metadata AS VARCHAR), captured_at FROM configuration_snapshots WHERE trace_id = ? ORDER BY captured_at, id LIMIT ?`, id, maxReadRows+1)
 	if err != nil {
 		return false, err
@@ -387,7 +389,7 @@ func (s *Store) readConfigurations(ctx context.Context, id int64, d *observabili
 	return truncate(&d.Configurations, maxReadRows), closeRowsWithError(rows.Err(), rows)
 }
 
-func (s *Store) readBudgets(ctx context.Context, id int64, d *observability.TraceDetail) (bool, error) {
+func (s *Store) readBudgets(ctx context.Context, id int64, d *observabilityapi.TraceDetail) (bool, error) {
 	rows, err := s.database.QueryContext(ctx, `SELECT uid, currency, limit_microusd, known_spend_microusd, coverage_status, recorded_at FROM budget_snapshots WHERE trace_id = ? ORDER BY recorded_at, id LIMIT ?`, id, maxReadRows+1)
 	if err != nil {
 		return false, err
@@ -454,8 +456,8 @@ func (s *Store) lastActivity(ctx context.Context, traceID int64) (*time.Time, er
 	return &value, nil
 }
 
-func (s *Store) FindAttempt(ctx context.Context, executionUID string, attempt int) (observability.ResumePoint, bool, error) {
-	var point observability.ResumePoint
+func (s *Store) FindAttempt(ctx context.Context, executionUID string, attempt int) (observabilityapi.ResumePoint, bool, error) {
+	var point observabilityapi.ResumePoint
 	var (
 		ended sql.NullTime
 		id    int64

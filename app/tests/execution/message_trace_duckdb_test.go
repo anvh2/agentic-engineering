@@ -7,13 +7,14 @@ import (
 	"path/filepath"
 	"testing"
 
+	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/google/uuid"
 
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -70,7 +71,7 @@ func TestDirectorMessageAfterReviewKeepsTelemetryCompleteDuckDB(t *testing.T) {
 }
 
 func executionUID(t *testing.T, store interface {
-	ListTraces(context.Context, string, int) ([]observability.TraceSummary, error)
+	ListTraces(context.Context, string, int) ([]observabilityapi.TraceSummary, error)
 }, issueID string) string {
 	t.Helper()
 	traces, err := store.ListTraces(t.Context(), issueID, 10)

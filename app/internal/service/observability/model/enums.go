@@ -1,7 +1,5 @@
 package observability
 
-import "errors"
-
 type TraceStatus string
 
 const (
@@ -57,5 +55,3 @@ const (
 	CoverageStatusPartial     CoverageStatus = "PARTIAL"
 	CoverageStatusUnavailable CoverageStatus = "UNAVAILABLE"
 )
-
-var ErrTraceNotFound = errors.New("execution trace not found")

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
+
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
@@ -190,7 +192,7 @@ func TestEventOnceKeysAreScopedToTheTurnAndStable(t *testing.T) {
 
 func TestEventOncePersistenceFailureIsReported(t *testing.T) {
 	sink := &fakeSink{
-		fail: func(b observability.Batch) error {
+		fail: func(b observabilityapi.Batch) error {
 			for _, e := range b.Events {
 				if e.Name == "model.request" {
 					return errors.New("disk full")

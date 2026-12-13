@@ -74,7 +74,7 @@ func (s *Service) GetExecutionTrace(ctx context.Context, issueID string, attempt
 	if attempt == 0 {
 		attempt = summaries[len(summaries)-1].Trace.Attempt
 	}
-	var chosen *observability.TraceSummary
+	var chosen *observabilityapi.TraceSummary
 	for i := range summaries {
 		if summaries[i].Trace.Attempt == attempt {
 			chosen = &summaries[i]
@@ -85,7 +85,7 @@ func (s *Service) GetExecutionTrace(ctx context.Context, issueID string, attempt
 		return view, nil
 	}
 	detail, err := s.reader.GetTrace(ctx, chosen.Trace.ExecutionUID, attempt)
-	if errors.Is(err, observability.ErrTraceNotFound) {
+	if errors.Is(err, observabilityapi.ErrTraceNotFound) {
 		view.Reason = tracerapi.ReasonNoAttempt
 		return view, nil
 	}
@@ -112,7 +112,7 @@ func issueInfo(id string, e observabilityapi.IssueState) tracerapi.IssueInfo {
 	}
 }
 
-func status(t observability.TraceSummary, live observabilityapi.IssueState) string {
+func status(t observabilityapi.TraceSummary, live observabilityapi.IssueState) string {
 	if t.Finalized {
 		return string(t.Trace.Status)
 	}
@@ -134,7 +134,7 @@ func spanStatus(stored observability.SpanStatus, attempt tracerapi.AttemptSummar
 	return string(stored)
 }
 
-func summarize(t observability.TraceSummary, live observabilityapi.IssueState) tracerapi.AttemptSummary {
+func summarize(t observabilityapi.TraceSummary, live observabilityapi.IssueState) tracerapi.AttemptSummary {
 	summary := tracerapi.AttemptSummary{
 		Attempt:   t.Trace.Attempt,
 		Status:    status(t, live),
@@ -151,7 +151,7 @@ func summarize(t observability.TraceSummary, live observabilityapi.IssueState) t
 	return summary
 }
 
-func totals(u observability.UsageTotals) tracerapi.Totals {
+func totals(u observabilityapi.UsageTotals) tracerapi.Totals {
 	coverage := "UNAVAILABLE"
 	switch {
 	case u.Records > 0 && u.CostedRecords == u.Records:
@@ -173,7 +173,7 @@ func totals(u observability.UsageTotals) tracerapi.Totals {
 	}
 }
 
-func project(d observability.TraceDetail, live observabilityapi.IssueState) *tracerapi.Attempt {
+func project(d observabilityapi.TraceDetail, live observabilityapi.IssueState) *tracerapi.Attempt {
 	origin := d.Summary.Trace.StartedAt
 	rel := func(at time.Time) int64 { return max(0, at.Sub(origin).Milliseconds()) }
 	out := &tracerapi.Attempt{
@@ -350,7 +350,7 @@ func nonNil(m map[string]string) map[string]string {
 
 const lossEvent = "telemetry.loss"
 
-func (s *Service) completeness(d observability.TraceDetail) tracerapi.Completeness {
+func (s *Service) completeness(d observabilityapi.TraceDetail) tracerapi.Completeness {
 	var reasons []string
 	var dropped, failed, abandoned int64
 	for _, e := range d.Events {

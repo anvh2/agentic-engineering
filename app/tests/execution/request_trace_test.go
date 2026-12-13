@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 
+	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 
@@ -21,10 +23,10 @@ import (
 
 type batchSink struct {
 	mu      sync.Mutex
-	batches []observability.Batch
+	batches []observabilityapi.Batch
 }
 
-func (b *batchSink) Ingest(_ context.Context, batch observability.Batch) error {
+func (b *batchSink) Ingest(_ context.Context, batch observabilityapi.Batch) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.batches = append(b.batches, batch)

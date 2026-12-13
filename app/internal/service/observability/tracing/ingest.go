@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
+
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	logsv1 "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	metricsv1 "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
@@ -253,7 +255,7 @@ func (a *Attempt) importSpan(parent *Span, spanID, name string, start, end time.
 	if !a.markNew(spanUID) {
 		return duplicate
 	}
-	batch := observability.Batch{
+	batch := observabilityapi.Batch{
 		Trace: a.trace,
 		Spans: []observability.Span{{
 			UID:        spanUID,
@@ -271,7 +273,7 @@ func (a *Attempt) importSpan(parent *Span, spanID, name string, start, end time.
 			end = start
 		}
 		ms := end.Sub(start).Milliseconds()
-		batch.SpanOutcomes = []observability.SpanOutcome{{
+		batch.SpanOutcomes = []observabilityapi.SpanOutcome{{
 			UID:        uid("outcome", spanUID),
 			SpanUID:    spanUID,
 			Status:     status,
@@ -291,7 +293,7 @@ func (a *Attempt) importEvent(parent *Span, name, spanID string, at time.Time, a
 	if !a.markNew(eventUID) {
 		return duplicate
 	}
-	batch := observability.Batch{
+	batch := observabilityapi.Batch{
 		Trace: a.trace,
 		Events: []observability.Event{{
 			UID:        eventUID,

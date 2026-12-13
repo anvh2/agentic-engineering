@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
+
 	tracerapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer/api"
 
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
@@ -31,7 +33,7 @@ type flakyStore struct {
 	failures atomic.Int64
 }
 
-func (f *flakyStore) Ingest(ctx context.Context, b observability.Batch) error {
+func (f *flakyStore) Ingest(ctx context.Context, b observabilityapi.Batch) error {
 	if f.failures.Add(-1) >= 0 {
 		return errors.New("disk full")
 	}

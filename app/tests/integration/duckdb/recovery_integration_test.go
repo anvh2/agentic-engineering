@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
+
 	schema "github.com/anvh2/agentic-engineering/app/db"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
@@ -209,7 +211,7 @@ func TestLegacyUsageUpgrade(t *testing.T) {
 		t.Fatalf("legacy usage replay failed: %v", err)
 	}
 	batch.Usage[0].ProviderRequestID = "changed-request"
-	if err := store.Ingest(ctx, batch); !errors.Is(err, observability.ErrConflictingReplay) {
+	if err := store.Ingest(ctx, batch); !errors.Is(err, observabilityapi.ErrConflictingReplay) {
 		t.Fatalf("expected changed legacy intent rejection, got %v", err)
 	}
 	summary, err := store.SummarizeUsage(ctx, batch.Trace.UID)

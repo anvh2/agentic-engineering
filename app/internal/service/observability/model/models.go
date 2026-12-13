@@ -1,11 +1,8 @@
 package observability
 
 import (
-	"errors"
 	"time"
 )
-
-var ErrConflictingReplay = errors.New("same telemetry UID submitted with different content")
 
 type Trace struct {
 	UID          string
@@ -32,21 +29,6 @@ type Span struct {
 	EndedAt    *time.Time
 	DurationMS *int64
 	Attributes map[string]string
-}
-
-type SpanOutcome struct {
-	UID        string
-	SpanUID    string
-	Status     SpanStatus
-	EndedAt    time.Time
-	DurationMS *int64
-	Attributes map[string]string
-}
-
-type TraceOutcome struct {
-	UID     string
-	Status  TraceStatus
-	EndedAt time.Time
 }
 
 type Event struct {
@@ -104,21 +86,4 @@ type BudgetSnapshot struct {
 	KnownSpendMicroUSD *int64
 	CoverageStatus     CoverageStatus
 	RecordedAt         time.Time
-}
-
-type Batch struct {
-	Agents         []TraceAgent
-	Turns          []AgentTurn
-	Knowledge      []KnowledgeAccess
-	Acceptance     []AcceptanceEvidence
-	Delivery       []DeliveryArtifact
-	Trace          Trace
-	Spans          []Span
-	Events         []Event
-	Usage          []SpanUsage
-	Context        []ContextComponent
-	Configurations []ConfigurationSnapshot
-	Budgets        []BudgetSnapshot
-	SpanOutcomes   []SpanOutcome
-	TraceOutcome   *TraceOutcome
 }

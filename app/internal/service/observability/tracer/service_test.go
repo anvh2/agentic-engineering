@@ -14,19 +14,19 @@ import (
 )
 
 type fakeReader struct {
-	summaries []observability.TraceSummary
-	details   map[int]observability.TraceDetail
+	summaries []observabilityapi.TraceSummary
+	details   map[int]observabilityapi.TraceDetail
 }
 
-func (f fakeReader) ListTraces(context.Context, string, int) ([]observability.TraceSummary, error) {
+func (f fakeReader) ListTraces(context.Context, string, int) ([]observabilityapi.TraceSummary, error) {
 	return f.summaries, nil
 }
 
-func (f fakeReader) GetTrace(_ context.Context, _ string, attempt int) (observability.TraceDetail, error) {
+func (f fakeReader) GetTrace(_ context.Context, _ string, attempt int) (observabilityapi.TraceDetail, error) {
 	if d, ok := f.details[attempt]; ok {
 		return d, nil
 	}
-	return observability.TraceDetail{}, observability.ErrTraceNotFound
+	return observabilityapi.TraceDetail{}, observabilityapi.ErrTraceNotFound
 }
 
 type fakeIssues struct{ state observabilityapi.IssueState }
@@ -35,12 +35,12 @@ func (f fakeIssues) IssueState(string) observabilityapi.IssueState { return f.st
 
 var origin = time.Date(2026, 12, 3, 1, 0, 0, 0, time.UTC)
 
-func summary(attempt int, finalized bool, usage observability.UsageTotals) observability.TraceSummary {
+func summary(attempt int, finalized bool, usage observabilityapi.UsageTotals) observabilityapi.TraceSummary {
 	status := observability.TraceStatusRunning
 	if finalized {
 		status = observability.TraceStatusSucceeded
 	}
-	return observability.TraceSummary{
+	return observabilityapi.TraceSummary{
 		Trace: observability.Trace{
 			ExecutionUID: "e",
 			Attempt:      attempt,
@@ -68,13 +68,13 @@ func TestMissingStorageAndMissingTelemetryAreHonest(t *testing.T) {
 func TestAttemptSelectionAndNullableTotals(t *testing.T) {
 	out := int64(7)
 	reader := fakeReader{
-		summaries: []observability.TraceSummary{
-			summary(2, false, observability.UsageTotals{}),
-			summary(1, true, observability.UsageTotals{Records: 1, OutputTokens: &out, Simulated: true}),
+		summaries: []observabilityapi.TraceSummary{
+			summary(2, false, observabilityapi.UsageTotals{}),
+			summary(1, true, observabilityapi.UsageTotals{Records: 1, OutputTokens: &out, Simulated: true}),
 		},
-		details: map[int]observability.TraceDetail{
+		details: map[int]observabilityapi.TraceDetail{
 			1: {
-				Summary: summary(1, true, observability.UsageTotals{Records: 1, OutputTokens: &out, Simulated: true}),
+				Summary: summary(1, true, observabilityapi.UsageTotals{Records: 1, OutputTokens: &out, Simulated: true}),
 				Spans: []observability.Span{{
 					UID:       "s",
 					Name:      "x",
@@ -89,7 +89,7 @@ func TestAttemptSelectionAndNullableTotals(t *testing.T) {
 					CostKind:     observability.CostKindUnavailable,
 				}},
 			},
-			2: {Summary: summary(2, false, observability.UsageTotals{})},
+			2: {Summary: summary(2, false, observabilityapi.UsageTotals{})},
 		},
 	}
 	service := New(reader, fakeIssues{state: observabilityapi.IssueState{Attempt: 2, AwaitingReview: true, Key: "AEP-9"}})
@@ -122,13 +122,13 @@ func TestAttemptSelectionAndNullableTotals(t *testing.T) {
 func TestCostCoverageClassification(t *testing.T) {
 	cost := int64(5)
 	cases := []struct {
-		usage observability.UsageTotals
+		usage observabilityapi.UsageTotals
 		want  string
 	}{
-		{observability.UsageTotals{Records: 2, CostedRecords: 2, CostMicroUSD: &cost}, "COMPLETE"},
-		{observability.UsageTotals{Records: 2, CostedRecords: 1, CostMicroUSD: &cost}, "PARTIAL"},
-		{observability.UsageTotals{Records: 2}, "UNAVAILABLE"},
-		{observability.UsageTotals{}, "UNAVAILABLE"},
+		{observabilityapi.UsageTotals{Records: 2, CostedRecords: 2, CostMicroUSD: &cost}, "COMPLETE"},
+		{observabilityapi.UsageTotals{Records: 2, CostedRecords: 1, CostMicroUSD: &cost}, "PARTIAL"},
+		{observabilityapi.UsageTotals{Records: 2}, "UNAVAILABLE"},
+		{observabilityapi.UsageTotals{}, "UNAVAILABLE"},
 	}
 	for _, c := range cases {
 		if got := totals(c.usage).CostCoverage; got != c.want {
@@ -137,8 +137,8 @@ func TestCostCoverageClassification(t *testing.T) {
 	}
 }
 
-func detail(events ...observability.Event) observability.TraceDetail {
-	return observability.TraceDetail{Summary: summary(1, true, observability.UsageTotals{}), Events: events}
+func detail(events ...observability.Event) observabilityapi.TraceDetail {
+	return observabilityapi.TraceDetail{Summary: summary(1, true, observabilityapi.UsageTotals{}), Events: events}
 }
 
 func TestCompletenessIsPartialWhenFragmentsWereLostOrAreStillPending(t *testing.T) {
@@ -166,8 +166,8 @@ func TestCompletenessIsPartialWhenFragmentsWereLostOrAreStillPending(t *testing.
 	if got := unknown.completeness(detail()); got.Status != tracerapi.CompletenessPartial {
 		t.Fatalf("an unvouched trace must not read as complete: %+v", got)
 	}
-	truncated := observability.TraceDetail{
-		Summary:   summary(1, true, observability.UsageTotals{}),
+	truncated := observabilityapi.TraceDetail{
+		Summary:   summary(1, true, observabilityapi.UsageTotals{}),
 		Truncated: []string{"spans"},
 	}
 	if got := New(fakeReader{}, nil).completeness(truncated); got.Status != tracerapi.CompletenessPartial {

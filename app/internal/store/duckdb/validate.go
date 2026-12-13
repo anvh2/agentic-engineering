@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
+
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
@@ -99,7 +101,7 @@ func validEnumKey(value string) bool {
 	return true
 }
 
-func validateBatch(batch observability.Batch) error {
+func validateBatch(batch observabilityapi.Batch) error {
 	if batch.Trace.EndedAt != nil && batch.Trace.EndedAt.Before(batch.Trace.StartedAt) {
 		return errors.New("invalid trace interval")
 	}
@@ -284,7 +286,7 @@ func insertImmutable(ctx context.Context, transaction *sql.Tx, uid string, paylo
 				return 0, err
 			}
 			if !matched {
-				return 0, fmt.Errorf("%w: %q", observability.ErrConflictingReplay, uid)
+				return 0, fmt.Errorf("%w: %q", observabilityapi.ErrConflictingReplay, uid)
 			}
 		}
 	}

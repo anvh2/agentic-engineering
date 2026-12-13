@@ -49,7 +49,7 @@ type heldSink struct {
 	budgets int
 }
 
-func (s *heldSink) Ingest(_ context.Context, batch observability.Batch) error {
+func (s *heldSink) Ingest(_ context.Context, batch observabilityapi.Batch) error {
 	<-s.release
 	s.mu.Lock()
 	defer s.mu.Unlock()

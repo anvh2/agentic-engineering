@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
+	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
 )
 
 type Store struct {
@@ -20,7 +20,7 @@ func New(database *sql.DB) (*Store, error) {
 	return &Store{database: database}, nil
 }
 
-func (s *Store) Ingest(ctx context.Context, batch observability.Batch) (err error) {
+func (s *Store) Ingest(ctx context.Context, batch observabilityapi.Batch) (err error) {
 	if err := validateBatch(batch); err != nil {
 		return err
 	}

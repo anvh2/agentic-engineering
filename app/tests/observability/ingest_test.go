@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
+
 	"github.com/anvh2/agentic-engineering/app/internal/handler/otlp"
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
@@ -26,11 +28,11 @@ import (
 
 type memorySink struct {
 	mu      sync.Mutex
-	batches []observability.Batch
+	batches []observabilityapi.Batch
 	gate    chan struct{}
 }
 
-func (m *memorySink) Ingest(_ context.Context, b observability.Batch) error {
+func (m *memorySink) Ingest(_ context.Context, b observabilityapi.Batch) error {
 	if m.gate != nil {
 		<-m.gate
 	}

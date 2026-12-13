@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"fmt"
 
+	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
+
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
@@ -13,7 +15,7 @@ const (
 	TraceStatusRunning = observability.TraceStatusRunning
 )
 
-func insertSpanOutcome(ctx context.Context, transaction *sql.Tx, traceID int64, outcome observability.SpanOutcome) error {
+func insertSpanOutcome(ctx context.Context, transaction *sql.Tx, traceID int64, outcome observabilityapi.SpanOutcome) error {
 	spanID, _, err := findSpan(ctx, transaction, traceID, outcome.SpanUID)
 	if err != nil {
 		return err
@@ -36,12 +38,12 @@ func insertSpanOutcome(ctx context.Context, transaction *sql.Tx, traceID int64, 
 		return err
 	}
 	if count != 1 {
-		return fmt.Errorf("%w: span %q already has an outcome", observability.ErrConflictingReplay, outcome.SpanUID)
+		return fmt.Errorf("%w: span %q already has an outcome", observabilityapi.ErrConflictingReplay, outcome.SpanUID)
 	}
 	return nil
 }
 
-func insertTraceOutcome(ctx context.Context, transaction *sql.Tx, traceID int64, outcome observability.TraceOutcome) error {
+func insertTraceOutcome(ctx context.Context, transaction *sql.Tx, traceID int64, outcome observabilityapi.TraceOutcome) error {
 	const insertSQL = `INSERT INTO trace_outcomes (
 		uid, payload_sha256, trace_id, status, ended_at
 	) VALUES (?, ?, ?, ?, ?) ON CONFLICT(uid) DO NOTHING`
@@ -56,7 +58,7 @@ func insertTraceOutcome(ctx context.Context, transaction *sql.Tx, traceID int64,
 		return err
 	}
 	if count != 1 {
-		return fmt.Errorf("%w: trace already has an outcome", observability.ErrConflictingReplay)
+		return fmt.Errorf("%w: trace already has an outcome", observabilityapi.ErrConflictingReplay)
 	}
 	return nil
 }

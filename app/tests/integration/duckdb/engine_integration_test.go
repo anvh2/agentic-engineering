@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
+
 	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 	fixtures "github.com/anvh2/agentic-engineering/app/tests/fixtures/observability"
@@ -56,7 +58,7 @@ func TestEnginePersistence(t *testing.T) {
 		t.Fatalf("incorrect replay or cost coverage: %+v", summary)
 	}
 	batch.Spans[0].Name = "changed intent"
-	if err := store.Ingest(ctx, batch); !errors.Is(err, observability.ErrConflictingReplay) {
+	if err := store.Ingest(ctx, batch); !errors.Is(err, observabilityapi.ErrConflictingReplay) {
 		t.Fatalf("expected conflicting replay, got %v", err)
 	}
 	spans, err := store.ListSpans(ctx, batch.Trace.UID, 100)
