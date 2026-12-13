@@ -106,21 +106,21 @@ func TestUpgradeRemovesPreExecutionHistoryAndReportsIt(t *testing.T) {
 	db := openUpgraded(t, path)
 
 	for query, want := range map[string]int{
-		`SELECT count(*) FROM execution_turns`:                          3,
-		`SELECT count(*) FROM execution_turns WHERE id LIKE 'trn_pre%'`: 0,
-		`SELECT count(*) FROM execution_participants`:                   3,
-		`SELECT count(*) FROM execution_sessions`:                       3,
-		`SELECT count(*) FROM messages`:                                 4,
-		`SELECT count(*) FROM chat_messages`:                            3,
-		`SELECT count(*) FROM messages WHERE generation = 'obj_pre'`:    0,
-		`SELECT count(*) FROM messages WHERE id = 'msg_replay'`:         0,
-		`SELECT count(*) FROM messages WHERE kind = 'REVIEW'`:           1,
-		`SELECT count(*) FROM message_deliveries`:                       1,
-		`SELECT count(*) FROM usage_records`:                            1,
-		`SELECT count(*) FROM reviews`:                                  1,
-		`SELECT count(*) FROM executions WHERE generation = 'obj_new'`:  1,
-		`SELECT count(*) FROM pragma_foreign_key_check`:                 0,
-		`SELECT count(*) FROM sqlite_temp_master WHERE type = 'table'`:  0,
+		`SELECT count(*) FROM execution_turns`:                                        3,
+		`SELECT count(*) FROM execution_turns WHERE id LIKE 'trn_pre%'`:               0,
+		`SELECT count(*) FROM execution_participants`:                                 3,
+		`SELECT count(*) FROM execution_sessions`:                                     3,
+		`SELECT count(*) FROM messages`:                                               7,
+		`SELECT count(*) FROM messages WHERE type IN ('DIRECTOR', 'AGENT', 'SYSTEM')`: 3,
+		`SELECT count(*) FROM messages WHERE generation = 'obj_pre'`:                  0,
+		`SELECT count(*) FROM messages WHERE id = 'msg_replay'`:                       0,
+		`SELECT count(*) FROM messages WHERE type = 'REVIEW'`:                         1,
+		`SELECT coalesce(sum(json_array_length(deliveries)), 0) FROM messages`:        1,
+		`SELECT count(*) FROM usage WHERE turn_id IS NOT NULL`:                        1,
+		`SELECT count(*) FROM messages WHERE verdict IS NOT NULL`:                     1,
+		`SELECT count(*) FROM executions WHERE generation = 'obj_new'`:                1,
+		`SELECT count(*) FROM pragma_foreign_key_check`:                               0,
+		`SELECT count(*) FROM sqlite_temp_master WHERE type = 'table'`:                0,
 	} {
 		if got := count(t, db, query); got != want {
 			t.Errorf("%s = %d, want %d", query, got, want)

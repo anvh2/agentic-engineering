@@ -3,9 +3,9 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"fmt"
 	"slices"
-
-	"gorm.io/gorm/clause"
 
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 )
@@ -17,19 +17,28 @@ const visibleConversation = `WITH visible AS (
 	SELECT m.seq AS seq, m.from_username AS from_username, m.to_username AS to_username, m.body AS body,
 		m.created_at AS created_at, coalesce(ea.number, 0) AS attempt,
 		CASE WHEN m.from_username = 'human' THEN m.idempotency_key ELSE '' END AS request_id,
-		coalesce(p.agent_name, '') AS from_name, coalesce(p.agent, '') AS from_harness, coalesce(p.duty, '') AS from_duty
-	FROM issues i
-	JOIN messages m ON m.issue_id = i.id
+		coalesce(p.agent_name, '') AS from_name, coalesce(p.agent, '') AS from_harness, coalesce(p.duty, '') AS from_duty,
+		m.deliveries AS deliveries
+	FROM conversations c
+	JOIN messages m ON m.conversation_id = c.id
 	LEFT JOIN execution_attempts ea ON ea.id = m.execution_attempt_id
 	LEFT JOIN execution_participants p ON p.generation = m.generation AND p.username = m.from_username
-	WHERE i.uid = ?
+	WHERE c.ref_source = 'ISSUE' AND c.ref_id = ?
 )`
+
+// storedDelivery is one element of a message's deliveries column.
+type storedDelivery struct {
+	Recipient string  `json:"recipient"`
+	Status    string  `json:"status"`
+	TurnID    *string `json:"turnId"`
+	Error     string  `json:"error"`
+}
 
 // ConversationMessages returns one bounded page of an issue conversation,
 // oldest first within the page, and whether older messages match.
 func (s *Store) ConversationMessages(ctx context.Context, q collmodel.ConversationQuery) ([]collmodel.ConversationMessage, bool, error) {
 	rows, err := s.db.QueryContext(ctx, visibleConversation+`
-		SELECT seq, from_username, to_username, body, created_at, attempt, request_id, from_name, from_harness, from_duty
+		SELECT seq, from_username, to_username, body, created_at, attempt, request_id, from_name, from_harness, from_duty, deliveries
 		FROM visible WHERE (? = 0 OR attempt = ?) AND (? = 0 OR seq < ?) ORDER BY seq DESC LIMIT ?`,
 		q.IssueUID, q.Attempt, q.Attempt, q.BeforeSeq, q.BeforeSeq, q.Limit+1)
 	if err != nil {
@@ -38,9 +47,21 @@ func (s *Store) ConversationMessages(ctx context.Context, q collmodel.Conversati
 	var newestFirst []collmodel.ConversationMessage
 	for rows.Next() {
 		var m collmodel.ConversationMessage
+		var deliveries string
 		if err := rows.Scan(&m.Seq, &m.From, &m.To, &m.Body, &m.At, &m.Attempt, &m.RequestID,
-			&m.FromName, &m.FromHarness, &m.FromDuty); err != nil {
+			&m.FromName, &m.FromHarness, &m.FromDuty, &deliveries); err != nil {
 			return nil, false, finishRows(rows, "close conversation messages", err)
+		}
+		var stored []storedDelivery
+		if err := json.Unmarshal([]byte(deliveries), &stored); err != nil {
+			return nil, false, finishRows(rows, "decode message deliveries", err)
+		}
+		for _, d := range stored {
+			delivery := collmodel.MessageDelivery{MessageSeq: m.Seq, Recipient: d.Recipient, Status: d.Status, Error: d.Error}
+			if d.TurnID != nil {
+				delivery.TurnID = *d.TurnID
+			}
+			m.Deliveries = append(m.Deliveries, delivery)
 		}
 		newestFirst = append(newestFirst, m)
 	}
@@ -52,72 +73,41 @@ func (s *Store) ConversationMessages(ctx context.Context, q collmodel.Conversati
 		newestFirst = newestFirst[:q.Limit]
 	}
 	slices.Reverse(newestFirst)
-	if err := s.attachDeliveries(ctx, newestFirst); err != nil {
-		return nil, false, err
-	}
 	return newestFirst, hasMore, nil
-}
-
-// attachDeliveries reads the delivery states of the page's messages in one
-// query, so a page costs two reads however many messages it holds.
-func (s *Store) attachDeliveries(ctx context.Context, messages []collmodel.ConversationMessage) error {
-	if len(messages) == 0 {
-		return nil
-	}
-	index := make(map[int64]int, len(messages))
-	seqs := make([]int64, len(messages))
-	for i, m := range messages {
-		index[m.Seq], seqs[i] = i, m.Seq
-	}
-	var rows []collmodel.MessageDeliveryRow
-	err := collmodel.NewMessageDeliveryRowQuerySet(ctx, s.orm).MessageSeqIn(seqs...).
-		OrderAscByMessageSeq().OrderAscByID().All(&rows)
-	if err != nil {
-		return err
-	}
-	for _, row := range rows {
-		delivery := collmodel.MessageDelivery{
-			MessageSeq: row.MessageSeq,
-			Recipient:  row.RecipientUsername,
-			Status:     row.Status,
-			Error:      row.Error,
-		}
-		if row.TurnID != nil {
-			delivery.TurnID = *row.TurnID
-		}
-		m := &messages[index[row.MessageSeq]]
-		m.Deliveries = append(m.Deliveries, delivery)
-	}
-	return nil
-}
-
-// replaceDelivery keeps one state per message and recipient, and the time the
-// message was first queued.
-var replaceDelivery = clause.OnConflict{
-	Columns:   []clause.Column{{Name: "message_seq"}, {Name: "recipient_username"}},
-	DoUpdates: clause.AssignmentColumns([]string{"status", "turn_id", "error", "updated_at"}),
 }
 
 // SaveMessageDeliveries records, in one transaction, the delivery state of
 // Director messages to their recipients. A recipient has one state per message;
-// a later call replaces it.
+// a later call replaces it. Only a delivery that carried a turn names one; a
+// replay that queues the message again keeps the turn that last carried it out
+// of view.
 func (s *Store) SaveMessageDeliveries(ctx context.Context, deliveries []collmodel.MessageDelivery) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		db := bind(tx)
 		for _, d := range deliveries {
-			at := utcNow()
-			// Only a delivery that carried a turn names one; a replay that queues
-			// the message again keeps the turn that last carried it out of view.
-			row := collmodel.MessageDeliveryRow{
-				MessageSeq:        d.MessageSeq,
-				RecipientUsername: d.Recipient,
-				Status:            d.Status,
-				TurnID:            optional(d.TurnID),
-				Error:             d.Error,
-				CreatedAt:         at,
-				UpdatedAt:         at,
+			if !slices.Contains([]string{collmodel.MessageDeliveryQueued, collmodel.MessageDeliveryDelivered, collmodel.MessageDeliveryFailed}, d.Status) {
+				return fmt.Errorf("unknown delivery status %q", d.Status)
 			}
-			if err := row.Create(db.WithContext(ctx).Clauses(replaceDelivery)); err != nil {
+			var document string
+			err := tx.QueryRowContext(ctx, `SELECT deliveries FROM messages WHERE seq = ?`, d.MessageSeq).Scan(&document)
+			if err != nil {
+				return missing(err)
+			}
+			var stored []storedDelivery
+			if err := json.Unmarshal([]byte(document), &stored); err != nil {
+				return err
+			}
+			next := storedDelivery{Recipient: d.Recipient, Status: d.Status, TurnID: optional(d.TurnID), Error: d.Error}
+			index := slices.IndexFunc(stored, func(s storedDelivery) bool { return s.Recipient == d.Recipient })
+			if index < 0 {
+				stored = append(stored, next)
+			} else {
+				stored[index] = next
+			}
+			updated, err := json.Marshal(stored)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE messages SET deliveries = ? WHERE seq = ?`, string(updated), d.MessageSeq); err != nil {
 				return err
 			}
 		}

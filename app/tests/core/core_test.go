@@ -358,7 +358,7 @@ func TestUsageRecordedOnceWithUnknownsPreserved(t *testing.T) {
 	var n int
 	var reasoning, cost any
 	var kind string
-	if err := f.db.QueryRow(`SELECT COUNT(*), MAX(reasoning), MAX(cost_usd_estimate), MAX(cost_kind) FROM usage_records`).Scan(&n, &reasoning, &cost, &kind); err != nil {
+	if err := f.db.QueryRow(`SELECT COUNT(*), MAX(reasoning), MAX(cost_usd_estimate), MAX(cost_kind) FROM usage`).Scan(&n, &reasoning, &cost, &kind); err != nil {
 		t.Fatal(err)
 	}
 	if n != 1 || reasoning != nil || cost != nil || kind != "UNKNOWN" {
@@ -420,7 +420,7 @@ func TestResumedClaudeSessionTotalsAreStoredPerTurn(t *testing.T) {
 	}
 	var input, read, write, output, peak int64
 	var cost float64
-	if err := f.db.QueryRow(`SELECT uncached_input, cache_read, cache_write, output, cost_usd_estimate, peak_context FROM usage_records WHERE turn_id = ?`, second.TurnID).
+	if err := f.db.QueryRow(`SELECT uncached_input, cache_read, cache_write, output, cost_usd_estimate, peak_context FROM usage WHERE turn_id = ?`, second.TurnID).
 		Scan(&input, &read, &write, &output, &cost, &peak); err != nil {
 		t.Fatal(err)
 	}
@@ -447,7 +447,7 @@ func TestResumedClaudeSessionTotalsAreStoredPerTurn(t *testing.T) {
 		t.Fatalf("listed peak contexts = %v, want 56090 and 65410", peaks)
 	}
 	var total int64
-	if err := f.db.QueryRow(`SELECT SUM(uncached_input + cache_read + cache_write) FROM usage_records`).Scan(&total); err != nil {
+	if err := f.db.QueryRow(`SELECT SUM(uncached_input + cache_read + cache_write) FROM usage`).Scan(&total); err != nil {
 		t.Fatal(err)
 	}
 	if total != 484714+250742 {
@@ -546,7 +546,7 @@ func TestLostClaudeTurnDoesNotUnsettleTheNextTurn(t *testing.T) {
 			var input, output int64
 			var coverage string
 			var cost any
-			if err := f.db.QueryRow(`SELECT uncached_input, output, coverage, ROUND(cost_usd_estimate, 6) FROM usage_records WHERE turn_id = ?`, retry.TurnID).Scan(&input, &output, &coverage, &cost); err != nil {
+			if err := f.db.QueryRow(`SELECT uncached_input, output, coverage, ROUND(cost_usd_estimate, 6) FROM usage WHERE turn_id = ?`, retry.TurnID).Scan(&input, &output, &coverage, &cost); err != nil {
 				t.Fatal(err)
 			}
 			if input != 20 || output != 60 || coverage != tc.coverage || cost != tc.cost {

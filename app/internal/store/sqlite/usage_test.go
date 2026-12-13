@@ -44,7 +44,7 @@ func TestObjectiveSpendAggregatesTheWholeHistoryWithoutAPageLimit(t *testing.T) 
 			values = append(values, fmt.Sprintf("('t%d','CODEX','m',3,'{}',%s,'provider_api_equivalent_estimate',NULL)", i, at))
 		} // the rest finished without recording any usage
 	}
-	statements = append(statements, "INSERT INTO usage_records(turn_id,provider,model,normalization_version,raw,created_at,cost_kind,cost_usd_estimate) VALUES "+strings.Join(values, ","))
+	statements = append(statements, "INSERT INTO usage(turn_id,provider,model,normalization_version,raw,created_at,cost_kind,cost_usd_estimate) VALUES "+strings.Join(values, ","))
 	for _, statement := range statements {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
 			t.Fatalf("seed: %v", err)

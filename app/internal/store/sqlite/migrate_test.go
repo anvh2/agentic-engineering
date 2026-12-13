@@ -129,24 +129,24 @@ var seedReleasedV37 = []string{
 func TestUpgradeFromV37KeepsWorkAndItsHistory(t *testing.T) {
 	db := upgradeFrom(t, 37, seedReleasedV37...)
 	for query, want := range map[string]string{
-		`SELECT description FROM issues WHERE uid = 'i1'`:                                                         "Do it\n\n## Acceptance criteria\n\nIt works",
-		`SELECT generation || ' ' || phase || ' ' || (accepted_at IS NULL) FROM executions WHERE uid = 'e1'`:      "obj_1 IN_REVIEW 1",
-		`SELECT generation || ' ' || phase || ' ' || (accepted_at IS NULL) FROM executions WHERE uid = 'e2'`:      "obj_2 ACCEPTED 0",
-		`SELECT json_extract(context_snapshots, '$.ASSIGNEE.agentId') FROM executions WHERE uid = 'e1'`:           "a1",
-		`SELECT json_extract(checkpoint, '$.view.submission') FROM executions WHERE uid = 'e1'`:                   "the work is ready",
-		`SELECT json_extract(checkpoint, '$.checkouts[0].dir') FROM executions WHERE uid = 'e1'`:                  "/w",
-		`SELECT state FROM execution_sessions WHERE id = 'ses_1'`:                                                 "ACTIVE",
-		`SELECT state FROM execution_sessions WHERE id = 'ses_2'`:                                                 "CLOSED",
-		`SELECT native_session_id FROM execution_sessions WHERE id = 'ses_1'`:                                     "native-1",
-		`SELECT count(*) FROM execution_turns WHERE attempt_id IS NOT NULL`:                                       "2",
-		`SELECT group_concat(body, ',') FROM (SELECT body FROM messages ORDER BY seq)`:                            "go,ready",
-		`SELECT body FROM chat_messages`:                                                                          "hi",
-		`SELECT count(DISTINCT issue_id) || ' ' || count(*) FROM issue_conversations`:                             "2 2",
-		`SELECT turn_id || ' ' || uncached_input || ' ' || output || ' ' || cost_usd_estimate FROM usage_records`: "trn_1 100 20 0.5",
-		`SELECT issue_prefix FROM projects WHERE uid = 'p1'`:                                                      "P",
-		`SELECT integrity_check FROM pragma_integrity_check`:                                                      "ok",
-		`SELECT count(*) FROM pragma_foreign_key_check`:                                                           "0",
-		`SELECT count(*) FROM sqlite_master WHERE name IN ('tasks', 'objectives', 'turns', 'working_projects')`:   "0",
+		`SELECT description FROM issues WHERE uid = 'i1'`:                                                                             "Do it\n\n## Acceptance criteria\n\nIt works",
+		`SELECT generation || ' ' || phase || ' ' || (accepted_at IS NULL) FROM executions WHERE uid = 'e1'`:                          "obj_1 IN_REVIEW 1",
+		`SELECT generation || ' ' || phase || ' ' || (accepted_at IS NULL) FROM executions WHERE uid = 'e2'`:                          "obj_2 ACCEPTED 0",
+		`SELECT json_extract(context_snapshots, '$.ASSIGNEE.agentId') FROM executions WHERE uid = 'e1'`:                               "a1",
+		`SELECT json_extract(checkpoint, '$.view.submission') FROM executions WHERE uid = 'e1'`:                                       "the work is ready",
+		`SELECT json_extract(checkpoint, '$.checkouts[0].dir') FROM executions WHERE uid = 'e1'`:                                      "/w",
+		`SELECT state FROM execution_sessions WHERE id = 'ses_1'`:                                                                     "ACTIVE",
+		`SELECT state FROM execution_sessions WHERE id = 'ses_2'`:                                                                     "CLOSED",
+		`SELECT native_session_id FROM execution_sessions WHERE id = 'ses_1'`:                                                         "native-1",
+		`SELECT count(*) FROM execution_turns WHERE attempt_id IS NOT NULL`:                                                           "2",
+		`SELECT group_concat(body, ',') FROM (SELECT body FROM messages ORDER BY seq)`:                                                "go,ready,hi",
+		`SELECT type || ':' || body FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE ref_source = 'AGENT')`: "DIRECTOR:hi",
+		`SELECT count(DISTINCT ref_id) || ' ' || count(*) FROM conversations WHERE ref_source = 'ISSUE'`:                              "2 2",
+		`SELECT turn_id || ' ' || uncached_input || ' ' || output || ' ' || cost_usd_estimate FROM usage`:                             "trn_1 100 20 0.5",
+		`SELECT issue_prefix FROM projects WHERE uid = 'p1'`:                                                                          "P",
+		`SELECT integrity_check FROM pragma_integrity_check`:                                                                          "ok",
+		`SELECT count(*) FROM pragma_foreign_key_check`:                                                                               "0",
+		`SELECT count(*) FROM sqlite_master WHERE name IN ('tasks', 'objectives', 'turns', 'working_projects')`:                       "0",
 	} {
 		var got string
 		if err := db.QueryRow(query).Scan(&got); err != nil || got != want {
@@ -370,13 +370,12 @@ var businessTables = []string{
 	"agents", "roles", // team
 	"knowledge",                                    // knowledge
 	"issues", "issue_comments", "issue_activities", // work
-	"issue_conversations", "messages", "reviews", "message_deliveries", // collaboration
-	"chat_conversations", "chat_messages", "chat_usage",
+	"conversations", "messages", // collaboration
 	"executions", "execution_attempts", "execution_events", // execution/workflow
 	"execution_participants", "execution_sessions", "execution_turns", // execution/runtime
 	"delivery_groups", "repository_deliveries", "delivery_gates", "delivery_operations", "delivery_events", // delivery
-	"usage_records", // observability
-	"settings",      // configuration
+	"usage",    // observability
+	"settings", // configuration
 }
 
 func tablesIn(t *testing.T, db *sql.DB) []string {
@@ -444,10 +443,10 @@ func TestUpgradeStoresTheHarnessAsAnEnum(t *testing.T) {
 	for query, want := range map[string]string{
 		`SELECT group_concat(harness, ',') FROM (SELECT harness FROM agents ORDER BY id)`: "CLAUDE,CODEX",
 		`SELECT value FROM settings WHERE key = 'harness_paths'`:                          `{"CODEX":"/opt/codex"}`,
-		`SELECT harness FROM chat_conversations WHERE id = 2`:                             "CLAUDE",
-		`SELECT provider FROM chat_usage`:                                                 "CLAUDE",
-		`SELECT count(*) FROM chat_messages`:                                              "2",
-		`SELECT author FROM chat_messages WHERE id = 2`:                                   "Claude",
+		`SELECT ref_id FROM conversations WHERE ref_source = 'HARNESS'`:                   "CLAUDE",
+		`SELECT provider FROM usage WHERE message_seq IS NOT NULL`:                        "CLAUDE",
+		`SELECT count(*) FROM messages WHERE type IN ('DIRECTOR', 'AGENT')`:               "2",
+		`SELECT from_username FROM messages WHERE type = 'AGENT'`:                         "Claude",
 		`SELECT count(*) FROM pragma_foreign_key_check`:                                   "0",
 	} {
 		var got string
@@ -485,15 +484,15 @@ func TestUpgradeGivesProjectsAndRepositoriesAnInternalKey(t *testing.T) {
 		`SELECT typeof(project_id) || typeof(repository_id) FROM issues WHERE id = 1`:                    "integerinteger",
 		`SELECT p.uid || '/' || r.uid FROM issues i JOIN projects p ON p.id = i.project_id
 			JOIN repositories r ON r.id = i.repository_id WHERE i.uid = 'i1'`: "p1/r1",
-		`SELECT count(*) FROM issues WHERE project_id IS NULL AND repository_id IS NULL`:                          "1",
-		`SELECT r.uid FROM projects p JOIN repositories r ON r.id = p.default_repository_id WHERE p.uid = 'p1'`:   "r2",
-		`SELECT sources FROM projects WHERE uid = 'p1'`:                                                           sources,
-		`SELECT delivery_dependencies FROM projects WHERE uid = 'p1'`:                                             dependencies,
-		`SELECT count(*) FROM project_repositories`:                                                               "2",
-		`SELECT r.uid FROM repository_deliveries d JOIN repositories r ON r.id = d.repository_id`:                 "r2",
-		`SELECT p.uid FROM chat_conversations c JOIN projects p ON p.id = c.project_id WHERE c.harness = 'CODEX'`: "p1",
-		`SELECT json_extract(value, '$') FROM settings WHERE key = 'selected_project'`:                            "p2",
-		`SELECT count(*) FROM pragma_foreign_key_check`:                                                           "0",
+		`SELECT count(*) FROM issues WHERE project_id IS NULL AND repository_id IS NULL`:                        "1",
+		`SELECT r.uid FROM projects p JOIN repositories r ON r.id = p.default_repository_id WHERE p.uid = 'p1'`: "r2",
+		`SELECT sources FROM projects WHERE uid = 'p1'`:                                                         sources,
+		`SELECT delivery_dependencies FROM projects WHERE uid = 'p1'`:                                           dependencies,
+		`SELECT count(*) FROM project_repositories`:                                                             "2",
+		`SELECT r.uid FROM repository_deliveries d JOIN repositories r ON r.id = d.repository_id`:               "r2",
+		`SELECT p.uid FROM conversations c JOIN projects p ON p.id = c.project_id WHERE c.ref_id = 'CODEX'`:     "p1",
+		`SELECT json_extract(value, '$') FROM settings WHERE key = 'selected_project'`:                          "p2",
+		`SELECT count(*) FROM pragma_foreign_key_check`:                                                         "0",
 	} {
 		var got string
 		if err := db.QueryRow(query).Scan(&got); err != nil || got != want {
@@ -535,5 +534,37 @@ func TestUpgradeMovesTheAgentEffortOutOfItsProfileCopy(t *testing.T) {
 	}
 	if _, err := db.Exec(`INSERT INTO agents(uid, username, name, role, harness, updated_at) VALUES ('a5', 'five', 'Five', 'Developer', 'Claude', ` + at + `)`); err == nil {
 		t.Error("the database accepted a harness that is not an enum value")
+	}
+}
+
+// The schema, not the code, keeps a conversation's references real and a
+// message of the kind its conversation holds: a reference names an entity that
+// exists, one conversation serves a scope, a review carries its verdict and a
+// chat message carries nothing of the issue mail.
+func TestConversationsAndMessagesRefuseWhatTheirTypesDoNotAllow(t *testing.T) {
+	const at = `'2026-12-01T00:00:00Z'`
+	db := upgradeFrom(t, LatestVersion(),
+		`INSERT INTO issues(id, uid, title, created_at, updated_at, record) VALUES (1, 'i1', 'T', `+at+`, `+at+`, '{}')`,
+		`INSERT INTO conversations(ref_source, ref_id, created_at, updated_at) VALUES ('ISSUE', 'i1', `+at+`, `+at+`)`,
+		`INSERT INTO conversations(ref_source, ref_id, created_at, updated_at) VALUES ('HARNESS', 'CODEX', `+at+`, `+at+`)`)
+	for name, statement := range map[string]string{
+		"a reference to an issue that does not exist":  `INSERT INTO conversations(ref_source, ref_id, created_at, updated_at) VALUES ('ISSUE', 'gone', ` + at + `, ` + at + `)`,
+		"a second conversation of the same scope":      `INSERT INTO conversations(ref_source, ref_id, created_at, updated_at) VALUES ('ISSUE', 'i1', ` + at + `, ` + at + `)`,
+		"a harness that is not an enum value":          `INSERT INTO conversations(ref_source, ref_id, created_at, updated_at) VALUES ('HARNESS', 'Codex', ` + at + `, ` + at + `)`,
+		"a review without a verdict":                   `INSERT INTO messages(id, conversation_id, type, generation, from_username, body, body_sha256, idempotency_key, created_at) VALUES ('m1', 1, 'REVIEW', 'g', 'rev', 'b', 'x', 'k1', ` + at + `)`,
+		"mail with a verdict":                          `INSERT INTO messages(id, conversation_id, type, generation, from_username, body, body_sha256, idempotency_key, verdict, summary, verification, created_at) VALUES ('m2', 1, 'MAIL', 'g', 'dev', 'b', 'x', 'k2', 'APPROVED', 's', 'v', ` + at + `)`,
+		"mail without an idempotency key":              `INSERT INTO messages(id, conversation_id, type, generation, from_username, body, body_sha256, created_at) VALUES ('m3', 1, 'MAIL', 'g', 'dev', 'b', 'x', ` + at + `)`,
+		"a chat message in an issue conversation":      `INSERT INTO messages(conversation_id, type, from_username, body, created_at) VALUES (1, 'AGENT', 'Emma', 'b', ` + at + `)`,
+		"issue mail in a chat":                         `INSERT INTO messages(id, conversation_id, type, generation, from_username, body, body_sha256, idempotency_key, created_at) VALUES ('m4', 2, 'MAIL', 'g', 'dev', 'b', 'x', 'k4', ` + at + `)`,
+		"a usage record of neither a turn nor a reply": `INSERT INTO usage(provider, created_at) VALUES ('CLAUDE', ` + at + `)`,
+		"deleting an issue that has a conversation":    `DELETE FROM issues WHERE id = 1`,
+	} {
+		if _, err := db.Exec(statement); err == nil {
+			t.Errorf("the database accepted %s", name)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO messages(id, conversation_id, type, generation, from_username, body, body_sha256, idempotency_key, verdict, summary, verification, created_at)
+		VALUES ('m5', 1, 'REVIEW', 'g', 'rev', 'b', 'x', 'review-r1', 'APPROVED', 's', 'v', ` + at + `)`); err != nil {
+		t.Errorf("a review with its verdict was refused: %v", err)
 	}
 }

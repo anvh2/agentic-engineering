@@ -7,7 +7,6 @@ import (
 
 	"gorm.io/gorm/clause"
 
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
@@ -121,8 +120,9 @@ func (s *Store) SaveExecution(ctx context.Context, cp wfmodel.ExecutionCheckpoin
 		}
 		// A conversation belongs to the issue, not the replaceable generation.
 		// Persist it in the same transaction as the first execution checkpoint.
-		conversation := collmodel.IssueConversationRow{IssueID: issueID, UID: cp.IssueUID, CreatedAt: utcNow()}
-		if err := conversation.Create(db.WithContext(ctx).Clauses(oneIssueConversation)); err != nil {
+		now := utcNow()
+		if _, err := tx.ExecContext(ctx, `INSERT INTO conversations(ref_source, ref_id, created_at, updated_at) VALUES ('ISSUE', ?, ?, ?)
+			ON CONFLICT DO NOTHING`, cp.IssueUID, now, now); err != nil {
 			return err
 		}
 		// A Done issue stays Done until the Director reopens it: after a manual
@@ -183,12 +183,6 @@ func (s *Store) LinkExecutionRun(ctx context.Context, uid string, attempt int, t
 		return store.ErrTurnRunning
 	}
 	return err
-}
-
-// oneIssueConversation keeps the conversation an issue already has.
-var oneIssueConversation = clause.OnConflict{
-	Columns:   []clause.Column{{Name: "issue_id"}},
-	DoNothing: true,
 }
 
 // advanceAttempt keeps the start and the request of an attempt that exists.

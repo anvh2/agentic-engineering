@@ -96,7 +96,7 @@ func (s *Service) SubmitReview(ctx context.Context, p runtimemodel.Principal, in
 			},
 			TurnID: &p.TurnID,
 			Digest: ident.SHA256(assignee + "\x00" + body),
-			Key:    "review-" + review.ID,
+			Key:    collmodel.ReviewKeyPrefix + review.ID,
 			Review: &review,
 		}
 		_, err = tx.InsertMessage(ctx, message)
