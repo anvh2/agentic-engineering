@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -41,10 +42,11 @@ func (s *Store) RoleRecords(ctx context.Context) ([]team.RoleRecord, error) {
 	return records, nil
 }
 
-// findRole returns the role of this name, and whether there is one.
+// findRole returns the role of this name in any letter case, and whether there
+// is one. The unique index over the name without case allows at most one.
 func findRole(ctx context.Context, db *gorm.DB, name string) (team.RoleRecord, bool, error) {
 	var record team.RoleRecord
-	err := team.NewRoleRecordQuerySet(ctx, db).NameEq(name).One(&record)
+	err := db.WithContext(ctx).Where("name = ? COLLATE NOCASE", name).Take(&record).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return team.RoleRecord{}, false, nil
 	}
@@ -55,8 +57,18 @@ func findRole(ctx context.Context, db *gorm.DB, name string) (team.RoleRecord, b
 }
 
 // SaveRoles stores Director-managed roles. A role owned by a knowledge source
-// is read-only and makes the whole batch fail with team.ErrRoleReadOnly.
+// is read-only and makes the whole batch fail with team.ErrRoleReadOnly. A name
+// that differs from an existing role's, or from another name of the batch, only
+// in letter case makes it fail with team.ErrRoleNameTaken.
 func (s *Store) SaveRoles(ctx context.Context, roles map[string]string) error {
+	spelled := make(map[string]string, len(roles))
+	for name := range roles {
+		key := strings.ToLower(name)
+		if other, dup := spelled[key]; dup {
+			return fmt.Errorf("%w: %s and %s", team.ErrRoleNameTaken, other, name)
+		}
+		spelled[key] = name
+	}
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		db := bind(tx)
 		for name, instructions := range roles {
@@ -66,6 +78,9 @@ func (s *Store) SaveRoles(ctx context.Context, roles map[string]string) error {
 			}
 			if found && current.Origin == team.RoleImported {
 				return fmt.Errorf("%w: %s", team.ErrRoleReadOnly, name)
+			}
+			if found && current.Name != name {
+				return fmt.Errorf("%w: %s is %s", team.ErrRoleNameTaken, name, current.Name)
 			}
 			// The other columns take the table's defaults.
 			record := team.RoleRecord{Name: name, Instructions: instructions}

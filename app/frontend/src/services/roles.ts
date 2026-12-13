@@ -24,3 +24,10 @@ export const roleReadOnly = (state: AppState, name: string): boolean => {
   const origin = state.roleOrigins?.[name];
   return origin === "IMPORTED" || origin === "RETIRED";
 };
+
+// A role name is one namespace whatever its letter case: Developer and
+// developer are the same role. Returns the stored spelling, or undefined.
+export const roleNamed = (roles: Record<string, string>, name: string): string | undefined => {
+  const key = name.toLowerCase();
+  return Object.keys(roles).find(existing => existing.toLowerCase() === key);
+};

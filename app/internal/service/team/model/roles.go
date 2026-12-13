@@ -11,6 +11,10 @@ const (
 // ErrRoleReadOnly reports an attempt to edit a role owned by a knowledge source.
 var ErrRoleReadOnly = errors.New("role is imported from a knowledge source and is read-only")
 
+// ErrRoleNameTaken reports a role name that another role already uses in a
+// different letter case: Developer and developer are one role.
+var ErrRoleNameTaken = errors.New("another role already has this name in a different letter case")
+
 // RoleSource identifies the knowledge pack a set of roles came from.
 type RoleSource struct {
 	ID       string

@@ -181,7 +181,7 @@ func (r *Registry) Roles(ctx context.Context, records map[string]string) (map[st
 	}
 	if len(records) > 0 {
 		err := repository.SaveRoles(ctx, records)
-		if errors.Is(err, model.ErrRoleReadOnly) {
+		if errors.Is(err, model.ErrRoleReadOnly) || errors.Is(err, model.ErrRoleNameTaken) {
 			return nil, erp.Conflict
 		}
 		if err != nil {

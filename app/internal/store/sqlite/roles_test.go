@@ -3,9 +3,12 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+
+	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 // A database written before roles carried a source identity keeps its roles as
@@ -314,4 +317,78 @@ func TestMigrateACopyOfARealDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("migrated a copy to version %d; row counts %v", LatestVersion(), before)
+}
+
+// Roles that differ only in letter case are one role. The upgrade keeps the one
+// whose text says something, appends other custom text that differs, moves the
+// agents and skill preferences to it, and never drops what a Director wrote.
+func TestUpgradeMergesRolesThatDifferOnlyInCase(t *testing.T) {
+	db := upgradeFrom(t, 47,
+		`INSERT INTO roles(name, instructions) VALUES ('Developer', 'Write tests first'), ('developer', 'Review before merge'), ('Auditor', 'Check secrets'), ('auditor', 'Check secrets')`,
+		`INSERT INTO roles(name, instructions, origin, source_id, stable_id) VALUES ('Reviewer', 'Pack text', 'IMPORTED', 'pack', 'roles.reviewer')`,
+		`INSERT INTO roles(name, instructions) VALUES ('reviewer', 'Pack text')`,
+		`INSERT INTO agents(uid, username, name, role, harness, configuration, updated_at) VALUES
+			('u1', 'ann', 'Ann', 'Developer', 'CLAUDE', '{"role":"Developer","username":"ann"}', '2026-12-01T00:00:00Z'),
+			('u2', 'bob', 'Bob', 'developer', 'CODEX', '{"role":"developer","username":"bob"}', '2026-12-01T00:00:00Z'),
+			('u3', 'cat', 'Cat', 'developer', 'CLAUDE', '{"role":"developer","username":"cat"}', '2026-12-01T00:00:00Z'),
+			('u4', 'dan', 'Dan', 'reviewer', 'CLAUDE', '{"role":"reviewer","username":"dan"}', '2026-12-01T00:00:00Z')`,
+		`INSERT INTO role_skill_preferences(role_name, harness, skill_name) VALUES
+			('Developer', 'CLAUDE', 'lint'), ('developer', 'CLAUDE', 'lint'), ('developer', 'CODEX', 'format')`)
+	values := func(query string) string {
+		t.Helper()
+		var got string
+		if err := db.QueryRow(query).Scan(&got); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+		return got
+	}
+	for query, want := range map[string]string{
+		`SELECT group_concat(name, ',') FROM (SELECT name FROM roles ORDER BY name)`:                                          "Auditor,Reviewer,developer",
+		`SELECT instructions FROM roles WHERE name = 'developer'`:                                                             "Review before merge\n\nWrite tests first",
+		`SELECT origin FROM roles WHERE name = 'Reviewer'`:                                                                    "IMPORTED",
+		`SELECT group_concat(role, ',') FROM (SELECT role FROM agents ORDER BY username)`:                                     "developer,developer,developer,Reviewer",
+		`SELECT json_extract(configuration, '$.role') FROM agents WHERE username = 'ann'`:                                     "developer",
+		`SELECT json_extract(configuration, '$.username') FROM agents WHERE username = 'ann'`:                                 "ann",
+		`SELECT group_concat(harness || ':' || skill_name, ',') FROM (SELECT * FROM role_skill_preferences ORDER BY harness)`: "CLAUDE:lint,CODEX:format",
+		`SELECT count(*) FROM pragma_foreign_key_check`:                                                                       "0",
+	} {
+		if got := values(query); got != want {
+			t.Errorf("%s = %q, want %q", query, got, want)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO roles(name, instructions) VALUES ('DEVELOPER', 'again')`); err == nil {
+		t.Error("the database accepted a role that differs from another only in letter case")
+	}
+}
+
+// A role cannot be created under a spelling another role already has, in the
+// store or in one batch, and saving the exact name still edits it.
+func TestSaveRolesRefusesNamesThatDifferOnlyInCase(t *testing.T) {
+	ctx := context.Background()
+	s := NewStore(upgradeFrom(t, len(mustMigrations(t))))
+	if err := s.SaveRoles(ctx, map[string]string{"Developer": "first"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveRoles(ctx, map[string]string{"developer": "second"}); !errors.Is(err, team.ErrRoleNameTaken) {
+		t.Fatalf("saving another spelling = %v, want ErrRoleNameTaken", err)
+	}
+	if err := s.SaveRoles(ctx, map[string]string{"Tester": "a", "TESTER": "b"}); !errors.Is(err, team.ErrRoleNameTaken) {
+		t.Fatalf("one batch with two spellings = %v, want ErrRoleNameTaken", err)
+	}
+	if err := s.SaveRoles(ctx, map[string]string{"Developer": "edited"}); err != nil {
+		t.Fatal(err)
+	}
+	roles, err := s.Roles(ctx)
+	if err != nil || len(roles) != 1 || roles["Developer"] != "edited" {
+		t.Fatalf("roles = %v, %v", roles, err)
+	}
+}
+
+func mustMigrations(t *testing.T) []migration {
+	t.Helper()
+	ms, err := loadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ms
 }

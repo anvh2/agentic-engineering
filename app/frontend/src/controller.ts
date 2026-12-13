@@ -2,7 +2,7 @@ import { budgetCentsFrom, syncDesktopSettings } from "./services/desktop-setting
 import { persistKnowledgeSource } from "./services/knowledge-source";
 import { reviewerIsAssignee } from "./services/review-independence";
 import { deleteGlobalDocument, syncGlobalKnowledge } from "./services/global-knowledge";
-import { syncRoles, roleReadOnly } from "./services/roles";
+import { syncRoles, roleReadOnly, roleNamed } from "./services/roles";
 import { detectProjectTools, scanProjectFolder } from "./services/harness-console";
 import { setMachineTools, setProjectSaveError } from "./pages/projects";
 import { loadChatUsage } from "./services/chat-usage";
@@ -400,7 +400,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       if(modal==="repo"&&!value("new-repo")&&!name){window.alert("Select a repository or enter a path.");return;}
       if(modal==="project"){state.projects.push({id,name,description:value("new-description"),repos:[],knowledge:{}});page="Projects";projectFilter=id;detail=id;}
       else if(modal==="repo"&&project){let repoID=value("new-repo");if(!repoID&&name){let repo=state.repos.find((r)=>r.path===name);if(!repo){repo={id,name:name.split("/").filter(Boolean).pop()||name,path:name};state.repos.push(repo)}repoID=repo.id;}if(repoID&&!project.repos.includes(repoID))project.repos.push(repoID);}
-      else if(modal==="role"){if(Object.hasOwn(state.roles,name)){window.alert("Role already exists.");return;}
+      else if(modal==="role"){const taken=roleNamed(state.roles,name);if(taken){window.alert(taken===name?"Role already exists.":"Role already exists as "+taken+".");return;}
       if(["__proto__","constructor","prototype"].includes(name)){window.alert("Invalid role name.");return;}try { const instructions=value("new-description"); await syncRoles(state,{[name]:instructions}); state.roles[name]=instructions; roleSelected=name; detail="role-detail"; } catch(error) { window.alert(String(error)); return; }}
       if((modal==="project"||modal==="repo")&&!await persistProjects()){
         if(modal==="project") state.projects = state.projects.filter(project => project.id !== id);
