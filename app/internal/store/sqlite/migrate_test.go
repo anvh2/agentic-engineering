@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 )
 
 // upgradeFrom builds a database at the given schema version with the embedded
@@ -373,7 +375,7 @@ var businessTables = []string{
 	"conversations", "messages", // collaboration
 	"executions", "execution_attempts", "execution_events", // execution/workflow
 	"execution_participants", "execution_sessions", "execution_turns", // execution/runtime
-	"delivery_groups", "repository_deliveries", "delivery_gates", "delivery_operations", "delivery_events", // delivery
+	"deliveries", "delivery_repositories", "delivery_events", // delivery
 	"usage",    // observability
 	"settings", // configuration
 }
@@ -489,7 +491,7 @@ func TestUpgradeGivesProjectsAndRepositoriesAnInternalKey(t *testing.T) {
 		`SELECT sources FROM projects WHERE uid = 'p1'`:                                                         sources,
 		`SELECT delivery_dependencies FROM projects WHERE uid = 'p1'`:                                           dependencies,
 		`SELECT count(*) FROM project_repositories`:                                                             "2",
-		`SELECT r.uid FROM repository_deliveries d JOIN repositories r ON r.id = d.repository_id`:               "r2",
+		`SELECT r.uid FROM delivery_repositories d JOIN repositories r ON r.id = d.repository_id`:               "r2",
 		`SELECT p.uid FROM conversations c JOIN projects p ON p.id = c.project_id WHERE c.ref_id = 'CODEX'`:     "p1",
 		`SELECT json_extract(value, '$') FROM settings WHERE key = 'selected_project'`:                          "p2",
 		`SELECT count(*) FROM pragma_foreign_key_check`:                                                         "0",
@@ -566,5 +568,48 @@ func TestConversationsAndMessagesRefuseWhatTheirTypesDoNotAllow(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO messages(id, conversation_id, type, generation, from_username, body, body_sha256, idempotency_key, verdict, summary, verification, created_at)
 		VALUES ('m5', 1, 'REVIEW', 'g', 'rev', 'b', 'x', 'review-r1', 'APPROVED', 's', 'v', ` + at + `)`); err != nil {
 		t.Errorf("a review with its verdict was refused: %v", err)
+	}
+}
+
+func TestUpgradeKeepsGatesAndTheOperationLedgerOnTheRepositoryDelivery(t *testing.T) {
+	const at = `'2026-12-01T00:00:00Z'`
+	db := upgradeFrom(t, 54,
+		`INSERT INTO repositories(id, uid, canonical_id, name, local_path, created_at) VALUES
+			(1, 'r1', 'github.com/acme/lib', 'lib', '/work/lib', `+at+`), (2, 'r2', 'github.com/acme/api', 'api', '/work/api', `+at+`)`,
+		`INSERT INTO issues(id, uid, issue_key, title, created_at, updated_at, record) VALUES (1, 'i1', 'ONE-1', 'Work', `+at+`, `+at+`, '{}')`,
+		`INSERT INTO executions(id, uid, issue_id, phase, version, checkpoint, created_at, updated_at)
+			VALUES (1, 'e1', 1, 'ACCEPTED', 1, '{}', `+at+`, `+at+`)`,
+		`INSERT INTO execution_attempts(id, execution_id, number, status, started_at, updated_at) VALUES (1, 1, 1, 'ACCEPTED', `+at+`, `+at+`)`,
+		`INSERT INTO delivery_groups(id, uid, attempt_id, issue_id, policy, status, plan_revision, plan, created_at, updated_at)
+			VALUES (1, 'g1', 1, 1, 'PULL_REQUESTS', 'PLANNED', 'abc', '{}', `+at+`, `+at+`)`,
+		`INSERT INTO repository_deliveries(id, uid, group_id, repository_id, path, stage, base_commit, snapshot_commit, patch_sha256, target_branch, delivery_branch, status, created_at, updated_at) VALUES
+			(1, 'd1', 1, 1, '/work/lib', 0, 'a', 'b', 'c', 'main', 'delivery/lib', 'PENDING', `+at+`, `+at+`),
+			(2, 'd2', 1, 2, '/work/api', 1, 'a', 'b', 'c', 'main', 'delivery/api', 'PENDING', `+at+`, `+at+`)`,
+		`INSERT INTO delivery_gates(downstream_id, upstream_id, kind, status, module, version, detail, checked_at) VALUES
+			(2, 1, 'UPSTREAM_MERGE', 'PENDING', '', '', 'Waiting.', NULL),
+			(2, 1, 'VERSION_AVAILABLE', 'PASSED', 'example.com/lib', 'v1.2.3', '', `+at+`)`,
+		`INSERT INTO delivery_operations(delivery_id, kind, idempotency_key, status, intent, result, error, attempts, created_at, updated_at) VALUES
+			(1, 'PUSH', 'd1:PUSH', 'SUCCEEDED', '{"branch":"delivery/lib"}', '{}', '', 1, `+at+`, `+at+`),
+			(1, 'CREATE_PR', 'd1:CREATE_PR', 'PENDING', '{"head":"delivery/lib"}', '{}', '', 2, `+at+`, `+at+`)`)
+	for query, want := range map[string]string{
+		`SELECT count(*) FROM sqlite_master WHERE name IN ('delivery_gates','delivery_operations','delivery_groups','repository_deliveries')`:                   "0",
+		`SELECT json_array_length(gates) FROM delivery_repositories WHERE uid = 'd2'`:                                                                           "2",
+		`SELECT json_extract(gates, '$[0].upstreamId') || json_extract(gates, '$[0].kind') FROM delivery_repositories WHERE uid = 'd2'`:                         "d1UPSTREAM_MERGE",
+		`SELECT json_extract(gates, '$[1].version') || json_extract(gates, '$[1].checkedAt') FROM delivery_repositories WHERE uid = 'd2'`:                       "v1.2.32026-12-01T00:00:00Z",
+		`SELECT gates FROM delivery_repositories WHERE uid = 'd1'`:                                                                                              "[]",
+		`SELECT operations FROM delivery_repositories WHERE uid = 'd2'`:                                                                                         "{}",
+		`SELECT json_extract(operations, '$.PUSH.status') || json_extract(operations, '$.PUSH.intent.branch') FROM delivery_repositories WHERE uid = 'd1'`:      "SUCCEEDEDdelivery/lib",
+		`SELECT json_extract(operations, '$.CREATE_PR.status') || json_extract(operations, '$.CREATE_PR.attempts') FROM delivery_repositories WHERE uid = 'd1'`: "PENDING2",
+		`SELECT count(*) FROM deliveries`:               "1",
+		`SELECT count(*) FROM pragma_foreign_key_check`: "0",
+	} {
+		var got string
+		if err := db.QueryRow(query).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %q, want %q (%v)", query, got, want, err)
+		}
+	}
+	pending, err := NewStore(db).PendingOperations(context.Background())
+	if err != nil || len(pending) != 1 || pending[0].Kind != delivery.CreatePullRequest {
+		t.Fatalf("an operation without an outcome must survive the upgrade: %+v, %v", pending, err)
 	}
 }

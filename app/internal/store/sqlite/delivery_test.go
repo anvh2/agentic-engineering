@@ -451,7 +451,7 @@ func TestOperationsAreIdempotentAndKeepTheirFirstIntent(t *testing.T) {
 	}
 }
 
-func TestGatesAreSeparateRowsWithPolicyAwareInitialStatus(t *testing.T) {
+func TestGatesAreKeptOnTheDownstreamRepositoryWithPolicyAwareInitialStatus(t *testing.T) {
 	dependency := delivery.Dependency{
 		Upstream:   "lib",
 		Downstream: "api",
