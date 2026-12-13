@@ -246,7 +246,7 @@ Tests:
 
 ## ADR-018 — One Go application, organised by owning module
 
-Date: 2026-12-13. Status: implemented on PR #207. The Owner approved decisions D1 to D7 of the [consolidation audit](evidence/architecture-consolidation-audit-2026-12-12.md) on 2026-12-13, except that delivery (D1) and chat, reviews and usage (D3) were later returned to typed tables of their own.
+Date: 2026-12-13. Status: implemented on PR #207. The Owner approved decisions D1 to D7 of the [consolidation audit](evidence/architecture-consolidation-audit-2026-12-12.md) on 2026-12-13. The same day the Owner's *Product & Architecture Simplification* brief replaced the typed-tables-only rule: single `settings`, `knowledge`, `conversations` and `messages`, `usage`, roles with a JSON skill exclusion, and two to four delivery tables. See the [simplification audit](evidence/simplification-audit.md) for what was kept and what awaits a decision.
 
 **Modules.** Code under `app/internal/service` is grouped by the module that owns it: `project`, `team`, `knowledge`, `work`, `collaboration`, `execution`, `delivery`, `observability` and `configuration`. A domain may hold more than one module (`execution/workflow`, `execution/runtime`, `collaboration/chat`, `observability/tracer`, `team/doctor`).
 
@@ -270,13 +270,13 @@ The execution checkpoint document stays private to `workflow`, although it is pe
 
 **One SQLite package (D6).** Saving an execution writes the execution, its attempt, the delivery activation, the issue conversation, the issue status and its history in one transaction. Separate packages would need a shared transaction abstraction, and events cannot replace the transaction. Ownership is by file.
 
-**Schema (migrations 043 to 051).** `master` has 37 business tables; this has 32. The count is a result, not a goal: the Owner's rule of 2026-12-13 is explicit typed tables, with no discriminator, key-value or JSON table that exists only to lower a count. See [sqlite-architecture](sqlite-architecture.md) for the inventory.
+**Schema (migrations 043 to 055).** `master` has 37 business tables; this has 22. The count is a result, not a goal. A type discriminator, a polymorphic reference (`conversations.ref_source`/`ref_id`, guarded by triggers), a bounded JSON column or a key-value row is used where it removes a table without hiding a query the application needs; SQL migrations stay authoritative and there is no `AutoMigrate`. See [sqlite-architecture](sqlite-architecture.md) for the inventory.
 
 | ID | Decision | State |
 |---|---|---|
-| D1 | Delivery | **Superseded.** Four typed tables (`delivery_groups`, `repository_deliveries`, `delivery_gates`, `delivery_operations`) and `delivery_events`; the single `deliveries` table with a `GROUP`/`REPOSITORY` discriminator was reverted. |
+| D1 | Delivery | **Superseded** by the brief of 2026-12-13: `deliveries`, `delivery_repositories` (gates and the operation ledger are JSON columns of the row, written in the transaction that changes it) and `delivery_events`. The single table with a `GROUP`/`REPOSITORY` discriminator stays rejected. |
 | D2 | Turn credentials are held in memory | Implemented |
-| D3 | Chat, handoffs and reviews | **Superseded.** Issue mail and handoffs are `messages` of kind `MAIL` or `HANDOFF` in the issue conversation; a review keeps its own `reviews` table linked to its `REVIEW` notice; Director chat keeps `chat_conversations`, `chat_messages` and `chat_usage`; usage keeps `usage_records`. |
+| D3 | Chat, handoffs, reviews and usage | **Superseded** by the brief of 2026-12-13: one `conversations` table (`ref_source` `ISSUE`, `AGENT` or `HARNESS`) and one `messages` table (`type` `MAIL`, `HANDOFF`, `REVIEW`, `DIRECTOR`, `AGENT`, `SYSTEM`; a review's verdict is on its message, per-recipient delivery state is a JSON list), and one `usage` table for turns and chat replies. DuckDB keeps request-level telemetry; budget enforcement reads SQLite. |
 | D4 | The `objectives` table is gone. An objective is a generation of an execution: `executions.generation` is the current one and `accepted_at` closes it. | Implemented. Acceptance is still two writes: the generation is settled, then the `ACCEPTED` checkpoint is saved, and recovery completes an interrupted acceptance. Earlier generations live in the checkpoint history, a document snapshot. |
 | D5 | The one-time browser import is retired | Implemented. Browser state that was never imported is no longer read. |
 | D6 | One store package | Implemented |
@@ -284,13 +284,13 @@ The execution checkpoint document stays private to `workflow`, although it is pe
 
 "Objective" stays the agent-facing name of a generation: the MCP tools, their fields and existing identifiers are unchanged.
 
-**Keys (DB-15), 2026-12-13.** Each entity was judged on its own. Agents, issues, executions, deliveries, projects and repositories have an integer key and a public `uid`; migration 050 gave the last two theirs and kept the old text key as the uid, so no public identifier and no JSON document that names one changed. Business keys (`roles.name`, `harness_settings.harness`, knowledge entries, `role_skill_preferences`), the external identifier `repositories.canonical_id`, and the identifiers the runtime hands to native processes and MCP calls (participants, sessions, turns, reviews, messages) stay text.
+**Keys (DB-15), 2026-12-13.** Each entity was judged on its own. Agents, issues, executions, deliveries, projects and repositories have an integer key and a public `uid`; migration 050 gave the last two theirs and kept the old text key as the uid, so no public identifier and no JSON document that names one changed. Business keys (`roles.name`, `settings.key`, `knowledge(type, name)`), the external identifier `repositories.canonical_id`, and the identifiers the runtime hands to native processes and MCP calls (participants, sessions, turns, reviews, messages) stay text.
 
 **Enums (DB-20), 2026-12-13.** The harness is `CLAUDE` or `CODEX` in the database, the API, the logic and the frontend; only the UI writes Claude or Codex (`agent.Kind.Label()`, `agentLabel`). Connection states, adapter phases, failure kinds and actions cross the Wails boundary as UPPER_SNAKE_CASE, and the frontend turns them into labels at its edge. Kept as the harness's or the protocol's own vocabulary: model and effort identifiers, execution event and ACP tool kinds, the checkpoint's display journal. `issue_activities.actor` is a display label recorded with the event.
 
-**Roles.** Names that differ only in case are one role. Migration 048 merges them without losing an agent, a configuration, a skill preference or an instruction, and a unique index ignoring case keeps it so. **Worktrees.** `.worktrees/` is hidden through the checkout's local `info/exclude`; no tracked file of the user's repository is edited.
+**Roles.** Names that differ only in case are one role. Migration 048 merges them without losing an agent, a configuration, a skill exclusion or an instruction, and a unique index ignoring case keeps it so. **Worktrees.** `.worktrees/` is hidden through the checkout's local `info/exclude`; no tracked file of the user's repository is edited.
 
-**Upgrade safety.** The pending migrations run in one transaction, after an integrity and foreign key check and a verified backup. A failed or interrupted upgrade leaves the database at its old version. Migrations are forward-only and checksummed: once 043 to 051 are merged they are not edited, and a defect is fixed by a later migration.
+**Upgrade safety.** The pending migrations run in one transaction, after an integrity and foreign key check and a verified backup. A failed or interrupted upgrade leaves the database at its old version. Migrations are forward-only and checksummed: once 043 to 055 are merged they are not edited, and a defect is fixed by a later migration.
 
 **History from before executions** (Owner decision, 2026-12-13). Turns, messages, reviews and usage recorded before the database had executions have no owner in the schema. They are removed by migration 047 and kept in the pre-upgrade backup, and an upgrade report counts them with their token and cost totals. Only what can be identified exactly is removed: no execution names the generation, it predates migration 008, and no message of it belongs to an issue or an attempt. No legacy table and no optional execution link was added. Every other orphan stops the upgrade. See [sqlite-architecture](sqlite-architecture.md).
 

@@ -192,7 +192,6 @@ func TestChatUsageIsStoredOncePerReplyAndCostSharesAddUpToTheSession(t *testing.
 	tokens := func(input, output int64) chat.Usage {
 		return chat.Usage{
 			Provider: "CLAUDE",
-			Source:   chat.SourceACP,
 			Input:    pointer(input),
 			Output:   pointer(output),
 		}
@@ -243,7 +242,6 @@ func TestChatCostThatCannotBeDerivedIsUnknownNotZero(t *testing.T) {
 	}
 	base := chat.Usage{
 		Provider: "CODEX",
-		Source:   chat.SourceACP,
 		Input:    pointer(int64(10)),
 		Output:   pointer(int64(1)),
 	}

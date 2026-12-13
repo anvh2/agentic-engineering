@@ -223,7 +223,7 @@ func TestReplyUsageKeepsWhatTheHarnessReportedAndNothingElse(t *testing.T) {
 				ACPContext: &acpclient.ContextUsage{Cost: &acp.Cost{Amount: 0.0123, Currency: "USD"}},
 			},
 		})
-		if usage == nil || usage.Provider != "CLAUDE" || usage.Source != model.SourceACP || !usage.SessionReused ||
+		if usage == nil || usage.Provider != "CLAUDE" || !usage.SessionReused ||
 			!counted(1200, usage.Input) || !counted(80, usage.Output) || !counted(900, usage.CacheRead) ||
 			usage.CacheWrite != nil || usage.SessionCost == nil || *usage.SessionCost != 0.0123 {
 			t.Fatalf("usage = %+v", usage)

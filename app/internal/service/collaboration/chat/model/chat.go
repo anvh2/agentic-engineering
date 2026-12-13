@@ -51,17 +51,11 @@ type Message struct {
 	Usage *Usage `json:"-"`
 }
 
-// SourceACP is where a reply's usage figures come from: the ACP prompt response
-// and session usage updates.
-const SourceACP = "ACP"
-
 // Usage is what the harness reported for one reply. A nil figure was not
 // reported; it is never stored as zero.
 type Usage struct {
 	// Provider is the harness that answered, Claude or Codex.
-	Provider string
-	// Source is SourceACP.
-	Source                               string
+	Provider                             string
 	Input, CacheRead, CacheWrite, Output *int64
 	// SessionCost is the harness's cumulative session cost in USD, nil when not
 	// reported. A reply's own cost is derived from it by the store.

@@ -1,23 +1,23 @@
 # SQLite architecture and table inventory
 
-Status: 2026-12-13, schema version 51. SQLite and DuckDB stay separate stores; this document covers SQLite. DuckDB (observability) work is deferred, and its findings are in section 7 for the record.
+Status: 2026-12-13, schema version 55. SQLite and DuckDB stay separate stores; this document covers SQLite. DuckDB (observability) work is deferred, and its findings are in section 7 for the record.
 
 ## Sources and method
 
-- **Schema.** A clean database has exactly the 32 business tables below, plus `schema_migrations` and `sqlite_sequence` (`app/internal/store/sqlite/migrate_test.go`, for a clean install and for upgrades from versions 43 to 50).
+- **Schema.** A clean database has exactly the 22 business tables below, plus `schema_migrations` and `sqlite_sequence` (`app/internal/store/sqlite/migrate_test.go`, for a clean install and for upgrades from versions 43 to 54).
 - **Upgrade evidence.** Migration tests use synthetic databases in temporary directories. An upgrade was also run on a private copy of the owner's database; the owner's database itself was not touched.
 - **Earlier measurements.** Sizes, row counts and the checks behind migrations 041 and 042 were taken on copies of the owner's database at versions 40 to 42. The full version-42 inventory is in git history.
-- **No table count target.** Tables were merged only where two tables described one business entity, and were split again where a merge had joined different entities (see "Entities that stay separate"). The number follows from the entities.
+- **No table count target.** The Owner's brief of 2026-12-13 (Product & Architecture Simplification) replaced the earlier rule of typed tables only: a type discriminator, a polymorphic reference, a bounded JSON column or a key-value row is accepted where it removes a table without hiding a query the application needs. The number follows from the entities.
 
 ## 1. Totals
 
-| | `master` (version 42) | Version 51 |
+| | `master` (version 42) | Version 55 |
 |---|---:|---:|
-| Business tables | 37 | **32** |
-| Indexes: declared / total | 18 / 62 | **21 / 59** |
-| Views / triggers | 0 / 0 | 0 / 0 |
+| Business tables | 37 | **22** |
+| Indexes: declared / total | 18 / 62 | **21 / 49** |
+| Views / triggers | 0 / 0 | 0 / **4** |
 
-Migration 043 adds `chat_usage`, so the work started from 38 tables.
+The four triggers guard the one polymorphic reference of `conversations` (see section 2).
 
 ## 2. Relationships
 
@@ -27,30 +27,29 @@ erDiagram
     projects ||--o{ project_repositories : "repositories"
     repositories ||--o{ project_repositories : "linked"
     issues ||--o| executions : "one execution per issue"
-    issues ||--o| issue_conversations : "issue conversation"
-    issue_conversations ||--o{ messages : "mail, handoffs, review notices"
-    messages ||--o| reviews : "a REVIEW notice has its verdict"
+    issues ||--o| conversations : "ref_source ISSUE, ref_id = issue uid"
+    agents ||--o| conversations : "ref_source AGENT, ref_id = agent uid"
+    projects ||--o{ conversations : "optional scope"
+    conversations ||--o{ messages : "mail, handoffs, reviews, chat"
     executions ||--|{ execution_attempts : "attempts"
     executions ||--o{ execution_participants : "assignee, reviewer, per generation"
     execution_participants ||--o{ execution_sessions : "native sessions"
     execution_sessions ||--o{ execution_turns : "turns"
     execution_attempts ||--o{ execution_turns : "turns"
     execution_turns ||--o{ execution_events : "native events"
-    execution_turns ||--o{ usage_records : "usage"
-    execution_attempts ||--o| delivery_groups : "delivery"
-    delivery_groups ||--o{ repository_deliveries : "one per changed repository"
-    repository_deliveries ||--o{ delivery_gates : "dependency gates"
-    repository_deliveries ||--o{ delivery_operations : "idempotent operations"
-    delivery_groups ||--o{ delivery_events : "history"
-    agents ||--o{ chat_conversations : "direct chat"
-    chat_conversations ||--o{ chat_messages : "transcript"
-    chat_messages ||--o| chat_usage : "reply usage"
+    execution_turns ||--o| usage : "turn usage"
+    messages ||--o| usage : "chat reply usage"
+    execution_attempts ||--o| deliveries : "delivery"
+    deliveries ||--o{ delivery_repositories : "one per changed repository"
+    deliveries ||--o{ delivery_events : "history"
 ```
+
+`projects`, `agents`, `roles`, `settings` and `knowledge` have no other table pointing at them by key: `roles.skill_exclusions`, `settings.value` and `knowledge.content` are JSON documents, and `delivery_repositories.gates` and `.operations` are JSON columns of their row.
 
 - **Issue.** The requirements and the assignment (ADR-014).
 - **Execution.** The lifecycle. Its checkpoint is the durable state of the issue workflow.
 - **Generation.** `executions.generation` is the current objective; participants and messages carry the generation they belong to. A fresh start sets a new one, and the execution keeps the earlier ones in its checkpoint history. A generation is active while it is current and `accepted_at` is empty.
-- **Conversations.** An issue has one conversation across attempts and generations; Director chat has one per agent or harness and project, in its own tables.
+- **Conversations.** One `conversations` table and one `messages` table. `conversations(ref_source, ref_id, project_id)` is unique and `ref_source` is `ISSUE` (`ref_id` is the issue uid), `AGENT` (the agent uid) or `HARNESS` (`CLAUDE` or `CODEX`). A reference cannot be a foreign key, so four triggers keep it honest: the referenced issue or agent must exist, an issue or agent that owns a conversation cannot be deleted, and a message type must belong to its conversation (`MAIL`, `HANDOFF` and `REVIEW` in an issue, the others in chat). An issue has one conversation across attempts and generations. `messages.type` is `MAIL`, `HANDOFF`, `REVIEW`, `DIRECTOR`, `AGENT` or `SYSTEM`; a review verdict, summary and verification are columns of its `REVIEW` message, and per-recipient delivery state is a JSON list on the message that the participant cursor (`read_seq`) complements.
 - **Turn.** One native run: prompt, state, final text, the attempt it belongs to and its immutable launch metadata. Its MCP credential is held in memory and is not stored.
 - **Agent.** The Team agent is in `agents`, with its reasoning effort as a column. Its profile at launch is copied into `execution_participants`, so later edits never change the attribution of a past run.
 
@@ -64,27 +63,28 @@ erDiagram
 | Commands and native activity | `execution_events` | Checkpoint `view.commands` and `view.activity`: a bounded display cache, rebuilt from the events on recovery |
 | Exact bootstrap of a session | `execution_sessions.context_text` | None |
 | Inputs of the bootstrap | `executions.context_snapshots` | None |
-| Turn, usage | `execution_turns`, `usage_records` | Checkpoint `view.runs` (display); DuckDB `usage_records` (deferred) |
-| Review verdict | `reviews`, linked to its `REVIEW` notice in `messages` | None |
-| Delivery state | `delivery_groups`, `repository_deliveries`, `delivery_gates`, `delivery_operations` | `delivery_events` is history |
+| Turn, usage | `execution_turns`, `usage` (one row per turn or per chat reply; `NULL` is unreported, never zero) | Checkpoint `view.runs` (display); DuckDB `usage_records` holds request-level telemetry and is not used for budget enforcement |
+| Review verdict | the `REVIEW` message in `messages` | None |
+| Delivery state | `deliveries`, `delivery_repositories` (with its gates and operation ledger) | `delivery_events` is history |
+| Settings | `settings` (`desktop`, `harness_paths`, `selected_project`) | None |
 
 ## 4. Table inventory
 
 | Module | Tables | Notes |
 |---|---|---|
 | Project | `projects`, `repositories`, `project_repositories` | Integer key and public `uid` (DB-15); `repositories.canonical_id` is the external identifier |
-| Team | `agents`, `roles`, `role_skill_preferences` | Role names are unique ignoring case; the effort is a column of `agents` |
-| Knowledge | `global_knowledge`, `knowledge_source` | Entries are keyed by their kind and name in the pack |
+| Team | `agents`, `roles` | Role names are unique ignoring case; the effort is a column of `agents`; `roles.skill_exclusions` is JSON by harness |
+| Knowledge | `knowledge` | `type` is `DOCUMENT`, `DRAFT` or `SOURCE`; the one `SOURCE` row (`selected`) holds the engineering-knowledge location as JSON |
 | Work | `issues`, `issue_comments`, `issue_activities` | |
-| Collaboration | `issue_conversations`, `messages`, `message_deliveries`, `reviews`, `chat_conversations`, `chat_messages`, `chat_usage` | Issue mail and Director chat are different entities with different columns |
+| Collaboration | `conversations`, `messages` | Issue, agent and harness scopes through `ref_source`/`ref_id`; reviews and deliveries live on the message |
 | Execution | `executions`, `execution_attempts`, `execution_events`, `execution_participants`, `execution_sessions`, `execution_turns` | |
-| Delivery | `delivery_groups`, `repository_deliveries`, `delivery_gates`, `delivery_operations`, `delivery_events` | One typed table per entity; no discriminator column |
-| Observability | `usage_records` | |
-| Configuration | `desktop_settings`, `harness_settings` | Typed columns, one row |
+| Delivery | `deliveries`, `delivery_repositories`, `delivery_events` | Gates and the operation ledger are bounded JSON columns of the repository delivery, written in the transaction that changes it |
+| Observability | `usage` | One table for working and Direct Chat usage |
+| Configuration | `settings` | `key`, JSON `value`; one typed Go struct per key |
 
 The store is one Go package on purpose: saving an execution writes the execution, its attempt, the delivery activation, the issue conversation, the issue status and its history in one transaction ([ADR-018](decisions.md)). Ownership is by file.
 
-### Migrations 043 to 051
+### Migrations 043 to 055
 
 | Migration | Change |
 |---|---|
@@ -97,8 +97,12 @@ The store is one Go package on purpose: saving an execution writes the execution
 | 049 | The harness is `CLAUDE` or `CODEX` in every table and in the profile copies kept in checkpoints |
 | 050 | `projects` and `repositories` get an integer key and a `uid`; the old text key becomes the uid |
 | 051 | `agents.effort` replaces the profile copy in `agents.configuration` |
+| 052 | `desktop_settings`, `harness_settings` and the selected project become keys of one `settings` table |
+| 053 | `role_skill_preferences` becomes `roles.skill_exclusions`; `global_knowledge` and `knowledge_source` become one `knowledge` table |
+| 054 | `issue_conversations`, `chat_conversations`, `chat_messages`, `reviews`, `message_deliveries`, `chat_usage` and `usage_records` become `conversations`, `messages` and `usage`; four triggers guard the polymorphic reference |
+| 055 | `delivery_gates` and `delivery_operations` become JSON columns of `delivery_repositories`; `delivery_groups` and `repository_deliveries` are renamed `deliveries` and `delivery_repositories` |
 
-Delivery stays in four typed tables plus `delivery_events`, and `desktop_settings`/`harness_settings` stay typed: an earlier iteration of this branch merged them into discriminator or key-value tables and was reverted.
+Migrations 052 to 055 each abort, inside the upgrade transaction, when a guard table finds that a row would be lost. The Owner's brief of 2026-12-13 approved these consolidations; the 32-table schema they replace was a result of the earlier typed-tables-only rule.
 
 ### Upgrade safety
 
@@ -125,7 +129,7 @@ The owner approved the merge on 2026-12-12 on condition of field-level equivalen
 
 - **The bounded view in the checkpoint.** `view.commands` and `view.activity` stay. They are bounded, recovery rebuilds them from events, and lifecycle activity exists only there.
 - **Issue fields stored twice.** `issues.record` repeats columns of `issues`. Removing the duplication changes the board contract and is not part of the consolidation.
-- **Text keys that stay (DB-15).** `roles.name`, `harness_settings.harness`, `global_knowledge(kind, name)` and `role_skill_preferences` are business keys. `repositories.canonical_id` is an external identifier. The identifiers of execution participants, sessions and turns, reviews and messages are minted by the runtime and handed to native processes and MCP calls, so they stay opaque text.
+- **Text keys that stay (DB-15).** `roles.name`, `settings.key` and `knowledge(type, name)` are business keys. `repositories.canonical_id` is an external identifier. The identifiers of execution participants, sessions and turns and of messages are minted by the runtime and handed to native processes and MCP calls, so they stay opaque text.
 - **JSON that stays.** `executions.checkpoint` and `context_snapshots` are document snapshots. `projects.profile`, `tools`, `environments`, `sources` and `knowledge` are free-form project configuration. `agents.languages`, `assigned` and `assigned_groups` list identifiers of the engineering-knowledge manifest, which are not rows here. `projects.delivery_dependencies` is a configuration value replaced whole when the project is saved and names repositories by uid; it is the one candidate for a table if dependencies ever need to be queried across projects.
 - **Text that is not an enum.** `agents.model` ("Default" or a native model identifier), `agents.effort` and `execution_events.kind` are the harness's own vocabulary, and ACP tool and observation kinds are protocol values. `issue_activities.actor` is a display label recorded at the time of the event, and the execution checkpoint's activity kinds are a display journal that no code branches on (DB-20).
 - **Retention.** Retention of `execution_events`, evidence stream files and backups is unchanged: it would delete history and needs the owner's approval ([retention policy](retention-policy.md)).

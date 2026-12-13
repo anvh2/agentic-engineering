@@ -75,7 +75,7 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src runtimea
 		preview.RoleInstructions = src.RoleInstructions
 	}
 
-	// 2. Global knowledge documents — SQLite global_knowledge table (DOCUMENT only; never DRAFT).
+	// 2. Global knowledge documents — SQLite knowledge table (type DOCUMENT only; never DRAFT).
 	if b != nil && b.store != nil {
 		docs, err := b.store.GlobalKnowledge(ctx, knowledgemodel.KindDocument)
 		if err != nil {

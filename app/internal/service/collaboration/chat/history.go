@@ -301,7 +301,6 @@ func replyUsage(result runResult) *model.Usage {
 	}
 	switch {
 	case result.ACPUsage != nil || result.ACPContext != nil:
-		usage.Source = model.SourceACP
 		if u := result.ACPUsage; u != nil && (u.InputTokens != 0 || u.OutputTokens != 0 || u.TotalTokens != 0) {
 			usage.Input, usage.Output = count(u.InputTokens), count(u.OutputTokens)
 			usage.CacheRead, usage.CacheWrite = optional(u.CachedReadTokens), optional(u.CachedWriteTokens)

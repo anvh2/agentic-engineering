@@ -36,7 +36,7 @@ service/collaboration/chat ──▶ external/acpclient (pooled ACP adapters) �
 | | `service/execution/runtime`, `runtime/environment` | One native turn: environment checks, context and launch preparation, participants, sessions, turns, turn credentials |
 | Delivery | `service/delivery` | Delivery plans, the per-repository engine, gates, recovery |
 | Observability | `service/observability`, `observability/{budget,tracing,tracer}` | Usage, the budget policy, recording and reading telemetry (DuckDB) |
-| Configuration | `service/configuration` | Desktop settings and harness discovery records |
+| Configuration | `service/configuration` | The `settings` document: desktop settings, harness paths and the selected project |
 | External | `external/agent`, `external/acpclient`, `external/acpadapter` | Native harness launch and stream decoding; ACP chat sessions |
 | | `external/workspace`, `external/remote`, `external/registry`, `external/github`, `external/discovery` | Git worktrees and publishing, the hosting provider, package checks, knowledge fetch, CLI discovery |
 | Store | `store`, `store/sqlite`, `store/duckdb` | Transaction contract, typed persistence, migrations |
@@ -70,10 +70,8 @@ Dependencies point inward. Handlers use service contracts. Services decide trans
 | Participant (`execution_participants`) | An agent's profile for one generation, duty `ASSIGNEE` or `REVIEWER` | |
 | Session (`execution_sessions`) | A native session and its exact bootstrap | `ACTIVE`, `CLOSED`, `FAILED` |
 | Turn (`execution_turns`) | One native run of an attempt, its launch metadata | `RUNNING`, `SUCCEEDED`, `FAILED`, `INTERRUPTED`; trigger `START` or `HUMAN` (`WAKE` is historical) |
-| Issue conversation (`issue_conversations`, `messages`) | One per issue, across attempts and generations; the mail, handoffs and review notices of its agents | Message kinds `MAIL`, `HANDOFF`, `REVIEW` |
-| Review (`reviews`) | The verdict of one review turn, linked to its `REVIEW` notice | `APPROVED`, `CHANGES_REQUESTED` |
-| Director chat (`chat_conversations`, `chat_messages`, `chat_usage`) | One conversation per agent or harness and project, its transcript and what the harness reported for a reply | |
-| Delivery (`delivery_groups`, `repository_deliveries`, `delivery_gates`, `delivery_operations`, `delivery_events`) | Publishing an accepted change: a group, one delivery per changed repository, their dependency gates, idempotent operations and history | Group `PLANNED` to `COMPLETED`, `PARTIAL_SUCCESS`, `BLOCKED`, `FAILED`; repository `PENDING` to `COMPLETED`, `BLOCKED`, `FAILED` |
+| Conversation (`conversations`, `messages`) | One per issue across attempts and generations, one per agent or harness and project for Director chat; the mail, handoffs, review verdicts and chat transcript of its scope | `ref_source` `ISSUE`, `AGENT`, `HARNESS`; message types `MAIL`, `HANDOFF`, `REVIEW`, `DIRECTOR`, `AGENT`, `SYSTEM` |
+| Delivery (`deliveries`, `delivery_repositories`, `delivery_events`) | Publishing an accepted change: a delivery, one row per changed repository with its dependency gates and idempotent operation ledger as JSON, and the history | Group `PLANNED` to `COMPLETED`, `PARTIAL_SUCCESS`, `BLOCKED`, `FAILED`; repository `PENDING` to `COMPLETED`, `BLOCKED`, `FAILED` |
 
 Boundaries that stay enforced:
 
@@ -83,11 +81,11 @@ Boundaries that stay enforced:
 - Budgets stop a turn. A second rejection of unchanged content escalates to the Director.
 - **Escalation is not failure (ADR-016).** An escalation still ends the attempt in phase `FAILED`, but its cause is `ESCALATION`. That covers a `BLOCKED:` handoff and a reviewer who keeps a finding the assignee disputed. Such an attempt is listed in `escalatedAttempts` and is not counted toward the three-attempt retry limit. It resumes only after the Director comments to an agent, and it resumes the same worktree and native sessions with the rounds, spend and history it already had. An unchanged resubmission without a dispute, exhausted rounds and runtime errors remain failures and count.
 - **Change notifications are hints.** `workflow.Service` calls `Notify(issueID)` after the state is durable. The desktop coalesces the calls and emits at most one batch per 200 ms. A consumer re-reads the versioned checkpoint, so a lost, duplicated or reordered notification is harmless, and on start the consumer reconciles with `List`. A second consumer wraps `Notify` in the composition root. There is no event bus.
-- **Cost accounting.** Every turn records its usage, or is counted as unreported; unknown usage is never zero. Lead planning and any work that belongs to a delivery must run as such a turn. A Director chat reply records what its harness reported in `chat_usage`; a turn records its usage in `usage_records`.
+- **Cost accounting.** Every turn records its usage, or is counted as unreported; unknown usage is never zero. Lead planning and any work that belongs to a delivery must run as such a turn. A Director chat reply and a turn record what their harness reported in the one `usage` table; DuckDB keeps the request-level telemetry.
 
 ## 5. Storage
 
-- **SQLite** is the authority for all domain state: 32 business tables, 21 declared indexes, migrations 001 to 051.
+- **SQLite** is the authority for all domain state: 22 business tables, 21 declared indexes, migrations 001 to 055.
   - WAL with full synchronization, eight open connections, 10 s lock wait.
   - `journal_size_limit` keeps the WAL at 4 MiB after a checkpoint.
   - Migrations are forward-only, checksummed, preceded by a backup, and a build refuses a newer schema.
@@ -118,8 +116,8 @@ Boundaries that stay enforced:
 | REMOVED | Offline verification executor, `store/memory`, `sqlite.DesktopStore`, unused Codex profile recovery | No production caller |
 | REMOVED | Codex telemetry profile path (orphaned profile directories on a failed cleanup) | Never enabled in production; the leak path is gone with it |
 | REMOVED | `issue_conversation_objectives` | Write-only; 67 of 67 rows derivable (migration 041) |
-| MERGED | Objectives into executions; turns with runs; the settings tables into typed `desktop_settings` columns; `working_projects` into `projects`; an agent's profile copy into its columns | Migrations 044 to 051, [ADR-018](../v2/decisions.md) |
-| KEPT SEPARATE | Delivery group, repository, gate, operation; issue mail and Director chat; reviews; both kinds of usage | An earlier merge into discriminator tables was reverted (Owner rule, 2026-12-13): different entities keep their own typed tables |
+| MERGED | Objectives into executions; turns with runs; `working_projects` into `projects`; an agent's profile copy into its columns; settings into one `settings` table; knowledge into one `knowledge` table; role skill preferences into `roles`; conversations, messages (with reviews and deliveries) and usage into `conversations`, `messages` and `usage`; delivery gates and operations into JSON columns of `delivery_repositories` | Migrations 044 to 055, [ADR-018](../v2/decisions.md) |
+| KEPT SEPARATE | Delivery and its repositories; issue comments and activities; execution events | Different lifecycles or readers; see [the simplification audit](../v2/evidence/simplification-audit.md) |
 | REMOVED | One-time browser import and its bindings; instruction authority ranking and other code without a production caller; `turn_tokens` | Migration 044, ADR-011 amendment |
 | MOVED | Services and models into their owning modules; `issues`, `core`, `working` and `coordination` packages are gone | [ADR-018](../v2/decisions.md) |
 | SIMPLIFIED | Checkpoint: context snapshots in their own column, written when they change; heartbeat 5 s to 30 s | Migration 041; recovery from `execution_events` |
@@ -143,7 +141,7 @@ Boundaries that stay enforced:
 | Largest hand-written Go production file, lines | 1,761 | 952 |
 | Packages under `internal` / imports between them | 34 / 81 | 55 / 169 |
 | Methods on `store` interfaces | 66 | 56 |
-| SQLite business tables | 37 | 32 |
+| SQLite business tables | 37 | 22 |
 | SQLite declared / total indexes | 18 / 62 | 21 / 59 |
 | SQL migration lines | 1,238 | 1,828 |
 | Wails bound methods | 68 | 66 |
