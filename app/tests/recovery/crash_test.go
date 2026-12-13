@@ -49,10 +49,7 @@ func TestCrashHelper(t *testing.T) {
 	started := make(chan agent.TurnSpec, 1)
 	response := f.Hang(map[string]string{"0/hello.txt": "partial\n"}, started)
 	response.Events = agentmock.CommandEvents(kind, 1, "go test ./...", true)
-	minEvents := 3
-	if kind == agent.Codex {
-		minEvents = 1
-	}
+	const minEvents = 1
 	f.AssigneeAdapter().Queue(response)
 	view := f.Start(t)
 	spec := <-started

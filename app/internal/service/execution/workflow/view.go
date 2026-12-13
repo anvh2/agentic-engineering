@@ -145,8 +145,8 @@ func (s *service) snapshot(e *execution) executionapi.Execution {
 		Attempt:         e.attempt.Number,
 		Active:          e.running,
 		MaxReviewRounds: s.maxRounds,
-		Assignee:        agentRef(e.assignee),
-		Reviewer:        agentRef(e.reviewer),
+		Assignee:        agentRef(&e.assignee),
+		Reviewer:        agentRef(&e.reviewer),
 		Repositories:    []executionapi.RepositoryState{},
 		Runs:            []executionapi.Turn{},
 		Commands:        []executionapi.Command{},
@@ -319,7 +319,7 @@ func value(n *int64) int64 {
 	return *n
 }
 
-func agentRef(m member) executionapi.AgentRef {
+func agentRef(m *member) executionapi.AgentRef {
 	return executionapi.AgentRef{
 		ID:       m.agent.ID,
 		Name:     m.agent.Name,

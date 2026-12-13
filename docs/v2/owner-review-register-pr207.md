@@ -199,7 +199,7 @@ The schema change is a big bang: the Owner allows discarding old rows, and every
 - Skill discovery reported none during the mock run; not investigated.
 - **Recommendation:** RECONSIDER the first item; the rest are candidates for a later change.
 
-### D-16 Integration tests (ported; final run pending)
+### D-16 Integration tests (ported; verified)
 
 - **Conversion:** `app/tests/helpers/{coretest,turntest,uimock,execfixture,scenario}` and the packages under `app/tests/` now use the canonical models, int64 ids, micro-USD and `Version`. Codex ported the team, store, observability, chat, acceptance and knowledge packages at the Owner's request; I ported `core`, `execution` and `recovery` and the fixture.
 - **Restored behaviour found by the ports** (the refactor had dropped it; fixed in production code, not in the tests):
@@ -213,4 +213,7 @@ The schema change is a big bang: the Owner allows discarding old rows, and every
 - **Removed with their concepts (no test rewritten):** heartbeat progress, execution quarantine (checkpoint documents no longer exist, execution state is typed columns), non-atomic settlement, per-turn context metrics and knowledge-read counts (now DuckDB trace attributes), the "Recovered interrupted execution" activity line.
 - **Changed expectations:** a replayed comment reports its delivery state (`queued`), not the original disposition; activity entries are system messages in the issue conversation, so conversation counts include summaries; `pkg/harness.ValidateEffort` is generic over the harness string so `pkg` does not import `models` (layering rule); the effort file itself is the Owner's.
 - **Not yet covered:** startup failures of the old checkpoint queries (the queries no longer exist); regression tests dedicated to the six D-14 defects beyond what the execution tests already exercise.
+- **Fixed after the first push:** a data race between `snapshot` (reads the members) and the worker (`preflightMember`/`prepare` writes `searchPath`, `model`): `agentRef` now takes a pointer and reads only the fields it reports. Also: delivery state on the accepted view, project-first delivery lookup (unknown project is not found), the `mockisolation` chat port, the recovery crash threshold, and removal of dead store helpers.
+- **Executed (this checkout, uncommitted fixes included):** `gofmt` and `go vet` (default, `agentmock`, `nativeacceptance`) clean; `go test -race -count=1 ./...` passes for every package; the three that exceeded the default 10 min timeout under parallel load (`internal/store/sqlite`, `tests/execution`) were re-run with `-timeout 30m` and pass, `tests/acceptance` passes after the race fix; frontend `typecheck`, `build`, 22 tests pass.
+- **Native, authenticated, light (2 rounds, one tiny shell fixture, `AE_M1_LIVE=1`, authorized by the Owner for this session):** Claude implements and Codex reviews (88 s), Codex implements and Claude reviews (47 s). Both reached `IN_REVIEW` with two `SUCCEEDED` turns, one usage row each, the fixture changed as asked with `HEAD` unchanged, no leftover native processes. The stale `nativeacceptance` test was ported to the current models (database file `collaboration.sqlite`). This does not cover Benchmark V1.1, resume across restart, or review rejection with real agents: UNVERIFIED.
 - **Recommendation:** CORRECT.
