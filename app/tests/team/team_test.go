@@ -22,8 +22,8 @@ import (
 func registerAgents(t *testing.T, db *sql.DB, uids ...string) {
 	t.Helper()
 	for _, uid := range uids {
-		if _, err := db.ExecContext(context.Background(), `INSERT INTO agents(uid, username, name, role, harness, configuration, updated_at)
-			VALUES (?, ?, ?, 'Developer', 'Claude', '{}', '2026-12-01T00:00:00Z')`, uid, uid, uid); err != nil {
+		if _, err := db.ExecContext(context.Background(), `INSERT INTO agents(uid, username, name, role, harness, updated_at)
+			VALUES (?, ?, ?, 'Developer', 'CLAUDE', '2026-12-01T00:00:00Z')`, uid, uid, uid); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -77,31 +77,6 @@ func TestTeamEffortSurvivesReopenAndUpdates(t *testing.T) {
 	}
 }
 
-// A configuration written before effort existed, or with a non-text value,
-// reads as the native default instead of failing the Team.
-func TestTeamEffortToleratesOlderConfigurations(t *testing.T) {
-	db := reopenTeam(t, filepath.Join(t.TempDir(), "team.sqlite"), nil)
-	profile := team.Profile{
-		ID:       "00000000-0000-4000-8000-000000000002",
-		Name:     "Reviewer",
-		Username: "reviewer",
-		Role:     "Reviewer",
-		Harness:  "CODEX",
-	}
-	if err := db.SaveTeamAgents(t.Context(), []team.Profile{profile}); err != nil {
-		t.Fatal(err)
-	}
-	for _, configuration := range []string{`{"id":"x"}`, `{"effort":3}`, `[]`} {
-		if _, err := db.db.ExecContext(t.Context(), `UPDATE agents SET configuration = ? WHERE uid = ?`, configuration, profile.ID); err != nil {
-			t.Fatal(err)
-		}
-		got, err := db.TeamAgents(t.Context())
-		if err != nil || len(got) != 1 || got[0].Effort != "" {
-			t.Fatalf("configuration %s: %+v %v", configuration, got, err)
-		}
-	}
-}
-
 func attributionStore(t *testing.T) (*sql.DB, *Store) {
 	t.Helper()
 	db, err := Open(context.Background(), filepath.Join(t.TempDir(), "attribution.sqlite"))

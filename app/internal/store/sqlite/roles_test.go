@@ -347,8 +347,6 @@ func TestUpgradeMergesRolesThatDifferOnlyInCase(t *testing.T) {
 		`SELECT instructions FROM roles WHERE name = 'developer'`:                                                             "Review before merge\n\nWrite tests first",
 		`SELECT origin FROM roles WHERE name = 'Reviewer'`:                                                                    "IMPORTED",
 		`SELECT group_concat(role, ',') FROM (SELECT role FROM agents ORDER BY username)`:                                     "developer,developer,developer,Reviewer",
-		`SELECT json_extract(configuration, '$.role') FROM agents WHERE username = 'ann'`:                                     "developer",
-		`SELECT json_extract(configuration, '$.username') FROM agents WHERE username = 'ann'`:                                 "ann",
 		`SELECT group_concat(harness || ':' || skill_name, ',') FROM (SELECT * FROM role_skill_preferences ORDER BY harness)`: "CLAUDE:lint,CODEX:format",
 		`SELECT count(*) FROM pragma_foreign_key_check`:                                                                       "0",
 	} {

@@ -443,7 +443,6 @@ func TestUpgradeStoresTheHarnessAsAnEnum(t *testing.T) {
 		`INSERT INTO chat_usage(message_id, provider, source, input_tokens, created_at) VALUES (2, 'Claude', 'ACP', 10, '2026-12-01T00:00:02Z')`)
 	for query, want := range map[string]string{
 		`SELECT group_concat(harness, ',') FROM (SELECT harness FROM agents ORDER BY id)`: "CLAUDE,CODEX",
-		`SELECT json_extract(configuration, '$.harness') FROM agents WHERE id = 2`:        "CODEX",
 		`SELECT harness FROM harness_settings`:                                            "CODEX",
 		`SELECT harness FROM chat_conversations WHERE id = 2`:                             "CLAUDE",
 		`SELECT provider FROM chat_usage`:                                                 "CLAUDE",
@@ -513,5 +512,31 @@ func TestUpgradeGivesProjectsAndRepositoriesAnInternalKey(t *testing.T) {
 		if _, err := db.Exec(statement); err == nil {
 			t.Errorf("the database accepted: %s", statement)
 		}
+	}
+}
+
+func TestUpgradeMovesTheAgentEffortOutOfItsProfileCopy(t *testing.T) {
+	const at = `'2026-12-01T00:00:00Z'`
+	db := upgradeFrom(t, 50,
+		`INSERT INTO agents(id, uid, username, name, role, harness, configuration, updated_at) VALUES
+			(1, 'a1', 'one', 'One', 'Developer', 'CLAUDE', '{"effort":"high"}', `+at+`),
+			(2, 'a2', 'two', 'Two', 'Developer', 'CODEX', '{"id":"x"}', `+at+`),
+			(3, 'a3', 'three', 'Three', 'Developer', 'CODEX', '{"effort":3}', `+at+`),
+			(4, 'a4', 'four', 'Four', 'Reviewer', 'CODEX', '[]', `+at+`)`,
+		`INSERT INTO projects(uid, name, created_at) VALUES ('p', 'P', `+at+`)`,
+		`INSERT INTO issues(id, uid, project_id, title, assignee_id, created_at, updated_at, record) VALUES (1, 'i1', 1, 'T', 1, `+at+`, `+at+`, '{}')`)
+	for query, want := range map[string]string{
+		`SELECT group_concat(effort, ',') FROM (SELECT effort FROM agents ORDER BY id)`: "high,,,",
+		`SELECT count(*) FROM pragma_table_info('agents') WHERE name = 'configuration'`: "0",
+		`SELECT a.username FROM issues i JOIN agents a ON a.id = i.assignee_id`:         "one",
+		`SELECT count(*) FROM pragma_foreign_key_check`:                                 "0",
+	} {
+		var got string
+		if err := db.QueryRow(query).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %q, want %q (%v)", query, got, want, err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO agents(uid, username, name, role, harness, updated_at) VALUES ('a5', 'five', 'Five', 'Developer', 'Claude', ` + at + `)`); err == nil {
+		t.Error("the database accepted a harness that is not an enum value")
 	}
 }

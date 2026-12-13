@@ -49,6 +49,7 @@ func profileOf(agent team.Agent) (team.Profile, error) {
 		Role:          agent.Role,
 		Harness:       agent.Harness,
 		Model:         agent.Model,
+		Effort:        agent.Effort,
 		KnowledgeRoot: agent.KnowledgeRoot,
 	}
 	if err := json.Unmarshal([]byte(agent.Languages), &profile.Languages); err != nil {
@@ -60,15 +61,6 @@ func profileOf(agent team.Agent) (team.Profile, error) {
 	if err := json.Unmarshal([]byte(agent.AssignedGroups), &profile.AssignedGroups); err != nil {
 		return team.Profile{}, fmt.Errorf("decode Team group assignments: %w", err)
 	}
-	// The reasoning effort lives in the canonical profile JSON. Only a text
-	// value is read, so an older or hand-written configuration without it keeps
-	// the native default instead of failing the whole Team.
-	var configuration any
-	if err := json.Unmarshal([]byte(agent.Configuration), &configuration); err != nil {
-		return team.Profile{}, fmt.Errorf("decode Team configuration: %w", err)
-	}
-	fields, _ := configuration.(map[string]any)
-	profile.Effort, _ = fields["effort"].(string)
 	return profile, nil
 }
 
@@ -88,7 +80,7 @@ func (s *Store) SaveTeamAgents(ctx context.Context, profiles []team.Profile) err
 var replaceAgent = clause.OnConflict{
 	Columns: []clause.Column{{Name: "uid"}},
 	DoUpdates: clause.AssignmentColumns([]string{"username", "name", "role", "harness", "model", "knowledge_root",
-		"languages", "assigned", "assigned_groups", "configuration", "updated_at"}),
+		"languages", "assigned", "assigned_groups", "effort", "updated_at"}),
 }
 
 func saveTeamAgent(ctx context.Context, tx *sql.Tx, profile team.Profile) error {
@@ -101,10 +93,6 @@ func saveTeamAgent(ctx context.Context, tx *sql.Tx, profile team.Profile) error 
 		} else if err != nil {
 			return fmt.Errorf("check existing legacy agent: %w", err)
 		}
-	}
-	config, err := json.Marshal(profile)
-	if err != nil {
-		return err
 	}
 	languages, err := json.Marshal(profile.Languages)
 	if err != nil {
@@ -125,11 +113,11 @@ func saveTeamAgent(ctx context.Context, tx *sql.Tx, profile team.Profile) error 
 		Role:           profile.Role,
 		Harness:        profile.Harness,
 		Model:          profile.Model,
+		Effort:         profile.Effort,
 		KnowledgeRoot:  profile.KnowledgeRoot,
 		Languages:      string(languages),
 		Assigned:       string(assigned),
 		AssignedGroups: string(assignedGroups),
-		Configuration:  string(config),
 		UpdatedAt:      utcNow(),
 	}
 	// A new agent takes the table's ID and status.

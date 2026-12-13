@@ -11,7 +11,7 @@ const (
 	AgentInactive AgentStatus = "INACTIVE"
 )
 
-// Agent is one row of the agents table. Configuration holds the whole profile.
+// Agent is one row of the agents table. Its lists are JSON.
 // gen:qs
 type Agent struct {
 	ID             int64       `gorm:"column:id;primaryKey"`
@@ -22,11 +22,11 @@ type Agent struct {
 	Role           string      `gorm:"column:role"`
 	Harness        string      `gorm:"column:harness"`
 	Model          string      `gorm:"column:model"`
+	Effort         string      `gorm:"column:effort"`
 	KnowledgeRoot  string      `gorm:"column:knowledge_root"`
 	Languages      string      `gorm:"column:languages"`
 	Assigned       string      `gorm:"column:assigned"`
 	AssignedGroups string      `gorm:"column:assigned_groups"`
-	Configuration  string      `gorm:"column:configuration"`
 	UpdatedAt      string      `gorm:"column:updated_at"`
 }
 
