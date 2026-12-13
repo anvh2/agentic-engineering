@@ -2,6 +2,8 @@
 
 Current architecture: [system baseline](../architecture/system-baseline.md). Decisions: [decisions.md](decisions.md). Dated entries follow, newest first; each describes the state at its date. The 2026-11-26 consolidation checkpoint is in [evidence](evidence/progress-checkpoint-2026-11-26.md).
 
+> **Target persisted models — 2026-12-13 (PR #207 checkpoint).** The Owner approved and froze the SQLite models, recorded in the [Owner Decision Baseline](owner-baseline-pr207.md). They exist as Go code with generated query sets in `app/internal/models/`; migrations, services, frontend and the DuckDB simplification are not implemented, and nothing uses the package yet. Executed checks: `gofmt`, `go vet` and the layering test in `app/tools`, and a clean-state regeneration of the query sets that gave identical files. No full regression, CI run or native run was done for this checkpoint.
+
 > **Architecture consolidation — 2026-12-13 (PR #207, ADR-018).** Hermetic tests only; no native inference was run. No feature was added.
 >
 > - **Modules:** services and models moved into `project`, `team`, `knowledge`, `work`, `collaboration`, `execution`, `delivery`, `observability` and `configuration`. The `issues`, `core`, `working` and `coordination` packages are gone. `app/tools/dependencies.go` enforces the direction of imports.
