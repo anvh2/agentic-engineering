@@ -13,6 +13,7 @@ Dated audits, acceptance reports, build records and approved designs. Each descr
 | [m1-final-acceptance-2026-12-09.md](m1-final-acceptance-2026-12-09.md), [native-milestone-audit-2026-12-09.md](native-milestone-audit-2026-12-09.md) | M1 final native acceptance and milestone audit |
 | [m1-native-acceptance-2026-12-10.md](m1-native-acceptance-2026-12-10.md) | Native exercises P2 to P6 by the delegated Lead |
 | [integration-acceptance-pr147.md](integration-acceptance-pr147.md), [pr83-acceptance.md](pr83-acceptance.md), [pr83-final-audit.md](pr83-final-audit.md) | Acceptance of PR #147 and PR #83 |
+| [pr207-hardening.md](pr207-hardening.md) | PR #207 hardening: findings, application test with scripted agents and the upgrade check (2026-12-13) |
 
 ## Efficiency, usage and performance
 

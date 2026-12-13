@@ -240,7 +240,7 @@ The issue status is the Director's board status. Execution, review and delivery 
 
 Tests:
 
-- `internal/store/sqlite/working_override_test.go`: the AEP-28 case of an incomplete delivery, a result in review, refusals, and older history rows;
+- `internal/store/sqlite/issues_test.go`: the AEP-28 case of an incomplete delivery, a result in review, refusals, and older history rows;
 - `tests/execution/manual_completion_test.go`: stop first, accept or withdraw after the override, a reopened accepted issue, and an optional reason;
 - `app/frontend/tests/done-override.test.mjs`: the warnings, the stop decision and the history lines.
 
