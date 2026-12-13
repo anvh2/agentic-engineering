@@ -51,6 +51,7 @@ type TurnReport struct {
 	NativeSessionID        string            `json:"native_session_id"`
 	ToolFailures           int               `json:"tool_failures"`
 	ModelRejected          bool              `json:"model_rejected"`
+	ProviderLimited        bool              `json:"provider_limited"`
 	BudgetReached          bool              `json:"budget_reached"`
 	Transport              string            `json:"transport,omitempty"`
 	CommandTelemetry       string            `json:"command_telemetry,omitempty"`

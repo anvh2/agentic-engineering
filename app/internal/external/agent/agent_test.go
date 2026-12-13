@@ -30,6 +30,27 @@ func TestModelRejected(t *testing.T) {
 	}
 }
 
+func TestProviderLimited(t *testing.T) {
+	cases := []struct {
+		text string
+		want bool
+	}{
+		{text: "Codex turn failed: You’ve hit your usage limit. Upgrade to Pro or try again at 1:08 AM.", want: true},
+		{text: "Claude turn failed: 5-hour limit reached ∙ resets 3am", want: true},
+		{text: `Claude turn failed: {"type":"rate_limit_error"}`, want: true},
+		{text: "Codex turn failed: 429 Too Many Requests", want: true},
+		{text: "Codex turn failed: insufficient_quota", want: true},
+		{text: "Codex turn failed: stream disconnected"},
+		{text: "Codex turn failed: model_not_found"},
+		{text: ""},
+	}
+	for _, tc := range cases {
+		if got := ProviderLimited(tc.text); got != tc.want {
+			t.Errorf("ProviderLimited(%q) = %t, want %t", tc.text, got, tc.want)
+		}
+	}
+}
+
 func TestTurnEnvExportsOnlyWellFormedTraceContext(t *testing.T) {
 	trace := "0123456789abcdef0123456789abcdef"
 	valid := "00-" + trace + "-0123456789abcdef-01"

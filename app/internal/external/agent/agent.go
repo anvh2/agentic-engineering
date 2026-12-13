@@ -59,6 +59,26 @@ func ModelRejected(nativeError string) bool {
 	return false
 }
 
+func ProviderLimited(nativeError string) bool {
+	text := strings.ToLower(nativeError)
+	for _, marker := range []string{
+		"hit your usage limit",
+		"usage limit reached",
+		"usage limit exceeded",
+		"limit reached",
+		"rate limit",
+		"rate_limit",
+		"insufficient_quota",
+		"quota exceeded",
+		"too many requests",
+	} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 const MaxNativeErrorBytes = 600
 
 const MCPServerName = "agentic_engineering"

@@ -284,6 +284,7 @@ func (r *Runner) RunTurn(ctx context.Context, req exemodels.TurnRequest) (exemod
 	report.NativeSessionID = result.NativeSessionID
 	report.ToolFailures = result.ToolFailures
 	report.ModelRejected = agent.ModelRejected(result.NativeError)
+	report.ProviderLimited = agent.ProviderLimited(result.NativeError)
 	report.BudgetReached = result.NativeError == agent.ErrBudgetReached
 	report.Transport = result.Transport
 	report.CommandTelemetry, report.CommandTelemetryReason = result.CommandTelemetry, result.CommandTelemetryReason

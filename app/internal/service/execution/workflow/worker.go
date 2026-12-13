@@ -87,7 +87,10 @@ func (s *service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 	trace := s.traceAttempt(e)
 	s.traceBudget(ctx, trace)
 	if trace != nil {
-		e.runSpan = trace.Start(trace.Root(), "RUN", "execution.run", observability.SourceAeRuntime, "", map[string]string{"phase": string(e.row.Phase)})
+		s.mu.Lock()
+		phase := string(e.row.Phase)
+		s.mu.Unlock()
+		e.runSpan = trace.Start(trace.Root(), "RUN", "execution.run", observability.SourceAeRuntime, "", map[string]string{"phase": phase})
 		e.span = e.runSpan
 	}
 	err := s.execute(ctx, e)

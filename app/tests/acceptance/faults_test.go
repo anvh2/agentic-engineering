@@ -30,7 +30,7 @@ func TestE2E14NativeFaults(t *testing.T) {
 		}, []string{"login", "Login", "sign in", "native"}},
 		{"quota exhaustion", func(f *execfixture.Fixture) {
 			f.AssigneeAdapter().QueueNativeError("Claude usage limit reached. Your limit will reset at 5pm.")
-		}, []string{"limit", "quota", "native"}},
+		}, []string{"usage or rate limit"}},
 		{"native timeout", func(f *execfixture.Fixture) {
 			f.AssigneeAdapter().QueueError(fmt.Errorf("native turn timed out: %w", context.DeadlineExceeded))
 		}, []string{"timed out", "deadline", "failed"}},

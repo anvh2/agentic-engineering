@@ -122,7 +122,8 @@ func (s *service) persistLocked(e *execution) error {
 		e.setCause(models.ExecutionCauseCheckpoint)
 		return erp.IssueCheckpointFailed
 	}
-	e.row, e.attempt = row, attempt
+	e.row.Version, e.row.UpdatedAt = row.Version, row.UpdatedAt
+	e.attempt.ID, e.attempt.Status, e.attempt.CreatedAt, e.attempt.UpdatedAt = attempt.ID, attempt.Status, attempt.CreatedAt, attempt.UpdatedAt
 	s.notify(e.row.IssueID)
 	return nil
 }

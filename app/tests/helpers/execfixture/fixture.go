@@ -452,6 +452,26 @@ func (f *Fixture) WaitIssue(t *testing.T, issueID int64, want models.ExecutionPh
 	}
 }
 
+func (f *Fixture) WaitIdle(t *testing.T) executionapi.Execution {
+	t.Helper()
+	return f.WaitIssueIdle(t, f.IssueID)
+}
+
+func (f *Fixture) WaitIssueIdle(t *testing.T, issueID int64) executionapi.Execution {
+	t.Helper()
+	deadline := time.Now().Add(waitTimeout)
+	for {
+		view := f.ViewIssue(t, issueID)
+		if !view.Active {
+			return view
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("execution of issue %d still active in %s: %s", issueID, view.Phase, view.Metadata.Detail)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func (f *Fixture) Conversation(t *testing.T, issueID int64, attempt int) []collaborationapi.Message {
 	t.Helper()
 	page, err := f.Conversations.Conversation(context.Background(), f.projectOf(t, issueID),

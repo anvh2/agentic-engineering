@@ -246,6 +246,8 @@ func (s *service) turn(ctx context.Context, e *execution, m *member, detail, pur
 		failure := erp.IssueNativeRunFailed
 		if report.ModelRejected {
 			failure = erp.IssueModelUnavailable
+		} else if report.ProviderLimited {
+			failure = erp.IssueProviderLimited
 		} else if report.BudgetReached {
 			failure = erp.TurnBudgetReached
 		}

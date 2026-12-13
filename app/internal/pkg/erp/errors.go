@@ -90,6 +90,7 @@ const (
 	IssueCheckpointFailed
 	TurnBudgetReached
 	IssueEscalationNeedsDecision
+	IssueProviderLimited
 	end
 )
 
@@ -116,6 +117,7 @@ var messages = [end]string{
 	IssueRetryChanged:            "retry needs the original agents, repositories, workspace policy and issue scope; choose Start fresh (next to Retry) to apply changes",
 	IssueAttemptsExhausted:       "this issue reached its retry limit; choose Start fresh (next to Retry) to continue",
 	IssueModelUnavailable:        "the configured model is not available to this account; choose a listed model or Default and retry",
+	IssueProviderLimited:         "the model provider's usage or rate limit was reached; wait for it to reset (the run evidence shows when) and retry",
 	IssueHarnessUnavailable:      "the native harness login could not be verified",
 	IssueWorkspaceDirty:          "the current checkout has uncommitted changes; commit or move them before running",
 	IssueWorkspaceChanged:        "an execution worktree is missing or was changed; resolve it before retrying",

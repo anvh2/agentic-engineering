@@ -56,8 +56,11 @@ func purposeOf(turn executionapi.Turn) string {
 }
 
 func (s *service) execute(ctx context.Context, e *execution) (resultErr error) {
-	logger := s.log.WithName("Workflow.execute").WithValues("issue_id", e.row.IssueID)
-	if !e.prepared() {
+	s.mu.Lock()
+	issueID, prepared := e.row.IssueID, e.prepared()
+	s.mu.Unlock()
+	logger := s.log.WithName("Workflow.execute").WithValues("issue_id", issueID)
+	if !prepared {
 		span, parent := s.startStep(e, "PREPARATION", "execution.prepare", nil)
 		err := s.prepare(ctx, e)
 		s.endStep(e, span, parent, err)
