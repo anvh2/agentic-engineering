@@ -9,7 +9,6 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
 	"github.com/go-logr/logr"
 
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
@@ -49,7 +48,7 @@ func (s *Service) List(ctx context.Context) ([]model.Project, error) {
 // replaces the stored one with the same ID.
 func (s *Service) Save(ctx context.Context, projects []model.Project) ([]model.Project, error) {
 	for _, p := range projects {
-		if p.ID == "" || strings.TrimSpace(p.Name) == "" || len(p.Repositories) > projectapi.MaxRepositories {
+		if p.ID == "" || strings.TrimSpace(p.Name) == "" || len(p.Repositories) > model.MaxRepositories {
 			return nil, erp.IssueInvalid
 		}
 		linked := make([]string, 0, len(p.Repositories))

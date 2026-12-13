@@ -2,6 +2,9 @@ package project
 
 import delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 
+// MaxRepositories bounds the repositories one project links.
+const MaxRepositories = 16
+
 type Repository struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`

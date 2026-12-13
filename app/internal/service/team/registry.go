@@ -18,9 +18,20 @@ import (
 
 var usernamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
 
+// Repository is the Team's storage: agents, their lifecycle and activity, the
+// roles and the role skill preferences.
 type Repository interface {
 	TeamAgents(context.Context) ([]model.Profile, error)
 	SaveTeamAgents(context.Context, []model.Profile) error
+	InactiveTeamAgents(context.Context) ([]model.Profile, error)
+	SetTeamAgentActive(context.Context, string, bool) error
+	DeleteTeamAgent(context.Context, string) error
+	TeamAgentActivity(context.Context) ([]model.AgentActivity, error)
+	Roles(context.Context) (map[string]string, error)
+	SaveRoles(context.Context, map[string]string) error
+	RoleRecords(context.Context) ([]model.RoleRecord, error)
+	RoleSkillExclusions(context.Context, string, string) ([]string, error)
+	SaveRoleSkillExclusions(context.Context, string, string, []string) error
 }
 
 type Registry struct {
@@ -41,31 +52,9 @@ func (r *Registry) List(ctx context.Context) ([]model.Profile, error) {
 	return agents, nil
 }
 
-type lifecycleRepository interface {
-	InactiveTeamAgents(context.Context) ([]model.Profile, error)
-	SetTeamAgentActive(context.Context, string, bool) error
-	DeleteTeamAgent(context.Context, string) error
-}
-
-func (r *Registry) lifecycle() (lifecycleRepository, error) {
-	repository, ok := r.repository.(lifecycleRepository)
-	if !ok {
-		return nil, erp.IssueExecutionFailed
-	}
-	return repository, nil
-}
-
-type activityRepository interface {
-	TeamAgentActivity(context.Context) ([]model.AgentActivity, error)
-}
-
 // Activity reports the recorded native runs of each agent that has any.
 func (r *Registry) Activity(ctx context.Context) ([]model.AgentActivity, error) {
-	repository, ok := r.repository.(activityRepository)
-	if !ok {
-		return nil, erp.IssueExecutionFailed
-	}
-	activity, err := repository.TeamAgentActivity(ctx)
+	activity, err := r.repository.TeamAgentActivity(ctx)
 	if err != nil {
 		r.log.Error(err, "read Team agent activity")
 		return nil, erp.IssueExecutionFailed
@@ -75,11 +64,7 @@ func (r *Registry) Activity(ctx context.Context) ([]model.AgentActivity, error) 
 
 // Inactive lists the deactivated agents, which can be activated again.
 func (r *Registry) Inactive(ctx context.Context) ([]model.Profile, error) {
-	repository, err := r.lifecycle()
-	if err != nil {
-		return nil, err
-	}
-	agents, err := repository.InactiveTeamAgents(ctx)
+	agents, err := r.repository.InactiveTeamAgents(ctx)
 	if err != nil {
 		r.log.Error(err, "read inactive Team agents")
 		return nil, erp.IssueExecutionFailed
@@ -89,26 +74,25 @@ func (r *Registry) Inactive(ctx context.Context) ([]model.Profile, error) {
 
 // SetActive deactivates or reactivates an agent without losing its history.
 func (r *Registry) SetActive(ctx context.Context, id string, active bool) error {
-	repository, err := r.lifecycle()
-	if err != nil {
-		return err
+	logger := r.log.WithName("Registry.SetActive")
+	err := r.repository.SetTeamAgentActive(ctx, id, active)
+	if errors.Is(err, store.ErrMissing) {
+		return erp.NotFound
 	}
-	return r.lifecycleError(repository.SetTeamAgentActive(ctx, id, active), "change Team agent status")
+	if errors.Is(err, store.ErrAgentBusy) {
+		return erp.AgentBusy
+	}
+	if err != nil {
+		logger.Error(err, "change Team agent status")
+		return erp.IssueExecutionFailed
+	}
+	return nil
 }
 
 // Delete removes an agent that nothing refers to.
 func (r *Registry) Delete(ctx context.Context, id string) error {
-	repository, err := r.lifecycle()
-	if err != nil {
-		return err
-	}
-	return r.lifecycleError(repository.DeleteTeamAgent(ctx, id), "delete Team agent")
-}
-
-func (r *Registry) lifecycleError(err error, action string) error {
-	if err == nil {
-		return nil
-	}
+	logger := r.log.WithName("Registry.Delete")
+	err := r.repository.DeleteTeamAgent(ctx, id)
 	if errors.Is(err, store.ErrMissing) {
 		return erp.NotFound
 	}
@@ -118,8 +102,11 @@ func (r *Registry) lifecycleError(err error, action string) error {
 	if errors.Is(err, store.ErrAgentReferenced) {
 		return erp.AgentReferenced
 	}
-	r.log.Error(err, action)
-	return erp.IssueExecutionFailed
+	if err != nil {
+		logger.Error(err, "delete Team agent")
+		return erp.IssueExecutionFailed
+	}
+	return nil
 }
 
 func (r *Registry) Save(ctx context.Context, profiles []model.Profile) error {
@@ -164,23 +151,14 @@ func validate(p model.Profile) error {
 	return nil
 }
 
-type roleRepository interface {
-	Roles(context.Context) (map[string]string, error)
-	SaveRoles(context.Context, map[string]string) error
-}
-
 func (r *Registry) Roles(ctx context.Context, records map[string]string) (map[string]string, error) {
-	repository, ok := r.repository.(roleRepository)
-	if !ok {
-		return nil, erp.IssueExecutionFailed
-	}
 	for name := range records {
 		if strings.TrimSpace(name) != name || name == "" || len(name) > 128 || name == "__proto__" || name == "constructor" || name == "prototype" {
 			return nil, erp.IssueInvalid
 		}
 	}
 	if len(records) > 0 {
-		err := repository.SaveRoles(ctx, records)
+		err := r.repository.SaveRoles(ctx, records)
 		if errors.Is(err, model.ErrRoleReadOnly) || errors.Is(err, model.ErrRoleNameTaken) {
 			return nil, erp.Conflict
 		}
@@ -189,21 +167,13 @@ func (r *Registry) Roles(ctx context.Context, records map[string]string) (map[st
 			return nil, erp.IssueExecutionFailed
 		}
 	}
-	return repository.Roles(ctx)
-}
-
-type roleSyncRepository interface {
-	RoleRecords(context.Context) ([]model.RoleRecord, error)
+	return r.repository.Roles(ctx)
 }
 
 // RoleRecords lists the stored roles with their origin, so callers can tell
 // read-only imported roles from editable custom ones.
 func (r *Registry) RoleRecords(ctx context.Context) ([]model.RoleRecord, error) {
-	repository, ok := r.repository.(roleSyncRepository)
-	if !ok {
-		return nil, erp.IssueExecutionFailed
-	}
-	records, err := repository.RoleRecords(ctx)
+	records, err := r.repository.RoleRecords(ctx)
 	if err != nil {
 		r.log.Error(err, "read role records")
 		return nil, erp.IssueExecutionFailed
@@ -211,18 +181,9 @@ func (r *Registry) RoleRecords(ctx context.Context) ([]model.RoleRecord, error) 
 	return records, nil
 }
 
-type roleSkillRepository interface {
-	RoleSkillExclusions(context.Context, string, string) ([]string, error)
-	SaveRoleSkillExclusions(context.Context, string, string, []string) error
-}
-
 // RoleSkillPreferences reads persisted intent, not effective native configuration.
 func (r *Registry) RoleSkillPreferences(ctx context.Context, role, harness string) ([]string, error) {
-	repository, ok := r.repository.(roleSkillRepository)
-	if !ok {
-		return nil, erp.IssueExecutionFailed
-	}
-	if harness != "CLAUDE" && harness != "CODEX" {
+	if harness != model.HarnessClaude && harness != model.HarnessCodex {
 		return nil, erp.IssueInvalid
 	}
 	// A profile's role only has to be non-blank. One that preferences cannot
@@ -231,7 +192,7 @@ func (r *Registry) RoleSkillPreferences(ctx context.Context, role, harness strin
 	if role == "" || strings.TrimSpace(role) != role || len(role) > 128 {
 		return nil, nil
 	}
-	names, err := repository.RoleSkillExclusions(ctx, role, harness)
+	names, err := r.repository.RoleSkillExclusions(ctx, role, harness)
 	if err != nil {
 		r.log.Error(err, "read role skill preferences")
 		return nil, erp.IssueExecutionFailed
@@ -242,11 +203,7 @@ func (r *Registry) RoleSkillPreferences(ctx context.Context, role, harness strin
 // SaveRoleSkillPreferences stores explicit role intent independently of native
 // enforcement. Callers must not report these preferences as effective settings.
 func (r *Registry) SaveRoleSkillPreferences(ctx context.Context, role, harness string, names []string) error {
-	repository, ok := r.repository.(roleSkillRepository)
-	if !ok {
-		return erp.IssueExecutionFailed
-	}
-	if role == "" || strings.TrimSpace(role) != role || len(role) > 128 || (harness != "CLAUDE" && harness != "CODEX") || len(names) > 1024 {
+	if role == "" || strings.TrimSpace(role) != role || len(role) > 128 || (harness != model.HarnessClaude && harness != model.HarnessCodex) || len(names) > 1024 {
 		return erp.IssueInvalid
 	}
 	for _, name := range names {
@@ -254,11 +211,11 @@ func (r *Registry) SaveRoleSkillPreferences(ctx context.Context, role, harness s
 			return erp.IssueInvalid
 		}
 	}
-	if harness == "CODEX" {
+	if harness == model.HarnessCodex {
 		// Codex cannot enforce an exclusion and refuses the role's turns while
 		// one is saved. Exclusions saved earlier stay visible and removable,
 		// but a save may not introduce a new one.
-		saved, err := repository.RoleSkillExclusions(ctx, role, harness)
+		saved, err := r.repository.RoleSkillExclusions(ctx, role, harness)
 		if err != nil {
 			r.log.Error(err, "read role skill preferences")
 			return erp.IssueExecutionFailed
@@ -269,7 +226,7 @@ func (r *Registry) SaveRoleSkillPreferences(ctx context.Context, role, harness s
 			}
 		}
 	}
-	if err := repository.SaveRoleSkillExclusions(ctx, role, harness, names); err != nil {
+	if err := r.repository.SaveRoleSkillExclusions(ctx, role, harness, names); err != nil {
 		r.log.Error(err, "save role skill preferences")
 		return erp.IssueExecutionFailed
 	}

@@ -13,7 +13,6 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
 	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
 	"github.com/google/uuid"
 
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
@@ -357,8 +356,8 @@ func (s *Service) assignment(ctx context.Context, req workflowapi.StartRequest) 
 }
 
 func (s *Service) resolveRepositories(ctx context.Context, repositories []workspace.Repository) ([]workspace.Repository, error) {
-	if len(repositories) == 0 || len(repositories) > projectapi.MaxRepositories {
-		return nil, fmt.Errorf("%w: link 1 to %d repositories", erp.IssueRepositoryRequired, projectapi.MaxRepositories)
+	if len(repositories) == 0 || len(repositories) > projectmodel.MaxRepositories {
+		return nil, fmt.Errorf("%w: link 1 to %d repositories", erp.IssueRepositoryRequired, projectmodel.MaxRepositories)
 	}
 	out := make([]workspace.Repository, 0, len(repositories))
 	seen := map[string]bool{}
