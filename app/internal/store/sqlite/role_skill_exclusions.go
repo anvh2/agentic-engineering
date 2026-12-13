@@ -3,27 +3,29 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
 
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
 var roleSkillName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
 
 // RoleSkillExclusions returns explicit preferences; omitted skills inherit.
 func (s *Store) RoleSkillExclusions(ctx context.Context, role, harness string) ([]string, error) {
-	var rows []team.RoleSkillPreference
-	preferences := team.NewRoleSkillPreferenceQuerySet(ctx, s.orm).RoleNameEq(role).HarnessEq(harness)
-	if err := preferences.OrderAscBySkillName().All(&rows); err != nil {
+	var document sql.NullString
+	err := s.db.QueryRowContext(ctx, `SELECT json_extract(skill_exclusions, '$.' || ?) FROM roles WHERE name = ?`, harness, role).Scan(&document)
+	if errors.Is(err, sql.ErrNoRows) || !document.Valid {
+		return []string{}, nil
+	}
+	if err != nil {
 		return nil, err
 	}
-	names := make([]string, 0, len(rows))
-	for _, row := range rows {
-		names = append(names, row.SkillName)
-	}
-	return names, nil
+	names := []string{}
+	return names, json.Unmarshal([]byte(document.String), &names)
 }
 
 // SaveRoleSkillExclusions replaces one role/harness preference set atomically.
@@ -43,21 +45,21 @@ func (s *Store) SaveRoleSkillExclusions(ctx context.Context, role, harness strin
 	set := slices.Clone(names)
 	slices.Sort(set)
 	set = slices.Compact(set)
-	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		db := bind(tx)
-		var record team.RoleRecord
-		if err := team.NewRoleRecordQuerySet(ctx, db).NameEq(role).RetiredEq(false).One(&record); err != nil {
-			return missing(err)
-		}
-		if err := team.NewRoleSkillPreferenceQuerySet(ctx, db).RoleNameEq(role).HarnessEq(harness).Delete(); err != nil {
-			return err
-		}
-		for _, name := range set {
-			preference := team.RoleSkillPreference{RoleName: role, Harness: harness, SkillName: name}
-			if err := preference.Create(db.WithContext(ctx)); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	document, err := json.Marshal(set)
+	if err != nil {
+		return err
+	}
+	result, err := s.db.ExecContext(ctx, `UPDATE roles SET skill_exclusions = json_set(skill_exclusions, '$.' || ?, json(?))
+		WHERE name = ? AND NOT retired`, harness, string(document), role)
+	if err != nil {
+		return err
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if changed == 0 {
+		return store.ErrMissing
+	}
+	return nil
 }

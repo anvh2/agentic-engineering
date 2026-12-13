@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
+	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 // A query builder bound to a transaction runs inside it, and binding one does
@@ -26,8 +26,8 @@ func TestBindRunsOnTheGivenConnection(t *testing.T) {
 	onDatabase := bind(db)
 	rollback := errors.New("roll back")
 	err = withTransaction(ctx, db, func(tx *sql.Tx) error {
-		record := knowledgemodel.Document{Kind: knowledgemodel.KindDocument, Name: "inside", Content: "x"}
-		if err := record.Create(bind(tx).WithContext(ctx)); err != nil {
+		record := team.RoleRecord{Name: "inside", Instructions: "x"}
+		if err := record.Create(bind(tx).WithContext(ctx).Select("name", "instructions")); err != nil {
 			return err
 		}
 		return rollback
@@ -35,7 +35,7 @@ func TestBindRunsOnTheGivenConnection(t *testing.T) {
 	if !errors.Is(err, rollback) {
 		t.Fatalf("transaction error = %v", err)
 	}
-	count, err := knowledgemodel.NewDocumentQuerySet(ctx, onDatabase).Count()
+	count, err := team.NewRoleRecordQuerySet(ctx, onDatabase).NameEq("inside").Count()
 	if err != nil || count != 0 {
 		t.Fatalf("records after rollback = %d, %v", count, err)
 	}

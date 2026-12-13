@@ -367,8 +367,8 @@ func TestRemoveTasksMigrationKeepsExecutionHistory(t *testing.T) {
 // businessTables is the whole business schema, by owning module.
 var businessTables = []string{
 	"projects", "repositories", "project_repositories", // project
-	"agents", "roles", "role_skill_preferences", // team
-	"global_knowledge", "knowledge_source", // knowledge
+	"agents", "roles", // team
+	"knowledge",                                    // knowledge
 	"issues", "issue_comments", "issue_activities", // work
 	"issue_conversations", "messages", "reviews", "message_deliveries", // collaboration
 	"chat_conversations", "chat_messages", "chat_usage",

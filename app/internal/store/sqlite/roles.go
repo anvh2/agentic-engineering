@@ -104,7 +104,7 @@ func (s *Store) SaveKnowledgeSourceAndRoles(ctx context.Context, source knowledg
 	result := team.RoleSyncResult{Conflicts: []string{}}
 	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		result = team.RoleSyncResult{Conflicts: []string{}}
-		if err := putKnowledgeSource(bind(tx).WithContext(ctx), source); err != nil {
+		if err := putKnowledgeSource(ctx, tx, source); err != nil {
 			return err
 		}
 		db := bind(tx)

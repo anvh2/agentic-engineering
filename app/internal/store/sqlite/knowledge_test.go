@@ -49,7 +49,32 @@ func TestGlobalDocumentsAndTheSelectedSourceAreStoredApart(t *testing.T) {
 	if got, _ := store.KnowledgeSource(ctx); got.Root != "/other" || got.Ref != "" {
 		t.Fatalf("replaced source = %+v", got)
 	}
-	if _, err := store.db.ExecContext(ctx, `INSERT INTO knowledge_source(id, root) VALUES (2, '/second')`); err == nil {
+	if _, err := store.db.ExecContext(ctx, `INSERT INTO knowledge(type, name, content) VALUES ('SOURCE', 'second', '{}')`); err == nil {
 		t.Fatal("a second selected source was accepted")
+	}
+}
+
+// The three tables of the knowledge and team modules that held a document, a
+// source and a role's skill choices carry over into one knowledge table and one
+// column of the role.
+func TestUpgradeFoldsDocumentsAndTheSourceIntoOneTable(t *testing.T) {
+	db := upgradeFrom(t, 52,
+		`INSERT INTO global_knowledge(kind, name, content) VALUES ('DOCUMENT', 'Guide', 'text'), ('DRAFT', 'Idea', 'draft')`,
+		`INSERT INTO knowledge_source(id, root, repository, ref, manifest) VALUES (1, '/knowledge', 'org/repo', 'main', 'manifest.json')`,
+		`INSERT INTO roles(name, instructions) VALUES ('Developer', 'build'), ('Reviewer', 'review')`,
+		`INSERT INTO role_skill_preferences(role_name, harness, skill_name) VALUES
+			('Developer', 'CLAUDE', 'zeta'), ('Developer', 'CLAUDE', 'alpha'), ('Developer', 'CODEX', 'beta')`)
+	for query, want := range map[string]string{
+		`SELECT group_concat(type || ':' || name, ',') FROM (SELECT type, name FROM knowledge ORDER BY type)`:                 "DOCUMENT:Guide,DRAFT:Idea,SOURCE:selected",
+		`SELECT content FROM knowledge WHERE type = 'SOURCE'`:                                                                 `{"root":"/knowledge","repository":"org/repo","ref":"main","manifest":"manifest.json"}`,
+		`SELECT skill_exclusions FROM roles WHERE name = 'Developer'`:                                                         `{"CLAUDE":["alpha","zeta"],"CODEX":["beta"]}`,
+		`SELECT skill_exclusions FROM roles WHERE name = 'Reviewer'`:                                                          `{}`,
+		`SELECT count(*) FROM sqlite_master WHERE name IN ('global_knowledge', 'knowledge_source', 'role_skill_preferences')`: "0",
+		`SELECT count(*) FROM pragma_foreign_key_check`:                                                                       "0",
+	} {
+		var got string
+		if err := db.QueryRow(query).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %q, want %q (%v)", query, got, want, err)
+		}
 	}
 }

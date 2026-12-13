@@ -343,12 +343,12 @@ func TestUpgradeMergesRolesThatDifferOnlyInCase(t *testing.T) {
 		return got
 	}
 	for query, want := range map[string]string{
-		`SELECT group_concat(name, ',') FROM (SELECT name FROM roles ORDER BY name)`:                                          "Auditor,Reviewer,developer",
-		`SELECT instructions FROM roles WHERE name = 'developer'`:                                                             "Review before merge\n\nWrite tests first",
-		`SELECT origin FROM roles WHERE name = 'Reviewer'`:                                                                    "IMPORTED",
-		`SELECT group_concat(role, ',') FROM (SELECT role FROM agents ORDER BY username)`:                                     "developer,developer,developer,Reviewer",
-		`SELECT group_concat(harness || ':' || skill_name, ',') FROM (SELECT * FROM role_skill_preferences ORDER BY harness)`: "CLAUDE:lint,CODEX:format",
-		`SELECT count(*) FROM pragma_foreign_key_check`:                                                                       "0",
+		`SELECT group_concat(name, ',') FROM (SELECT name FROM roles ORDER BY name)`:      "Auditor,Reviewer,developer",
+		`SELECT instructions FROM roles WHERE name = 'developer'`:                         "Review before merge\n\nWrite tests first",
+		`SELECT origin FROM roles WHERE name = 'Reviewer'`:                                "IMPORTED",
+		`SELECT group_concat(role, ',') FROM (SELECT role FROM agents ORDER BY username)`: "developer,developer,developer,Reviewer",
+		`SELECT skill_exclusions FROM roles WHERE name = 'developer'`:                     `{"CLAUDE":["lint"],"CODEX":["format"]}`,
+		`SELECT count(*) FROM pragma_foreign_key_check`:                                   "0",
 	} {
 		if got := values(query); got != want {
 			t.Errorf("%s = %q, want %q", query, got, want)
