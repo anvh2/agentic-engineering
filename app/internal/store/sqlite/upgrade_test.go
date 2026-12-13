@@ -270,3 +270,68 @@ func TestNewDatabaseHasNoBackupOrReport(t *testing.T) {
 		t.Fatalf("a new database has %v", files)
 	}
 }
+
+// A process that dies while the delivery simplification (migration 056) has
+// run, before its transaction commits, leaves the version 55 database as it
+// was, and the next start upgrades it.
+func TestDeliveryUpgradeSurvivesAProcessThatDiesBeforeCommit(t *testing.T) {
+	const env = "AE_TEST_DIE_BEFORE_COMMIT_056"
+	ctx := context.Background()
+	if path := os.Getenv(env); path != "" {
+		db, err := openThrough(ctx, path, 55)
+		if err != nil {
+			t.Fatal(err)
+		}
+		migrations, err := loadMigrations()
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = applyMigrations(ctx, db, migrations, func(*sql.Tx, map[string]float64) error {
+			os.Exit(3) // migration 056 ran and nothing is committed
+			return nil
+		})
+		t.Fatalf("the upgrade returned: %v", err)
+	}
+	const at = `'2026-12-01T00:00:00Z'`
+	path := filepath.Join(t.TempDir(), "delivery.sqlite")
+	db, err := openThrough(ctx, path, 55)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, seed := range []string{
+		`INSERT INTO repositories(id, uid, canonical_id, name, local_path, created_at) VALUES (1, 'r1', 'github.com/acme/lib', 'lib', '/work/lib', ` + at + `)`,
+		`INSERT INTO issues(id, uid, issue_key, title, status, created_at, updated_at, record) VALUES (1, 'i1', 'ONE-1', 'Open', 'IN_REVIEW', ` + at + `, ` + at + `, '{"status":"IN_REVIEW"}')`,
+		`INSERT INTO executions(id, uid, issue_id, phase, version, checkpoint, created_at, updated_at) VALUES (1, 'e1', 1, 'ACCEPTED', 1, '{}', ` + at + `, ` + at + `)`,
+		`INSERT INTO execution_attempts(id, execution_id, number, status, started_at, updated_at) VALUES (1, 1, 1, 'ACCEPTED', ` + at + `, ` + at + `)`,
+		`INSERT INTO deliveries(id, uid, attempt_id, issue_id, policy, status, plan_revision, plan, created_at, updated_at) VALUES (1, 'g1', 1, 1, 'PULL_REQUESTS', 'RUNNING', 'abc', '{}', ` + at + `, ` + at + `)`,
+		`INSERT INTO delivery_repositories(id, uid, group_id, repository_id, path, stage, base_commit, snapshot_commit, patch_sha256, target_branch, delivery_branch,
+				status, recovery_class, failure_reason, pr_number, pr_url, pr_head, merge_authorized_head, operations, created_at, updated_at)
+			VALUES (1, 'd1', 1, 1, '/work/lib', 0, 'a', 'b', 'c', 'main', 'delivery/lib', 'READY_TO_MERGE', 'NONE', '', 8, 'https://github.com/acme/lib/pull/8', 'h', '', '{}', ` + at + `, ` + at + `)`,
+	} {
+		if _, err := db.ExecContext(ctx, seed); err != nil {
+			t.Fatalf("seed %.60q: %v", seed, err)
+		}
+	}
+	before := databaseState(t, db)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	child := osexec.Command(os.Args[0], "-test.run=^TestDeliveryUpgradeSurvivesAProcessThatDiesBeforeCommit$")
+	child.Env = append(os.Environ(), env+"="+path)
+	output, err := child.CombinedOutput()
+	var exit *osexec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 3 {
+		t.Fatalf("the child did not die before commit: %v\n%s", err, output)
+	}
+	if got := databaseState(t, openRaw(t, path)); !maps.Equal(got, before) {
+		t.Fatalf("the killed upgrade changed the database:\n%v\nwant\n%v", got, before)
+	}
+	upgraded := openUpgraded(t, path)
+	var status, issue string
+	if err := upgraded.QueryRowContext(ctx, `SELECT r.status, i.status FROM delivery_repositories r JOIN deliveries d ON d.id = r.group_id JOIN issues i ON i.id = d.issue_id`).Scan(&status, &issue); err != nil {
+		t.Fatal(err)
+	}
+	if status != "COMPLETED" || issue != "DONE" {
+		t.Fatalf("after the restart: repository %s, issue %s", status, issue)
+	}
+}
