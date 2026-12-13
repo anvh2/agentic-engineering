@@ -149,7 +149,7 @@ func gitExecutionCheck(ctx context.Context) doctorapi.Check {
 	}
 	return doctorapi.Check{
 		Name:   "Git execution",
-		State:  "Passed",
+		State:  "PASSED",
 		Detail: "Git version command completed; remote access not tested",
 	}
 }

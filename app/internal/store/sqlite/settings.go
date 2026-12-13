@@ -79,11 +79,13 @@ func (s *Store) SaveHarnessPaths(ctx context.Context, paths map[string]string) e
 
 // SelectedProject returns the project the Director last selected, or "".
 func (s *Store) SelectedProject(ctx context.Context) (string, error) {
-	settings, err := s.DesktopSettings(ctx)
-	if err != nil || settings.SelectedProjectID == nil {
-		return "", err
+	var uid string
+	err := s.db.QueryRowContext(ctx, `SELECT coalesce(p.uid, '') FROM desktop_settings d
+		LEFT JOIN projects p ON p.id = d.selected_project_id WHERE d.id = ?`, settingsRow).Scan(&uid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
 	}
-	return *settings.SelectedProjectID, nil
+	return uid, err
 }
 
 // SaveSelectedProject records the Director's project selection. Anything that
@@ -91,7 +93,7 @@ func (s *Store) SelectedProject(ctx context.Context) (string, error) {
 func (s *Store) SaveSelectedProject(ctx context.Context, project string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO desktop_settings(id, selected_project_id)
-			VALUES (?, (SELECT id FROM projects WHERE id = ?))
+			VALUES (?, (SELECT id FROM projects WHERE uid = ?))
 			ON CONFLICT(id) DO UPDATE SET selected_project_id = excluded.selected_project_id`, settingsRow, project)
 		return err
 	})

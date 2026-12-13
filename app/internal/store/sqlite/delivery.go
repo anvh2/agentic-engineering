@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
@@ -105,10 +106,18 @@ func insertDeliveryPlan(ctx context.Context, tx *sql.Tx, attemptID, issueID int6
 	}
 	rows := make(map[string]int64, len(group.Repositories))
 	for _, repository := range group.Repositories {
+		var registered projectmodel.RepositoryRecord
+		err := projectmodel.NewRepositoryRecordQuerySet(ctx, db).UIDEq(repository.RepositoryID).One(&registered)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return store.ErrMissing
+		}
+		if err != nil {
+			return err
+		}
 		stored := delivery.RepositoryRow{
 			UID:              repository.UID,
 			GroupID:          row.ID,
-			RepositoryID:     repository.RepositoryID,
+			RepositoryID:     registered.ID,
 			Path:             repository.Path,
 			Stage:            repository.Stage,
 			BaseCommit:       repository.BaseCommit,
@@ -568,10 +577,11 @@ func (s *Store) DeliveryEvents(ctx context.Context, groupUID string, limit int) 
 	return events, finishRows(rows, "close delivery events", rows.Err())
 }
 
-const groupSelect = `SELECT g.id, g.uid, i.uid, coalesce(i.project_id, ''), a.number, g.policy, g.status, g.plan_revision, g.plan,
+const groupSelect = `SELECT g.id, g.uid, i.uid, coalesce(p.uid, ''), a.number, g.policy, g.status, g.plan_revision, g.plan,
 	g.remote_authorization, coalesce(g.dependency_confirmed_at, ''), g.accept_note, g.version, g.created_at,
 	coalesce(g.accepted_at, ''), coalesce(g.completed_at, '')
-	FROM delivery_groups g JOIN issues i ON i.id = g.issue_id JOIN execution_attempts a ON a.id = g.attempt_id `
+	FROM delivery_groups g JOIN issues i ON i.id = g.issue_id JOIN execution_attempts a ON a.id = g.attempt_id
+	LEFT JOIN projects p ON p.id = i.project_id `
 
 // DeliveryGroup returns one group by its public ID.
 func (s *Store) DeliveryGroup(ctx context.Context, groupUID string) (delivery.Group, error) {
@@ -607,7 +617,7 @@ func (s *Store) IssueDeliveries(ctx context.Context, issueUID string, beforeAtte
 
 // ProjectDeliveries returns the latest activated group of each issue of a project.
 func (s *Store) ProjectDeliveries(ctx context.Context, projectID string) ([]delivery.Group, error) {
-	return readGroups(ctx, s.db, `WHERE i.project_id = ? AND g.status <> 'PLANNED' AND g.id = (
+	return readGroups(ctx, s.db, `WHERE p.uid = ? AND g.status <> 'PLANNED' AND g.id = (
 		SELECT g2.id FROM delivery_groups g2 JOIN execution_attempts a2 ON a2.id = g2.attempt_id
 		WHERE g2.issue_id = g.issue_id AND g2.status <> 'PLANNED' ORDER BY a2.number DESC LIMIT 1)
 		ORDER BY i.issue_key`, projectID)
@@ -650,11 +660,11 @@ func readGroups(ctx context.Context, q rowReader, where string, args ...any) ([]
 	return groups, nil
 }
 
-const repositorySelect = `SELECT r.id, r.uid, g.uid, r.repository_id, r.path, r.stage, r.base_commit, r.snapshot_commit, r.patch_sha256,
+const repositorySelect = `SELECT r.id, r.uid, g.uid, rp.uid, r.path, r.stage, r.base_commit, r.snapshot_commit, r.patch_sha256,
 	r.target_branch, r.delivery_branch, r.status, r.recovery_class, r.recovery_revision, r.failure_reason, r.next_action,
 	r.patch_path, r.delivery_commit, r.pr_number, r.pr_url, r.pr_head, r.ci_status, r.approval_status, r.protection_status,
 	r.merge_authorized_head, r.merged_commit, coalesce(r.next_check_at, ''), r.version, coalesce(r.completed_at, '')
-	FROM repository_deliveries r JOIN delivery_groups g ON g.id = r.group_id `
+	FROM repository_deliveries r JOIN delivery_groups g ON g.id = r.group_id JOIN repositories rp ON rp.id = r.repository_id `
 
 // readRepositories reads repository deliveries with their gates, in delivery order.
 func readRepositories(ctx context.Context, q rowReader, where string, args ...any) ([]delivery.RepositoryDelivery, error) {
@@ -689,9 +699,9 @@ func readRepositories(ctx context.Context, q rowReader, where string, args ...an
 // readGates reads the gates of a repository delivery, by upstream path and then
 // in the order the conditions can be met.
 func readGates(ctx context.Context, q rowReader, downstreamID int64) ([]delivery.Gate, error) {
-	rows, err := q.QueryContext(ctx, `SELECT u.uid, u.repository_id, u.path, t.kind, t.status, t.module, t.version, t.detail,
+	rows, err := q.QueryContext(ctx, `SELECT u.uid, rp.uid, u.path, t.kind, t.status, t.module, t.version, t.detail,
 		coalesce(t.checked_at, '')
-		FROM delivery_gates t JOIN repository_deliveries u ON u.id = t.upstream_id WHERE t.downstream_id = ?
+		FROM delivery_gates t JOIN repository_deliveries u ON u.id = t.upstream_id JOIN repositories rp ON rp.id = u.repository_id WHERE t.downstream_id = ?
 		ORDER BY u.path, CASE t.kind WHEN 'UPSTREAM_MERGE' THEN 0 WHEN 'PACKAGE_PUBLISHED' THEN 1 ELSE 2 END`, downstreamID)
 	if err != nil {
 		return nil, err

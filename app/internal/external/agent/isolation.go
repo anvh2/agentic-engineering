@@ -85,7 +85,7 @@ func ResolveLaunch(kind Kind, lean bool, preferences LaunchPreferences) (LaunchC
 	if len(preferences.ExcludedSkills) > 0 {
 		config.ExcludedSkills = slices.Compact(slices.Sorted(slices.Values(preferences.ExcludedSkills)))
 		if kind != Claude {
-			return LaunchConfig{}, fmt.Errorf("%w: %s skill exclusions", ErrLaunchOverrideUnsupported, kind)
+			return LaunchConfig{}, fmt.Errorf("%w: %s skill exclusions", ErrLaunchOverrideUnsupported, kind.Label())
 		}
 	}
 	return config, nil

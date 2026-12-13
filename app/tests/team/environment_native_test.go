@@ -15,7 +15,7 @@ import (
 
 func TestEnvironmentRunsGitInANativeBuild(t *testing.T) {
 	marker := fakeGit(t)
-	if got := checkState(t, doctor.Environment(context.Background(), "", ""), "Git execution"); got != "Passed" {
+	if got := checkState(t, doctor.Environment(context.Background(), "", ""), "Git execution"); got != "PASSED" {
 		t.Fatalf("Git execution = %q, want Passed", got)
 	}
 	if _, err := os.Stat(marker); err != nil {
@@ -27,8 +27,8 @@ func TestEnvironmentGitProbeHonoursCancellation(t *testing.T) {
 	marker := fakeGit(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if got := checkState(t, doctor.Environment(ctx, "", ""), "Git execution"); got != "Failed" {
-		t.Fatalf("Git execution with a cancelled context = %q, want Failed", got)
+	if got := checkState(t, doctor.Environment(ctx, "", ""), "Git execution"); got != "FAILED" {
+		t.Fatalf("Git execution with a cancelled context = %q, want FAILED", got)
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatalf("git ran despite a cancelled context: %v", err)

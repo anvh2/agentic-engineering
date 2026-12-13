@@ -20,7 +20,7 @@ type DesktopSettings struct {
 	// KnowledgeLoading left empty means MANIFEST_FIRST.
 	KnowledgeLoading KnowledgeLoading `json:"knowledgeLoading" gorm:"column:knowledge_loading"`
 	// SelectedProjectID is the Director's project selection, nil for every project.
-	SelectedProjectID *string `json:"-" gorm:"column:selected_project_id"`
+	SelectedProjectID *int64 `json:"-" gorm:"column:selected_project_id"`
 }
 
 // TableName names the table of DesktopSettings.

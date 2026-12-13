@@ -11,6 +11,7 @@ import (
 
 	chat "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
 	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -29,6 +30,22 @@ func chatAgent(ctx context.Context, db *gorm.DB, key chat.Key) (*int64, error) {
 	return &id, nil
 }
 
+// chatProject resolves the project of a key, nil when the key has none.
+func chatProject(ctx context.Context, db *gorm.DB, key chat.Key) (*int64, error) {
+	if key.ProjectID == "" {
+		return nil, nil
+	}
+	var project projectmodel.ProjectRecord
+	err := projectmodel.NewProjectRecordQuerySet(ctx, db).UIDEq(key.ProjectID).One(&project)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, store.ErrMissing
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find project: %w", err)
+	}
+	return &project.ID, nil
+}
+
 // chatConversationID finds the conversation of a key. The condition matches
 // the unique index over the scope, which treats an absent part as empty.
 func chatConversationID(ctx context.Context, db *gorm.DB, key chat.Key) (int64, error) {
@@ -40,10 +57,18 @@ func chatConversationID(ctx context.Context, db *gorm.DB, key chat.Key) (int64, 
 	if agentID != nil {
 		agent = *agentID
 	}
+	projectID, err := chatProject(ctx, db, key)
+	if err != nil {
+		return 0, err
+	}
+	var project int64
+	if projectID != nil {
+		project = *projectID
+	}
 	var row collmodel.ChatConversationRow
 	err = db.WithContext(ctx).Select("id").
-		Where("ifnull(agent_id, 0) = ? AND ifnull(harness, '') = ? AND ifnull(project_id, '') = ?",
-			agent, key.Harness, key.ProjectID).
+		Where("ifnull(agent_id, 0) = ? AND ifnull(harness, '') = ? AND ifnull(project_id, 0) = ?",
+			agent, key.Harness, project).
 		Take(&row).Error
 	return row.ID, missing(err)
 }
@@ -58,11 +83,15 @@ func ensureChatConversation(ctx context.Context, db *gorm.DB, key chat.Key) (int
 	if err != nil {
 		return 0, err
 	}
+	projectID, err := chatProject(ctx, db, key)
+	if err != nil {
+		return 0, err
+	}
 	now := utcNow()
 	row := collmodel.ChatConversationRow{
 		AgentID:   agentID,
 		Harness:   optional(key.Harness),
-		ProjectID: optional(key.ProjectID),
+		ProjectID: projectID,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}

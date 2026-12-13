@@ -45,11 +45,12 @@ func (s *Service) preflightTools(ctx context.Context, e *execution) error {
 // agent's harness resolves tools from. The assignee and the reviewer can run
 // different toolchains from the same machine, so each is verified on its own.
 func (s *Service) preflightParticipant(ctx context.Context, e *execution, p *participant) error {
-	label := fmt.Sprintf("%s (%s, %s)", p.profile.Name, p.profile.Role, p.profile.Harness)
+	product := agent.Kind(p.profile.Harness).Label()
+	label := fmt.Sprintf("%s (%s, %s)", p.profile.Name, p.profile.Role, product)
 	// An unsupported configuration is refused before any native process starts,
 	// with the values the harness accepts, never left to fail inside a turn.
 	if err := team.ValidateEffort(p.profile.Harness, p.profile.Effort); err != nil {
-		failure := runtimeapi.NewPreflightError(nil, runtimeapi.CodeUnsupportedEffort, "agent.effort", "a reasoning effort "+p.profile.Harness+" accepts", "",
+		failure := runtimeapi.NewPreflightError(nil, runtimeapi.CodeUnsupportedEffort, "agent.effort", "a reasoning effort "+product+" accepts", "",
 			err.Error(), "Change the agent's reasoning effort in Team, or clear it to use the native default, then retry.")
 		failure.Agent = runtimeapi.Sanitize(label)
 		return failure
@@ -70,8 +71,8 @@ func (s *Service) preflightParticipant(ctx context.Context, e *execution, p *par
 		// The application PATH says nothing about the environment this harness
 		// resolves tools in (AEP-07), so a failed probe is a failed check, not a
 		// reason to approve the worktree against a different PATH.
-		failure := runtimeapi.NewPreflightError(nil, runtimeapi.CodeHarnessPathUnknown, "harness.path", "a verified tool search path for "+p.profile.Harness, "",
-			"the "+p.profile.Harness+" harness PATH could not be probed: "+probeErr.Error(),
+		failure := runtimeapi.NewPreflightError(nil, runtimeapi.CodeHarnessPathUnknown, "harness.path", "a verified tool search path for "+product, "",
+			"the "+product+" harness PATH could not be probed: "+probeErr.Error(),
 			"Fix the login shell so it starts cleanly, or retry; the application PATH is not accepted as evidence for this harness.")
 		failure.Agent = runtimeapi.Sanitize(label)
 		return failure

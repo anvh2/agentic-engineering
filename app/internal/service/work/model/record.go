@@ -9,12 +9,12 @@ type IssueRow struct {
 	ID              int64           `gorm:"column:id;primaryKey"`
 	UID             string          `gorm:"column:uid"`
 	IssueKey        string          `gorm:"column:issue_key"`
-	ProjectID       *string         `gorm:"column:project_id"`
+	ProjectID       *int64          `gorm:"column:project_id"`
 	Title           string          `gorm:"column:title"`
 	Description     string          `gorm:"column:description"`
 	AssigneeID      *int64          `gorm:"column:assignee_id"`
 	ReviewerID      *int64          `gorm:"column:reviewer_id"`
-	RepositoryID    *string         `gorm:"column:repository_id"`
+	RepositoryID    *int64          `gorm:"column:repository_id"`
 	Priority        Priority        `gorm:"column:priority"`
 	Status          Status          `gorm:"column:status"`
 	Revision        int64           `gorm:"column:revision"`

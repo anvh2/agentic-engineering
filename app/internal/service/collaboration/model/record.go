@@ -68,7 +68,7 @@ type ChatConversationRow struct {
 	ID            int64   `gorm:"column:id;primaryKey"`
 	AgentID       *int64  `gorm:"column:agent_id"`
 	Harness       *string `gorm:"column:harness"`
-	ProjectID     *string `gorm:"column:project_id"`
+	ProjectID     *int64  `gorm:"column:project_id"`
 	RepositoryDir string  `gorm:"column:repository_dir"`
 	LastSession   string  `gorm:"column:last_session"`
 	CreatedAt     string  `gorm:"column:created_at"`

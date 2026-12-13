@@ -303,7 +303,7 @@ func TestSavingSettingsKeepsTheSelectionAndTheSelectionKeepsTheSettings(t *testi
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	if _, err := db.db.ExecContext(ctx, `INSERT INTO projects(id, name, created_at) VALUES ('project-1', 'P', '2026-12-01T00:00:00Z')`); err != nil {
+	if _, err := db.db.ExecContext(ctx, `INSERT INTO projects(uid, name, created_at) VALUES ('project-1', 'P', '2026-12-01T00:00:00Z')`); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.SaveSelectedProject(ctx, "project-1"); err != nil {
@@ -332,7 +332,7 @@ func TestSettingsRefuseUnknownValues(t *testing.T) {
 		`UPDATE desktop_settings SET budget_enforcement = 'STRICT'`,
 		`UPDATE desktop_settings SET native_profile = 'MINIMAL'`,
 		`UPDATE desktop_settings SET knowledge_loading = 'ALL'`,
-		`UPDATE desktop_settings SET selected_project_id = 'missing'`,
+		`UPDATE desktop_settings SET selected_project_id = 999`,
 	} {
 		if _, err := db.Exec(statement); err == nil {
 			t.Errorf("accepted: %s", statement)

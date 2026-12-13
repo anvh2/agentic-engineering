@@ -38,11 +38,11 @@ func (s *Store) WorkingIssue(ctx context.Context, uid string) (workmodel.Issue, 
 
 func (s *Store) readWorkingIssues(ctx context.Context, uid string) ([]workmodel.Issue, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT i.uid, i.issue_key,
-		coalesce(i.project_id, ''),
+		coalesce(p.uid, ''),
 		i.title, i.description,
 		coalesce(a.uid, ''),
 		coalesce(r.uid, ''),
-		coalesce(i.repository_id, ''),
+		coalesce(repo.uid, ''),
 		i.priority, i.status, i.created_at, i.revision, i.workspace_policy, i.commit_policy,
 		(SELECT json_group_array(json_object('id', coalesce(request_uid, ''), 'body', body, 'at', created_at))
 		 FROM (SELECT request_uid, body, created_at FROM issue_comments WHERE issue_id = i.id ORDER BY seq)),
@@ -51,6 +51,7 @@ func (s *Store) readWorkingIssues(ctx context.Context, uid string) ([]workmodel.
 		(SELECT json_group_array(json_object('kind', kind, 'actor', actor, 'summary', summary, 'at', created_at))
 		 FROM (SELECT kind, actor, summary, created_at FROM issue_activities WHERE issue_id = i.id AND kind IN (?, ?) ORDER BY seq))
 		FROM issues i LEFT JOIN agents a ON a.id = i.assignee_id LEFT JOIN agents r ON r.id = i.reviewer_id
+		LEFT JOIN projects p ON p.id = i.project_id LEFT JOIN repositories repo ON repo.id = i.repository_id
 		WHERE ? = '' OR i.uid = ? ORDER BY i.id`, completedManually, statusChanged, completedManually, uid, uid)
 	if err != nil {
 		return nil, err
@@ -103,22 +104,9 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue workmodel.Issue) e
 	id, status := current.ID, current.Status
 	// Reject dangling relationships instead of recording a JSON-only value that
 	// disagrees with the authoritative foreign-key columns.
-	projects, err := projectmodel.NewProjectRecordQuerySet(ctx, db).IDEq(issue.Project).Count()
+	project, repository, err := issueProject(ctx, db, issue)
 	if err != nil {
 		return err
-	}
-	if projects == 0 {
-		return store.ErrMissing
-	}
-	if issue.Repository != "" {
-		links, err := projectmodel.NewRepositoryLinkQuerySet(ctx, db).ProjectIDEq(issue.Project).
-			RepositoryIDEq(issue.Repository).Count()
-		if err != nil {
-			return err
-		}
-		if links == 0 {
-			return store.ErrStale
-		}
 	}
 	if id == 0 {
 		if err := assignIssueKey(ctx, tx, &issue); err != nil {
@@ -133,7 +121,7 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue workmodel.Issue) e
 		return err
 	}
 	if id == 0 {
-		return insertWorkingIssue(ctx, tx, issue, string(record))
+		return insertWorkingIssue(ctx, tx, issue, string(record), project, repository)
 	}
 	if !status.Allows(issue.Status) {
 		return store.ErrStale
@@ -166,8 +154,8 @@ func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue workmodel.Issue) e
 		key = issue.IssueKey
 	}
 	err = workmodel.NewIssueRowQuerySet(ctx, db).IDEq(id).GetUpdater().
-		SetTitle(issue.Title).SetDescription(issue.Description).SetProjectID(&issue.Project).
-		SetRepositoryID(optional(issue.Repository)).SetAssigneeID(assignee).SetReviewerID(reviewer).
+		SetTitle(issue.Title).SetDescription(issue.Description).SetProjectID(&project).
+		SetRepositoryID(repository).SetAssigneeID(assignee).SetReviewerID(reviewer).
 		SetPriority(issue.Priority).SetStatus(issue.Status).SetIssueKey(key).SetRevision(current.Revision + 1).
 		SetUpdatedAt(utcNow()).SetRecord(string(record)).SetWorkspacePolicy(issue.WorkspacePolicy).
 		SetCommitPolicy(issue.CommitPolicy).Update()
@@ -292,7 +280,39 @@ func issueAgents(ctx context.Context, db *gorm.DB, issue workmodel.Issue) (assig
 	return keys[0], keys[1], nil
 }
 
-func insertWorkingIssue(ctx context.Context, tx *sql.Tx, issue workmodel.Issue, record string) error {
+// issueProject resolves the project and the optional repository an issue names
+// to their keys. The project must exist and the repository must be linked to it.
+func issueProject(ctx context.Context, db *gorm.DB, issue workmodel.Issue) (int64, *int64, error) {
+	var project projectmodel.ProjectRecord
+	err := projectmodel.NewProjectRecordQuerySet(ctx, db).UIDEq(issue.Project).One(&project)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return 0, nil, store.ErrMissing
+	}
+	if err != nil {
+		return 0, nil, err
+	}
+	if issue.Repository == "" {
+		return project.ID, nil, nil
+	}
+	var repository projectmodel.RepositoryRecord
+	err = projectmodel.NewRepositoryRecordQuerySet(ctx, db).UIDEq(issue.Repository).One(&repository)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return 0, nil, store.ErrStale
+	}
+	if err != nil {
+		return 0, nil, err
+	}
+	links, err := projectmodel.NewRepositoryLinkQuerySet(ctx, db).ProjectIDEq(project.ID).RepositoryIDEq(repository.ID).Count()
+	if err != nil {
+		return 0, nil, err
+	}
+	if links == 0 {
+		return 0, nil, store.ErrStale
+	}
+	return project.ID, &repository.ID, nil
+}
+
+func insertWorkingIssue(ctx context.Context, tx *sql.Tx, issue workmodel.Issue, record string, project int64, repository *int64) error {
 	db := bind(tx)
 	assignee, reviewer, err := issueAgents(ctx, db, issue)
 	if err != nil {
@@ -301,12 +321,12 @@ func insertWorkingIssue(ctx context.Context, tx *sql.Tx, issue workmodel.Issue, 
 	row := workmodel.IssueRow{
 		UID:             issue.ID,
 		IssueKey:        issue.IssueKey,
-		ProjectID:       &issue.Project,
+		ProjectID:       &project,
 		Title:           issue.Title,
 		Description:     issue.Description,
 		AssigneeID:      assignee,
 		ReviewerID:      reviewer,
-		RepositoryID:    optional(issue.Repository),
+		RepositoryID:    repository,
 		Priority:        issue.Priority,
 		Status:          issue.Status,
 		CreatedAt:       issue.CreatedAt,

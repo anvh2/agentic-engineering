@@ -5,19 +5,20 @@ package project
 // ProjectRecord is one row of the projects table. Its lists and maps are JSON.
 // gen:qs
 type ProjectRecord struct {
-	ID                   string  `gorm:"column:id;primaryKey"`
-	Name                 string  `gorm:"column:name"`
-	Description          string  `gorm:"column:description"`
-	CreatedAt            string  `gorm:"column:created_at"`
-	DefaultRepositoryID  *string `gorm:"column:default_repository_id"`
-	Knowledge            string  `gorm:"column:knowledge"`
-	IssuePrefix          string  `gorm:"column:issue_prefix"`
-	Profile              string  `gorm:"column:profile"`
-	Sources              string  `gorm:"column:sources"`
-	Tools                string  `gorm:"column:tools"`
-	Environments         string  `gorm:"column:environments"`
-	DeliveryPolicy       string  `gorm:"column:delivery_policy"`
-	DeliveryDependencies string  `gorm:"column:delivery_dependencies"`
+	ID                   int64  `gorm:"column:id;primaryKey"`
+	UID                  string `gorm:"column:uid"`
+	Name                 string `gorm:"column:name"`
+	Description          string `gorm:"column:description"`
+	CreatedAt            string `gorm:"column:created_at"`
+	DefaultRepositoryID  *int64 `gorm:"column:default_repository_id"`
+	Knowledge            string `gorm:"column:knowledge"`
+	IssuePrefix          string `gorm:"column:issue_prefix"`
+	Profile              string `gorm:"column:profile"`
+	Sources              string `gorm:"column:sources"`
+	Tools                string `gorm:"column:tools"`
+	Environments         string `gorm:"column:environments"`
+	DeliveryPolicy       string `gorm:"column:delivery_policy"`
+	DeliveryDependencies string `gorm:"column:delivery_dependencies"`
 }
 
 // TableName names the table of ProjectRecord.
@@ -26,7 +27,8 @@ func (ProjectRecord) TableName() string { return "projects" }
 // RepositoryRecord is one row of the repositories table: a registered checkout.
 // gen:qs
 type RepositoryRecord struct {
-	ID          string `gorm:"column:id;primaryKey"`
+	ID          int64  `gorm:"column:id;primaryKey"`
+	UID         string `gorm:"column:uid"`
 	CanonicalID string `gorm:"column:canonical_id"`
 	Name        string `gorm:"column:name"`
 	LocalPath   string `gorm:"column:local_path"`
@@ -39,8 +41,8 @@ func (RepositoryRecord) TableName() string { return "repositories" }
 // RepositoryLink is one row of the project_repositories table.
 // gen:qs
 type RepositoryLink struct {
-	ProjectID    string `gorm:"column:project_id;primaryKey"`
-	RepositoryID string `gorm:"column:repository_id;primaryKey"`
+	ProjectID    int64  `gorm:"column:project_id;primaryKey"`
+	RepositoryID int64  `gorm:"column:repository_id;primaryKey"`
 	CreatedAt    string `gorm:"column:created_at"`
 }
 

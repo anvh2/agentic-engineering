@@ -70,15 +70,16 @@ func (l *Launcher) Config(ctx context.Context, p teammodel.Profile, kind agent.K
 // unenforceableExclusions reports saved skill exclusions the agent's harness
 // cannot enforce. Only the count is reported, never the skill names.
 func unenforceableExclusions(p teammodel.Profile, count int, cause error) *runtimeapi.PreflightError {
+	product := agent.Kind(p.Harness).Label()
 	exclusions := fmt.Sprintf("%d skill exclusions", count)
 	if count == 1 {
 		exclusions = "1 skill exclusion"
 	}
 	failure := runtimeapi.NewPreflightError(nil, runtimeapi.CodeSkillExclusion, "agent.skills",
-		"skill exclusions the "+p.Harness+" harness can enforce", "",
-		fmt.Sprintf("the %s role has %s saved for %s, which cannot enforce them (%v)", p.Role, exclusions, p.Harness, cause),
-		"Remove the role's "+p.Harness+" skill exclusions in Team, or run the role on a harness that enforces them, then retry.")
-	failure.Agent = runtimeapi.Sanitize(fmt.Sprintf("%s (%s, %s)", p.Name, p.Role, p.Harness))
+		"skill exclusions the "+product+" harness can enforce", "",
+		fmt.Sprintf("the %s role has %s saved for %s, which cannot enforce them (%v)", p.Role, exclusions, product, cause),
+		"Remove the role's "+product+" skill exclusions in Team, or run the role on a harness that enforces them, then retry.")
+	failure.Agent = runtimeapi.Sanitize(fmt.Sprintf("%s (%s, %s)", p.Name, p.Role, product))
 	return failure
 }
 

@@ -143,7 +143,7 @@ func TestUpgradeFromV37KeepsWorkAndItsHistory(t *testing.T) {
 		`SELECT body FROM chat_messages`:                                                                          "hi",
 		`SELECT count(DISTINCT issue_id) || ' ' || count(*) FROM issue_conversations`:                             "2 2",
 		`SELECT turn_id || ' ' || uncached_input || ' ' || output || ' ' || cost_usd_estimate FROM usage_records`: "trn_1 100 20 0.5",
-		`SELECT issue_prefix FROM projects WHERE id = 'p1'`:                                                       "P",
+		`SELECT issue_prefix FROM projects WHERE uid = 'p1'`:                                                      "P",
 		`SELECT integrity_check FROM pragma_integrity_check`:                                                      "ok",
 		`SELECT count(*) FROM pragma_foreign_key_check`:                                                           "0",
 		`SELECT count(*) FROM sqlite_master WHERE name IN ('tasks', 'objectives', 'turns', 'working_projects')`:   "0",
@@ -458,5 +458,60 @@ func TestUpgradeStoresTheHarnessAsAnEnum(t *testing.T) {
 	}
 	if _, err := db.Exec(`INSERT INTO harness_settings(harness, executable_path) VALUES ('Claude', '')`); err == nil {
 		t.Error("the database accepted a harness that is not an enum value")
+	}
+}
+
+func TestUpgradeGivesProjectsAndRepositoriesAnInternalKey(t *testing.T) {
+	const sources = `{"docs":["https://example.com/spec"]}`
+	const dependencies = `[{"upstream":"r1","downstream":"r2","kinds":["UPSTREAM_MERGE"],"module":"","version":""}]`
+	const at = `'2026-12-01T00:00:00Z'`
+	db := upgradeFrom(t, 49,
+		`INSERT INTO repositories(id, canonical_id, name, local_path, created_at) VALUES
+			('r1', 'github.com/acme/api', 'api', '/work/api', `+at+`), ('r2', '/work/web', 'web', '/work/web', `+at+`)`,
+		`INSERT INTO projects(id, name, description, created_at, default_repository_id, sources, delivery_dependencies) VALUES
+			('p1', 'One', 'first', `+at+`, 'r2', '`+sources+`', '`+dependencies+`'), ('p2', 'Two', '', `+at+`, NULL, '{}', '[]')`,
+		`INSERT INTO project_repositories(project_id, repository_id, created_at) VALUES ('p1', 'r1', `+at+`), ('p1', 'r2', `+at+`)`,
+		`INSERT INTO issues(id, uid, issue_key, project_id, repository_id, title, created_at, updated_at, record)
+			VALUES (1, 'i1', 'ONE-1', 'p1', 'r1', 'Work', `+at+`, `+at+`, '{}'), (2, 'i2', '', NULL, NULL, 'Loose', `+at+`, `+at+`, '{}')`,
+		`INSERT INTO executions(id, uid, issue_id, phase, version, checkpoint, created_at, updated_at)
+			VALUES (1, 'e1', 1, 'ACCEPTED', 1, '{}', `+at+`, `+at+`)`,
+		`INSERT INTO execution_attempts(id, execution_id, number, status, started_at, updated_at) VALUES (1, 1, 1, 'ACCEPTED', `+at+`, `+at+`)`,
+		`INSERT INTO delivery_groups(id, uid, attempt_id, issue_id, policy, status, plan_revision, plan, created_at, updated_at)
+			VALUES (1, 'g1', 1, 1, 'EXPORT_PATCHES', 'COMPLETED', 'abc', '{}', `+at+`, `+at+`)`,
+		`INSERT INTO repository_deliveries(id, uid, group_id, repository_id, path, stage, base_commit, snapshot_commit, patch_sha256, target_branch, delivery_branch, status, created_at, updated_at)
+			VALUES (1, 'd1', 1, 'r2', '/work/web', 0, 'a', 'b', 'c', 'main', 'delivery/one', 'COMPLETED', `+at+`, `+at+`)`,
+		`INSERT INTO chat_conversations(id, agent_id, harness, project_id, created_at, updated_at) VALUES
+			(1, NULL, 'CODEX', 'p1', `+at+`, `+at+`), (2, NULL, 'CLAUDE', NULL, `+at+`, `+at+`)`,
+		`UPDATE desktop_settings SET selected_project_id = 'p2' WHERE id = 1`)
+	for query, want := range map[string]string{
+		`SELECT group_concat(uid || ':' || id, ',') FROM (SELECT uid, id FROM projects ORDER BY id)`:     "p1:1,p2:2",
+		`SELECT group_concat(uid || ':' || id, ',') FROM (SELECT uid, id FROM repositories ORDER BY id)`: "r1:1,r2:2",
+		`SELECT typeof(project_id) || typeof(repository_id) FROM issues WHERE id = 1`:                    "integerinteger",
+		`SELECT p.uid || '/' || r.uid FROM issues i JOIN projects p ON p.id = i.project_id
+			JOIN repositories r ON r.id = i.repository_id WHERE i.uid = 'i1'`: "p1/r1",
+		`SELECT count(*) FROM issues WHERE project_id IS NULL AND repository_id IS NULL`:                          "1",
+		`SELECT r.uid FROM projects p JOIN repositories r ON r.id = p.default_repository_id WHERE p.uid = 'p1'`:   "r2",
+		`SELECT sources FROM projects WHERE uid = 'p1'`:                                                           sources,
+		`SELECT delivery_dependencies FROM projects WHERE uid = 'p1'`:                                             dependencies,
+		`SELECT count(*) FROM project_repositories`:                                                               "2",
+		`SELECT r.uid FROM repository_deliveries d JOIN repositories r ON r.id = d.repository_id`:                 "r2",
+		`SELECT p.uid FROM chat_conversations c JOIN projects p ON p.id = c.project_id WHERE c.harness = 'CODEX'`: "p1",
+		`SELECT p.uid FROM desktop_settings d JOIN projects p ON p.id = d.selected_project_id`:                    "p2",
+		`SELECT count(*) FROM pragma_foreign_key_check`:                                                           "0",
+	} {
+		var got string
+		if err := db.QueryRow(query).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %q, want %q (%v)", query, got, want, err)
+		}
+	}
+	for _, statement := range []string{
+		`INSERT INTO projects(uid, name, created_at) VALUES ('p1', 'Again', ` + at + `)`,
+		`INSERT INTO repositories(uid, canonical_id, name, created_at) VALUES ('r3', '/work/web', 'copy', ` + at + `)`,
+		`INSERT INTO chat_conversations(harness, project_id, created_at, updated_at) VALUES ('CODEX', 1, ` + at + `, ` + at + `)`,
+		`UPDATE issues SET project_id = 99 WHERE id = 1`,
+	} {
+		if _, err := db.Exec(statement); err == nil {
+			t.Errorf("the database accepted: %s", statement)
+		}
 	}
 }

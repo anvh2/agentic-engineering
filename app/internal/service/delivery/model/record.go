@@ -34,7 +34,7 @@ type RepositoryRow struct {
 	ID                  int64            `gorm:"column:id;primaryKey"`
 	UID                 string           `gorm:"column:uid"`
 	GroupID             int64            `gorm:"column:group_id"`
-	RepositoryID        string           `gorm:"column:repository_id"`
+	RepositoryID        int64            `gorm:"column:repository_id"`
 	Path                string           `gorm:"column:path"`
 	Stage               int              `gorm:"column:stage"`
 	BaseCommit          string           `gorm:"column:base_commit"`

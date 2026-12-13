@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"maps"
-	"slices"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -31,7 +29,7 @@ func (s *Store) SaveWorkingProjects(ctx context.Context, projects []projectmodel
 var (
 	// replaceProject keeps the creation time of an existing project.
 	replaceProject = clause.OnConflict{
-		Columns:   []clause.Column{{Name: "id"}},
+		Columns:   []clause.Column{{Name: "uid"}},
 		DoUpdates: clause.AssignmentColumns([]string{"name", "description"}),
 	}
 	// keepRepository leaves a registered checkout as it is.
@@ -44,21 +42,26 @@ var (
 func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectmodel.Project) error {
 	db := bind(tx)
 	record := projectmodel.ProjectRecord{
-		ID:          project.ID,
+		UID:         project.ID,
 		Name:        project.Name,
 		Description: project.Description,
 		CreatedAt:   utcNow(),
 	}
 	// The other columns take the table's defaults until the update below.
-	if err := record.Create(db.WithContext(ctx).Clauses(replaceProject).Select("id", "name", "description", "created_at")); err != nil {
+	if err := record.Create(db.WithContext(ctx).Clauses(replaceProject).Select("uid", "name", "description", "created_at")); err != nil {
 		return err
 	}
-	var primary *string
+	var stored projectmodel.ProjectRecord
+	if err := projectmodel.NewProjectRecordQuerySet(ctx, db).UIDEq(project.ID).One(&stored); err != nil {
+		return err
+	}
+	var primary *int64
+	linked := make([]int64, 0, len(project.Repositories))
 	repositoryIDs := make(map[string]string, len(project.Repositories))
 	for _, repo := range project.Repositories {
 		// Register the checkout once and use the existing key when another project links it.
 		checkout := projectmodel.RepositoryRecord{
-			ID:          repo.ID,
+			UID:         repo.ID,
 			CanonicalID: repo.Path,
 			Name:        repo.Name,
 			LocalPath:   repo.Path,
@@ -71,11 +74,12 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectmodel.Pr
 		if err := projectmodel.NewRepositoryRecordQuerySet(ctx, db).CanonicalIDEq(repo.Path).One(&registered); err != nil {
 			return err
 		}
-		link := projectmodel.RepositoryLink{ProjectID: project.ID, RepositoryID: registered.ID, CreatedAt: utcNow()}
+		link := projectmodel.RepositoryLink{ProjectID: stored.ID, RepositoryID: registered.ID, CreatedAt: utcNow()}
 		if err := link.Create(db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true})); err != nil {
 			return err
 		}
-		repositoryIDs[repo.ID] = registered.ID
+		repositoryIDs[repo.ID] = registered.UID
+		linked = append(linked, registered.ID)
 		if repo.ID == project.DefaultRepository {
 			primary = &registered.ID
 		}
@@ -85,7 +89,7 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectmodel.Pr
 	}
 	// Remove only links omitted by the submitted project configuration.
 	// Keep unchanged relationships and their original creation timestamps.
-	if err := pruneProjectRepositoryLinks(ctx, db, project.ID, repositoryIDs); err != nil {
+	if err := pruneProjectRepositoryLinks(ctx, db, stored.ID, linked); err != nil {
 		return err
 	}
 	knowledge, err := marshalProjectField(project.Knowledge, map[string]string{})
@@ -130,7 +134,7 @@ func saveWorkingProject(ctx context.Context, tx *sql.Tx, project projectmodel.Pr
 	if err != nil {
 		return err
 	}
-	return projectmodel.NewProjectRecordQuerySet(ctx, db).IDEq(project.ID).GetUpdater().
+	return projectmodel.NewProjectRecordQuerySet(ctx, db).IDEq(stored.ID).GetUpdater().
 		SetDefaultRepositoryID(primary).SetKnowledge(knowledge).SetIssuePrefix(project.IssuePrefix).
 		SetProfile(profile).SetSources(sources).SetTools(tools).SetEnvironments(environments).
 		SetDeliveryPolicy(string(policy)).SetDeliveryDependencies(dependencies).Update()
@@ -155,10 +159,10 @@ func canonicalDependencies(dependencies []delivery.Dependency, repositoryIDs map
 
 // pruneProjectRepositoryLinks preserves unchanged links and their original
 // creation timestamps while removing only entries no longer configured.
-func pruneProjectRepositoryLinks(ctx context.Context, db *gorm.DB, projectID string, ids map[string]string) error {
+func pruneProjectRepositoryLinks(ctx context.Context, db *gorm.DB, projectID int64, keep []int64) error {
 	links := projectmodel.NewRepositoryLinkQuerySet(ctx, db).ProjectIDEq(projectID)
-	if len(ids) > 0 {
-		links = links.RepositoryIDNotIn(slices.Collect(maps.Values(ids))...)
+	if len(keep) > 0 {
+		links = links.RepositoryIDNotIn(keep...)
 	}
 	return links.Delete()
 }
@@ -190,12 +194,13 @@ func (s *Store) WorkingProject(ctx context.Context, id string) (projectmodel.Pro
 }
 
 func (s *Store) readWorkingProjects(ctx context.Context, id string) ([]projectmodel.Project, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT p.id,p.name,p.description,coalesce(p.default_repository_id,''),p.knowledge,
+	rows, err := s.db.QueryContext(ctx, `SELECT p.uid,p.name,p.description,
+		coalesce((SELECT d.uid FROM repositories d WHERE d.id=p.default_repository_id),''),p.knowledge,
 		p.issue_prefix,p.profile,p.sources,p.tools,p.environments,p.delivery_policy,p.delivery_dependencies,
-		(SELECT json_group_array(json_object('id',id,'name',name,'path',local_path))
-		 FROM (SELECT r.id,r.name,r.local_path FROM project_repositories l
+		(SELECT json_group_array(json_object('id',uid,'name',name,'path',local_path))
+		 FROM (SELECT r.id,r.uid,r.name,r.local_path FROM project_repositories l
 		 JOIN repositories r ON r.id=l.repository_id WHERE l.project_id=p.id ORDER BY r.id))
-		FROM projects p WHERE ?='' OR p.id=? ORDER BY p.id`, id, id)
+		FROM projects p WHERE ?='' OR p.uid=? ORDER BY p.id`, id, id)
 	if err != nil {
 		return nil, err
 	}
