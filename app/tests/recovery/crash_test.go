@@ -67,7 +67,7 @@ func TestCrashHelper(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("events were not persisted")
+			t.Fatalf("%d of %d events were persisted: %+v", len(events), minEvents, events)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}

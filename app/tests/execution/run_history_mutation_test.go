@@ -26,11 +26,10 @@ func runRecords(t *testing.T, f *execfixture.Fixture) []string {
 			t.Error(err)
 		}
 	}()
-	rows, err := db.Query(`SELECT json_array(t.id, p.agent_id, p.username, p.agent_name, p.agent, p.role, p.model,
-		p.knowledge_root, p.languages, p.assigned, p.duty, se.binary_path, se.binary_version, se.workdir,
-		se.context_digest, t.launch)
+	rows, err := db.Query(`SELECT json_array(t.id, p.agent_id, p.username, p.harness, p.duty, p.metadata, se.native_session_id,
+		se.workdir, se.metadata, t.metadata)
 		FROM execution_turns t JOIN execution_sessions se ON se.id = t.session_id JOIN execution_participants p ON p.id = se.participant_id
-		WHERE t.attempt_id IS NOT NULL ORDER BY t.started_at, t.id`)
+		ORDER BY t.id`)
 	if err != nil {
 		t.Fatal(err)
 	}

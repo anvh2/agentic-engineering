@@ -8,20 +8,18 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
-
-	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
-
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 
+	chatapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/go-logr/logr"
 )
@@ -75,34 +73,40 @@ func TestChatLaunchMatchesWorkingForTheRole(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	agentProfile := teamapi.Profile{
-		ID:      "00000000-0000-4000-8000-000000000001",
-		Name:    "Dev",
-		Role:    "Developer",
-		Harness: teammodel.HarnessClaude,
+	roleID, err := history.SaveRole(context.Background(), models.Role{Name: "Developer", Status: models.RoleStatusActive})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := history.SaveTeamAgents(context.Background(), []teamapi.Profile{agentProfile}); err != nil {
+	agentID, err := history.SaveAgent(context.Background(), models.Agent{
+		Username: "dev",
+		Name:     "Dev",
+		RoleID:   roleID,
+		Status:   models.AgentStatusActive,
+		Harness:  models.HarnessClaude,
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	service.UseHistory(history)
-	service.UsePreferences(func(_ context.Context, role, harness string) ([]string, error) {
-		return slices.Clone(preferences[role+"/"+harness]), nil
+	service.UsePreferences(func(_ context.Context, role string, harness models.Harness) ([]string, error) {
+		return slices.Clone(preferences[role+"/"+string(harness)]), nil
 	})
 	ask := func(role string) {
 		t.Helper()
 		pool.got.Conversation = ""
-		agentPrompt := chatapi.AgentPrompt{
-			Harness:    "CLAUDE",
+		agentPrompt := chatapi.ChatAgentPrompt{
+			Harness:    models.HarnessClaude,
 			BinaryPath: "/mock/claude",
+			AgentID:    agentID,
 			Author:     "Dev",
 			Text:       "hello",
 			Knowledge: knowledgeapi.KnowledgeContextRequest{
-				AgentID: "00000000-0000-4000-8000-000000000001",
+				AgentID: strconv.FormatInt(agentID, 10),
 				Root:    pack,
 				Role:    role,
 			},
 		}
-		result := service.RunAgentPrompt(context.Background(), agentPrompt, chatapi.Events{})
+		result := service.RunAgentPrompt(context.Background(), agentPrompt, chatapi.ChatEvents{})
 		if result.Error != "" {
 			t.Fatalf("chat failed: %s", result.Error)
 		}

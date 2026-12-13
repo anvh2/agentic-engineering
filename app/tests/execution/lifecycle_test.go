@@ -472,7 +472,7 @@ func TestDirectorCommentsAndStaleApproval(t *testing.T) {
 		t.Fatalf("approval changed: runs=%d", len(view.Runs))
 	}
 	replay, err := f.Service.Comment(ctx, f.IssueID, id, "@dev what does this change?")
-	if err != nil || replay.Disposition != "started" || !slices.Equal(replay.Recipients, []string{"dev"}) {
+	if err != nil || replay.Disposition != "queued" || !slices.Equal(replay.Recipients, []string{"dev"}) {
 		t.Fatalf("replay: %+v %v", replay, err)
 	}
 	issue, err := f.DB.Issue(ctx, f.IssueID)

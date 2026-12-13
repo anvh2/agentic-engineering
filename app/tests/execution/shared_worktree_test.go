@@ -93,7 +93,7 @@ func TestChangeDuringReviewDiscardsTheVerdict(t *testing.T) {
 			if failed.Metadata.Error != erp.IssueStale.Error() || failed.Metadata.ApprovedReview != "" || failed.Metadata.ReviewRounds != 0 {
 				t.Fatalf("error=%q approved=%q rounds=%d", failed.Metadata.Error, failed.Metadata.ApprovedReview, failed.Metadata.ReviewRounds)
 			}
-			log := activityText(t, f, f.IssueID, "review")
+			log := activityText(t, f, f.IssueID, "verdict")
 			if !strings.Contains(log, tc.file) || !strings.Contains(log, failed.Repositories[0].Checkout.SnapshotCommit) {
 				t.Fatalf("the log must name the file and the reviewed snapshot:\n%s", log)
 			}

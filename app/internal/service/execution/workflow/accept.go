@@ -69,9 +69,12 @@ func (s *service) Accept(ctx context.Context, issueID int64, note string) (execu
 			return none, err
 		}
 		view, viewErr := s.view(ctx, e)
+		s.assessDelivery(ctx, &view)
 		return view, errors.Join(erp.IssueSettlementPending, viewErr)
 	}
-	return s.view(ctx, e)
+	view, err := s.view(ctx, e)
+	s.assessDelivery(ctx, &view)
+	return view, err
 }
 
 func (s *service) admitAccept(ctx context.Context, issueID int64, note string) (*execution, *executionapi.Execution, error) {

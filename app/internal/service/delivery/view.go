@@ -49,13 +49,16 @@ func deliveryView(d api.Delivery, project projectapi.Project, events []api.Event
 func (s *service) views(ctx context.Context, projectID int64, deliveries []api.Delivery, events int) ([]api.View, error) {
 	logger := s.log.WithName("Delivery.views").WithValues("project_id", projectID)
 	views := []api.View{}
-	if len(deliveries) == 0 {
-		return views, nil
-	}
 	project, err := s.store.Project(ctx, projectID)
+	if errors.Is(err, store.ErrMissing) {
+		return nil, erp.NotFound
+	}
 	if err != nil {
 		logger.Error(err, "Store.Project")
 		return nil, erp.Internal
+	}
+	if len(deliveries) == 0 {
+		return views, nil
 	}
 	for _, delivery := range deliveries {
 		if delivery.ProjectID != projectID {
