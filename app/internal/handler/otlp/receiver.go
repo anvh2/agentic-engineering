@@ -183,13 +183,13 @@ func handler(sink Sink, token string, stats *counters) http.Handler {
 		var reader io.Reader = wire
 		if r.Header.Get("Content-Encoding") == "gzip" {
 			z, err := gzip.NewReader(wire)
+			var oversized *http.MaxBytesError
+			if errors.As(err, &oversized) {
+				stats.tooLarge.Add(1)
+				http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
+				return
+			}
 			if err != nil {
-				var tooLarge *http.MaxBytesError
-				if errors.As(err, &tooLarge) {
-					stats.tooLarge.Add(1)
-					http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
-					return
-				}
 				stats.malformed.Add(1)
 				http.Error(w, "invalid gzip", http.StatusBadRequest)
 				return
@@ -203,13 +203,13 @@ func handler(sink Sink, token string, stats *counters) http.Handler {
 			http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
 			return
 		}
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			stats.tooLarge.Add(1)
+			http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		if err != nil {
-			var tooLarge *http.MaxBytesError
-			if errors.As(err, &tooLarge) {
-				stats.tooLarge.Add(1)
-				http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
-				return
-			}
 			stats.malformed.Add(1)
 			http.Error(w, "invalid body", http.StatusBadRequest)
 			return

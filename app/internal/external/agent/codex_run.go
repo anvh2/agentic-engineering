@@ -38,27 +38,24 @@ func (CodexAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (r
 		Finished:   func() bool { return stream.completed },
 	}
 	outcome, err := RunProcess(ctx, process)
+	// An unusable stream must not pass validation. Cancellation is still
+	// classified as interrupted when the launcher returned after SIGINT.
+	if err != nil && ctx.Err() != nil {
+		stream.result.Interrupted = true
+		stream.reconcileCommands(turnScope{Interrupted: true, Started: stream.started})
+		return stream.result, nil
+	}
 	if err != nil {
-		// An unusable stream must not pass validation. Cancellation is still
-		// classified as interrupted when the launcher returned after SIGINT.
-		if ctx.Err() != nil {
-			stream.result.Interrupted = true
-			stream.reconcileCommands(turnScope{Interrupted: true, Started: stream.started})
-			return stream.result, nil
-		}
 		return stream.result, fmt.Errorf("run codex: %w", err)
 	}
 	result, err = stream.finish(outcome.ExitCode, outcome.Interrupted, nil)
-	if err != nil {
-		// Interrupted and provider-reported failures are durable outcomes.
-		if result.Interrupted || result.ExitCode != 0 || result.NativeError != "" {
-			return result, nil
-		}
-		if errors.Is(ctx.Err(), context.Canceled) {
-			result.Interrupted = true
-			return result, nil
-		}
-		return result, fmt.Errorf("verify codex completion: %w", err)
+	// Interrupted and provider-reported failures are durable outcomes.
+	if err == nil || result.Interrupted || result.ExitCode != 0 || result.NativeError != "" {
+		return result, nil
 	}
-	return result, nil
+	if errors.Is(ctx.Err(), context.Canceled) {
+		result.Interrupted = true
+		return result, nil
+	}
+	return result, fmt.Errorf("verify codex completion: %w", err)
 }

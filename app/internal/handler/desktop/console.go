@@ -75,13 +75,14 @@ func (h *HarnessConsole) OpenTerminal(name, path, dir string) error {
 	if err != nil {
 		return err
 	}
-	if err := h.service.OpenTerminal(ctx, name, path, dir); err != nil {
-		if reason := erp.Public(err); reason != erp.Internal {
-			return reason
-		}
-		return erp.TerminalFailed
+	err = h.service.OpenTerminal(ctx, name, path, dir)
+	if err == nil {
+		return nil
 	}
-	return nil
+	if reason := erp.Public(err); reason != erp.Internal {
+		return reason
+	}
+	return erp.TerminalFailed
 }
 
 // RunAgentContextChat sends one message to a Team agent and stores both sides.

@@ -331,12 +331,12 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		}
 		err = fmt.Errorf("%w: %s", failure, report.Error)
 	}
+	// A turn the Director or a shutdown interrupted never failed the delivery:
+	// the messages stay queued for the next turn.
+	if err != nil && ctx.Err() == nil && report.State != "INTERRUPTED" {
+		s.settleDeliveries(ctx, p, comments, collmodel.MessageDeliveryFailed, turnID, PublicError(err).Error())
+	}
 	if err != nil {
-		// A turn the Director or a shutdown interrupted never failed the
-		// delivery: the messages stay queued for the next turn.
-		if ctx.Err() == nil && report.State != "INTERRUPTED" {
-			s.settleDeliveries(ctx, p, comments, collmodel.MessageDeliveryFailed, turnID, PublicError(err).Error())
-		}
 		return report, fmt.Errorf("%s %s run did not succeed: %w", p.profile.Name, purpose, err)
 	}
 	if fetched > 0 {

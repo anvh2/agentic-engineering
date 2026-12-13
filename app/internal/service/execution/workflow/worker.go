@@ -141,21 +141,7 @@ func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 			s.recordLocked(e, "lifecycle", "Runtime", "Execution stopped without a recorded cause")
 		}
 	} else if err != nil {
-		e.transition(workflowapi.PhaseFailed, "Execution failed")
-		e.view.Error = executionError(err).Error()
-		e.setCauseLocked(failureCause(err))
-		if e.view.Cause == workflowapi.CauseEscalation {
-			if !slices.Contains(e.view.EscalatedAttempts, e.view.Attempt) {
-				e.view.EscalatedAttempts = append(e.view.EscalatedAttempts, e.view.Attempt)
-			}
-			s.recordLocked(e, "lifecycle", "Runtime", "Waiting for the Director's decision: "+e.view.Error+
-				". The attempt does not count toward the retry limit")
-		} else {
-			s.recordLocked(e, "lifecycle", "Runtime", "Execution failed: "+e.view.Error)
-		}
-		if failure := runtimeapi.AsPreflightError(err); failure != nil {
-			s.recordLocked(e, "preflight", "Runtime", failure.Report())
-		}
+		s.failLocked(e, err)
 	}
 	if e.view.Phase == workflowapi.PhaseInReview && err == nil {
 		if e.pendingCount() > 0 && !s.closing {
@@ -194,15 +180,35 @@ func failureCause(err error) workflowapi.Cause {
 		stop      *turnStop
 		escalated escalation
 	)
-	switch {
-	case errors.As(err, &escalated):
+	if errors.As(err, &escalated) {
 		return workflowapi.CauseEscalation
-	case errors.As(err, &stop):
+	}
+	if errors.As(err, &stop) {
 		return workflowapi.CauseLimit
-	case errors.Is(err, erp.IssueBudgetReached), errors.Is(err, erp.TurnBudgetReached), errors.Is(err, erp.IssueBudgetUnverifiable):
+	}
+	if errors.Is(err, erp.IssueBudgetReached) || errors.Is(err, erp.TurnBudgetReached) || errors.Is(err, erp.IssueBudgetUnverifiable) {
 		return workflowapi.CauseBudget
 	}
 	return ""
+}
+
+// failLocked records why the execution failed. Service.mu is held.
+func (s *Service) failLocked(e *execution, err error) {
+	e.transition(workflowapi.PhaseFailed, "Execution failed")
+	e.view.Error = executionError(err).Error()
+	e.setCauseLocked(failureCause(err))
+	escalated := e.view.Cause == workflowapi.CauseEscalation
+	if escalated && !slices.Contains(e.view.EscalatedAttempts, e.view.Attempt) {
+		e.view.EscalatedAttempts = append(e.view.EscalatedAttempts, e.view.Attempt)
+	}
+	message := "Execution failed: " + e.view.Error
+	if escalated {
+		message = "Waiting for the Director's decision: " + e.view.Error + ". The attempt does not count toward the retry limit"
+	}
+	s.recordLocked(e, "lifecycle", "Runtime", message)
+	if failure := runtimeapi.AsPreflightError(err); failure != nil {
+		s.recordLocked(e, "preflight", "Runtime", failure.Report())
+	}
 }
 
 func (s *Service) finishWorker() {

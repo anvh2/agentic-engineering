@@ -708,21 +708,7 @@ func (s *Service) traceBudget(ctx context.Context, trace *tracing.Attempt) {
 	if trace == nil {
 		return
 	}
-	status, enforcement := budgetStatusNotConfigured, "NONE"
-	var limit *int64
-	if s.settings != nil {
-		settings, err := s.settings(ctx)
-		switch {
-		case err != nil:
-			status, enforcement = budgetStatusUnavailable, "UNKNOWN"
-		case settings.BudgetCents <= 0:
-			status, enforcement = budgetStatusDisabled, settings.Enforcement()
-		default:
-			status, enforcement = budgetStatusEnabled, settings.Enforcement()
-			value := budget.Limit(settings)
-			limit = &value
-		}
-	}
+	status, enforcement, limit := s.budgetPolicy(ctx)
 	trace.Budget("start", limit, nil, observability.CoverageStatusUnavailable)
 	// The snapshot has no mode or status column, so the policy in force is its
 	// own event: the Tracer must not guess whether this attempt could have been
@@ -793,4 +779,21 @@ func traceTurnContext(trace *tracing.Attempt, span *tracing.Span, m agent.Contex
 		}
 		trace.Context(span, component)
 	}
+}
+
+// budgetPolicy is the budget in force as the trace records it. A limit exists
+// only for an enabled budget.
+func (s *Service) budgetPolicy(ctx context.Context) (string, string, *int64) {
+	if s.settings == nil {
+		return budgetStatusNotConfigured, "NONE", nil
+	}
+	settings, err := s.settings(ctx)
+	if err != nil {
+		return budgetStatusUnavailable, "UNKNOWN", nil
+	}
+	if settings.BudgetCents <= 0 {
+		return budgetStatusDisabled, settings.Enforcement(), nil
+	}
+	limit := budget.Limit(settings)
+	return budgetStatusEnabled, settings.Enforcement(), &limit
 }

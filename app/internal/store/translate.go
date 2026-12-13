@@ -31,6 +31,7 @@ func TranslateAs(log logr.Logger, operation string, err error, unexpected error)
 	if errors.As(err, &public) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
-	log.WithValues("operation", operation).Error(err, "operation failed")
+	logger := log.WithValues("operation", operation)
+	logger.Error(err, "operation failed")
 	return unexpected
 }

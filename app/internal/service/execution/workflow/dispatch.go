@@ -24,13 +24,14 @@ const (
 // native session, by the rule BeginTurn applies. A failed check answers false:
 // the full context is correct for any session.
 func (s *Service) resumesSession(ctx context.Context, p *participant, binary agent.Binary, launch agent.LaunchConfig, instructions string) bool {
+	logger := s.log.WithName("Service.resumesSession")
 	resumes, err := s.runtime.ResumesSession(ctx, p.id, runtimeapi.SessionLaunch{
 		Binary:       binary,
 		Fingerprint:  launch.Fingerprint(),
 		Instructions: instructions,
 	})
 	if err != nil {
-		s.log.WithName("Service.resumesSession").Error(err, "ResumesSession", "agent_id", p.profile.ID)
+		logger.Error(err, "ResumesSession", "agent_id", p.profile.ID)
 		return false
 	}
 	return resumes

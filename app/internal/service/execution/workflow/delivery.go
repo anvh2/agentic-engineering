@@ -12,6 +12,7 @@ import (
 // checkout. A failed check leaves that repository's delivery unknown: it informs
 // the Director and gates nothing.
 func (s *Service) assessDelivery(ctx context.Context, e *execution) []workspace.Delivery {
+	logger := s.log.WithName("Service.assessDelivery")
 	s.mu.Lock()
 	policy := e.request.WorkspacePolicy
 	repositories := slices.Clone(e.view.Repositories)
@@ -27,7 +28,7 @@ func (s *Service) assessDelivery(ctx context.Context, e *execution) []workspace.
 		}
 		delivery, err := workspace.CheckDelivery(ctx, repository.Path, repository.SnapshotCommit, repository.Files)
 		if err != nil {
-			s.log.WithName("Service.assessDelivery").Error(err, "workspace.CheckDelivery", "repository", repository.ID)
+			logger.Error(err, "workspace.CheckDelivery", "repository", repository.ID)
 			continue
 		}
 		out[i] = delivery

@@ -64,11 +64,11 @@ func ResolveCodexModel(parent context.Context, binaryPath, requested string) (st
 	}
 	account, err := readCodexAccount(parent, binaryPath)
 	useDefault := requested == "" || requested == "Default"
+	// A default turn does not depend on this catalog check.
+	if err != nil && useDefault && parent.Err() == nil {
+		return "", nil
+	}
 	if err != nil {
-		// A default turn does not depend on this catalog check.
-		if useDefault && parent.Err() == nil {
-			return "", nil
-		}
 		return "", err
 	}
 	wanted := requested

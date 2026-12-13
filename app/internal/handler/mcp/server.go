@@ -318,10 +318,8 @@ func Start(ctx context.Context, turns Turns, mailbox Mailbox, log logr.Logger) (
 	}
 	handler, err := NewHandler(turns, mailbox, listener.Addr().String(), log)
 	if err != nil {
-		if closeErr := listener.Close(); closeErr != nil {
-			return nil, errors.Join(err, fmt.Errorf("close MCP listener after setup failure: %w", closeErr))
-		}
-		return nil, err
+		closeErr := listener.Close()
+		return nil, errors.Join(err, closeErr)
 	}
 	e := &Endpoint{
 		URL:       "http://" + listener.Addr().String() + "/mcp",
@@ -350,10 +348,12 @@ func Start(ctx context.Context, turns Turns, mailbox Mailbox, log logr.Logger) (
 }
 func (e *Endpoint) Close(ctx context.Context) error {
 	err := e.server.Shutdown(ctx)
+	var closeErr error
 	if err != nil {
-		if closeErr := e.server.Close(); closeErr != nil && !errors.Is(closeErr, http.ErrServerClosed) {
-			err = errors.Join(err, fmt.Errorf("force close MCP server: %w", closeErr))
-		}
+		closeErr = e.server.Close()
+	}
+	if closeErr != nil && !errors.Is(closeErr, http.ErrServerClosed) {
+		err = errors.Join(err, fmt.Errorf("force close MCP server: %w", closeErr))
 	}
 	<-e.serveDone
 	e.mu.Lock()

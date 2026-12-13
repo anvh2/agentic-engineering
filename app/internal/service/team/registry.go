@@ -106,14 +106,16 @@ func (r *Registry) Delete(ctx context.Context, id string) error {
 }
 
 func (r *Registry) lifecycleError(err error, action string) error {
-	switch {
-	case err == nil:
+	if err == nil {
 		return nil
-	case errors.Is(err, store.ErrMissing):
+	}
+	if errors.Is(err, store.ErrMissing) {
 		return erp.NotFound
-	case errors.Is(err, store.ErrAgentBusy):
+	}
+	if errors.Is(err, store.ErrAgentBusy) {
 		return erp.AgentBusy
-	case errors.Is(err, store.ErrAgentReferenced):
+	}
+	if errors.Is(err, store.ErrAgentReferenced) {
 		return erp.AgentReferenced
 	}
 	r.log.Error(err, action)
@@ -178,10 +180,11 @@ func (r *Registry) Roles(ctx context.Context, records map[string]string) (map[st
 		}
 	}
 	if len(records) > 0 {
-		if err := repository.SaveRoles(ctx, records); err != nil {
-			if errors.Is(err, model.ErrRoleReadOnly) {
-				return nil, erp.Conflict
-			}
+		err := repository.SaveRoles(ctx, records)
+		if errors.Is(err, model.ErrRoleReadOnly) {
+			return nil, erp.Conflict
+		}
+		if err != nil {
 			r.log.Error(err, "save roles")
 			return nil, erp.IssueExecutionFailed
 		}

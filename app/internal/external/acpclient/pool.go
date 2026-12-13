@@ -157,22 +157,19 @@ func startConfiguredACPSession(ctx context.Context, launch adapterLaunch, name, 
 	session := &acpChatSession{client: &desktopACPClient{}}
 	session.shutdown = func() error {
 		var closeErr error
-		killed := false
 		tree.Remember()
-		if err := agent.KillTree(cmd.Process.Pid); err != nil {
-			if !errors.Is(err, syscall.EPERM) { // it had already exited
-				closeErr = errors.Join(closeErr, fmt.Errorf("kill ACP adapter: %w", err))
-			}
-		} else {
-			killed = true
+		killErr := agent.KillTree(cmd.Process.Pid)
+		killed := killErr == nil
+		if killErr != nil && !errors.Is(killErr, syscall.EPERM) { // EPERM: it had already exited
+			closeErr = errors.Join(closeErr, fmt.Errorf("kill ACP adapter: %w", killErr))
 		}
 		closeErr = errors.Join(closeErr, closeACPStream(stdin, "stdin"))
 		closeErr = errors.Join(closeErr, closeACPStream(stdout, "stdout"))
-		if err := cmd.Wait(); err != nil {
-			var exitErr *exec.ExitError
-			if !killed || !errors.As(err, &exitErr) {
-				closeErr = errors.Join(closeErr, fmt.Errorf("wait for ACP adapter: %w", err))
-			}
+		waitErr := cmd.Wait()
+		var exitErr *exec.ExitError
+		exitedByKill := killed && errors.As(waitErr, &exitErr)
+		if waitErr != nil && !exitedByKill {
+			closeErr = errors.Join(closeErr, fmt.Errorf("wait for ACP adapter: %w", waitErr))
 		}
 		tree.End()
 		if session.conn != nil {

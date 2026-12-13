@@ -100,10 +100,10 @@ func BuildKnowledgeContext(ctx context.Context, request knowledgeapi.KnowledgeCo
 		for _, doc := range onDemand {
 			entry := doc.entry
 			rel, err := safeKnowledgeRelativePath(entry.Path)
+			if err != nil && request.MaterializeDir == "" {
+				return knowledgeapi.KnowledgeContext{}, errors.Join(fmt.Errorf("document %s: %w", entry.ID, err), os.RemoveAll(result.Directory))
+			}
 			if err != nil {
-				if request.MaterializeDir == "" {
-					return knowledgeapi.KnowledgeContext{}, errors.Join(fmt.Errorf("document %s: %w", entry.ID, err), os.RemoveAll(result.Directory))
-				}
 				return knowledgeapi.KnowledgeContext{}, fmt.Errorf("document %s: %w", entry.ID, err)
 			}
 			fmt.Fprintf(&index, "- %s | %s | %s | %s | %s | %s\n", entry.ID, entry.Title, entry.Kind, entry.Description, entry.Status, filepath.Join(result.Directory, rel))

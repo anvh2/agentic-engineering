@@ -126,14 +126,7 @@ func (s *Service) persistLocked(e *execution) error {
 	}
 	if err != nil {
 		s.log.Error(err, "commit execution checkpoint", "issue_id", e.view.IssueID)
-		e.persistErr = err
-		if e.running {
-			// The first cause stays: later successful saves do not clear it.
-			e.setCauseLocked(workflowapi.CauseCheckpoint)
-		}
-		if e.cancel != nil {
-			e.cancel()
-		}
+		e.abortLocked(err)
 		return erp.IssueExecutionFailed
 	}
 	e.version++
@@ -477,3 +470,15 @@ func (s *Service) reconcileLostTurns(ctx context.Context, e *execution) error {
 // maxRecoveredTurns bounds the turns read back when a restart reconciles an
 // execution's lost turns.
 const maxRecoveredTurns = 200
+
+// abortLocked stops an execution whose checkpoint could not be committed.
+func (e *execution) abortLocked(err error) {
+	e.persistErr = err
+	if e.running {
+		// The first cause stays: later successful saves do not clear it.
+		e.setCauseLocked(workflowapi.CauseCheckpoint)
+	}
+	if e.cancel != nil {
+		e.cancel()
+	}
+}

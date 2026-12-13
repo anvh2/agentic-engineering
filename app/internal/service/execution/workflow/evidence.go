@@ -86,11 +86,12 @@ func writePatch(path, patch string) (resultErr error) {
 		return err
 	}
 	defer func() {
-		if resultErr != nil {
-			cleanup := os.Remove(file.Name())
-			if !errors.Is(cleanup, os.ErrNotExist) {
-				resultErr = errors.Join(resultErr, cleanup)
-			}
+		if resultErr == nil {
+			return
+		}
+		cleanup := os.Remove(file.Name())
+		if !errors.Is(cleanup, os.ErrNotExist) {
+			resultErr = errors.Join(resultErr, cleanup)
 		}
 	}()
 	_, err = file.WriteString(patch)

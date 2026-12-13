@@ -152,12 +152,14 @@ func (r *issueRuntime) close(ctx context.Context, timeout time.Duration, log log
 	// Workers must finish persisting terminal state after Wails has shut down.
 	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
-	if err := r.service.Close(shutdown); err != nil {
-		log.Error(err, "wait for issue shutdown")
+	closeErr := r.service.Close(shutdown)
+	if closeErr != nil {
+		log.Error(closeErr, "wait for issue shutdown")
 		// The database must stay open while workers finish.
-		if err := r.service.Close(context.WithoutCancel(shutdown)); err != nil {
-			log.Error(err, "join issue workers")
-		}
+		closeErr = r.service.Close(context.WithoutCancel(shutdown))
+	}
+	if closeErr != nil {
+		log.Error(closeErr, "join issue workers")
 	}
 	closeDeliveries(ctx, r.deliveries, timeout, log)
 	r.stopEvents()

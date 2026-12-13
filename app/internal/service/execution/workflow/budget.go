@@ -34,6 +34,31 @@ func (s *Service) issueSpend(ctx context.Context, e *execution) (budget.Spend, e
 	return spend, nil
 }
 
+// gateUnreadableSettings decides a turn whose budget settings could not be
+// read. The mode in force is unknown: only a previously read, non-HARD budget
+// lets the turn proceed; anything else could be a hard budget, so it stops.
+func (s *Service) gateUnreadableSettings(e *execution, trace *tracing.Attempt, span *tracing.Span) error {
+	s.mu.Lock()
+	last := e.lastBudget
+	s.mu.Unlock()
+	if last != nil && last.Enforcement() != configuration.BudgetEnforcementHard {
+		s.recordBudgetDecision(e, trace, span, *last, budget.Spend{}, budget.Limit(*last), budget.Verdict{Decision: budget.DecisionSettingsUnreadable}, observability.CoverageStatusUnavailable)
+		return nil
+	}
+	verdict := budget.Verdict{Decision: budget.DecisionSettingsUnreadable, Stop: true}
+	unknown := configuration.DesktopSettings{}
+	s.recordBudgetDecision(e, trace, span, unknown, budget.Spend{}, 0, verdict, observability.CoverageStatusUnavailable)
+	return fmt.Errorf("%w: the budget settings could not be read", erp.IssueBudgetUnverifiable)
+}
+
+// unreadableSpend stops a turn under a hard budget whose spend is unknown.
+func unreadableSpend(hard bool) error {
+	if !hard {
+		return nil
+	}
+	return fmt.Errorf("%w: the recorded spend could not be read", erp.IssueBudgetUnverifiable)
+}
+
 // budgetGate runs before every native turn. Under HARD enforcement it refuses
 // to start a turn once the reported estimate has reached the budget, and it
 // refuses to guess: a budget or a spend that cannot be read stops the turn
@@ -46,19 +71,7 @@ func (s *Service) budgetGate(ctx context.Context, e *execution, trace *tracing.A
 	}
 	settings, err := s.settings(ctx)
 	if err != nil {
-		s.mu.Lock()
-		last := e.lastBudget
-		s.mu.Unlock()
-		// The mode in force is unknown. Only a previously read, non-HARD budget
-		// lets the turn proceed; anything else could be a hard budget, so it stops.
-		if last != nil && last.Enforcement() != configuration.BudgetEnforcementHard {
-			s.recordBudgetDecision(e, trace, span, *last, budget.Spend{}, budget.Limit(*last), budget.Verdict{Decision: budget.DecisionSettingsUnreadable}, observability.CoverageStatusUnavailable)
-			return 0, nil
-		}
-		verdict := budget.Verdict{Decision: budget.DecisionSettingsUnreadable, Stop: true}
-		unknown := configuration.DesktopSettings{}
-		s.recordBudgetDecision(e, trace, span, unknown, budget.Spend{}, 0, verdict, observability.CoverageStatusUnavailable)
-		return 0, fmt.Errorf("%w: the budget settings could not be read", erp.IssueBudgetUnverifiable)
+		return 0, s.gateUnreadableSettings(e, trace, span)
 	}
 	s.mu.Lock()
 	e.lastBudget = &settings
@@ -72,10 +85,7 @@ func (s *Service) budgetGate(ctx context.Context, e *execution, trace *tracing.A
 	if err != nil {
 		verdict := budget.Verdict{Decision: budget.DecisionSpendUnreadable, Stop: hard}
 		s.recordBudgetDecision(e, trace, span, settings, budget.Spend{}, limit, verdict, observability.CoverageStatusUnavailable)
-		if hard {
-			return 0, fmt.Errorf("%w: the recorded spend could not be read", erp.IssueBudgetUnverifiable)
-		}
-		return 0, nil
+		return 0, unreadableSpend(hard)
 	}
 	verdict := budget.Decide(settings, spend)
 	if hard && strings.EqualFold(harness, "codex") && !verdict.Stop {

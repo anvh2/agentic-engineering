@@ -54,10 +54,10 @@ func manifestDirectories(root string) []string {
 	var found []string
 	visited := 0
 	_ = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil && entry != nil && entry.IsDir() {
+			return fs.SkipDir
+		}
 		if err != nil {
-			if entry != nil && entry.IsDir() {
-				return fs.SkipDir
-			}
 			return nil
 		}
 		if !entry.IsDir() {

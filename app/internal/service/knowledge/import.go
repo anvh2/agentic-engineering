@@ -109,11 +109,14 @@ func (s *Source) ImportJSON(ctx context.Context, raw string) (_ knowledgeapi.Kno
 	if _, err := LoadLocal(ctx, temp); err != nil {
 		return knowledgeapi.KnowledgePack{}, err
 	}
-	if err := os.Rename(temp, root); err != nil {
-		// A concurrent import of the same immutable payload may win.
-		if _, statErr := os.Stat(root); statErr != nil {
-			return knowledgeapi.KnowledgePack{}, errors.Join(err, statErr)
-		}
+	// A concurrent import of the same immutable payload may win the rename.
+	renameErr := os.Rename(temp, root)
+	var statErr error
+	if renameErr != nil {
+		_, statErr = os.Stat(root)
+	}
+	if statErr != nil {
+		return knowledgeapi.KnowledgePack{}, errors.Join(renameErr, statErr)
 	}
 	p, err = LoadLocal(ctx, root)
 	if err != nil {

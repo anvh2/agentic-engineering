@@ -61,9 +61,9 @@ func (s *Service) build(ctx context.Context, in deliveryapi.PlanInput, policy de
 		target, err := s.git.TargetBranch(ctx, changed.Path)
 		if err != nil {
 			logger.V(1).Info("the target branch is unknown", "repository", changed.Name, "reason", err.Error())
-			if policy.Remote() {
-				blockers = append(blockers, changed.Name+": the target branch is unknown. Check out a branch or set the remote's default branch.")
-			}
+		}
+		if err != nil && policy.Remote() {
+			blockers = append(blockers, changed.Name+": the target branch is unknown. Check out a branch or set the remote's default branch.")
 		}
 		repository := delivery.Repository{
 			ID:             changed.ID,

@@ -63,7 +63,7 @@ func (s *Service) prepare(ctx context.Context, e *execution) error {
 		}
 		if knowledge.Release != nil {
 			if err := knowledge.Release(); err != nil {
-				s.log.WithName("Service.prepare").Error(err, "Knowledge.Release", "agent_id", p.profile.ID)
+				logger.Error(err, "Knowledge.Release", "agent_id", p.profile.ID)
 				s.endStep(e, build, buildParent, err)
 				return fmt.Errorf("release knowledge for %s: %w", p.profile.Name, err)
 			}

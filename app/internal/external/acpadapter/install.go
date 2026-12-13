@@ -348,15 +348,20 @@ func (m *Manager) run(harness string, a Adapter, f *flight) {
 	m.mu.Lock()
 	delete(m.flights, harness)
 	if err != nil {
-		e, ok := As(err)
-		if !ok {
-			e = newError(harness, "", KindStorage, err)
-		}
-		m.failed[harness] = failureState(a, e)
+		m.failed[harness] = failureState(a, classify(harness, err))
 	}
 	f.err = err
 	m.mu.Unlock()
 	close(f.done)
+}
+
+// classify gives an installation error its kind; an unclassified one is a
+// storage failure.
+func classify(harness string, err error) *Error {
+	if e, ok := As(err); ok {
+		return e
+	}
+	return newError(harness, "", KindStorage, err)
 }
 
 // Ensure installs the adapter if needed and waits for the result.
@@ -533,12 +538,11 @@ func (m *Manager) publish(harness string, c Component, content string) error {
 		}
 		moved = true
 	}
-	if err := os.Rename(content, final); err != nil {
-		if moved {
-			if rerr := os.Rename(trash, final); rerr != nil {
-				err = errors.Join(err, rerr)
-			}
-		}
+	err := os.Rename(content, final)
+	if err != nil && moved {
+		err = errors.Join(err, os.Rename(trash, final)) // put the previous install back
+	}
+	if err != nil {
 		return newError(harness, c.Name, KindStorage, err)
 	}
 	if moved {
@@ -612,10 +616,11 @@ func (m *Manager) download(ctx context.Context, harness string, c Component, art
 		report: progress,
 	}
 	n, copyErr := io.Copy(out, reader)
-	if err := errors.Join(copyErr, out.Close()); err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
+	err = errors.Join(copyErr, out.Close())
+	if err != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
 		return newError(harness, c.Name, networkKind(err), err)
 	}
 	if art.Size > 0 && n != art.Size {

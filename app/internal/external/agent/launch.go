@@ -217,13 +217,7 @@ func RunProcess(ctx context.Context, spec ProcessSpec) (ProcessResult, error) {
 	}
 	readErr := readLines(process.stdout, onLine)
 	if readErr != nil {
-		// Stop the producer; we can no longer consume its stream.
-		if err := process.kill(); err != nil {
-			readErr = errors.Join(readErr, fmt.Errorf("kill process after stdout failure: %w", err))
-		}
-		if _, drainErr := io.Copy(io.Discard, process.stdout); drainErr != nil {
-			readErr = errors.Join(readErr, fmt.Errorf("drain stdout after stream failure: %w", drainErr))
-		}
+		readErr = errors.Join(readErr, stopProducer(process))
 	}
 	waitErr := process.wait()
 	<-stopped
@@ -284,4 +278,17 @@ func (t *tailBuffer) String() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return string(t.buf)
+}
+
+// stopProducer ends a process whose stream can no longer be consumed, and
+// drains what it already wrote so that it can exit.
+func stopProducer(process *nativeProcess) error {
+	var failures []error
+	if err := process.kill(); err != nil {
+		failures = append(failures, fmt.Errorf("kill process after stdout failure: %w", err))
+	}
+	if _, err := io.Copy(io.Discard, process.stdout); err != nil {
+		failures = append(failures, fmt.Errorf("drain stdout after stream failure: %w", err))
+	}
+	return errors.Join(failures...)
 }

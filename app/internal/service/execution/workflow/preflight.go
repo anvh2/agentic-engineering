@@ -77,13 +77,15 @@ func (s *Service) preflightParticipant(ctx context.Context, e *execution, p *par
 		return failure
 	}
 	for _, checkout := range e.checkouts {
-		if err := environment.Check(ctx, checkout.Dir, searchPath, s.probeTimeout); err != nil {
-			if failure := runtimeapi.AsPreflightError(err); failure != nil {
-				if failure.Repository == "" {
-					failure.Repository = runtimeapi.Sanitize(checkout.Repository.Name)
-				}
-				failure.Agent = runtimeapi.Sanitize(label)
-			}
+		err := environment.Check(ctx, checkout.Dir, searchPath, s.probeTimeout)
+		failure := runtimeapi.AsPreflightError(err)
+		if failure != nil && failure.Repository == "" {
+			failure.Repository = runtimeapi.Sanitize(checkout.Repository.Name)
+		}
+		if failure != nil {
+			failure.Agent = runtimeapi.Sanitize(label)
+		}
+		if err != nil {
 			return err
 		}
 		home, _ := os.UserHomeDir()

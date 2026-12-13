@@ -101,6 +101,29 @@ func readManifest(worktree *os.Root, name string) ([]byte, error) {
 	return raw, err
 }
 
+// localGoVersion names the Go on PATH without any toolchain selection.
+func localGoVersion(ctx context.Context, base, searchPath string, timeout time.Duration) string {
+	local, _ := probeVersion(ctx, base, searchPath, timeout, map[string]string{"GOTOOLCHAIN": "local", "GOPROXY": "off"}, "go", "version")
+	if fields := strings.Fields(local); len(fields) >= 3 {
+		return "Go " + strings.TrimPrefix(fields[2], "go")
+	}
+	return "an unrecognized Go"
+}
+
+// goProbeFailure explains a failed "go version" in a module: a required
+// toolchain that is not cached, or a broken Go.
+func goProbeFailure(roots []string, requirement, manifest, required, found string, probeErr error) error {
+	code, detail, remediation := runtimeapi.CodeProbeFailed, "go version failed in the module: "+probeErr.Error(), "Run `go version` in the repository to see the error, then retry."
+	if required != "" {
+		code = runtimeapi.CodeGoToolchainMissing
+		detail = "go.mod requires Go " + required + "; the PATH provides " + found + " and no cached go" + required +
+			" toolchain could be selected (downloads are disabled during preflight). " + probeErr.Error()
+		remediation = "Cache the toolchain once with `GOTOOLCHAIN=go" + required + " go version` in the repository, or install Go " +
+			required + " or newer on the PATH, then retry."
+	}
+	return runtimeapi.NewPreflightError(roots, code, "go.toolchain", requirement, manifest, detail, remediation)
+}
+
 // checkGoModule verifies the Go toolchain the agent would actually get in the
 // module. It does not force GOTOOLCHAIN=local: Go's own selection decides, so
 // an already cached toolchain for the go.mod version counts. Downloads are
@@ -124,24 +147,12 @@ func checkGoModule(ctx context.Context, roots []string, worktree *os.Root, base,
 		requirement = "Go >= " + required
 	}
 	output, probeErr := probeVersion(ctx, base, searchPath, timeout, map[string]string{"GOPROXY": "off"}, "go", "version")
+	if probeErr != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if probeErr != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		local, _ := probeVersion(ctx, base, searchPath, timeout, map[string]string{"GOTOOLCHAIN": "local", "GOPROXY": "off"}, "go", "version")
-		found := "an unrecognized Go"
-		if fields := strings.Fields(local); len(fields) >= 3 {
-			found = "Go " + strings.TrimPrefix(fields[2], "go")
-		}
-		code, detail, remediation := runtimeapi.CodeProbeFailed, "go version failed in the module: "+probeErr.Error(), "Run `go version` in the repository to see the error, then retry."
-		if required != "" {
-			code = runtimeapi.CodeGoToolchainMissing
-			detail = "go.mod requires Go " + required + "; the PATH provides " + found + " and no cached go" + required +
-				" toolchain could be selected (downloads are disabled during preflight). " + probeErr.Error()
-			remediation = "Cache the toolchain once with `GOTOOLCHAIN=go" + required + " go version` in the repository, or install Go " +
-				required + " or newer on the PATH, then retry."
-		}
-		return runtimeapi.NewPreflightError(roots, code, "go.toolchain", requirement, manifest, detail, remediation)
+		found := localGoVersion(ctx, base, searchPath, timeout)
+		return goProbeFailure(roots, requirement, manifest, required, found, probeErr)
 	}
 	fields := strings.Fields(output)
 	if len(fields) < 3 || !version.IsValid(fields[2]) {
@@ -177,10 +188,10 @@ func checkNodePackage(ctx context.Context, roots []string, worktree *os.Root, ba
 			"package.json is not valid JSON: "+err.Error(), "Fix package.json, then retry.")
 	}
 	output, err := probeVersion(ctx, base, searchPath, timeout, nil, "node", "--version")
+	if err != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
 		return runtimeapi.NewPreflightError(roots, runtimeapi.CodeProbeFailed, "node.version", "a working Node.js", manifest,
 			err.Error(), "Run `node --version` in the repository to see the error, then retry.")
 	}
@@ -303,10 +314,10 @@ func probeVersion(ctx context.Context, directory, searchPath string, timeout tim
 	if output.overflow {
 		return "", errors.New("version output exceeded limit")
 	}
+	if err != nil && ctx.Err() != nil {
+		return output.String(), ctx.Err()
+	}
 	if err != nil {
-		if ctx.Err() != nil {
-			return output.String(), ctx.Err()
-		}
 		return output.String(), fmt.Errorf("%s %s failed: %w: %s", tool, strings.Join(args, " "), err, strings.TrimSpace(output.String()))
 	}
 	return output.String(), nil

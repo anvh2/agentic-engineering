@@ -227,12 +227,12 @@ func (ClaudeAdapter) Run(ctx context.Context, spec TurnSpec, emit func(Event)) (
 	// only if the turn reached its result; a cut-off request keeps its streamed
 	// count, a lower bound.
 	stream.reportFinalOutputs(stream.completed)
+	if err != nil && ctx.Err() != nil {
+		stream.result.Interrupted = true
+		stream.keepObservedRequests()
+		return stream.result, nil
+	}
 	if err != nil {
-		if ctx.Err() != nil {
-			stream.result.Interrupted = true
-			stream.keepObservedRequests()
-			return stream.result, nil
-		}
 		stream.keepObservedRequests()
 		return stream.result, fmt.Errorf("run claude: %w", err)
 	}

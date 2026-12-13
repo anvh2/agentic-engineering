@@ -184,15 +184,16 @@ func CommitBranch(ctx context.Context, repositoryDir string, reviewed Reviewed, 
 		return "", fmt.Errorf("create the delivery commit: %w", err)
 	}
 	commit := strings.TrimSpace(output)
-	if _, err := run(ctx, nil, "-C", repositoryDir, "update-ref", ref, commit, strings.Repeat("0", len(commit))); err != nil {
-		// A concurrent or interrupted earlier call may have created it.
-		existing, ok, resolveErr := resolveBranch(ctx, repositoryDir, ref)
-		if resolveErr != nil || !ok {
-			return "", fmt.Errorf("create the delivery branch: %w", err)
-		}
-		return existing, matchesDelivery(ctx, repositoryDir, existing, tree, reviewed.Base)
+	_, err = run(ctx, nil, "-C", repositoryDir, "update-ref", ref, commit, strings.Repeat("0", len(commit)))
+	if err == nil {
+		return commit, nil
 	}
-	return commit, nil
+	// A concurrent or interrupted earlier call may have created it.
+	existing, ok, resolveErr := resolveBranch(ctx, repositoryDir, ref)
+	if resolveErr != nil || !ok {
+		return "", fmt.Errorf("create the delivery branch: %w", err)
+	}
+	return existing, matchesDelivery(ctx, repositoryDir, existing, tree, reviewed.Base)
 }
 
 func resolveBranch(ctx context.Context, repositoryDir, ref string) (string, bool, error) {

@@ -494,21 +494,22 @@ func (r *Recorder) write(pending []observability.Batch) {
 			}
 		}
 		for i, part := range group.parts {
-			if err := r.withRetry(part); err != nil {
-				if r.runCtx.Err() != nil {
-					r.abandon(group.parts[i:])
-					break
-				}
-				if errors.Is(err, observability.ErrConflictingReplay) && providerRecord(part) {
-					// Same deterministic UID, different content. A restarted
-					// process resolving another parent looks the same as a
-					// genuinely conflicting payload, so it stays visible as an
-					// anomaly. Retrying cannot change the outcome.
-					r.markPending(part.Trace.UID, -1)
-					r.conflicting.Add(1)
-					r.remember(err)
-					continue
-				}
+			err := r.withRetry(part)
+			if err != nil && r.runCtx.Err() != nil {
+				r.abandon(group.parts[i:])
+				break
+			}
+			if errors.Is(err, observability.ErrConflictingReplay) && providerRecord(part) {
+				// Same deterministic UID, different content. A restarted
+				// process resolving another parent looks the same as a
+				// genuinely conflicting payload, so it stays visible as an
+				// anomaly. Retrying cannot change the outcome.
+				r.markPending(part.Trace.UID, -1)
+				r.conflicting.Add(1)
+				r.remember(err)
+				continue
+			}
+			if err != nil {
 				r.cfg.Log.Error(err, "telemetry fragment not persisted", "trace", part.Trace.UID)
 				r.settle(part.Trace.UID, lossFailed, false)
 				r.remember(err)

@@ -222,11 +222,11 @@ func recordNativeSessionID(ctx context.Context, tx store.Tx, turnID, nativeID st
 func (s *Service) FinishTurn(ctx context.Context, turnID string, o runtimeapi.TurnOutcome) error {
 	r := o.Result
 	state := "SUCCEEDED"
-	switch {
-	case r.Interrupted:
-		state = "INTERRUPTED"
-	case o.StartErr != nil, r.NativeError != "", r.ExitCode != 0:
+	if o.StartErr != nil || r.NativeError != "" || r.ExitCode != 0 {
 		state = "FAILED"
+	}
+	if r.Interrupted {
+		state = "INTERRUPTED"
 	}
 	var nativeErr string
 	if o.StartErr != nil || r.NativeError != "" {
