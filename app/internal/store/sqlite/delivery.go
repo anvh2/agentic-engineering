@@ -6,11 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
@@ -64,9 +64,11 @@ func (s *Store) SaveDeliveryPlan(ctx context.Context, issueUID string, attempt i
 
 func deletePlannedGroup(ctx context.Context, tx *sql.Tx, groupID int64) error {
 	for _, statement := range []string{
+		`DELETE FROM delivery_gates WHERE downstream_id IN (SELECT id FROM repository_deliveries WHERE group_id = ?)`,
 		`DELETE FROM delivery_events WHERE group_id = ?`,
-		`DELETE FROM deliveries WHERE group_id = ?`,
-		`DELETE FROM deliveries WHERE id = ?`,
+		`DELETE FROM delivery_operations WHERE delivery_id IN (SELECT id FROM repository_deliveries WHERE group_id = ?)`,
+		`DELETE FROM repository_deliveries WHERE group_id = ?`,
+		`DELETE FROM delivery_groups WHERE id = ?`,
 	} {
 		if _, err := tx.ExecContext(ctx, statement, groupID); err != nil {
 			return err
@@ -75,35 +77,9 @@ func deletePlannedGroup(ctx context.Context, tx *sql.Tx, groupID int64) error {
 	return nil
 }
 
-// storedGate is a dependency gate as a repository delivery stores it: the
-// downstream delivery owns it and names the upstream one by its UID.
-type storedGate struct {
-	Upstream  string              `json:"upstream"`
-	Kind      delivery.GateKind   `json:"kind"`
-	Status    delivery.GateStatus `json:"status"`
-	Module    string              `json:"module"`
-	Version   string              `json:"version"`
-	Detail    string              `json:"detail"`
-	CheckedAt string              `json:"checkedAt"`
-}
-
-// storedOperation is an operation as a repository delivery stores it, under
-// its kind. The idempotency key is the delivery UID and the kind, so one
-// operation of a kind exists per delivery however often it is retried.
-type storedOperation struct {
-	IdempotencyKey string                   `json:"idempotencyKey"`
-	Status         delivery.OperationStatus `json:"status"`
-	Intent         json.RawMessage          `json:"intent"`
-	Result         json.RawMessage          `json:"result"`
-	Error          string                   `json:"error"`
-	Attempts       int                      `json:"attempts"`
-	CreatedAt      string                   `json:"createdAt"`
-	UpdatedAt      string                   `json:"updatedAt"`
-}
-
 // groupOfAttempt selects the delivery group of an attempt; it has at most one.
 func groupOfAttempt(ctx context.Context, tx *sql.Tx, attemptID int64) delivery.GroupRowQuerySet {
-	return delivery.NewGroupRowQuerySet(ctx, bind(tx)).KindEq(delivery.KindGroup).AttemptIDEq(attemptID)
+	return delivery.NewGroupRowQuerySet(ctx, bind(tx)).AttemptIDEq(attemptID)
 }
 
 func insertDeliveryPlan(ctx context.Context, tx *sql.Tx, attemptID, issueID int64, group delivery.Group, plan string) error {
@@ -111,7 +87,6 @@ func insertDeliveryPlan(ctx context.Context, tx *sql.Tx, attemptID, issueID int6
 	now := utcNow()
 	row := delivery.GroupRow{
 		UID:                   group.UID,
-		Kind:                  delivery.KindGroup,
 		AttemptID:             attemptID,
 		IssueID:               issueID,
 		Policy:                group.Policy,
@@ -128,31 +103,10 @@ func insertDeliveryPlan(ctx context.Context, tx *sql.Tx, attemptID, issueID int6
 	if err := row.Create(db.WithContext(ctx).Omit("version")); err != nil {
 		return err
 	}
-	uids := make(map[string]string, len(group.Repositories))
+	rows := make(map[string]int64, len(group.Repositories))
 	for _, repository := range group.Repositories {
-		uids[repository.RepositoryID] = repository.UID
-	}
-	gates := make(map[string][]storedGate, len(group.Repositories))
-	for _, dependency := range group.Plan.Dependencies {
-		for _, kind := range dependency.Kinds {
-			gate := storedGate{Upstream: uids[dependency.Upstream], Kind: kind, Status: delivery.GatePending}
-			if kind.Package() {
-				gate.Module, gate.Version = dependency.Module, dependency.Version
-				if !group.Policy.Remote() {
-					gate.Status = delivery.GateNotRequired
-				}
-			}
-			gates[dependency.Downstream] = append(gates[dependency.Downstream], gate)
-		}
-	}
-	for _, repository := range group.Repositories {
-		encoded, err := json.Marshal(append([]storedGate{}, gates[repository.RepositoryID]...))
-		if err != nil {
-			return fmt.Errorf("encode delivery gates: %w", err)
-		}
 		stored := delivery.RepositoryRow{
 			UID:              repository.UID,
-			Kind:             delivery.KindRepository,
 			GroupID:          row.ID,
 			RepositoryID:     repository.RepositoryID,
 			Path:             repository.Path,
@@ -167,12 +121,31 @@ func insertDeliveryPlan(ctx context.Context, tx *sql.Tx, attemptID, issueID int6
 			CIStatus:         delivery.Unknown,
 			ApprovalStatus:   delivery.Unknown,
 			ProtectionStatus: delivery.Unknown,
-			Gates:            string(encoded),
 			CreatedAt:        now,
 			UpdatedAt:        now,
 		}
-		if err := stored.Create(db.WithContext(ctx).Omit("version", "operations")); err != nil {
+		if err := stored.Create(db.WithContext(ctx).Omit("version")); err != nil {
 			return err
+		}
+		rows[repository.RepositoryID] = stored.ID
+	}
+	for _, dependency := range group.Plan.Dependencies {
+		for _, kind := range dependency.Kinds {
+			gate := delivery.GateRow{
+				DownstreamID: rows[dependency.Downstream],
+				UpstreamID:   rows[dependency.Upstream],
+				Kind:         kind,
+				Status:       delivery.GatePending,
+			}
+			if kind.Package() {
+				gate.Module, gate.Version = dependency.Module, dependency.Version
+				if !group.Policy.Remote() {
+					gate.Status = delivery.GateNotRequired
+				}
+			}
+			if err := gate.Create(db.WithContext(ctx)); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -203,7 +176,7 @@ func activateDelivery(ctx context.Context, tx *sql.Tx, attemptID int64) (found, 
 	}
 	// With nothing to deliver, any policy is already satisfied.
 	if policy != delivery.KeepIsolated && repositories > 0 {
-		if _, err := tx.ExecContext(ctx, `UPDATE deliveries SET status = 'PENDING', accepted_at = ?, updated_at = ?, version = version + 1
+		if _, err := tx.ExecContext(ctx, `UPDATE delivery_groups SET status = 'PENDING', accepted_at = ?, updated_at = ?, version = version + 1
 			WHERE id = ?`, now, now, groupID); err != nil {
 			return true, false, err
 		}
@@ -214,11 +187,11 @@ func activateDelivery(ctx context.Context, tx *sql.Tx, attemptID int64) (found, 
 			Summary: "Execution accepted. Delivery policy: " + strings.ReplaceAll(strings.ToLower(string(policy)), "_", " ") + ".",
 		})
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE deliveries SET status = 'COMPLETED', completed_at = ?, updated_at = ?, version = version + 1
+	if _, err := tx.ExecContext(ctx, `UPDATE repository_deliveries SET status = 'COMPLETED', completed_at = ?, updated_at = ?, version = version + 1
 		WHERE group_id = ?`, now, now, groupID); err != nil {
 		return true, false, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE deliveries SET status = 'COMPLETED', accepted_at = ?, completed_at = ?, updated_at = ?, version = version + 1
+	if _, err := tx.ExecContext(ctx, `UPDATE delivery_groups SET status = 'COMPLETED', accepted_at = ?, completed_at = ?, updated_at = ?, version = version + 1
 		WHERE id = ?`, now, now, now, groupID); err != nil {
 		return true, false, err
 	}
@@ -253,8 +226,8 @@ func (s *Store) ChangeRepository(ctx context.Context, change delivery.Change) (d
 	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		var id, groupID int64
 		var groupStatus string
-		err := tx.QueryRowContext(ctx, `SELECT r.id, r.group_id, g.status FROM deliveries r
-			JOIN deliveries g ON g.id = r.group_id WHERE r.kind = 'REPOSITORY' AND r.uid = ?`, change.UID).Scan(&id, &groupID, &groupStatus)
+		err := tx.QueryRowContext(ctx, `SELECT r.id, r.group_id, g.status FROM repository_deliveries r
+			JOIN delivery_groups g ON g.id = r.group_id WHERE r.uid = ?`, change.UID).Scan(&id, &groupID, &groupStatus)
 		if err != nil {
 			return missing(err)
 		}
@@ -385,7 +358,7 @@ func settleGroup(ctx context.Context, tx *sql.Tx, groupID int64) error {
 		return nil
 	}
 	now := utcNow()
-	if _, err := tx.ExecContext(ctx, `UPDATE deliveries SET status = ?, completed_at = CASE WHEN ? = 'COMPLETED' THEN ? ELSE completed_at END,
+	if _, err := tx.ExecContext(ctx, `UPDATE delivery_groups SET status = ?, completed_at = CASE WHEN ? = 'COMPLETED' THEN ? ELSE completed_at END,
 		version = version + 1, updated_at = ? WHERE id = ?`, derived, derived, now, now, groupID); err != nil {
 		return err
 	}
@@ -414,65 +387,41 @@ func settleGroup(ctx context.Context, tx *sql.Tx, groupID int64) error {
 // ChangeGate updates one dependency gate of a repository delivery.
 func (s *Store) ChangeGate(ctx context.Context, change delivery.GateChange) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		var row delivery.RepositoryRow
-		if err := repositoryRow(ctx, tx, change.DownstreamUID).One(&row); err != nil {
+		var downstream, upstream delivery.RepositoryRow
+		if err := repositoryRow(ctx, tx, change.DownstreamUID).One(&downstream); err != nil {
 			return missing(err)
 		}
-		downstream, groupID, encoded := row.ID, row.GroupID, row.Gates
-		var gates []storedGate
-		if err := json.Unmarshal([]byte(encoded), &gates); err != nil {
-			return fmt.Errorf("decode delivery gates: %w", err)
+		if err := repositoryRow(ctx, tx, change.UpstreamUID).One(&upstream); err != nil {
+			return missing(err)
 		}
-		found := false
-		for i := range gates {
-			if gates[i].Kind == change.Kind && gates[i].Upstream == change.UpstreamUID {
-				gates[i].Status, gates[i].Detail, gates[i].CheckedAt = change.Status, change.Detail, utcNow()
-				found = true
-			}
-		}
-		if !found {
-			return store.ErrStale
-		}
-		updated, err := json.Marshal(gates)
+		gates := delivery.NewGateRowQuerySet(ctx, bind(tx)).DownstreamIDEq(downstream.ID).UpstreamIDEq(upstream.ID).KindEq(change.Kind)
+		err := singleUpdate(gates.GetUpdater().SetStatus(change.Status).SetDetail(change.Detail).SetCheckedAt(optional(utcNow())).UpdateNum())
 		if err != nil {
-			return fmt.Errorf("encode delivery gates: %w", err)
-		}
-		rows := delivery.NewRepositoryRowQuerySet(ctx, bind(tx)).IDEq(downstream)
-		if err := singleUpdate(rows.GetUpdater().SetGates(string(updated)).UpdateNum()); err != nil {
 			return err
 		}
 		if change.Event == nil {
 			return nil
 		}
-		return insertDeliveryEvent(ctx, tx, groupID, downstream, *change.Event)
+		return insertDeliveryEvent(ctx, tx, downstream.GroupID, downstream.ID, *change.Event)
 	})
 }
 
 // repositoryRow selects a repository delivery by its public ID.
 func repositoryRow(ctx context.Context, tx *sql.Tx, uid string) delivery.RepositoryRowQuerySet {
-	return delivery.NewRepositoryRowQuerySet(ctx, bind(tx)).KindEq(delivery.KindRepository).UIDEq(uid)
+	return delivery.NewRepositoryRowQuerySet(ctx, bind(tx)).UIDEq(uid)
 }
 
-// readOperations decodes the operations of a repository delivery.
-func readOperations(ctx context.Context, tx *sql.Tx, repositoryUID string) (id int64, operations map[string]storedOperation, err error) {
-	var row delivery.RepositoryRow
-	if err := repositoryRow(ctx, tx, repositoryUID).One(&row); err != nil {
-		return 0, nil, missing(err)
-	}
-	operations = map[string]storedOperation{}
-	if err := json.Unmarshal([]byte(row.Operations), &operations); err != nil {
-		return 0, nil, fmt.Errorf("decode delivery operations: %w", err)
-	}
-	return row.ID, operations, nil
+// ignoreExisting keeps the record an earlier start of an operation left.
+var ignoreExisting = clause.OnConflict{
+	Columns:   []clause.Column{{Name: "delivery_id"}, {Name: "kind"}},
+	DoNothing: true,
 }
 
-func writeOperations(ctx context.Context, tx *sql.Tx, id int64, operations map[string]storedOperation) error {
-	encoded, err := json.Marshal(operations)
-	if err != nil {
-		return fmt.Errorf("encode delivery operations: %w", err)
-	}
-	rows := delivery.NewRepositoryRowQuerySet(ctx, bind(tx)).IDEq(id)
-	return singleUpdate(rows.GetUpdater().SetOperations(string(encoded)).UpdateNum())
+// operationRow reads the operation of a kind of a repository delivery.
+func operationRow(ctx context.Context, tx *sql.Tx, repositoryID int64, kind delivery.OperationKind) (delivery.OperationRow, error) {
+	var row delivery.OperationRow
+	err := delivery.NewOperationRowQuerySet(ctx, bind(tx)).DeliveryIDEq(repositoryID).KindEq(kind).One(&row)
+	return row, missing(err)
 }
 
 // StartOperation records the intent of an operation, or returns the record an
@@ -484,36 +433,44 @@ func (s *Store) StartOperation(ctx context.Context, repositoryUID string, kind d
 		intent = json.RawMessage("{}")
 	}
 	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		id, operations, err := readOperations(ctx, tx, repositoryUID)
+		var repository delivery.RepositoryRow
+		if err := repositoryRow(ctx, tx, repositoryUID).One(&repository); err != nil {
+			return missing(err)
+		}
+		_, err := operationRow(ctx, tx, repository.ID, kind)
+		if err != nil && !errors.Is(err, store.ErrMissing) {
+			return err
+		}
+		operation.Resumed = err == nil
+		now := utcNow()
+		started := delivery.OperationRow{
+			DeliveryID:     repository.ID,
+			Kind:           kind,
+			IdempotencyKey: repositoryUID + ":" + string(kind),
+			Status:         delivery.OperationPending,
+			Intent:         string(intent),
+			Result:         "{}",
+			Attempts:       1,
+			CreatedAt:      now,
+			UpdatedAt:      now,
+		}
+		if err := started.Create(bind(tx).WithContext(ctx).Clauses(ignoreExisting)); err != nil {
+			return err
+		}
+		row, err := operationRow(ctx, tx, repository.ID, kind)
 		if err != nil {
 			return err
 		}
-		now := utcNow()
-		stored, resumed := operations[string(kind)]
-		if !resumed {
-			stored = storedOperation{
-				IdempotencyKey: repositoryUID + ":" + string(kind),
-				Status:         delivery.OperationPending,
-				Intent:         intent,
-				Result:         json.RawMessage("{}"),
-				Attempts:       1,
-				CreatedAt:      now,
-				UpdatedAt:      now,
-			}
-			operations[string(kind)] = stored
-			operation.Status, operation.Intent, operation.Result, operation.Attempts = stored.Status, stored.Intent, stored.Result, stored.Attempts
-			return writeOperations(ctx, tx, id, operations)
-		}
-		operation.Resumed = true
-		operation.Status, operation.Intent, operation.Result, operation.Error, operation.Attempts = stored.Status, stored.Intent, stored.Result, stored.Error, stored.Attempts
-		if stored.Status == delivery.OperationSucceeded {
+		operation.Status, operation.Error, operation.Attempts = row.Status, row.Error, row.Attempts
+		operation.Intent, operation.Result = json.RawMessage(row.Intent), json.RawMessage(row.Result)
+		if !operation.Resumed || row.Status == delivery.OperationSucceeded {
 			return nil
 		}
-		stored.Attempts++
-		stored.Status, stored.Error, stored.UpdatedAt = delivery.OperationPending, "", now
-		operations[string(kind)] = stored
-		operation.Attempts, operation.Status, operation.Error = stored.Attempts, stored.Status, ""
-		return writeOperations(ctx, tx, id, operations)
+		operation.Attempts++
+		operation.Status, operation.Error = delivery.OperationPending, ""
+		rows := delivery.NewOperationRowQuerySet(ctx, bind(tx)).IDEq(row.ID)
+		return singleUpdate(rows.GetUpdater().SetStatus(delivery.OperationPending).SetAttempts(operation.Attempts).
+			SetError("").SetUpdatedAt(now).UpdateNum())
 	})
 	return operation, err
 }
@@ -531,32 +488,32 @@ func (s *Store) FinishOperation(ctx context.Context, repositoryUID string, kind 
 		failure = strings.ToValidUTF8(failure[:maxEventSummary], "")
 	}
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		id, operations, err := readOperations(ctx, tx, repositoryUID)
+		var repository delivery.RepositoryRow
+		if err := repositoryRow(ctx, tx, repositoryUID).One(&repository); err != nil {
+			return missing(err)
+		}
+		row, err := operationRow(ctx, tx, repository.ID, kind)
 		if err != nil {
 			return err
 		}
-		stored, ok := operations[string(kind)]
-		if !ok {
-			return store.ErrMissing
-		}
-		if stored.Status == status {
+		if row.Status == status {
 			return nil
 		}
-		if stored.Status != delivery.OperationPending {
+		if row.Status != delivery.OperationPending {
 			return store.ErrStale
 		}
-		stored.Status, stored.Result, stored.Error, stored.UpdatedAt = status, result, failure, utcNow()
-		operations[string(kind)] = stored
-		return writeOperations(ctx, tx, id, operations)
+		rows := delivery.NewOperationRowQuerySet(ctx, bind(tx)).IDEq(row.ID)
+		return singleUpdate(rows.GetUpdater().SetStatus(status).SetResult(string(result)).SetError(failure).
+			SetUpdatedAt(utcNow()).UpdateNum())
 	})
 }
 
 // PendingOperations returns operations whose outcome was never recorded, in
 // the order they were first started.
 func (s *Store) PendingOperations(ctx context.Context) ([]delivery.PendingOperation, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT r.uid, g.uid, o.key FROM deliveries r JOIN deliveries g ON g.id = r.group_id,
-		json_each(r.operations) o WHERE r.kind = 'REPOSITORY' AND json_extract(o.value, '$.status') = 'PENDING'
-		ORDER BY json_extract(o.value, '$.createdAt'), r.id, o.key`)
+	rows, err := s.db.QueryContext(ctx, `SELECT r.uid, g.uid, o.kind FROM delivery_operations o
+		JOIN repository_deliveries r ON r.id = o.delivery_id JOIN delivery_groups g ON g.id = r.group_id
+		WHERE o.status = 'PENDING' ORDER BY o.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -573,8 +530,8 @@ func (s *Store) PendingOperations(ctx context.Context) ([]delivery.PendingOperat
 
 // DueDeliveries returns repository deliveries whose provider read is due.
 func (s *Store) DueDeliveries(ctx context.Context, now time.Time, limit int) ([]delivery.RepositoryRef, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT g.uid, r.uid FROM deliveries r JOIN deliveries g ON g.id = r.group_id
-		WHERE r.kind = 'REPOSITORY' AND r.next_check_at IS NOT NULL AND r.next_check_at <= ? AND r.status IN ('PR_OPEN','VERIFYING','READY_TO_MERGE')
+	rows, err := s.db.QueryContext(ctx, `SELECT g.uid, r.uid FROM repository_deliveries r JOIN delivery_groups g ON g.id = r.group_id
+		WHERE r.next_check_at IS NOT NULL AND r.next_check_at <= ? AND r.status IN ('PR_OPEN','VERIFYING','READY_TO_MERGE')
 		ORDER BY r.next_check_at, r.id LIMIT ?`, now.UTC().Format(checkLayout), limit)
 	if err != nil {
 		return nil, err
@@ -594,7 +551,7 @@ func (s *Store) DueDeliveries(ctx context.Context, now time.Time, limit int) ([]
 func (s *Store) DeliveryEvents(ctx context.Context, groupUID string, limit int) ([]delivery.Event, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT * FROM (
 		SELECT e.seq, g.uid, coalesce(r.uid, ''), coalesce(r.path, ''), e.kind, e.status, e.actor, e.summary, e.created_at
-		FROM delivery_events e JOIN deliveries g ON g.id = e.group_id LEFT JOIN deliveries r ON r.id = e.delivery_id
+		FROM delivery_events e JOIN delivery_groups g ON g.id = e.group_id LEFT JOIN repository_deliveries r ON r.id = e.delivery_id
 		WHERE g.uid = ? ORDER BY e.seq DESC LIMIT ?) ORDER BY seq`, groupUID, limit)
 	if err != nil {
 		return nil, err
@@ -614,11 +571,11 @@ func (s *Store) DeliveryEvents(ctx context.Context, groupUID string, limit int) 
 const groupSelect = `SELECT g.id, g.uid, i.uid, coalesce(i.project_id, ''), a.number, g.policy, g.status, g.plan_revision, g.plan,
 	g.remote_authorization, coalesce(g.dependency_confirmed_at, ''), g.accept_note, g.version, g.created_at,
 	coalesce(g.accepted_at, ''), coalesce(g.completed_at, '')
-	FROM deliveries g JOIN issues i ON i.id = g.issue_id JOIN execution_attempts a ON a.id = g.attempt_id `
+	FROM delivery_groups g JOIN issues i ON i.id = g.issue_id JOIN execution_attempts a ON a.id = g.attempt_id `
 
 // DeliveryGroup returns one group by its public ID.
 func (s *Store) DeliveryGroup(ctx context.Context, groupUID string) (delivery.Group, error) {
-	groups, err := readGroups(ctx, s.db, "WHERE g.kind = 'GROUP' AND g.uid = ?", groupUID)
+	groups, err := readGroups(ctx, s.db, "WHERE g.uid = ?", groupUID)
 	if err != nil {
 		return delivery.Group{}, err
 	}
@@ -631,7 +588,7 @@ func (s *Store) DeliveryGroup(ctx context.Context, groupUID string) (delivery.Gr
 // IssueDelivery returns an issue's group of the attempt; attempt 0 selects the
 // latest activated one.
 func (s *Store) IssueDelivery(ctx context.Context, issueUID string, attempt int) (delivery.Group, error) {
-	groups, err := readGroups(ctx, s.db, `WHERE g.kind = 'GROUP' AND i.uid = ? AND g.status <> 'PLANNED' AND (? = 0 OR a.number = ?)
+	groups, err := readGroups(ctx, s.db, `WHERE i.uid = ? AND g.status <> 'PLANNED' AND (? = 0 OR a.number = ?)
 		ORDER BY a.number DESC LIMIT 1`, issueUID, attempt, attempt)
 	if err != nil {
 		return delivery.Group{}, err
@@ -644,21 +601,21 @@ func (s *Store) IssueDelivery(ctx context.Context, issueUID string, attempt int)
 
 // IssueDeliveries returns activated groups older than beforeAttempt, newest first.
 func (s *Store) IssueDeliveries(ctx context.Context, issueUID string, beforeAttempt, limit int) ([]delivery.Group, error) {
-	return readGroups(ctx, s.db, `WHERE g.kind = 'GROUP' AND i.uid = ? AND g.status <> 'PLANNED' AND (? = 0 OR a.number < ?)
+	return readGroups(ctx, s.db, `WHERE i.uid = ? AND g.status <> 'PLANNED' AND (? = 0 OR a.number < ?)
 		ORDER BY a.number DESC LIMIT ?`, issueUID, beforeAttempt, beforeAttempt, limit)
 }
 
 // ProjectDeliveries returns the latest activated group of each issue of a project.
 func (s *Store) ProjectDeliveries(ctx context.Context, projectID string) ([]delivery.Group, error) {
-	return readGroups(ctx, s.db, `WHERE g.kind = 'GROUP' AND i.project_id = ? AND g.status <> 'PLANNED' AND g.id = (
-		SELECT g2.id FROM deliveries g2 JOIN execution_attempts a2 ON a2.id = g2.attempt_id
-		WHERE g2.kind = 'GROUP' AND g2.issue_id = g.issue_id AND g2.status <> 'PLANNED' ORDER BY a2.number DESC LIMIT 1)
+	return readGroups(ctx, s.db, `WHERE i.project_id = ? AND g.status <> 'PLANNED' AND g.id = (
+		SELECT g2.id FROM delivery_groups g2 JOIN execution_attempts a2 ON a2.id = g2.attempt_id
+		WHERE g2.issue_id = g.issue_id AND g2.status <> 'PLANNED' ORDER BY a2.number DESC LIMIT 1)
 		ORDER BY i.issue_key`, projectID)
 }
 
 // OpenDeliveries returns activated groups that are not completed.
 func (s *Store) OpenDeliveries(ctx context.Context) ([]delivery.Group, error) {
-	return readGroups(ctx, s.db, "WHERE g.kind = 'GROUP' AND g.status NOT IN ('PLANNED', 'COMPLETED') ORDER BY g.id")
+	return readGroups(ctx, s.db, "WHERE g.status NOT IN ('PLANNED', 'COMPLETED') ORDER BY g.id")
 }
 
 func readGroups(ctx context.Context, q rowReader, where string, args ...any) ([]delivery.Group, error) {
@@ -697,11 +654,11 @@ const repositorySelect = `SELECT r.id, r.uid, g.uid, r.repository_id, r.path, r.
 	r.target_branch, r.delivery_branch, r.status, r.recovery_class, r.recovery_revision, r.failure_reason, r.next_action,
 	r.patch_path, r.delivery_commit, r.pr_number, r.pr_url, r.pr_head, r.ci_status, r.approval_status, r.protection_status,
 	r.merge_authorized_head, r.merged_commit, coalesce(r.next_check_at, ''), r.version, coalesce(r.completed_at, '')
-	FROM deliveries r JOIN deliveries g ON g.id = r.group_id `
+	FROM repository_deliveries r JOIN delivery_groups g ON g.id = r.group_id `
 
 // readRepositories reads repository deliveries with their gates, in delivery order.
 func readRepositories(ctx context.Context, q rowReader, where string, args ...any) ([]delivery.RepositoryDelivery, error) {
-	rows, err := q.QueryContext(ctx, repositorySelect+"WHERE r.kind = 'REPOSITORY' AND "+strings.TrimPrefix(where, "WHERE ")+" ORDER BY r.stage, r.path", args...)
+	rows, err := q.QueryContext(ctx, repositorySelect+where+" ORDER BY r.stage, r.path", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -729,11 +686,13 @@ func readRepositories(ctx context.Context, q rowReader, where string, args ...an
 	return repositories, nil
 }
 
+// readGates reads the gates of a repository delivery, by upstream path and then
+// in the order the conditions can be met.
 func readGates(ctx context.Context, q rowReader, downstreamID int64) ([]delivery.Gate, error) {
-	rows, err := q.QueryContext(ctx, `SELECT u.uid, u.repository_id, u.path, json_extract(t.value, '$.kind'), json_extract(t.value, '$.status'),
-		json_extract(t.value, '$.module'), json_extract(t.value, '$.version'), json_extract(t.value, '$.detail'), json_extract(t.value, '$.checkedAt')
-		FROM deliveries d, json_each(d.gates) t JOIN deliveries u ON u.kind = 'REPOSITORY' AND u.uid = json_extract(t.value, '$.upstream')
-		WHERE d.id = ? ORDER BY t.key`, downstreamID)
+	rows, err := q.QueryContext(ctx, `SELECT u.uid, u.repository_id, u.path, t.kind, t.status, t.module, t.version, t.detail,
+		coalesce(t.checked_at, '')
+		FROM delivery_gates t JOIN repository_deliveries u ON u.id = t.upstream_id WHERE t.downstream_id = ?
+		ORDER BY u.path, CASE t.kind WHEN 'UPSTREAM_MERGE' THEN 0 WHEN 'PACKAGE_PUBLISHED' THEN 1 ELSE 2 END`, downstreamID)
 	if err != nil {
 		return nil, err
 	}
@@ -746,22 +705,5 @@ func readGates(ctx context.Context, q rowReader, downstreamID int64) ([]delivery
 		}
 		gates = append(gates, gate)
 	}
-	if err := finishRows(rows, "close delivery gates", rows.Err()); err != nil {
-		return nil, err
-	}
-	slices.SortStableFunc(gates, func(a, b delivery.Gate) int {
-		return strings.Compare(a.UpstreamPath+"\x00"+gateRank(a.Kind), b.UpstreamPath+"\x00"+gateRank(b.Kind))
-	})
-	return gates, nil
-}
-
-func gateRank(kind delivery.GateKind) string {
-	switch kind {
-	case delivery.UpstreamMerge:
-		return "0"
-	case delivery.PackagePublished:
-		return "1"
-	default:
-		return "2"
-	}
+	return gates, finishRows(rows, "close delivery gates", rows.Err())
 }

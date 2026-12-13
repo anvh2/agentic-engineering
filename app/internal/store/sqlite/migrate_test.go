@@ -373,7 +373,7 @@ var businessTables = []string{
 	"conversations", "messages", "message_deliveries", // collaboration
 	"executions", "execution_attempts", "execution_events", // execution/workflow
 	"execution_participants", "execution_sessions", "execution_turns", // execution/runtime
-	"deliveries", "delivery_events", // delivery
+	"delivery_groups", "repository_deliveries", "delivery_gates", "delivery_operations", "delivery_events", // delivery
 	"usage",    // observability
 	"settings", // configuration
 }
