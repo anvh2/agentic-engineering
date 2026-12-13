@@ -31,9 +31,9 @@ type Service struct {
 }
 
 // New returns a Service over an opened, migrated database.
-func New(store store.TxStore, live Liveness, log logr.Logger) *Service {
+func New(storage store.TxStore, live Liveness, log logr.Logger) *Service {
 	return &Service{
-		store: store,
+		store: storage,
 		log:   log,
 		live:  live,
 		now:   func() time.Time { return time.Now().UTC() },

@@ -196,7 +196,7 @@ func Create(t *testing.T, dir string, options Options) Seed {
 	}
 	InitRepository(t, seed.Repos[0], map[string]string{".gitignore": ".worktrees/\n", "hello.txt": "before\n"})
 	InitRepository(t, seed.Repos[1], map[string]string{".gitignore": ".worktrees/\n", "lib.txt": "v1\n"})
-	knowledge := writeKnowledge(t, filepath.Join(dir, "knowledge-pack"), options.Knowledge)
+	knowledgeRoot := writeKnowledge(t, filepath.Join(dir, "knowledge-pack"), options.Knowledge)
 
 	ctx := context.Background()
 	db, err := sqlite.OpenStore(ctx, filepath.Join(dir, "runtime.sqlite"), sqlite.DefaultConfig())
@@ -210,7 +210,7 @@ func Create(t *testing.T, dir string, options Options) Seed {
 			Role:           role,
 			Harness:        harness,
 			Model:          "Default",
-			KnowledgeRoot:  knowledge,
+			KnowledgeRoot:  knowledgeRoot,
 			Languages:      append([]string{}, options.Languages...),
 			Assigned:       []string{},
 			AssignedGroups: []string{},
@@ -220,7 +220,7 @@ func Create(t *testing.T, dir string, options Options) Seed {
 	seed.Reviewer = profile("Rev Agent", "rev", "Reviewer", options.ReviewerHarness)
 	seed.Assignee.Effort, seed.Reviewer.Effort = options.AssigneeEffort, options.ReviewerEffort
 	must(t, "save Team", db.SaveTeamAgents(ctx, []teammodel.Profile{seed.Assignee, seed.Reviewer}))
-	project := projectmodel.Project{
+	created := projectmodel.Project{
 		ID:   seed.Project,
 		Name: "Fixture",
 		Repositories: []projectmodel.Repository{
@@ -229,7 +229,7 @@ func Create(t *testing.T, dir string, options Options) Seed {
 		},
 		DefaultRepository: "repo-primary-" + seed.Project,
 	}
-	must(t, "save project", db.SaveWorkingProjects(ctx, []projectmodel.Project{project}))
+	must(t, "save project", db.SaveWorkingProjects(ctx, []projectmodel.Project{created}))
 	issue := workmodel.Issue{
 		ID:              seed.IssueID,
 		IssueKey:        "FIX",
@@ -540,9 +540,9 @@ func (f *Fixture) RunConfiguration(t *testing.T, turnID string) map[string]any {
 		'assignedGroups', json(coalesce(json_extract(t.launch, '$.assignedGroups'), '[]')))
 		FROM execution_turns t JOIN execution_sessions se ON se.id = t.session_id JOIN execution_participants p ON p.id = se.participant_id
 		WHERE t.id = ?`, turnID).Scan(&raw))
-	var configuration map[string]any
-	must(t, "decode run configuration", json.Unmarshal([]byte(raw), &configuration))
-	return configuration
+	var decoded map[string]any
+	must(t, "decode run configuration", json.Unmarshal([]byte(raw), &decoded))
+	return decoded
 }
 
 // Lifecycle is the stored state of an objective and of its sessions.

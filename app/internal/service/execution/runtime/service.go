@@ -32,10 +32,10 @@ type UsageLedger struct {
 }
 
 // New returns a Service over an opened, migrated database.
-func New(store store.TxStore, log logr.Logger, usage UsageLedger) *Service {
+func New(storage store.TxStore, log logr.Logger, usage UsageLedger) *Service {
 	return &Service{
 		usage:       usage,
-		store:       store,
+		store:       storage,
 		log:         log,
 		now:         func() time.Time { return time.Now().UTC() },
 		credentials: newCredentialRegistry(),
@@ -54,7 +54,7 @@ func (s *Service) translate(_ context.Context, operation string, err error) erro
 }
 
 // usernameFor derives a participant username such as "codex-developer".
-func usernameFor(agent, role string) string {
+func usernameFor(agentName, role string) string {
 	r := strings.ToLower(strings.TrimSpace(role))
 	r = strings.Map(func(c rune) rune {
 		switch {
@@ -64,5 +64,5 @@ func usernameFor(agent, role string) string {
 			return '-'
 		}
 	}, r)
-	return strings.ToLower(agent) + "-" + strings.Trim(r, "-")
+	return strings.ToLower(agentName) + "-" + strings.Trim(r, "-")
 }

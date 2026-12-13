@@ -289,9 +289,9 @@ func checkNodeEngine(actual, requirement string) error {
 func probeVersion(ctx context.Context, directory, searchPath string, timeout time.Duration, extra map[string]string, tool string, args ...string) (string, error) {
 	var binary string
 	for _, dir := range filepath.SplitList(searchPath) {
-		path, err := exec.LookPath(filepath.Join(dir, tool))
+		resolved, err := exec.LookPath(filepath.Join(dir, tool))
 		if err == nil {
-			binary = path
+			binary = resolved
 			break
 		}
 	}

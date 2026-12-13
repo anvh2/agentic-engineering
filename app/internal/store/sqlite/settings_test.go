@@ -248,9 +248,9 @@ func TestSettingsMigrationCarriesBudgetPathsAndSelection(t *testing.T) {
 		`INSERT INTO desktop_preferences(name, value) VALUES ('SELECTED_PROJECT', 'project-1')`,
 		`INSERT INTO desktop_imports(source, imported_at) VALUES ('WORKING_TEAM', '2026-12-01T00:00:00Z')`)
 	ctx := context.Background()
-	store := NewStore(db)
+	repo := NewStore(db)
 
-	got, err := store.DesktopSettings(ctx)
+	got, err := repo.DesktopSettings(ctx)
 	want := configuration.DesktopSettings{
 		BudgetCents:       2500,
 		Currency:          "USD",
@@ -261,11 +261,11 @@ func TestSettingsMigrationCarriesBudgetPathsAndSelection(t *testing.T) {
 	if err != nil || got != want {
 		t.Fatalf("settings = %+v, %v; want %+v", got, err, want)
 	}
-	paths, err := store.HarnessPaths(ctx)
+	paths, err := repo.HarnessPaths(ctx)
 	if err != nil || len(paths) != 2 || paths["Claude"] != "/opt/claude" || paths["Codex"] != "" {
 		t.Fatalf("paths = %v, %v", paths, err)
 	}
-	if selected, err := store.SelectedProject(ctx); err != nil || selected != "project-1" {
+	if selected, err := repo.SelectedProject(ctx); err != nil || selected != "project-1" {
 		t.Fatalf("selected = %q, %v", selected, err)
 	}
 	for _, retired := range []string{"desktop_settings", "desktop_preferences", "harness_settings", "desktop_imports"} {
@@ -289,8 +289,8 @@ func TestSettingsClosedKeySetAndValues(t *testing.T) {
 			t.Errorf("accepted: %s", statement)
 		}
 	}
-	store := NewStore(db)
-	if got, err := store.DesktopSettings(context.Background()); err != nil || got != configuration.DefaultDesktopSettings() {
+	repo := NewStore(db)
+	if got, err := repo.DesktopSettings(context.Background()); err != nil || got != configuration.DefaultDesktopSettings() {
 		t.Fatalf("defaults = %+v, %v", got, err)
 	}
 }

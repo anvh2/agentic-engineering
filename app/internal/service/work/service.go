@@ -52,8 +52,8 @@ type Service struct {
 }
 
 // New returns a work service over store.
-func New(store Store, executions Executions, log logr.Logger) *Service {
-	return &Service{store: store, executions: executions, log: log}
+func New(storage Store, executions Executions, log logr.Logger) *Service {
+	return &Service{store: storage, executions: executions, log: log}
 }
 
 func (s *Service) translate(operation string, err error) error {

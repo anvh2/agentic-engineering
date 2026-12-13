@@ -77,7 +77,7 @@ func (r *Recorder) Begin(info AttemptInfo) *Attempt {
 	sum := sha256.Sum256([]byte("trace|" + info.ExecutionUID + "|" + strconv.Itoa(info.Attempt)))
 	var existing *observability.ResumePoint
 	if lookup, ok := r.sink.(Lookup); ok {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		ctx, cancel := context.WithTimeout(r.runCtx, 2*time.Second)
 		point, found, err := lookup.FindAttempt(ctx, info.ExecutionUID, info.Attempt)
 		cancel()
 		if err == nil && found {

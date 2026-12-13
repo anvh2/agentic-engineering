@@ -612,9 +612,9 @@ func TestDeliveryMigrationKeepsGroupsRepositoriesGatesOperationsAndEvents(t *tes
 		`INSERT INTO delivery_events(id, group_id, delivery_id, seq, kind, status, actor, summary, created_at)
 			VALUES (1, 7, NULL, 1, 'ACCEPTED', 'PENDING', 'DIRECTOR', 'accepted', `+at+`), (2, 7, 5, 2, 'PR_OPENED', 'PR_OPEN', 'RUNTIME', 'opened', `+at+`)`,
 	)
-	store := NewStore(db)
+	repo := NewStore(db)
 	ctx := context.Background()
-	group, err := store.DeliveryGroup(ctx, "g1")
+	group, err := repo.DeliveryGroup(ctx, "g1")
 	if err != nil || group.Policy != delivery.PullRequests || group.Status != delivery.Running || group.Attempt != 1 ||
 		group.Note != "note" || len(group.Repositories) != 2 {
 		t.Fatalf("group = %+v, %v", group, err)
@@ -627,15 +627,15 @@ func TestDeliveryMigrationKeepsGroupsRepositoriesGatesOperationsAndEvents(t *tes
 		web.Gates[1].Kind != delivery.VersionAvailable || web.Gates[1].Status != delivery.GatePassed || web.Gates[1].Version != "v1.2.3" {
 		t.Fatalf("gates = %+v", web.Gates)
 	}
-	pending, err := store.PendingOperations(ctx)
+	pending, err := repo.PendingOperations(ctx)
 	if err != nil || len(pending) != 1 || pending[0].RepositoryUID != "d-api" || pending[0].Kind != delivery.CreatePullRequest || pending[0].GroupUID != "g1" {
 		t.Fatalf("pending operations = %+v, %v", pending, err)
 	}
-	pushed, err := store.StartOperation(ctx, "d-api", delivery.Push, nil)
+	pushed, err := repo.StartOperation(ctx, "d-api", delivery.Push, nil)
 	if err != nil || !pushed.Resumed || pushed.Status != delivery.OperationSucceeded || string(pushed.Result) != `{"pushed":true}` {
 		t.Fatalf("a finished operation was not reported as it was: %+v, %v", pushed, err)
 	}
-	events, err := store.DeliveryEvents(ctx, "g1", 10)
+	events, err := repo.DeliveryEvents(ctx, "g1", 10)
 	if err != nil || len(events) != 2 || events[1].RepositoryUID != "d-api" || events[1].Kind != "PR_OPENED" {
 		t.Fatalf("events = %+v, %v", events, err)
 	}

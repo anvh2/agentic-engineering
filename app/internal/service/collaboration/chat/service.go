@@ -153,7 +153,7 @@ func (h *Service) runPrompt(ctx context.Context, req runParams, emit func(string
 
 func (h *Service) runHarness(ctx context.Context, req runParams, emit func(string, string, string)) chatapi.Result {
 	name, path, dir, prompt := req.Harness, req.BinaryPath, req.Directory, req.Text
-	model, knowledgeDir := req.model, req.knowledgeDir
+	chosenModel, knowledgeDir := req.model, req.knowledgeDir
 	if strings.TrimSpace(prompt) == "" || len(prompt) > nativePromptLimit {
 		return chatapi.Result{Error: "prompt is empty or too long"}
 	}
@@ -184,7 +184,7 @@ func (h *Service) runHarness(ctx context.Context, req runParams, emit func(strin
 		Conversation:    req.conversation,
 		FollowUp:        req.followUp,
 		ResumeSessionID: req.resume,
-		Model:           model,
+		Model:           chosenModel,
 		Launch:          req.launch,
 	}
 	return h.runACP(ctx, acpPrompt, stream, req.onStart)
@@ -508,10 +508,10 @@ func (h *Service) launch(ctx context.Context, harness, role string) (agent.Launc
 }
 
 // normalizedModel makes an empty model and Default the same configuration.
-func normalizedModel(model string) string {
-	model = strings.TrimSpace(model)
-	if strings.EqualFold(model, acpclient.DefaultModel) {
+func normalizedModel(name string) string {
+	name = strings.TrimSpace(name)
+	if strings.EqualFold(name, acpclient.DefaultModel) {
 		return ""
 	}
-	return model
+	return name
 }

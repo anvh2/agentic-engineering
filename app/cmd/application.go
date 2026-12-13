@@ -135,16 +135,16 @@ func Run() error {
 func (a *application) start(ctx context.Context) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	runtime, err := startIssues(ctx, a.cfg, a.log, a.team)
+	started, err := startIssues(ctx, a.cfg, a.log, a.team)
 	if err != nil {
 		a.log.Error(err, "start issue runtime")
 		a.startFailed = true
 		return
 	}
-	a.issues = runtime
+	a.issues = started
 	// Chat history shares the store, so it opens before requests are accepted.
-	a.chat.UseHistory(runtime.collaboration.store)
-	a.chat.UsePreferences(runtime.agents.RoleSkillPreferences)
+	a.chat.UseHistory(started.collaboration.store)
+	a.chat.UsePreferences(started.agents.RoleSkillPreferences)
 	a.session.Set(ctx)
 }
 
@@ -285,11 +285,11 @@ func (a *application) stop(ctx context.Context) {
 		a.log.Error(err, "close native chat")
 	}
 	a.mu.Lock()
-	runtime := a.issues
+	issueRuntime := a.issues
 	a.issues = nil
 	a.mu.Unlock()
-	if runtime != nil {
-		runtime.close(ctx, a.cfg.ShutdownTimeout, a.log)
+	if issueRuntime != nil {
+		issueRuntime.close(ctx, a.cfg.ShutdownTimeout, a.log)
 	}
 }
 

@@ -156,7 +156,7 @@ func (r *IssueRuntime) SaveTeamAgents(profiles []teammodel.Profile) error {
 
 // SelectedProject saves the Director's project selection when asked, and
 // returns the stored one.
-func (r *IssueRuntime) SelectedProject(project string, save bool) (string, error) {
+func (r *IssueRuntime) SelectedProject(projectID string, save bool) (string, error) {
 	ctx, err := r.session.get()
 	if err != nil {
 		return "", err
@@ -165,7 +165,7 @@ func (r *IssueRuntime) SelectedProject(project string, save bool) (string, error
 	if err != nil {
 		return "", err
 	}
-	return settings.SelectedProject(ctx, project, save)
+	return settings.SelectedProject(ctx, projectID, save)
 }
 
 // ConfigureHarnessPaths saves any given executable choices, applies the saved

@@ -35,8 +35,8 @@ type Conversations struct {
 }
 
 // NewConversations returns the conversation reader over store.
-func NewConversations(store ConversationStore, log logr.Logger) *Conversations {
-	return &Conversations{store: store, log: log}
+func NewConversations(repo ConversationStore, log logr.Logger) *Conversations {
+	return &Conversations{store: repo, log: log}
 }
 
 // Page returns one page of an issue's conversation, newest page first. It is
