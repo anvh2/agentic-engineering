@@ -10,9 +10,9 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 
-	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
 func TestEnvironmentWarnings(t *testing.T) {
@@ -147,7 +147,7 @@ func TestEnvironmentPromptFollowsTheWorktree(t *testing.T) {
 
 func TestProjectToolsRequireGitAndOnlyWarnAboutTheRest(t *testing.T) {
 	empty := t.TempDir()
-	notes, err := CheckProjectTools(map[string]projectmodel.ProjectTool{
+	notes, err := CheckProjectTools(map[string]models.ProjectTool{
 		"docker": {Enabled: true}, "kubectl": {Enabled: true}, "gh": {Enabled: false}, "jira": {Enabled: true},
 	}, empty)
 	if err != nil {
@@ -161,9 +161,9 @@ func TestProjectToolsRequireGitAndOnlyWarnAboutTheRest(t *testing.T) {
 	if !slices.Equal(notes, want) {
 		t.Fatalf("notes = %q, want %q", notes, want)
 	}
-	_, err = CheckProjectTools(map[string]projectmodel.ProjectTool{"git": {Enabled: true}}, empty)
-	failure := runtimeapi.AsPreflightError(err)
-	if failure == nil || failure.Code != runtimeapi.CodeToolMissing || failure.Key != "executable.git" || failure.Remediation == "" {
+	_, err = CheckProjectTools(map[string]models.ProjectTool{"git": {Enabled: true}}, empty)
+	failure := exemodels.AsPreflightError(err)
+	if failure == nil || failure.Code != exemodels.CodeToolMissing || failure.Key != "executable.git" || failure.Remediation == "" {
 		t.Fatalf("a missing required tool must be an actionable failure: %v", err)
 	}
 	if !errors.Is(err, errors.Unwrap(failure)) {

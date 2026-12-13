@@ -4,9 +4,10 @@ import (
 	"context"
 	"strings"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
-	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
 
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -14,14 +15,14 @@ import (
 
 type HarnessConsole struct {
 	session           *Session
-	service           *chat.Service
+	service           chat.Service
 	currentRepository func(context.Context) (string, error)
 	resolveRepository func(context.Context, string) (string, error)
 }
 
 func NewHarnessConsole(
 	session *Session,
-	service *chat.Service,
+	service chat.Service,
 	currentRepository func(context.Context) (string, error),
 	resolveRepository func(context.Context, string) (string, error),
 ) *HarnessConsole {
@@ -53,20 +54,20 @@ func (h *HarnessConsole) CurrentRepository() string {
 	return strings.TrimSpace(path)
 }
 
-func (h *HarnessConsole) RunPrompt(name, path, dir, prompt string) chatapi.Result {
-	return h.prompt(chatapi.Prompt{Harness: name, BinaryPath: path, Directory: dir, Text: prompt})
+func (h *HarnessConsole) RunPrompt(name, path, dir, prompt string) collaborationapi.ChatResult {
+	return h.prompt(collaborationapi.ChatPrompt{Harness: models.Harness(name), BinaryPath: path, Directory: dir, Text: prompt})
 }
 
-func (h *HarnessConsole) prompt(input chatapi.Prompt) chatapi.Result {
+func (h *HarnessConsole) prompt(input collaborationapi.ChatPrompt) collaborationapi.ChatResult {
 	ctx, err := h.session.get()
 	if err != nil {
-		return chatapi.Result{Error: err.Error()}
+		return collaborationapi.ChatResult{Error: err.Error()}
 	}
 	return h.service.RunPrompt(ctx, input, chatEvents(ctx))
 }
 
 func (h *HarnessConsole) StopPrompt(name string) {
-	h.service.StopPrompt(name)
+	h.service.StopPrompt(models.Harness(name))
 }
 
 func (h *HarnessConsole) OpenTerminal(name, path, dir string) error {
@@ -74,7 +75,7 @@ func (h *HarnessConsole) OpenTerminal(name, path, dir string) error {
 	if err != nil {
 		return err
 	}
-	err = h.service.OpenTerminal(ctx, name, path, dir)
+	err = h.service.OpenTerminal(ctx, models.Harness(name), path, dir)
 	if err == nil {
 		return nil
 	}
@@ -84,15 +85,16 @@ func (h *HarnessConsole) OpenTerminal(name, path, dir string) error {
 	return erp.TerminalFailed
 }
 
-func (h *HarnessConsole) RunAgentContextChat(name, path, model, projectID, author string, request knowledgeapi.KnowledgeContextRequest, prompt string) chatapi.Result {
+func (h *HarnessConsole) RunAgentContextChat(name, path, model string, agentID, projectID int64, author string, request knowledgeapi.KnowledgeContextRequest, prompt string) collaborationapi.ChatResult {
 	ctx, err := h.session.get()
 	if err != nil {
-		return chatapi.Result{Error: err.Error()}
+		return collaborationapi.ChatResult{Error: err.Error()}
 	}
-	input := chatapi.AgentPrompt{
-		Harness:    name,
+	input := collaborationapi.ChatAgentPrompt{
+		Harness:    models.Harness(name),
 		BinaryPath: path,
 		Model:      model,
+		AgentID:    agentID,
 		ProjectID:  projectID,
 		Author:     author,
 		Knowledge:  request,
@@ -101,23 +103,23 @@ func (h *HarnessConsole) RunAgentContextChat(name, path, model, projectID, autho
 	return h.service.RunAgentPrompt(ctx, input, chatEvents(ctx))
 }
 
-func (h *HarnessConsole) ChatHistory(key chatapi.Key) (chatapi.Conversation, error) {
+func (h *HarnessConsole) ChatHistory(key collaborationapi.ChatKey) (collaborationapi.ChatConversation, error) {
 	ctx, err := h.session.get()
 	if err != nil {
-		return chatapi.Conversation{}, err
+		return collaborationapi.ChatConversation{}, err
 	}
 	return h.service.Conversation(ctx, key)
 }
 
-func (h *HarnessConsole) ChatUsage() (chatapi.UsageSummary, error) {
+func (h *HarnessConsole) ChatUsage() (collaborationapi.ChatUsageSummary, error) {
 	ctx, err := h.session.get()
 	if err != nil {
-		return chatapi.UsageSummary{}, err
+		return collaborationapi.ChatUsageSummary{}, err
 	}
 	return h.service.Usage(ctx)
 }
 
-func (h *HarnessConsole) RecordChatNote(key chatapi.Key, prompt, reply string) error {
+func (h *HarnessConsole) RecordChatNote(key collaborationapi.ChatKey, prompt, reply string) error {
 	ctx, err := h.session.get()
 	if err != nil {
 		return err
@@ -125,7 +127,7 @@ func (h *HarnessConsole) RecordChatNote(key chatapi.Key, prompt, reply string) e
 	return h.service.Note(ctx, key, prompt, reply)
 }
 
-func (h *HarnessConsole) SaveChatRepository(key chatapi.Key, directory string) error {
+func (h *HarnessConsole) SaveChatRepository(key collaborationapi.ChatKey, directory string) error {
 	ctx, err := h.session.get()
 	if err != nil {
 		return err
@@ -133,8 +135,8 @@ func (h *HarnessConsole) SaveChatRepository(key chatapi.Key, directory string) e
 	return h.service.ChooseRepository(ctx, key, directory)
 }
 
-func chatEvents(ctx context.Context) chatapi.Events {
-	return chatapi.Events{
+func chatEvents(ctx context.Context) collaborationapi.ChatEvents {
+	return collaborationapi.ChatEvents{
 		Chat: func(name, kind, body string) {
 			runtime.EventsEmit(ctx, "native-chat", map[string]string{"name": name, "kind": kind, "body": body})
 		},

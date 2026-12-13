@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
+	configurationapi "github.com/anvh2/agentic-engineering/app/api/configuration"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
-	configurationapi "github.com/anvh2/agentic-engineering/app/internal/service/configuration/api"
 )
 
 type managedFixture struct {

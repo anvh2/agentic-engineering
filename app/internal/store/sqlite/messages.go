@@ -2,142 +2,129 @@ package sqlite
 
 import (
 	"context"
-	"fmt"
-	"strings"
+	"database/sql"
+	"errors"
 	"time"
 
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	"gorm.io/gorm"
 
-	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	api "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-const directorUsername = "human"
+const maxChatMessages = 500
 
-func (s *Store) RequireRecipient(ctx context.Context, objectiveID, username string) error {
-	found, err := runtimemodel.NewParticipantQuerySet(ctx, s.orm).GenerationEq(objectiveID).UsernameEq(username).Count()
-	if err != nil {
-		return err
-	}
-	if found == 0 {
-		return store.ErrMissing
-	}
-	return nil
-}
-
-func mailOf(row collmodel.Message, objectiveID string) (collaborationapi.Message, error) {
-	message := collaborationapi.Message{Seq: row.Seq, ObjectiveID: objectiveID, From: row.FromUsername, To: row.ToUsername, Body: row.Body}
-	if row.ID != nil {
-		message.ID = *row.ID
-	}
-	return message, scanTime(&message.CreatedAt).Scan(row.CreatedAt)
-}
-
-func (s *Store) FindMessageReplay(ctx context.Context, objectiveID, from, key string) (collaborationapi.Message, string, error) {
-	var row collmodel.Message
-	err := collmodel.NewMessageQuerySet(ctx, s.orm).GenerationEq(objectiveID).FromUsernameEq(from).IdempotencyKeyEq(key).One(&row)
-	if err != nil {
-		return collaborationapi.Message{ObjectiveID: objectiveID, From: from}, "", missing(err)
-	}
-	message, err := mailOf(row, objectiveID)
-	var digest string
-	if row.BodySHA256 != nil {
-		digest = *row.BodySHA256
-	}
-	return message, digest, err
-}
-
-func (s *Store) FindIssueMessageReplay(ctx context.Context, issueUID, key string) (collaborationapi.Message, error) {
-	message := collaborationapi.Message{From: directorUsername}
-	err := s.queries.QueryRowContext(ctx, `SELECT m.seq, m.id, m.generation, m.to_username, m.body, m.created_at
-		FROM messages m JOIN conversations c ON c.id = m.conversation_id
-		WHERE c.ref_source = 'ISSUE' AND c.ref_id = ? AND m.from_username = ? AND m.idempotency_key = ?`, issueUID, directorUsername, key).
-		Scan(&message.Seq, &message.ID, &message.ObjectiveID, &message.To, &message.Body, scanTime(&message.CreatedAt))
-	return message, missing(err)
-}
-
-func (s *Store) InsertMessage(ctx context.Context, input store.MessageInsert) (int64, error) {
-	m := input.Message
-	var issueUID string
-	var attempt int
-	if input.Binding != nil {
-		issueUID, attempt = input.Binding.IssueUID, input.Binding.Attempt
-	}
-	kind := collmodel.MessageMail
-	var verdict, summary, verification *string
-	if input.Review != nil {
-		if input.TurnID == nil {
-			return 0, fmt.Errorf("%w: a review needs the turn that recorded it", store.ErrMissing)
+func (s *Store) SaveMessage(ctx context.Context, message models.Message) (models.Message, bool, error) {
+	var created bool
+	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		db := bind(tx)
+		if message.Key != nil {
+			var stored models.Message
+			err := models.NewMessageQuerySet(ctx, db).ConversationIDEq(message.ConversationID).SenderEq(message.Sender).KeyEq(*message.Key).One(&stored)
+			if err == nil {
+				if stored.Checksum == nil || message.Checksum == nil || *stored.Checksum != *message.Checksum {
+					return store.ErrStale
+				}
+				message = stored
+				return nil
+			}
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
 		}
-		review := *input.Review
-		kind = collmodel.MessageReview
-		verdict, summary, verification = optional(string(review.Verdict)), &review.Summary, &review.Verification
-	} else if strings.HasPrefix(input.Key, collmodel.HandoffKeyPrefix) {
-		kind = collmodel.MessageHandoff
+		now := time.Now().UTC()
+		message.ID, message.CreatedAt, message.UpdatedAt = 0, now, now
+		created = true
+		return message.Create(db.WithContext(ctx))
+	})
+	return message, created && err == nil, err
+}
+
+func (s *Store) Messages(ctx context.Context, executionID, afterID int64, limit int) ([]models.Message, error) {
+	var messages []models.Message
+	err := models.NewMessageQuerySet(ctx, s.orm).ExecutionIDEq(executionID).IDGt(afterID).OrderAscByID().Limit(limit).All(&messages)
+	return messages, err
+}
+
+func (s *Store) Inbox(ctx context.Context, executionID int64, username string, afterID int64, limit int) ([]models.Message, error) {
+	var messages []models.Message
+	err := models.NewMessageQuerySet(ctx, s.orm).ExecutionIDEq(executionID).IDGt(afterID).SenderNe(username).
+		RecipientIn("", username).OrderAscByID().Limit(limit).All(&messages)
+	return messages, err
+}
+
+func (s *Store) HasHandoff(ctx context.Context, executionID int64) (bool, error) {
+	count, err := models.NewMessageQuerySet(ctx, s.orm).ExecutionIDEq(executionID).TypeEq(models.MessageTypeHandoff).Count()
+	return count > 0, err
+}
+
+func (s *Store) Reviews(ctx context.Context, executionID int64) ([]models.Message, error) {
+	var reviews []models.Message
+	err := models.NewMessageQuerySet(ctx, s.orm).ExecutionIDEq(executionID).TypeEq(models.MessageTypeReview).OrderAscByID().All(&reviews)
+	return reviews, err
+}
+
+func (s *Store) Review(ctx context.Context, key string) (models.Message, error) {
+	var review models.Message
+	err := models.NewMessageQuerySet(ctx, s.orm).TypeEq(models.MessageTypeReview).KeyEq(key).One(&review)
+	return review, missing(err)
+}
+
+func (s *Store) LatestVerdict(ctx context.Context, executionID int64) (models.ReviewVerdict, error) {
+	var review models.Message
+	err := models.NewMessageQuerySet(ctx, s.orm).ExecutionIDEq(executionID).TypeEq(models.MessageTypeReview).OrderDescByID().One(&review)
+	return review.Verdict, missing(err)
+}
+
+func (s *Store) ChatMessages(ctx context.Context, conversationID int64, limit int) ([]models.Message, error) {
+	if limit <= 0 || limit > maxChatMessages {
+		limit = maxChatMessages
 	}
-	res, err := s.queries.ExecContext(ctx, `INSERT INTO messages(id, conversation_id, type, generation, execution_attempt_id, from_username,
-		from_turn_id, to_username, body, body_sha256, idempotency_key, verdict, summary, verification, created_at)
-		SELECT ?1, c.id, ?2, ?3,
-			coalesce((SELECT ea.id FROM execution_attempts ea WHERE ea.execution_id = e.id AND ea.number = nullif(?4, 0)),
-				(SELECT t.attempt_id FROM execution_turns t WHERE t.id = ?5)),
-			?6, ?5, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14
-		FROM executions e JOIN issues i ON i.id = e.issue_id JOIN conversations c ON c.ref_source = 'ISSUE' AND c.ref_id = i.uid
-		WHERE e.id = (SELECT execution_id FROM execution_participants WHERE generation = ?3 LIMIT 1)
-		  AND (?15 = '' OR i.uid = ?15)`,
-		m.ID, kind, m.ObjectiveID, attempt, input.TurnID, m.From, m.To, m.Body, input.Digest, input.Key,
-		verdict, summary, verification, m.CreatedAt.Format(time.RFC3339Nano), issueUID)
-	if err != nil {
-		return 0, err
+	var newestFirst []models.Message
+	err := models.NewMessageQuerySet(ctx, s.orm).ConversationIDEq(conversationID).OrderDescByID().Limit(limit).All(&newestFirst)
+	for i, j := 0, len(newestFirst)-1; i < j; i, j = i+1, j-1 {
+		newestFirst[i], newestFirst[j] = newestFirst[j], newestFirst[i]
 	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		if err == nil {
-			err = fmt.Errorf("%w: no execution conversation holds the generation %q", store.ErrMissing, m.ObjectiveID)
+	return newestFirst, err
+}
+
+func (s *Store) AppendChatMessages(ctx context.Context, conversationID int64, entries []api.ChatEntry) error {
+	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		db := bind(tx)
+		now := time.Now().UTC()
+		for _, entry := range entries {
+			message := entry.Message
+			message.ID, message.ConversationID, message.CreatedAt, message.UpdatedAt = 0, conversationID, now, now
+			if err := message.Create(db.WithContext(ctx)); err != nil {
+				return err
+			}
+			if entry.Usage == nil {
+				continue
+			}
+			usage := *entry.Usage
+			usage.ID, usage.TurnID, usage.MessageID, usage.CreatedAt = 0, nil, &message.ID, now
+			if err := usage.Create(db.WithContext(ctx)); err != nil {
+				return err
+			}
 		}
-		return 0, err
-	}
-	return res.LastInsertId()
-}
-
-func (s *Store) ReadCursor(ctx context.Context, participantID string) (int64, error) {
-	var row runtimemodel.Participant
-	err := runtimemodel.NewParticipantQuerySet(ctx, s.orm).IDEq(participantID).One(&row)
-	return row.ReadSeq, missing(err)
-}
-
-func (s *Store) AdvanceReadCursor(ctx context.Context, participantID string, seq int64) error {
-	_, err := s.queries.ExecContext(ctx, `UPDATE execution_participants SET read_seq = MAX(read_seq, ?) WHERE id = ?`, seq, participantID)
-	return err
-}
-
-func (s *Store) ListInbox(ctx context.Context, principal runtimeapi.Principal, after int64, limit int) ([]collaborationapi.Message, error) {
-	return s.listMail(ctx, principal.ObjectiveID, after, limit, func(qs collmodel.MessageQuerySet) collmodel.MessageQuerySet {
-		return qs.FromUsernameNe(principal.Username).ToUsernameIn("", principal.Username)
+		return models.NewConversationQuerySet(ctx, db).IDEq(conversationID).GetUpdater().SetUpdatedAt(now).Update()
 	})
 }
 
-func (s *Store) ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]collaborationapi.Message, error) {
-	return s.listMail(ctx, objectiveID, after, limit, nil)
-}
-
-func (s *Store) listMail(ctx context.Context, objectiveID string, after int64, limit int, narrow func(collmodel.MessageQuerySet) collmodel.MessageQuerySet) ([]collaborationapi.Message, error) {
-	qs := collmodel.NewMessageQuerySet(ctx, s.orm).GenerationEq(objectiveID).SeqGt(after)
-	if narrow != nil {
-		qs = narrow(qs)
+func (s *Store) ChatUsage(ctx context.Context) ([]api.ChatUsageRow, int64, error) {
+	var rows []api.ChatUsageRow
+	err := s.orm.WithContext(ctx).Raw(`SELECT harness, count(*) AS replies,
+		coalesce(sum(uncached_input), 0) AS input, coalesce(sum(cache_read), 0) AS cache_read,
+		coalesce(sum(cache_write), 0) AS cache_write, coalesce(sum(output), 0) AS output,
+		count(cost_micro_usd) AS cost_replies, coalesce(sum(cost_micro_usd), 0) AS cost_micro_usd
+		FROM usage WHERE message_id IS NOT NULL GROUP BY harness ORDER BY harness`).Scan(&rows).Error
+	if err != nil {
+		return nil, 0, err
 	}
-	var rows []collmodel.Message
-	if err := qs.OrderAscBySeq().Limit(limit).All(&rows); err != nil {
-		return nil, err
-	}
-	var messages []collaborationapi.Message
-	for _, row := range rows {
-		message, err := mailOf(row, objectiveID)
-		if err != nil {
-			return nil, err
-		}
-		messages = append(messages, message)
-	}
-	return messages, nil
+	var unrecorded int64
+	err = s.db.QueryRowContext(ctx, `SELECT count(*) FROM messages m JOIN conversations c ON c.id = m.conversation_id
+		WHERE c.type IN ('AGENT', 'HARNESS') AND m.sender_type = 'AGENT'
+		AND NOT EXISTS (SELECT 1 FROM usage u WHERE u.message_id = m.id)`).Scan(&unrecorded)
+	return rows, unrecorded, err
 }

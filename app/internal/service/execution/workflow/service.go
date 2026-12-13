@@ -7,117 +7,135 @@ import (
 	"sync"
 	"time"
 
-	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
-
-	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
-
-	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/go-logr/logr"
 
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
-	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	deliveryapi "github.com/anvh2/agentic-engineering/app/api/delivery"
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	observabilityapi "github.com/anvh2/agentic-engineering/app/api/observability"
+	projectapi "github.com/anvh2/agentic-engineering/app/api/project"
+	teamapi "github.com/anvh2/agentic-engineering/app/api/team"
+	workapi "github.com/anvh2/agentic-engineering/app/api/work"
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
-
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
 const (
 	defaultMaxReviewRounds = 3
-	maxActivity            = 1000
-	maxCommands            = 500
 	maxAttempts            = 3
-	maxRequestIDBytes      = 64
-	defaultHeartbeat       = 30 * time.Second
+	maxRequestKeyBytes     = 64
+	maxCommands            = 500
 )
 
-type Turns interface {
-	RunTurn(context.Context, runtimeapi.TurnRequest) (runtimeapi.TurnReport, error)
+type Service interface {
+	Start(ctx context.Context, req executionapi.StartRequest) (executionapi.Execution, error)
+	Stop(ctx context.Context, issueID int64) (executionapi.Execution, error)
+	Accept(ctx context.Context, issueID int64, note string) (executionapi.Execution, error)
+	PreviewDelivery(ctx context.Context, issueID int64, policy models.DeliveryPolicy) (deliveryapi.PlanView, error)
+	AcceptWithDelivery(ctx context.Context, issueID int64, note string, choice executionapi.DeliveryChoice) (executionapi.Execution, error)
+	Comment(ctx context.Context, issueID int64, key, body string) (executionapi.CommentResult, error)
+	SendConversationMessage(ctx context.Context, issueID int64, key, body string, attempt int, agentIDs []int64) (executionapi.CommentResult, error)
+	Get(ctx context.Context, issueID int64) (executionapi.Execution, error)
+	List(ctx context.Context) ([]executionapi.Execution, error)
+	IssueState(ctx context.Context, issueID int64) observabilityapi.IssueState
+	WhileEditable(issueID int64, edit func() error) error
+	WhileIdle(issueID int64, complete func() error) error
+	TraceResolver(ctx context.Context) tracing.Resolver
+	ExecutionChanged(executionID int64)
+	Close(ctx context.Context) error
 }
 
-type Runtime interface {
-	CreateObjective(ctx context.Context, in runtimeapi.ObjectiveInput) (runtimeapi.CreatedObjective, error)
-	ListTurns(ctx context.Context, objectiveID string, limit int) ([]runtimeapi.TurnSummary, error)
-	ObjectiveSpend(ctx context.Context, objectiveID string) (observabilityapi.SpendTotals, error)
-	ResumesSession(ctx context.Context, participantID string, launch runtimeapi.SessionLaunch) (bool, error)
-	RecordLostTurnUsage(ctx context.Context, turnID string, report []agent.Usage) error
-	SettleObjective(ctx context.Context, objectiveID string) error
-	SettleAccepted(ctx context.Context, objectiveID string) error
-	AcceptObjective(ctx context.Context, objectiveID, approvedReview string) error
-	ObjectiveStatus(ctx context.Context, objectiveID string) (string, error)
+type Store interface {
+	Issue(ctx context.Context, id int64) (workapi.Issue, error)
+	Project(ctx context.Context, id int64) (projectapi.Project, error)
+	AgentWithRole(ctx context.Context, id int64) (teamapi.Agent, error)
+	AddIssueComment(ctx context.Context, issueID int64, comment models.IssueComment) (models.IssueComment, error)
+	Execution(ctx context.Context, id int64) (models.Execution, error)
+	Executions(ctx context.Context) ([]models.Execution, error)
+	IssueExecutions(ctx context.Context, issueID int64) ([]models.Execution, error)
+	Attempts(ctx context.Context, executionID int64) ([]models.ExecutionAttempt, error)
+	AttemptByKey(ctx context.Context, key string) (models.ExecutionAttempt, error)
+	NextAttemptNumber(ctx context.Context, issueID int64) (int, error)
+	StartExecution(ctx context.Context, execution models.Execution, attempt models.ExecutionAttempt, cancelActive bool) (models.Execution, models.ExecutionAttempt, error)
+	SaveExecution(ctx context.Context, execution models.Execution, attempt models.ExecutionAttempt) (models.Execution, models.ExecutionAttempt, error)
+	Participants(ctx context.Context, executionID int64) ([]models.ExecutionParticipant, error)
+	SaveParticipants(ctx context.Context, participants []models.ExecutionParticipant) error
+	CloseSessions(ctx context.Context, executionID int64) error
+	WriteExecutionEvents(ctx context.Context, events []models.ExecutionEvent) error
+	Turns(ctx context.Context, executionID int64, limit int) ([]executionapi.Turn, error)
+	RecentExecutionEvents(ctx context.Context, executionID int64, limit int) ([]models.ExecutionEvent, error)
+	ExecutionSpend(ctx context.Context, executionID int64) (observabilityapi.SpendTotals, error)
+	SetMessageDeliveries(ctx context.Context, messageID int64, deliveries []models.MessageDelivery) error
+	Reviews(ctx context.Context, executionID int64) ([]models.Message, error)
+	Messages(ctx context.Context, executionID, afterID int64, limit int) ([]models.Message, error)
+	Settings(ctx context.Context) (models.Settings, error)
+}
+
+type Turns interface {
+	RunTurn(context.Context, exemodels.TurnRequest) (exemodels.TurnReport, error)
 }
 
 type Mailbox interface {
-	PostIssueMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string, binding store.MessageBinding) (collaborationapi.Message, error)
-	ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]collaborationapi.Message, error)
-	ListReviews(ctx context.Context, objectiveID string) ([]collaborationapi.Review, error)
-	HandOff(ctx context.Context, in collaborationapi.HandoffInput) error
-	UnreadMessages(ctx context.Context, participantID string, maxBytes int) (collaborationapi.MessagePage, error)
-	MarkFetched(ctx context.Context, participantID string, seq int64) error
+	PostHumanMessage(ctx context.Context, issueID int64, to, body, key string) (models.Message, error)
+	UnreadMessages(ctx context.Context, participantID int64, maxBytes int) (collaborationapi.MessagePage, error)
+	MarkFetched(ctx context.Context, participantID, messageID int64) error
+	HandOff(ctx context.Context, input collaborationapi.HandoffInput) error
+	PostNotice(ctx context.Context, executionID, attemptID int64, key, body string) error
 }
 
-type Records interface {
-	store.Executions
-	SaveMessageDeliveries(context.Context, []collmodel.MessageDelivery) error
+type Runtime interface {
+	ResumesSession(ctx context.Context, participantID int64, launch exemodels.SessionLaunch) (bool, error)
+	RecordLostTurnUsage(ctx context.Context, turnID int64, report []agent.Usage) error
 }
 
-type Agents interface {
-	List(context.Context) ([]teamapi.Profile, error)
+type Deliveries interface {
+	Preview(ctx context.Context, handoff exemodels.DeliveryHandoff) (deliveryapi.PlanView, error)
+	Prepare(ctx context.Context, handoff exemodels.DeliveryHandoff) error
+	Resume(ctx context.Context, attemptID int64) error
 }
 
-type HarnessResolver func(ctx context.Context, harness, model string) (agent.Binary, string, error)
+type HarnessResolver func(ctx context.Context, harness models.Harness, model string) (agent.Binary, string, error)
 
 type Config struct {
+	Store           Store
 	Turns           Turns
 	Runtime         Runtime
 	Mailbox         Mailbox
-	Board           BoardStore
-	Durable         Records
 	Events          *store.EventWriter
-	Agents          Agents
 	Context         *runtime.ContextBuilder
-	Knowledge       runtimeapi.KnowledgeLoader
+	Launcher        *runtime.Launcher
 	Harness         HarnessResolver
 	EvidenceDir     string
-	Heartbeat       time.Duration
 	ProbeTimeout    time.Duration
-	Notify          func(issueID string)
+	Notify          func(issueID int64)
 	Log             logr.Logger
 	MaxReviewRounds int
 	Limits          TurnLimits
 	Tracer          *tracing.Recorder
-	Settings        func(context.Context) (configuration.DesktopSettings, error)
 	Deliveries      Deliveries
-	RolePreferences runtimeapi.RolePreferences
 }
 
-type Service struct {
-	turns          Turns
-	runtime        Runtime
-	mailbox        Mailbox
-	board          BoardStore
-	durable        Records
-	events         *store.EventWriter
-	agents         Agents
-	contextBuilder *runtime.ContextBuilder
-	knowledge      runtimeapi.KnowledgeLoader
-	harness        HarnessResolver
-	evidenceDir    string
-	notify         func(string)
-	log            logr.Logger
-	maxRounds      int
-	limits         TurnLimits
-	heartbeat      time.Duration
-	probeTimeout   time.Duration
-	tracer         *tracing.Recorder
-	settings       func(context.Context) (configuration.DesktopSettings, error)
-	launcher       *runtime.Launcher
-	deliveries     Deliveries
+type service struct {
+	store       Store
+	turns       Turns
+	runtime     Runtime
+	mailbox     Mailbox
+	events      *store.EventWriter
+	builder     *runtime.ContextBuilder
+	launcher    *runtime.Launcher
+	harness     HarnessResolver
+	evidenceDir string
+	notify      func(int64)
+	log         logr.Logger
+	maxRounds   int
+	limits      TurnLimits
+	probe       time.Duration
+	tracer      *tracing.Recorder
+	deliveries  Deliveries
 
 	ctx        context.Context
 	cancel     context.CancelFunc
@@ -127,22 +145,21 @@ type Service struct {
 
 	worktreeMu sync.Mutex
 
-	mu          sync.Mutex
-	executions  map[string]*execution
-	quarantined map[string]workflowapi.Execution
-	closing     bool
+	mu         sync.Mutex
+	executions map[int64]*execution
+	closing    bool
 
-	changedMu         sync.Mutex
-	changedObjectives map[string]struct{}
-	objectiveSignal   chan struct{}
+	changedMu     sync.Mutex
+	changed       map[int64]struct{}
+	changedSignal chan struct{}
 }
 
-func New(ctx context.Context, cfg Config) (*Service, error) {
-	if cfg.Turns == nil || cfg.Runtime == nil || cfg.Mailbox == nil || cfg.Board == nil || cfg.Durable == nil || cfg.Events == nil || cfg.Agents == nil || cfg.Context == nil || cfg.Knowledge == nil || cfg.Harness == nil {
-		return nil, errors.New("issue service requires turns, runtime, mailbox, agents, context builder, knowledge and harness")
+func New(ctx context.Context, cfg Config) (Service, error) {
+	if cfg.Store == nil || cfg.Turns == nil || cfg.Runtime == nil || cfg.Mailbox == nil || cfg.Events == nil || cfg.Context == nil || cfg.Launcher == nil || cfg.Harness == nil {
+		return nil, errors.New("workflow service requires store, turns, runtime, mailbox, events, context builder, launcher and harness")
 	}
 	if !filepath.IsAbs(cfg.EvidenceDir) {
-		return nil, errors.New("issue evidence directory must be absolute")
+		return nil, errors.New("workflow evidence directory must be absolute")
 	}
 	if cfg.MaxReviewRounds <= 0 {
 		cfg.MaxReviewRounds = defaultMaxReviewRounds
@@ -150,59 +167,48 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 	if cfg.ProbeTimeout <= 0 {
 		cfg.ProbeTimeout = 5 * time.Second
 	}
-	if cfg.Heartbeat <= 0 {
-		cfg.Heartbeat = defaultHeartbeat
-	}
 	if cfg.Notify == nil {
-		cfg.Notify = func(string) {}
+		cfg.Notify = func(int64) {}
 	}
-	s := &Service{
-		tracer:         cfg.Tracer,
-		settings:       cfg.Settings,
-		launcher:       runtime.NewLauncher(cfg.Settings, cfg.RolePreferences),
-		deliveries:     cfg.Deliveries,
-		turns:          cfg.Turns,
-		runtime:        cfg.Runtime,
-		mailbox:        cfg.Mailbox,
-		board:          cfg.Board,
-		durable:        cfg.Durable,
-		events:         cfg.Events,
-		agents:         cfg.Agents,
-		contextBuilder: cfg.Context,
-		knowledge:      cfg.Knowledge,
-		harness:        cfg.Harness,
-		evidenceDir:    cfg.EvidenceDir,
-		notify:         cfg.Notify,
-		log:            cfg.Log,
-		maxRounds:      cfg.MaxReviewRounds,
-		limits:         cfg.Limits.withDefaults(),
-		heartbeat:      cfg.Heartbeat,
-		probeTimeout:   cfg.ProbeTimeout,
-		executions:     map[string]*execution{},
-		quarantined:    map[string]workflowapi.Execution{},
-		done:           make(chan struct{}),
+	s := &service{
+		changed:       map[int64]struct{}{},
+		changedSignal: make(chan struct{}, 1),
 
-		changedObjectives: map[string]struct{}{},
-		objectiveSignal:   make(chan struct{}, 1),
+		store:       cfg.Store,
+		turns:       cfg.Turns,
+		runtime:     cfg.Runtime,
+		mailbox:     cfg.Mailbox,
+		events:      cfg.Events,
+		builder:     cfg.Context,
+		launcher:    cfg.Launcher,
+		harness:     cfg.Harness,
+		evidenceDir: cfg.EvidenceDir,
+		notify:      cfg.Notify,
+		log:         cfg.Log,
+		maxRounds:   cfg.MaxReviewRounds,
+		limits:      cfg.Limits.withDefaults(),
+		probe:       cfg.ProbeTimeout,
+		tracer:      cfg.Tracer,
+		deliveries:  cfg.Deliveries,
+		executions:  map[int64]*execution{},
+		done:        make(chan struct{}),
 	}
 	s.ctx, s.cancel = context.WithCancel(ctx)
-	if err := s.restoreExecutions(ctx); err != nil {
+	if err := s.interruptStale(ctx); err != nil {
 		s.cancel()
 		return nil, err
 	}
-	s.mu.Lock()
 	s.workers++
-	s.mu.Unlock()
-	go s.refreshObjectives()
+	go s.publishChanges()
 	return s, nil
 }
 
-func (s *Service) Close(ctx context.Context) error {
+func (s *service) Close(ctx context.Context) error {
 	s.mu.Lock()
 	s.closing = true
 	for _, e := range s.executions {
 		if e.running {
-			e.setCauseLocked(workflowapi.CauseShutdown)
+			e.setCause(models.ExecutionCauseShutdown)
 		}
 	}
 	s.cancel()
@@ -216,9 +222,16 @@ func (s *Service) Close(ctx context.Context) error {
 	}
 }
 
-func (s *Service) closeDoneLocked() {
+func (s *service) closeDoneLocked() {
 	if s.closing && s.workers == 0 && !s.doneClosed {
 		close(s.done)
 		s.doneClosed = true
 	}
+}
+
+func (s *service) finishWorker() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.workers--
+	s.closeDoneLocked()
 }

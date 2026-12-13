@@ -2,6 +2,20 @@ package models
 
 import "time"
 
+const (
+	CurrencyUSD    = "USD"
+	MaxBudgetCents = 100_000_000_00
+)
+
+func DefaultDesktopSettings() DesktopSettings {
+	return DesktopSettings{
+		Currency:          CurrencyUSD,
+		BudgetEnforcement: BudgetEnforcementWarn,
+		NativeProfile:     NativeProfileNative,
+		KnowledgeLoading:  KnowledgeLoadingManifestFirst,
+	}
+}
+
 type BudgetEnforcement string
 
 const (

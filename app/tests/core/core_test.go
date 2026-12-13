@@ -7,18 +7,16 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 	"github.com/go-logr/logr"
-
-	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 
 	storage "github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
@@ -27,52 +25,33 @@ import (
 type fixture struct {
 	t      *testing.T
 	svc    coretest.Services
+	store  *storage.Store
 	db     *sql.DB
 	path   string
-	obj    runtimeapi.CreatedObjective
-	other  runtimeapi.CreatedObjective
-	claude string
-	codex  string
+	obj    coretest.Execution
+	other  coretest.Execution
+	claude int64
+	codex  int64
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "v2.db")
-	db, err := storage.Open(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Errorf("close fixture database: %v", err)
-		}
-	})
-	f := &fixture{t: t, svc: coretest.NewServices(storage.NewStore(db), logr.Discard()), db: db, path: path}
-	wd := t.TempDir()
-	f.obj, err = f.svc.CreateObjective(ctx, runtimeapi.ObjectiveInput{
-		ExecutionUID: coretest.SeedExecution(t, db),
-		Participants: []runtimeapi.ParticipantInput{{Agent: "claude", Role: "Reviewer", Workdir: wd}, {Agent: "codex", Role: "Developer", Workdir: wd}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.other, err = f.svc.CreateObjective(ctx, runtimeapi.ObjectiveInput{
-		ExecutionUID: coretest.SeedExecution(t, db),
-		Participants: []runtimeapi.ParticipantInput{{Agent: "claude", Role: "Developer", Workdir: wd}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.claude = f.obj.Participants["claude-reviewer"]
-	f.codex = f.obj.Participants["codex-developer"]
-	return f
+	f := coretest.New(t)
+	return &fixture{t: t, svc: f.Service, store: f.Store, db: f.DB, path: f.Path, obj: f.Main, other: f.Other, claude: f.Claude, codex: f.Codex}
 }
 
-func (f *fixture) principal(participantID string) (runtimeapi.Principal, runtimeapi.TurnLease) {
+func (f *fixture) input(participantID int64, trigger models.TurnTrigger, prompt string) exemodels.BeginTurnInput {
+	return exemodels.BeginTurnInput{ParticipantID: participantID, AttemptID: f.obj.AttemptID, Trigger: trigger, Prompt: prompt}
+}
+
+func (f *fixture) begin(participantID int64, prompt string) (exemodels.TurnLease, error) {
+	return f.svc.BeginTurn(context.Background(), f.input(participantID, models.TurnTriggerHuman, prompt))
+}
+
+func (f *fixture) principal(participantID int64) (executionapi.Principal, exemodels.TurnLease) {
 	f.t.Helper()
 	ctx := context.Background()
-	l, err := f.svc.BeginTurn(ctx, participantID, runtimeapi.TriggerStart, "start", "bootstrap", agent.Binary{})
+	l, err := f.svc.BeginTurn(ctx, f.input(participantID, models.TurnTriggerStart, "start"))
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -86,38 +65,33 @@ func (f *fixture) principal(participantID string) (runtimeapi.Principal, runtime
 func TestParticipantHandlesAndObjectiveView(t *testing.T) {
 	f := newFixture(t)
 	p, _ := f.principal(f.codex)
-	v, err := f.svc.GetObjective(context.Background(), p)
+	v, err := f.svc.Objective(context.Background(), p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.You.Username != "codex-developer" || len(v.Participants) != 2 || v.ID != f.obj.ID {
+	if v.You.Username != "codex-developer" || len(v.Participants) != 2 || v.Title != "fixture issue" {
 		t.Fatalf("unexpected view: %+v", v)
 	}
 }
 
-func TestFailedObjectiveCreationLeavesNothing(t *testing.T) {
+func TestFailedParticipantSaveLeavesNothing(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if _, err := f.svc.CreateObjective(ctx, runtimeapi.ObjectiveInput{
-		ExecutionUID: "execution-missing",
-		Participants: []runtimeapi.ParticipantInput{{Agent: "claude", Role: "A", Workdir: "/tmp"}},
-	}); !errors.Is(err, erp.NotFound) {
-		t.Fatalf("unknown execution: want not found, got %v", err)
-	}
-	uid := coretest.SeedExecution(t, f.db)
-	_, err := f.svc.CreateObjective(ctx, runtimeapi.ObjectiveInput{
-		ExecutionUID: uid,
-		Participants: []runtimeapi.ParticipantInput{{Agent: "claude", Role: "A", Workdir: "/tmp"}, {Agent: "gemini", Role: "B", Workdir: "/tmp"}},
+	execution := coretest.SeedExecution(t, f.store)
+	known := coretest.SeedAgent(t, f.store, "partial-developer", "Developer", models.HarnessClaude)
+	err := f.store.SaveParticipants(ctx, []models.ExecutionParticipant{
+		{ExecutionID: execution.ID, AgentID: known, Username: "partial-developer", Harness: models.HarnessClaude, Duty: models.DutyAssignee, Workdir: "/tmp"},
+		{ExecutionID: execution.ID, AgentID: 1 << 40, Username: "ghost", Harness: models.HarnessCodex, Duty: models.DutyReviewer, Workdir: "/tmp"},
 	})
-	if !errors.Is(err, erp.InvalidArgument) {
-		t.Fatalf("want invalid argument, got %v", err)
+	if err == nil {
+		t.Fatal("an unknown agent was accepted")
 	}
-	var n int
-	if err := f.db.QueryRow(`SELECT COUNT(*) FROM execution_participants p JOIN executions e ON e.id = p.execution_id WHERE e.uid = ?`, uid).Scan(&n); err != nil {
+	saved, err := f.store.Participants(ctx, execution.ID)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 0 {
-		t.Fatalf("partial objective persisted")
+	if len(saved) != 0 {
+		t.Fatalf("partial participants persisted: %+v", saved)
 	}
 }
 
@@ -131,7 +105,7 @@ func TestSendIsIdempotentAndConflictsOnDifferentContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, err := f.svc.SendMessage(ctx, p, in)
-	if err != nil || b.ID != a.ID || b.Seq != a.Seq || !b.CreatedAt.Equal(a.CreatedAt) {
+	if err != nil || b.ID != a.ID || !b.CreatedAt.Equal(a.CreatedAt) {
 		t.Fatalf("replay must return the original: %v %+v %+v", err, a, b)
 	}
 	in.Body = "different"
@@ -192,10 +166,10 @@ func TestReadMessagesScopeOrderCursorAndPaging(t *testing.T) {
 	if _, err := f.svc.SendMessage(ctx, px, collaborationapi.SendMessageInput{To: "claude-reviewer", Body: "own", IdempotencyKey: "o"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.svc.PostHumanMessage(ctx, f.obj.ID, "codex-developer", "from director", ""); err != nil {
+	if _, err := f.svc.PostHumanMessage(ctx, f.obj.IssueID, "codex-developer", "from director", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.svc.PostHumanMessage(ctx, f.other.ID, "", "other objective", ""); err != nil {
+	if _, err := f.svc.PostHumanMessage(ctx, f.other.IssueID, "", "other objective", ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -203,7 +177,7 @@ func TestReadMessagesScopeOrderCursorAndPaging(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(page.Messages) != 2 || !page.HasMore || page.Messages[0].Body != "m0" || page.Messages[1].Body != "m1" {
+	if len(page.Messages) != 2 || !page.HasMore || page.Messages[0].Content != "m0" || page.Messages[1].Content != "m1" {
 		t.Fatalf("first page: %+v", page)
 	}
 	page, err = f.svc.ReadMessages(ctx, px, collaborationapi.AfterUnread, 10)
@@ -212,7 +186,7 @@ func TestReadMessagesScopeOrderCursorAndPaging(t *testing.T) {
 	}
 	var bodies []string
 	for _, m := range page.Messages {
-		bodies = append(bodies, m.Body)
+		bodies = append(bodies, m.Content)
 	}
 	if fmt.Sprint(bodies) != "[m2 broadcast from director]" || page.HasMore {
 		t.Fatalf("second page: %v has_more=%v", bodies, page.HasMore)
@@ -255,7 +229,7 @@ func TestReadMessagesBoundsOutputWithoutAdvancingPastUnread(t *testing.T) {
 		t.Fatalf("first=%+v err=%v", first, err)
 	}
 	second, err := f.svc.ReadMessages(ctx, px, collaborationapi.AfterUnread, 10)
-	if err != nil || len(second.Messages) != 2 || second.HasMore || second.Messages[0].Seq <= first.NextAfter {
+	if err != nil || len(second.Messages) != 2 || second.HasMore || second.Messages[0].ID <= first.NextAfterID {
 		t.Fatalf("second=%+v err=%v", second, err)
 	}
 }
@@ -279,23 +253,11 @@ func TestTokenLifecycle(t *testing.T) {
 	if stored != 0 {
 		t.Fatal("a token table exists")
 	}
-	if err := f.svc.FinishTurn(ctx, l.TurnID, runtimeapi.TurnOutcome{}); err != nil {
+	if err := f.svc.FinishTurn(ctx, l.TurnID, exemodels.TurnOutcome{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.svc.Authenticate(ctx, l.Token); !errors.Is(err, erp.Unauthenticated) {
 		t.Fatalf("finished turn token must be revoked: %v", err)
-	}
-	admitted, l2 := f.principal(f.codex)
-	f.svc.Runtime.SetClock(func() time.Time { return time.Now().UTC().Add(execruntime.MaxTurnDuration + time.Minute) })
-	if _, err := f.svc.Authenticate(ctx, l2.Token); !errors.Is(err, erp.Unauthenticated) {
-		t.Fatalf("expired token accepted: %v", err)
-	}
-	if _, err := f.svc.GetObjective(ctx, admitted); !errors.Is(err, erp.Unauthenticated) {
-		t.Fatalf("admitted principal could read after expiry: %v", err)
-	}
-	message := collaborationapi.SendMessageInput{To: "claude-reviewer", Body: "late", IdempotencyKey: "late"}
-	if _, err := f.svc.SendMessage(ctx, admitted, message); !errors.Is(err, erp.Unauthenticated) {
-		t.Fatalf("admitted principal could write after expiry: %v", err)
 	}
 }
 
@@ -303,10 +265,10 @@ func TestSingleFlightResumeAndRecovery(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	_, l := f.principal(f.codex)
-	if _, err := f.svc.BeginTurn(ctx, f.codex, runtimeapi.TriggerHuman, "again", "", agent.Binary{}); !errors.Is(err, erp.Conflict) {
+	if _, err := f.begin(f.codex, "again"); !errors.Is(err, erp.Conflict) {
 		t.Fatalf("second concurrent turn: %v", err)
 	}
-	if err := f.svc.RecordNativeSessionID(ctx, l.TurnID, "thread-1"); err != nil {
+	if err := f.svc.RecordNativeSession(ctx, l.TurnID, "thread-1"); err != nil {
 		t.Fatal(err)
 	}
 	n, err := f.svc.RecoverInterrupted(ctx)
@@ -316,14 +278,14 @@ func TestSingleFlightResumeAndRecovery(t *testing.T) {
 	if _, err := f.svc.Authenticate(ctx, l.Token); !errors.Is(err, erp.Unauthenticated) {
 		t.Fatal("interrupted turn token still valid")
 	}
-	if err := f.svc.FinishTurn(ctx, l.TurnID, runtimeapi.TurnOutcome{}); !errors.Is(err, erp.Conflict) {
+	if err := f.svc.FinishTurn(ctx, l.TurnID, exemodels.TurnOutcome{}); !errors.Is(err, erp.Conflict) {
 		t.Fatalf("late result for interrupted turn must be rejected: %v", err)
 	}
-	l2, err := f.svc.BeginTurn(ctx, f.codex, runtimeapi.TriggerHuman, "continue", "NEW BOOTSTRAP", agent.Binary{})
+	l2, err := f.begin(f.codex, "continue")
 	if err != nil || l2.NewSession || l2.NativeSessionID != "thread-1" || l2.SessionID != l.SessionID || l2.Instructions != "" {
 		t.Fatalf("resume lease: %v %+v", err, l2)
 	}
-	if err := f.svc.RecordNativeSessionID(ctx, l2.TurnID, "thread-2"); !errors.Is(err, erp.Conflict) {
+	if err := f.svc.RecordNativeSession(ctx, l2.TurnID, "thread-2"); !errors.Is(err, erp.Conflict) {
 		t.Fatalf("native id must not be silently replaced: %v", err)
 	}
 }
@@ -344,13 +306,13 @@ func TestUsageRecordedOnceWithUnknownsPreserved(t *testing.T) {
 		Raw:                  json.RawMessage(`{"input_tokens":63701}`),
 	}
 	res := agent.TurnResult{Usage: []agent.Usage{u, u}, NativeSessionID: "t"}
-	if err := f.svc.FinishTurn(ctx, l.TurnID, runtimeapi.TurnOutcome{Result: res}); err != nil {
+	if err := f.svc.FinishTurn(ctx, l.TurnID, exemodels.TurnOutcome{Result: res}); err != nil {
 		t.Fatal(err)
 	}
 	var n int
 	var reasoning, cost any
 	var kind string
-	if err := f.db.QueryRow(`SELECT COUNT(*), MAX(reasoning), MAX(cost_usd_estimate), MAX(cost_kind) FROM usage`).Scan(&n, &reasoning, &cost, &kind); err != nil {
+	if err := f.db.QueryRow(`SELECT COUNT(*), MAX(reasoning), MAX(cost_micro_usd), MAX(cost_kind) FROM usage`).Scan(&n, &reasoning, &cost, &kind); err != nil {
 		t.Fatal(err)
 	}
 	if n != 1 || reasoning != nil || cost != nil || kind != "UNKNOWN" {
@@ -378,12 +340,12 @@ func TestResumedClaudeSessionTotalsAreStoredPerTurn(t *testing.T) {
 		PeakContext:          i(56090),
 		Raw:                  json.RawMessage(`{}`),
 	}
-	if err := f.svc.FinishTurn(ctx, first.TurnID, runtimeapi.TurnOutcome{
+	if err := f.svc.FinishTurn(ctx, first.TurnID, exemodels.TurnOutcome{
 		Result: agent.TurnResult{Usage: []agent.Usage{created}, NativeSessionID: first.NativeSessionID},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	second, err := f.svc.BeginTurn(ctx, f.claude, runtimeapi.TriggerHuman, "complete verification", "", agent.Binary{})
+	second, err := f.begin(f.claude, "complete verification")
 	if err != nil || second.SessionID != first.SessionID {
 		t.Fatalf("resume: %v", err)
 	}
@@ -401,32 +363,32 @@ func TestResumedClaudeSessionTotalsAreStoredPerTurn(t *testing.T) {
 		Raw:                  json.RawMessage(`{}`),
 		Turn:                 &agent.TurnTokens{UncachedInput: 8, CacheRead: 241414, CacheWrite: 9320, Output: 2612},
 	}
-	if err := f.svc.FinishTurn(ctx, second.TurnID, runtimeapi.TurnOutcome{
+	if err := f.svc.FinishTurn(ctx, second.TurnID, exemodels.TurnOutcome{
 		Result: agent.TurnResult{Usage: []agent.Usage{resumed}, NativeSessionID: second.NativeSessionID},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	var input, read, write, output, peak int64
 	var cost float64
-	if err := f.db.QueryRow(`SELECT uncached_input, cache_read, cache_write, output, cost_usd_estimate, peak_context FROM usage WHERE turn_id = ?`, second.TurnID).
+	if err := f.db.QueryRow(`SELECT uncached_input, cache_read, cache_write, output, cost_micro_usd / 1e6, peak_context FROM usage WHERE turn_id = ?`, second.TurnID).
 		Scan(&input, &read, &write, &output, &cost, &peak); err != nil {
 		t.Fatal(err)
 	}
-	if input != 8 || read != 241414 || write != 9320 || output != 2612 || math.Abs(cost-(0.02112039-0.01553545)) > 1e-9 {
+	if input != 8 || read != 241414 || write != 9320 || output != 2612 || math.Abs(cost-(0.02112039-0.01553545)) > 2e-6 {
 		t.Fatalf("resumed turn stored %d/%d/%d/%d $%f, want 8/241414/9320/2612 $0.00558494", input, read, write, output, cost)
 	}
 	if peak != 65410 {
 		t.Fatalf("resumed turn peak context = %d, want 65410", peak)
 	}
-	turns, err := f.svc.ListTurns(ctx, f.obj.ID, 10)
+	turns, err := f.store.Turns(ctx, f.obj.ID, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	peaks := map[string]int64{}
+	peaks := map[int64]int64{}
 	for _, turn := range turns {
 		for _, u := range turn.Usage {
 			if u.PeakContext != nil {
-				peaks[turn.TurnID] = *u.PeakContext
+				peaks[turn.ID] = *u.PeakContext
 			}
 		}
 	}
@@ -491,12 +453,12 @@ func TestLostClaudeTurnDoesNotUnsettleTheNextTurn(t *testing.T) {
 				SessionStart:      true,
 			}
 			done := report(spent)
-			if err := f.svc.FinishTurn(ctx, first.TurnID, runtimeapi.TurnOutcome{
+			if err := f.svc.FinishTurn(ctx, first.TurnID, exemodels.TurnOutcome{
 				Result: agent.TurnResult{Usage: []agent.Usage{done}, NativeSessionID: first.NativeSessionID},
 			}); err != nil {
 				t.Fatal(err)
 			}
-			lost, err := f.svc.BeginTurn(ctx, f.claude, runtimeapi.TriggerHuman, "lost", "", agent.Binary{})
+			lost, err := f.begin(f.claude, "lost")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -514,14 +476,14 @@ func TestLostClaudeTurnDoesNotUnsettleTheNextTurn(t *testing.T) {
 			if err := f.svc.RecordLostTurnUsage(ctx, lost.TurnID, []agent.Usage{bound}); err != nil {
 				t.Fatal(err)
 			}
-			retry, err := f.svc.BeginTurn(ctx, f.claude, runtimeapi.TriggerHuman, "retry", "", agent.Binary{})
+			retry, err := f.begin(f.claude, "retry")
 			if err != nil {
 				t.Fatal(err)
 			}
 			total := report(tc.total)
 			total.SessionCumulative = true
 			total.Turn = &agent.TurnTokens{UncachedInput: 20, CacheRead: 200, CacheWrite: 40, Output: 60}
-			if err := f.svc.FinishTurn(ctx, retry.TurnID, runtimeapi.TurnOutcome{
+			if err := f.svc.FinishTurn(ctx, retry.TurnID, exemodels.TurnOutcome{
 				Result: agent.TurnResult{Usage: []agent.Usage{total}, NativeSessionID: retry.NativeSessionID},
 			}); err != nil {
 				t.Fatal(err)
@@ -529,7 +491,7 @@ func TestLostClaudeTurnDoesNotUnsettleTheNextTurn(t *testing.T) {
 			var input, output int64
 			var coverage string
 			var cost any
-			if err := f.db.QueryRow(`SELECT uncached_input, output, coverage, ROUND(cost_usd_estimate, 6) FROM usage WHERE turn_id = ?`, retry.TurnID).Scan(&input, &output, &coverage, &cost); err != nil {
+			if err := f.db.QueryRow(`SELECT uncached_input, output, coverage, ROUND(cost_micro_usd / 1e6, 6) FROM usage WHERE turn_id = ?`, retry.TurnID).Scan(&input, &output, &coverage, &cost); err != nil {
 				t.Fatal(err)
 			}
 			if input != 20 || output != 60 || coverage != tc.coverage || cost != tc.cost {
@@ -553,6 +515,9 @@ func TestReopenPreservesOrderingAndCursor(t *testing.T) {
 	if _, err := f.svc.ReadMessages(ctx, px, collaborationapi.AfterUnread, 1); err != nil {
 		t.Fatal(err)
 	}
+	if err := f.svc.RecordNativeSession(ctx, lx.TurnID, codexThread); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -570,7 +535,7 @@ func TestReopenPreservesOrderingAndCursor(t *testing.T) {
 	if n, err := svc.RecoverInterrupted(ctx); err != nil || n != 2 {
 		t.Fatalf("expected both running turns interrupted, got %d", n)
 	}
-	l, err := svc.BeginTurn(ctx, f.codex, runtimeapi.TriggerHuman, "resume", "", agent.Binary{})
+	l, err := svc.BeginTurn(ctx, f.input(f.codex, models.TurnTriggerHuman, "resume"))
 	if err != nil || l.SessionID != lx.SessionID {
 		t.Fatalf("resume after reopen: %v", err)
 	}
@@ -579,15 +544,15 @@ func TestReopenPreservesOrderingAndCursor(t *testing.T) {
 		t.Fatal(err)
 	}
 	page, err := svc.ReadMessages(ctx, p, collaborationapi.AfterUnread, 10)
-	if err != nil || len(page.Messages) != 1 || page.Messages[0].Body != "two" {
+	if err != nil || len(page.Messages) != 1 || page.Messages[0].Content != "two" {
 		t.Fatalf("after reopen: %v %+v", err, page)
 	}
 	c, err := svc.SendMessage(ctx, p, collaborationapi.SendMessageInput{To: "claude-reviewer", Body: "three", IdempotencyKey: "3"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Seq <= page.Messages[0].Seq {
-		t.Fatalf("sequence went backwards: %d <= %d", c.Seq, page.Messages[0].Seq)
+	if c.ID <= page.Messages[0].ID {
+		t.Fatalf("sequence went backwards: %d <= %d", c.ID, page.Messages[0].ID)
 	}
 }
 
@@ -595,13 +560,13 @@ func TestMutationsRevalidateTheLiveTurn(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	p, l := f.principal(f.codex)
-	if err := f.svc.FinishTurn(ctx, l.TurnID, runtimeapi.TurnOutcome{Result: agent.TurnResult{Interrupted: true}}); err != nil {
+	if err := f.svc.FinishTurn(ctx, l.TurnID, exemodels.TurnOutcome{Result: agent.TurnResult{Interrupted: true}}); err != nil {
 		t.Fatal(err)
 	}
 	checks := map[string]error{}
 	_, checks["send"] = f.svc.SendMessage(ctx, p, collaborationapi.SendMessageInput{To: "claude-reviewer", Body: "late", IdempotencyKey: "late"})
 	_, checks["read"] = f.svc.ReadMessages(ctx, p, collaborationapi.AfterUnread, 10)
-	_, checks["objective"] = f.svc.GetObjective(ctx, p)
+	_, checks["objective"] = f.svc.Objective(ctx, p)
 	for name, err := range checks {
 		if !errors.Is(err, erp.Unauthenticated) {
 			t.Errorf("%s after turn end: want erp.Unauthenticated, got %v", name, err)

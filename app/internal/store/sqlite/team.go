@@ -3,123 +3,77 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
+	"time"
 
-	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
-
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+	api "github.com/anvh2/agentic-engineering/app/api/team"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func (s *Store) TeamAgents(ctx context.Context) ([]teamapi.Profile, error) {
-	return s.teamAgents(ctx, team.AgentActive)
+const runningPhases = `('PREPARING','RUNNING','STOPPING','ACCEPTING')`
+
+func (s *Store) Agent(ctx context.Context, id int64) (models.Agent, error) {
+	var agent models.Agent
+	err := models.NewAgentQuerySet(ctx, s.orm).IDEq(id).One(&agent)
+	return agent, missing(err)
 }
 
-func (s *Store) InactiveTeamAgents(ctx context.Context) ([]teamapi.Profile, error) {
-	return s.teamAgents(ctx, team.AgentInactive)
+func (s *Store) AgentWithRole(ctx context.Context, id int64) (api.Agent, error) {
+	agent, err := s.Agent(ctx, id)
+	if err != nil {
+		return api.Agent{}, err
+	}
+	role, err := s.Role(ctx, agent.RoleID)
+	if err != nil {
+		return api.Agent{}, err
+	}
+	return api.Agent{Agent: agent, Role: role}, nil
 }
 
-func (s *Store) teamAgents(ctx context.Context, status team.AgentStatus) ([]teamapi.Profile, error) {
-	var agents []team.Agent
-	if err := team.NewAgentQuerySet(ctx, s.orm).StatusEq(status).OrderAscByID().All(&agents); err != nil {
+func (s *Store) Agents(ctx context.Context, status models.AgentStatus) ([]api.Agent, error) {
+	var (
+		agents []models.Agent
+		roles  []models.Role
+	)
+	if err := models.NewAgentQuerySet(ctx, s.orm).StatusEq(status).OrderAscByID().All(&agents); err != nil {
 		return nil, err
 	}
-	profiles := make([]teamapi.Profile, 0, len(agents))
+	if err := models.NewRoleQuerySet(ctx, s.orm).All(&roles); err != nil {
+		return nil, err
+	}
+	byID := make(map[int64]models.Role, len(roles))
+	for _, role := range roles {
+		byID[role.ID] = role
+	}
+	out := make([]api.Agent, 0, len(agents))
 	for _, agent := range agents {
-		profile, err := profileOf(agent)
-		if err != nil {
-			return nil, err
-		}
-		profiles = append(profiles, profile)
+		out = append(out, api.Agent{Agent: agent, Role: byID[agent.RoleID]})
 	}
-	return profiles, nil
+	return out, nil
 }
 
-func profileOf(agent team.Agent) (teamapi.Profile, error) {
-	profile := teamapi.Profile{
-		ID:            agent.UID,
-		Name:          agent.Name,
-		Username:      agent.Username,
-		Role:          agent.Role,
-		Harness:       agent.Harness,
-		Model:         agent.Model,
-		Effort:        agent.Effort,
-		KnowledgeRoot: agent.KnowledgeRoot,
+func (s *Store) SaveAgent(ctx context.Context, agent models.Agent) (int64, error) {
+	now := time.Now().UTC()
+	agent.UpdatedAt = now
+	if agent.ID == 0 {
+		agent.CreatedAt = now
+		return agent.ID, agentConflict(agent.Create(s.orm.WithContext(ctx)))
 	}
-	if err := json.Unmarshal([]byte(agent.Languages), &profile.Languages); err != nil {
-		return teamapi.Profile{}, fmt.Errorf("decode Team languages: %w", err)
+	if _, err := s.Agent(ctx, agent.ID); err != nil {
+		return 0, err
 	}
-	if err := json.Unmarshal([]byte(agent.Assigned), &profile.Assigned); err != nil {
-		return teamapi.Profile{}, fmt.Errorf("decode Team assignments: %w", err)
-	}
-	if err := json.Unmarshal([]byte(agent.AssignedGroups), &profile.AssignedGroups); err != nil {
-		return teamapi.Profile{}, fmt.Errorf("decode Team group assignments: %w", err)
-	}
-	return profile, nil
+	columns := []string{"username", "name", "role_id", "harness", "model", "effort", "metadata", "updated_at"}
+	err := s.orm.WithContext(ctx).Model(&agent).Select(columns).Updates(&agent).Error
+	return agent.ID, agentConflict(err)
 }
 
-func (s *Store) SaveTeamAgents(ctx context.Context, profiles []teamapi.Profile) error {
-	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		for _, profile := range profiles {
-			if err := saveTeamAgent(ctx, tx, profile); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
-var replaceAgent = clause.OnConflict{
-	Columns: []clause.Column{{Name: "uid"}},
-	DoUpdates: clause.AssignmentColumns([]string{"username", "name", "role", "harness", "model", "knowledge_root",
-		"languages", "assigned", "assigned_groups", "effort", "updated_at"}),
-}
-
-func saveTeamAgent(ctx context.Context, tx *sql.Tx, profile teamapi.Profile) error {
-	profile.Languages = append([]string{}, profile.Languages...)
-	profile.Assigned = append([]string{}, profile.Assigned...)
-	profile.AssignedGroups = append([]string{}, profile.AssignedGroups...)
-	if !validUID(profile.ID) {
-		if _, err := agentKey(ctx, bind(tx), profile.ID); errors.Is(err, store.ErrMissing) {
-			return store.ErrStale
-		} else if err != nil {
-			return fmt.Errorf("check existing legacy agent: %w", err)
-		}
-	}
-	languages, err := json.Marshal(profile.Languages)
-	if err != nil {
-		return err
-	}
-	assigned, err := json.Marshal(profile.Assigned)
-	if err != nil {
-		return err
-	}
-	assignedGroups, err := json.Marshal(profile.AssignedGroups)
-	if err != nil {
-		return err
-	}
-	agent := team.Agent{
-		UID:            profile.ID,
-		Username:       profile.Username,
-		Name:           profile.Name,
-		Role:           profile.Role,
-		Harness:        profile.Harness,
-		Model:          profile.Model,
-		Effort:         profile.Effort,
-		KnowledgeRoot:  profile.KnowledgeRoot,
-		Languages:      string(languages),
-		Assigned:       string(assigned),
-		AssignedGroups: string(assignedGroups),
-		UpdatedAt:      utcNow(),
-	}
-	err = agent.Create(bind(tx).WithContext(ctx).Clauses(replaceAgent).Omit("id", "status"))
+func agentConflict(err error) error {
 	var constraint *sqlite.Error
 	if errors.As(err, &constraint) && constraint.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE {
 		return store.ErrUsernameTaken
@@ -127,69 +81,48 @@ func saveTeamAgent(ctx context.Context, tx *sql.Tx, profile teamapi.Profile) err
 	return err
 }
 
-const runningPhases = `('PREPARING','IMPLEMENTING','REVIEWING','REVISING','RESPONDING','STOPPING','ACCEPTING')`
-
-func (s *Store) SetTeamAgentActive(ctx context.Context, uid string, active bool) error {
+func (s *Store) SetAgentStatus(ctx context.Context, id int64, status models.AgentStatus) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		id, err := agentKey(ctx, bind(tx), uid)
-		if err != nil {
+		if _, err := s.Agent(ctx, id); err != nil {
 			return err
 		}
-		status := team.AgentActive
-		if !active {
-			status = team.AgentInactive
+		if status == models.AgentStatusInactive {
 			if err := requireIdle(ctx, tx, id); err != nil {
 				return err
 			}
 		}
-		return team.NewAgentQuerySet(ctx, bind(tx)).IDEq(id).GetUpdater().SetStatus(status).SetUpdatedAt(utcNow()).Update()
+		return models.NewAgentQuerySet(ctx, bind(tx)).IDEq(id).GetUpdater().SetStatus(status).SetUpdatedAt(time.Now().UTC()).Update()
 	})
 }
 
-func (s *Store) DeleteTeamAgent(ctx context.Context, uid string) error {
+func (s *Store) DeleteAgent(ctx context.Context, id int64) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		id, err := agentKey(ctx, bind(tx), uid)
-		if err != nil {
+		if _, err := s.Agent(ctx, id); err != nil {
 			return err
 		}
 		if err := requireIdle(ctx, tx, id); err != nil {
 			return err
 		}
 		var referenced int
-		if err := tx.QueryRowContext(ctx, `SELECT
+		err := tx.QueryRowContext(ctx, `SELECT
 			(SELECT count(*) FROM issues WHERE assignee_id = ?1 OR reviewer_id = ?1) +
-			(SELECT count(*) FROM execution_participants WHERE agent_id = ?2) +
-			(SELECT count(*) FROM conversations WHERE ref_source = 'AGENT' AND ref_id = ?2)`, id, uid).Scan(&referenced); err != nil {
+			(SELECT count(*) FROM execution_participants WHERE agent_id = ?1) +
+			(SELECT count(*) FROM conversations WHERE type = 'AGENT' AND ref_id = ?2)`, id, strconv.FormatInt(id, 10)).Scan(&referenced)
+		if err != nil {
 			return fmt.Errorf("count agent references: %w", err)
 		}
 		if referenced > 0 {
 			return store.ErrAgentReferenced
 		}
-		err = team.NewAgentQuerySet(ctx, bind(tx)).IDEq(id).Delete()
-		var constraint *sqlite.Error
-		if errors.As(err, &constraint) && constraint.Code()&0xff == sqlite3.SQLITE_CONSTRAINT {
-			return store.ErrAgentReferenced
-		}
-		return err
+		return models.NewAgentQuerySet(ctx, bind(tx)).IDEq(id).Delete()
 	})
-}
-
-func agentKey(ctx context.Context, db *gorm.DB, uid string) (int64, error) {
-	var agent team.Agent
-	err := team.NewAgentQuerySet(ctx, db).UIDEq(uid).One(&agent)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return 0, store.ErrMissing
-	}
-	if err != nil {
-		return 0, fmt.Errorf("find agent: %w", err)
-	}
-	return agent.ID, nil
 }
 
 func requireIdle(ctx context.Context, tx *sql.Tx, id int64) error {
 	var running int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM executions e JOIN issues i ON i.id = e.issue_id
-		WHERE e.phase IN `+runningPhases+` AND (i.assignee_id = ?1 OR i.reviewer_id = ?1)`, id).Scan(&running); err != nil {
+	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM executions e JOIN issues i ON i.id = e.issue_id
+		WHERE e.phase IN `+runningPhases+` AND (i.assignee_id = ?1 OR i.reviewer_id = ?1)`, id).Scan(&running)
+	if err != nil {
 		return fmt.Errorf("check agent executions: %w", err)
 	}
 	if running > 0 {
@@ -198,21 +131,41 @@ func requireIdle(ctx context.Context, tx *sql.Tx, id int64) error {
 	return nil
 }
 
-func (s *Store) TeamAgentActivity(ctx context.Context) ([]teamapi.AgentActivity, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT a.uid, count(*), max(coalesce(t.ended_at, t.started_at))
+var storedTimeLayouts = []string{"2006-01-02 15:04:05.999999999 -0700 MST", "2006-01-02 15:04:05.999999999-07:00", "2006-01-02 15:04:05.999999999", time.RFC3339Nano}
+
+func parseStoredTime(value string) (time.Time, error) {
+	var parseErr error
+	for _, layout := range storedTimeLayouts {
+		parsed, err := time.Parse(layout, value)
+		if err == nil {
+			return parsed.UTC(), nil
+		}
+		parseErr = err
+	}
+	return time.Time{}, parseErr
+}
+
+func (s *Store) AgentActivity(ctx context.Context) ([]api.Activity, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT p.agent_id, count(*), max(coalesce(t.ended_at, t.created_at))
 		FROM execution_turns t JOIN execution_sessions se ON se.id = t.session_id
-		JOIN execution_participants p ON p.id = se.participant_id JOIN agents a ON a.uid = p.agent_id
-		GROUP BY a.uid ORDER BY a.uid`)
+		JOIN execution_participants p ON p.id = se.participant_id
+		GROUP BY p.agent_id ORDER BY p.agent_id`)
 	if err != nil {
 		return nil, err
 	}
-	result := []teamapi.AgentActivity{}
+	activity := []api.Activity{}
 	for rows.Next() {
-		var activity teamapi.AgentActivity
-		if err := rows.Scan(&activity.AgentID, &activity.Runs, &activity.LastActive); err != nil {
+		var (
+			row  api.Activity
+			last string
+		)
+		if err := rows.Scan(&row.AgentID, &row.Runs, &last); err != nil {
 			return nil, finishRows(rows, "close Team activity rows", err)
 		}
-		result = append(result, activity)
+		if row.LastActive, err = parseStoredTime(last); err != nil {
+			return nil, finishRows(rows, "read Team activity time", err)
+		}
+		activity = append(activity, row)
 	}
-	return result, finishRows(rows, "close Team activity rows", rows.Err())
+	return activity, finishRows(rows, "close Team activity rows", rows.Err())
 }

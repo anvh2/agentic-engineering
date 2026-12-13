@@ -11,7 +11,8 @@ import (
 	"strings"
 	"time"
 
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/harness"
 )
 
 func CodexArgs(spec TurnSpec) ([]string, error) {
@@ -45,7 +46,7 @@ func CodexArgs(spec TurnSpec) ([]string, error) {
 		args = append(args, "--model", spec.Model)
 	}
 	if spec.Effort != "" {
-		if err := team.ValidateEffort(team.HarnessCodex, spec.Effort); err != nil {
+		if err := harness.ValidateEffort(models.HarnessCodex, spec.Effort); err != nil {
 			return nil, err
 		}
 		args = append(args, "-c", "model_reasoning_effort="+strconv.Quote(spec.Effort))

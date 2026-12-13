@@ -8,9 +8,10 @@ import (
 	"testing"
 	"time"
 
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+	"github.com/anvh2/agentic-engineering/app/api/observability"
+	tracerapi "github.com/anvh2/agentic-engineering/app/api/tracer"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer"
-	tracerapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -35,7 +36,7 @@ func TestRound2ContextEvidenceSurvivesRealDuckDBWithoutPromptText(t *testing.T) 
 	}
 	defer func() { _ = recorder.Close(t.Context()) }()
 
-	f, run := runScenario(t, "round2-revision", execfixture.Options{Description: testCriteria, Tracer: recorder}, workflowapi.PhaseInReview)
+	f, run := runScenario(t, "round2-revision", execfixture.Options{Description: testCriteria, Tracer: recorder}, models.ExecutionPhaseInReview)
 	requireNoViolations(t, run)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatalf("every fragment of a healthy run must be persisted: %v", err)
@@ -59,7 +60,7 @@ func TestRound2ContextEvidenceSurvivesRealDuckDBWithoutPromptText(t *testing.T) 
 	}
 
 	tot := attempt.Totals
-	if tot.UncachedInputTokens == nil || *tot.UncachedInputTokens != 1910 || tot.CacheReadTokens == nil || *tot.CacheReadTokens != 2300 ||
+	if tot.UncachedUncachedInput == nil || *tot.UncachedUncachedInput != 1910 || tot.CacheReadTokens == nil || *tot.CacheReadTokens != 2300 ||
 		tot.OutputTokens == nil || *tot.OutputTokens != 540 || !tot.Simulated {
 		t.Fatalf("usage totals must equal the fixture's per-turn figures and be simulated: %+v", tot)
 	}

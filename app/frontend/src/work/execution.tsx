@@ -23,7 +23,7 @@ export function ExecutionStatus({issue,run,state,notice,onInspectEvidence}:{issu
  const [confirmFresh,setConfirmFresh]=useState("");
  const budget=budgetStatus(run?.runs??[],state.settings.budgetCents);
  const attempt=totals((run?.runs??[]).filter(r=>r.current));
- const summary=(run?.activity??[]).filter(a=>a.kind==="summary").at(-1);
+ const summary=(run?.messages??[]).filter(m=>m.from==="system").at(-1);
  const phase=run?.phase??"";
  const manual=manualCompletion(issue);
  const retry=issue.status!=="DONE"&&(phase==="FAILED"||phase==="STOPPED"||phase==="INTERRUPTED");
@@ -49,7 +49,7 @@ export function ExecutionStatus({issue,run,state,notice,onInspectEvidence}:{issu
   {budget&&<small className={budget.exceeded?"wk-error":undefined}>{budget.exceeded?"Over budget: ":"Budget: "}{money(budget.spent)} of {money(budget.limit)} estimated{budget.costRuns<budget.runs?` (cost reported by ${budget.costRuns} of ${budget.runs} runs)`:""}</small>}
   {!budget&&state.settings.budgetCents>0&&Boolean(run?.runs?.length)&&<small>Budget: {money(state.settings.budgetCents/100)} limit; no run reported a cost</small>}
   {attempt.runs>0&&<small data-attempt-usage title={usageNote}>This attempt · Non-cache-read tokens: {nonCacheReadTokens(attempt)}{partialRuns(attempt.nonCacheReadRuns,attempt.runs)} · Peak request context: {tokens(attempt.peakContext)}{partialRuns(attempt.peakRuns,attempt.runs)} · Cache hit rate: {cacheShare(attempt)} · Est. cost: {money(attempt.cost)}{partialRuns(attempt.costRuns,attempt.runs)}</small>}
-  {summary&&<details data-execution-summary><summary>Execution summary</summary><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{summary.text}</p></details>}
+  {summary&&<details data-execution-summary><summary>Execution summary</summary><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{summary.body}</p></details>}
   {retry&&<label style={{display:"grid",gap:6}}><small>Retry guidance (optional)</small><textarea aria-label="Retry guidance" placeholder="Add guidance for the next attempt…" rows={2} value={guidance} onChange={event=>setGuidance(event.target.value)} style={fieldStyle}/></label>}
   {phase==="IN_REVIEW"&&<label style={{display:"grid",gap:6}}><small>Note to the assignee or for acceptance</small><textarea aria-label="Acceptance note" placeholder="Required to request changes; optional when accepting…" rows={2} value={note} onChange={e=>setNote(e.target.value)} style={fieldStyle}/></label>}
   <div className="wk-run-actions" style={{display:"flex",gap:6,alignItems:"center"}}>
@@ -92,8 +92,8 @@ export function AgentLog({run,duty,children}:{run?:Execution;duty:"assignee"|"re
    {!runs.length&&<p className="wk-unavailable">{(run?.runs??[]).length?"No matching turns for this member.":"No native run yet."}</p>}
    {history.map((r,i)=><details className="wk-run" key={r.turnId}>
     <summary><span>#{i+1} {r.purpose}{!r.current&&<small> · {r.attempt>0?`attempt ${r.attempt}`:"attempt unknown"}</small>}</span><small className="wk-run-state" data-state={stateKey(r.state)}>{turnLabel(run!,r)}</small></summary>
-    <small>{r.harness} · started {time(r.startedAt)}{r.endedAt?` · ${Math.max(0,Math.round((+new Date(r.endedAt)-+new Date(r.startedAt))/1000))}s`:""} · {r.events} events</small>
-    <small>Context: {r.context?.injectedBootstrapBytes ?? "Unknown"} bootstrap bytes injected · {r.context?.phasePromptBytes ?? "Unknown"} prompt bytes · {r.context?.nativeRequests ?? "Unknown"} observed requests · {r.context?.nativeToolCalls ?? "Unknown"} tool calls · {r.context?.mcpResponseBytes ?? "Unknown"} MCP response bytes · {r.context?.knowledgeReads ?? "Unknown"} observed knowledge reads</small>
+    <small>{r.harness} · started {time(r.startedAt)}{r.endedAt?` · ${Math.max(0,Math.round((+new Date(r.endedAt)-+new Date(r.startedAt))/1000))}s`:""}</small>
+    <small>Context: {r.context?.knowledgeBytes ?? "Unknown"} knowledge bytes · {r.context?.injectedDocuments ?? "Unknown"} documents injected · {r.context?.availableDocuments ?? "Unknown"} available</small>
     {(r.usage??[]).length?r.usage.map((u,k)=><small key={k}>{u.model||"Model unavailable"}: {tokens(u.uncachedInput)} uncached · {tokens(u.cacheRead)} cache read · {tokens(u.cacheWrite)} cache creation · {tokens(u.outputTokens)} out · {tokens(u.reasoning)} reasoning · {tokens(u.peakContext)} peak request context · <span title={cumulativeNote}>{u.inputTokens!=null&&u.outputTokens!=null?tokens(u.inputTokens+u.outputTokens):"Unavailable"} cumulative processed</span> · {money(u.costUsd)} API estimate</small>):<small>Token usage and cost: Unavailable</small>}
     <small>Knowledge {r.knowledgeVersion||"Unavailable"} · Turn {r.turnId}</small>
     {r.nativeSessionId&&<small>Native session {r.nativeSessionId}</small>}
@@ -118,15 +118,6 @@ function DeliveryNote({repository,accepted}:{repository:Execution["repositories"
  return <small>{note}{apply&&<> Apply: <code>git -C {repository.path} cherry-pick {repository.snapshotCommit}</code></>}</small>;
 }
 
-function commandTelemetryLabel(state:string,recovered?:number,reason?:string){
- switch(state){
-  case "STREAM_COMPLETE":return "complete: the native stream and the Codex session record agree";
-  case "RECONCILED":return `${recovered??0} command(s) the native stream omitted were recovered from the Codex session record`;
-  case "PARTIAL":return `partial: ${reason||"a batched call could not be matched to its results"}`;
-  case "UNAVAILABLE":return `not verifiable: ${reason||"no Codex session record"}; commands inside batched calls cannot be ruled out`;
-  default:return state;
- }
-}
 export function Evidence({run}:{run?:Execution}){
  const [selection,setSelection]=useState({issueId:"",turnId:""});
  const turns=run?.runs??[];
@@ -157,7 +148,7 @@ export function Evidence({run}:{run?:Execution}){
    <details className="wk-evidence-group"><summary style={{display:"flex",alignItems:"center",gap:10,minHeight:36,cursor:"pointer",listStyle:"none"}}><Terminal size={15} style={{flexShrink:0,opacity:.65}}/><span style={{flex:1,minWidth:0}}>Observed commands</span><small>{commands.length}</small><ChevronRight className="wk-disclosure" size={14}/></summary>
    <small>From native harness events. Exit status is that of the whole shell command.</small>
    {!commands.length&&<small>No observed commands for this selection.</small>}
-   {selected&&<section><strong>Native turn evidence</strong><small>Turn {selected.turnId}</small>{selected.nativeSessionId&&<small>Native session {selected.nativeSessionId}</small>}{selected.commandTelemetry&&<small>Command evidence: {commandTelemetryLabel(selected.commandTelemetry,selected.commandsReconciled,selected.commandTelemetryReason)}</small>}{selected.evidencePath?<small>Events: {selected.evidencePath} · SHA-256 {short(selected.evidenceSha256)}</small>:<small>No native evidence path reported.</small>}</section>}
+   {selected&&<section><strong>Native turn evidence</strong><small>Turn {selected.turnId}</small>{selected.nativeSessionId&&<small>Native session {selected.nativeSessionId}</small>}{selected.evidencePath?<small>Events: {selected.evidencePath} · SHA-256 {short(selected.evidenceSha256)}</small>:<small>No native evidence path reported.</small>}</section>}
    {!commands.some(c=>c.test)&&<p className="wk-unavailable">No test command observed.</p>}
    {commands.map((c,i)=><details className="wk-command" key={i}>
     <summary><span>{c.test&&<b>Test </b>}{c.agentName}: <code>{c.command}</code>{c.source==="codex-rollout"&&<small title="The native stream did not report this command; it was recovered from Codex's own session record."> · recovered from the Codex session record{c.batchSize?` (command ${(c.batchIndex??0)+1} of ${c.batchSize} in one batched call)`:""}</small>}</span><small className="wk-run-state" data-state={c.failed?"failed":c.succeeded?"succeeded":"unknown"}>{c.background?"background":c.exitCode!=null?"exit "+c.exitCode:c.failed?"failed":c.succeeded?"succeeded":"not observed"}</small></summary>
@@ -168,7 +159,7 @@ export function Evidence({run}:{run?:Execution}){
    {summary?<pre>{summary}</pre>:<small>No submission yet.</small>}
    </details>
    <details className="wk-evidence-group"><summary style={{display:"flex",alignItems:"center",gap:10,minHeight:36,cursor:"pointer",listStyle:"none"}}><FileText size={15} style={{flexShrink:0,opacity:.65}}/><span style={{flex:1,minWidth:0}}>Independent review</span><small>{reviews.length}</small><ChevronRight className="wk-disclosure" size={14}/></summary>
-   {reviews.length?reviews.map(r=><section key={r.id}><strong>{r.verdict.toUpperCase()==="APPROVED"?"Approved":"Changes requested"} · @{r.reviewer}</strong><small>{time(r.created_at)}</small><pre>{r.summary}</pre><small>Reviewer verification</small><pre>{r.verification}</pre></section>):<small>No verdict yet.</small>}
+   {reviews.length?reviews.map(r=><section key={r.id}><strong>{r.verdict.toUpperCase()==="APPROVED"?"Approved":"Changes requested"} · @{r.reviewer}</strong><small>{time(r.createdAt)}</small><pre>{r.summary}</pre><small>Reviewer verification</small><pre>{r.verification}</pre></section>):<small>No verdict yet.</small>}
    </details>
   </div>}
  </section>;
@@ -179,14 +170,14 @@ import {turnLabel} from "../services/activity-status";
 type Item={at:string;key:string;actor:string;text:string;block:boolean;review?:ParsedReview};
 
 export function Timeline({issue,run,tab}:{issue:Issue;run?:Execution;tab:string}){
- const names:Record<string,string>={human:"You",system:"System"};
+ const names:Record<string,string>={human:"You"};
  for(const a of run?[run.assignee,run.reviewer]:[])names[a.username]=a.name;
  const name=(handle:string)=>names[handle]??handle;
  const created:Item={at:issue.createdAt??"",key:"created",actor:"You",text:"created this issue",block:false};
  const comments:Item[]=(issue.comments??[]).map((c,i)=>({at:c.at,key:"c"+i,actor:"You",text:c.body,block:true}));
- const activity:Item[]=(run?.activity??[]).filter(a=>a.kind!=="comment").map(a=>({at:a.at,key:"a"+a.seq,actor:a.actor,text:a.text,block:false}));
+ const activity:Item[]=(run?.messages??[]).filter(m=>m.from==="system").map(m=>({at:m.at,key:"a"+m.seq,actor:"System",text:m.body,block:false}));
  const message=(m:Execution["messages"][number]):Item=>({at:m.at,key:"m"+m.seq,actor:`${name(m.from)} → ${m.to?name(m.to):"everyone"}`,text:m.body,block:true,review:parseReviewMessage(m.body)});
- const messages=run?.messages??[];
+ const messages=(run?.messages??[]).filter(m=>m.from!=="system");
  const history:Item[]=(issue.history??[]).map((change,i)=>({at:change.at,key:"status"+i,...historyLine(change),block:false}));
  activity.push(...history);
  let items:Item[];

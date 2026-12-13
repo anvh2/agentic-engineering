@@ -2,14 +2,14 @@ package desktop
 
 import (
 	"context"
-	"errors"
 
+	tracerapi "github.com/anvh2/agentic-engineering/app/api/tracer"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
-	tracerapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer/api"
 )
 
 type TraceService interface {
-	GetExecutionTrace(ctx context.Context, issueID string, attempt int) (tracerapi.View, error)
+	GetExecutionTrace(ctx context.Context, issueID int64, attempt int) (tracerapi.View, error)
+	ListAttemptSummaries(ctx context.Context, issueID int64) ([]tracerapi.AttemptSummary, error)
 }
 
 type ExecutionTracer struct {
@@ -17,7 +17,11 @@ type ExecutionTracer struct {
 	ready   func() (TraceService, error)
 }
 
-func (t *ExecutionTracer) ListAttemptSummaries(issueID string) ([]tracerapi.AttemptSummary, error) {
+func NewExecutionTracer(session *Session, ready func() (TraceService, error)) *ExecutionTracer {
+	return &ExecutionTracer{session: session, ready: ready}
+}
+
+func (t *ExecutionTracer) ListAttemptSummaries(issueID int64) ([]tracerapi.AttemptSummary, error) {
 	ctx, err := t.session.get()
 	if err != nil {
 		return nil, err
@@ -26,21 +30,11 @@ func (t *ExecutionTracer) ListAttemptSummaries(issueID string) ([]tracerapi.Atte
 	if err != nil {
 		return nil, err
 	}
-	reader, ok := service.(interface {
-		ListAttemptSummaries(context.Context, string) ([]tracerapi.AttemptSummary, error)
-	})
-	if !ok {
-		return nil, errors.New("trace summaries unavailable")
-	}
-	rows, err := reader.ListAttemptSummaries(ctx, issueID)
+	rows, err := service.ListAttemptSummaries(ctx, issueID)
 	return rows, workflow.PublicError(err)
 }
 
-func NewExecutionTracer(session *Session, ready func() (TraceService, error)) *ExecutionTracer {
-	return &ExecutionTracer{session: session, ready: ready}
-}
-
-func (t *ExecutionTracer) GetExecutionTrace(issueID string, attempt int) (tracerapi.View, error) {
+func (t *ExecutionTracer) GetExecutionTrace(issueID int64, attempt int) (tracerapi.View, error) {
 	ctx, err := t.session.get()
 	if err != nil {
 		return tracerapi.View{}, err

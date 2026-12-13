@@ -19,10 +19,10 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
-	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
 	"github.com/go-logr/logr"
 )
 

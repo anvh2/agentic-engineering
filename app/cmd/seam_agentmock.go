@@ -9,10 +9,11 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
 	"github.com/anvh2/agentic-engineering/app/internal/service/delivery"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 )
 
 var mockAdapters []execruntime.Adapter
@@ -40,10 +41,10 @@ func (refusedChat) Run(context.Context, acpclient.Prompt, func(acpclient.Update)
 
 func (refusedChat) Close() error { return nil }
 
-func harnessResolver(*nativeTeam) func(context.Context, string, string) (agent.Binary, string, error) {
-	return func(_ context.Context, harness, model string) (agent.Binary, string, error) {
+func harnessResolver(*nativeTeam) workflow.HarnessResolver {
+	return func(_ context.Context, harness models.Harness, model string) (agent.Binary, string, error) {
 		kind := agent.Claude
-		if harness == teammodel.HarnessCodex {
+		if harness == models.HarnessCodex {
 			kind = agent.Codex
 		}
 		if model == "Default" {

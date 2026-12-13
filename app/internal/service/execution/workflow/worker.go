@@ -5,85 +5,75 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"time"
 
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	observability "github.com/anvh2/agentic-engineering/app/api/observability"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
-
-	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func (s *Service) Stop(issueID string) (workflowapi.Execution, error) {
-	if err := s.readable(issueID); err != nil {
-		return workflowapi.Execution{}, err
-	}
+func (s *service) Stop(ctx context.Context, issueID int64) (executionapi.Execution, error) {
+	logger := s.log.WithName("Workflow.Stop").WithValues("issue_id", issueID)
+	var none executionapi.Execution
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	e := s.executions[issueID]
-	if e == nil {
-		return workflowapi.Execution{}, erp.IssueNotFound
+	e, err := s.executionLocked(ctx, issueID)
+	if err != nil {
+		return none, erp.IssueExecutionFailed
 	}
-	if e.view.Phase == workflowapi.PhaseAccepting || e.view.Phase == workflowapi.PhaseAccepted {
-		return workflowapi.Execution{}, fmt.Errorf("%w: the Director's acceptance cannot be stopped", erp.IssueInvalid)
+	if e == nil {
+		return none, erp.IssueNotFound
+	}
+	if e.row.Phase == models.ExecutionPhaseAccepting || e.row.Phase == models.ExecutionPhaseAccepted {
+		return none, fmt.Errorf("%w: the Director's acceptance cannot be stopped", erp.IssueInvalid)
 	}
 	if e.running {
-		if e.view.Phase == workflowapi.PhaseInReview {
-			return workflowapi.Execution{}, erp.IssueRunning
+		if e.row.Phase == models.ExecutionPhaseInReview {
+			return none, erp.IssueRunning
 		}
-		if e.view.Phase != workflowapi.PhaseStopping {
-			e.setCauseLocked(workflowapi.CauseOwnerStop)
-			e.transition(workflowapi.PhaseStopping, "Interrupting the native turn")
-			s.recordLocked(e, "lifecycle", "Director", "Stop requested")
+		if e.row.Phase != models.ExecutionPhaseStopping {
+			e.setCause(models.ExecutionCauseOwnerStop)
+			e.transition(models.ExecutionPhaseStopping, "Interrupting the native turn")
 			e.cancel()
 			if err := s.persistLocked(e); err != nil {
-				return workflowapi.Execution{}, err
+				return none, err
 			}
 		}
-		return s.cloneLocked(e), nil
+		return s.view(ctx, e)
 	}
-	if e.view.Phase == workflowapi.PhaseInReview || e.view.Phase == workflowapi.PhaseFailed || e.view.Phase == workflowapi.PhaseInterrupted {
-		issue, err := s.board.WorkingIssue(s.ctx, issueID)
+	if e.row.Phase == models.ExecutionPhaseInReview || e.row.Phase == models.ExecutionPhaseFailed || e.row.Phase == models.ExecutionPhaseInterrupted {
+		issue, err := s.store.Issue(ctx, issueID)
 		if err != nil && !errors.Is(err, store.ErrMissing) {
-			return workflowapi.Execution{}, s.boardError(err)
+			logger.Error(err, "Store.Issue")
+			return none, erp.IssueExecutionFailed
 		}
-		if err == nil && issue.Status == workmodel.Done && e.view.Phase != workflowapi.PhaseInReview {
-			return workflowapi.Execution{}, fmt.Errorf("%w: reopen the issue before stopping its execution", erp.IssueInvalid)
+		if err == nil && issue.Status == models.IssueStatusDone && e.row.Phase != models.ExecutionPhaseInReview {
+			return none, fmt.Errorf("%w: reopen the issue before stopping its execution", erp.IssueInvalid)
 		}
-		e.transition(workflowapi.PhaseStopped, "Stopped by the Director")
-		e.view.ApprovedReview = ""
-		e.verdict = ""
-		s.recordLocked(e, "lifecycle", "Director", "Stopped")
+		e.transition(models.ExecutionPhaseStopped, "Stopped by the Director")
+		e.row.Metadata.ApprovedReview, e.row.Metadata.Verdict = "", ""
 		if err := s.persistLocked(e); err != nil {
-			return workflowapi.Execution{}, err
+			return none, err
 		}
 	}
-	return s.cloneLocked(e), nil
+	return s.view(ctx, e)
 }
 
-func (s *Service) launchLocked(e *execution, phase workflowapi.Phase) error {
-	if err := s.admitLocked(e, phase); err != nil {
+func (s *service) launchLocked(e *execution) error {
+	phase, detail := e.row.Phase, e.row.Metadata.Detail
+	e.transition(models.ExecutionPhaseRunning, executionapi.DetailResponding)
+	e.row.Metadata.Error, e.row.Metadata.Cause = "", ""
+	if err := s.persistLocked(e); err != nil {
+		e.row.Phase, e.row.Metadata.Detail = phase, detail
 		return err
 	}
 	s.startWorkerLocked(e)
 	return nil
 }
 
-func (s *Service) admitLocked(e *execution, phase workflowapi.Phase) error {
-	previousPhase, previousDetail, previousCause := e.view.Phase, e.view.Detail, e.view.Cause
-	e.transition(phase, "Starting")
-	e.view.Error, e.view.Cause = "", ""
-	if err := s.persistLocked(e); err != nil {
-		e.view.Phase, e.view.Detail, e.view.Cause = previousPhase, previousDetail, previousCause
-		return err
-	}
-	return nil
-}
-
-func (s *Service) startWorkerLocked(e *execution) {
+func (s *service) startWorkerLocked(e *execution) {
 	ctx, cancel := context.WithCancel(s.ctx)
 	e.running, e.cancel = true, cancel
 	e.run++
@@ -91,13 +81,13 @@ func (s *Service) startWorkerLocked(e *execution) {
 	go s.work(ctx, cancel, e, e.run)
 }
 
-func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execution, run int) {
+func (s *service) work(ctx context.Context, cancel context.CancelFunc, e *execution, run int) {
 	defer s.finishWorker()
 	defer cancel()
 	trace := s.traceAttempt(e)
 	s.traceBudget(ctx, trace)
 	if trace != nil {
-		e.runSpan = trace.Start(trace.Root(), "RUN", "execution.run", observability.SourceAeRuntime, "", map[string]string{"phase": string(e.view.Phase)})
+		e.runSpan = trace.Start(trace.Root(), "RUN", "execution.run", observability.SourceAeRuntime, "", map[string]string{"phase": string(e.row.Phase)})
 		e.span = e.runSpan
 	}
 	err := s.execute(ctx, e)
@@ -105,123 +95,123 @@ func (s *Service) work(ctx context.Context, cancel context.CancelFunc, e *execut
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.traceRunEnd(e, err)
-	if e.run != run || !e.running || e.view.Phase == workflowapi.PhaseAccepting {
+	if e.run != run || !e.running || e.row.Phase == models.ExecutionPhaseAccepting {
 		return
 	}
 	e.running = false
-	completed := err == nil && e.view.Phase == workflowapi.PhaseInReview
-	if e.view.Cause == workflowapi.CauseCheckpoint {
-		e.transition(workflowapi.PhaseFailed, "Progress could not be saved")
-		e.view.Error = erp.IssueCheckpointFailed.Error()
-		s.recordLocked(e, "lifecycle", "Runtime", "Execution failed: "+e.view.Error)
+	completed := err == nil && e.row.Phase == models.ExecutionPhaseInReview
+	if e.row.Metadata.Cause == models.ExecutionCauseCheckpoint {
+		e.transition(models.ExecutionPhaseFailed, "Progress could not be saved")
+		e.row.Metadata.Error = erp.IssueCheckpointFailed.Error()
 	} else if ctx.Err() != nil && !completed {
-		switch e.view.Cause {
-		case workflowapi.CauseOwnerStop:
-			e.transition(workflowapi.PhaseStopped, "Stopped by the Director")
-			s.recordLocked(e, "lifecycle", "Runtime", "Execution stopped by the Director")
-		case workflowapi.CauseShutdown:
-			e.transition(workflowapi.PhaseStopped, "Stopped by application shutdown")
-			s.recordLocked(e, "lifecycle", "Runtime", "Execution stopped because the application shut down")
-		default:
-			e.transition(workflowapi.PhaseStopped, "Stopped before completion")
-			s.recordLocked(e, "lifecycle", "Runtime", "Execution stopped without a recorded cause")
-		}
+		e.transition(models.ExecutionPhaseStopped, stopDetail(e.row.Metadata.Cause))
 	} else if err != nil {
-		s.failLocked(e, err)
+		s.failLocked(ctx, e, err)
 	}
-	if e.view.Phase == workflowapi.PhaseInReview && err == nil {
-		if e.pendingCount() > 0 && !s.closing {
-			if err := s.launchLocked(e, workflowapi.PhaseResponding); err != nil {
-				e.view.Error = err.Error()
+	if completed {
+		pending, countErr := s.pendingCount(context.WithoutCancel(ctx), e)
+		if countErr == nil && pending > 0 && !s.closing {
+			if err := s.launchLocked(e); err != nil {
+				e.row.Metadata.Error = err.Error()
 			}
 			return
 		}
-		s.summarizeLocked(e, summary)
-		if err := s.persistLocked(e); err != nil {
-			e.view.Error = err.Error()
-		}
-		s.notify(e.view.IssueID)
-		return
 	}
-	if e.persistErr == nil && (e.view.Phase == workflowapi.PhaseFailed || e.view.Phase == workflowapi.PhaseStopped) {
-		s.summarizeLocked(e, summary)
+	finished := e.row.Phase == models.ExecutionPhaseInReview || e.row.Phase == models.ExecutionPhaseFailed || e.row.Phase == models.ExecutionPhaseStopped
+	if finished {
+		s.summarizeLocked(ctx, e, summary)
 	}
 	if err := s.persistLocked(e); err != nil {
-		e.view.Error = err.Error()
+		e.row.Metadata.Error = err.Error()
 	}
 }
 
-func (e *execution) setCauseLocked(cause workflowapi.Cause) {
-	if e.view.Cause == "" {
-		e.view.Cause = cause
+func stopDetail(cause models.ExecutionCause) string {
+	if cause == models.ExecutionCauseOwnerStop {
+		return "Stopped by the Director"
 	}
+	if cause == models.ExecutionCauseShutdown {
+		return "Stopped by application shutdown"
+	}
+	return "Stopped before completion"
 }
 
-func failureCause(err error) workflowapi.Cause {
+func failureCause(err error) models.ExecutionCause {
 	var (
 		stop      *turnStop
 		escalated escalation
 	)
 	if errors.As(err, &escalated) {
-		return workflowapi.CauseEscalation
+		return models.ExecutionCauseEscalation
 	}
 	if errors.As(err, &stop) {
-		return workflowapi.CauseLimit
+		return models.ExecutionCauseTurnLimit
 	}
 	if errors.Is(err, erp.IssueBudgetReached) || errors.Is(err, erp.TurnBudgetReached) || errors.Is(err, erp.IssueBudgetUnverifiable) {
-		return workflowapi.CauseBudget
+		return models.ExecutionCauseBudget
 	}
 	return ""
 }
 
-func (s *Service) failLocked(e *execution, err error) {
-	e.transition(workflowapi.PhaseFailed, "Execution failed")
-	e.view.Error = executionError(err).Error()
-	e.setCauseLocked(failureCause(err))
-	escalated := e.view.Cause == workflowapi.CauseEscalation
-	if escalated && !slices.Contains(e.view.EscalatedAttempts, e.view.Attempt) {
-		e.view.EscalatedAttempts = append(e.view.EscalatedAttempts, e.view.Attempt)
+func failureDetail(err error) string {
+	if failure := exemodels.AsPreflightError(err); failure != nil {
+		return failure.Report()
 	}
-	message := "Execution failed: " + e.view.Error
-	if escalated {
-		message = "Waiting for the Director's decision: " + e.view.Error + ". The attempt does not count toward the retry limit"
+	if rejection := modelRejection(err); rejection != "" {
+		return rejection
 	}
-	s.recordLocked(e, "lifecycle", "Runtime", message)
-	if failure := runtimeapi.AsPreflightError(err); failure != nil {
-		s.recordLocked(e, "preflight", "Runtime", failure.Report())
+	return "Execution failed"
+}
+
+func (s *service) failLocked(ctx context.Context, e *execution, err error) {
+	e.transition(models.ExecutionPhaseFailed, failureDetail(err))
+	e.row.Metadata.Error = executionError(err).Error()
+	e.setCause(failureCause(err))
+	escalated := e.row.Metadata.Cause == models.ExecutionCauseEscalation
+	if escalated && !slices.Contains(e.row.Metadata.EscalatedAttemptNumbers, e.attempt.Number) {
+		e.row.Metadata.EscalatedAttemptNumbers = append(e.row.Metadata.EscalatedAttemptNumbers, e.attempt.Number)
+	}
+	if failure := exemodels.AsPreflightError(err); failure != nil {
+		s.notice(ctx, e, "preflight", failure.Report())
+	}
+	if rejection := modelRejection(err); rejection != "" {
+		s.notice(ctx, e, "preflight", rejection)
 	}
 }
 
-func (s *Service) finishWorker() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.workers--
-	s.closeDoneLocked()
-}
-
-func (s *Service) recordLocked(e *execution, kind, actor, text string) {
-	seq := 1
-	if n := len(e.view.Activity); n > 0 {
-		seq = e.view.Activity[n-1].Seq + 1
-	}
-	activity := workflowapi.Activity{
-		Seq:   seq,
-		At:    now(),
-		Kind:  kind,
-		Actor: actor,
-		Text:  text,
-	}
-	e.view.Activity = append(e.view.Activity, activity)
-	e.unsaved = true
-	if over := len(e.view.Activity) - maxActivity; over > 0 {
-		e.view.Activity = slices.Delete(e.view.Activity, 0, over)
+func (s *service) ExecutionChanged(executionID int64) {
+	s.changedMu.Lock()
+	s.changed[executionID] = struct{}{}
+	s.changedMu.Unlock()
+	select {
+	case s.changedSignal <- struct{}{}:
+	default:
 	}
 }
 
-func (s *Service) changedLocked(e *execution) {
-	e.view.UpdatedAt = now()
-	e.unsaved = true
-	s.notify(e.view.IssueID)
+func (s *service) publishChanges() {
+	defer s.finishWorker()
+	logger := s.log.WithName("Workflow.publishChanges")
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-s.changedSignal:
+		}
+		s.changedMu.Lock()
+		changed := s.changed
+		s.changed = map[int64]struct{}{}
+		s.changedMu.Unlock()
+		for executionID := range changed {
+			row, err := s.store.Execution(s.ctx, executionID)
+			if errors.Is(err, context.Canceled) {
+				return
+			}
+			if err != nil {
+				logger.Error(err, "Store.Execution", "execution_id", executionID)
+				continue
+			}
+			s.notify(row.IssueID)
+		}
+	}
 }
-
-func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }

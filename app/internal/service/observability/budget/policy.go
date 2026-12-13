@@ -2,11 +2,9 @@ package budget
 
 import (
 	"fmt"
+	observability "github.com/anvh2/agentic-engineering/app/api/observability"
 
-	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
-
-	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
 const SoftPercent = 80
@@ -42,7 +40,7 @@ type Spend struct {
 	Unmeasured int
 }
 
-func (s *Spend) Add(totals observabilityapi.SpendTotals) {
+func (s *Spend) Add(totals observability.SpendTotals) {
 	s.MicroUSD += totals.CostMicroUSD
 	s.Reported += totals.ReportedRecords
 	s.Unreported += totals.UnreportedRecords
@@ -68,16 +66,20 @@ type Verdict struct {
 	Stop     bool
 }
 
-func Limit(settings configuration.DesktopSettings) int64 {
+func isHard(settings models.DesktopSettings) bool {
+	return settings.BudgetEnforcement == models.BudgetEnforcementHard
+}
+
+func Limit(settings models.DesktopSettings) int64 {
 	return max(settings.BudgetCents, 0) * MicroUSDPerCent
 }
 
-func Decide(settings configuration.DesktopSettings, spend Spend) Verdict {
+func Decide(settings models.DesktopSettings, spend Spend) Verdict {
 	limit := Limit(settings)
 	if limit == 0 {
 		return Verdict{}
 	}
-	hard := settings.Enforcement() == configuration.BudgetEnforcementHard
+	hard := isHard(settings)
 	switch {
 	case spend.MicroUSD >= limit && hard:
 		return Verdict{Decision: DecisionHardStop, Stop: true}
@@ -93,8 +95,8 @@ func Decide(settings configuration.DesktopSettings, spend Spend) Verdict {
 	return Verdict{}
 }
 
-func Guarantee(settings configuration.DesktopSettings, coverage observability.CoverageStatus) string {
-	if Limit(settings) == 0 || settings.Enforcement() != configuration.BudgetEnforcementHard {
+func Guarantee(settings models.DesktopSettings, coverage observability.CoverageStatus) string {
+	if Limit(settings) == 0 || !isHard(settings) {
 		return GuaranteeNotApplicable
 	}
 	if coverage == observability.CoverageStatusUnavailable {
@@ -103,7 +105,7 @@ func Guarantee(settings configuration.DesktopSettings, coverage observability.Co
 	return GuaranteeReportedOnly
 }
 
-func Describe(decision string, settings configuration.DesktopSettings, spend Spend, limit int64) string {
+func Describe(decision string, settings models.DesktopSettings, spend Spend, limit int64) string {
 	figures := fmt.Sprintf("reported estimate $%.2f of $%.2f", float64(spend.MicroUSD)/1e6, float64(limit)/1e6)
 	switch decision {
 	case DecisionHardStop:
@@ -117,12 +119,12 @@ func Describe(decision string, settings configuration.DesktopSettings, spend Spe
 	case DecisionHarnessUnmeasurable:
 		return "Hard budget stopped before a Codex turn: this harness reports no cost and provides no native dollar cap. Use a cost-reporting harness or switch to warn only."
 	case DecisionSettingsUnreadable:
-		if settings.BudgetCents > 0 && settings.Enforcement() != configuration.BudgetEnforcementHard {
+		if settings.BudgetCents > 0 && !isHard(settings) {
 			return "Budget settings could not be read; continuing under the last known warn-only budget"
 		}
 		return "Budget settings could not be read, so a hard budget cannot be ruled out: execution stopped before the next turn. Retry once the settings can be read, or switch the budget to warn only."
 	case DecisionSpendUnreadable:
-		if settings.Enforcement() == configuration.BudgetEnforcementHard {
+		if isHard(settings) {
 			return "Recorded spend could not be read: execution stopped before the next turn because a hard budget cannot be checked"
 		}
 		return "Recorded spend could not be read; the warn-only budget was not checked for this turn"

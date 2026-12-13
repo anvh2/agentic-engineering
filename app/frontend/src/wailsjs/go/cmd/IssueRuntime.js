@@ -18,16 +18,12 @@ export function CompleteIssueManually(arg1, arg2, arg3) {
   return window['go']['cmd']['IssueRuntime']['CompleteIssueManually'](arg1, arg2, arg3);
 }
 
-export function ConfigureHarnessPaths(arg1) {
-  return window['go']['cmd']['IssueRuntime']['ConfigureHarnessPaths'](arg1);
+export function DeleteKnowledge(arg1, arg2) {
+  return window['go']['cmd']['IssueRuntime']['DeleteKnowledge'](arg1, arg2);
 }
 
 export function DeleteTeamAgent(arg1) {
   return window['go']['cmd']['IssueRuntime']['DeleteTeamAgent'](arg1);
-}
-
-export function DeleteWorkingGlobalKnowledge(arg1, arg2) {
-  return window['go']['cmd']['IssueRuntime']['DeleteWorkingGlobalKnowledge'](arg1, arg2);
 }
 
 export function DiscoverSelectedWorkspaceMCP(arg1) {
@@ -54,6 +50,18 @@ export function ListIssueExecutions() {
   return window['go']['cmd']['IssueRuntime']['ListIssueExecutions']();
 }
 
+export function ListKnowledge(arg1) {
+  return window['go']['cmd']['IssueRuntime']['ListKnowledge'](arg1);
+}
+
+export function ListProjects() {
+  return window['go']['cmd']['IssueRuntime']['ListProjects']();
+}
+
+export function ListRoles() {
+  return window['go']['cmd']['IssueRuntime']['ListRoles']();
+}
+
 export function ListTeamAgents() {
   return window['go']['cmd']['IssueRuntime']['ListTeamAgents']();
 }
@@ -74,20 +82,40 @@ export function PreviewRoleLaunch(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['PreviewRoleLaunch'](arg1, arg2);
 }
 
-export function SaveTeamAgents(arg1) {
-  return window['go']['cmd']['IssueRuntime']['SaveTeamAgents'](arg1);
+export function SaveDesktopSettings(arg1) {
+  return window['go']['cmd']['IssueRuntime']['SaveDesktopSettings'](arg1);
+}
+
+export function SaveHarnessPaths(arg1) {
+  return window['go']['cmd']['IssueRuntime']['SaveHarnessPaths'](arg1);
+}
+
+export function SaveKnowledge(arg1, arg2) {
+  return window['go']['cmd']['IssueRuntime']['SaveKnowledge'](arg1, arg2);
+}
+
+export function SaveProject(arg1) {
+  return window['go']['cmd']['IssueRuntime']['SaveProject'](arg1);
+}
+
+export function SaveRole(arg1) {
+  return window['go']['cmd']['IssueRuntime']['SaveRole'](arg1);
+}
+
+export function SaveRoleSkillExclusions(arg1, arg2, arg3) {
+  return window['go']['cmd']['IssueRuntime']['SaveRoleSkillExclusions'](arg1, arg2, arg3);
+}
+
+export function SaveTeamAgent(arg1) {
+  return window['go']['cmd']['IssueRuntime']['SaveTeamAgent'](arg1);
 }
 
 export function SaveWorkingIssue(arg1) {
   return window['go']['cmd']['IssueRuntime']['SaveWorkingIssue'](arg1);
 }
 
-export function SaveWorkingRoleSkillPreferences(arg1, arg2, arg3) {
-  return window['go']['cmd']['IssueRuntime']['SaveWorkingRoleSkillPreferences'](arg1, arg2, arg3);
-}
-
-export function SelectedProject(arg1, arg2) {
-  return window['go']['cmd']['IssueRuntime']['SelectedProject'](arg1, arg2);
+export function SelectProject(arg1) {
+  return window['go']['cmd']['IssueRuntime']['SelectProject'](arg1);
 }
 
 export function SendConversationMessage(arg1, arg2, arg3, arg4, arg5) {
@@ -98,6 +126,10 @@ export function SetTeamAgentActive(arg1, arg2) {
   return window['go']['cmd']['IssueRuntime']['SetTeamAgentActive'](arg1, arg2);
 }
 
+export function Settings() {
+  return window['go']['cmd']['IssueRuntime']['Settings']();
+}
+
 export function StartIssue(arg1) {
   return window['go']['cmd']['IssueRuntime']['StartIssue'](arg1);
 }
@@ -106,34 +138,10 @@ export function StopIssue(arg1) {
   return window['go']['cmd']['IssueRuntime']['StopIssue'](arg1);
 }
 
+export function SyncKnowledgeSource(arg1) {
+  return window['go']['cmd']['IssueRuntime']['SyncKnowledgeSource'](arg1);
+}
+
 export function TeamAgentActivity() {
   return window['go']['cmd']['IssueRuntime']['TeamAgentActivity']();
-}
-
-export function WorkingDesktopSettings(arg1, arg2) {
-  return window['go']['cmd']['IssueRuntime']['WorkingDesktopSettings'](arg1, arg2);
-}
-
-export function WorkingGlobalKnowledge(arg1, arg2) {
-  return window['go']['cmd']['IssueRuntime']['WorkingGlobalKnowledge'](arg1, arg2);
-}
-
-export function WorkingKnowledgeSource(arg1) {
-  return window['go']['cmd']['IssueRuntime']['WorkingKnowledgeSource'](arg1);
-}
-
-export function WorkingProjects(arg1) {
-  return window['go']['cmd']['IssueRuntime']['WorkingProjects'](arg1);
-}
-
-export function WorkingRoleRecords() {
-  return window['go']['cmd']['IssueRuntime']['WorkingRoleRecords']();
-}
-
-export function WorkingRoleSkillPreferences(arg1, arg2) {
-  return window['go']['cmd']['IssueRuntime']['WorkingRoleSkillPreferences'](arg1, arg2);
-}
-
-export function WorkingRoles(arg1) {
-  return window['go']['cmd']['IssueRuntime']['WorkingRoles'](arg1);
 }

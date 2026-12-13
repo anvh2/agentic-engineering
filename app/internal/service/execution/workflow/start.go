@@ -4,406 +4,266 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
 
-	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
-
-	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
-
-	workapi "github.com/anvh2/agentic-engineering/app/internal/service/work/api"
-
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	projectapi "github.com/anvh2/agentic-engineering/app/api/project"
+	teamapi "github.com/anvh2/agentic-engineering/app/api/team"
+	workapi "github.com/anvh2/agentic-engineering/app/api/work"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-	"github.com/google/uuid"
-
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-
-	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func (s *Service) Start(ctx context.Context, req workflowapi.StartRequest) (workflowapi.Execution, error) {
-	if len(req.RequestID) > maxRequestIDBytes {
-		return workflowapi.Execution{}, fmt.Errorf("%w: request ID is too long", erp.IssueInvalid)
-	}
-	if err := s.readable(req.IssueID); err != nil {
-		return workflowapi.Execution{}, err
+func (s *service) Start(ctx context.Context, req executionapi.StartRequest) (executionapi.Execution, error) {
+	logger := s.log.WithName("Workflow.Start").WithValues("issue_id", req.IssueID)
+	if len(req.Key) > maxRequestKeyBytes {
+		return executionapi.Execution{}, fmt.Errorf("%w: request key is too long", erp.IssueInvalid)
 	}
 	s.mu.Lock()
-	original, repeated, err := s.repeatedStartLocked(req)
-	s.mu.Unlock()
-	if err != nil || repeated {
-		return original, err
-	}
-	issue, err := s.board.WorkingIssue(ctx, req.IssueID)
-	if err != nil {
-		return workflowapi.Execution{}, s.boardError(err)
-	}
-	if issue.Status != workmodel.Todo && issue.Status != workmodel.InProgress {
-		return workflowapi.Execution{}, erp.IssueInvalid
-	}
-	req.IssueKey, req.ProjectID, req.Title = issue.IssueKey, issue.Project, issue.Title
-	req.Description = issue.Description
-	req.WorkspacePolicy, req.CommitPolicy = issue.WorkspacePolicy, issue.CommitPolicy
-	req.AssigneeID, req.ReviewerID = issue.Assignee, issue.Reviewer
-	assignee, reviewer, err := s.assignment(ctx, req)
-	if err != nil {
-		return workflowapi.Execution{}, err
-	}
-	project, err := s.board.WorkingProject(ctx, issue.Project)
-	if err != nil {
-		return workflowapi.Execution{}, s.boardError(err)
-	}
-	req.ProjectName = project.Name
-	req.Repositories = nil
-	for _, r := range project.Repositories {
-		repo := workspace.Repository{ID: r.ID, Name: r.Name, Path: r.Path}
-		if r.ID == project.DefaultRepository {
-			req.Repositories = append([]workspace.Repository{repo}, req.Repositories...)
-		} else {
-			req.Repositories = append(req.Repositories, repo)
+	replayed, err := s.replayLocked(ctx, req)
+	if err != nil || replayed != nil {
+		defer s.mu.Unlock()
+		if err != nil {
+			return executionapi.Execution{}, err
 		}
+		return s.view(ctx, replayed)
 	}
-	repositories, err := s.resolveRepositories(ctx, req.Repositories)
+	s.mu.Unlock()
+	issue, err := s.store.Issue(ctx, req.IssueID)
+	if errors.Is(err, store.ErrMissing) {
+		return executionapi.Execution{}, erp.IssueNotFound
+	}
 	if err != nil {
-		return workflowapi.Execution{}, err
+		logger.Error(err, "Store.Issue")
+		return executionapi.Execution{}, erp.IssueExecutionFailed
 	}
-	req.Repositories = repositories
-	req.Comments = slices.Clone(req.Comments)
+	if issue.Status != models.IssueStatusTodo && issue.Status != models.IssueStatusInProgress {
+		return executionapi.Execution{}, erp.IssueInvalid
+	}
+	assignee, reviewer, err := s.assignment(ctx, issue)
+	if err != nil {
+		return executionapi.Execution{}, err
+	}
+	project, err := s.store.Project(ctx, issue.ProjectID)
+	if err != nil {
+		logger.Error(err, "Store.Project", "project_id", issue.ProjectID)
+		return executionapi.Execution{}, erp.IssueExecutionFailed
+	}
+	repositories, err := s.resolveRepositories(ctx, project.Repositories)
+	if err != nil {
+		return executionapi.Execution{}, err
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closing {
-		return workflowapi.Execution{}, errors.New("application is shutting down")
+		return executionapi.Execution{}, errors.New("application is shutting down")
 	}
-	if original, repeated, err := s.repeatedStartLocked(req); err != nil || repeated {
-		return original, err
-	}
-	latest, err := s.board.WorkingIssue(ctx, req.IssueID)
-	if err != nil {
-		return workflowapi.Execution{}, s.boardError(err)
-	}
-	if latest.Revision != issue.Revision {
-		return workflowapi.Execution{}, erp.Conflict
-	}
-	previous := s.executions[req.IssueID]
-	if previous != nil && previous.running {
-		return workflowapi.Execution{}, erp.IssueRunning
-	}
-	if previous != nil && previous.view.Phase == workflowapi.PhaseInReview {
-		return workflowapi.Execution{}, erp.IssueAwaitingDirector
-	}
-	requestedFresh := req.Fresh
-	var e *execution
-	if previous != nil && previous.view.Phase == workflowapi.PhaseAccepted {
-		req.Fresh = true
-	}
-	if previous != nil && req.Fresh {
-		if e, err = s.freshExecution(previous, req, assignee, reviewer, project, latest); err != nil {
-			return workflowapi.Execution{}, err
-		}
-	} else if previous != nil {
-		if err := previous.retryError(req, assignee, reviewer); err != nil {
-			return workflowapi.Execution{}, err
-		}
-		e = cloneAttempt(previous)
-		e.view.Attempt++
-		e.view.Error = ""
-		e.rejection = nil
-		resumed := previous.view.Cause == workflowapi.CauseEscalation
-		if used := e.view.ReviewRounds; used > 0 && resumed {
-			s.recordLocked(e, "lifecycle", "Runtime", fmt.Sprintf("Review rounds continue for attempt %d (%d used)", e.view.Attempt, used))
-		} else if used > 0 {
-			e.view.ReviewRounds = 0
-			s.recordLocked(e, "lifecycle", "Runtime", fmt.Sprintf("Review rounds restarted for attempt %d (%d used before)", e.view.Attempt, used))
-		}
-		if !e.prepared {
-			e.reconfigure(req, assignee, reviewer, project)
-		} else {
-			e.useModels(assignee.Model, reviewer.Model)
-		}
-		if resumed {
-			s.recordLocked(e, "lifecycle", "Director", fmt.Sprintf("Escalation resumed with the Director's decision (attempt %d)", e.view.Attempt))
-		} else {
-			s.recordLocked(e, "lifecycle", "Director", fmt.Sprintf("Retry requested (attempt %d)", e.view.Attempt))
-		}
-	} else {
-		uid, err := uuid.NewRandom()
+	if replayed, err := s.replayLocked(ctx, req); err != nil || replayed != nil {
 		if err != nil {
-			return workflowapi.Execution{}, fmt.Errorf("create execution identity: %w", err)
+			return executionapi.Execution{}, err
 		}
-		e = s.newExecution(req, assignee, reviewer, 1)
-		e.uid = uid.String()
-		projCopy := project
-		e.projectSnapshot = &projCopy
-		e.queueBoardComments(latest)
-		s.recordLocked(e, "lifecycle", "Director", "Execution started (attempt 1)")
+		return s.view(ctx, replayed)
 	}
-	e.requestID = req.RequestID
-	if req.RequestID != "" {
-		e.requests[req.RequestID] = requestedFresh
+	previous, err := s.executionLocked(ctx, req.IssueID)
+	if err != nil {
+		return executionapi.Execution{}, erp.IssueExecutionFailed
 	}
-	if err := s.admitLocked(e, workflowapi.PhasePreparing); err != nil {
-		return workflowapi.Execution{}, err
+	if previous != nil && previous.running {
+		return executionapi.Execution{}, erp.IssueRunning
 	}
-	if previous != nil && req.Fresh {
-		if err := s.abandonLocked(ctx, previous, e); err != nil {
-			return workflowapi.Execution{}, err
-		}
+	if previous != nil && previous.row.Phase == models.ExecutionPhaseInReview {
+		return executionapi.Execution{}, erp.IssueAwaitingDirector
 	}
-	s.startWorkerLocked(e)
+	fresh := req.Fresh || previous == nil || previous.row.Phase == models.ExecutionPhaseAccepted || previous.row.Phase == models.ExecutionPhaseCancelled
+	var e *execution
+	if fresh {
+		e, err = s.freshLocked(ctx, previous, req, issue, project, assignee, reviewer, repositories)
+	} else {
+		e, err = s.retryLocked(ctx, previous, req, issue, project, assignee, reviewer, repositories)
+	}
+	if err != nil {
+		return executionapi.Execution{}, err
+	}
 	s.executions[req.IssueID] = e
-	return s.cloneLocked(e), nil
+	s.startWorkerLocked(e)
+	return s.view(ctx, e)
 }
 
-func (s *Service) abandonLocked(ctx context.Context, previous, replacement *execution) error {
-	err := s.settleObjectives(context.WithoutCancel(ctx), replacement.history...)
-	if err != nil && previous.view.Phase != workflowapi.PhaseAccepted {
-		previous.version = replacement.version
-		if restoreErr := s.persistLocked(previous); restoreErr != nil {
-			s.log.Error(restoreErr, "restore the checkpoint of an execution whose fresh start failed", "issue_id", previous.view.IssueID)
-		}
-		return fmt.Errorf("settle abandoned objective: %w", err)
+func (s *service) replayLocked(ctx context.Context, req executionapi.StartRequest) (*execution, error) {
+	logger := s.log.WithName("Workflow.replay").WithValues("issue_id", req.IssueID)
+	if req.Key == "" {
+		return nil, nil
 	}
-	if err := s.releaseKnowledgeGeneration(previous, previous.firstAttempt()); err != nil {
-		s.log.Error(err, "release abandoned knowledge", "issue_id", previous.view.IssueID)
+	attempt, err := s.store.AttemptByKey(ctx, req.Key)
+	if errors.Is(err, store.ErrMissing) {
+		return nil, nil
 	}
-	return nil
-}
-
-func (s *Service) settleObjectives(ctx context.Context, objectiveIDs ...string) error {
-	for _, id := range objectiveIDs {
-		if id == "" {
-			continue
-		}
-		if err := s.runtime.SettleObjective(ctx, id); err != nil {
-			s.log.Error(err, "settle objective", "objective_id", id)
-			return err
-		}
+	if err != nil {
+		logger.Error(err, "Store.AttemptByKey")
+		return nil, erp.IssueExecutionFailed
 	}
-	return nil
-}
-
-func (s *Service) repeatedStartLocked(req workflowapi.StartRequest) (workflowapi.Execution, bool, error) {
-	if req.RequestID == "" {
-		return workflowapi.Execution{}, false, nil
+	row, err := s.store.Execution(ctx, attempt.ExecutionID)
+	if err != nil {
+		logger.Error(err, "Store.Execution", "execution_id", attempt.ExecutionID)
+		return nil, erp.IssueExecutionFailed
 	}
-	for issueID, e := range s.executions {
-		fresh, seen := e.requests[req.RequestID]
-		if !seen {
-			continue
-		}
-		if issueID != req.IssueID || fresh != req.Fresh {
-			return workflowapi.Execution{}, false, erp.Conflict
-		}
-		return s.cloneLocked(e), true, nil
+	fresh := attempt.Number > 1 && attempt.Number == row.Metadata.FirstAttemptNumber
+	if row.IssueID != req.IssueID || fresh != req.Fresh {
+		return nil, erp.Conflict
 	}
-	return workflowapi.Execution{}, false, nil
-}
-
-func (s *Service) freshExecution(previous *execution, req workflowapi.StartRequest,
-	assignee, reviewer teamapi.Profile, project projectapi.Project, issue workapi.Issue) (*execution, error) {
-	if !previous.retryable() && !(previous.view.Phase == workflowapi.PhaseAccepted && issue.Status == workmodel.Todo && !previous.view.SettlementPending) {
-		return nil, erp.IssueRunning
-	}
-	if err := verifyIdle(previous); err != nil {
-		return nil, err
-	}
-	e := s.newExecution(req, assignee, reviewer, previous.view.Attempt+1)
-	e.uid, e.version = previous.uid, previous.version
-	e.view.FirstAttempt = e.view.Attempt
-	e.view.Runs = slices.Clone(previous.view.Runs)
-	e.view.Commands = slices.Clone(previous.view.Commands)
-	e.view.Activity = slices.Clone(previous.view.Activity)
-	e.view.EscalatedAttempts = slices.Clone(previous.view.EscalatedAttempts)
-	e.priorRuns = len(e.view.Runs)
-	e.history = slices.Clone(previous.history)
-	if previous.view.ObjectiveID != "" {
-		e.history = append(e.history, previous.view.ObjectiveID)
-	}
-	e.receipts = maps.Clone(previous.receipts)
-	if e.receipts == nil {
-		e.receipts = map[string]commentReceipt{}
-	}
-	e.requests = maps.Clone(previous.requests)
-	if e.requests == nil {
-		e.requests = map[string]bool{}
-	}
-	e.projectSnapshot = &project
-	e.snapshotsUnsaved = true
-	e.queueBoardComments(issue)
-	for i := range e.queued {
-		e.queued[i].Carried = true
-	}
-	s.recordLocked(e, "lifecycle", "Director", fmt.Sprintf("Fresh execution started (attempt %d)", e.view.Attempt))
-	for _, checkout := range previous.checkouts {
-		s.recordLocked(e, "lifecycle", "Runtime", "Kept the earlier worktree "+checkout.Dir)
+	e, err := s.executionLocked(ctx, req.IssueID)
+	if err != nil {
+		return nil, erp.IssueExecutionFailed
 	}
 	return e, nil
 }
 
-func (e *execution) queueBoardComments(issue workapi.Issue) {
-	for i, comment := range issue.Comments {
-		id := comment.ID
-		if id == "" {
-			id = uuid.NewSHA1(uuid.NameSpaceOID, []byte(fmt.Sprintf("%s:legacy:%d", issue.ID, i))).String()
+func (s *service) freshLocked(ctx context.Context, previous *execution, req executionapi.StartRequest, issue workapi.Issue,
+	project projectapi.Project, assignee, reviewer teamapi.Agent, repositories []workspace.Repository) (*execution, error) {
+	logger := s.log.WithName("Workflow.fresh").WithValues("issue_id", issue.ID)
+	cancelActive := false
+	if previous != nil {
+		accepted := previous.row.Phase == models.ExecutionPhaseAccepted
+		cancelled := previous.row.Phase == models.ExecutionPhaseCancelled
+		reopened := accepted && issue.Status == models.IssueStatusTodo && !previous.row.Metadata.SettlementPending
+		if !previous.retryable() && !reopened && !cancelled {
+			return nil, erp.IssueRunning
 		}
-		e.queued = append(e.queued, queuedComment{ID: id, Body: comment.Body, Attempt: e.view.Attempt})
-		e.commentsSeen[id] = true
+		if err := verifyIdle(previous); err != nil {
+			return nil, err
+		}
+		cancelActive = !accepted && !cancelled
 	}
-}
-
-func (e *execution) retryable() bool {
-	return e.view.Phase == workflowapi.PhaseFailed || e.view.Phase == workflowapi.PhaseStopped || e.view.Phase == workflowapi.PhaseInterrupted
-}
-
-func (e *execution) firstAttempt() int {
-	return max(e.view.FirstAttempt, 1)
-}
-
-func (s *Service) assignment(ctx context.Context, req workflowapi.StartRequest) (teamapi.Profile, teamapi.Profile, error) {
-	var none teamapi.Profile
-	invalid := func(format string, a ...any) error {
-		return fmt.Errorf("%w: %s", erp.IssueInvalid, fmt.Sprintf(format, a...))
-	}
-	if req.IssueID == "" || strings.TrimSpace(req.Title) == "" {
-		return none, none, invalid("issue ID and title are required")
-	}
-	if len(req.Title)+len(req.Description) > collaborationapi.MaxMessageBytes*4 {
-		return none, none, invalid("issue text is too long")
-	}
-	if len(req.Comments) > 50 {
-		return none, none, invalid("too many comments to deliver at once")
-	}
-	if req.AssigneeID == "" || req.ReviewerID == "" || req.AssigneeID == req.ReviewerID {
-		return none, none, erp.IssueAssignmentRequired
-	}
-	agents, err := s.agents.List(ctx)
+	number, err := s.store.NextAttemptNumber(ctx, issue.ID)
 	if err != nil {
-		return none, none, err
+		logger.Error(err, "Store.NextAttemptNumber")
+		return nil, erp.IssueExecutionFailed
 	}
-	find := func(id string) (teamapi.Profile, bool) {
-		for _, profile := range agents {
-			if profile.ID == id {
-				return profile, true
-			}
-		}
-		return none, false
+	row := models.Execution{IssueID: issue.ID, Phase: models.ExecutionPhasePreparing}
+	row.Metadata = newMetadata(issue, project, assignee, reviewer, repositories, number)
+	row.Metadata.QueuedComments = queuedFrom(issue, number, previous != nil)
+	if previous != nil {
+		row.Metadata.EscalatedAttemptNumbers = slices.Clone(previous.row.Metadata.EscalatedAttemptNumbers)
 	}
-	assignee, ok := find(req.AssigneeID)
-	if !ok {
-		return none, none, erp.IssueAssignmentRequired
+	attempt := models.ExecutionAttempt{Number: number, Key: keyOf(req.Key)}
+	row, attempt, err = s.store.StartExecution(ctx, row, attempt, cancelActive)
+	if errors.Is(err, store.ErrStale) {
+		return nil, erp.Conflict
 	}
-	reviewer, ok := find(req.ReviewerID)
-	if !ok {
-		return none, none, erp.IssueAssignmentRequired
+	if err != nil {
+		logger.Error(err, "Store.StartExecution")
+		return nil, erp.IssueExecutionFailed
 	}
-	for _, p := range []*teamapi.Profile{&assignee, &reviewer} {
-		root, err := s.contextBuilder.KnowledgeRoot(ctx, *p)
-		if err != nil {
-			return none, none, err
-		}
-		p.KnowledgeRoot = root
-		if strings.TrimSpace(p.KnowledgeRoot) == "" {
-			return none, none, erp.IssueKnowledgeRequired
+	if previous != nil {
+		if err := s.releaseKnowledge(previous.row.ID); err != nil {
+			logger.Error(err, "releaseKnowledge", "execution_id", previous.row.ID)
 		}
 	}
-	return assignee, reviewer, nil
+	e, err := s.load(ctx, row)
+	if err != nil {
+		return nil, erp.IssueExecutionFailed
+	}
+	e.attempt = attempt
+	if previous != nil {
+		for _, checkout := range previous.checkouts {
+			s.notice(ctx, e, "kept-worktree", "Kept the earlier worktree "+checkout.Dir)
+		}
+	}
+	return e, nil
 }
 
-func (s *Service) resolveRepositories(ctx context.Context, repositories []workspace.Repository) ([]workspace.Repository, error) {
-	if len(repositories) == 0 || len(repositories) > projectapi.MaxRepositories {
-		return nil, fmt.Errorf("%w: link 1 to %d repositories", erp.IssueRepositoryRequired, projectapi.MaxRepositories)
+func (s *service) retryLocked(ctx context.Context, e *execution, req executionapi.StartRequest, issue workapi.Issue,
+	project projectapi.Project, assignee, reviewer teamapi.Agent, repositories []workspace.Repository) (*execution, error) {
+	if err := s.retryError(ctx, e, issue, project, assignee, reviewer); err != nil {
+		return nil, err
 	}
-	out := make([]workspace.Repository, 0, len(repositories))
-	seen := map[string]bool{}
-	for _, repository := range repositories {
-		path, err := workspace.Resolve(ctx, repository.Path)
-		if err != nil {
-			return nil, fmt.Errorf("%w: repository %s: %w", erp.IssueRepositoryRequired, repository.Name, err)
-		}
-		if seen[path] {
-			continue
-		}
-		seen[path] = true
-		repository.Path = path
-		if strings.TrimSpace(repository.Name) == "" {
-			repository.Name = filepath.Base(path)
-		}
-		out = append(out, repository)
+	number, err := s.store.NextAttemptNumber(ctx, issue.ID)
+	if err != nil {
+		s.log.WithName("Workflow.retry").Error(err, "Store.NextAttemptNumber")
+		return nil, erp.IssueExecutionFailed
 	}
-	return out, nil
+	resumed := e.row.Metadata.Cause == models.ExecutionCauseEscalation
+	e.row.Metadata.Error, e.row.Metadata.Rejection = "", nil
+	if !resumed {
+		e.row.Metadata.ReviewRounds = 0
+	}
+	e.row.Metadata.Cause = ""
+	if !e.prepared() {
+		e.row.Metadata.Repositories = initialRepositories(repositories)
+		e.row.Metadata.Request = requestOf(issue, assignee, reviewer)
+		snapshot := project.Metadata
+		e.row.Metadata.Project = &snapshot
+		e.assignee.agent, e.reviewer.agent = assignee, reviewer
+		e.project = project
+	}
+	e.assignee.agent.Model, e.reviewer.agent.Model = assignee.Model, reviewer.Model
+	e.assignee.model, e.reviewer.model = assignee.Model, reviewer.Model
+	e.transition(models.ExecutionPhasePreparing, "Starting")
+	e.attempt = models.ExecutionAttempt{Number: number, Key: keyOf(req.Key)}
+	e.trace, e.turnSeq = nil, 0
+	if err := s.persistLocked(e); err != nil {
+		return nil, err
+	}
+	return e, nil
 }
 
-func (s *Service) newExecution(req workflowapi.StartRequest, assignee, reviewer teamapi.Profile, attempt int) *execution {
-	e := &execution{
-		request:      req,
-		assignee:     participant{profile: assignee, duty: runtimemodel.DutyAssignee},
-		reviewer:     participant{profile: reviewer, duty: runtimemodel.DutyReviewer},
-		pending:      map[runtimemodel.Duty][]pendingMessage{},
-		commentsSeen: map[string]bool{},
-		receipts:     map[string]commentReceipt{},
-		requests:     map[string]bool{},
-
-		view: workflowapi.Execution{
-			IssueID:         req.IssueID,
-			IssueKey:        req.IssueKey,
-			ProjectID:       req.ProjectID,
-			Title:           req.Title,
-			Attempt:         attempt,
-			FirstAttempt:    1,
-			MaxReviewRounds: s.maxRounds,
-			Assignee:        ref(assignee, runtimemodel.DutyAssignee),
-			Reviewer:        ref(reviewer, runtimemodel.DutyReviewer),
-			Runs:            []workflowapi.Run{},
-			Commands:        []workflowapi.Command{},
-			Activity:        []workflowapi.Activity{},
-			Messages:        []collaborationapi.ConversationMessage{},
-			Reviews:         []collaborationapi.Review{},
-		},
-	}
-	e.view.Repositories = repositoryStates(req.Repositories)
-	return e
-}
-
-func (e *execution) retryError(req workflowapi.StartRequest, assignee, reviewer teamapi.Profile) error {
+func (s *service) retryError(ctx context.Context, e *execution, issue workapi.Issue, project projectapi.Project, assignee, reviewer teamapi.Agent) error {
 	if !e.retryable() {
 		return erp.IssueRunning
 	}
-	bound := len(e.checkouts) > 0
-	if bound && (!slices.Equal(e.request.Repositories, req.Repositories) ||
-		e.request.WorkspacePolicy != req.WorkspacePolicy || e.request.CommitPolicy != req.CommitPolicy) {
-		return erp.IssueRetryChanged
+	request := e.row.Metadata.Request
+	if len(e.checkouts) > 0 {
+		linked := make([]int64, 0, len(project.Repositories))
+		for _, repository := range project.Repositories {
+			linked = append(linked, repository.ID)
+		}
+		bound := make([]int64, 0, len(e.row.Metadata.Repositories))
+		for _, repository := range e.row.Metadata.Repositories {
+			bound = append(bound, repository.RepositoryID)
+		}
+		if !slices.Equal(linked, bound) || request.WorkspacePolicy != issue.WorkspacePolicy || request.CommitPolicy != issue.CommitPolicy {
+			return erp.IssueRetryChanged
+		}
 	}
-	if e.view.Cause == workflowapi.CauseEscalation && e.pendingCount() == 0 {
-		return erp.IssueEscalationNeedsDecision
+	if e.row.Metadata.Cause == models.ExecutionCauseEscalation {
+		pending, err := s.pendingCount(ctx, e)
+		if err != nil {
+			return err
+		}
+		if pending == 0 {
+			return erp.IssueEscalationNeedsDecision
+		}
 	}
-	if !e.prepared {
+	if !e.prepared() {
 		return nil
 	}
-	same := func(a, b teamapi.Profile) bool {
-		return a.ID == b.ID && a.Username == b.Username && a.Harness == b.Harness &&
-			a.Role == b.Role && a.KnowledgeRoot == b.KnowledgeRoot &&
-			slices.Equal(a.Languages, b.Languages) && slices.Equal(a.Assigned, b.Assigned) &&
-			slices.Equal(a.AssignedGroups, b.AssignedGroups)
-	}
-	if !same(e.assignee.profile, assignee) || !same(e.reviewer.profile, reviewer) ||
-		e.request.Title != req.Title || e.request.Description != req.Description {
+	if !sameAgent(e.assignee.agent, assignee) || !sameAgent(e.reviewer.agent, reviewer) ||
+		request.Title != issue.Title || request.Description != issue.Description {
 		return erp.IssueRetryChanged
 	}
-	if e.view.Attempt-e.firstAttempt()+1-e.escalatedSince(e.firstAttempt()) >= maxAttempts {
+	if e.attempt.Number-e.firstAttempt()+1-e.escalatedSince() >= maxAttempts {
 		return erp.IssueAttemptsExhausted
 	}
 	return nil
 }
 
-func (e *execution) escalatedSince(first int) int {
-	n := 0
-	for _, attempt := range e.view.EscalatedAttempts {
+func sameAgent(a, b teamapi.Agent) bool {
+	return a.ID == b.ID && a.Username == b.Username && a.Harness == b.Harness && a.RoleID == b.RoleID &&
+		a.Metadata.KnowledgeRoot == b.Metadata.KnowledgeRoot &&
+		slices.Equal(a.Metadata.Languages, b.Metadata.Languages) &&
+		slices.Equal(a.Metadata.Assigned, b.Metadata.Assigned) &&
+		slices.Equal(a.Metadata.AssignedGroups, b.Metadata.AssignedGroups)
+}
+
+func (e *execution) escalatedSince() int {
+	first, n := e.firstAttempt(), 0
+	for _, attempt := range e.row.Metadata.EscalatedAttemptNumbers {
 		if attempt >= first {
 			n++
 		}
@@ -411,27 +271,111 @@ func (e *execution) escalatedSince(first int) int {
 	return n
 }
 
-func (e *execution) reconfigure(req workflowapi.StartRequest, assignee, reviewer teamapi.Profile, project projectapi.Project) {
-	e.request = req
-	e.assignee.profile, e.reviewer.profile = assignee, reviewer
-	e.projectSnapshot = &project
-	e.view.Title = req.Title
-	e.view.Assignee, e.view.Reviewer = ref(assignee, runtimemodel.DutyAssignee), ref(reviewer, runtimemodel.DutyReviewer)
-	if len(e.checkouts) > 0 {
-		return
+func (s *service) assignment(ctx context.Context, issue workapi.Issue) (teamapi.Agent, teamapi.Agent, error) {
+	logger := s.log.WithName("Workflow.assignment").WithValues("issue_id", issue.ID)
+	var none teamapi.Agent
+	if strings.TrimSpace(issue.Title) == "" {
+		return none, none, fmt.Errorf("%w: issue title is required", erp.IssueInvalid)
 	}
-	e.view.Repositories = repositoryStates(req.Repositories)
+	if len(issue.Title)+len(issue.Description) > collaborationapi.MaxMessageBytes*4 {
+		return none, none, fmt.Errorf("%w: issue text is too long", erp.IssueInvalid)
+	}
+	if issue.AssigneeID == nil || issue.ReviewerID == nil || *issue.AssigneeID == *issue.ReviewerID {
+		return none, none, erp.IssueAssignmentRequired
+	}
+	agents := make([]teamapi.Agent, 0, 2)
+	for _, id := range []int64{*issue.AssigneeID, *issue.ReviewerID} {
+		agent, err := s.store.AgentWithRole(ctx, id)
+		if errors.Is(err, store.ErrMissing) {
+			return none, none, erp.IssueAssignmentRequired
+		}
+		if err != nil {
+			logger.Error(err, "Store.AgentWithRole", "agent_id", id)
+			return none, none, erp.IssueExecutionFailed
+		}
+		if agent.Status != models.AgentStatusActive {
+			return none, none, erp.IssueAssignmentRequired
+		}
+		root, err := s.builder.KnowledgeRoot(ctx, agent)
+		if err != nil {
+			logger.Error(err, "ContextBuilder.KnowledgeRoot", "agent_id", id)
+			return none, none, err
+		}
+		if strings.TrimSpace(root) == "" {
+			return none, none, erp.IssueKnowledgeRequired
+		}
+		agent.Metadata.KnowledgeRoot = root
+		agents = append(agents, agent)
+	}
+	return agents[0], agents[1], nil
 }
 
-func (e *execution) useModels(assignee, reviewer string) {
-	e.assignee.profile.Model, e.reviewer.profile.Model = assignee, reviewer
-	e.view.Assignee.Model, e.view.Reviewer.Model = assignee, reviewer
+func (s *service) resolveRepositories(ctx context.Context, linked []models.Repository) ([]workspace.Repository, error) {
+	if len(linked) == 0 || len(linked) > projectapi.MaxRepositories {
+		return nil, fmt.Errorf("%w: link 1 to %d repositories", erp.IssueRepositoryRequired, projectapi.MaxRepositories)
+	}
+	out := make([]workspace.Repository, 0, len(linked))
+	seen := map[string]bool{}
+	for _, repository := range linked {
+		path, err := workspace.Resolve(ctx, repository.LocalPath)
+		if err != nil {
+			return nil, fmt.Errorf("%w: repository %s: %w", erp.IssueRepositoryRequired, repository.Name, err)
+		}
+		if seen[path] {
+			continue
+		}
+		seen[path] = true
+		name := repository.Name
+		if strings.TrimSpace(name) == "" {
+			name = filepath.Base(path)
+		}
+		out = append(out, workspace.Repository{ID: repository.ID, Name: name, Path: path})
+	}
+	return out, nil
 }
 
-func repositoryStates(repositories []workspace.Repository) []workflowapi.RepositoryState {
-	out := make([]workflowapi.RepositoryState, 0, len(repositories))
-	for _, r := range repositories {
-		out = append(out, workflowapi.RepositoryState{ID: r.ID, Name: r.Name, Path: r.Path})
+func newMetadata(issue workapi.Issue, project projectapi.Project, assignee, reviewer teamapi.Agent,
+	repositories []workspace.Repository, attempt int) models.ExecutionMetadata {
+	snapshot := project.Metadata
+	return models.ExecutionMetadata{
+		Request:            requestOf(issue, assignee, reviewer),
+		Project:            &snapshot,
+		Repositories:       initialRepositories(repositories),
+		Detail:             "Starting",
+		FirstAttemptNumber: attempt,
+	}
+}
+
+func requestOf(issue workapi.Issue, assignee, reviewer teamapi.Agent) models.ExecutionRequest {
+	return models.ExecutionRequest{
+		Title:           issue.Title,
+		Description:     issue.Description,
+		AssigneeID:      assignee.ID,
+		ReviewerID:      reviewer.ID,
+		WorkspacePolicy: issue.WorkspacePolicy,
+		CommitPolicy:    issue.CommitPolicy,
+	}
+}
+
+func initialRepositories(repositories []workspace.Repository) []models.ExecutionRepository {
+	out := make([]models.ExecutionRepository, 0, len(repositories))
+	for _, repository := range repositories {
+		out = append(out, models.ExecutionRepository{RepositoryID: repository.ID})
 	}
 	return out
+}
+
+func queuedFrom(issue workapi.Issue, attempt int, carried bool) []models.ExecutionQueuedComment {
+	queued := make([]models.ExecutionQueuedComment, 0, len(issue.Comments))
+	for _, comment := range issue.Comments {
+		queued = append(queued, models.ExecutionQueuedComment{CommentID: comment.ID, AttemptNumber: attempt, Carried: carried})
+	}
+	return queued
+}
+
+func keyOf(key string) *string {
+	if key == "" {
+		return nil
+	}
+	return &key
 }

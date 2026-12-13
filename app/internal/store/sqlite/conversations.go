@@ -3,123 +3,156 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
-	"fmt"
+	"errors"
 	"slices"
+	"strconv"
+	"time"
 
-	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+	"gorm.io/gorm"
 
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	api "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-const visibleConversation = `WITH visible AS (
-	SELECT m.seq AS seq, m.from_username AS from_username, m.to_username AS to_username, m.body AS body,
-		m.created_at AS created_at, coalesce(ea.number, 0) AS attempt,
-		CASE WHEN m.from_username = 'human' THEN m.idempotency_key ELSE '' END AS request_id,
-		coalesce(p.agent_name, '') AS from_name, coalesce(p.agent, '') AS from_harness, coalesce(p.duty, '') AS from_duty,
-		m.deliveries AS deliveries
-	FROM conversations c
-	JOIN messages m ON m.conversation_id = c.id
-	LEFT JOIN execution_attempts ea ON ea.id = m.execution_attempt_id
-	LEFT JOIN execution_participants p ON p.generation = m.generation AND p.username = m.from_username
-	WHERE c.ref_source = 'ISSUE' AND c.ref_id = ?
-)`
+const visibleMessages = `SELECT m.*, coalesce(a.number, 0) AS attempt_number,
+	coalesce(json_extract(p.metadata, '$.agent_name'), '') AS sender_name,
+	coalesce(p.harness, '') AS sender_harness, coalesce(p.duty, '') AS sender_duty
+	FROM conversations c JOIN messages m ON m.conversation_id = c.id
+	LEFT JOIN execution_attempts a ON a.id = m.attempt_id
+	LEFT JOIN execution_participants p ON p.execution_id = m.execution_id AND p.username = m.sender
+	WHERE c.type = 'ISSUE' AND c.ref_id = ?`
 
-type storedDelivery struct {
-	Recipient string  `json:"recipient"`
-	Status    string  `json:"status"`
-	TurnID    *string `json:"turnId"`
-	Error     string  `json:"error"`
+func (s *Store) Conversation(ctx context.Context, kind models.ConversationType, refID string, projectID *int64) (models.Conversation, error) {
+	return findConversation(ctx, s.orm, kind, refID, projectID)
 }
 
-func (s *Store) ConversationMessages(ctx context.Context, q collaborationapi.ConversationQuery) ([]collaborationapi.ConversationMessage, bool, error) {
-	rows, err := s.db.QueryContext(ctx, visibleConversation+`
-		SELECT seq, from_username, to_username, body, created_at, attempt, request_id, from_name, from_harness, from_duty, deliveries
-		FROM visible WHERE (? = 0 OR attempt = ?) AND (? = 0 OR seq < ?) ORDER BY seq DESC LIMIT ?`,
-		q.IssueUID, q.Attempt, q.Attempt, q.BeforeSeq, q.BeforeSeq, q.Limit+1)
+func findConversation(ctx context.Context, db *gorm.DB, kind models.ConversationType, refID string, projectID *int64) (models.Conversation, error) {
+	query := models.NewConversationQuerySet(ctx, db).TypeEq(kind).RefIDEq(refID)
+	if projectID == nil {
+		query = query.ProjectIDIsNull()
+	}
+	if projectID != nil {
+		query = query.ProjectIDEq(*projectID)
+	}
+	var conversation models.Conversation
+	return conversation, missing(query.One(&conversation))
+}
+
+func (s *Store) EnsureConversation(ctx context.Context, conversation models.Conversation) (models.Conversation, error) {
+	var ensured models.Conversation
+	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		db := bind(tx)
+		found, err := findConversation(ctx, db, conversation.Type, conversation.RefID, conversation.ProjectID)
+		if err == nil {
+			ensured = found
+			return nil
+		}
+		if !errors.Is(err, store.ErrMissing) {
+			return err
+		}
+		if err := requireConversationTargets(ctx, db, conversation); err != nil {
+			return err
+		}
+		now := time.Now().UTC()
+		conversation.ID, conversation.CreatedAt, conversation.UpdatedAt = 0, now, now
+		ensured = conversation
+		return ensured.Create(db.WithContext(ctx))
+	})
+	return ensured, err
+}
+
+func requireConversationTargets(ctx context.Context, db *gorm.DB, conversation models.Conversation) error {
+	if conversation.ProjectID != nil {
+		count, err := models.NewProjectQuerySet(ctx, db).IDEq(*conversation.ProjectID).Count()
+		if err != nil {
+			return err
+		}
+		if count == 0 {
+			return store.ErrMissing
+		}
+	}
+	if conversation.Type == models.ConversationTypeHarness {
+		return nil
+	}
+	id, err := strconv.ParseInt(conversation.RefID, 10, 64)
+	if err != nil {
+		return store.ErrMissing
+	}
+	var count int64
+	if conversation.Type == models.ConversationTypeIssue {
+		count, err = models.NewIssueQuerySet(ctx, db).IDEq(id).Count()
+	}
+	if conversation.Type == models.ConversationTypeAgent {
+		count, err = models.NewAgentQuerySet(ctx, db).IDEq(id).Count()
+	}
+	if err != nil {
+		return err
+	}
+	if count == 0 {
+		return store.ErrMissing
+	}
+	return nil
+}
+
+func (s *Store) SaveConversationMetadata(ctx context.Context, id int64, metadata models.ConversationMetadata) error {
+	conversation := models.Conversation{ID: id, Metadata: metadata, UpdatedAt: time.Now().UTC()}
+	result := s.orm.WithContext(ctx).Model(&conversation).Select([]string{"metadata", "updated_at"}).Updates(&conversation)
+	return singleUpdate(result.RowsAffected, result.Error)
+}
+
+func (s *Store) IssueMessages(ctx context.Context, query api.ConversationQuery) ([]api.Message, bool, error) {
+	var newestFirst []api.Message
+	err := s.orm.WithContext(ctx).Raw(`SELECT * FROM (`+visibleMessages+`) WHERE (?2 = 0 OR attempt_number = ?2) AND (?3 = 0 OR id < ?3)
+		ORDER BY id DESC LIMIT ?4`, strconv.FormatInt(query.IssueID, 10), query.AttemptNumber, query.BeforeID, query.Limit+1).Scan(&newestFirst).Error
 	if err != nil {
 		return nil, false, err
 	}
-	var newestFirst []collaborationapi.ConversationMessage
-	for rows.Next() {
-		var m collaborationapi.ConversationMessage
-		var deliveries string
-		if err := rows.Scan(&m.Seq, &m.From, &m.To, &m.Body, &m.At, &m.Attempt, &m.RequestID,
-			&m.FromName, &m.FromHarness, &m.FromDuty, &deliveries); err != nil {
-			return nil, false, finishRows(rows, "close conversation messages", err)
-		}
-		var stored []storedDelivery
-		if err := json.Unmarshal([]byte(deliveries), &stored); err != nil {
-			return nil, false, finishRows(rows, "decode message deliveries", err)
-		}
-		for _, d := range stored {
-			delivery := collmodel.MessageDelivery{MessageSeq: m.Seq, Recipient: d.Recipient, Status: d.Status, Error: d.Error}
-			if d.TurnID != nil {
-				delivery.TurnID = *d.TurnID
-			}
-			m.Deliveries = append(m.Deliveries, delivery)
-		}
-		newestFirst = append(newestFirst, m)
-	}
-	if err := finishRows(rows, "close conversation messages", rows.Err()); err != nil {
-		return nil, false, err
-	}
-	hasMore := len(newestFirst) > q.Limit
+	hasMore := len(newestFirst) > query.Limit
 	if hasMore {
-		newestFirst = newestFirst[:q.Limit]
+		newestFirst = newestFirst[:query.Limit]
 	}
 	slices.Reverse(newestFirst)
 	return newestFirst, hasMore, nil
 }
 
-func (s *Store) SaveMessageDeliveries(ctx context.Context, deliveries []collmodel.MessageDelivery) error {
-	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		for _, d := range deliveries {
-			if !slices.Contains([]string{collmodel.MessageDeliveryQueued, collmodel.MessageDeliveryDelivered, collmodel.MessageDeliveryFailed}, d.Status) {
-				return fmt.Errorf("unknown delivery status %q", d.Status)
-			}
-			db := bind(tx)
-			var record collmodel.Message
-			if err := collmodel.NewMessageQuerySet(ctx, db).SeqEq(d.MessageSeq).One(&record); err != nil {
-				return missing(err)
-			}
-			document := record.Deliveries
-			var stored []storedDelivery
-			if err := json.Unmarshal([]byte(document), &stored); err != nil {
-				return err
-			}
-			next := storedDelivery{Recipient: d.Recipient, Status: d.Status, TurnID: optional(d.TurnID), Error: d.Error}
-			index := slices.IndexFunc(stored, func(s storedDelivery) bool { return s.Recipient == d.Recipient })
-			if index < 0 {
-				stored = append(stored, next)
-			} else {
-				stored[index] = next
-			}
-			updated, err := json.Marshal(stored)
-			if err != nil {
-				return err
-			}
-			if err := collmodel.NewMessageQuerySet(ctx, db).SeqEq(d.MessageSeq).GetUpdater().SetDeliveries(string(updated)).Update(); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+func (s *Store) ExecutionConversation(ctx context.Context, executionID int64) (models.Conversation, error) {
+	var conversation models.Conversation
+	err := s.orm.WithContext(ctx).Raw(`SELECT c.* FROM executions e
+		JOIN conversations c ON c.type = 'ISSUE' AND c.ref_id = CAST(e.issue_id AS TEXT) AND c.project_id IS NULL
+		WHERE e.id = ?`, executionID).Scan(&conversation).Error
+	if err == nil && conversation.ID == 0 {
+		err = store.ErrMissing
+	}
+	return conversation, err
 }
 
-func (s *Store) ConversationAttempts(ctx context.Context, issueUID string) ([]collaborationapi.ConversationAttempt, error) {
-	rows, err := s.db.QueryContext(ctx, visibleConversation+`
-		SELECT attempt, count(*), max(seq) FROM visible GROUP BY attempt ORDER BY attempt`, issueUID)
-	if err != nil {
-		return nil, err
-	}
-	var result []collaborationapi.ConversationAttempt
-	for rows.Next() {
-		var a collaborationapi.ConversationAttempt
-		if err := rows.Scan(&a.Attempt, &a.Messages, &a.LastSeq); err != nil {
-			return nil, finishRows(rows, "close conversation attempts", err)
+func (s *Store) IssueAttempts(ctx context.Context, issueID int64) ([]api.Attempt, error) {
+	var attempts []api.Attempt
+	err := s.orm.WithContext(ctx).Raw(`SELECT attempt_number AS number, count(*) AS messages, max(id) AS last_message_id
+		FROM (`+visibleMessages+`) GROUP BY attempt_number ORDER BY attempt_number`, strconv.FormatInt(issueID, 10)).Scan(&attempts).Error
+	return attempts, err
+}
+
+func (s *Store) SetMessageDeliveries(ctx context.Context, messageID int64, deliveries []models.MessageDelivery) error {
+	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		db := bind(tx)
+		var message models.Message
+		if err := models.NewMessageQuerySet(ctx, db).IDEq(messageID).One(&message); err != nil {
+			return missing(err)
 		}
-		result = append(result, a)
-	}
-	return result, finishRows(rows, "close conversation attempts", rows.Err())
+		for _, delivery := range deliveries {
+			if !slices.Contains([]models.MessageDeliveryStatus{models.MessageDeliveryQueued, models.MessageDeliveryDelivered, models.MessageDeliveryFailed}, delivery.Status) {
+				return store.ErrStale
+			}
+			index := slices.IndexFunc(message.Metadata.Deliveries, func(stored models.MessageDelivery) bool { return stored.Recipient == delivery.Recipient })
+			if index < 0 {
+				message.Metadata.Deliveries = append(message.Metadata.Deliveries, delivery)
+				continue
+			}
+			message.Metadata.Deliveries[index] = delivery
+		}
+		message.UpdatedAt = time.Now().UTC()
+		return db.WithContext(ctx).Model(&message).Select([]string{"metadata", "updated_at"}).Updates(&message).Error
+	})
 }

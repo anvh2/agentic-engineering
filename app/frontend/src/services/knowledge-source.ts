@@ -67,15 +67,17 @@ export function knowledgeForAgent(pack:KnowledgePack|undefined,role:string,assig
 
 type Selection = Record<string, string>;
 type SelectionBridge = {go?: {cmd?: {IssueRuntime?: {
- WorkingKnowledgeSource(source: Selection): Promise<Selection>;
+ Settings(): Promise<{metadata: {knowledge_source?: Selection}}>;
+ SyncKnowledgeSource(source: Selection): Promise<{source: Selection}>;
 }}}};
 
 export async function persistKnowledgeSource(pack?: KnowledgePack): Promise<Selection> {
  const runtime = (window as unknown as SelectionBridge).go?.cmd?.IssueRuntime;
  if (!runtime) return {};
- if (!runtime.WorkingKnowledgeSource) throw needsRestart();
- const source = pack ? {root:pack.root, repository:pack.repository ?? "", ref:pack.ref ?? "", manifest:pack.manifest ?? ""} : {};
- return runtime.WorkingKnowledgeSource(source);
+ if (!runtime.SyncKnowledgeSource) throw needsRestart();
+ if (!pack) return (await runtime.Settings()).metadata.knowledge_source ?? {};
+ const source = {root:pack.root, repository:pack.repository ?? "", ref:pack.ref ?? "", manifest:pack.manifest ?? ""};
+ return (await runtime.SyncKnowledgeSource(source as Selection)).source;
 }
 
 export async function restoreKnowledgeSource(fallbackRoot?: string): Promise<KnowledgePack | undefined> {

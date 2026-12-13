@@ -2,11 +2,10 @@ package tracer
 
 import (
 	"context"
-
-	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
+	observability "github.com/anvh2/agentic-engineering/app/api/observability"
 )
 
 type Reader interface {
-	ListTraces(ctx context.Context, issueUID string, limit int) ([]observabilityapi.TraceSummary, error)
-	GetTrace(ctx context.Context, executionUID string, attempt int) (observabilityapi.TraceDetail, error)
+	ListTraces(ctx context.Context, issueID int64, limit int) ([]observability.TraceSummary, error)
+	GetTrace(ctx context.Context, attemptID int64) (observability.TraceDetail, error)
 }

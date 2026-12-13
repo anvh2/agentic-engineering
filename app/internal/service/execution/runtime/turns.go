@@ -5,290 +5,338 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/ident"
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
-
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-
+	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-const MaxTurnDuration = 4 * time.Hour
+const (
+	MaxTurnDuration = 4 * time.Hour
+	tokenPrefix     = "aet_"
+)
 
-func (s *Service) BeginTurn(ctx context.Context, participantID string, trigger runtimeapi.Trigger, prompt, instructions string, bin agent.Binary, binding ...runtimemodel.RunBinding) (runtimeapi.TurnLease, error) {
-	if strings.TrimSpace(prompt) == "" {
-		return runtimeapi.TurnLease{}, erp.Invalidf("prompt is required")
+func (s *service) BeginTurn(ctx context.Context, input exemodels.BeginTurnInput) (exemodels.TurnLease, error) {
+	logger := s.log.WithName("Runtime.BeginTurn")
+	if strings.TrimSpace(input.Prompt) == "" {
+		return exemodels.TurnLease{}, erp.Invalidf("prompt is required")
 	}
 	token, err := newToken()
 	if err != nil {
-		return runtimeapi.TurnLease{}, err
+		logger.Error(err, "newToken")
+		return exemodels.TurnLease{}, erp.Internal
 	}
-	var l runtimeapi.TurnLease
-	err = s.tx(ctx, func(tx store.Tx) error {
-		p, err := tx.FindTurnParticipant(ctx, participantID)
-		if err != nil {
-			return err
-		}
-		l.ObjectiveID, l.Username, l.Agent, l.Workdir = p.ObjectiveID, p.Username, agent.Kind(p.Provider), p.Workdir
-		if p.Status != "ACTIVE" {
-			return erp.Conflictf("objective is %s", p.Status)
-		}
-		now := s.now()
-		session, err := tx.FindActiveSession(ctx, participantID)
-		if err == nil && len(binding) > 0 && sessionStale(session, p, runtimeapi.SessionLaunch{
-			Binary:       bin,
-			Fingerprint:  binding[0].LaunchFingerprint,
-			Instructions: instructions,
-		}) {
-			if err := tx.RetireIdleSession(ctx, session.ID, now); err != nil {
-				return err
-			}
-			err = store.ErrMissing
-		}
-		if errors.Is(err, store.ErrMissing) {
-			session, err = newSession(participantID, l, instructions, bin, now)
-			if err != nil {
-				return err
-			}
-			if err := tx.InsertSession(ctx, session); err != nil {
-				return err
-			}
-			l.NewSession, l.Instructions = true, instructions
-		} else if err != nil {
-			return err
-		} else {
-			l.SessionInstructions = session.Instructions
-		}
-		l.SessionID, l.NativeSessionID = session.ID, session.NativeID
-		l.TurnID, err = ident.New("trn")
-		if err != nil {
-			return err
-		}
-		turn := store.TurnStart{
-			ID:        l.TurnID,
-			SessionID: l.SessionID,
-			Trigger:   string(trigger),
-			Prompt:    prompt,
-			StartedAt: now,
-		}
-		err = tx.InsertTurn(ctx, turn)
-		if errors.Is(err, store.ErrTurnRunning) {
-			return erp.Conflictf("a turn is already running for %s", l.Username)
-		}
-		if err != nil {
-			return err
-		}
-		if len(binding) > 0 {
-			run := binding[0]
-			launch, err := json.Marshal(run)
-			if err != nil {
-				return err
-			}
-			if err := tx.LinkExecutionRun(ctx, run.ExecutionUID, run.Attempt, l.TurnID, launch); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return runtimeapi.TurnLease{}, s.translate(ctx, "begin turn", err)
-	}
-	s.credentials.issue(l.TurnID, ident.SHA256(token), s.now().Add(MaxTurnDuration))
-	l.Token = token
-	return l, nil
-}
-
-func sessionStale(session store.TurnSession, p store.TurnParticipant, launch runtimeapi.SessionLaunch) bool {
-	return session.NativeID == "" || session.BinaryPath != launch.Binary.Path || session.BinaryVersion != launch.Binary.Version ||
-		session.Workdir != p.Workdir ||
-		cmp.Or(session.LaunchFingerprint, agent.LaunchNative) != cmp.Or(launch.Fingerprint, agent.LaunchNative) ||
-		(launch.Instructions != "" && session.Instructions != launch.Instructions)
-}
-
-func (s *Service) ResumesSession(ctx context.Context, participantID string, launch runtimeapi.SessionLaunch) (bool, error) {
-	var resumes bool
-	err := s.tx(ctx, func(tx store.Tx) error {
-		resumes = false
-		p, err := tx.FindTurnParticipant(ctx, participantID)
-		if err != nil {
-			return err
-		}
-		session, err := tx.FindActiveSession(ctx, participantID)
-		if errors.Is(err, store.ErrMissing) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		resumes = !sessionStale(session, p, launch)
-		return nil
-	})
-	if err != nil {
-		return false, s.translate(ctx, "check session resume", err)
-	}
-	return resumes, nil
-}
-
-func newSession(participantID string, lease runtimeapi.TurnLease, instructions string, binary agent.Binary, now time.Time) (store.TurnSession, error) {
-	id, err := ident.New("ses")
-	if err != nil {
-		return store.TurnSession{}, err
-	}
-	session := store.TurnSession{
-		ID:                 id,
-		ParticipantID:      participantID,
-		BinaryPath:         binary.Path,
-		BinaryVersion:      binary.Version,
-		Workdir:            lease.Workdir,
-		Instructions:       instructions,
-		InstructionsDigest: ident.SHA256(instructions),
-		CreatedAt:          now,
-	}
-	if lease.Agent == agent.Claude {
-		session.NativeID, err = newUUID()
-	}
-	return session, err
-}
-
-func (s *Service) RequireLiveTurn(ctx context.Context, tx store.Tx, p runtimeapi.Principal) error {
-	expires, issued := s.credentials.expiration(p.TurnID)
-	if !issued || !s.now().Before(expires) {
-		return erp.Unauthenticated
-	}
-	err := tx.FindLiveTurn(ctx, p)
+	participant, err := s.store.Participant(ctx, input.ParticipantID)
 	if errors.Is(err, store.ErrMissing) {
-		return erp.Unauthenticated
+		return exemodels.TurnLease{}, erp.NotFound
 	}
-	return err
+	if err != nil {
+		logger.Error(err, "Store.Participant")
+		return exemodels.TurnLease{}, erp.Internal
+	}
+	lease := exemodels.TurnLease{
+		ExecutionID: participant.ExecutionID,
+		Username:    participant.Username,
+		Harness:     participant.Harness,
+		Workdir:     participant.Workdir,
+	}
+	instructions := participant.Metadata.ContextText
+	session, err := s.store.ActiveSession(ctx, input.ParticipantID)
+	reuse := err == nil
+	if err != nil && !errors.Is(err, store.ErrMissing) {
+		logger.Error(err, "Store.ActiveSession")
+		return exemodels.TurnLease{}, erp.Internal
+	}
+	if reuse {
+		stale, staleErr := s.stale(ctx, session, participant, exemodels.SessionLaunch{Binary: input.Binary, Fingerprint: input.LaunchFingerprint})
+		if staleErr != nil {
+			return exemodels.TurnLease{}, staleErr
+		}
+		reuse = !stale
+	}
+	if session.ID != 0 && !reuse {
+		err = s.store.RetireIdleSession(ctx, session.ID)
+		if errors.Is(err, store.ErrStale) {
+			return exemodels.TurnLease{}, erp.Conflictf("a turn is already running for %s", participant.Username)
+		}
+		if err != nil {
+			logger.Error(err, "Store.RetireIdleSession")
+			return exemodels.TurnLease{}, erp.Internal
+		}
+	}
+	if reuse {
+		lease.SessionID, lease.NativeSessionID, lease.SessionInstructions = session.ID, session.NativeSessionID, instructions
+	}
+	if !reuse {
+		fresh := models.ExecutionSession{
+			ParticipantID: input.ParticipantID,
+			Workdir:       participant.Workdir,
+			Metadata:      models.SessionMetadata{BinaryPath: input.Binary.Path, BinaryVersion: input.Binary.Version},
+		}
+		if participant.Harness == models.HarnessClaude {
+			fresh.NativeSessionID, err = newUUID()
+			if err != nil {
+				logger.Error(err, "newUUID")
+				return exemodels.TurnLease{}, erp.Internal
+			}
+		}
+		lease.SessionID, err = s.store.CreateSession(ctx, fresh)
+		if err != nil {
+			logger.Error(err, "Store.CreateSession")
+			return exemodels.TurnLease{}, erp.Internal
+		}
+		lease.NativeSessionID, lease.NewSession, lease.Instructions = fresh.NativeSessionID, true, instructions
+	}
+	turn := models.ExecutionTurn{
+		SessionID: lease.SessionID,
+		AttemptID: input.AttemptID,
+		Trigger:   input.Trigger,
+		Prompt:    input.Prompt,
+		Metadata: models.TurnMetadata{Launch: models.TurnLaunch{
+			Model:          input.Model,
+			Effort:         input.Effort,
+			AssignedGroups: input.AssignedGroups,
+			LaunchProfile:  input.LaunchFingerprint,
+		}},
+	}
+	lease.TurnID, err = s.store.StartTurn(ctx, turn)
+	if errors.Is(err, store.ErrTurnRunning) {
+		return exemodels.TurnLease{}, erp.Conflictf("a turn is already running for %s", participant.Username)
+	}
+	if errors.Is(err, store.ErrStale) {
+		return exemodels.TurnLease{}, erp.Conflictf("the execution is not running")
+	}
+	if err != nil {
+		logger.Error(err, "Store.StartTurn")
+		return exemodels.TurnLease{}, erp.Internal
+	}
+	s.credentials.issue(lease.TurnID, ident.SHA256(token), time.Now().UTC().Add(MaxTurnDuration))
+	lease.Token = token
+	return lease, nil
 }
 
-func (s *Service) RecordNativeSessionID(ctx context.Context, turnID, nativeID string) error {
+func (s *service) ResumesSession(ctx context.Context, participantID int64, launch exemodels.SessionLaunch) (bool, error) {
+	logger := s.log.WithName("Runtime.ResumesSession")
+	participant, err := s.store.Participant(ctx, participantID)
+	if errors.Is(err, store.ErrMissing) {
+		return false, erp.NotFound
+	}
+	if err != nil {
+		logger.Error(err, "Store.Participant")
+		return false, erp.Internal
+	}
+	session, err := s.store.ActiveSession(ctx, participantID)
+	if errors.Is(err, store.ErrMissing) {
+		return false, nil
+	}
+	if err != nil {
+		logger.Error(err, "Store.ActiveSession")
+		return false, erp.Internal
+	}
+	stale, err := s.stale(ctx, session, participant, launch)
+	return !stale, err
+}
+
+func (s *service) stale(ctx context.Context, session models.ExecutionSession, participant models.ExecutionParticipant, launch exemodels.SessionLaunch) (bool, error) {
+	logger := s.log.WithName("Runtime.stale")
+	previous := ""
+	latest, err := s.store.LatestTurn(ctx, session.ID)
+	if err != nil && !errors.Is(err, store.ErrMissing) {
+		logger.Error(err, "Store.LatestTurn")
+		return false, erp.Internal
+	}
+	if err == nil {
+		previous = latest.Metadata.Launch.LaunchProfile
+	}
+	return session.NativeSessionID == "" ||
+		session.Metadata.BinaryPath != launch.Binary.Path ||
+		session.Metadata.BinaryVersion != launch.Binary.Version ||
+		session.Workdir != participant.Workdir ||
+		cmp.Or(previous, agent.LaunchNative) != cmp.Or(launch.Fingerprint, agent.LaunchNative), nil
+}
+
+func (s *service) RecordNativeSession(ctx context.Context, turnID int64, nativeID string) error {
+	logger := s.log.WithName("Runtime.RecordNativeSession")
 	if nativeID == "" {
 		return nil
 	}
-	err := recordNativeSessionID(ctx, s.store, turnID, nativeID)
-	return s.translate(ctx, "record native session", err)
-}
-
-func recordNativeSessionID(ctx context.Context, tx store.Tx, turnID, nativeID string) error {
-	err := tx.UpdateNativeSession(ctx, turnID, nativeID)
+	err := s.store.SetNativeSession(ctx, turnID, nativeID)
 	if errors.Is(err, store.ErrStale) {
 		return erp.Conflictf("session already has a different native id or the turn is not running")
 	}
-	return err
+	if err != nil {
+		logger.Error(err, "Store.SetNativeSession")
+		return erp.Internal
+	}
+	return nil
 }
 
-func (s *Service) FinishTurn(ctx context.Context, turnID string, o runtimeapi.TurnOutcome) error {
-	r := o.Result
-	state := "SUCCEEDED"
-	if o.StartErr != nil || r.NativeError != "" || r.ExitCode != 0 {
-		state = "FAILED"
+func (s *service) FinishTurn(ctx context.Context, turnID int64, outcome exemodels.TurnOutcome) error {
+	logger := s.log.WithName("Runtime.FinishTurn")
+	result := outcome.Result
+	status := models.TurnStatusSucceeded
+	if outcome.StartErr != nil || result.NativeError != "" || result.ExitCode != 0 {
+		status = models.TurnStatusFailed
 	}
-	if r.Interrupted {
-		state = "INTERRUPTED"
+	if result.Interrupted {
+		status = models.TurnStatusInterrupted
 	}
-	var nativeErr string
-	if o.StartErr != nil || r.NativeError != "" {
-		nativeErr = "native turn failed; see local evidence"
+	nativeError := ""
+	if outcome.StartErr != nil || result.NativeError != "" {
+		nativeError = "native turn failed; see local evidence"
 	}
-	if agent.RuntimeVerdict(r.NativeError) {
-		nativeErr = r.NativeError
+	if agent.RuntimeVerdict(result.NativeError) {
+		nativeError = result.NativeError
 	}
-	now := s.now()
-	finish := store.TurnFinish{
-		ID:           turnID,
-		State:        state,
-		ExitCode:     r.ExitCode,
-		ToolFailures: r.ToolFailures,
-		NativeError:  nativeErr,
-		FinalText:    r.FinalText,
-		LogPath:      o.LogPath,
-		LogSHA256:    o.LogSHA256,
-		EndedAt:      now,
-	}
-	err := s.tx(ctx, func(tx store.Tx) error {
-		finish := finish
-		identityChanged := false
-		if r.NativeSessionID != "" {
-			err := recordNativeSessionID(ctx, tx, turnID, r.NativeSessionID)
-			if errors.Is(err, erp.Conflict) {
-				identityChanged = true
-				finish.NativeError = "native session identity changed"
-				if finish.State == "SUCCEEDED" {
-					finish.State = "FAILED"
-				}
-			} else if err != nil {
-				return err
+	identityChanged := false
+	if result.NativeSessionID != "" {
+		err := s.store.SetNativeSession(ctx, turnID, result.NativeSessionID)
+		if errors.Is(err, store.ErrStale) {
+			identityChanged, nativeError = true, "native session identity changed"
+			if status == models.TurnStatusSucceeded {
+				status = models.TurnStatusFailed
 			}
 		}
-		err := tx.FinishTurn(ctx, finish)
-		if errors.Is(err, store.ErrStale) {
-			return erp.Conflictf("turn is not running")
+		if err != nil && !errors.Is(err, store.ErrStale) {
+			logger.Error(err, "Store.SetNativeSession")
+			return erp.Internal
 		}
-		if err != nil {
-			return err
-		}
-		if err := s.usage.Report(ctx, tx, turnID, r.Usage, now); err != nil {
-			return err
-		}
-		unconfirmed := r.NativeSessionID == "" && !o.HarnessNotStarted &&
-			(state == "FAILED" || state == "INTERRUPTED" && !o.Resumed)
-		if identityChanged || unconfirmed {
-			return tx.FailTurnSession(ctx, turnID, now)
-		}
-		return nil
-	})
-	if err == nil {
-		s.credentials.revoke(turnID)
 	}
-	return s.translate(ctx, "finish turn", err)
-}
-
-func (s *Service) RecordLostTurnUsage(ctx context.Context, turnID string, report []agent.Usage) error {
-	now := s.now()
-	err := s.tx(ctx, func(tx store.Tx) error {
-		return s.usage.Lost(ctx, tx, turnID, report, now)
+	exitCode := result.ExitCode
+	err := s.store.FinishTurn(ctx, models.ExecutionTurn{
+		ID:        turnID,
+		Status:    status,
+		FinalText: result.FinalText,
+		Metadata: models.TurnMetadata{
+			ExitCode:     &exitCode,
+			ToolFailures: result.ToolFailures,
+			LogPath:      outcome.LogPath,
+			LogChecksum:  outcome.LogSHA256,
+			NativeError:  nativeError,
+		},
 	})
-	return s.translate(ctx, "record lost turn usage", err)
-}
-
-func (s *Service) RecoverInterrupted(ctx context.Context) (int, error) {
-	var count int64
-	err := s.tx(ctx, func(tx store.Tx) error {
-		var err error
-		count, err = tx.InterruptRunningTurns(ctx, s.now())
-		return err
-	})
-	return int(count), s.translate(ctx, "recover interrupted turns", err)
-}
-
-func (s *Service) Authenticate(ctx context.Context, token string) (runtimeapi.Principal, error) {
-	if !strings.HasPrefix(token, tokenPrefix) || len(token) > 128 {
-		return runtimeapi.Principal{}, erp.Unauthenticated
-	}
-	issued, ok := s.credentials.lookup(ident.SHA256(token))
-	if !ok || !s.now().Before(issued.expires) {
-		return runtimeapi.Principal{}, erp.Unauthenticated
-	}
-	p, err := s.store.FindTurnPrincipal(ctx, issued.turnID)
-	if errors.Is(err, store.ErrMissing) {
-		return runtimeapi.Principal{}, erp.Unauthenticated
+	if errors.Is(err, store.ErrStale) {
+		return erp.Conflictf("turn is not running")
 	}
 	if err != nil {
-		return runtimeapi.Principal{}, s.translate(ctx, "authenticate turn", err)
+		logger.Error(err, "Store.FinishTurn")
+		return erp.Internal
 	}
-	return p, nil
+	s.credentials.revoke(turnID)
+	err = s.usage.Report(ctx, turnID, result.Usage)
+	if err != nil {
+		logger.Error(err, "Usage.Report")
+		return erp.Internal
+	}
+	unconfirmed := result.NativeSessionID == "" && !outcome.HarnessNotStarted &&
+		(status == models.TurnStatusFailed || status == models.TurnStatusInterrupted && !outcome.Resumed)
+	if !identityChanged && !unconfirmed {
+		return nil
+	}
+	err = s.store.FailSession(ctx, turnID)
+	if err != nil && !errors.Is(err, store.ErrStale) {
+		logger.Error(err, "Store.FailSession")
+		return erp.Internal
+	}
+	return nil
 }
 
-const tokenPrefix = "aet_"
+func (s *service) RecordLostTurnUsage(ctx context.Context, turnID int64, report []agent.Usage) error {
+	logger := s.log.WithName("Runtime.RecordLostTurnUsage")
+	err := s.usage.Lost(ctx, turnID, report)
+	if err != nil {
+		logger.Error(err, "Usage.Lost")
+		return erp.Internal
+	}
+	return nil
+}
+
+func (s *service) RecoverInterrupted(ctx context.Context) (int, error) {
+	logger := s.log.WithName("Runtime.RecoverInterrupted")
+	count, err := s.store.InterruptRunningTurns(ctx)
+	if err != nil {
+		logger.Error(err, "Store.InterruptRunningTurns")
+		return 0, erp.Internal
+	}
+	return int(count), nil
+}
+
+func (s *service) Authenticate(ctx context.Context, token string) (executionapi.Principal, error) {
+	logger := s.log.WithName("Runtime.Authenticate")
+	if !strings.HasPrefix(token, tokenPrefix) || len(token) > 128 {
+		return executionapi.Principal{}, erp.Unauthenticated
+	}
+	issued, ok := s.credentials.lookup(ident.SHA256(token))
+	if !ok || !time.Now().UTC().Before(issued.expires) {
+		return executionapi.Principal{}, erp.Unauthenticated
+	}
+	principal, err := s.store.LiveTurn(ctx, issued.turnID)
+	if errors.Is(err, store.ErrMissing) {
+		return executionapi.Principal{}, erp.Unauthenticated
+	}
+	if err != nil {
+		logger.Error(err, "Store.LiveTurn")
+		return executionapi.Principal{}, erp.Internal
+	}
+	return principal, nil
+}
+
+func (s *service) Objective(ctx context.Context, principal executionapi.Principal) (executionapi.ObjectiveView, error) {
+	logger := s.log.WithName("Runtime.Objective").WithValues("turn_id", principal.TurnID)
+	_, err := s.store.LiveTurn(ctx, principal.TurnID)
+	if errors.Is(err, store.ErrMissing) {
+		return executionapi.ObjectiveView{}, erp.Unauthenticated
+	}
+	if err != nil {
+		logger.Error(err, "Store.LiveTurn")
+		return executionapi.ObjectiveView{}, erp.Internal
+	}
+	execution, err := s.store.Execution(ctx, principal.ExecutionID)
+	if err != nil {
+		logger.Error(err, "Store.Execution")
+		return executionapi.ObjectiveView{}, erp.Internal
+	}
+	issue, err := s.store.Issue(ctx, execution.IssueID)
+	if err != nil {
+		logger.Error(err, "Store.Issue")
+		return executionapi.ObjectiveView{}, erp.Internal
+	}
+	participants, err := s.store.Participants(ctx, principal.ExecutionID)
+	if err != nil {
+		logger.Error(err, "Store.Participants")
+		return executionapi.ObjectiveView{}, erp.Internal
+	}
+	view := executionapi.ObjectiveView{
+		Key:          issue.Key,
+		Title:        issue.Title,
+		Description:  issue.Description,
+		Phase:        execution.Phase,
+		Participants: make([]executionapi.ObjectiveMember, 0, len(participants)),
+	}
+	for _, participant := range participants {
+		member := executionapi.ObjectiveMember{
+			Username: participant.Username,
+			AgentID:  participant.AgentID,
+			Name:     participant.Metadata.AgentName,
+			Role:     participant.Metadata.Role,
+			Harness:  participant.Harness,
+			Duty:     participant.Duty,
+		}
+		if participant.ID == principal.ParticipantID {
+			view.You = member
+		}
+		view.Participants = append(view.Participants, member)
+	}
+	return view, nil
+}
 
 func newToken() (string, error) {
 	b := make([]byte, 32)

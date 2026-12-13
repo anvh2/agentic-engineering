@@ -7,10 +7,8 @@ import (
 	"testing"
 	"time"
 
-	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
-
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
+	observabilityapi "github.com/anvh2/agentic-engineering/app/api/observability"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -29,7 +27,7 @@ func TestRound7ExecutionSurvivesATelemetryStoreThatRejectsEverything(t *testing.
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = recorder.Close(context.Background()) })
-	f, run := runScenario(t, "round1-simple", execfixture.Options{Description: testCriteria, Tracer: recorder}, workflowapi.PhaseInReview)
+	f, run := runScenario(t, "round1-simple", execfixture.Options{Description: testCriteria, Tracer: recorder}, models.ExecutionPhaseInReview)
 	requireNoViolations(t, run)
 	var incomplete *tracing.IncompleteError
 	if err := recorder.Flush(t.Context()); !errors.As(err, &incomplete) || incomplete.Failed == 0 {
@@ -40,7 +38,7 @@ func TestRound7ExecutionSurvivesATelemetryStoreThatRejectsEverything(t *testing.
 		t.Fatalf("losses must be counted, not hidden: %+v", s)
 	}
 	view := f.View(t)
-	if len(view.Runs) != 2 || view.Phase != workflowapi.PhaseInReview {
+	if len(view.Runs) != 2 || view.Phase != models.ExecutionPhaseInReview {
 		t.Fatalf("the business execution must be unaffected: %d runs, phase %s", len(view.Runs), view.Phase)
 	}
 	if _, err := f.Service.Accept(context.Background(), f.IssueID, "verified"); err != nil {
@@ -59,7 +57,7 @@ func TestRound7FullQueueDropsTelemetryNotTheExecution(t *testing.T) {
 		close(gate)
 		_ = recorder.Close(context.Background())
 	})
-	_, run := runScenario(t, "round1-simple", execfixture.Options{Description: testCriteria, Tracer: recorder}, workflowapi.PhaseInReview)
+	_, run := runScenario(t, "round1-simple", execfixture.Options{Description: testCriteria, Tracer: recorder}, models.ExecutionPhaseInReview)
 	requireNoViolations(t, run)
 	if s := recorder.Stats(); s.Dropped == 0 {
 		t.Fatalf("backpressure must drop telemetry rather than block the workflow: %+v", s)

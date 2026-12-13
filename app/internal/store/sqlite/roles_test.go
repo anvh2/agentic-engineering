@@ -2,373 +2,147 @@ package sqlite
 
 import (
 	"context"
-	"database/sql"
 	"errors"
-	"os"
-	"path/filepath"
+	"slices"
 	"testing"
 
-	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+	api "github.com/anvh2/agentic-engineering/app/api/team"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func TestUpgradeFromVersion023KeepsCustomRoles(t *testing.T) {
+func TestRolesRefuseNamesThatDifferOnlyInCase(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "upgrade023.sqlite")
-	db, err := sql.Open("sqlite", path)
+	db := openProjectStore(t)
+	if _, err := db.SaveRole(ctx, models.Role{Name: "Developer", Status: models.RoleStatusActive}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SaveRole(ctx, models.Role{Name: "developer", Status: models.RoleStatusActive}); !errors.Is(err, store.ErrRoleNameTaken) {
+		t.Fatalf("a name that differs only in case = %v", err)
+	}
+	other, err := db.SaveRole(ctx, models.Role{Name: "Reviewer", Status: models.RoleStatusActive})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(ctx, "PRAGMA foreign_keys = 1"); err != nil {
-		t.Fatal(err)
+	if _, err := db.SaveRole(ctx, models.Role{ID: other, Name: "DEVELOPER", Status: models.RoleStatusActive}); !errors.Is(err, store.ErrRoleNameTaken) {
+		t.Fatalf("renaming onto another role = %v", err)
 	}
-	if _, err := db.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)`); err != nil {
-		t.Fatal(err)
+	if _, err := db.SaveRole(ctx, models.Role{ID: 404, Name: "Ghost", Status: models.RoleStatusActive}); !errors.Is(err, store.ErrMissing) {
+		t.Fatalf("saving a missing role = %v", err)
 	}
-	migrations, err := loadMigrations()
+}
+
+func TestRoleSkillExclusionsAreReplacedPerRoleAndHarness(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	developer, err := db.SaveRole(ctx, models.Role{Name: "Developer", Instructions: "build", Status: models.RoleStatusActive})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range migrations {
-		if m.version > 23 {
-			continue
-		}
-		if m.version != 5 {
-			if _, err := db.ExecContext(ctx, m.sql); err != nil {
-				t.Fatalf("apply baseline migration %d: %v", m.version, err)
-			}
-		}
-		if _, err := db.ExecContext(ctx, "INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, '2026-12-01T00:00:00Z')", m.version, m.name); err != nil {
+	reviewer, err := db.SaveRole(ctx, models.Role{Name: "Reviewer", Instructions: "review", Status: models.RoleStatusActive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, save := range []struct {
+		role    int64
+		harness models.Harness
+		names   []string
+	}{
+		{developer, models.HarnessClaude, []string{"zeta", "alpha"}},
+		{developer, models.HarnessCodex, []string{"beta"}},
+		{reviewer, models.HarnessClaude, []string{"gamma"}},
+	} {
+		if err := db.SaveRoleSkillExclusions(ctx, save.role, save.harness, save.names); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := db.ExecContext(ctx, `INSERT INTO roles(name, instructions) VALUES ('Developer', 'Director text'), ('Auditor', 'Check secrets')`); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	upgraded, err := Open(ctx, path)
-	if err != nil {
-		t.Fatalf("upgrade from 023: %v", err)
-	}
-	defer func() {
-		if err := upgraded.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	records, err := NewStore(upgraded).RoleRecords(ctx)
-	if err != nil || len(records) != 2 {
-		t.Fatalf("roles after upgrade: %v %+v", err, records)
-	}
-	for _, r := range records {
-		if r.Origin != "CUSTOM" || r.SourceID != "" || r.StableID != "" || r.Retired || r.Instructions == "" {
-			t.Fatalf("role changed by the upgrade: %+v", r)
-		}
-	}
-	if baks, err := filepath.Glob(path + ".v*.bak"); err != nil || len(baks) == 0 {
-		t.Fatalf("pre-migration backup missing: %v %v", baks, err)
-	}
-}
-
-func TestUpgradeFromVersion024KeepsParticipantsAndSingleFlight(t *testing.T) {
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "upgrade024.sqlite")
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)`); err != nil {
-		t.Fatal(err)
-	}
-	migrations, err := loadMigrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range migrations {
-		if m.version > 24 {
-			continue
-		}
-		if m.version != 5 {
-			if _, err := db.ExecContext(ctx, m.sql); err != nil {
-				t.Fatalf("apply baseline migration %d: %v", m.version, err)
-			}
-		}
-		if _, err := db.ExecContext(ctx, "INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, '2026-12-02T00:00:00Z')", m.version, m.name); err != nil {
+	read := func(role int64, harness models.Harness) []string {
+		saved, err := db.Role(ctx, role)
+		if err != nil {
 			t.Fatal(err)
 		}
+		return saved.Metadata.SkillExclusions[harness]
 	}
-	const at = "'2026-12-02T00:00:00Z'"
-	for _, statement := range []string{
-		"INSERT INTO projects(id,name,created_at) VALUES ('p','P'," + at + ")",
-		"INSERT INTO objectives(id,project_id,title,status,wake_budget,created_at,updated_at) VALUES ('o','p','O','active',0," + at + "," + at + ")",
-		`INSERT INTO participants(id,objective_id,handle,agent,role,workdir,created_at,languages_json,assigned_json) VALUES ('a','o','andrew','claude','Developer','/w',` + at + `,'["go"]','["standards.go.STANDARD.md"]')`,
-		"INSERT INTO sessions(id,participant_id,workdir,state,created_at) VALUES ('s','a','/w','active'," + at + ")",
-		"INSERT INTO turns(id,session_id,seq,trigger,prompt,state,started_at) VALUES ('t1','s',1,'human','x','running'," + at + ")",
-	} {
-		if _, err := db.ExecContext(ctx, statement); err != nil {
-			t.Fatalf("seed: %v", err)
-		}
+	if got := read(developer, models.HarnessClaude); !slices.Equal(got, []string{"zeta", "alpha"}) {
+		t.Fatalf("developer/claude = %v", got)
 	}
-	if err := db.Close(); err != nil {
+	if err := db.SaveRoleSkillExclusions(ctx, developer, models.HarnessClaude, []string{"b", "a", "a"}); err != nil {
 		t.Fatal(err)
 	}
-
-	upgraded, err := openThrough(ctx, path, 45)
-	if err != nil {
-		t.Fatalf("upgrade from 024: %v", err)
+	if got := read(developer, models.HarnessClaude); !slices.Equal(got, []string{"b", "a"}) {
+		t.Fatalf("replaced set = %v", got)
 	}
-	defer func() {
-		if err := upgraded.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	var languages, assigned string
-	if err := upgraded.QueryRowContext(ctx, "SELECT languages, assigned FROM participants WHERE id = 'a'").Scan(&languages, &assigned); err != nil ||
-		languages != `["go"]` || assigned != `["standards.go.STANDARD.md"]` {
-		t.Fatalf("participant after upgrade: %q %q %v", languages, assigned, err)
+	if got := read(developer, models.HarnessCodex); !slices.Equal(got, []string{"beta"}) {
+		t.Fatalf("another harness changed: %v", got)
 	}
-	for _, name := range []string{"uq_sessions_participant_id_active", "uq_turns_session_id_running", "idx_messages_objective_id_seq", "idx_reviews_objective_id"} {
-		var found int
-		if err := upgraded.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name = ?", name).Scan(&found); err != nil || found != 1 {
-			t.Fatalf("index %s missing after upgrade: %v", name, err)
-		}
+	if got := read(reviewer, models.HarnessClaude); !slices.Equal(got, []string{"gamma"}) {
+		t.Fatalf("another role changed: %v", got)
 	}
-	if _, err := upgraded.ExecContext(ctx, "INSERT INTO turns(id,session_id,seq,trigger,prompt,state,started_at) VALUES ('t2','s',2,'wake','x','running',"+at+")"); err == nil {
-		t.Fatal("a second running turn in one session must be refused")
+	if err := db.SaveRoleSkillExclusions(ctx, developer, models.HarnessClaude, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(developer, models.HarnessClaude); len(got) != 0 {
+		t.Fatalf("cleared set = %v", got)
+	}
+	if err := db.SaveRoleSkillExclusions(ctx, 404, models.HarnessClaude, []string{"x"}); !errors.Is(err, store.ErrMissing) {
+		t.Fatalf("a missing role = %v", err)
 	}
 }
 
-func TestUpgradeFromVersion025ConvertsEnumsAndUsernamesWithoutLosingHistory(t *testing.T) {
+func TestRoleSyncAddsUpdatesRetiresAndReportsConflicts(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "upgrade025.sqlite")
-	db, err := sql.Open("sqlite", path)
+	db := openProjectStore(t)
+	source := models.KnowledgeSource{Root: "/knowledge"}
+	from := api.RoleSource{ID: "src", Version: "1", Revision: "r1"}
+	custom, err := db.SaveRole(ctx, models.Role{Name: "Architect", Instructions: "mine", Status: models.RoleStatusActive})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(ctx, "PRAGMA foreign_keys = 1"); err != nil {
-		t.Fatal(err)
+	first := []api.RoleDefinition{
+		{StableID: "dev", Name: "Developer", Instructions: "build", Checksum: "c1"},
+		{StableID: "rev", Name: "Reviewer", Instructions: "review", Checksum: "c2"},
+		{StableID: "arc", Name: "architect", Instructions: "theirs", Checksum: "c3"},
 	}
-	if _, err := db.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)`); err != nil {
-		t.Fatal(err)
+	result, err := db.SaveKnowledgeSourceAndRoles(ctx, source, from, first)
+	if err != nil || result.Added != 2 || !slices.Equal(result.Conflicts, []string{"architect"}) {
+		t.Fatalf("first sync = %+v, %v", result, err)
 	}
-	migrations, err := loadMigrations()
-	if err != nil {
-		t.Fatal(err)
+	if kept, _ := db.Role(ctx, custom); kept.Instructions != "mine" || kept.Metadata.Import != nil {
+		t.Fatalf("a custom role was overwritten: %+v", kept)
 	}
-	for _, m := range migrations {
-		if m.version > 25 {
-			continue
-		}
-		if m.version != 5 {
-			if _, err := db.ExecContext(ctx, m.sql); err != nil {
-				t.Fatalf("apply baseline migration %d: %v", m.version, err)
-			}
-		}
-		if _, err := db.ExecContext(ctx, "INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, '2026-12-02T00:00:00Z')", m.version, m.name); err != nil {
-			t.Fatal(err)
+	roles, _ := db.Roles(ctx)
+	var developerID int64
+	for _, role := range roles {
+		if role.Name == "Developer" {
+			developerID = role.ID
 		}
 	}
-	const at = "'2026-12-02T00:00:00Z'"
-	for _, statement := range []string{
-		"INSERT INTO projects(id,name,created_at) VALUES ('p','P'," + at + ")",
-		"INSERT INTO objectives(id,project_id,title,status,wake_budget,created_at,updated_at) VALUES ('o','p','O','active',3," + at + "," + at + ")",
-		"INSERT INTO participants(id,objective_id,handle,agent,role,workdir,created_at,duty) VALUES ('dev','o','andrew','claude','Developer','/w'," + at + ",'assignee')",
-		"INSERT INTO participants(id,objective_id,handle,agent,role,workdir,created_at,duty) VALUES ('rev','o','taylor','codex','Reviewer','/w'," + at + ",'reviewer')",
-		"INSERT INTO sessions(id,participant_id,workdir,state,created_at) VALUES ('s','dev','/w','closed'," + at + ")",
-		"INSERT INTO turns(id,session_id,seq,trigger,prompt,state,started_at) VALUES ('t1','s',1,'start','x','succeeded'," + at + ")",
-		"INSERT INTO tasks(id,objective_id,title,status,owner_handle,created_at,updated_at) VALUES ('k','o','T','submitted','andrew'," + at + "," + at + ")",
-		"INSERT INTO messages(id,objective_id,from_handle,to_handle,body,body_sha256,idempotency_key,created_at) VALUES ('m','o','andrew','taylor','hi','x','k1'," + at + ")",
-		"INSERT INTO reviews(id,objective_id,participant_id,turn_id,verdict,summary,verification,created_at) VALUES ('r','o','rev','t1','changes_requested','s','[]'," + at + ")",
-		"INSERT INTO usage_records(turn_id,provider,model,normalization_version,raw,created_at,cost_kind) VALUES ('t1','claude','m',2,'{}'," + at + ",'provider_api_equivalent_estimate')",
-	} {
-		if _, err := db.ExecContext(ctx, statement); err != nil {
-			t.Fatalf("seed: %v", err)
-		}
-	}
-	if err := db.Close(); err != nil {
+	agent := seedAgent(t, db, "dev")
+	agent.RoleID = developerID
+	if _, err := db.SaveAgent(ctx, agent); err != nil {
 		t.Fatal(err)
 	}
 
-	upgraded, err := openThrough(ctx, path, 45)
-	if err != nil {
-		t.Fatalf("upgrade from 025: %v", err)
+	next := api.RoleSource{ID: "src", Version: "2", Revision: "r2"}
+	second := []api.RoleDefinition{{StableID: "dev", Name: "Developer", Instructions: "build better", Checksum: "c9"}}
+	result, err = db.SaveKnowledgeSourceAndRoles(ctx, source, next, second)
+	if err != nil || result.Updated != 1 || result.Removed != 1 || result.Deactivated != 0 || result.Added != 0 {
+		t.Fatalf("second sync = %+v, %v", result, err)
 	}
-	defer func() {
-		if err := upgraded.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	one := func(query string) string {
-		var v string
-		if err := upgraded.QueryRowContext(ctx, query).Scan(&v); err != nil {
-			t.Fatalf("%s: %v", query, err)
-		}
-		return v
+	updated, _ := db.Role(ctx, developerID)
+	if updated.Instructions != "build better" || updated.Metadata.Import.Version != "2" || updated.Metadata.Import.Checksum != "c9" {
+		t.Fatalf("updated role = %+v", updated)
 	}
-	for query, want := range map[string]string{
-		"SELECT status FROM objectives WHERE id='o'":                              "ACTIVE",
-		"SELECT agent||'/'||duty||'/'||username FROM participants WHERE id='dev'": "CLAUDE/ASSIGNEE/andrew",
-		"SELECT agent||'/'||duty||'/'||username FROM participants WHERE id='rev'": "CODEX/REVIEWER/taylor",
-		"SELECT state FROM sessions WHERE id='s'":                                 "CLOSED",
-		"SELECT trigger||'/'||state FROM turns WHERE id='t1'":                     "START/SUCCEEDED",
-		"SELECT from_username||'>'||to_username FROM messages WHERE id='m'":       "andrew>taylor",
-		"SELECT verdict FROM reviews WHERE id='r'":                                "CHANGES_REQUESTED",
-		"SELECT provider||'/'||cost_kind FROM usage_records":                      "CLAUDE/PROVIDER_API_EQUIVALENT_ESTIMATE",
-	} {
-		if got := one(query); got != want {
-			t.Fatalf("%s = %q, want %q", query, got, want)
-		}
-	}
-	if got := one("PRAGMA foreign_keys"); got != "1" {
-		t.Fatalf("foreign keys = %s after the migration", got)
-	}
-	if rows, err := upgraded.QueryContext(ctx, "PRAGMA foreign_key_check"); err != nil {
-		t.Fatal(err)
-	} else {
-		violations := rows.Next()
-		if err := rows.Close(); err != nil {
-			t.Fatal(err)
-		}
-		if violations {
-			t.Fatal("foreign key violations after the upgrade")
-		}
-	}
-	if _, err := upgraded.ExecContext(ctx, "INSERT INTO turns(id,session_id,seq,trigger,prompt,state,started_at) VALUES ('t2','nope',2,'WAKE','x','RUNNING',"+at+")"); err == nil {
-		t.Fatal("a turn of an unknown session must be refused")
-	}
-	if _, err := upgraded.ExecContext(ctx, "INSERT INTO objectives(id,project_id,title,status,wake_budget,created_at,updated_at) VALUES ('o2','p','O','active',1,"+at+","+at+")"); err == nil {
-		t.Fatal("lower-case enum values must be refused after the conversion")
-	}
-}
 
-func TestMigrateACopyOfARealDatabase(t *testing.T) {
-	source := os.Getenv("AE_MIGRATE_COPY")
-	if source == "" {
-		t.Skip("AE_MIGRATE_COPY is not set")
+	result, err = db.SaveKnowledgeSourceAndRoles(ctx, source, next, second)
+	if err != nil || result.Unchanged != 1 || result.Updated != 0 {
+		t.Fatalf("replayed sync = %+v, %v", result, err)
 	}
-	raw, err := os.ReadFile(source)
-	if err != nil {
-		t.Fatal(err)
+	result, err = db.SaveKnowledgeSourceAndRoles(ctx, source, next, nil)
+	if err != nil || result.Deactivated != 1 || result.Removed != 0 {
+		t.Fatalf("a role in use must be deactivated, not deleted: %+v, %v", result, err)
 	}
-	path := filepath.Join(t.TempDir(), "copy.sqlite")
-	if err := os.WriteFile(path, raw, 0o600); err != nil {
-		t.Fatal(err)
+	if retired, _ := db.Role(ctx, developerID); retired.Status != models.RoleStatusInactive {
+		t.Fatalf("retired role = %+v", retired)
 	}
-	ctx := context.Background()
-	count := func(db *sql.DB, table string) int {
-		var n int
-		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+table).Scan(&n); err != nil {
-			t.Fatalf("%s: %v", table, err)
-		}
-		return n
-	}
-	tables := []string{"objectives", "participants", "sessions", "turns", "tasks", "messages", "reviews", "usage_records", "issues", "agents", "executions"}
-	before := map[string]int{}
-	pre, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, table := range tables {
-		before[table] = count(pre, table)
-	}
-	if err := pre.Close(); err != nil {
-		t.Fatal(err)
-	}
-	db, err := Open(ctx, path)
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	defer func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	for _, table := range tables {
-		if after := count(db, table); after != before[table] {
-			t.Fatalf("%s had %d rows, now %d", table, before[table], after)
-		}
-	}
-	var check string
-	if err := db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&check); err != nil || check != "ok" {
-		t.Fatalf("integrity_check: %v %v", check, err)
-	}
-	rows, err := db.QueryContext(ctx, "PRAGMA foreign_key_check")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rows.Next() {
-		t.Fatal("foreign key violations after the migration")
-	}
-	if err := rows.Close(); err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("migrated a copy to version %d; row counts %v", LatestVersion(), before)
-}
-
-func TestUpgradeMergesRolesThatDifferOnlyInCase(t *testing.T) {
-	db := upgradeFrom(t, 47,
-		`INSERT INTO roles(name, instructions) VALUES ('Developer', 'Write tests first'), ('developer', 'Review before merge'), ('Auditor', 'Check secrets'), ('auditor', 'Check secrets')`,
-		`INSERT INTO roles(name, instructions, origin, source_id, stable_id) VALUES ('Reviewer', 'Pack text', 'IMPORTED', 'pack', 'roles.reviewer')`,
-		`INSERT INTO roles(name, instructions) VALUES ('reviewer', 'Pack text')`,
-		`INSERT INTO agents(uid, username, name, role, harness, configuration, updated_at) VALUES
-			('u1', 'ann', 'Ann', 'Developer', 'CLAUDE', '{"role":"Developer","username":"ann"}', '2026-12-01T00:00:00Z'),
-			('u2', 'bob', 'Bob', 'developer', 'CODEX', '{"role":"developer","username":"bob"}', '2026-12-01T00:00:00Z'),
-			('u3', 'cat', 'Cat', 'developer', 'CLAUDE', '{"role":"developer","username":"cat"}', '2026-12-01T00:00:00Z'),
-			('u4', 'dan', 'Dan', 'reviewer', 'CLAUDE', '{"role":"reviewer","username":"dan"}', '2026-12-01T00:00:00Z')`,
-		`INSERT INTO role_skill_preferences(role_name, harness, skill_name) VALUES
-			('Developer', 'CLAUDE', 'lint'), ('developer', 'CLAUDE', 'lint'), ('developer', 'CODEX', 'format')`)
-	values := func(query string) string {
-		t.Helper()
-		var got string
-		if err := db.QueryRow(query).Scan(&got); err != nil {
-			t.Fatalf("%s: %v", query, err)
-		}
-		return got
-	}
-	for query, want := range map[string]string{
-		`SELECT group_concat(name, ',') FROM (SELECT name FROM roles ORDER BY name)`:      "Auditor,Reviewer,developer",
-		`SELECT instructions FROM roles WHERE name = 'developer'`:                         "Review before merge\n\nWrite tests first",
-		`SELECT origin FROM roles WHERE name = 'Reviewer'`:                                "IMPORTED",
-		`SELECT group_concat(role, ',') FROM (SELECT role FROM agents ORDER BY username)`: "developer,developer,developer,Reviewer",
-		`SELECT skill_exclusions FROM roles WHERE name = 'developer'`:                     `{"CLAUDE":["lint"],"CODEX":["format"]}`,
-		`SELECT count(*) FROM pragma_foreign_key_check`:                                   "0",
-	} {
-		if got := values(query); got != want {
-			t.Errorf("%s = %q, want %q", query, got, want)
-		}
-	}
-	if _, err := db.Exec(`INSERT INTO roles(name, instructions) VALUES ('DEVELOPER', 'again')`); err == nil {
-		t.Error("the database accepted a role that differs from another only in letter case")
-	}
-}
-
-func TestSaveRolesRefusesNamesThatDifferOnlyInCase(t *testing.T) {
-	ctx := context.Background()
-	s := NewStore(upgradeFrom(t, len(mustMigrations(t))))
-	if err := s.SaveRoles(ctx, map[string]string{"Developer": "first"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SaveRoles(ctx, map[string]string{"developer": "second"}); !errors.Is(err, teamapi.ErrRoleNameTaken) {
-		t.Fatalf("saving another spelling = %v, want ErrRoleNameTaken", err)
-	}
-	if err := s.SaveRoles(ctx, map[string]string{"Tester": "a", "TESTER": "b"}); !errors.Is(err, teamapi.ErrRoleNameTaken) {
-		t.Fatalf("one batch with two spellings = %v, want ErrRoleNameTaken", err)
-	}
-	if err := s.SaveRoles(ctx, map[string]string{"Developer": "edited"}); err != nil {
-		t.Fatal(err)
-	}
-	roles, err := s.Roles(ctx)
-	if err != nil || len(roles) != 1 || roles["Developer"] != "edited" {
-		t.Fatalf("roles = %v, %v", roles, err)
-	}
-}
-
-func mustMigrations(t *testing.T) []migration {
-	t.Helper()
-	ms, err := loadMigrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return ms
 }

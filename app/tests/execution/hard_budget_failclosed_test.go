@@ -6,24 +6,18 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
-	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
-
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
-func failingAfter(n int32) func(func(context.Context) (configuration.DesktopSettings, error)) func(context.Context) (configuration.DesktopSettings, error) {
+func failingAfter(n int32) func(func(context.Context) (models.Settings, error)) func(context.Context) (models.Settings, error) {
 	var reads atomic.Int32
-	return func(next func(context.Context) (configuration.DesktopSettings, error)) func(context.Context) (configuration.DesktopSettings, error) {
-		return func(ctx context.Context) (configuration.DesktopSettings, error) {
+	return func(next func(context.Context) (models.Settings, error)) func(context.Context) (models.Settings, error) {
+		return func(ctx context.Context) (models.Settings, error) {
 			if reads.Add(1) > n {
-				return configuration.DesktopSettings{}, errors.New("settings store unavailable")
+				return models.Settings{}, errors.New("settings store unavailable")
 			}
 			return next(ctx)
 		}
@@ -34,40 +28,40 @@ func TestUnreadableBudgetSettingsStopTheTurnInsteadOfFailingOpen(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Settings: failingAfter(0)})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)
-	stopped := f.Wait(t, workflowapi.PhaseFailed)
-	if stopped.Error != erp.IssueBudgetUnverifiable.Error() {
-		t.Fatalf("error = %q, want the unverifiable budget code", stopped.Error)
+	stopped := f.Wait(t, models.ExecutionPhaseFailed)
+	if stopped.Metadata.Error != erp.IssueBudgetUnverifiable.Error() {
+		t.Fatalf("error = %q, want the unverifiable budget code", stopped.Metadata.Error)
 	}
 	if len(stopped.Runs) != 0 {
 		t.Fatalf("no native turn may start while the budget is unknown: %+v", stopped.Runs)
 	}
-	if entries := budgetEntries(stopped); len(entries) != 1 {
+	if entries := budgetEntries(t, f, stopped.IssueID); len(entries) != 1 {
 		t.Fatalf("the stop must be recorded once: %v", entries)
 	}
 }
 
 func TestHardBudgetRejectsHarnessWithoutCostOrNativeCapBeforeFirstTurn(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Description: testCriteria, AssigneeHarness: teammodel.HarnessCodex})
-	f.SetBudget(t, 400, configuration.BudgetEnforcementHard)
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, AssigneeHarness: models.HarnessCodex})
+	f.SetBudget(t, 400, models.BudgetEnforcementHard)
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)
-	stopped := f.Wait(t, workflowapi.PhaseFailed)
-	if stopped.Error != erp.IssueBudgetUnverifiable.Error() || len(stopped.Runs) != 0 {
-		t.Fatalf("unpriced harness started under HARD: error=%q runs=%+v", stopped.Error, stopped.Runs)
+	stopped := f.Wait(t, models.ExecutionPhaseFailed)
+	if stopped.Metadata.Error != erp.IssueBudgetUnverifiable.Error() || len(stopped.Runs) != 0 {
+		t.Fatalf("unpriced harness started under HARD: error=%q runs=%+v", stopped.Metadata.Error, stopped.Runs)
 	}
-	if entries := budgetEntries(stopped); len(entries) != 1 {
+	if entries := budgetEntries(t, f, stopped.IssueID); len(entries) != 1 {
 		t.Fatalf("the decision must be recorded once: %v", entries)
 	}
 }
 
 func TestUnreadableSettingsKeepRunningUnderAKnownWarnOnlyBudget(t *testing.T) {
-	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Settings: failingAfter(2)})
-	f.SetBudget(t, 4000, configuration.BudgetEnforcementWarn)
+	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Settings: failingAfter(4)})
+	f.SetBudget(t, 4000, models.BudgetEnforcementWarn)
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests(execfixture.KindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
-	view := f.Wait(t, workflowapi.PhaseInReview)
-	if entries := budgetEntries(view); len(entries) != 1 {
+	view := f.Wait(t, models.ExecutionPhaseInReview)
+	if entries := budgetEntries(t, f, view.IssueID); len(entries) != 1 {
 		t.Fatalf("the unreadable budget must be reported once: %v", entries)
 	}
 }
@@ -80,9 +74,9 @@ func TestBudgetPolicyIsRecordedForEveryAttemptEvenWithoutABudget(t *testing.T) {
 	}
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Tracer: recorder})
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests(execfixture.KindOf(f.Harnesses.ReviewerHarness))))
 	f.Start(t)
-	f.Wait(t, workflowapi.PhaseInReview)
+	f.Wait(t, models.ExecutionPhaseInReview)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatal(err)
 	}

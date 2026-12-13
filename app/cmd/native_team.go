@@ -10,29 +10,29 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/discovery"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 )
 
 type nativeTeam struct {
 	mu    sync.RWMutex
-	paths map[string]string
+	paths map[models.Harness]string
 }
 
-func (r *nativeTeam) configure(paths map[string]string) {
+func (r *nativeTeam) configure(paths map[models.Harness]string) {
 	r.mu.Lock()
 	r.paths = maps.Clone(paths)
 	r.mu.Unlock()
 }
 
-func (r *nativeTeam) resolve(ctx context.Context, harness, model string) (agent.Binary, string, error) {
+func (r *nativeTeam) resolve(ctx context.Context, harness models.Harness, model string) (agent.Binary, string, error) {
 	if err := ctx.Err(); err != nil {
 		return agent.Binary{}, "", err
 	}
 	r.mu.RLock()
 	override := r.paths[harness]
 	r.mu.RUnlock()
-	status := discovery.Scan(ctx, harness, override)
+	status := discovery.Scan(ctx, string(harness), override)
 	if status.State != "CONNECTED" {
 		return agent.Binary{}, "", fmt.Errorf("%w: %s: %s", erp.IssueHarnessUnavailable, harness, status.Diagnostic)
 	}
@@ -41,7 +41,7 @@ func (r *nativeTeam) resolve(ctx context.Context, harness, model string) (agent.
 		return agent.Binary{}, "", fmt.Errorf("resolve %s executable: %w", harness, err)
 	}
 	kind := agent.Claude
-	if harness == teammodel.HarnessCodex {
+	if harness == models.HarnessCodex {
 		kind = agent.Codex
 		model, err = discovery.ResolveCodexModel(ctx, path, model)
 		var unavailable *discovery.ModelUnavailableError

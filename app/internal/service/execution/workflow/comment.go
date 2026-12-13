@@ -4,218 +4,188 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
-	"regexp"
+	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
 
-	workapi "github.com/anvh2/agentic-engineering/app/internal/service/work/api"
-
-	store "github.com/anvh2/agentic-engineering/app/internal/store"
-
-	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/google/uuid"
 
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-
-	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func (s *Service) Comment(ctx context.Context, issueID, requestID, body string) (workflowapi.CommentResult, error) {
-	return s.comment(ctx, issueID, requestID, body, 0, nil)
+const (
+	dispositionRecorded  = "recorded"
+	dispositionQueued    = "queued"
+	dispositionStarted   = "started"
+	dispositionOnRetry   = "on_retry"
+	dispositionDelivered = "delivered"
+)
+
+func (s *service) Comment(ctx context.Context, issueID int64, key, body string) (executionapi.CommentResult, error) {
+	return s.comment(ctx, issueID, key, body, 0, nil)
 }
 
-func (s *Service) SendConversationMessage(ctx context.Context, issueID, requestID, body string, attempt int, agentIDs []string) (workflowapi.CommentResult, error) {
+func (s *service) SendConversationMessage(ctx context.Context, issueID int64, key, body string, attempt int, agentIDs []int64) (executionapi.CommentResult, error) {
 	if attempt < 1 {
-		return workflowapi.CommentResult{}, erp.IssueInvalid
+		return executionapi.CommentResult{}, erp.IssueInvalid
 	}
-	return s.comment(ctx, issueID, requestID, body, attempt, agentIDs)
+	return s.comment(ctx, issueID, key, body, attempt, agentIDs)
 }
 
-func (s *Service) comment(ctx context.Context, issueID, requestID, body string, attempt int, agentIDs []string) (workflowapi.CommentResult, error) {
-	logger := s.log.WithName("Service.comment").WithValues("issue_id", issueID)
-	if err := s.readable(issueID); err != nil {
-		return workflowapi.CommentResult{}, err
-	}
+func (s *service) comment(ctx context.Context, issueID int64, key, body string, attempt int, agentIDs []int64) (executionapi.CommentResult, error) {
+	logger := s.log.WithName("Workflow.comment").WithValues("issue_id", issueID)
+	var none executionapi.CommentResult
 	body = strings.TrimSpace(body)
 	if body == "" || len(body) > collaborationapi.MaxMessageBytes {
-		return workflowapi.CommentResult{}, erp.Invalid(erp.CommentLengthInvalid)
+		return none, erp.Invalid(erp.CommentLengthInvalid)
 	}
-	if id, err := uuid.Parse(requestID); err != nil || id.String() != requestID {
-		return workflowapi.CommentResult{}, erp.Invalid(erp.CommentRequestInvalid)
+	if id, err := uuid.Parse(key); err != nil || id.String() != key {
+		return none, erp.Invalid(erp.CommentRequestInvalid)
 	}
 	s.mu.Lock()
-	issue, err := s.board.WorkingIssue(ctx, issueID)
-	if err != nil {
-		s.mu.Unlock()
-		return workflowapi.CommentResult{}, s.boardError(err)
-	}
-	if issue.Status == workmodel.Done {
-		s.mu.Unlock()
-		return workflowapi.CommentResult{}, erp.Invalid(erp.CommentNeedsReopen)
-	}
-	e := s.executions[issueID]
-	digest := commentDigest(body, attempt, agentIDs)
-	if e != nil && e.commentsSeen[requestID] {
-		receipt, known := e.receipts[requestID]
-		s.mu.Unlock()
-		if !known {
-			return workflowapi.CommentResult{Delivery: "recorded", Recipients: []string{}}, nil
-		}
-		if receipt.Digest != digest {
-			return workflowapi.CommentResult{}, erp.Conflict
-		}
-		return workflowapi.CommentResult{Delivery: receipt.Delivery, Recipients: slices.Clone(receipt.Recipients)}, nil
-	}
-	var targets []participant
-	if attempt > 0 {
-		if e == nil || e.view.Attempt != attempt {
-			s.mu.Unlock()
-			return workflowapi.CommentResult{}, erp.Invalid(erp.CommentTargetInvalid)
-		}
-		targets = e.participantsByID(agentIDs)
-		if len(targets) != len(agentIDs) {
-			s.mu.Unlock()
-			return workflowapi.CommentResult{}, erp.Invalid(erp.CommentTargetInvalid)
-		}
-	} else if e != nil {
-		targets = e.mentioned(body)
-	}
-	if e != nil && (e.view.Phase == workflowapi.PhaseAccepting || e.view.Phase == workflowapi.PhaseAccepted) {
-		s.mu.Unlock()
-		return workflowapi.CommentResult{}, erp.Invalid(erp.CommentNotAccepted)
-	}
-	if _, err := s.board.AppendIssueComment(ctx, issueID, workapi.Comment{ID: requestID, Body: body}); err != nil {
-		s.mu.Unlock()
-		return workflowapi.CommentResult{}, s.boardError(err)
-	}
-	if e == nil {
-		s.mu.Unlock()
-		return workflowapi.CommentResult{Delivery: "recorded", Recipients: []string{}}, nil
-	}
-	result := workflowapi.CommentResult{Delivery: "recorded", Recipients: []string{}}
-	for _, p := range targets {
-		result.Recipients = append(result.Recipients, p.profile.Username)
-	}
-	if e.view.ObjectiveID == "" {
-		queued := queuedComment{
-			ID:       requestID,
-			Body:     body,
-			AgentIDs: agentIDs,
-			Typed:    attempt > 0,
-			Attempt:  e.view.Attempt,
-		}
-		e.queued = append(e.queued, queued)
-		result.Delivery = "on_retry"
-		if e.running {
-			result.Delivery = "queued"
-		}
-		e.commentsSeen[requestID] = true
-		e.receipts[requestID] = commentReceipt{
-			Digest:     digest,
-			Delivery:   result.Delivery,
-			Recipients: slices.Clone(result.Recipients),
-		}
-		s.recordLocked(e, "comment", "Director", body)
-		err := s.persistLocked(e)
-		if err != nil {
-			e.queued = e.queued[:len(e.queued)-1]
-			delete(e.commentsSeen, requestID)
-			delete(e.receipts, requestID)
-		}
-		s.mu.Unlock()
-		return result, err
-	}
-	objectiveID := e.view.ObjectiveID
 	defer s.mu.Unlock()
-
-	to := ""
-	if len(targets) == 1 {
-		to = targets[0].profile.Username
+	issue, err := s.store.Issue(ctx, issueID)
+	if errors.Is(err, store.ErrMissing) {
+		return none, erp.IssueNotFound
 	}
-	message, err := s.mailbox.PostIssueMessage(ctx, objectiveID, to, body, requestID,
-		store.MessageBinding{IssueUID: issueID, Attempt: e.view.Attempt})
 	if err != nil {
-		logger.Error(err, "Store.PostIssueMessage")
-		return workflowapi.CommentResult{}, fmt.Errorf("record comment: %w", err)
+		logger.Error(err, "Store.Issue")
+		return none, erp.IssueExecutionFailed
 	}
-	if err := s.queueDeliveries(ctx, message.Seq, targets); err != nil {
-		logger.Error(err, "Durable.SaveMessageDeliveries")
-		return workflowapi.CommentResult{}, fmt.Errorf("record delivery: %w", err)
+	if issue.Status == models.IssueStatusDone {
+		return none, erp.Invalid(erp.CommentNeedsReopen)
 	}
-
-	e.commentsSeen[requestID] = true
-	s.recordLocked(e, "comment", "Director", body)
-	remember := func() {
-		e.receipts[requestID] = commentReceipt{
-			Digest:     digest,
-			Delivery:   result.Delivery,
-			Recipients: slices.Clone(result.Recipients),
+	e, err := s.executionLocked(ctx, issueID)
+	if err != nil {
+		return none, erp.IssueExecutionFailed
+	}
+	checksum := commentChecksum(body, attempt, agentIDs)
+	if e != nil {
+		if receipt, known := e.row.Metadata.CommentReceipts[key]; known {
+			if receipt.Checksum != checksum {
+				return none, erp.Conflict
+			}
+			return replayed(receipt), nil
 		}
 	}
-	if s.executions[issueID] != e || e.view.Phase == workflowapi.PhaseAccepting || e.view.Phase == workflowapi.PhaseAccepted || len(targets) == 0 {
-		remember()
-		return result, s.persistLocked(e)
+	targets, err := commentTargets(e, body, attempt, agentIDs)
+	if err != nil {
+		return none, err
 	}
-	for _, p := range targets {
-		e.pending[p.duty] = append(e.pending[p.duty], pendingMessage{Seq: message.Seq, Body: body})
+	if e != nil && (e.row.Phase == models.ExecutionPhaseAccepting || e.row.Phase == models.ExecutionPhaseAccepted) {
+		return none, erp.Invalid(erp.CommentNotAccepted)
 	}
-	e.view.PendingComments = e.pendingCount()
+	saved, err := s.store.AddIssueComment(ctx, issueID, models.IssueComment{Key: &key, Actor: models.ActorHuman, Content: body})
+	if errors.Is(err, store.ErrStale) {
+		return none, erp.Conflict
+	}
+	if err != nil {
+		logger.Error(err, "Store.AddIssueComment")
+		return none, erp.IssueExecutionFailed
+	}
+	result := executionapi.CommentResult{Disposition: dispositionRecorded, Recipients: []string{}}
+	if e == nil || e.row.Phase == models.ExecutionPhaseCancelled {
+		return result, nil
+	}
+	for _, m := range targets {
+		result.Recipients = append(result.Recipients, m.agent.Username)
+	}
+	if !e.prepared() {
+		e.row.Metadata.QueuedComments = append(e.row.Metadata.QueuedComments, models.ExecutionQueuedComment{
+			CommentID: saved.ID, AgentIDs: agentIDs, Typed: attempt > 0, AttemptNumber: e.attempt.Number,
+		})
+		result.Disposition = dispositionOnRetry
+		if e.running {
+			result.Disposition = dispositionQueued
+		}
+		return result, s.remember(e, key, checksum, result)
+	}
+	if err := s.post(ctx, e, targets, body, commentKey(saved)); err != nil {
+		return none, err
+	}
+	if len(targets) == 0 {
+		return result, s.remember(e, key, checksum, result)
+	}
 	if e.running {
-		result.Delivery = "queued"
-		remember()
-		return result, s.persistLocked(e)
+		result.Disposition = dispositionQueued
+		return result, s.remember(e, key, checksum, result)
 	}
-	if e.view.Phase == workflowapi.PhaseInReview && !s.closing {
-		result.Delivery = "started"
-		remember()
+	if e.row.Phase == models.ExecutionPhaseInReview && !s.closing {
+		result.Disposition = dispositionStarted
+		if err := s.remember(e, key, checksum, result); err != nil {
+			return none, err
+		}
 		e.restartRounds = true
-		return result, s.launchLocked(e, workflowapi.PhaseResponding)
+		return result, s.launchLocked(e)
 	}
-	result.Delivery = "on_retry"
-	remember()
-	return result, s.persistLocked(e)
+	result.Disposition = dispositionOnRetry
+	return result, s.remember(e, key, checksum, result)
 }
 
-func commentDigest(body string, attempt int, agentIDs []string) string {
+func commentTargets(e *execution, body string, attempt int, agentIDs []int64) ([]*member, error) {
+	if attempt == 0 {
+		if e == nil {
+			return nil, nil
+		}
+		return e.mentioned(body), nil
+	}
+	if e == nil || e.attempt.Number != attempt {
+		return nil, erp.Invalid(erp.CommentTargetInvalid)
+	}
+	targets := e.membersByAgent(agentIDs)
+	if len(targets) != len(agentIDs) {
+		return nil, erp.Invalid(erp.CommentTargetInvalid)
+	}
+	return targets, nil
+}
+
+func (s *service) remember(e *execution, key, checksum string, result executionapi.CommentResult) error {
+	previous := e.row.Metadata.CommentReceipts
+	receipts := maps.Clone(previous)
+	if receipts == nil {
+		receipts = map[string]models.CommentReceipt{}
+	}
+	receipt := models.CommentReceipt{Checksum: checksum, Recipients: slices.Clone(result.Recipients)}
+	if result.Disposition != dispositionRecorded {
+		receipt.Delivery = models.MessageDeliveryQueued
+	}
+	receipts[key] = receipt
+	e.row.Metadata.CommentReceipts = receipts
+	if err := s.persistLocked(e); err != nil {
+		e.row.Metadata.CommentReceipts = previous
+		return err
+	}
+	return nil
+}
+
+func replayed(receipt models.CommentReceipt) executionapi.CommentResult {
+	result := executionapi.CommentResult{Disposition: dispositionRecorded, Recipients: slices.Clone(receipt.Recipients)}
+	if receipt.Delivery == models.MessageDeliveryQueued {
+		result.Disposition = dispositionQueued
+	}
+	if receipt.Delivery == models.MessageDeliveryDelivered {
+		result.Disposition = dispositionDelivered
+	}
+	if result.Recipients == nil {
+		result.Recipients = []string{}
+	}
+	return result
+}
+
+func commentChecksum(body string, attempt int, agentIDs []int64) string {
 	ids := slices.Clone(agentIDs)
 	slices.Sort(ids)
-	sum := sha256.Sum256([]byte(body + "\x00" + strconv.Itoa(attempt) + "\x00" + strings.Join(slices.Compact(ids), "\x00")))
+	var b strings.Builder
+	b.WriteString(body + "\x00" + strconv.Itoa(attempt))
+	for _, id := range slices.Compact(ids) {
+		b.WriteString("\x00" + strconv.FormatInt(id, 10))
+	}
+	sum := sha256.Sum256([]byte(b.String()))
 	return hex.EncodeToString(sum[:])
-}
-
-var mentionPattern = regexp.MustCompile(`(?:^|[^\w@])@([a-z][a-z0-9_-]*)`)
-
-func (e *execution) participantsByID(ids []string) []participant {
-	var out []participant
-	for _, p := range []participant{e.assignee, e.reviewer} {
-		for _, id := range ids {
-			if id != "" && p.profile.ID == id {
-				out = append(out, p)
-				break
-			}
-		}
-	}
-	return out
-}
-
-func (e *execution) mentioned(body string) []participant {
-	handles := map[string]bool{}
-	for _, match := range mentionPattern.FindAllStringSubmatch(strings.ToLower(body), -1) {
-		handles[match[1]] = true
-	}
-	var out []participant
-	for _, p := range []participant{e.assignee, e.reviewer} {
-		if handles[p.profile.Username] {
-			out = append(out, p)
-		}
-	}
-	return out
-}
-
-func (e *execution) pendingCount() int {
-	return len(e.pending[runtimemodel.DutyAssignee]) + len(e.pending[runtimemodel.DutyReviewer])
 }

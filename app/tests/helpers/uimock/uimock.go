@@ -13,18 +13,12 @@ import (
 	"strings"
 	"time"
 
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
-
-	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
-
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/healthfix"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type Agent struct {
@@ -77,7 +71,11 @@ func (c *client) call(ctx context.Context, name string, args map[string]any, out
 }
 
 func (c *client) messages(ctx context.Context) ([]string, error) {
-	var page collaborationapi.MessagePage
+	var page struct {
+		Messages []struct {
+			Body string `json:"body"`
+		} `json:"messages"`
+	}
 	if err := c.call(ctx, "read_messages", map[string]any{"after": 0}, &page); err != nil {
 		return nil, err
 	}
@@ -105,7 +103,7 @@ func (a *Agent) Run(ctx context.Context, spec agent.TurnSpec, emit func(agent.Ev
 		return agent.TurnResult{}, err
 	}
 	defer func() { _ = mcp.session.Close() }()
-	var view runtimeapi.ObjectiveView
+	var view executionapi.ObjectiveView
 	if err := mcp.call(ctx, "get_objective", map[string]any{}, &view); err != nil {
 		return agent.TurnResult{}, err
 	}
@@ -133,7 +131,7 @@ func (a *Agent) Run(ctx context.Context, spec agent.TurnSpec, emit func(agent.Ev
 			emit(e)
 		}
 	}
-	if view.You.Duty == runtimemodel.DutyReviewer {
+	if view.You.Duty == models.DutyReviewer {
 		err = a.review(ctx, spec, mcp, view, say, command)
 	} else {
 		err = a.develop(ctx, spec, mcp, view, say, command)
@@ -142,7 +140,7 @@ func (a *Agent) Run(ctx context.Context, spec agent.TurnSpec, emit func(agent.Ev
 		return agent.TurnResult{NativeSessionID: session}, err
 	}
 	final := "Implemented and tested; ready for independent review."
-	if view.You.Duty == runtimemodel.DutyReviewer {
+	if view.You.Duty == models.DutyReviewer {
 		final = "Recorded the verdict."
 	}
 	in, out, cache := int64(1200), int64(340), int64(0)
@@ -190,17 +188,17 @@ func run(dir, name string, args ...string) bool {
 	return cmd.Run() == nil
 }
 
-func isHealth(view runtimeapi.ObjectiveView) bool {
+func isHealth(view executionapi.ObjectiveView) bool {
 	return strings.Contains(strings.ToLower(view.Title), "health")
 }
 
-func (a *Agent) develop(ctx context.Context, spec agent.TurnSpec, mcp *client, view runtimeapi.ObjectiveView, say func(string), command func(string, bool)) error {
+func (a *Agent) develop(ctx context.Context, spec agent.TurnSpec, mcp *client, view executionapi.ObjectiveView, say func(string), command func(string, bool)) error {
 	status := "ok"
 	bodies, err := mcp.messages(ctx)
 	if err != nil {
 		return err
 	}
-	revision := slices.ContainsFunc(bodies, func(body string) bool { return strings.Contains(body, string(collmodel.VerdictChangesRequested)) })
+	revision := slices.ContainsFunc(bodies, func(body string) bool { return strings.Contains(body, string(models.ReviewVerdictChangesRequested)) })
 	if strings.Contains(view.Title, "[defect]") && !revision {
 		status = "OK"
 	}
@@ -237,12 +235,12 @@ func (a *Agent) develop(ctx context.Context, spec agent.TurnSpec, mcp *client, v
 	return nil
 }
 
-func (a *Agent) review(ctx context.Context, spec agent.TurnSpec, mcp *client, view runtimeapi.ObjectiveView, say func(string), command func(string, bool)) error {
+func (a *Agent) review(ctx context.Context, spec agent.TurnSpec, mcp *client, view executionapi.ObjectiveView, say func(string), command func(string, bool)) error {
 	if strings.Contains(view.Title, "[fail]") {
 		return nil
 	}
 	verification := "Inspected the submitted snapshot against the issue description."
-	verdict, summary := collmodel.VerdictApproved, "The submitted snapshot implements the issue."
+	verdict, summary := models.ReviewVerdictApproved, "The submitted snapshot implements the issue."
 	if isHealth(view) {
 		backend, frontend := directories(spec)
 		goOK, nodeOK := run(backend, "go", "test", "./..."), run(frontend, "node", "--test")
@@ -255,7 +253,7 @@ func (a *Agent) review(ctx context.Context, spec agent.TurnSpec, mcp *client, vi
 		say("Ran both suites in the review worktrees and read server.go.")
 		verification = fmt.Sprintf("%s: success=%t\n%s: success=%t\nRead server.go.", healthfix.GoTest, goOK, healthfix.NodeTest, nodeOK)
 		if !okContract.Match(source) || !goOK || !nodeOK {
-			verdict, summary = collmodel.VerdictChangesRequested, `Change the status value to lower case: the contract is {"status":"ok"}.`
+			verdict, summary = models.ReviewVerdictChangesRequested, `Change the status value to lower case: the contract is {"status":"ok"}.`
 		}
 	}
 	return mcp.call(ctx, "submit_review", map[string]any{"verdict": verdict, "summary": summary, "verification": verification}, nil)

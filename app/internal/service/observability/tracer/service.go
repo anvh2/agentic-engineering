@@ -4,22 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	observability "github.com/anvh2/agentic-engineering/app/api/observability"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
-	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
+	tracerapi "github.com/anvh2/agentic-engineering/app/api/tracer"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/budget"
-	tracerapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer/api"
-
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
 const maxAttempts = 50
 
 type IssueSource interface {
-	IssueState(issueID string) observabilityapi.IssueState
+	IssueState(ctx context.Context, issueID int64) observability.IssueState
 }
 
 type HealthSource func(traceUID string) (health tracerapi.Persistence, known bool)
@@ -40,7 +38,7 @@ func New(reader Reader, source IssueSource) *Service {
 	return &Service{reader: reader, issues: source}
 }
 
-func (s *Service) GetExecutionTrace(ctx context.Context, issueID string, attempt int) (tracerapi.View, error) {
+func (s *Service) GetExecutionTrace(ctx context.Context, issueID int64, attempt int) (tracerapi.View, error) {
 	view := tracerapi.View{
 		SchemaVersion: tracerapi.SchemaVersion,
 		Attempts:      []tracerapi.AttemptSummary{},
@@ -50,9 +48,9 @@ func (s *Service) GetExecutionTrace(ctx context.Context, issueID string, attempt
 		pipeline := s.status()
 		view.Pipeline = &pipeline
 	}
-	var live observabilityapi.IssueState
+	var live observability.IssueState
 	if s.issues != nil {
-		live = s.issues.IssueState(issueID)
+		live = s.issues.IssueState(ctx, issueID)
 		view.Issue = issueInfo(issueID, live)
 	}
 	if s.reader == nil {
@@ -67,16 +65,16 @@ func (s *Service) GetExecutionTrace(ctx context.Context, issueID string, attempt
 		view.Reason = tracerapi.ReasonNoTelemetry
 		return view, nil
 	}
-	sort.Slice(summaries, func(i, j int) bool { return summaries[i].Trace.Attempt < summaries[j].Trace.Attempt })
+	sort.Slice(summaries, func(i, j int) bool { return summaries[i].Trace.AttemptNumber < summaries[j].Trace.AttemptNumber })
 	for _, summary := range summaries {
 		view.Attempts = append(view.Attempts, summarize(summary, live))
 	}
 	if attempt == 0 {
-		attempt = summaries[len(summaries)-1].Trace.Attempt
+		attempt = summaries[len(summaries)-1].Trace.AttemptNumber
 	}
-	var chosen *observabilityapi.TraceSummary
+	var chosen *observability.TraceSummary
 	for i := range summaries {
-		if summaries[i].Trace.Attempt == attempt {
+		if summaries[i].Trace.AttemptNumber == attempt {
 			chosen = &summaries[i]
 		}
 	}
@@ -84,8 +82,8 @@ func (s *Service) GetExecutionTrace(ctx context.Context, issueID string, attempt
 		view.Reason = tracerapi.ReasonNoAttempt
 		return view, nil
 	}
-	detail, err := s.reader.GetTrace(ctx, chosen.Trace.ExecutionUID, attempt)
-	if errors.Is(err, observabilityapi.ErrTraceNotFound) {
+	detail, err := s.reader.GetTrace(ctx, chosen.Trace.AttemptID)
+	if errors.Is(err, observability.ErrTraceNotFound) {
 		view.Reason = tracerapi.ReasonNoAttempt
 		return view, nil
 	}
@@ -98,7 +96,7 @@ func (s *Service) GetExecutionTrace(ctx context.Context, issueID string, attempt
 	return view, nil
 }
 
-func issueInfo(id string, e observabilityapi.IssueState) tracerapi.IssueInfo {
+func issueInfo(id int64, e observability.IssueState) tracerapi.IssueInfo {
 	return tracerapi.IssueInfo{
 		ID:              id,
 		Key:             e.Key,
@@ -112,11 +110,11 @@ func issueInfo(id string, e observabilityapi.IssueState) tracerapi.IssueInfo {
 	}
 }
 
-func status(t observabilityapi.TraceSummary, live observabilityapi.IssueState) string {
+func status(t observability.TraceSummary, live observability.IssueState) string {
 	if t.Finalized {
 		return string(t.Trace.Status)
 	}
-	if live.Attempt == t.Trace.Attempt {
+	if live.Attempt == t.Trace.AttemptNumber {
 		switch {
 		case live.Active:
 			return "RUNNING"
@@ -134,9 +132,9 @@ func spanStatus(stored observability.SpanStatus, attempt tracerapi.AttemptSummar
 	return string(stored)
 }
 
-func summarize(t observabilityapi.TraceSummary, live observabilityapi.IssueState) tracerapi.AttemptSummary {
+func summarize(t observability.TraceSummary, live observability.IssueState) tracerapi.AttemptSummary {
 	summary := tracerapi.AttemptSummary{
-		Attempt:   t.Trace.Attempt,
+		Attempt:   t.Trace.AttemptNumber,
 		Status:    status(t, live),
 		Finalized: t.Finalized,
 		StartedAt: t.Trace.StartedAt.UTC().Format(time.RFC3339Nano),
@@ -151,7 +149,7 @@ func summarize(t observabilityapi.TraceSummary, live observabilityapi.IssueState
 	return summary
 }
 
-func totals(u observabilityapi.UsageTotals) tracerapi.Totals {
+func totals(u observability.UsageTotals) tracerapi.Totals {
 	coverage := "UNAVAILABLE"
 	switch {
 	case u.Records > 0 && u.CostedRecords == u.Records:
@@ -173,7 +171,7 @@ func totals(u observabilityapi.UsageTotals) tracerapi.Totals {
 	}
 }
 
-func project(d observabilityapi.TraceDetail, live observabilityapi.IssueState) *tracerapi.Attempt {
+func project(d observability.TraceDetail, live observability.IssueState) *tracerapi.Attempt {
 	origin := d.Summary.Trace.StartedAt
 	rel := func(at time.Time) int64 { return max(0, at.Sub(origin).Milliseconds()) }
 	out := &tracerapi.Attempt{
@@ -183,11 +181,6 @@ func project(d observabilityapi.TraceDetail, live observabilityapi.IssueState) *
 		Events:         []tracerapi.Event{},
 		Usage:          []tracerapi.Usage{},
 		Context:        []tracerapi.ContextItem{},
-		Agents:         []tracerapi.Agent{},
-		Turns:          []tracerapi.Turn{},
-		Knowledge:      []tracerapi.Access{},
-		Acceptance:     []tracerapi.Acceptance{},
-		Delivery:       []tracerapi.Delivery{},
 		Configurations: []tracerapi.Configuration{},
 		Truncated:      append([]string{}, d.Truncated...),
 	}
@@ -219,7 +212,7 @@ func project(d observabilityapi.TraceDetail, live observabilityapi.IssueState) *
 	for _, u := range d.Usage {
 		usage := tracerapi.Usage{
 			SpanID:              u.SpanUID,
-			Provider:            u.Provider,
+			Harness:             u.Harness,
 			Model:               u.Model,
 			UncachedInputTokens: u.UncachedInputTokens,
 			CacheReadTokens:     u.CacheReadTokens,
@@ -228,7 +221,7 @@ func project(d observabilityapi.TraceDetail, live observabilityapi.IssueState) *
 			ReasoningTokens:     u.ReasoningTokens,
 			CostMicroUSD:        u.CostMicroUSD,
 			CostKind:            string(u.CostKind),
-			Simulated:           u.Provider == observability.ProviderAgentMock,
+			Simulated:           u.Harness == observability.ProviderAgentMock,
 		}
 		out.Usage = append(out.Usage, usage)
 	}
@@ -247,43 +240,10 @@ func project(d observabilityapi.TraceDetail, live observabilityapi.IssueState) *
 		}
 		out.Context = append(out.Context, item)
 	}
-	for _, a := range d.Agents {
-		out.Agents = append(out.Agents, tracerapi.Agent{ID: a.UID, AgentID: a.AgentUID, Role: a.Role, Harness: a.Harness})
-	}
-	for _, t := range d.Turns {
-		turn := tracerapi.Turn{
-			ID:      t.UID,
-			AgentID: t.TraceAgentUID,
-			SpanID:  t.SpanUID,
-			Ordinal: t.Ordinal,
-			Phase:   t.Phase,
-			Status:  string(t.Status),
-			StartMS: rel(t.StartedAt),
-		}
-		if t.EndedAt != nil {
-			ms := t.EndedAt.Sub(t.StartedAt).Milliseconds()
-			turn.DurationMS = &ms
-		}
-		out.Turns = append(out.Turns, turn)
-	}
-	for _, k := range d.Knowledge {
-		out.Knowledge = append(out.Knowledge, tracerapi.Access{TurnID: k.AgentTurnUID, ContextID: k.ContextComponentUID})
-	}
-	for _, a := range d.Acceptance {
-		out.Acceptance = append(out.Acceptance, tracerapi.Acceptance{
-			ID:        a.UID,
-			SpanID:    a.SpanUID,
-			Criterion: a.CriterionKey,
-			Verdict:   string(a.Verdict),
-		})
-	}
-	for _, a := range d.Delivery {
-		out.Delivery = append(out.Delivery, tracerapi.Delivery{ID: a.UID, SpanID: a.SpanUID, Kind: string(a.Kind), Ref: a.ArtifactRef})
-	}
 	for _, c := range d.Configurations {
 		out.Configurations = append(out.Configurations, tracerapi.Configuration{ID: c.UID, Fingerprint: c.Fingerprint, Metadata: nonNil(c.Metadata)})
 	}
-	out.TokenCoverage = tokenCoverage(out.Spans, out.Turns, out.Usage)
+	out.TokenCoverage = tokenCoverage(out.Spans, out.Usage)
 	if n := len(d.Budgets); n > 0 {
 		b := d.Budgets[n-1]
 		out.Budget = &tracerapi.Budget{
@@ -296,9 +256,12 @@ func project(d observabilityapi.TraceDetail, live observabilityapi.IssueState) *
 	return out
 }
 
-const usageGranularityPartial = "partial_turn"
+const (
+	usageGranularityPartial = "partial_turn"
+	turnKind                = "AGENT"
+)
 
-func tokenCoverage(spans []tracerapi.Span, turns []tracerapi.Turn, usage []tracerapi.Usage) tracerapi.TokenCoverage {
+func tokenCoverage(spans []tracerapi.Span, usage []tracerapi.Usage) tracerapi.TokenCoverage {
 	parent := make(map[string]string, len(spans))
 	partial := map[string]bool{}
 	for _, s := range spans {
@@ -307,9 +270,11 @@ func tokenCoverage(spans []tracerapi.Span, turns []tracerapi.Turn, usage []trace
 			partial[s.ID] = true
 		}
 	}
-	turnOf := make(map[string]bool, len(turns))
-	for _, t := range turns {
-		turnOf[t.SpanID] = true
+	turnOf := map[string]bool{}
+	for _, s := range spans {
+		if s.Kind == turnKind {
+			turnOf[s.ID] = true
+		}
 	}
 	reported, incomplete := map[string]bool{}, map[string]bool{}
 	for _, u := range usage {
@@ -329,7 +294,7 @@ func tokenCoverage(spans []tracerapi.Span, turns []tracerapi.Turn, usage []trace
 	}
 	out := tracerapi.TokenCoverage{
 		Covered: covered,
-		Turns:   len(turns),
+		Turns:   len(turnOf),
 		Status:  tracerapi.CompletenessUnavailable,
 	}
 	switch {
@@ -350,7 +315,7 @@ func nonNil(m map[string]string) map[string]string {
 
 const lossEvent = "telemetry.loss"
 
-func (s *Service) completeness(d observabilityapi.TraceDetail) tracerapi.Completeness {
+func (s *Service) completeness(d observability.TraceDetail) tracerapi.Completeness {
 	var reasons []string
 	var dropped, failed, abandoned int64
 	for _, e := range d.Events {
@@ -393,14 +358,14 @@ func count(v string) int64 {
 	return n
 }
 
-func (s *Service) ListAttemptSummaries(ctx context.Context, issueID string) ([]tracerapi.AttemptSummary, error) {
+func (s *Service) ListAttemptSummaries(ctx context.Context, issueID int64) ([]tracerapi.AttemptSummary, error) {
 	out := []tracerapi.AttemptSummary{}
 	if s.reader == nil {
 		return nil, errors.New("observability storage unavailable")
 	}
-	var live observabilityapi.IssueState
+	var live observability.IssueState
 	if s.issues != nil {
-		live = s.issues.IssueState(issueID)
+		live = s.issues.IssueState(ctx, issueID)
 	}
 	rows, err := s.reader.ListTraces(ctx, issueID, maxAttempts)
 	if err != nil {

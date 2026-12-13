@@ -8,19 +8,19 @@ import (
 type credentialRegistry struct {
 	mu     sync.Mutex
 	byHash map[string]credential
-	byTurn map[string]string
+	byTurn map[int64]string
 }
 
 type credential struct {
-	turnID  string
+	turnID  int64
 	expires time.Time
 }
 
-func newCredentialRegistry() credentialRegistry {
-	return credentialRegistry{byHash: map[string]credential{}, byTurn: map[string]string{}}
+func newCredentialRegistry() *credentialRegistry {
+	return &credentialRegistry{byHash: map[string]credential{}, byTurn: map[int64]string{}}
 }
 
-func (r *credentialRegistry) issue(turnID, digest string, expires time.Time) {
+func (r *credentialRegistry) issue(turnID int64, digest string, expires time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.byHash[digest] = credential{turnID: turnID, expires: expires}
@@ -34,17 +34,7 @@ func (r *credentialRegistry) lookup(digest string) (credential, bool) {
 	return c, ok
 }
 
-func (r *credentialRegistry) expiration(turnID string) (time.Time, bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	digest, ok := r.byTurn[turnID]
-	if !ok {
-		return time.Time{}, false
-	}
-	return r.byHash[digest].expires, true
-}
-
-func (r *credentialRegistry) revoke(turnID string) {
+func (r *credentialRegistry) revoke(turnID int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if digest, ok := r.byTurn[turnID]; ok {

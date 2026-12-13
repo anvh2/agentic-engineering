@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 	"github.com/google/uuid"
@@ -21,11 +21,11 @@ func TestEachInvalidCommentAndIssueEditHasItsOwnMessage(t *testing.T) {
 		_, err := f.Service.Comment(ctx, f.IssueID, id, body)
 		return err
 	}
-	_, wrongAttempt := f.Service.SendConversationMessage(ctx, f.IssueID, uuid.NewString(), "hello", view.Attempt+1, []string{view.Assignee.ID})
+	_, wrongAttempt := f.Service.SendConversationMessage(ctx, f.IssueID, uuid.NewString(), "hello", view.Attempt+1, []int64{view.Assignee.ID})
 	_, longNote := f.Service.Accept(ctx, f.IssueID, strings.Repeat("n", collaborationapi.MaxSummaryBytes))
 	untitled := boardIssue(t, f)
 	untitled.Title = " "
-	_, noTitle := f.Work.Save(ctx, untitled)
+	_, noTitle := f.Work.Save(ctx, untitled.Issue)
 
 	messages := map[string]string{}
 	for name, tc := range map[string]struct {

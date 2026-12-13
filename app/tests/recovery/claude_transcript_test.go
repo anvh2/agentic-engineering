@@ -8,13 +8,8 @@ import (
 	"testing"
 	"time"
 
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
-
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -54,16 +49,16 @@ func writeTranscript(t *testing.T, home, project, session, content string) {
 	}
 }
 
-func recoveredClaudeRun(t *testing.T, write func(home, session string, now time.Time)) (workflowapi.Execution, *execfixture.Fixture) {
+func recoveredClaudeRun(t *testing.T, write func(home, session string, now time.Time)) (executionapi.Execution, *execfixture.Fixture) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", home)
-	seed, point := crashApplication(t, teammodel.HarnessClaude)
+	seed, point := crashApplication(t, models.HarnessClaude)
 	write(home, point.Session, time.Now())
-	options, _ := crashAppOptions(teammodel.HarnessClaude)
+	options, _ := crashAppOptions(models.HarnessClaude)
 	f := execfixture.Open(t, seed, options)
 	view := f.View(t)
-	if view.Phase != workflowapi.PhaseInterrupted || len(view.Runs) != 1 {
+	if view.Phase != models.ExecutionPhaseInterrupted || len(view.Runs) != 1 {
 		t.Fatalf("recovered %s with %d runs", view.Phase, len(view.Runs))
 	}
 	return view, f
@@ -78,11 +73,11 @@ func TestRestartRecoversTheUsageOfALostClaudeTurn(t *testing.T) {
 				transcriptRequest(t, now, session, "msg_s", "<synthetic>", 0, 0, 0, 0)+
 				`{"type":"assistant","sessionId":"`)
 	})
-	turn := view.Runs[0].TurnID
+	turn := view.Runs[0].ID
 	check := func() {
 		t.Helper()
-		lost := turnUsage(t, f, view.ObjectiveID, turn)
-		if len(lost) != 1 || lost[0].Model != transcriptModel || lost[0].Coverage != observability.UsageCoveragePartial || lost[0].CostUSD != nil {
+		lost := turnUsage(t, f, turn)
+		if len(lost) != 1 || lost[0].Model != transcriptModel || lost[0].Coverage != models.UsageCoveragePartial || lost[0].CostMicroUSD != nil {
 			t.Fatalf("lost turn usage = %+v, want one PARTIAL row without a cost", lost)
 		}
 		if input := got(lost[0].UncachedInput) + got(lost[0].CacheRead) + got(lost[0].CacheWrite); input != 110937 || got(lost[0].Output) != 1830 || got(lost[0].PeakContext) != 39129 {
@@ -94,9 +89,9 @@ func TestRestartRecoversTheUsageOfALostClaudeTurn(t *testing.T) {
 	check()
 
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "after\n"}))
-	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, execfixture.Passed(""), nil))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, execfixture.Passed(""), nil))
 	f.Start(t)
-	f.Wait(t, workflowapi.PhaseInReview)
+	f.Wait(t, models.ExecutionPhaseInReview)
 	check()
 }
 
@@ -127,7 +122,7 @@ func TestLostClaudeTurnWithoutAReadableTranscriptStaysUnknown(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			view, f := recoveredClaudeRun(t, write)
-			if usage := turnUsage(t, f, view.ObjectiveID, view.Runs[0].TurnID); len(usage) != 0 {
+			if usage := turnUsage(t, f, view.Runs[0].ID); len(usage) != 0 {
 				t.Fatalf("usage = %+v, want none", usage)
 			}
 		})

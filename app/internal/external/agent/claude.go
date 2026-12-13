@@ -17,7 +17,8 @@ import (
 	"strconv"
 	"strings"
 
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/harness"
 )
 
 type ClaudeAdapter struct{}
@@ -85,7 +86,7 @@ func ClaudeArgs(spec TurnSpec, mcpConfigPath string) ([]string, error) {
 		args = append(args, "--model", spec.Model)
 	}
 	if spec.Effort != "" {
-		if err := team.ValidateEffort(team.HarnessClaude, spec.Effort); err != nil {
+		if err := harness.ValidateEffort(models.HarnessClaude, spec.Effort); err != nil {
 			return nil, err
 		}
 		args = append(args, "--effort", spec.Effort)

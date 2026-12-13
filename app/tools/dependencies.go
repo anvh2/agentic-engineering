@@ -50,13 +50,8 @@ func dependencyViolations(root string, dirs ...string) ([]string, error) {
 }
 
 func layer(pkg string) string {
-	if strings.HasPrefix(pkg, "service/") {
-		if strings.HasSuffix(pkg, "/model") {
-			return "models"
-		}
-		if strings.HasSuffix(pkg, "/api") {
-			return "api"
-		}
+	if strings.HasPrefix(pkg, "service/") && strings.HasSuffix(pkg, "/models") {
+		return "contracts"
 	}
 	level, _, _ := strings.Cut(pkg, "/")
 	return level
@@ -87,6 +82,9 @@ func allowed(source, importPath string) bool {
 		return source == "external/acpclient"
 	}
 	target, isLocal := strings.CutPrefix(importPath, module+"internal/")
+	if !isLocal && strings.HasPrefix(importPath, module+"api/") {
+		target, isLocal = strings.TrimPrefix(importPath, module), true
+	}
 	if !isLocal {
 		if importPath == module+"db" {
 			return source == "store/sqlite" || source == "store/duckdb"
@@ -105,12 +103,13 @@ func allowed(source, importPath string) bool {
 	case "cmd":
 		return layer(target) != "cmd"
 	case "handler":
-		return layer(target) == "service" || layer(target) == "models" || layer(target) == "api"
+		return layer(target) == "service" || layer(target) == "contracts" || layer(target) == "models" || layer(target) == "api"
 	case "service":
 		if layer(target) == "service" {
 			return sharedByDomains(target) || domain(source) == domain(target) && serviceOrder(source) > serviceOrder(target)
 		}
-		return target == "store" || layer(target) == "models" || layer(target) == "api" || layer(target) == "external"
+		return target == "store" || layer(target) == "contracts" || layer(target) == "models" || layer(target) == "api" ||
+			layer(target) == "external"
 	case "store":
 		return target == "store" || layer(target) == "models" || layer(target) == "api"
 	case "external":
@@ -118,6 +117,8 @@ func allowed(source, importPath string) bool {
 			(source == "external/acpclient" && target == "external/acpadapter")
 	case "models":
 		return layer(target) == "models"
+	case "contracts":
+		return layer(target) == "contracts" || layer(target) == "models" || layer(target) == "api" || layer(target) == "external"
 	case "api":
 		return layer(target) == "api" || layer(target) == "models" || layer(target) == "external"
 	default:

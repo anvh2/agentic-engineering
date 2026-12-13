@@ -2,113 +2,136 @@ package configuration
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 
 	"github.com/go-logr/logr"
 
+	projectapi "github.com/anvh2/agentic-engineering/app/api/project"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	model "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-const (
-	harnessClaude     = "CLAUDE"
-	harnessCodex      = "CODEX"
-	maxExecutablePath = 4096
-)
+const maxExecutablePath = 4096
 
-type Store interface {
-	DesktopSettings(context.Context) (model.DesktopSettings, error)
-	SaveDesktopSettings(context.Context, model.DesktopSettings) error
-	HarnessPaths(context.Context) (map[string]string, error)
-	SaveHarnessPaths(context.Context, map[string]string) error
-	SelectedProject(context.Context) (string, error)
-	SaveSelectedProject(context.Context, string) error
+type Service interface {
+	SaveDesktop(ctx context.Context, desktop models.DesktopSettings) (models.Settings, error)
+	SaveHarnessPaths(ctx context.Context, paths map[models.Harness]string) (models.Settings, error)
+	SelectProject(ctx context.Context, projectID int64) (models.Settings, error)
 }
 
-type Service struct {
+type Store interface {
+	UpdateSettings(ctx context.Context, change func(*models.Settings) error) (models.Settings, error)
+	Project(ctx context.Context, id int64) (projectapi.Project, error)
+}
+
+type service struct {
 	store Store
 	log   logr.Logger
 }
 
-func New(store Store, log logr.Logger) *Service {
-	return &Service{store: store, log: log}
+func New(store Store, log logr.Logger) Service {
+	return &service{store: store, log: log}
 }
 
-func (s *Service) DesktopSettings(ctx context.Context, settings model.DesktopSettings, save bool) (model.DesktopSettings, error) {
-	if save {
-		defaults := model.DefaultDesktopSettings()
-		if settings.Currency == "" {
-			settings.Currency = defaults.Currency
-		}
-		if settings.BudgetEnforcement == "" {
-			settings.BudgetEnforcement = defaults.BudgetEnforcement
-		}
-		if settings.NativeProfile == "" {
-			settings.NativeProfile = defaults.NativeProfile
-		}
-		if settings.KnowledgeLoading == "" {
-			settings.KnowledgeLoading = defaults.KnowledgeLoading
-		}
-		if settings.KnowledgeLoading != model.KnowledgeManifestFirst && settings.KnowledgeLoading != model.KnowledgeFullBootstrap {
-			return model.DesktopSettings{}, erp.Invalid(erp.SettingInvalid)
-		}
-		if settings.NativeProfile != model.NativeProfileNative && settings.NativeProfile != model.NativeProfileLean {
-			return model.DesktopSettings{}, erp.Invalid(erp.SettingInvalid)
-		}
-		if settings.BudgetEnforcement != model.BudgetEnforcementWarn && settings.BudgetEnforcement != model.BudgetEnforcementHard {
-			return model.DesktopSettings{}, erp.Invalid(erp.SettingInvalid)
-		}
-		if settings.Currency != model.CurrencyUSD {
-			return model.DesktopSettings{}, erp.Invalid(erp.SettingInvalid)
-		}
-		if settings.BudgetCents < 0 || settings.BudgetCents > model.MaxBudgetCents {
-			return model.DesktopSettings{}, erp.Invalid(erp.BudgetInvalid)
-		}
-		if err := s.store.SaveDesktopSettings(ctx, settings); err != nil {
-			s.log.Error(err, "save desktop settings")
-			return model.DesktopSettings{}, erp.IssueExecutionFailed
-		}
+func (s *service) SaveDesktop(ctx context.Context, desktop models.DesktopSettings) (models.Settings, error) {
+	logger := s.log.WithName("Configuration.SaveDesktop")
+	defaults := models.DefaultDesktopSettings()
+	if desktop.Currency == "" {
+		desktop.Currency = defaults.Currency
 	}
-	return s.store.DesktopSettings(ctx)
-}
-
-func (s *Service) HarnessPaths(ctx context.Context, paths map[string]string) (map[string]string, error) {
-	for harness, path := range paths {
-		known := harness == harnessClaude || harness == harnessCodex
-		usable := path == "" || filepath.IsAbs(path) || strings.HasPrefix(path, "~/")
-		if !known || !usable || len(path) > maxExecutablePath {
-			return nil, erp.Invalid(erp.HarnessPathInvalid)
-		}
+	if desktop.BudgetEnforcement == "" {
+		desktop.BudgetEnforcement = defaults.BudgetEnforcement
 	}
-	if len(paths) > 0 {
-		if err := s.store.SaveHarnessPaths(ctx, paths); err != nil {
-			s.log.Error(err, "save harness settings")
-			return nil, erp.IssueExecutionFailed
-		}
+	if desktop.NativeProfile == "" {
+		desktop.NativeProfile = defaults.NativeProfile
 	}
-	saved, err := s.store.HarnessPaths(ctx)
+	if desktop.KnowledgeLoading == "" {
+		desktop.KnowledgeLoading = defaults.KnowledgeLoading
+	}
+	if desktop.KnowledgeLoading != models.KnowledgeLoadingManifestFirst && desktop.KnowledgeLoading != models.KnowledgeLoadingFullBootstrap {
+		return models.Settings{}, erp.Invalid(erp.SettingInvalid)
+	}
+	if desktop.NativeProfile != models.NativeProfileNative && desktop.NativeProfile != models.NativeProfileLean {
+		return models.Settings{}, erp.Invalid(erp.SettingInvalid)
+	}
+	if desktop.BudgetEnforcement != models.BudgetEnforcementWarn && desktop.BudgetEnforcement != models.BudgetEnforcementHard {
+		return models.Settings{}, erp.Invalid(erp.SettingInvalid)
+	}
+	if desktop.Currency != models.CurrencyUSD {
+		return models.Settings{}, erp.Invalid(erp.SettingInvalid)
+	}
+	if desktop.BudgetCents < 0 || desktop.BudgetCents > models.MaxBudgetCents {
+		return models.Settings{}, erp.Invalid(erp.BudgetInvalid)
+	}
+	saved, err := s.store.UpdateSettings(ctx, func(settings *models.Settings) error {
+		settings.Metadata.Desktop = desktop
+		return nil
+	})
 	if err != nil {
-		s.log.Error(err, "read harness settings")
-		return nil, erp.IssueExecutionFailed
+		logger.Error(err, "Store.UpdateSettings")
+		return models.Settings{}, erp.Internal
 	}
 	return saved, nil
 }
 
-func (s *Service) SelectedProject(ctx context.Context, project string, save bool) (string, error) {
-	if save {
-		if project == "" || len(project) > 128 {
-			return "", erp.IssueInvalid
-		}
-		if err := s.store.SaveSelectedProject(ctx, project); err != nil {
-			s.log.Error(err, "save selected project")
-			return "", erp.IssueExecutionFailed
+func (s *service) SaveHarnessPaths(ctx context.Context, paths map[models.Harness]string) (models.Settings, error) {
+	logger := s.log.WithName("Configuration.SaveHarnessPaths")
+	for harness, path := range paths {
+		known := harness == models.HarnessClaude || harness == models.HarnessCodex
+		usable := path == "" || filepath.IsAbs(path) || strings.HasPrefix(path, "~/")
+		if !known || !usable || len(path) > maxExecutablePath {
+			return models.Settings{}, erp.Invalid(erp.HarnessPathInvalid)
 		}
 	}
-	saved, err := s.store.SelectedProject(ctx)
+	saved, err := s.store.UpdateSettings(ctx, func(settings *models.Settings) error {
+		merged := make(map[models.Harness]string, len(settings.Metadata.HarnessPaths)+len(paths))
+		for harness, path := range settings.Metadata.HarnessPaths {
+			merged[harness] = path
+		}
+		for harness, path := range paths {
+			if path == "" {
+				delete(merged, harness)
+				continue
+			}
+			merged[harness] = path
+		}
+		settings.Metadata.HarnessPaths = merged
+		return nil
+	})
 	if err != nil {
-		s.log.Error(err, "read selected project")
-		return "", erp.IssueExecutionFailed
+		logger.Error(err, "Store.UpdateSettings")
+		return models.Settings{}, erp.Internal
+	}
+	return saved, nil
+}
+
+func (s *service) SelectProject(ctx context.Context, projectID int64) (models.Settings, error) {
+	logger := s.log.WithName("Configuration.SelectProject")
+	if projectID < 0 {
+		return models.Settings{}, erp.IssueInvalid
+	}
+	var selected *int64
+	if projectID > 0 {
+		_, err := s.store.Project(ctx, projectID)
+		if errors.Is(err, store.ErrMissing) {
+			return models.Settings{}, erp.NotFound
+		}
+		if err != nil {
+			logger.Error(err, "Store.Project")
+			return models.Settings{}, erp.Internal
+		}
+		selected = &projectID
+	}
+	saved, err := s.store.UpdateSettings(ctx, func(settings *models.Settings) error {
+		settings.ProjectID = selected
+		return nil
+	})
+	if err != nil {
+		logger.Error(err, "Store.UpdateSettings")
+		return models.Settings{}, erp.Internal
 	}
 	return saved, nil
 }

@@ -3,360 +3,264 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
-
-	workapi "github.com/anvh2/agentic-engineering/app/internal/service/work/api"
+	"time"
 
 	"gorm.io/gorm"
 
-	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
-	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	api "github.com/anvh2/agentic-engineering/app/api/work"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func (s *Store) WorkingIssues(ctx context.Context) ([]workapi.Issue, error) {
-	return s.readWorkingIssues(ctx, "")
+var issueTransitions = map[models.IssueStatus][]models.IssueStatus{
+	models.IssueStatusBacklog:    {models.IssueStatusTodo},
+	models.IssueStatusTodo:       {models.IssueStatusBacklog, models.IssueStatusInProgress},
+	models.IssueStatusInProgress: {models.IssueStatusTodo, models.IssueStatusInReview},
+	models.IssueStatusInReview:   {models.IssueStatusInProgress, models.IssueStatusDone},
+	models.IssueStatusDone:       {models.IssueStatusTodo},
 }
 
-func (s *Store) WorkingIssue(ctx context.Context, uid string) (workapi.Issue, error) {
-	if uid == "" {
-		return workapi.Issue{}, store.ErrMissing
-	}
-	result, err := s.readWorkingIssues(ctx, uid)
+var issueColumns = []string{"project_id", "assignee_id", "reviewer_id", "title", "description", "priority", "status", "workspace_policy", "commit_policy", "version", "updated_at"}
+
+func (s *Store) Issue(ctx context.Context, id int64) (api.Issue, error) {
+	issues, err := s.issues(ctx, models.NewIssueQuerySet(ctx, s.orm).IDEq(id))
 	if err != nil {
-		return workapi.Issue{}, err
+		return api.Issue{}, err
 	}
-	if len(result) == 0 {
-		return workapi.Issue{}, store.ErrMissing
+	if len(issues) == 0 {
+		return api.Issue{}, store.ErrMissing
 	}
-	return result[0], nil
+	return issues[0], nil
 }
 
-func (s *Store) readWorkingIssues(ctx context.Context, uid string) ([]workapi.Issue, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT i.uid, i.issue_key,
-		coalesce(p.uid, ''),
-		i.title, i.description,
-		coalesce(a.uid, ''),
-		coalesce(r.uid, ''),
-		coalesce(repo.uid, ''),
-		i.priority, i.status, i.created_at, i.revision, i.workspace_policy, i.commit_policy,
-		(SELECT json_group_array(json_object('id', coalesce(request_uid, ''), 'body', body, 'at', created_at))
-		 FROM (SELECT request_uid, body, created_at FROM issue_comments WHERE issue_id = i.id ORDER BY seq)),
-		(SELECT json_group_array(json_object('reason', summary, 'at', created_at))
-		 FROM (SELECT summary, created_at FROM issue_activities WHERE issue_id = i.id AND kind = ? ORDER BY seq)),
-		(SELECT json_group_array(json_object('kind', kind, 'actor', actor, 'summary', summary, 'at', created_at))
-		 FROM (SELECT kind, actor, summary, created_at FROM issue_activities WHERE issue_id = i.id AND kind IN (?, ?) ORDER BY seq))
-		FROM issues i LEFT JOIN agents a ON a.id = i.assignee_id LEFT JOIN agents r ON r.id = i.reviewer_id
-		LEFT JOIN projects p ON p.id = i.project_id LEFT JOIN repositories repo ON repo.id = i.repository_id
-		WHERE ? = '' OR i.uid = ? ORDER BY i.id`, completedManually, statusChanged, completedManually, uid, uid)
-	if err != nil {
+func (s *Store) Issues(ctx context.Context) ([]api.Issue, error) {
+	return s.issues(ctx, models.NewIssueQuerySet(ctx, s.orm))
+}
+
+func (s *Store) issues(ctx context.Context, query models.IssueQuerySet) ([]api.Issue, error) {
+	var rows []models.Issue
+	if err := query.OrderAscByID().All(&rows); err != nil {
 		return nil, err
 	}
-	issues := []workapi.Issue{}
-	for rows.Next() {
-		var (
-			issue                          workapi.Issue
-			comments, completions, history string
-		)
-		err := rows.Scan(&issue.ID, &issue.IssueKey, &issue.Project, &issue.Title, &issue.Description,
-			&issue.Assignee, &issue.Reviewer, &issue.Repository, &issue.Priority, &issue.Status, &issue.CreatedAt, &issue.Revision, &issue.WorkspacePolicy, &issue.CommitPolicy, &comments, &completions, &history)
-		if err != nil {
-			return nil, finishRows(rows, "close Working issue rows", err)
-		}
-		if err := json.Unmarshal([]byte(comments), &issue.Comments); err != nil {
-			return nil, finishRows(rows, "close Working issue rows", err)
-		}
-		if err := json.Unmarshal([]byte(completions), &issue.Completions); err != nil {
-			return nil, finishRows(rows, "close Working issue rows", err)
-		}
-		if issue.History, err = statusHistory(history); err != nil {
-			return nil, finishRows(rows, "close Working issue rows", err)
-		}
-		issues = append(issues, issue)
+	result := make([]api.Issue, len(rows))
+	index := make(map[int64]int, len(rows))
+	ids := make([]int64, len(rows))
+	for i, row := range rows {
+		result[i] = api.Issue{Issue: row, Comments: []models.IssueComment{}, Activities: []models.IssueActivity{}}
+		index[row.ID] = i
+		ids[i] = row.ID
 	}
-	if err := finishRows(rows, "close Working issue rows", rows.Err()); err != nil {
+	if len(ids) == 0 {
+		return result, nil
+	}
+	var comments []models.IssueComment
+	if err := models.NewIssueCommentQuerySet(ctx, s.orm).IssueIDIn(ids...).OrderAscByID().All(&comments); err != nil {
 		return nil, err
 	}
-	return issues, nil
-}
-
-func (s *Store) SaveWorkingIssue(ctx context.Context, issue workapi.Issue) error {
-	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		return writeWorkingIssue(ctx, tx, issue)
-	})
-}
-
-func writeWorkingIssue(ctx context.Context, tx *sql.Tx, issue workapi.Issue) error {
-	db := bind(tx)
-	var current workmodel.Issue
-	err := workmodel.NewIssueQuerySet(ctx, db).UIDEq(issue.ID).One(&current)
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return err
+	for _, comment := range comments {
+		result[index[comment.IssueID]].Comments = append(result[index[comment.IssueID]].Comments, comment)
 	}
-	if current.Revision != issue.Revision {
-		return store.ErrStale
-	}
-	id, status := current.ID, current.Status
-	project, repository, err := issueProject(ctx, db, issue)
-	if err != nil {
-		return err
-	}
-	if id == 0 {
-		if err := assignIssueKey(ctx, tx, &issue); err != nil {
-			return err
-		}
-	}
-	if issue.CreatedAt == "" {
-		issue.CreatedAt = utcNow()
-	}
-	record, err := json.Marshal(issue)
-	if err != nil {
-		return err
-	}
-	if id == 0 {
-		return insertWorkingIssue(ctx, tx, issue, string(record), project, repository)
-	}
-	if !status.Allows(issue.Status) {
-		return store.ErrStale
-	}
-	if status == workmodel.Done && issue.Status == workmodel.Todo {
-		var pending bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM executions e WHERE e.issue_id = ? AND e.phase <> 'ACCEPTED'
-			AND NOT (e.phase IN ('FAILED', 'STOPPED', 'INTERRUPTED') AND EXISTS(SELECT 1 FROM issue_activities a WHERE a.issue_id = e.issue_id AND a.kind = ?)))`,
-			id, completedManually).Scan(&pending); err != nil {
-			return err
-		}
-		if pending {
-			return store.ErrStale
-		}
-		return updateIssueLifecycle(ctx, tx, id, status, workmodel.Todo, workapi.ActorDirector)
-	}
-	if status == workmodel.InReview || status == workmodel.Done ||
-		issue.Status == workmodel.InReview || issue.Status == workmodel.Done {
-		return store.ErrStale
-	}
-	assignee, reviewer, err := issueAgents(ctx, db, issue)
-	if err != nil {
-		return err
-	}
-	key := current.IssueKey
-	if key == "" {
-		key = issue.IssueKey
-	}
-	err = workmodel.NewIssueQuerySet(ctx, db).IDEq(id).GetUpdater().
-		SetTitle(issue.Title).SetDescription(issue.Description).SetProjectID(&project).
-		SetRepositoryID(repository).SetAssigneeID(assignee).SetReviewerID(reviewer).
-		SetPriority(issue.Priority).SetStatus(issue.Status).SetIssueKey(key).SetRevision(current.Revision + 1).
-		SetUpdatedAt(utcNow()).SetRecord(string(record)).SetWorkspacePolicy(issue.WorkspacePolicy).
-		SetCommitPolicy(issue.CommitPolicy).Update()
-	if err != nil {
-		return err
-	}
-	if status == issue.Status {
-		return nil
-	}
-	return insertActivity(ctx, tx, id, workapi.ActorDirector, statusChanged, string(status)+statusArrow+string(issue.Status))
-}
-
-const (
-	statusChanged     = "STATUS_CHANGED"
-	completedManually = "COMPLETED_MANUALLY"
-	statusArrow       = " -> "
-)
-
-func statusHistory(rows string) ([]workapi.StatusChange, error) {
-	var activities []struct {
-		Kind, Actor, Summary, At string
-	}
-	if err := json.Unmarshal([]byte(rows), &activities); err != nil {
+	var activities []models.IssueActivity
+	if err := models.NewIssueActivityQuerySet(ctx, s.orm).IssueIDIn(ids...).OrderAscByID().All(&activities); err != nil {
 		return nil, err
 	}
-	var (
-		history []workapi.StatusChange
-		reason  *string
-	)
-	for _, a := range activities {
-		if a.Kind == completedManually {
-			reason = &a.Summary
-			continue
-		}
-		from, to, ok := strings.Cut(a.Summary, statusArrow)
-		change := workapi.StatusChange{
-			From:  workmodel.Status(from),
-			To:    workmodel.Status(to),
-			Actor: a.Actor,
-			At:    a.At,
-		}
-		if reason != nil {
-			change.Override, change.Reason = true, *reason
-		}
-		reason = nil
-		if !change.Override && (change.From == workmodel.InReview || change.To == workmodel.InReview || change.To == workmodel.Done) {
-			change.Actor = workapi.ActorRuntime
-		}
-		if ok && change.From.Valid() && change.To.Valid() {
-			history = append(history, change)
-		}
+	for _, activity := range activities {
+		result[index[activity.IssueID]].Activities = append(result[index[activity.IssueID]].Activities, activity)
 	}
-	return history, nil
+	return result, nil
 }
 
-func (s *Store) CompleteIssueManually(ctx context.Context, uid string, revision int64, reason string) error {
-	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		var (
-			id, current int64
-			status      workmodel.Status
-			active      bool
-		)
-		if err := tx.QueryRowContext(ctx, `SELECT i.id, i.revision, i.status,
-			EXISTS(SELECT 1 FROM executions e WHERE e.issue_id = i.id
-				AND e.phase NOT IN ('IN_REVIEW', 'ACCEPTED', 'FAILED', 'STOPPED', 'INTERRUPTED'))
-			FROM issues i WHERE i.uid = ?`, uid).Scan(&id, &current, &status, &active); err != nil {
+func (s *Store) CreateIssue(ctx context.Context, issue models.Issue) (int64, error) {
+	var created int64
+	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		db := bind(tx)
+		var project models.Project
+		if err := models.NewProjectQuerySet(ctx, db).IDEq(issue.ProjectID).One(&project); err != nil {
 			return missing(err)
 		}
-		if current != revision || active || status == workmodel.Done {
-			return store.ErrStale
-		}
-		if err := insertActivity(ctx, tx, id, workapi.ActorDirector, completedManually, reason); err != nil {
+		if err := requireAgents(ctx, db, issue.AssigneeID, issue.ReviewerID); err != nil {
 			return err
 		}
-		return updateIssueLifecycle(ctx, tx, id, status, workmodel.Done, workapi.ActorDirector)
+		var number int64
+		prefix := project.Key + "-"
+		err := tx.QueryRowContext(ctx, `SELECT coalesce(max(cast(substr(key, length(?) + 1) AS INTEGER)), 0) + 1
+			FROM issues WHERE substr(key, 1, length(?)) = ?`, prefix, prefix, prefix).Scan(&number)
+		if err != nil {
+			return err
+		}
+		now := time.Now().UTC()
+		issue.ID, issue.Key, issue.Version = 0, fmt.Sprintf("%s%d", prefix, number), 1
+		issue.CreatedAt, issue.UpdatedAt = now, now
+		if err := issue.Create(db.WithContext(ctx)); err != nil {
+			return err
+		}
+		created = issue.ID
+		return insertActivity(ctx, db, created, models.ActorHuman, models.IssueActivityKindCreated, models.IssueActivityMetadata{})
+	})
+	return created, err
+}
+
+func (s *Store) UpdateIssue(ctx context.Context, issue models.Issue) error {
+	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		db := bind(tx)
+		var current models.Issue
+		if err := models.NewIssueQuerySet(ctx, db).IDEq(issue.ID).One(&current); err != nil {
+			return missing(err)
+		}
+		if current.Version != issue.Version || !allowsIssueStatus(current.Status, issue.Status) {
+			return store.ErrStale
+		}
+		if current.Status == models.IssueStatusDone && issue.Status == models.IssueStatusTodo {
+			pending, err := pendingExecution(ctx, tx, current.ID)
+			if err != nil {
+				return err
+			}
+			if pending {
+				return store.ErrStale
+			}
+			return updateIssueLifecycle(ctx, db, current.ID, current.Status, models.IssueStatusTodo, models.ActorHuman, false, "")
+		}
+		if current.Status != issue.Status && (leavesRuntimeOwnership(current.Status) || leavesRuntimeOwnership(issue.Status)) {
+			return store.ErrStale
+		}
+		if err := requireAgents(ctx, db, issue.AssigneeID, issue.ReviewerID); err != nil {
+			return err
+		}
+		if issue.ProjectID != current.ProjectID {
+			count, err := models.NewProjectQuerySet(ctx, db).IDEq(issue.ProjectID).Count()
+			if err != nil {
+				return err
+			}
+			if count == 0 {
+				return store.ErrMissing
+			}
+		}
+		current.ProjectID, current.AssigneeID, current.ReviewerID = issue.ProjectID, issue.AssigneeID, issue.ReviewerID
+		current.Title, current.Description, current.Priority = issue.Title, issue.Description, issue.Priority
+		current.WorkspacePolicy, current.CommitPolicy = issue.WorkspacePolicy, issue.CommitPolicy
+		previous := current.Status
+		current.Status, current.Version, current.UpdatedAt = issue.Status, current.Version+1, time.Now().UTC()
+		if err := writeIssue(ctx, db, current, issue.Version); err != nil {
+			return err
+		}
+		if previous == current.Status {
+			return nil
+		}
+		metadata := models.IssueActivityMetadata{From: previous, To: current.Status}
+		return insertActivity(ctx, db, current.ID, models.ActorHuman, models.IssueActivityKindStatusChanged, metadata)
 	})
 }
 
-func assignIssueKey(ctx context.Context, tx *sql.Tx, issue *workapi.Issue) error {
-	prefix := issue.IssueKey + "-"
-	var number int64
-	err := tx.QueryRowContext(ctx, `SELECT coalesce(max(cast(substr(issue_key, length(?) + 1) AS INTEGER)), 0) + 1
-		FROM issues WHERE substr(issue_key, 1, length(?)) = ?`, prefix, prefix, prefix).Scan(&number)
-	if err != nil {
+func (s *Store) CompleteIssueManually(ctx context.Context, id, version int64, reason string) error {
+	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		db := bind(tx)
+		var issue models.Issue
+		if err := models.NewIssueQuerySet(ctx, db).IDEq(id).One(&issue); err != nil {
+			return missing(err)
+		}
+		var active bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM executions WHERE issue_id = ?
+			AND phase NOT IN ('IN_REVIEW', 'ACCEPTED', 'FAILED', 'STOPPED', 'INTERRUPTED', 'CANCELLED'))`, id).Scan(&active)
+		if err != nil {
+			return err
+		}
+		if issue.Version != version || active || issue.Status == models.IssueStatusDone {
+			return store.ErrStale
+		}
+		return updateIssueLifecycle(ctx, db, id, issue.Status, models.IssueStatusDone, models.ActorHuman, true, reason)
+	})
+}
+
+func (s *Store) AddIssueComment(ctx context.Context, issueID int64, comment models.IssueComment) (models.IssueComment, error) {
+	var saved models.IssueComment
+	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		db := bind(tx)
+		if err := models.NewIssueQuerySet(ctx, db).IDEq(issueID).One(&models.Issue{}); err != nil {
+			return missing(err)
+		}
+		if comment.Key != nil {
+			var existing models.IssueComment
+			err := models.NewIssueCommentQuerySet(ctx, db).IssueIDEq(issueID).KeyEq(*comment.Key).One(&existing)
+			if err == nil {
+				saved = existing
+				if existing.Content != strings.TrimSpace(comment.Content) {
+					return store.ErrStale
+				}
+				return nil
+			}
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+		}
+		comment.ID, comment.IssueID, comment.CreatedAt = 0, issueID, time.Now().UTC()
+		if err := comment.Create(db.WithContext(ctx)); err != nil {
+			return err
+		}
+		saved = comment
+		return insertActivity(ctx, db, issueID, comment.Actor, models.IssueActivityKindCommented, models.IssueActivityMetadata{})
+	})
+	return saved, err
+}
+
+func updateIssueLifecycle(ctx context.Context, db *gorm.DB, id int64, before, after models.IssueStatus, actor models.Actor, override bool, reason string) error {
+	if override {
+		manual := models.IssueActivityMetadata{Reason: reason}
+		if err := insertActivity(ctx, db, id, actor, models.IssueActivityKindCompletedManually, manual); err != nil {
+			return err
+		}
+	}
+	result := db.WithContext(ctx).Model(&models.Issue{}).Where("id = ? AND status = ?", id, before).
+		Updates(map[string]any{"status": after, "version": gorm.Expr("version + 1"), "updated_at": time.Now().UTC()})
+	if err := singleUpdate(result.RowsAffected, result.Error); err != nil {
 		return err
 	}
-	issue.IssueKey = fmt.Sprintf("%s%02d", prefix, number)
+	metadata := models.IssueActivityMetadata{From: before, To: after, Override: override, Reason: reason}
+	return insertActivity(ctx, db, id, actor, models.IssueActivityKindStatusChanged, metadata)
+}
+
+func writeIssue(ctx context.Context, db *gorm.DB, issue models.Issue, version int64) error {
+	result := db.WithContext(ctx).Model(&issue).Where("version = ?", version).Select(issueColumns).Updates(&issue)
+	return singleUpdate(result.RowsAffected, result.Error)
+}
+
+func insertActivity(ctx context.Context, db *gorm.DB, issueID int64, actor models.Actor, kind models.IssueActivityKind, metadata models.IssueActivityMetadata) error {
+	activity := models.IssueActivity{IssueID: issueID, Kind: kind, Actor: actor, Metadata: metadata, CreatedAt: time.Now().UTC()}
+	return activity.Create(db.WithContext(ctx))
+}
+
+func requireAgents(ctx context.Context, db *gorm.DB, ids ...*int64) error {
+	for _, id := range ids {
+		if id == nil {
+			continue
+		}
+		count, err := models.NewAgentQuerySet(ctx, db).IDEq(*id).Count()
+		if err != nil {
+			return err
+		}
+		if count == 0 {
+			return store.ErrStale
+		}
+	}
 	return nil
 }
 
-func issueAgents(ctx context.Context, db *gorm.DB, issue workapi.Issue) (assignee, reviewer *int64, err error) {
-	keys := make([]*int64, 2)
-	for i, uid := range []string{issue.Assignee, issue.Reviewer} {
-		if uid == "" {
-			continue
-		}
-		id, err := agentKey(ctx, db, uid)
-		if errors.Is(err, store.ErrMissing) {
-			continue
-		}
-		if err != nil {
-			return nil, nil, err
-		}
-		keys[i] = &id
-	}
-	return keys[0], keys[1], nil
+func pendingExecution(ctx context.Context, tx *sql.Tx, issueID int64) (bool, error) {
+	var pending bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM executions e WHERE e.issue_id = ?
+		AND e.phase NOT IN ('ACCEPTED', 'CANCELLED')
+		AND NOT (e.phase IN ('FAILED', 'STOPPED', 'INTERRUPTED') AND EXISTS(
+			SELECT 1 FROM issue_activities a WHERE a.issue_id = e.issue_id AND a.kind = 'COMPLETED_MANUALLY')))`, issueID).Scan(&pending)
+	return pending, err
 }
 
-func issueProject(ctx context.Context, db *gorm.DB, issue workapi.Issue) (int64, *int64, error) {
-	var project projectmodel.Project
-	err := projectmodel.NewProjectQuerySet(ctx, db).UIDEq(issue.Project).One(&project)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return 0, nil, store.ErrMissing
-	}
-	if err != nil {
-		return 0, nil, err
-	}
-	if issue.Repository == "" {
-		return project.ID, nil, nil
-	}
-	var repository projectmodel.Repository
-	err = projectmodel.NewRepositoryQuerySet(ctx, db).UIDEq(issue.Repository).One(&repository)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return 0, nil, store.ErrStale
-	}
-	if err != nil {
-		return 0, nil, err
-	}
-	links, err := projectmodel.NewRepositoryLinkQuerySet(ctx, db).ProjectIDEq(project.ID).RepositoryIDEq(repository.ID).Count()
-	if err != nil {
-		return 0, nil, err
-	}
-	if links == 0 {
-		return 0, nil, store.ErrStale
-	}
-	return project.ID, &repository.ID, nil
+func allowsIssueStatus(from, to models.IssueStatus) bool {
+	return from == to || slices.Contains(issueTransitions[from], to)
 }
 
-func insertWorkingIssue(ctx context.Context, tx *sql.Tx, issue workapi.Issue, record string, project int64, repository *int64) error {
-	db := bind(tx)
-	assignee, reviewer, err := issueAgents(ctx, db, issue)
-	if err != nil {
-		return err
-	}
-	row := workmodel.Issue{
-		UID:             issue.ID,
-		IssueKey:        issue.IssueKey,
-		ProjectID:       &project,
-		Title:           issue.Title,
-		Description:     issue.Description,
-		AssigneeID:      assignee,
-		ReviewerID:      reviewer,
-		RepositoryID:    repository,
-		Priority:        issue.Priority,
-		Status:          issue.Status,
-		CreatedAt:       issue.CreatedAt,
-		UpdatedAt:       utcNow(),
-		Record:          record,
-		WorkspacePolicy: issue.WorkspacePolicy,
-		CommitPolicy:    issue.CommitPolicy,
-	}
-	if err := row.Create(db.WithContext(ctx).Omit("revision")); err != nil {
-		return err
-	}
-	return insertActivity(ctx, tx, row.ID, workapi.ActorDirector, "CREATED", "Issue created")
-}
-
-func insertActivity(ctx context.Context, tx *sql.Tx, id int64, actor, kind, summary string) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO issue_activities(issue_id, seq, kind, actor, summary, created_at)
-		VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM issue_activities WHERE issue_id = ?), ?, ?, ?, ?)`,
-		id, id, kind, actor, summary, utcNow())
-	return err
-}
-
-func (s *Store) AppendIssueComment(ctx context.Context, uid string, comment workapi.Comment) (workapi.Comment, error) {
-	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		db := bind(tx)
-		var issue workmodel.Issue
-		if err := workmodel.NewIssueQuerySet(ctx, db).UIDEq(uid).One(&issue); err != nil {
-			return missing(err)
-		}
-		id := issue.ID
-		at := utcNow()
-		result, err := tx.ExecContext(ctx, `INSERT INTO issue_comments(issue_id, seq, body, created_at, request_uid)
-			VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM issue_comments WHERE issue_id = ?), ?, ?, ?)
-			ON CONFLICT(issue_id, request_uid) WHERE request_uid IS NOT NULL DO NOTHING`,
-			id, id, comment.Body, at, comment.ID)
-		if err != nil {
-			return err
-		}
-		n, err := result.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if n == 1 {
-			comment.At = at
-			return insertActivity(ctx, tx, id, workapi.ActorDirector, "COMMENTED", "Director posted a comment")
-		}
-		var existing workmodel.IssueComment
-		err = workmodel.NewIssueCommentQuerySet(ctx, db).IssueIDEq(id).RequestUIDEq(comment.ID).One(&existing)
-		if err != nil {
-			return fmt.Errorf("read existing comment: %w", err)
-		}
-		comment.At = existing.CreatedAt
-		if existing.Body != strings.TrimSpace(comment.Body) {
-			return store.ErrStale
-		}
-		return nil
-	})
-	return comment, err
+func leavesRuntimeOwnership(status models.IssueStatus) bool {
+	return status == models.IssueStatusInReview || status == models.IssueStatusDone
 }

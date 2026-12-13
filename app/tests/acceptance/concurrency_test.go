@@ -8,14 +8,10 @@ import (
 	"testing"
 	"time"
 
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-	"github.com/google/uuid"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
-	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -27,37 +23,26 @@ func TestE2E11ConcurrentExecutions(t *testing.T) {
 		MCP:         true,
 	})
 	ctx := context.Background()
-	original, err := f.DB.WorkingIssue(ctx, f.IssueID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ids := []string{f.IssueID}
+	ids := []int64{f.IssueID}
 	for i := 1; i < issueCount; i++ {
-		extra := original
-		extra.ID, extra.Revision = uuid.NewString(), 0
-		extra.IssueKey = original.IssueKey + string(rune('A'+i))
-		extra.Title = "Concurrent issue " + extra.IssueKey
-		if err := f.DB.SaveWorkingIssue(ctx, extra); err != nil {
-			t.Fatal(err)
-		}
-		ids = append(ids, extra.ID)
+		ids = append(ids, f.AddIssue(t, f.Project, "Concurrent"+string(rune('A'+i))))
 	}
 	change := map[string]string{"0/hello.txt": "after\n", "1/lib.txt": "v2\n"}
 	report := execfixture.Passed("", "go test ./...")
 	for range ids {
 		f.AssigneeAdapter().Queue(f.Implement(change))
-		f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, report, agentmock.CommandEvents(agent.Codex, 1, "go test ./...", true)))
+		f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, report, agentmock.CommandEvents(agent.Codex, 1, "go test ./...", true)))
 	}
 
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	started := map[string]int{}
+	started := map[int64]int{}
 	attempts := append(slices.Clone(ids), ids[0])
 	for _, id := range attempts {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := f.Service.Start(ctx, workflowapi.StartRequest{IssueID: id})
+			_, err := f.Service.Start(ctx, executionapi.StartRequest{IssueID: id})
 			mu.Lock()
 			defer mu.Unlock()
 			switch {
@@ -65,18 +50,18 @@ func TestE2E11ConcurrentExecutions(t *testing.T) {
 				started[id]++
 			case errors.Is(err, erp.IssueRunning) || errors.Is(err, erp.Conflict):
 			default:
-				t.Errorf("start %s: %v", id, err)
+				t.Errorf("start %d: %v", id, err)
 			}
 		}()
 	}
 	wg.Wait()
 	for _, id := range ids {
 		if started[id] != 1 {
-			t.Fatalf("issue %s accepted %d starts, want exactly 1", id, started[id])
+			t.Fatalf("issue %d accepted %d starts, want exactly 1", id, started[id])
 		}
 	}
 
-	views := map[string]workflowapi.Execution{}
+	views := map[int64]executionapi.Execution{}
 	deadline := time.Now().Add(90 * time.Second)
 	for len(views) < len(ids) {
 		for _, id := range ids {
@@ -97,55 +82,56 @@ func TestE2E11ConcurrentExecutions(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
-	objectives := map[string]bool{}
+	executions := map[int64]bool{}
 	worktrees := map[string]bool{}
-	turns := map[string]bool{}
+	turns := map[int64]bool{}
 	for _, id := range ids {
 		view := views[id]
-		if view.Phase != workflowapi.PhaseInReview || view.Error != "" {
-			t.Fatalf("issue %s ended in %s: %q", id, view.Phase, view.Error)
+		if view.Phase != models.ExecutionPhaseInReview || view.Metadata.Error != "" {
+			t.Fatalf("issue %d ended in %s: %q", id, view.Phase, view.Metadata.Error)
 		}
 		purposes := make([]string, 0, len(view.Runs))
 		for _, run := range view.Runs {
-			purposes = append(purposes, run.Purpose)
-			if turns[run.TurnID] {
-				t.Fatalf("turn %s belongs to two executions", run.TurnID)
+			purposes = append(purposes, string(run.Participant.Duty))
+			if turns[run.ID] {
+				t.Fatalf("turn %d belongs to two executions", run.ID)
 			}
-			turns[run.TurnID] = true
+			turns[run.ID] = true
 		}
-		if !slices.Equal(purposes, []string{"implement", "review"}) {
-			t.Fatalf("issue %s runs = %v (a duplicate or missing run)", id, purposes)
+		if !slices.Equal(purposes, []string{string(models.DutyAssignee), string(models.DutyReviewer)}) {
+			t.Fatalf("issue %d runs = %v (a duplicate or missing run)", id, purposes)
 		}
-		if objectives[view.ObjectiveID] {
-			t.Fatalf("objective %s is shared", view.ObjectiveID)
+		if executions[view.ID] {
+			t.Fatalf("execution %d is shared", view.ID)
 		}
-		objectives[view.ObjectiveID] = true
+		executions[view.ID] = true
 		for _, r := range view.Repositories {
 			if worktrees[r.AssigneeDir] {
 				t.Fatalf("worktree %s is shared by two executions", r.AssigneeDir)
 			}
 			worktrees[r.AssigneeDir] = true
-			if r.Patch == "" || r.SnapshotCommit == "" {
-				t.Fatalf("issue %s lacks delivery evidence for %s", id, r.Name)
+			if r.Patch == "" || r.Checkout.SnapshotCommit == "" {
+				t.Fatalf("issue %d lacks delivery evidence for %s", id, r.Name)
 			}
 		}
-		if len(view.Reviews) != 1 || view.Reviews[0].Verdict != collmodel.VerdictApproved {
-			t.Fatalf("issue %s reviews = %+v", id, view.Reviews)
+		reviews := f.Reviews(t, id)
+		if len(reviews) != 1 || reviews[0].Verdict != models.ReviewVerdictApproved {
+			t.Fatalf("issue %d reviews = %+v", id, reviews)
 		}
-		status, err := f.DB.WorkingIssue(ctx, id)
-		if err != nil || status.Status != workmodel.InReview {
-			t.Fatalf("issue %s board status = %v %v", id, status.Status, err)
+		status, err := f.DB.Issue(ctx, id)
+		if err != nil || status.Status != models.IssueStatusInReview {
+			t.Fatalf("issue %d board status = %v %v", id, status.Status, err)
 		}
 	}
-	if len(objectives) != len(ids) || len(worktrees) != len(ids)*2 {
-		t.Fatalf("objectives=%d worktrees=%d", len(objectives), len(worktrees))
+	if len(executions) != len(ids) || len(worktrees) != len(ids)*2 {
+		t.Fatalf("executions=%d worktrees=%d", len(executions), len(worktrees))
 	}
 
 	f.Restart(t)
 	for _, id := range ids {
 		view, err := f.Service.Get(ctx, id)
-		if err != nil || view.Phase != workflowapi.PhaseInReview || len(view.Runs) != 2 || view.ObjectiveID != views[id].ObjectiveID {
-			t.Fatalf("issue %s after restart: %v %+v", id, err, view)
+		if err != nil || view.Phase != models.ExecutionPhaseInReview || len(view.Runs) != 2 || view.ID != views[id].ID {
+			t.Fatalf("issue %d after restart: %v %+v", id, err, view)
 		}
 	}
 }

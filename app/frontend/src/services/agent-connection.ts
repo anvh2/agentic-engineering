@@ -38,13 +38,14 @@ export async function installAdapter(name:Agent,consent:boolean,onChange:()=>voi
  }
 }
 let paths: Partial<Record<string,string>> = {};
-type SettingsBridge = { go?: { cmd?: { IssueRuntime?: { ConfigureHarnessPaths(paths:Record<string,string>):Promise<Record<string,string>> } } } };
+type StoredSettings = { metadata: { harness_paths?: Record<string,string> } };
+type SettingsBridge = { go?: { cmd?: { IssueRuntime?: { Settings():Promise<StoredSettings>; SaveHarnessPaths(paths:Record<string,string>):Promise<StoredSettings> } } } };
 const settings=()=> (window as unknown as SettingsBridge).go?.cmd?.IssueRuntime;
 export function configuredPath(name:Agent):string { return paths[name]??"" }
 export async function loadHarnessPaths():Promise<void>{
  const native=settings();
  if(!native)return;
- paths=await native.ConfigureHarnessPaths({});
+ paths=(await native.Settings()).metadata.harness_paths??{};
 }
 export async function scanAgent(name:Agent,path=configuredPath(name),quiet=false):Promise<void>{
  if(statuses[name].state==="Checking")return;
@@ -54,7 +55,7 @@ export async function scanAgent(name:Agent,path=configuredPath(name),quiet=false
   if(!native){statuses[name]={name,path:"",version:"",authentication:"Unknown",state:"Unavailable",diagnostic:"Open the native desktop app to discover CLIs."};return;}
   statuses[name]=readable(await native.ScanAgent(name,path));
   const store=settings();
-  if(store&&path!==configuredPath(name))paths=await store.ConfigureHarnessPaths({[name]:path});
+  if(store&&path!==configuredPath(name))paths=(await store.SaveHarnessPaths({[name]:path})).metadata.harness_paths??{};
  }catch{statuses[name]={name,path:"",version:"",authentication:"Unknown",state:"Error",diagnostic:"Native diagnostic request failed."}}
 }
 export async function scanAgents(){await Promise.all(agentNames.map(name=>scanAgent(name)))}

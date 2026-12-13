@@ -8,14 +8,9 @@ import (
 	"testing"
 	"time"
 
-	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
-
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -29,14 +24,14 @@ func TestWorkflowOverRealMCPInBothDirections(t *testing.T) {
 	}{
 		{
 			name:     "claude implements, codex reviews",
-			assignee: teammodel.HarnessClaude,
-			reviewer: teammodel.HarnessCodex,
+			assignee: models.HarnessClaude,
+			reviewer: models.HarnessCodex,
 			kind:     agent.Codex,
 		},
 		{
 			name:     "codex implements, claude reviews",
-			assignee: teammodel.HarnessCodex,
-			reviewer: teammodel.HarnessClaude,
+			assignee: models.HarnessCodex,
+			reviewer: models.HarnessClaude,
 			kind:     agent.Claude,
 		},
 	}
@@ -72,9 +67,9 @@ func TestWorkflowOverRealMCPInBothDirections(t *testing.T) {
 					return execfixture.WriteFiles(spec, map[string]string{"0/hello.txt": "draft\n"})
 				},
 			})
-			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
+			f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
 			f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "after\n", "1/lib.txt": "v2\n"}))
-			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, execfixture.Passed("", "go test ./..."),
+			f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, execfixture.Passed("", "go test ./..."),
 				agentmock.CommandEvents(tc.kind, 1, "go test ./...", true)))
 			f.Start(t)
 
@@ -89,7 +84,7 @@ func TestWorkflowOverRealMCPInBothDirections(t *testing.T) {
 				t.Fatalf("message not visible while the turn runs: %+v", live.Messages)
 			}
 			close(release)
-			view := f.Wait(t, workflowapi.PhaseInReview)
+			view := f.Wait(t, models.ExecutionPhaseInReview)
 			if view.ReviewRounds != 2 || len(view.Runs) != 4 || len(view.Messages) < 5 {
 				t.Fatalf("rounds=%d runs=%d messages=%d", view.ReviewRounds, len(view.Runs), len(view.Messages))
 			}
@@ -103,7 +98,7 @@ func TestWorkflowOverRealMCPInBothDirections(t *testing.T) {
 				t.Fatal("a finished turn's token must be refused by the endpoint")
 			}
 			accepted, err := f.Service.Accept(context.Background(), f.IssueID, "")
-			if err != nil || accepted.Phase != workflowapi.PhaseAccepted {
+			if err != nil || accepted.Phase != models.ExecutionPhaseAccepted {
 				t.Fatalf("accept: %v %s", err, accepted.Phase)
 			}
 		})

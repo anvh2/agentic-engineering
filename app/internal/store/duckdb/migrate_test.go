@@ -1,9 +1,14 @@
 package duckdb
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	observability "github.com/anvh2/agentic-engineering/app/api/observability"
+	fixtures "github.com/anvh2/agentic-engineering/app/tests/fixtures/observability"
 )
 
 func TestMigrationsAreVersioned(t *testing.T) {
@@ -11,48 +16,22 @@ func TestMigrationsAreVersioned(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load DuckDB migrations: %v", err)
 	}
-	if len(list) < 4 || list[0].version != 1 || list[1].version != 2 || list[2].version != 3 || list[3].version != 4 {
-		t.Fatalf("expected migrations v1 through v4, got %#v", list)
+	if len(list) != 1 || list[0].version != 1 {
+		t.Fatalf("expected the single telemetry migration, got %#v", list)
 	}
 	if len(list[0].checksum) != 64 {
 		t.Fatalf("expected SHA-256 checksum, got %q", list[0].checksum)
 	}
-	statements := splitStatements(list[0].body)
-	if len(statements) < 20 {
-		t.Fatalf("incomplete initial schema: got %d statements", len(statements))
-	}
 	need := []string{"CREATE TABLE traces", "CREATE TABLE spans", "CREATE TABLE span_events",
-		"CREATE TABLE usage_records", "CREATE TABLE context_components",
+		"CREATE TABLE usage", "CREATE TABLE context_components",
 		"CREATE TABLE configuration_snapshots", "CREATE TABLE budget_snapshots"}
 	for _, table := range need {
-		found := false
-		for _, statement := range statements {
-			if strings.Contains(statement, table) {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if !strings.Contains(list[0].body, table) {
 			t.Errorf("migration is missing %s", table)
 		}
 	}
-}
-
-func TestExecutionEvidenceMigration(t *testing.T) {
-	list, err := migrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(list) < 2 || len(list[1].checksum) != 64 {
-		t.Fatal("missing versioned execution evidence migration")
-	}
-	for _, table := range []string{
-		"trace_agents", "agent_turns", "knowledge_accesses",
-		"acceptance_evidence", "delivery_artifacts",
-	} {
-		if !strings.Contains(list[1].body, "CREATE TABLE "+table+" (") {
-			t.Errorf("migration v2 is missing %s", table)
-		}
+	if got := strings.Count(list[0].body, "CREATE TABLE "); got != len(need) {
+		t.Errorf("the projection has %d tables, want %d", got, len(need))
 	}
 }
 
@@ -76,45 +55,71 @@ func TestApplyMigrationsRejectsNilConnection(t *testing.T) {
 	}
 }
 
-func TestContextActionMigrationPreservesExistingRows(t *testing.T) {
+func TestOutcomesFoldIntoSpansAndTracesInPlace(t *testing.T) {
 	ctx := t.Context()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "old.duckdb"))
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "outcomes.duckdb"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	if _, err := db.ExecContext(ctx, `CREATE TABLE schema_migrations (
-		version INTEGER PRIMARY KEY, name VARCHAR NOT NULL, checksum VARCHAR NOT NULL,
-		applied_at TIMESTAMP NOT NULL DEFAULT current_timestamp)`); err != nil {
-		t.Fatal(err)
-	}
-	list, err := migrations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, migration := range list[:5] {
-		if err := applyOne(ctx, db, migration); err != nil {
-			t.Fatalf("old migration %d: %v", migration.version, err)
-		}
-	}
-	if _, err := db.ExecContext(ctx, `INSERT INTO traces
-		(uid,payload_sha256,trace_id,project_uid,issue_uid,execution_uid,attempt,name,status,started_at)
-		VALUES ('old-trace',repeat('0',64),'0123456789abcdef0123456789abcdef','p','i','e',1,'old','RUNNING',current_timestamp)`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, `INSERT INTO context_components
-		(uid,payload_sha256,trace_id,component_key,kind,action,occurred_at,source)
-		VALUES ('old-context',repeat('0',64),1,'doc','KNOWLEDGE','RETRIEVED',current_timestamp,'AE_RUNTIME')`); err != nil {
-		t.Fatal(err)
-	}
 	if err := ApplyMigrations(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	var legacy, precise string
-	if err := db.QueryRowContext(ctx, `SELECT action, COALESCE(action_v2, action) FROM context_components WHERE uid = 'old-context'`).Scan(&legacy, &precise); err != nil {
+	store, err := New(db)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if legacy != "RETRIEVED" || precise != "RETRIEVED" {
-		t.Fatalf("old context changed on migration: %q %q", legacy, precise)
+	batch := fixtures.Batch()
+	batch.Spans = append(batch.Spans, observability.Span{
+		UID: "span-child", ParentUID: "span-1", Name: "child", Kind: "STEP", Status: observability.SpanStatusRunning,
+		Source: observability.SourceAeRuntime, StartedAt: batch.Trace.StartedAt.Add(time.Second),
+	})
+	if err := store.Ingest(ctx, batch); err != nil {
+		t.Fatal(err)
+	}
+	ended := batch.Trace.StartedAt.Add(time.Minute)
+	duration := int64(1000)
+	outcome := observability.Batch{
+		Trace: batch.Trace,
+		SpanOutcomes: []observability.SpanOutcome{{
+			SpanUID: "span-1", Status: observability.SpanStatusSucceeded, EndedAt: ended, DurationMS: &duration,
+			Attributes: map[string]string{"state": "ok"},
+		}},
+		TraceOutcome: &observability.TraceOutcome{Status: observability.TraceStatusSucceeded, EndedAt: ended},
+	}
+	for range 2 {
+		if err := store.Ingest(ctx, outcome); err != nil {
+			t.Fatalf("an outcome replay must be a no-op: %v", err)
+		}
+	}
+	var status, state string
+	if err := db.QueryRowContext(ctx, `SELECT status, json_extract_string(attributes, '$.model') || '/' || json_extract_string(attributes, '$.state') FROM spans WHERE uid = 'span-1'`).Scan(&status, &state); err != nil {
+		t.Fatal(err)
+	}
+	if status != "SUCCEEDED" || state != "test/ok" {
+		t.Fatalf("span outcome = %s %s, want SUCCEEDED test/ok", status, state)
+	}
+	detail, err := store.GetTrace(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !detail.Summary.Finalized || detail.Summary.Trace.Status != observability.TraceStatusSucceeded {
+		t.Fatalf("trace summary = %+v", detail.Summary)
+	}
+	conflicting := outcome
+	conflicting.SpanOutcomes = []observability.SpanOutcome{{SpanUID: "span-1", Status: observability.SpanStatusFailed, EndedAt: ended}}
+	conflicting.TraceOutcome = nil
+	if err := store.Ingest(ctx, conflicting); !errors.Is(err, observability.ErrConflictingReplay) {
+		t.Fatalf("a different terminal status must conflict, got %v", err)
+	}
+	crashed := fixtures.Batch()
+	crashed.Trace.UID, crashed.Trace.TraceID, crashed.Trace.AttemptID = "second-trace", "fedcba9876543210fedcba9876543210", 2
+	crashed.Spans[0].UID = "span-open"
+	if err := store.Ingest(ctx, crashed); err != nil {
+		t.Fatal(err)
+	}
+	open, err := store.ListUnfinalized(ctx, 10)
+	if err != nil || len(open) != 1 || open[0].AttemptID != 2 {
+		t.Fatalf("unfinalized traces = %+v, %v", open, err)
 	}
 }

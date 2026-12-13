@@ -12,7 +12,6 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/turntest"
 	"github.com/go-logr/logr"

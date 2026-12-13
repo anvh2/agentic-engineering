@@ -5,98 +5,119 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 )
 
-func (s *Service) Accept(ctx context.Context, issueID, note string) (workflowapi.Execution, error) {
-	if err := s.readable(issueID); err != nil {
-		return workflowapi.Execution{}, err
-	}
+func (s *service) Accept(ctx context.Context, issueID int64, note string) (executionapi.Execution, error) {
+	logger := s.log.WithName("Workflow.Accept").WithValues("issue_id", issueID)
+	var none executionapi.Execution
 	note = strings.TrimSpace(note)
 	if len(note) > collaborationapi.MaxSummaryBytes/2 {
-		return workflowapi.Execution{}, erp.Invalid(erp.AcceptNoteTooLong)
+		return none, erp.Invalid(erp.AcceptNoteTooLong)
 	}
-	s.mu.Lock()
-	e := s.executions[issueID]
-	if e == nil {
-		s.mu.Unlock()
-		return workflowapi.Execution{}, erp.IssueNotFound
-	}
-	if !e.running && e.view.Phase == workflowapi.PhaseAccepted {
-		if e.view.SettlementPending {
-			if err := s.reconcileSettlement(context.WithoutCancel(ctx), e); err != nil {
-				view := s.cloneLocked(e)
-				s.mu.Unlock()
-				return view, erp.IssueSettlementPending
-			}
-			e.view.SettlementPending = false
-			if err := s.persistLocked(e); err != nil {
-				s.mu.Unlock()
-				return workflowapi.Execution{}, err
-			}
+	e, done, err := s.admitAccept(ctx, issueID, note)
+	if err != nil || done != nil {
+		if done != nil {
+			return *done, err
 		}
-		view := s.cloneLocked(e)
-		s.mu.Unlock()
-		return view, nil
+		return none, err
 	}
-	if e.running || e.view.Phase != workflowapi.PhaseInReview || e.verdict != collmodel.VerdictApproved || e.pendingCount() > 0 || s.closing {
-		s.mu.Unlock()
-		return workflowapi.Execution{}, erp.IssueNotInReview
-	}
-	e.running = true
-	e.transition(workflowapi.PhaseAccepting, "Verifying the approved change")
-	e.view.AcceptNote = note
-	if err := s.persistLocked(e); err != nil {
-		e.running = false
-		s.mu.Unlock()
-		return workflowapi.Execution{}, err
-	}
-	s.workers++
-	s.mu.Unlock()
-
 	defer s.finishWorker()
 	acceptCtx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(s.ctx, cancel)
 	defer cancel()
 	defer stop()
-	err := s.accept(acceptCtx, e, note)
+	err = s.verifyAcceptance(acceptCtx, e)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e.running = false
 	if errors.Is(err, erp.IssueStale) {
-		e.transition(workflowapi.PhaseFailed, "Acceptance refused")
-		e.view.Error, e.view.ApprovedReview = erp.IssueStale.Error(), ""
-		e.submitted, e.verdict = false, ""
-		s.recordLocked(e, "lifecycle", "Runtime", "Acceptance refused: "+err.Error())
-		return s.cloneLocked(e), errors.Join(err, s.persistLocked(e))
+		e.transition(models.ExecutionPhaseFailed, "Acceptance refused")
+		e.row.Metadata.Error = erp.IssueStale.Error()
+		withdraw(e)
+		persistErr := s.persistLocked(e)
+		view, viewErr := s.view(ctx, e)
+		return view, errors.Join(err, persistErr, viewErr)
 	}
 	if err != nil {
-		e.transition(workflowapi.PhaseInReview, "Waiting for the Director")
-		return s.cloneLocked(e), errors.Join(err, s.persistLocked(e))
+		e.transition(models.ExecutionPhaseInReview, "Waiting for the Director")
+		persistErr := s.persistLocked(e)
+		view, viewErr := s.view(ctx, e)
+		return view, errors.Join(err, persistErr, viewErr)
 	}
-	e.transition(workflowapi.PhaseAccepted, "Accepted by the Director")
-	e.view.AcceptedAt, e.view.AcceptNote = now(), note
+	acceptedAt := time.Now().UTC()
+	e.transition(models.ExecutionPhaseAccepted, "Accepted by the Director")
+	e.row.AcceptedAt, e.row.Metadata.AcceptNote = &acceptedAt, note
+	if err := s.persistLocked(e); err != nil {
+		e.row.Phase, e.row.AcceptedAt = models.ExecutionPhaseInReview, nil
+		e.row.Metadata.Detail = "Waiting for the Director"
+		return none, err
+	}
 	s.traceAccepted(e)
-	s.recordLocked(e, "lifecycle", "Director", "Accepted the reviewed change")
-	err = s.persistLocked(e)
-	if err != nil {
-		return s.cloneLocked(e), err
+	if err := s.settle(ctx, e.row.ID); err != nil {
+		logger.Error(err, "settle", "execution_id", e.row.ID)
+		e.row.Metadata.SettlementPending = true
+		if err := s.persistLocked(e); err != nil {
+			return none, err
+		}
+		view, viewErr := s.view(ctx, e)
+		return view, errors.Join(erp.IssueSettlementPending, viewErr)
 	}
-	if e.view.SettlementPending {
-		return s.cloneLocked(e), erp.IssueSettlementPending
-	}
-	return s.cloneLocked(e), nil
+	return s.view(ctx, e)
 }
 
-func (s *Service) accept(ctx context.Context, e *execution, note string) (resultErr error) {
+func (s *service) admitAccept(ctx context.Context, issueID int64, note string) (*execution, *executionapi.Execution, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, err := s.executionLocked(ctx, issueID)
+	if err != nil {
+		return nil, nil, erp.IssueExecutionFailed
+	}
+	if e == nil {
+		return nil, nil, erp.IssueNotFound
+	}
+	if !e.running && e.row.Phase == models.ExecutionPhaseAccepted {
+		if e.row.Metadata.SettlementPending {
+			if err := s.settle(context.WithoutCancel(ctx), e.row.ID); err != nil {
+				s.log.WithName("Workflow.Accept").Error(err, "settle", "execution_id", e.row.ID)
+				view, viewErr := s.view(ctx, e)
+				return nil, &view, errors.Join(erp.IssueSettlementPending, viewErr)
+			}
+			e.row.Metadata.SettlementPending = false
+			if err := s.persistLocked(e); err != nil {
+				return nil, nil, err
+			}
+		}
+		view, err := s.view(ctx, e)
+		return nil, &view, err
+	}
+	pending, err := s.pendingCount(ctx, e)
+	if err != nil {
+		return nil, nil, erp.IssueExecutionFailed
+	}
+	if e.running || e.row.Phase != models.ExecutionPhaseInReview || e.row.Metadata.Verdict != models.ReviewVerdictApproved || pending > 0 || s.closing {
+		return nil, nil, erp.IssueNotInReview
+	}
+	e.running = true
+	e.transition(models.ExecutionPhaseAccepting, "Verifying the approved change")
+	e.row.Metadata.AcceptNote = note
+	if err := s.persistLocked(e); err != nil {
+		e.running = false
+		return nil, nil, err
+	}
+	s.workers++
+	return e, nil, nil
+}
+
+func (s *service) verifyAcceptance(ctx context.Context, e *execution) (resultErr error) {
 	leases, err := leaseWorkspaces(ctx, e)
 	if err != nil {
 		return err
@@ -106,60 +127,28 @@ func (s *Service) accept(ctx context.Context, e *execution, note string) (result
 			resultErr = fmt.Errorf("release workspace lease: %w", err)
 		}
 	}()
-	s.mu.Lock()
-	objectiveID, approved := e.view.ObjectiveID, e.view.ApprovedReview
-	trees := slices.Clone(e.trees)
-	s.mu.Unlock()
-
-	reviews, err := s.mailbox.ListReviews(ctx, objectiveID)
+	reviews, err := s.reviews(ctx, e)
 	if err != nil {
 		return err
 	}
-	if len(reviews) == 0 || reviews[len(reviews)-1].ID != approved || reviews[len(reviews)-1].Verdict != collmodel.VerdictApproved {
+	if len(reviews) == 0 {
 		return erp.IssueNotInReview
 	}
-	if err := s.verifyUnchanged(ctx, e, trees); err != nil {
-		return err
+	latest := reviews[len(reviews)-1]
+	if strconv.FormatInt(latest.ID, 10) != e.row.Metadata.ApprovedReview || latest.Verdict != models.ReviewVerdictApproved {
+		return erp.IssueNotInReview
 	}
-	deliveries := s.assessDelivery(ctx, e)
-	if err := s.runtime.AcceptObjective(ctx, objectiveID, approved); err != nil {
-		return err
-	}
-	if err := s.settleAccepted(e); err != nil {
-		s.mu.Lock()
-		e.view.SettlementPending = true
-		s.recordLocked(e, "lifecycle", "Runtime", "Acceptance recorded; knowledge cleanup needs reconciliation")
-		s.mu.Unlock()
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	e.recordDelivery(deliveries)
-	return nil
+	return s.verifyUnchanged(ctx, e, slices.Clone(e.row.Metadata.Trees))
 }
 
-func (s *Service) settleAccepted(e *execution) error {
-	return s.releaseKnowledgeGeneration(e, e.firstAttempt())
-}
-
-func (s *Service) reconcileSettlement(ctx context.Context, e *execution) error {
-	if err := s.settleObjectives(ctx, e.history...); err != nil {
-		return err
+func (s *service) settle(ctx context.Context, executionID int64) error {
+	ctx, cancel := s.checkpointContext(ctx)
+	defer cancel()
+	if err := s.store.CloseSessions(ctx, executionID); err != nil {
+		return fmt.Errorf("close sessions: %w", err)
 	}
-	if err := s.releaseHistoricalKnowledge(e); err != nil {
-		return err
-	}
-	if e.view.Phase == workflowapi.PhaseAccepted {
-		status, err := s.runtime.ObjectiveStatus(ctx, e.view.ObjectiveID)
-		if err != nil {
-			return err
-		}
-		if status != runtimeapi.ObjectiveDone {
-			if err := s.runtime.SettleAccepted(ctx, e.view.ObjectiveID); err != nil {
-				s.log.Error(err, "settle accepted objective", "objective_id", e.view.ObjectiveID)
-				return err
-			}
-		}
-		return s.settleAccepted(e)
+	if err := s.releaseKnowledge(executionID); err != nil {
+		return fmt.Errorf("release knowledge: %w", err)
 	}
 	return nil
 }

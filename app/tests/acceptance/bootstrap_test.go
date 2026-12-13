@@ -8,24 +8,21 @@ import (
 	"strings"
 	"testing"
 
-	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
-	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
-
+	teamapi "github.com/anvh2/agentic-engineering/app/api/team"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
-	"github.com/go-logr/logr"
-
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
+	"github.com/go-logr/logr"
 )
 
 type instance struct {
 	db       *sqlite.Store
-	registry *team.Registry
-	library  *knowledge.Library
+	registry team.Service
+	library  knowledge.Library
 	close    func() error
 }
 
@@ -37,7 +34,7 @@ func openInstance(t *testing.T, path string) *instance {
 	}
 	return &instance{
 		db:       db,
-		registry: team.NewRegistry(db, logr.Discard()),
+		registry: team.New(db, logr.Discard()),
 		library:  knowledge.NewLibrary(db, logr.Discard()),
 		close:    db.Close,
 	}
@@ -49,28 +46,25 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 	database := filepath.Join(dir, "data", "ae.sqlite")
 	a := openInstance(t, database)
 
-	agents, err := a.registry.List(ctx)
+	agents, err := a.db.Agents(ctx, models.AgentStatusActive)
 	if err != nil || len(agents) != 0 {
 		t.Fatalf("agents on a new install: %v %+v", err, agents)
 	}
-	if projects, err := a.db.WorkingProjects(ctx); err != nil || len(projects) != 0 {
+	if projects, err := a.db.Projects(ctx); err != nil || len(projects) != 0 {
 		t.Fatalf("projects on a new install: %v %+v", err, projects)
 	}
-	if list, err := a.db.WorkingIssues(ctx); err != nil || len(list) != 0 {
+	if list, err := a.db.Issues(ctx); err != nil || len(list) != 0 {
 		t.Fatalf("issues on a new install: %v %+v", err, list)
 	}
-	if records, err := a.registry.RoleRecords(ctx); err != nil || records == nil || len(records) != 0 {
+	if records, err := a.db.Roles(ctx); err != nil || records == nil || len(records) != 0 {
 		t.Fatalf("role records on a new install must be an empty, non-nil list: %v %#v", err, records)
 	}
-	if roles, err := a.registry.Roles(ctx, nil); err != nil || len(roles) != 0 {
-		t.Fatalf("roles on a new install: %v %+v", err, roles)
-	}
-	for _, kind := range []knowledgemodel.Kind{knowledgemodel.KindDocument, knowledgemodel.KindDraft} {
-		if docs, err := a.library.GlobalKnowledge(ctx, kind, nil); err != nil || len(docs) != 0 {
-			t.Fatalf("%s documents on a new install: %v %+v", kind, err, docs)
+	for _, status := range []models.KnowledgeStatus{models.KnowledgeStatusPublished, models.KnowledgeStatusDraft} {
+		if docs, err := a.library.Save(ctx, status, nil); err != nil || len(docs) != 0 {
+			t.Fatalf("%s documents on a new install: %v %+v", status, err, docs)
 		}
 	}
-	if source, err := a.library.KnowledgeSource(ctx, knowledgemodel.Source{}); err != nil || source != (knowledgemodel.Source{}) {
+	if source, _, err := a.library.SyncSource(ctx, models.KnowledgeSource{}); err != nil || source != (models.KnowledgeSource{}) {
 		t.Fatalf("knowledge source on a new install: %v %+v", err, source)
 	}
 	info, err := os.Stat(database)
@@ -107,45 +101,48 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 	}
 	execfixture.Git(t, pack, "add", "-A")
 	execfixture.Git(t, pack, "-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "--quiet", "-m", "manifest")
-	if _, result, err := a.library.SyncKnowledgeSource(ctx, knowledgemodel.Source{Root: pack, Ref: "main"}); err != nil || result.Added != 2 {
+	if _, result, err := a.library.SyncSource(ctx, models.KnowledgeSource{Root: pack, Ref: "main"}); err != nil || result.Added != 2 {
 		t.Fatalf("sync: %v %+v", err, result)
 	}
-	profiles := []teamapi.Profile{
-		{
-			ID:            "00000000-0000-4000-8000-0000000000a1",
-			Name:          "Andrew",
-			Username:      "andrew",
-			Role:          "Developer",
-			Harness:       teammodel.HarnessClaude,
-			Model:         "Default",
-			KnowledgeRoot: pack,
-			Languages:     []string{"go"},
-		},
-		{
-			ID:            "00000000-0000-4000-8000-0000000000a2",
-			Name:          "Taylor",
-			Username:      "taylor",
-			Role:          "Reviewer",
-			Harness:       teammodel.HarnessCodex,
-			Model:         "Default",
-			KnowledgeRoot: pack,
-		},
-	}
-	if err := a.registry.Save(ctx, profiles); err != nil {
+	roles, err := a.db.Roles(ctx)
+	if err != nil {
 		t.Fatal(err)
 	}
+	byName := map[string]models.Role{}
+	for _, role := range roles {
+		byName[role.Name] = role
+	}
+	profiles := []teamapi.Agent{
+		{
+			Agent: models.Agent{Name: "Andrew", Username: "andrew", RoleID: byName["Developer"].ID,
+				Harness: models.HarnessClaude, Model: "Default", Metadata: models.AgentMetadata{KnowledgeRoot: pack, Languages: []string{"go"}}},
+			Role: byName["Developer"],
+		},
+		{
+			Agent: models.Agent{Name: "Taylor", Username: "taylor", RoleID: byName["Reviewer"].ID,
+				Harness: models.HarnessCodex, Model: "Default", Metadata: models.AgentMetadata{KnowledgeRoot: pack}},
+			Role: byName["Reviewer"],
+		},
+	}
+	for i := range profiles {
+		saved, err := a.registry.SaveAgent(ctx, profiles[i].Agent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		profiles[i].Agent = saved
+	}
 	dup := profiles[1]
-	dup.ID, dup.Name = "00000000-0000-4000-8000-0000000000a3", "Other"
-	if err := a.registry.Save(ctx, []teamapi.Profile{dup}); err == nil {
+	dup.ID, dup.Name = 0, "Other"
+	if _, err := a.registry.SaveAgent(ctx, dup.Agent); err == nil {
 		t.Fatal("a second agent with the same username must be refused")
 	}
 
 	const note = "Always cite the AC id in evidence."
-	if _, err := a.library.GlobalKnowledge(ctx, "DOCUMENT", map[string]string{"Review etiquette": note}); err != nil {
+	if _, err := a.library.Save(ctx, models.KnowledgeStatusPublished, map[string]string{"Review etiquette": note}); err != nil {
 		t.Fatal(err)
 	}
 	context1 := func(a *instance) string {
-		preview, err := runtime.NewContextBuilder(a.db, knowledge.BuildKnowledgeContext).BuildExecutionContext(ctx, runtimeapi.ExecutionContextSource{Profile: profiles[0]})
+		preview, err := runtime.NewContextBuilder(a.db, knowledge.BuildKnowledgeContext).Build(ctx, exemodels.ContextSource{Agent: profiles[0]})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -165,17 +162,17 @@ func TestE2E01CleanInstallBootstrapAndRestart(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	restored, err := a.registry.List(ctx)
-	if err != nil || len(restored) != 2 || restored[0].Username != "andrew" || restored[1].Harness != teammodel.HarnessCodex {
+	restored, err := a.db.Agents(ctx, models.AgentStatusActive)
+	if err != nil || len(restored) != 2 || restored[0].Username != "andrew" || restored[1].Harness != models.HarnessCodex {
 		t.Fatalf("team after restart: %v %+v", err, restored)
 	}
-	if source, err := a.library.KnowledgeSource(ctx, knowledgemodel.Source{}); err != nil || source.Root != pack {
+	if source, _, err := a.library.SyncSource(ctx, models.KnowledgeSource{}); err != nil || source.Root != pack {
 		t.Fatalf("source after restart: %v %v", err, source)
 	}
 	if text := context1(a); strings.Count(text, note) != 1 || strings.Count(text, "Ship verified changes.") != 1 {
 		t.Fatalf("context after restart:\n%s", text)
 	}
-	remaining, err := a.library.DeleteGlobalKnowledge(ctx, "DOCUMENT", "Review etiquette")
+	remaining, err := a.library.Delete(ctx, models.KnowledgeStatusPublished, "Review etiquette")
 	if err != nil || len(remaining) != 0 {
 		t.Fatalf("delete: %v %v", err, remaining)
 	}

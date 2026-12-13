@@ -11,27 +11,25 @@ import (
 	"sync"
 	"time"
 
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
-
-	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
 	"github.com/go-logr/logr"
 	"github.com/modelcontextprotocol/go-sdk/auth"
-
-	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 )
 
 type Turns interface {
-	Authenticate(context.Context, string) (runtimeapi.Principal, error)
-	GetObjective(context.Context, runtimeapi.Principal) (runtimeapi.ObjectiveView, error)
+	Authenticate(context.Context, string) (executionapi.Principal, error)
+	Objective(context.Context, executionapi.Principal) (executionapi.ObjectiveView, error)
 }
 
 type Mailbox interface {
-	SendMessage(context.Context, runtimeapi.Principal, collaborationapi.SendMessageInput) (collaborationapi.Message, error)
-	ReadMessages(context.Context, runtimeapi.Principal, int64, int) (collaborationapi.MessagePage, error)
-	SubmitReview(context.Context, runtimeapi.Principal, collaborationapi.SubmitReviewInput) (collaborationapi.Review, error)
+	SendMessage(context.Context, executionapi.Principal, collaborationapi.SendMessageInput) (models.Message, error)
+	ReadMessages(context.Context, executionapi.Principal, int64, int) (collaborationapi.MessagePage, error)
+	SubmitReview(context.Context, executionapi.Principal, collaborationapi.SubmitReviewInput) (models.Message, error)
 }
 
 const MaxRequestBytes = 64 << 10
@@ -51,10 +49,10 @@ func NewHandler(turns Turns, mailbox Mailbox, host string, log logr.Logger) (htt
 			return nil, auth.ErrInvalidToken
 		}
 		p, err := turns.Authenticate(ctx, token)
-		if err != nil || p.SessionID == "" || p.TurnID == "" || p.ParticipantID == "" || p.ObjectiveID == "" {
+		if err != nil || p.SessionID == 0 || p.TurnID == 0 || p.ParticipantID == 0 || p.ExecutionID == 0 {
 			return nil, auth.ErrInvalidToken
 		}
-		return &auth.TokenInfo{UserID: p.TurnID, Extra: map[string]any{"principal": p}}, nil
+		return &auth.TokenInfo{UserID: strconv.FormatInt(p.TurnID, 10), Extra: map[string]any{"principal": p}}, nil
 	}, &auth.RequireBearerTokenOptions{AllowMissingExpiration: true})(protocol)
 	slots := make(chan struct{}, maxConcurrentRequests)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -97,13 +95,13 @@ func NewHandler(turns Turns, mailbox Mailbox, host string, log logr.Logger) (htt
 	}), nil
 }
 
-func principal(req *sdk.CallToolRequest) (runtimeapi.Principal, error) {
+func principal(req *sdk.CallToolRequest) (executionapi.Principal, error) {
 	if req.Extra == nil || req.Extra.TokenInfo == nil {
-		return runtimeapi.Principal{}, erp.Unauthenticated
+		return executionapi.Principal{}, erp.Unauthenticated
 	}
-	p, ok := req.Extra.TokenInfo.Extra["principal"].(runtimeapi.Principal)
+	p, ok := req.Extra.TokenInfo.Extra["principal"].(executionapi.Principal)
 	if !ok {
-		return runtimeapi.Principal{}, erp.Unauthenticated
+		return executionapi.Principal{}, erp.Unauthenticated
 	}
 	return p, nil
 }
@@ -133,7 +131,7 @@ func publicError(err error) error {
 	return erp.Internal
 }
 
-func tool[In, Out any](s *sdk.Server, log logr.Logger, name, description string, call func(context.Context, runtimeapi.Principal, In) (Out, error)) {
+func tool[In, Out any](s *sdk.Server, log logr.Logger, name, description string, call func(context.Context, executionapi.Principal, In) (Out, error)) {
 	sdk.AddTool(s, &sdk.Tool{Name: name, Description: description}, func(ctx context.Context, req *sdk.CallToolRequest, in In) (_ *sdk.CallToolResult, result Out, err error) {
 		var zero Out
 		defer func() {
@@ -160,27 +158,25 @@ type sendInput struct {
 	IdempotencyKey string `json:"idempotency_key" jsonschema:"Required stable key, at most 128 bytes; reuse only for identical content"`
 }
 type readInput struct {
-	After *int64 `json:"after,omitempty" jsonschema:"Exclusive sequence cursor; omit to read only unread messages; zero replays from the beginning"`
+	After *int64 `json:"after,omitempty" jsonschema:"Exclusive message id cursor; omit to read only unread messages; zero replays from the beginning"`
 	Limit int    `json:"limit,omitempty" jsonschema:"Page size, default 50, maximum 200"`
 }
 type reviewInput struct {
-	Verdict      collmodel.Verdict `json:"verdict" jsonschema:"APPROVED or CHANGES_REQUESTED (lower case is accepted); a verdict is never Director acceptance"`
-	Summary      string            `json:"summary" jsonschema:"Findings, at most 4 KiB"`
-	Verification string            `json:"verification" jsonschema:"Commands you ran and their observed results, at most 4 KiB"`
+	Verdict      models.ReviewVerdict `json:"verdict" jsonschema:"APPROVED or CHANGES_REQUESTED (lower case is accepted); a verdict is never Director acceptance"`
+	Summary      string               `json:"summary" jsonschema:"Findings, at most 4 KiB"`
+	Verification string               `json:"verification" jsonschema:"Commands you ran and their observed results, at most 4 KiB"`
 }
 
 type objectiveInput struct{}
 
 type (
 	messageReceipt struct {
-		Seq       int64     `json:"seq"`
-		ID        string    `json:"id"`
+		ID        int64     `json:"id"`
 		To        string    `json:"to,omitempty"`
 		CreatedAt time.Time `json:"created_at"`
 	}
 	inboxMessage struct {
-		Seq       int64     `json:"seq"`
-		ID        string    `json:"id"`
+		ID        int64     `json:"id"`
 		From      string    `json:"from"`
 		To        string    `json:"to,omitempty"`
 		Body      string    `json:"body"`
@@ -192,9 +188,9 @@ type (
 		HasMore   bool           `json:"has_more"`
 	}
 	reviewReceipt struct {
-		ID        string            `json:"id"`
-		Verdict   collmodel.Verdict `json:"verdict"`
-		CreatedAt string            `json:"created_at"`
+		ID        int64                `json:"id"`
+		Verdict   models.ReviewVerdict `json:"verdict"`
+		CreatedAt time.Time            `json:"created_at"`
 	}
 )
 
@@ -209,40 +205,39 @@ func receiptOf[T, R any](project func(T) R) func(T, error) (R, error) {
 }
 
 var (
-	messageReceiptOf = receiptOf(func(m collaborationapi.Message) messageReceipt {
-		return messageReceipt{Seq: m.Seq, ID: m.ID, To: m.To, CreatedAt: m.CreatedAt}
+	messageReceiptOf = receiptOf(func(m models.Message) messageReceipt {
+		return messageReceipt{ID: m.ID, To: m.Recipient, CreatedAt: m.CreatedAt}
 	})
 	inboxPageOf = receiptOf(func(page collaborationapi.MessagePage) inboxPage {
 		out := inboxPage{
 			Messages:  make([]inboxMessage, len(page.Messages)),
-			NextAfter: page.NextAfter,
+			NextAfter: page.NextAfterID,
 			HasMore:   page.HasMore,
 		}
 		for i, m := range page.Messages {
 			out.Messages[i] = inboxMessage{
-				Seq:       m.Seq,
 				ID:        m.ID,
-				From:      m.From,
-				To:        m.To,
-				Body:      m.Body,
+				From:      m.Sender,
+				To:        m.Recipient,
+				Body:      m.Content,
 				CreatedAt: m.CreatedAt,
 			}
 		}
 		return out
 	})
-	reviewReceiptOf = receiptOf(func(r collaborationapi.Review) reviewReceipt {
-		return reviewReceipt{ID: r.ID, Verdict: r.Verdict, CreatedAt: r.CreatedAt}
+	reviewReceiptOf = receiptOf(func(m models.Message) reviewReceipt {
+		return reviewReceipt{ID: m.ID, Verdict: m.Verdict, CreatedAt: m.CreatedAt}
 	})
 )
 
 func registerTools(s *sdk.Server, turns Turns, mailbox Mailbox, log logr.Logger) {
-	tool(s, log, "send_message", "Persist a scoped message. Delivery does not imply model attention or approval. Returns a receipt without the body.", func(ctx context.Context, p runtimeapi.Principal, in sendInput) (messageReceipt, error) {
+	tool(s, log, "send_message", "Persist a scoped message. Delivery does not imply model attention or approval. Returns a receipt without the body.", func(ctx context.Context, p executionapi.Principal, in sendInput) (messageReceipt, error) {
 		if len(in.Body) == 0 || len(in.Body) > collaborationapi.MaxMessageBytes || len(in.IdempotencyKey) == 0 || len(in.IdempotencyKey) > collaborationapi.MaxIdempotencyKeyBytes || len(in.To) > 128 {
 			return messageReceipt{}, erp.InvalidArgument
 		}
 		return messageReceiptOf(mailbox.SendMessage(ctx, p, collaborationapi.SendMessageInput{To: in.To, Body: in.Body, IdempotencyKey: in.IdempotencyKey}))
 	})
-	tool(s, log, "read_messages", "Read a bounded message page. Fetched is not acknowledged or acted upon; messages remain replayable.", func(ctx context.Context, p runtimeapi.Principal, in readInput) (inboxPage, error) {
+	tool(s, log, "read_messages", "Read a bounded message page. Fetched is not acknowledged or acted upon; messages remain replayable.", func(ctx context.Context, p executionapi.Principal, in readInput) (inboxPage, error) {
 		after := collaborationapi.AfterUnread
 		if in.After != nil {
 			after = *in.After
@@ -252,10 +247,10 @@ func registerTools(s *sdk.Server, turns Turns, mailbox Mailbox, log logr.Logger)
 		}
 		return inboxPageOf(mailbox.ReadMessages(ctx, p, after, in.Limit))
 	})
-	tool(s, log, "get_objective", "Read your objective and its participants.", func(ctx context.Context, p runtimeapi.Principal, _ objectiveInput) (runtimeapi.ObjectiveView, error) {
-		return turns.GetObjective(ctx, p)
+	tool(s, log, "get_objective", "Read your objective and its participants.", func(ctx context.Context, p executionapi.Principal, _ objectiveInput) (executionapi.ObjectiveView, error) {
+		return turns.Objective(ctx, p)
 	})
-	tool(s, log, "submit_review", "Reviewer only: record your independent verdict on the submitted work and send it to the assignee. Returns a receipt without the findings.", func(ctx context.Context, p runtimeapi.Principal, in reviewInput) (reviewReceipt, error) {
+	tool(s, log, "submit_review", "Reviewer only: record your independent verdict on the submitted work and send it to the assignee. Returns a receipt without the findings.", func(ctx context.Context, p executionapi.Principal, in reviewInput) (reviewReceipt, error) {
 		if in.Summary == "" || in.Verification == "" {
 			return reviewReceipt{}, erp.InvalidArgument
 		}
@@ -269,7 +264,7 @@ func registerTools(s *sdk.Server, turns Turns, mailbox Mailbox, log logr.Logger)
 				limit: collaborationapi.MaxSummaryBytes,
 			}
 		}
-		if in.Verdict != collmodel.VerdictApproved && in.Verdict != collmodel.VerdictChangesRequested {
+		if in.Verdict != models.ReviewVerdictApproved && in.Verdict != models.ReviewVerdictChangesRequested {
 			return reviewReceipt{}, erp.InvalidArgument
 		}
 		return reviewReceiptOf(mailbox.SubmitReview(ctx, p, collaborationapi.SubmitReviewInput{

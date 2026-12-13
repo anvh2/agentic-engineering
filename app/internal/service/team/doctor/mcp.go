@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	doctorapi "github.com/anvh2/agentic-engineering/app/internal/service/team/doctor/api"
+	doctorapi "github.com/anvh2/agentic-engineering/app/api/team"
 )
 
 func DiscoverClaudeMCP(home, project string) doctorapi.MCPInventory {

@@ -1,11 +1,10 @@
 import {IssueDelivery,IssueDeliveryHistory,ProjectDeliveries,RetryDelivery} from "../wailsjs/go/cmd/DeliveryRuntime";
 import {PreviewDelivery} from "../wailsjs/go/cmd/IssueRuntime";
-import {delivery} from "../wailsjs/go/models";
 import {EventsOn} from "../wailsjs/runtime/runtime";
 import {issues,loadBoard} from "./work-board";
+import {dbId,toDeliveryGroup,toDeliveryPlan,type DeliveryGroup,type DeliveryPlanPreview} from "./views";
 
-export type DeliveryGroup=delivery.GroupView;
-export type DeliveryPlanPreview=delivery.PlanView;
+export type {DeliveryGroup,DeliveryPlanPreview} from "./views";
 
 const hasBackend=()=>Boolean((window as unknown as {go?:{cmd?:{DeliveryRuntime?:unknown}}}).go?.cmd?.DeliveryRuntime);
 const pageSize=10;
@@ -51,8 +50,9 @@ export async function loadDelivery(projectId:string,issueId:string):Promise<void
   do{
    again.delete(issueId);
    const before=s.group?.status??projectGroups.get(issueId)?.status;
-   const next=await IssueDelivery(projectId,issueId);
-   s.group=next??undefined;
+   const found=await IssueDelivery(dbId(projectId),dbId(issueId));
+   const next=found?toDeliveryGroup(found):undefined;
+   s.group=next;
    s.loaded=true;
    s.error="";
    if(next)projectGroups.set(issueId,next);else projectGroups.delete(issueId);
@@ -69,7 +69,7 @@ export async function loadHistory(projectId:string,issueId:string,more=false):Pr
  s.historyLoading=true;s.historyError="";publish();
  try{
   const before=more&&s.history?.length?s.history[s.history.length-1].attempt:0;
-  const page=await IssueDeliveryHistory(projectId,issueId,before,pageSize)??[];
+  const page=(await IssueDeliveryHistory(dbId(projectId),dbId(issueId),before,pageSize)??[]).map(toDeliveryGroup);
   s.history=more?[...(s.history??[]),...page]:page;
   s.historyMore=page.length===pageSize;
  }catch(e){s.historyError=failure(e);}
@@ -79,7 +79,7 @@ export async function loadHistory(projectId:string,issueId:string,more=false):Pr
 export async function loadProjectDeliveries(projectId:string):Promise<void>{
  if(!hasBackend()||!projectId)return;
  try{
-  const rows=await ProjectDeliveries(projectId)??[];
+  const rows=(await ProjectDeliveries(dbId(projectId))??[]).map(toDeliveryGroup);
   const seen=new Set<string>();
   for(const row of rows){seen.add(row.issueId);projectOf.set(row.issueId,projectId);projectGroups.set(row.issueId,row);}
   for(const [issueId,project] of projectOf)if(project===projectId&&!seen.has(issueId))projectGroups.delete(issueId);
@@ -91,14 +91,19 @@ let listening=false;
 export function initDelivery(){
  if(listening||!hasBackend())return;
  listening=true;
- EventsOn("issue-execution",(issueId:string)=>{
+ EventsOn("issue-execution",(changed:number)=>{
+  const issueId=String(changed);
   const project=projectOf.get(issueId)??issues().find(x=>x.id===issueId)?.project;
   if(project&&(states.has(issueId)||projectGroups.has(issueId)))void loadDelivery(project,issueId);
  });
 }
 
-export async function previewDelivery(issueId:string,policy:string):Promise<DeliveryPlanPreview>{return PreviewDelivery(issueId,policy);}
+export async function previewDelivery(issueId:string,policy:string):Promise<DeliveryPlanPreview>{return toDeliveryPlan(await PreviewDelivery(dbId(issueId),policy));}
 
 export async function retryDelivery(projectId:string,issueId:string,path:string,revision:string):Promise<void>{
- try{await RetryDelivery(issueId,path,revision);}finally{await loadDelivery(projectId,issueId);}
+ const repository=deliveryOf(issueId)?.repositories.find(r=>r.path===path);
+ try{
+  if(!repository)throw new Error("The delivery repository is no longer available. Reload and retry.");
+  await RetryDelivery(dbId(issueId),dbId(repository.id),Number(revision));
+ }finally{await loadDelivery(projectId,issueId);}
 }

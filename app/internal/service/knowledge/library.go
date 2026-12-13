@@ -5,89 +5,106 @@ import (
 	"path/filepath"
 	"strings"
 
-	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
-
 	"github.com/go-logr/logr"
 
+	teamapi "github.com/anvh2/agentic-engineering/app/api/team"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	model "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
 )
 
-type Store interface {
-	GlobalKnowledge(context.Context, model.Kind) (map[string]string, error)
-	SaveGlobalKnowledge(context.Context, model.Kind, map[string]string) error
-	DeleteGlobalKnowledge(context.Context, model.Kind, string) error
-	KnowledgeSource(context.Context) (model.Source, error)
-	SaveKnowledgeSourceAndRoles(context.Context, model.Source, teamapi.RoleSource, []teamapi.RoleDefinition) (teamapi.RoleSyncResult, error)
+type Library interface {
+	Save(ctx context.Context, status models.KnowledgeStatus, documents map[string]string) ([]models.Knowledge, error)
+	Delete(ctx context.Context, status models.KnowledgeStatus, name string) ([]models.Knowledge, error)
+	SyncSource(ctx context.Context, source models.KnowledgeSource) (models.KnowledgeSource, teamapi.RoleSyncResult, error)
 }
 
-type Library struct {
+type Store interface {
+	Knowledge(ctx context.Context, status models.KnowledgeStatus) ([]models.Knowledge, error)
+	SaveKnowledge(ctx context.Context, status models.KnowledgeStatus, documents map[string]string) error
+	DeleteKnowledge(ctx context.Context, status models.KnowledgeStatus, name string) error
+	Settings(ctx context.Context) (models.Settings, error)
+	SaveKnowledgeSourceAndRoles(ctx context.Context, source models.KnowledgeSource, from teamapi.RoleSource, definitions []teamapi.RoleDefinition) (teamapi.RoleSyncResult, error)
+}
+
+type library struct {
 	store Store
 	log   logr.Logger
 }
 
-func NewLibrary(store Store, log logr.Logger) *Library {
-	return &Library{store: store, log: log}
+func NewLibrary(store Store, log logr.Logger) Library {
+	return &library{store: store, log: log}
 }
 
-func validKind(kind model.Kind) bool { return kind == model.KindDocument || kind == model.KindDraft }
+func validStatus(status models.KnowledgeStatus) bool {
+	return status == models.KnowledgeStatusPublished || status == models.KnowledgeStatusDraft
+}
 
-func (l *Library) GlobalKnowledge(ctx context.Context, kind model.Kind, records map[string]string) (map[string]string, error) {
-	if !validKind(kind) {
+func (l *library) Save(ctx context.Context, status models.KnowledgeStatus, documents map[string]string) ([]models.Knowledge, error) {
+	logger := l.log.WithName("Knowledge.Save")
+	if !validStatus(status) {
 		return nil, erp.IssueInvalid
 	}
-	for name := range records {
+	for name := range documents {
 		if strings.TrimSpace(name) == "" || name == "__proto__" || name == "constructor" || name == "prototype" {
 			return nil, erp.IssueInvalid
 		}
 	}
-	if len(records) > 0 {
-		if err := l.store.SaveGlobalKnowledge(ctx, kind, records); err != nil {
-			l.log.Error(err, "save global knowledge")
-			return nil, erp.IssueExecutionFailed
+	if len(documents) > 0 {
+		if err := l.store.SaveKnowledge(ctx, status, documents); err != nil {
+			logger.Error(err, "Store.SaveKnowledge")
+			return nil, erp.Internal
 		}
 	}
-	return l.store.GlobalKnowledge(ctx, kind)
+	saved, err := l.store.Knowledge(ctx, status)
+	if err != nil {
+		logger.Error(err, "Store.Knowledge")
+		return nil, erp.Internal
+	}
+	return saved, nil
 }
 
-func (l *Library) DeleteGlobalKnowledge(ctx context.Context, kind model.Kind, name string) (map[string]string, error) {
-	if !validKind(kind) || strings.TrimSpace(name) == "" {
+func (l *library) Delete(ctx context.Context, status models.KnowledgeStatus, name string) ([]models.Knowledge, error) {
+	logger := l.log.WithName("Knowledge.Delete")
+	if !validStatus(status) || strings.TrimSpace(name) == "" {
 		return nil, erp.IssueInvalid
 	}
-	if err := l.store.DeleteGlobalKnowledge(ctx, kind, name); err != nil {
-		l.log.Error(err, "delete global knowledge")
-		return nil, erp.IssueExecutionFailed
+	if err := l.store.DeleteKnowledge(ctx, status, name); err != nil {
+		logger.Error(err, "Store.DeleteKnowledge")
+		return nil, erp.Internal
 	}
-	records, err := l.store.GlobalKnowledge(ctx, kind)
+	saved, err := l.store.Knowledge(ctx, status)
 	if err != nil {
-		l.log.Error(err, "read global knowledge")
-		return nil, erp.IssueExecutionFailed
+		logger.Error(err, "Store.Knowledge")
+		return nil, erp.Internal
 	}
-	return records, nil
+	return saved, nil
 }
 
-func (l *Library) KnowledgeSource(ctx context.Context, source model.Source) (model.Source, error) {
-	saved, _, err := l.SyncKnowledgeSource(ctx, source)
-	return saved, err
-}
-
-func (l *Library) SyncKnowledgeSource(ctx context.Context, source model.Source) (model.Source, teamapi.RoleSyncResult, error) {
+func (l *library) SyncSource(ctx context.Context, source models.KnowledgeSource) (models.KnowledgeSource, teamapi.RoleSyncResult, error) {
+	logger := l.log.WithName("Knowledge.SyncSource")
 	var result teamapi.RoleSyncResult
-	if source != (model.Source{}) {
+	if source != (models.KnowledgeSource{}) {
 		if !filepath.IsAbs(source.Root) {
-			return model.Source{}, result, erp.IssueInvalid
+			return models.KnowledgeSource{}, result, erp.IssueInvalid
 		}
 		from, definitions, err := LoadRoles(ctx, source.Root)
 		if err != nil {
-			l.log.Error(err, "read knowledge roles", "root", source.Root)
-			return model.Source{}, result, erp.KnowledgeFailed
+			logger.Error(err, "LoadRoles", "root", source.Root)
+			return models.KnowledgeSource{}, result, erp.KnowledgeFailed
 		}
 		result, err = l.store.SaveKnowledgeSourceAndRoles(ctx, source, from, definitions)
 		if err != nil {
-			l.log.Error(err, "save knowledge source and roles")
-			return model.Source{}, result, erp.IssueExecutionFailed
+			logger.Error(err, "Store.SaveKnowledgeSourceAndRoles")
+			return models.KnowledgeSource{}, result, erp.Internal
 		}
 	}
-	saved, err := l.store.KnowledgeSource(ctx)
-	return saved, result, err
+	settings, err := l.store.Settings(ctx)
+	if err != nil {
+		logger.Error(err, "Store.Settings")
+		return models.KnowledgeSource{}, result, erp.Internal
+	}
+	if settings.Metadata.KnowledgeSource == nil {
+		return models.KnowledgeSource{}, result, nil
+	}
+	return *settings.Metadata.KnowledgeSource, result, nil
 }

@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
 )
 
 func (s *Source) ImportJSON(ctx context.Context, raw string) (_ knowledgeapi.KnowledgePack, err error) {

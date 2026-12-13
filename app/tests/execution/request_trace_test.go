@@ -7,26 +7,19 @@ import (
 	"sync"
 	"testing"
 
-	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
-
+	"github.com/anvh2/agentic-engineering/app/api/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
-
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
 type batchSink struct {
 	mu      sync.Mutex
-	batches []observabilityapi.Batch
+	batches []observability.Batch
 }
 
-func (b *batchSink) Ingest(_ context.Context, batch observabilityapi.Batch) error {
+func (b *batchSink) Ingest(_ context.Context, batch observability.Batch) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.batches = append(b.batches, batch)
@@ -90,21 +83,21 @@ func TestRequestsAndToolCallsAreTracedAndAResumeColdStartIsFlagged(t *testing.T)
 		t.Fatal(err)
 	}
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: teammodel.HarnessClaude,
-		ReviewerHarness: teammodel.HarnessCodex,
+		AssigneeHarness: models.HarnessClaude,
+		ReviewerHarness: models.HarnessCodex,
 		Description:     testCriteria,
 		Tracer:          recorder,
 	})
 	first := f.Implement(map[string]string{"0/hello.txt": "draft\n"})
 	first.Observe = claudeTurn("Read", 40_000, [4]int64{5, 0, 30_000, 20}, [4]int64{5, 30_000, 500, 30})
 	f.AssigneeAdapter().Queue(first)
-	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
 	second := f.Implement(change)
 	second.Observe = claudeTurn("", 0, [4]int64{5, 0, 31_000, 20}, [4]int64{5, 31_000, 200, 30})
 	f.AssigneeAdapter().Queue(second)
-	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
-	f.Wait(t, workflowapi.PhaseInReview)
+	f.Wait(t, models.ExecutionPhaseInReview)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +139,7 @@ func TestRequestsAndToolCallsAreTracedAndAResumeColdStartIsFlagged(t *testing.T)
 	defer sink.mu.Unlock()
 	for _, batch := range sink.batches {
 		for _, u := range batch.Usage {
-			if u.Provider != observability.ProviderAgentMock && u.SpanUID != "" && u.OutputTokens != nil && *u.OutputTokens == 20 {
+			if u.Harness != observability.ProviderAgentMock && u.SpanUID != "" && u.OutputTokens != nil && *u.OutputTokens == 20 {
 				t.Fatalf("a per-request figure leaked into the usage ledger: %+v", u)
 			}
 		}

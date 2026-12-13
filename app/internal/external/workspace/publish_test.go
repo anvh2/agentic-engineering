@@ -42,7 +42,7 @@ func newFixture(t *testing.T) fixture {
 	}
 	f.git("add", "app.txt")
 	f.git("-c", "user.name=Fixture", "-c", "user.email=test@localhost", "commit", "--quiet", "-m", "base")
-	checkout, err := Create(ctx, Repository{ID: "r", Name: "fixture", Path: dir}, "assignee")
+	checkout, err := Create(ctx, Repository{ID: 3, Name: "fixture", Path: dir}, "assignee")
 	if err != nil {
 		t.Fatal(err)
 	}

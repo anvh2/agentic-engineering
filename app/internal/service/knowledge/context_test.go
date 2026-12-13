@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
 )
 
 func writeKnowledgeFixture(t *testing.T, entries []knowledgeapi.KnowledgeEntry, documents map[string]string) string {

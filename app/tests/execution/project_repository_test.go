@@ -8,8 +8,8 @@ import (
 	"slices"
 	"testing"
 
-	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
-
+	projectapi "github.com/anvh2/agentic-engineering/app/api/project"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -19,17 +19,17 @@ func TestSavingAProjectRefusesAnUnusableNewRepositoryPath(t *testing.T) {
 	ctx := context.Background()
 	stored := func() []projectapi.Project {
 		t.Helper()
-		projects, err := f.Projects.List(ctx)
+		projects, err := f.DB.Projects(ctx)
 		if err != nil || len(projects) == 0 {
 			t.Fatalf("projects = %+v, %v", projects, err)
 		}
 		return projects
 	}
 	before := stored()
-	adding := func(path string) []projectapi.Project {
+	adding := func(path string) projectapi.Project {
 		changed := stored()
-		changed[0].Repositories = append(slices.Clone(changed[0].Repositories), projectapi.Repository{ID: "added", Name: "added", Path: path})
-		return changed
+		changed[0].Repositories = append(slices.Clone(changed[0].Repositories), models.Repository{Name: "added", LocalPath: path})
+		return changed[0]
 	}
 
 	plain := t.TempDir()
@@ -51,7 +51,7 @@ func TestSavingAProjectRefusesAnUnusableNewRepositoryPath(t *testing.T) {
 	added := t.TempDir()
 	execfixture.Git(t, added, "init", "-q")
 	saved, err := f.Projects.Save(ctx, adding(added))
-	if err != nil || len(saved[0].Repositories) != len(before[0].Repositories)+1 {
+	if err != nil || len(saved.Repositories) != len(before[0].Repositories)+1 {
 		t.Fatalf("a Git root: %+v, %v", saved, err)
 	}
 
@@ -60,8 +60,8 @@ func TestSavingAProjectRefusesAnUnusableNewRepositoryPath(t *testing.T) {
 	}
 	renamed := stored()
 	renamed[0].Name = "Renamed"
-	saved, err = f.Projects.Save(ctx, renamed)
-	if err != nil || saved[0].Name != "Renamed" {
+	saved, err = f.Projects.Save(ctx, renamed[0])
+	if err != nil || saved.Name != "Renamed" {
 		t.Fatalf("save beside a missing stored checkout: %v", err)
 	}
 }

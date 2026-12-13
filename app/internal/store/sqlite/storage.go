@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/google/uuid"
 	_ "modernc.org/sqlite"
 )
 
@@ -95,9 +94,4 @@ func closeAfterOpenFailure(db *sql.DB, cause error) error {
 
 func utcNow() string {
 	return time.Now().UTC().Format(time.RFC3339Nano)
-}
-
-func validUID(value string) bool {
-	id, err := uuid.Parse(value)
-	return err == nil && id.String() == value && id.Variant() == uuid.RFC4122 && (id.Version() == 4 || id.Version() == 7)
 }

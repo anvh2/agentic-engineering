@@ -19,9 +19,7 @@ func TestWailsBindingsExposeOnlyDesktopOperations(t *testing.T) {
 		},
 		"*cmd.ExecutionTracer": {"GetExecutionTrace", "ListAttemptSummaries"},
 		"*cmd.IssueRuntime": {
-			"AcceptIssue", "AcceptIssueWithDelivery", "CommentOnIssue", "CompleteIssueManually", "ConfigureHarnessPaths", "DeleteTeamAgent", "DeleteWorkingGlobalKnowledge", "DiscoverSelectedWorkspaceMCP", "DiscoverSelectedWorkspaceSkills", "GetIssueExecution", "IssueConversation",
-			"ListInactiveTeamAgents", "ListIssueExecutions", "ListTeamAgents", "ListWorkingIssues", "PreviewDelivery", "PreviewExecutionContext", "PreviewRoleLaunch", "SaveTeamAgents", "SaveWorkingIssue", "SaveWorkingRoleSkillPreferences", "SelectedProject", "SendConversationMessage", "SetTeamAgentActive", "StartIssue", "StopIssue", "TeamAgentActivity",
-			"WorkingDesktopSettings", "WorkingGlobalKnowledge", "WorkingKnowledgeSource", "WorkingProjects", "WorkingRoleRecords", "WorkingRoleSkillPreferences", "WorkingRoles",
+			"AcceptIssue", "AcceptIssueWithDelivery", "CommentOnIssue", "CompleteIssueManually", "DeleteKnowledge", "DeleteTeamAgent", "DiscoverSelectedWorkspaceMCP", "DiscoverSelectedWorkspaceSkills", "GetIssueExecution", "IssueConversation", "ListInactiveTeamAgents", "ListIssueExecutions", "ListKnowledge", "ListProjects", "ListRoles", "ListTeamAgents", "ListWorkingIssues", "PreviewDelivery", "PreviewExecutionContext", "PreviewRoleLaunch", "SaveDesktopSettings", "SaveHarnessPaths", "SaveKnowledge", "SaveProject", "SaveRole", "SaveRoleSkillExclusions", "SaveTeamAgent", "SaveWorkingIssue", "SelectProject", "SendConversationMessage", "SetTeamAgentActive", "Settings", "StartIssue", "StopIssue", "SyncKnowledgeSource", "TeamAgentActivity",
 		},
 	}
 	bindings := wailsBindings(desktopHandlers{})

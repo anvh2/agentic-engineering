@@ -1,4 +1,4 @@
-import type {workflow as Model} from "../wailsjs/go/models";
+import type {AgentRef,Execution,Run} from "./views";
 import {totals,tokens,money} from "./issue-runtime";
 
 export const monitoringCommands=[
@@ -25,8 +25,8 @@ const bytes=(label:string,n:number|undefined,reason:string):CommandRow=>n==null?
 
 const refused=(command:string,problem:string):CommandResult=>({command,title:command,rows:[],notes:[],problem});
 
-function resolve(run:Model.Execution,handle:string):{participant?:Model.AgentRef;problem?:string}{
- const all=[run.assignee,run.reviewer].filter((p):p is Model.AgentRef=>Boolean(p?.id));
+function resolve(run:Execution,handle:string):{participant?:AgentRef;problem?:string}{
+ const all=[run.assignee,run.reviewer].filter((p):p is AgentRef=>Boolean(p?.id));
  const wanted=handle.toLowerCase();
  const named=all.find(p=>p.username.toLowerCase()===wanted);
  if(named)return {participant:named};
@@ -37,7 +37,7 @@ function resolve(run:Model.Execution,handle:string):{participant?:Model.AgentRef
  return {problem:"No participant matches @"+handle+". Participants: "+(list||"none yet")+"."};
 }
 
-export function inspectIssueCommand(run:Model.Execution|undefined,body:string):CommandResult{
+export function inspectIssueCommand(run:Execution|undefined,body:string):CommandResult{
  const parsed=/^\/([a-z][\w-]*)(?:\s+(.*))?$/i.exec(body.trim());
  const name=parsed?.[1]?.toLowerCase()??"";
  if(!parsed||!supported.has(name)){
@@ -55,6 +55,7 @@ export function inspectIssueCommand(run:Model.Execution|undefined,body:string):C
  const p=found.participant;
  const runs=(run.runs??[]).filter(r=>r.agentId===p.id&&r.attempt===run.attempt).sort((a,b)=>Date.parse(a.startedAt)-Date.parse(b.startedAt));
  const last=runs[runs.length-1];
+ const resumed=Boolean(last?.nativeSessionId&&run.runs.some(r=>r!==last&&r.nativeSessionId===last.nativeSessionId&&r.startedAt<last.startedAt));
  const sum=totals(runs);
  const none="no turn is recorded for this participant in attempt "+run.attempt;
  const scope=p.name+" · attempt "+run.attempt;
@@ -70,14 +71,12 @@ export function inspectIssueCommand(run:Model.Execution|undefined,body:string):C
   return {command,title:command+" · "+scope,notes,rows:[...common,
    last?recorded("Latest turn",last.state+" · "+last.purpose+" · "+last.startedAt):unavailable("Latest turn",none),
    optional("Native session",last?.nativeSessionId,last?"the provider reported no session ID for the latest turn":none),
-   sessions.length?recorded("Recorded sessions",sessions.length+" ("+(last?.context?.resumed?"latest turn resumed one":"latest turn started a new one")+")"):unavailable("Recorded sessions",none),
-   optional("Transport",last?.transport,!last?none:last.state.toUpperCase()==="RUNNING"?"it is recorded when the running turn ends":"the harness adapter reported none for the latest turn"),
-   optional("Process route",last?.processRoute,"only recorded for persistent sessions"),
-   optional("Model",last?[last.requestedModel?"requested "+last.requestedModel:"",last.effectiveModel?"effective "+last.effectiveModel:""].filter(Boolean).join(" · "):"",last?"the harness default was used and no model was reported":none)]};
+   sessions.length?recorded("Recorded sessions",sessions.length+" ("+(resumed?"latest turn resumed one":"latest turn started a new one")+")"):unavailable("Recorded sessions",none),
+   optional("Model",last?[last.requestedModel?"requested "+last.requestedModel:"",last.requestedEffort?"effort "+last.requestedEffort:""].filter(Boolean).join(" · "):"",last?"the harness default was used and no model was reported":none)]};
  }
  case "usage":{
   const coverage=(n:number)=>n+" of "+sum.runs+" turns";
-  return {command,title:command+" · "+scope,notes:[...notes,...(runs.some(r=>r.usageUnverified)?["Some turns have usage whose reporting scope could not be verified."]:[])],rows:[...common,
+  return {command,title:command+" · "+scope,notes,rows:[...common,
    sum.runs?(sum.input==null?unavailable("Input tokens","the provider reported none"):recorded("Input tokens",tokens(sum.input)+" ("+coverage(sum.inputRuns)+")")):unavailable("Input tokens",none),
    sum.runs?(sum.output==null?unavailable("Output tokens","the provider reported none"):recorded("Output tokens",tokens(sum.output)+" ("+coverage(sum.outputRuns)+")")):unavailable("Output tokens",none),
    sum.runs?(sum.cost==null?unavailable("Reported cost","the provider reported none"):recorded("Reported cost",money(sum.cost)+" ("+coverage(sum.costRuns)+")")):unavailable("Reported cost",none)]};
@@ -88,11 +87,10 @@ export function inspectIssueCommand(run:Model.Execution|undefined,body:string):C
   return {command,title:command+" · "+scope,notes,rows:[...common,
    unavailable("Context window","the provider's window size and usage are native-session values that Working does not record"),
    bytes("Knowledge",c?.knowledgeBytes,why),
-   bytes("Phase prompt",c?.phasePromptBytes,why),
    bytes("Role instructions",c?.roleBytes,why),
    bytes("Knowledge index",c?.indexBytes,why),
-   c?recorded("Documents",c.selectedDocuments+" selected · "+c.availableDocuments+" available · "+c.injectedDocuments+" injected"):unavailable("Documents",why),
-   c?recorded("Session",c.resumed?"Resumed":"New"):unavailable("Session",why)]};
+   c?recorded("Documents",(c.availableDocuments??0)+" available · "+(c.injectedDocuments??0)+" injected"):unavailable("Documents",why),
+   last?.nativeSessionId?recorded("Session",resumed?"Resumed":"New"):unavailable("Session",why)]};
  }
  }
 }

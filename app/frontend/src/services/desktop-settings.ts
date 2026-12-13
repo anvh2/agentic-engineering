@@ -1,5 +1,5 @@
-import { WorkingDesktopSettings } from "../wailsjs/go/cmd/IssueRuntime";
-import { configuration } from "../wailsjs/go/models";
+import { SaveDesktopSettings, Settings as ReadSettings } from "../wailsjs/go/cmd/IssueRuntime";
+import { models } from "../wailsjs/go/models";
 import type { AppState } from "../types";
 import { nativeRuntime } from "./issue-runtime";
 
@@ -22,7 +22,8 @@ export async function syncDesktopSettings(
     state.settings = settings;
     return;
   }
-  const payload = configuration.DesktopSettings.createFrom({ budgetCents: settings.budgetCents, currency: "USD", budgetEnforcement: settings.budgetEnforcement ?? "WARN", nativeProfile: settings.nativeProfile ?? "NATIVE", knowledgeLoading: settings.knowledgeLoading ?? "MANIFEST_FIRST" });
-  const saved = await WorkingDesktopSettings(payload, save);
-  state.settings = { budgetCents: saved.budgetCents, budgetEnforcement: saved.budgetEnforcement === "HARD" ? "HARD" : "WARN", nativeProfile: saved.nativeProfile === "LEAN" ? "LEAN" : "NATIVE", knowledgeLoading: saved.knowledgeLoading === "FULL_BOOTSTRAP" ? "FULL_BOOTSTRAP" : "MANIFEST_FIRST" };
+  const payload = models.DesktopSettings.createFrom({ budget_cents: settings.budgetCents, currency: "USD", budget_enforcement: settings.budgetEnforcement ?? "WARN", native_profile: settings.nativeProfile ?? "NATIVE", knowledge_loading: settings.knowledgeLoading ?? "MANIFEST_FIRST" });
+  const stored = save ? await SaveDesktopSettings(payload) : await ReadSettings();
+  const saved = stored.metadata.desktop;
+  state.settings = { budgetCents: saved.budget_cents, budgetEnforcement: saved.budget_enforcement === "HARD" ? "HARD" : "WARN", nativeProfile: saved.native_profile === "LEAN" ? "LEAN" : "NATIVE", knowledgeLoading: saved.knowledge_loading === "FULL_BOOTSTRAP" ? "FULL_BOOTSTRAP" : "MANIFEST_FIRST" };
 }

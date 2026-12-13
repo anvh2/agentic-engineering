@@ -4,12 +4,8 @@ import (
 	"context"
 	"errors"
 
-	workapi "github.com/anvh2/agentic-engineering/app/internal/service/work/api"
-
+	api "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
-	"github.com/go-logr/logr"
-
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
@@ -18,62 +14,41 @@ const (
 	maxConversationPage     = 200
 )
 
-type ConversationStore interface {
-	WorkingIssue(context.Context, string) (workapi.Issue, error)
-	ConversationMessages(context.Context, collaborationapi.ConversationQuery) ([]collaborationapi.ConversationMessage, bool, error)
-	ConversationAttempts(ctx context.Context, issueUID string) ([]collaborationapi.ConversationAttempt, error)
-}
-
-type Conversations struct {
-	store ConversationStore
-	log   logr.Logger
-}
-
-func NewConversations(repo ConversationStore, log logr.Logger) *Conversations {
-	return &Conversations{store: repo, log: log}
-}
-
-func (c *Conversations) Page(ctx context.Context, projectID, issueID string, attempt int, beforeSeq int64, limit int) (collaborationapi.ConversationPage, error) {
-	logger := c.log.WithName("Conversations.Page").WithValues("issue_id", issueID)
-	if attempt < 0 || beforeSeq < 0 || limit < 0 {
-		return collaborationapi.ConversationPage{}, erp.IssueInvalid
+func (s *service) Conversation(ctx context.Context, projectID int64, query api.ConversationQuery) (api.ConversationPage, error) {
+	logger := s.log.WithName("Collaboration.Conversation").WithValues("issue_id", query.IssueID)
+	if query.AttemptNumber < 0 || query.BeforeID < 0 || query.Limit < 0 {
+		return api.ConversationPage{}, erp.IssueInvalid
 	}
-	issue, err := c.store.WorkingIssue(ctx, issueID)
+	issue, err := s.store.Issue(ctx, query.IssueID)
 	if errors.Is(err, store.ErrMissing) {
-		return collaborationapi.ConversationPage{}, erp.NotFound
+		return api.ConversationPage{}, erp.IssueNotFound
 	}
 	if err != nil {
-		logger.Error(err, "Store.WorkingIssue")
-		return collaborationapi.ConversationPage{}, erp.IssueExecutionFailed
+		logger.Error(err, "Store.Issue")
+		return api.ConversationPage{}, erp.Internal
 	}
-	if issue.Project != projectID {
-		return collaborationapi.ConversationPage{}, erp.IssueNotFound
+	if issue.ProjectID != projectID {
+		return api.ConversationPage{}, erp.IssueNotFound
 	}
-	if limit == 0 {
-		limit = defaultConversationPage
+	if query.Limit == 0 {
+		query.Limit = defaultConversationPage
 	}
-	attempts, err := c.store.ConversationAttempts(ctx, issueID)
+	query.Limit = min(query.Limit, maxConversationPage)
+	attempts, err := s.store.IssueAttempts(ctx, query.IssueID)
 	if err != nil {
-		logger.Error(err, "Store.ConversationAttempts")
-		return collaborationapi.ConversationPage{}, erp.IssueExecutionFailed
+		logger.Error(err, "Store.IssueAttempts")
+		return api.ConversationPage{}, erp.Internal
 	}
-	query := collaborationapi.ConversationQuery{
-		IssueUID:  issueID,
-		Attempt:   attempt,
-		BeforeSeq: beforeSeq,
-		Limit:     min(limit, maxConversationPage),
-	}
-	messages, hasMore, err := c.store.ConversationMessages(ctx, query)
+	messages, hasMore, err := s.store.IssueMessages(ctx, query)
 	if err != nil {
-		logger.Error(err, "Store.ConversationMessages")
-		return collaborationapi.ConversationPage{}, erp.IssueExecutionFailed
+		logger.Error(err, "Store.IssueMessages")
+		return api.ConversationPage{}, erp.Internal
 	}
-	page := collaborationapi.ConversationPage{
-		IssueID:  issueID,
-		Attempt:  attempt,
-		HasMore:  hasMore,
-		Attempts: append([]collaborationapi.ConversationAttempt{}, attempts...),
-		Messages: append([]collaborationapi.ConversationMessage{}, messages...),
-	}
-	return page, nil
+	return api.ConversationPage{
+		IssueID:       query.IssueID,
+		AttemptNumber: query.AttemptNumber,
+		HasMore:       hasMore,
+		Attempts:      append([]api.Attempt{}, attempts...),
+		Messages:      append([]api.Message{}, messages...),
+	}, nil
 }

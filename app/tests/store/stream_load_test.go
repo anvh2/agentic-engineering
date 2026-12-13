@@ -10,10 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
-
-	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
+	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 
 func TestStreamingLoadKeepsEveryEventInOrder(t *testing.T) {
@@ -57,12 +56,12 @@ func TestStreamingLoadKeepsEveryEventInOrder(t *testing.T) {
 			latencies[i] = make([]time.Duration, 0, perStream)
 			for sequence := 1; sequence <= perStream; sequence++ {
 				begin := time.Now()
-				executionEvent := wfmodel.ExecutionEvent{
+				executionEvent := models.ExecutionEvent{
 					TurnID:     streamTurn(i),
 					Sequence:   sequence,
 					Kind:       "item.completed",
-					Payload:    `[{"Kind":"command","Command":"go test ./..."}]`,
-					OccurredAt: "2026-12-01T00:00:00Z",
+					Payload:    []models.ExecutionObservation{{Kind: models.ObservationKindCommand, Command: "go test ./..."}},
+					OccurredAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
 				}
 				err := writer.Enqueue(ctx, executionEvent)
 				if err != nil {

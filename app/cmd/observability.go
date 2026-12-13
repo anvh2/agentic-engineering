@@ -9,9 +9,9 @@ import (
 	"sort"
 	"sync"
 
+	tracerapi "github.com/anvh2/agentic-engineering/app/api/tracer"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/otlp"
-	tracerapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer/api"
 	"github.com/go-logr/logr"
 
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
@@ -39,17 +39,17 @@ type observabilityRuntime struct {
 
 func startObservability(ctx context.Context, dataDir string, log logr.Logger) (_ *observabilityRuntime, err error) {
 	rt := &observabilityRuntime{degraded: map[string]bool{}}
-	database, err := duckdb.Open(ctx, filepath.Join(dataDir, "observability.duckdb"))
+	database, keptAside, err := duckdb.OpenMigrated(ctx, filepath.Join(dataDir, "observability.duckdb"))
 	if err != nil {
 		rt.unavailable = "store_unavailable"
 		return rt, fmt.Errorf("open observability store: %w", err)
 	}
+	if keptAside {
+		log.Info("kept the earlier observability store aside; traces start empty")
+	}
 	fail := func(reason string, cause error) (*observabilityRuntime, error) {
 		rt.unavailable = reason
 		return rt, errors.Join(cause, database.Close())
-	}
-	if err := duckdb.ApplyMigrations(ctx, database); err != nil {
-		return fail("store_migration_failed", fmt.Errorf("migrate observability store: %w", err))
 	}
 	store, err := duckdb.New(database)
 	if err != nil {
@@ -123,7 +123,7 @@ func (r *observabilityRuntime) pipeline() tracerapi.Observability {
 		return tracerapi.Observability{
 			State:     pipelineUnavailable,
 			Reasons:   []string{"observability_not_started"},
-			Providers: map[string]string{},
+			Harnesses: map[string]string{},
 		}
 	}
 	r.mu.Lock()
@@ -134,14 +134,14 @@ func (r *observabilityRuntime) pipeline() tracerapi.Observability {
 	unavailable := r.unavailable
 	r.mu.Unlock()
 	out := tracerapi.Observability{
-		Providers: map[string]string{"CLAUDE": "NOT_CONFIGURED", "CODEX": "NOT_CONFIGURED"},
+		Harnesses: map[string]string{"CLAUDE": "NOT_CONFIGURED", "CODEX": "NOT_CONFIGURED"},
 	}
 	if unavailable != "" {
 		out.State, out.Reasons = pipelineUnavailable, []string{unavailable}
 		return out
 	}
 	if r.receiver != nil {
-		out.Providers["CLAUDE"] = "ENABLED"
+		out.Harnesses["CLAUDE"] = "ENABLED"
 	}
 	s := r.recorder.Stats()
 	out.Persisted, out.Pending, out.Failed, out.Dropped, out.Abandoned = s.Persisted, s.Pending, s.Failed, s.Dropped, s.Abandoned

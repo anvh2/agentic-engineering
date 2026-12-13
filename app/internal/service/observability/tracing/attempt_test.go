@@ -2,14 +2,11 @@ package tracing
 
 import (
 	"errors"
+	observability "github.com/anvh2/agentic-engineering/app/api/observability"
 	"strconv"
 	"sync"
 	"testing"
 	"time"
-
-	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
-
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
 func TestAttemptRecentUIDMemoryIsBounded(t *testing.T) {
@@ -192,7 +189,7 @@ func TestEventOnceKeysAreScopedToTheTurnAndStable(t *testing.T) {
 
 func TestEventOncePersistenceFailureIsReported(t *testing.T) {
 	sink := &fakeSink{
-		fail: func(b observabilityapi.Batch) error {
+		fail: func(b observability.Batch) error {
 			for _, e := range b.Events {
 				if e.Name == "model.request" {
 					return errors.New("disk full")

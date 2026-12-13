@@ -4,44 +4,39 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
+	"strconv"
 	"strings"
 	"time"
 
+	api "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
-
-	model "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
 const (
 	historyTimeout  = 10 * time.Second
 	maxStoredBytes  = 1 << 20
 	maxStoredBlocks = 500
-	directorAuthor  = "You"
+	maxHistory      = 500
+	microUSD        = 1_000_000
 )
 
-type History interface {
-	ChatConversation(context.Context, chatapi.Key) (chatapi.Conversation, error)
-	ChatRecollection(ctx context.Context, key chatapi.Key, bodyLimit int) (chatapi.Conversation, error)
-	AppendChatMessages(context.Context, chatapi.Key, ...chatapi.Message) error
-	SaveChatSession(context.Context, chatapi.Key, json.RawMessage) error
-	SaveChatRepository(context.Context, chatapi.Key, string) error
-	ChatUsage(context.Context) (chatapi.UsageSummary, error)
-}
-
-func (h *Service) UseHistory(history History) {
+func (h *service) UseHistory(history Store) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.history = history
 }
 
-func (h *Service) UsePreferences(read chatapi.RolePreferences) {
+func (h *service) UsePreferences(read RolePreferences) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.preferences = read
 }
 
-func (h *Service) store(key chatapi.Key) (History, error) {
+func (h *service) store(key api.ChatKey) (Store, error) {
 	if !key.Valid() {
 		return nil, erp.InvalidArgument
 	}
@@ -53,20 +48,46 @@ func (h *Service) store(key chatapi.Key) (History, error) {
 	return h.history, nil
 }
 
-func (h *Service) Conversation(ctx context.Context, key chatapi.Key) (chatapi.Conversation, error) {
-	history, err := h.store(key)
-	if err != nil {
-		return chatapi.Conversation{}, err
+func conversationOf(key api.ChatKey) models.Conversation {
+	conversation := models.Conversation{Type: models.ConversationTypeHarness, RefID: string(key.Harness)}
+	if key.AgentID != 0 {
+		conversation.Type, conversation.RefID = models.ConversationTypeAgent, strconv.FormatInt(key.AgentID, 10)
 	}
-	conversation, err := history.ChatConversation(ctx, key)
-	if err != nil {
-		h.log.Error(err, "read chat history")
-		return chatapi.Conversation{}, erp.Internal
+	if key.ProjectID != 0 {
+		projectID := key.ProjectID
+		conversation.ProjectID = &projectID
 	}
-	return conversation, nil
+	return conversation
 }
 
-func (h *Service) Note(ctx context.Context, key chatapi.Key, prompt, reply string) error {
+func (h *service) Conversation(ctx context.Context, key api.ChatKey) (api.ChatConversation, error) {
+	logger := h.log.WithName("Chat.Conversation")
+	none := api.ChatConversation{ChatKey: key, Messages: []models.Message{}}
+	history, err := h.store(key)
+	if err != nil {
+		return none, err
+	}
+	wanted := conversationOf(key)
+	found, err := history.Conversation(ctx, wanted.Type, wanted.RefID, wanted.ProjectID)
+	if errors.Is(err, store.ErrMissing) {
+		return none, nil
+	}
+	if err != nil {
+		logger.Error(err, "Store.Conversation")
+		return none, erp.Internal
+	}
+	messages, err := history.ChatMessages(ctx, found.ID, maxHistory)
+	if err != nil {
+		logger.Error(err, "Store.ChatMessages", "conversation_id", found.ID)
+		return none, erp.Internal
+	}
+	none.RepositoryDir, none.LatestSession = found.Metadata.RepositoryDir, found.Metadata.LatestSession
+	none.Messages = append(none.Messages, messages...)
+	return none, nil
+}
+
+func (h *service) Note(ctx context.Context, key api.ChatKey, prompt, reply string) error {
+	logger := h.log.WithName("Chat.Note")
 	history, err := h.store(key)
 	if err != nil {
 		return err
@@ -74,24 +95,36 @@ func (h *Service) Note(ctx context.Context, key chatapi.Key, prompt, reply strin
 	if strings.TrimSpace(prompt) == "" || len(prompt) > nativePromptLimit || len(reply) > maxStoredBytes {
 		return erp.InvalidArgument
 	}
-	question := chatapi.Message{
-		Role:   model.Director,
-		Author: directorAuthor,
-		Body:   prompt,
+	conversation, err := history.EnsureConversation(ctx, conversationOf(key))
+	if err != nil {
+		logger.Error(err, "Store.EnsureConversation")
+		return erp.Internal
 	}
-	answer := chatapi.Message{
-		Role:   model.System,
-		Author: "System",
-		Body:   reply,
-	}
-	if err := history.AppendChatMessages(ctx, key, question, answer); err != nil {
-		h.log.Error(err, "save chat note")
+	answer := api.ChatEntry{Message: models.Message{Type: models.MessageTypeText, SenderType: models.SenderTypeSystem, Sender: models.UsernameSystem, Content: reply}}
+	if err := history.AppendChatMessages(ctx, conversation.ID, []api.ChatEntry{question(prompt), answer}); err != nil {
+		logger.Error(err, "Store.AppendChatMessages", "conversation_id", conversation.ID)
 		return erp.Internal
 	}
 	return nil
 }
 
-func (h *Service) ChooseRepository(ctx context.Context, key chatapi.Key, directory string) error {
+func question(prompt string) api.ChatEntry {
+	return api.ChatEntry{Message: models.Message{Type: models.MessageTypeText, SenderType: models.SenderTypeHuman, Sender: models.UsernameHuman, Content: prompt}}
+}
+
+func (h *service) updateMetadata(ctx context.Context, history Store, key api.ChatKey, change func(*models.ConversationMetadata)) error {
+	h.metadataMu.Lock()
+	defer h.metadataMu.Unlock()
+	conversation, err := history.EnsureConversation(ctx, conversationOf(key))
+	if err != nil {
+		return err
+	}
+	change(&conversation.Metadata)
+	return history.SaveConversationMetadata(ctx, conversation.ID, conversation.Metadata)
+}
+
+func (h *service) ChooseRepository(ctx context.Context, key api.ChatKey, directory string) error {
+	logger := h.log.WithName("Chat.ChooseRepository")
 	history, err := h.store(key)
 	if err != nil {
 		return err
@@ -99,38 +132,40 @@ func (h *Service) ChooseRepository(ctx context.Context, key chatapi.Key, directo
 	if len(directory) > 4096 {
 		return erp.InvalidArgument
 	}
-	if err := history.SaveChatRepository(ctx, key, directory); err != nil {
-		h.log.Error(err, "save chat repository")
+	err = h.updateMetadata(ctx, history, key, func(metadata *models.ConversationMetadata) { metadata.RepositoryDir = directory })
+	if err != nil {
+		logger.Error(err, "Store.SaveConversationMetadata")
 		return erp.Internal
 	}
 	return nil
 }
 
-func (h *Service) recorded(ctx context.Context, key chatapi.Key, author, prompt string, events chatapi.Events,
-	run func(chatapi.Events, chatapi.Conversation) runResult) chatapi.Result {
+func (h *service) recorded(ctx context.Context, key api.ChatKey, author, prompt string, events api.ChatEvents,
+	run func(api.ChatEvents, api.ChatConversation) runResult) api.ChatResult {
+	logger := h.log.WithName("Chat.recorded")
 	history, err := h.store(key)
 	if err != nil {
-		return chatapi.Result{Error: "Chat history is unavailable"}
+		return api.ChatResult{Error: "Chat history is unavailable"}
 	}
-	write := func(work func(context.Context) error) error {
-		writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), historyTimeout)
-		defer cancel()
-		return work(writeCtx)
+	writeCtx := func() (context.Context, context.CancelFunc) {
+		return context.WithTimeout(context.WithoutCancel(ctx), historyTimeout)
 	}
-	var earlier chatapi.Conversation
-	if key.AgentID != "" {
-		if earlier, err = history.ChatRecollection(ctx, key, maxRecapMessageBytes+1); err != nil {
-			h.log.Error(err, "read chat history for recap")
+	var earlier api.ChatConversation
+	if key.AgentID != 0 {
+		earlier, err = h.Conversation(ctx, key)
+		if err != nil {
+			logger.Info("the earlier conversation is not recapped", "error", err.Error())
 		}
 	}
-	question := chatapi.Message{
-		Role:   model.Director,
-		Author: directorAuthor,
-		Body:   prompt,
+	saveCtx, cancelSave := writeCtx()
+	defer cancelSave()
+	conversation, err := history.EnsureConversation(saveCtx, conversationOf(key))
+	if err == nil {
+		err = history.AppendChatMessages(saveCtx, conversation.ID, []api.ChatEntry{question(prompt)})
 	}
-	if err := write(func(ctx context.Context) error { return history.AppendChatMessages(ctx, key, question) }); err != nil {
-		h.log.Error(err, "save chat prompt")
-		return chatapi.Result{Error: "The message could not be saved, so it was not sent"}
+	if err != nil {
+		logger.Error(err, "Store.AppendChatMessages")
+		return api.ChatResult{Error: "The message could not be saved, so it was not sent"}
 	}
 
 	transcript := &transcript{}
@@ -144,42 +179,39 @@ func (h *Service) recorded(ctx context.Context, key chatapi.Key, author, prompt 
 	result := run(events, earlier)
 	stopped := ctx.Err() != nil
 
-	reply := chatapi.Message{
-		Role:   model.Agent,
-		Author: author,
-		Body:   bounded(result.Output),
-		Blocks: transcript.blocks,
-		Error:  result.Error,
-		Usage:  replyUsage(result),
+	replyCtx, cancelReply := writeCtx()
+	defer cancelReply()
+	reply := api.ChatEntry{
+		Message: models.Message{
+			Type:       models.MessageTypeText,
+			SenderType: models.SenderTypeAgent,
+			Sender:     author,
+			Content:    bounded(result.Output),
+			Metadata:   models.MessageMetadata{Blocks: transcript.blocks, Error: result.Error},
+		},
+		Usage: h.replyUsage(replyCtx, history, conversation.ID, result),
 	}
-	err = write(func(ctx context.Context) error {
-		if err := history.AppendChatMessages(ctx, key, reply); err != nil {
-			return err
+	err = history.AppendChatMessages(replyCtx, conversation.ID, []api.ChatEntry{reply})
+	if err == nil && result.SessionID != "" {
+		var latest *models.LatestSession
+		if !result.SessionResumed || result.Error == "" || stopped {
+			latest = latestSession(result)
 		}
-		if result.SessionID == "" {
-			return nil
-		}
-		if result.SessionResumed && result.Error != "" && ctx.Err() == nil && !stopped {
-			return history.SaveChatSession(ctx, key, json.RawMessage("{}"))
-		}
-		report := sessionReport{
-			SessionID:  result.SessionID,
-			Scope:      result.scope,
-			Commands:   result.Commands,
-			ACPUsage:   result.ACPUsage,
-			ACPContext: result.ACPContext,
-		}
-		session, err := json.Marshal(report)
-		if err != nil {
-			return err
-		}
-		return history.SaveChatSession(ctx, key, session)
-	})
+		err = h.updateMetadata(replyCtx, history, key, func(metadata *models.ConversationMetadata) { metadata.LatestSession = latest })
+	}
 	if err != nil {
-		h.log.Error(err, "save chat reply")
+		logger.Error(err, "save the chat reply", "conversation_id", conversation.ID)
 		result.Error = errors.Join(errors.New("the reply could not be saved"), errorOf(result.Error)).Error()
 	}
-	return result.Result
+	return result.ChatResult
+}
+
+func latestSession(result runResult) *models.LatestSession {
+	latest := &models.LatestSession{SessionID: result.SessionID, Scope: result.scope}
+	if result.ACPContext != nil {
+		latest.ContextSize, latest.ContextUsed = int64(result.ACPContext.Size), int64(result.ACPContext.Used)
+	}
+	return latest
 }
 
 func errorOf(message string) error {
@@ -197,7 +229,7 @@ func bounded(text string) string {
 }
 
 type transcript struct {
-	blocks []model.Block
+	blocks []models.MessageBlock
 	size   int
 	text   strings.Builder
 }
@@ -208,12 +240,12 @@ func (t *transcript) add(kind, body string) {
 			return
 		}
 		n := len(t.blocks)
-		if n == 0 || t.blocks[n-1].Kind != "text" {
+		if n == 0 || t.blocks[n-1].Kind != models.MessageBlockKindText {
 			if n == maxStoredBlocks {
 				return
 			}
 			t.text.Reset()
-			t.blocks = append(t.blocks, model.Block{Kind: "text"})
+			t.blocks = append(t.blocks, models.MessageBlock{Kind: models.MessageBlockKindText})
 		}
 		t.size += len(body)
 		t.text.WriteString(body)
@@ -223,13 +255,14 @@ func (t *transcript) add(kind, body string) {
 	if kind != "tool" {
 		return
 	}
-	var tool model.Block
+	var tool models.MessageBlock
 	if err := json.Unmarshal([]byte(body), &tool); err != nil || tool.ID == "" {
 		return
 	}
-	tool.Kind = "tool"
+	tool.Kind = models.MessageBlockKindTool
+	tool.Status = models.MessageBlockStatus(strings.ToUpper(string(tool.Status)))
 	for i := range t.blocks {
-		if t.blocks[i].Kind == "tool" && t.blocks[i].ID == tool.ID {
+		if t.blocks[i].Kind == models.MessageBlockKindTool && t.blocks[i].ID == tool.ID {
 			if tool.Label == "" {
 				tool.Label = t.blocks[i].Label
 			}
@@ -240,32 +273,60 @@ func (t *transcript) add(kind, body string) {
 	t.append(tool)
 }
 
-func (t *transcript) append(block model.Block) {
+func (t *transcript) append(block models.MessageBlock) {
 	if len(t.blocks) < maxStoredBlocks {
 		t.blocks = append(t.blocks, block)
 	}
 }
 
-func (h *Service) Usage(ctx context.Context) (chatapi.UsageSummary, error) {
+func (h *service) Usage(ctx context.Context) (api.ChatUsageSummary, error) {
+	logger := h.log.WithName("Chat.Usage")
+	none := api.ChatUsageSummary{Providers: []api.ChatUsageRow{}}
 	h.mu.Lock()
 	history := h.history
 	h.mu.Unlock()
 	if history == nil {
-		return chatapi.UsageSummary{}, erp.Internal
+		return none, erp.NotReady
 	}
-	summary, err := history.ChatUsage(ctx)
+	rows, unrecorded, err := history.ChatUsage(ctx)
 	if err != nil {
-		h.log.Error(err, "total chat usage")
-		return chatapi.UsageSummary{}, erp.Internal
+		logger.Error(err, "Store.ChatUsage")
+		return none, erp.Internal
 	}
-	return summary, nil
+	none.Providers, none.Unrecorded = append(none.Providers, rows...), unrecorded
+	return none, nil
 }
 
-func replyUsage(result runResult) *chatapi.Usage {
-	if result.harness != "CLAUDE" && result.harness != "CODEX" {
-		return nil
+func (h *service) replyUsage(ctx context.Context, history Store, conversationID int64, result runResult) *models.Usage {
+	logger := h.log.WithName("Chat.replyUsage")
+	usage, cumulative := reportedUsage(result)
+	if usage == nil || cumulative == nil {
+		return usage
 	}
-	usage := &chatapi.Usage{Provider: result.harness, SessionReused: result.SessionReused}
+	share := *cumulative
+	if result.SessionReused {
+		previous, err := history.LastSessionCost(ctx, conversationID)
+		if errors.Is(err, store.ErrMissing) {
+			return usage
+		}
+		if err != nil {
+			logger.Error(err, "Store.LastSessionCost", "conversation_id", conversationID)
+			return usage
+		}
+		if previous > *cumulative {
+			return usage
+		}
+		share = *cumulative - previous
+	}
+	usage.CostMicroUSD, usage.CostKind = &share, models.UsageCostKindReported
+	return usage
+}
+
+func reportedUsage(result runResult) (*models.Usage, *int64) {
+	if result.harness != models.HarnessClaude && result.harness != models.HarnessCodex {
+		return nil, nil
+	}
+	usage := &models.Usage{Harness: result.harness, CostKind: models.UsageCostKindUnknown, Coverage: models.UsageCoverageComplete, NormalizationVersion: agent.NormalizationVersion}
 	reported := false
 	count := func(value int) *int64 {
 		converted := int64(value)
@@ -277,21 +338,20 @@ func replyUsage(result runResult) *chatapi.Usage {
 		}
 		return count(*value)
 	}
-	switch {
-	case result.ACPUsage != nil || result.ACPContext != nil:
-		if u := result.ACPUsage; u != nil && (u.InputTokens != 0 || u.OutputTokens != 0 || u.TotalTokens != 0) {
-			usage.Input, usage.Output = count(u.InputTokens), count(u.OutputTokens)
-			usage.CacheRead, usage.CacheWrite = optional(u.CachedReadTokens), optional(u.CachedWriteTokens)
-			reported = true
-		}
-		if c := result.ACPContext; c != nil && c.Cost != nil && c.Cost.Currency == "USD" && c.Cost.Amount >= 0 {
-			cost := c.Cost.Amount
-			usage.SessionCost = &cost
-			reported = true
-		}
+	if u := result.ACPUsage; u != nil && (u.InputTokens != 0 || u.OutputTokens != 0 || u.TotalTokens != 0) {
+		usage.UncachedInput, usage.Output = count(u.InputTokens), count(u.OutputTokens)
+		usage.CacheRead, usage.CacheWrite = optional(u.CachedReadTokens), optional(u.CachedWriteTokens)
+		reported = true
+	}
+	var cumulative *int64
+	if c := result.ACPContext; c != nil && c.Cost != nil && c.Cost.Currency == "USD" && c.Cost.Amount >= 0 {
+		cost := int64(math.Round(c.Cost.Amount * microUSD))
+		cumulative = &cost
+		usage.Metadata.Cumulative = &models.UsageCounters{CostMicroUSD: cumulative}
+		reported = true
 	}
 	if !reported {
-		return nil
+		return nil, nil
 	}
-	return usage
+	return usage, cumulative
 }

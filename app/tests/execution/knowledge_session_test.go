@@ -8,12 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -91,11 +88,11 @@ func specsWithAccess(specs []agent.TurnSpec, access agent.Access) []agent.TurnSp
 func TestKnowledgePathsAndAccessStayStableAcrossTurnsAndRecovery(t *testing.T) {
 	f := execfixture.New(t, knowledgeSessionOptions())
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Claude)))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests(agent.Claude)))
 	f.Start(t)
-	view := f.Wait(t, workflowapi.PhaseInReview)
+	view := f.Wait(t, models.ExecutionPhaseInReview)
 	specs := specsWithAccess(f.ReviewerAdapter().Specs(), agent.AccessReview)
 	if len(specs) != 2 {
 		t.Fatalf("reviewer turns = %d", len(specs))
@@ -109,7 +106,7 @@ func TestKnowledgePathsAndAccessStayStableAcrossTurnsAndRecovery(t *testing.T) {
 	}
 	reviewerRuns := 0
 	for _, run := range view.Runs {
-		if run.Duty == runtimemodel.DutyReviewer {
+		if run.Participant.Duty == models.DutyReviewer {
 			reviewerRuns++
 		}
 	}
@@ -143,17 +140,17 @@ func TestKnowledgeDirectorySurvivesRetryAndIsReplacedByFreshStart(t *testing.T) 
 		}
 	}
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Claude)))
-	if _, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests(agent.Claude)))
+	if _, err := f.Service.Start(context.Background(), executionapi.StartRequest{IssueID: f.IssueID, Fresh: true}); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, workflowapi.PhaseInReview)
+	f.Wait(t, models.ExecutionPhaseInReview)
 	if _, err := os.Stat(oldDir); !os.IsNotExist(err) {
 		t.Fatalf("fresh start retained the abandoned knowledge directory: %v", err)
 	}
 	newSpecs := specsWithAccess(f.AssigneeAdapter().Specs(), agent.AccessImplement)
 	newDir, _ := knowledgePath(t, newSpecs[len(newSpecs)-1], implementDocument)
-	if newDir == oldDir || f.View(t).ObjectiveID == old.ObjectiveID {
+	if newDir == oldDir || f.View(t).ID == old.ID {
 		t.Fatal("fresh start reused the old logical session")
 	}
 }

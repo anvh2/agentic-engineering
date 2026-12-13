@@ -27,7 +27,7 @@ func newSubmoduleFixture(t *testing.T) *submoduleFixture {
 cd ../repo; git init -q; echo a > a; git update-index --add --cacheinfo 160000,$(git -C ../seed rev-parse HEAD),lib
 printf '[submodule "lib"]\n\tpath = lib\n\turl = ./lib\n\tignore = none\n' > .gitmodules; git add a .gitmodules; git commit -qm base; mkdir lib`)
 	f.commit = f.sh(root+"/seed", "git rev-parse HEAD")
-	if f.checkout, err = Create(t.Context(), Repository{ID: "repo", Name: "repo", Path: root + "/repo"}, "task"); err != nil {
+	if f.checkout, err = Create(t.Context(), Repository{ID: 1, Name: "repo", Path: root + "/repo"}, "task"); err != nil {
 		t.Fatal(err)
 	}
 	return f
@@ -71,7 +71,7 @@ func TestSubmoduleConfigurationIsNeverRun(t *testing.T) {
 				"VerifyClean":  func() error { return f.checkout.VerifyClean(ctx) },
 				"ChangedSince": func() error { _, err := f.checkout.ChangedSince(ctx, f.checkout.Base+"^{tree}"); return err },
 				"BindCurrent": func() error {
-					_, err := BindCurrent(ctx, Repository{ID: "w", Name: "w", Path: f.checkout.Dir})
+					_, err := BindCurrent(ctx, Repository{ID: 2, Name: "w", Path: f.checkout.Dir})
 					return err
 				},
 				"Discard": func() error { return Discard(ctx, f.checkout) },

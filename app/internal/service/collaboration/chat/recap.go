@@ -4,9 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
-
-	model "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
 const (
@@ -15,19 +13,19 @@ const (
 	maxRecapOpeningBytes = 400
 )
 
-func recap(messages []chatapi.Message, agentName string) (string, int) {
+func recap(messages []models.Message, agentName string) (string, int) {
 	var lines []string
 	for _, message := range messages {
-		body := strings.TrimSpace(message.Body)
-		if body == "" || message.Role == model.System || message.Role == model.Director && strings.HasPrefix(body, "/") {
+		body := strings.TrimSpace(message.Content)
+		if body == "" || message.SenderType == models.SenderTypeSystem || message.SenderType == models.SenderTypeHuman && strings.HasPrefix(body, "/") {
 			continue
 		}
 		speaker := "Director"
-		if message.Role == model.Agent {
+		if message.SenderType == models.SenderTypeAgent {
 			speaker = agentName
 		}
 		line := speaker + ": " + truncated(body, maxRecapMessageBytes)
-		if message.Error != "" {
+		if message.Metadata.Error != "" {
 			line += " [this reply did not finish]"
 		}
 		lines = append(lines, line)

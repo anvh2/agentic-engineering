@@ -9,8 +9,8 @@ import (
 	"runtime"
 	"time"
 
+	doctorapi "github.com/anvh2/agentic-engineering/app/api/team"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	doctorapi "github.com/anvh2/agentic-engineering/app/internal/service/team/doctor/api"
 )
 
 func Environment(ctx context.Context, dataDir, cacheDir string) []doctorapi.Check {

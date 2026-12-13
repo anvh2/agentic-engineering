@@ -8,13 +8,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/api/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
-
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -27,8 +24,8 @@ func TestRequestToolCompactionAndEffortEvidencePersistInDuckDB(t *testing.T) {
 	}
 	defer func() { _ = recorder.Close(context.Background()) }()
 	fixtureOptions := execfixture.Options{
-		AssigneeHarness: team.HarnessClaude,
-		ReviewerHarness: team.HarnessCodex,
+		AssigneeHarness: models.HarnessClaude,
+		ReviewerHarness: models.HarnessCodex,
 		AssigneeEffort:  "high",
 		ReviewerEffort:  "xhigh",
 		Description:     testCriteria,
@@ -48,14 +45,14 @@ func TestRequestToolCompactionAndEffortEvidencePersistInDuckDB(t *testing.T) {
 		replay.Seq = len(events) + 2
 		return append(events, agent.Event{Seq: len(events) + 1, Type: "system", Raw: compaction}, replay), nil
 	}
-	review := f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex))
+	review := f.Review(models.ReviewVerdictApproved, verification(), passingTests(agent.Codex))
 	review.Observe = func(context.Context, agent.TurnSpec) ([]agent.Event, error) {
 		return []agent.Event{{Type: "effort.observed", Raw: json.RawMessage(`{"effort":"xhigh"}`)}}, nil
 	}
 	f.AssigneeAdapter().Queue(implement)
 	f.ReviewerAdapter().Queue(review)
 	f.Start(t)
-	f.Wait(t, workflowapi.PhaseInReview)
+	f.Wait(t, models.ExecutionPhaseInReview)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatalf("telemetry persistence: %v (%s)", err, recorder.Stats().LastError)
 	}

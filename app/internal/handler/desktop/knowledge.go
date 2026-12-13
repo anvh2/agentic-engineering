@@ -3,9 +3,9 @@ package desktop
 import (
 	"errors"
 
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
-	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
 	"github.com/go-logr/logr"
 )
 

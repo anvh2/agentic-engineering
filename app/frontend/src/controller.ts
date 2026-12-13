@@ -86,7 +86,12 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   subscribeChat(name=>{if(page==="Chat")updateChatStream(root,name,consoles[name].output,consoles[name].activity,consoles[name].blocks);if(page==="Chat"&&detail.startsWith("agent:")&&conversation(detail.slice(6),projectFilter).active?.harness===name){const panel=root.querySelector<HTMLDetailsElement>("#agent-session-monitor");if(panel){const template=document.createElement("template");template.innerHTML=renderSessionMonitor({...ctx,nav:{...ctx.nav,detail,projectFilter}});const next=template.content.firstElementChild as HTMLDetailsElement|null;if(next){next.open=panel.open;panel.replaceWith(next);}}}});
   window.addEventListener("ae:context-preview-updated",()=>{if(page==="Team"&&detail)render();});
   const persistProjects=async(rejected?:(reason:string)=>void)=>{
-    try{await syncWorkingProjects(state,{save:true});invalidateExecutionContextPreview();return true;}
+    try{
+      const assigned=await syncWorkingProjects(state,{save:true});
+      projectFilter=assigned[projectFilter]??projectFilter;
+      if(page==="Projects")detail=assigned[detail]??detail;
+      invalidateExecutionContextPreview();return true;
+    }
     catch(error){
       if(rejected)rejected(String(error).replace(/^Error:\s*/,""));
       else window.alert("Could not save project settings. "+String(error));
@@ -96,9 +101,10 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
   };
   const persistTeam=async(ids?:string[])=>{
     try{
-      await saveTeam(state,ids);
+      const assigned=await saveTeam(state,ids);
+      if(Object.entries(assigned).some(([from,to])=>from!==to))await loadTeam(state);
       invalidateExecutionContextPreview();
-      return true;
+      return assigned;
     }catch(error){
       window.alert("Could not save Team configuration. "+String(error));
       try{await loadTeam(state)}catch(refreshError){console.error("Reload Team registry",refreshError)}
@@ -162,8 +168,8 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       if(!name||name.length>80||!role||!/^[a-z][a-z0-9_-]{0,39}$/.test(username)||profiles(state).some(a=>a.username===username)||inactiveAgents().some(a=>a.username===username)|| (harness!=="CLAUDE"&&harness!=="CODEX")){if(status)status.textContent="Enter a name, unique valid username, role and harness.";return;}
       const effort=value("new-agent-effort");const effortProblem=effortError(harness,effort);if(effortProblem){if(status)status.textContent=effortProblem;return;}
       const id=crypto.randomUUID();state.agentProfiles??={};state.agentProfiles[id]={name,username,role,harness,model:value("new-agent-model")||"Default",effort};
-      if(!await persistTeam([id]))return;
-      detail=id;tab="Knowledge Graph";render();return;
+      const assigned=await persistTeam([id]);if(!assigned)return;
+      detail=assigned[id]??id;tab="Knowledge Graph";render();return;
     }
     if(page==="Team"&&"teamResourceBack" in data){detail="";render();return;}
     if(page==="Team"&&tab==="Roles"&&data.teamRole&&Object.hasOwn(state.roles,data.teamRole)){roleSelected=data.teamRole;detail="role-detail";render();return;}
@@ -299,7 +305,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       const idle=status==="IN_PROGRESS"||status==="IN_REVIEW"||status==="DONE"?"TODO":status;
       const selectedProject=getProject(projectFilter)!;
       if(reviewerIsAssignee(value("issue-assignee"),value("issue-reviewer"))){window.alert("Choose a reviewer other than the assignee: review must be independent.");return;}
-      try{await saveIssue({id,revision:existing?.revision??0,issueKey:existing?.issueKey||projectPrefix(projectFilter,selectedProject.name,selectedProject.issuePrefix),project:projectFilter,createdAt:existing?.createdAt||new Date().toISOString(),comments:existing?.comments||[],title,description:value("issue-description"),status:idle,assignee:value("issue-assignee"),reviewer:value("issue-reviewer"),repository:existing?.repository||"",priority:priorities.find(p=>p===value("issue-priority"))||"NO_PRIORITY",workspacePolicy:value("issue-workspace-policy")==="CURRENT"?"CURRENT":"ISOLATED",commitPolicy:"NO_COMMITS"});detail="";render();if(idle!==status)moveIssue(id,status,state);}catch(e){window.alert(String(e))}return;}
+      try{const saved=await saveIssue({id,revision:existing?.revision??0,issueKey:existing?.issueKey||projectPrefix(projectFilter,selectedProject.name,selectedProject.issuePrefix),project:projectFilter,createdAt:existing?.createdAt||new Date().toISOString(),comments:existing?.comments||[],title,description:value("issue-description"),status:idle,assignee:value("issue-assignee"),reviewer:value("issue-reviewer"),repository:existing?.repository||"",priority:priorities.find(p=>p===value("issue-priority"))||"NO_PRIORITY",workspacePolicy:value("issue-workspace-policy")==="CURRENT"?"CURRENT":"ISOLATED",commitPolicy:"NO_COMMITS"});detail="";render();if(idle!==status)moveIssue(saved.id,status,state);}catch(e){window.alert(String(e))}return;}
     if(data.switchProject){projectFilter=data.switchProject;detail="";tab="";render();return;}
     if("clearRepo" in data){const name=detail==="CLAUDE"?"CLAUDE":"CODEX";consoles[name].dir="";keepRepository(consoleKey(name),"");render();return;}
     if("browseRepo" in data){const name=detail==="CLAUDE"?"CLAUDE":"CODEX";void browseRepository().then(dir=>{if(dir){consoles[name].dir=dir;keepRepository(consoleKey(name),dir);if(page==="Chat")render();}}).catch(e=>{consoles[name].error=String(e);render()});return;}
@@ -398,7 +404,7 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       }
       modal="";
     }
-    else if(data.unlink&&project){project.repos=project.repos.filter((id)=>id!==data.unlink);for(const path of Object.keys(project.sources??{})){project.sources![path]=project.sources![path].filter(id=>id!==data.unlink);}if(project.defaultRepo===data.unlink)project.defaultRepo=project.repos[0];if(!await persistProjects())return;}
+    else if(data.unlink&&project){project.repos=project.repos.filter((id)=>id!==data.unlink);for(const path of Object.keys(project.sources??{})){project.sources![path]=project.sources![path].filter(id=>id!==data.unlink);}if(!await persistProjects())return;}
     else if("saveRole" in data){if(roleReadOnly(state,roleSelected))return;try{const instructions=value("role-knowledge");await syncRoles(state,{[roleSelected]:instructions});state.roles[roleSelected]=instructions;}catch(error){window.alert(String(error));return;}}
     else if("saveBudget" in data){try{await syncDesktopSettings(state,{budgetCents:budgetCentsFrom(value("budget")),budgetEnforcement:value("budget-enforcement")==="HARD"?"HARD":"WARN",nativeProfile:state.settings.nativeProfile??"NATIVE",knowledgeLoading:state.settings.knowledgeLoading??"MANIFEST_FIRST"},true);}catch(error){const field=document.getElementById("budget"),note=document.getElementById("budget-error");if(!field||!note){window.alert(String(error));return;}field.setAttribute("aria-invalid","true");note.textContent="Not saved. "+String(error).replace(/^Error:\s*/,"");note.hidden=false;field.focus();return;}}
     else if("saveRuntime" in data){try{await syncDesktopSettings(state,{...state.settings,knowledgeLoading:value("knowledge-loading")==="FULL_BOOTSTRAP"?"FULL_BOOTSTRAP":"MANIFEST_FIRST"},true);}catch(error){window.alert(String(error));return;}}
@@ -490,7 +496,6 @@ export function mountController(root: HTMLElement, ctx: ViewContext) {
       render();
       return;
     }
-    if(el.id==="project-default-repo"){const p=getProject(detail);if(p&&p.repos.includes(el.value)){p.defaultRepo=el.value;if(await persistProjects())render();}return;}
     if(el.id!=="role-select")return;
     roleSelected=el.value;
     render();

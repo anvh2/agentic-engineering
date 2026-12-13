@@ -9,8 +9,8 @@ import (
 	"os"
 	"testing"
 
+	doctorapi "github.com/anvh2/agentic-engineering/app/api/team"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team/doctor"
-	doctorapi "github.com/anvh2/agentic-engineering/app/internal/service/team/doctor/api"
 )
 
 func TestEnvironmentNeverRunsGitInAnAgentMockBuild(t *testing.T) {

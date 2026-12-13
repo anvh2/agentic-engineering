@@ -8,13 +8,10 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/api/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
@@ -45,15 +42,15 @@ func TestExecutionTraceThroughTheRealOrchestrationInDuckDB(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria, Tracer: recorder})
-	assignee, reviewer := kindOf(f.Harnesses.AssigneeHarness), kindOf(f.Harnesses.ReviewerHarness)
+	assignee, reviewer := execfixture.KindOf(f.Harnesses.AssigneeHarness), execfixture.KindOf(f.Harnesses.ReviewerHarness)
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "draft\n"}, cumulativeUsage(assignee, 100, 10, ptr(0.01))))
-	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested,
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictChangesRequested,
 		`[{"id":"AC-1","status":"FAILED","evidence":"lib.txt is unchanged"},{"id":"AC-2","status":"UNVERIFIED","evidence":""}]`,
 		nil, cumulativeUsage(reviewer, 40, 4, nil)))
 	f.AssigneeAdapter().Queue(f.Implement(change, cumulativeUsage(assignee, 250, 30, ptr(0.03))))
-	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(reviewer), cumulativeUsage(reviewer, 90, 9, nil)))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests(reviewer), cumulativeUsage(reviewer, 90, 9, nil)))
 	f.Start(t)
-	view := f.Wait(t, workflowapi.PhaseInReview)
+	view := f.Wait(t, models.ExecutionPhaseInReview)
 	if _, err := f.Service.Accept(context.Background(), f.IssueID, "verified"); err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +138,7 @@ func TestATurnLimitAndItsCauseAreTracedInDuckDB(t *testing.T) {
 	hang.Observe = func(context.Context, agent.TurnSpec) ([]agent.Event, error) { return failures(3)[:5], nil }
 	f.AssigneeAdapter().Queue(hang)
 	f.Start(t)
-	f.Wait(t, workflowapi.PhaseFailed)
+	f.Wait(t, models.ExecutionPhaseFailed)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +155,7 @@ func TestATurnLimitAndItsCauseAreTracedInDuckDB(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.ContainsFunc(detail.Spans, func(span observability.Span) bool {
-		return span.Kind == "RUN" && span.Attributes["cause"] == string(workflowapi.CauseLimit)
+		return span.Kind == "RUN" && span.Attributes["cause"] == string(models.ExecutionCauseTurnLimit)
 	}) {
 		t.Fatalf("the run span does not carry its cause: %+v", detail.Spans)
 	}

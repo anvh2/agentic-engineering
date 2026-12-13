@@ -11,39 +11,46 @@ import (
 	"sync"
 	"testing"
 
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
-
-	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
 	"github.com/go-logr/logr"
-
-	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 )
 
 type fakeCore struct {
 	mu      sync.Mutex
 	revoked bool
 	err     error
-	last    runtimeapi.Principal
+	last    executionapi.Principal
 	calls   int
 }
 
-func (f *fakeCore) Authenticate(_ context.Context, token string) (runtimeapi.Principal, error) {
+func (f *fakeCore) Authenticate(_ context.Context, token string) (executionapi.Principal, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.revoked || (token != "alpha" && token != "beta") {
-		return runtimeapi.Principal{}, errors.New("secret token database path")
+		return executionapi.Principal{}, errors.New("secret token database path")
 	}
-	return runtimeapi.Principal{
-		SessionID:     token,
-		TurnID:        token + "-turn",
-		ParticipantID: token,
-		ObjectiveID:   token + "-objective",
+	id := principalID(token)
+	return executionapi.Principal{
+		SessionID:     id,
+		TurnID:        id,
+		ParticipantID: id,
+		ExecutionID:   id,
 		Username:      token,
 	}, nil
 }
-func (f *fakeCore) record(p runtimeapi.Principal) error {
+func principalID(token string) int64 {
+	if token == "alpha" {
+		return 11
+	}
+	return 22
+}
+func (f *fakeCore) record(p executionapi.Principal) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.last = p
@@ -53,36 +60,32 @@ func (f *fakeCore) record(p runtimeapi.Principal) error {
 	}
 	return f.err
 }
-func (f *fakeCore) SendMessage(_ context.Context, p runtimeapi.Principal, in collaborationapi.SendMessageInput) (collaborationapi.Message, error) {
-	return collaborationapi.Message{
-		Seq:         7,
-		ID:          p.ObjectiveID + "-message",
-		From:        p.Username,
-		To:          in.To,
-		Body:        in.Body,
-		ObjectiveID: p.ObjectiveID,
+func (f *fakeCore) SendMessage(_ context.Context, p executionapi.Principal, in collaborationapi.SendMessageInput) (models.Message, error) {
+	return models.Message{
+		ID:          p.ExecutionID*100 + 7,
+		Sender:      p.Username,
+		Recipient:   in.To,
+		Content:     in.Body,
+		ExecutionID: &p.ExecutionID,
 	}, f.record(p)
 }
-func (f *fakeCore) ReadMessages(_ context.Context, p runtimeapi.Principal, after int64, limit int) (collaborationapi.MessagePage, error) {
-	messages := []collaborationapi.Message{{
-		Seq:         after + 1,
-		ID:          "m1",
-		ObjectiveID: p.ObjectiveID,
-		From:        "bob",
-		Body:        "hello",
+func (f *fakeCore) ReadMessages(_ context.Context, p executionapi.Principal, after int64, limit int) (collaborationapi.MessagePage, error) {
+	messages := []models.Message{{
+		ID:          after + 1,
+		ExecutionID: &p.ExecutionID,
+		Sender:      "bob",
+		Content:     "hello",
 	}}
-	return collaborationapi.MessagePage{Messages: messages, NextAfter: after + 1}, f.record(p)
+	return collaborationapi.MessagePage{Messages: messages, NextAfterID: after + 1}, f.record(p)
 }
-func (f *fakeCore) GetObjective(_ context.Context, p runtimeapi.Principal) (runtimeapi.ObjectiveView, error) {
-	return runtimeapi.ObjectiveView{ID: p.ObjectiveID}, f.record(p)
+func (f *fakeCore) Objective(_ context.Context, p executionapi.Principal) (executionapi.ObjectiveView, error) {
+	return executionapi.ObjectiveView{Key: p.Username + "-objective"}, f.record(p)
 }
-func (f *fakeCore) SubmitReview(_ context.Context, p runtimeapi.Principal, in collaborationapi.SubmitReviewInput) (collaborationapi.Review, error) {
-	return collaborationapi.Review{
-		ID:           p.ObjectiveID + "-review",
-		ObjectiveID:  p.ObjectiveID,
-		Verdict:      in.Verdict,
-		Summary:      in.Summary,
-		Verification: in.Verification,
+func (f *fakeCore) SubmitReview(_ context.Context, p executionapi.Principal, in collaborationapi.SubmitReviewInput) (models.Message, error) {
+	return models.Message{
+		ID:      p.ExecutionID*100 + 9,
+		Verdict: in.Verdict,
+		Content: in.Summary,
 	}, f.record(p)
 }
 func handler(t *testing.T, f *fakeCore) http.Handler {
@@ -133,10 +136,10 @@ func TestProtocolAndPrincipal(t *testing.T) {
 	}
 	for _, token := range []string{"alpha", "beta"} {
 		w := call(t, h, token, "send_message", map[string]any{"body": "hello", "idempotency_key": "k"})
-		if w.Code != 200 || !strings.Contains(w.Body.String(), token+"-objective-message") {
+		if w.Code != 200 || !strings.Contains(w.Body.String(), fmt.Sprintf(`"id":%d`, principalID(token)*100+7)) {
 			t.Fatalf("call %d %s", w.Code, w.Body)
 		}
-		if f.last.SessionID != token {
+		if f.last.SessionID != principalID(token) {
 			t.Fatal("principal crossed requests")
 		}
 	}
@@ -352,10 +355,10 @@ func TestOversizedReviewNamesTheLimitWithoutEchoingContent(t *testing.T) {
 func TestReadMessagesKeepsCursorAndIdentifiersWithoutRepeatingTheObjective(t *testing.T) {
 	w := call(t, handler(t, &fakeCore{}), "alpha", "read_messages", map[string]any{"after": 4})
 	body := w.Body.String()
-	if strings.Contains(body, "objective_id") || strings.Contains(body, "alpha-objective") {
+	if strings.Contains(body, "execution_id") || strings.Contains(body, "alpha-objective") {
 		t.Fatalf("objective repeated per message: %s", body)
 	}
-	for _, want := range []string{`"seq":5`, `"id":"m1"`, `"from":"bob"`, `"body":"hello"`, `"next_after":5`, `"has_more":false`} {
+	for _, want := range []string{`"id":5`, `"from":"bob"`, `"body":"hello"`, `"next_after":5`, `"has_more":false`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %s in %s", want, body)
 		}
@@ -371,9 +374,9 @@ func TestMutationsReturnReceiptsWithoutEchoingContent(t *testing.T) {
 		want map[string]any
 	}{
 		{"send_message", map[string]any{"to": "bob", "body": secret, "idempotency_key": "k"},
-			map[string]any{"seq": 7.0, "id": "alpha-objective-message", "to": "bob"}},
+			map[string]any{"id": 1107.0, "to": "bob"}},
 		{"submit_review", map[string]any{"verdict": "APPROVED", "summary": secret, "verification": secret},
-			map[string]any{"id": "alpha-objective-review", "verdict": "APPROVED"}},
+			map[string]any{"id": 1109.0, "verdict": "APPROVED"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := call(t, h, "alpha", tc.name, tc.args)
@@ -386,7 +389,7 @@ func TestMutationsReturnReceiptsWithoutEchoingContent(t *testing.T) {
 			if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Result.IsError {
 				t.Fatalf("call %d %s %v", w.Code, w.Body, err)
 			}
-			for _, leaked := range []string{secret, "objective_id"} {
+			for _, leaked := range []string{secret, "execution_id"} {
 				if strings.Contains(w.Body.String(), leaked) {
 					t.Fatalf("result echoes %q: %s", leaked, w.Body)
 				}

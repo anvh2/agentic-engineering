@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -10,15 +11,16 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 	"github.com/go-logr/logr"
 
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 )
 
 const (
@@ -26,11 +28,8 @@ const (
 	finishDeadline = 10 * time.Second
 )
 
-type TurnStore interface {
-	GetParticipantDetail(context.Context, string) (runtimeapi.ParticipantDetail, error)
-	BeginTurn(context.Context, string, runtimeapi.Trigger, string, string, agent.Binary, ...runtimemodel.RunBinding) (runtimeapi.TurnLease, error)
-	FinishTurn(context.Context, string, runtimeapi.TurnOutcome) error
-	RecordNativeSessionID(context.Context, string, string) error
+type Participants interface {
+	Participant(ctx context.Context, id int64) (models.ExecutionParticipant, error)
 }
 
 type Adapter interface {
@@ -45,7 +44,8 @@ type TelemetryTargets struct {
 type Config struct {
 	Telemetry           func() TelemetryTargets
 	OnTelemetryDegraded func(kind agent.Kind, reason string)
-	Service             TurnStore
+	Service             Service
+	Participants        Participants
 	MCPURL              string
 	EvidenceDir         string
 	Lease               *os.File
@@ -55,7 +55,8 @@ type Config struct {
 }
 
 type Runner struct {
-	service         TurnStore
+	service         Service
+	participants    Participants
 	mcpURL          string
 	evidenceDir     string
 	lease           *os.File
@@ -65,9 +66,9 @@ type Runner struct {
 	log             logr.Logger
 
 	mu      sync.Mutex
-	active  map[string]context.CancelFunc
+	active  map[int64]context.CancelFunc
 	closing bool
-	observe func(objectiveID string)
+	observe func(executionID int64)
 	wg      sync.WaitGroup
 
 	telemetry           func() TelemetryTargets
@@ -89,30 +90,31 @@ func Start(ctx context.Context, cfg Config) (*Runner, error) {
 		telemetry:           cfg.Telemetry,
 		onTelemetryDegraded: cfg.OnTelemetryDegraded,
 		service:             cfg.Service,
+		participants:        cfg.Participants,
 		mcpURL:              cfg.MCPURL,
 		evidenceDir:         cfg.EvidenceDir,
 		lease:               cfg.Lease,
 		nativeTurnLimit:     cfg.NativeTurnLimit,
 		launched:            make(map[agent.Kind]int),
 		log:                 cfg.Log,
-		active:              make(map[string]context.CancelFunc),
+		active:              make(map[int64]context.CancelFunc),
 		agents:              adapters,
 	}
 	return r, nil
 }
 
-func (r *Runner) OnMessage(observe func(objectiveID string)) {
+func (r *Runner) OnMessage(observe func(executionID int64)) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.observe = observe
 }
 
-func (r *Runner) NotifyMessage(objectiveID string) {
+func (r *Runner) NotifyMessage(executionID int64) {
 	r.mu.Lock()
 	observe := r.observe
 	r.mu.Unlock()
 	if observe != nil {
-		observe(objectiveID)
+		observe(executionID)
 	}
 }
 
@@ -126,14 +128,14 @@ func (r *Runner) Close() {
 	r.wg.Wait()
 }
 
-func (r *Runner) RunTurn(ctx context.Context, req runtimeapi.TurnRequest) (runtimeapi.TurnReport, error) {
+func (r *Runner) RunTurn(ctx context.Context, req exemodels.TurnRequest) (exemodels.TurnReport, error) {
 	participantID, binary := req.ParticipantID, req.Binary
 	ctx, cancel := context.WithTimeout(ctx, turnDeadline)
 	r.mu.Lock()
 	if r.closing || r.active[participantID] != nil {
 		r.mu.Unlock()
 		cancel()
-		return runtimeapi.TurnReport{}, errors.New("collaboration runtime closed or participant busy")
+		return exemodels.TurnReport{}, errors.New("collaboration runtime closed or participant busy")
 	}
 	r.active[participantID] = cancel
 	r.wg.Add(1)
@@ -146,38 +148,39 @@ func (r *Runner) RunTurn(ctx context.Context, req runtimeapi.TurnRequest) (runti
 		r.wg.Done()
 	}()
 
-	p, err := r.service.GetParticipantDetail(ctx, participantID)
+	p, err := r.participants.Participant(ctx, participantID)
 	if err != nil {
-		return runtimeapi.TurnReport{}, err
+		return exemodels.TurnReport{}, err
 	}
-	kind := agent.Kind(p.Agent)
+	kind := agent.Kind(p.Harness)
 	if kind != binary.Kind || !filepath.IsAbs(binary.Path) {
-		return runtimeapi.TurnReport{}, errors.New("authenticated provider executable does not match participant")
+		return exemodels.TurnReport{}, errors.New("authenticated provider executable does not match participant")
 	}
 	adapter := r.agents[kind]
 	if adapter == nil {
-		return runtimeapi.TurnReport{}, errors.New("unsupported agent provider")
+		return exemodels.TurnReport{}, errors.New("unsupported agent provider")
 	}
 
-	var binding []runtimemodel.RunBinding
-	if req.Binding.ExecutionUID != "" {
-		metadata := req.Binding
-		metadata.Workdir = p.Workdir
-		metadata.BinaryPath = binary.Path
-		metadata.BinaryVersion = binary.Version
-		metadata.LaunchFingerprint = req.Launch.Fingerprint()
-		binding = append(binding, metadata)
-	}
-	lease, err := r.service.BeginTurn(ctx, participantID, req.Trigger, req.Prompt, req.Instructions, binary, binding...)
+	lease, err := r.service.BeginTurn(ctx, exemodels.BeginTurnInput{
+		ParticipantID:     participantID,
+		AttemptID:         req.AttemptID,
+		Trigger:           req.Trigger,
+		Prompt:            req.Prompt,
+		Binary:            binary,
+		LaunchFingerprint: req.Launch.Fingerprint(),
+		Model:             req.Model,
+		Effort:            req.Effort,
+		AssignedGroups:    req.AssignedGroups,
+	})
 	if err != nil {
-		return runtimeapi.TurnReport{}, err
+		return exemodels.TurnReport{}, err
 	}
-	report := runtimeapi.TurnReport{
+	report := exemodels.TurnReport{
 		TurnID:      lease.TurnID,
 		SessionID:   lease.SessionID,
 		Participant: lease.Username,
-		Provider:    p.Agent,
-		State:       "FAILED",
+		Harness:     p.Harness,
+		Status:      models.TurnStatusFailed,
 	}
 	if req.OnStart != nil {
 		err = req.OnStart(lease.TurnID, lease.SessionID)
@@ -186,10 +189,7 @@ func (r *Runner) RunTurn(ctx context.Context, req runtimeapi.TurnRequest) (runti
 	if r.lease != nil {
 		files = append([]*os.File{r.lease}, files...)
 	}
-	model := nativeModel(p.Model)
-	if req.Binding.ExecutionUID != "" {
-		model = req.Binding.Model
-	}
+	model := nativeModel(cmp.Or(req.Model, p.Metadata.Model))
 	spec := agent.TurnSpec{
 		LeaseFiles:          files,
 		Binary:              binary,
@@ -206,7 +206,7 @@ func (r *Runner) RunTurn(ctx context.Context, req runtimeapi.TurnRequest) (runti
 		Traceparent:         req.Traceparent,
 		MaxBudgetUSD:        req.MaxBudgetUSD,
 		Launch:              req.Launch,
-		SessionID:           lease.SessionID,
+		SessionID:           strconv.FormatInt(lease.SessionID, 10),
 	}
 	if r.telemetry != nil {
 		if kind == agent.Claude {
@@ -241,7 +241,7 @@ func (r *Runner) RunTurn(ctx context.Context, req runtimeapi.TurnRequest) (runti
 		logDigest string
 	)
 	if err == nil {
-		spec.CacheDirectory = filepath.Join(os.TempDir(), "ae-native-cache", lease.SessionID)
+		spec.CacheDirectory = filepath.Join(os.TempDir(), "ae-native-cache", strconv.FormatInt(lease.SessionID, 10))
 		err = os.MkdirAll(spec.CacheDirectory, 0700)
 	}
 	if err == nil {
@@ -258,7 +258,7 @@ func (r *Runner) RunTurn(ctx context.Context, req runtimeapi.TurnRequest) (runti
 	if result.TelemetryDegraded != "" && r.onTelemetryDegraded != nil {
 		r.onTelemetryDegraded(kind, result.TelemetryDegraded)
 	}
-	outcome := runtimeapi.TurnOutcome{
+	outcome := exemodels.TurnOutcome{
 		Result:   result,
 		Resumed:  !lease.NewSession,
 		StartErr: err,
@@ -278,7 +278,7 @@ func (r *Runner) RunTurn(ctx context.Context, req runtimeapi.TurnRequest) (runti
 	terminalCtx, cancelTerminal := context.WithTimeout(context.WithoutCancel(ctx), finishDeadline)
 	defer cancelTerminal()
 	if finishErr := r.service.FinishTurn(terminalCtx, lease.TurnID, outcome); finishErr != nil {
-		return report, fmt.Errorf("persist terminal state for %s: %w", lease.TurnID, finishErr)
+		return report, fmt.Errorf("persist terminal state for turn %d: %w", lease.TurnID, finishErr)
 	}
 	report.FinalText = result.FinalText
 	report.NativeSessionID = result.NativeSessionID
@@ -291,12 +291,12 @@ func (r *Runner) RunTurn(ctx context.Context, req runtimeapi.TurnRequest) (runti
 	report.EvidencePath = logPath
 	report.EvidenceSHA256 = logDigest
 	if result.Interrupted || ctx.Err() != nil {
-		report.State = "INTERRUPTED"
+		report.Status = models.TurnStatusInterrupted
 		report.Error = "turn interrupted"
 	} else if err != nil {
 		report.Error = "native turn failed; see application diagnostics"
 	} else if result.ExitCode == 0 && result.NativeError == "" {
-		report.State = "SUCCEEDED"
+		report.Status = models.TurnStatusSucceeded
 	} else {
 		if agent.RuntimeVerdict(result.NativeError) {
 			report.Error = result.NativeError
@@ -321,8 +321,8 @@ func (r *Runner) reserveNativeTurn(kind agent.Kind) error {
 }
 
 func (r *Runner) execute(ctx context.Context, adapter Adapter, spec agent.TurnSpec,
-	turnID string, onEvent func(agent.Event) error) (agent.TurnResult, string, string, error) {
-	path := filepath.Join(r.evidenceDir, turnID+".jsonl")
+	turnID int64, onEvent func(agent.Event) error) (agent.TurnResult, string, string, error) {
+	path := filepath.Join(r.evidenceDir, strconv.FormatInt(turnID, 10)+".jsonl")
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return agent.TurnResult{}, "", "", fmt.Errorf("create turn evidence: %w", err)
@@ -341,7 +341,7 @@ func (r *Runner) execute(ctx context.Context, adapter Adapter, spec agent.TurnSp
 		}
 		if ev.NativeID != "" && ev.NativeID != lastNativeID {
 			recordCtx, cancelRecord := context.WithTimeout(context.WithoutCancel(ctx), finishDeadline)
-			err := r.service.RecordNativeSessionID(recordCtx, turnID, ev.NativeID)
+			err := r.service.RecordNativeSession(recordCtx, turnID, ev.NativeID)
 			cancelRecord()
 			if errors.Is(err, erp.Conflict) {
 				identityChanged = true

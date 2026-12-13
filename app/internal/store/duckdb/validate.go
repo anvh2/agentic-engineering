@@ -7,12 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
-	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
-
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
+	observability "github.com/anvh2/agentic-engineering/app/api/observability"
 )
 
 const maxBatchRows = 4096
@@ -39,7 +38,7 @@ var allowedAttributeKeys = map[string]struct{}{
 	"cache_creation_tokens": {}, "reasoning_tokens": {}, "reason": {},
 	"injected_bootstrap_bytes": {}, "prompt_bytes": {}, "context_fingerprint": {},
 	"failed_phase": {}, "requirement": {}, "repository": {},
-	"cause": {}, "limit": {},
+	"cause": {}, "limit": {}, "agent": {}, "turn_key": {},
 	"message_id": {}, "ordinal": {}, "prompt_tokens": {}, "prompt_growth_tokens": {}, "cache_state": {},
 	"cache_state_evidence": {}, "tool": {}, "tool_use_id": {}, "request_ordinal": {}, "completed": {},
 	"is_error": {}, "result_bytes": {}, "result_sha256_8": {}, "large_result": {}, "latency_ms": {},
@@ -101,7 +100,7 @@ func validEnumKey(value string) bool {
 	return true
 }
 
-func validateBatch(batch observabilityapi.Batch) error {
+func validateBatch(batch observability.Batch) error {
 	if batch.Trace.EndedAt != nil && batch.Trace.EndedAt.Before(batch.Trace.StartedAt) {
 		return errors.New("invalid trace interval")
 	}
@@ -123,25 +122,15 @@ func validateBatch(batch observabilityapi.Batch) error {
 			return err
 		}
 	}
-	for _, evidence := range batch.Acceptance {
-		if err := validateText(evidence.EvidenceRef); err != nil {
-			return err
-		}
-	}
-	for _, artifact := range batch.Delivery {
-		if err := validateText(artifact.ArtifactRef); err != nil {
-			return err
-		}
-	}
 	for _, usage := range batch.Usage {
 		if err := validateText(usage.ProviderRequestID); err != nil {
 			return err
 		}
 	}
-	if batch.Trace.UID == "" || batch.Trace.TraceID == "" || batch.Trace.ProjectUID == "" ||
-		batch.Trace.IssueUID == "" || batch.Trace.ExecutionUID == "" || batch.Trace.Name == "" ||
-		batch.Trace.Attempt < 1 || batch.Trace.StartedAt.IsZero() {
-		return errors.New("trace requires uid, trace_id, project, issue, execution, name, attempt and start")
+	if batch.Trace.UID == "" || batch.Trace.TraceID == "" || batch.Trace.ProjectID < 1 ||
+		batch.Trace.IssueID < 1 || batch.Trace.AttemptID < 1 || batch.Trace.Name == "" ||
+		batch.Trace.AttemptNumber < 1 || batch.Trace.StartedAt.IsZero() {
+		return errors.New("trace requires uid, trace_id, project, issue, attempt, name and start")
 	}
 	if len(batch.Trace.TraceID) != 32 || batch.Trace.TraceID == strings.Repeat("0", 32) {
 		return errors.New("W3C trace_id must be 32 hexadecimal characters")
@@ -151,49 +140,19 @@ func validateBatch(batch observabilityapi.Batch) error {
 			return errors.New("W3C trace_id must use lowercase hex")
 		}
 	}
-	if len(batch.Spans)+len(batch.Events)+len(batch.Usage)+len(batch.Context)+len(batch.Configurations)+len(batch.Budgets)+len(batch.Agents)+len(batch.Turns)+len(batch.Knowledge)+len(batch.Acceptance)+len(batch.Delivery) > maxBatchRows {
+	if len(batch.Spans)+len(batch.Events)+len(batch.Usage)+len(batch.Context)+len(batch.Configurations)+len(batch.Budgets)+len(batch.SpanOutcomes) > maxBatchRows {
 		return errors.New("telemetry batch exceeds row limit")
 	}
-	for _, evidence := range batch.Acceptance {
-		if evidence.UID == "" || evidence.CriterionKey == "" || evidence.ObservedAt.IsZero() ||
-			(evidence.Verdict != "PASSED" && evidence.Verdict != "FAILED" && evidence.Verdict != "UNVERIFIED") {
-			return fmt.Errorf("invalid acceptance evidence %q", evidence.UID)
-		}
-	}
-	for _, artifact := range batch.Delivery {
-		if artifact.UID == "" || artifact.ArtifactRef == "" || artifact.ObservedAt.IsZero() ||
-			(artifact.Kind != "COMMIT" && artifact.Kind != "PULL_REQUEST" && artifact.Kind != "CHECK" && artifact.Kind != "PATCH") {
-			return fmt.Errorf("invalid delivery artifact %q", artifact.UID)
-		}
-	}
-	for _, access := range batch.Knowledge {
-		if access.UID == "" || access.AgentTurnUID == "" || access.ContextComponentUID == "" || access.OccurredAt.IsZero() {
-			return fmt.Errorf("invalid knowledge access %q", access.UID)
-		}
-	}
-	for _, agent := range batch.Agents {
-		if agent.UID == "" || agent.AgentUID == "" || agent.Role == "" || agent.Harness == "" || agent.CapturedAt.IsZero() {
-			return fmt.Errorf("invalid trace agent %q", agent.UID)
-		}
-	}
-	for _, turn := range batch.Turns {
-		if turn.UID == "" || turn.TraceAgentUID == "" || turn.SpanUID == "" || turn.Ordinal < 1 || !validEnumKey(turn.Phase) || turn.Status == "" || turn.StartedAt.IsZero() {
-			return fmt.Errorf("invalid agent turn %q", turn.UID)
-		}
-		if turn.EndedAt != nil && turn.EndedAt.Before(turn.StartedAt) {
-			return fmt.Errorf("invalid agent turn interval %q", turn.UID)
-		}
-	}
 	for _, outcome := range batch.SpanOutcomes {
-		if outcome.UID == "" || outcome.SpanUID == "" || outcome.EndedAt.IsZero() || outcome.Status == "" || outcome.Status == SpanStatusRunning {
-			return fmt.Errorf("invalid span outcome %q", outcome.UID)
+		if outcome.SpanUID == "" || outcome.EndedAt.IsZero() || outcome.Status == "" || outcome.Status == observability.SpanStatusRunning {
+			return fmt.Errorf("invalid span outcome %q", outcome.SpanUID)
 		}
 		if _, err := safeAttributes(outcome.Attributes); err != nil {
 			return err
 		}
 	}
-	if o := batch.TraceOutcome; o != nil && (o.UID == "" || o.EndedAt.IsZero() || o.Status == "" || o.Status == TraceStatusRunning) {
-		return fmt.Errorf("invalid trace outcome %q", o.UID)
+	if o := batch.TraceOutcome; o != nil && (o.EndedAt.IsZero() || o.Status == "" || o.Status == observability.TraceStatusRunning) {
+		return errors.New("invalid trace outcome")
 	}
 	for _, span := range batch.Spans {
 		if span.UID == "" || span.Name == "" || !validEnumKey(span.Kind) || span.Status == "" ||
@@ -216,11 +175,11 @@ func validateBatch(batch observabilityapi.Batch) error {
 		}
 	}
 	for _, item := range batch.Usage {
-		if item.UID == "" || item.SpanUID == "" || item.Provider == "" || item.Model == "" || item.ObservedAt.IsZero() {
+		if item.UID == "" || item.SpanUID == "" || item.Harness == "" || item.Model == "" || item.ObservedAt.IsZero() {
 			return fmt.Errorf("invalid usage %q", item.UID)
 		}
-		if item.CostKind == "UNAVAILABLE" && item.CostMicroUSD != nil ||
-			item.CostKind != "UNAVAILABLE" && item.CostMicroUSD == nil {
+		if item.CostKind == observability.CostKindUnknown && item.CostMicroUSD != nil ||
+			item.CostKind != observability.CostKindUnknown && item.CostMicroUSD == nil {
 			return fmt.Errorf("usage %q: cost coverage disagrees with amount", item.UID)
 		}
 	}
@@ -254,7 +213,7 @@ func validateBatch(batch observabilityapi.Batch) error {
 	return nil
 }
 
-func insertImmutable(ctx context.Context, transaction *sql.Tx, uid string, payload any, insertSQL string, selectSQL string, args ...any) (int64, error) {
+func insertImmutable(ctx context.Context, transaction *sql.Tx, uid, insertSQL, selectSQL string, args ...any) (int64, error) {
 	checksum, err := fingerprint(args)
 	if err != nil {
 		return 0, err
@@ -273,44 +232,25 @@ func insertImmutable(ctx context.Context, transaction *sql.Tx, uid string, paylo
 		return 0, err
 	}
 	if storedChecksum != checksum {
-		legacy, err := fingerprint(struct {
-			Payload    any
-			Parameters []any
-		}{Payload: payload, Parameters: args})
-		if err != nil {
-			return 0, err
-		}
-		if storedChecksum != legacy {
-			matched, err := matchesLegacyUsage(storedChecksum, payload, args)
-			if err != nil {
-				return 0, err
-			}
-			if !matched {
-				return 0, fmt.Errorf("%w: %q", observabilityapi.ErrConflictingReplay, uid)
-			}
-		}
+		return 0, fmt.Errorf("%w: %q", observability.ErrConflictingReplay, uid)
 	}
 	return id, nil
 }
 
-func matchesLegacyUsage(checksum string, payload any, args []any) (bool, error) {
-	usage, ok := payload.(observability.SpanUsage)
-	if !ok || usage.ProviderRequestID != "" || len(args) != 13 {
-		return false, nil
+func mergeAttributes(stored, completion string) (string, error) {
+	var base, extra map[string]string
+	if err := json.Unmarshal([]byte(stored), &base); err != nil {
+		return "", fmt.Errorf("decode stored span attributes: %w", err)
 	}
-	data, err := json.Marshal(usage)
+	if err := json.Unmarshal([]byte(completion), &extra); err != nil {
+		return "", fmt.Errorf("decode completion attributes: %w", err)
+	}
+	maps.Copy(base, extra)
+	merged, err := json.Marshal(base)
 	if err != nil {
-		return false, err
+		return "", fmt.Errorf("encode span attributes: %w", err)
 	}
-	data = []byte(strings.Replace(string(data), `"ProviderRequestID":"",`, "", 1))
-	legacy, err := fingerprint(struct {
-		Payload    json.RawMessage
-		Parameters []any
-	}{
-		Payload:    data,
-		Parameters: args[:len(args)-1],
-	})
-	return checksum == legacy, err
+	return string(merged), nil
 }
 
 func findSpan(ctx context.Context, transaction *sql.Tx, traceID int64, uid string) (int64, string, error) {

@@ -7,9 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
+	"github.com/anvh2/agentic-engineering/app/api/observability"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -25,7 +24,7 @@ func TestFailedPreflightIsTracedWithItsCauseInDuckDB(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{Tracer: recorder})
 	p := f.AddProject(t, "GOO", nil, map[string]string{"app/go.mod": "module example.com/x\n\ngo 1.26.11\n"})
 	f.StartIssue(t, p.IssueID, false)
-	f.WaitIssue(t, p.IssueID, workflowapi.PhaseFailed)
+	f.WaitIssue(t, p.IssueID, models.ExecutionPhaseFailed)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatal(err)
 	}

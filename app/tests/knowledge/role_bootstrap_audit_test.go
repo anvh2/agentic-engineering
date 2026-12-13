@@ -8,22 +8,20 @@ import (
 	"sort"
 	"testing"
 
-	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
-	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
-
+	teamapi "github.com/anvh2/agentic-engineering/app/api/team"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 )
 
-type auditStore struct{ roles map[string]string }
+type auditStore struct{}
 
-func (s auditStore) Roles(context.Context) (map[string]string, error) { return s.roles, nil }
-func (auditStore) GlobalKnowledge(context.Context, knowledgemodel.Kind) (map[string]string, error) {
+func (auditStore) Knowledge(context.Context, models.KnowledgeStatus) ([]models.Knowledge, error) {
 	return nil, nil
 }
-func (auditStore) KnowledgeSource(context.Context) (knowledgemodel.Source, error) {
-	return knowledgemodel.Source{}, nil
+func (auditStore) Settings(context.Context) (models.Settings, error) {
+	return models.Settings{}, nil
 }
 
 func TestBootstrapPayloadAudit(t *testing.T) {
@@ -36,11 +34,11 @@ func TestBootstrapPayloadAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	roles := map[string]string{}
+	roles := map[string]models.Role{}
 	for _, r := range roleDefs {
-		roles[r.Name] = r.Instructions
+		roles[r.Name] = models.Role{Name: r.Name, Instructions: r.Instructions}
 	}
-	builder := runtime.NewContextBuilder(auditStore{roles: roles}, knowledge.BuildKnowledgeContext)
+	builder := runtime.NewContextBuilder(auditStore{}, knowledge.BuildKnowledgeContext)
 	type row struct {
 		Mode, Role, Languages      string
 		RoleBytes, BootstrapBytes  int
@@ -53,20 +51,22 @@ func TestBootstrapPayloadAudit(t *testing.T) {
 	for _, manifestFirst := range []bool{false, true} {
 		for _, role := range []string{"Developer", "Reviewer"} {
 			for _, languages := range [][]string{{"go"}, {"go", "typescript"}} {
-				contextSource := runtimeapi.ExecutionContextSource{
-					Profile: teamapi.Profile{
-						ID:        "audit",
-						Name:      "Audit",
-						Role:      role,
-						Harness:   "CLAUDE",
-						Languages: languages,
+				contextSource := exemodels.ContextSource{
+					Agent: teamapi.Agent{
+						Agent: models.Agent{
+							ID:       1,
+							Name:     "Audit",
+							Harness:  models.HarnessClaude,
+							Metadata: models.AgentMetadata{Languages: languages},
+						},
+						Role: roles[role],
 					},
 					Task:          "Fix a failing Go test and update the TypeScript client",
 					Phase:         "implement",
 					KnowledgeRoot: root,
 					ManifestFirst: manifestFirst,
 				}
-				preview, err := builder.BuildExecutionContext(ctx, contextSource)
+				preview, err := builder.Build(ctx, contextSource)
 				if err != nil {
 					t.Fatal(err)
 				}

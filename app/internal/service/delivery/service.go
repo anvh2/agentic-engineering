@@ -8,9 +8,12 @@ import (
 
 	"github.com/go-logr/logr"
 
+	api "github.com/anvh2/agentic-engineering/app/api/delivery"
+	projectapi "github.com/anvh2/agentic-engineering/app/api/project"
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
-	"github.com/anvh2/agentic-engineering/app/internal/store"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 )
 
 const (
@@ -19,7 +22,36 @@ const (
 	maxPasses    = 64
 	eventWindow  = 100
 	historyEvent = 50
+	maxHistory   = 20
 )
+
+type Service interface {
+	Start() error
+	Close(ctx context.Context) error
+	Preview(ctx context.Context, handoff exemodels.DeliveryHandoff) (api.PlanView, error)
+	Prepare(ctx context.Context, handoff exemodels.DeliveryHandoff) error
+	Resume(ctx context.Context, attemptID int64) error
+	Retry(ctx context.Context, issueID, repositoryID, version int64) error
+	Current(ctx context.Context, projectID, issueID int64) (api.View, bool, error)
+	History(ctx context.Context, projectID, issueID int64, beforeAttempt, limit int) ([]api.View, error)
+	Project(ctx context.Context, projectID int64) ([]api.View, error)
+	Drive(ctx context.Context, deliveryID int64) error
+}
+
+type Store interface {
+	Project(ctx context.Context, id int64) (projectapi.Project, error)
+	SaveDeliveryPlan(ctx context.Context, plan api.Delivery) error
+	Delivery(ctx context.Context, id int64) (api.Delivery, error)
+	AttemptDelivery(ctx context.Context, attemptID int64) (api.Delivery, error)
+	IssueDelivery(ctx context.Context, issueID int64, attemptNumber int) (api.Delivery, error)
+	IssueDeliveries(ctx context.Context, issueID int64, beforeAttempt, limit int) ([]api.Delivery, error)
+	ProjectDeliveries(ctx context.Context, projectID int64) ([]api.Delivery, error)
+	OpenDeliveries(ctx context.Context) ([]api.Delivery, error)
+	ChangeRepository(ctx context.Context, change api.Change) (models.DeliveryRepository, error)
+	StartOperation(ctx context.Context, repositoryID int64, kind models.DeliveryOperationKind, intent models.DeliveryOperationData) (api.Operation, error)
+	FinishOperation(ctx context.Context, repositoryID int64, kind models.DeliveryOperationKind, status models.DeliveryOperationStatus, result *models.DeliveryOperationData, failure string) error
+	DeliveryEvents(ctx context.Context, deliveryID int64, limit int) ([]api.Event, error)
+}
 
 type Git interface {
 	VerifySnapshot(ctx context.Context, dir string, reviewed workspace.Reviewed) (string, error)
@@ -38,22 +70,22 @@ type Provider interface {
 }
 
 type Config struct {
-	Store       store.Deliveries
+	Store       Store
 	Git         Git
 	Provider    Provider
 	PatchDir    string
-	Notify      func(issueUID string)
+	Notify      func(issueID int64)
 	Log         logr.Logger
 	Parallelism int
 	Now         func() time.Time
 }
 
-type Service struct {
-	store       store.Deliveries
+type service struct {
+	store       Store
 	git         Git
 	provider    Provider
 	patchDir    string
-	notify      func(string)
+	notify      func(int64)
 	log         logr.Logger
 	parallelism int
 	now         func() time.Time
@@ -64,29 +96,32 @@ type Service struct {
 
 	mu      sync.Mutex
 	closed  bool
-	running map[string]bool
-	rerun   map[string]bool
-	locks   map[string]*repositoryLock
-	held    map[string]bool
+	running map[int64]bool
+	rerun   map[int64]bool
+	locks   map[int64]*repositoryLock
 }
 
-func New(ctx context.Context, cfg Config) (*Service, error) {
+type repositoryLock struct {
+	mu    sync.Mutex
+	users int
+}
+
+func New(ctx context.Context, cfg Config) (Service, error) {
 	if cfg.Store == nil || cfg.Git == nil || cfg.Provider == nil || cfg.PatchDir == "" {
 		return nil, errors.New("delivery service needs a store, git, provider and patch directory")
 	}
-	s := &Service{
+	s := &service{
 		store:       cfg.Store,
 		git:         cfg.Git,
 		provider:    cfg.Provider,
 		patchDir:    cfg.PatchDir,
 		notify:      cfg.Notify,
-		log:         cfg.Log.WithName("deliveries"),
+		log:         cfg.Log,
 		parallelism: cfg.Parallelism,
 		now:         cfg.Now,
-		running:     make(map[string]bool),
-		rerun:       make(map[string]bool),
-		locks:       make(map[string]*repositoryLock),
-		held:        make(map[string]bool),
+		running:     map[int64]bool{},
+		rerun:       map[int64]bool{},
+		locks:       map[int64]*repositoryLock{},
 	}
 	if s.parallelism <= 0 {
 		s.parallelism = DefaultParallelism
@@ -95,22 +130,26 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 		s.now = time.Now
 	}
 	if s.notify == nil {
-		s.notify = func(string) {}
+		s.notify = func(int64) {}
 	}
 	s.ctx, s.cancel = context.WithCancel(ctx)
 	return s, nil
 }
 
-func (s *Service) Start() error {
-	logger := s.log.WithName("Service.Start")
-	if err := s.Recover(s.ctx); err != nil {
-		logger.Error(err, "Recover")
+func (s *service) Start() error {
+	logger := s.log.WithName("Delivery.Start")
+	deliveries, err := s.store.OpenDeliveries(s.ctx)
+	if err != nil {
+		logger.Error(err, "Store.OpenDeliveries")
 		return err
+	}
+	for _, delivery := range deliveries {
+		s.kick(delivery.ID)
 	}
 	return nil
 }
 
-func (s *Service) Close(ctx context.Context) error {
+func (s *service) Close(ctx context.Context) error {
 	s.mu.Lock()
 	s.closed = true
 	s.mu.Unlock()
@@ -128,75 +167,45 @@ func (s *Service) Close(ctx context.Context) error {
 	}
 }
 
-func (s *Service) Hold(issueUIDs ...string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, uid := range issueUIDs {
-		s.held[uid] = true
-	}
-}
-
-func (s *Service) isHeld(issueUID string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.held[issueUID]
-}
-
-func (s *Service) Kick(groupUID string) {
+func (s *service) kick(deliveryID int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		return
 	}
-	if s.running[groupUID] {
-		s.rerun[groupUID] = true
+	if s.running[deliveryID] {
+		s.rerun[deliveryID] = true
 		return
 	}
-	s.running[groupUID] = true
+	s.running[deliveryID] = true
 	s.wg.Add(1)
-	go s.drive(groupUID)
+	go s.drive(deliveryID)
 }
 
-func (s *Service) drive(groupUID string) {
+func (s *service) drive(deliveryID int64) {
 	defer s.wg.Done()
 	for {
-		_ = s.Drive(s.ctx, groupUID)
+		if err := s.Drive(s.ctx, deliveryID); err != nil {
+			s.log.WithName("Delivery.drive").V(1).Info("delivery stopped", "delivery_id", deliveryID, "error", err.Error())
+		}
 		s.mu.Lock()
-		if !s.rerun[groupUID] || s.closed {
-			delete(s.running, groupUID)
-			delete(s.rerun, groupUID)
+		if !s.rerun[deliveryID] || s.closed {
+			delete(s.running, deliveryID)
+			delete(s.rerun, deliveryID)
 			s.mu.Unlock()
 			return
 		}
-		delete(s.rerun, groupUID)
+		delete(s.rerun, deliveryID)
 		s.mu.Unlock()
 	}
 }
 
-func (s *Service) Recover(ctx context.Context) error {
-	logger := s.log.WithName("Service.Recover")
-	groups, err := s.store.OpenDeliveries(ctx)
-	if err != nil {
-		logger.Error(err, "Store.OpenDeliveries")
-		return err
-	}
-	for _, group := range groups {
-		s.Kick(group.UID)
-	}
-	return nil
-}
-
-type repositoryLock struct {
-	mu    sync.Mutex
-	users int
-}
-
-func (s *Service) lockRepository(uid string) func() {
+func (s *service) lockRepository(id int64) func() {
 	s.mu.Lock()
-	entry := s.locks[uid]
+	entry := s.locks[id]
 	if entry == nil {
 		entry = &repositoryLock{}
-		s.locks[uid] = entry
+		s.locks[id] = entry
 	}
 	entry.users++
 	s.mu.Unlock()
@@ -208,7 +217,7 @@ func (s *Service) lockRepository(uid string) func() {
 		defer s.mu.Unlock()
 		entry.users--
 		if entry.users == 0 {
-			delete(s.locks, uid)
+			delete(s.locks, id)
 		}
 	}
 }

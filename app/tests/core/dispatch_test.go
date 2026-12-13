@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
 )
 
 func TestUnreadMessagesAreBoundedAndOnlyMarkedFetchedExplicitly(t *testing.T) {
@@ -15,16 +15,16 @@ func TestUnreadMessagesAreBoundedAndOnlyMarkedFetchedExplicitly(t *testing.T) {
 	ctx := context.Background()
 	var seqs []int64
 	for i := range 3 {
-		m, err := f.svc.PostHumanMessage(ctx, f.obj.ID, "codex-developer", fmt.Sprintf("note %d %s", i, strings.Repeat("x", 90)), fmt.Sprintf("k%d", i))
+		m, err := f.svc.PostHumanMessage(ctx, f.obj.IssueID, "codex-developer", fmt.Sprintf("note %d %s", i, strings.Repeat("x", 90)), fmt.Sprintf("k%d", i))
 		if err != nil {
 			t.Fatal(err)
 		}
-		seqs = append(seqs, m.Seq)
+		seqs = append(seqs, m.ID)
 	}
 	bodies := func(page collaborationapi.MessagePage) []int64 {
 		var out []int64
 		for _, m := range page.Messages {
-			out = append(out, m.Seq)
+			out = append(out, m.ID)
 		}
 		return out
 	}
@@ -38,19 +38,19 @@ func TestUnreadMessagesAreBoundedAndOnlyMarkedFetchedExplicitly(t *testing.T) {
 	}
 
 	full := read(0)
-	if !slices.Equal(bodies(full), seqs) || full.HasMore || full.NextAfter != seqs[2] {
-		t.Fatalf("unread = %v has_more=%v next=%d", bodies(full), full.HasMore, full.NextAfter)
+	if !slices.Equal(bodies(full), seqs) || full.HasMore || full.NextAfterID != seqs[2] {
+		t.Fatalf("unread = %v has_more=%v next=%d", bodies(full), full.HasMore, full.NextAfterID)
 	}
 	if again := read(0); !slices.Equal(bodies(again), seqs) {
 		t.Fatalf("reading moved the cursor: %v", bodies(again))
 	}
 
 	bounded := read(250)
-	if !slices.Equal(bodies(bounded), seqs[:2]) || !bounded.HasMore || bounded.NextAfter != seqs[1] {
-		t.Fatalf("bounded = %v has_more=%v next=%d", bodies(bounded), bounded.HasMore, bounded.NextAfter)
+	if !slices.Equal(bodies(bounded), seqs[:2]) || !bounded.HasMore || bounded.NextAfterID != seqs[1] {
+		t.Fatalf("bounded = %v has_more=%v next=%d", bodies(bounded), bounded.HasMore, bounded.NextAfterID)
 	}
 
-	if err := f.svc.MarkFetched(ctx, f.codex, bounded.NextAfter); err != nil {
+	if err := f.svc.MarkFetched(ctx, f.codex, bounded.NextAfterID); err != nil {
 		t.Fatal(err)
 	}
 	if rest := read(0); !slices.Equal(bodies(rest), seqs[2:]) {

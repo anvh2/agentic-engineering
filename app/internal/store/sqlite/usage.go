@@ -2,95 +2,54 @@ package sqlite
 
 import (
 	"context"
-
-	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
-
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	"database/sql"
+	"errors"
 
 	"gorm.io/gorm/clause"
 
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
+	api "github.com/anvh2/agentic-engineering/app/api/observability"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func (s *Store) turnUsage(ctx context.Context, turns []runtimeapi.TurnSummary) (map[string][]observabilityapi.TurnUsageSummary, error) {
-	usage := make(map[string][]observabilityapi.TurnUsageSummary, len(turns))
-	if len(turns) == 0 {
-		return usage, nil
-	}
-	ids := make([]string, len(turns))
-	for i, turn := range turns {
-		ids[i] = turn.TurnID
-	}
-	var rows []observability.Usage
-	err := observability.NewUsageQuerySet(ctx, s.orm).TurnIDIn(ids...).
-		OrderAscByTurnID().OrderAscByProvider().OrderAscByModel().All(&rows)
-	if err != nil {
-		return nil, err
-	}
-	for _, row := range rows {
-		usage[*row.TurnID] = append(usage[*row.TurnID], observabilityapi.TurnUsageSummary{
-			Provider: row.Provider, Model: row.Model,
-			UncachedInput: row.UncachedInput, CacheRead: row.CacheRead, CacheWrite: row.CacheWrite, Output: row.Output,
-			Reasoning: row.Reasoning, CostUSD: row.CostUSDEstimate, CostKind: row.CostKind,
-			PeakContext: row.PeakContext, Coverage: row.Coverage,
-		})
-	}
-	return usage, nil
-}
-
-func (s *Store) ObjectiveSpend(ctx context.Context, objectiveID string) (observabilityapi.SpendTotals, error) {
-	var totals observabilityapi.SpendTotals
-	err := s.queries.QueryRowContext(ctx, `SELECT
-		COALESCE(SUM(CASE WHEN u.cost_usd_estimate IS NOT NULL THEN CAST(ROUND(u.cost_usd_estimate * 1000000) AS INTEGER) END), 0),
-		COUNT(CASE WHEN u.cost_usd_estimate IS NOT NULL THEN 1 END),
-		COUNT(CASE WHEN u.cost_usd_estimate IS NULL THEN 1 END)
-		FROM usage u JOIN execution_turns t ON t.id = u.turn_id
-		JOIN execution_sessions se ON se.id = t.session_id
-		JOIN execution_participants p ON p.id = se.participant_id
-		WHERE p.generation = ?`, objectiveID).Scan(&totals.CostMicroUSD, &totals.ReportedRecords, &totals.UnreportedRecords)
-	if err != nil {
-		return totals, err
-	}
-	err = s.queries.QueryRowContext(ctx, `SELECT COUNT(*),
-		COUNT(CASE WHEN t.state <> 'RUNNING' AND (NOT EXISTS (SELECT 1 FROM usage r WHERE r.turn_id = t.id)
-			OR EXISTS (SELECT 1 FROM usage r WHERE r.turn_id = t.id AND r.coverage = 'PARTIAL')) THEN 1 END)
-		FROM execution_turns t JOIN execution_sessions se ON se.id = t.session_id
-		JOIN execution_participants p ON p.id = se.participant_id
-		WHERE p.generation = ?`, objectiveID).Scan(&totals.TurnsCounted, &totals.TurnsWithoutUsage)
-	return totals, err
-}
-
-func (s *Store) FindPreviousUsage(ctx context.Context, turnID, provider, model string) (string, error) {
-	var previous string
-	err := s.queries.QueryRowContext(ctx, `SELECT r.cumulative FROM usage r JOIN execution_turns t ON t.id = r.turn_id
-        WHERE t.session_id = (SELECT session_id FROM execution_turns WHERE id = ?) AND t.id <> ?
-        AND r.provider = ? AND r.model = ? AND r.cumulative <> '' ORDER BY t.seq DESC LIMIT 1`,
-		turnID, turnID, provider, model).Scan(&previous)
-	return previous, missing(err)
-}
-
-func (s *Store) InsertUsage(ctx context.Context, usage observability.Usage) error {
+func (s *Store) SaveUsage(ctx context.Context, usage models.Usage) error {
+	usage.ID = 0
 	return usage.Create(s.orm.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}))
 }
 
-func (s *Store) ListSessionUsage(ctx context.Context, turnID, provider, model string) ([]observability.Usage, error) {
-	rows, err := s.queries.QueryContext(ctx, `SELECT r.turn_id, r.uncached_input, r.cache_read, r.cache_write, r.output,
-        r.reasoning, r.cost_usd_estimate, r.cumulative, r.coverage FROM usage r JOIN execution_turns t ON t.id = r.turn_id
-        WHERE t.session_id = (SELECT session_id FROM execution_turns WHERE id = ?) AND t.id <> ?
-        AND t.seq < (SELECT seq FROM execution_turns WHERE id = ?) AND r.provider = ? AND r.model = ? ORDER BY t.seq`,
-		turnID, turnID, turnID, provider, model)
+func (s *Store) LastSessionCost(ctx context.Context, conversationID int64) (int64, error) {
+	var cost int64
+	err := s.db.QueryRowContext(ctx, `SELECT json_extract(u.metadata, '$.cumulative.cost_micro_usd') FROM usage u
+		JOIN messages m ON m.id = u.message_id
+		WHERE m.conversation_id = ? AND json_extract(u.metadata, '$.cumulative.cost_micro_usd') IS NOT NULL
+		ORDER BY m.id DESC LIMIT 1`, conversationID).Scan(&cost)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, store.ErrMissing
+	}
+	return cost, err
+}
+
+func (s *Store) SessionUsage(ctx context.Context, turnID int64, harness models.Harness, model string) ([]models.Usage, error) {
+	var usage []models.Usage
+	err := s.orm.WithContext(ctx).Raw(`SELECT r.* FROM usage r JOIN execution_turns t ON t.id = r.turn_id
+		WHERE t.session_id = (SELECT session_id FROM execution_turns WHERE id = ?1) AND t.id < ?1
+		AND r.harness = ?2 AND r.model = ?3 ORDER BY t.id`, turnID, harness, model).Scan(&usage).Error
+	return usage, err
+}
+
+func (s *Store) ExecutionSpend(ctx context.Context, executionID int64) (api.SpendTotals, error) {
+	var totals api.SpendTotals
+	err := s.db.QueryRowContext(ctx, `SELECT coalesce(sum(u.cost_micro_usd), 0),
+		count(u.cost_micro_usd), count(CASE WHEN u.cost_micro_usd IS NULL THEN 1 END)
+		FROM usage u JOIN execution_turns t ON t.id = u.turn_id JOIN execution_attempts a ON a.id = t.attempt_id
+		WHERE a.execution_id = ?`, executionID).Scan(&totals.CostMicroUSD, &totals.ReportedRecords, &totals.UnreportedRecords)
 	if err != nil {
-		return nil, err
+		return totals, err
 	}
-	var out []observability.Usage
-	for rows.Next() {
-		var r observability.Usage
-		if err := rows.Scan(&r.TurnID, &r.UncachedInput, &r.CacheRead, &r.CacheWrite, &r.Output, &r.Reasoning,
-			&r.CostUSDEstimate, &r.Cumulative, &r.Coverage); err != nil {
-			return nil, finishRows(rows, "close session usage rows", err)
-		}
-		r.Provider, r.Model = provider, model
-		out = append(out, r)
-	}
-	return out, finishRows(rows, "close session usage rows", rows.Err())
+	err = s.db.QueryRowContext(ctx, `SELECT count(*),
+		count(CASE WHEN t.status <> 'RUNNING' AND (NOT EXISTS (SELECT 1 FROM usage r WHERE r.turn_id = t.id)
+			OR EXISTS (SELECT 1 FROM usage r WHERE r.turn_id = t.id AND r.coverage = 'PARTIAL')) THEN 1 END)
+		FROM execution_turns t JOIN execution_attempts a ON a.id = t.attempt_id WHERE a.execution_id = ?`, executionID).
+		Scan(&totals.TurnsCounted, &totals.TurnsWithoutUsage)
+	return totals, err
 }

@@ -3,43 +3,40 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
+	"time"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
-	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
+	api "github.com/anvh2/agentic-engineering/app/api/team"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
-const (
-	sourceType = "SOURCE"
-	sourceName = "selected"
-)
-
-var knowledgeUpsert = clause.OnConflict{
-	Columns:   []clause.Column{{Name: "type"}, {Name: "name"}},
-	DoUpdates: clause.AssignmentColumns([]string{"content"}),
+func (s *Store) Knowledge(ctx context.Context, status models.KnowledgeStatus) ([]models.Knowledge, error) {
+	var documents []models.Knowledge
+	err := models.NewKnowledgeQuerySet(ctx, s.orm).StatusEq(status).OrderAscByName().All(&documents)
+	return documents, err
 }
 
-func (s *Store) GlobalKnowledge(ctx context.Context, kind knowledgemodel.Kind) (map[string]string, error) {
-	var records []knowledgemodel.Document
-	if err := knowledgemodel.NewDocumentQuerySet(ctx, s.orm).TypeEq(string(kind)).OrderAscByName().All(&records); err != nil {
-		return nil, err
-	}
-	documents := make(map[string]string, len(records))
-	for _, record := range records {
-		documents[record.Name] = record.Content
-	}
-	return documents, nil
-}
-
-func (s *Store) SaveGlobalKnowledge(ctx context.Context, kind knowledgemodel.Kind, documents map[string]string) error {
+func (s *Store) SaveKnowledge(ctx context.Context, status models.KnowledgeStatus, documents map[string]string) error {
 	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		db := bind(tx)
+		now := time.Now().UTC()
 		for name, content := range documents {
-			record := knowledgemodel.Document{Type: string(kind), Name: name, Content: content}
-			if err := record.Create(db.WithContext(ctx).Clauses(knowledgeUpsert)); err != nil {
+			var stored models.Knowledge
+			err := models.NewKnowledgeQuerySet(ctx, db).StatusEq(status).NameEq(name).One(&stored)
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				row := models.Knowledge{Name: name, Status: status, Content: content, CreatedAt: now, UpdatedAt: now}
+				if err := row.Create(db.WithContext(ctx)); err != nil {
+					return err
+				}
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			updater := models.NewKnowledgeQuerySet(ctx, db).IDEq(stored.ID).GetUpdater()
+			if err := updater.SetContent(content).SetUpdatedAt(now).Update(); err != nil {
 				return err
 			}
 		}
@@ -47,32 +44,23 @@ func (s *Store) SaveGlobalKnowledge(ctx context.Context, kind knowledgemodel.Kin
 	})
 }
 
-func (s *Store) DeleteGlobalKnowledge(ctx context.Context, kind knowledgemodel.Kind, name string) error {
-	return knowledgemodel.NewDocumentQuerySet(ctx, s.orm).TypeEq(string(kind)).NameEq(name).Delete()
+func (s *Store) DeleteKnowledge(ctx context.Context, status models.KnowledgeStatus, name string) error {
+	return models.NewKnowledgeQuerySet(ctx, s.orm).StatusEq(status).NameEq(name).Delete()
 }
 
-func (s *Store) KnowledgeSource(ctx context.Context) (knowledgemodel.Source, error) {
-	var record knowledgemodel.Document
-	err := knowledgemodel.NewDocumentQuerySet(ctx, s.orm).TypeEq(sourceType).NameEq(sourceName).One(&record)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return knowledgemodel.Source{}, nil
-	}
-	if err != nil {
-		return knowledgemodel.Source{}, err
-	}
-	var source knowledgemodel.Source
-	return source, json.Unmarshal([]byte(record.Content), &source)
-}
-
-func (s *Store) SaveKnowledgeSource(ctx context.Context, source knowledgemodel.Source) error {
-	return putKnowledgeSource(ctx, s.orm, source)
-}
-
-func putKnowledgeSource(ctx context.Context, db *gorm.DB, source knowledgemodel.Source) error {
-	content, err := json.Marshal(source)
-	if err != nil {
+func (s *Store) SaveKnowledgeSourceAndRoles(ctx context.Context, source models.KnowledgeSource, from api.RoleSource, definitions []api.RoleDefinition) (api.RoleSyncResult, error) {
+	result := api.RoleSyncResult{Conflicts: []string{}}
+	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		db := bind(tx)
+		_, err := updateSettings(ctx, db, func(settings *models.Settings) error {
+			settings.Metadata.KnowledgeSource = &source
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		result, err = syncRoles(ctx, db, from, definitions)
 		return err
-	}
-	record := knowledgemodel.Document{Type: sourceType, Name: sourceName, Content: string(content)}
-	return record.Create(db.WithContext(ctx).Clauses(knowledgeUpsert))
+	})
+	return result, err
 }

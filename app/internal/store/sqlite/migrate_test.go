@@ -10,8 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 )
 
 func upgradeFrom(t *testing.T, version int, seeds ...string) *sql.DB {
@@ -43,7 +41,7 @@ func upgradeFrom(t *testing.T, version int, seeds ...string) *sql.DB {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	upgraded, err := Open(ctx, path)
+	upgraded, err := openThrough(ctx, path, lastLegacyVersion)
 	if err != nil {
 		t.Fatalf("upgrade from %d: %v", version, err)
 	}
@@ -54,6 +52,8 @@ func upgradeFrom(t *testing.T, version int, seeds ...string) *sql.DB {
 	})
 	return upgraded
 }
+
+const lastLegacyVersion = 56
 
 func openThrough(ctx context.Context, path string, version int) (*sql.DB, error) {
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_txlock=immediate")
@@ -517,34 +517,6 @@ func TestUpgradeMovesTheAgentEffortOutOfItsProfileCopy(t *testing.T) {
 	}
 }
 
-func TestConversationsAndMessagesRefuseWhatTheirTypesDoNotAllow(t *testing.T) {
-	const at = `'2026-12-01T00:00:00Z'`
-	db := upgradeFrom(t, LatestVersion(),
-		`INSERT INTO issues(id, uid, title, created_at, updated_at, record) VALUES (1, 'i1', 'T', `+at+`, `+at+`, '{}')`,
-		`INSERT INTO conversations(ref_source, ref_id, created_at, updated_at) VALUES ('ISSUE', 'i1', `+at+`, `+at+`)`,
-		`INSERT INTO conversations(ref_source, ref_id, created_at, updated_at) VALUES ('HARNESS', 'CODEX', `+at+`, `+at+`)`)
-	for name, statement := range map[string]string{
-		"a reference to an issue that does not exist":  `INSERT INTO conversations(ref_source, ref_id, created_at, updated_at) VALUES ('ISSUE', 'gone', ` + at + `, ` + at + `)`,
-		"a second conversation of the same scope":      `INSERT INTO conversations(ref_source, ref_id, created_at, updated_at) VALUES ('ISSUE', 'i1', ` + at + `, ` + at + `)`,
-		"a harness that is not an enum value":          `INSERT INTO conversations(ref_source, ref_id, created_at, updated_at) VALUES ('HARNESS', 'Codex', ` + at + `, ` + at + `)`,
-		"a review without a verdict":                   `INSERT INTO messages(id, conversation_id, type, generation, from_username, body, body_sha256, idempotency_key, created_at) VALUES ('m1', 1, 'REVIEW', 'g', 'rev', 'b', 'x', 'k1', ` + at + `)`,
-		"mail with a verdict":                          `INSERT INTO messages(id, conversation_id, type, generation, from_username, body, body_sha256, idempotency_key, verdict, summary, verification, created_at) VALUES ('m2', 1, 'MAIL', 'g', 'dev', 'b', 'x', 'k2', 'APPROVED', 's', 'v', ` + at + `)`,
-		"mail without an idempotency key":              `INSERT INTO messages(id, conversation_id, type, generation, from_username, body, body_sha256, created_at) VALUES ('m3', 1, 'MAIL', 'g', 'dev', 'b', 'x', ` + at + `)`,
-		"a chat message in an issue conversation":      `INSERT INTO messages(conversation_id, type, from_username, body, created_at) VALUES (1, 'AGENT', 'Emma', 'b', ` + at + `)`,
-		"issue mail in a chat":                         `INSERT INTO messages(id, conversation_id, type, generation, from_username, body, body_sha256, idempotency_key, created_at) VALUES ('m4', 2, 'MAIL', 'g', 'dev', 'b', 'x', 'k4', ` + at + `)`,
-		"a usage record of neither a turn nor a reply": `INSERT INTO usage(provider, created_at) VALUES ('CLAUDE', ` + at + `)`,
-		"deleting an issue that has a conversation":    `DELETE FROM issues WHERE id = 1`,
-	} {
-		if _, err := db.Exec(statement); err == nil {
-			t.Errorf("the database accepted %s", name)
-		}
-	}
-	if _, err := db.Exec(`INSERT INTO messages(id, conversation_id, type, generation, from_username, body, body_sha256, idempotency_key, verdict, summary, verification, created_at)
-		VALUES ('m5', 1, 'REVIEW', 'g', 'rev', 'b', 'x', 'review-r1', 'APPROVED', 's', 'v', ` + at + `)`); err != nil {
-		t.Errorf("a review with its verdict was refused: %v", err)
-	}
-}
-
 func TestUpgradeKeepsTheOperationLedgerOnTheRepositoryDelivery(t *testing.T) {
 	const at = `'2026-12-01T00:00:00Z'`
 	db := upgradeFrom(t, 54,
@@ -577,10 +549,6 @@ func TestUpgradeKeepsTheOperationLedgerOnTheRepositoryDelivery(t *testing.T) {
 		if err := db.QueryRow(query).Scan(&got); err != nil || got != want {
 			t.Errorf("%s = %q, want %q (%v)", query, got, want, err)
 		}
-	}
-	pending, err := NewStore(db).PendingOperations(context.Background())
-	if err != nil || len(pending) != 1 || pending[0].Kind != delivery.CreatePullRequest {
-		t.Fatalf("an operation without an outcome must survive the upgrade: %+v, %v", pending, err)
 	}
 }
 

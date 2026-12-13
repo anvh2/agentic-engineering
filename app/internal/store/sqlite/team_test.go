@@ -2,248 +2,146 @@ package sqlite
 
 import (
 	"context"
-	"database/sql"
 	"errors"
-	"fmt"
-	"path/filepath"
-	"sync"
 	"testing"
 	"time"
 
-	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
-
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
-
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func reopenTeam(t *testing.T, path string, db *Store) *Store {
+func seedAgent(t *testing.T, db *Store, username string) models.Agent {
 	t.Helper()
-	if db != nil {
-		if err := db.Close(); err != nil {
+	ctx := context.Background()
+	roles, err := db.Roles(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var role models.Role
+	for _, candidate := range roles {
+		if candidate.Name == "Developer" {
+			role = candidate
+		}
+	}
+	if role.ID == 0 {
+		role = models.Role{Name: "Developer", Instructions: "build", Status: models.RoleStatusActive}
+		if role.ID, err = db.SaveRole(ctx, role); err != nil {
 			t.Fatal(err)
 		}
 	}
-	next, err := OpenStore(t.Context(), path, DefaultConfig())
-	if err != nil {
+	agent := models.Agent{Username: username, Name: username, RoleID: role.ID, Status: models.AgentStatusActive, Harness: models.HarnessCodex, Model: "gpt", Effort: "high"}
+	if agent.ID, err = db.SaveAgent(ctx, agent); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = next.Close() })
-	return next
+	return agent
 }
 
-func TestTeamEffortSurvivesReopenAndUpdates(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "team.sqlite")
-	db := reopenTeam(t, path, nil)
-	profile := teamapi.Profile{
-		ID:        "00000000-0000-4000-8000-000000000001",
-		Name:      "Developer",
-		Username:  "developer",
-		Role:      "Developer",
-		Harness:   "CLAUDE",
-		Model:     "claude-haiku-4-5",
-		Effort:    "high",
-		Languages: []string{"go"},
-	}
-	read := func() teamapi.Profile {
-		t.Helper()
-		got, err := db.TeamAgents(t.Context())
-		if err != nil || len(got) != 1 {
-			t.Fatalf("team: %+v %v", got, err)
-		}
-		return got[0]
-	}
-	if err := db.SaveTeamAgents(t.Context(), []teamapi.Profile{profile}); err != nil {
-		t.Fatal(err)
-	}
-	db = reopenTeam(t, path, db)
-	if got := read(); got.Effort != "high" || got.Model != "claude-haiku-4-5" || len(got.Languages) != 1 {
-		t.Fatalf("reopened profile: %+v", got)
-	}
-	profile.Effort = "low"
-	if err := db.SaveTeamAgents(t.Context(), []teamapi.Profile{profile}); err != nil {
-		t.Fatal(err)
-	}
-	if got := read(); got.Effort != "low" {
-		t.Fatalf("updated effort: %q", got.Effort)
-	}
-	profile.Effort = ""
-	if err := db.SaveTeamAgents(t.Context(), []teamapi.Profile{profile}); err != nil {
-		t.Fatal(err)
-	}
-	db = reopenTeam(t, path, db)
-	if got := read(); got.Effort != "" || got.Model != "claude-haiku-4-5" {
-		t.Fatalf("cleared effort: %+v", got)
-	}
-}
-
-func attributionStore(t *testing.T) (*sql.DB, *Store) {
-	t.Helper()
-	db, err := Open(context.Background(), filepath.Join(t.TempDir(), "attribution.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	for _, objective := range []string{"o1", "o2"} {
-		seedExecution(t, db, "ex-"+objective)
-		exec(t, db, "UPDATE executions SET generation = ? WHERE uid = ?", objective, "ex-"+objective)
-	}
-	return db, NewStore(db)
-}
-
-func saveAgent(t *testing.T, s *Store, uid, username string) {
-	t.Helper()
-	profile := teamapi.Profile{
-		ID:             uid,
-		Name:           username,
-		Username:       username,
-		Role:           "Developer",
-		Harness:        team.HarnessClaude,
-		Model:          "sonnet",
-		Effort:         "high",
-		Languages:      []string{"go"},
-		Assigned:       []string{},
-		AssignedGroups: []string{},
-	}
-	if err := s.SaveTeamAgents(context.Background(), []teamapi.Profile{profile}); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func insertParticipant(s *Store, id, objective, username, agentID string) error {
-	return s.Transaction(context.Background(), func(tx store.Tx) error {
-		participant := runtimeapi.ParticipantDetail{
-			ID:           id,
-			ObjectiveID:  objective,
-			ExecutionUID: "ex-" + objective,
-			Username:     username,
-			Agent:        "CLAUDE",
-			AgentID:      agentID,
-			Name:         username,
-			Role:         "Developer",
-			Duty:         runtimemodel.DutyAssignee,
-			Model:        "sonnet",
-			Workdir:      "/w",
-		}
-		return tx.InsertParticipant(context.Background(), participant, time.Now())
-	})
-}
-
-const (
-	annUID = "00000000-0000-4000-8000-0000000000a1"
-	bobUID = "00000000-0000-4000-8000-0000000000b2"
-)
-
-func TestTeamActivityCountsEveryTurnOfAnAgentsParticipants(t *testing.T) {
-	db, s := attributionStore(t)
-	saveAgent(t, s, annUID, "ann")
-	saveAgent(t, s, bobUID, "bob")
-	for _, p := range [][4]string{{"ann1", "o1", "ann", annUID}, {"ann2", "o2", "ann", annUID}, {"solo", "o1", "solo", ""}, {"bob1", "o2", "bob", bobUID}} {
-		if err := insertParticipant(s, p[0], p[1], p[2], p[3]); err != nil {
-			t.Fatal(err)
-		}
-	}
-	at := "'2026-12-01T00:00:00Z'"
-	for _, statement := range []string{
-		"INSERT INTO execution_sessions(id,participant_id,workdir,state,created_at) VALUES ('s1','ann1','/w','CLOSED'," + at + "),('s2','ann2','/w','ACTIVE'," + at + "),('s3','solo','/w','CLOSED'," + at + ")",
-		"INSERT INTO execution_turns(id,session_id,seq,trigger,prompt,state,started_at,ended_at) VALUES " +
-			"('t1','s1',1,'START','a','SUCCEEDED','2026-12-01T00:00:00Z','2026-12-01T00:02:00Z')," +
-			"('t2','s1',2,'HUMAN','b','INTERRUPTED','2026-12-01T00:03:00Z','2026-12-01T00:04:00Z')," +
-			"('t3','s2',1,'START','c','RUNNING','2026-12-01T00:05:00Z',NULL)," +
-			"('t4','s3',1,'START','d','SUCCEEDED','2026-12-01T00:09:00Z','2026-12-01T00:10:00Z')",
-	} {
-		exec(t, db, statement)
-	}
-	activity, err := s.TeamAgentActivity(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []teamapi.AgentActivity{{AgentID: annUID, Runs: 3, LastActive: "2026-12-01T00:05:00Z"}}
-	if fmt.Sprint(activity) != fmt.Sprint(want) {
-		t.Fatalf("activity = %+v, want %+v", activity, want)
-	}
-}
-
-func TestAgentDeletionAndParticipantsKeepAttributionWhole(t *testing.T) {
-	_, s := attributionStore(t)
+func TestAgentsKeepEffortAndMetadataAcrossUpdates(t *testing.T) {
 	ctx := context.Background()
-	saveAgent(t, s, annUID, "ann")
-	saveAgent(t, s, bobUID, "bob")
-	if err := insertParticipant(s, "ann1", "o1", "ann", annUID); err != nil {
+	db := openProjectStore(t)
+	agent := seedAgent(t, db, "dev")
+	agent.Effort = "xhigh"
+	agent.Metadata = models.AgentMetadata{KnowledgeRoot: "/knowledge", Languages: []string{"go"}, AssignedGroups: []string{"standards"}}
+	if _, err := db.SaveAgent(ctx, agent); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteTeamAgent(ctx, annUID); !errors.Is(err, store.ErrAgentReferenced) {
-		t.Fatalf("deleting an agent with a participant: %v", err)
+	agents, err := db.Agents(ctx, models.AgentStatusActive)
+	if err != nil || len(agents) != 1 {
+		t.Fatalf("agents = %v, %v", agents, err)
 	}
-	if err := s.DeleteTeamAgent(ctx, bobUID); err != nil {
-		t.Fatalf("deleting an unreferenced agent: %v", err)
+	got := agents[0]
+	if got.Effort != "xhigh" || got.Metadata.KnowledgeRoot != "/knowledge" || got.Role.Name != "Developer" || got.Role.Instructions != "build" {
+		t.Fatalf("agent = %+v", got)
 	}
-	if err := insertParticipant(s, "bob1", "o1", "bob", bobUID); !errors.Is(err, store.ErrMissing) {
-		t.Fatalf("a participant named a deleted agent: %v", err)
-	}
-	if err := insertParticipant(s, "solo", "o1", "solo", ""); err != nil {
-		t.Fatalf("a participant without a Team agent: %v", err)
+	if _, err := db.SaveAgent(ctx, models.Agent{ID: 404, Username: "x", Name: "x", RoleID: agent.RoleID, Status: models.AgentStatusActive, Harness: models.HarnessCodex}); !errors.Is(err, store.ErrMissing) {
+		t.Fatalf("saving a missing agent = %v", err)
 	}
 }
 
-func TestConcurrentAgentDeletionNeverOrphansAParticipant(t *testing.T) {
-	db, s := attributionStore(t)
+func TestAgentUsernamesAreUnique(t *testing.T) {
+	db := openProjectStore(t)
+	agent := seedAgent(t, db, "dev")
+	twin := agent
+	twin.ID = 0
+	if _, err := db.SaveAgent(context.Background(), twin); !errors.Is(err, store.ErrUsernameTaken) || !errors.Is(err, store.ErrStale) {
+		t.Fatalf("duplicate username = %v", err)
+	}
+}
+
+func TestDeactivatedAgentsListSeparatelyAndStayInactiveWhenSavedAgain(t *testing.T) {
 	ctx := context.Background()
-	kept, deleted := 0, 0
-	for i := range 40 {
-		uid := fmt.Sprintf("00000000-0000-4000-8000-%012d", i+1)
-		saveAgent(t, s, uid, fmt.Sprintf("agent%d", i))
-		var insertErr, deleteErr error
-		var wg sync.WaitGroup
-		wg.Add(2)
-		go func() {
-			defer wg.Done()
-			insertErr = insertParticipant(s, fmt.Sprintf("p%d", i), "o1", fmt.Sprintf("agent%d", i), uid)
-		}()
-		go func() {
-			defer wg.Done()
-			deleteErr = s.DeleteTeamAgent(ctx, uid)
-		}()
-		wg.Wait()
-		switch {
-		case insertErr == nil && errors.Is(deleteErr, store.ErrAgentReferenced):
-			kept++
-		case deleteErr == nil && errors.Is(insertErr, store.ErrMissing):
-			deleted++
-		default:
-			t.Fatalf("round %d: insert %v, delete %v", i, insertErr, deleteErr)
-		}
+	db := openProjectStore(t)
+	agent := seedAgent(t, db, "dev")
+	if err := db.SetAgentStatus(ctx, agent.ID, models.AgentStatusInactive); err != nil {
+		t.Fatal(err)
 	}
-	if n := count(t, db, `SELECT count(*) FROM execution_participants p WHERE p.agent_id <> '' AND NOT EXISTS (SELECT 1 FROM agents a WHERE a.uid = p.agent_id)`); n != 0 {
-		t.Fatalf("%d participants name a missing agent", n)
+	agent.Name = "renamed"
+	if _, err := db.SaveAgent(ctx, agent); err != nil {
+		t.Fatal(err)
 	}
-	t.Logf("participant first: %d, delete first: %d", kept, deleted)
+	active, err := db.Agents(ctx, models.AgentStatusActive)
+	if err != nil || len(active) != 0 {
+		t.Fatalf("active = %v, %v", active, err)
+	}
+	inactive, err := db.Agents(ctx, models.AgentStatusInactive)
+	if err != nil || len(inactive) != 1 || inactive[0].Name != "renamed" {
+		t.Fatalf("inactive = %v, %v", inactive, err)
+	}
+	if err := db.SetAgentStatus(ctx, 404, models.AgentStatusActive); !errors.Is(err, store.ErrMissing) {
+		t.Fatalf("missing agent = %v", err)
+	}
 }
 
-func TestDeactivatedAgentsStayInactiveWhenSavedAgain(t *testing.T) {
-	ctx := t.Context()
-	db := reopenTeam(t, filepath.Join(t.TempDir(), "team.sqlite"), nil)
-	const uid = "00000000-0000-4000-8000-000000000001"
-	saveAgent(t, db, uid, "andrew")
-	if err := db.SetTeamAgentActive(ctx, uid, false); err != nil {
+func TestAgentCannotLeaveOrBeDeletedWhileAnExecutionRuns(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	project := seedProject(t, db, "ONE")
+	agent := seedAgent(t, db, "dev")
+	seeded := seedTurn(t, db, project, agent, models.ExecutionPhaseRunning)
+	if err := db.SetAgentStatus(ctx, agent.ID, models.AgentStatusInactive); !errors.Is(err, store.ErrAgentBusy) {
+		t.Fatalf("deactivating a busy agent = %v", err)
+	}
+	if err := db.DeleteAgent(ctx, agent.ID); !errors.Is(err, store.ErrAgentBusy) {
+		t.Fatalf("deleting a busy agent = %v", err)
+	}
+	if _, err := db.db.ExecContext(ctx, `UPDATE executions SET phase = 'ACCEPTED', accepted_at = ? WHERE id = ?`, time.Now().UTC(), seeded.Execution); err != nil {
 		t.Fatal(err)
 	}
-	saveAgent(t, db, uid, "andrew")
-	active, err := db.TeamAgents(ctx)
+	if err := db.SetAgentStatus(ctx, agent.ID, models.AgentStatusInactive); err != nil {
+		t.Fatalf("deactivating an idle agent = %v", err)
+	}
+	if err := db.DeleteAgent(ctx, agent.ID); !errors.Is(err, store.ErrAgentReferenced) {
+		t.Fatalf("deleting an agent with work on record = %v", err)
+	}
+}
+
+func TestUnreferencedAgentsCanBeDeleted(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	agent := seedAgent(t, db, "dev")
+	if err := db.DeleteAgent(ctx, agent.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Agent(ctx, agent.ID); !errors.Is(err, store.ErrMissing) {
+		t.Fatalf("deleted agent = %v", err)
+	}
+	if err := db.DeleteAgent(ctx, agent.ID); !errors.Is(err, store.ErrMissing) {
+		t.Fatalf("deleting twice = %v", err)
+	}
+}
+
+func TestAgentActivityCountsEveryTurnOfAnAgentsParticipants(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	project := seedProject(t, db, "ONE")
+	busy, idle := seedAgent(t, db, "busy"), seedAgent(t, db, "idle")
+	seedTurn(t, db, project, busy, models.ExecutionPhaseAccepted)
+	seedTurn(t, db, project, busy, models.ExecutionPhaseFailed)
+	activity, err := db.AgentActivity(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	inactive, err := db.InactiveTeamAgents(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(active) != 0 || len(inactive) != 1 || inactive[0].ID != uid {
-		t.Fatalf("active = %+v, inactive = %+v", active, inactive)
+	if len(activity) != 1 || activity[0].AgentID != busy.ID || activity[0].Runs != 2 || activity[0].LastActive.IsZero() {
+		t.Fatalf("activity = %+v (idle agent %d must not appear)", activity, idle.ID)
 	}
 }

@@ -20,7 +20,7 @@ type Emitter func(context.Context, string, ...any)
 type IssueEvents struct {
 	emit    Emitter
 	mu      sync.Mutex
-	changed map[string]bool
+	changed map[int64]bool
 	signal  chan struct{}
 }
 
@@ -29,7 +29,7 @@ func StartIssueEvents(ctx context.Context, observers ...Emitter) (*IssueEvents, 
 	if len(observers) > 0 && observers[0] != nil {
 		emit = observers[0]
 	}
-	events := &IssueEvents{emit: emit, changed: make(map[string]bool), signal: make(chan struct{}, 1)}
+	events := &IssueEvents{emit: emit, changed: make(map[int64]bool), signal: make(chan struct{}, 1)}
 	eventCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go events.emitChanges(eventCtx, done)
@@ -39,7 +39,7 @@ func StartIssueEvents(ctx context.Context, observers ...Emitter) (*IssueEvents, 
 	}
 }
 
-func (e *IssueEvents) Notify(issueID string) {
+func (e *IssueEvents) Notify(issueID int64) {
 	e.mu.Lock()
 	e.changed[issueID] = true
 	e.mu.Unlock()

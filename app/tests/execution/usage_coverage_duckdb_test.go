@@ -8,13 +8,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/anvh2/agentic-engineering/app/api/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
-
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -27,8 +24,8 @@ func TestPartialUsageAgreesBetweenSQLiteAndDuckDB(t *testing.T) {
 	}
 	defer func() { _ = recorder.Close(context.Background()) }()
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: team.HarnessClaude,
-		ReviewerHarness: team.HarnessClaude,
+		AssigneeHarness: models.HarnessClaude,
+		ReviewerHarness: models.HarnessClaude,
 		Description:     testCriteria,
 		Tracer:          recorder,
 	})
@@ -54,9 +51,9 @@ func TestPartialUsageAgreesBetweenSQLiteAndDuckDB(t *testing.T) {
 		Raw:                  json.RawMessage(`null`),
 	}
 	f.AssigneeAdapter().Queue(f.Implement(change, complete))
-	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Claude), partial))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests(agent.Claude), partial))
 	f.Start(t)
-	view := f.Wait(t, workflowapi.PhaseInReview)
+	view := f.Wait(t, models.ExecutionPhaseInReview)
 
 	sqlite := map[bool]workflowapi.Usage{}
 	for _, run := range view.Runs {
@@ -86,10 +83,10 @@ func TestPartialUsageAgreesBetweenSQLiteAndDuckDB(t *testing.T) {
 	}
 	duck := map[bool][3]int64{}
 	for _, u := range detail.Usage {
-		if u.UncachedInputTokens == nil || u.CacheReadTokens == nil || u.CacheCreationTokens == nil {
+		if u.UncachedUncachedInput == nil || u.CacheReadTokens == nil || u.CacheCreationTokens == nil {
 			t.Fatalf("DuckDB usage lost counters: %+v", u)
 		}
-		duck[granularity[u.SpanUID] == "partial_turn"] = [3]int64{*u.UncachedInputTokens, *u.CacheReadTokens, *u.CacheCreationTokens}
+		duck[granularity[u.SpanUID] == "partial_turn"] = [3]int64{*u.UncachedUncachedInput, *u.CacheReadTokens, *u.CacheCreationTokens}
 		if granularity[u.SpanUID] == "partial_turn" && u.OutputTokens != nil {
 			t.Fatalf("unknown output became a value in DuckDB: %+v", u)
 		}

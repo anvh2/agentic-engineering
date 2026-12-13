@@ -10,69 +10,56 @@ import (
 	"strings"
 	"time"
 
+	observability "github.com/anvh2/agentic-engineering/app/api/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
-	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
+	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/environment"
-
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-
-	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
-
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
-
-	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
-func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase workflowapi.Phase, purpose, prompt, continued string) (result runtimeapi.TurnReport, resultErr error) {
-	logger := s.log.WithName("Service.turn").WithValues("issue_id", e.request.IssueID, "agent_id", p.profile.ID, "purpose", purpose)
-	var none runtimeapi.TurnReport
-	if err := s.progress(e, phase, fmt.Sprintf("%s: %s", p.profile.Name, purpose)); err != nil {
+func (s *service) turn(ctx context.Context, e *execution, m *member, detail, purpose, prompt, continued string) (result exemodels.TurnReport, resultErr error) {
+	logger := s.log.WithName("Workflow.turn").WithValues("issue_id", e.row.IssueID, "agent_id", m.agent.ID, "purpose", purpose)
+	var none exemodels.TurnReport
+	if err := s.progress(e, models.ExecutionPhaseRunning, detail); err != nil {
 		return none, err
 	}
 	trace := s.traceAttempt(e)
-	e.turnSeq++
-	turnKey := "turn:" + strconv.Itoa(e.turnSeq)
-	turnStarted := time.Now()
+	turnKey := s.turnKey(e)
 	turnParent := e.span
 	if turnParent == nil {
 		turnParent = e.runSpan
 	}
-	profile := s.launcher.Profile(ctx, p.profile.Harness)
-	turnSpan := trace.Start(turnParent, "AGENT", "agent.turn", observability.SourceAeRuntime, turnKey, map[string]string{
-		"phase": string(phase), "purpose": strings.ReplaceAll(purpose, " ", "_"), "duty": strings.ToUpper(string(p.duty)),
-		"harness": identifierOr(p.profile.Harness, "unknown"), "native_profile": string(profile),
-	})
+	profile := s.launcher.Profile(ctx, m.agent.Harness)
+	identity := map[string]string{
+		"phase": detail, "purpose": strings.ReplaceAll(purpose, " ", "_"), "duty": string(m.duty),
+		"harness": string(m.agent.Harness), "native_profile": string(profile), "turn_key": turnKey,
+		"agent": identifierOr(m.agent.Username, "unknown"), "role": identifierOr(m.agent.Role.Name, "unknown"),
+		"ordinal": strconv.Itoa(trace.Ordinal(turnKey)),
+	}
+	turnSpan := trace.Start(turnParent, turnSpanKind, "agent.turn", observability.SourceAeRuntime, turnKey, identity)
 	defer turnSpan.End(observability.SpanStatusFailed, map[string]string{"error_code": "FAILED"})
-	binary, model, err := s.harness(ctx, p.profile.Harness, p.profile.Model)
+	binary, model, err := s.harness(ctx, m.agent.Harness, m.agent.Model)
 	if err != nil {
 		logger.Error(err, "Harness")
-		s.recordModelRejection(e, p, err)
-		return none, fmt.Errorf("%s: %w", p.profile.Name, err)
+		return none, fmt.Errorf("%s: %w", m.agent.Name, err)
 	}
-	launch, err := s.launcher.Config(ctx, p.profile, binary.Kind, profile)
+	launch, err := s.launcher.Config(ctx, m.agent, binary.Kind, profile)
 	if err != nil {
-		logger.Error(err, "LaunchConfig")
-		return none, fmt.Errorf("%s: %w", p.profile.Name, err)
+		logger.Error(err, "Launcher.Config")
+		return none, fmt.Errorf("%s: %w", m.agent.Name, err)
 	}
-	budgetCap, err := s.budgetGate(ctx, e, trace, turnSpan, p.profile.Harness)
+	budgetCap, err := s.budgetGate(ctx, e, trace, turnSpan, m.agent.Harness)
 	if err != nil {
 		return none, err
 	}
-	simulated := binary.Simulated()
-	agentSnapshot := trace.Agent(p.profile.ID, p.profile.Role, p.profile.Harness)
 	dirs := make([]string, 0, len(e.checkouts))
 	for _, c := range e.checkouts {
 		if err := c.VerifyBinding(ctx); err != nil {
 			return none, fmt.Errorf("%w: %w", erp.IssueWorkspaceChanged, err)
 		}
-		if p.duty == runtimemodel.DutyAssignee && e.request.CommitPolicy == workmodel.NoCommits {
+		if m.duty == models.DutyAssignee && e.row.Metadata.Request.CommitPolicy == models.CommitPolicyNoCommits {
 			if err := c.VerifyNoCommits(ctx); err != nil {
 				return none, fmt.Errorf("%w: %w", erp.IssueCommitPolicy, err)
 			}
@@ -80,26 +67,31 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		dirs = append(dirs, c.Dir)
 	}
 	selectSpan := trace.Start(turnSpan, "KNOWLEDGE", "knowledge.select", observability.SourceAeRuntime, turnKey+":knowledge", nil)
-	knowledge, err := s.turnKnowledge(ctx, e, p, dirs, purpose)
+	preview, err := s.builder.Build(ctx, s.contextSource(e, m, purpose, s.manifestFirst(ctx)))
+	if err == nil {
+		err = preview.KnowledgeProblem
+	}
 	selectSpan.End(spanStatus(err), errorAttributes(err))
 	if err != nil {
-		logger.Error(err, "Knowledge")
-		return none, fmt.Errorf("%w: %s: %w", erp.KnowledgeFailed, p.profile.Name, err)
+		logger.Error(err, "ContextBuilder.Build")
+		return none, fmt.Errorf("%w: %s: %w", erp.KnowledgeFailed, m.agent.Name, err)
 	}
-	if knowledge.Release != nil {
+	if preview.Release != nil {
 		defer func() {
-			if err := knowledge.Release(); err != nil {
+			if err := preview.Release(); err != nil {
 				logger.Error(err, "Knowledge.Release")
 				resultErr = errors.Join(resultErr, fmt.Errorf("release knowledge: %w", err))
 			}
 		}()
 	}
-	s.mu.Lock()
-	comments := slices.Clone(e.pending[p.duty])
-	snap := e.contextSnapshots[p.duty]
-	s.mu.Unlock()
-	instructionText := instructions(e, p, knowledge, snap)
-	resumes := s.resumesSession(ctx, p, binary, launch, instructionText)
+	pending, err := s.pendingByDuty(ctx, e)
+	if err != nil {
+		return none, err
+	}
+	comments := pending[m.duty]
+	frozen := m.row.Metadata.Context
+	instructionText := m.row.Metadata.ContextText
+	resumes := s.resumesSession(ctx, m, binary, launch)
 	if continued != "" && resumes {
 		prompt = continued
 	}
@@ -109,200 +101,140 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 		prompt += text
 		parts = append(parts, newPromptPart(key, reason, text))
 	}
-	if knowledge.Directory != "" {
-		addDirs = append(addDirs, knowledge.Directory)
-		appendPart("knowledge_directory", "run-scoped on-demand knowledge location", "\n\nOn-demand knowledge is available for this turn in: "+knowledge.Directory+". The index lists the resolved file path of each document; open that path directly instead of listing or searching the directory.")
+	if preview.Directory != "" {
+		addDirs = append(addDirs, preview.Directory)
+		appendPart("knowledge_directory", "run-scoped on-demand knowledge location", "\n\nOn-demand knowledge is available for this turn in: "+preview.Directory+". The index lists the resolved file path of each document; open that path directly instead of listing or searching the directory.")
 	}
-
-	selected := snap
-	selected.LoadedDocuments = slices.Clone(knowledge.Loaded)
-	selected.AvailableDocuments = slices.Clone(knowledge.Available)
-	selected.KnowledgeIndex = knowledge.Index
-	if knowledge.Index != "" && knowledge.Index != snap.KnowledgeIndex {
-		appendPart("discovery_index_update", "the knowledge index changed since the session bootstrap", "\n\nCurrent on-demand discovery index (read only relevant documents):\n"+knowledge.Index)
+	if preview.KnowledgeIndex != "" && preview.KnowledgeIndex != frozen.KnowledgeIndex {
+		appendPart("discovery_index_update", "the knowledge index changed since the session bootstrap", "\n\nCurrent on-demand discovery index (read only relevant documents):\n"+preview.KnowledgeIndex)
 	}
 	if !resumes {
 		appendPart("objective_context", "the objective, for a native session that does not hold it yet", objectiveContext(e))
 	}
-	if text := environment.Prompt(p.searchPath, e.checkouts, e.request.Title, e.request.Description); text != "" {
+	request := e.row.Metadata.Request
+	if text := environment.Prompt(m.searchPath, e.checkouts, request.Title, request.Description); text != "" {
 		appendPart("environment_limits", "what the worktrees lack for their checks", text)
 	}
-	if profile == configuration.NativeProfileLean {
+	if profile == models.NativeProfileLean {
 		appendPart("lean_read_guidance", "scoped reads", "\n\nUse filtered CLI searches and scoped file ranges. Open only relevant on-demand knowledge.")
 	}
-	if e.view.Attempt > e.firstAttempt() {
+	if e.attempt.Number > e.firstAttempt() {
 		appendPart("recovery_checkpoint", "retry in existing worktrees: changed files and reviewed state only", recoveryPrompt(e))
 	}
 	if len(comments) > 0 {
 		bodies := make([]string, len(comments))
-		for i, m := range comments {
-			bodies[i] = m.Body
+		for i, message := range comments {
+			bodies[i] = message.Content
+			if message.ExecutionID != nil && *message.ExecutionID != e.row.ID {
+				bodies[i] = carriedNotice + message.Content
+			}
 		}
 		appendPart("director_messages", "Director messages pending for this duty", "\n\nDirector message(s) for you. Address them and reply with send_message to \"human\":\n- "+strings.Join(bodies, "\n- "))
 	}
-	fetched, err := s.unreadPart(ctx, e, p, purpose, comments, appendPart)
+	fetched, err := s.unreadPart(ctx, e, m, purpose, comments, appendPart)
 	if err != nil {
 		return none, err
 	}
 	access := agent.AccessImplement
-	if p.duty == runtimemodel.DutyReviewer {
+	if m.duty == models.DutyReviewer {
 		access = agent.AccessReview
 	}
 
-	var turnID string
-	meter := agent.NewContextMeter(knowledge.Index)
-	requests := newRequestTracer(turnSpan.EventOnce, agent.NewRequestLedger())
-	meter.Metrics.BootstrapBytes = len(instructionText)
-	meter.Metrics.PhasePromptBytes = len(prompt)
-	meter.Metrics.RoleBytes = len(snap.RoleInstructions)
-	meter.Metrics.KnowledgeBytes = len(snap.BootstrapContent)
-	meter.Metrics.IndexBytes = len(snap.KnowledgeIndex)
-	meter.Metrics.ConfigurationBytes = len(snap.EffectiveInstructions) - meter.Metrics.RoleBytes - meter.Metrics.KnowledgeBytes - meter.Metrics.IndexBytes
-	meter.Metrics.SelectedDocuments = len(selected.LoadedDocuments)
-	meter.Metrics.AvailableDocuments = len(selected.AvailableDocuments)
-	traceContext(trace, selectSpan, selected, meter.Metrics, true)
-	observer := agent.NewObserver(agent.Kind(p.profile.Harness))
+	observed := &turnObservation{
+		meter:     agent.NewContextMeter(preview.KnowledgeIndex),
+		requests:  newRequestTracer(turnSpan.EventOnce, agent.NewRequestLedger()),
+		observer:  agent.NewObserver(binary.Kind),
+		span:      turnSpan,
+		knowledge: selectSpan,
+		trace:     trace,
+		started:   time.Now(),
+		simulated: binary.Simulated(),
+		preview:   preview,
+		frozen:    frozen,
+		parts:     parts,
+	}
+	observed.prefill(instructionText, prompt)
+	traceContext(trace, selectSpan, preview, observed.meter.Metrics, true)
 	turnSpan.Event("effort.requested", map[string]string{
-		"configured_effort": identifierOr(p.profile.Effort, "default"),
-		"requested_effort":  identifierOr(p.profile.Effort, "default"),
+		"configured_effort": identifierOr(m.agent.Effort, "default"),
+		"requested_effort":  identifierOr(m.agent.Effort, "default"),
 		"effective_effort":  "UNAVAILABLE", "evidence": "AE_RUNTIME",
 	})
-	stopHeartbeat := s.startHeartbeat(ctx, e)
-	turnCtx, guard := guardTurn(ctx, agent.Kind(p.profile.Harness), s.limits)
-	turnRequest := runtimeapi.TurnRequest{
-		ParticipantID: p.id,
-		Trigger:       runtimeapi.TriggerHuman,
-		Prompt:        prompt,
-		Instructions:  instructionText,
-		Binary:        binary,
-		Access:        access,
-		AddDirs:       addDirs,
-		LeaseFiles:    e.leases,
-		Traceparent:   trace.Traceparent(turnSpan),
-		OnSession:     func(id string) { trace.BindSession(turnSpan, id) },
-		MaxBudgetUSD:  budgetCap,
-		Effort:        p.profile.Effort,
-		Launch:        launch,
-		Binding: runtimemodel.RunBinding{
-			ExecutionUID:      e.uid,
-			Attempt:           e.view.Attempt,
-			Purpose:           purpose,
-			AdditionalDirs:    slices.Clone(dirs[1:]),
-			KnowledgeRevision: knowledge.Revision,
-			Model:             model,
-			Effort:            p.profile.Effort,
-			AssignedGroups:    append([]string{}, p.profile.AssignedGroups...),
-		},
-		OnStart: func(id, sessionID string) error {
+	turnCtx, guard := guardTurn(ctx, binary.Kind, s.limits)
+	var turnID int64
+	turnRequest := exemodels.TurnRequest{
+		ParticipantID:  m.row.ID,
+		AttemptID:      e.attempt.ID,
+		Trigger:        triggerOf(purpose),
+		Prompt:         prompt,
+		Model:          model,
+		Effort:         m.agent.Effort,
+		AssignedGroups: slices.Clone(m.agent.Metadata.AssignedGroups),
+		Binary:         binary,
+		Access:         access,
+		AddDirs:        addDirs,
+		LeaseFiles:     e.leases,
+		Traceparent:    trace.Traceparent(turnSpan),
+		OnSession:      func(id string) { trace.BindSession(turnSpan, id) },
+		MaxBudgetUSD:   budgetCap,
+		Launch:         launch,
+		OnStart: func(id, _ int64) error {
 			turnID = id
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			run := workflowapi.Run{
-				TurnID:            id,
-				Attempt:           e.view.Attempt,
-				Context:           meter.Metrics,
-				Duty:              p.duty,
-				AgentID:           p.profile.ID,
-				AgentName:         p.profile.Name,
-				Harness:           p.profile.Harness,
-				Purpose:           purpose,
-				RequestedModel:    model,
-				ConfiguredEffort:  p.profile.Effort,
-				RequestedEffort:   p.profile.Effort,
-				EffortCheck:       agent.ModelUnavailable,
-				NativeProfile:     profile,
-				BinaryVersion:     binary.Version,
-				State:             "RUNNING",
-				StartedAt:         now(),
-				Usage:             []workflowapi.Usage{},
-				KnowledgeVersion:  knowledge.Version,
-				KnowledgeRevision: knowledge.Revision,
-			}
-			e.view.Runs = append(e.view.Runs, run)
-			s.recordLocked(e, "run", p.profile.Name, fmt.Sprintf("Started %s run on %s", purpose, p.profile.Harness))
-			return s.persistLocked(e)
+			s.notify(e.row.IssueID)
+			return nil
 		},
 		OnEvent: func(event agent.Event) error {
 			event = agent.DecodeEvent(event)
-			if event.Type == "context.launch" {
-				var launch struct {
-					Resumed  bool `json:"resumed"`
-					Injected int  `json:"injected"`
-				}
-				if json.Unmarshal(event.Raw, &launch) == nil {
-					meter.Metrics.Resumed = launch.Resumed
-					meter.Metrics.InjectedBootstrapBytes = launch.Injected
-					if !launch.Resumed {
-						meter.Metrics.InjectedDocuments = len(snap.LoadedDocuments)
-					}
-				}
-			}
-			if event.NativeID != "" {
-				trace.BindSession(turnSpan, event.NativeID)
-			}
-			if observed, ok := agent.ObservedModel(event); ok {
-				s.recordEffectiveModel(e, p, turnID, turnSpan, model, binary.Version, observed)
-			}
-			if observed, ok := agent.ObservedEffort(event); ok {
-				s.recordEffectiveEffort(e, p, turnID, turnSpan, p.profile.Effort, observed)
-			}
-			meter.Observe(event)
-			requests.observe(event)
-			s.mu.Lock()
-			for i := range e.view.Runs {
-				if e.view.Runs[i].TurnID == turnID {
-					e.view.Runs[i].Context = meter.Metrics
-				}
-			}
-			e.unsaved = true
-			s.mu.Unlock()
+			observed.observe(event)
+			s.checkRequested(ctx, e, m, turnSpan, turnID, model, binary.Version, event)
 			if event.Type == "context.launch" {
 				return nil
 			}
-			observations := observer.Observe(event)
+			observations := observed.observer.Observe(event)
 			guard.observe(event, observations)
-			payload, err := json.Marshal(append([]agent.Observation{}, observations...))
-			if err != nil {
-				return err
-			}
-			s.observed(e, p, turnID, event.Seq, observations)
-			entry := wfmodel.ExecutionEvent{
+			entry := models.ExecutionEvent{
 				TurnID:     turnID,
 				Sequence:   event.Seq,
 				Kind:       event.Type,
-				Payload:    string(payload),
-				OccurredAt: now(),
+				Payload:    observationsOf(observations),
+				OccurredAt: time.Now().UTC(),
 			}
-			eventCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), checkpointTimeout)
+			eventCtx, cancel := s.checkpointContext(ctx)
 			defer cancel()
-			return s.events.Enqueue(eventCtx, entry)
+			if err := s.events.Enqueue(eventCtx, entry); err != nil {
+				return err
+			}
+			if len(observations) > 0 {
+				s.notify(e.row.IssueID)
+			}
+			return nil
 		},
 		BeforeFinish: s.events.Flush,
 	}
 	report, err := s.turns.RunTurn(turnCtx, turnRequest)
-	stopHeartbeat()
 	stopped := guard.end()
 	if err != nil {
 		logger.Error(err, "Turns.RunTurn")
 	}
-	if report.State == "SUCCEEDED" || ctx.Err() != nil {
+	if report.Status == models.TurnStatusSucceeded || ctx.Err() != nil {
 		stopped = nil
 	}
 	if stopped != nil {
 		report.Error = stopped.Error()
-		limit := strings.ReplaceAll(stopped.limit, " ", "_")
-		turnSpan.Event("turn.limit", map[string]string{"limit": limit, "evidence": "AE_RUNTIME"})
+		turnSpan.Event("turn.limit", map[string]string{"limit": strings.ReplaceAll(stopped.limit, " ", "_"), "evidence": "AE_RUNTIME"})
 	}
-	err = errors.Join(err, s.finishRun(e, p, turnID, report, err))
-	turnState := report.State
-	if err != nil && turnState == "" {
-		turnState = "FAILED"
+	status := report.Status
+	if err != nil && status == "" {
+		status = models.TurnStatusFailed
 	}
-	s.traceTurnOutcome(ctx, e, trace, turnSpan, selectSpan, turnKey, turnID, agentSnapshot, string(phase), simulated, turnStarted, meter, requests, turnState,
-		turnContext{parts: parts, fingerprint: contextFingerprint(instructionText, prompt)}, selected, snap)
+	if note := commandTelemetryNote(m.agent.Name, report); note != "" && turnID != 0 {
+		s.notice(ctx, e, "telemetry-"+strconv.FormatInt(turnID, 10), note)
+	}
+	s.traceTurnOutcome(ctx, e, observed, turnID, status, contextFingerprint(instructionText, prompt))
+	s.notify(e.row.IssueID)
 
 	var captureErr error
-	if p.duty == runtimemodel.DutyAssignee {
+	if m.duty == models.DutyAssignee {
 		captureCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), captureTimeout)
 		defer cancel()
 		captureErr = s.capture(captureCtx, e)
@@ -310,152 +242,89 @@ func (s *Service) turn(ctx context.Context, e *execution, p *participant, phase 
 	if stopped != nil {
 		err = errors.Join(stopped, err)
 	}
-	if err == nil && report.State != "SUCCEEDED" {
+	if err == nil && report.Status != models.TurnStatusSucceeded {
 		failure := erp.IssueNativeRunFailed
-		switch {
-		case report.ModelRejected:
+		if report.ModelRejected {
 			failure = erp.IssueModelUnavailable
-		case report.BudgetReached:
+		} else if report.BudgetReached {
 			failure = erp.TurnBudgetReached
 		}
 		err = fmt.Errorf("%w: %s", failure, report.Error)
 	}
-	if err != nil && ctx.Err() == nil && report.State != "INTERRUPTED" {
-		s.settleDeliveries(ctx, p, comments, collmodel.MessageDeliveryFailed, turnID, PublicError(err).Error())
+	if err != nil && ctx.Err() == nil && report.Status != models.TurnStatusInterrupted && turnID != 0 {
+		s.settleDeliveries(ctx, m, comments, models.MessageDeliveryFailed, turnID, PublicError(err).Error())
 	}
 	if err != nil {
-		return report, fmt.Errorf("%s %s run did not succeed: %w", p.profile.Name, purpose, err)
+		return report, fmt.Errorf("%s %s run did not succeed: %w", m.agent.Name, purpose, err)
 	}
 	if fetched > 0 {
-		markCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), checkpointTimeout)
+		markCtx, cancel := s.checkpointContext(ctx)
 		defer cancel()
-		if markErr := s.mailbox.MarkFetched(markCtx, p.id, fetched); markErr != nil {
-			logger.Error(markErr, "MarkFetched")
+		if err := s.mailbox.MarkFetched(markCtx, m.row.ID, fetched); err != nil {
+			logger.Info("read cursor not advanced", "error", err.Error())
 		}
 	}
-	if len(comments) > 0 {
-		s.settleDeliveries(ctx, p, comments, collmodel.MessageDeliveryDelivered, turnID, "")
-		s.mu.Lock()
-		e.pending[p.duty] = e.pending[p.duty][len(comments):]
-		err = s.persistLocked(e)
-		s.mu.Unlock()
-	}
-	return report, errors.Join(captureErr, err)
+	s.settleDeliveries(ctx, m, comments, models.MessageDeliveryDelivered, turnID, "")
+	return report, captureErr
 }
 
-func (s *Service) recordEffectiveModel(e *execution, p *participant, turnID string, span *tracing.Span, requested, binaryVersion, observed string) {
-	check := agent.CheckModel(requested, observed)
-	s.mu.Lock()
-	for i := range e.view.Runs {
-		if e.view.Runs[i].TurnID == turnID {
-			e.view.Runs[i].EffectiveModel, e.view.Runs[i].ModelCheck = observed, check
+func (s *service) checkRequested(ctx context.Context, e *execution, m *member, span *tracing.Span, turnID int64, model, version string, event agent.Event) {
+	if observed, ok := agent.ObservedModel(event); ok {
+		check := agent.CheckModel(model, observed)
+		span.Event("model.effective", map[string]string{
+			"requested_model": identifierOr(model, "default"), "effective_model": identifierOr(observed, "unknown"),
+			"check": check, "binary_version": identifierOr(version, "unknown"), "evidence": "OBSERVED",
+		})
+		if check == agent.ModelMismatch {
+			s.notice(ctx, e, "model-"+strconv.FormatInt(turnID, 10), fmt.Sprintf("%s ran %s but %s was requested", m.agent.Name, observed, model))
 		}
 	}
-	if check == agent.ModelMismatch {
-		s.recordLocked(e, "model", "Runtime", fmt.Sprintf("%s ran %s but %s was requested", p.profile.Name, observed, requested))
-	}
-	s.mu.Unlock()
-	span.Event("model.effective", map[string]string{
-		"requested_model": identifierOr(requested, "default"), "effective_model": identifierOr(observed, "unknown"),
-		"check": check, "binary_version": identifierOr(binaryVersion, "unknown"), "evidence": "OBSERVED",
-	})
-}
-
-func (s *Service) recordEffectiveEffort(e *execution, p *participant, turnID string, span *tracing.Span, requested, observed string) {
-	check := agent.CheckEffort(requested, observed)
-	s.mu.Lock()
-	for i := range e.view.Runs {
-		if e.view.Runs[i].TurnID == turnID {
-			e.view.Runs[i].EffectiveEffort, e.view.Runs[i].EffortCheck = observed, check
+	if observed, ok := agent.ObservedEffort(event); ok {
+		check := agent.CheckEffort(m.agent.Effort, observed)
+		span.Event("effort.effective", map[string]string{
+			"requested_effort": identifierOr(m.agent.Effort, "default"), "effective_effort": observed,
+			"check": check, "evidence": "OBSERVED",
+		})
+		if check == agent.ModelMismatch {
+			s.notice(ctx, e, "effort-"+strconv.FormatInt(turnID, 10), fmt.Sprintf("%s ran effort %s but %s was requested", m.agent.Name, observed, m.agent.Effort))
 		}
-	}
-	if check == agent.ModelMismatch {
-		s.recordLocked(e, "effort", "Runtime", fmt.Sprintf("%s ran effort %s but %s was requested", p.profile.Name, observed, requested))
-	}
-	s.mu.Unlock()
-	span.Event("effort.effective", map[string]string{
-		"requested_effort": identifierOr(requested, "default"), "effective_effort": observed,
-		"check": check, "evidence": "OBSERVED",
-	})
-}
-
-func (s *Service) observed(e *execution, p *participant, turnID string, sequence int, observations []agent.Observation) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.appendObservations(e, p, turnID, sequence, now(), observations) {
-		s.changedLocked(e)
 	}
 }
 
-func (s *Service) appendObservations(e *execution, p *participant, turnID string, sequence int, at string, observations []agent.Observation) bool {
-	for i := range e.view.Runs {
-		if e.view.Runs[i].TurnID == turnID {
-			if sequence <= e.view.Runs[i].Events {
-				return false
-			}
-			e.view.Runs[i].Events = sequence
-			e.unsaved = true
-		}
+func observationsOf(observed []agent.Observation) []models.ExecutionObservation {
+	out := make([]models.ExecutionObservation, 0, len(observed))
+	for _, o := range observed {
+		out = append(out, models.ExecutionObservation{
+			Kind:           models.ObservationKind(strings.ToUpper(string(o.Kind))),
+			Tool:           o.Tool,
+			Command:        o.Command,
+			CommandUnknown: o.CommandUnknown,
+			Paths:          o.Paths,
+			ExitCode:       o.ExitCode,
+			Failed:         o.Failed,
+			Succeeded:      o.Succeeded,
+			Background:     o.Background,
+			Output:         o.Output,
+			Source:         o.Source,
+			BatchCall:      o.BatchCall,
+			BatchIndex:     o.BatchIndex,
+			BatchSize:      o.BatchSize,
+		})
 	}
-	for _, o := range observations {
-		if o.Kind == agent.ObservedCommand || (o.Kind == agent.ObservedDenied && o.Command != "") {
-			executed := workflowapi.Command{
-				TurnID:     turnID,
-				Duty:       p.duty,
-				AgentName:  p.profile.Name,
-				Command:    o.Command,
-				ExitCode:   o.ExitCode,
-				Failed:     o.Failed,
-				Succeeded:  o.Succeeded,
-				Background: o.Background,
-				Test:       o.Kind == agent.ObservedCommand && isTestCommand(o.Command),
-				Output:     o.Output,
-				At:         at,
-				Source:     o.Source,
-				BatchIndex: o.BatchIndex,
-				BatchSize:  o.BatchSize,
-			}
-			e.view.Commands = append(e.view.Commands, executed)
-			if over := len(e.view.Commands) - maxCommands; over > 0 {
-				e.view.Commands = slices.Delete(e.view.Commands, 0, over)
-			}
-		}
-		s.recordLocked(e, string(o.Kind), p.profile.Name, describe(o))
-		e.view.Activity[len(e.view.Activity)-1].At = at
-	}
-	return len(observations) > 0
+	return out
 }
 
-func (s *Service) finishRun(e *execution, p *participant, turnID string, report runtimeapi.TurnReport, runErr error) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	state, message := report.State, report.Error
-	if runErr != nil {
-		state, message = "FAILED", erp.IssueExecutionFailed.Error()
+func observeLaunch(metrics *agent.ContextMetrics, event agent.Event, injectedDocuments int) {
+	var launch struct {
+		Resumed  bool `json:"resumed"`
+		Injected int  `json:"injected"`
 	}
-	for i := range e.view.Runs {
-		run := &e.view.Runs[i]
-		if run.TurnID != turnID {
-			continue
-		}
-		run.State, run.Error, run.EndedAt = state, message, now()
-		if run.ModelCheck == "" {
-			run.ModelCheck = agent.ModelUnavailable
-		}
-		run.FinalText, run.ToolFailures = report.FinalText, report.ToolFailures
-		run.EvidencePath, run.EvidenceSHA256 = report.EvidencePath, report.EvidenceSHA256
-		run.NativeSessionID = report.NativeSessionID
-		run.Transport = report.Transport
-		run.CommandTelemetry, run.CommandTelemetryReason = report.CommandTelemetry, report.CommandTelemetryReason
-		run.CommandsReconciled = report.CommandsReconciled
+	if event.Type != "context.launch" || json.Unmarshal(event.Raw, &launch) != nil {
+		return
 	}
-	if note := commandTelemetryNote(p.profile.Name, report); note != "" {
-		s.recordLocked(e, "telemetry", "Runtime", note)
+	metrics.Resumed = launch.Resumed
+	metrics.InjectedBootstrapBytes = launch.Injected
+	if !launch.Resumed {
+		metrics.InjectedDocuments = injectedDocuments
 	}
-	text := "Run " + state
-	if message != "" {
-		text += ": " + message
-	}
-	s.recordLocked(e, "run", p.profile.Name, text)
-	return s.persistLocked(e)
 }

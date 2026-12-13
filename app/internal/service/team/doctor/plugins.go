@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 
-	doctorapi "github.com/anvh2/agentic-engineering/app/internal/service/team/doctor/api"
+	doctorapi "github.com/anvh2/agentic-engineering/app/api/team"
 )
 
 func DiscoverClaudePlugins(home string) doctorapi.PluginInventory {

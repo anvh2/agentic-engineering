@@ -3,201 +3,302 @@ package collaboration
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
-
+	api "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/ident"
-	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func (s *Service) SendMessage(ctx context.Context, p runtimeapi.Principal, in collaborationapi.SendMessageInput) (collaborationapi.Message, error) {
-	if err := validateBody(in.Body, collaborationapi.MaxMessageBytes, "message body"); err != nil {
-		return collaborationapi.Message{}, err
+func (s *service) SendMessage(ctx context.Context, principal executionapi.Principal, input api.SendMessageInput) (models.Message, error) {
+	logger := s.log.WithName("Collaboration.SendMessage")
+	if err := validateBody(input.Body, api.MaxMessageBytes, "message body"); err != nil {
+		return models.Message{}, err
 	}
-	if in.IdempotencyKey == "" || len(in.IdempotencyKey) > collaborationapi.MaxIdempotencyKeyBytes {
-		return collaborationapi.Message{}, erp.Invalidf("idempotency_key is required and at most %d bytes", collaborationapi.MaxIdempotencyKeyBytes)
+	if input.IdempotencyKey == "" || len(input.IdempotencyKey) > api.MaxIdempotencyKeyBytes {
+		return models.Message{}, erp.Invalidf("idempotency_key is required and at most %d bytes", api.MaxIdempotencyKeyBytes)
 	}
-	if strings.HasPrefix(in.IdempotencyKey, collmodel.HandoffKeyPrefix) {
-		return collaborationapi.Message{}, erp.Invalidf("an idempotency_key may not start with %q", collmodel.HandoffKeyPrefix)
+	if strings.HasPrefix(input.IdempotencyKey, api.HandoffKeyPrefix) || strings.HasPrefix(input.IdempotencyKey, api.ReviewKeyPrefix) {
+		return models.Message{}, erp.Invalidf("an idempotency_key may not start with %q or %q", api.HandoffKeyPrefix, api.ReviewKeyPrefix)
 	}
-	if in.To == p.Username {
-		return collaborationapi.Message{}, erp.Invalidf("cannot send a message to yourself")
+	if input.To == principal.Username {
+		return models.Message{}, erp.Invalidf("cannot send a message to yourself")
 	}
-	m, created, err := s.insertMessage(ctx, p.ObjectiveID, p.Username, &p, nil, in)
-	if err == nil && created {
-		s.notifyMessage(p.ObjectiveID)
+	_, err := s.store.LiveTurn(ctx, principal.TurnID)
+	if errors.Is(err, store.ErrMissing) {
+		return models.Message{}, erp.Unauthenticated
 	}
-	return m, s.translate(ctx, "send message", err)
+	if err != nil {
+		logger.Error(err, "Store.LiveTurn")
+		return models.Message{}, erp.Internal
+	}
+	if err := s.requireRecipient(ctx, principal.ExecutionID, input.To); err != nil {
+		return models.Message{}, err
+	}
+	conversation, err := s.store.ExecutionConversation(ctx, principal.ExecutionID)
+	if err != nil {
+		logger.Error(err, "Store.ExecutionConversation")
+		return models.Message{}, erp.Internal
+	}
+	message := models.Message{
+		ConversationID: conversation.ID,
+		ExecutionID:    &principal.ExecutionID,
+		AttemptID:      &principal.AttemptID,
+		TurnID:         &principal.TurnID,
+		Key:            &input.IdempotencyKey,
+		Checksum:       checksum(input.To, input.Body),
+		Type:           models.MessageTypeText,
+		SenderType:     models.SenderTypeAgent,
+		Sender:         principal.Username,
+		Recipient:      input.To,
+		Content:        input.Body,
+	}
+	stored, created, err := s.store.SaveMessage(ctx, message)
+	if errors.Is(err, store.ErrStale) {
+		return models.Message{}, erp.Conflictf("idempotency_key was already used with different content")
+	}
+	if err != nil {
+		logger.Error(err, "Store.SaveMessage")
+		return models.Message{}, erp.Internal
+	}
+	if created {
+		s.notifyMessage(principal.ExecutionID)
+	}
+	return stored, nil
 }
 
-func (s *Service) PostHumanMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string) (collaborationapi.Message, error) {
-	return s.postHumanMessage(ctx, objectiveID, to, body, idempotencyKey, nil)
-}
-
-func (s *Service) PostIssueMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string, binding store.MessageBinding) (collaborationapi.Message, error) {
-	return s.postHumanMessage(ctx, objectiveID, to, body, idempotencyKey, &binding)
-}
-
-func (s *Service) postHumanMessage(ctx context.Context, objectiveID, to, body, idempotencyKey string, binding *store.MessageBinding) (collaborationapi.Message, error) {
-	if err := validateBody(body, collaborationapi.MaxMessageBytes, "message body"); err != nil {
-		return collaborationapi.Message{}, err
+func (s *service) PostHumanMessage(ctx context.Context, issueID int64, to, body, key string) (models.Message, error) {
+	logger := s.log.WithName("Collaboration.PostHumanMessage")
+	if err := validateBody(body, api.MaxMessageBytes, "message body"); err != nil {
+		return models.Message{}, err
 	}
-	if idempotencyKey == "" {
-		var err error
-		idempotencyKey, err = ident.New("hum")
+	if key == "" {
+		generated, err := ident.New("hum")
 		if err != nil {
-			return collaborationapi.Message{}, err
+			logger.Error(err, "ident.New")
+			return models.Message{}, erp.Internal
 		}
+		key = generated
 	}
-	m, created, err := s.insertMessage(ctx, objectiveID, runtimemodel.UsernameHuman, nil, binding, collaborationapi.SendMessageInput{To: to, Body: body, IdempotencyKey: idempotencyKey})
-	if err == nil && created {
-		s.notifyMessage(objectiveID)
+	execution, err := s.store.ActiveExecution(ctx, issueID)
+	if errors.Is(err, store.ErrMissing) {
+		return models.Message{}, erp.Conflictf("the issue has no running execution to message")
 	}
-	return m, s.translate(ctx, "post human message", err)
+	if err != nil {
+		logger.Error(err, "Store.ActiveExecution")
+		return models.Message{}, erp.Internal
+	}
+	if err := s.requireRecipient(ctx, execution.ID, to); err != nil {
+		return models.Message{}, err
+	}
+	attempts, err := s.store.Attempts(ctx, execution.ID)
+	if err != nil {
+		logger.Error(err, "Store.Attempts")
+		return models.Message{}, erp.Internal
+	}
+	conversation, err := s.store.ExecutionConversation(ctx, execution.ID)
+	if err != nil {
+		logger.Error(err, "Store.ExecutionConversation")
+		return models.Message{}, erp.Internal
+	}
+	message := models.Message{
+		ConversationID: conversation.ID,
+		ExecutionID:    &execution.ID,
+		Key:            &key,
+		Checksum:       checksum(to, body),
+		Type:           models.MessageTypeText,
+		SenderType:     models.SenderTypeHuman,
+		Sender:         models.UsernameHuman,
+		Recipient:      to,
+		Content:        body,
+	}
+	if n := len(attempts); n > 0 {
+		message.AttemptID = &attempts[n-1].ID
+	}
+	stored, created, err := s.store.SaveMessage(ctx, message)
+	if errors.Is(err, store.ErrStale) {
+		return models.Message{}, erp.Conflictf("idempotency_key was already used with different content")
+	}
+	if err != nil {
+		logger.Error(err, "Store.SaveMessage")
+		return models.Message{}, erp.Internal
+	}
+	if created {
+		s.notifyMessage(execution.ID)
+	}
+	return stored, nil
 }
 
-func validateBody(v string, max int, what string) error {
-	if strings.TrimSpace(v) == "" {
+func (s *service) PostNotice(ctx context.Context, executionID, attemptID int64, key, body string) error {
+	logger := s.log.WithName("Collaboration.PostNotice")
+	conversation, err := s.store.ExecutionConversation(ctx, executionID)
+	if err != nil {
+		logger.Error(err, "Store.ExecutionConversation", "execution_id", executionID)
+		return erp.Internal
+	}
+	message := models.Message{
+		ConversationID: conversation.ID,
+		ExecutionID:    &executionID,
+		AttemptID:      &attemptID,
+		Key:            &key,
+		Checksum:       checksum(models.UsernameHuman, body),
+		Type:           models.MessageTypeText,
+		SenderType:     models.SenderTypeSystem,
+		Sender:         models.UsernameSystem,
+		Recipient:      models.UsernameHuman,
+		Content:        body,
+	}
+	_, created, err := s.store.SaveMessage(ctx, message)
+	if errors.Is(err, store.ErrStale) {
+		return nil
+	}
+	if err != nil {
+		logger.Error(err, "Store.SaveMessage", "execution_id", executionID)
+		return erp.Internal
+	}
+	if created {
+		s.notifyMessage(executionID)
+	}
+	return nil
+}
+
+func (s *service) ReadMessages(ctx context.Context, principal executionapi.Principal, afterID int64, limit int) (api.MessagePage, error) {
+	logger := s.log.WithName("Collaboration.ReadMessages")
+	if limit <= 0 {
+		limit = api.DefaultReadLimit
+	}
+	limit = min(limit, api.MaxReadLimit)
+	if afterID < api.AfterUnread {
+		return api.MessagePage{}, erp.Invalidf("after must be >= -1")
+	}
+	_, err := s.store.LiveTurn(ctx, principal.TurnID)
+	if errors.Is(err, store.ErrMissing) {
+		return api.MessagePage{}, erp.Unauthenticated
+	}
+	if err != nil {
+		logger.Error(err, "Store.LiveTurn")
+		return api.MessagePage{}, erp.Internal
+	}
+	if afterID == api.AfterUnread {
+		participant, err := s.store.Participant(ctx, principal.ParticipantID)
+		if err != nil {
+			logger.Error(err, "Store.Participant")
+			return api.MessagePage{}, erp.Internal
+		}
+		afterID = participant.ReadMessageID
+	}
+	page, err := s.inboxPage(ctx, principal.ExecutionID, principal.Username, afterID, limit, api.MaxReadPageBytes)
+	if err != nil {
+		logger.Error(err, "Store.Inbox")
+		return api.MessagePage{}, erp.Internal
+	}
+	if len(page.Messages) == 0 {
+		return page, nil
+	}
+	err = s.store.AdvanceReadCursor(ctx, principal.ParticipantID, page.NextAfterID)
+	if err != nil {
+		logger.Error(err, "Store.AdvanceReadCursor")
+		return api.MessagePage{}, erp.Internal
+	}
+	return page, nil
+}
+
+func (s *service) UnreadMessages(ctx context.Context, participantID int64, maxBytes int) (api.MessagePage, error) {
+	logger := s.log.WithName("Collaboration.UnreadMessages")
+	if maxBytes <= 0 || maxBytes > api.MaxReadPageBytes {
+		maxBytes = api.MaxReadPageBytes
+	}
+	participant, err := s.store.Participant(ctx, participantID)
+	if errors.Is(err, store.ErrMissing) {
+		return api.MessagePage{}, erp.NotFound
+	}
+	if err != nil {
+		logger.Error(err, "Store.Participant")
+		return api.MessagePage{}, erp.Internal
+	}
+	page, err := s.inboxPage(ctx, participant.ExecutionID, participant.Username, participant.ReadMessageID, api.DefaultReadLimit, maxBytes)
+	if err != nil {
+		logger.Error(err, "Store.Inbox")
+		return api.MessagePage{}, erp.Internal
+	}
+	return page, nil
+}
+
+func (s *service) MarkFetched(ctx context.Context, participantID, messageID int64) error {
+	logger := s.log.WithName("Collaboration.MarkFetched")
+	if messageID <= 0 {
+		return nil
+	}
+	err := s.store.AdvanceReadCursor(ctx, participantID, messageID)
+	if errors.Is(err, store.ErrMissing) {
+		return erp.NotFound
+	}
+	if err != nil {
+		logger.Error(err, "Store.AdvanceReadCursor")
+		return erp.Internal
+	}
+	return nil
+}
+
+func (s *service) inboxPage(ctx context.Context, executionID int64, username string, afterID int64, limit, maxBytes int) (api.MessagePage, error) {
+	page := api.MessagePage{Messages: []models.Message{}, NextAfterID: afterID}
+	messages, err := s.store.Inbox(ctx, executionID, username, afterID, limit+1)
+	if err != nil {
+		return page, err
+	}
+	if len(messages) > limit {
+		messages, page.HasMore = messages[:limit], true
+	}
+	bytes := 0
+	for i, message := range messages {
+		if bytes+len(message.Content) > maxBytes {
+			messages, page.HasMore = messages[:i], true
+			break
+		}
+		bytes += len(message.Content)
+	}
+	page.Messages = append(page.Messages, messages...)
+	if n := len(messages); n > 0 {
+		page.NextAfterID = messages[n-1].ID
+	}
+	return page, nil
+}
+
+func (s *service) requireRecipient(ctx context.Context, executionID int64, username string) error {
+	logger := s.log.WithName("Collaboration.requireRecipient")
+	if username == "" || username == models.UsernameHuman {
+		return nil
+	}
+	participants, err := s.store.Participants(ctx, executionID)
+	if err != nil {
+		logger.Error(err, "Store.Participants")
+		return erp.Internal
+	}
+	if !slices.ContainsFunc(participants, func(participant models.ExecutionParticipant) bool { return participant.Username == username }) {
+		return erp.NotFound
+	}
+	return nil
+}
+
+func validateBody(value string, limit int, what string) error {
+	if strings.TrimSpace(value) == "" {
 		return erp.Invalidf("%s is required", what)
 	}
-	if len(v) > max {
-		return erp.Invalidf("%s exceeds %d bytes", what, max)
+	if len(value) > limit {
+		return erp.Invalidf("%s exceeds %d bytes", what, limit)
 	}
-	if !utf8.ValidString(v) {
+	if !utf8.ValidString(value) {
 		return erp.Invalidf("%s must be valid UTF-8", what)
 	}
 	return nil
 }
 
-func (s *Service) insertMessage(ctx context.Context, objectiveID, from string, author *runtimeapi.Principal, binding *store.MessageBinding, in collaborationapi.SendMessageInput) (collaborationapi.Message, bool, error) {
-	digest := ident.SHA256(in.To + "\x00" + in.Body)
-	var out collaborationapi.Message
-	var created bool
-	err := s.tx(ctx, func(tx store.Tx) error {
-		if author != nil {
-			if err := s.live.RequireLiveTurn(ctx, tx, *author); err != nil {
-				return err
-			}
-		}
-		if in.To != "" && in.To != runtimemodel.UsernameHuman {
-			if err := tx.RequireRecipient(ctx, objectiveID, in.To); err != nil {
-				return err
-			}
-		}
-		if binding != nil {
-			original, err := tx.FindIssueMessageReplay(ctx, binding.IssueUID, in.IdempotencyKey)
-			if err == nil {
-				if original.Body != in.Body {
-					return erp.Conflictf("idempotency_key was already used with different content")
-				}
-				out = original
-				return nil
-			}
-			if !errors.Is(err, store.ErrMissing) {
-				return err
-			}
-		}
-		existing, previousDigest, err := tx.FindMessageReplay(ctx, objectiveID, from, in.IdempotencyKey)
-		if err == nil {
-			if previousDigest != digest {
-				return erp.Conflictf("idempotency_key was already used with different content")
-			}
-			out = existing
-			return nil
-		}
-		if !errors.Is(err, store.ErrMissing) {
-			return err
-		}
-		id, err := ident.New("msg")
-		if err != nil {
-			return err
-		}
-		out = collaborationapi.Message{
-			ID:          id,
-			ObjectiveID: objectiveID,
-			From:        from,
-			To:          in.To,
-			Body:        in.Body,
-			CreatedAt:   s.now(),
-		}
-		input := store.MessageInsert{
-			Message: out,
-			Digest:  digest,
-			Key:     in.IdempotencyKey,
-			Binding: binding,
-		}
-		if author != nil {
-			input.TurnID = &author.TurnID
-		}
-		out.Seq, err = tx.InsertMessage(ctx, input)
-		created = err == nil
-		return err
-	})
-	return out, created, err
-}
-
-func (s *Service) ReadMessages(ctx context.Context, p runtimeapi.Principal, after int64, limit int) (collaborationapi.MessagePage, error) {
-	if limit <= 0 {
-		limit = collaborationapi.DefaultReadLimit
-	}
-	if limit > collaborationapi.MaxReadLimit {
-		limit = collaborationapi.MaxReadLimit
-	}
-	if after < collaborationapi.AfterUnread {
-		return collaborationapi.MessagePage{}, erp.Invalidf("after must be >= -1")
-	}
-	page := collaborationapi.MessagePage{Messages: []collaborationapi.Message{}}
-	err := s.tx(ctx, func(tx store.Tx) error {
-		if err := s.live.RequireLiveTurn(ctx, tx, p); err != nil {
-			return err
-		}
-		if after == collaborationapi.AfterUnread {
-			var err error
-			after, err = tx.ReadCursor(ctx, p.ParticipantID)
-			if err != nil {
-				return err
-			}
-		}
-		messages, err := tx.ListInbox(ctx, p, after, limit+1)
-		if err != nil {
-			return err
-		}
-		if len(messages) > limit {
-			messages = messages[:limit]
-			page.HasMore = true
-		}
-		bytes := 0
-		for i, message := range messages {
-			if bytes+len(message.Body) > collaborationapi.MaxReadPageBytes {
-				messages = messages[:i]
-				page.HasMore = true
-				break
-			}
-			bytes += len(message.Body)
-		}
-		page.Messages = append(page.Messages, messages...)
-		page.NextAfter = after
-		if n := len(messages); n > 0 {
-			page.NextAfter = messages[n-1].Seq
-			return tx.AdvanceReadCursor(ctx, p.ParticipantID, page.NextAfter)
-		}
-		return nil
-	})
-	return page, s.translate(ctx, "read messages", err)
-}
-
-func (s *Service) ListMessages(ctx context.Context, objectiveID string, after int64, limit int) ([]collaborationapi.Message, error) {
-	if limit <= 0 || limit > 1000 {
-		limit = 1000
-	}
-	messages, err := s.store.ListMessages(ctx, objectiveID, after, limit)
-	return messages, s.translate(ctx, "list messages", err)
+func checksum(to, body string) *string {
+	digest := ident.SHA256(to + "\x00" + body)
+	return &digest
 }

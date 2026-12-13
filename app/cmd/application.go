@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sync"
 
+	configurationapi "github.com/anvh2/agentic-engineering/app/api/configuration"
+	doctorapi "github.com/anvh2/agentic-engineering/app/api/team"
 	"github.com/anvh2/agentic-engineering/app/config"
 	"github.com/anvh2/agentic-engineering/app/frontend"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
@@ -21,13 +23,11 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
 	"github.com/anvh2/agentic-engineering/app/internal/service/configuration"
-	configurationapi "github.com/anvh2/agentic-engineering/app/internal/service/configuration/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracer"
 	"github.com/anvh2/agentic-engineering/app/internal/service/project"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
-	doctorapi "github.com/anvh2/agentic-engineering/app/internal/service/team/doctor/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/work"
 	"github.com/go-logr/logr"
 	"github.com/wailsapp/wails/v2"
@@ -49,7 +49,7 @@ type application struct {
 	cfg     config.Config
 	log     logr.Logger
 	session *desktop.Session
-	chat    *chat.Service
+	chat    chat.Service
 	team    *nativeTeam
 
 	adapters    *acpadapter.Manager
@@ -93,6 +93,7 @@ func Run() error {
 	source := knowledge.NewSource(cache, git)
 	issueSources := desktop.IssueSources{
 		Issues:         app.readyIssues,
+		Records:        app.readyRecords,
 		Conversations:  app.readyConversations,
 		Previews:       app.readyPreviews,
 		Launcher:       app.readyLauncher,
@@ -111,7 +112,7 @@ func Run() error {
 		}, discovery.ListModels, managed.Install), app.environmentHealth, cfg.DataDir, cfg.CacheDir),
 		Knowledge:  desktop.NewKnowledgeSource(app.session, source, log),
 		Console:    desktop.NewHarnessConsole(app.session, app.chat, workspace.Current, workspace.Resolve),
-		Issues:     desktop.NewIssueRuntime(app.session, issueSources),
+		Issues:     desktop.NewIssueRuntime(app.session, issueSources, log),
 		Deliveries: desktop.NewDeliveryRuntime(app.session, app.readyDeliveries),
 		Tracer:     desktop.NewExecutionTracer(app.session, app.readyTracer),
 	}
@@ -143,7 +144,7 @@ func (a *application) start(ctx context.Context) {
 	}
 	a.issues = started
 	a.chat.UseHistory(started.collaboration.store)
-	a.chat.UsePreferences(started.agents.RoleSkillPreferences)
+	a.chat.UsePreferences(chat.RolePreferences(started.preferences))
 	a.session.Set(ctx)
 }
 
@@ -159,11 +160,23 @@ func (a *application) readyIssues() (desktop.IssueService, error) {
 	return nil, erp.NotReady
 }
 
-func (a *application) readyConversations() (*collaboration.Conversations, error) {
+func (a *application) readyRecords() (desktop.Records, error) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	if a.issues != nil {
-		return a.issues.conversations, nil
+		return a.issues.collaboration.store, nil
+	}
+	if a.startFailed {
+		return nil, erp.IssueExecutionFailed
+	}
+	return nil, erp.NotReady
+}
+
+func (a *application) readyConversations() (collaboration.Service, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.issues != nil {
+		return a.issues.collaboration.mailbox, nil
 	}
 	if a.startFailed {
 		return nil, erp.IssueExecutionFailed
@@ -195,7 +208,7 @@ func (a *application) readyLauncher() (*runtime.Launcher, error) {
 	return nil, erp.NotReady
 }
 
-func (a *application) readyProjects() (*project.Service, error) {
+func (a *application) readyProjects() (project.Service, error) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	if a.issues != nil {
@@ -207,7 +220,7 @@ func (a *application) readyProjects() (*project.Service, error) {
 	return nil, erp.NotReady
 }
 
-func (a *application) readyWork() (*work.Service, error) {
+func (a *application) readyWork() (work.Service, error) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	if a.issues != nil {
@@ -248,7 +261,7 @@ func (a *application) readyTracer() (desktop.TraceService, error) {
 	return tracer.New(reader, a.issues.service).WithHealth(telemetry.health, telemetry.pipeline), nil
 }
 
-func (a *application) readyTeam() (*team.Registry, error) {
+func (a *application) readyTeam() (team.Service, error) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	if a.issues == nil {
@@ -257,7 +270,7 @@ func (a *application) readyTeam() (*team.Registry, error) {
 	return a.issues.agents, nil
 }
 
-func (a *application) readySettings() (*configuration.Service, error) {
+func (a *application) readySettings() (configuration.Service, error) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	if a.issues == nil {
@@ -266,7 +279,7 @@ func (a *application) readySettings() (*configuration.Service, error) {
 	return a.issues.settings, nil
 }
 
-func (a *application) readyLibrary() (*knowledge.Library, error) {
+func (a *application) readyLibrary() (knowledge.Library, error) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	if a.issues == nil {

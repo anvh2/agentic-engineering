@@ -2,37 +2,95 @@ package observability
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"time"
+	"math"
 
-	"github.com/anvh2/agentic-engineering/app/internal/store"
+	"github.com/go-logr/logr"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	model "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
-type usageCounters struct {
-	UncachedInput *int64   `json:"uncached_input"`
-	CacheRead     *int64   `json:"cache_read"`
-	CacheWrite    *int64   `json:"cache_write"`
-	Output        *int64   `json:"output"`
-	Reasoning     *int64   `json:"reasoning"`
-	Cost          *float64 `json:"cost_usd"`
+type Service interface {
+	Report(ctx context.Context, turnID int64, report []agent.Usage) error
+	Lost(ctx context.Context, turnID int64, report []agent.Usage) error
 }
 
-func countersOf(u agent.Usage) usageCounters {
-	return usageCounters{
+type Store interface {
+	SaveUsage(ctx context.Context, usage models.Usage) error
+	SessionUsage(ctx context.Context, turnID int64, harness models.Harness, model string) ([]models.Usage, error)
+}
+
+type service struct {
+	store Store
+	log   logr.Logger
+}
+
+func New(store Store, log logr.Logger) Service {
+	return &service{store: store, log: log}
+}
+
+type claudeTotals struct {
+	confirmed bool
+	baseline  models.UsageCounters
+}
+
+func (s *service) Report(ctx context.Context, turnID int64, report []agent.Usage) error {
+	logger := s.log.WithName("Observability.Report").WithValues("turn_id", turnID)
+	var claude *claudeTotals
+	for _, u := range report {
+		if u.Provider == agent.Claude && u.SessionCumulative && u.Turn != nil {
+			base, err := s.sessionBaseline(ctx, turnID, u)
+			if err != nil {
+				logger.Error(err, "Store.SessionUsage")
+				return err
+			}
+			decided := confirmClaudeTotals(u, base)
+			claude = &decided
+			break
+		}
+	}
+	for _, u := range report {
+		err := s.record(ctx, turnID, u, claude)
+		if err != nil {
+			logger.Error(err, "record usage", "harness", u.Provider)
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *service) Lost(ctx context.Context, turnID int64, report []agent.Usage) error {
+	logger := s.log.WithName("Observability.Lost").WithValues("turn_id", turnID)
+	for _, u := range report {
+		err := s.record(ctx, turnID, u, nil)
+		if err != nil {
+			logger.Error(err, "record usage", "harness", u.Provider)
+			return err
+		}
+	}
+	return nil
+}
+
+func microUSD(cost *float64) *int64 {
+	if cost == nil {
+		return nil
+	}
+	n := int64(math.Round(*cost * 1e6))
+	return &n
+}
+
+func countersOf(u agent.Usage) models.UsageCounters {
+	return models.UsageCounters{
 		UncachedInput: u.UncachedInput,
 		CacheRead:     u.CacheRead,
 		CacheWrite:    u.CacheWrite,
 		Output:        u.Output,
 		Reasoning:     u.Reasoning,
-		Cost:          u.CostUSDEstimate,
+		CostMicroUSD:  microUSD(u.CostUSDEstimate),
 	}
 }
 
-func (c usageCounters) since(previous usageCounters) usageCounters {
+func since(c, previous models.UsageCounters) models.UsageCounters {
 	sub := func(now, then *int64) *int64 {
 		if now == nil || then == nil || *now < *then {
 			return nil
@@ -40,86 +98,43 @@ func (c usageCounters) since(previous usageCounters) usageCounters {
 		n := *now - *then
 		return &n
 	}
-	out := usageCounters{
+	return models.UsageCounters{
 		UncachedInput: sub(c.UncachedInput, previous.UncachedInput),
 		CacheRead:     sub(c.CacheRead, previous.CacheRead),
 		CacheWrite:    sub(c.CacheWrite, previous.CacheWrite),
 		Output:        sub(c.Output, previous.Output),
 		Reasoning:     sub(c.Reasoning, previous.Reasoning),
+		CostMicroUSD:  sub(c.CostMicroUSD, previous.CostMicroUSD),
 	}
-	if c.Cost != nil && previous.Cost != nil && *c.Cost >= *previous.Cost {
-		cost := max(*c.Cost-*previous.Cost, 0)
-		out.Cost = &cost
-	}
-	return out
 }
 
-func (c usageCounters) regressedFrom(previous usageCounters) bool {
+func regressedFrom(c, previous models.UsageCounters) bool {
 	down := func(now, then *int64) bool { return now != nil && then != nil && *now < *then }
 	return down(c.UncachedInput, previous.UncachedInput) || down(c.CacheRead, previous.CacheRead) ||
 		down(c.CacheWrite, previous.CacheWrite) || down(c.Output, previous.Output) || down(c.Reasoning, previous.Reasoning)
 }
 
-func RecordReport(ctx context.Context, tx store.Tx, turnID string, report []agent.Usage, now time.Time) error {
-	var claude *claudeTotals
-	for _, u := range report {
-		if u.Provider == agent.Claude && u.SessionCumulative && u.Turn != nil {
-			decided, err := confirmClaudeTotals(ctx, tx, turnID, u)
-			if err != nil {
-				return err
-			}
-			claude = &decided
-			break
-		}
-	}
-	for _, u := range report {
-		if err := recordUsage(ctx, tx, turnID, u, claude, now); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func RecordLost(ctx context.Context, tx store.Tx, turnID string, report []agent.Usage, now time.Time) error {
-	for _, usage := range report {
-		if err := recordUsage(ctx, tx, turnID, usage, nil, now); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-type claudeTotals struct {
-	confirmed bool
-	baseline  usageCounters
-}
-
-func confirmClaudeTotals(ctx context.Context, tx store.Tx, turnID string, u agent.Usage) (claudeTotals, error) {
-	base, err := sessionBaseline(ctx, tx, turnID, u)
-	if err != nil {
-		return claudeTotals{}, err
-	}
-	share, t := countersOf(u).since(base), u.Turn
+func confirmClaudeTotals(u agent.Usage, base models.UsageCounters) claudeTotals {
+	share, t := since(countersOf(u), base), u.Turn
 	confirmed := share.UncachedInput != nil && share.CacheRead != nil && share.CacheWrite != nil && share.Output != nil &&
 		*share.UncachedInput == t.UncachedInput && *share.CacheRead == t.CacheRead &&
 		*share.CacheWrite == t.CacheWrite && *share.Output == t.Output
-	return claudeTotals{confirmed: confirmed, baseline: base}, nil
+	return claudeTotals{confirmed: confirmed, baseline: base}
 }
 
-func sessionBaseline(ctx context.Context, tx store.Tx, turnID string, u agent.Usage) (usageCounters, error) {
-	rows, err := tx.ListSessionUsage(ctx, turnID, string(u.Provider), u.Model)
+func (s *service) sessionBaseline(ctx context.Context, turnID int64, u agent.Usage) (models.UsageCounters, error) {
+	rows, err := s.store.SessionUsage(ctx, turnID, models.Harness(u.Provider), u.Model)
 	if err != nil {
-		return usageCounters{}, err
+		return models.UsageCounters{}, err
 	}
 	zero := func() *int64 { var n int64; return &n }
-	cost := 0.0
-	base := usageCounters{
+	base := models.UsageCounters{
 		UncachedInput: zero(),
 		CacheRead:     zero(),
 		CacheWrite:    zero(),
 		Output:        zero(),
 		Reasoning:     zero(),
-		Cost:          &cost,
+		CostMicroUSD:  zero(),
 	}
 	add := func(sum **int64, v *int64) {
 		if *sum == nil || v == nil {
@@ -130,15 +145,11 @@ func sessionBaseline(ctx context.Context, tx store.Tx, turnID string, u agent.Us
 		*sum = &n
 	}
 	for _, r := range rows {
-		if r.Cumulative != "" {
-			var total usageCounters
-			if err := json.Unmarshal([]byte(r.Cumulative), &total); err != nil {
-				return usageCounters{}, err
-			}
-			base = total
+		if r.Metadata.Cumulative != nil {
+			base = *r.Metadata.Cumulative
 			continue
 		}
-		if r.Coverage == model.UsageCoveragePartial {
+		if r.Coverage == models.UsageCoveragePartial {
 			continue
 		}
 		add(&base.UncachedInput, r.UncachedInput)
@@ -146,95 +157,86 @@ func sessionBaseline(ctx context.Context, tx store.Tx, turnID string, u agent.Us
 		add(&base.CacheWrite, r.CacheWrite)
 		add(&base.Output, r.Output)
 		add(&base.Reasoning, r.Reasoning)
-		if base.Cost == nil || r.CostUSDEstimate == nil {
-			base.Cost = nil
-		} else {
-			sum := *base.Cost + *r.CostUSDEstimate
-			base.Cost = &sum
-		}
+		add(&base.CostMicroUSD, r.CostMicroUSD)
 	}
 	return base, nil
 }
 
-func recordUsage(ctx context.Context, tx store.Tx, turnID string, u agent.Usage, claude *claudeTotals, now time.Time) error {
+func (s *service) previousCumulative(ctx context.Context, turnID int64, u agent.Usage) (*models.UsageCounters, error) {
+	rows, err := s.store.SessionUsage(ctx, turnID, models.Harness(u.Provider), u.Model)
+	if err != nil {
+		return nil, err
+	}
+	for i := len(rows) - 1; i >= 0; i-- {
+		if rows[i].Metadata.Cumulative != nil {
+			return rows[i].Metadata.Cumulative, nil
+		}
+	}
+	return nil, nil
+}
+
+func (s *service) record(ctx context.Context, turnID int64, u agent.Usage, claude *claudeTotals) error {
 	share := countersOf(u)
-	cumulative := ""
-	coverage := model.UsageCoverageComplete
+	var cumulative *models.UsageCounters
+	coverage := models.UsageCoverageComplete
 	if u.Partial {
-		coverage = model.UsageCoveragePartial
+		coverage = models.UsageCoveragePartial
 	}
 	switch {
 	case u.Partial && !u.SessionCumulative:
 	case u.SessionCumulative && claude != nil:
-		encoded, err := json.Marshal(share)
-		if err != nil {
-			return err
-		}
+		total := share
 		switch {
 		case !claude.confirmed:
-			share, coverage = usageCounters{}, model.UsageCoveragePartial
+			share, coverage = models.UsageCounters{}, models.UsageCoveragePartial
 		case u.Turn != nil:
-			share = share.since(claude.baseline)
-			cumulative = string(encoded)
+			share = since(share, claude.baseline)
+			cumulative = &total
 		default:
-			base, err := sessionBaseline(ctx, tx, turnID, u)
+			base, err := s.sessionBaseline(ctx, turnID, u)
 			if err != nil {
 				return err
 			}
-			if share.regressedFrom(base) {
-				coverage = model.UsageCoveragePartial
+			if regressedFrom(share, base) {
+				coverage = models.UsageCoveragePartial
 			}
-			share, cumulative = share.since(base), string(encoded)
+			share, cumulative = since(share, base), &total
 		}
 		if t := u.Turn; t != nil {
 			share.UncachedInput, share.CacheRead, share.CacheWrite, share.Output = &t.UncachedInput, &t.CacheRead, &t.CacheWrite, &t.Output
 		}
 	case u.SessionCumulative:
-		encoded, err := json.Marshal(share)
+		total := share
+		cumulative = &total
+		previous, err := s.previousCumulative(ctx, turnID, u)
 		if err != nil {
 			return err
 		}
-		cumulative = string(encoded)
-		previous, err := tx.FindPreviousUsage(ctx, turnID, string(u.Provider), u.Model)
-		if err != nil && !errors.Is(err, store.ErrMissing) {
-			return err
-		}
-		if err == nil {
-			var before usageCounters
-			if err := json.Unmarshal([]byte(previous), &before); err != nil {
-				return err
+		if previous != nil {
+			if regressedFrom(share, *previous) {
+				coverage = models.UsageCoveragePartial
 			}
-			if share.regressedFrom(before) {
-				coverage = model.UsageCoveragePartial
-			}
-			share = share.since(before)
+			share = since(share, *previous)
 		}
 	}
-	kind := "UNKNOWN"
-	if share.Cost != nil {
-		kind = "PROVIDER_API_EQUIVALENT_ESTIMATE"
+	kind := models.UsageCostKindUnknown
+	if share.CostMicroUSD != nil {
+		kind = models.UsageCostKindEstimated
 	}
-	raw := string(u.Raw)
-	if raw == "" {
-		raw = "null"
-	}
-	usage := model.Usage{
+	return s.store.SaveUsage(ctx, models.Usage{
 		TurnID:               &turnID,
-		Provider:             string(u.Provider),
+		Harness:              models.Harness(u.Provider),
 		Model:                u.Model,
 		UncachedInput:        share.UncachedInput,
 		CacheRead:            share.CacheRead,
 		CacheWrite:           share.CacheWrite,
 		Output:               share.Output,
 		Reasoning:            share.Reasoning,
-		CostUSDEstimate:      share.Cost,
-		CostKind:             kind,
-		NormalizationVersion: u.NormalizationVersion,
-		Raw:                  raw,
-		Cumulative:           cumulative,
 		PeakContext:          u.PeakContext,
+		CostMicroUSD:         share.CostMicroUSD,
+		CostKind:             kind,
 		Coverage:             coverage,
-		CreatedAt:            now.Format(time.RFC3339Nano),
-	}
-	return tx.InsertUsage(ctx, usage)
+		NormalizationVersion: u.NormalizationVersion,
+		Metadata:             models.UsageMetadata{Cumulative: cumulative},
+	})
 }

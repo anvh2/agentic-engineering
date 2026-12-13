@@ -8,7 +8,8 @@ import { agentActivity, inactiveAgents } from "../services/team-registry";
 import type { Agent } from "../types";
 import { knowledgeForAgent, knowledgeDisplayName, knowledgeRoleName, knowledgeApplicable } from "../services/knowledge-source";
 import { PreviewExecutionContext } from "../wailsjs/go/cmd/IssueRuntime";
-import { runtime } from "../wailsjs/go/models";
+import type { models } from "../wailsjs/go/models";
+import { dbId } from "../services/views";
 import { nativeRuntime } from "../services/issue-runtime";
 import { roleReadOnly } from "../services/roles";
 function runtimeLines(name:Agent):string {
@@ -30,8 +31,17 @@ type SkillCandidate = {name:string;source:string;scope:string;path:string};
 type SkillInventory = {skills:SkillCandidate[];warnings:string[]};
 type DoctorBridge = {go?:{cmd?:{AgentConnection?:{DiscoverUserSkills(name:Agent):Promise<SkillInventory>}}}};
 type LaunchPreview={profile:string;fingerprint?:string;native:{skillOverrides?:Record<string,string>;alwaysLoadCollaborationTools?:boolean;codexConfig?:string[]};refusal?:string};
-type PreferenceBridge={PreviewRoleLaunch(harness:string,names:string[]):Promise<LaunchPreview>;WorkingRoleSkillPreferences(role:string,harness:string):Promise<string[]>;SaveWorkingRoleSkillPreferences(role:string,harness:string,names:string[]):Promise<void>};
+type StoredRole={id:number;name:string;metadata?:{skill_exclusions?:Record<string,string[]>}};
+type PreferenceBridge={PreviewRoleLaunch(harness:string,names:string[]):Promise<LaunchPreview>;ListRoles():Promise<StoredRole[]>;SaveRoleSkillExclusions(roleID:number,harness:string,names:string[]):Promise<void>};
 function preferenceBridge():PreferenceBridge|undefined{return (window as unknown as {go?:{cmd?:{IssueRuntime?:PreferenceBridge}}}).go?.cmd?.IssueRuntime;}
+async function storedRole(api:PreferenceBridge,name:string):Promise<StoredRole>{
+ const role=((await api.ListRoles())??[]).find(r=>r.name.toLowerCase()===name.toLowerCase());
+ if(!role)throw new Error("Role not saved");
+ return role;
+}
+async function storedExclusions(api:PreferenceBridge,name:string,harness:string):Promise<string[]>{
+ return (await storedRole(api,name)).metadata?.skill_exclusions?.[harness]??[];
+}
 const previewRequests=new WeakMap<HTMLElement,object>();
 const drafts=new WeakMap<HTMLElement,{role:string;harness:string;names:Set<string>;saved:Set<string>;busy:boolean}>();
 document.addEventListener("click",event=>{
@@ -91,7 +101,7 @@ async function refreshRoleSkills(root:HTMLElement,_force=false):Promise<void>{
  try{
   const api=preferenceBridge();
   const role=root.dataset.roleName||"";
-  const [discovered,stored]=await Promise.all([Promise.resolve().then(()=>native?.DiscoverSelectedWorkspaceSkills(harness)??null).catch(()=>null),api?.WorkingRoleSkillPreferences(role,harness.toUpperCase())??Promise.reject(new Error("Preferences unavailable"))]);
+  const [discovered,stored]=await Promise.all([Promise.resolve().then(()=>native?.DiscoverSelectedWorkspaceSkills(harness)??null).catch(()=>null),api?storedExclusions(api,role,harness.toUpperCase()):Promise.reject(new Error("Preferences unavailable"))]);
   const result:SkillInventory=discovered??{skills:[],warnings:["Skill discovery failed. Saved exclusions can still be removed; use Refresh to browse skills again."]};
   if(skillRequests.get(root)!==request||!root.isConnected)return;
   const esc=escapeHTML;
@@ -149,14 +159,14 @@ document.addEventListener("click",async event=>{
  const status=root.querySelector<HTMLElement>("[data-preference-status]");
  const api=preferenceBridge();
  if(!status)return;
- if(!api?.SaveWorkingRoleSkillPreferences){status.textContent="Save unavailable. Restart the updated desktop build.";return;}
+ if(!api?.SaveRoleSkillExclusions){status.textContent="Save unavailable. Restart the updated desktop build.";return;}
  event.preventDefault();
  draft.busy=true;
  const controls=Array.from(root.querySelectorAll<HTMLButtonElement|HTMLSelectElement>("[data-preference-save],[data-preference-reset],[data-skill-preference],[data-skill-harness],[data-skill-rescan],[data-cap-bulk],[data-exclusion-remove],[data-exclusion-clear]"));
  for(const control of controls)control.disabled=true;
  const submitted=[...draft.names].sort();
  status.textContent="Saving preferences…";
- try{await api.SaveWorkingRoleSkillPreferences(draft.role,draft.harness,submitted);const persisted=await api.WorkingRoleSkillPreferences(draft.role,draft.harness);draft.saved=new Set(persisted??[]);if(submitted.length!==draft.saved.size||submitted.some(name=>!draft.saved.has(name)))throw new Error("Persistence mismatch");status.textContent="Preferences saved. They apply from the role's next turn, which starts a new native session.";}
+ try{await api.SaveRoleSkillExclusions((await storedRole(api,draft.role)).id,draft.harness,submitted);const persisted=await storedExclusions(api,draft.role,draft.harness);draft.saved=new Set(persisted??[]);if(submitted.length!==draft.saved.size||submitted.some(name=>!draft.saved.has(name)))throw new Error("Persistence mismatch");status.textContent="Preferences saved. They apply from the role's next turn, which starts a new native session.";}
  catch{status.textContent="Save failed. Retry without leaving this role.";}
  finally{draft.busy=false;for(const control of controls)if(control.isConnected)control.disabled=false;const message=status.textContent;syncSkillDraft(root);status.textContent=message;}
 });
@@ -627,7 +637,7 @@ export function toggleKnowledgeGroup(target:Element,ctx:ViewContext):boolean {
  return true;
 }
 
-const contextPreviewCache = new Map<string, {loading?: boolean; error?: string; data?: runtime.ExecutionContextPreview}>();
+const contextPreviewCache = new Map<string, {loading?: boolean; error?: string; data?: models.ContextPreview}>();
 
 export function invalidateExecutionContextPreview(): void {
  contextPreviewCache.clear();
@@ -647,7 +657,7 @@ async function fetchExecutionContextPreview(agentId: string, projectId: string):
  const pending = {loading: true};
  contextPreviewCache.set(key, pending);
  try {
-  const data = await PreviewExecutionContext(agentId, projectId);
+  const data = await PreviewExecutionContext(dbId(agentId), dbId(projectId));
   if (contextPreviewCache.get(key) !== pending) return;
   contextPreviewCache.set(key, {data});
  } catch (error) {
@@ -676,30 +686,30 @@ function executionContextSection(agent: {id: string; name: string; role: string;
   return `<div class="team-section" data-execution-context-preview><div class="between"><h3>Execution Context Preview</h3><button data-refresh-context-preview="${esc(agent.id)}">↻ Retry</button></div><p class="team-note">${esc(entry.error)}</p></div>`;
  }
  const p = entry.data!;
- const globalDocs = Object.entries(p.globalDocuments ?? {});
- const projectKnowledge = Object.entries(p.projectKnowledge ?? {});
- const projectTools = Object.entries(p.projectTools ?? {}).filter(([, t]) => t.enabled);
- const projectEnvs = p.projectEnvironments ?? [];
+ const globalDocs = Object.entries(p.global_documents ?? {});
+ const projectKnowledge = Object.entries(p.project_knowledge ?? {});
+ const projectTools = Object.entries(p.project_tools ?? {}).filter(([, t]) => t.enabled);
+ const projectEnvs = p.project_environments ?? [];
  const assigned = p.assigned ?? [];
- const assignedGroups = p.assignedGroups ?? [];
- const loaded = p.loadedDocuments ?? [];
- const available = p.availableDocuments ?? [];
+ const assignedGroups = p.assigned_groups ?? [];
+ const loaded = p.loaded_documents ?? [];
+ const available = p.available_documents ?? [];
  return `<div class="team-section" data-execution-context-preview>
   <div class="between"><h3>Execution Context Preview</h3><div><small class="muted" style="margin-right:8px">Read-only · No agent run</small></div></div>
-  <p class="team-note">${esc(p.issueSpecificNote || "Configuration context only; issue-specific instructions are added when execution starts.")}</p>
-  <div class="team-library-row"><b>Global project</b>: ${esc(p.projectName || projectName)}</div>
-  <div class="team-library-row"><b>Knowledge source</b>: ${esc(p.knowledgeRoot || "Not configured")} · <b>Version</b>: ${esc(p.knowledgeVersion || "—")} (${esc(p.knowledgeStatus || "—")}) · <b>Revision</b>: <code>${esc(p.knowledgeRevision ? p.knowledgeRevision.slice(0, 12) : "—")}</code></div>
-  <div class="team-library-row"><b>Estimated token usage</b>: ${Number(p.estimatedTokens || 0).toLocaleString()} est. tokens <small class="muted">(size-derived bytes / 4; not actual provider usage)</small></div>
+  <p class="team-note">${esc(p.issue_specific_note || "Configuration context only; issue-specific instructions are added when execution starts.")}</p>
+  <div class="team-library-row"><b>Global project</b>: ${esc(p.project_name || projectName)}</div>
+  <div class="team-library-row"><b>Knowledge source</b>: ${esc(p.knowledge_root || "Not configured")} · <b>Version</b>: ${esc(p.knowledge_version || "—")} (${esc(p.knowledge_status || "—")}) · <b>Revision</b>: <code>${esc(p.knowledge_revision ? p.knowledge_revision.slice(0, 12) : "—")}</code></div>
+  <div class="team-library-row"><b>Estimated token usage</b>: ${Number(p.estimated_tokens || 0).toLocaleString()} est. tokens <small class="muted">(size-derived bytes / 4; not actual provider usage)</small></div>
   <div class="team-library-row"><b>Bootstrap documents (${loaded.length})</b>: ${loaded.length ? loaded.map(id => `<code>${esc(id)}</code>`).join(", ") : '<span class="team-note">None</span>'}</div>
   <div class="team-library-row"><b>Assigned knowledge</b>: ${assigned.length ? assigned.map(id => `<code>${esc(id)}</code>`).join(", ") : '<span class="team-note">None</span>'} · <b>Groups</b>: ${assignedGroups.length ? assignedGroups.map(id => `<code>${esc(id)}</code>`).join(", ") : '<span class="team-note">None</span>'} · <b>Available on-demand</b>: ${available.length}</div>
-  <details style="margin-top:10px"><summary>Role instructions (${esc(p.role || "None")})</summary><pre style="white-space:pre-wrap;font-size:12px;background:var(--raised);padding:10px;border-radius:6px">${esc(p.roleInstructions || "No role instructions recorded in SQLite.")}</pre></details>
+  <details style="margin-top:10px"><summary>Role instructions (${esc(p.role || "None")})</summary><pre style="white-space:pre-wrap;font-size:12px;background:var(--raised);padding:10px;border-radius:6px">${esc(p.role_instructions || "No role instructions recorded in SQLite.")}</pre></details>
   <details style="margin-top:8px"><summary>Global Knowledge (${globalDocs.length} approved documents; drafts excluded)</summary>${globalDocs.length ? globalDocs.map(([name, content]) => `<div style="margin:6px 0"><b>${esc(name)}</b><pre style="white-space:pre-wrap;font-size:12px;background:var(--raised);padding:8px;border-radius:6px">${esc(content)}</pre></div>`).join("") : '<p class="team-note">No global knowledge documents.</p>'}</details>
-  <details style="margin-top:8px"><summary>Project Configuration (${esc(p.projectName || "None")})</summary>${p.projectId ? `
-    <p class="team-note">Profile: ${esc(p.projectProfile?.application || "—")} · Languages: ${esc(p.projectProfile?.languages || "—")} · Frameworks: ${esc(p.projectProfile?.frameworks || "—")}</p>
-    ${p.projectProfile?.instructions ? `<pre style="white-space:pre-wrap;font-size:12px;background:var(--raised);padding:8px;border-radius:6px">${esc(p.projectProfile.instructions)}</pre>` : ""}
+  <details style="margin-top:8px"><summary>Project Configuration (${esc(p.project_name || "None")})</summary>${p.project_id ? `
+    <p class="team-note">Profile: ${esc(p.project_profile?.application || "—")} · Languages: ${esc(p.project_profile?.languages || "—")} · Frameworks: ${esc(p.project_profile?.frameworks || "—")}</p>
+    ${p.project_profile?.instructions ? `<pre style="white-space:pre-wrap;font-size:12px;background:var(--raised);padding:8px;border-radius:6px">${esc(p.project_profile.instructions)}</pre>` : ""}
     <p class="team-note">Enabled tools: ${projectTools.length ? projectTools.map(([n]) => esc(n)).join(", ") : "None"} · Environments: ${projectEnvs.length ? projectEnvs.map(e => esc(e.name)).join(", ") : "None"} · Project knowledge: ${projectKnowledge.length}</p>
   ` : '<p class="team-note">No project selected globally.</p>'}</details>
-  <details open style="margin-top:10px"><summary>Effective instructions (digest: <code>${esc((p.contextDigest || "").slice(0, 12))}</code>)</summary><pre style="white-space:pre-wrap;font-size:12px;background:var(--raised);padding:10px;border-radius:6px;max-height:320px;overflow:auto">${esc(p.effectiveInstructions || "No instructions composed.")}</pre></details>
+  <details open style="margin-top:10px"><summary>Effective instructions (digest: <code>${esc((p.context_digest || "").slice(0, 12))}</code>)</summary><pre style="white-space:pre-wrap;font-size:12px;background:var(--raised);padding:10px;border-radius:6px;max-height:320px;overflow:auto">${esc(p.effective_instructions || "No instructions composed.")}</pre></details>
  </div>`;
 }
 

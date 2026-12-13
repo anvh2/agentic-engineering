@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 )
 
 func TestEnvironmentPreflightRejectsUnsupportedNodeBeforeInference(t *testing.T) {
@@ -96,7 +96,7 @@ func TestManifestsAreReadOnlyFromRegularFilesOfTheWorktree(t *testing.T) {
 						}
 						return
 					}
-					if failure := runtimeapi.AsPreflightError(err); failure == nil || failure.Code != runtimeapi.CodeManifestUnreadable {
+					if failure := exemodels.AsPreflightError(err); failure == nil || failure.Code != exemodels.CodeManifestUnreadable {
 						t.Fatalf("environmentCheck = %v, want an unreadable manifest", err)
 					}
 				case <-time.After(20 * time.Second):
@@ -197,8 +197,8 @@ func TestGoToolchainFollowsTheModuleAndUsesACachedToolchain(t *testing.T) {
 	tools := fakeTools(t, map[string]string{"go": goSelection})
 
 	err := Check(context.Background(), dir, tools, 5*time.Second)
-	failure := runtimeapi.AsPreflightError(err)
-	if failure == nil || failure.Code != runtimeapi.CodeGoToolchainMissing || failure.Path != "app" {
+	failure := exemodels.AsPreflightError(err)
+	if failure == nil || failure.Code != exemodels.CodeGoToolchainMissing || failure.Path != "app" {
 		t.Fatalf("uncached toolchain = %#v (%v)", failure, err)
 	}
 	for _, want := range []string{"1.26.11", "1.25.10", "GOTOOLCHAIN=go1.26.11"} {
@@ -220,8 +220,8 @@ func TestGoVersionBelowTheModuleIsReportedWhenSelectionIsPinnedLocal(t *testing.
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"go.mod": "module x\n\ngo 1.26.11\n"})
 	tools := fakeTools(t, map[string]string{"go": `echo "go version go1.25.10 darwin/arm64"`})
-	failure := runtimeapi.AsPreflightError(Check(context.Background(), dir, tools, 5*time.Second))
-	if failure == nil || failure.Code != runtimeapi.CodeGoVersion || failure.Key != "go.version" {
+	failure := exemodels.AsPreflightError(Check(context.Background(), dir, tools, 5*time.Second))
+	if failure == nil || failure.Code != exemodels.CodeGoVersion || failure.Key != "go.version" {
 		t.Fatalf("failure = %#v", failure)
 	}
 }
@@ -231,8 +231,8 @@ func TestMissingRequiredToolIsActionableAndSanitized(t *testing.T) {
 	writeFiles(t, dir, map[string]string{"web/package.json": "{}"})
 	tools := fakeTools(t, map[string]string{"node": "echo v22.14.0"})
 	err := Check(context.Background(), dir, tools, 5*time.Second)
-	failure := runtimeapi.AsPreflightError(err)
-	if failure == nil || failure.Code != runtimeapi.CodeToolMissing || failure.Key != "executable.npm" || failure.Path != "web" {
+	failure := exemodels.AsPreflightError(err)
+	if failure == nil || failure.Code != exemodels.CodeToolMissing || failure.Key != "executable.npm" || failure.Path != "web" {
 		t.Fatalf("failure = %#v (%v)", failure, err)
 	}
 	if failure.Remediation == "" || strings.Contains(failure.Report(), dir) {
@@ -269,23 +269,23 @@ func TestOptionalProjectToolDoesNotBlockButARepositoryRequirementDoes(t *testing
 	if err := os.Remove(filepath.Join(tools, "go")); err != nil {
 		t.Fatal(err)
 	}
-	if failure := runtimeapi.AsPreflightError(Check(context.Background(), dir, tools, 5*time.Second)); failure == nil || failure.Code != runtimeapi.CodeToolMissing {
+	if failure := exemodels.AsPreflightError(Check(context.Background(), dir, tools, 5*time.Second)); failure == nil || failure.Code != exemodels.CodeToolMissing {
 		t.Fatalf("missing go for a Go module = %#v", failure)
 	}
 }
 
 func TestDiagnosticsAreSanitized(t *testing.T) {
 	t.Setenv("HOME", "/Users/someone")
-	got := runtimeapi.Sanitize("failed in /work/tree/app with /Users/someone/.npmrc token=abc123 Bearer xyz\nline two\x00", "/work/tree")
+	got := exemodels.Sanitize("failed in /work/tree/app with /Users/someone/.npmrc token=abc123 Bearer xyz\nline two\x00", "/work/tree")
 	for _, leaked := range []string{"/work/tree", "/Users/someone", "abc123", "xyz", "\n", "\x00"} {
 		if strings.Contains(got, leaked) {
 			t.Errorf("%q leaked from %q", leaked, got)
 		}
 	}
-	if long := runtimeapi.Sanitize(strings.Repeat("x", 5000)); len([]rune(long)) > runtimeapi.MaxDiagnosticRunes {
+	if long := exemodels.Sanitize(strings.Repeat("x", 5000)); len([]rune(long)) > exemodels.MaxDiagnosticRunes {
 		t.Fatalf("diagnostic length %d", len([]rune(long)))
 	}
-	if got := runtimeapi.Identifier("my repo/é"); strings.ContainsAny(got, " é") {
+	if got := exemodels.Identifier("my repo/é"); strings.ContainsAny(got, " é") {
 		t.Fatalf("identifier = %q", got)
 	}
 }

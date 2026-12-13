@@ -6,8 +6,9 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
 func TestBindRunsOnTheGivenConnection(t *testing.T) {
@@ -24,8 +25,8 @@ func TestBindRunsOnTheGivenConnection(t *testing.T) {
 	onDatabase := bind(db)
 	rollback := errors.New("roll back")
 	err = withTransaction(ctx, db, func(tx *sql.Tx) error {
-		record := team.Role{Name: "inside", Instructions: "x"}
-		if err := record.Create(bind(tx).WithContext(ctx).Select("name", "instructions")); err != nil {
+		record := models.Role{Name: "inside", Instructions: "x", Status: models.RoleStatusActive, CreatedAt: time.Now(), UpdatedAt: time.Now()}
+		if err := record.Create(bind(tx).WithContext(ctx)); err != nil {
 			return err
 		}
 		return rollback
@@ -33,7 +34,7 @@ func TestBindRunsOnTheGivenConnection(t *testing.T) {
 	if !errors.Is(err, rollback) {
 		t.Fatalf("transaction error = %v", err)
 	}
-	count, err := team.NewRoleQuerySet(ctx, onDatabase).NameEq("inside").Count()
+	count, err := models.NewRoleQuerySet(ctx, onDatabase).NameEq("inside").Count()
 	if err != nil || count != 0 {
 		t.Fatalf("records after rollback = %d, %v", count, err)
 	}

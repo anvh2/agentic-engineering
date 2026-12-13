@@ -5,10 +5,10 @@ import (
 	"os"
 	"path/filepath"
 
+	configurationapi "github.com/anvh2/agentic-engineering/app/api/configuration"
+	doctorapi "github.com/anvh2/agentic-engineering/app/api/team"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	configurationapi "github.com/anvh2/agentic-engineering/app/internal/service/configuration/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team/doctor"
-	doctorapi "github.com/anvh2/agentic-engineering/app/internal/service/team/doctor/api"
 )
 
 type AgentConnection struct {

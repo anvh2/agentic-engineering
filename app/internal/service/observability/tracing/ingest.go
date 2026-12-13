@@ -3,14 +3,12 @@ package tracing
 import (
 	"encoding/hex"
 	"errors"
+	observability "github.com/anvh2/agentic-engineering/app/api/observability"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
-	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
-
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	logsv1 "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	metricsv1 "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	tracev1 "go.opentelemetry.io/proto/otlp/collector/trace/v1"
@@ -255,7 +253,7 @@ func (a *Attempt) importSpan(parent *Span, spanID, name string, start, end time.
 	if !a.markNew(spanUID) {
 		return duplicate
 	}
-	batch := observabilityapi.Batch{
+	batch := observability.Batch{
 		Trace: a.trace,
 		Spans: []observability.Span{{
 			UID:        spanUID,
@@ -273,8 +271,7 @@ func (a *Attempt) importSpan(parent *Span, spanID, name string, start, end time.
 			end = start
 		}
 		ms := end.Sub(start).Milliseconds()
-		batch.SpanOutcomes = []observabilityapi.SpanOutcome{{
-			UID:        uid("outcome", spanUID),
+		batch.SpanOutcomes = []observability.SpanOutcome{{
 			SpanUID:    spanUID,
 			Status:     status,
 			EndedAt:    end,
@@ -293,7 +290,7 @@ func (a *Attempt) importEvent(parent *Span, name, spanID string, at time.Time, a
 	if !a.markNew(eventUID) {
 		return duplicate
 	}
-	batch := observabilityapi.Batch{
+	batch := observability.Batch{
 		Trace: a.trace,
 		Events: []observability.Event{{
 			UID:        eventUID,

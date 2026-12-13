@@ -24,7 +24,7 @@ export async function sendAgentChat(state:AppState,id:string,prompt:string,updat
  await loadConversation(id,projectId,update);
  const project=state.projects.find(p=>p.id===projectId);
  const linked=state.repos.filter(r=>project?.repos.includes(r.id));
- const projectRepositoryDir=(linked.find(r=>r.id===project?.defaultRepo)||linked[0])?.path??"";
+ const projectRepositoryDir=linked[0]?.path??"";
  const c=conversation(id,projectId);if(c.running)return;
  const repositoryDir=c.repositoryDir??projectRepositoryDir;
  const command=prompt.trim().split(/\s+/)[0];

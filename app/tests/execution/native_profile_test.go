@@ -4,38 +4,34 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
-	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
 func TestLeanProfileAppliesToBothHarnessesAndIsRecordedPerRun(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "CLAUDE", ReviewerHarness: "CODEX", Description: testCriteria})
-	f.SetNativeProfile(t, configuration.NativeProfileLean)
+	f.SetNativeProfile(t, models.NativeProfileLean)
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
-	view := f.Wait(t, workflowapi.PhaseInReview)
+	view := f.Wait(t, models.ExecutionPhaseInReview)
 
 	if !f.AssigneeAdapter().LastSpec().Launch.Lean() || !f.ReviewerAdapter().LastSpec().Launch.Lean() {
 		t.Fatalf("lean must reach Claude and Codex: claude=%v codex=%v", f.AssigneeAdapter().LastSpec().Launch.Lean(), f.ReviewerAdapter().LastSpec().Launch.Lean())
 	}
-	if view.Runs[0].NativeProfile != configuration.NativeProfileLean || view.Runs[1].NativeProfile != configuration.NativeProfileLean {
-		t.Fatalf("each run must record the profile it really ran with: %q %q", view.Runs[0].NativeProfile, view.Runs[1].NativeProfile)
+	if view.Runs[0].Metadata.Launch.LaunchProfile != agent.LaunchLean || view.Runs[1].Metadata.Launch.LaunchProfile != agent.LaunchLean {
+		t.Fatalf("each run must record the profile it really ran with: %q %q", view.Runs[0].Metadata.Launch.LaunchProfile, view.Runs[1].Metadata.Launch.LaunchProfile)
 	}
 }
 
 func TestDefaultProfileLeavesEveryTurnNative(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{AssigneeHarness: "CLAUDE", ReviewerHarness: "CODEX", Description: testCriteria})
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
-	view := f.Wait(t, workflowapi.PhaseInReview)
+	view := f.Wait(t, models.ExecutionPhaseInReview)
 	if f.AssigneeAdapter().LastSpec().Launch.Lean() || f.ReviewerAdapter().LastSpec().Launch.Lean() ||
-		view.Runs[0].NativeProfile != configuration.NativeProfileNative || view.Runs[1].NativeProfile != configuration.NativeProfileNative {
+		view.Runs[0].Metadata.Launch.LaunchProfile != agent.LaunchNative || view.Runs[1].Metadata.Launch.LaunchProfile != agent.LaunchNative {
 		t.Fatalf("an unset profile must be NATIVE: %+v", view.Runs[0])
 	}
 }

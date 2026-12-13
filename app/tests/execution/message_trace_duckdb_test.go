@@ -7,16 +7,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
-
+	observabilityapi "github.com/anvh2/agentic-engineering/app/api/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-	"github.com/google/uuid"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
+	"github.com/google/uuid"
 )
 
 func TestDirectorMessageAfterReviewKeepsTelemetryCompleteDuckDB(t *testing.T) {
@@ -41,7 +37,7 @@ func TestDirectorMessageAfterReviewKeepsTelemetryCompleteDuckDB(t *testing.T) {
 		{
 			agentID: reviewed.Reviewer.ID,
 			queue: func() {
-				f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
+				f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests(agent.Codex)))
 			},
 		},
 		{
@@ -54,7 +50,7 @@ func TestDirectorMessageAfterReviewKeepsTelemetryCompleteDuckDB(t *testing.T) {
 		if _, err := f.Service.SendConversationMessage(t.Context(), f.IssueID, uuid.NewString(), "please confirm", 1, []string{message.agentID}); err != nil {
 			t.Fatal(err)
 		}
-		f.Wait(t, workflowapi.PhaseInReview)
+		f.Wait(t, models.ExecutionPhaseInReview)
 		if err := recorder.Flush(t.Context()); err != nil {
 			t.Errorf("after a message to %s: %v (%s)", message.agentID, err, recorder.Stats().LastError)
 		}

@@ -3,17 +3,14 @@ package execution_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"testing"
 
-	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
-
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
@@ -56,19 +53,20 @@ func runRecords(t *testing.T, f *execfixture.Fixture) []string {
 	return records
 }
 
-func runIdentity(runs []workflowapi.Run) [][]string {
+func runIdentity(runs []executionapi.Turn) [][]string {
 	out := make([][]string, 0, len(runs))
 	for _, run := range runs {
-		out = append(out, []string{run.TurnID, string(run.Duty), run.AgentID, run.AgentName, run.Harness,
-			run.RequestedModel, run.ConfiguredEffort, run.RequestedEffort, run.BinaryVersion, string(run.NativeProfile)})
+		out = append(out, []string{strconv.FormatInt(run.ID, 10), string(run.Participant.Duty), strconv.FormatInt(run.Participant.AgentID, 10),
+			run.Participant.Metadata.AgentName, string(run.Participant.Harness), run.Metadata.Launch.Model, run.Metadata.Launch.Effort,
+			run.Metadata.Launch.LaunchProfile})
 	}
 	return out
 }
 
 func TestRunHistoryKeepsItsConfigurationWhenTheAgentChanges(t *testing.T) {
 	fixtureOptions := execfixture.Options{
-		AssigneeHarness: team.HarnessClaude,
-		ReviewerHarness: team.HarnessCodex,
+		AssigneeHarness: models.HarnessClaude,
+		ReviewerHarness: models.HarnessCodex,
 		AssigneeEffort:  "high",
 		ReviewerEffort:  "xhigh",
 		Languages:       []string{"go"},
@@ -78,7 +76,7 @@ func TestRunHistoryKeepsItsConfigurationWhenTheAgentChanges(t *testing.T) {
 	ctx := context.Background()
 	assignee, reviewer := f.Assignee, f.Reviewer
 	assignee.Model = "sonnet"
-	if err := f.DB.SaveTeamAgents(ctx, []teamapi.Profile{assignee}); err != nil {
+	if _, err := f.DB.SaveAgent(ctx, assignee); err != nil {
 		t.Fatal(err)
 	}
 	view := runToReview(t, f)
@@ -87,22 +85,28 @@ func TestRunHistoryKeepsItsConfigurationWhenTheAgentChanges(t *testing.T) {
 	}
 	before := runRecords(t, f)
 	identity := runIdentity(view.Runs)
-	if len(before) != 2 || identity[0][2] != assignee.ID || identity[0][5] != "sonnet" || identity[0][6] != "high" ||
-		identity[1][2] != reviewer.ID || identity[1][6] != "xhigh" {
+	if len(before) != 2 || identity[0][2] != strconv.FormatInt(assignee.ID, 10) || identity[0][5] != "sonnet" || identity[0][6] != "high" ||
+		identity[1][2] != strconv.FormatInt(reviewer.ID, 10) || identity[1][6] != "xhigh" {
 		t.Fatalf("recorded runs = %v %v", before, identity)
 	}
-	activity, err := f.DB.TeamAgentActivity(ctx)
+	activity, err := f.DB.AgentActivity(ctx)
 	if err != nil || len(activity) != 2 {
 		t.Fatalf("activity = %+v, %v", activity, err)
 	}
 
-	for _, p := range []*teamapi.Profile{&assignee, &reviewer} {
-		p.Name, p.Username, p.Role = p.Name+" Renamed", p.Username+"x", "Architect"
-		p.Model, p.Effort, p.Languages, p.AssignedGroups = "opus", "low", []string{"typescript"}, []string{}
-	}
-	assignee.Harness, reviewer.Harness = team.HarnessCodex, team.HarnessClaude
-	if err := f.DB.SaveTeamAgents(ctx, []teamapi.Profile{assignee, reviewer}); err != nil {
+	architect, err := f.DB.SaveRole(ctx, models.Role{Name: "Architect", Instructions: "Act as Architect.", Status: models.RoleStatusActive})
+	if err != nil {
 		t.Fatal(err)
+	}
+	for _, p := range []*models.Agent{&assignee, &reviewer} {
+		p.Name, p.Username, p.RoleID = p.Name+" Renamed", p.Username+"x", architect
+		p.Model, p.Effort, p.Metadata.Languages, p.Metadata.AssignedGroups = "opus", "low", []string{"typescript"}, []string{}
+	}
+	assignee.Harness, reviewer.Harness = models.HarnessCodex, models.HarnessClaude
+	for _, agent := range []models.Agent{assignee, reviewer} {
+		if _, err := f.DB.SaveAgent(ctx, agent); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, stage := range []string{"after the agents changed", "after restart"} {
 		if stage == "after restart" {
@@ -114,20 +118,20 @@ func TestRunHistoryKeepsItsConfigurationWhenTheAgentChanges(t *testing.T) {
 		if got := runIdentity(f.View(t).Runs); !reflect.DeepEqual(got, identity) {
 			t.Fatalf("%s: run identity changed:\n%v\n%v", stage, identity, got)
 		}
-		now, err := f.DB.TeamAgentActivity(ctx)
+		now, err := f.DB.AgentActivity(ctx)
 		if err != nil || !reflect.DeepEqual(now, activity) {
 			t.Fatalf("%s: activity = %+v, %v; want %+v", stage, now, err, activity)
 		}
 	}
-	for _, id := range []string{assignee.ID, reviewer.ID} {
-		if err := f.DB.DeleteTeamAgent(ctx, id); err != store.ErrAgentReferenced {
-			t.Fatalf("delete %s: %v", id, err)
+	for _, id := range []int64{assignee.ID, reviewer.ID} {
+		if err := f.DB.DeleteAgent(ctx, id); !errors.Is(err, store.ErrAgentReferenced) {
+			t.Fatalf("delete %d: %v", id, err)
 		}
 	}
 	if _, err := f.Service.Accept(ctx, f.IssueID, "verified"); err != nil {
 		t.Fatal(err)
 	}
-	if f.View(t).Phase != workflowapi.PhaseAccepted || f.View(t).Runs[0].Duty != runtimemodel.DutyAssignee {
+	if f.View(t).Phase != models.ExecutionPhaseAccepted || f.View(t).Runs[0].Participant.Duty != models.DutyAssignee {
 		t.Fatal("acceptance after the agents changed")
 	}
 }

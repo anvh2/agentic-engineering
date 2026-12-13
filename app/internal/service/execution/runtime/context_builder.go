@@ -7,24 +7,19 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
-	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
-
-	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
-
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
-	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
-	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
-
-	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
+	teamapi "github.com/anvh2/agentic-engineering/app/api/team"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 )
 
 type ContextStore interface {
-	Roles(context.Context) (map[string]string, error)
-	GlobalKnowledge(context.Context, knowledgemodel.Kind) (map[string]string, error)
-	KnowledgeSource(context.Context) (knowledgemodel.Source, error)
+	Knowledge(ctx context.Context, status models.KnowledgeStatus) ([]models.Knowledge, error)
+	Settings(ctx context.Context) (models.Settings, error)
 }
 
 type ContextBuilder struct {
@@ -36,43 +31,38 @@ func NewContextBuilder(s ContextStore, load knowledgeapi.Loader) *ContextBuilder
 	return &ContextBuilder{store: s, load: load}
 }
 
-func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src runtimeapi.ExecutionContextSource) (runtimeapi.ExecutionContextPreview, error) {
+func (b *ContextBuilder) Build(ctx context.Context, src exemodels.ContextSource) (exemodels.ContextPreview, error) {
 	if err := ctx.Err(); err != nil {
-		return runtimeapi.ExecutionContextPreview{}, err
+		return exemodels.ContextPreview{}, err
 	}
-	preview := runtimeapi.ExecutionContextPreview{
-		AgentID:        src.Profile.ID,
-		AgentName:      src.Profile.Name,
-		Harness:        src.Profile.Harness,
-		Role:           src.Profile.Role,
-		Assigned:       append([]string(nil), src.Profile.Assigned...),
-		AssignedGroups: append([]string(nil), src.Profile.AssignedGroups...),
+	member := src.Agent
+	preview := exemodels.ContextPreview{
+		AgentID:        member.ID,
+		AgentName:      member.Name,
+		Harness:        member.Harness,
+		Role:           member.Role.Name,
+		Assigned:       append([]string(nil), member.Metadata.Assigned...),
+		AssignedGroups: append([]string(nil), member.Metadata.AssignedGroups...),
 		BuiltAt:        time.Now().UTC().Format(time.RFC3339Nano),
-		IssueSpecificNote: "Issue-specific instructions (objective title, " +
+		IssueSpecificNote: "Issue-specific instructions (execution title, " +
 			"teammate identity and repository worktrees) are only available after execution starts " +
 			"and are not shown in the configuration preview.",
-	}
-
-	if b != nil && b.store != nil && src.Profile.Role != "" {
-		roles, err := b.store.Roles(ctx)
-		if err != nil {
-			return runtimeapi.ExecutionContextPreview{}, fmt.Errorf("load roles: %w", err)
-		}
-		if instr, ok := roles[src.Profile.Role]; ok {
-			preview.RoleInstructions = instr
-		}
+		RoleInstructions: member.Role.Instructions,
 	}
 	if src.RoleInstructions != "" && preview.RoleInstructions == "" {
 		preview.RoleInstructions = src.RoleInstructions
 	}
 
 	if b != nil && b.store != nil {
-		docs, err := b.store.GlobalKnowledge(ctx, knowledgemodel.KindDocument)
+		documents, err := b.store.Knowledge(ctx, models.KnowledgeStatusPublished)
 		if err != nil {
-			return runtimeapi.ExecutionContextPreview{}, fmt.Errorf("load global knowledge: %w", err)
+			return exemodels.ContextPreview{}, fmt.Errorf("load global knowledge: %w", err)
 		}
-		if len(docs) > 0 {
-			preview.GlobalDocuments = docs
+		if len(documents) > 0 {
+			preview.GlobalDocuments = make(map[string]string, len(documents))
+			for _, document := range documents {
+				preview.GlobalDocuments[document.Name] = document.Content
+			}
 		}
 	}
 	if len(src.GlobalDocuments) > 0 && len(preview.GlobalDocuments) == 0 {
@@ -81,28 +71,30 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src runtimea
 
 	root := src.KnowledgeRoot
 	if root == "" {
-		root = src.Profile.KnowledgeRoot
+		root = member.Metadata.KnowledgeRoot
 	}
 	if root == "" && b != nil && b.store != nil {
-		source, err := b.store.KnowledgeSource(ctx)
+		settings, err := b.store.Settings(ctx)
 		if err != nil {
-			return runtimeapi.ExecutionContextPreview{}, fmt.Errorf("load knowledge source: %w", err)
+			return exemodels.ContextPreview{}, fmt.Errorf("load knowledge source: %w", err)
 		}
-		root = source.Root
+		if settings.Metadata.KnowledgeSource != nil {
+			root = settings.Metadata.KnowledgeSource.Root
+		}
 	}
 	preview.KnowledgeRoot = root
 
 	if root != "" {
 		req := knowledgeapi.KnowledgeContextRequest{
 			MaterializeDir:    src.KnowledgeDirectory,
-			AgentID:           src.Profile.ID,
+			AgentID:           strconv.FormatInt(member.ID, 10),
 			Task:              src.Task,
 			Phase:             src.Phase,
 			Root:              root,
-			Role:              src.Profile.Role,
-			Languages:         src.Profile.Languages,
-			Assigned:          src.Profile.Assigned,
-			AssignedGroups:    src.Profile.AssignedGroups,
+			Role:              member.Role.Name,
+			Languages:         member.Metadata.Languages,
+			Assigned:          member.Metadata.Assigned,
+			AssignedGroups:    member.Metadata.AssignedGroups,
 			SkipRoleDocuments: preview.RoleInstructions != "",
 			ManifestFirst:     src.ManifestFirst,
 			LanguageDirs:      src.RepositoryDirs,
@@ -134,7 +126,7 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src runtimea
 					}
 				} else {
 					if rmErr := os.RemoveAll(kctx.Directory); rmErr != nil {
-						return runtimeapi.ExecutionContextPreview{}, errors.Join(fmt.Errorf("clean preview knowledge directory: %w", rmErr))
+						return exemodels.ContextPreview{}, errors.Join(fmt.Errorf("clean preview knowledge directory: %w", rmErr))
 					}
 				}
 			}
@@ -145,24 +137,24 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src runtimea
 		p := src.Project
 		preview.ProjectID = p.ID
 		preview.ProjectName = p.Name
-		if p.Profile != (projectmodel.ProjectProfile{}) {
-			profile := p.Profile
+		if p.Metadata.Profile != (models.ProjectProfile{}) {
+			profile := p.Metadata.Profile
 			preview.ProjectProfile = &profile
 		}
-		if len(p.Tools) > 0 {
-			preview.ProjectTools = p.Tools
+		if len(p.Metadata.Tools) > 0 {
+			preview.ProjectTools = p.Metadata.Tools
 		}
-		if len(p.Environments) > 0 {
-			preview.ProjectEnvironments = append([]projectmodel.ProjectEnvironment(nil), p.Environments...)
+		if len(p.Metadata.Environments) > 0 {
+			preview.ProjectEnvironments = append([]models.ProjectEnvironment(nil), p.Metadata.Environments...)
 		}
-		if len(p.Sources) > 0 {
-			preview.ProjectSources = p.Sources
+		if len(p.Metadata.Sources) > 0 {
+			preview.ProjectSources = p.Metadata.Sources
 		}
 		if len(p.Repositories) > 0 {
-			preview.ProjectRepositories = append([]projectapi.Repository(nil), p.Repositories...)
+			preview.ProjectRepositories = append([]models.Repository(nil), p.Repositories...)
 		}
-		if len(p.Knowledge) > 0 {
-			preview.ProjectKnowledge = p.Knowledge
+		if len(p.Metadata.Knowledge) > 0 {
+			preview.ProjectKnowledge = p.Metadata.Knowledge
 		}
 	}
 
@@ -175,13 +167,13 @@ func (b *ContextBuilder) BuildExecutionContext(ctx context.Context, src runtimea
 	return preview, nil
 }
 
-func (b *ContextBuilder) KnowledgeRoot(ctx context.Context, profile teamapi.Profile) (string, error) {
-	if strings.TrimSpace(profile.KnowledgeRoot) != "" || b == nil || b.store == nil {
-		return profile.KnowledgeRoot, nil
+func (b *ContextBuilder) KnowledgeRoot(ctx context.Context, member teamapi.Agent) (string, error) {
+	if strings.TrimSpace(member.Metadata.KnowledgeRoot) != "" || b == nil || b.store == nil {
+		return member.Metadata.KnowledgeRoot, nil
 	}
-	source, err := b.store.KnowledgeSource(ctx)
-	if err != nil {
+	settings, err := b.store.Settings(ctx)
+	if err != nil || settings.Metadata.KnowledgeSource == nil {
 		return "", err
 	}
-	return source.Root, nil
+	return settings.Metadata.KnowledgeSource.Root, nil
 }

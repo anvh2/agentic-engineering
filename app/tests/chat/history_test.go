@@ -6,23 +6,21 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
-
+	chatapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
-	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
-	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
 	"github.com/go-logr/logr"
 
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
-
-const agentID = "00000000-0000-4000-8000-000000000001"
 
 func fakeClaude(t *testing.T) string {
 	t.Helper()
@@ -38,6 +36,25 @@ exit 1
 		t.Fatal(err)
 	}
 	return path
+}
+
+func saveChatAgent(t *testing.T, ctx context.Context, db *sqlite.Store) int64 {
+	t.Helper()
+	roleID, err := db.SaveRole(ctx, models.Role{Name: "Developer", Status: models.RoleStatusActive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	agentID, err := db.SaveAgent(ctx, models.Agent{
+		Username: "emma",
+		Name:     "Emma",
+		RoleID:   roleID,
+		Status:   models.AgentStatusActive,
+		Harness:  models.HarnessClaude,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return agentID
 }
 
 func knowledgePack(t *testing.T) string {
@@ -73,7 +90,7 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 	defer cancel()
 	dir := t.TempDir()
 	database := filepath.Join(dir, "app.sqlite")
-	open := func() (*sqlite.Store, *chat.Service) {
+	open := func() (*sqlite.Store, chat.Service) {
 		t.Helper()
 		db, err := sqlite.OpenStore(ctx, database, sqlite.DefaultConfig())
 		if err != nil {
@@ -83,7 +100,7 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 		service.UseHistory(db)
 		return db, service
 	}
-	closeAll := func(db *sqlite.Store, service *chat.Service) {
+	closeAll := func(db *sqlite.Store, service chat.Service) {
 		t.Helper()
 		if err := service.Close(); err != nil {
 			t.Fatal(err)
@@ -93,35 +110,27 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 		}
 	}
 	db, service := open()
-	profile := teamapi.Profile{
-		ID:       agentID,
-		Name:     "Emma",
-		Username: "emma",
-		Role:     "Developer",
-		Harness:  "CLAUDE",
-	}
-	if err := db.SaveTeamAgents(ctx, []teamapi.Profile{profile}); err != nil {
-		t.Fatal(err)
-	}
+	agentID := saveChatAgent(t, ctx, db)
 	started := filepath.Join(dir, "hanging")
 	binary := fakeClaude(t)
 	root := knowledgePack(t)
-	ask := func(service *chat.Service, text string) chatapi.Result {
-		request := knowledgeapi.KnowledgeContextRequest{AgentID: agentID, Root: root, Role: "Developer"}
-		agentPrompt := chatapi.AgentPrompt{
-			Harness:    "CLAUDE",
+	ask := func(service chat.Service, text string) chatapi.ChatResult {
+		request := knowledgeapi.KnowledgeContextRequest{AgentID: strconv.FormatInt(agentID, 10), Root: root, Role: "Developer"}
+		agentPrompt := chatapi.ChatAgentPrompt{
+			Harness:    models.HarnessClaude,
 			BinaryPath: binary,
+			AgentID:    agentID,
 			Author:     "Emma",
 			Knowledge:  request,
 			Text:       text,
 		}
-		return service.RunAgentPrompt(ctx, agentPrompt, chatapi.Events{})
+		return service.RunAgentPrompt(ctx, agentPrompt, chatapi.ChatEvents{})
 	}
 	if result := ask(service, "first question"); result.Error != "" || result.Output != "Looking." {
 		t.Fatalf("result = %+v", result)
 	}
 
-	stopped := make(chan chatapi.Result, 1)
+	stopped := make(chan chatapi.ChatResult, 1)
 	go func() { stopped <- ask(service, "HANG please") }()
 	for {
 		if _, err := os.Stat(started); err == nil {
@@ -133,12 +142,12 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
-	service.StopPrompt("CLAUDE")
+	service.StopPrompt(models.HarnessClaude)
 	if result := <-stopped; result.Error == "" {
 		t.Fatal("a stopped prompt must report why")
 	}
 
-	console := service.RunPrompt(ctx, chatapi.Prompt{Harness: "CLAUDE", BinaryPath: binary, Text: "console question"}, chatapi.Events{})
+	console := service.RunPrompt(ctx, chatapi.ChatPrompt{Harness: models.HarnessClaude, BinaryPath: binary, Text: "console question"}, chatapi.ChatEvents{})
 	if console.Error != "" {
 		t.Fatalf("console = %+v", console)
 	}
@@ -146,23 +155,23 @@ func TestNativeChatIsStoredAcrossRestarts(t *testing.T) {
 
 	db, service = open()
 	defer closeAll(db, service)
-	conversation, err := service.Conversation(ctx, chatapi.Key{AgentID: agentID})
+	conversation, err := service.Conversation(ctx, chatapi.ChatKey{AgentID: agentID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var transcript []string
 	for _, message := range conversation.Messages {
-		transcript = append(transcript, string(message.Role)+" "+message.Author+": "+message.Body)
+		transcript = append(transcript, string(message.SenderType)+" "+message.Sender+": "+message.Content)
 	}
-	want := []string{"DIRECTOR You: first question", "AGENT Emma: Looking.", "DIRECTOR You: HANG please", "AGENT Emma: Looking."}
+	want := []string{"HUMAN human: first question", "AGENT Emma: Looking.", "HUMAN human: HANG please", "AGENT Emma: Looking."}
 	if strings.Join(transcript, "|") != strings.Join(want, "|") {
 		t.Fatalf("transcript = %q", transcript)
 	}
-	if conversation.Messages[1].Error != "" || conversation.Messages[3].Error == "" || len(conversation.Messages[1].Blocks) != 1 {
+	if conversation.Messages[1].Metadata.Error != "" || conversation.Messages[3].Metadata.Error == "" || len(conversation.Messages[1].Metadata.Blocks) != 1 {
 		t.Fatalf("replies = %+v", conversation.Messages)
 	}
-	history, err := service.Conversation(ctx, chatapi.Key{Harness: "CLAUDE"})
-	if err != nil || len(history.Messages) != 2 || history.Messages[0].Body != "console question" {
+	history, err := service.Conversation(ctx, chatapi.ChatKey{Harness: models.HarnessClaude})
+	if err != nil || len(history.Messages) != 2 || history.Messages[0].Content != "console question" {
 		t.Fatalf("console history = %+v, %v", history.Messages, err)
 	}
 }
@@ -235,32 +244,24 @@ func TestHarnessSessionIsResumedWithRecapOnlyAsFallback(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	profile := teamapi.Profile{
-		ID:       agentID,
-		Name:     "Emma",
-		Username: "emma",
-		Role:     "Developer",
-		Harness:  "CLAUDE",
-	}
-	if err := db.SaveTeamAgents(ctx, []teamapi.Profile{profile}); err != nil {
-		t.Fatal(err)
-	}
+	agentID := saveChatAgent(t, ctx, db)
 	binary, root := fakeClaude(t), knowledgePack(t)
 	role := "Developer"
 	var activity []string
-	ask := func(pool *recordingACP, text string) chatapi.Result {
+	ask := func(pool *recordingACP, text string) chatapi.ChatResult {
 		t.Helper()
 		service := chat.New(chat.Config{Timeout: 30 * time.Second, CacheDir: dir}, logr.Discard(), pool, knowledge.BuildKnowledgeContext)
 		service.UseHistory(db)
-		request := knowledgeapi.KnowledgeContextRequest{AgentID: agentID, Root: root, Role: role}
-		agentPrompt := chatapi.AgentPrompt{
-			Harness:    "CLAUDE",
+		request := knowledgeapi.KnowledgeContextRequest{AgentID: strconv.FormatInt(agentID, 10), Root: root, Role: role}
+		agentPrompt := chatapi.ChatAgentPrompt{
+			Harness:    models.HarnessClaude,
 			BinaryPath: binary,
+			AgentID:    agentID,
 			Author:     "Emma",
 			Knowledge:  request,
 			Text:       text,
 		}
-		return service.RunAgentPrompt(ctx, agentPrompt, chatapi.Events{
+		return service.RunAgentPrompt(ctx, agentPrompt, chatapi.ChatEvents{
 			Chat: func(_, kind, body string) {
 				if kind == "activity" {
 					activity = append(activity, body)

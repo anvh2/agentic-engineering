@@ -2,57 +2,56 @@ package runtime
 
 import (
 	"context"
-	"strings"
-	"time"
 
 	"github.com/go-logr/logr"
 
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	workapi "github.com/anvh2/agentic-engineering/app/api/work"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	"github.com/anvh2/agentic-engineering/app/internal/store"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 )
 
-type Service struct {
-	store       store.TxStore
+type Service interface {
+	BeginTurn(ctx context.Context, input exemodels.BeginTurnInput) (exemodels.TurnLease, error)
+	FinishTurn(ctx context.Context, turnID int64, outcome exemodels.TurnOutcome) error
+	RecordNativeSession(ctx context.Context, turnID int64, nativeID string) error
+	ResumesSession(ctx context.Context, participantID int64, launch exemodels.SessionLaunch) (bool, error)
+	RecordLostTurnUsage(ctx context.Context, turnID int64, report []agent.Usage) error
+	RecoverInterrupted(ctx context.Context) (int, error)
+	Authenticate(ctx context.Context, token string) (executionapi.Principal, error)
+	Objective(ctx context.Context, principal executionapi.Principal) (executionapi.ObjectiveView, error)
+}
+
+type Store interface {
+	Participant(ctx context.Context, id int64) (models.ExecutionParticipant, error)
+	ActiveSession(ctx context.Context, participantID int64) (models.ExecutionSession, error)
+	LatestTurn(ctx context.Context, sessionID int64) (models.ExecutionTurn, error)
+	CreateSession(ctx context.Context, session models.ExecutionSession) (int64, error)
+	RetireIdleSession(ctx context.Context, id int64) error
+	StartTurn(ctx context.Context, turn models.ExecutionTurn) (int64, error)
+	LiveTurn(ctx context.Context, turnID int64) (executionapi.Principal, error)
+	SetNativeSession(ctx context.Context, turnID int64, nativeID string) error
+	FinishTurn(ctx context.Context, turn models.ExecutionTurn) error
+	FailSession(ctx context.Context, turnID int64) error
+	InterruptRunningTurns(ctx context.Context) (int64, error)
+	Execution(ctx context.Context, id int64) (models.Execution, error)
+	Issue(ctx context.Context, id int64) (workapi.Issue, error)
+	Participants(ctx context.Context, executionID int64) ([]models.ExecutionParticipant, error)
+}
+
+type Usage interface {
+	Report(ctx context.Context, turnID int64, report []agent.Usage) error
+	Lost(ctx context.Context, turnID int64, report []agent.Usage) error
+}
+
+type service struct {
+	store       Store
+	usage       Usage
 	log         logr.Logger
-	now         func() time.Time
-	credentials credentialRegistry
-	usage       UsageLedger
+	credentials *credentialRegistry
 }
 
-type UsageLedger struct {
-	Report func(ctx context.Context, tx store.Tx, turnID string, report []agent.Usage, now time.Time) error
-	Lost   func(ctx context.Context, tx store.Tx, turnID string, report []agent.Usage, now time.Time) error
-}
-
-func New(storage store.TxStore, log logr.Logger, usage UsageLedger) *Service {
-	return &Service{
-		usage:       usage,
-		store:       storage,
-		log:         log,
-		now:         func() time.Time { return time.Now().UTC() },
-		credentials: newCredentialRegistry(),
-	}
-}
-
-func (s *Service) SetClock(now func() time.Time) { s.now = now }
-
-func (s *Service) tx(ctx context.Context, fn func(store.Tx) error) error {
-	return s.store.Transaction(ctx, fn)
-}
-
-func (s *Service) translate(_ context.Context, operation string, err error) error {
-	return store.Translate(s.log.WithName("runtime"), operation, err)
-}
-
-func usernameFor(agentName, role string) string {
-	r := strings.ToLower(strings.TrimSpace(role))
-	r = strings.Map(func(c rune) rune {
-		switch {
-		case c >= 'a' && c <= 'z', c >= '0' && c <= '9':
-			return c
-		default:
-			return '-'
-		}
-	}, r)
-	return strings.ToLower(agentName) + "-" + strings.Trim(r, "-")
+func New(store Store, usage Usage, log logr.Logger) Service {
+	return &service{store: store, usage: usage, log: log, credentials: newCredentialRegistry()}
 }

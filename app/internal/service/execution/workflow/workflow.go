@@ -7,14 +7,9 @@ import (
 	"strconv"
 	"time"
 
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-
-	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 const (
@@ -37,11 +32,32 @@ const (
 	stepDone
 )
 
-func (s *Service) execute(ctx context.Context, e *execution) (resultErr error) {
-	s.mu.Lock()
-	prepared := e.prepared
-	s.mu.Unlock()
-	if !prepared {
+func triggerOf(purpose string) models.TurnTrigger {
+	if purpose == purposeRespond {
+		return models.TurnTriggerHuman
+	}
+	if purpose == purposeImplement {
+		return models.TurnTriggerStart
+	}
+	return models.TurnTriggerWake
+}
+
+func purposeOf(turn executionapi.Turn) string {
+	if turn.Trigger == models.TurnTriggerHuman {
+		return purposeRespond
+	}
+	if turn.Participant.Duty == models.DutyReviewer {
+		return purposeReview
+	}
+	if turn.Trigger == models.TurnTriggerStart {
+		return purposeImplement
+	}
+	return purposeRevise
+}
+
+func (s *service) execute(ctx context.Context, e *execution) (resultErr error) {
+	logger := s.log.WithName("Workflow.execute").WithValues("issue_id", e.row.IssueID)
+	if !e.prepared() {
 		span, parent := s.startStep(e, "PREPARATION", "execution.prepare", nil)
 		err := s.prepare(ctx, e)
 		s.endStep(e, span, parent, err)
@@ -60,10 +76,17 @@ func (s *Service) execute(ctx context.Context, e *execution) (resultErr error) {
 	}()
 	e.leases = leases
 	defer func() { e.leases = nil }()
-	if e.request.WorkspacePolicy == workmodel.Current && len(e.view.Runs) == e.priorRuns {
-		for _, checkout := range e.checkouts {
-			if err := checkout.VerifyClean(ctx); err != nil {
-				return fmt.Errorf("%w: %w", erp.IssueWorkspaceDirty, err)
+	if e.row.Metadata.Request.WorkspacePolicy == models.WorkspacePolicyCurrent {
+		turns, err := s.store.Turns(ctx, e.row.ID, 1)
+		if err != nil {
+			logger.Error(err, "Store.Turns", "execution_id", e.row.ID)
+			return err
+		}
+		if len(turns) == 0 {
+			for _, checkout := range e.checkouts {
+				if err := checkout.VerifyClean(ctx); err != nil {
+					return fmt.Errorf("%w: %w", erp.IssueWorkspaceDirty, err)
+				}
 			}
 		}
 	}
@@ -73,14 +96,14 @@ func (s *Service) execute(ctx context.Context, e *execution) (resultErr error) {
 	s.mu.Lock()
 	if e.restartRounds {
 		e.restartRounds = false
-		e.view.ReviewRounds = 0
+		e.row.Metadata.ReviewRounds = 0
 	}
 	s.mu.Unlock()
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		next, err := s.next(e)
+		next, err := s.next(ctx, e)
 		if err != nil {
 			return err
 		}
@@ -91,15 +114,14 @@ func (s *Service) execute(ctx context.Context, e *execution) (resultErr error) {
 			return context.Canceled
 		}
 		kind, name := "IMPLEMENTATION", "implementation"
-		switch {
-		case next == stepAnswerAssignee:
+		if next == stepAnswerAssignee {
 			kind, name = "RESPONSE", "director.response"
-		case next == stepReview:
+		} else if next == stepReview {
 			kind, name = "REVIEW", "review"
-		case e.view.ReviewRounds > 0:
+		} else if e.row.Metadata.ReviewRounds > 0 {
 			kind, name = "REVISION", "revision"
 		}
-		span, parent := s.startStep(e, kind, name, map[string]string{"round": strconv.Itoa(e.view.ReviewRounds)})
+		span, parent := s.startStep(e, kind, name, map[string]string{"round": strconv.Itoa(e.row.Metadata.ReviewRounds)})
 		if next == stepImplement {
 			err = s.implement(ctx, e)
 		} else if next == stepAnswerAssignee {
@@ -114,45 +136,42 @@ func (s *Service) execute(ctx context.Context, e *execution) (resultErr error) {
 	}
 }
 
-func (s *Service) next(e *execution) (step, error) {
+func (s *service) next(ctx context.Context, e *execution) (step, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if e.view.Phase == workflowapi.PhaseStopping {
+	if e.row.Phase == models.ExecutionPhaseStopping {
 		return stepStopped, nil
 	}
-	if !e.submitted {
+	if !e.row.Metadata.Submitted {
 		return stepImplement, nil
 	}
-	if len(e.pending[runtimemodel.DutyAssignee]) > 0 {
+	pending, err := s.pendingByDuty(ctx, e)
+	if err != nil {
+		return stepDone, err
+	}
+	if len(pending[models.DutyAssignee]) > 0 {
 		return stepAnswerAssignee, nil
 	}
-	if e.verdict != collmodel.VerdictApproved || len(e.pending[runtimemodel.DutyReviewer]) > 0 {
+	if e.row.Metadata.Verdict != models.ReviewVerdictApproved || len(pending[models.DutyReviewer]) > 0 {
 		return stepReview, nil
 	}
-	e.transition(workflowapi.PhaseInReview, "Waiting for the Director")
-	s.recordLocked(e, "lifecycle", "Runtime", "Implementation and independent review complete; waiting for the Director")
+	e.transition(models.ExecutionPhaseInReview, "Waiting for the Director")
 	if err := s.persistLocked(e); err != nil {
 		return stepDone, err
 	}
 	return stepDone, nil
 }
 
-func (s *Service) implement(ctx context.Context, e *execution) error {
-	s.mu.Lock()
-	revising := e.verdict == collmodel.VerdictChangesRequested
-	s.mu.Unlock()
-	purpose, phase, prompt := purposeImplement, workflowapi.PhaseImplementing, implementPrompt(e)
-	if revising {
+func (s *service) implement(ctx context.Context, e *execution) error {
+	purpose, detail, prompt := purposeImplement, executionapi.DetailImplementing, implementPrompt(e)
+	if e.row.Metadata.Verdict == models.ReviewVerdictChangesRequested {
 		findings, err := s.reviewFindings(ctx, e)
 		if err != nil {
 			return err
 		}
-		purpose, phase, prompt = purposeRevise, workflowapi.PhaseRevising, revisePrompt(e, findings)
+		purpose, detail, prompt = purposeRevise, executionapi.DetailRevising, revisePrompt(e, findings)
 	}
-	s.mu.Lock()
-	trees := slices.Clone(e.trees)
-	s.mu.Unlock()
-	changed, err := changedSince(ctx, e.checkouts, trees)
+	changed, err := changedSince(ctx, e.checkouts, slices.Clone(e.row.Metadata.Trees))
 	if err != nil {
 		return err
 	}
@@ -160,19 +179,17 @@ func (s *Service) implement(ctx context.Context, e *execution) error {
 		prompt += "\n\nThese files changed after the runtime captured your last turn, for example during a review or by an interrupted turn: " + changed +
 			". Inspect them and keep or undo each change deliberately. What you leave is captured as your work and reviewed again."
 	}
-	report, err := s.turn(ctx, e, &e.assignee, phase, purpose, prompt, "")
+	report, err := s.turn(ctx, e, &e.assignee, detail, purpose, prompt, "")
 	if err != nil {
 		return err
 	}
 	return s.handOff(ctx, e, report)
 }
 
-func (s *Service) answer(ctx context.Context, e *execution) error {
-	s.mu.Lock()
-	reviewed := slices.Clone(e.trees)
-	s.mu.Unlock()
+func (s *service) answer(ctx context.Context, e *execution) error {
+	reviewed := slices.Clone(e.row.Metadata.Trees)
 	prompt := respondPrompt + "\nIf answering changes files in your worktree, the change is reviewed again, and " + handoffRule(e)
-	report, err := s.turn(ctx, e, &e.assignee, workflowapi.PhaseResponding, purposeRespond, prompt, "")
+	report, err := s.turn(ctx, e, &e.assignee, executionapi.DetailResponding, purposeRespond, prompt, "")
 	if err != nil {
 		s.withdrawIfChanged(e, reviewed)
 		return err
@@ -183,24 +200,17 @@ func (s *Service) answer(ctx context.Context, e *execution) error {
 	return s.handOff(ctx, e, report)
 }
 
-func (s *Service) withdrawIfChanged(e *execution, reviewed []string) bool {
+func (s *service) withdrawIfChanged(e *execution, reviewed []string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if slices.Equal(reviewed, e.trees) {
+	if slices.Equal(reviewed, e.row.Metadata.Trees) {
 		return false
 	}
-	e.submitted, e.verdict, e.view.ApprovedReview = false, "", ""
-	s.recordLocked(e, "lifecycle", "Runtime", "Implementation changed; the previous review no longer applies")
+	withdraw(e)
 	_ = s.persistLocked(e)
 	return true
 }
 
-func (s *Service) progress(e *execution, phase workflowapi.Phase, detail string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if e.view.Phase == workflowapi.PhaseStopping {
-		return context.Canceled
-	}
-	e.transition(phase, detail)
-	return s.persistLocked(e)
+func withdraw(e *execution) {
+	e.row.Metadata.Submitted, e.row.Metadata.Verdict, e.row.Metadata.ApprovedReview = false, "", ""
 }

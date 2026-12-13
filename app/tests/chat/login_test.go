@@ -9,11 +9,12 @@ import (
 	"testing"
 	"time"
 
+	chatapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	"github.com/go-logr/logr"
 
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat"
-	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
@@ -30,12 +31,12 @@ func TestChatNamesAnUnverifiedHarness(t *testing.T) {
 	})
 	service := chat.New(chat.Config{Timeout: time.Minute}, logr.Discard(), nil, knowledge.BuildKnowledgeContext)
 	service.UseHistory(history)
-	result := service.RunPrompt(context.Background(), chatapi.Prompt{
-		Harness:    "CLAUDE",
+	result := service.RunPrompt(context.Background(), chatapi.ChatPrompt{
+		Harness:    models.HarnessClaude,
 		BinaryPath: filepath.Join(t.TempDir(), "missing-cli"),
 		Directory:  t.TempDir(),
 		Text:       "hello",
-	}, chatapi.Events{})
+	}, chatapi.ChatEvents{})
 	if !strings.Contains(result.Error, erp.HarnessLoginUnverified.Error()) {
 		t.Fatalf("error = %q, want the harness login named", result.Error)
 	}

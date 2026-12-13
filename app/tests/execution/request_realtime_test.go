@@ -4,12 +4,8 @@ import (
 	"testing"
 	"time"
 
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
-
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -20,17 +16,17 @@ func TestRequestAndToolEventsAreEmittedBeforeTheTurnEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: teammodel.HarnessClaude,
-		ReviewerHarness: teammodel.HarnessCodex,
+		AssigneeHarness: models.HarnessClaude,
+		ReviewerHarness: models.HarnessCodex,
 		Description:     testCriteria,
 		Tracer:          recorder,
 	})
 	turn := f.Implement(change)
 	turn.Observe = claudeTurn("Grep", 2_000, [4]int64{5, 0, 30_000, 20}, [4]int64{5, 30_000, 500, 30}, [4]int64{5, 30_500, 400, 10})
 	f.AssigneeAdapter().Queue(turn)
-	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests("CODEX")))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests("CODEX")))
 	f.Start(t)
-	f.Wait(t, workflowapi.PhaseInReview)
+	f.Wait(t, models.ExecutionPhaseInReview)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatal(err)
 	}

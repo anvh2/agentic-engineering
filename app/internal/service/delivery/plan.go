@@ -2,24 +2,51 @@ package delivery
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
+	api "github.com/anvh2/agentic-engineering/app/api/delivery"
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	deliveryapi "github.com/anvh2/agentic-engineering/app/internal/service/delivery/api"
-	"github.com/google/uuid"
-
-	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
+	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
 const maxSubject = 120
 
 var slugSeparators = regexp.MustCompile(`[^a-z0-9]+`)
+
+var policies = []models.DeliveryPolicy{
+	models.DeliveryPolicyKeepIsolated,
+	models.DeliveryPolicyExportPatches,
+	models.DeliveryPolicyLocalCommits,
+	models.DeliveryPolicyPullRequests,
+}
+
+type plan struct {
+	Policy       models.DeliveryPolicy `json:"policy"`
+	Subject      string                `json:"subject"`
+	Repositories []plannedRepository   `json:"repositories"`
+}
+
+type plannedRepository struct {
+	exemodels.DeliveryHandoffRepository
+	TargetBranch   string
+	DeliveryBranch string
+}
+
+func remotePolicy(policy models.DeliveryPolicy) bool {
+	return policy == models.DeliveryPolicyPullRequests
+}
 
 func slug(value string, limit int) string {
 	value = strings.Trim(slugSeparators.ReplaceAllString(strings.ToLower(value), "-"), "-")
@@ -41,75 +68,108 @@ func deliveryBranch(issueKey string, attempt int, name string) string {
 	return fmt.Sprintf("delivery/%s-a%d-%s", key, attempt, repository)
 }
 
-func subject(in deliveryapi.PlanInput) string {
-	title := strings.TrimSpace(in.Title)
+func subject(handoff exemodels.DeliveryHandoff) string {
+	title := strings.TrimSpace(handoff.Title)
 	if len(title) > maxSubject {
 		title = strings.ToValidUTF8(title[:maxSubject], "")
 	}
-	return strings.TrimSpace(in.IssueKey + ": " + title)
+	return strings.TrimSpace(handoff.IssueKey + ": " + title)
 }
 
-func (s *Service) build(ctx context.Context, in deliveryapi.PlanInput, policy delivery.Policy) (delivery.Plan, []string, error) {
-	logger := s.log.WithName("Service.build")
-	repositories := make([]delivery.PlanRepository, 0, len(in.Repositories))
+func (p plan) revision() (string, error) {
+	data, err := json.Marshal(p)
+	if err != nil {
+		return "", fmt.Errorf("encode delivery plan: %w", err)
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func checkRepositories(changed []exemodels.DeliveryHandoffRepository, linked []models.Repository) error {
+	seen := make(map[int64]bool, len(changed))
+	for _, repository := range changed {
+		if repository.RepositoryID == 0 || repository.Path == "" || seen[repository.RepositoryID] {
+			return fmt.Errorf("repositories need unique ids and paths")
+		}
+		if !slices.ContainsFunc(linked, func(r models.Repository) bool { return r.ID == repository.RepositoryID }) {
+			return fmt.Errorf("repository %s is not linked to the project", repository.Name)
+		}
+		seen[repository.RepositoryID] = true
+	}
+	return nil
+}
+
+func (s *service) build(ctx context.Context, handoff exemodels.DeliveryHandoff) (plan, string, []string, error) {
+	logger := s.log.WithName("Delivery.build").WithValues("issue_id", handoff.IssueID)
 	var blockers []string
-	for _, changed := range in.Repositories {
+	if !slices.Contains(policies, handoff.Policy) {
+		return plan{}, "", nil, erp.DeliveryInvalid
+	}
+	project, err := s.store.Project(ctx, handoff.ProjectID)
+	if errors.Is(err, store.ErrMissing) {
+		return plan{}, "", nil, erp.DeliveryInvalid
+	}
+	if err != nil {
+		logger.Error(err, "Store.Project", "project_id", handoff.ProjectID)
+		return plan{}, "", nil, erp.Internal
+	}
+	if err := checkRepositories(handoff.Repositories, project.Repositories); err != nil {
+		logger.Error(err, "checkRepositories")
+		return plan{}, "", nil, errors.Join(erp.DeliveryInvalid, err)
+	}
+	built := plan{Policy: handoff.Policy, Subject: subject(handoff)}
+	for _, changed := range handoff.Repositories {
 		target, err := s.git.TargetBranch(ctx, changed.Path)
 		if err != nil {
 			logger.V(1).Info("the target branch is unknown", "repository", changed.Name, "reason", err.Error())
 		}
-		if err != nil && policy.Remote() {
+		if err != nil && remotePolicy(handoff.Policy) {
 			blockers = append(blockers, changed.Name+": the target branch is unknown. Check out a branch or set the remote's default branch.")
 		}
-		repository := delivery.PlanRepository{
-			ID:             changed.ID,
-			Name:           changed.Name,
-			Path:           changed.Path,
-			BaseCommit:     changed.BaseCommit,
-			SnapshotCommit: changed.SnapshotCommit,
-			PatchSHA256:    changed.PatchSHA256,
-			TargetBranch:   target,
-			DeliveryBranch: deliveryBranch(in.IssueKey, in.Attempt, changed.Name),
-		}
-		repositories = append(repositories, repository)
-		if policy == delivery.KeepIsolated {
+		built.Repositories = append(built.Repositories, plannedRepository{
+			DeliveryHandoffRepository: changed,
+			TargetBranch:              target,
+			DeliveryBranch:            deliveryBranch(handoff.IssueKey, handoff.AttemptNumber, changed.Name),
+		})
+		if handoff.Policy == models.DeliveryPolicyKeepIsolated {
 			continue
 		}
 		blockers = append(blockers, s.integrityBlockers(ctx, changed)...)
-		if policy.Remote() && target != "" {
+		if remotePolicy(handoff.Policy) && target != "" {
 			blockers = append(blockers, s.remoteBlockers(ctx, changed, target)...)
 		}
 	}
-	plan, err := delivery.BuildPlan(policy, subject(in), repositories, in.Linked)
+	slices.SortFunc(built.Repositories, func(a, b plannedRepository) int { return strings.Compare(a.Path, b.Path) })
+	revision, err := built.revision()
 	if err != nil {
-		logger.Error(err, "delivery.BuildPlan")
-		return delivery.Plan{}, nil, errors.Join(erp.DeliveryInvalid, err)
+		logger.Error(err, "plan.revision")
+		return plan{}, "", nil, erp.Internal
 	}
-	return plan, blockers, nil
+	return built, revision, blockers, nil
 }
 
-func (s *Service) integrityBlockers(ctx context.Context, changed deliveryapi.ChangedRepository) []string {
-	logger := s.log.WithName("Service.integrityBlockers")
-	_, err := s.git.VerifySnapshot(ctx, changed.Path, reviewed(changed.BaseCommit, changed.SnapshotCommit, changed.PatchSHA256))
+func (s *service) integrityBlockers(ctx context.Context, changed exemodels.DeliveryHandoffRepository) []string {
+	logger := s.log.WithName("Delivery.integrityBlockers").WithValues("repository", changed.Name)
+	_, err := s.git.VerifySnapshot(ctx, changed.Path, reviewed(changed.BaseCommit, changed.SnapshotCommit, changed.PatchChecksum))
 	if errors.Is(err, workspace.ErrSnapshotChanged) {
 		return []string{changed.Name + ": the reviewed snapshot changed. The change needs a new review."}
 	}
 	if err != nil {
-		logger.Error(err, "Git.VerifySnapshot", "repository", changed.Name)
+		logger.Error(err, "Git.VerifySnapshot")
 		return []string{changed.Name + ": the reviewed snapshot could not be verified."}
 	}
 	return nil
 }
 
-func (s *Service) remoteBlockers(ctx context.Context, changed deliveryapi.ChangedRepository, target string) []string {
-	logger := s.log.WithName("Service.remoteBlockers")
+func (s *service) remoteBlockers(ctx context.Context, changed exemodels.DeliveryHandoffRepository, target string) []string {
+	logger := s.log.WithName("Delivery.remoteBlockers").WithValues("repository", changed.Name)
 	origin, err := s.git.ResolveRemote(ctx, changed.Path, target)
 	if err != nil {
-		logger.Error(err, "Git.ResolveRemote", "repository", changed.Name)
+		logger.Error(err, "Git.ResolveRemote")
 		return []string{changed.Name + ": no Git remote is configured for the target branch."}
 	}
 	if _, err := remote.ParseRepository(origin.URL); err != nil {
-		logger.V(1).Info("the remote is not supported", "repository", changed.Name)
+		logger.V(1).Info("the remote is not supported")
 		return []string{changed.Name + ": the remote is not a supported GitHub repository."}
 	}
 	return nil
@@ -119,75 +179,73 @@ func reviewed(base, snapshot, patchSHA256 string) workspace.Reviewed {
 	return workspace.Reviewed{Base: base, Snapshot: snapshot, PatchSHA256: patchSHA256}
 }
 
-func (s *Service) Preview(ctx context.Context, in deliveryapi.PlanInput, policy delivery.Policy) (deliveryapi.PlanView, error) {
-	if !policy.Valid() {
-		return deliveryapi.PlanView{}, erp.DeliveryInvalid
-	}
-	plan, blockers, err := s.build(ctx, in, policy)
+func (s *service) Preview(ctx context.Context, handoff exemodels.DeliveryHandoff) (api.PlanView, error) {
+	built, revision, blockers, err := s.build(ctx, handoff)
 	if err != nil {
-		return deliveryapi.PlanView{}, err
+		return api.PlanView{}, err
 	}
-	return planView(plan, blockers), nil
+	view := api.PlanView{
+		Revision:     revision,
+		Policy:       built.Policy,
+		Repositories: make([]api.PlanRepository, 0, len(built.Repositories)),
+		Blockers:     append([]string{}, blockers...),
+	}
+	for _, repository := range built.Repositories {
+		view.Repositories = append(view.Repositories, api.PlanRepository{
+			Path:           repository.Path,
+			TargetBranch:   repository.TargetBranch,
+			DeliveryBranch: repository.DeliveryBranch,
+		})
+	}
+	return view, nil
 }
 
-func (s *Service) Prepare(ctx context.Context, in deliveryapi.PlanInput, choice deliveryapi.Choice) error {
-	logger := s.log.WithName("Service.Prepare")
-	if !choice.Policy.Valid() {
-		return erp.DeliveryInvalid
-	}
-	plan, blockers, err := s.build(ctx, in, choice.Policy)
+func (s *service) Prepare(ctx context.Context, handoff exemodels.DeliveryHandoff) error {
+	logger := s.log.WithName("Delivery.Prepare").WithValues("issue_id", handoff.IssueID)
+	built, revision, blockers, err := s.build(ctx, handoff)
 	if err != nil {
 		return err
 	}
 	if len(blockers) > 0 {
-		logger.Info("the delivery is blocked", "issue", in.IssueKey, "blockers", strings.Join(blockers, " "))
+		logger.Info("the delivery is blocked", "blockers", strings.Join(blockers, " "))
 		return errors.Join(erp.DeliveryInvalid, errors.New(strings.Join(blockers, " ")))
 	}
-	if !plan.Matches(choice.PlanRevision) {
+	if handoff.PlanRevision == "" || handoff.PlanRevision != revision {
 		return erp.DeliveryPlanChanged
 	}
-	authorization := delivery.RemoteNone
-	if choice.Policy.Remote() {
-		if !choice.RemoteAuthorized {
-			return erp.DeliveryNotAuthorized
-		}
-		authorization = delivery.RemotePushAndDraftPR
+	if remotePolicy(handoff.Policy) && !handoff.RemoteAuthorized {
+		return erp.DeliveryNotAuthorized
 	}
-	group := deliveryapi.Group{
-		UID:                 uuid.NewString(),
-		IssueUID:            in.IssueUID,
-		ProjectID:           in.ProjectID,
-		Attempt:             in.Attempt,
-		Policy:              choice.Policy,
-		PlanRevision:        plan.Revision,
-		Plan:                plan,
-		RemoteAuthorization: authorization,
-		Note:                strings.TrimSpace(choice.Note),
-	}
-	for _, repository := range plan.Repositories {
-		planned := deliveryapi.RepositoryDelivery{
-			UID:            uuid.NewString(),
-			RepositoryID:   repository.ID,
+	planned := api.Delivery{Delivery: models.Delivery{
+		AttemptID:        handoff.AttemptID,
+		Policy:           handoff.Policy,
+		RemoteAuthorized: remotePolicy(handoff.Policy),
+		PlanRevision:     revision,
+		Subject:          built.Subject,
+	}}
+	for _, repository := range built.Repositories {
+		planned.Repositories = append(planned.Repositories, models.DeliveryRepository{
+			RepositoryID:   repository.RepositoryID,
 			Path:           repository.Path,
 			BaseCommit:     repository.BaseCommit,
 			SnapshotCommit: repository.SnapshotCommit,
-			PatchSHA256:    repository.PatchSHA256,
+			PatchChecksum:  repository.PatchChecksum,
 			TargetBranch:   repository.TargetBranch,
 			DeliveryBranch: repository.DeliveryBranch,
-		}
-		group.Repositories = append(group.Repositories, planned)
+		})
 	}
-	if err := s.store.SaveDeliveryPlan(ctx, in.IssueUID, in.Attempt, group); err != nil {
-		logger.Error(err, "Store.SaveDeliveryPlan", "issue", in.IssueKey)
-		return err
+	if err := s.store.SaveDeliveryPlan(ctx, planned); err != nil {
+		logger.Error(err, "Store.SaveDeliveryPlan", "attempt_id", handoff.AttemptID)
+		return erp.DeliveryFailed
 	}
 	return nil
 }
 
-func (s *Service) patchPath(groupUID string, repository deliveryapi.RepositoryDelivery) string {
+func (s *service) patchPath(deliveryID int64, repository models.DeliveryRepository) string {
 	name := slug(filepath.Base(repository.Path), 40)
 	if name == "" {
 		name = "repository"
 	}
-	return filepath.Join(s.patchDir, "deliveries", groupUID, name+"-"+repository.SnapshotCommit[:min(12, len(repository.SnapshotCommit))]+".patch")
+	file := name + "-" + repository.SnapshotCommit[:min(12, len(repository.SnapshotCommit))] + ".patch"
+	return filepath.Join(s.patchDir, "deliveries", fmt.Sprint(deliveryID), file)
 }

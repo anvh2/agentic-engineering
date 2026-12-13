@@ -1,7 +1,6 @@
 package recovery_test
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -11,18 +10,9 @@ import (
 	"testing"
 	"time"
 
-	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
-
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
-
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
-
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -70,12 +60,12 @@ func writeCodexRecord(t *testing.T, home, thread, record string) {
 	}
 }
 
-func recoveredCodexRun(t *testing.T, home string, record func(thread string, started time.Time) string) (workflowapi.Execution, *execfixture.Fixture) {
+func recoveredCodexRun(t *testing.T, home string, record func(thread string, started time.Time) string) (executionapi.Execution, *execfixture.Fixture) {
 	t.Helper()
 	t.Setenv("CODEX_HOME", home)
-	seed, point := crashApplication(t, teammodel.HarnessCodex)
+	seed, point := crashApplication(t, models.HarnessCodex)
 	writeCodexRecord(t, home, point.Session, record(point.Session, time.Now()))
-	options, _ := crashAppOptions(teammodel.HarnessCodex)
+	options, _ := crashAppOptions(models.HarnessCodex)
 	f := execfixture.Open(t, seed, options)
 	return f.View(t), f
 }
@@ -93,9 +83,6 @@ func TestRestartRecoversTheCommandsALostCodexTurnRan(t *testing.T) {
 		t.Fatalf("runs = %+v", view.Runs)
 	}
 	run := view.Runs[0]
-	if run.CommandTelemetry != agent.CommandTelemetryReconciled || run.CommandsReconciled != 1 {
-		t.Fatalf("telemetry = %q with %d recovered (%s), want RECONCILED with 1", run.CommandTelemetry, run.CommandsReconciled, run.CommandTelemetryReason)
-	}
 	var recovered, streamed int
 	for _, command := range view.Commands {
 		switch {
@@ -108,37 +95,37 @@ func TestRestartRecoversTheCommandsALostCodexTurnRan(t *testing.T) {
 	if recovered != 1 || streamed != 1 {
 		t.Fatalf("recovered=%d streamed=%d, want the refused commit once and the streamed command once: %+v", recovered, streamed, view.Commands)
 	}
-	if !slices.ContainsFunc(view.Activity, func(a workflowapi.Activity) bool {
-		return strings.Contains(a.Text, "recovered from the Codex session record")
+	if !slices.ContainsFunc(f.Notes(t, f.IssueID), func(n execfixture.Note) bool {
+		return strings.Contains(n.Text, "recovered from the Codex session record")
 	}) {
-		t.Fatalf("no telemetry note: %+v", view.Activity)
+		t.Fatalf("no telemetry note: %+v", f.Notes(t, f.IssueID))
 	}
 
-	lost := turnUsage(t, f, view.ObjectiveID, run.TurnID)
-	if len(lost) != 1 || lost[0].Coverage != observability.UsageCoveragePartial || lost[0].Model != lostModel ||
+	lost := turnUsage(t, f, run.ID)
+	if len(lost) != 1 || lost[0].Coverage != models.UsageCoveragePartial || lost[0].Model != lostModel ||
 		got(lost[0].UncachedInput) != 15218 || got(lost[0].CacheRead) != 125568 || got(lost[0].Output) != 922 {
 		t.Fatalf("lost turn usage = %+v, want the record's total as PARTIAL (15218 uncached, 125568 cached, 922 out)", lost)
 	}
 
 	f.AssigneeAdapter().Queue(f.Implement(map[string]string{"0/hello.txt": "after\n"}, codexTotal(297076, 262016, 1672)))
-	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, execfixture.Passed(""), nil))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, execfixture.Passed(""), nil))
 	f.Start(t)
-	f.Wait(t, workflowapi.PhaseInReview)
-	retry := ""
-	for _, turn := range listTurns(t, f, view.ObjectiveID) {
-		if turn.TurnID != run.TurnID && len(turn.Usage) == 1 && turn.Usage[0].Provider == string(agent.Codex) {
-			retry = turn.TurnID
+	f.Wait(t, models.ExecutionPhaseInReview)
+	var retry int64
+	for _, turn := range f.View(t).Runs {
+		if turn.ID != run.ID && len(turn.Usage) == 1 && turn.Usage[0].Harness == models.HarnessCodex {
+			retry = turn.ID
 		}
 	}
-	share := turnUsage(t, f, view.ObjectiveID, retry)
+	share := turnUsage(t, f, retry)
 	if len(share) != 1 || got(share[0].CacheRead) != 262016-125568 || got(share[0].Output) != 1672-922 || got(share[0].UncachedInput) != (297076-262016)-15218 {
 		t.Fatalf("retry usage = %+v, want the thread total minus the lost turn's", share)
 	}
 
 	f.Restart(t)
 	again := f.View(t)
-	if len(again.Commands) != len(view.Commands) || again.Runs[0].CommandsReconciled != 1 {
-		t.Fatalf("a second restart changed the evidence: %d commands, %d recovered", len(again.Commands), again.Runs[0].CommandsReconciled)
+	if len(again.Commands) != len(view.Commands) {
+		t.Fatalf("a second restart changed the evidence: %d commands, was %d", len(again.Commands), len(view.Commands))
 	}
 }
 
@@ -152,7 +139,7 @@ func TestRestartNeverCallsAnUnreadableCodexTurnComplete(t *testing.T) {
 				return rolloutLine(t, now, "event_msg", map[string]any{"type": "task_started", "turn_id": "turn-1"}) +
 					rolloutCommand(t, now, "c1", "go test ./...", 0, "ok")
 			},
-			want: agent.CommandTelemetryPartial,
+			want: "command evidence is partial",
 		},
 		"another run's turn": {
 			record: func(_ string, now time.Time) string {
@@ -161,15 +148,19 @@ func TestRestartNeverCallsAnUnreadableCodexTurnComplete(t *testing.T) {
 					rolloutCommand(t, old, "c0", "git log", 0, "an earlier turn") +
 					rolloutLine(t, old, "event_msg", map[string]any{"type": "turn_aborted", "turn_id": "turn-0"})
 			},
-			want: agent.CommandTelemetryUnavailable,
+			want: "could not be checked against the Codex session record",
 		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			view, _ := recoveredCodexRun(t, t.TempDir(), tc.record)
-			run := view.Runs[0]
-			if run.CommandTelemetry != tc.want || run.CommandsReconciled != 0 || run.CommandTelemetryReason == "" {
-				t.Fatalf("telemetry = %q (%s) with %d recovered, want %s and a reason", run.CommandTelemetry, run.CommandTelemetryReason, run.CommandsReconciled, tc.want)
+			view, f := recoveredCodexRun(t, t.TempDir(), tc.record)
+			if !slices.ContainsFunc(f.Notes(t, f.IssueID), func(n execfixture.Note) bool { return strings.Contains(n.Text, tc.want) }) {
+				t.Fatalf("no telemetry note containing %q: %+v", tc.want, f.Notes(t, f.IssueID))
+			}
+			for _, command := range view.Commands {
+				if command.Source == agent.CommandSourceRollout {
+					t.Fatalf("a command was recovered from an unreadable record: %+v", command)
+				}
 			}
 		})
 	}
@@ -197,22 +188,13 @@ func codexTotal(input, cached, output int64) agent.Usage {
 	}
 }
 
-func listTurns(t *testing.T, f *execfixture.Fixture, objectiveID string) []runtimeapi.TurnSummary {
+func turnUsage(t *testing.T, f *execfixture.Fixture, turnID int64) []models.Usage {
 	t.Helper()
-	turns, err := f.DB.ListTurns(context.Background(), objectiveID, 20)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return turns
-}
-
-func turnUsage(t *testing.T, f *execfixture.Fixture, objectiveID, turnID string) []observabilityapi.TurnUsageSummary {
-	t.Helper()
-	for _, turn := range listTurns(t, f, objectiveID) {
-		if turn.TurnID == turnID {
+	for _, turn := range f.View(t).Runs {
+		if turn.ID == turnID {
 			return turn.Usage
 		}
 	}
-	t.Fatalf("turn %q not found", turnID)
+	t.Fatalf("turn %d not found", turnID)
 	return nil
 }

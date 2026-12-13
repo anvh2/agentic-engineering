@@ -9,15 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
-
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -61,12 +56,13 @@ func loginShell(t *testing.T, shadow string) {
 
 func queueSuccess(f *execfixture.Fixture, files map[string]string) {
 	f.AssigneeAdapter().Queue(f.Implement(files))
-	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, execfixture.Passed(""), nil))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, execfixture.Passed(""), nil))
 }
 
-func activityText(view workflowapi.Execution, kind string) string {
+func activityText(t *testing.T, f *execfixture.Fixture, issueID int64, kind string) string {
+	t.Helper()
 	var lines []string
-	for _, entry := range view.Activity {
+	for _, entry := range f.Notes(t, issueID) {
 		if entry.Kind == kind {
 			lines = append(lines, entry.Text)
 		}
@@ -88,12 +84,12 @@ func TestSwitchingProjectsNeverReusesTheEarlierScope(t *testing.T) {
 	b := f.AddProject(t, "BEE", nil, map[string]string{"b.txt": "b\n"})
 	a2 := f.AddIssue(t, f.Project, "FIX2")
 
-	runIssue := func(issueID string, files map[string]string) workflowapi.Execution {
+	runIssue := func(issueID int64, files map[string]string) executionapi.Execution {
 		queueSuccess(f, files)
 		f.StartIssue(t, issueID, false)
-		return f.WaitIssue(t, issueID, workflowapi.PhaseInReview)
+		return f.WaitIssue(t, issueID, models.ExecutionPhaseInReview)
 	}
-	assertScope := func(name string, view workflowapi.Execution, repos []string, foreign ...string) {
+	assertScope := func(name string, view executionapi.Execution, repos []string, foreign ...string) {
 		t.Helper()
 		if len(view.Repositories) != len(repos) {
 			t.Fatalf("%s: %d repositories, want %d", name, len(view.Repositories), len(repos))
@@ -137,14 +133,13 @@ func TestRunningExecutionKeepsItsScopeWhenTheDirectorSwitches(t *testing.T) {
 	b := f.AddProject(t, "BEE", nil, map[string]string{"b.txt": "b\n"})
 	queueSuccess(f, map[string]string{"0/b.txt": "after\n"})
 	f.StartIssue(t, b.IssueID, false)
-	f.WaitIssue(t, b.IssueID, workflowapi.PhaseInReview)
-	repointed := projectapi.Project{
-		ID:                f.Project,
-		Name:              "Fixture",
-		Repositories:      []projectapi.Repository{{ID: "other", Name: "other", Path: b.Repos[0]}},
-		DefaultRepository: "other",
+	f.WaitIssue(t, b.IssueID, models.ExecutionPhaseInReview)
+	repointed, err := f.DB.Project(context.Background(), f.Project)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := f.DB.SaveWorkingProjects(context.Background(), []projectapi.Project{repointed}); err != nil {
+	repointed.Repositories = []models.Repository{{Name: "other", LocalPath: b.Repos[0]}}
+	if _, err := f.Projects.Save(context.Background(), repointed); err != nil {
 		t.Fatal(err)
 	}
 
@@ -157,14 +152,14 @@ func TestRunningExecutionKeepsItsScopeWhenTheDirectorSwitches(t *testing.T) {
 			t.Fatalf("running scope changed: %+v -> %+v", bound.Repositories[i], live.Repositories[i])
 		}
 	}
-	if _, err := f.Service.Stop(f.IssueID); err != nil {
+	if _, err := f.Service.Stop(context.Background(), f.IssueID); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, workflowapi.PhaseStopped)
+	f.Wait(t, models.ExecutionPhaseStopped)
 	if content, err := os.ReadFile(filepath.Join(launch.Workdir, "hello.txt")); err != nil || string(content) != "partial\n" {
 		t.Fatalf("bound worktree lost: %q %v", content, err)
 	}
-	if _, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueRetryChanged) {
+	if _, err := f.Service.Start(context.Background(), executionapi.StartRequest{IssueID: f.IssueID}); !errors.Is(err, erp.IssueRetryChanged) {
 		t.Fatalf("retry after reconfiguration = %v, want %v", err, erp.IssueRetryChanged)
 	}
 }
@@ -175,15 +170,15 @@ func TestFailedPreflightDiagnosesLeavesNothingAndRetries(t *testing.T) {
 	p := f.AddProject(t, "GOO", nil, map[string]string{"app/go.mod": "module example.com/x\n\ngo 1.26.11\n", "app/main.go": "package main\n"})
 
 	f.StartIssue(t, p.IssueID, false)
-	failed := f.WaitIssue(t, p.IssueID, workflowapi.PhaseFailed)
+	failed := f.WaitIssue(t, p.IssueID, models.ExecutionPhaseFailed)
 
 	if got := len(f.AssigneeAdapter().Specs()) + len(f.ReviewerAdapter().Specs()); got != 0 {
 		t.Fatalf("native inference ran %d times after a failed preflight", got)
 	}
-	if failed.Error != erp.IssuePreflightFailed.Error() {
-		t.Fatalf("public error = %q", failed.Error)
+	if failed.Metadata.Error != erp.IssuePreflightFailed.Error() {
+		t.Fatalf("public error = %q", failed.Metadata.Error)
 	}
-	report := activityText(failed, "preflight")
+	report := activityText(t, f, p.IssueID, "preflight")
 	for _, want := range []string{
 		"Failed at environment.preflight", "PREFLIGHT_GO_TOOLCHAIN_UNAVAILABLE", "Requirement: Go >= 1.26.11",
 		"Repository: GOO-a (app)", "Remediation: Cache the toolchain once with `GOTOOLCHAIN=go1.26.11 go version`",
@@ -205,7 +200,7 @@ func TestFailedPreflightDiagnosesLeavesNothingAndRetries(t *testing.T) {
 	cache()
 	queueSuccess(f, map[string]string{"0/hello.txt": "after\n"})
 	f.StartIssue(t, p.IssueID, false)
-	view := f.WaitIssue(t, p.IssueID, workflowapi.PhaseInReview)
+	view := f.WaitIssue(t, p.IssueID, models.ExecutionPhaseInReview)
 	if view.Attempt != 2 || len(view.Repositories) != 1 || view.Repositories[0].AssigneeDir == "" {
 		t.Fatalf("retry = attempt %d, %+v", view.Attempt, view.Repositories)
 	}
@@ -221,8 +216,8 @@ func TestFreshWorktreeWithNestedFrontendAndCachedToolchainRuns(t *testing.T) {
 	})
 	queueSuccess(f, map[string]string{"0/hello.txt": "after\n"})
 	f.StartIssue(t, p.IssueID, false)
-	view := f.WaitIssue(t, p.IssueID, workflowapi.PhaseInReview)
-	if warning := activityText(view, "preflight"); !strings.Contains(warning, "app/frontend/package.json has no installed node_modules; run npm ci in app/frontend") {
+	f.WaitIssue(t, p.IssueID, models.ExecutionPhaseInReview)
+	if warning := activityText(t, f, p.IssueID, "preflight"); !strings.Contains(warning, "app/frontend/package.json has no installed node_modules; run npm ci in app/frontend") {
 		t.Fatalf("the missing install must be a warning with a remedy:\n%s", warning)
 	}
 }
@@ -232,11 +227,11 @@ func TestFailedPreflightDoesNotBlockAnotherProject(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{})
 	bad := f.AddProject(t, "BAD", nil, map[string]string{"go.mod": "module example.com/x\n\ngo 1.26.11\n"})
 	f.StartIssue(t, bad.IssueID, false)
-	f.WaitIssue(t, bad.IssueID, workflowapi.PhaseFailed)
+	f.WaitIssue(t, bad.IssueID, models.ExecutionPhaseFailed)
 
 	queueSuccess(f, change)
 	f.Start(t)
-	f.Wait(t, workflowapi.PhaseInReview)
+	f.Wait(t, models.ExecutionPhaseInReview)
 }
 
 func TestReviewerToolchainShadowedByLoginShellFailsBeforeDispatch(t *testing.T) {
@@ -246,18 +241,18 @@ func TestReviewerToolchainShadowedByLoginShellFailsBeforeDispatch(t *testing.T) 
 		t.Fatal(err)
 	}
 	f := execfixture.New(t, execfixture.Options{
-		AssigneeHarness: teammodel.HarnessClaude,
-		ReviewerHarness: teammodel.HarnessCodex,
+		AssigneeHarness: models.HarnessClaude,
+		ReviewerHarness: models.HarnessCodex,
 	})
 	p := f.AddProject(t, "SHADOW", nil, map[string]string{"go.mod": "module example.com/x\n\ngo 1.26.11\n"})
 	loginShell(t, old)
 	queueSuccess(f, map[string]string{"0/hello.txt": "after\n"})
 	f.StartIssue(t, p.IssueID, false)
-	failed := f.WaitIssue(t, p.IssueID, workflowapi.PhaseFailed)
+	failed := f.WaitIssue(t, p.IssueID, models.ExecutionPhaseFailed)
 	if len(failed.Runs) != 0 {
 		t.Fatalf("an agent was dispatched despite the failed preflight: %d runs", len(failed.Runs))
 	}
-	report := activityText(failed, "preflight")
+	report := activityText(t, f, p.IssueID, "preflight")
 	for _, want := range []string{"PREFLIGHT_GO_VERSION", "Go 1.20.2", "Reviewer, Codex"} {
 		if !strings.Contains(report, want) {
 			t.Errorf("report lacks %q:\n%s", want, report)

@@ -13,13 +13,7 @@ import (
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-
-	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/healthfix"
@@ -124,14 +118,14 @@ func (h healthScenario) review(kind agent.Kind) agentmock.Response {
 		Do: func(ctx context.Context, spec agent.TurnSpec) error {
 			return h.f.WithCollaborator(ctx, spec, func(c execfixture.Collaborator) error {
 				if contractOK {
-					return c.Review(ctx, collmodel.VerdictApproved, "All criteria hold on the submitted snapshot.", execfixture.Passed("", "", "", goTest, nodeTest))
+					return c.Review(ctx, models.ReviewVerdictApproved, "All criteria hold on the submitted snapshot.", execfixture.Passed("", "", "", goTest, nodeTest))
 				}
 				report := `[{"id":"AC-1","status":"FAILED","evidence":"server.go does not return {\"status\":\"ok\"}; the contract is lower case."},` +
 					`{"id":"AC-2","status":"PASSED","evidence":"status.mjs renders the healthy state."},` +
 					`{"id":"AC-3","status":"PASSED","evidence":"status.mjs renders the unavailable state."},` +
 					`{"id":"AC-4","status":"PASSED","evidence":"Ran it in the review worktree.","command":"go test ./..."},` +
 					`{"id":"AC-5","status":"PASSED","evidence":"Ran it in the review worktree.","command":"node --test"}]`
-				return c.Review(ctx, collmodel.VerdictChangesRequested, "Change the status value to lower case: the contract is {\"status\":\"ok\"}.", report)
+				return c.Review(ctx, models.ReviewVerdictChangesRequested, "Change the status value to lower case: the contract is {\"status\":\"ok\"}.", report)
 			})
 		},
 	}
@@ -143,18 +137,20 @@ func TestE2E06HealthServiceLifecycle(t *testing.T) {
 	f.AssigneeAdapter().Queue(h.develop("ok"))
 	f.ReviewerAdapter().Queue(h.review(agent.Codex))
 	f.Start(t)
-	view := f.Wait(t, workflowapi.PhaseInReview)
+	view := f.Wait(t, models.ExecutionPhaseInReview)
 
-	purposes := []string{}
+	duties := []models.Duty{}
 	for _, r := range view.Runs {
-		purposes = append(purposes, r.Purpose)
+		duties = append(duties, r.Participant.Duty)
 	}
-	if !slices.Equal(purposes, []string{"implement", "review"}) || view.Reviews[0].Verdict != collmodel.VerdictApproved {
-		t.Fatalf("runs=%v reviews=%+v", purposes, view.Reviews)
+	reviews := f.Reviews(t, f.IssueID)
+	if !slices.Equal(duties, []models.Duty{models.DutyAssignee, models.DutyReviewer}) ||
+		len(reviews) != 1 || reviews[0].Verdict != models.ReviewVerdictApproved {
+		t.Fatalf("runs=%v reviews=%+v", duties, reviews)
 	}
 	observed := map[string]bool{}
 	for _, c := range view.Commands {
-		if c.Succeeded && c.Duty == runtimemodel.DutyReviewer {
+		if c.Succeeded && c.Duty == models.DutyReviewer {
 			observed[c.Command] = true
 		}
 	}
@@ -166,7 +162,7 @@ func TestE2E06HealthServiceLifecycle(t *testing.T) {
 	}
 	for i, r := range view.Repositories {
 		want := []string{"server.go", "status.mjs"}[i]
-		if r.Delivery != workspace.DeliveryApplies || r.SnapshotCommit == "" || !strings.Contains(r.Patch, want) || r.PatchSHA256 == "" {
+		if r.Delivery != workspace.DeliveryApplies || r.Checkout.SnapshotCommit == "" || !strings.Contains(r.Patch, want) || r.Checkout.PatchChecksum == "" {
 			t.Fatalf("delivery evidence for %s: %+v", r.Name, r)
 		}
 	}
@@ -175,18 +171,18 @@ func TestE2E06HealthServiceLifecycle(t *testing.T) {
 			t.Fatalf("checkout %s changed before acceptance:\n%s", repo, status)
 		}
 	}
-	if f.IssueStatus(t) != workmodel.InReview {
+	if f.IssueStatus(t) != models.IssueStatusInReview {
 		t.Fatalf("board status = %s", f.IssueStatus(t))
 	}
 
 	f.Restart(t)
 	accepted, err := f.Service.Accept(context.Background(), f.IssueID, "Reviewed the diff and both test runs.")
-	if err != nil || accepted.Phase != workflowapi.PhaseAccepted || f.IssueStatus(t) != workmodel.Done {
+	if err != nil || accepted.Phase != models.ExecutionPhaseAccepted || f.IssueStatus(t) != models.IssueStatusDone {
 		t.Fatalf("accept: %v %s", err, accepted.Phase)
 	}
 
 	for i, r := range accepted.Repositories {
-		patch, err := os.ReadFile(r.PatchPath)
+		patch, err := os.ReadFile(r.Checkout.PatchPath)
 		if err != nil {
 			t.Fatalf("patch %s: %v", r.Name, err)
 		}
@@ -217,21 +213,22 @@ func TestE2E07ReviewFindsDefectAndRevisionIsAutonomous(t *testing.T) {
 	f.AssigneeAdapter().Queue(h.revise(&feedback))
 	f.ReviewerAdapter().Queue(h.review(agent.Codex))
 	f.Start(t)
-	view := f.Wait(t, workflowapi.PhaseInReview)
+	view := f.Wait(t, models.ExecutionPhaseInReview)
 
-	purposes := []string{}
+	duties := []models.Duty{}
 	for _, r := range view.Runs {
-		purposes = append(purposes, r.Purpose)
+		duties = append(duties, r.Participant.Duty)
 	}
-	if !slices.Equal(purposes, []string{"implement", "review", "revise", "review"}) {
-		t.Fatalf("runs = %v", purposes)
+	if !slices.Equal(duties, []models.Duty{models.DutyAssignee, models.DutyReviewer, models.DutyAssignee, models.DutyReviewer}) {
+		t.Fatalf("runs = %v", duties)
 	}
-	if view.ReviewRounds != 2 || len(view.Reviews) != 2 ||
-		view.Reviews[0].Verdict != collmodel.VerdictChangesRequested || view.Reviews[1].Verdict != collmodel.VerdictApproved {
-		t.Fatalf("rounds=%d reviews=%+v", view.ReviewRounds, view.Reviews)
+	reviews := f.Reviews(t, f.IssueID)
+	if view.Metadata.ReviewRounds != 2 || len(reviews) != 2 ||
+		reviews[0].Verdict != models.ReviewVerdictChangesRequested || reviews[1].Verdict != models.ReviewVerdictApproved {
+		t.Fatalf("rounds=%d reviews=%+v", view.Metadata.ReviewRounds, reviews)
 	}
-	if !strings.Contains(view.Reviews[0].Summary, "lower case") {
-		t.Fatalf("feedback not recorded: %+v", view.Reviews[0])
+	if reviews[0].Metadata.Review == nil || !strings.Contains(reviews[0].Metadata.Review.Summary, "lower case") {
+		t.Fatalf("feedback not recorded: %+v", reviews[0])
 	}
 	if patch := view.Repositories[0].Patch; !strings.Contains(patch, `"status": "ok"`) || strings.Contains(patch, `"OK"`) {
 		t.Fatalf("approved snapshot still holds the defect:\n%s", patch)
@@ -242,11 +239,11 @@ func TestE2E07ReviewFindsDefectAndRevisionIsAutonomous(t *testing.T) {
 	if !strings.Contains(strings.Join(feedback, "\n"), "lower case") {
 		t.Fatalf("Developer read %q", feedback)
 	}
-	if f.IssueStatus(t) != workmodel.InReview || view.Phase == workflowapi.PhaseAccepted {
+	if f.IssueStatus(t) != models.IssueStatusInReview || view.Phase == models.ExecutionPhaseAccepted {
 		t.Fatalf("board status = %s", f.IssueStatus(t))
 	}
 	f.Restart(t)
-	if again := f.View(t); len(again.Reviews) != 2 || again.Reviews[0].Verdict != collmodel.VerdictChangesRequested {
-		t.Fatalf("review history after restart: %+v", again.Reviews)
+	if again := f.Reviews(t, f.IssueID); len(again) != 2 || again[0].Verdict != models.ReviewVerdictChangesRequested {
+		t.Fatalf("review history after restart: %+v", again)
 	}
 }

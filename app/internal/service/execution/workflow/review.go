@@ -9,47 +9,51 @@ import (
 	"strconv"
 	"strings"
 
-	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
-
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
-	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
-func (s *Service) review(ctx context.Context, e *execution) error {
+func (s *service) reviews(ctx context.Context, e *execution) ([]models.Message, error) {
+	reviews, err := s.store.Reviews(ctx, e.row.ID)
+	if err != nil {
+		s.log.WithName("Workflow.reviews").Error(err, "Store.Reviews", "execution_id", e.row.ID)
+		return nil, err
+	}
+	return reviews, nil
+}
+
+func (s *service) review(ctx context.Context, e *execution) error {
 	s.mu.Lock()
-	commits := make([]string, len(e.view.Repositories))
-	for i, r := range e.view.Repositories {
+	commits := make([]string, len(e.row.Metadata.Repositories))
+	for i, r := range e.row.Metadata.Repositories {
 		commits[i] = r.SnapshotCommit
 	}
-	trees := slices.Clone(e.trees)
-	answering := e.verdict == collmodel.VerdictApproved
+	trees := slices.Clone(e.row.Metadata.Trees)
+	answering := e.row.Metadata.Verdict == models.ReviewVerdictApproved
 	previous := slices.Clone(e.lastReviewed)
-	var rejected *rejection
-	if e.rejection != nil && slices.Equal(e.rejection.Trees, trees) && !answering {
-		rejected = e.rejection
+	lastRejection := e.row.Metadata.Rejection
+	var rejected *models.ExecutionRejection
+	if lastRejection != nil && slices.Equal(lastRejection.Trees, trees) && !answering {
+		rejected = lastRejection
 	}
-	lastRejection := e.rejection
 	s.mu.Unlock()
 	changed, err := changedSince(ctx, e.checkouts, trees)
 	if err != nil {
 		return err
 	}
 	if changed != "" {
+		s.notice(ctx, e, "review-withdrawn-"+strconv.Itoa(e.turnSeq),
+			"The worktree changed after the handoff, so it returns to "+e.assignee.agent.Name+" before a review. "+changed)
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		e.submitted, e.verdict, e.view.ApprovedReview = false, "", ""
-		s.recordLocked(e, "review", "Runtime", "The worktree changed after the handoff, so it returns to "+e.assignee.profile.Name+" before a review. "+changed)
+		withdraw(e)
 		return s.persistLocked(e)
 	}
 	var dispute []string
 	if lastRejection != nil && !answering {
-		var err error
-		if _, dispute, err = s.assigneeHandoff(ctx, e.view.ObjectiveID, e.assignee.profile.Username, lastRejection.Message); err != nil {
+		if _, dispute, err = s.assigneeHandoff(ctx, e, lastRejection.MessageID); err != nil {
 			return err
 		}
 	}
@@ -60,15 +64,14 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	changes := reviewChanges(e, previous, commits)
 	var findings string
 	if changes != "" {
-		var err error
 		if findings, err = s.reviewFindings(ctx, e); err != nil {
 			return err
 		}
 	}
-	purpose, phase := purposeReview, workflowapi.PhaseReviewing
+	purpose, detail := purposeReview, executionapi.DetailReviewing
 	prompt, continued := reviewPrompt(e, commits)+reviewDelta(changes, findings), reReviewPrompt(e, changes)
 	if answering {
-		purpose, phase, prompt, continued = purposeRespond, workflowapi.PhaseResponding, respondPrompt, ""
+		purpose, detail, prompt, continued = purposeRespond, executionapi.DetailResponding, respondPrompt, ""
 	}
 	var note string
 	if rejected != nil {
@@ -81,7 +84,7 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	if continued != "" {
 		continued += note
 	}
-	verdict, err := s.reviewTurn(ctx, e, phase, purpose, prompt, continued)
+	verdict, err := s.reviewTurn(ctx, e, detail, purpose, prompt, continued)
 	if err != nil {
 		return err
 	}
@@ -91,7 +94,7 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 		s.mu.Unlock()
 	}
 	if verdict == nil && !answering {
-		return fmt.Errorf("%w: %s", erp.IssueReviewMissing, e.reviewer.profile.Name)
+		return fmt.Errorf("%w: %s", erp.IssueReviewMissing, e.reviewer.agent.Name)
 	}
 	if err := s.verifyReviewed(ctx, e, trees, commits, heads); err != nil {
 		return err
@@ -99,77 +102,89 @@ func (s *Service) review(ctx context.Context, e *execution) error {
 	if verdict == nil {
 		return nil
 	}
-	var deliveries []workspace.Delivery
-	if verdict.Verdict == collmodel.VerdictApproved {
-		deliveries = s.assessDelivery(ctx, e)
-	}
 	var lastMessage int64
-	if verdict.Verdict == collmodel.VerdictChangesRequested {
-		if lastMessage, err = s.lastMessage(ctx, e); err != nil {
+	var runs int
+	if verdict.Verdict == models.ReviewVerdictChangesRequested {
+		messages, err := s.executionMessages(ctx, e.row.ID, 0)
+		if err != nil {
+			return err
+		}
+		if n := len(messages); n > 0 {
+			lastMessage = messages[n-1].ID
+		}
+		turns, err := s.turnHistory(ctx, e)
+		if err != nil {
+			return err
+		}
+		runs = len(turns)
+	}
+	var evidence int
+	if rejected != nil {
+		if evidence, err = s.assigneeEvidence(ctx, e, rejected.Runs); err != nil {
 			return err
 		}
 	}
+	return s.recordVerdict(ctx, e, verdict, rejected, trees, len(dispute) > 0, lastMessage, runs, evidence)
+}
+
+func (s *service) recordVerdict(ctx context.Context, e *execution, verdict *models.Message, rejected *models.ExecutionRejection,
+	trees []string, disputed bool, lastMessage int64, runs, evidence int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	e.view.ReviewRounds++
-	e.verdict = verdict.Verdict
-	if verdict.Verdict == collmodel.VerdictApproved {
-		e.view.ApprovedReview = verdict.ID
-		e.rejection = nil
-		e.recordDelivery(deliveries)
-		s.recordLocked(e, "review", e.reviewer.profile.Name, "Approved the submitted change")
+	e.row.Metadata.ReviewRounds++
+	e.row.Metadata.Verdict = verdict.Verdict
+	if verdict.Verdict == models.ReviewVerdictApproved {
+		e.row.Metadata.ApprovedReview = strconv.FormatInt(verdict.ID, 10)
+		e.row.Metadata.Rejection = nil
 		return s.persistLocked(e)
 	}
-	e.submitted, e.view.ApprovedReview = false, ""
-	current := rejection{Trees: trees, Message: lastMessage, Runs: len(e.view.Runs)}
+	e.row.Metadata.Submitted, e.row.Metadata.ApprovedReview = false, ""
+	current := &models.ExecutionRejection{Trees: trees, MessageID: lastMessage, Runs: runs}
 	if rejected != nil {
-		current.Escalated = repeatedRejection(len(dispute) > 0)
+		current.Escalated = repeatedRejection(disputed)
+		current.SinceMessageID, current.Evidence = rejected.MessageID, evidence
 	}
+	e.row.Metadata.Rejection = current
 	if current.Escalated != "" {
-		current.Since, current.Evidence = rejected.Message, assigneeEvidence(e.view, rejected.Runs)
-		e.rejection = &current
 		e.trace.Root().Event("review.escalated", map[string]string{
 			"classification": current.Escalated,
-			"rounds_used":    strconv.Itoa(e.view.ReviewRounds), "evidence": "REVIEWER_REPORTED",
+			"rounds_used":    strconv.Itoa(e.row.Metadata.ReviewRounds), "evidence": "REVIEWER_REPORTED",
 		})
-		s.recordLocked(e, "review", e.reviewer.profile.Name, escalationText(current))
+		s.notice(ctx, e, "escalation-"+strconv.FormatInt(verdict.ID, 10), escalationText(*current))
 		err := errors.Join(erp.IssueReviewUnresolved, s.persistLocked(e))
 		if current.Escalated == EscalationDisputed {
 			return escalation{err}
 		}
 		return err
 	}
-	e.rejection = &current
-	s.recordLocked(e, "review", e.reviewer.profile.Name, "Requested changes")
 	if err := s.persistLocked(e); err != nil {
 		return err
 	}
-	if e.view.ReviewRounds >= s.maxRounds {
-		return fmt.Errorf("%w after %d rounds", erp.IssueReviewRounds, e.view.ReviewRounds)
+	if e.row.Metadata.ReviewRounds >= s.maxRounds {
+		return fmt.Errorf("%w after %d rounds", erp.IssueReviewRounds, e.row.Metadata.ReviewRounds)
 	}
 	return nil
 }
 
-func (s *Service) reviewTurn(ctx context.Context, e *execution, phase workflowapi.Phase, purpose, prompt, continued string) (*collaborationapi.Review, error) {
-	report, err := s.turn(ctx, e, &e.reviewer, phase, purpose, prompt, continued)
+func (s *service) reviewTurn(ctx context.Context, e *execution, detail, purpose, prompt, continued string) (*models.Message, error) {
+	report, err := s.turn(ctx, e, &e.reviewer, detail, purpose, prompt, continued)
 	if err != nil {
 		return nil, err
 	}
-	reviews, err := s.mailbox.ListReviews(ctx, e.view.ObjectiveID)
+	reviews, err := s.reviews(ctx, e)
 	if err != nil {
-
 		return nil, err
 	}
 	for _, review := range slices.Backward(reviews) {
-		if review.TurnID == report.TurnID {
+		if review.TurnID != nil && *review.TurnID == report.TurnID {
 			return &review, nil
 		}
 	}
 	return nil, nil
 }
 
-func (s *Service) verifyUnchanged(ctx context.Context, e *execution, trees []string) error {
-	logger := s.log.WithName("Service.verifyUnchanged").WithValues("issue_id", e.request.IssueID)
+func (s *service) verifyUnchanged(ctx context.Context, e *execution, trees []string) error {
+	logger := s.log.WithName("Workflow.verifyUnchanged").WithValues("issue_id", e.row.IssueID)
 	if len(trees) != len(e.checkouts) {
 		return erp.IssueStale
 	}
@@ -184,7 +199,7 @@ func (s *Service) verifyUnchanged(ctx context.Context, e *execution, trees []str
 	return nil
 }
 
-func (s *Service) verifyReviewed(ctx context.Context, e *execution, trees, commits, heads []string) error {
+func (s *service) verifyReviewed(ctx context.Context, e *execution, trees, commits, heads []string) error {
 	err := s.verifyUnchanged(ctx, e, trees)
 	if err == nil {
 		after, headErr := s.heads(ctx, e)
@@ -196,17 +211,18 @@ func (s *Service) verifyReviewed(ctx context.Context, e *execution, trees, commi
 		}
 		err = fmt.Errorf("%w: HEAD or branch moved from %s to %s", erp.IssueStale, strings.Join(heads, ", "), strings.Join(after, ", "))
 	}
+	s.notice(ctx, e, "verdict-discarded-"+strconv.Itoa(e.turnSeq),
+		fmt.Sprintf("Verdict discarded. The snapshot under review was %s. %s", strings.Join(commits, ", "), err))
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	e.submitted, e.verdict, e.view.ApprovedReview = false, "", ""
-	s.recordLocked(e, "review", "Runtime", fmt.Sprintf("Verdict discarded. The snapshot under review was %s. %s", strings.Join(commits, ", "), err))
+	withdraw(e)
 	return err
 }
 
-func (s *Service) heads(ctx context.Context, e *execution) ([]string, error) {
+func (s *service) heads(ctx context.Context, e *execution) ([]string, error) {
 	heads := make([]string, len(e.checkouts))
 	for i, checkout := range e.checkouts {
-		if e.request.CommitPolicy == workmodel.NoCommits {
+		if e.row.Metadata.Request.CommitPolicy == models.CommitPolicyNoCommits {
 			if err := checkout.VerifyNoCommits(ctx); err != nil {
 				return nil, fmt.Errorf("%w: %w", erp.IssueCommitPolicy, err)
 			}
@@ -242,35 +258,20 @@ func changedSince(ctx context.Context, checkouts []workspace.Checkout, trees []s
 	return strings.Join(changed, "; "), nil
 }
 
-func (s *Service) lastMessage(ctx context.Context, e *execution) (int64, error) {
-	var last int64
-	for {
-		messages, err := s.mailbox.ListMessages(ctx, e.view.ObjectiveID, last, 0)
-		if err != nil {
-
-			return 0, err
-		}
-		if len(messages) == 0 {
-			return last, nil
-		}
-		last = messages[len(messages)-1].Seq
-	}
-}
-
-func (s *Service) capture(ctx context.Context, e *execution) error {
-	logger := s.log.WithName("Service.capture").WithValues("issue_id", e.request.IssueID)
+func (s *service) capture(ctx context.Context, e *execution) error {
+	logger := s.log.WithName("Workflow.capture").WithValues("issue_id", e.row.IssueID)
 	snapshots := make([]workspace.Snapshot, len(e.checkouts))
 	paths := make([]string, len(e.checkouts))
 	unchanged := make([]bool, len(e.checkouts))
 	s.mu.Lock()
-	recorded := slices.Clone(e.trees)
+	recorded := slices.Clone(e.row.Metadata.Trees)
 	hasSnapshot := make([]bool, len(e.checkouts))
 	for i := range hasSnapshot {
-		hasSnapshot[i] = i < len(e.view.Repositories) && e.view.Repositories[i].SnapshotCommit != ""
+		hasSnapshot[i] = i < len(e.row.Metadata.Repositories) && e.row.Metadata.Repositories[i].SnapshotCommit != ""
 	}
 	s.mu.Unlock()
 	for i, checkout := range e.checkouts {
-		if e.request.CommitPolicy == workmodel.NoCommits {
+		if e.row.Metadata.Request.CommitPolicy == models.CommitPolicyNoCommits {
 			if err := checkout.VerifyNoCommits(ctx); err != nil {
 				return fmt.Errorf("%w: %w", erp.IssueCommitPolicy, err)
 			}
@@ -286,7 +287,7 @@ func (s *Service) capture(ctx context.Context, e *execution) error {
 				continue
 			}
 		}
-		snapshot, err := checkout.Capture(ctx, "Agentic Engineering snapshot: "+e.request.IssueKey+" "+e.request.Title)
+		snapshot, err := checkout.Capture(ctx, "Agentic Engineering snapshot: "+e.issue.Key+" "+e.row.Metadata.Request.Title)
 		if err != nil {
 			logger.Error(err, "workspace.Capture", "repository", checkout.Repository.Name)
 			return fmt.Errorf("capture change in %s: %w", checkout.Repository.Name, err)
@@ -295,30 +296,36 @@ func (s *Service) capture(ctx context.Context, e *execution) error {
 		if !snapshot.Changed() {
 			continue
 		}
-		paths[i] = filepath.Join(s.evidenceDir, e.view.ObjectiveID+"-"+snapshot.Commit+".patch")
+		paths[i] = filepath.Join(s.evidenceDir, strconv.FormatInt(e.row.ID, 10)+"-"+snapshot.Commit+".patch")
 		if err := writePatch(paths[i], snapshot.Patch); err != nil {
-			logger.Error(err, "os.WriteFile", "path", paths[i])
+			logger.Error(err, "writePatch", "path", paths[i])
 			return fmt.Errorf("write patch evidence: %w", err)
 		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	e.trees = make([]string, len(snapshots))
+	e.row.Metadata.Trees = make([]string, len(snapshots))
 	for i, snapshot := range snapshots {
 		if unchanged[i] {
-			e.trees[i] = recorded[i]
+			e.row.Metadata.Trees[i] = recorded[i]
 			continue
 		}
-		e.trees[i] = snapshot.Tree
-		state := &e.view.Repositories[i]
-		state.SnapshotCommit, state.Files, state.PatchPath = snapshot.Commit, snapshot.Files, paths[i]
-		state.Patch, state.PatchSHA256, state.PatchTruncated = snapshot.Patch, snapshot.PatchSHA256, false
-		if len(state.Patch) > maxPatchPreview {
-			state.Patch, state.PatchTruncated = strings.ToValidUTF8(state.Patch[:maxPatchPreview], ""), true
-		}
+		e.row.Metadata.Trees[i] = snapshot.Tree
+		state := &e.row.Metadata.Repositories[i]
+		state.SnapshotCommit, state.PatchPath = snapshot.Commit, paths[i]
+		state.Files = filesOf(snapshot.Files)
+		state.PatchChecksum, state.PatchTruncated = snapshot.PatchSHA256, len(snapshot.Patch) > maxPatchPreview
 		if !snapshot.Changed() {
-			state.PatchSHA256 = ""
+			state.PatchChecksum = ""
 		}
 	}
 	return s.persistLocked(e)
+}
+
+func filesOf(files []workspace.File) []models.ExecutionFile {
+	out := make([]models.ExecutionFile, 0, len(files))
+	for _, file := range files {
+		out = append(out, models.ExecutionFile{Path: file.Path, Status: file.Status, Added: file.Added, Deleted: file.Deleted})
+	}
+	return out
 }

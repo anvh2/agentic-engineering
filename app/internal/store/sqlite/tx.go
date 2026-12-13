@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"time"
 
 	"gorm.io/gorm"
 
@@ -18,8 +17,6 @@ type Store struct {
 	orm     *gorm.DB
 }
 
-var _ store.TxStore = (*Store)(nil)
-
 type queries interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
@@ -28,12 +25,6 @@ type queries interface {
 
 func NewStore(db *sql.DB) *Store {
 	return &Store{db: db, queries: db, orm: bind(db)}
-}
-
-func (s *Store) Transaction(ctx context.Context, work func(store.Tx) error) error {
-	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		return work(&Store{queries: tx, orm: bind(tx)})
-	})
 }
 
 func withTransaction(ctx context.Context, db *sql.DB, work func(*sql.Tx) error) (err error) {
@@ -71,53 +62,6 @@ func singleUpdate(updated int64, err error) error {
 	}
 	return nil
 }
-
-func singleWrite(result sql.Result, err error) error {
-	if err != nil {
-		return err
-	}
-	count, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("read affected row count: %w", err)
-	}
-	if count != 1 {
-		return store.ErrStale
-	}
-	return nil
-}
-
-func parseTS(v string) (time.Time, error) {
-	stamp, err := time.Parse(time.RFC3339Nano, v)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("parse stored timestamp: %w", err)
-	}
-	return stamp, nil
-}
-
-type timeScanner struct{ t *time.Time }
-
-func (ts timeScanner) Scan(v any) error {
-	var value string
-	switch input := v.(type) {
-	case string:
-		value = input
-	case []byte:
-		value = string(input)
-	case nil:
-		*ts.t = time.Time{}
-		return nil
-	default:
-		return fmt.Errorf("unsupported time value %T", v)
-	}
-	parsed, err := parseTS(value)
-	if err != nil {
-		return err
-	}
-	*ts.t = parsed
-	return nil
-}
-
-func scanTime(t *time.Time) timeScanner { return timeScanner{t: t} }
 
 func finishRows(rows *sql.Rows, operation string, cause error) error {
 	if err := rows.Close(); err != nil {

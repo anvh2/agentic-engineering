@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	configurationapi "github.com/anvh2/agentic-engineering/app/api/configuration"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	configurationapi "github.com/anvh2/agentic-engineering/app/internal/service/configuration/api"
 )
 
 type Status = configurationapi.Status

@@ -4,23 +4,21 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	observability "github.com/anvh2/agentic-engineering/app/api/observability"
+	"maps"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-
-	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
-
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
 type AttemptInfo struct {
-	ProjectUID   string
-	IssueUID     string
-	ExecutionUID string
-	Attempt      int
-	Name         string
-	StartedAt    time.Time
+	ProjectID     int64
+	IssueID       int64
+	AttemptID     int64
+	AttemptNumber int
+	Name          string
+	StartedAt     time.Time
 }
 
 type Attempt struct {
@@ -29,8 +27,6 @@ type Attempt struct {
 
 	mu        sync.Mutex
 	counters  map[string]int
-	agents    map[string]string
-	turns     map[string]int
 	ordinals  map[string]int
 	root      *Span
 	finished  bool
@@ -67,11 +63,11 @@ func (r *Recorder) Begin(info AttemptInfo) *Attempt {
 	if info.StartedAt.IsZero() {
 		info.StartedAt = time.Now()
 	}
-	sum := sha256.Sum256([]byte("trace|" + info.ExecutionUID + "|" + strconv.Itoa(info.Attempt)))
-	var existing *observabilityapi.ResumePoint
+	sum := sha256.Sum256([]byte("trace|" + strconv.FormatInt(info.AttemptID, 10)))
+	var existing *observability.ResumePoint
 	if lookup, ok := r.sink.(Lookup); ok {
 		ctx, cancel := context.WithTimeout(r.runCtx, 2*time.Second)
-		point, found, err := lookup.FindAttempt(ctx, info.ExecutionUID, info.Attempt)
+		point, found, err := lookup.FindAttempt(ctx, info.AttemptID)
 		cancel()
 		if err == nil && found {
 			existing = &point
@@ -80,19 +76,17 @@ func (r *Recorder) Begin(info AttemptInfo) *Attempt {
 	a := &Attempt{
 		recorder: r,
 		trace: observability.Trace{
-			UID:          uid("trace", info.ExecutionUID, strconv.Itoa(info.Attempt)),
-			TraceID:      fmt.Sprintf("%x", sum[:16]),
-			ProjectUID:   info.ProjectUID,
-			IssueUID:     info.IssueUID,
-			ExecutionUID: info.ExecutionUID,
-			Attempt:      info.Attempt,
-			Name:         clean(info.Name, "Execution"),
-			Status:       observability.TraceStatusRunning,
-			StartedAt:    info.StartedAt.UTC().Truncate(time.Microsecond),
+			UID:           uid("trace", strconv.FormatInt(info.AttemptID, 10)),
+			TraceID:       fmt.Sprintf("%x", sum[:16]),
+			ProjectID:     info.ProjectID,
+			IssueID:       info.IssueID,
+			AttemptID:     info.AttemptID,
+			AttemptNumber: info.AttemptNumber,
+			Name:          clean(info.Name, "Execution"),
+			Status:        observability.TraceStatusRunning,
+			StartedAt:     info.StartedAt.UTC().Truncate(time.Microsecond),
 		},
 		counters: map[string]int{},
-		agents:   map[string]string{},
-		turns:    map[string]int{},
 		ordinals: map[string]int{},
 		spans:    map[string]*Span{},
 		parents:  map[string]*Span{},
@@ -101,12 +95,7 @@ func (r *Recorder) Begin(info AttemptInfo) *Attempt {
 	}
 	if existing != nil {
 		a.trace, a.resumed, a.epoch = existing.Trace, true, strconv.FormatInt(time.Now().UnixNano(), 36)
-		for k, v := range existing.Agents {
-			a.agents[k] = v
-		}
-		for k, v := range existing.Ordinals {
-			a.turns[k] = v
-		}
+		maps.Copy(a.ordinals, existing.Ordinals)
 	}
 	r.register(a)
 	a.root = &Span{
@@ -115,7 +104,7 @@ func (r *Recorder) Begin(info AttemptInfo) *Attempt {
 		started: a.trace.StartedAt,
 		kind:    "EXECUTION",
 	}
-	a.submit(observabilityapi.Batch{
+	a.submit(observability.Batch{
 		Spans: []observability.Span{{
 			UID:       a.root.uid,
 			Name:      "execution",
@@ -168,7 +157,7 @@ func (a *Attempt) Root() *Span {
 	return a.root
 }
 
-func (a *Attempt) submit(b observabilityapi.Batch) {
+func (a *Attempt) submit(b observability.Batch) {
 	b.Trace = a.trace
 	a.recorder.Submit(b)
 }
@@ -195,7 +184,7 @@ func (a *Attempt) Start(parent *Span, kind, name string, source observability.So
 	if parent != nil {
 		span.parent = parent.uid
 	}
-	a.submit(observabilityapi.Batch{
+	a.submit(observability.Batch{
 		Spans: []observability.Span{{
 			UID:        span.uid,
 			ParentUID:  span.parent,
@@ -227,9 +216,8 @@ func (s *Span) End(status observability.SpanStatus, attrs map[string]string) {
 	if ms < 0 {
 		ms = 0
 	}
-	a.submit(observabilityapi.Batch{
-		SpanOutcomes: []observabilityapi.SpanOutcome{{
-			UID:        uid("outcome", s.uid),
+	a.submit(observability.Batch{
+		SpanOutcomes: []observability.SpanOutcome{{
 			SpanUID:    s.uid,
 			Status:     status,
 			EndedAt:    ended,
@@ -248,7 +236,7 @@ func (s *Span) Event(name string, attrs map[string]string) {
 	a.counters["event|"+s.uid+"|"+name]++
 	n := a.counters["event|"+s.uid+"|"+name]
 	a.mu.Unlock()
-	a.submit(observabilityapi.Batch{
+	a.submit(observability.Batch{
 		Events: []observability.Event{{
 			UID:        uid("event", s.uid, name, strconv.Itoa(n)),
 			SpanUID:    s.uid,
@@ -273,7 +261,7 @@ func (s *Span) EventOnce(name, key string, attrs map[string]string) {
 	if !a.once(id) {
 		return
 	}
-	a.submit(observabilityapi.Batch{
+	a.submit(observability.Batch{
 		Events: []observability.Event{{
 			UID:        id,
 			SpanUID:    s.uid,
@@ -285,58 +273,18 @@ func (s *Span) EventOnce(name, key string, attrs map[string]string) {
 	})
 }
 
-func (a *Attempt) Agent(agentUID, role, harness string) string {
+func (a *Attempt) Ordinal(turnKey string) int {
 	if a == nil {
-		return ""
+		return 0
 	}
 	a.mu.Lock()
-	snapshot, ok := a.agents[agentUID]
-	if !ok {
-		snapshot = uid("agent", a.trace.UID, agentUID)
-		a.agents[agentUID] = snapshot
-	}
-	a.mu.Unlock()
-	if !ok {
-		a.submit(observabilityapi.Batch{
-			Agents: []observability.TraceAgent{{
-				UID:        snapshot,
-				AgentUID:   agentUID,
-				Role:       enumish(role),
-				Harness:    enumish(harness),
-				CapturedAt: time.Now().UTC(),
-			}},
-		})
-	}
-	return snapshot
-}
-
-func (a *Attempt) Turn(span *Span, agentSnapshot, turnKey, phase string, status observability.TurnStatus, startedAt time.Time) string {
-	if a == nil || span == nil || agentSnapshot == "" {
-		return ""
-	}
-	a.mu.Lock()
+	defer a.mu.Unlock()
 	ordinal, seen := a.ordinals[turnKey]
 	if !seen {
-		a.turns[agentSnapshot]++
-		ordinal = a.turns[agentSnapshot]
+		ordinal = len(a.ordinals) + 1
 		a.ordinals[turnKey] = ordinal
 	}
-	a.mu.Unlock()
-	ended := time.Now().UTC()
-	turn := observability.AgentTurn{
-		UID:           uid("turn", a.trace.UID, a.epoch, turnKey),
-		TraceAgentUID: agentSnapshot,
-		SpanUID:       span.uid,
-		Ordinal:       ordinal,
-		Phase:         enumish(phase),
-		Status:        status,
-		StartedAt:     startedAt.UTC(),
-		EndedAt:       &ended,
-	}
-	if a.once(turn.UID) {
-		a.submit(observabilityapi.Batch{Turns: []observability.AgentTurn{turn}})
-	}
-	return turn.UID
+	return ordinal
 }
 
 func (a *Attempt) Context(span *Span, c observability.ContextComponent) string {
@@ -353,26 +301,9 @@ func (a *Attempt) Context(span *Span, c observability.ContextComponent) string {
 	}
 	c.SelectionReason = clean(c.SelectionReason, "")
 	if a.once(c.UID) {
-		a.submit(observabilityapi.Batch{Context: []observability.ContextComponent{c}})
+		a.submit(observability.Batch{Context: []observability.ContextComponent{c}})
 	}
 	return c.UID
-}
-
-func (a *Attempt) KnowledgeAccess(turnUID, componentUID string) {
-	if a == nil || turnUID == "" || componentUID == "" {
-		return
-	}
-	if !a.once(uid("access", turnUID, componentUID)) {
-		return
-	}
-	a.submit(observabilityapi.Batch{
-		Knowledge: []observability.KnowledgeAccess{{
-			UID:                 uid("access", turnUID, componentUID),
-			AgentTurnUID:        turnUID,
-			ContextComponentUID: componentUID,
-			OccurredAt:          time.Now().UTC(),
-		}},
-	})
 }
 
 func (a *Attempt) Usage(modelSpan *Span, u observability.SpanUsage) {
@@ -385,36 +316,18 @@ func (a *Attempt) Usage(modelSpan *Span, u observability.SpanUsage) {
 		u.ObservedAt = time.Now().UTC()
 	}
 	if u.CostMicroUSD == nil {
-		u.CostKind = observability.CostKindUnavailable
+		u.CostKind = observability.CostKindUnknown
 	}
 	if a.once(u.UID) {
-		a.submit(observabilityapi.Batch{Usage: []observability.SpanUsage{u}})
+		a.submit(observability.Batch{Usage: []observability.SpanUsage{u}})
 	}
-}
-
-func (a *Attempt) Delivery(span *Span, kind observability.ArtifactKind, ref string) {
-	if a == nil || strings.TrimSpace(ref) == "" {
-		return
-	}
-	if !a.once(uid("delivery", a.trace.UID, span.UID(), string(kind), ref)) {
-		return
-	}
-	a.submit(observabilityapi.Batch{
-		Delivery: []observability.DeliveryArtifact{{
-			UID:         uid("delivery", a.trace.UID, span.UID(), string(kind), ref),
-			SpanUID:     span.UID(),
-			Kind:        kind,
-			ArtifactRef: clean(ref, "artifact"),
-			ObservedAt:  time.Now().UTC(),
-		}},
-	})
 }
 
 func (a *Attempt) Configuration(fingerprint string, metadata map[string]string) {
 	if a == nil || fingerprint == "" || a.resumed {
 		return
 	}
-	a.submit(observabilityapi.Batch{
+	a.submit(observability.Batch{
 		Configurations: []observability.ConfigurationSnapshot{{
 			UID:         uid("config", a.trace.UID, fingerprint),
 			Fingerprint: fingerprint,
@@ -465,7 +378,7 @@ func (a *Attempt) RetryBudget(key string) {
 
 func (a *Attempt) submitBudgetLocked(record *budgetRecord) {
 	if !record.accepted {
-		record.accepted = a.recorder.Submit(observabilityapi.Batch{Trace: a.trace, Budgets: []observability.BudgetSnapshot{record.snapshot}})
+		record.accepted = a.recorder.Submit(observability.Batch{Trace: a.trace, Budgets: []observability.BudgetSnapshot{record.snapshot}})
 	}
 }
 
@@ -498,9 +411,8 @@ func (a *Attempt) Finish(status observability.TraceStatus) {
 		span = observability.SpanStatusUnavailable
 	}
 	a.root.End(span, nil)
-	a.submit(observabilityapi.Batch{
-		TraceOutcome: &observabilityapi.TraceOutcome{
-			UID:     uid("outcome", a.trace.UID),
+	a.submit(observability.Batch{
+		TraceOutcome: &observability.TraceOutcome{
 			Status:  status,
 			EndedAt: time.Now().UTC(),
 		},

@@ -3,76 +3,64 @@ package runtime
 import (
 	"context"
 	"errors"
-	"slices"
-	"strings"
 
-	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
-
-	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
-
-	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
 	"github.com/go-logr/logr"
 
+	projectapi "github.com/anvh2/agentic-engineering/app/api/project"
+	teamapi "github.com/anvh2/agentic-engineering/app/api/team"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
+	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-type Agents interface {
-	List(context.Context) ([]teamapi.Profile, error)
-}
-
-type Projects interface {
-	WorkingProject(context.Context, string) (projectapi.Project, error)
+type PreviewStore interface {
+	AgentWithRole(ctx context.Context, id int64) (teamapi.Agent, error)
+	Project(ctx context.Context, id int64) (projectapi.Project, error)
 }
 
 type Previews struct {
-	agents   Agents
-	projects Projects
-	builder  *ContextBuilder
-	log      logr.Logger
+	store   PreviewStore
+	builder *ContextBuilder
+	log     logr.Logger
 }
 
-func NewPreviews(agents Agents, projects Projects, builder *ContextBuilder, log logr.Logger) *Previews {
-	return &Previews{agents: agents, projects: projects, builder: builder, log: log}
+func NewPreviews(store PreviewStore, builder *ContextBuilder, log logr.Logger) *Previews {
+	return &Previews{store: store, builder: builder, log: log}
 }
 
-func (p *Previews) Context(ctx context.Context, agentID, projectID string) (runtimeapi.ExecutionContextPreview, error) {
+func (p *Previews) Context(ctx context.Context, agentID, projectID int64) (exemodels.ContextPreview, error) {
 	logger := p.log.WithName("Previews.Context").WithValues("agent_id", agentID)
-	if strings.TrimSpace(agentID) == "" {
-		return runtimeapi.ExecutionContextPreview{}, erp.IssueInvalid
+	if agentID <= 0 {
+		return exemodels.ContextPreview{}, erp.IssueInvalid
 	}
-	agents, err := p.agents.List(ctx)
+	member, err := p.store.AgentWithRole(ctx, agentID)
+	if errors.Is(err, store.ErrMissing) {
+		return exemodels.ContextPreview{}, erp.IssueNotFound
+	}
 	if err != nil {
-		return runtimeapi.ExecutionContextPreview{}, err
+		logger.Error(err, "Store.AgentWithRole")
+		return exemodels.ContextPreview{}, erp.Internal
 	}
-	index := slices.IndexFunc(agents, func(a teamapi.Profile) bool { return a.ID == agentID })
-	if index < 0 {
-		return runtimeapi.ExecutionContextPreview{}, erp.IssueNotFound
-	}
-	source := runtimeapi.ExecutionContextSource{Profile: agents[index]}
-	if strings.TrimSpace(projectID) != "" {
-		project, err := p.projects.WorkingProject(ctx, projectID)
-		found := true
-		if errors.Is(err, store.ErrMissing) {
-			found, err = false, nil
+	source := exemodels.ContextSource{Agent: member}
+	if projectID > 0 {
+		project, err := p.store.Project(ctx, projectID)
+		if err != nil && !errors.Is(err, store.ErrMissing) {
+			logger.Error(err, "Store.Project")
+			return exemodels.ContextPreview{}, erp.Internal
 		}
-		if err != nil {
-			logger.Error(err, "Projects.WorkingProject")
-			return runtimeapi.ExecutionContextPreview{}, erp.IssueExecutionFailed
-		}
-		if found {
+		if err == nil {
 			source.Project = &project
-			for _, r := range project.Repositories {
-				if r.Path != "" {
-					source.RepositoryDirs = append(source.RepositoryDirs, r.Path)
+			for _, repository := range project.Repositories {
+				if repository.LocalPath != "" {
+					source.RepositoryDirs = append(source.RepositoryDirs, repository.LocalPath)
 				}
 			}
 		}
 	}
-	preview, err := p.builder.BuildExecutionContext(ctx, source)
+	preview, err := p.builder.Build(ctx, source)
 	if err != nil {
-		logger.Error(err, "BuildExecutionContext")
-		return runtimeapi.ExecutionContextPreview{}, erp.IssueExecutionFailed
+		logger.Error(err, "ContextBuilder.Build")
+		return exemodels.ContextPreview{}, erp.Internal
 	}
 	if preview.KnowledgeProblem != nil {
 		logger.Error(preview.KnowledgeProblem, "BuildKnowledgeContext")

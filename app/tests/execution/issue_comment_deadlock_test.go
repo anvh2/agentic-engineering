@@ -2,14 +2,13 @@ package execution_test
 
 import (
 	"context"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
 	"testing"
 	"time"
 
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-	"github.com/google/uuid"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
+	"github.com/google/uuid"
 )
 
 func within(t *testing.T, what string, call func() error) {
@@ -30,7 +29,7 @@ func TestCommentOnAnExecutedIssueNeverBlocksTheService(t *testing.T) {
 	ctx := context.Background()
 	f := execfixture.New(t, execfixture.Options{Description: testCriteria})
 	view := runToReview(t, f)
-	issue, err := f.DB.WorkingIssue(ctx, f.IssueID)
+	issue, err := f.DB.Issue(ctx, f.IssueID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +39,7 @@ func TestCommentOnAnExecutedIssueNeverBlocksTheService(t *testing.T) {
 		within(t, label+": Get", func() error { _, err := f.Service.Get(ctx, f.IssueID); return err })
 		within(t, label+": List", func() error { _, err := f.Service.List(ctx); return err })
 		within(t, label+": Conversation", func() error {
-			_, err := f.Conversations.Page(ctx, issue.Project, f.IssueID, 0, 0, 50)
+			_, err := f.Conversations.Conversation(ctx, issue.ProjectID, collaborationapi.ConversationQuery{IssueID: f.IssueID, AttemptNumber: 0, BeforeID: 0, Limit: 50})
 			return err
 		})
 	}
@@ -48,8 +47,8 @@ func TestCommentOnAnExecutedIssueNeverBlocksTheService(t *testing.T) {
 	plain := uuid.NewString()
 	within(t, "plain comment", func() error {
 		result, err := f.Service.Comment(ctx, f.IssueID, plain, "a plain note for the record")
-		if err == nil && result.Delivery != "recorded" {
-			t.Errorf("plain comment delivery = %q", result.Delivery)
+		if err == nil && result.Disposition != "recorded" {
+			t.Errorf("plain comment delivery = %q", result.Disposition)
 		}
 		return err
 	})
@@ -59,13 +58,13 @@ func TestCommentOnAnExecutedIssueNeverBlocksTheService(t *testing.T) {
 	mention := uuid.NewString()
 	within(t, "mention", func() error {
 		result, err := f.Service.Comment(ctx, f.IssueID, mention, "@"+view.Assignee.Username+" please confirm the change")
-		if err == nil && result.Delivery != "started" {
-			t.Errorf("mention delivery = %q", result.Delivery)
+		if err == nil && result.Disposition != "started" {
+			t.Errorf("mention delivery = %q", result.Disposition)
 		}
 		return err
 	})
 	reads("after a mention")
-	f.Wait(t, workflowapi.PhaseInReview)
+	f.Wait(t, models.ExecutionPhaseInReview)
 	assertDelivered(t, f, mention, view.Assignee.Username)
 
 	f.Restart(t)
@@ -76,7 +75,7 @@ func TestCommentOnAnExecutedIssueNeverBlocksTheService(t *testing.T) {
 		return err
 	})
 	reads("after a restart")
-	f.Wait(t, workflowapi.PhaseInReview)
+	f.Wait(t, models.ExecutionPhaseInReview)
 	assertDelivered(t, f, again, view.Assignee.Username)
 	if n := len(fromDirector(conversation(t, f), plain)); n != 1 {
 		t.Fatalf("plain comment stored %d times", n)
@@ -89,8 +88,8 @@ func assertDelivered(t *testing.T, f *execfixture.Fixture, requestID, recipient 
 	if len(found) != 1 {
 		t.Fatalf("request %s stored %d times", requestID, len(found))
 	}
-	deliveries := found[0].Deliveries
-	if len(deliveries) != 1 || deliveries[0].Recipient != recipient || deliveries[0].Status != collmodel.MessageDeliveryDelivered {
+	deliveries := found[0].Metadata.Deliveries
+	if len(deliveries) != 1 || deliveries[0].Recipient != recipient || deliveries[0].Status != models.MessageDeliveryDelivered {
 		t.Fatalf("deliveries of %s = %+v, want one DELIVERED to %s", requestID, deliveries, recipient)
 	}
 }

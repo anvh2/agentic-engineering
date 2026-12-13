@@ -5,18 +5,18 @@ import (
 	"database/sql"
 	"fmt"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
-	"github.com/anvh2/agentic-engineering/app/internal/service/observability"
 	"github.com/go-logr/logr"
 
+	projectapi "github.com/anvh2/agentic-engineering/app/api/project"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
 	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-	"github.com/anvh2/agentic-engineering/app/internal/store"
-
+	"github.com/anvh2/agentic-engineering/app/internal/service/observability"
 	storage "github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 
@@ -26,22 +26,40 @@ type (
 )
 
 type Services struct {
-	*Runtime
-	*Mailbox
+	Runtime
+	Mailbox
 }
 
-func NewServices(db store.TxStore, log logr.Logger) Services {
-	runtime := execruntime.New(db, log, execruntime.UsageLedger{Report: observability.RecordReport, Lost: observability.RecordLost})
-	return Services{Runtime: runtime, Mailbox: collaboration.New(db, runtime, log)}
+func NewServices(db *storage.Store, log logr.Logger) Services {
+	return Services{Runtime: execruntime.New(db, observability.New(db, log), log), Mailbox: collaboration.New(db, log)}
+}
+
+type Member struct {
+	Username string
+	Role     string
+	Harness  models.Harness
+	Duty     models.Duty
+	Workdir  string
+}
+
+type Execution struct {
+	ID           int64
+	AttemptID    int64
+	IssueID      int64
+	ProjectID    int64
+	Participants map[string]int64
+	Usernames    map[models.Duty]string
 }
 
 type Fixture struct {
 	Service       Services
+	Store         *storage.Store
 	DB            *sql.DB
-	Main          runtimeapi.CreatedObjective
-	Other         runtimeapi.CreatedObjective
-	Claude, Codex string
-	Outsider      string
+	Path          string
+	Main          Execution
+	Other         Execution
+	Claude, Codex int64
+	Outsider      int64
 }
 
 const (
@@ -49,10 +67,12 @@ const (
 	CodexHandle  = "codex-developer"
 )
 
+var seed atomic.Int64
+
 func New(t testing.TB) *Fixture {
 	t.Helper()
-	ctx := context.Background()
-	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "v2.db"))
+	path := filepath.Join(t.TempDir(), "v2.db")
+	db, err := storage.Open(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,25 +81,18 @@ func New(t testing.TB) *Fixture {
 			t.Errorf("close fixture database: %v", err)
 		}
 	})
-	svc := NewServices(storage.NewStore(db), logr.Discard())
+	store := storage.NewStore(db)
 	wd := t.TempDir()
-	main, err := svc.CreateObjective(ctx, runtimeapi.ObjectiveInput{
-		ExecutionUID: SeedExecution(t, db),
-		Participants: []runtimeapi.ParticipantInput{{Agent: "claude", Role: "Reviewer", Workdir: wd}, {Agent: "codex", Role: "Developer", Workdir: wd}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	other, err := svc.CreateObjective(ctx, runtimeapi.ObjectiveInput{
-		ExecutionUID: SeedExecution(t, db),
-		Participants: []runtimeapi.ParticipantInput{{Agent: "claude", Role: "Developer", Workdir: wd}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	main := SeedExecution(t, store,
+		Member{Username: ClaudeHandle, Role: "Reviewer", Harness: models.HarnessClaude, Duty: models.DutyReviewer, Workdir: wd},
+		Member{Username: CodexHandle, Role: "Developer", Harness: models.HarnessCodex, Duty: models.DutyAssignee, Workdir: wd})
+	other := SeedExecution(t, store,
+		Member{Username: "claude-developer", Role: "Developer", Harness: models.HarnessClaude, Duty: models.DutyAssignee, Workdir: wd})
 	return &Fixture{
-		Service:  svc,
+		Service:  NewServices(store, logr.Discard()),
+		Store:    store,
 		DB:       db,
+		Path:     path,
 		Main:     main,
 		Other:    other,
 		Claude:   main.Participants[ClaudeHandle],
@@ -88,28 +101,83 @@ func New(t testing.TB) *Fixture {
 	}
 }
 
-var executionSeed atomic.Int64
-
-func SeedExecution(t testing.TB, db *sql.DB) string {
+func SeedAgent(t testing.TB, store *storage.Store, username, role string, harness models.Harness) int64 {
 	t.Helper()
-	n := executionSeed.Add(1)
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	uid := fmt.Sprintf("execution-%d", n)
-	statements := []struct {
-		query string
-		args  []any
-	}{
-		{`INSERT INTO issues(uid, issue_key, title, created_at, updated_at, record) VALUES (?, ?, ?, ?, ?, '{}')`,
-			[]any{fmt.Sprintf("issue-%d", n), fmt.Sprintf("T-%d", n), "fixture issue", now, now}},
-		{`INSERT INTO executions(uid, issue_id, phase, version, checkpoint, created_at, updated_at)
-			SELECT ?, id, 'PREPARING', 1, '{}', ?, ? FROM issues WHERE uid = ?`, []any{uid, now, now, fmt.Sprintf("issue-%d", n)}},
-		{`INSERT INTO conversations(ref_source, ref_id, created_at, updated_at)
-			SELECT 'ISSUE', uid, ?, ? FROM issues WHERE uid = ?`, []any{now, now, fmt.Sprintf("issue-%d", n)}},
+	ctx := context.Background()
+	roles, err := store.Roles(ctx)
+	if err != nil {
+		t.Fatalf("read roles: %v", err)
 	}
-	for _, statement := range statements {
-		if _, err := db.Exec(statement.query, statement.args...); err != nil {
-			t.Fatalf("seed execution: %v", err)
+	var roleID int64
+	for _, existing := range roles {
+		if existing.Name == role {
+			roleID = existing.ID
 		}
 	}
-	return uid
+	if roleID == 0 {
+		roleID, err = store.SaveRole(ctx, models.Role{Name: role, Instructions: "Act as " + role + ".", Status: models.RoleStatusActive})
+		if err != nil {
+			t.Fatalf("seed role: %v", err)
+		}
+	}
+	agents, err := store.Agents(ctx, models.AgentStatusActive)
+	if err != nil {
+		t.Fatalf("read agents: %v", err)
+	}
+	for _, existing := range agents {
+		if existing.Username == username {
+			return existing.ID
+		}
+	}
+	id, err := store.SaveAgent(ctx, models.Agent{Username: username, Name: username, RoleID: roleID, Status: models.AgentStatusActive, Harness: harness, Model: "Default"})
+	if err != nil {
+		t.Fatalf("seed agent: %v", err)
+	}
+	return id
+}
+
+func SeedExecution(t testing.TB, store *storage.Store, members ...Member) Execution {
+	t.Helper()
+	ctx := context.Background()
+	n := seed.Add(1)
+	projectID, err := store.SaveProject(ctx, projectapi.Project{Project: models.Project{Name: fmt.Sprintf("Fixture %d", n), Key: "T" + strings.ToUpper(strconv.FormatInt(n, 36)),
+		DeliveryPolicy: models.DeliveryPolicyKeepIsolated}})
+	if err != nil {
+		t.Fatalf("seed project: %v", err)
+	}
+	issueID, err := store.CreateIssue(ctx, models.Issue{ProjectID: projectID, Title: "fixture issue", Priority: models.IssuePriorityNoPriority,
+		Status: models.IssueStatusTodo, WorkspacePolicy: models.WorkspacePolicyIsolated, CommitPolicy: models.CommitPolicyNoCommits})
+	if err != nil {
+		t.Fatalf("seed issue: %v", err)
+	}
+	execution, attempt, err := store.StartExecution(ctx, models.Execution{IssueID: issueID, Phase: models.ExecutionPhasePreparing}, models.ExecutionAttempt{Number: 1}, false)
+	if err != nil {
+		t.Fatalf("seed execution: %v", err)
+	}
+	out := Execution{ID: execution.ID, AttemptID: attempt.ID, IssueID: issueID, ProjectID: projectID,
+		Participants: map[string]int64{}, Usernames: map[models.Duty]string{}}
+	rows := make([]models.ExecutionParticipant, 0, len(members))
+	for _, member := range members {
+		rows = append(rows, models.ExecutionParticipant{
+			ExecutionID: execution.ID,
+			AgentID:     SeedAgent(t, store, member.Username, member.Role, member.Harness),
+			Username:    member.Username,
+			Harness:     member.Harness,
+			Duty:        member.Duty,
+			Workdir:     member.Workdir,
+			Metadata:    models.ParticipantMetadata{AgentName: member.Username, Role: member.Role, ContextText: "bootstrap"},
+		})
+	}
+	if err := store.SaveParticipants(ctx, rows); err != nil {
+		t.Fatalf("seed participants: %v", err)
+	}
+	saved, err := store.Participants(ctx, execution.ID)
+	if err != nil {
+		t.Fatalf("read participants: %v", err)
+	}
+	for _, participant := range saved {
+		out.Participants[participant.Username] = participant.ID
+		out.Usernames[participant.Duty] = participant.Username
+	}
+	return out
 }

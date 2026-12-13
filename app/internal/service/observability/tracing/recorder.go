@@ -4,20 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	observability "github.com/anvh2/agentic-engineering/app/api/observability"
 	"reflect"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
-
 	"github.com/go-logr/logr"
-
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
 type Sink interface {
-	Ingest(ctx context.Context, batch observabilityapi.Batch) error
+	Ingest(ctx context.Context, batch observability.Batch) error
 }
 
 type Config struct {
@@ -93,7 +90,7 @@ const maxTrackedTraces = 8192
 const LossEventName = "telemetry.loss"
 
 type item struct {
-	batch   observabilityapi.Batch
+	batch   observability.Batch
 	barrier chan struct{}
 }
 
@@ -152,7 +149,7 @@ func New(sink Sink, cfg Config) (*Recorder, error) {
 	return r, nil
 }
 
-func (r *Recorder) Submit(batch observabilityapi.Batch) bool {
+func (r *Recorder) Submit(batch observability.Batch) bool {
 	if r == nil {
 		return false
 	}
@@ -326,7 +323,7 @@ func (r *Recorder) settle(trace string, kind lossKind, persisted bool) {
 	r.markLoss(trace, kind)
 }
 
-func (r *Recorder) lossEvent(batch observabilityapi.Batch) (observability.Event, func(), bool) {
+func (r *Recorder) lossEvent(batch observability.Batch) (observability.Event, func(), bool) {
 	r.healthMu.Lock()
 	defer r.healthMu.Unlock()
 	l, ok := r.health[batch.Trace.UID]
@@ -388,7 +385,7 @@ func (r *Recorder) run() {
 	timer := time.NewTimer(r.cfg.FlushInterval)
 	timer.Stop()
 	defer timer.Stop()
-	var pending []observabilityapi.Batch
+	var pending []observability.Batch
 	rows := 0
 	flush := func() {
 		timer.Stop()
@@ -420,13 +417,12 @@ func (r *Recorder) run() {
 	}
 }
 
-func batchRows(b observabilityapi.Batch) int {
+func batchRows(b observability.Batch) int {
 	return 1 + len(b.Spans) + len(b.Events) + len(b.Usage) + len(b.Context) + len(b.Configurations) +
-		len(b.Budgets) + len(b.Agents) + len(b.Turns) + len(b.Knowledge) + len(b.Acceptance) +
-		len(b.Delivery) + len(b.SpanOutcomes)
+		len(b.Budgets) + len(b.SpanOutcomes)
 }
 
-func (r *Recorder) write(pending []observabilityapi.Batch) {
+func (r *Recorder) write(pending []observability.Batch) {
 	for _, group := range merge(pending) {
 		if r.runCtx.Err() != nil {
 			r.abandon(group.parts)
@@ -446,7 +442,7 @@ func (r *Recorder) write(pending []observabilityapi.Batch) {
 				r.abandon(group.parts[i:])
 				break
 			}
-			if errors.Is(err, observabilityapi.ErrConflictingReplay) && providerRecord(part) {
+			if errors.Is(err, observability.ErrConflictingReplay) && providerRecord(part) {
 				r.markPending(part.Trace.UID, -1)
 				r.conflicting.Add(1)
 				r.remember(err)
@@ -463,9 +459,8 @@ func (r *Recorder) write(pending []observabilityapi.Batch) {
 	}
 }
 
-func providerRecord(b observabilityapi.Batch) bool {
-	if len(b.Spans)+len(b.Events) == 0 || len(b.Usage)+len(b.Context)+len(b.Configurations)+len(b.Budgets)+
-		len(b.Agents)+len(b.Turns)+len(b.Knowledge)+len(b.Acceptance)+len(b.Delivery) > 0 {
+func providerRecord(b observability.Batch) bool {
+	if len(b.Spans)+len(b.Events) == 0 || len(b.Usage)+len(b.Context)+len(b.Configurations)+len(b.Budgets) > 0 {
 		return false
 	}
 	for _, span := range b.Spans {
@@ -481,13 +476,13 @@ func providerRecord(b observabilityapi.Batch) bool {
 	return true
 }
 
-func (r *Recorder) abandon(parts []observabilityapi.Batch) {
+func (r *Recorder) abandon(parts []observability.Batch) {
 	for _, part := range parts {
 		r.settle(part.Trace.UID, lossAbandoned, false)
 	}
 }
 
-func (r *Recorder) withRetry(batch observabilityapi.Batch) (err error) {
+func (r *Recorder) withRetry(batch observability.Batch) (err error) {
 	for attempt := 0; attempt <= r.cfg.Retries; attempt++ {
 		if attempt > 0 {
 			r.retried.Add(1)
@@ -499,7 +494,7 @@ func (r *Recorder) withRetry(batch observabilityapi.Batch) (err error) {
 				return r.runCtx.Err()
 			}
 		}
-		if err = r.attempt(batch); err == nil || errors.Is(err, observabilityapi.ErrConflictingReplay) {
+		if err = r.attempt(batch); err == nil || errors.Is(err, observability.ErrConflictingReplay) {
 			return err
 		}
 		if r.runCtx.Err() != nil {
@@ -509,7 +504,7 @@ func (r *Recorder) withRetry(batch observabilityapi.Batch) (err error) {
 	return err
 }
 
-func (r *Recorder) attempt(batch observabilityapi.Batch) error {
+func (r *Recorder) attempt(batch observability.Batch) error {
 	ctx, cancel := context.WithTimeout(r.runCtx, r.cfg.WriteTimeout)
 	defer cancel()
 	event, commit, lost := r.lossEvent(batch)
@@ -536,11 +531,11 @@ func (r *Recorder) remember(err error) {
 }
 
 type group struct {
-	merged observabilityapi.Batch
-	parts  []observabilityapi.Batch
+	merged observability.Batch
+	parts  []observability.Batch
 }
 
-func merge(pending []observabilityapi.Batch) []group {
+func merge(pending []observability.Batch) []group {
 	var groups []group
 	index := map[string]int{}
 	for _, b := range pending {
@@ -551,24 +546,19 @@ func merge(pending []observabilityapi.Batch) []group {
 			continue
 		}
 		index[b.Trace.UID] = len(groups)
-		groups = append(groups, group{merged: b, parts: []observabilityapi.Batch{b}})
+		groups = append(groups, group{merged: b, parts: []observability.Batch{b}})
 	}
 	return groups
 }
 
-func appendBatch(a, b observabilityapi.Batch) observabilityapi.Batch {
-	a.Agents = append(append([]observability.TraceAgent(nil), a.Agents...), b.Agents...)
+func appendBatch(a, b observability.Batch) observability.Batch {
 	a.Spans = append(append([]observability.Span(nil), a.Spans...), b.Spans...)
-	a.Turns = append(append([]observability.AgentTurn(nil), a.Turns...), b.Turns...)
 	a.Events = append(append([]observability.Event(nil), a.Events...), b.Events...)
 	a.Usage = append(append([]observability.SpanUsage(nil), a.Usage...), b.Usage...)
 	a.Context = append(append([]observability.ContextComponent(nil), a.Context...), b.Context...)
-	a.Knowledge = append(append([]observability.KnowledgeAccess(nil), a.Knowledge...), b.Knowledge...)
-	a.Acceptance = append(append([]observability.AcceptanceEvidence(nil), a.Acceptance...), b.Acceptance...)
-	a.Delivery = append(append([]observability.DeliveryArtifact(nil), a.Delivery...), b.Delivery...)
 	a.Configurations = append(append([]observability.ConfigurationSnapshot(nil), a.Configurations...), b.Configurations...)
 	a.Budgets = append(append([]observability.BudgetSnapshot(nil), a.Budgets...), b.Budgets...)
-	a.SpanOutcomes = append(append([]observabilityapi.SpanOutcome(nil), a.SpanOutcomes...), b.SpanOutcomes...)
+	a.SpanOutcomes = append(append([]observability.SpanOutcome(nil), a.SpanOutcomes...), b.SpanOutcomes...)
 	if b.TraceOutcome != nil {
 		a.TraceOutcome = b.TraceOutcome
 	}

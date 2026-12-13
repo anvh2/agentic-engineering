@@ -9,10 +9,10 @@ import (
 	"path"
 	"strings"
 
-	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+	teamapi "github.com/anvh2/agentic-engineering/app/api/team"
 
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/external/github"
-	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
 )
 
 const KindRoles = "roles"

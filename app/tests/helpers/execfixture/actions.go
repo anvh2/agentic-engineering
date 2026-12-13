@@ -13,24 +13,20 @@ import (
 	"strconv"
 	"strings"
 
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
-
-	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
-
-	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
 
 type Collaborator interface {
-	Objective(context.Context) (runtimeapi.ObjectiveView, error)
+	Objective(context.Context) (executionapi.ObjectiveView, error)
 	Send(ctx context.Context, to, body, key string) error
-	Review(ctx context.Context, verdict collmodel.Verdict, summary, verification string) error
+	Review(ctx context.Context, verdict models.ReviewVerdict, summary, verification string) error
 	Messages(ctx context.Context) ([]string, error)
 	Unread(ctx context.Context) ([]string, error)
 	Close() error
@@ -66,11 +62,11 @@ func (b bearer) RoundTrip(request *http.Request) (*http.Response, error) {
 
 type direct struct {
 	service   coretest.Services
-	principal runtimeapi.Principal
+	principal executionapi.Principal
 }
 
-func (d *direct) Objective(ctx context.Context) (runtimeapi.ObjectiveView, error) {
-	return d.service.GetObjective(ctx, d.principal)
+func (d *direct) Objective(ctx context.Context) (executionapi.ObjectiveView, error) {
+	return d.service.Objective(ctx, d.principal)
 }
 
 func (d *direct) Send(ctx context.Context, to, body, key string) error {
@@ -78,7 +74,7 @@ func (d *direct) Send(ctx context.Context, to, body, key string) error {
 	return err
 }
 
-func (d *direct) Review(ctx context.Context, verdict collmodel.Verdict, summary, verification string) error {
+func (d *direct) Review(ctx context.Context, verdict models.ReviewVerdict, summary, verification string) error {
 	_, err := d.service.SubmitReview(ctx, d.principal, collaborationapi.SubmitReviewInput{Verdict: verdict, Summary: summary, Verification: verification})
 	return err
 }
@@ -90,7 +86,7 @@ func (d *direct) Messages(ctx context.Context) ([]string, error) {
 	}
 	bodies := make([]string, 0, len(page.Messages))
 	for _, m := range page.Messages {
-		bodies = append(bodies, m.Body)
+		bodies = append(bodies, m.Content)
 	}
 	return bodies, nil
 }
@@ -102,7 +98,7 @@ func (d *direct) Unread(ctx context.Context) ([]string, error) {
 	}
 	bodies := make([]string, 0, len(page.Messages))
 	for _, m := range page.Messages {
-		bodies = append(bodies, m.Body)
+		bodies = append(bodies, m.Content)
 	}
 	return bodies, nil
 }
@@ -129,8 +125,8 @@ func (r *remote) call(ctx context.Context, name string, arguments map[string]any
 	return json.Unmarshal(raw, out)
 }
 
-func (r *remote) Objective(ctx context.Context) (runtimeapi.ObjectiveView, error) {
-	var view runtimeapi.ObjectiveView
+func (r *remote) Objective(ctx context.Context) (executionapi.ObjectiveView, error) {
+	var view executionapi.ObjectiveView
 	err := r.call(ctx, "get_objective", map[string]any{}, &view)
 	return view, err
 }
@@ -139,25 +135,27 @@ func (r *remote) Send(ctx context.Context, to, body, key string) error {
 	return r.call(ctx, "send_message", map[string]any{"to": to, "body": body, "idempotency_key": key}, nil)
 }
 
-func (r *remote) Review(ctx context.Context, verdict collmodel.Verdict, summary, verification string) error {
+func (r *remote) Review(ctx context.Context, verdict models.ReviewVerdict, summary, verification string) error {
 	return r.call(ctx, "submit_review", map[string]any{"verdict": verdict, "summary": summary, "verification": verification}, nil)
 }
 
+type inbox struct {
+	Messages []struct {
+		Body string `json:"body"`
+	} `json:"messages"`
+}
+
 func (r *remote) Messages(ctx context.Context) ([]string, error) {
-	var page collaborationapi.MessagePage
-	if err := r.call(ctx, "read_messages", map[string]any{"after": 0}, &page); err != nil {
-		return nil, err
-	}
-	bodies := make([]string, 0, len(page.Messages))
-	for _, m := range page.Messages {
-		bodies = append(bodies, m.Body)
-	}
-	return bodies, nil
+	return r.read(ctx, map[string]any{"after": 0})
 }
 
 func (r *remote) Unread(ctx context.Context) ([]string, error) {
-	var page collaborationapi.MessagePage
-	if err := r.call(ctx, "read_messages", map[string]any{}, &page); err != nil {
+	return r.read(ctx, map[string]any{})
+}
+
+func (r *remote) read(ctx context.Context, arguments map[string]any) ([]string, error) {
+	var page inbox
+	if err := r.call(ctx, "read_messages", arguments, &page); err != nil {
 		return nil, err
 	}
 	bodies := make([]string, 0, len(page.Messages))
@@ -214,7 +212,7 @@ func (f *Fixture) Implement(files map[string]string, usage ...agent.Usage) agent
 	}
 }
 
-func (f *Fixture) Review(verdict collmodel.Verdict, verification string, events []agent.Event, usage ...agent.Usage) agentmock.Response {
+func (f *Fixture) Review(verdict models.ReviewVerdict, verification string, events []agent.Event, usage ...agent.Usage) agentmock.Response {
 	return agentmock.Response{
 		Events: events,
 		Result: agent.TurnResult{FinalText: "Reviewed.", Usage: usage},
@@ -230,7 +228,7 @@ func (f *Fixture) Reply(body string) agentmock.Response {
 	return agentmock.Response{
 		Do: func(ctx context.Context, spec agent.TurnSpec) error {
 			return f.with(ctx, spec, func(c Collaborator) error {
-				return c.Send(ctx, runtimemodel.UsernameHuman, body, key(spec, "reply"))
+				return c.Send(ctx, models.UsernameHuman, body, key(spec, "reply"))
 			})
 		},
 	}

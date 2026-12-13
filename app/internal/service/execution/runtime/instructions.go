@@ -5,10 +5,10 @@ import (
 	"sort"
 	"strings"
 
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 )
 
-func effectiveInstructions(p runtimeapi.ExecutionContextPreview) string {
+func effectiveInstructions(p exemodels.ContextPreview) string {
 	var b strings.Builder
 	if p.RoleInstructions != "" {
 		fmt.Fprintf(&b, "# Role: %s\n%s\n\n", p.Role, strings.TrimSpace(p.RoleInstructions))
@@ -30,7 +30,7 @@ func effectiveInstructions(p runtimeapi.ExecutionContextPreview) string {
 			fmt.Fprintf(&b, "\n# Global: %s\n%s\n", name, strings.TrimSpace(p.GlobalDocuments[name]))
 		}
 	}
-	if p.ProjectID != "" {
+	if p.ProjectID != 0 {
 		var proj strings.Builder
 		if p.ProjectProfile != nil {
 			pr := p.ProjectProfile

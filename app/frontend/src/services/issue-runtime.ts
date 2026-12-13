@@ -1,5 +1,6 @@
-import {AcceptIssue,AcceptIssueWithDelivery,CommentOnIssue,CompleteIssueManually,SendConversationMessage,GetIssueExecution,ListIssueExecutions,StartIssue,StopIssue} from "../wailsjs/go/cmd/IssueRuntime";
-import {workflow as model} from "../wailsjs/go/models";
+import {AcceptIssue,AcceptIssueWithDelivery,CommentOnIssue,CompleteIssueManually,IssueConversation,SendConversationMessage,GetIssueExecution,ListIssueExecutions,StartIssue,StopIssue} from "../wailsjs/go/cmd/IssueRuntime";
+import {execution as model} from "../wailsjs/go/models";
+import {dbId,toExecution,type Execution,type Run} from "./views";
 import {EventsOn} from "../wailsjs/runtime/runtime";
 import type {AppState} from "../types";
 import {issues,loadBoard,saveIssue,type Issue} from "./work-board";
@@ -7,7 +8,7 @@ import {initDelivery,loadDelivery} from "./delivery";
 import {refreshIssueConversation} from "./issue-conversation";
 import {totals} from "./usage-totals";
 
-export type Execution=model.Execution;
+export type {Execution,Run} from "./views";
 export const nativeRuntime=()=>Boolean((window as unknown as {go?:{cmd?:{IssueRuntime?:unknown}}}).go?.cmd?.IssueRuntime);
 const needsDesktop="Open the desktop app (wails dev) to execute issues.";
 
@@ -24,7 +25,14 @@ export const notice=(issueId:string)=>notices.get(issueId)??"";
 function tell(issueId:string,text:string){notices.set(issueId,text);publish();}
 
 const assigned=(id?:string)=>Boolean(id)&&id!=="Unassigned";
+const messageLimit=200;
+async function read(source:model.Execution):Promise<Execution>{
+ if(!source.project_id||!source.issue_id)return toExecution(source);
+ const page=await IssueConversation(source.project_id,source.issue_id,0,0,messageLimit);
+ return toExecution(source,page.messages??[]);
+}
 function store(next:Execution){executions.set(next.issueId,next);}
+async function keep(source:model.Execution){store(await read(source));}
 
 const loading=new Set<string>();
 const stale=new Set<string>();
@@ -35,7 +43,7 @@ export async function refresh(issueId:string){
  try{
   do{
    stale.delete(issueId);
-   const next=await GetIssueExecution(issueId);
+   const next=await read(await GetIssueExecution(dbId(issueId)));
    const before=executions.get(issueId)?.phase;
    if(next.phase)store(next);else executions.delete(issueId);
    if(before!==next.phase)await loadBoard();
@@ -52,9 +60,9 @@ export function initIssueRuntime(changed:()=>void){
  initialized=true;
  initDelivery();
  subscribe(changed);
- EventsOn("issue-execution",(issueId:string)=>{void refresh(issueId)});
- void ListIssueExecutions().then(list=>{
-  for(const item of list??[])store(item);
+ EventsOn("issue-execution",(issueId:number)=>{void refresh(String(issueId))});
+ void ListIssueExecutions().then(async list=>{
+  for(const item of list??[])await keep(item);
   publish();
  }).catch(e=>console.error("ListIssueExecutions",e));
 }
@@ -67,7 +75,7 @@ export async function startIssue(issueId:string,state:AppState,fresh=false){
   if(!nativeRuntime())throw new Error(needsDesktop);
   const project=state.projects.find(p=>p.id===issue.project);
   if(!project)throw new Error("The issue's project no longer exists.");
-  store(await StartIssue(model.StartRequest.createFrom({issueId:issue.id,requestId:crypto.randomUUID(),fresh})));
+  await keep(await StartIssue(model.StartRequest.createFrom({issue_id:dbId(issue.id),key:crypto.randomUUID(),fresh})));
   await loadBoard();
   publish();
  }catch(e){tell(issueId,String(e));}
@@ -98,7 +106,7 @@ export function cancelCompletion(){completion="";cancelled++;publish();}
 const stopPollMs=500,stopWaitMs=120_000;
 async function stopped(issueId:string){
  for(const deadline=Date.now()+stopWaitMs;Date.now()<deadline;await new Promise(r=>setTimeout(r,stopPollMs))){
-  const next=await GetIssueExecution(issueId);
+  const next=await read(await GetIssueExecution(dbId(issueId)));
   if(next.phase)store(next);
   publish();
   if(!next.active)return;
@@ -111,7 +119,7 @@ export async function completeManually(issueId:string,reason:string,progress:(te
  try{
   if(executions.get(issueId)?.active){
    progress("Stopping the execution…");
-   store(await StopIssue(issueId));
+   await keep(await StopIssue(dbId(issueId)));
    publish();
    await stopped(issueId);
    await loadBoard();
@@ -119,7 +127,7 @@ export async function completeManually(issueId:string,reason:string,progress:(te
   const issue=issues().find(x=>x.id===issueId);
   if(!issue)return "The issue no longer exists.";
   progress("Moving to Done…");
-  await CompleteIssueManually(issueId,reason,issue.revision);
+  await CompleteIssueManually(dbId(issueId),issue.revision,reason);
   completion="";
   notices.delete(issueId);
   await loadBoard();
@@ -142,12 +150,12 @@ export async function reopenIssue(issueId:string):Promise<boolean>{
 
 export async function stopIssue(issueId:string){
  notices.delete(issueId);
- try{store(await StopIssue(issueId));await loadBoard();publish();}catch(e){tell(issueId,String(e));}
+ try{await keep(await StopIssue(dbId(issueId)));await loadBoard();publish();}catch(e){tell(issueId,String(e));}
 }
 
 export async function acceptIssue(issueId:string,note:string){
  notices.delete(issueId);
- try{store(await AcceptIssue(issueId,note));await loadBoard();publish();}
+ try{await keep(await AcceptIssue(dbId(issueId),note));await loadBoard();publish();}
  catch(e){tell(issueId,String(e));await refresh(issueId);}
 }
 
@@ -155,7 +163,7 @@ export interface DeliveryDecision {policy:string;planRevision:string;remoteAutho
 export async function acceptIssueWithDelivery(issueId:string,note:string,decision:DeliveryDecision):Promise<boolean>{
  notices.delete(issueId);
  try{
-  store(await AcceptIssueWithDelivery(issueId,note,model.DeliveryChoice.createFrom(decision)));
+  await keep(await AcceptIssueWithDelivery(dbId(issueId),note,model.DeliveryChoice.createFrom({policy:decision.policy,plan_revision:decision.planRevision,remote_authorized:decision.remoteAuthorized})));
   await loadBoard();
   publish();
   const project=issues().find(x=>x.id===issueId)?.project;
@@ -175,10 +183,10 @@ export async function commentIssue(issueId:string,body:string,requestId:string=c
  if(!issues().some(issue=>issue.id===issueId)||!body.trim())return false;
  notices.delete(issueId);
  try {
-  const result=target?await SendConversationMessage(issueId,requestId,body.trim(),target.attempt,target.agentIds):await CommentOnIssue(issueId,requestId,body.trim());
+  const result=target?await SendConversationMessage(dbId(issueId),requestId,body.trim(),target.attempt,target.agentIds.map(dbId)):await CommentOnIssue(dbId(issueId),requestId,body.trim());
   await loadBoard();
   await refresh(issueId);
-  tell(issueId,deliveries[result.delivery]??result.delivery);
+  tell(issueId,deliveries[result.disposition]??result.disposition);
   return true;
  }catch(error){
   await loadBoard().catch(refreshError=>console.error("Reload Working comments",refreshError));
@@ -190,7 +198,7 @@ export async function commentIssue(issueId:string,body:string,requestId:string=c
 export {cacheShare,cumulativeNote,money,nonCacheReadTokens,tokens,totals,type Totals} from "./usage-totals";
 
 export interface Budget {limit:number;spent:number;costRuns:number;runs:number;exceeded:boolean}
-export function budgetStatus(runs:model.Run[],budgetCents:number):Budget|undefined{
+export function budgetStatus(runs:Run[],budgetCents:number):Budget|undefined{
  const sum=totals(runs);
  if(budgetCents<=0||sum.cost==null)return undefined;
  return {limit:budgetCents/100,spent:sum.cost,costRuns:sum.costRuns,runs:sum.runs,exceeded:Math.round(sum.cost*100)>budgetCents};

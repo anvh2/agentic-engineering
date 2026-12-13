@@ -23,8 +23,8 @@ import (
 
 type collaborationRuntime struct {
 	runner        *execruntime.Runner
-	turns         *execruntime.Service
-	mailbox       *collaboration.Service
+	turns         execruntime.Service
+	mailbox       collaboration.Service
 	endpoint      *mcp.Endpoint
 	store         *sqlite.Store
 	lease         *os.File
@@ -80,8 +80,8 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 			err = errors.Join(err, telemetry.close(cleanup))
 		}
 	}()
-	runtime := execruntime.New(database, log, execruntime.UsageLedger{Report: observability.RecordReport, Lost: observability.RecordLost})
-	mailbox := collaboration.New(database, runtime, log)
+	runtime := execruntime.New(database, observability.New(database, log), log)
+	mailbox := collaboration.New(database, log)
 	if _, err := runtime.RecoverInterrupted(ctx); err != nil {
 		return nil, fmt.Errorf("recover collaboration store: %w", err)
 	}
@@ -111,6 +111,7 @@ func startCollaboration(ctx context.Context, cfg config.Config, log logr.Logger)
 	}()
 	runnerConfig := execruntime.Config{
 		Service:             runtime,
+		Participants:        database,
 		Lease:               lease,
 		NativeTurnLimit:     cfg.NativeTurnLimit,
 		MCPURL:              endpoint.URL,

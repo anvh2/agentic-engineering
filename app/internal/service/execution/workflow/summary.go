@@ -3,16 +3,14 @@ package workflow
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"strings"
 
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
-
-	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
 const (
@@ -26,11 +24,12 @@ const (
 	maxQuotedLines    = 5
 	maxSummaryFiles   = 10
 	maxSummaryText    = 6000
+	maxHistoryTurns   = 1000
 	disputeMarker     = "DISPUTE:"
 )
 
 type summaryInputs struct {
-	usage    string
+	turns    []executionapi.Turn
 	findings string
 	handoff  string
 	dispute  []string
@@ -54,22 +53,6 @@ func disputeLines(body string) []string {
 	return lines
 }
 
-func assigneeEvidence(view workflowapi.Execution, since int) int {
-	turns := map[string]bool{}
-	for _, run := range view.Runs[min(since, len(view.Runs)):] {
-		if run.Duty == runtimemodel.DutyAssignee {
-			turns[run.TurnID] = true
-		}
-	}
-	n := 0
-	for _, c := range view.Commands {
-		if turns[c.TurnID] && c.Test && c.Succeeded {
-			n++
-		}
-	}
-	return n
-}
-
 func quote(text string, limit int) string {
 	text = strings.TrimSpace(text)
 	if len(text) <= limit {
@@ -78,172 +61,190 @@ func quote(text string, limit int) string {
 	return strings.ToValidUTF8(text[:limit], "") + "…"
 }
 
-func escalationText(r rejection) string {
+func escalationText(r models.ExecutionRejection) string {
 	if r.Escalated == EscalationDisputed {
 		return "Escalated to the Director: the assignee disputed the findings and the reviewer rejected the unchanged change again. No further round was started"
 	}
 	return "Escalated to the Director: the reviewer rejected the unchanged change again. No further round was started"
 }
 
-func (s *Service) summarizeLocked(e *execution, in summaryInputs) {
-	key := fmt.Sprintf("%d|%s|%s|%s", e.view.Attempt, e.view.Phase, e.view.Error, e.view.ApprovedReview)
-	if e.summarized == key {
-		return
+func (s *service) turnHistory(ctx context.Context, e *execution) ([]executionapi.Turn, error) {
+	turns, err := s.store.Turns(ctx, e.row.ID, maxHistoryTurns)
+	if err != nil {
+		s.log.WithName("Workflow.turnHistory").Error(err, "Store.Turns", "execution_id", e.row.ID)
+		return nil, err
 	}
-	e.summarized = key
-	s.recordLocked(e, "summary", "Runtime", executionSummary(e.view, e.rejection, s.maxRounds, in))
+	slices.Reverse(turns)
+	return turns, nil
 }
 
-func (s *Service) readSummaryInputs(ctx context.Context, e *execution) summaryInputs {
+func (s *service) issueTurns(ctx context.Context, e *execution) ([]executionapi.Turn, error) {
+	logger := s.log.WithName("Workflow.issueTurns").WithValues("issue_id", e.row.IssueID)
+	rows, err := s.store.IssueExecutions(ctx, e.row.IssueID)
+	if err != nil {
+		logger.Error(err, "Store.IssueExecutions")
+		return nil, err
+	}
+	var out []executionapi.Turn
+	for _, row := range rows {
+		turns, err := s.store.Turns(ctx, row.ID, maxHistoryTurns)
+		if err != nil {
+			logger.Error(err, "Store.Turns", "execution_id", row.ID)
+			return nil, err
+		}
+		slices.Reverse(turns)
+		out = append(out, turns...)
+	}
+	return out, nil
+}
+
+func (s *service) assigneeEvidence(ctx context.Context, e *execution, since int) (int, error) {
+	turns, err := s.turnHistory(ctx, e)
+	if err != nil {
+		return 0, err
+	}
+	events, err := s.executionEvents(ctx, e.row.ID)
+	if err != nil {
+		return 0, err
+	}
+	later := slices.DeleteFunc(turns[min(since, len(turns)):], func(t executionapi.Turn) bool {
+		return t.Participant.Duty != models.DutyAssignee
+	})
+	passed := 0
+	for _, c := range commandsOf(events, later) {
+		if c.Test && c.Succeeded {
+			passed++
+		}
+	}
+	return passed, nil
+}
+
+func (s *service) readSummaryInputs(ctx context.Context, e *execution) summaryInputs {
 	s.mu.Lock()
-	view := workflowapi.Execution{Attempt: e.view.Attempt, Runs: slices.Clone(e.view.Runs)}
-	objectives := append(slices.Clone(e.history), e.view.ObjectiveID)
-	assignee := e.assignee.profile.Username
-	var escalated *rejection
-	if e.rejection != nil && e.rejection.Escalated != "" {
-		escalated = e.rejection
+	var escalated *models.ExecutionRejection
+	if rejection := e.row.Metadata.Rejection; rejection != nil && rejection.Escalated != "" {
+		copied := *rejection
+		escalated = &copied
 	}
 	s.mu.Unlock()
-	in := summaryInputs{usage: usageSummary(currentRuns(view))}
-	objectiveID := objectives[len(objectives)-1]
-	if objectiveID == "" {
-		return in
-	}
-	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), checkpointTimeout)
+	readCtx, cancel := s.checkpointContext(ctx)
 	defer cancel()
-	in.usage = s.recordedUsage(readCtx, view, objectives)
-	if reviews, err := s.mailbox.ListReviews(readCtx, objectiveID); err != nil {
+	var in summaryInputs
+	turns, err := s.issueTurns(readCtx, e)
+	if err == nil {
+		in.turns = turns
+	}
+	reviews, err := s.reviews(readCtx, e)
+	if err != nil {
 		in.findings = "unavailable, the reviews could not be read"
 	} else if review := blockingReview(reviews); review != nil {
-		in.findings = quote(review.Summary, maxQuotedFindings)
+		summary, _ := reviewText(review)
+		in.findings = quote(summary, maxQuotedFindings)
 	}
 	if escalated != nil {
-		var err error
-		if in.handoff, in.dispute, err = s.assigneeHandoff(readCtx, objectiveID, assignee, escalated.Since); err != nil {
+		if in.handoff, in.dispute, err = s.assigneeHandoff(readCtx, e, escalated.SinceMessageID); err != nil {
 			in.handoff = "unavailable, the messages could not be read"
 		}
 	}
 	return in
 }
 
-func (s *Service) recordedUsage(ctx context.Context, view workflowapi.Execution, objectives []string) string {
-	known := make(map[string]bool, len(view.Runs))
-	for _, run := range view.Runs {
-		known[run.TurnID] = true
+func (s *service) summarizeLocked(ctx context.Context, e *execution, in summaryInputs) {
+	metadata := e.row.Metadata
+	digest := sha256.Sum256(fmt.Appendf(nil, "%d|%s|%s|%s", e.attempt.Number, e.row.Phase, metadata.Error, metadata.ApprovedReview))
+	key := "summary-" + hex.EncodeToString(digest[:8])
+	if metadata.SummaryKey == key {
+		return
 	}
-	var turns []runtimeapi.TurnSummary
-	for _, objectiveID := range objectives {
-		recorded, err := s.runtime.ListTurns(ctx, objectiveID, collaborationapi.MaxReadLimit)
-		if err != nil {
-			return "Usage: unavailable, the recorded usage could not be read."
-		}
-		for _, turn := range recorded {
-			if known[turn.TurnID] {
-				turns = append(turns, turn)
-			}
-		}
-	}
-	applyTurns(&view, turns)
-	return usageSummary(currentRuns(view))
+	view := s.snapshot(e)
+	view.Runs = in.turns
+	e.row.Metadata.SummaryKey = key
+	s.notice(ctx, e, key, executionSummary(view, s.maxRounds, in))
 }
 
-func executionSummary(view workflowapi.Execution, last *rejection, maxRounds int, in summaryInputs) string {
+func executionSummary(view executionapi.Execution, maxRounds int, in summaryInputs) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Execution summary, attempt %d. ", view.Attempt)
 	switch view.Phase {
-	case workflowapi.PhaseInReview:
+	case models.ExecutionPhaseInReview:
 		b.WriteString("Outcome: IN_REVIEW, the implementation was independently approved. ")
-	case workflowapi.PhaseStopped:
-		b.WriteString(stoppedOutcome(view.Cause))
+	case models.ExecutionPhaseStopped:
+		b.WriteString(stoppedOutcome(view.Metadata.Cause))
 	default:
-		fmt.Fprintf(&b, "Outcome: %s: %s. ", view.Phase, cmp.Or(view.Error, "no reason was recorded"))
+		fmt.Fprintf(&b, "Outcome: %s: %s. ", view.Phase, cmp.Or(view.Metadata.Error, "no reason was recorded"))
 	}
-	fmt.Fprintf(&b, "Review rounds: %d of %d. ", view.ReviewRounds, maxRounds)
+	fmt.Fprintf(&b, "Review rounds: %d of %d. ", view.Metadata.ReviewRounds, maxRounds)
 	b.WriteString(completedWork(view))
-	if view.Phase != workflowapi.PhaseInReview && in.findings != "" {
+	if view.Phase != models.ExecutionPhaseInReview && in.findings != "" {
 		fmt.Fprintf(&b, "Unresolved findings (latest review requesting changes): %s ", sentence(in.findings))
 	}
-	if last != nil {
-		b.WriteString(positions(*last, in))
+	if view.Metadata.Rejection != nil {
+		b.WriteString(positions(*view.Metadata.Rejection, in))
 	}
 	fmt.Fprintf(&b, "Director: %s. ", nextAction(view))
-	b.WriteString(in.usage)
+	b.WriteString(usageSummary(aggregate(currentRuns(view))))
 	return quote(b.String(), maxSummaryText)
 }
 
-func stoppedOutcome(cause workflowapi.Cause) string {
-	switch cause {
-	case workflowapi.CauseOwnerStop:
+func stoppedOutcome(cause models.ExecutionCause) string {
+	if cause == models.ExecutionCauseOwnerStop {
 		return "Outcome: STOPPED by the Director before completion. "
-	case workflowapi.CauseShutdown:
+	}
+	if cause == models.ExecutionCauseShutdown {
 		return "Outcome: STOPPED because the application shut down before completion. "
 	}
 	return "Outcome: STOPPED before completion; no owner stop was recorded. "
 }
 
-func completedWork(view workflowapi.Execution) string {
+func completedWork(view executionapi.Execution) string {
 	var b strings.Builder
-	var purposes []string
-	counts := map[string]int{}
 	runs := currentRuns(view)
-	for _, run := range runs {
-		if counts[run.Purpose] == 0 {
-			purposes = append(purposes, run.Purpose)
-		}
-		counts[run.Purpose]++
-	}
-	parts := make([]string, 0, len(purposes))
-	for _, p := range purposes {
-		parts = append(parts, fmt.Sprintf("%s %d", p, counts[p]))
+	totals := aggregate(runs)
+	parts := make([]string, 0, len(totals.Purposes))
+	for _, p := range totals.Purposes {
+		parts = append(parts, fmt.Sprintf("%s %d", p.Purpose, p.Turns))
 	}
 	fmt.Fprintf(&b, "Completed: %d turns", len(runs))
 	if len(parts) > 0 {
 		fmt.Fprintf(&b, " (%s)", strings.Join(parts, ", "))
 	}
 	for _, r := range view.Repositories {
-		if len(r.Files) == 0 {
+		if len(r.Checkout.Files) == 0 {
 			continue
 		}
 		files := make([]string, 0, maxSummaryFiles)
-		for _, f := range r.Files[:min(len(r.Files), maxSummaryFiles)] {
+		for _, f := range r.Checkout.Files[:min(len(r.Checkout.Files), maxSummaryFiles)] {
 			files = append(files, f.Path)
 		}
 		more := ""
-		if len(r.Files) > len(files) {
-			more = fmt.Sprintf(" and %d more", len(r.Files)-len(files))
+		if len(r.Checkout.Files) > len(files) {
+			more = fmt.Sprintf(" and %d more", len(r.Checkout.Files)-len(files))
 		}
-		fmt.Fprintf(&b, "; %s changed %d files: %s%s", r.Name, len(r.Files), strings.Join(files, ", "), more)
+		fmt.Fprintf(&b, "; %s changed %d files: %s%s", r.Name, len(r.Checkout.Files), strings.Join(files, ", "), more)
 	}
-	if view.ApprovedReview != "" {
-		fmt.Fprintf(&b, "; approved review %s", view.ApprovedReview)
+	if view.Metadata.ApprovedReview != "" {
+		fmt.Fprintf(&b, "; approved review %s", view.Metadata.ApprovedReview)
 	}
 	b.WriteString(". ")
 	if earlier := len(view.Runs) - len(runs); earlier > 0 {
-		label := "Earlier attempts"
-		for _, run := range view.Runs {
-			if run.Attempt == 0 {
-				label = "Earlier or unattributed attempts"
-				break
-			}
-		}
-		fmt.Fprintf(&b, "%s: %d turns, kept as history and not counted here. ", label, earlier)
+		fmt.Fprintf(&b, "Earlier attempts: %d turns, kept as history and not counted here. ", earlier)
 	}
 	return b.String()
 }
 
-func positions(r rejection, in summaryInputs) string {
-	switch r.Escalated {
-	case EscalationDisputed:
+func positions(r models.ExecutionRejection, in summaryInputs) string {
+	if r.Escalated == EscalationDisputed {
 		return fmt.Sprintf("Disagreement. Assignee: %s Reviewer, keeping its findings after weighing the dispute: %s ",
 			sentence(strings.Join(in.dispute, " | ")), sentence(cmp.Or(in.findings, "no findings text was recorded"))) + evidenceNote(r)
-	case EscalationStalled:
+	}
+	if r.Escalated == EscalationStalled {
 		return "No progress: the content is unchanged since the previous request for changes, the assignee's handoff disputes no finding (no " +
 			disputeMarker + " line). " + evidenceNote(r) + latestHandoff(in.handoff)
 	}
 	return ""
 }
 
-func evidenceNote(r rejection) string {
+func evidenceNote(r models.ExecutionRejection) string {
 	if r.Evidence == 0 {
 		return ""
 	}
@@ -257,37 +258,26 @@ func latestHandoff(handoff string) string {
 	return fmt.Sprintf("Assignee's latest handoff: %s ", sentence(handoff))
 }
 
-func nextAction(view workflowapi.Execution) string {
-	switch view.Phase {
-	case workflowapi.PhaseInReview:
+func nextAction(view executionapi.Execution) string {
+	if view.Phase == models.ExecutionPhaseInReview {
 		return "review the approved change, then accept it or comment with guidance"
-	case workflowapi.PhaseStopped:
+	}
+	if view.Phase == models.ExecutionPhaseStopped {
 		return "retry to resume the work, or start fresh"
 	}
-	return cmp.Or(view.Error, "read the Execution Log, then retry or start fresh")
+	return cmp.Or(view.Metadata.Error, "read the Execution Log, then retry or start fresh")
 }
 
-func usageSummary(runs []workflowapi.Run) string {
-	a := aggregate(runs)
-	if a.Reported == 0 && a.Partial == 0 {
+func usageSummary(a executionapi.Aggregate) string {
+	if a.Reported == 0 && a.Input == 0 && a.Output == 0 {
 		return fmt.Sprintf("Usage: no turn reported usage (0 of %d).", a.Finished)
 	}
 	text := fmt.Sprintf("Usage: input %d tokens (cache read %d, cache write %d), output %d tokens, reported by %d of %d turns",
 		a.Input, a.CacheRead, a.CacheWrite, a.Output, a.Reported, a.Finished)
-	if a.Partial > 0 {
-		text += fmt.Sprintf(", partially by %d more", a.Partial)
-	}
 	if a.Reported < a.Finished {
 		return text + "; partial, so the totals are a lower bound."
 	}
 	return text + "."
-}
-
-func value(n *int64) int64 {
-	if n == nil {
-		return 0
-	}
-	return *n
 }
 
 func sentence(text string) string {

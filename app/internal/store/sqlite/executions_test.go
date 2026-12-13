@@ -2,240 +2,167 @@ package sqlite
 
 import (
 	"context"
-	"database/sql"
 	"errors"
-	"path/filepath"
-	"strings"
 	"testing"
 
-	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
-
-	workapi "github.com/anvh2/agentic-engineering/app/internal/service/work/api"
-
-	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func TestExecutionCheckpointAndIssueLifecycleCommitTogether(t *testing.T) {
-	ctx := context.Background()
-	db, err := OpenStore(ctx, filepath.Join(t.TempDir(), "fixture.sqlite"), DefaultConfig())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	issue := workapi.Issue{
-		ID:              "00000000-0000-4000-8000-000000000001",
-		IssueKey:        "TEST",
-		Project:         "test",
-		Title:           "Fixture",
-		Status:          workmodel.Todo,
-		Priority:        workmodel.NoPriority,
-		WorkspacePolicy: workmodel.Isolated,
-		CommitPolicy:    workmodel.NoCommits,
-	}
-	projects := []projectapi.Project{{ID: issue.Project, Name: "Fixture"}}
-	if err := db.SaveWorkingProjects(ctx, projects); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.SaveWorkingIssue(ctx, issue); err != nil {
-		t.Fatal(err)
-	}
-	original := store.ExecutionCheckpoint{
-		UID:      "00000000-0000-4000-8000-000000000002",
-		IssueUID: issue.ID,
-		Attempt:  1,
-		Phase:    "PREPARING",
-		Data:     []byte("{}"),
-	}
-	if err := db.SaveExecution(ctx, original); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.SaveExecution(ctx, original); !errors.Is(err, store.ErrStale) {
-		t.Fatalf("expected duplicate fenced, got %v", err)
-	}
-	current := original
-	current.Phase, current.Version = "IN_REVIEW", 1
-	if err := db.SaveExecution(ctx, current); err != nil {
-		t.Fatal(err)
-	}
-	row, err := db.WorkingIssue(ctx, issue.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if row.Status != workmodel.InReview || row.IssueKey != "TEST-01" {
-		t.Fatalf("unexpected issue row: %+v", row)
-	}
-	history, err := db.LoadExecutions(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(history) != 1 || history[0].Phase != "IN_REVIEW" || history[0].Version != 2 {
-		t.Fatalf("unexpected execution history: %+v", history)
-	}
+type startedExecution struct {
+	Issue     int64
+	Execution models.Execution
+	Attempt   models.ExecutionAttempt
 }
 
-func TestSlimCheckpointMigrationMovesContextSnapshots(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "checkpoint.sqlite")
-	db := buildAt(t, path, 40, map[int]string{34: ""})
-	at := "'2026-12-01T00:00:00Z'"
-	snapshots := `{"ASSIGNEE":{"agentId":"a","bootstrapContent":"# DNA"},"REVIEWER":{"agentId":"b"}}`
-	for _, statement := range []string{
-		"INSERT INTO projects(id,name,created_at) VALUES ('p','Project'," + at + ")",
-		"INSERT INTO issues(uid,created_at,updated_at,record) VALUES ('i1'," + at + "," + at + ",'{}')",
-		"INSERT INTO issues(uid,created_at,updated_at,record) VALUES ('i2'," + at + "," + at + ",'{}')",
-		"INSERT INTO issues(uid,created_at,updated_at,record) VALUES ('i3'," + at + "," + at + ",'{}')",
-		"INSERT INTO objectives(id,project_id,title,status,wake_budget,created_at,updated_at) VALUES ('o1','p','T','ACTIVE',0," + at + "," + at + ")",
-		"INSERT INTO issue_conversations(issue_id,uid,created_at) VALUES (1,'c1'," + at + ")",
-		"INSERT INTO issue_conversation_objectives(issue_id,objective_id) VALUES (1,'o1')",
-		`INSERT INTO executions(uid,issue_id,objective_id,phase,version,checkpoint,created_at,updated_at) VALUES ('e1',1,'o1','IN_REVIEW',7,'{"view":{"phase":"IN_REVIEW"},"contextSnapshots":` + snapshots + `,"history":["old"]}',` + at + "," + at + ")",
-		`INSERT INTO executions(uid,issue_id,objective_id,phase,version,checkpoint,created_at,updated_at) VALUES ('e2',2,NULL,'PREPARING',1,'{"view":{"phase":"PREPARING"}}',` + at + "," + at + ")",
-		`INSERT INTO executions(uid,issue_id,objective_id,phase,version,checkpoint,created_at,updated_at) VALUES ('e3',3,NULL,'FAILED',2,'{"view":{"phase":"FAILED"},"contextSnapshots":null}',` + at + "," + at + ")",
-		"INSERT INTO execution_attempts(execution_id,number,status,started_at,updated_at) VALUES (1,1,'IN_REVIEW'," + at + "," + at + "),(2,1,'IN_PROGRESS'," + at + "," + at + "),(3,1,'FAILED'," + at + "," + at + ")",
-	} {
-		exec(t, db, statement)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	upgraded, err := Open(context.Background(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := upgraded.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	if n := count(t, upgraded, `SELECT count(*) FROM sqlite_master WHERE name = 'issue_conversation_objectives'`); n != 0 {
-		t.Fatal("issue_conversation_objectives remains")
-	}
-	if n := count(t, upgraded, `SELECT count(*) FROM executions WHERE json_type(checkpoint,'$.contextSnapshots') IS NOT NULL`); n != 0 {
-		t.Fatalf("%d checkpoints still carry context snapshots", n)
-	}
-	for uid, want := range map[string]string{"e1": snapshots, "e2": "", "e3": ""} {
-		var got string
-		if err := upgraded.QueryRow(`SELECT context_snapshots FROM executions WHERE uid = ?`, uid).Scan(&got); err != nil {
-			t.Fatal(err)
-		}
-		if got != want {
-			t.Errorf("%s: context_snapshots = %q, want %q", uid, got, want)
-		}
-	}
-	var history string
-	var version int
-	if err := upgraded.QueryRow(`SELECT json_extract(checkpoint,'$.history[0]'), version FROM executions WHERE uid = 'e1'`).Scan(&history, &version); err != nil || history != "old" || version != 7 {
-		t.Fatalf("the rest of the checkpoint changed: %q %d %v", history, version, err)
-	}
-
-	records, err := NewStore(upgraded).LoadExecutions(context.Background())
-	if err != nil || len(records) != 3 {
-		t.Fatalf("load: %d %v", len(records), err)
-	}
-	if string(records[0].ContextSnapshots) != snapshots || records[1].ContextSnapshots != nil {
-		t.Fatalf("loaded snapshots: %q / %q", records[0].ContextSnapshots, records[1].ContextSnapshots)
-	}
-}
-
-func seedRunHistory(t *testing.T, path, legacySnapshotAgent string) {
+func startExecution(t *testing.T, db *Store, project int64, cancelActive bool) startedExecution {
 	t.Helper()
-	db := buildAt(t, path, 41, map[int]string{34: ""})
-	at := "'2026-12-01T00:00:00Z'"
-	for _, statement := range []string{
-		"INSERT INTO projects(id,name,created_at) VALUES ('p','Project'," + at + ")",
-		"INSERT INTO agents(uid,username,name,role,harness,configuration,updated_at) VALUES ('uid-ann','ann','Ann','Developer','CLAUDE','{}'," + at + "),('uid-bob','bob','Bob','Reviewer','CODEX','{}'," + at + ")",
-		"INSERT INTO objectives(id,project_id,title,status,wake_budget,created_at,updated_at) VALUES ('o','p','T','ACTIVE',0," + at + "," + at + ")",
-		"INSERT INTO participants(id,objective_id,username,agent,role,workdir,created_at,agent_id) VALUES ('team','o','ann','CLAUDE','Developer','/w'," + at + ",'uid-ann'),('legacy','o','bob','CODEX','Reviewer','/w'," + at + ",'')",
-		"INSERT INTO sessions(id,participant_id,workdir,state,created_at) VALUES ('s1','team','/w','CLOSED'," + at + "),('s2','legacy','/w','CLOSED'," + at + ")",
-		"INSERT INTO turns(id,session_id,seq,trigger,prompt,state,started_at,ended_at) VALUES ('t1','s1',1,'START','go','SUCCEEDED'," + at + ",'2026-12-01T00:01:00Z'),('t2','s1',2,'HUMAN','again','SUCCEEDED'," + at + ",'2026-12-01T00:05:00Z'),('t3','s2',1,'START','review','SUCCEEDED'," + at + ",'2026-12-01T00:03:00Z')",
-		"INSERT INTO agent_run_snapshots(run_id,agent_id,configuration,created_at) VALUES ('t1',1,'{}'," + at + "),('t2',1,'{}'," + at + "),('t3',(SELECT id FROM agents WHERE uid='" + legacySnapshotAgent + "'),'{}'," + at + ")",
-	} {
-		exec(t, db, statement)
-	}
-	if err := db.Close(); err != nil {
+	ctx := context.Background()
+	issue := newIssue(project, "work")
+	issueID, err := db.CreateIssue(ctx, issue)
+	if err != nil {
 		t.Fatal(err)
+	}
+	return startAnother(t, db, issueID, cancelActive)
+}
+
+func startAnother(t *testing.T, db *Store, issueID int64, cancelActive bool) startedExecution {
+	t.Helper()
+	execution, attempt, err := db.StartExecution(context.Background(),
+		models.Execution{IssueID: issueID, Phase: models.ExecutionPhasePreparing}, models.ExecutionAttempt{Number: 1}, cancelActive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return startedExecution{Issue: issueID, Execution: execution, Attempt: attempt}
+}
+
+func TestStartExecutionCreatesTheFirstAttemptTheIssueConversationAndMovesTheIssue(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	started := startExecution(t, db, seedProject(t, db, "ONE"), false)
+
+	if started.Execution.ID == 0 || started.Execution.Version != 1 || started.Attempt.Number != 1 || started.Attempt.Status != models.AttemptStatusInProgress {
+		t.Fatalf("started = %+v", started)
+	}
+	issue, err := db.Issue(ctx, started.Issue)
+	if err != nil || issue.Status != models.IssueStatusInProgress {
+		t.Fatalf("issue = %+v, %v", issue.Issue, err)
+	}
+	last := issue.Activities[len(issue.Activities)-1]
+	if last.Actor != models.ActorRuntime || last.Metadata.From != models.IssueStatusTodo || last.Metadata.To != models.IssueStatusInProgress {
+		t.Fatalf("last activity = %+v", last)
+	}
+	conversation, err := db.Conversation(ctx, models.ConversationTypeIssue, "1", nil)
+	if err != nil || conversation.ID == 0 {
+		t.Fatalf("conversation = %+v, %v", conversation, err)
+	}
+	active, err := db.ActiveExecution(ctx, started.Issue)
+	if err != nil || active.ID != started.Execution.ID {
+		t.Fatalf("active = %+v, %v", active, err)
 	}
 }
 
-func TestRunSnapshotMigrationKeepsRunAttribution(t *testing.T) {
+func TestStartFreshCancelsTheOldExecutionAndItsAttemptsInOneTransaction(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "runs.sqlite")
-	seedRunHistory(t, path, "uid-bob")
-	db, err := openThrough(ctx, path, 45)
-	if err != nil {
-		t.Fatal(err)
+	db := openProjectStore(t)
+	first := startExecution(t, db, seedProject(t, db, "ONE"), false)
+	if _, _, err := db.StartExecution(ctx, models.Execution{IssueID: first.Issue, Phase: models.ExecutionPhasePreparing}, models.ExecutionAttempt{Number: 1}, false); !errors.Is(err, store.ErrStale) {
+		t.Fatalf("a second active execution without Start Fresh = %v", err)
 	}
-	defer func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	if n := count(t, db, `SELECT count(*) FROM sqlite_master WHERE name = 'agent_run_snapshots'`); n != 0 {
-		t.Fatal("agent_run_snapshots remains")
+	second := startAnother(t, db, first.Issue, true)
+	if second.Execution.ID == first.Execution.ID {
+		t.Fatal("Start Fresh reused the execution")
 	}
-	var legacy string
-	if err := db.QueryRow(`SELECT agent_id FROM participants WHERE id = 'legacy'`).Scan(&legacy); err != nil || legacy != "uid-bob" {
-		t.Fatalf("legacy participant attribution = %q, %v", legacy, err)
+	old, err := db.Execution(ctx, first.Execution.ID)
+	if err != nil || old.Phase != models.ExecutionPhaseCancelled || old.Version != 2 {
+		t.Fatalf("old execution = %+v, %v", old, err)
 	}
-	runs := map[string]int{}
-	rows, err := db.QueryContext(ctx, `SELECT p.agent_id, count(*) FROM turns t JOIN sessions s ON s.id = t.session_id
-		JOIN participants p ON p.id = s.participant_id GROUP BY p.agent_id`)
-	if err != nil {
-		t.Fatal(err)
+	attempts, err := db.Attempts(ctx, first.Execution.ID)
+	if err != nil || len(attempts) != 1 || attempts[0].Status != models.AttemptStatusCancelled {
+		t.Fatalf("old attempts = %+v, %v", attempts, err)
 	}
-	for rows.Next() {
-		var agentID string
-		var n int
-		if err := rows.Scan(&agentID, &n); err != nil {
+	active, err := db.ActiveExecution(ctx, first.Issue)
+	if err != nil || active.ID != second.Execution.ID {
+		t.Fatalf("active = %+v, %v", active, err)
+	}
+	if _, _, err := db.StartExecution(ctx, models.Execution{IssueID: 404, Phase: models.ExecutionPhasePreparing}, models.ExecutionAttempt{}, false); !errors.Is(err, store.ErrMissing) {
+		t.Fatalf("a missing issue = %v", err)
+	}
+}
+
+func TestSaveExecutionChecksTheVersionAndMovesTheIssueWithEveryPhase(t *testing.T) {
+	ctx := context.Background()
+	db := openProjectStore(t)
+	started := startExecution(t, db, seedProject(t, db, "ONE"), false)
+	execution := started.Execution
+
+	status := func() models.IssueStatus {
+		issue, err := db.Issue(ctx, started.Issue)
+		if err != nil {
 			t.Fatal(err)
 		}
-		runs[agentID] = n
+		return issue.Status
 	}
-	if err := rows.Close(); err != nil {
-		t.Fatal(err)
+	save := func(phase models.ExecutionPhase, number int) models.Execution {
+		t.Helper()
+		execution.Phase = phase
+		saved, _, err := db.SaveExecution(ctx, execution, models.ExecutionAttempt{Number: number})
+		if err != nil {
+			t.Fatalf("save %s: %v", phase, err)
+		}
+		execution = saved
+		return saved
 	}
-	if runs["uid-ann"] != 2 || runs["uid-bob"] != 1 || len(runs) != 2 {
-		t.Errorf("runs per agent = %v, want ann 2 and bob 1", runs)
+	save(models.ExecutionPhaseRunning, 1)
+	if status() != models.IssueStatusInProgress {
+		t.Fatalf("running issue = %s", status())
+	}
+	save(models.ExecutionPhaseInReview, 1)
+	if status() != models.IssueStatusInReview {
+		t.Fatalf("in review issue = %s", status())
+	}
+	save(models.ExecutionPhaseFailed, 1)
+	if status() != models.IssueStatusInProgress {
+		t.Fatalf("a failure after review must send the issue back: %s", status())
+	}
+	if got := execution.Version; got != 4 {
+		t.Fatalf("version = %d, want 4", got)
+	}
+	stale := execution
+	stale.Version = 1
+	if _, _, err := db.SaveExecution(ctx, stale, models.ExecutionAttempt{Number: 1}); !errors.Is(err, store.ErrStale) {
+		t.Fatalf("a stale version = %v", err)
+	}
+	save(models.ExecutionPhaseRunning, 2)
+	save(models.ExecutionPhaseInReview, 2)
+	accepted := save(models.ExecutionPhaseAccepted, 2)
+	if status() != models.IssueStatusDone || accepted.Phase != models.ExecutionPhaseAccepted {
+		t.Fatalf("accepted issue = %s", status())
+	}
+	attempts, err := db.Attempts(ctx, execution.ID)
+	if err != nil || len(attempts) != 2 || attempts[0].Status != models.AttemptStatusFailed || attempts[1].Status != models.AttemptStatusAccepted {
+		t.Fatalf("attempts = %+v, %v", attempts, err)
+	}
+	if _, err := db.ActiveExecution(ctx, started.Issue); !errors.Is(err, store.ErrMissing) {
+		t.Fatalf("an accepted execution is no longer active: %v", err)
 	}
 }
 
-func TestRunSnapshotMigrationRefusesToChangeAttribution(t *testing.T) {
+func TestSaveExecutionWritesNothingWhenTheVersionIsStale(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "runs.sqlite")
-	seedRunHistory(t, path, "uid-bob")
-	raw, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
+	db := openProjectStore(t)
+	started := startExecution(t, db, seedProject(t, db, "ONE"), false)
+	stale := started.Execution
+	stale.Version, stale.Phase = 9, models.ExecutionPhaseInReview
+	if _, _, err := db.SaveExecution(ctx, stale, models.ExecutionAttempt{Number: 2}); !errors.Is(err, store.ErrStale) {
+		t.Fatalf("stale save = %v", err)
 	}
-	exec(t, raw, "UPDATE agent_run_snapshots SET agent_id = (SELECT id FROM agents WHERE uid = 'uid-bob') WHERE run_id = 't1'")
-	if err := raw.Close(); err != nil {
-		t.Fatal(err)
+	attempts, err := db.Attempts(ctx, started.Execution.ID)
+	if err != nil || len(attempts) != 1 {
+		t.Fatalf("a refused save left attempts %+v, %v", attempts, err)
 	}
-	if upgraded, err := openThrough(ctx, path, 45); err == nil {
-		_ = upgraded.Close()
-		t.Fatal("the upgrade changed a run's attribution")
-	} else if !strings.Contains(err.Error(), "042") {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	raw, err = sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := raw.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	if n := count(t, raw, `SELECT count(*) FROM agent_run_snapshots`); n != 3 {
-		t.Fatalf("%d snapshots remain, want 3", n)
-	}
-	if n := count(t, raw, `SELECT count(*) FROM participants WHERE id = 'legacy' AND agent_id = ''`); n != 1 {
-		t.Fatal("a refused upgrade changed a participant")
-	}
-	if n := count(t, raw, `SELECT max(version) FROM schema_migrations`); n != 41 {
-		t.Fatalf("schema version = %d", n)
+	issue, err := db.Issue(ctx, started.Issue)
+	if err != nil || issue.Status != models.IssueStatusInProgress {
+		t.Fatalf("a refused save moved the issue: %+v, %v", issue.Issue, err)
 	}
 }

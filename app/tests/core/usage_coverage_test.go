@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 )
 
 type storedUsage struct {
@@ -17,33 +18,35 @@ type storedUsage struct {
 	coverage                   string
 }
 
-func (f *fixture) stored(turnID, model string) storedUsage {
+func (f *fixture) stored(turnID int64, model string) storedUsage {
 	f.t.Helper()
 	var u storedUsage
-	if err := f.db.QueryRow(`SELECT uncached_input, cache_read, cache_write, output, cost_usd_estimate, coverage
+	if err := f.db.QueryRow(`SELECT uncached_input, cache_read, cache_write, output, cost_micro_usd / 1e6, coverage
 		FROM usage WHERE turn_id = ? AND model = ?`, turnID, model).
 		Scan(&u.input, &u.read, &u.write, &u.output, &u.cost, &u.coverage); err != nil {
-		f.t.Fatalf("usage of %s/%s: %v", turnID, model, err)
+		f.t.Fatalf("usage of %d/%s: %v", turnID, model, err)
 	}
 	return u
 }
 
-func (f *fixture) finish(lease runtimeapi.TurnLease, result agent.TurnResult, next bool) runtimeapi.TurnLease {
+const codexThread = "codex-thread"
+
+func (f *fixture) finish(lease exemodels.TurnLease, result agent.TurnResult, next bool) exemodels.TurnLease {
 	f.t.Helper()
 	return f.finishAs(f.claude, lease, result, next)
 }
 
-func (f *fixture) finishAs(participant string, lease runtimeapi.TurnLease, result agent.TurnResult, next bool) runtimeapi.TurnLease {
+func (f *fixture) finishAs(participant int64, lease exemodels.TurnLease, result agent.TurnResult, next bool) exemodels.TurnLease {
 	f.t.Helper()
 	ctx := context.Background()
-	result.NativeSessionID = lease.NativeSessionID
-	if err := f.svc.FinishTurn(ctx, lease.TurnID, runtimeapi.TurnOutcome{Result: result}); err != nil {
+	result.NativeSessionID = cmp.Or(lease.NativeSessionID, codexThread)
+	if err := f.svc.FinishTurn(ctx, lease.TurnID, exemodels.TurnOutcome{Result: result}); err != nil {
 		f.t.Fatal(err)
 	}
 	if !next {
-		return runtimeapi.TurnLease{}
+		return exemodels.TurnLease{}
 	}
-	following, err := f.svc.BeginTurn(ctx, participant, runtimeapi.TriggerHuman, "continue", "", agent.Binary{})
+	following, err := f.begin(participant, "continue")
 	if err != nil || following.SessionID != lease.SessionID {
 		f.t.Fatalf("the session must continue: %v", err)
 	}
@@ -85,7 +88,7 @@ func TestClaudeSessionTotalsAreChargedPerTurn(t *testing.T) {
 		CostUSDEstimate:      f64(1.0792812),
 		Raw:                  json.RawMessage(`{}`),
 	}
-	turns := []string{lease.TurnID}
+	turns := []int64{lease.TurnID}
 	lease = f.finish(lease, agent.TurnResult{Usage: []agent.Usage{first}}, true)
 	reports := []agent.Usage{
 		sessionTotal(model, 130, 4_602_490, 115_206, 33_759, 1.258923, &agent.TurnTokens{UncachedInput: 14, CacheRead: 768_458, CacheWrite: 14_467, Output: 4_490}),
@@ -100,7 +103,7 @@ func TestClaudeSessionTotalsAreChargedPerTurn(t *testing.T) {
 	var total float64
 	for n, turn := range turns {
 		u := f.stored(turn, model)
-		if u.coverage != "COMPLETE" || u.cost == nil || math.Abs(*u.cost-wantCost[n]) > 1e-9 {
+		if u.coverage != "COMPLETE" || u.cost == nil || math.Abs(*u.cost-wantCost[n]) > 5e-6 {
 			t.Fatalf("turn %d: coverage %s cost %v, want COMPLETE $%f", n+1, u.coverage, u.cost, wantCost[n])
 		}
 		total += *u.cost
@@ -112,10 +115,10 @@ func TestClaudeSessionTotalsAreChargedPerTurn(t *testing.T) {
 			t.Fatalf("turn %d stored its share wrong: %+v, want %+v", n+1, u, want)
 		}
 	}
-	if math.Abs(total-2.0921349) > 1e-9 {
+	if math.Abs(total-2.0921349) > 5e-6 {
 		t.Fatalf("session cost %f, want the last reported total 2.0921349", total)
 	}
-	spend, err := f.svc.ObjectiveSpend(context.Background(), f.obj.ID)
+	spend, err := f.store.ExecutionSpend(context.Background(), f.obj.ID)
 	if err != nil || spend.TurnsWithoutUsage != 0 || spend.UnreportedRecords != 0 {
 		t.Fatalf("every turn is fully measured: %+v %v", spend, err)
 	}
@@ -143,7 +146,7 @@ func TestFreshClaudeInvocationsAreChargedInFull(t *testing.T) {
 		{own(aux, 1_463, 0, 0, 128, 0.002103), own(main, 45, 3_140_846, 360_493, 23_492, 4.41102925)},
 		{own(aux, 8_379, 0, 0, 759, 0.012174), own(main, 30, 1_974_240, 85_505, 15_021, 1.89720125)},
 	}
-	var turns []string
+	var turns []int64
 	for n, report := range reports {
 		turns = append(turns, lease.TurnID)
 		lease = f.finish(lease, agent.TurnResult{Usage: report}, n < len(reports)-1)
@@ -152,17 +155,17 @@ func TestFreshClaudeInvocationsAreChargedInFull(t *testing.T) {
 	for n, turn := range turns {
 		for _, want := range reports[n] {
 			u := f.stored(turn, want.Model)
-			if u.coverage != "COMPLETE" || u.cost == nil || math.Abs(*u.cost-*want.CostUSDEstimate) > 1e-9 ||
+			if u.coverage != "COMPLETE" || u.cost == nil || math.Abs(*u.cost-*want.CostUSDEstimate) > 5e-6 ||
 				!eqI(u.input, *want.UncachedInput) || !eqI(u.write, *want.CacheWrite) || !eqI(u.output, *want.Output) {
 				t.Fatalf("turn %d %s: %+v cost=%v, want the invocation's report, COMPLETE", n+1, want.Model, u, u.cost)
 			}
 			total += *u.cost
 		}
 	}
-	if math.Abs(total-(5.64008175+4.41313225+1.90937525)) > 1e-9 {
+	if math.Abs(total-(5.64008175+4.41313225+1.90937525)) > 5e-6 {
 		t.Fatalf("session cost %f, want the sum of the three reported totals", total)
 	}
-	spend, err := f.svc.ObjectiveSpend(context.Background(), f.obj.ID)
+	spend, err := f.store.ExecutionSpend(context.Background(), f.obj.ID)
 	if err != nil || spend.TurnsWithoutUsage != 0 || spend.UnreportedRecords != 0 {
 		t.Fatalf("every turn is fully measured: %+v %v", spend, err)
 	}
@@ -214,7 +217,7 @@ func TestCompactedClaudeTurnStoresProvenTokensAsPartial(t *testing.T) {
 	if a.coverage != "PARTIAL" || a.cost != nil || a.input != nil || a.output != nil {
 		t.Fatalf("auxiliary model: %+v, want unknown counters, PARTIAL", a)
 	}
-	spend, err := f.svc.ObjectiveSpend(context.Background(), f.obj.ID)
+	spend, err := f.store.ExecutionSpend(context.Background(), f.obj.ID)
 	if err != nil || spend.TurnsWithoutUsage != 1 {
 		t.Fatalf("the compacted turn is not fully measured: %+v %v", spend, err)
 	}
@@ -238,7 +241,7 @@ func TestInterruptedTurnKeepsPartialUsage(t *testing.T) {
 	if u.coverage != "PARTIAL" || !eqI(u.read, 4_709_885) || u.output != nil || u.cost != nil {
 		t.Fatalf("interrupted turn: %+v cost=%v", u, u.cost)
 	}
-	spend, err := f.svc.ObjectiveSpend(context.Background(), f.obj.ID)
+	spend, err := f.store.ExecutionSpend(context.Background(), f.obj.ID)
 	if err != nil || spend.TurnsWithoutUsage != 1 || spend.UnreportedRecords != 1 {
 		t.Fatalf("partial usage must not count as a measured turn: %+v %v", spend, err)
 	}
@@ -263,10 +266,10 @@ func TestFailedTurnKeepsPartialUsage(t *testing.T) {
 		t.Fatalf("failed turn must retain only its observed input lower bound: %+v", u)
 	}
 	var state string
-	if err := f.db.QueryRow(`SELECT state FROM execution_turns WHERE id = ?`, lease.TurnID).Scan(&state); err != nil || state != "FAILED" {
+	if err := f.db.QueryRow(`SELECT status FROM execution_turns WHERE id = ?`, lease.TurnID).Scan(&state); err != nil || state != "FAILED" {
 		t.Fatalf("turn state = %q, err = %v; want FAILED", state, err)
 	}
-	spend, err := f.svc.ObjectiveSpend(context.Background(), f.obj.ID)
+	spend, err := f.store.ExecutionSpend(context.Background(), f.obj.ID)
 	if err != nil || spend.TurnsWithoutUsage != 1 || spend.UnreportedRecords != 1 {
 		t.Fatalf("partial crash usage must not satisfy budget coverage: %+v %v", spend, err)
 	}
@@ -285,7 +288,7 @@ func TestLostStreamKeepsPartialUsage(t *testing.T) {
 		Partial:              true,
 		Raw:                  json.RawMessage(`null`),
 	}
-	outcome := runtimeapi.TurnOutcome{
+	outcome := exemodels.TurnOutcome{
 		Result:   agent.TurnResult{Usage: []agent.Usage{partial}, ExitCode: 3, NativeSessionID: lease.NativeSessionID},
 		StartErr: errors.New("native stream lost"),
 	}
@@ -295,7 +298,7 @@ func TestLostStreamKeepsPartialUsage(t *testing.T) {
 	if u := f.stored(lease.TurnID, "claude-sonnet-4-6"); u.coverage != "PARTIAL" || !eqI(u.read, 300) || u.output != nil || u.cost != nil {
 		t.Fatalf("lost session must retain only its observed input lower bound: %+v", u)
 	}
-	spend, err := f.svc.ObjectiveSpend(context.Background(), f.obj.ID)
+	spend, err := f.store.ExecutionSpend(context.Background(), f.obj.ID)
 	if err != nil || spend.TurnsWithoutUsage != 1 {
 		t.Fatalf("partial usage must not satisfy budget coverage: %+v %v", spend, err)
 	}
@@ -310,11 +313,11 @@ func TestHostCrashLeavesTheTurnUnmeasured(t *testing.T) {
 	}
 	var state string
 	var rows int
-	if err := f.db.QueryRow(`SELECT state, (SELECT COUNT(*) FROM usage WHERE turn_id = execution_turns.id) FROM execution_turns WHERE id = ?`,
+	if err := f.db.QueryRow(`SELECT status, (SELECT COUNT(*) FROM usage WHERE turn_id = execution_turns.id) FROM execution_turns WHERE id = ?`,
 		lease.TurnID).Scan(&state, &rows); err != nil || state != "INTERRUPTED" || rows != 0 {
 		t.Fatalf("recovered turn: state=%q usage rows=%d err=%v", state, rows, err)
 	}
-	spend, err := f.svc.ObjectiveSpend(ctx, f.obj.ID)
+	spend, err := f.store.ExecutionSpend(ctx, f.obj.ID)
 	if err != nil || spend.TurnsWithoutUsage != 1 || spend.CostMicroUSD != 0 || spend.ReportedRecords != 0 {
 		t.Fatalf("the recovered turn is unmeasured, not free: %+v %v", spend, err)
 	}
@@ -357,7 +360,7 @@ func TestCodexCumulativeRegressionIsNotReportedAsComplete(t *testing.T) {
 	if u.coverage != "PARTIAL" {
 		t.Fatalf("a turn whose usage could not be derived was stored %s, want PARTIAL", u.coverage)
 	}
-	spend, err := f.svc.ObjectiveSpend(context.Background(), f.obj.ID)
+	spend, err := f.store.ExecutionSpend(context.Background(), f.obj.ID)
 	if err != nil || spend.TurnsWithoutUsage != 1 {
 		t.Fatalf("the unmeasured turn must be counted: %+v %v", spend, err)
 	}

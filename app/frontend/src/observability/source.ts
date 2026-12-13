@@ -6,27 +6,37 @@ export interface Span{id:string;parentId:string;name:string;kind:string;status:s
 export interface TraceEvent{id:string;spanId:string;name:string;atMs:number;source:string;attributes:Record<string,string>}
 export interface Totals{records:number;costedRecords:number;uncachedInputTokens:Count;cacheReadTokens:Count;cacheCreationTokens:Count;outputTokens:Count;reasoningTokens:Count;costMicroUsd:Count;costCoverage:string;simulated:boolean}
 export interface AttemptSummary{attempt:number;status:string;finalized:boolean;startedAt:string;endedAt:string;durationMs:Count;spanCount:number;totals:Totals}
-export interface Usage{spanId:string;provider:string;model:string;uncachedInputTokens:Count;cacheReadTokens:Count;cacheCreationTokens:Count;outputTokens:Count;reasoningTokens:Count;costMicroUsd:Count;costKind:string;simulated:boolean}
+export interface Usage{spanId:string;harness:string;model:string;uncachedInputTokens:Count;cacheReadTokens:Count;cacheCreationTokens:Count;outputTokens:Count;reasoningTokens:Count;costMicroUsd:Count;costKind:string;simulated:boolean}
 export interface ContextItem{id:string;spanId:string;key:string;kind:string;action:string;loadPolicy:string;bytes:Count;estimatedTokens:Count;reason:string;source:string}
 export interface Agent{id:string;agentId:string;role:string;harness:string}
 export interface Turn{id:string;agentId:string;spanId:string;ordinal:number;phase:string;status:string;startMs:number;durationMs:Count}
 export interface Budget{currency:string;limitMicroUsd:Count;coverage:string;enforcement:string}
 export interface Completeness{status:"COMPLETE"|"PARTIAL"|"UNAVAILABLE";reasons:string[]}
-export interface Pipeline{state:"ACTIVE"|"DEGRADED"|"UNAVAILABLE";reasons:string[];providers:Record<string,string>;admitted:number;rejected:number;duplicates:number;uncorrelated:number;persisted:number;pending:number;failed:number;dropped:number;abandoned:number}
+export interface Pipeline{state:"ACTIVE"|"DEGRADED"|"UNAVAILABLE";reasons:string[];harnesses:Record<string,string>;admitted:number;rejected:number;duplicates:number;uncorrelated:number;persisted:number;pending:number;failed:number;dropped:number;abandoned:number}
 export interface TokenCoverage{covered:number;turns:number;status:"COMPLETE"|"PARTIAL"|"UNAVAILABLE"}
 export interface Attempt extends AttemptSummary{tokenCoverage?:TokenCoverage;
  traceId:string;spans:Span[];events:TraceEvent[];usage:Usage[];context:ContextItem[];agents:Agent[];turns:Turn[];
  budget:Budget|null;truncated:string[];completeness?:Completeness;
 }
-export interface IssueInfo{id:string;key:string;title:string;phase:string;active:boolean;currentAttempt:number;assignee:string;reviewer:string;repositoryCount:number}
+export interface IssueInfo{id:number;key:string;title:string;phase:string;active:boolean;currentAttempt:number;assignee:string;reviewer:string;repositoryCount:number}
 export interface TraceView{schemaVersion:number;available:boolean;reason:string;issue:IssueInfo;attempts:AttemptSummary[];attempt:Attempt|null;pipeline?:Pipeline|null}
 
 export interface TraceSource{load(issueId:string,attempt:number):Promise<TraceView>}
-export const productionSource:TraceSource={async load(issueId,attempt){return await GetExecutionTrace(issueId,attempt) as TraceView;}};
+export function withTurns(view:TraceView):TraceView{
+ if(!view.attempt)return view;
+ const spans=view.attempt.spans.filter(s=>s.kind==="AGENT"&&s.name==="agent.turn");
+ const member=(s:Span)=>(s.attributes.agent??"")+":"+(s.attributes.harness??"");
+ const agents=[...new Map(spans.map(s=>[member(s),{id:member(s),agentId:s.attributes.agent??"",role:s.attributes.role??"",harness:s.attributes.harness??""}])).values()];
+ const turns=spans.map((s,i)=>({id:s.id,agentId:member(s),spanId:s.id,ordinal:Number(s.attributes.ordinal)||i+1,phase:s.attributes.phase??"",status:s.status,startMs:s.startMs,durationMs:s.durationMs}));
+ return {...view,attempt:{...view.attempt,agents,turns}};
+}
+export const productionSource:TraceSource={async load(issueId,attempt){return withTurns(await GetExecutionTrace(Number(issueId),attempt) as unknown as TraceView);}};
 
 export interface ExecutionRow{issueId:string;issueKey:string;projectId:string;title:string;phase:string;attempt:number;updatedAt:string}
 export async function listExecutions():Promise<ExecutionRow[]>{
- const rows=await ListIssueExecutions() as unknown as ExecutionRow[];
+ const rows=((await ListIssueExecutions())??[]).map(r=>({
+  issueId:String(r.issue_id||""),issueKey:r.issue_key,projectId:String(r.project_id||""),title:r.title,phase:r.phase,attempt:r.attempt,updatedAt:String(r.updated_at??""),
+ }));
  return rows.filter(r=>r.issueId).sort((a,b)=>String(b.updatedAt??"").localeCompare(String(a.updatedAt??"")));
 }
 
@@ -47,12 +57,12 @@ interface LegacyFixture{
  span_events:{span_id:string;at_ms:number;name:string}[];
 }
 function fromFixture(f:LegacyFixture):TraceView{
- const usage:Usage[]=f.usage_records.map(u=>({spanId:u.span_id,provider:"FIXTURE",model:"fixture",uncachedInputTokens:u.uncached_input_tokens,cacheReadTokens:u.cache_read_tokens,cacheCreationTokens:u.cache_creation_tokens,outputTokens:u.output_tokens,reasoningTokens:null,costMicroUsd:u.cost_usd===null?null:Math.round(u.cost_usd*1e6),costKind:u.cost_usd===null?"UNAVAILABLE":"ESTIMATED",simulated:true}));
+ const usage:Usage[]=f.usage_records.map(u=>({spanId:u.span_id,harness:"FIXTURE",model:"fixture",uncachedInputTokens:u.uncached_input_tokens,cacheReadTokens:u.cache_read_tokens,cacheCreationTokens:u.cache_creation_tokens,outputTokens:u.output_tokens,reasoningTokens:null,costMicroUsd:u.cost_usd===null?null:Math.round(u.cost_usd*1e6),costKind:u.cost_usd===null?"UNAVAILABLE":"ESTIMATED",simulated:true}));
  const totals=sumUsage(usage);
  const summary:AttemptSummary={attempt:f.trace.attempt,status:f.trace.status,finalized:true,startedAt:"",endedAt:"",durationMs:f.trace.duration_ms,spanCount:f.spans.length,totals};
  const spans:Span[]=f.spans.map(s=>({id:s.span_id,parentId:s.parent_span_id??"",name:s.name,kind:s.kind,status:s.status,source:s.source,startMs:s.start_ms,durationMs:s.duration_ms,attributes:Object.fromEntries(Object.entries(s.attributes).map(([k,v])=>[k,String(v)]))}));
  return {schemaVersion:2,available:true,reason:"",
-  issue:{id:"fixture",key:f.trace.issue_key,title:f.trace.issue_title,phase:f.trace.status,active:false,currentAttempt:f.trace.attempt,assignee:"",reviewer:"",repositoryCount:0},
+  issue:{id:0,key:f.trace.issue_key,title:f.trace.issue_title,phase:f.trace.status,active:false,currentAttempt:f.trace.attempt,assignee:"",reviewer:"",repositoryCount:0},
   attempts:[summary],
   attempt:{...summary,traceId:"fixture",spans,events:f.span_events.map((e,i)=>({id:"e"+i,spanId:e.span_id,name:e.name,atMs:e.at_ms,source:"FIXTURE",attributes:{}})),usage,context:[],agents:[],turns:[],budget:{currency:"USD",limitMicroUsd:f.budget_snapshot.limit_usd*1e6,coverage:totals.costCoverage,enforcement:f.budget_snapshot.enforcement},truncated:[]}};
 }
@@ -97,7 +107,7 @@ export async function listTraceSummaries(projectId="all"):Promise<{rows:Explorer
  for(let i=0;i<selected.length;i+=4){
   await Promise.all(selected.slice(i,i+4).map(async issue=>{
    try{
-    const attempts=await ListAttemptSummaries(issue.issueId) as AttemptSummary[];
+    const attempts=await ListAttemptSummaries(Number(issue.issueId)) as unknown as AttemptSummary[];
     for(const a of attempts)rows.push({...a,issueId:issue.issueId,issueKey:issue.issueKey,title:issue.title});
    }catch{failed++;}
   }));

@@ -8,12 +8,8 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
-
-	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -29,22 +25,22 @@ func (r *rolePreferences) set(role, harness string, skills ...string) {
 	r.excluded[role+"/"+harness] = skills
 }
 
-func (r *rolePreferences) read(_ context.Context, role, harness string) ([]string, error) {
+func (r *rolePreferences) read(_ context.Context, role string, harness models.Harness) ([]string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.asked = append(r.asked, role+"/"+harness)
-	return slices.Clone(r.excluded[role+"/"+harness]), nil
+	r.asked = append(r.asked, role+"/"+string(harness))
+	return slices.Clone(r.excluded[role+"/"+string(harness)]), nil
 }
 
 func rejectAndApprove(f *execfixture.Fixture) {
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil))
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(kindOf(f.Harnesses.ReviewerHarness))))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests(execfixture.KindOf(f.Harnesses.ReviewerHarness))))
 }
 
 func TestBothProfilesKeepNativeDefaultsWithoutOwnerOverrides(t *testing.T) {
-	for _, profile := range []configuration.NativeProfile{configuration.NativeProfileNative, configuration.NativeProfileLean} {
+	for _, profile := range []models.NativeProfile{models.NativeProfileNative, models.NativeProfileLean} {
 		t.Run(string(profile), func(t *testing.T) {
 			preferences := &rolePreferences{excluded: map[string][]string{}}
 			f := execfixture.New(t, execfixture.Options{
@@ -55,11 +51,11 @@ func TestBothProfilesKeepNativeDefaultsWithoutOwnerOverrides(t *testing.T) {
 			})
 			f.SetNativeProfile(t, profile)
 			f.AssigneeAdapter().Queue(f.Implement(change))
-			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
+			f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests(agent.Codex)))
 			f.Start(t)
-			f.Wait(t, workflowapi.PhaseInReview)
+			f.Wait(t, models.ExecutionPhaseInReview)
 			for _, spec := range append(f.AssigneeAdapter().Specs(), f.ReviewerAdapter().Specs()...) {
-				if len(spec.Launch.ExcludedSkills) != 0 || spec.Launch.Lean() != (profile == configuration.NativeProfileLean) {
+				if len(spec.Launch.ExcludedSkills) != 0 || spec.Launch.Lean() != (profile == models.NativeProfileLean) {
 					t.Fatalf("launch %+v under %s", spec.Launch, profile)
 				}
 				if native := spec.Launch.Native(); len(native.SkillOverrides) != 0 || len(native.CodexConfig) != 0 {
@@ -81,7 +77,7 @@ func TestRolePreferencesApplyOnlyToTheirRole(t *testing.T) {
 	})
 	rejectAndApprove(f)
 	f.Start(t)
-	f.Wait(t, workflowapi.PhaseInReview)
+	f.Wait(t, models.ExecutionPhaseInReview)
 
 	assignee, reviewer := specsWith(f, agent.AccessImplement), specsWith(f, agent.AccessReview)
 	if len(assignee) != 2 || len(reviewer) != 2 {
@@ -126,7 +122,7 @@ func TestRolePreferenceChangeStartsANewSession(t *testing.T) {
 		RolePreferences: preferences.read,
 	})
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	rejected := f.Review(collmodel.VerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil)
+	rejected := f.Review(models.ReviewVerdictChangesRequested, `[{"id":"AC-1","status":"FAILED","evidence":"lib.txt unchanged"}]`, nil)
 	review := rejected.Do
 	rejected.Do = func(ctx context.Context, spec agent.TurnSpec) error {
 		preferences.set("Developer", "CLAUDE", "ui-ux-pro-max")
@@ -134,9 +130,9 @@ func TestRolePreferenceChangeStartsANewSession(t *testing.T) {
 	}
 	f.ReviewerAdapter().Queue(rejected)
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests(agent.Codex)))
 	f.Start(t)
-	f.Wait(t, workflowapi.PhaseInReview)
+	f.Wait(t, models.ExecutionPhaseInReview)
 
 	first, second := f.AssigneeAdapter().Specs()[0], f.AssigneeAdapter().Specs()[1]
 	if len(first.Launch.ExcludedSkills) != 0 || !slices.Equal(second.Launch.ExcludedSkills, []string{"ui-ux-pro-max"}) {
@@ -161,14 +157,14 @@ func TestUnenforceableOverrideIsRefusedNotDropped(t *testing.T) {
 	})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)
-	f.Wait(t, workflowapi.PhaseFailed)
+	f.Wait(t, models.ExecutionPhaseFailed)
 	if specs := f.AssigneeAdapter().Specs(); len(specs) != 0 {
 		t.Fatalf("Codex was launched without the owner's exclusion: %+v", specs[0].Launch)
 	}
 }
 
 func TestLaunchPreviewMatchesExecution(t *testing.T) {
-	for _, profile := range []configuration.NativeProfile{configuration.NativeProfileNative, configuration.NativeProfileLean} {
+	for _, profile := range []models.NativeProfile{models.NativeProfileNative, models.NativeProfileLean} {
 		t.Run(string(profile), func(t *testing.T) {
 			preferences := &rolePreferences{excluded: map[string][]string{}}
 			preferences.set("Developer", "CLAUDE", "ui-ux-pro-max")
@@ -184,9 +180,9 @@ func TestLaunchPreviewMatchesExecution(t *testing.T) {
 				t.Fatalf("preview %+v, %v", preview, err)
 			}
 			f.AssigneeAdapter().Queue(f.Implement(change))
-			f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictApproved, verification(), passingTests(agent.Codex)))
+			f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictApproved, verification(), passingTests(agent.Codex)))
 			f.Start(t)
-			f.Wait(t, workflowapi.PhaseInReview)
+			f.Wait(t, models.ExecutionPhaseInReview)
 			launch := f.AssigneeAdapter().Specs()[0].Launch
 			native := launch.Native()
 			if preview.Fingerprint != launch.Fingerprint() || preview.Profile != launch.Profile ||
@@ -216,14 +212,14 @@ func TestUnenforceableReviewerOverrideFailsPreflightBeforeDispatch(t *testing.T)
 	})
 	f.AssigneeAdapter().Queue(f.Implement(change))
 	f.Start(t)
-	failed := f.Wait(t, workflowapi.PhaseFailed)
+	failed := f.Wait(t, models.ExecutionPhaseFailed)
 	if len(failed.Runs) != 0 || len(f.AssigneeAdapter().Specs()) != 0 {
 		t.Fatalf("a native turn was dispatched before the refusal: %d runs", len(failed.Runs))
 	}
-	if failed.Error != erp.IssuePreflightFailed.Error() {
-		t.Fatalf("error %q is not actionable", failed.Error)
+	if failed.Metadata.Error != erp.IssuePreflightFailed.Error() {
+		t.Fatalf("error %q is not actionable", failed.Metadata.Error)
 	}
-	report := activityText(failed, "preflight")
+	report := activityText(t, f, f.IssueID, "preflight")
 	for _, want := range []string{"PREFLIGHT_SKILL_EXCLUSION_UNSUPPORTED", "(Reviewer, Codex)", "2 skill exclusions", "Remove"} {
 		if !strings.Contains(report, want) {
 			t.Errorf("report lacks %q:\n%s", want, report)
@@ -247,11 +243,11 @@ func TestUnenforceableOverrideSavedMidRunIsReported(t *testing.T) {
 	}
 	f.AssigneeAdapter().Queue(implement)
 	f.Start(t)
-	failed := f.Wait(t, workflowapi.PhaseFailed)
+	failed := f.Wait(t, models.ExecutionPhaseFailed)
 	if len(f.ReviewerAdapter().Specs()) != 0 {
 		t.Fatal("Codex was launched without the owner's exclusion")
 	}
-	if failed.Error != erp.IssuePreflightFailed.Error() || !strings.Contains(activityText(failed, "preflight"), "PREFLIGHT_SKILL_EXCLUSION_UNSUPPORTED") {
-		t.Fatalf("error %q, report:\n%s", failed.Error, activityText(failed, "preflight"))
+	if failed.Metadata.Error != erp.IssuePreflightFailed.Error() || !strings.Contains(activityText(t, f, f.IssueID, "preflight"), "PREFLIGHT_SKILL_EXCLUSION_UNSUPPORTED") {
+		t.Fatalf("error %q, report:\n%s", failed.Metadata.Error, activityText(t, f, f.IssueID, "preflight"))
 	}
 }

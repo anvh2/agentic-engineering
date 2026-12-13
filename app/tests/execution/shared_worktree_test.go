@@ -10,16 +10,14 @@ import (
 	"testing"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-
-	collmodel "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/model"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
 func reviewDoing(f *execfixture.Fixture, work func(agent.TurnSpec) error) agentmock.Response {
-	review := f.Review(collmodel.VerdictApproved, "read the diff", nil)
+	review := f.Review(models.ReviewVerdictApproved, "read the diff", nil)
 	record := review.Do
 	review.Do = func(ctx context.Context, spec agent.TurnSpec) error {
 		return errors.Join(work(spec), record(ctx, spec))
@@ -31,13 +29,13 @@ func TestParticipantsShareOneWorktreePerRepository(t *testing.T) {
 	f := execfixture.New(t, execfixture.Options{})
 	f.AssigneeAdapter().QueueNativeError("provider unavailable")
 	f.Start(t)
-	f.Wait(t, workflowapi.PhaseFailed)
+	f.Wait(t, models.ExecutionPhaseFailed)
 
 	f.AssigneeAdapter().Queue(f.Implement(change))
-	f.ReviewerAdapter().Queue(f.Review(collmodel.VerdictChangesRequested, "read", nil))
+	f.ReviewerAdapter().Queue(f.Review(models.ReviewVerdictChangesRequested, "read", nil))
 	queueSuccess(f, map[string]string{"0/hello.txt": "second\n"})
 	f.Start(t)
-	view := f.Wait(t, workflowapi.PhaseInReview)
+	view := f.Wait(t, models.ExecutionPhaseInReview)
 	specs := slices.Concat(f.AssigneeAdapter().Specs(), f.ReviewerAdapter().Specs())
 	if len(specs) != 5 {
 		t.Fatalf("%d turns, want 5", len(specs))
@@ -56,7 +54,7 @@ func TestParticipantsShareOneWorktreePerRepository(t *testing.T) {
 	second := f.AddIssue(t, f.Project, "FIX2")
 	queueSuccess(f, change)
 	f.StartIssue(t, second, false)
-	if other := f.WaitIssue(t, second, workflowapi.PhaseInReview); other.Repositories[0].AssigneeDir == view.Repositories[0].AssigneeDir {
+	if other := f.WaitIssue(t, second, models.ExecutionPhaseInReview); other.Repositories[0].AssigneeDir == view.Repositories[0].AssigneeDir {
 		t.Fatal("two issues share a worktree")
 	}
 }
@@ -91,12 +89,12 @@ func TestChangeDuringReviewDiscardsTheVerdict(t *testing.T) {
 			f.AssigneeAdapter().Queue(f.Implement(change))
 			f.ReviewerAdapter().Queue(reviewDoing(f, func(spec agent.TurnSpec) error { return tc.work(spec.Workdir) }))
 			f.Start(t)
-			failed := f.Wait(t, workflowapi.PhaseFailed)
-			if failed.Error != erp.IssueStale.Error() || failed.ApprovedReview != "" || failed.ReviewRounds != 0 {
-				t.Fatalf("error=%q approved=%q rounds=%d", failed.Error, failed.ApprovedReview, failed.ReviewRounds)
+			failed := f.Wait(t, models.ExecutionPhaseFailed)
+			if failed.Metadata.Error != erp.IssueStale.Error() || failed.Metadata.ApprovedReview != "" || failed.Metadata.ReviewRounds != 0 {
+				t.Fatalf("error=%q approved=%q rounds=%d", failed.Metadata.Error, failed.Metadata.ApprovedReview, failed.Metadata.ReviewRounds)
 			}
-			log := activityText(failed, "review")
-			if !strings.Contains(log, tc.file) || !strings.Contains(log, failed.Repositories[0].SnapshotCommit) {
+			log := activityText(t, f, f.IssueID, "review")
+			if !strings.Contains(log, tc.file) || !strings.Contains(log, failed.Repositories[0].Checkout.SnapshotCommit) {
 				t.Fatalf("the log must name the file and the reviewed snapshot:\n%s", log)
 			}
 			if _, err := f.Service.Accept(t.Context(), f.IssueID, ""); !errors.Is(err, erp.IssueNotInReview) {
@@ -109,12 +107,12 @@ func TestChangeDuringReviewDiscardsTheVerdict(t *testing.T) {
 
 			queueSuccess(f, map[string]string{"0/hello.txt": "decided\n"})
 			f.Start(t)
-			view := f.Wait(t, workflowapi.PhaseInReview)
+			view := f.Wait(t, models.ExecutionPhaseInReview)
 			specs := f.AssigneeAdapter().Specs()
 			if len(specs) != 2 || !strings.Contains(specs[1].Prompt, "changed after the runtime captured your last turn") || !strings.Contains(specs[1].Prompt, tc.file) {
 				t.Fatalf("the Developer was not told about the change: %d turns", len(specs))
 			}
-			if view.Repositories[0].SnapshotCommit == failed.Repositories[0].SnapshotCommit {
+			if view.Repositories[0].Checkout.SnapshotCommit == failed.Repositories[0].Checkout.SnapshotCommit {
 				t.Fatal("the changed content needs a new snapshot")
 			}
 		})
@@ -129,8 +127,8 @@ func TestCommitDuringReviewIsRefused(t *testing.T) {
 		return nil
 	}))
 	f.Start(t)
-	if failed := f.Wait(t, workflowapi.PhaseFailed); failed.Error != erp.IssueCommitPolicy.Error() || failed.ApprovedReview != "" {
-		t.Fatalf("error=%q approved=%q", failed.Error, failed.ApprovedReview)
+	if failed := f.Wait(t, models.ExecutionPhaseFailed); failed.Metadata.Error != erp.IssueCommitPolicy.Error() || failed.Metadata.ApprovedReview != "" {
+		t.Fatalf("error=%q approved=%q", failed.Metadata.Error, failed.Metadata.ApprovedReview)
 	}
 }
 
@@ -141,14 +139,14 @@ func TestStoppedReviewThatChangedFilesReturnsToTheDeveloper(t *testing.T) {
 	f.ReviewerAdapter().Queue(f.Hang(map[string]string{"0/hello.txt": "half a thought\n"}, started))
 	f.Start(t)
 	<-started
-	if _, err := f.Service.Stop(f.IssueID); err != nil {
+	if _, err := f.Service.Stop(context.Background(), f.IssueID); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, workflowapi.PhaseStopped)
+	f.Wait(t, models.ExecutionPhaseStopped)
 
 	queueSuccess(f, map[string]string{"0/hello.txt": "decided\n"})
 	f.Start(t)
-	f.Wait(t, workflowapi.PhaseInReview)
+	f.Wait(t, models.ExecutionPhaseInReview)
 	if specs := f.AssigneeAdapter().Specs(); len(specs) != 2 || !strings.Contains(specs[1].Prompt, ": hello.txt") {
 		t.Fatalf("the changed content was not returned to the Developer: %d turns", len(specs))
 	}

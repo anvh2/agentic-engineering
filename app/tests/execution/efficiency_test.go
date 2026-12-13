@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -17,12 +17,11 @@ type efficiencyRow struct {
 	CounterfactualMin int    `json:"counterfactualBytes"`
 	ProductionTokens  int    `json:"productionEstimatedTokens"`
 	CounterfactualTok int    `json:"counterfactualEstimatedTokens"`
-	KnowledgeReads    int    `json:"knowledgeReads"`
 }
 
 func measure(t *testing.T, name string, options execfixture.Options) efficiencyRow {
 	t.Helper()
-	f, run := runScenario(t, name, options, workflowapi.PhaseInReview)
+	_, run := runScenario(t, name, options, models.ExecutionPhaseInReview)
 	requireNoViolations(t, run)
 	row := efficiencyRow{Scenario: name}
 	bootstrap := map[string]int{}
@@ -45,9 +44,6 @@ func measure(t *testing.T, name string, options execfixture.Options) efficiencyR
 		row.ProductionBytes += production
 		row.CounterfactualMin += len(rec.Prompt) + bootstrap[rec.Duty] + allBodies
 	}
-	for _, r := range f.View(t).Runs {
-		row.KnowledgeReads += r.Context.KnowledgeReads
-	}
 	row.ProductionTokens, row.CounterfactualTok = (row.ProductionBytes+3)/4, (row.CounterfactualMin+3)/4
 	return row
 }
@@ -63,8 +59,8 @@ func TestRound8ContextEfficiencyIsMeasuredAndNotRegressed(t *testing.T) {
 		}),
 	}
 	for _, r := range rows {
-		t.Logf("%s: %d turns (%d new sessions), delivered %d bytes (~%d tokens) vs resend-everything %d bytes (~%d tokens), %d knowledge reads",
-			r.Scenario, r.Turns, r.NewSessions, r.ProductionBytes, r.ProductionTokens, r.CounterfactualMin, r.CounterfactualTok, r.KnowledgeReads)
+		t.Logf("%s: %d turns (%d new sessions), delivered %d bytes (~%d tokens) vs resend-everything %d bytes (~%d tokens)",
+			r.Scenario, r.Turns, r.NewSessions, r.ProductionBytes, r.ProductionTokens, r.CounterfactualMin, r.CounterfactualTok)
 		if r.ProductionBytes <= 0 || r.ProductionBytes >= r.CounterfactualMin {
 			t.Errorf("%s: delivered context must be measurably below the resend-everything counterfactual: %+v", r.Scenario, r)
 		}

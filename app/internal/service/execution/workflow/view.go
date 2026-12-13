@@ -1,328 +1,344 @@
 package workflow
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
+	"errors"
 	"slices"
-	"sort"
-	"time"
 
-	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
-
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
-
-	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
-	collaborationapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/api"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
-
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
-
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	observabilityapi "github.com/anvh2/agentic-engineering/app/api/observability"
+	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 )
 
-func (s *Service) Get(ctx context.Context, issueID string) (workflowapi.Execution, error) {
-	if view, aside := s.quarantined[issueID]; aside {
-		return view, nil
-	}
+const maxObservedEvents = 2000
+
+func (s *service) Get(ctx context.Context, issueID int64) (executionapi.Execution, error) {
+	var none executionapi.Execution
 	s.mu.Lock()
-	e := s.executions[issueID]
+	e, err := s.executionLocked(ctx, issueID)
+	if err != nil {
+		s.mu.Unlock()
+		return none, erp.IssueExecutionFailed
+	}
 	if e == nil {
 		s.mu.Unlock()
-		return workflowapi.Execution{}, nil
+		return none, nil
 	}
-	view := s.cloneLocked(e)
-	history := slices.Clone(e.history)
+	view, err := s.view(ctx, e)
 	s.mu.Unlock()
+	if err != nil {
+		return none, err
+	}
 	for i := range view.Repositories {
 		s.restorePatchPreview(&view.Repositories[i])
 	}
-	return s.hydrate(ctx, view, history, true)
-}
-
-func (s *Service) IssueState(issueID string) observabilityapi.IssueState {
-	if view, aside := s.quarantined[issueID]; aside {
-		return issueState(view)
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	e := s.executions[issueID]
-	if e == nil {
-		return observabilityapi.IssueState{}
-	}
-	state := issueState(e.view)
-	state.Active = e.running
-	return state
-}
-
-func issueState(view workflowapi.Execution) observabilityapi.IssueState {
-	return observabilityapi.IssueState{
-		Key:            view.IssueKey,
-		Title:          view.Title,
-		Phase:          string(view.Phase),
-		Active:         view.Active,
-		AwaitingReview: view.Phase == workflowapi.PhaseInReview,
-		Attempt:        view.Attempt,
-		Assignee:       view.Assignee.Harness,
-		Reviewer:       view.Reviewer.Harness,
-		Repositories:   len(view.Repositories),
-	}
-}
-
-func (s *Service) List(ctx context.Context) ([]workflowapi.Execution, error) {
-	s.mu.Lock()
-	views := make([]workflowapi.Execution, 0, len(s.executions))
-	histories := make(map[string][]string, len(s.executions))
-	for issueID, e := range s.executions {
-		histories[issueID] = slices.Clone(e.history)
-		view := s.cloneLocked(e)
-		view.Activity, view.Commands = []workflowapi.Activity{}, []workflowapi.Command{}
-		for i := range view.Repositories {
-			view.Repositories[i].Patch = ""
-		}
-		views = append(views, view)
-	}
-	s.mu.Unlock()
-	for _, view := range s.quarantined {
-		views = append(views, view)
-	}
-	sort.Slice(views, func(i, j int) bool { return views[i].IssueKey < views[j].IssueKey })
-	for i := range views {
-		if views[i].Phase == workflowapi.PhaseQuarantined {
-			continue
-		}
-		full, err := s.hydrate(ctx, views[i], histories[views[i].IssueID], false)
-		if err != nil {
-			return nil, err
-		}
-		full.Messages = []collaborationapi.ConversationMessage{}
-		views[i] = full
-	}
-	return views, nil
-}
-
-func (s *Service) ObjectiveChanged(objectiveID string) {
-	s.changedMu.Lock()
-	s.changedObjectives[objectiveID] = struct{}{}
-	s.changedMu.Unlock()
-	select {
-	case s.objectiveSignal <- struct{}{}:
-	default:
-	}
-}
-
-func (s *Service) refreshObjectives() {
-	defer s.finishWorker()
-	for {
-		select {
-		case <-s.ctx.Done():
-			return
-		case <-s.objectiveSignal:
-		}
-		s.changedMu.Lock()
-		changed := s.changedObjectives
-		s.changedObjectives = map[string]struct{}{}
-		s.changedMu.Unlock()
-		s.mu.Lock()
-		for _, e := range s.executions {
-			if _, ok := changed[e.view.ObjectiveID]; ok && e.view.ObjectiveID != "" {
-				s.changedLocked(e)
-			}
-		}
-		s.mu.Unlock()
-	}
-}
-
-func (s *Service) hydrate(ctx context.Context, view workflowapi.Execution, history []string, withMessages bool) (workflowapi.Execution, error) {
-	var earlier []runtimeapi.TurnSummary
-	for _, objectiveID := range history {
-		turns, err := s.runtime.ListTurns(ctx, objectiveID, collaborationapi.MaxReadLimit)
-		if err != nil {
-			return view, err
-		}
-		earlier = append(earlier, turns...)
-	}
-	if view.ObjectiveID == "" {
-		applyTurns(&view, earlier)
-		applyScope(&view)
-		return view, nil
-	}
-	var err error
-	if withMessages {
-		messages, err := s.mailbox.ListMessages(ctx, view.ObjectiveID, 0, 0)
-		if err != nil {
-			return view, err
-		}
-		for _, m := range messages {
-			message := collaborationapi.ConversationMessage{
-				Seq:  m.Seq,
-				From: m.From,
-				To:   m.To,
-				Body: m.Body,
-				At:   m.CreatedAt.Format(time.RFC3339Nano),
-			}
-			view.Messages = append(view.Messages, message)
-		}
-	}
-	if view.Reviews, err = s.mailbox.ListReviews(ctx, view.ObjectiveID); err != nil {
-
-		return view, err
-	}
-	turns, err := s.runtime.ListTurns(ctx, view.ObjectiveID, collaborationapi.MaxReadLimit)
-	if err != nil {
-		return view, err
-	}
-	applyTurns(&view, append(earlier, turns...))
-	applyScope(&view)
+	s.assessDelivery(ctx, &view)
 	return view, nil
 }
 
-func applyTurns(view *workflowapi.Execution, turns []runtimeapi.TurnSummary) {
-	byTurn := make(map[string]runtimeapi.TurnSummary, len(turns))
-	usage := make(map[string][]workflowapi.Usage, len(turns))
-	for _, turn := range turns {
-		byTurn[turn.TurnID] = turn
-		for _, u := range turn.Usage {
-			usage[turn.TurnID] = append(usage[turn.TurnID], usageView(u))
+func (s *service) List(ctx context.Context) ([]executionapi.Execution, error) {
+	logger := s.log.WithName("Workflow.List")
+	rows, err := s.store.Executions(ctx)
+	if err != nil {
+		logger.Error(err, "Store.Executions")
+		return nil, erp.IssueExecutionFailed
+	}
+	var issueIDs []int64
+	for _, row := range rows {
+		if !slices.Contains(issueIDs, row.IssueID) {
+			issueIDs = append(issueIDs, row.IssueID)
 		}
 	}
-	known := make(map[string]bool, len(view.Runs))
-	for _, run := range view.Runs {
-		known[run.TurnID] = true
+	views := make([]executionapi.Execution, 0, len(issueIDs))
+	for _, issueID := range issueIDs {
+		view, err := s.listed(ctx, issueID)
+		if err != nil {
+			return nil, err
+		}
+		views = append(views, view)
 	}
-	for _, turn := range turns {
-		if known[turn.TurnID] {
-			continue
-		}
-		assigned := view.Assignee
-		if assigned.ID != turn.AgentID {
-			assigned = view.Reviewer
-		}
-		run := workflowapi.Run{
-			TurnID:       turn.TurnID,
-			Attempt:      view.Attempt,
-			Duty:         assigned.Duty,
-			AgentID:      turn.AgentID,
-			AgentName:    turn.Name,
-			Harness:      assigned.Harness,
-			Purpose:      "Recovered run",
-			StartedAt:    turn.StartedAt.Format(time.RFC3339Nano),
-			FinalText:    turn.FinalText,
-			ToolFailures: turn.ToolFailures,
-		}
-		view.Runs = append(view.Runs, run)
+	slices.SortFunc(views, func(a, b executionapi.Execution) int { return cmp.Compare(a.IssueKey, b.IssueKey) })
+	return views, nil
+}
+
+func (s *service) listed(ctx context.Context, issueID int64) (executionapi.Execution, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, err := s.executionLocked(ctx, issueID)
+	if err != nil || e == nil {
+		return executionapi.Execution{}, erp.IssueExecutionFailed
 	}
-	for i := range view.Runs {
-		run := &view.Runs[i]
-		if record, ok := byTurn[run.TurnID]; ok {
-			run.State, run.NativeSessionID = record.State, record.NativeSessionID
-			run.EvidencePath, run.EvidenceSHA256 = record.LogPath, record.LogSHA256
-			if record.EndedAt != nil {
-				run.EndedAt = record.EndedAt.Format(time.RFC3339Nano)
+	view, err := s.view(ctx, e)
+	view.Commands = []executionapi.Command{}
+	return view, err
+}
+
+func (s *service) IssueState(ctx context.Context, issueID int64) observabilityapi.IssueState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, err := s.executionLocked(ctx, issueID)
+	if err != nil || e == nil {
+		return observabilityapi.IssueState{}
+	}
+	return observabilityapi.IssueState{
+		Key:            e.issue.Key,
+		Title:          e.row.Metadata.Request.Title,
+		Phase:          string(e.row.Phase),
+		Active:         e.running,
+		AwaitingReview: e.row.Phase == models.ExecutionPhaseInReview,
+		Attempt:        e.attempt.Number,
+		Assignee:       string(e.assignee.agent.Harness),
+		Reviewer:       string(e.reviewer.agent.Harness),
+		Repositories:   len(e.row.Metadata.Repositories),
+	}
+}
+
+func (s *service) WhileEditable(issueID int64, edit func() error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, err := s.executionLocked(s.ctx, issueID)
+	if err != nil {
+		return erp.IssueExecutionFailed
+	}
+	if e != nil && (e.running || e.row.Phase == models.ExecutionPhaseInReview) {
+		return erp.IssueRunning
+	}
+	return edit()
+}
+
+func (s *service) WhileIdle(issueID int64, complete func() error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return erp.IssueRunning
+	}
+	e, err := s.executionLocked(s.ctx, issueID)
+	if err != nil {
+		return erp.IssueExecutionFailed
+	}
+	if e != nil && e.running {
+		return erp.IssueCompletionNotAllowed
+	}
+	if e != nil {
+		if err := verifyIdle(e); err != nil {
+			s.log.WithName("Workflow.WhileIdle").Error(err, "manual completion refused", "issue_id", issueID)
+			return err
+		}
+	}
+	if err := complete(); err != nil {
+		return err
+	}
+	s.notify(issueID)
+	return nil
+}
+
+func (s *service) snapshot(e *execution) executionapi.Execution {
+	view := executionapi.Execution{
+		Execution:       e.row,
+		IssueKey:        e.issue.Key,
+		ProjectID:       e.issue.ProjectID,
+		Title:           e.row.Metadata.Request.Title,
+		Attempt:         e.attempt.Number,
+		Active:          e.running,
+		MaxReviewRounds: s.maxRounds,
+		Assignee:        agentRef(e.assignee),
+		Reviewer:        agentRef(e.reviewer),
+		Repositories:    []executionapi.RepositoryState{},
+		Runs:            []executionapi.Turn{},
+		Commands:        []executionapi.Command{},
+	}
+	view.Metadata = cloneMetadata(e.row.Metadata)
+	for _, r := range view.Metadata.Repositories {
+		state := executionapi.RepositoryState{Checkout: r, AssigneeDir: r.Dir}
+		for _, linked := range e.project.Repositories {
+			if linked.ID == r.RepositoryID {
+				state.Name, state.Path = linked.Name, linked.LocalPath
 			}
 		}
-		if records := usage[run.TurnID]; records != nil {
-			run.Usage = records
-		}
+		view.Repositories = append(view.Repositories, state)
 	}
-}
-
-func usageView(u observabilityapi.TurnUsageSummary) workflowapi.Usage {
-	out := workflowapi.Usage{
-		Model:         u.Model,
-		UncachedInput: u.UncachedInput,
-		Reasoning:     u.Reasoning,
-		CostKind:      u.CostKind,
-		CacheRead:     u.CacheRead,
-		CacheWrite:    u.CacheWrite,
-		Output:        u.Output,
-		CostUSD:       u.CostUSD,
-		PeakContext:   u.PeakContext,
-		Partial:       u.Coverage == observability.UsageCoveragePartial,
-	}
-	if u.UncachedInput == nil || u.CacheRead == nil || (u.Provider != string(agent.Codex) && u.CacheWrite == nil) {
-		return out
-	}
-	total := *u.UncachedInput
-	if u.CacheRead != nil {
-		total += *u.CacheRead
-	}
-	if u.CacheWrite != nil {
-		total += *u.CacheWrite
-	}
-	out.InputTokens = &total
-	return out
-}
-
-func (s *Service) cloneLocked(e *execution) workflowapi.Execution {
-	view := e.view
-	view.Active = e.running
-	view.PendingComments = e.pendingCount()
-	view.EscalatedAttempts = slices.Clone(view.EscalatedAttempts)
-	view.Repositories = slices.Clone(view.Repositories)
-	for i := range view.Repositories {
-		view.Repositories[i].Files = slices.Clone(view.Repositories[i].Files)
-	}
-	view.Runs = slices.Clone(view.Runs)
-	for i := range view.Runs {
-		if n := view.Runs[i].Context.NativeRequests; n != nil {
-			value := *n
-			view.Runs[i].Context.NativeRequests = &value
-		}
-		view.Runs[i].Usage = slices.Clone(view.Runs[i].Usage)
-		for j := range view.Runs[i].Usage {
-			usage := &view.Runs[i].Usage[j]
-			usage.InputTokens = cloneInt64(usage.InputTokens)
-			usage.CacheRead = cloneInt64(usage.CacheRead)
-			usage.CacheWrite = cloneInt64(usage.CacheWrite)
-			usage.UncachedInput = cloneInt64(usage.UncachedInput)
-			usage.Reasoning = cloneInt64(usage.Reasoning)
-			usage.Output = cloneInt64(usage.Output)
-			usage.CostUSD = cloneFloat64(usage.CostUSD)
-			usage.PeakContext = cloneInt64(usage.PeakContext)
-		}
-	}
-	view.Commands = slices.Clone(view.Commands)
-	for i := range view.Commands {
-		view.Commands[i].ExitCode = cloneInt(view.Commands[i].ExitCode)
-	}
-	view.Activity = slices.Clone(view.Activity)
-	view.Messages = slices.Clone(view.Messages)
-	view.Reviews = slices.Clone(view.Reviews)
 	return view
 }
 
-func cloneInt(value *int) *int {
-	if value == nil {
-		return nil
+func (s *service) view(ctx context.Context, e *execution) (executionapi.Execution, error) {
+	logger := s.log.WithName("Workflow.view").WithValues("issue_id", e.row.IssueID)
+	view := s.snapshot(e)
+	rows, err := s.store.IssueExecutions(ctx, e.row.IssueID)
+	if err != nil {
+		logger.Error(err, "Store.IssueExecutions")
+		return view, erp.IssueExecutionFailed
 	}
-	copy := *value
-	return &copy
+	for _, row := range rows {
+		turns, err := s.store.Turns(ctx, row.ID, maxHistoryTurns)
+		if err != nil {
+			logger.Error(err, "Store.Turns", "execution_id", row.ID)
+			return view, erp.IssueExecutionFailed
+		}
+		slices.Reverse(turns)
+		view.Runs = append(view.Runs, turns...)
+		events, err := s.executionEvents(ctx, row.ID)
+		if err != nil {
+			return view, erp.IssueExecutionFailed
+		}
+		view.Commands = append(view.Commands, commandsOf(events, turns)...)
+	}
+	view.Commands = view.Commands[max(len(view.Commands)-maxCommands, 0):]
+	var historical []executionapi.Turn
+	for _, run := range view.Runs {
+		if run.AttemptNumber != view.Attempt {
+			historical = append(historical, run)
+		}
+	}
+	view.Metrics = executionapi.Metrics{Current: aggregate(currentRuns(view)), Historical: aggregate(historical)}
+	if view.PendingComments, err = s.pendingCount(ctx, e); err != nil {
+		return view, erp.IssueExecutionFailed
+	}
+	return view, nil
 }
 
-func cloneInt64(value *int64) *int64 {
-	if value == nil {
-		return nil
+func (s *service) executionEvents(ctx context.Context, executionID int64) ([]models.ExecutionEvent, error) {
+	events, err := s.store.RecentExecutionEvents(ctx, executionID, maxObservedEvents)
+	if err != nil {
+		s.log.WithName("Workflow.executionEvents").Error(err, "Store.RecentExecutionEvents", "execution_id", executionID)
+		return nil, err
 	}
-	copy := *value
-	return &copy
+	return events, nil
 }
 
-func cloneFloat64(value *float64) *float64 {
-	if value == nil {
-		return nil
+func (s *service) assessDelivery(ctx context.Context, view *executionapi.Execution) {
+	logger := s.log.WithName("Workflow.assessDelivery")
+	if view.Phase != models.ExecutionPhaseInReview && view.Phase != models.ExecutionPhaseAccepted {
+		return
 	}
-	copy := *value
-	return &copy
+	for i := range view.Repositories {
+		repository := &view.Repositories[i]
+		if len(repository.Checkout.Files) == 0 {
+			continue
+		}
+		if view.Metadata.Request.WorkspacePolicy == models.WorkspacePolicyCurrent {
+			repository.Delivery = workspace.DeliveryInPlace
+			continue
+		}
+		files := make([]workspace.File, len(repository.Checkout.Files))
+		for j, f := range repository.Checkout.Files {
+			files[j] = workspace.File{Path: f.Path, Status: f.Status, Added: f.Added, Deleted: f.Deleted}
+		}
+		delivery, err := workspace.CheckDelivery(ctx, repository.Path, repository.Checkout.SnapshotCommit, files)
+		if errors.Is(err, context.Canceled) {
+			return
+		}
+		if err != nil {
+			logger.Error(err, "workspace.CheckDelivery", "repository_id", repository.Checkout.RepositoryID)
+			continue
+		}
+		repository.Delivery = delivery
+	}
 }
 
-func ref(p teamapi.Profile, duty runtimemodel.Duty) workflowapi.AgentRef {
-	return workflowapi.AgentRef{
-		ID:       p.ID,
-		Name:     p.Name,
-		Username: p.Username,
-		Role:     p.Role,
-		Harness:  p.Harness,
-		Model:    p.Model,
-		Duty:     duty,
+func commandsOf(events []models.ExecutionEvent, turns []executionapi.Turn) []executionapi.Command {
+	byID := make(map[int64]executionapi.Turn, len(turns))
+	for _, turn := range turns {
+		byID[turn.ID] = turn
 	}
+	out := []executionapi.Command{}
+	for _, event := range events {
+		turn, known := byID[event.TurnID]
+		if !known {
+			continue
+		}
+		for _, o := range event.Payload {
+			executed := o.Kind == models.ObservationKindCommand
+			if !executed && (o.Kind != models.ObservationKindDenied || o.Command == "") {
+				continue
+			}
+			out = append(out, executionapi.Command{
+				TurnID:     turn.ID,
+				Duty:       turn.Participant.Duty,
+				AgentName:  turn.Participant.Username,
+				Command:    o.Command,
+				ExitCode:   o.ExitCode,
+				Failed:     o.Failed,
+				Succeeded:  o.Succeeded,
+				Background: o.Background,
+				Test:       executed && isTestCommand(o.Command),
+				Output:     o.Output,
+				Source:     o.Source,
+				BatchIndex: o.BatchIndex,
+				BatchSize:  o.BatchSize,
+			})
+		}
+	}
+	return out
+}
+
+func currentRuns(view executionapi.Execution) []executionapi.Turn {
+	return slices.DeleteFunc(slices.Clone(view.Runs), func(t executionapi.Turn) bool { return t.AttemptNumber != view.Attempt })
+}
+
+func aggregate(runs []executionapi.Turn) executionapi.Aggregate {
+	a := executionapi.Aggregate{Turns: len(runs), Purposes: []executionapi.PurposeCount{}}
+	index := map[string]int{}
+	for _, run := range runs {
+		purpose := purposeOf(run)
+		i, seen := index[purpose]
+		if !seen {
+			i = len(a.Purposes)
+			index[purpose] = i
+			a.Purposes = append(a.Purposes, executionapi.PurposeCount{Purpose: purpose})
+		}
+		a.Purposes[i].Turns++
+		if run.Status == models.TurnStatusRunning {
+			continue
+		}
+		a.Finished++
+		complete := len(run.Usage) > 0
+		for _, u := range run.Usage {
+			complete = complete && u.Coverage != models.UsageCoveragePartial
+			a.CacheRead += value(u.CacheRead)
+			a.CacheWrite += value(u.CacheWrite)
+			a.Output += value(u.Output)
+			if u.UncachedInput != nil && u.CacheRead != nil && (u.Harness == models.HarnessCodex || u.CacheWrite != nil) {
+				a.Input += *u.UncachedInput + *u.CacheRead + value(u.CacheWrite)
+			}
+		}
+		if complete {
+			a.Reported++
+		}
+	}
+	return a
+}
+
+func value(n *int64) int64 {
+	if n == nil {
+		return 0
+	}
+	return *n
+}
+
+func agentRef(m member) executionapi.AgentRef {
+	return executionapi.AgentRef{
+		ID:       m.agent.ID,
+		Name:     m.agent.Name,
+		Username: m.agent.Username,
+		Role:     m.agent.Role.Name,
+		Harness:  m.agent.Harness,
+		Model:    m.agent.Model,
+		Duty:     m.duty,
+	}
+}
+
+func cloneMetadata(metadata models.ExecutionMetadata) models.ExecutionMetadata {
+	encoded, err := json.Marshal(metadata)
+	if err != nil {
+		return models.ExecutionMetadata{}
+	}
+	var out models.ExecutionMetadata
+	if err := json.Unmarshal(encoded, &out); err != nil {
+		return models.ExecutionMetadata{}
+	}
+	return out
 }

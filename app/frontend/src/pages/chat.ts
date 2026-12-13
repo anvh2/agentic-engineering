@@ -9,7 +9,7 @@ import type {ChatAvatar} from "../services/chat-conversation";
 import {renderChatComposer} from "../components/chat-composer";
 import {escapeHTML} from "../components/primitives";
 import {consoles} from "../services/harness-console";
-import type { collaboration as CollaborationModels, workflow as IssueModels } from "../wailsjs/go/models";
+import type { ConversationMessage, Execution, Run } from "../services/views";
 import type { ViewContext } from "../view-context";
 import { renderConsole } from "../components/harness-console";
 export function renderSessionMonitor(ctx:ViewContext):string {
@@ -24,7 +24,7 @@ export function renderSessionMonitor(ctx:ViewContext):string {
  const line=(label:string,value:string)=>'<div style="display:flex;justify-content:space-between;gap:12px"><span>'+escapeHTML(label)+'</span><span>'+escapeHTML(value)+'</span></div>';
  return '<details id="agent-session-monitor" style="border:1px solid #80808044;border-radius:8px;padding:8px 12px;margin-bottom:8px;font-size:12px"><summary style="cursor:pointer">Session monitor · '+status+' · '+(pct===undefined?"Context unavailable":pct+"% context used")+'</summary><div style="display:grid;gap:6px;padding-top:8px">'+(pct===undefined?"":'<progress style="width:100%" max="100" value="'+pct+'"></progress>')+line("Provider",a.harness)+line("Model preference",a.model)+line("Context",w?w.used.toLocaleString()+" / "+w.size.toLocaleString():"Unavailable")+line("Input / output",u?u.inputTokens.toLocaleString()+" / "+u.outputTokens.toLocaleString():"Unavailable")+line("Reported cost",w?.cost?String(w.cost.amount)+" "+w.cost.currency:"Unavailable")+line("Last session ID",c.lastResult?.sessionId??"Unavailable")+'</div></details>';
 }
-export function renderDeliveries(run:IssueModels.Execution,m:CollaborationModels.ConversationMessage,archived:boolean):string {
+export function renderDeliveries(run:Execution,m:ConversationMessage,archived:boolean):string {
  const name=(username:string)=>escapeHTML([run.assignee,run.reviewer].find(p=>p?.username===username)?.name||username);
  const deliveries=m.deliveries??[];
  const chips=deliveries.map(d=>{
@@ -85,8 +85,8 @@ export function renderChat(ctx:ViewContext):string {
  const conv=conversationState(id,selected==="all"?0:Number(selected));
  const history=conv?.messages??[];
  const label=(attempt:number)=>attempt?"Attempt "+attempt:"Unattributed messages";
- const author=(m:CollaborationModels.ConversationMessage)=>m.from==="human"?"You":m.fromName||[run.assignee,run.reviewer].find(p=>p?.username===m.from)?.name||m.from;
- const avatar=(m:CollaborationModels.ConversationMessage):ChatAvatar=>{
+ const author=(m:ConversationMessage)=>m.from==="human"?"You":m.fromName||[run.assignee,run.reviewer].find(p=>p?.username===m.from)?.name||m.from;
+ const avatar=(m:ConversationMessage):ChatAvatar=>{
   if(m.from==="human")return {initial:"Y",tone:"human",title:"You · Director"};
   const known=[run.assignee,run.reviewer].find(p=>p?.username===m.from),name=author(m),harness=m.fromHarness||known?.harness||"";
   const tone=harness.toLowerCase()==="claude"?"claude":harness.toLowerCase()==="codex"?"codex":"agent";
@@ -122,8 +122,8 @@ export function renderChat(ctx:ViewContext):string {
  return renderConsole(ctx.nav.detail==="CLAUDE"?"CLAUDE":"CODEX");
 }
 
-export function renderIssueSessionMonitor(run:IssueModels.Execution,selected:string):string {
- const groups=new Map<string,{name:string;harness:string;duty:string;runs:IssueModels.Run[]}>();
+export function renderIssueSessionMonitor(run:Execution,selected:string):string {
+ const groups=new Map<string,{name:string;harness:string;duty:string;runs:Run[]}>();
  if(selected==="all"||selected===String(run.attempt)){
   for(const p of [run.assignee,run.reviewer]){
    if(p?.id)groups.set(p.id,{name:p.name,harness:p.harness,duty:p.duty,runs:[]});
@@ -147,20 +147,15 @@ export function renderIssueSessionMonitor(run:IssueModels.Execution,selected:str
    line("Provider",last?.harness||group.harness||"Unavailable")+
    line("Latest recorded turn",last?.state||"Not initialized")+
    line("Requested model",last?.requestedModel||"Harness default / unavailable")+
-   line("Effective model",last?.effectiveModel||"Unavailable")+
-   line("Effective effort",last?.effectiveEffort||"Unavailable")+
-   line("Transport",last?.transport||"Unavailable")+
-   line("Process route",last?.processRoute||"Unavailable")+
+   line("Requested effort",last?.requestedEffort||"Harness default / unavailable")+
    line("Latest native session",last?.nativeSessionId||"Unavailable")+
    line("Recorded session IDs",sessions.join(", ")||"Unavailable")+
    line("Input tokens",tokens(sum.input)+" ("+coverage(sum.inputRuns)+")")+
    line("Output tokens",tokens(sum.output)+" ("+coverage(sum.outputRuns)+")")+
    line("Reported cost",money(sum.cost)+" ("+coverage(sum.costRuns)+")")+
    line("Context window","Unavailable")+
-   line("Latest knowledge bytes",context?.knowledgeBytes==null?"Unavailable":context.knowledgeBytes.toLocaleString())+
-   line("Latest phase prompt bytes",context?.phasePromptBytes==null?"Unavailable":context.phasePromptBytes.toLocaleString())+
-   (rs.some(r=>r.usageUnverified)?'<small role="status">Some usage records have unverified reporting scope.</small>':"");
-  const history=rs.map(r=>'<details data-member-turn="'+escapeHTML(r.turnId)+'"><summary>'+escapeHTML(r.purpose||"Turn")+' · '+escapeHTML(r.state)+' · Attempt '+(r.attempt||0)+'</summary>'+line("Started",r.startedAt||"Unavailable")+line("Ended",r.endedAt||"Unavailable")+line("Events",String(r.events??"Unavailable"))+line("Bootstrap bytes",String(r.context?.injectedBootstrapBytes??"Unavailable"))+line("Prompt bytes",String(r.context?.phasePromptBytes??"Unavailable"))+line("Native requests",String(r.context?.nativeRequests??"Unavailable"))+line("Tool calls",String(r.context?.nativeToolCalls??"Unavailable"))+line("MCP response bytes",String(r.context?.mcpResponseBytes??"Unavailable"))+line("Knowledge reads",String(r.context?.knowledgeReads??"Unavailable"))+line("Knowledge version",r.knowledgeVersion||"Unavailable")+line("Turn ID",r.turnId)+line("Native session",r.nativeSessionId||"Unavailable")+line("Evidence",r.evidencePath||"Unavailable")+line("Evidence SHA-256",r.evidenceSha256||"Unavailable")+(r.usage??[]).map(u=>line(u.model||"Model unavailable",tokens(u.uncachedInput)+" uncached · "+tokens(u.cacheRead)+" cache read · "+tokens(u.cacheWrite)+" cache creation · "+tokens(u.outputTokens)+" out · "+tokens(u.reasoning)+" reasoning · "+money(u.costUsd)+" API estimate")).join("")+(r.error?'<p>'+escapeHTML(r.error)+'</p>':"")+(r.finalText?'<pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+escapeHTML(r.finalText)+'</pre>':"")+'</details>').join("");
+   line("Latest knowledge bytes",context?.knowledgeBytes==null?"Unavailable":context.knowledgeBytes.toLocaleString());
+  const history=rs.map(r=>'<details data-member-turn="'+escapeHTML(r.turnId)+'"><summary>'+escapeHTML(r.purpose||"Turn")+' · '+escapeHTML(r.state)+' · Attempt '+(r.attempt||0)+'</summary>'+line("Started",r.startedAt||"Unavailable")+line("Ended",r.endedAt||"Unavailable")+line("Documents injected",String(r.context?.injectedDocuments??"Unavailable"))+line("Documents available",String(r.context?.availableDocuments??"Unavailable"))+line("Knowledge version",r.knowledgeVersion||"Unavailable")+line("Turn ID",r.turnId)+line("Native session",r.nativeSessionId||"Unavailable")+line("Evidence",r.evidencePath||"Unavailable")+line("Evidence SHA-256",r.evidenceSha256||"Unavailable")+(r.usage??[]).map(u=>line(u.model||"Model unavailable",tokens(u.uncachedInput)+" uncached · "+tokens(u.cacheRead)+" cache read · "+tokens(u.cacheWrite)+" cache creation · "+tokens(u.outputTokens)+" out · "+tokens(u.reasoning)+" reasoning · "+money(u.costUsd)+" API estimate")).join("")+(r.error?'<p>'+escapeHTML(r.error)+'</p>':"")+(r.finalText?'<pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+escapeHTML(r.finalText)+'</pre>':"")+'</details>').join("");
   return '<details data-member-key="'+escapeHTML(key)+'" style="border:1px solid #80808044;border-radius:8px;padding:8px 12px;margin:6px 0;font-size:12px"><summary style="cursor:pointer">'+escapeHTML(group.name||"Unknown participant")+' · '+escapeHTML(last?.harness||group.harness)+' · '+rs.length+' turns</summary><div style="display:grid;gap:6px;padding-top:8px">'+details+history+'</div></details>';
  }).join("");
  return '<section class="issue-session-monitor"><h3>Members · '+groups.size+'</h3><div style="min-width:0;overflow-wrap:anywhere">'+(cards||'<small>No recorded participants for this attempt.</small>')+'</div></section>';

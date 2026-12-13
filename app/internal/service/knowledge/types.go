@@ -1,6 +1,6 @@
 package knowledge
 
-import knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
+import knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
 
 const knowledgeBootstrapLimit = 24 * 1024
 

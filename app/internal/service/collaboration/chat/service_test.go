@@ -11,53 +11,57 @@ import (
 	"testing"
 	"time"
 
+	api "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpadapter"
 	"github.com/anvh2/agentic-engineering/app/internal/external/acpclient"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
 	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
-	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
 	"github.com/go-logr/logr"
 )
 
 type preferenceStore map[string][]string
 
-func (p preferenceStore) read(_ context.Context, role, harness string) ([]string, error) {
-	return slices.Clone(p[role+"/"+harness]), nil
+func (p preferenceStore) read(_ context.Context, role string, harness models.Harness) ([]string, error) {
+	return slices.Clone(p[role+"/"+string(harness)]), nil
 }
 
 func TestChatLaunchResolvesRolePreferences(t *testing.T) {
-	service := New(Config{}, logr.Discard(), &scriptedACP{}, knowledge.BuildKnowledgeContext)
-	if launch, err := service.launch(context.Background(), "CLAUDE", "Developer"); err != nil || launch.Fingerprint() != agent.LaunchNative {
+	service := New(Config{}, logr.Discard(), &scriptedACP{}, knowledge.BuildKnowledgeContext).(*service)
+	if launch, err := service.launch(context.Background(), models.HarnessClaude, "Developer"); err != nil || launch.Fingerprint() != agent.LaunchNative {
 		t.Fatalf("without a store every native default is inherited: %+v %v", launch, err)
 	}
 	service.UsePreferences(preferenceStore{"Developer/CLAUDE": {"comfy", "ui-ux-pro-max"}}.read)
-	launch, err := service.launch(context.Background(), "CLAUDE", "Developer")
+	launch, err := service.launch(context.Background(), models.HarnessClaude, "Developer")
 	want, _ := agent.ResolveLaunch(agent.Claude, false, agent.LaunchPreferences{ExcludedSkills: []string{"ui-ux-pro-max", "comfy"}})
 	if err != nil || launch.Fingerprint() != want.Fingerprint() || len(launch.Native().SkillOverrides) != 2 || launch.Lean() {
 		t.Fatalf("launch %+v, %v; want %+v", launch, err, want)
 	}
-	if other, err := service.launch(context.Background(), "CLAUDE", "Reviewer"); err != nil || len(other.ExcludedSkills) != 0 {
+	if other, err := service.launch(context.Background(), models.HarnessClaude, "Reviewer"); err != nil || len(other.ExcludedSkills) != 0 {
 		t.Fatalf("another role inherited the exclusions: %+v %v", other, err)
 	}
-	service.UsePreferences(func(context.Context, string, string) ([]string, error) { return nil, errors.New("database is locked") })
-	if _, err := service.launch(context.Background(), "CLAUDE", "Developer"); err == nil {
+	service.UsePreferences(func(context.Context, string, models.Harness) ([]string, error) {
+		return nil, errors.New("database is locked")
+	})
+	if _, err := service.launch(context.Background(), models.HarnessClaude, "Developer"); err == nil {
 		t.Fatal("an unreadable preference must not be treated as none")
 	}
 }
 
 func TestChatRefusesUnenforceableExclusions(t *testing.T) {
 	pool := &scriptedACP{}
-	service := New(Config{Timeout: 5e9}, logr.Discard(), pool, knowledge.BuildKnowledgeContext)
+	service := New(Config{Timeout: 5e9}, logr.Discard(), pool, knowledge.BuildKnowledgeContext).(*service)
 	service.UseHistory(&memoryHistory{})
 	service.UsePreferences(preferenceStore{"Developer/CODEX": {"comfy"}}.read)
-	result := service.RunAgentPrompt(context.Background(), chatapi.AgentPrompt{
+	result := service.RunAgentPrompt(context.Background(), api.ChatAgentPrompt{
+		AgentID:   1,
 		Harness:   "CODEX",
 		Author:    "Dev",
 		Text:      "hello",
-		Knowledge: knowledgeapi.KnowledgeContextRequest{AgentID: "agent-1", Role: "Developer"},
-	}, chatapi.Events{})
+		Knowledge: knowledgeapi.KnowledgeContextRequest{Role: "Developer"},
+	}, api.ChatEvents{})
 	if !strings.Contains(result.Error, "cannot enforce") || pool.got.Harness != "" {
 		t.Fatalf("result %+v, adapter asked %+v", result, pool.got)
 	}
@@ -77,7 +81,7 @@ func (s *scriptedACP) Close() error { return nil }
 
 func TestRunACPPassesTheConfiguredModel(t *testing.T) {
 	pool := &scriptedACP{}
-	service := New(Config{}, logr.Discard(), pool, knowledge.BuildKnowledgeContext)
+	service := New(Config{}, logr.Discard(), pool, knowledge.BuildKnowledgeContext).(*service)
 	result := service.runACP(context.Background(), acpclient.Prompt{Harness: "CODEX", Model: "gpt-5-codex"}, &chatStream{name: "CODEX"}, nil)
 	if result.Error != "" || pool.got.Model != "gpt-5-codex" {
 		t.Fatalf("model %q, error %q", pool.got.Model, result.Error)
@@ -93,7 +97,7 @@ func TestRunACPReportsModelFailuresActionably(t *testing.T) {
 			Err:       cause,
 		}
 		pool := &scriptedACP{err: fmt.Errorf("start session: %w", modelErr)}
-		service := New(Config{}, logr.Discard(), pool, knowledge.BuildKnowledgeContext)
+		service := New(Config{}, logr.Discard(), pool, knowledge.BuildKnowledgeContext).(*service)
 		result := service.runACP(context.Background(), acpclient.Prompt{Harness: "CLAUDE", Model: "gpt-9"}, &chatStream{name: "CLAUDE"}, nil)
 		for _, want := range []string{"gpt-9", cause.Error(), "Sonnet, Opus", "Default"} {
 			if !strings.Contains(result.Error, want) {
@@ -107,7 +111,7 @@ func TestRunACPReportsModelFailuresActionably(t *testing.T) {
 }
 
 func TestRunACPKeepsAdapterFailuresGeneric(t *testing.T) {
-	service := New(Config{}, logr.Discard(), &scriptedACP{err: errors.New("token sk-secret rejected")}, knowledge.BuildKnowledgeContext)
+	service := New(Config{}, logr.Discard(), &scriptedACP{err: errors.New("token sk-secret rejected")}, knowledge.BuildKnowledgeContext).(*service)
 	result := service.runACP(context.Background(), acpclient.Prompt{Harness: "CLAUDE", Model: "opus"}, &chatStream{name: "CLAUDE"}, nil)
 	if !strings.Contains(result.Error, "ACP request failed") || strings.Contains(result.Error, "sk-secret") {
 		t.Fatalf("error %q", result.Error)
@@ -122,7 +126,7 @@ func TestRunACPClassifiesAdapterInstallationFailures(t *testing.T) {
 		acpadapter.KindProtocol:     "ACP handshake",
 	} {
 		cause := acpadapter.NewError("CLAUDE", kind, errors.New("token sk-secret rejected"))
-		service := New(Config{}, logr.Discard(), &scriptedACP{err: fmt.Errorf("start: %w", cause)}, knowledge.BuildKnowledgeContext)
+		service := New(Config{}, logr.Discard(), &scriptedACP{err: fmt.Errorf("start: %w", cause)}, knowledge.BuildKnowledgeContext).(*service)
 		foreign := kind == acpadapter.KindProtocol || kind == acpadapter.KindStart
 		result := service.runACP(context.Background(), acpclient.Prompt{Harness: "CLAUDE"}, &chatStream{name: "CLAUDE"}, nil)
 		if !strings.Contains(result.Error, want) || (foreign && strings.Contains(result.Error, "sk-secret")) || strings.Contains(result.Error, "verify the native login") {
@@ -149,8 +153,8 @@ func TestChatNamesAnUnavailableWorkingFolder(t *testing.T) {
 		"not a folder":   file,
 	} {
 		t.Run(name, func(t *testing.T) {
-			service := New(Config{Timeout: time.Minute}, logr.Discard(), nil, knowledge.BuildKnowledgeContext)
-			params := runParams{Prompt: chatapi.Prompt{Harness: "CLAUDE", Directory: dir, Text: "hello"}}
+			service := New(Config{Timeout: time.Minute}, logr.Discard(), nil, knowledge.BuildKnowledgeContext).(*service)
+			params := runParams{ChatPrompt: api.ChatPrompt{Harness: "CLAUDE", Directory: dir, Text: "hello"}}
 			result := service.runPrompt(context.Background(), params, nil)
 			if !strings.Contains(result.Error, erp.WorkingFolderUnavailable.Error()) {
 				t.Fatalf("error = %q, want the unavailable folder named", result.Error)

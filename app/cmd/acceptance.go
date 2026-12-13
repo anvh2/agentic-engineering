@@ -14,8 +14,8 @@ import (
 	"github.com/anvh2/agentic-engineering/app/internal/service/work"
 )
 
-func StartAcceptanceRuntime(ctx context.Context, cfg config.Config, log logr.Logger) (service *workflow.Service, board Board, agents *team.Registry, stop func(), err error) {
-	runtime, err := startIssues(ctx, cfg, log, &nativeTeam{}, func(string) {})
+func StartAcceptanceRuntime(ctx context.Context, cfg config.Config, log logr.Logger) (service workflow.Service, board Board, agents team.Service, stop func(), err error) {
+	runtime, err := startIssues(ctx, cfg, log, &nativeTeam{}, func(int64) {})
 	if err != nil {
 		return nil, Board{}, nil, nil, err
 	}
@@ -24,6 +24,6 @@ func StartAcceptanceRuntime(ctx context.Context, cfg config.Config, log logr.Log
 }
 
 type Board struct {
-	Projects *project.Service
-	Issues   *work.Service
+	Projects project.Service
+	Issues   work.Service
 }

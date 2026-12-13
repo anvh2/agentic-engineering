@@ -9,9 +9,7 @@ import (
 	"testing"
 	"time"
 
-	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
-
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
+	observability "github.com/anvh2/agentic-engineering/app/api/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 )
@@ -19,10 +17,10 @@ import (
 type capturingStore struct {
 	*duckdb.Store
 	mu      sync.Mutex
-	batches []observabilityapi.Batch
+	batches []observability.Batch
 }
 
-func (c *capturingStore) Ingest(ctx context.Context, b observabilityapi.Batch) error {
+func (c *capturingStore) Ingest(ctx context.Context, b observability.Batch) error {
 	if err := c.Store.Ingest(ctx, b); err != nil {
 		return err
 	}
@@ -71,7 +69,7 @@ func TestNativeRequestAndToolEventsAreDurablyIdempotent(t *testing.T) {
 		t.Fatal(err, recorder.Stats().LastError)
 	}
 	capture.mu.Lock()
-	persisted := append([]observabilityapi.Batch(nil), capture.batches...)
+	persisted := append([]observability.Batch(nil), capture.batches...)
 	capture.mu.Unlock()
 	for _, b := range persisted {
 		if err := store.Ingest(t.Context(), b); err != nil {

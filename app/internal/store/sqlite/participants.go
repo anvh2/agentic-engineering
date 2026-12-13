@@ -2,62 +2,65 @@ package sqlite
 
 import (
 	"context"
-	"encoding/json"
+	"database/sql"
+	"errors"
+	"time"
 
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	"gorm.io/gorm"
 
-	runtimemodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-func (s *Store) GetParticipantDetail(ctx context.Context, participantID string) (runtimeapi.ParticipantDetail, error) {
-	var row runtimemodel.Participant
-	if err := runtimemodel.NewParticipantQuerySet(ctx, s.orm).IDEq(participantID).One(&row); err != nil {
-		return runtimeapi.ParticipantDetail{}, missing(err)
-	}
-	return participantDetail(row)
+var participantColumns = []string{"agent_id", "harness", "duty", "workdir", "metadata", "updated_at"}
+
+func (s *Store) Participant(ctx context.Context, id int64) (models.ExecutionParticipant, error) {
+	var participant models.ExecutionParticipant
+	err := models.NewExecutionParticipantQuerySet(ctx, s.orm).IDEq(id).One(&participant)
+	return participant, missing(err)
 }
 
-func (s *Store) ListParticipantDetails(ctx context.Context, objectiveID string) ([]runtimeapi.ParticipantDetail, error) {
-	rows, err := s.participantRows(ctx, objectiveID)
-	if err != nil {
-		return nil, err
-	}
-	records := make([]runtimeapi.ParticipantDetail, 0, len(rows))
-	for _, row := range rows {
-		record, err := participantDetail(row)
-		if err != nil {
-			return nil, err
+func (s *Store) Participants(ctx context.Context, executionID int64) ([]models.ExecutionParticipant, error) {
+	var participants []models.ExecutionParticipant
+	err := models.NewExecutionParticipantQuerySet(ctx, s.orm).ExecutionIDEq(executionID).OrderAscByUsername().All(&participants)
+	return participants, err
+}
+
+func (s *Store) SaveParticipants(ctx context.Context, participants []models.ExecutionParticipant) error {
+	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		db := bind(tx)
+		now := time.Now().UTC()
+		for _, participant := range participants {
+			count, err := models.NewAgentQuerySet(ctx, db).IDEq(participant.AgentID).Count()
+			if err != nil {
+				return err
+			}
+			if count == 0 {
+				return store.ErrMissing
+			}
+			var stored models.ExecutionParticipant
+			err = models.NewExecutionParticipantQuerySet(ctx, db).ExecutionIDEq(participant.ExecutionID).UsernameEq(participant.Username).One(&stored)
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				participant.ID, participant.CreatedAt, participant.UpdatedAt = 0, now, now
+				if err := participant.Create(db.WithContext(ctx)); err != nil {
+					return err
+				}
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			participant.ID, participant.UpdatedAt = stored.ID, now
+			if err := db.WithContext(ctx).Model(&participant).Select(participantColumns).Updates(&participant).Error; err != nil {
+				return err
+			}
 		}
-		records = append(records, record)
-	}
-	return records, nil
+		return nil
+	})
 }
 
-func (s *Store) participantRows(ctx context.Context, objectiveID string) ([]runtimemodel.Participant, error) {
-	var rows []runtimemodel.Participant
-	err := runtimemodel.NewParticipantQuerySet(ctx, s.orm).GenerationEq(objectiveID).OrderAscByUsername().All(&rows)
-	return rows, err
-}
-
-func participantDetail(row runtimemodel.Participant) (runtimeapi.ParticipantDetail, error) {
-	record := runtimeapi.ParticipantDetail{
-		ID:            row.ID,
-		ObjectiveID:   row.Generation,
-		Username:      row.Username,
-		Agent:         row.Agent,
-		Role:          row.Role,
-		Workdir:       row.Workdir,
-		AgentID:       row.AgentID,
-		Name:          row.AgentName,
-		Model:         row.Model,
-		KnowledgeRoot: row.KnowledgeRoot,
-		Duty:          row.Duty,
-	}
-	if err := json.Unmarshal([]byte(row.Languages), &record.Languages); err != nil {
-		return runtimeapi.ParticipantDetail{}, err
-	}
-	if err := json.Unmarshal([]byte(row.Assigned), &record.Assigned); err != nil {
-		return runtimeapi.ParticipantDetail{}, err
-	}
-	return record, nil
+func (s *Store) AdvanceReadCursor(ctx context.Context, participantID, messageID int64) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE execution_participants SET read_message_id = MAX(read_message_id, ?1), updated_at = ?2
+		WHERE id = ?3 AND read_message_id < ?1`, messageID, time.Now().UTC(), participantID)
+	return err
 }

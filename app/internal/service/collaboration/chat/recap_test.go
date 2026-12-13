@@ -6,29 +6,27 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	chatapi "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/api"
-
-	model "github.com/anvh2/agentic-engineering/app/internal/service/collaboration/chat/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
-func said(role model.Role, body string) chatapi.Message {
-	return chatapi.Message{Role: role, Body: body}
+func said(sender models.SenderType, body string) models.Message {
+	return models.Message{SenderType: sender, Content: body}
 }
 
 func TestRecap(t *testing.T) {
 	t.Run("nothing to remember", func(t *testing.T) {
-		history := []chatapi.Message{said(model.Director, "/help"), said(model.System, "commands"), said(model.Agent, "  ")}
+		history := []models.Message{said(models.SenderTypeHuman, "/help"), said(models.SenderTypeSystem, "commands"), said(models.SenderTypeAgent, "  ")}
 		if text, count := recap(history, "Emma"); text != "" || count != 0 {
 			t.Fatalf("recap = %q (%d)", text, count)
 		}
 	})
 
 	t.Run("short history is kept whole and in order", func(t *testing.T) {
-		stopped := said(model.Agent, "It listens on")
-		stopped.Error = "prompt cancelled or timed out"
-		history := []chatapi.Message{
-			said(model.Director, "Which port?"),
-			said(model.System, "ignored"),
+		stopped := said(models.SenderTypeAgent, "It listens on")
+		stopped.Metadata.Error = "prompt cancelled or timed out"
+		history := []models.Message{
+			said(models.SenderTypeHuman, "Which port?"),
+			said(models.SenderTypeSystem, "ignored"),
 			stopped,
 		}
 		text, count := recap(history, "Emma")
@@ -39,10 +37,10 @@ func TestRecap(t *testing.T) {
 	})
 
 	t.Run("long history stays within budget and keeps the goal and the latest", func(t *testing.T) {
-		history := []chatapi.Message{said(model.Director, "GOAL add rate limiting")}
+		history := []models.Message{said(models.SenderTypeHuman, "GOAL add rate limiting")}
 		for i := range 200 {
-			history = append(history, said(model.Director, fmt.Sprintf("question %d %s", i, strings.Repeat("é", 400))),
-				said(model.Agent, fmt.Sprintf("answer %d %s", i, strings.Repeat("x", 3000))))
+			history = append(history, said(models.SenderTypeHuman, fmt.Sprintf("question %d %s", i, strings.Repeat("é", 400))),
+				said(models.SenderTypeAgent, fmt.Sprintf("answer %d %s", i, strings.Repeat("x", 3000))))
 		}
 		text, count := recap(history, "Emma")
 		if len(text) > maxRecapBytes+300 || !utf8.ValidString(text) {

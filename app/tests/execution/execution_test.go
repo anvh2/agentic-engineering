@@ -11,36 +11,29 @@ import (
 	"testing"
 	"time"
 
-	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
-
-	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
-
-	workapi "github.com/anvh2/agentic-engineering/app/internal/service/work/api"
-
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	projectapi "github.com/anvh2/agentic-engineering/app/api/project"
+	workapi "github.com/anvh2/agentic-engineering/app/api/work"
 	"github.com/anvh2/agentic-engineering/app/cmd"
 	"github.com/anvh2/agentic-engineering/app/config"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/go-logr/logr"
 	"github.com/google/uuid"
-
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
-
-	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 )
 
 func TestNativeM1CodexImplementationClaudeReview(t *testing.T) {
-	runNativeM1(t, teammodel.HarnessCodex, teammodel.HarnessClaude)
+	runNativeM1(t, models.HarnessCodex, models.HarnessClaude)
 }
 
 func TestNativeM1ClaudeImplementationCodexReview(t *testing.T) {
-	runNativeM1(t, teammodel.HarnessClaude, teammodel.HarnessCodex)
+	runNativeM1(t, models.HarnessClaude, models.HarnessCodex)
 }
 
 func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 	t.Helper()
 	models := map[string]string{
-		teammodel.HarnessClaude: os.Getenv("AE_M1_CLAUDE_MODEL"),
-		teammodel.HarnessCodex:  os.Getenv("AE_M1_CODEX_MODEL"),
+		models.HarnessClaude: os.Getenv("AE_M1_CLAUDE_MODEL"),
+		models.HarnessCodex:  os.Getenv("AE_M1_CODEX_MODEL"),
 	}
 	for harness, model := range models {
 		if model == "" {
@@ -96,7 +89,7 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 		t.Fatal(err)
 	}
 	defer stop()
-	assignee := teamapi.Profile{
+	assignee := models.Agent{
 		ID:            uuid.NewString(),
 		Name:          "Implementation",
 		Username:      "implementation",
@@ -106,7 +99,7 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 		KnowledgeRoot: knowledge,
 		Languages:     []string{"shell"},
 	}
-	reviewer := teamapi.Profile{
+	reviewer := models.Agent{
 		ID:            uuid.NewString(),
 		Name:          "Review",
 		Username:      "review",
@@ -116,13 +109,13 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 		KnowledgeRoot: knowledge,
 		Languages:     []string{"shell"},
 	}
-	if err := agents.Save(ctx, []teamapi.Profile{assignee, reviewer}); err != nil {
+	if err := agents.Save(ctx, []models.Agent{assignee, reviewer}); err != nil {
 		t.Fatal(err)
 	}
 	project := projectapi.Project{
 		ID:           "fixture",
 		Name:         "Acceptance fixture",
-		Repositories: []projectapi.Repository{{ID: "fixture-repository", Name: "fixture", Path: fixture}},
+		Repositories: []models.Repository{{ID: "fixture-repository", Name: "fixture", Path: fixture}},
 	}
 	if _, err := board.Projects.Save(ctx, []projectapi.Project{project}); err != nil {
 		t.Fatal(err)
@@ -135,15 +128,15 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 		Description:     "Edit greet.sh to print hello-m1 instead of hello. Run sh test.sh and report the result. Leave the commit and other files unchanged. Afterwards greet.sh prints exactly hello-m1.",
 		Assignee:        assignee.ID,
 		Reviewer:        reviewer.ID,
-		Priority:        workmodel.NoPriority,
-		Status:          workmodel.Todo,
-		WorkspacePolicy: workmodel.Current,
-		CommitPolicy:    workmodel.NoCommits,
+		Priority:        models.IssuePriorityNoPriority,
+		Status:          models.IssueStatusTodo,
+		WorkspacePolicy: models.WorkspacePolicyCurrent,
+		CommitPolicy:    models.CommitPolicyNoCommits,
 	}
 	if _, err := board.Issues.Save(ctx, issue); err != nil {
 		t.Fatal(err)
 	}
-	req := workflowapi.StartRequest{IssueID: issue.ID}
+	req := executionapi.StartRequest{IssueID: issue.ID}
 	if _, err := service.Start(ctx, req); err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +163,7 @@ func runNativeM1(t *testing.T, assigneeHarness, reviewerHarness string) {
 			for _, run := range view.Runs {
 				t.Logf("harness=%s purpose=%s state=%s usage_rows=%d evidence_sha256=%s", run.Harness, run.Purpose, run.State, len(run.Usage), run.EvidenceSHA256)
 			}
-			if view.Phase != workflowapi.PhaseInReview || len(view.Runs) != 2 {
+			if view.Phase != models.ExecutionPhaseInReview || len(view.Runs) != 2 {
 				t.Fatalf("native acceptance did not reach Director review: %s", view.Error)
 			}
 			if git("rev-parse", "HEAD") != base || !strings.Contains(git("diff", "--", "greet.sh"), "+printf '%s\\n' hello-m1") {

@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+	"github.com/anvh2/agentic-engineering/app/internal/pkg/harness"
 )
 
 const (
@@ -131,7 +131,7 @@ func ObservedEffort(event Event) (string, bool) {
 	var observed struct {
 		Effort string `json:"effort"`
 	}
-	if json.Unmarshal(event.Raw, &observed) != nil || !team.EffortIdentifier(observed.Effort) {
+	if json.Unmarshal(event.Raw, &observed) != nil || !harness.EffortIdentifier(observed.Effort) {
 		return "", false
 	}
 	return observed.Effort, true

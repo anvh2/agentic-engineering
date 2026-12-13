@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 )
 
@@ -13,10 +13,10 @@ func TestAgentsAreToldWhatTheirWorktreesLack(t *testing.T) {
 	web := f.AddProject(t, "WEB", nil, map[string]string{"package.json": `{"dependencies":{"left-pad":"1.3.0"}}` + "\n"})
 	plain := f.AddProject(t, "TXT", nil, map[string]string{"note.txt": "one\n", "package.json": "{}\n"})
 
-	run := func(issueID string, files map[string]string) map[string]string {
+	run := func(issueID int64, files map[string]string) map[string]string {
 		queueSuccess(f, files)
 		f.StartIssue(t, issueID, false)
-		f.WaitIssue(t, issueID, workflowapi.PhaseInReview)
+		f.WaitIssue(t, issueID, models.ExecutionPhaseInReview)
 		return map[string]string{"assignee": f.AssigneeAdapter().LastSpec().Prompt, "reviewer": f.ReviewerAdapter().LastSpec().Prompt}
 	}
 	for role, prompt := range run(web.IssueID, map[string]string{"0/index.js": "1\n"}) {

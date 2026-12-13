@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
+	observabilityapi "github.com/anvh2/agentic-engineering/app/api/observability"
 
 	"github.com/anvh2/agentic-engineering/app/internal/store/duckdb"
 	fixtures "github.com/anvh2/agentic-engineering/app/tests/fixtures/observability"

@@ -3,15 +3,15 @@ package desktop
 import (
 	"context"
 
-	deliveryapi "github.com/anvh2/agentic-engineering/app/internal/service/delivery/api"
+	deliveryapi "github.com/anvh2/agentic-engineering/app/api/delivery"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
 )
 
 type DeliveryService interface {
-	Current(ctx context.Context, projectID, issueUID string) (deliveryapi.GroupView, bool, error)
-	History(ctx context.Context, projectID, issueUID string, beforeAttempt, limit int) ([]deliveryapi.GroupView, error)
-	Project(ctx context.Context, projectID string) ([]deliveryapi.GroupView, error)
-	Retry(ctx context.Context, issueUID, path, revision string) error
+	Current(ctx context.Context, projectID, issueID int64) (deliveryapi.View, bool, error)
+	History(ctx context.Context, projectID, issueID int64, beforeAttempt, limit int) ([]deliveryapi.View, error)
+	Project(ctx context.Context, projectID int64) ([]deliveryapi.View, error)
+	Retry(ctx context.Context, issueID, repositoryID, version int64) error
 }
 
 type DeliveryRuntime struct {
@@ -32,7 +32,7 @@ func (r *DeliveryRuntime) current() (DeliveryService, context.Context, error) {
 	return service, ctx, err
 }
 
-func (r *DeliveryRuntime) IssueDelivery(projectID, issueID string) (*deliveryapi.GroupView, error) {
+func (r *DeliveryRuntime) IssueDelivery(projectID, issueID int64) (*deliveryapi.View, error) {
 	service, ctx, err := r.current()
 	if err != nil {
 		return nil, err
@@ -44,7 +44,7 @@ func (r *DeliveryRuntime) IssueDelivery(projectID, issueID string) (*deliveryapi
 	return &view, nil
 }
 
-func (r *DeliveryRuntime) IssueDeliveryHistory(projectID, issueID string, beforeAttempt, limit int) ([]deliveryapi.GroupView, error) {
+func (r *DeliveryRuntime) IssueDeliveryHistory(projectID, issueID int64, beforeAttempt, limit int) ([]deliveryapi.View, error) {
 	service, ctx, err := r.current()
 	if err != nil {
 		return nil, err
@@ -53,7 +53,7 @@ func (r *DeliveryRuntime) IssueDeliveryHistory(projectID, issueID string, before
 	return result, workflow.PublicError(err)
 }
 
-func (r *DeliveryRuntime) ProjectDeliveries(projectID string) ([]deliveryapi.GroupView, error) {
+func (r *DeliveryRuntime) ProjectDeliveries(projectID int64) ([]deliveryapi.View, error) {
 	service, ctx, err := r.current()
 	if err != nil {
 		return nil, err
@@ -62,10 +62,10 @@ func (r *DeliveryRuntime) ProjectDeliveries(projectID string) ([]deliveryapi.Gro
 	return result, workflow.PublicError(err)
 }
 
-func (r *DeliveryRuntime) RetryDelivery(issueID, repositoryPath, revision string) error {
+func (r *DeliveryRuntime) RetryDelivery(issueID, repositoryID, version int64) error {
 	service, ctx, err := r.current()
 	if err != nil {
 		return err
 	}
-	return workflow.PublicError(service.Retry(ctx, issueID, repositoryPath, revision))
+	return workflow.PublicError(service.Retry(ctx, issueID, repositoryID, version))
 }

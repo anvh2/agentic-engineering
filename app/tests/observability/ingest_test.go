@@ -10,10 +10,8 @@ import (
 	"testing"
 	"time"
 
-	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
-
+	observability "github.com/anvh2/agentic-engineering/app/api/observability"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/otlp"
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	logs "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	metrics "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
@@ -28,11 +26,11 @@ import (
 
 type memorySink struct {
 	mu      sync.Mutex
-	batches []observabilityapi.Batch
+	batches []observability.Batch
 	gate    chan struct{}
 }
 
-func (m *memorySink) Ingest(_ context.Context, b observabilityapi.Batch) error {
+func (m *memorySink) Ingest(_ context.Context, b observability.Batch) error {
 	if m.gate != nil {
 		<-m.gate
 	}
@@ -86,11 +84,11 @@ func newRig(t *testing.T, cfg tracing.Config, gate chan struct{}) *rig {
 		_ = recorder.Close(ctx)
 	})
 	attemptInfo := tracing.AttemptInfo{
-		ProjectUID:   "p",
-		IssueUID:     "i",
-		ExecutionUID: "e",
-		Attempt:      1,
-		Name:         "Run",
+		ProjectID:     1,
+		IssueID:       2,
+		AttemptID:     3,
+		AttemptNumber: 1,
+		Name:          "Run",
 	}
 	attempt := recorder.Begin(attemptInfo)
 	agentSpan := attempt.Start(attempt.Root(), "AGENT", "agent", observability.SourceAeRuntime, "agent", nil)

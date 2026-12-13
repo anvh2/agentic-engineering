@@ -36,6 +36,11 @@ const (
 	DutyReviewer Duty = "REVIEWER"
 )
 
+const (
+	UsernameHuman  = "human"
+	UsernameSystem = "system"
+)
+
 type SessionStatus string
 
 const (

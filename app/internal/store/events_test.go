@@ -3,7 +3,7 @@ package store
 import (
 	"context"
 	"errors"
-	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"sync"
 	"testing"
 	"time"
@@ -18,7 +18,7 @@ func TestEventWriterThresholdBarrierAndFailure(t *testing.T) {
 		written []int
 	)
 	cfg := EventConfig{Size: 2, Capacity: 4, Interval: time.Hour, WriteTimeout: time.Second}
-	writer, err := StartEventWriter(ctx, cfg, func(_ context.Context, batch []wfmodel.ExecutionEvent) error {
+	writer, err := StartEventWriter(ctx, cfg, func(_ context.Context, batch []models.ExecutionEvent) error {
 		mu.Lock()
 		defer mu.Unlock()
 		for _, event := range batch {
@@ -38,7 +38,7 @@ func TestEventWriterThresholdBarrierAndFailure(t *testing.T) {
 		}
 	}()
 	for seq := 1; seq <= 3; seq++ {
-		if err := writer.Enqueue(ctx, wfmodel.ExecutionEvent{Sequence: seq}); err != nil {
+		if err := writer.Enqueue(ctx, models.ExecutionEvent{Sequence: seq}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -51,7 +51,7 @@ func TestEventWriterThresholdBarrierAndFailure(t *testing.T) {
 	if n != 3 {
 		t.Fatalf("flushed %d events, want 3", n)
 	}
-	if err := writer.Enqueue(ctx, wfmodel.ExecutionEvent{Sequence: 4}); err != nil {
+	if err := writer.Enqueue(ctx, models.ExecutionEvent{Sequence: 4}); err != nil {
 		t.Fatal(err)
 	}
 	if err := writer.Flush(ctx); !errors.Is(err, failed) {
@@ -67,7 +67,7 @@ func TestEventWriterBackpressuresAndFlushesOnTimer(t *testing.T) {
 		release = make(chan struct{}, 3)
 	)
 	cfg := EventConfig{Size: 2, Capacity: 2, Interval: 15 * time.Millisecond, WriteTimeout: time.Second}
-	writer, err := StartEventWriter(ctx, cfg, func(ctx context.Context, _ []wfmodel.ExecutionEvent) error {
+	writer, err := StartEventWriter(ctx, cfg, func(ctx context.Context, _ []models.ExecutionEvent) error {
 		entered <- struct{}{}
 		select {
 		case <-release:
@@ -85,7 +85,7 @@ func TestEventWriterBackpressuresAndFlushesOnTimer(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	if err := writer.Enqueue(ctx, wfmodel.ExecutionEvent{Sequence: 1}); err != nil {
+	if err := writer.Enqueue(ctx, models.ExecutionEvent{Sequence: 1}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -94,13 +94,13 @@ func TestEventWriterBackpressuresAndFlushesOnTimer(t *testing.T) {
 		t.Fatal("timer never flushed below threshold")
 	}
 	for i := 2; i < 4; i++ {
-		if err := writer.Enqueue(ctx, wfmodel.ExecutionEvent{Sequence: i}); err != nil {
+		if err := writer.Enqueue(ctx, models.ExecutionEvent{Sequence: i}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	blocked, stop := context.WithTimeout(ctx, 20*time.Millisecond)
 	defer stop()
-	if err := writer.Enqueue(blocked, wfmodel.ExecutionEvent{Sequence: 4}); !errors.Is(err, context.DeadlineExceeded) {
+	if err := writer.Enqueue(blocked, models.ExecutionEvent{Sequence: 4}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("saturated enqueue = %v", err)
 	}
 }

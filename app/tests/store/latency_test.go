@@ -10,10 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
-
-	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
+	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 
 func BenchmarkCriticalWriteUnderStreaming(b *testing.B) {
@@ -47,12 +46,12 @@ func BenchmarkCriticalWriteUnderStreaming(b *testing.B) {
 				go func() {
 					defer wait.Done()
 					for sequence := 1; ; sequence++ {
-						event := wfmodel.ExecutionEvent{
+						event := models.ExecutionEvent{
 							TurnID:     streamTurn(i),
 							Sequence:   sequence,
 							Kind:       "item.completed",
-							Payload:    `[{"Kind":"command","Command":"go test ./..."}]`,
-							OccurredAt: "2026-12-01T00:00:00Z",
+							Payload:    []models.ExecutionObservation{{Kind: models.ObservationKindCommand, Command: "go test ./..."}},
+							OccurredAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
 						}
 						if err := writer.Enqueue(streaming, event); err != nil {
 							return
@@ -87,21 +86,25 @@ func BenchmarkCriticalWriteUnderStreaming(b *testing.B) {
 	}
 }
 
-func streamTurn(i int) string { return fmt.Sprintf("turn-%d", i) }
+func streamTurn(i int) int64 { return int64(i + 1) }
 
 func seedStreams(b testing.TB, db *sql.DB, streams int) {
 	b.Helper()
 	const at = "'2026-12-01T00:00:00Z'"
 	seeds := []string{
-		"INSERT INTO issues(uid,created_at,updated_at,record) VALUES ('issue'," + at + "," + at + ",'{}')",
-		"INSERT INTO executions(uid,issue_id,generation,phase,version,checkpoint,created_at,updated_at) VALUES ('execution',1,'o','IMPLEMENTING',1,'{}'," + at + "," + at + ")",
-		"INSERT INTO execution_attempts(execution_id,number,status,started_at,updated_at) VALUES (1,1,'IN_PROGRESS'," + at + "," + at + ")",
+		"INSERT INTO projects(id,name,key,delivery_policy,metadata,created_at,updated_at) VALUES (1,'Fixture','FIX','KEEP_ISOLATED','{}'," + at + "," + at + ")",
+		"INSERT INTO roles(id,name,status,metadata,created_at,updated_at) VALUES (1,'Developer','ACTIVE','{}'," + at + "," + at + ")",
 	}
 	for i := range streams {
+		id := i + 1
 		seeds = append(seeds,
-			fmt.Sprintf("INSERT INTO execution_participants(id,execution_id,generation,username,agent,role,workdir,created_at) VALUES ('a%d',1,'o','fixture%d','CODEX','Developer','/fixture',%s)", i, i, at),
-			fmt.Sprintf("INSERT INTO execution_sessions(id,participant_id,workdir,state,created_at) VALUES ('s%d','a%d','/fixture','ACTIVE',%s)", i, i, at),
-			fmt.Sprintf("INSERT INTO execution_turns(id,session_id,seq,trigger,prompt,state,started_at,attempt_id) VALUES ('%s','s%d',1,'HUMAN','fixture','RUNNING',%s,1)", streamTurn(i), i, at),
+			fmt.Sprintf("INSERT INTO agents(id,username,name,role_id,status,harness,metadata,created_at,updated_at) VALUES (%d,'fixture%d','Fixture',1,'ACTIVE','CODEX','{}',%s,%s)", id, id, at, at),
+			fmt.Sprintf("INSERT INTO issues(id,key,project_id,assignee_id,title,priority,status,workspace_policy,commit_policy,version,created_at,updated_at) VALUES (%d,'FIX-%d',1,%d,'Fixture','NO_PRIORITY','TODO','ISOLATED','NO_COMMITS',1,%s,%s)", id, id, id, at, at),
+			fmt.Sprintf("INSERT INTO executions(id,issue_id,phase,version,metadata,created_at,updated_at) VALUES (%d,%d,'RUNNING',1,'{}',%s,%s)", id, id, at, at),
+			fmt.Sprintf("INSERT INTO execution_attempts(id,execution_id,number,status,created_at,updated_at) VALUES (%d,%d,1,'IN_PROGRESS',%s,%s)", id, id, at, at),
+			fmt.Sprintf("INSERT INTO execution_participants(id,execution_id,agent_id,username,harness,duty,workdir,metadata,created_at,updated_at) VALUES (%d,%d,%d,'fixture%d','CODEX','ASSIGNEE','/fixture','{}',%s,%s)", id, id, id, id, at, at),
+			fmt.Sprintf("INSERT INTO execution_sessions(id,participant_id,status,workdir,metadata,created_at,updated_at) VALUES (%d,%d,'ACTIVE','/fixture','{}',%s,%s)", id, id, at, at),
+			fmt.Sprintf("INSERT INTO execution_turns(id,session_id,attempt_id,trigger,status,prompt,metadata,created_at,updated_at) VALUES (%d,%d,%d,'HUMAN','RUNNING','fixture','{}',%s,%s)", streamTurn(i), id, id, at, at),
 		)
 	}
 	for _, seed := range seeds {

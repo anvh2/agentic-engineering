@@ -16,7 +16,7 @@ try{
  const rev={id:"a2",name:"Rev",username:"rev",duty:"REVIEWER",harness:"CODEX"};
  const run=(runs,extra={})=>({attempt:2,phase:"IN_REVIEW",active:false,assignee:dev,reviewer:rev,runs,...extra});
  const turn=(over)=>({agentId:"a1",attempt:2,startedAt:"2026-12-06T08:00:00Z",state:"succeeded",purpose:"implement",nativeSessionId:"s-1",usage:[],
-  context:{knowledgeBytes:1200,phasePromptBytes:300,roleBytes:50,indexBytes:20,selectedDocuments:2,availableDocuments:5,injectedDocuments:1,resumed:true},...over});
+  context:{knowledgeBytes:1200,roleBytes:50,indexBytes:20,availableDocuments:5,injectedDocuments:1},...over});
 
  for(const body of ["/compact","/compact @dev","/model sonnet","/unknown"]){
   const result=inspectIssueCommand(run([]),body);
@@ -48,7 +48,7 @@ try{
  assert.match(result.rows.find(row=>row.label==="Input tokens").value,/100.*1 of 2 turns/);
  assert.match(result.rows.find(row=>row.label==="Reported cost").value,/\$0\.5000.*1 of 2 turns/);
  assert.match(result.notes[0],/provider's own \/usage was not run/);
- result=inspectIssueCommand(run([turn({})]),"/context @dev");
+ result=inspectIssueCommand(run([turn({startedAt:"2026-12-06T07:00:00Z"}),turn({})]),"/context @dev");
  assert.match(result.rows.find(row=>row.label==="Context window").value,/^Unavailable — /);
  assert.equal(result.rows.find(row=>row.label==="Knowledge").value,"1,200 bytes");
  assert.equal(result.rows.find(row=>row.label==="Session").value,"Resumed");
@@ -56,13 +56,6 @@ try{
  result=inspectIssueCommand(run([turn({attempt:1,usage}),turn({agentId:"a2",usage})]),"/usage @dev");
  assert.ok(result.rows.some(row=>row.source==="unavailable"));
  assert.ok(!result.rows.some(row=>/100/.test(row.value)));
-
- const transport=runs=>inspectIssueCommand(run(runs),"/status @dev").rows.find(row=>row.label==="Transport");
- assert.match(transport([]).value,/no turn is recorded/);
- assert.match(transport([turn({state:"SUCCEEDED"})]).value,/harness adapter reported none for the latest turn/);
- assert.doesNotMatch(transport([turn({state:"SUCCEEDED"})]).value,/no turn is recorded/);
- assert.match(transport([turn({state:"RUNNING"})]).value,/recorded when the running turn ends/);
- assert.deepEqual(transport([turn({transport:"PERSISTENT"})]),{label:"Transport",value:"PERSISTENT",source:"recorded"});
 
  result=inspectIssueCommand(run([turn({state:"running"})],{active:true}),"/status @dev");
  assert.ok(result.notes.some(note=>/turn is in progress/.test(note)));

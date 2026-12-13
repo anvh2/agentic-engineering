@@ -2,7 +2,6 @@ package delivery
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -10,13 +9,11 @@ import (
 	"sync"
 	"time"
 
-	deliveryapi "github.com/anvh2/agentic-engineering/app/internal/service/delivery/api"
-	store "github.com/anvh2/agentic-engineering/app/internal/store"
-
+	api "github.com/anvh2/agentic-engineering/app/api/delivery"
 	"github.com/anvh2/agentic-engineering/app/internal/external/remote"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	delivery "github.com/anvh2/agentic-engineering/app/internal/service/delivery/model"
 )
 
 var (
@@ -26,6 +23,11 @@ var (
 )
 
 const maxFailureText = 300
+
+type stepResult struct {
+	moved bool
+	again bool
+}
 
 func sanitize(err error) string {
 	text := userinfo.ReplaceAllString(err.Error(), "$1://***@")
@@ -37,46 +39,52 @@ func sanitize(err error) string {
 	return text
 }
 
-func classify(err error) (delivery.RecoveryClass, string) {
+func classify(err error) (models.RecoveryClass, string) {
 	if errors.Is(err, workspace.ErrSnapshotChanged) || errors.Is(err, workspace.ErrUnsafeName) {
-		return delivery.RecoveryReviewRequired, "The reviewed change is no longer what was reviewed. Run the issue again so the new change is reviewed."
+		return models.RecoveryClassReviewRequired, "The reviewed change is no longer what was reviewed. Run the issue again so the new change is reviewed."
 	}
 	if errors.Is(err, workspace.ErrBranchConflict) {
-		return delivery.RecoveryRetryable, "Rename or delete the existing branch that holds other content, then retry."
+		return models.RecoveryClassRetryable, "Rename or delete the existing branch that holds other content, then retry."
 	}
-	return delivery.RecoveryRetryable, "Resolve the cause shown above, then retry."
+	return models.RecoveryClassRetryable, "Resolve the cause shown above, then retry."
 }
 
 func shortID(id string) string { return id[:min(12, len(id))] }
 
-func reviewedOf(r deliveryapi.RepositoryDelivery) workspace.Reviewed {
-	return reviewed(r.BaseCommit, r.SnapshotCommit, r.PatchSHA256)
+func reviewedOf(r models.DeliveryRepository) workspace.Reviewed {
+	return reviewed(r.BaseCommit, r.SnapshotCommit, r.PatchChecksum)
 }
 
-func pointer[T any](value T) *T { return &value }
+func succeeded(r models.DeliveryRepository, kind models.DeliveryOperationKind) (models.DeliveryOperationData, bool) {
+	state, ok := r.Metadata.Operations[kind]
+	if !ok || state.Status != models.DeliveryOperationStatusSucceeded || state.Result == nil {
+		return models.DeliveryOperationData{}, false
+	}
+	return *state.Result, true
+}
 
-func (s *Service) Drive(ctx context.Context, groupUID string) error {
-	logger := s.log.WithName("Service.Drive").WithValues("group", groupUID)
-	issueUID := ""
+func (s *service) Drive(ctx context.Context, deliveryID int64) error {
+	logger := s.log.WithName("Delivery.Drive").WithValues("delivery_id", deliveryID)
+	var issueID int64
 	defer func() {
-		if issueUID != "" {
-			s.notify(issueUID)
+		if issueID != 0 {
+			s.notify(issueID)
 		}
 	}()
 	for range maxPasses {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		group, err := s.store.DeliveryGroup(ctx, groupUID)
+		delivery, err := s.store.Delivery(ctx, deliveryID)
 		if err != nil {
-			logger.Error(err, "Store.DeliveryGroup")
+			logger.Error(err, "Store.Delivery")
 			return err
 		}
-		if s.isHeld(group.IssueUID) {
-			return erp.IssueRecordUnreadable
+		issueID = delivery.IssueID
+		if delivery.Status == models.DeliveryStatusPlanned {
+			return nil
 		}
-		issueUID = group.IssueUID
-		moved, err := s.runRepositories(ctx, group)
+		moved, err := s.runRepositories(ctx, delivery)
 		if err != nil {
 			return err
 		}
@@ -87,7 +95,11 @@ func (s *Service) Drive(ctx context.Context, groupUID string) error {
 	return nil
 }
 
-func (s *Service) runRepositories(ctx context.Context, group deliveryapi.Group) (bool, error) {
+func hasWork(r models.DeliveryRepository) bool {
+	return r.Status == models.DeliveryRepositoryStatusPending || r.Status == models.DeliveryRepositoryStatusRunning
+}
+
+func (s *service) runRepositories(ctx context.Context, delivery api.Delivery) (bool, error) {
 	var (
 		wg       sync.WaitGroup
 		mu       sync.Mutex
@@ -95,8 +107,8 @@ func (s *Service) runRepositories(ctx context.Context, group deliveryapi.Group) 
 		firstErr error
 	)
 	slots := make(chan struct{}, s.parallelism)
-	for _, repository := range group.Repositories {
-		if !s.hasWork(repository) {
+	for _, repository := range delivery.Repositories {
+		if !hasWork(repository) {
 			continue
 		}
 		wg.Add(1)
@@ -104,7 +116,7 @@ func (s *Service) runRepositories(ctx context.Context, group deliveryapi.Group) 
 		go func() {
 			defer wg.Done()
 			defer func() { <-slots }()
-			progressed, err := s.advance(ctx, group.UID, repository.UID)
+			progressed, err := s.advance(ctx, delivery.ID, repository.ID)
 			mu.Lock()
 			defer mu.Unlock()
 			moved = moved || progressed
@@ -117,34 +129,34 @@ func (s *Service) runRepositories(ctx context.Context, group deliveryapi.Group) 
 	return moved, firstErr
 }
 
-func (s *Service) hasWork(r deliveryapi.RepositoryDelivery) bool {
-	switch r.Status {
-	case delivery.Pending, delivery.Preparing, delivery.Committing, delivery.Pushing:
-		return true
-	default:
-		return false
+func (s *service) repository(ctx context.Context, deliveryID, repositoryID int64) (api.Delivery, models.DeliveryRepository, error) {
+	logger := s.log.WithName("Delivery.repository").WithValues("delivery_id", deliveryID)
+	delivery, err := s.store.Delivery(ctx, deliveryID)
+	if err != nil {
+		logger.Error(err, "Store.Delivery")
+		return api.Delivery{}, models.DeliveryRepository{}, err
 	}
+	for _, repository := range delivery.Repositories {
+		if repository.ID == repositoryID {
+			return delivery, repository, nil
+		}
+	}
+	return api.Delivery{}, models.DeliveryRepository{}, erp.DeliveryNotFound
 }
 
-func (s *Service) advance(ctx context.Context, groupUID, repositoryUID string) (bool, error) {
-	logger := s.log.WithName("Service.advance").WithValues("group", groupUID, "repository", repositoryUID)
-	unlock := s.lockRepository(repositoryUID)
+func (s *service) advance(ctx context.Context, deliveryID, repositoryID int64) (bool, error) {
+	unlock := s.lockRepository(repositoryID)
 	defer unlock()
 	moved := false
 	for range 16 {
 		if err := ctx.Err(); err != nil {
 			return moved, err
 		}
-		group, err := s.store.DeliveryGroup(ctx, groupUID)
+		delivery, repository, err := s.repository(ctx, deliveryID, repositoryID)
 		if err != nil {
-			logger.Error(err, "Store.DeliveryGroup")
 			return moved, err
 		}
-		repository, ok := group.RepositoryByUID(repositoryUID)
-		if !ok {
-			return moved, erp.DeliveryNotFound
-		}
-		result, err := s.step(ctx, group, repository)
+		result, err := s.step(ctx, delivery, repository)
 		moved = moved || result.moved
 		if err != nil {
 			return moved, err
@@ -156,307 +168,235 @@ func (s *Service) advance(ctx context.Context, groupUID, repositoryUID string) (
 	return moved, nil
 }
 
-func (s *Service) step(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery) (stepResult, error) {
-	switch r.Status {
-	case delivery.Pending:
-		return s.start(ctx, g, r)
-	case delivery.Preparing:
-		return s.export(ctx, g, r)
-	case delivery.Committing:
-		return s.commit(ctx, g, r)
-	case delivery.Pushing:
-		return s.publish(ctx, g, r)
-	default:
+func (s *service) step(ctx context.Context, d api.Delivery, r models.DeliveryRepository) (stepResult, error) {
+	if r.Status == models.DeliveryRepositoryStatusPending {
+		return s.start(ctx, d, r)
+	}
+	if r.Status != models.DeliveryRepositoryStatusRunning {
 		return stepResult{}, nil
 	}
+	if d.Policy == models.DeliveryPolicyExportPatches {
+		return s.export(ctx, d, r)
+	}
+	if _, committed := succeeded(r, models.DeliveryOperationKindCommit); committed && d.Policy == models.DeliveryPolicyPullRequests {
+		return s.publish(ctx, d, r)
+	}
+	return s.commit(ctx, d, r)
 }
 
-func (s *Service) move(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery, to delivery.RepositoryStatus, set store.Fields, event deliveryapi.Event) (deliveryapi.RepositoryDelivery, error) {
-	logger := s.log.WithName("Service.move").WithValues("repository", r.Path, "from", r.Status, "to", to)
-	observed := store.Change{
-		UID:   r.UID,
-		From:  r.Status,
-		To:    to,
-		Set:   set,
-		Event: event,
+func (s *service) move(ctx context.Context, d api.Delivery, r models.DeliveryRepository, to models.DeliveryRepositoryStatus, recovery *models.DeliveryRecovery, kind models.DeliveryEventKind, summary string) error {
+	logger := s.log.WithName("Delivery.move").WithValues("repository_id", r.ID, "from", r.Status, "to", to)
+	change := api.Change{
+		ID:       r.ID,
+		From:     r.Status,
+		To:       to,
+		Recovery: recovery,
+		Event:    &models.DeliveryEvent{Kind: kind, Actor: models.ActorRuntime, Summary: summary},
 	}
-	updated, err := s.store.ChangeRepository(ctx, observed)
-	if err != nil {
+	if _, err := s.store.ChangeRepository(ctx, change); err != nil {
 		logger.Error(err, "Store.ChangeRepository")
-		return r, err
+		return err
 	}
-	s.notify(g.IssueUID)
-	return updated, nil
+	s.notify(d.IssueID)
+	return nil
 }
 
-func (s *Service) fail(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery, class delivery.RecoveryClass, reason, next string) (stepResult, error) {
+func recovered() *models.DeliveryRecovery {
+	return &models.DeliveryRecovery{Class: models.RecoveryClassNone}
+}
+
+func (s *service) fail(ctx context.Context, d api.Delivery, r models.DeliveryRepository, class models.RecoveryClass, reason, next string) (stepResult, error) {
 	if err := ctx.Err(); err != nil {
 		return stepResult{}, err
 	}
-	set := store.Fields{Recovery: &deliveryapi.Recovery{Class: class, Reason: reason, NextAction: next}}
-	_, err := s.move(ctx, g, r, delivery.Failed, set, deliveryapi.Event{Kind: "FAILED", Actor: delivery.ActorRuntime, Summary: reason})
+	recovery := &models.DeliveryRecovery{Class: class, FailureReason: reason, NextAction: next}
+	err := s.move(ctx, d, r, models.DeliveryRepositoryStatusFailed, recovery, models.DeliveryEventKindFailed, reason)
 	return stepResult{moved: true}, err
 }
 
-func (s *Service) block(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery, class delivery.RecoveryClass, reason, next string) (stepResult, error) {
+func (s *service) block(ctx context.Context, d api.Delivery, r models.DeliveryRepository, class models.RecoveryClass, reason, next string) (stepResult, error) {
 	if err := ctx.Err(); err != nil {
 		return stepResult{}, err
 	}
-	set := store.Fields{Recovery: &deliveryapi.Recovery{Class: class, Reason: reason, NextAction: next}}
-	_, err := s.move(ctx, g, r, delivery.Blocked, set, deliveryapi.Event{Kind: "BLOCKED", Actor: delivery.ActorRuntime, Summary: reason})
+	recovery := &models.DeliveryRecovery{Class: class, FailureReason: reason, NextAction: next}
+	err := s.move(ctx, d, r, models.DeliveryRepositoryStatusBlocked, recovery, models.DeliveryEventKindBlocked, reason)
 	return stepResult{moved: true}, err
 }
 
-func (s *Service) failOperation(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery, kind delivery.OperationKind, cause error) (stepResult, error) {
+func (s *service) failOperation(ctx context.Context, d api.Delivery, r models.DeliveryRepository, kind models.DeliveryOperationKind, cause error) (stepResult, error) {
+	if err := ctx.Err(); err != nil {
+		return stepResult{}, err
+	}
+	logger := s.log.WithName("Delivery.failOperation").WithValues("repository_id", r.ID, "operation", kind)
 	class, next := classify(cause)
-	return s.refuseOperation(ctx, g, r, kind, deliveryapi.Recovery{Class: class, Reason: sanitize(cause), NextAction: next})
-}
-
-func (s *Service) refuseOperation(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery, kind delivery.OperationKind, recovery deliveryapi.Recovery) (stepResult, error) {
-	if err := ctx.Err(); err != nil {
-		return stepResult{}, err
-	}
-	logger := s.log.WithName("Service.refuseOperation").WithValues("repository", r.Path, "operation", kind)
-	reason := fmt.Sprintf("%s failed: %s", strings.ToLower(strings.ReplaceAll(string(kind), "_", " ")), recovery.Reason)
-	if err := s.store.FinishOperation(ctx, r.UID, kind, delivery.OperationFailed, nil, reason); err != nil {
+	reason := fmt.Sprintf("%s failed: %s", strings.ToLower(strings.ReplaceAll(string(kind), "_", " ")), sanitize(cause))
+	if err := s.store.FinishOperation(ctx, r.ID, kind, models.DeliveryOperationStatusFailed, nil, reason); err != nil {
 		logger.Error(err, "Store.FinishOperation")
 		return stepResult{}, err
 	}
-	return s.fail(ctx, g, r, recovery.Class, reason, recovery.NextAction)
+	return s.fail(ctx, d, r, class, reason, next)
 }
 
-func (s *Service) begin(ctx context.Context, r deliveryapi.RepositoryDelivery, kind delivery.OperationKind, intent any) (deliveryapi.Operation, error) {
-	logger := s.log.WithName("Service.begin").WithValues("repository", r.Path, "operation", kind)
-	data, err := json.Marshal(intent)
+func (s *service) begin(ctx context.Context, r models.DeliveryRepository, kind models.DeliveryOperationKind, intent models.DeliveryOperationData) (api.Operation, error) {
+	operation, err := s.store.StartOperation(ctx, r.ID, kind, intent)
 	if err != nil {
-		logger.Error(err, "json.Marshal")
-		return deliveryapi.Operation{}, err
-	}
-	operation, err := s.store.StartOperation(ctx, r.UID, kind, data)
-	if err != nil {
-		logger.Error(err, "Store.StartOperation")
-		return deliveryapi.Operation{}, err
+		s.log.WithName("Delivery.begin").Error(err, "Store.StartOperation", "repository_id", r.ID, "operation", kind)
+		return api.Operation{}, err
 	}
 	return operation, nil
 }
 
-func (s *Service) finish(ctx context.Context, r deliveryapi.RepositoryDelivery, kind delivery.OperationKind, result any) error {
-	logger := s.log.WithName("Service.finish").WithValues("repository", r.Path, "operation", kind)
-	data, err := json.Marshal(result)
+func (s *service) finish(ctx context.Context, r models.DeliveryRepository, kind models.DeliveryOperationKind, result models.DeliveryOperationData) error {
+	err := s.store.FinishOperation(ctx, r.ID, kind, models.DeliveryOperationStatusSucceeded, &result, "")
 	if err != nil {
-		logger.Error(err, "json.Marshal")
-		return err
-	}
-	if err := s.store.FinishOperation(ctx, r.UID, kind, delivery.OperationSucceeded, data, ""); err != nil {
-		logger.Error(err, "Store.FinishOperation")
+		s.log.WithName("Delivery.finish").Error(err, "Store.FinishOperation", "repository_id", r.ID, "operation", kind)
 		return err
 	}
 	return nil
 }
 
-func (s *Service) start(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery) (stepResult, error) {
-	switch g.Policy {
-	case delivery.ExportPatches:
-		_, err := s.move(ctx, g, r, delivery.Preparing, store.Fields{}, deliveryapi.Event{
-			Kind:    "EXPORT_STARTED",
-			Actor:   delivery.ActorRuntime,
-			Summary: "Exporting the reviewed patch.",
-		})
-		return stepResult{moved: true, again: err == nil}, err
-	case delivery.LocalCommits, delivery.PullRequests:
-		_, err := s.move(ctx, g, r, delivery.Committing, store.Fields{}, deliveryapi.Event{
-			Kind:    "COMMIT_STARTED",
-			Actor:   delivery.ActorRuntime,
-			Summary: "Committing the reviewed change on " + r.DeliveryBranch + ".",
-		})
-		return stepResult{moved: true, again: err == nil}, err
-	default:
+func (s *service) start(ctx context.Context, d api.Delivery, r models.DeliveryRepository) (stepResult, error) {
+	kind, summary := models.DeliveryEventKindCommitStarted, "Committing the reviewed change on "+r.DeliveryBranch+"."
+	if d.Policy == models.DeliveryPolicyExportPatches {
+		kind, summary = models.DeliveryEventKindExportStarted, "Exporting the reviewed patch."
+	}
+	if d.Policy == models.DeliveryPolicyKeepIsolated {
 		return stepResult{}, nil
 	}
-}
-
-type exportIntent struct {
-	Path string `json:"path"`
-}
-
-func (s *Service) export(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery) (stepResult, error) {
-	logger := s.log.WithName("Service.export").WithValues("repository", r.Path)
-	destination := s.patchPath(g.UID, r)
-	operation, err := s.begin(ctx, r, delivery.ExportPatch, exportIntent{Path: destination})
-	if err != nil {
-		return stepResult{}, err
-	}
-	if operation.Status != delivery.OperationSucceeded || s.git.VerifyPatchFile(destination, r.PatchSHA256) != nil {
-		if err := s.git.ExportPatch(ctx, r.Path, reviewedOf(r), destination); err != nil {
-			logger.Error(err, "Git.ExportPatch")
-			return s.failOperation(ctx, g, r, delivery.ExportPatch, err)
-		}
-		if err := s.git.VerifyPatchFile(destination, r.PatchSHA256); err != nil {
-			logger.Error(err, "Git.VerifyPatchFile")
-			return s.failOperation(ctx, g, r, delivery.ExportPatch, err)
-		}
-	}
-	if err := s.finish(ctx, r, delivery.ExportPatch, exportIntent{Path: destination}); err != nil {
-		return stepResult{}, err
-	}
-	set := store.Fields{
-		PatchPath: pointer(destination),
-		Recovery:  &deliveryapi.Recovery{Class: delivery.RecoveryNone},
-	}
-	_, err = s.move(ctx, g, r, delivery.Completed, set, deliveryapi.Event{
-		Kind:    "PATCH_EXPORTED",
-		Actor:   delivery.ActorRuntime,
-		Summary: "Exported the reviewed patch to " + destination + ".",
-	})
-	return stepResult{moved: true}, err
-}
-
-type commitIntent struct {
-	Branch  string    `json:"branch"`
-	At      time.Time `json:"at"`
-	Message string    `json:"message"`
-}
-
-func (s *Service) commit(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery) (stepResult, error) {
-	logger := s.log.WithName("Service.commit").WithValues("repository", r.Path)
-	message := fmt.Sprintf("%s\n\nDelivered by Agentic Engineering from the reviewed snapshot %s.\n", g.Plan.Subject, r.SnapshotCommit)
-	operation, err := s.begin(ctx, r, delivery.Commit, commitIntent{Branch: r.DeliveryBranch, At: s.now().UTC().Truncate(time.Second), Message: message})
-	if err != nil {
-		return stepResult{}, err
-	}
-	var intent commitIntent
-	if err := json.Unmarshal(operation.Intent, &intent); err != nil {
-		logger.Error(err, "json.Unmarshal")
-		return stepResult{}, err
-	}
-	commit, err := s.git.CommitBranch(ctx, r.Path, reviewedOf(r), intent.Branch, intent.Message, intent.At)
-	if err != nil {
-		logger.Error(err, "Git.CommitBranch")
-		return s.failOperation(ctx, g, r, delivery.Commit, err)
-	}
-	if err := s.finish(ctx, r, delivery.Commit, commitResult{Commit: commit}); err != nil {
-		return stepResult{}, err
-	}
-	set := store.Fields{DeliveryCommit: pointer(commit)}
-	if g.Policy == delivery.LocalCommits {
-		set.Recovery = &deliveryapi.Recovery{Class: delivery.RecoveryNone}
-		_, err = s.move(ctx, g, r, delivery.Completed, set, deliveryapi.Event{
-			Kind:    "COMMITTED",
-			Actor:   delivery.ActorRuntime,
-			Summary: "Committed the reviewed change on " + r.DeliveryBranch + " (" + shortID(commit) + ").",
-		})
-		return stepResult{moved: true}, err
-	}
-	_, err = s.move(ctx, g, r, delivery.Pushing, set, deliveryapi.Event{
-		Kind:    "COMMITTED",
-		Actor:   delivery.ActorRuntime,
-		Summary: "Committed the reviewed change on " + r.DeliveryBranch + " (" + shortID(commit) + ").",
-	})
+	err := s.move(ctx, d, r, models.DeliveryRepositoryStatusRunning, nil, kind, summary)
 	return stepResult{moved: true, again: err == nil}, err
 }
 
-type pushIntent struct {
-	Remote string `json:"remote"`
-	Commit string `json:"commit"`
-	Branch string `json:"branch"`
-}
-
-type pullRequestIntent struct {
-	Base string `json:"base"`
-	Head string `json:"head"`
-}
-
-func (s *Service) repositoryOf(ctx context.Context, r deliveryapi.RepositoryDelivery) (workspace.Remote, remote.Repository, error) {
-	logger := s.log.WithName("Service.repositoryOf").WithValues("repository", r.Path)
-	origin, err := s.git.ResolveRemote(ctx, r.Path, r.TargetBranch)
-	if err != nil {
-		logger.Error(err, "Git.ResolveRemote")
-		return workspace.Remote{}, remote.Repository{}, err
-	}
-	repository, err := remote.ParseRepository(origin.URL)
-	if err != nil {
-		logger.V(1).Info("the remote is not supported")
-		return workspace.Remote{}, remote.Repository{}, err
-	}
-	return origin, repository, nil
-}
-
-func (s *Service) publish(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery) (stepResult, error) {
-	logger := s.log.WithName("Service.publish").WithValues("repository", r.Path)
-	if g.RemoteAuthorization != delivery.RemotePushAndDraftPR {
-		return s.fail(ctx, g, r, delivery.RecoveryReviewRequired, "Remote delivery was not authorized for this acceptance.", "Accept the change again with remote delivery authorized.")
-	}
-	origin, repository, err := s.repositoryOf(ctx, r)
-	if err != nil {
-		return s.fail(ctx, g, r, delivery.RecoveryRetryable, "The repository has no usable GitHub remote: "+sanitize(err), "Configure a GitHub remote for the target branch, then retry.")
-	}
-	push, err := s.begin(ctx, r, delivery.Push, pushIntent{Remote: origin.Name, Commit: r.DeliveryCommit, Branch: r.DeliveryBranch})
+func (s *service) export(ctx context.Context, d api.Delivery, r models.DeliveryRepository) (stepResult, error) {
+	logger := s.log.WithName("Delivery.export").WithValues("repository_id", r.ID)
+	destination := s.patchPath(d.ID, r)
+	operation, err := s.begin(ctx, r, models.DeliveryOperationKindExportPatch, models.DeliveryOperationData{Path: destination})
 	if err != nil {
 		return stepResult{}, err
 	}
-	if push.Status != delivery.OperationSucceeded {
+	if operation.Status != models.DeliveryOperationStatusSucceeded || s.git.VerifyPatchFile(destination, r.PatchChecksum) != nil {
+		if err := s.git.ExportPatch(ctx, r.Path, reviewedOf(r), destination); err != nil {
+			logger.Error(err, "Git.ExportPatch")
+			return s.failOperation(ctx, d, r, models.DeliveryOperationKindExportPatch, err)
+		}
+		if err := s.git.VerifyPatchFile(destination, r.PatchChecksum); err != nil {
+			logger.Error(err, "Git.VerifyPatchFile")
+			return s.failOperation(ctx, d, r, models.DeliveryOperationKindExportPatch, err)
+		}
+	}
+	if err := s.finish(ctx, r, models.DeliveryOperationKindExportPatch, models.DeliveryOperationData{Path: destination}); err != nil {
+		return stepResult{}, err
+	}
+	err = s.move(ctx, d, r, models.DeliveryRepositoryStatusCompleted, recovered(), models.DeliveryEventKindPatchExported,
+		"Exported the reviewed patch to "+destination+".")
+	return stepResult{moved: true}, err
+}
+
+func (s *service) commit(ctx context.Context, d api.Delivery, r models.DeliveryRepository) (stepResult, error) {
+	logger := s.log.WithName("Delivery.commit").WithValues("repository_id", r.ID)
+	intent := models.DeliveryOperationData{
+		Branch:  r.DeliveryBranch,
+		At:      s.now().UTC().Truncate(time.Second),
+		Message: fmt.Sprintf("%s\n\nDelivered by Agentic Engineering from the reviewed snapshot %s.\n", d.Subject, r.SnapshotCommit),
+	}
+	operation, err := s.begin(ctx, r, models.DeliveryOperationKindCommit, intent)
+	if err != nil {
+		return stepResult{}, err
+	}
+	commit, err := s.git.CommitBranch(ctx, r.Path, reviewedOf(r), operation.Intent.Branch, operation.Intent.Message, operation.Intent.At)
+	if err != nil {
+		logger.Error(err, "Git.CommitBranch")
+		return s.failOperation(ctx, d, r, models.DeliveryOperationKindCommit, err)
+	}
+	if err := s.finish(ctx, r, models.DeliveryOperationKindCommit, models.DeliveryOperationData{Commit: commit}); err != nil {
+		return stepResult{}, err
+	}
+	summary := "Committed the reviewed change on " + r.DeliveryBranch + " (" + shortID(commit) + ")."
+	if d.Policy == models.DeliveryPolicyLocalCommits {
+		err = s.move(ctx, d, r, models.DeliveryRepositoryStatusCompleted, recovered(), models.DeliveryEventKindCommitted, summary)
+		return stepResult{moved: true}, err
+	}
+	err = s.move(ctx, d, r, models.DeliveryRepositoryStatusRunning, nil, models.DeliveryEventKindCommitted, summary)
+	return stepResult{moved: true, again: err == nil}, err
+}
+
+func (s *service) publish(ctx context.Context, d api.Delivery, r models.DeliveryRepository) (stepResult, error) {
+	logger := s.log.WithName("Delivery.publish").WithValues("repository_id", r.ID)
+	if !d.RemoteAuthorized {
+		return s.fail(ctx, d, r, models.RecoveryClassReviewRequired, "Remote delivery was not authorized for this acceptance.", "Accept the change again with remote delivery authorized.")
+	}
+	committed, _ := succeeded(r, models.DeliveryOperationKindCommit)
+	origin, err := s.git.ResolveRemote(ctx, r.Path, r.TargetBranch)
+	var repository remote.Repository
+	if err == nil {
+		repository, err = remote.ParseRepository(origin.URL)
+	}
+	if err != nil {
+		logger.Error(err, "Git.ResolveRemote")
+		return s.fail(ctx, d, r, models.RecoveryClassRetryable, "The repository has no usable GitHub remote: "+sanitize(err), "Configure a GitHub remote for the target branch, then retry.")
+	}
+	intent := models.DeliveryOperationData{Remote: origin.Name, Commit: committed.Commit, Branch: r.DeliveryBranch}
+	push, err := s.begin(ctx, r, models.DeliveryOperationKindPush, intent)
+	if err != nil {
+		return stepResult{}, err
+	}
+	if push.Status != models.DeliveryOperationStatusSucceeded {
 		head, err := s.git.RemoteRef(ctx, r.Path, origin, "refs/heads/"+r.DeliveryBranch)
 		if err != nil {
 			logger.Error(err, "Git.RemoteRef")
-			return s.failOperation(ctx, g, r, delivery.Push, err)
+			return s.failOperation(ctx, d, r, models.DeliveryOperationKindPush, err)
 		}
-		if head != "" && head != r.DeliveryCommit {
-			return s.failOperation(ctx, g, r, delivery.Push, workspace.ErrBranchConflict)
+		if head != "" && head != committed.Commit {
+			return s.failOperation(ctx, d, r, models.DeliveryOperationKindPush, workspace.ErrBranchConflict)
 		}
 		if head == "" {
-			if err := s.git.Push(ctx, r.Path, origin, r.DeliveryCommit, r.DeliveryBranch); err != nil {
+			if err := s.git.Push(ctx, r.Path, origin, committed.Commit, r.DeliveryBranch); err != nil {
 				logger.Error(err, "Git.Push")
-				return s.failOperation(ctx, g, r, delivery.Push, err)
+				return s.failOperation(ctx, d, r, models.DeliveryOperationKindPush, err)
 			}
 		}
-		if err := s.finish(ctx, r, delivery.Push, commitResult{Commit: r.DeliveryCommit}); err != nil {
+		if err := s.finish(ctx, r, models.DeliveryOperationKindPush, models.DeliveryOperationData{Commit: committed.Commit}); err != nil {
 			return stepResult{}, err
 		}
 	}
-	return s.openPullRequest(ctx, g, r, repository)
+	return s.openPullRequest(ctx, d, r, repository, committed.Commit)
 }
 
-func (s *Service) openPullRequest(ctx context.Context, g deliveryapi.Group, r deliveryapi.RepositoryDelivery, repository remote.Repository) (stepResult, error) {
-	logger := s.log.WithName("Service.openPullRequest").WithValues("repository", r.Path)
-	if _, err := s.begin(ctx, r, delivery.CreatePullRequest, pullRequestIntent{Base: r.TargetBranch, Head: r.DeliveryBranch}); err != nil {
+func (s *service) openPullRequest(ctx context.Context, d api.Delivery, r models.DeliveryRepository, repository remote.Repository, commit string) (stepResult, error) {
+	logger := s.log.WithName("Delivery.openPullRequest").WithValues("repository_id", r.ID)
+	intent := models.DeliveryOperationData{Base: r.TargetBranch, Head: r.DeliveryBranch}
+	if _, err := s.begin(ctx, r, models.DeliveryOperationKindCreatePullRequest, intent); err != nil {
 		return stepResult{}, err
 	}
 	pr, found, err := s.provider.FindPullRequest(ctx, repository, r.DeliveryBranch)
 	if err != nil {
 		logger.Error(err, "Provider.FindPullRequest")
-		return s.failOperation(ctx, g, r, delivery.CreatePullRequest, err)
+		return s.failOperation(ctx, d, r, models.DeliveryOperationKindCreatePullRequest, err)
 	}
 	if !found {
-		createRequest := remote.CreateRequest{
+		pr, err = s.provider.CreateDraft(ctx, remote.CreateRequest{
 			Repository: repository,
 			Base:       r.TargetBranch,
 			Head:       r.DeliveryBranch,
-			Title:      g.Plan.Subject,
+			Title:      d.Subject,
 			Body:       "Delivered by Agentic Engineering from the reviewed snapshot " + r.SnapshotCommit + ".\n\nThis is a draft. Review, checks and merge happen on GitHub.",
-		}
-		pr, err = s.provider.CreateDraft(ctx, createRequest)
+		})
 		if err != nil {
 			logger.Error(err, "Provider.CreateDraft")
-			return s.failOperation(ctx, g, r, delivery.CreatePullRequest, err)
+			return s.failOperation(ctx, d, r, models.DeliveryOperationKindCreatePullRequest, err)
 		}
 	}
 	if pr.State == remote.Closed {
-		return s.block(ctx, g, r, delivery.RecoveryReviewRequired, fmt.Sprintf("Pull request #%d was closed without merging.", pr.Number), "Open a new delivery from a new review.")
+		return s.block(ctx, d, r, models.RecoveryClassReviewRequired, fmt.Sprintf("Pull request #%d was closed without merging.", pr.Number), "Open a new delivery from a new review.")
 	}
-	if pr.Head != r.DeliveryCommit {
-		return s.block(ctx, g, r, delivery.RecoveryReviewRequired, fmt.Sprintf("Pull request #%d has head %s, not the reviewed commit %s.", pr.Number, shortID(pr.Head), shortID(r.DeliveryCommit)), "The content changed after review. Run the issue again so it is reviewed.")
+	if pr.Head != commit {
+		return s.block(ctx, d, r, models.RecoveryClassReviewRequired, fmt.Sprintf("Pull request #%d has head %s, not the reviewed commit %s.", pr.Number, shortID(pr.Head), shortID(commit)), "The content changed after review. Run the issue again so it is reviewed.")
 	}
-	if err := s.finish(ctx, r, delivery.CreatePullRequest, pr.Number); err != nil {
+	result := models.DeliveryOperationData{Number: pr.Number, URL: pr.URL, Head: pr.Head}
+	if err := s.finish(ctx, r, models.DeliveryOperationKindCreatePullRequest, result); err != nil {
 		return stepResult{}, err
 	}
-	set := store.Fields{
-		PullRequest: &deliveryapi.PullRequest{Number: pr.Number, URL: pr.URL, Head: pr.Head},
-		Recovery:    &deliveryapi.Recovery{Class: delivery.RecoveryNone},
-	}
-	_, err = s.move(ctx, g, r, delivery.Completed, set, deliveryapi.Event{
-		Kind:    "PR_OPENED",
-		Actor:   delivery.ActorRuntime,
-		Summary: fmt.Sprintf("Opened draft pull request #%d: %s", pr.Number, pr.URL),
-	})
+	err = s.move(ctx, d, r, models.DeliveryRepositoryStatusCompleted, recovered(), models.DeliveryEventKindPROpened,
+		fmt.Sprintf("Opened draft pull request #%d: %s", pr.Number, pr.URL))
 	return stepResult{moved: true}, err
 }

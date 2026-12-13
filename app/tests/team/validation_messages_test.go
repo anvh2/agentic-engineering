@@ -6,16 +6,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
-
 	"github.com/go-logr/logr"
-	"github.com/google/uuid"
 
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
 	configsvc "github.com/anvh2/agentic-engineering/app/internal/service/configuration"
-	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	storage "github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 )
 
@@ -30,17 +26,20 @@ func TestEachInvalidAgentAndBudgetValueHasItsOwnMessage(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	registry := team.NewRegistry(storage.NewStore(db), logr.Discard())
-	valid := func() teamapi.Profile {
-		return teamapi.Profile{
-			ID:       uuid.NewString(),
+	registry := team.New(storage.NewStore(db), logr.Discard())
+	role, err := registry.SaveRole(ctx, models.Role{Name: "Developer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid := func() models.Agent {
+		return models.Agent{
 			Name:     "Dev",
 			Username: "dev",
-			Role:     "Developer",
-			Harness:  teammodel.HarnessClaude,
+			RoleID:   role.ID,
+			Harness:  models.HarnessClaude,
 		}
 	}
-	if err := registry.Save(ctx, []teamapi.Profile{valid()}); err != nil {
+	if _, err := registry.SaveAgent(ctx, valid()); err != nil {
 		t.Fatal(err)
 	}
 	messages := map[string]string{}
@@ -56,34 +55,35 @@ func TestEachInvalidAgentAndBudgetValueHasItsOwnMessage(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name   string
-		change func(*teamapi.Profile)
+		change func(*models.Agent)
 		want   erp.Code
 	}{
-		{"empty name", func(p *teamapi.Profile) { p.Name = " " }, erp.AgentNameInvalid},
-		{"bad username", func(p *teamapi.Profile) { p.Username = "Bad Name" }, erp.AgentUsernameInvalid},
-		{"no role", func(p *teamapi.Profile) { p.Role = "" }, erp.AgentRoleRequired},
-		{"bad harness", func(p *teamapi.Profile) { p.Harness = "Other" }, erp.AgentHarnessInvalid},
-		{"taken username", func(*teamapi.Profile) {}, erp.AgentUsernameTaken},
+		{"empty name", func(p *models.Agent) { p.Name = " " }, erp.AgentNameInvalid},
+		{"bad username", func(p *models.Agent) { p.Username = "Bad Name" }, erp.AgentUsernameInvalid},
+		{"no role", func(p *models.Agent) { p.RoleID = 0 }, erp.AgentRoleRequired},
+		{"bad harness", func(p *models.Agent) { p.Harness = "Other" }, erp.AgentHarnessInvalid},
+		{"taken username", func(*models.Agent) {}, erp.AgentUsernameTaken},
 	} {
 		profile := valid()
 		tc.change(&profile)
-		check(tc.name, registry.Save(ctx, []teamapi.Profile{profile}), tc.want)
+		_, err := registry.SaveAgent(ctx, profile)
+		check(tc.name, err, tc.want)
 	}
 
 	configured := configsvc.New(storage.NewStore(db), logr.Discard())
-	settings, err := configured.DesktopSettings(ctx, configuration.DesktopSettings{}, false)
+	settings, err := configured.SaveDesktop(ctx, models.DesktopSettings{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	save := func(change func(*configuration.DesktopSettings)) error {
-		next := settings
-		next.Currency = configuration.CurrencyUSD
+	save := func(change func(*models.DesktopSettings)) error {
+		next := settings.Metadata.Desktop
+		next.Currency = models.CurrencyUSD
 		change(&next)
-		_, err := configured.DesktopSettings(ctx, next, true)
+		_, err := configured.SaveDesktop(ctx, next)
 		return err
 	}
-	check("negative budget", save(func(s *configuration.DesktopSettings) { s.BudgetCents = -1 }), erp.BudgetInvalid)
-	check("unknown enforcement", save(func(s *configuration.DesktopSettings) { s.BudgetEnforcement = "OTHER" }), erp.SettingInvalid)
-	_, err = configured.HarnessPaths(ctx, map[string]string{teammodel.HarnessClaude: "relative"})
+	check("negative budget", save(func(s *models.DesktopSettings) { s.BudgetCents = -1 }), erp.BudgetInvalid)
+	check("unknown enforcement", save(func(s *models.DesktopSettings) { s.BudgetEnforcement = "OTHER" }), erp.SettingInvalid)
+	_, err = configured.SaveHarnessPaths(ctx, map[models.Harness]string{models.HarnessClaude: "relative"})
 	check("relative harness path", err, erp.HarnessPathInvalid)
 }

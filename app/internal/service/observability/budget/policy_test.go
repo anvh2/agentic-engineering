@@ -1,27 +1,27 @@
 package budget
 
 import (
+	observability "github.com/anvh2/agentic-engineering/app/api/observability"
 	"testing"
 
-	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
 func TestDecideBudgetPolicy(t *testing.T) {
 	const cent = MicroUSDPerCent
-	warn := configuration.DesktopSettings{
+	warn := models.DesktopSettings{
 		BudgetCents:       100,
-		BudgetEnforcement: configuration.BudgetEnforcementWarn,
+		BudgetEnforcement: models.BudgetEnforcementWarn,
 	}
-	hard := configuration.DesktopSettings{
+	hard := models.DesktopSettings{
 		BudgetCents:       100,
-		BudgetEnforcement: configuration.BudgetEnforcementHard,
+		BudgetEnforcement: models.BudgetEnforcementHard,
 	}
-	none := configuration.DesktopSettings{BudgetEnforcement: configuration.BudgetEnforcementHard}
+	none := models.DesktopSettings{BudgetEnforcement: models.BudgetEnforcementHard}
 	complete := func(micro int64) Spend { return Spend{MicroUSD: micro, Reported: 2} }
 	cases := []struct {
 		name     string
-		settings configuration.DesktopSettings
+		settings models.DesktopSettings
 		spend    Spend
 		decision string
 		stop     bool
@@ -33,7 +33,7 @@ func TestDecideBudgetPolicy(t *testing.T) {
 		{"warn mode never stops", warn, complete(100 * cent), DecisionExceeded, false},
 		{"hard mode stops exactly at the limit", hard, complete(100 * cent), DecisionHardStop, true},
 		{"hard mode stops past the limit", hard, complete(250 * cent), DecisionHardStop, true},
-		{"unset enforcement is warn", configuration.DesktopSettings{BudgetCents: 100}, complete(150 * cent), DecisionExceeded, false},
+		{"unset enforcement is warn", models.DesktopSettings{BudgetCents: 100}, complete(150 * cent), DecisionExceeded, false},
 		{"hard mode with no reported cost cannot promise a limit", hard, Spend{Unreported: 2}, DecisionUnmeasurable, true},
 		{"hard mode with only unmeasured turns cannot promise a limit", hard, Spend{Unmeasured: 1}, DecisionUnmeasurable, true},
 		{"warn mode with no reported cost is silent", warn, Spend{Unreported: 2}, "", false},
@@ -72,16 +72,16 @@ func TestSpendCoverage(t *testing.T) {
 }
 
 func TestGuarantee(t *testing.T) {
-	hard := configuration.DesktopSettings{
+	hard := models.DesktopSettings{
 		BudgetCents:       100,
-		BudgetEnforcement: configuration.BudgetEnforcementHard,
+		BudgetEnforcement: models.BudgetEnforcementHard,
 	}
-	warn := configuration.DesktopSettings{
+	warn := models.DesktopSettings{
 		BudgetCents:       100,
-		BudgetEnforcement: configuration.BudgetEnforcementWarn,
+		BudgetEnforcement: models.BudgetEnforcementWarn,
 	}
 	cases := map[string]struct {
-		settings configuration.DesktopSettings
+		settings models.DesktopSettings
 		spend    Spend
 		want     string
 	}{
@@ -89,7 +89,7 @@ func TestGuarantee(t *testing.T) {
 		"some reported": {hard, Spend{Reported: 1, Unreported: 1}, GuaranteeReportedOnly},
 		"none reported": {hard, Spend{Unreported: 1}, GuaranteeNone},
 		"warn only":     {warn, Spend{Reported: 3}, GuaranteeNotApplicable},
-		"no budget":     {configuration.DesktopSettings{}, Spend{Reported: 3}, GuaranteeNotApplicable},
+		"no budget":     {models.DesktopSettings{}, Spend{Reported: 3}, GuaranteeNotApplicable},
 	}
 	for name, tc := range cases {
 		if got := Guarantee(tc.settings, tc.spend.Coverage()); got != tc.want {

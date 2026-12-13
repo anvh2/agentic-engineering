@@ -9,8 +9,8 @@ import (
 	"sort"
 	"strings"
 
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/external/github"
-	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
 )
 
 func BuildKnowledgeContext(ctx context.Context, request knowledgeapi.KnowledgeContextRequest) (knowledgeapi.KnowledgeContext, error) {

@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	doctorapi "github.com/anvh2/agentic-engineering/app/internal/service/team/doctor/api"
+	doctorapi "github.com/anvh2/agentic-engineering/app/api/team"
 )
 
 func fakeGit(t *testing.T) string {

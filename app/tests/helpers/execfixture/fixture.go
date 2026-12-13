@@ -1,6 +1,7 @@
 package execfixture
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -8,71 +9,60 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+	"github.com/go-logr/logr/testr"
 
-	projectapi "github.com/anvh2/agentic-engineering/app/internal/service/project/api"
-
-	workapi "github.com/anvh2/agentic-engineering/app/internal/service/work/api"
-
+	collaborationapi "github.com/anvh2/agentic-engineering/app/api/collaboration"
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
+	projectapi "github.com/anvh2/agentic-engineering/app/api/project"
+	workapi "github.com/anvh2/agentic-engineering/app/api/work"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
 	"github.com/anvh2/agentic-engineering/app/internal/handler/mcp"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/collaboration"
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
-	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
-	"github.com/go-logr/logr/testr"
-	"github.com/google/uuid"
-
-	configuration "github.com/anvh2/agentic-engineering/app/internal/service/configuration/model"
-
 	"github.com/anvh2/agentic-engineering/app/internal/service/delivery"
+	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
-
-	execruntime "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime"
 	"github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow"
-
-	wfmodel "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/model"
+	"github.com/anvh2/agentic-engineering/app/internal/service/knowledge"
 	"github.com/anvh2/agentic-engineering/app/internal/service/observability/tracing"
 	"github.com/anvh2/agentic-engineering/app/internal/service/project"
-
 	"github.com/anvh2/agentic-engineering/app/internal/service/team"
-
-	teammodel "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
 	"github.com/anvh2/agentic-engineering/app/internal/service/work"
-
-	workmodel "github.com/anvh2/agentic-engineering/app/internal/service/work/model"
 	"github.com/anvh2/agentic-engineering/app/internal/store"
 	"github.com/anvh2/agentic-engineering/app/internal/store/sqlite"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/agentmock"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/coretest"
 )
 
-const waitTimeout = 60 * time.Second
+const (
+	waitTimeout  = 60 * time.Second
+	databaseFile = "runtime.sqlite"
+)
 
 type Options struct {
-	AssigneeHarness    string
-	ReviewerHarness    string
+	AssigneeHarness    models.Harness
+	ReviewerHarness    models.Harness
 	AssigneeEffort     string
 	ReviewerEffort     string
-	Policy             workmodel.WorkspacePolicy
+	Policy             models.WorkspacePolicy
 	MCP                bool
-	Heartbeat          time.Duration
 	Limits             workflow.TurnLimits
-	WriteEvents        func(context.Context, []wfmodel.ExecutionEvent) error
+	WriteEvents        func(context.Context, []models.ExecutionEvent) error
 	Tracer             *tracing.Recorder
 	Title, Description string
 	Languages          []string
 	Knowledge          []KnowledgeDoc
-	Settings           func(next func(context.Context) (configuration.DesktopSettings, error)) func(context.Context) (configuration.DesktopSettings, error)
+	Settings           func(next func(context.Context) (models.Settings, error)) func(context.Context) (models.Settings, error)
 	Runtime            func(workflow.Runtime) workflow.Runtime
-	Durable            func(workflow.Records) workflow.Records
+	Records            func(workflow.Store) workflow.Store
 	Delivery           *Delivery
-	RolePreferences    runtimeapi.RolePreferences
+	RolePreferences    exemodels.RolePreferences
 }
 
 type Delivery struct {
@@ -86,18 +76,18 @@ type KnowledgeDoc struct {
 }
 
 type Seed struct {
-	Dir       string          `json:"dir"`
-	Repos     []string        `json:"repos"`
-	IssueID   string          `json:"issueId"`
-	Project   string          `json:"project"`
-	Assignee  teamapi.Profile `json:"assignee"`
-	Reviewer  teamapi.Profile `json:"reviewer"`
-	Harnesses seededOptions   `json:"harnesses"`
+	Dir       string        `json:"dir"`
+	Repos     []string      `json:"repos"`
+	IssueID   int64         `json:"issue_id"`
+	Project   int64         `json:"project_id"`
+	Assignee  models.Agent  `json:"assignee"`
+	Reviewer  models.Agent  `json:"reviewer"`
+	Harnesses SeededOptions `json:"harnesses"`
 }
 
-type seededOptions struct {
-	AssigneeHarness string `json:"assigneeHarness"`
-	ReviewerHarness string `json:"reviewerHarness"`
+type SeededOptions struct {
+	AssigneeHarness models.Harness `json:"assignee_harness"`
+	ReviewerHarness models.Harness `json:"reviewer_harness"`
 }
 
 type Fixture struct {
@@ -105,25 +95,32 @@ type Fixture struct {
 
 	DB            *sqlite.Store
 	Core          coretest.Services
-	Service       *workflow.Service
-	Conversations *collaboration.Conversations
+	Service       workflow.Service
+	Conversations collaboration.Service
 	Launcher      *runtime.Launcher
-	Projects      *project.Service
-	Work          *work.Service
-	Deliveries    *delivery.Service
-	Agents        *team.Registry
+	Projects      project.Service
+	Work          work.Service
+	Deliveries    delivery.Service
+	Agents        team.Service
 	Claude        *agentmock.Adapter
 	Codex         *agentmock.Adapter
 
 	options  Options
-	runner   *execruntime.Runner
+	runner   *runtime.Runner
 	events   *store.EventWriter
 	endpoint *mcp.Endpoint
 	open     bool
 
 	mu      sync.Mutex
-	resolve func(harness, model string) (string, error)
+	resolve func(harness models.Harness, model string) (string, error)
 }
+
+type settingsStore struct {
+	workflow.Store
+	read func(context.Context) (models.Settings, error)
+}
+
+func (s settingsStore) Settings(ctx context.Context) (models.Settings, error) { return s.read(ctx) }
 
 func New(t *testing.T, options Options) *Fixture {
 	t.Helper()
@@ -144,85 +141,73 @@ func Create(t *testing.T, dir string, options Options) Seed {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(dir)
 	must(t, "resolve fixture directory", err)
-	if options.AssigneeHarness == "" {
-		options.AssigneeHarness = teammodel.HarnessClaude
-	}
-	if options.ReviewerHarness == "" {
-		options.ReviewerHarness = teammodel.HarnessCodex
-	}
-	if options.Policy == "" {
-		options.Policy = workmodel.Isolated
-	}
+	options.AssigneeHarness = cmp.Or(options.AssigneeHarness, models.HarnessClaude)
+	options.ReviewerHarness = cmp.Or(options.ReviewerHarness, models.HarnessCodex)
+	options.Policy = cmp.Or(options.Policy, models.WorkspacePolicyIsolated)
 	seed := Seed{
 		Dir:       dir,
 		Repos:     []string{filepath.Join(dir, "repo-primary"), filepath.Join(dir, "repo-secondary")},
-		IssueID:   uuid.NewString(),
-		Project:   "project-" + uuid.NewString(),
-		Harnesses: seededOptions{AssigneeHarness: options.AssigneeHarness, ReviewerHarness: options.ReviewerHarness},
+		Harnesses: SeededOptions{AssigneeHarness: options.AssigneeHarness, ReviewerHarness: options.ReviewerHarness},
 	}
 	InitRepository(t, seed.Repos[0], map[string]string{".gitignore": ".worktrees/\n", "hello.txt": "before\n"})
 	InitRepository(t, seed.Repos[1], map[string]string{".gitignore": ".worktrees/\n", "lib.txt": "v1\n"})
 	knowledgeRoot := writeKnowledge(t, filepath.Join(dir, "knowledge-pack"), options.Knowledge)
 
 	ctx := context.Background()
-	db, err := sqlite.OpenStore(ctx, filepath.Join(dir, "runtime.sqlite"), sqlite.DefaultConfig())
+	db, err := sqlite.OpenStore(ctx, filepath.Join(dir, databaseFile), sqlite.DefaultConfig())
 	must(t, "open store", err)
 	defer func() { must(t, "close seeding store", db.Close()) }()
-	profile := func(name, username, role, harness string) teamapi.Profile {
-		return teamapi.Profile{
-			ID:             uuid.NewString(),
-			Name:           name,
-			Username:       username,
-			Role:           role,
-			Harness:        harness,
-			Model:          "Default",
-			KnowledgeRoot:  knowledgeRoot,
-			Languages:      append([]string{}, options.Languages...),
-			Assigned:       []string{},
-			AssignedGroups: []string{},
+	profile := func(name, username, role string, harness models.Harness, effort string) models.Agent {
+		roleID, err := db.SaveRole(ctx, models.Role{Name: role, Instructions: "Act as " + role + ".", Status: models.RoleStatusActive})
+		must(t, "save role", err)
+		member := models.Agent{
+			Name:     name,
+			Username: username,
+			RoleID:   roleID,
+			Status:   models.AgentStatusActive,
+			Harness:  harness,
+			Model:    "Default",
+			Effort:   effort,
+			Metadata: models.AgentMetadata{KnowledgeRoot: knowledgeRoot, Languages: options.Languages},
 		}
+		member.ID, err = db.SaveAgent(ctx, member)
+		must(t, "save agent", err)
+		return member
 	}
-	seed.Assignee = profile("Dev Agent", "dev", "Developer", options.AssigneeHarness)
-	seed.Reviewer = profile("Rev Agent", "rev", "Reviewer", options.ReviewerHarness)
-	seed.Assignee.Effort, seed.Reviewer.Effort = options.AssigneeEffort, options.ReviewerEffort
-	must(t, "save Team", db.SaveTeamAgents(ctx, []teamapi.Profile{seed.Assignee, seed.Reviewer}))
-	created := projectapi.Project{
-		ID:   seed.Project,
-		Name: "Fixture",
-		Repositories: []projectapi.Repository{
-			{ID: "repo-primary-" + seed.Project, Name: "primary", Path: seed.Repos[0]},
-			{ID: "repo-secondary-" + seed.Project, Name: "secondary", Path: seed.Repos[1]},
+	seed.Assignee = profile("Dev Agent", "dev", "Developer", options.AssigneeHarness, options.AssigneeEffort)
+	seed.Reviewer = profile("Rev Agent", "rev", "Reviewer", options.ReviewerHarness, options.ReviewerEffort)
+	seed.Project, err = db.SaveProject(ctx, projectapi.Project{
+		Project: models.Project{Name: "Fixture", Key: "FIX", DeliveryPolicy: models.DeliveryPolicyKeepIsolated},
+		Repositories: []models.Repository{
+			{Name: "primary", LocalPath: seed.Repos[0]},
+			{Name: "secondary", LocalPath: seed.Repos[1]},
 		},
-		DefaultRepository: "repo-primary-" + seed.Project,
-	}
-	must(t, "save project", db.SaveWorkingProjects(ctx, []projectapi.Project{created}))
-	issue := workapi.Issue{
-		ID:              seed.IssueID,
-		IssueKey:        "FIX",
-		Project:         seed.Project,
-		Title:           cmpOr(options.Title, "Update greeting"),
-		Description:     cmpOr(options.Description, "Update hello.txt and lib.txt."),
-		Assignee:        seed.Assignee.ID,
-		Reviewer:        seed.Reviewer.ID,
-		Priority:        workmodel.High,
-		Status:          workmodel.Todo,
+	})
+	must(t, "save project", err)
+	seed.IssueID, err = db.CreateIssue(ctx, models.Issue{
+		ProjectID:       seed.Project,
+		Title:           cmp.Or(options.Title, "Update greeting"),
+		Description:     cmp.Or(options.Description, "Update hello.txt and lib.txt."),
+		AssigneeID:      &seed.Assignee.ID,
+		ReviewerID:      &seed.Reviewer.ID,
+		Priority:        models.IssuePriorityHigh,
+		Status:          models.IssueStatusTodo,
 		WorkspacePolicy: options.Policy,
-		CommitPolicy:    workmodel.NoCommits,
-	}
-	must(t, "save issue", db.SaveWorkingIssue(ctx, issue))
+		CommitPolicy:    models.CommitPolicyNoCommits,
+	})
+	must(t, "save issue", err)
 	return seed
 }
 
 func Open(t *testing.T, seed Seed, options Options) *Fixture {
 	t.Helper()
 	PassthroughLoginShell(t)
-	t.Helper()
 	f := &Fixture{
 		Seed:    seed,
 		Claude:  agentmock.NewClaude(),
 		Codex:   agentmock.NewCodex(),
 		options: options,
-		resolve: func(_, model string) (string, error) {
+		resolve: func(_ models.Harness, model string) (string, error) {
 			if model == "Default" {
 				return "", nil
 			}
@@ -239,7 +224,7 @@ func (f *Fixture) start(t *testing.T) {
 	ctx := context.Background()
 	log := testr.New(t)
 	var err error
-	f.DB, err = sqlite.OpenStore(ctx, filepath.Join(f.Dir, "runtime.sqlite"), sqlite.DefaultConfig())
+	f.DB, err = sqlite.OpenStore(ctx, filepath.Join(f.Dir, databaseFile), sqlite.DefaultConfig())
 	must(t, "open store", err)
 	f.Core = coretest.NewServices(f.DB, log)
 	_, err = f.Core.RecoverInterrupted(ctx)
@@ -256,24 +241,24 @@ func (f *Fixture) start(t *testing.T) {
 	}
 	f.events, err = store.StartEventWriter(ctx, store.DefaultEventConfig(), write)
 	must(t, "start event writer", err)
-	runtimeConfig := execruntime.Config{
-		Service:     f.Core,
-		MCPURL:      url,
-		EvidenceDir: filepath.Join(f.Dir, "evidence"),
-		Adapters:    []execruntime.Adapter{f.Claude, f.Codex},
-		Log:         log,
-	}
-	f.runner, err = execruntime.Start(ctx, runtimeConfig)
+	f.runner, err = runtime.Start(ctx, runtime.Config{
+		Service:      f.Core.Runtime,
+		Participants: f.DB,
+		MCPURL:       url,
+		EvidenceDir:  filepath.Join(f.Dir, "evidence"),
+		Adapters:     []runtime.Adapter{f.Claude, f.Codex},
+		Log:          log,
+	})
 	must(t, "start turn runner", err)
 	f.Core.SetMessageNotifier(f.runner.NotifyMessage)
-	f.Agents = team.NewRegistry(f.DB, log)
+	f.Agents = team.New(f.DB, log)
 	turns := workflow.Runtime(f.Core.Runtime)
 	if f.options.Runtime != nil {
 		turns = f.options.Runtime(turns)
 	}
-	var durable workflow.Records = f.DB
-	if f.options.Durable != nil {
-		durable = f.options.Durable(durable)
+	var records workflow.Store = settingsStore{Store: f.DB, read: f.settingsReader()}
+	if f.options.Records != nil {
+		records = f.options.Records(records)
 	}
 	var delivering workflow.Deliveries
 	if d := f.options.Delivery; d != nil {
@@ -281,87 +266,89 @@ func (f *Fixture) start(t *testing.T) {
 		if d.Git != nil {
 			git = d.Git
 		}
-		deliveryConfig := delivery.Config{
+		f.Deliveries, err = delivery.New(ctx, delivery.Config{
 			Store:    f.DB,
 			Git:      git,
 			Provider: d.Provider,
 			PatchDir: filepath.Join(f.Dir, "evidence"),
 			Log:      log,
-		}
-		f.Deliveries, err = delivery.New(ctx, deliveryConfig)
+		})
 		must(t, "create delivery service", err)
 		delivering = f.Deliveries
 	}
-	builder := runtime.NewContextBuilder(f.DB, knowledge.BuildKnowledgeContext)
-	workflowConfig := workflow.Config{
+	f.Service, err = workflow.New(ctx, workflow.Config{
 		Deliveries: delivering,
 		Turns:      f.runner,
 		Runtime:    turns,
 		Mailbox:    f.Core.Mailbox,
-		Board:      f.DB,
-		Durable:    durable,
+		Store:      records,
 		Events:     f.events,
-		Agents:     f.Agents,
-		Context:    builder,
-		Knowledge:  builder.LoadAgentKnowledge,
-		Harness: func(_ context.Context, harness, model string) (agent.Binary, string, error) {
+		Context:    runtime.NewContextBuilder(f.DB, knowledge.BuildKnowledgeContext),
+		Launcher:   runtime.NewLauncher(records.Settings, f.options.RolePreferences),
+		Harness: func(_ context.Context, harness models.Harness, model string) (agent.Binary, string, error) {
 			f.mu.Lock()
 			resolve := f.resolve
 			f.mu.Unlock()
 			resolved, err := resolve(harness, model)
-			kind := agent.Claude
-			if harness == teammodel.HarnessCodex {
-				kind = agent.Codex
-			}
+			kind := KindOf(harness)
 			return agent.Binary{Kind: kind, Path: "/mock/" + string(kind), Version: "mock-1"}, resolved, err
 		},
 		EvidenceDir: filepath.Join(f.Dir, "evidence"),
-		Heartbeat:   f.options.Heartbeat,
 		Limits:      f.options.Limits,
 		Log:         log,
 		Tracer:      f.options.Tracer,
-		Settings:    f.settingsReader(),
-
-		RolePreferences: f.options.RolePreferences,
-	}
-	f.Service, err = workflow.New(ctx, workflowConfig)
+	})
 	must(t, "start issue service", err)
-	f.Conversations = collaboration.NewConversations(f.DB, log)
+	f.Conversations = f.Core.Mailbox
 	f.Launcher = runtime.NewLauncher(f.settingsReader(), f.options.RolePreferences)
 	f.Projects = project.New(f.DB, log)
 	f.Work = work.New(f.DB, f.Service, log)
-	f.runner.OnMessage(f.Service.ObjectiveChanged)
+	f.runner.OnMessage(f.Service.ExecutionChanged)
 	if f.Deliveries != nil {
-		f.Deliveries.Hold(f.Service.Quarantined()...)
 		must(t, "start delivery service", f.Deliveries.Start())
 	}
 	f.open = true
 }
 
-func (f *Fixture) settingsReader() func(context.Context) (configuration.DesktopSettings, error) {
-	if f.options.Settings == nil {
-		return f.DB.DesktopSettings
+func KindOf(harness models.Harness) agent.Kind {
+	if harness == models.HarnessCodex {
+		return agent.Codex
 	}
-	return f.options.Settings(f.DB.DesktopSettings)
+	return agent.Claude
 }
 
-func (f *Fixture) SetBudget(t *testing.T, cents int64, enforcement configuration.BudgetEnforcement) {
+func (f *Fixture) settingsReader() func(context.Context) (models.Settings, error) {
+	if f.options.Settings == nil {
+		return f.DB.Settings
+	}
+	return f.options.Settings(f.DB.Settings)
+}
+
+func (f *Fixture) SetBudget(t *testing.T, cents int64, enforcement models.BudgetEnforcement) {
 	t.Helper()
-	must(t, "save budget", f.DB.SaveDesktopSettings(context.Background(),
-		configuration.DesktopSettings{
-			BudgetCents:       cents,
-			Currency:          configuration.CurrencyUSD,
-			BudgetEnforcement: enforcement,
-		}))
+	f.saveDesktop(t, func(desktop *models.DesktopSettings) {
+		desktop.BudgetCents, desktop.BudgetEnforcement = cents, enforcement
+	})
 }
 
-func (f *Fixture) SetNativeProfile(t *testing.T, profile configuration.NativeProfile) {
+func (f *Fixture) SetNativeProfile(t *testing.T, profile models.NativeProfile) {
 	t.Helper()
-	must(t, "save native profile", f.DB.SaveDesktopSettings(context.Background(),
-		configuration.DesktopSettings{Currency: configuration.CurrencyUSD, NativeProfile: profile}))
+	f.saveDesktop(t, func(desktop *models.DesktopSettings) { desktop.NativeProfile = profile })
 }
 
-func (f *Fixture) SetResolver(resolve func(harness, model string) (string, error)) {
+func (f *Fixture) saveDesktop(t *testing.T, change func(*models.DesktopSettings)) {
+	t.Helper()
+	_, err := f.DB.UpdateSettings(context.Background(), func(settings *models.Settings) error {
+		if settings.Metadata.Desktop.Currency == "" {
+			settings.Metadata.Desktop = models.DefaultDesktopSettings()
+		}
+		change(&settings.Metadata.Desktop)
+		return nil
+	})
+	must(t, "save desktop settings", err)
+}
+
+func (f *Fixture) SetResolver(resolve func(harness models.Harness, model string) (string, error)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.resolve = resolve
@@ -409,122 +396,173 @@ func (f *Fixture) AssigneeAdapter() *agentmock.Adapter { return f.adapter(f.Harn
 
 func (f *Fixture) ReviewerAdapter() *agentmock.Adapter { return f.adapter(f.Harnesses.ReviewerHarness) }
 
-func (f *Fixture) adapter(harness string) *agentmock.Adapter {
-	if harness == teammodel.HarnessCodex {
+func (f *Fixture) adapter(harness models.Harness) *agentmock.Adapter {
+	if harness == models.HarnessCodex {
 		return f.Codex
 	}
 	return f.Claude
 }
 
-func (f *Fixture) Start(t *testing.T) workflowapi.Execution {
+func (f *Fixture) Start(t *testing.T) executionapi.Execution {
 	t.Helper()
-	view, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: f.IssueID})
+	view, err := f.Service.Start(context.Background(), executionapi.StartRequest{IssueID: f.IssueID})
 	must(t, "start issue", err)
 	return view
 }
 
-func (f *Fixture) View(t *testing.T) workflowapi.Execution {
+func (f *Fixture) View(t *testing.T) executionapi.Execution {
 	t.Helper()
 	return f.ViewIssue(t, f.IssueID)
 }
 
-func (f *Fixture) ViewIssue(t *testing.T, issueID string) workflowapi.Execution {
+func (f *Fixture) ViewIssue(t *testing.T, issueID int64) executionapi.Execution {
 	t.Helper()
 	view, err := f.Service.Get(context.Background(), issueID)
 	must(t, "get execution", err)
 	return view
 }
 
-func (f *Fixture) StartIssue(t *testing.T, issueID string, fresh bool) workflowapi.Execution {
+func (f *Fixture) StartIssue(t *testing.T, issueID int64, fresh bool) executionapi.Execution {
 	t.Helper()
-	view, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: issueID, Fresh: fresh})
+	view, err := f.Service.Start(context.Background(), executionapi.StartRequest{IssueID: issueID, Fresh: fresh})
 	must(t, "start issue", err)
 	return view
 }
 
-func (f *Fixture) Wait(t *testing.T, want workflowapi.Phase) workflowapi.Execution {
+func (f *Fixture) Wait(t *testing.T, want models.ExecutionPhase) executionapi.Execution {
 	t.Helper()
 	return f.WaitIssue(t, f.IssueID, want)
 }
 
-func (f *Fixture) WaitIssue(t *testing.T, issueID string, want workflowapi.Phase) workflowapi.Execution {
+func (f *Fixture) WaitIssue(t *testing.T, issueID int64, want models.ExecutionPhase) executionapi.Execution {
 	t.Helper()
 	deadline := time.Now().Add(waitTimeout)
 	for {
 		view := f.ViewIssue(t, issueID)
 		if !view.Active {
 			if view.Phase != want {
-				t.Fatalf("phase = %s (error %q), want %s; activity=%+v", view.Phase, view.Error, want, view.Activity)
+				t.Fatalf("phase = %s (error %q), want %s; messages=%q", view.Phase, view.Metadata.Error, want, f.Contents(t, issueID))
 			}
 			return view
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("execution still active in %s: %s", view.Phase, view.Detail)
+			t.Fatalf("execution still active in %s: %s", view.Phase, view.Metadata.Detail)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 }
 
-func (f *Fixture) IssueStatus(t *testing.T) workmodel.Status {
+func (f *Fixture) Conversation(t *testing.T, issueID int64, attempt int) []collaborationapi.Message {
 	t.Helper()
-	issue, err := f.DB.WorkingIssue(context.Background(), f.IssueID)
-	must(t, "read issue", err)
-	return issue.Status
+	page, err := f.Conversations.Conversation(context.Background(), f.projectOf(t, issueID),
+		collaborationapi.ConversationQuery{IssueID: issueID, AttemptNumber: attempt, Limit: collaborationapi.MaxReadLimit})
+	must(t, "read conversation", err)
+	return page.Messages
 }
 
-func (f *Fixture) RunConfiguration(t *testing.T, turnID string) map[string]any {
+func (f *Fixture) Contents(t *testing.T, issueID int64) []string {
 	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(f.Dir, "runtime.sqlite"))
-	must(t, "open configuration reader", err)
-	defer func() { must(t, "close configuration reader", db.Close()) }()
-	var raw string
-	must(t, "read run configuration", db.QueryRow(`SELECT json_object('agentId', p.agent_id, 'username', p.username,
-		'harness', p.agent, 'model', json_extract(t.launch, '$.model'), 'instructionsDigest', se.context_digest,
-		'assignedGroups', json(coalesce(json_extract(t.launch, '$.assignedGroups'), '[]')))
-		FROM execution_turns t JOIN execution_sessions se ON se.id = t.session_id JOIN execution_participants p ON p.id = se.participant_id
-		WHERE t.id = ?`, turnID).Scan(&raw))
-	var decoded map[string]any
-	must(t, "decode run configuration", json.Unmarshal([]byte(raw), &decoded))
-	return decoded
-}
-
-type Lifecycle struct {
-	Status   string
-	Sessions map[string]int
-	Turns    int
-}
-
-func (f *Fixture) ObjectiveLifecycle(t *testing.T, objectiveID string) Lifecycle {
-	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(f.Dir, "runtime.sqlite"))
-	must(t, "open lifecycle reader", err)
-	defer func() { must(t, "close lifecycle reader", db.Close()) }()
-	out := Lifecycle{Sessions: map[string]int{}}
-	must(t, "read objective status", db.QueryRow(`SELECT CASE WHEN e.generation <> ?1 THEN 'CANCELLED' WHEN e.accepted_at IS NOT NULL THEN 'DONE' ELSE 'ACTIVE' END
-		FROM executions e WHERE e.id = (SELECT execution_id FROM execution_participants WHERE generation = ?1 LIMIT 1)`, objectiveID).Scan(&out.Status))
-	rows, err := db.Query(`SELECT s.state, COUNT(*) FROM execution_sessions s JOIN execution_participants p ON p.id = s.participant_id WHERE p.generation = ? GROUP BY s.state`, objectiveID)
-	must(t, "read session states", err)
-	defer func() { must(t, "close session rows", rows.Close()) }()
-	for rows.Next() {
-		var state string
-		var n int
-		must(t, "scan session state", rows.Scan(&state, &n))
-		out.Sessions[state] = n
+	messages := f.Conversation(t, issueID, 0)
+	out := make([]string, len(messages))
+	for i, message := range messages {
+		out[i] = message.Sender + " to " + message.Recipient + ": " + message.Content
 	}
-	must(t, "iterate session states", rows.Err())
-	must(t, "count turns", db.QueryRow(`SELECT COUNT(*) FROM execution_turns t JOIN execution_sessions s ON s.id = t.session_id JOIN execution_participants p ON p.id = s.participant_id WHERE p.generation = ?`, objectiveID).Scan(&out.Turns))
 	return out
 }
 
-func (f *Fixture) ReopenObjective(t *testing.T, objectiveID string) {
+type Note struct{ Kind, Text string }
+
+func (f *Fixture) Notes(t *testing.T, issueID int64) []Note {
 	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(f.Dir, "runtime.sqlite"))
-	must(t, "open lifecycle writer", err)
-	defer func() { must(t, "close lifecycle writer", db.Close()) }()
-	_, err = db.Exec(`UPDATE execution_sessions SET state = 'ACTIVE', closed_at = NULL WHERE participant_id IN (SELECT id FROM execution_participants WHERE generation = ?)`, objectiveID)
-	must(t, "reopen sessions", err)
-	_, err = db.Exec(`UPDATE executions SET accepted_at = NULL WHERE generation = ?`, objectiveID)
-	must(t, "reopen objective", err)
+	var out []Note
+	for _, message := range f.Conversation(t, issueID, 0) {
+		if message.SenderType != models.SenderTypeSystem || message.Key == nil {
+			continue
+		}
+		_, kind, _ := strings.Cut(*message.Key, ":")
+		if end := strings.IndexAny(kind, "-:"); end >= 0 {
+			kind = kind[:end]
+		}
+		out = append(out, Note{Kind: kind, Text: message.Content})
+	}
+	return out
+}
+
+func (f *Fixture) Reviews(t *testing.T, issueID int64) []collaborationapi.Message {
+	t.Helper()
+	var out []collaborationapi.Message
+	for _, message := range f.Conversation(t, issueID, 0) {
+		if message.Type == models.MessageTypeReview {
+			out = append(out, message)
+		}
+	}
+	return out
+}
+
+func Completions(issue workapi.Issue) []models.IssueActivity {
+	var out []models.IssueActivity
+	for _, activity := range issue.Activities {
+		if activity.Kind == models.IssueActivityKindCompletedManually {
+			out = append(out, activity)
+		}
+	}
+	return out
+}
+
+func (f *Fixture) projectOf(t *testing.T, issueID int64) int64 {
+	t.Helper()
+	issue, err := f.DB.Issue(context.Background(), issueID)
+	must(t, "read issue", err)
+	return issue.ProjectID
+}
+
+func (f *Fixture) Issue(t *testing.T) models.Issue {
+	t.Helper()
+	issue, err := f.DB.Issue(context.Background(), f.IssueID)
+	must(t, "read issue", err)
+	return issue.Issue
+}
+
+func (f *Fixture) IssueStatus(t *testing.T) models.IssueStatus {
+	t.Helper()
+	return f.Issue(t).Status
+}
+
+func (f *Fixture) SQL(t *testing.T) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(f.Dir, databaseFile))
+	must(t, "open raw reader", err)
+	t.Cleanup(func() { must(t, "close raw reader", db.Close()) })
+	return db
+}
+
+type Lifecycle struct {
+	Phase    models.ExecutionPhase
+	Status   string
+	Sessions map[models.SessionStatus]int
+	Turns    int
+}
+
+func (f *Fixture) Lifecycle(t *testing.T, executionID int64) Lifecycle {
+	t.Helper()
+	db := f.SQL(t)
+	out := Lifecycle{Sessions: map[models.SessionStatus]int{}}
+	must(t, "read execution phase", db.QueryRow(`SELECT phase, CASE phase WHEN 'ACCEPTED' THEN 'DONE' WHEN 'CANCELLED' THEN 'CANCELLED' ELSE 'ACTIVE' END
+		FROM executions WHERE id = ?`, executionID).Scan(&out.Phase, &out.Status))
+	rows, err := db.Query(`SELECT s.status, COUNT(*) FROM execution_sessions s JOIN execution_participants p ON p.id = s.participant_id
+		WHERE p.execution_id = ? GROUP BY s.status`, executionID)
+	must(t, "read session states", err)
+	defer func() { must(t, "close session rows", rows.Close()) }()
+	for rows.Next() {
+		var status models.SessionStatus
+		var n int
+		must(t, "scan session state", rows.Scan(&status, &n))
+		out.Sessions[status] = n
+	}
+	must(t, "iterate session states", rows.Err())
+	must(t, "count turns", db.QueryRow(`SELECT COUNT(*) FROM execution_turns t JOIN execution_sessions s ON s.id = t.session_id
+		JOIN execution_participants p ON p.id = s.participant_id WHERE p.execution_id = ?`, executionID).Scan(&out.Turns))
+	return out
 }
 
 func InitRepository(t *testing.T, dir string, files map[string]string) {
@@ -568,7 +606,7 @@ func writeKnowledge(t *testing.T, root string, docs []KnowledgeDoc) string {
 		must(t, "create knowledge directory", os.MkdirAll(filepath.Dir(full), 0o700))
 		must(t, "write knowledge document", os.WriteFile(full, []byte(doc.Body), 0o600))
 		entries = append(entries, map[string]any{
-			"id": doc.ID, "path": doc.Path, "kind": doc.Kind, "load": doc.Load, "status": cmpOr(doc.Status, "approved"),
+			"id": doc.ID, "path": doc.Path, "kind": doc.Kind, "load": doc.Load, "status": cmp.Or(doc.Status, "approved"),
 			"roles": nonNil(doc.Roles), "languages": nonNil(doc.Languages), "capabilities": nonNil(doc.Capabilities),
 		})
 	}
@@ -577,13 +615,6 @@ func writeKnowledge(t *testing.T, root string, docs []KnowledgeDoc) string {
 	must(t, "encode manifest", err)
 	must(t, "write manifest", os.WriteFile(filepath.Join(root, "manifest.json"), raw, 0o600))
 	return root
-}
-
-func cmpOr(value, fallback string) string {
-	if value == "" {
-		return fallback
-	}
-	return value
 }
 
 func nonNil(values []string) []string {

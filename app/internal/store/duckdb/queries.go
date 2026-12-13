@@ -6,8 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
+	observability "github.com/anvh2/agentic-engineering/app/api/observability"
 )
 
 type StoredTrace struct {
@@ -27,17 +26,17 @@ type UsageSummary struct {
 	KnownCostMicroUSD *int64
 }
 
-func (s *Store) GetTraceByExecution(ctx context.Context, executionUID string, attempt int) (StoredTrace, error) {
+func (s *Store) GetTraceByAttempt(ctx context.Context, attemptID int64) (StoredTrace, error) {
 	var record StoredTrace
 	var ended sql.NullTime
 	err := s.database.QueryRowContext(ctx, `SELECT
-		id, uid, trace_id, project_uid, issue_uid, execution_uid,
-		attempt, name, status, started_at, ended_at
-		FROM traces WHERE execution_uid = ? AND attempt = ?`,
-		executionUID, attempt).Scan(
+		id, uid, trace_id, project_id, issue_id, attempt_id,
+		attempt_number, name, status, started_at, ended_at
+		FROM traces WHERE attempt_id = ?`,
+		attemptID).Scan(
 		&record.ID, &record.Trace.UID, &record.Trace.TraceID,
-		&record.Trace.ProjectUID, &record.Trace.IssueUID, &record.Trace.ExecutionUID,
-		&record.Trace.Attempt, &record.Trace.Name, &record.Trace.Status,
+		&record.Trace.ProjectID, &record.Trace.IssueID, &record.Trace.AttemptID,
+		&record.Trace.AttemptNumber, &record.Trace.Name, &record.Trace.Status,
 		&record.Trace.StartedAt, &ended)
 	if err != nil {
 		return StoredTrace{}, fmt.Errorf("find observability trace: %w", err)
@@ -106,9 +105,9 @@ func (s *Store) SummarizeUsage(ctx context.Context, traceUID string) (UsageSumma
 		knownCost sql.NullInt64
 	)
 	err := s.database.QueryRowContext(ctx, `SELECT
-		COUNT(u.id), COUNT(u.cost_microusd), CAST(SUM(u.cache_read_tokens) AS BIGINT),
-		CAST(SUM(u.cost_microusd) AS BIGINT)
-		FROM usage_records u
+		COUNT(u.id), COUNT(u.cost_micro_usd), CAST(SUM(u.cache_read_tokens) AS BIGINT),
+		CAST(SUM(u.cost_micro_usd) AS BIGINT)
+		FROM usage u
 		JOIN traces t ON t.id = u.trace_id
 		WHERE t.uid = ?`, traceUID).Scan(
 		&summary.Records, &summary.CostedRecords, &cacheRead, &knownCost)

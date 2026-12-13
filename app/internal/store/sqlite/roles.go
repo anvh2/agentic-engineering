@@ -2,178 +2,168 @@ package sqlite
 
 import (
 	"context"
-	"database/sql"
 	"errors"
-	"fmt"
 	"strings"
-
-	teamapi "github.com/anvh2/agentic-engineering/app/internal/service/team/api"
+	"time"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 
-	knowledgemodel "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/model"
-	team "github.com/anvh2/agentic-engineering/app/internal/service/team/model"
+	api "github.com/anvh2/agentic-engineering/app/api/team"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
+	"github.com/anvh2/agentic-engineering/app/internal/store"
 )
 
-var replaceInstructions = clause.OnConflict{
-	Columns:   []clause.Column{{Name: "name"}},
-	DoUpdates: clause.AssignmentColumns([]string{"instructions"}),
+func (s *Store) Role(ctx context.Context, id int64) (models.Role, error) {
+	var role models.Role
+	err := models.NewRoleQuerySet(ctx, s.orm).IDEq(id).One(&role)
+	return role, missing(err)
 }
 
-func (s *Store) Roles(ctx context.Context) (map[string]string, error) {
-	records, err := s.RoleRecords(ctx)
-	if err != nil {
-		return nil, err
-	}
-	roles := make(map[string]string, len(records))
-	for _, record := range records {
-		roles[record.Name] = record.Instructions
-	}
-	return roles, nil
+func (s *Store) Roles(ctx context.Context) ([]models.Role, error) {
+	var roles []models.Role
+	err := models.NewRoleQuerySet(ctx, s.orm).OrderAscByName().All(&roles)
+	return roles, err
 }
 
-func (s *Store) RoleRecords(ctx context.Context) ([]team.Role, error) {
-	records := []team.Role{}
-	if err := team.NewRoleQuerySet(ctx, s.orm).OrderAscByName().All(&records); err != nil {
-		return nil, err
+func (s *Store) SaveRole(ctx context.Context, role models.Role) (int64, error) {
+	now := time.Now().UTC()
+	role.UpdatedAt = now
+	if role.ID == 0 {
+		role.CreatedAt = now
+		return role.ID, roleConflict(role.Create(s.orm.WithContext(ctx)))
 	}
-	return records, nil
+	if _, err := s.Role(ctx, role.ID); err != nil {
+		return 0, err
+	}
+	err := s.orm.WithContext(ctx).Model(&role).Select([]string{"name", "instructions", "status", "updated_at"}).Updates(&role).Error
+	return role.ID, roleConflict(err)
 }
 
-func findRole(ctx context.Context, db *gorm.DB, name string) (team.Role, bool, error) {
-	var record team.Role
-	err := db.WithContext(ctx).Where("name = ? COLLATE NOCASE", name).Take(&record).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return team.Role{}, false, nil
+func roleConflict(err error) error {
+	var constraint *sqlite.Error
+	if errors.As(err, &constraint) && constraint.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE {
+		return store.ErrRoleNameTaken
 	}
-	if err != nil {
-		return team.Role{}, false, err
-	}
-	return record, true, nil
+	return err
 }
 
-func (s *Store) SaveRoles(ctx context.Context, roles map[string]string) error {
-	spelled := make(map[string]string, len(roles))
-	for name := range roles {
-		key := strings.ToLower(name)
-		if other, dup := spelled[key]; dup {
-			return fmt.Errorf("%w: %s and %s", teamapi.ErrRoleNameTaken, other, name)
-		}
-		spelled[key] = name
-	}
-	return withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		db := bind(tx)
-		for name, instructions := range roles {
-			current, found, err := findRole(ctx, db, name)
-			if err != nil {
-				return err
-			}
-			if found && current.Origin == team.RoleImported {
-				return fmt.Errorf("%w: %s", teamapi.ErrRoleReadOnly, name)
-			}
-			if found && current.Name != name {
-				return fmt.Errorf("%w: %s is %s", teamapi.ErrRoleNameTaken, name, current.Name)
-			}
-			record := team.Role{Name: name, Instructions: instructions}
-			if err := record.Create(db.WithContext(ctx).Clauses(replaceInstructions).Select("name", "instructions")); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
-func (s *Store) SaveKnowledgeSourceAndRoles(ctx context.Context, source knowledgemodel.Source, from teamapi.RoleSource, definitions []teamapi.RoleDefinition) (teamapi.RoleSyncResult, error) {
-	result := teamapi.RoleSyncResult{Conflicts: []string{}}
-	err := withTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		result = teamapi.RoleSyncResult{Conflicts: []string{}}
-		if err := putKnowledgeSource(ctx, bind(tx), source); err != nil {
-			return err
-		}
-		db := bind(tx)
-		var existing []team.Role
-		err := team.NewRoleQuerySet(ctx, db).OriginEq(team.RoleImported).SourceIDEq(from.ID).All(&existing)
-		if err != nil {
-			return err
-		}
-		byStable := make(map[string]team.Role, len(existing))
-		for _, r := range existing {
-			byStable[r.StableID] = r
-		}
-		listed := make(map[string]bool, len(definitions))
-		for _, d := range definitions {
-			listed[d.StableID] = true
-			if current, ok := byStable[d.StableID]; ok {
-				if err := updateImportedRole(ctx, db, current, d, from, &result); err != nil {
-					return err
-				}
-				continue
-			}
-			_, found, err := findRole(ctx, db, d.Name)
-			if err != nil {
-				return err
-			}
-			if found {
-				result.Conflicts = append(result.Conflicts, d.Name)
-				continue
-			}
-			record := team.Role{
-				Name:         d.Name,
-				Instructions: d.Instructions,
-				Origin:       team.RoleImported,
-				SourceID:     from.ID,
-				StableID:     d.StableID,
-				Version:      from.Version,
-				Revision:     from.Revision,
-				Checksum:     d.Checksum,
-			}
-			if err := record.Create(db.WithContext(ctx)); err != nil {
-				return err
-			}
-			result.Added++
-		}
-		for _, r := range existing {
-			if listed[r.StableID] {
-				continue
-			}
-			users, err := team.NewAgentQuerySet(ctx, db).RoleEq(r.Name).Count()
-			if err != nil {
-				return err
-			}
-			switch {
-			case users == 0:
-				if err := team.NewRoleQuerySet(ctx, db).NameEq(r.Name).Delete(); err != nil {
-					return err
-				}
-				result.Removed++
-			case !r.Retired:
-				if err := team.NewRoleQuerySet(ctx, db).NameEq(r.Name).GetUpdater().SetRetired(true).Update(); err != nil {
-					return err
-				}
-				result.Retired++
-			}
-		}
-		return nil
-	})
-	return result, err
-}
-
-func updateImportedRole(ctx context.Context, db *gorm.DB, current team.Role, d teamapi.RoleDefinition, from teamapi.RoleSource, result *teamapi.RoleSyncResult) error {
-	if current.Checksum == d.Checksum && current.Version == from.Version && current.Revision == from.Revision && !current.Retired {
-		result.Unchanged++
-		return nil
-	}
-	err := team.NewRoleQuerySet(ctx, db).NameEq(current.Name).GetUpdater().
-		SetInstructions(d.Instructions).SetVersion(from.Version).SetRevision(from.Revision).
-		SetChecksum(d.Checksum).SetRetired(false).Update()
+func (s *Store) SaveRoleSkillExclusions(ctx context.Context, roleID int64, harness models.Harness, names []string) error {
+	role, err := s.Role(ctx, roleID)
 	if err != nil {
 		return err
 	}
-	if current.Checksum != d.Checksum {
-		result.Updated++
-	} else {
-		result.Unchanged++
+	exclusions := make(map[models.Harness][]string, len(role.Metadata.SkillExclusions)+1)
+	for kind, saved := range role.Metadata.SkillExclusions {
+		exclusions[kind] = saved
 	}
-	return nil
+	set := make(map[string]bool, len(names))
+	unique := make([]string, 0, len(names))
+	for _, name := range names {
+		if !set[name] {
+			set[name] = true
+			unique = append(unique, name)
+		}
+	}
+	if len(unique) == 0 {
+		delete(exclusions, harness)
+	}
+	if len(unique) > 0 {
+		exclusions[harness] = unique
+	}
+	role.Metadata.SkillExclusions = exclusions
+	role.UpdatedAt = time.Now().UTC()
+	return s.orm.WithContext(ctx).Model(&role).Select([]string{"metadata", "updated_at"}).Updates(&role).Error
+}
+
+func syncRoles(ctx context.Context, db *gorm.DB, from api.RoleSource, definitions []api.RoleDefinition) (api.RoleSyncResult, error) {
+	result := api.RoleSyncResult{Conflicts: []string{}}
+	var all []models.Role
+	if err := models.NewRoleQuerySet(ctx, db).All(&all); err != nil {
+		return result, err
+	}
+	imported := map[string]models.Role{}
+	for _, role := range all {
+		if role.Metadata.Import != nil && role.Metadata.Import.SourceID == from.ID {
+			imported[role.Metadata.Import.StableID] = role
+		}
+	}
+	listed := make(map[string]bool, len(definitions))
+	now := time.Now().UTC()
+	for _, definition := range definitions {
+		listed[definition.StableID] = true
+		identity := &models.RoleImport{SourceID: from.ID, StableID: definition.StableID, Version: from.Version, Revision: from.Revision, Checksum: definition.Checksum}
+		current, known := imported[definition.StableID]
+		if known {
+			unchanged := current.Metadata.Import.Checksum == definition.Checksum && current.Metadata.Import.Version == from.Version &&
+				current.Metadata.Import.Revision == from.Revision && current.Status == models.RoleStatusActive
+			if unchanged {
+				result.Unchanged++
+				continue
+			}
+			current.Instructions = definition.Instructions
+			current.Status = models.RoleStatusActive
+			current.Metadata.Import = identity
+			current.UpdatedAt = now
+			columns := []string{"instructions", "status", "metadata", "updated_at"}
+			if err := db.WithContext(ctx).Model(&current).Select(columns).Updates(&current).Error; err != nil {
+				return result, err
+			}
+			result.Updated++
+			continue
+		}
+		taken, err := models.NewRoleQuerySet(ctx, db).NameEq(definition.Name).Count()
+		if err != nil {
+			return result, err
+		}
+		if taken > 0 || nameTakenIgnoringCase(all, definition.Name) {
+			result.Conflicts = append(result.Conflicts, definition.Name)
+			continue
+		}
+		role := models.Role{
+			Name:         definition.Name,
+			Instructions: definition.Instructions,
+			Status:       models.RoleStatusActive,
+			Metadata:     models.RoleMetadata{Import: identity},
+			CreatedAt:    now,
+			UpdatedAt:    now,
+		}
+		if err := role.Create(db.WithContext(ctx)); err != nil {
+			return result, err
+		}
+		result.Added++
+	}
+	for stableID, role := range imported {
+		if listed[stableID] {
+			continue
+		}
+		users, err := models.NewAgentQuerySet(ctx, db).RoleIDEq(role.ID).Count()
+		if err != nil {
+			return result, err
+		}
+		if users == 0 {
+			if err := models.NewRoleQuerySet(ctx, db).IDEq(role.ID).Delete(); err != nil {
+				return result, err
+			}
+			result.Removed++
+			continue
+		}
+		if role.Status == models.RoleStatusActive {
+			if err := models.NewRoleQuerySet(ctx, db).IDEq(role.ID).GetUpdater().SetStatus(models.RoleStatusInactive).SetUpdatedAt(now).Update(); err != nil {
+				return result, err
+			}
+			result.Deactivated++
+		}
+	}
+	return result, nil
+}
+
+func nameTakenIgnoringCase(roles []models.Role, name string) bool {
+	for _, role := range roles {
+		if strings.EqualFold(role.Name, name) {
+			return true
+		}
+	}
+	return false
 }

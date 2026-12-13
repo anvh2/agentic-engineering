@@ -10,7 +10,7 @@ import (
 	"sort"
 	"strings"
 
-	knowledgeapi "github.com/anvh2/agentic-engineering/app/internal/service/knowledge/api"
+	knowledgeapi "github.com/anvh2/agentic-engineering/app/api/knowledge"
 )
 
 func knowledgeMarkdownBody(raw []byte) []byte {

@@ -3,27 +3,24 @@ package tracing
 import (
 	"context"
 	"errors"
+	observability "github.com/anvh2/agentic-engineering/app/api/observability"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	observabilityapi "github.com/anvh2/agentic-engineering/app/internal/service/observability/api"
-
 	"github.com/go-logr/logr/funcr"
-
-	observability "github.com/anvh2/agentic-engineering/app/internal/service/observability/model"
 )
 
 type fakeSink struct {
 	mu      sync.Mutex
-	batches []observabilityapi.Batch
-	fail    func(observabilityapi.Batch) error
+	batches []observability.Batch
+	fail    func(observability.Batch) error
 	block   chan struct{}
 	calls   int
 }
 
-func (f *fakeSink) Ingest(_ context.Context, b observabilityapi.Batch) error {
+func (f *fakeSink) Ingest(_ context.Context, b observability.Batch) error {
 	if f.block != nil {
 		<-f.block
 	}
@@ -61,11 +58,11 @@ func newRecorder(t *testing.T, sink Sink, cfg Config) *Recorder {
 
 func info() AttemptInfo {
 	return AttemptInfo{
-		ProjectUID:   "p",
-		IssueUID:     "i",
-		ExecutionUID: "e",
-		Attempt:      1,
-		Name:         "Run",
+		ProjectID:     1,
+		IssueID:       1,
+		AttemptID:     1,
+		AttemptNumber: 1,
+		Name:          "Run",
 	}
 }
 
@@ -141,7 +138,7 @@ func TestFullQueueDropsWithoutBlockingAndCountsLoss(t *testing.T) {
 func TestFailureIsIsolatedRetriedAndNeverPanics(t *testing.T) {
 	poison := "span-poison"
 	sink := &fakeSink{
-		fail: func(b observabilityapi.Batch) error {
+		fail: func(b observability.Batch) error {
 			for _, s := range b.Spans {
 				if s.Name == poison {
 					return errors.New("rejected")
@@ -170,7 +167,7 @@ func TestClosedRecorderRejectsAndDisabledTracingIsSafe(t *testing.T) {
 	if err := r.Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if r.Submit(observabilityapi.Batch{}) {
+	if r.Submit(observability.Batch{}) {
 		t.Fatal("closed recorder must reject")
 	}
 	var none *Recorder
@@ -178,7 +175,7 @@ func TestClosedRecorderRejectsAndDisabledTracingIsSafe(t *testing.T) {
 	attempt.Start(nil, "X", "x", observability.SourceAeRuntime, "", nil).End(observability.SpanStatusFailed, nil)
 	attempt.Finish(observability.TraceStatusFailed)
 	a.Finish(observability.TraceStatusFailed)
-	if none.Submit(observabilityapi.Batch{}) || attempt.TraceUID() != "" {
+	if none.Submit(observability.Batch{}) || attempt.TraceUID() != "" {
 		t.Fatal("nil recorder must be inert")
 	}
 }
@@ -191,7 +188,7 @@ func TestIdentifiersAreStableAndReplaySafe(t *testing.T) {
 		t.Fatal("same execution attempt must map to the same trace")
 	}
 	other := info()
-	other.Attempt = 2
+	other.AttemptID, other.AttemptNumber = 2, 2
 	if r.Begin(other).TraceUID() == first.TraceUID() {
 		t.Fatal("a retry needs its own trace")
 	}
@@ -200,18 +197,8 @@ func TestIdentifiersAreStableAndReplaySafe(t *testing.T) {
 	if a.UID() != b.UID() {
 		t.Fatal("explicit keys must give stable span IDs")
 	}
-	snap := first.Agent("agent-1", "Developer", "claude")
-	first.Turn(a, snap, "t1", "implementing", observability.TurnStatusSucceeded, time.Now())
-	first.Turn(a, snap, "t1", "implementing", observability.TurnStatusSucceeded, time.Now())
-	_ = r.Flush(t.Context())
-	ordinals := map[int]bool{}
-	for _, b := range sink.batches {
-		for _, turn := range b.Turns {
-			ordinals[turn.Ordinal] = true
-		}
-	}
-	if len(ordinals) != 1 {
-		t.Fatalf("a replayed turn must keep its ordinal: %v", ordinals)
+	if first.Ordinal("t1") != first.Ordinal("t1") || first.Ordinal("t2") == first.Ordinal("t1") {
+		t.Fatal("a replayed turn must keep its ordinal and a new turn must get the next one")
 	}
 }
 
@@ -244,7 +231,7 @@ type ctxSink struct {
 	written int
 }
 
-func (c *ctxSink) Ingest(ctx context.Context, _ observabilityapi.Batch) error {
+func (c *ctxSink) Ingest(ctx context.Context, _ observability.Batch) error {
 	c.once.Do(func() { close(c.started) })
 	select {
 	case <-c.release:
@@ -298,7 +285,7 @@ func TestExpiredShutdownCancelsWriterAndAbandonsPendingWork(t *testing.T) {
 }
 
 func TestRetryBackoffIsCancelledByShutdown(t *testing.T) {
-	sink := &fakeSink{fail: func(observabilityapi.Batch) error { return errors.New("down") }}
+	sink := &fakeSink{fail: func(observability.Batch) error { return errors.New("down") }}
 	r, err := New(sink, Config{FlushInterval: time.Hour, Retries: 5, RetryBackoff: time.Hour})
 	if err != nil {
 		t.Fatal(err)
@@ -338,7 +325,7 @@ func TestWriterThatIgnoresCancellationIsReportedNotAssumedStopped(t *testing.T) 
 func TestLossIsPersistedAsAnEventOnTheNextSuccessfulWrite(t *testing.T) {
 	failFirst := true
 	sink := &fakeSink{
-		fail: func(observabilityapi.Batch) error {
+		fail: func(observability.Batch) error {
 			if failFirst {
 				failFirst = false
 				return errors.New("transient")
@@ -388,14 +375,14 @@ func TestSubmittedIsNotEvidenceOfPersistence(t *testing.T) {
 }
 
 func TestConflictingReplayIsLossOnlyForRuntimeRecords(t *testing.T) {
-	sink := &fakeSink{fail: func(observabilityapi.Batch) error { return observabilityapi.ErrConflictingReplay }}
+	sink := &fakeSink{fail: func(observability.Batch) error { return observability.ErrConflictingReplay }}
 	recorder, err := New(sink, Config{FlushInterval: time.Millisecond, RetryBackoff: time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = recorder.Close(context.Background()) }()
 	trace := observability.Trace{UID: "t"}
-	recorder.Submit(observabilityapi.Batch{
+	recorder.Submit(observability.Batch{
 		Trace:  trace,
 		Events: []observability.Event{{UID: "p", Source: observability.SourceNativeHarness}},
 	})
@@ -403,7 +390,7 @@ func TestConflictingReplayIsLossOnlyForRuntimeRecords(t *testing.T) {
 	if s := recorder.Stats(); s.ConflictingReplays != 1 || s.Failed != 0 || s.Retried != 0 || s.LastError == "" {
 		t.Fatalf("provider conflict is an anomaly, not loss: %+v", s)
 	}
-	recorder.Submit(observabilityapi.Batch{
+	recorder.Submit(observability.Batch{
 		Trace:  trace,
 		Events: []observability.Event{{UID: "r", Source: observability.SourceAeRuntime}},
 	})
@@ -448,7 +435,7 @@ func TestLostFragmentIsLogged(t *testing.T) {
 		defer mu.Unlock()
 		lines = append(lines, args)
 	}, funcr.Options{})
-	sink := &fakeSink{fail: func(observabilityapi.Batch) error { return errors.New("store refused") }}
+	sink := &fakeSink{fail: func(observability.Batch) error { return errors.New("store refused") }}
 	r := newRecorder(t, sink, Config{Log: log, RetryBackoff: time.Millisecond})
 	r.Begin(info())
 	if err := r.Flush(t.Context()); !errors.Is(err, ErrIncomplete) {

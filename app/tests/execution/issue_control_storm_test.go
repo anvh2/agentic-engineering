@@ -7,9 +7,10 @@ import (
 	"testing"
 	"time"
 
+	executionapi "github.com/anvh2/agentic-engineering/app/api/execution"
 	"github.com/anvh2/agentic-engineering/app/internal/external/agent"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 	"github.com/anvh2/agentic-engineering/app/internal/pkg/erp"
-	workflowapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/workflow/api"
 	"github.com/anvh2/agentic-engineering/app/tests/helpers/execfixture"
 	"github.com/google/uuid"
 )
@@ -20,10 +21,10 @@ func TestConcurrentControlsLaunchOneTurn(t *testing.T) {
 	f.AssigneeAdapter().Queue(f.Hang(map[string]string{"0/partial.txt": "x\n"}, started))
 	f.Start(t)
 	<-started
-	if _, err := f.Service.Stop(f.IssueID); err != nil {
+	if _, err := f.Service.Stop(context.Background(), f.IssueID); err != nil {
 		t.Fatal(err)
 	}
-	f.Wait(t, workflowapi.PhaseStopped)
+	f.Wait(t, models.ExecutionPhaseStopped)
 	launched := len(f.AssigneeAdapter().Specs())
 	for range 8 {
 		f.AssigneeAdapter().Queue(f.Hang(nil, started))
@@ -47,11 +48,11 @@ func TestConcurrentControlsLaunchOneTurn(t *testing.T) {
 	}
 	for range 3 {
 		control(func() error {
-			_, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: f.IssueID})
+			_, err := f.Service.Start(context.Background(), executionapi.StartRequest{IssueID: f.IssueID})
 			return err
 		})
 		control(func() error {
-			_, err := f.Service.Start(context.Background(), workflowapi.StartRequest{IssueID: f.IssueID, Fresh: true})
+			_, err := f.Service.Start(context.Background(), executionapi.StartRequest{IssueID: f.IssueID, Fresh: true})
 			return err
 		})
 	}
@@ -77,8 +78,8 @@ func TestConcurrentControlsLaunchOneTurn(t *testing.T) {
 	if got := len(f.AssigneeAdapter().Specs()) - launched; got != 1 {
 		t.Fatalf("native turns launched by the storm = %d, want 1", got)
 	}
-	if _, err := f.Service.Stop(f.IssueID); err != nil {
+	if _, err := f.Service.Stop(context.Background(), f.IssueID); err != nil {
 		t.Fatalf("stop after the storm: %v", err)
 	}
-	f.Wait(t, workflowapi.PhaseStopped)
+	f.Wait(t, models.ExecutionPhaseStopped)
 }

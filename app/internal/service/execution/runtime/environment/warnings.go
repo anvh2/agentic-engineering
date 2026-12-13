@@ -10,9 +10,9 @@ import (
 	"strings"
 
 	"github.com/anvh2/agentic-engineering/app/internal/external/workspace"
-	runtimeapi "github.com/anvh2/agentic-engineering/app/internal/service/execution/runtime/api"
+	exemodels "github.com/anvh2/agentic-engineering/app/internal/service/execution/models"
 
-	projectmodel "github.com/anvh2/agentic-engineering/app/internal/service/project/model"
+	"github.com/anvh2/agentic-engineering/app/internal/models"
 )
 
 var toolMarkers = []struct{ file, tool string }{
@@ -183,7 +183,7 @@ func onPath(tool, searchPath string) bool {
 
 var requiredProjectTools = map[string]bool{"git": true}
 
-func CheckProjectTools(tools map[string]projectmodel.ProjectTool, searchPath string) (notes []string, err error) {
+func CheckProjectTools(tools map[string]models.ProjectTool, searchPath string) (notes []string, err error) {
 	names := make([]string, 0, len(tools))
 	for name, tool := range tools {
 		if tool.Enabled {
@@ -198,7 +198,7 @@ func CheckProjectTools(tools map[string]projectmodel.ProjectTool, searchPath str
 				continue
 			}
 			if requiredProjectTools[name] {
-				return notes, runtimeapi.NewPreflightError(nil, runtimeapi.CodeToolMissing, "executable."+name, "executable "+name+" on the agent PATH", "",
+				return notes, exemodels.NewPreflightError(nil, exemodels.CodeToolMissing, "executable."+name, "executable "+name+" on the agent PATH", "",
 					"the project enables "+name+" but it is not on the agent PATH ("+searchPath+")",
 					"Install "+name+" or add its directory to the PATH the application starts with, then retry.")
 			}
